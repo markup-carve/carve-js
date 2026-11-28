@@ -33,6 +33,7 @@ export interface ModelLine {
   readonly raw_body: string
   readonly lazy: boolean
   readonly open_colon: ColonContainer[]
+  readonly own_closer: boolean
   readonly prev: ModelLine | undefined
   readonly prev2: ModelLine | undefined
   readonly next: ModelLine | undefined
@@ -282,6 +283,8 @@ class LineRecord {
   /** The identities of the blocks of `ancestors`, item by item. */
   get ancestor_ids(): string[] { return (this.idsCache ??= this.path === '' ? [] : ancestorPaths(this.path)) }
   get open_colon(): ColonContainer[] { return (this.colonCache ??= openColon(this, this.context)) }
+  // carve#6974 computes it; until then every anonymous div a bare run opens is reported, as before the field.
+  get own_closer(): boolean { return false }
   get quote_marks(): number {
     let marks = 0
     let at = 0
