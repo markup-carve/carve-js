@@ -59,6 +59,11 @@ describe('0.1 Markdown and Djot input carryover on the 0.2 import routes', () =>
     expect(result.source).toContain('> > [!WARNING]')
     expect(result.source).not.toContain('\u0001')
     expect(result.constructs).toBeDefined()
+    for (const spaces of [0, 1, 2, 3]) {
+      const prefix = ' '.repeat(spaces)
+      expect(importDocument(`${prefix}> [!NOTE]\n${prefix}> Body\n`, { from: 'gfm' }).document.children[0]?.type)
+        .toBe('admonition')
+    }
   })
 
   it('keeps a literal marker prefix and a bodyless quote as text', () => {
@@ -72,6 +77,14 @@ describe('0.1 Markdown and Djot input carryover on the 0.2 import routes', () =>
     const result = importDocument('> [!NOTE]\n\n> [!TIP]\n> Body\n', { from: 'gfm', constructs: true })
     expect(result.constructs?.filter(entry => entry.construct === 'blockQuote').map(entry => [entry.node, entry.status]))
       .toEqual([['block_quote', 'preserved'], ['admonition', 'preserved']])
+  })
+
+  it('keeps a quote marker as a reference link when the quote is no alert', () => {
+    const definition = '\n[!NOTE]: /target\n'
+    const bodyless = importDocument(`> [!NOTE]\n${definition}`, { from: 'gfm' })
+    expect(bodyless.source).toContain('[!NOTE](/target)')
+    const nested = importDocument(`- item\n  > [!NOTE]\n  > Body\n${definition}`, { from: 'gfm' })
+    expect(nested.source).toContain('[!NOTE](/target)')
   })
 
   it('lifts only a GFM task box in a loose item', () => {

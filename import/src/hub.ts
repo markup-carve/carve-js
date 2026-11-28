@@ -82,7 +82,7 @@ interface Sink {
   raw: { format: string, value: string }[]
   /** Set when the caller asks for construct records; the routes then fill it. */
   constructs?: ReturnType<typeof markdownConstructs>
-  alertMarker?: string
+  alertQuotes?: boolean[]
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -233,43 +233,52 @@ function liftLooseTaskBoxes(nodes: Html.ChildNode[]): void {
 }
 
 const ALERT_KINDS: Record<string, string> = { NOTE: 'note', TIP: 'tip', IMPORTANT: 'info', WARNING: 'warning', CAUTION: 'danger' }
+const ALERT = /^>[ \t]?\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\r?\n|\r|$)/u
+const ALERT_CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered', 'listItem', 'directiveContainer'])
+
+function alertQuotes(events: readonly Event[], input: string): boolean[] {
+  const matches: boolean[] = []
+  let depth = 0
+  for (const [kind, token] of events) {
+    if (!ALERT_CONTAINERS.has(token.type)) continue
+    if (kind === 'exit') { depth--; continue }
+    if (token.type === 'blockQuote') {
+      const source = input.slice(token.start.offset, token.end.offset)
+      matches.push(depth === 0 && ALERT.test(source) && source.split(/\r\n?|\n/u).slice(1)
+        .some(line => line.replace(/^[ \t]*>[ \t]?/u, '').trim() !== ''))
+    }
+    depth++
+  }
+  return matches
+}
 
 /** The alert kind of a quote whose first line is `[!KIND]` alone, and the text node that holds the marker. */
-function alertOf(node: Html.Element, sentinel: string):
+function alertOf(node: Html.Element):
   { kind: string, first: Html.Element, lead: Html.TextNode, marker: string } | undefined {
   if (node.tagName !== 'blockquote' || node.attrs.length > 0) return undefined
   const first = node.childNodes.find(child => !(defaultTreeAdapter.isTextNode(child) && child.value.trim() === ''))
   if (first === undefined || !defaultTreeAdapter.isElementNode(first) || first.tagName !== 'p') return undefined
   const lead = first.childNodes[0]
   if (lead === undefined || !defaultTreeAdapter.isTextNode(lead)) return undefined
-  if (!lead.value.startsWith(sentinel)) return undefined
-  const match = /^.!([A-Z]+)\](?:\n|$)/u.exec(lead.value)
+  const match = /^\[!([A-Z]+)\](?:\n|$)/u.exec(lead.value)
   const kind = match?.[1] === undefined ? undefined : ALERT_KINDS[match[1]]
   return match === null || kind === undefined ? undefined : { kind, first, lead, marker: match[0] }
 }
 
 /** A GitHub alert is the admonition the 0.1 importer made of it (C2-A-066). */
-function githubAlerts(nodes: Html.ChildNode[], sentinel: string): void {
-  const pending = [...nodes]
+function githubAlerts(nodes: Html.ChildNode[], eligible: readonly boolean[]): boolean[] {
+  const pending = [...nodes].reverse()
+  const converted: boolean[] = []
   while (pending.length > 0) {
     const node = pending.pop()
-    if (node === undefined) continue
-    if (defaultTreeAdapter.isTextNode(node)) {
-      node.value = node.value.replaceAll(`${sentinel}!`, '[!')
-      continue
-    }
-    if (!defaultTreeAdapter.isElementNode(node)) continue
-    pending.push(...defaultTreeAdapter.getChildNodes(node))
-    const alert = alertOf(node, sentinel)
+    if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
+    pending.push(...defaultTreeAdapter.getChildNodes(node).slice().reverse())
+    if (node.tagName !== 'blockquote') continue
+    const index = converted.push(false) - 1
+    if (eligible[index] !== true) continue
+    const alert = alertOf(node)
     if (alert === undefined) continue
-    const bodyOnFirstLine = alert.lead.value.slice(alert.marker.length).trim() !== '' ||
-      alert.first.childNodes.slice(1).some(child => !defaultTreeAdapter.isTextNode(child) || child.value.trim() !== '')
-    const bodyAfterFirst = node.childNodes.some(child => child !== alert.first &&
-      (!defaultTreeAdapter.isTextNode(child) || child.value.trim() !== ''))
-    alert.lead.value = `[${alert.lead.value.slice(1)}`
-    // GitHub alerts are top-level quotes with a body. A marker inside another
-    // container, or one that stands alone, remains quote text.
-    if (node.parentNode?.nodeName !== '#document-fragment' || !(bodyOnFirstLine || bodyAfterFirst)) continue
+    if (node.parentNode?.nodeName !== '#document-fragment') continue
     alert.lead.value = alert.lead.value.slice(alert.marker.length)
     if (alert.lead.value === '') alert.first.childNodes.shift()
     if (alert.first.childNodes.every(child => defaultTreeAdapter.isTextNode(child) && child.value.trim() === '')) {
@@ -278,7 +287,9 @@ function githubAlerts(nodes: Html.ChildNode[], sentinel: string): void {
     node.tagName = 'aside'
     node.nodeName = 'aside'
     node.attrs.push({ name: 'class', value: `admonition ${alert.kind}` })
+    converted[index] = true
   }
+  return converted
 }
 
 /** GFM points each note reference at the label heading of the notes, which C2-M-061 drops; the pointer goes with it. */
@@ -441,14 +452,6 @@ function closedFrontmatter(input: string): boolean {
 
 /** Markdown (CommonMark) or GFM to HTML with micromark. */
 export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Sink): string {
-  // One-byte substitution preserves source offsets while distinguishing an
-  // authored alert marker from an escaped marker after micromark renders HTML.
-  const sentinel = format === 'gfm' ? Array.from({ length: 31 }, (_, index) => String.fromCharCode(index + 1))
-    .find(char => !input.includes(char)) : undefined
-  if (sentinel !== undefined) sink.alertMarker = sentinel
-  const alertLine = /^( {0,3}>[ \t]*)\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?=[ \t]*(?:\r\n?|\n|$))/gmu
-  const marked = sentinel === undefined ? input : input.replace(alertLine,
-    (_whole, prefix: string, kind: string) => `${prefix}${sentinel}!${kind}]`)
   const options: Options = {
     allowDangerousHtml: true,
     allowDangerousProtocol: true,
@@ -458,15 +461,11 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
       ...(format === 'gfm' ? GFM_HTML() : [])],
   }
   // micromark's own pipeline, run here so the constructs come from the events it compiles.
-  const events: Event[] = postprocess(parseMarkdown(options).document().write(preprocess()(marked, undefined, true)))
-  if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, input, format === 'gfm')
+  const events: Event[] = postprocess(parseMarkdown(options).document().write(preprocess()(input, undefined, true)))
+  if (format === 'gfm') sink.alertQuotes = alertQuotes(events, input)
+  if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, input)
   const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(events)]
-  const html = compile({ ...options, htmlExtensions })(events)
-  if (sentinel !== undefined) {
-    for (const raw of sink.raw) raw.value = raw.value.replaceAll(`${sentinel}!`, '[!')
-    if (sink.value !== undefined) sink.value = sink.value.replaceAll(`${sentinel}!`, '[!')
-  }
-  return html
+  return compile({ ...options, htmlExtensions })(events)
 }
 
 /** djot.js generates a section id from each heading; Carve generates its own, so only an authored id is written. */
@@ -582,7 +581,11 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     markTightLists(nodes)
     if (format !== 'gfm') return
     dropNoteLabelPointers(nodes)
-    if (sink.alertMarker !== undefined) githubAlerts(nodes, sink.alertMarker)
+    const converted = githubAlerts(nodes, sink.alertQuotes ?? [])
+    let quote = 0
+    for (const entry of sink.constructs ?? []) {
+      if (entry.construct === 'blockQuote') entry.node = converted[quote++] === true ? 'admonition' : 'block_quote'
+    }
   },
     finish: children => {
       commentEmptyItems(children)
