@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type DocumentNode, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { describeGrowth, growth } from './helpers/growth.ts'
 
 const text = (value: string) => ({ type: 'text', value }) as const
 const paragraph = (value: string) => ({ type: 'paragraph', children: [text(value)] }) as const
@@ -56,10 +57,7 @@ describe('C2-B-137: only a comment the container read in carries its loss to the
 
   it('walks a long run of line comments below an open list in linear time', () => {
     const run = (n: number) => document(list('-', 'a'), ...Array.from({ length: n }, (_, at) => comment(`c${at}`)), list('*', 'b'), typed)
-    writeWithDiagnostics(run(200))
-    const time = (n: number) => { const start = performance.now(); writeWithDiagnostics(run(n)); return performance.now() - start }
-    const small = Math.min(time(1000), time(1000))
-    const large = Math.min(time(8000), time(8000))
-    expect(large / small).toBeLessThan(24)
-  })
+    const measured = growth((n: number) => writeWithDiagnostics(run(n)), [1000, 8000], 24)
+    expect(measured.ratio, describeGrowth(measured)).toBeLessThan(24)
+  }, 120_000)
 })
