@@ -8,7 +8,16 @@ import type { Holds } from './holds.ts'
  * clause, or a ruling of the pin not yet implemented here, each with its ticket. The field must keep failing until it is
  * fixed, and every other field of the example is still checked.
  */
-export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map()
+const REFERENCE_TOOLTIP = 'carve#6973: a resolved reference carries the tooltip of its definition (C2-A-115)'
+const NESTED_DIV_CLOSER = 'carve#6974: colon-fence-length-mismatch skips a div that has its own closer (C2-B-125, C2-W-039)'
+
+export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
+  ['CC-102', { fields: ['children'], fix: REFERENCE_TOOLTIP }],
+  ['CC-2514', { fields: ['notReported:colon-fence-length-mismatch'], fix: NESTED_DIV_CLOSER }],
+  ['CC-2515', { fields: ['notReported:colon-fence-length-mismatch'], fix: NESTED_DIV_CLOSER }],
+  ['CC-2516', { fields: ['diagnosticsComplete'], fix: NESTED_DIV_CLOSER }],
+  ['CC-2517', { fields: ['diagnostics:colon-fence-length-mismatch'], fix: NESTED_DIV_CLOSER }],
+])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
 export const REFUSED_AT: ReadonlyMap<string, string> = new Map([

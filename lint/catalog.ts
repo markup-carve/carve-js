@@ -206,8 +206,8 @@ export const CATALOG = {
     ].join(''),
   ], conditions: [
     [
-      "the bare run is shorter than the innermost opener and long enough fo",
-      "r no open div",
+      "the bare run is shorter than the innermost opener, long enough for n",
+      "o open div, and the anonymous div it opens has no closer of its own",
     ].join(''),
     [
       "the bare run is shorter than the innermost opener and long enough fo",
