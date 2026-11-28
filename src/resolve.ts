@@ -670,7 +670,7 @@ function setDestination(reference: Reference, destination: string | undefined): 
   }
 }
 
-/** C2-A-135: no result field is read from the tree; C2-A-115: the tooltip of a use is its definition's, at render. */
+/** C2-A-135: no result field is read from the tree; C2-A-115: a resolved use takes its definition's tooltip. */
 function setDestinations(walk: Walk, targets: Map<Reference, Target>): void {
   for (const reference of walk.references) {
     const target = targets.get(reference)
@@ -682,6 +682,7 @@ function setDestinations(walk: Walk, targets: Map<Reference, Target>): void {
       setDestination(reference, `#${headingId(target) ?? ''}`)
     } else {
       setDestination(reference, target.href)
+      if (target.tooltip !== undefined) reference.tooltip = target.tooltip
     }
   }
 }
