@@ -3,22 +3,12 @@
 // scripts/holds.ts.
 import type { Holds } from './holds.ts'
 
-const TREES_6987 = 'markup-carve/carve#6987: the tree fixture gains the tooltip of a resolved reference; the next pin bump drops this'
-
 /**
  * The fields of the examples and clause cases that this engine does not pass yet: a stated result that departs from its own
  * clause, or a ruling of the pin not yet implemented here, each with its ticket. The field must keep failing until it is
  * fixed, and every other field of the example is still checked.
  */
-export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
-  ['syntax-blocks-276', { fields: ['tree'], fix: TREES_6987 }],
-  ['syntax-blocks-290', { fields: ['tree'], fix: TREES_6987 }],
-  ['syntax-blocks-296', { fields: ['tree'], fix: TREES_6987 }],
-  ['syntax-inline-67', { fields: ['tree'], fix: TREES_6987 }],
-  ['html-51', { fields: ['tree'], fix: TREES_6987 }],
-  ['writer-43', { fields: ['tree'], fix: TREES_6987 }],
-  ['writer-47', { fields: ['tree'], fix: TREES_6987 }],
-])
+export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map()
 
 /** The field each refused tree is refused at: the field its clauses decide. */
 export const REFUSED_AT: ReadonlyMap<string, string> = new Map([
