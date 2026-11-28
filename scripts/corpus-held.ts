@@ -3,12 +3,23 @@
 // scripts/holds.ts.
 import type { Holds } from './holds.ts'
 
+const TOOLTIP_6973 = 'markup-carve/carve#6973: a resolved reference copies tooltip from its definition'
+const IMG_SRC_6975 = 'markup-carve/carve#6975: an img with no src imports as an image with no src, image-src-unknown'
+const IMPORTED_IMAGE = ['children', 'carve', 'diagnostics:image-src-unknown', 'diagnosticsComplete']
+
 /**
  * The fields of the examples and clause cases that this engine does not pass yet: a stated result that departs from its own
  * clause, or a ruling of the pin not yet implemented here, each with its ticket. The field must keep failing until it is
  * fixed, and every other field of the example is still checked.
  */
-export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map()
+export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
+  ['CC-102', { fields: ['children'], fix: TOOLTIP_6973 }],
+  ['CC-2518', { fields: IMPORTED_IMAGE, fix: IMG_SRC_6975 }],
+  ['CC-2519', { fields: ['diagnostics:image-src-unknown'], fix: IMG_SRC_6975 }],
+  ['CC-2520', { fields: IMPORTED_IMAGE, fix: IMG_SRC_6975 }],
+  ['CC-2521', { fields: ['stdout', 'stderrDiagnostics'], fix: IMG_SRC_6975 }],
+  ['CC-2522', { fields: ['status', 'stdout', 'stderrCategory'], fix: IMG_SRC_6975 }],
+])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
 export const REFUSED_AT: ReadonlyMap<string, string> = new Map([
