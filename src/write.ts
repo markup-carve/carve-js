@@ -3545,14 +3545,15 @@ function prepareDocumentWriter(w: Writer, document: DocumentNode, layout: WriteO
 }
 
 /**
- * C2-W-011: `document` with each image without `alt` given the empty alt that `![](URL)` reads back as.
- * A decorative image is no loss; one whose alt text is unknown is reported with `image-alt-unknown` at the image.
+ * C2-W-011: `document` with each image without `alt` given the empty alt that `![](URL)` reads back as, and each
+ * image with neither `src` nor `key` the empty `src` that `![alt]()` reads back as. A decorative image is no loss; an
+ * unknown alt text is reported with `image-alt-unknown` and an unknown `src` with `image-src-unknown`, at the image.
  * Only the ancestors of such images are copied.
  */
 function withSourceAlts(w: Writer, document: DocumentNode): DocumentNode {
   const spine = new Set<object>()
   const visit = (item: Node): boolean => {
-    let below = item.type === 'image' && item.alt === undefined
+    let below = item.type === 'image' && unspelledImage(item as unknown as Record<string, unknown>)
     forEachSlot(item, (children) => { for (const child of children) below = visit(child) || below })
     if (below) spine.add(item)
     return below
@@ -3564,14 +3565,7 @@ function withSourceAlts(w: Writer, document: DocumentNode): DocumentNode {
     const fields = value as Record<string, unknown>
     // A node off the spine holds no image to rewrite; the fields between two nodes (slot arrays, records) are walked.
     if (typeof fields['type'] === 'string' && !spine.has(value)) return value
-    if (fields['type'] === 'image' && fields['alt'] === undefined) {
-      const image: Record<string, unknown> = { ...fields, alt: '' }
-      delete image['decorative']
-      if (fields['decorative'] !== true) addFinding(w.losses, image as unknown as Node, {
-        code: 'image-alt-unknown', severity: 'warning', channel: 'render-loss',
-        message: 'Carve source cannot spell an unknown alt text; the image is written with an empty one' })
-      return image
-    }
+    if (fields['type'] === 'image' && unspelledImage(fields)) return sourceImage(w, fields)
     let copy: Record<string, unknown> | null = null
     for (const key of Object.keys(fields)) {
       const next = rewrite(fields[key])
@@ -3582,6 +3576,29 @@ function withSourceAlts(w: Writer, document: DocumentNode): DocumentNode {
     return copy ?? value
   }
   return rewrite(document) as DocumentNode
+}
+
+function unspelledImage(fields: Record<string, unknown>): boolean {
+  return fields['alt'] === undefined || (fields['src'] === undefined && fields['key'] === undefined)
+}
+
+/** A copy of the image `fields` with the empty alt and `src` its source spelling reads back as, its losses reported. */
+function sourceImage(w: Writer, fields: Record<string, unknown>): Record<string, unknown> {
+  const image: Record<string, unknown> = { ...fields }
+  if (fields['alt'] === undefined) {
+    image['alt'] = ''
+    delete image['decorative']
+    if (fields['decorative'] !== true) addFinding(w.losses, image as unknown as Node, {
+      code: 'image-alt-unknown', severity: 'warning', channel: 'render-loss',
+      message: 'Carve source cannot spell an unknown alt text; the image is written with an empty one' })
+  }
+  if (fields['src'] === undefined && fields['key'] === undefined) {
+    image['src'] = ''
+    addFinding(w.losses, image as unknown as Node, {
+      code: 'image-src-unknown', severity: 'warning', channel: 'render-loss',
+      message: 'Carve source cannot spell an image without a destination; the image is written with an empty one' })
+  }
+  return image
 }
 
 /** Writes a tree that is known to be valid, by the path `path`, and reports how it wrote it. */
