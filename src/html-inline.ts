@@ -377,7 +377,10 @@ function noteReference(node: FootnoteRefNode | InlineFootnoteNode, r: Render): s
 
 function math(node: MathNode, r: Render): string {
   const display = node.display
-  const tag = attributes(r, node, { base: ['math', display ? 'display' : 'inline'], generated: [['role', 'math']] })
+  const tag = node.attrs === undefined && node.lang === undefined && node.dir === undefined &&
+    (!r.snippets || !SNIPPET_CARRIERS.has(node))
+    ? ` class="math ${display ? 'display' : 'inline'}" role="math"`
+    : attributes(r, node, { base: ['math', display ? 'display' : 'inline'], generated: [['role', 'math']] })
   const value = escapeText(node.value)
   // C2-H-151: the number of a numbered equation, which only a supplied tree holds.
   const number = node.number
