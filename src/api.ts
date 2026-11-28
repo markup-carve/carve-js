@@ -521,7 +521,28 @@ export function renderWithDiagnostics(input: string | Uint8Array | DocumentNode,
   const settings = readOptions(options, 'render')
   const registered = registeredTransforms(settings)
   if (registered.length > 0) return transformedRender(input, registered, settings)
+  const plain = plainParagraph(input, settings)
+  if (plain !== undefined) return { html: plain, diagnostics: [], suppressedDiagnostics: 0 }
   return plainRender(input, settings)
+}
+
+// A single line of letters, marks, numbers, spaces and NULs has no block or inline opener.
+// Checking this subset also avoids building positions solely to return an empty diagnostic list.
+const PLAIN_PARAGRAPH = /^[\p{L}\p{M}\p{N} \u0000]+$/u
+
+function plainParagraph(input: string | Uint8Array | DocumentNode, settings: Settings): string | undefined {
+  if (isSupplied(input) || settings.profile !== 'full' || settings.sourceLines || settings.roundtrip ||
+    settings.extensions.length > 0) return undefined
+  const source = sourceText(input)
+  if (source.bytes !== null) return undefined
+  const text = source.text
+  if (text === '') return ''
+  const line = text.endsWith('\n') ? text.slice(0, -1) : text
+  if (line.includes('\n')) return undefined
+  const value = line.replace(/ +$/, '')
+  if (value.length === 0 || value.charCodeAt(0) === 32 || !PLAIN_PARAGRAPH.test(value)) return undefined
+  checkLength(text, settings)
+  return `<p>${value.replaceAll('\u0000', '\ufffd')}</p>`
 }
 
 /**
