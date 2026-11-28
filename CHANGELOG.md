@@ -26,6 +26,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - `@markup-carve/carve/prettier`: a Prettier 3 plugin on `format`, with `carveAlignTables` and `carveNormalize` (#5063).
 - `VERSION`, `SPEC_VERSION`, `NODE_TYPES`, `headingId(text, options)` and `includeRegion(text, name, { code })` (#5059); `includeDependencies(tree, { ranges: true })` gives each directive's byte range.
 - `fileSystemResolver(root, { maxFileBytes, allowAbsolute })` from `./node`.
+- A resolved reference link or image carries its definition's `tooltip` in the tree, next to `href` or `src` (C2-A-115, markup-carve/carve#6973, #5785). HTML output is unchanged.
 
 ### Added
 
