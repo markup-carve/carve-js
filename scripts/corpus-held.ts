@@ -8,7 +8,8 @@ import type { Holds } from './holds.ts'
  * clause, or a ruling of the pin not yet implemented here, each with its ticket. The field must keep failing until it is
  * fixed, and every other field of the example is still checked.
  */
-export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map()
+export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
+])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
 export const REFUSED_AT: ReadonlyMap<string, string> = new Map([
@@ -58,6 +59,10 @@ export const REFUSED_AT: ReadonlyMap<string, string> = new Map([
   ['image-decorative-false-without-alt', '/children/0/children/0'],
   ['snippet-definition-id', '/children/0'], ['snippet-definition-empty', '/children/0'],
   ['snippet-use-mode-mismatch', '/children/0/children/0'],
+  ['limit-metadata-depth-65', '/metadata/fields/deep'],
+  ['limit-metadata-fields-257', '/metadata/fields/f256'],
+  ['limit-extension-payload-bytes-8388609', '/children/0/payload'],
+  ['limit-extension-resource-references-4097', '/children/0'],
 ])
 
 /**
