@@ -530,6 +530,12 @@ export function renderWithDiagnostics(input: string | Uint8Array | DocumentNode,
 // Checking this subset also avoids building positions solely to return an empty diagnostic list.
 const PLAIN_PARAGRAPH = /^[\p{L}\p{M}\p{N} \u0000]+$/u
 
+function trimTrailingSpaces(line: string): string {
+  let end = line.length
+  while (end > 0 && line.charCodeAt(end - 1) === 32) end--
+  return end === line.length ? line : line.slice(0, end)
+}
+
 function plainParagraph(input: string | Uint8Array | DocumentNode, settings: Settings): string | undefined {
   if (isSupplied(input) || settings.profile !== 'full' || settings.sourceLines || settings.roundtrip ||
     settings.extensions.length > 0) return undefined
@@ -539,7 +545,7 @@ function plainParagraph(input: string | Uint8Array | DocumentNode, settings: Set
   if (text === '') return ''
   const line = text.endsWith('\n') ? text.slice(0, -1) : text
   if (line.includes('\n')) return undefined
-  const value = line.replace(/ +$/, '')
+  const value = trimTrailingSpaces(line)
   if (value.length === 0 || value.charCodeAt(0) === 32 || !PLAIN_PARAGRAPH.test(value)) return undefined
   checkLength(text, settings)
   return `<p>${value.replaceAll('\u0000', '\ufffd')}</p>`
