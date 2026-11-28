@@ -16,7 +16,6 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   ['CC-2514', { fields: ['notReported:colon-fence-length-mismatch'], fix: NESTED_DIV_CLOSER }],
   ['CC-2515', { fields: ['notReported:colon-fence-length-mismatch'], fix: NESTED_DIV_CLOSER }],
   ['CC-2516', { fields: ['diagnosticsComplete'], fix: NESTED_DIV_CLOSER }],
-  ['CC-2517', { fields: ['diagnostics:colon-fence-length-mismatch'], fix: NESTED_DIV_CLOSER }],
 ])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
