@@ -82,6 +82,7 @@ interface Sink {
   raw: { format: string, value: string }[]
   /** Set when the caller asks for construct records; the routes then fill it. */
   constructs?: ReturnType<typeof markdownConstructs>
+  alertQuotes?: { topLevel: boolean, eligible: boolean }[]
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -199,10 +200,63 @@ function markTightLists(nodes: Html.ChildNode[]): void {
   }
 }
 
+/** GFM puts a task box inside the paragraph of a loose item; the HTML mapping reads a box directly under the item. */
+function generatedTaskBox(node: Html.ChildNode | undefined): node is Html.Element {
+  return node !== undefined && defaultTreeAdapter.isElementNode(node) && node.tagName === 'input' &&
+    node.attrs.some(entry => entry.name === 'data-carve-import-task')
+}
+
+function liftLooseTaskBoxes(nodes: Html.ChildNode[]): void {
+  const pending = [...nodes]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
+    pending.push(...defaultTreeAdapter.getChildNodes(node))
+    if (node.tagName === 'input') {
+      node.attrs = node.attrs.filter(entry => entry.name !== 'data-carve-import-task')
+      continue
+    }
+    if (node.tagName !== 'li') continue
+    const first = node.childNodes.find(child => !defaultTreeAdapter.isTextNode(child) || child.value.trim() !== '')
+    if (first === undefined || !defaultTreeAdapter.isElementNode(first) || first.tagName !== 'p') continue
+    const box = first.childNodes.find(child => !defaultTreeAdapter.isTextNode(child) || child.value.trim() !== '')
+    if (!generatedTaskBox(box)) continue
+    box.attrs = box.attrs.filter(entry => entry.name !== 'data-carve-import-task')
+    first.childNodes.splice(first.childNodes.indexOf(box), 1)
+    const after = first.childNodes[0]
+    if (after !== undefined && defaultTreeAdapter.isTextNode(after) && after.value.startsWith(' ')) {
+      after.value = after.value.slice(1)
+    }
+    node.childNodes.splice(node.childNodes.indexOf(first), 0, box)
+    box.parentNode = node
+  }
+}
+
 const ALERT_KINDS: Record<string, string> = { NOTE: 'note', TIP: 'tip', IMPORTANT: 'info', WARNING: 'warning', CAUTION: 'danger' }
+const ALERT = /^>[ \t]?\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\r?\n|\r|$)/u
+const ALERT_CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered', 'listItem', 'directiveContainer',
+  'gfmFootnoteDefinition'])
+
+function alertQuotes(events: readonly Event[], input: string): { topLevel: boolean, eligible: boolean }[] {
+  const matches: { topLevel: boolean, eligible: boolean }[] = []
+  let depth = 0
+  for (const [kind, token] of events) {
+    if (!ALERT_CONTAINERS.has(token.type)) continue
+    if (kind === 'exit') { depth--; continue }
+    if (token.type === 'blockQuote') {
+      const source = input.slice(token.start.offset, token.end.offset)
+      const topLevel = depth === 0
+      matches.push({ topLevel, eligible: topLevel && ALERT.test(source) && source.split(/\r\n?|\n/u).slice(1)
+        .some(line => line.replace(/^[ \t]*>[ \t]?/u, '').trim() !== '') })
+    }
+    depth++
+  }
+  return matches
+}
 
 /** The alert kind of a quote whose first line is `[!KIND]` alone, and the text node that holds the marker. */
-function alertOf(node: Html.Element): { kind: string, first: Html.Element, lead: Html.TextNode, marker: string } | undefined {
+function alertOf(node: Html.Element):
+  { kind: string, first: Html.Element, lead: Html.TextNode, marker: string } | undefined {
   if (node.tagName !== 'blockquote' || node.attrs.length > 0) return undefined
   const first = node.childNodes.find(child => !(defaultTreeAdapter.isTextNode(child) && child.value.trim() === ''))
   if (first === undefined || !defaultTreeAdapter.isElementNode(first) || first.tagName !== 'p') return undefined
@@ -214,12 +268,16 @@ function alertOf(node: Html.Element): { kind: string, first: Html.Element, lead:
 }
 
 /** A GitHub alert is the admonition the 0.1 importer made of it (C2-A-066). */
-function githubAlerts(nodes: Html.ChildNode[]): void {
-  const pending = [...nodes]
+function githubAlerts(nodes: Html.ChildNode[], eligible: readonly boolean[]): boolean[] {
+  const pending = [...nodes].reverse()
+  const converted: boolean[] = []
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
-    pending.push(...defaultTreeAdapter.getChildNodes(node))
+    pending.push(...defaultTreeAdapter.getChildNodes(node).slice().reverse())
+    if (node.tagName !== 'blockquote' || node.parentNode?.nodeName !== '#document-fragment') continue
+    const index = converted.push(false) - 1
+    if (eligible[index] !== true) continue
     const alert = alertOf(node)
     if (alert === undefined) continue
     alert.lead.value = alert.lead.value.slice(alert.marker.length)
@@ -230,7 +288,9 @@ function githubAlerts(nodes: Html.ChildNode[]): void {
     node.tagName = 'aside'
     node.nodeName = 'aside'
     node.attrs.push({ name: 'class', value: `admonition ${alert.kind}` })
+    converted[index] = true
   }
+  return converted
 }
 
 /** GFM points each note reference at the label heading of the notes, which C2-M-061 drops; the pointer goes with it. */
@@ -347,8 +407,15 @@ function unclosedFenceLineEndings(events: Event[]): HtmlExtension {
   } } }
 }
 
+function markedGfmTasks(): HtmlExtension {
+  return {
+    enter: { taskListCheck(this: CompileContext) { this.tag('<input data-carve-import-task="" type="checkbox" disabled="" ') } },
+    exit: gfmTaskListItemHtml().exit,
+  }
+}
+
 const GFM_HTML = (): HtmlExtension[] => [gfmAutolinkLiteralHtml(), gfmFootnoteHtml(), gfmStrikethroughHtml(), gfmTableHtml(),
-  gfmTaskListItemHtml()]
+  markedGfmTasks()]
 
 /**
  * micromark-extension-frontmatter 2.0.0 tries an opening fence as a concrete construct up to the end of the input, so an
@@ -396,7 +463,8 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   }
   // micromark's own pipeline, run here so the constructs come from the events it compiles.
   const events: Event[] = postprocess(parseMarkdown(options).document().write(preprocess()(input, undefined, true)))
-  if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, input, format === 'gfm')
+  if (format === 'gfm') sink.alertQuotes = alertQuotes(events, input)
+  if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, input)
   const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(events)]
   return compile({ ...options, htmlExtensions })(events)
 }
@@ -510,10 +578,18 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   const lead: DocumentNode['children'] = sink.format === undefined ? []
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
   const result = importHtml(html, true, { prepare: nodes => {
+    if (format === 'gfm') liftLooseTaskBoxes(nodes)
     markTightLists(nodes)
     if (format !== 'gfm') return
     dropNoteLabelPointers(nodes)
-    githubAlerts(nodes)
+    const converted = githubAlerts(nodes, (sink.alertQuotes ?? []).filter(quote => quote.topLevel).map(quote => quote.eligible))
+    let quote = 0
+    let topLevel = 0
+    for (const entry of sink.constructs ?? []) {
+      if (entry.construct !== 'blockQuote') continue
+      const info = sink.alertQuotes?.[quote++]
+      if (info?.topLevel) entry.node = converted[topLevel++] === true ? 'admonition' : 'block_quote'
+    }
   },
     finish: children => {
       commentEmptyItems(children)

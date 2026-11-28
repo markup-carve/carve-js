@@ -49,8 +49,6 @@ const NODE_ELEMENTS: Readonly<Record<string, readonly string[]>> = {
   code: ['code'], link: ['a'], image: ['img'], span: ['span'], hard_break: ['br'], footnote_ref: ['a', 'sup'],
 }
 
-const ALERT = /^>[ \t]?\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\r?\n|\r|$)/u
-
 /** The hub writes a container directive of an admonition kind as an admonition, any other as a div. */
 function nameDirective(directive: Found | undefined, name: string): undefined {
   if (directive !== undefined && (ADMONITION_KINDS as readonly string[]).includes(name)) directive.node = 'admonition'
@@ -58,7 +56,7 @@ function nameDirective(directive: Found | undefined, name: string): undefined {
 }
 
 /** The constructs micromark entered, from the events the hub compiles anyway. */
-export function markdownConstructs(events: readonly Event[], input: string, alerts: boolean): Found[] {
+export function markdownConstructs(events: readonly Event[], input: string): Found[] {
   const found: Found[] = []
   let directive: Found | undefined
   for (const [kind, token] of events) {
@@ -68,9 +66,7 @@ export function markdownConstructs(events: readonly Event[], input: string, aler
     if (type === 'directiveContainerName') directive = nameDirective(directive, text())
     const mapped = MARKDOWN_NODES[type]
     if (mapped === undefined) continue
-    // A GFM alert is an admonition; a wrong guess only leaves both types unverified.
-    const node = alerts && type === 'blockQuote' && ALERT.test(text()) ? 'admonition' : mapped
-    found.push({ construct: type, node, start: token.start.offset, end: token.end.offset })
+    found.push({ construct: type, node: mapped, start: token.start.offset, end: token.end.offset })
     if (type === 'directiveContainer') directive = found.at(-1)
   }
   return found
