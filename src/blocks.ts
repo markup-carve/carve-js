@@ -56,6 +56,7 @@ const LEAF_SHAPES = FENCE_SHAPES | SHAPE_COMMENT_ONLY | SHAPE_HEADING | SHAPE_TH
 /** Writes the block events of `src` into `state`, with the line-start table. */
 export function scanBlocks(state: BlockState, src: string): void {
   state.src = src
+  state.divRunPos = -1
   state.eventLength = 0
   state.lineCount = 0
   state.contentEnd = 0
@@ -361,6 +362,17 @@ function shapesAt(state: BlockState): number {
   return code < ASCII ? FIRST_CHARACTER_SHAPES[code]! : 0
 }
 
+/** Keeps repeated probes of a colon line from walking its opener more than once. */
+function divLength(state: BlockState, end: number): number {
+  const pos = state.cursor.pos
+  if (state.divRunPos !== pos || state.divRunEnd !== end) {
+    state.divRunPos = pos
+    state.divRunEnd = end
+    state.divRunLength = divRunLength(state.src, pos, end)
+  }
+  return state.divRunLength
+}
+
 /** A line of an open opaque leaf that the leaf's container owns. */
 function opaqueLine(state: BlockState, lineStart: number, end: number, blank: boolean): void {
   const leaf = state.leaf
@@ -505,7 +517,10 @@ function interruptsLeaf(state: BlockState, matched: number, lineStart: number, e
   const pos = state.cursor.pos
   const shapes = shapesAt(state)
   // C2-B-014.
-  if ((shapes & FENCE_SHAPES) !== 0 && isFenceLine(src, pos, end)) return !isRefusedDivLine(state, matched, end)
+  if ((shapes & FENCE_SHAPES) !== 0 &&
+    (src.charCodeAt(pos) === COLON ? divLength(state, end) > 0 : isFenceLine(src, pos, end))) {
+    return !isRefusedDivLine(state, matched, end)
+  }
   // C2-B-200.
   if ((shapes & SHAPE_THEMATIC_BREAK) !== 0 && isThematicBreak(src, pos, end)) return true
   // C2-B-019.
@@ -524,7 +539,7 @@ function isRefusedDivLine(state: BlockState, matched: number, end: number): bool
   const src = state.src
   const pos = state.cursor.pos
   if (containers.depth <= MAX_DEPTH || src.charCodeAt(pos) !== COLON) return false
-  const length = divRunLength(src, pos, end)
+  const length = divLength(state, end)
   if (skipSpaces(src, pos + length, end) !== end) return true
   // The containers from `matched` on close first, as in `openBareRun`.
   for (let index = matched - 1; containers.kind[index] === DIV; index--) if (containers.column[index]! <= length) return false
@@ -1277,7 +1292,7 @@ function openBareRun(state: BlockState, end: number): boolean {
   const containers = state.containers
   const cursor = state.cursor
   const src = state.src
-  const length = divRunLength(src, cursor.pos, end)
+  const length = divLength(state, end)
   if (length === 0 || skipSpaces(src, cursor.pos + length, end) !== end) return false
   for (let index = containers.depth - 1; containers.kind[index] === DIV; index--) {
     if (containers.column[index]! > length) continue
@@ -1295,7 +1310,7 @@ function openBareRun(state: BlockState, end: number): boolean {
 function openDiv(state: BlockState, end: number): boolean {
   const src = state.src
   const pos = state.cursor.pos
-  const length = divRunLength(src, pos, end)
+  const length = divLength(state, end)
   const runEnd = pos + length
   if (length === 0 || skipSpaces(src, runEnd, end) === end) return false
   const sigil = divSigil(src, runEnd, end)

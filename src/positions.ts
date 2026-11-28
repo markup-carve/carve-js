@@ -11,6 +11,7 @@ const HIGH_SURROGATE = 0xd800
 const LOW_SURROGATE_END = 0xdfff
 const HIGH_SURROGATE_END = 0xdbff
 const LOW_SURROGATE = 0xdc00
+const ENCODER = new TextEncoder()
 
 /** Whether the code units at `at` and `at + 1` of `text` are the two halves of one character. */
 function isPairAt(text: string, at: number): boolean {
@@ -41,6 +42,7 @@ export function unitBytes(text: string, at: number): number {
 
 /** The number of UTF-8 bytes of `src` (C2-A-010). */
 export function utf8Length(src: string): number {
+  if (src.length >= 128) return ENCODER.encode(src).length
   let bytes = 0
   for (let at = 0; at < src.length; at++) bytes += unitBytes(src, at)
   return bytes
@@ -104,21 +106,36 @@ interface LineTable {
   ascii: boolean[]
 }
 
-function lineTable(src: string): LineTable {
-  const table: LineTable = { starts: [0], bytes: [0], ascii: [] }
+function lineMeasure(src: string, start: number, end: number): [number, boolean] {
+  if (end - start >= 128) {
+    const line = src.slice(start, end)
+    const ascii = !/[^\x00-\x7f]/.test(line)
+    return [ascii ? line.length : utf8Length(line), ascii]
+  }
   let bytes = 0
   let ascii = true
-  for (let at = 0; at < src.length; at++) {
+  for (let at = start; at < end; at++) {
     const code = src.charCodeAt(at)
     bytes += unitBytes(src, at)
     if (code >= ASCII_END) ascii = false
-    if (code !== LF) continue
-    table.ascii.push(ascii)
-    table.starts.push(at + 1)
-    table.bytes.push(bytes)
-    ascii = true
   }
-  table.ascii.push(ascii)
+  return [bytes, ascii]
+}
+
+function lineTable(src: string): LineTable {
+  const table: LineTable = { starts: [0], bytes: [0], ascii: [] }
+  let bytes = 0
+  for (let start = 0; start <= src.length;) {
+    const feed = src.indexOf('\n', start)
+    const end = feed < 0 ? src.length : feed + 1
+    const [lineBytes, ascii] = lineMeasure(src, start, end)
+    bytes += lineBytes
+    table.ascii.push(ascii)
+    if (feed < 0) break
+    table.starts.push(end)
+    table.bytes.push(bytes)
+    start = end
+  }
   return table
 }
 
