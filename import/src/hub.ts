@@ -82,7 +82,7 @@ interface Sink {
   raw: { format: string, value: string }[]
   /** Set when the caller asks for construct records; the routes then fill it. */
   constructs?: ReturnType<typeof markdownConstructs>
-  alertQuotes?: boolean[]
+  alertQuotes?: { topLevel: boolean, eligible: boolean }[]
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -234,18 +234,20 @@ function liftLooseTaskBoxes(nodes: Html.ChildNode[]): void {
 
 const ALERT_KINDS: Record<string, string> = { NOTE: 'note', TIP: 'tip', IMPORTANT: 'info', WARNING: 'warning', CAUTION: 'danger' }
 const ALERT = /^>[ \t]?\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\r?\n|\r|$)/u
-const ALERT_CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered', 'listItem', 'directiveContainer'])
+const ALERT_CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered', 'listItem', 'directiveContainer',
+  'gfmFootnoteDefinition'])
 
-function alertQuotes(events: readonly Event[], input: string): boolean[] {
-  const matches: boolean[] = []
+function alertQuotes(events: readonly Event[], input: string): { topLevel: boolean, eligible: boolean }[] {
+  const matches: { topLevel: boolean, eligible: boolean }[] = []
   let depth = 0
   for (const [kind, token] of events) {
     if (!ALERT_CONTAINERS.has(token.type)) continue
     if (kind === 'exit') { depth--; continue }
     if (token.type === 'blockQuote') {
       const source = input.slice(token.start.offset, token.end.offset)
-      matches.push(depth === 0 && ALERT.test(source) && source.split(/\r\n?|\n/u).slice(1)
-        .some(line => line.replace(/^[ \t]*>[ \t]?/u, '').trim() !== ''))
+      const topLevel = depth === 0
+      matches.push({ topLevel, eligible: topLevel && ALERT.test(source) && source.split(/\r\n?|\n/u).slice(1)
+        .some(line => line.replace(/^[ \t]*>[ \t]?/u, '').trim() !== '') })
     }
     depth++
   }
@@ -273,12 +275,11 @@ function githubAlerts(nodes: Html.ChildNode[], eligible: readonly boolean[]): bo
     const node = pending.pop()
     if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
     pending.push(...defaultTreeAdapter.getChildNodes(node).slice().reverse())
-    if (node.tagName !== 'blockquote') continue
+    if (node.tagName !== 'blockquote' || node.parentNode?.nodeName !== '#document-fragment') continue
     const index = converted.push(false) - 1
     if (eligible[index] !== true) continue
     const alert = alertOf(node)
     if (alert === undefined) continue
-    if (node.parentNode?.nodeName !== '#document-fragment') continue
     alert.lead.value = alert.lead.value.slice(alert.marker.length)
     if (alert.lead.value === '') alert.first.childNodes.shift()
     if (alert.first.childNodes.every(child => defaultTreeAdapter.isTextNode(child) && child.value.trim() === '')) {
@@ -581,10 +582,13 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     markTightLists(nodes)
     if (format !== 'gfm') return
     dropNoteLabelPointers(nodes)
-    const converted = githubAlerts(nodes, sink.alertQuotes ?? [])
+    const converted = githubAlerts(nodes, (sink.alertQuotes ?? []).filter(quote => quote.topLevel).map(quote => quote.eligible))
     let quote = 0
+    let topLevel = 0
     for (const entry of sink.constructs ?? []) {
-      if (entry.construct === 'blockQuote') entry.node = converted[quote++] === true ? 'admonition' : 'block_quote'
+      if (entry.construct !== 'blockQuote') continue
+      const info = sink.alertQuotes?.[quote++]
+      if (info?.topLevel) entry.node = converted[topLevel++] === true ? 'admonition' : 'block_quote'
     }
   },
     finish: children => {

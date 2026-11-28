@@ -87,6 +87,14 @@ describe('0.1 Markdown and Djot input carryover on the 0.2 import routes', () =>
     expect(nested.source).toContain('[!NOTE](/target)')
   })
 
+  it('matches a top-level alert after a quote in a footnote definition', () => {
+    const input = '[^a]:\n    > Plain\n\n> [!TIP]\n> Top\n\nref[^a]\n'
+    const result = importDocument(input, { from: 'gfm', constructs: true })
+    expect(result.document.children[0]?.type).toBe('admonition')
+    expect(result.constructs?.filter(entry => entry.construct === 'blockQuote').map(entry => [entry.node, entry.status]))
+      .toEqual([['block_quote', 'preserved'], ['admonition', 'preserved']])
+  })
+
   it('lifts only a GFM task box in a loose item', () => {
     const task = importDocument('1. a\n\n2. [x] done\n', { from: 'gfm' })
     const list = task.document.children[0]
