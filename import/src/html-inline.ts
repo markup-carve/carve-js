@@ -557,10 +557,12 @@ export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
   const tooltip = ref === undefined ? attr(node, 'title') : undefined
   // C2-M-050, C2-A-115: an empty alt is decorative, a missing one leaves the alt text unknown.
   const alt = attr(node, 'alt')
-  return withDestination({ type: 'image', ...(safe !== undefined ? { src: safe } : {}),
+  const image: Inline = { type: 'image', ...(safe !== undefined ? { src: safe } : {}),
     ...(alt === '' ? { decorative: true } : alt !== undefined ? { alt } : {}),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
-    ...(longDescription ? { longDescription } : {}), ...attrs(context, node, ['src', 'alt', 'title', 'longdesc']) })
+    ...(longDescription ? { longDescription } : {}), ...attrs(context, node, ['src', 'alt', 'title', 'longdesc']) }
+  // C2-M-050: an absent `src` keeps the image; only a denied one falls back to its alt text (C2-M-051).
+  return src === undefined ? [image] : withDestination(image)
 }
 
 function formatInline(node: Html.Element, children: Inline[], context: HtmlContext): Inline[] | undefined {
