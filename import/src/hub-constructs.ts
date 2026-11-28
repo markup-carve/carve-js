@@ -50,6 +50,16 @@ const NODE_ELEMENTS: Readonly<Record<string, readonly string[]>> = {
 }
 
 const ALERT = /^>[ \t]?\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\r?\n|\r|$)/u
+const ALERT_CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered', 'listItem', 'directiveContainer'])
+
+function hasAlertBody(source: string): boolean {
+  return ALERT.test(source) && source.split(/\r\n?|\n/u).slice(1)
+    .some(line => line.replace(/^[ \t]*>[ \t]?/u, '').trim() !== '')
+}
+
+function markdownNode(type: string, mapped: string, topLevel: boolean, alerts: boolean, source: string): string {
+  return alerts && type === 'blockQuote' && topLevel && hasAlertBody(source) ? 'admonition' : mapped
+}
 
 /** The hub writes a container directive of an admonition kind as an admonition, any other as a div. */
 function nameDirective(directive: Found | undefined, name: string): undefined {
@@ -61,15 +71,20 @@ function nameDirective(directive: Found | undefined, name: string): undefined {
 export function markdownConstructs(events: readonly Event[], input: string, alerts: boolean): Found[] {
   const found: Found[] = []
   let directive: Found | undefined
+  let containerDepth = 0
   for (const [kind, token] of events) {
-    if (kind !== 'enter') continue
     const type: string = token.type
+    if (kind === 'exit') {
+      if (ALERT_CONTAINERS.has(type)) containerDepth--
+      continue
+    }
+    const topLevel = containerDepth === 0
+    if (ALERT_CONTAINERS.has(type)) containerDepth++
     const text = (): string => input.slice(token.start.offset, token.end.offset)
     if (type === 'directiveContainerName') directive = nameDirective(directive, text())
     const mapped = MARKDOWN_NODES[type]
     if (mapped === undefined) continue
-    // A GFM alert is an admonition; a wrong guess only leaves both types unverified.
-    const node = alerts && type === 'blockQuote' && ALERT.test(text()) ? 'admonition' : mapped
+    const node = markdownNode(type, mapped, topLevel, alerts, text())
     found.push({ construct: type, node, start: token.start.offset, end: token.end.offset })
     if (type === 'directiveContainer') directive = found.at(-1)
   }

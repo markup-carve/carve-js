@@ -68,6 +68,12 @@ describe('0.1 Markdown and Djot input carryover on the 0.2 import routes', () =>
     expect(importDocument('<!--\n> [!NOTE]\n-->\n', { from: 'gfm' }).source).toContain('> [!NOTE]')
   })
 
+  it('records a bodyless quote and a later alert under their actual node types', () => {
+    const result = importDocument('> [!NOTE]\n\n> [!TIP]\n> Body\n', { from: 'gfm', constructs: true })
+    expect(result.constructs?.filter(entry => entry.construct === 'blockQuote').map(entry => [entry.node, entry.status]))
+      .toEqual([['block_quote', 'preserved'], ['admonition', 'preserved']])
+  })
+
   it('lifts only a GFM task box in a loose item', () => {
     const task = importDocument('1. a\n\n2. [x] done\n', { from: 'gfm' })
     const list = task.document.children[0]
