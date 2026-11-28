@@ -186,10 +186,12 @@ describe('the other changed clauses', () => {
     expect(render('::: x "T"\nbody\n:::', { profile: 'minimal' })).toBe('<p>T body</p>')
   })
 
-  it('C2-A-115: tooltip is the title of the link tail, and a resolved reference keeps none of its own', () => {
+  it('C2-A-115: tooltip is the title of the link tail, and a resolved reference takes its definition\'s', () => {
     const link = (src: string): unknown => (parse(src, { positions: false }).children[0] as { children: unknown[] }).children[0]
     expect(link('[x](/u "T")')).toMatchObject({ type: 'link', tooltip: 'T' })
-    expect(link('[x][a]\n\n[a]: /u "T"')).not.toHaveProperty('tooltip')
+    expect(link('[x][a]\n\n[a]: /u "T"')).toMatchObject({ type: 'link', href: '/u', tooltip: 'T' })
+    expect(link('[x][a]\n\n[a]: /u')).not.toHaveProperty('tooltip')
+    expect(link('[x][nope]')).not.toHaveProperty('tooltip')
     expect(render('[x][a]\n\n[a]: /u "T"')).toBe('<p><a href="/u" title="T">x</a></p>')
   })
 

@@ -152,7 +152,10 @@ describe('resolution results', () => {
     const use: LinkNode = { type: 'link', key: 'k', namespace: 'link', refForm: 'full', tooltip: 'X', children: [text('t')] }
     const definition = { type: 'link_reference_definition', key: 'k', namespace: 'link', href: '/u', tooltip: 'T' } as const
     resolve(documentOf(paragraph(use), definition), 'keep-case', null)
-    expect([use.href, use.tooltip]).toEqual(['/u', undefined])
+    expect([use.href, use.tooltip]).toEqual(['/u', 'T'])
+    const bare: LinkNode = { type: 'link', key: 'k', namespace: 'link', refForm: 'full', tooltip: 'X', children: [text('t')] }
+    resolve(documentOf(paragraph(bare), { type: 'link_reference_definition', key: 'k', namespace: 'link', href: '/u' }), 'keep-case', null)
+    expect([bare.href, bare.tooltip]).toEqual(['/u', undefined])
   })
 })
 

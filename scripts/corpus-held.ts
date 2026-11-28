@@ -3,7 +3,7 @@
 // scripts/holds.ts.
 import type { Holds } from './holds.ts'
 
-const TOOLTIP_6973 = 'markup-carve/carve#6973: a resolved reference copies tooltip from its definition'
+const TREES_6987 = 'markup-carve/carve#6987: the tree fixture gains the tooltip of a resolved reference; the next pin bump drops this'
 
 /**
  * The fields of the examples and clause cases that this engine does not pass yet: a stated result that departs from its own
@@ -11,7 +11,13 @@ const TOOLTIP_6973 = 'markup-carve/carve#6973: a resolved reference copies toolt
  * fixed, and every other field of the example is still checked.
  */
 export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
-  ['CC-102', { fields: ['children'], fix: TOOLTIP_6973 }],
+  ['syntax-blocks-276', { fields: ['tree'], fix: TREES_6987 }],
+  ['syntax-blocks-290', { fields: ['tree'], fix: TREES_6987 }],
+  ['syntax-blocks-296', { fields: ['tree'], fix: TREES_6987 }],
+  ['syntax-inline-67', { fields: ['tree'], fix: TREES_6987 }],
+  ['html-51', { fields: ['tree'], fix: TREES_6987 }],
+  ['writer-43', { fields: ['tree'], fix: TREES_6987 }],
+  ['writer-47', { fields: ['tree'], fix: TREES_6987 }],
 ])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
