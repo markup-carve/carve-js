@@ -8,7 +8,14 @@ import type { Holds } from './holds.ts'
  * clause, or a ruling of the pin not yet implemented here, each with its ticket. The field must keep failing until it is
  * fixed, and every other field of the example is still checked.
  */
-export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map()
+export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
+  ['CC-102', { fields: ['children'], fix: 'markup-carve/carve#6973: a resolved reference copies tooltip from its definition' }],
+  ['CC-2518', { fields: ['children', 'carve', 'diagnostics:image-src-unknown', 'diagnosticsComplete'], fix: 'markup-carve/carve#6975: an img with no src imports as an image with no src, image-src-unknown' }],
+  ['CC-2519', { fields: ['diagnostics:image-src-unknown'], fix: 'markup-carve/carve#6975: an img with no src imports as an image with no src, image-src-unknown' }],
+  ['CC-2520', { fields: ['children', 'carve', 'diagnostics:image-src-unknown', 'diagnosticsComplete'], fix: 'markup-carve/carve#6975: an img with no src imports as an image with no src, image-src-unknown' }],
+  ['CC-2521', { fields: ['stdout', 'stderrDiagnostics'], fix: 'markup-carve/carve#6975: an img with no src imports as an image with no src, image-src-unknown' }],
+  ['CC-2522', { fields: ['status', 'stdout', 'stderrCategory'], fix: 'markup-carve/carve#6975: an img with no src imports as an image with no src, image-src-unknown' }],
+])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
 export const REFUSED_AT: ReadonlyMap<string, string> = new Map([
