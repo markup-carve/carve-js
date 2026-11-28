@@ -113,19 +113,14 @@ describe('color swatch extension', () => {
     )
   })
 
-  it('invalid colors defer to the generic ext-color fallback', () => {
-    expect(carveToHtml(':color[nope!]', { extensions: [colorSwatch()] })).toBe(
-      '<p><span class="ext-color">nope!</span></p>',
-    )
-    expect(carveToHtml(':color[red;}x{}]', { extensions: [colorSwatch()] })).toBe(
-      '<p><span class="ext-color">red;}x{}</span></p>',
-    )
+  it('an invalid color is claimed and writes its fallback', () => {
+    expect(carveToHtml(':color[nope!]', { extensions: [colorSwatch()] })).toBe('<p>nope!</p>')
+    expect(carveToHtml(':color[red;}x{}]', { extensions: [colorSwatch()] })).toBe('<p>red;}x{}</p>')
+    expect(carveToHtml(':color[nope]{.k}', { extensions: [colorSwatch()] })).toBe('<p><span class="k">nope</span></p>')
   })
 
-  it('a bareword that is not a CSS named color defers to the fallback', () => {
-    expect(carveToHtml(':color[banana]', { extensions: [colorSwatch()] })).toBe(
-      '<p><span class="ext-color">banana</span></p>',
-    )
+  it('a bareword that is not a CSS named color writes the fallback', () => {
+    expect(carveToHtml(':color[banana]', { extensions: [colorSwatch()] })).toBe('<p>banana</p>')
   })
 
   it('matches a CSS named color case-insensitively', () => {
