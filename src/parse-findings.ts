@@ -54,11 +54,12 @@ function lineOf(src: string, pos: number): number {
   return line
 }
 
-/** The run of one character that opens the block at `start`. */
-function openerRun(src: string, start: number): string {
-  let p = start
-  while (p < src.length && src.charCodeAt(p) === src.charCodeAt(start)) p++
-  return src.slice(start, p)
+/** Some nested blocks have no recorded opener width, so read theirs from the source. */
+function openerRun(src: string, block: BlockNode): string {
+  if (block.aux > 0) return src.slice(block.start, block.start + block.aux)
+  let end = block.start
+  while (end < src.length && src.charCodeAt(end) === src.charCodeAt(block.start)) end++
+  return src.slice(block.start, end)
 }
 
 function containerMessage(width: number, word: string | null): string {
@@ -70,7 +71,7 @@ function containerMessage(width: number, word: string | null): string {
 function unclosedMessage(src: string, note: ParseNote): [string, string] {
   const block = note.block
   const toEnd = onlySpaces(src, block.end, src.length)
-  const run = openerRun(src, block.start)
+  const run = openerRun(src, block)
   if (block.kind === CODE) {
     const ending = toEnd ? 'it runs to the end of the document' : `it ends at the end of its container on line ${lineOf(src, block.end)}`
     const message = `The ${run} fence opened here has no closing fence; ${ending}. `
@@ -154,7 +155,7 @@ interface TitleParts {
 }
 
 function titleParts(src: string, note: ParseNote): TitleParts {
-  const run = openerRun(src, note.block.start)
+  const run = openerRun(src, note.block)
   const lineEnd = lineFeedAt(src, note.block.start)
   const runEnd = note.block.start + run.length
   const from = Math.max(note.from, runEnd)
@@ -226,7 +227,7 @@ function addTitleFinding(src: string, note: ParseNote, offsets: Uint32Array, fin
   const message = titleMessage(src, note)
   let start = note.from < 0 ? note.block.start : note.from
   const bareTab = note.block.kind === CODE && src[start] === '\t'
-    && start === note.block.start + openerRun(src, note.block.start).length
+    && start === note.block.start + openerRun(src, note.block).length
   if (!bareTab) while (start < src.length && (src[start] === ' ' || src[start] === '\t')) start++
   const feed = lineFeedAt(src, note.block.start)
   const end = feed < src.length && feed > note.block.start && src.charCodeAt(feed - 1) === CR ? feed - 1 : feed
@@ -237,8 +238,9 @@ function addTitleFinding(src: string, note: ParseNote, offsets: Uint32Array, fin
 /** Adds the findings of `notes`, in document order, to `findings`. */
 export function addParseFindings(src: string, notes: readonly ParseNote[], findings: Findings): void {
   if (notes.length === 0) return
-  const offsets = new Uint32Array(src.length + 1)
-  for (let at = 0; at < src.length; at++) offsets[at + 1] = offsets[at]! + unitBytes(src, at)
+  // An unclosed fence has no byte range; most such documents need no offset table at all.
+  const offsets = notes.some((note) => note.what !== UNCLOSED) ? new Uint32Array(src.length + 1) : null
+  if (offsets !== null) for (let at = 0; at < src.length; at++) offsets[at + 1] = offsets[at]! + unitBytes(src, at)
   // A block is noted once its children are built, so an inner block may come first.
   const ordered = [...notes].sort((a, b) => a.block.start - b.block.start)
   for (const note of ordered) {
@@ -248,13 +250,13 @@ export function addParseFindings(src: string, notes: readonly ParseNote[], findi
     } else if (note.what === ATTRIBUTE_FALLBACK) {
       const message = attributeMessage(src, note)
       const end = braceBlocksEnd(src, note.from, lineFeedAt(src, note.block.start))
-      const range = { startOffset: offsets[note.from]!, endOffset: offsets[end]! }
+      const range = { startOffset: offsets![note.from]!, endOffset: offsets![end]! }
       addFinding(findings, note.node, { code: 'fence-opener-fallback', severity: 'error', channel: 'parse', message, range })
     } else if (note.what === TITLE_SYNTAX) {
-      addTitleFinding(src, note, offsets, findings)
+      addTitleFinding(src, note, offsets!, findings)
     } else {
       const start = Math.max(0, note.from)
-      const range = { startOffset: offsets[start]!, endOffset: offsets[start + 1]! }
+      const range = { startOffset: offsets![start]!, endOffset: offsets![start + 1]! }
       addFinding(findings, note.node, { code: 'delimited-table-malformed', severity: 'error', channel: 'parse', message: MALFORMED,
         range })
     }

@@ -23,8 +23,21 @@ export function skipSpaces(src: string, pos: number, end: number): number {
 }
 
 /** Length of the run of `code` at `pos`. */
+const LONG_RUN_START = 32
+const LONG_RUNS = new Map<number, RegExp>()
+
 export function runLength(src: string, pos: number, end: number, code: number): number {
   let p = pos
+  while (p < end && p - pos < LONG_RUN_START && src.charCodeAt(p) === code) p++
+  if (p - pos === LONG_RUN_START && p < end && code >= 0 && code < 128 && src.charCodeAt(p) === code) {
+    let pattern = LONG_RUNS.get(code)
+    if (pattern === undefined) {
+      pattern = new RegExp(`\\x${code.toString(16).padStart(2, '0')}+`, 'y')
+      LONG_RUNS.set(code, pattern)
+    }
+    pattern.lastIndex = p
+    return Math.min(end, p + pattern.exec(src)![0].length) - pos
+  }
   while (p < end && src.charCodeAt(p) === code) p++
   return p - pos
 }
