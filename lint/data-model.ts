@@ -283,8 +283,7 @@ class LineRecord {
   /** The identities of the blocks of `ancestors`, item by item. */
   get ancestor_ids(): string[] { return (this.idsCache ??= this.path === '' ? [] : ancestorPaths(this.path)) }
   get open_colon(): ColonContainer[] { return (this.colonCache ??= openColon(this, this.context)) }
-  // carve#6974 computes it; until then every anonymous div a bare run opens is reported, as before the field.
-  get own_closer(): boolean { return false }
+  get own_closer(): boolean { return ownCloser(this.body_start, this.context) }
   get quote_marks(): number {
     let marks = 0
     let at = 0
@@ -1159,6 +1158,22 @@ function ownerBoundary(at: number, context: LintContext): string | undefined {
     if (from <= at && at < to && (found === undefined || path.length > found.length)) found = path
   }
   return found
+}
+
+const divsByOpener = new WeakMap<LintContext['layouts'], Map<number, ColonLayout>>()
+
+/** carve#6974: the anonymous div a bare run at `at` opens ends at a closer of its own, not at an enclosing one or its container's end. */
+function ownCloser(at: number, context: LintContext): boolean {
+  let divs = divsByOpener.get(context.layouts)
+  if (divs === undefined) {
+    divs = new Map()
+    for (const colon of colonLayoutsOf(context)) if (colon.type === 'div') divs.set(colon.from, colon)
+    divsByOpener.set(context.layouts, divs)
+  }
+  const colon = divs.get(at)
+  if (colon === undefined) return false
+  const raw = colon.layout.closerRaw
+  return raw !== undefined ? raw !== '' : earlierCloser(colon.path, colon.layout, colon.width, context)
 }
 
 /** carve#6194: a run is compared only with the colon containers of its own innermost owner (C2-B-109). */

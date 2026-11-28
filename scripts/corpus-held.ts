@@ -3,19 +3,15 @@
 // scripts/holds.ts.
 import type { Holds } from './holds.ts'
 
+const TOOLTIP_6973 = 'markup-carve/carve#6973: a resolved reference copies tooltip from its definition'
+
 /**
  * The fields of the examples and clause cases that this engine does not pass yet: a stated result that departs from its own
  * clause, or a ruling of the pin not yet implemented here, each with its ticket. The field must keep failing until it is
  * fixed, and every other field of the example is still checked.
  */
-const REFERENCE_TOOLTIP = 'carve#6973: a resolved reference carries the tooltip of its definition (C2-A-115)'
-const NESTED_DIV_CLOSER = 'carve#6974: colon-fence-length-mismatch skips a div that has its own closer (C2-B-125, C2-W-039)'
-
 export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
-  ['CC-102', { fields: ['children'], fix: REFERENCE_TOOLTIP }],
-  ['CC-2514', { fields: ['notReported:colon-fence-length-mismatch'], fix: NESTED_DIV_CLOSER }],
-  ['CC-2515', { fields: ['notReported:colon-fence-length-mismatch'], fix: NESTED_DIV_CLOSER }],
-  ['CC-2516', { fields: ['diagnosticsComplete'], fix: NESTED_DIV_CLOSER }],
+  ['CC-102', { fields: ['children'], fix: TOOLTIP_6973 }],
 ])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
