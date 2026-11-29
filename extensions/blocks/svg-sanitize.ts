@@ -350,7 +350,7 @@ function sanitizeAttrs(raw: string, opts: SanitizeSvgOptions, tag: string, isRoo
     if (isRoot && n === 'xmlns') continue
     if (hrefAnimation && value !== null && ANIMATION_VALUE_ATTRS.has(n) && !localRefs(value)) continue
     const written = sanitizeAttribute(name, n, value, opts, allowExternalHref)
-    if (name === 'xmlns' && written !== '' && value !== null) namespace = decodeEntities(value)
+    if (name === 'xmlns' && value !== null && !namespaceUnwritable(name, value)) namespace = decodeEntities(value)
     out += noteXlink(name, written, xlink)
   }
   return { text: out, namespace }

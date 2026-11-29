@@ -219,7 +219,7 @@ describe('sanitizeSvg — root guard + xmlns', () => {
   })
 
   it('removes foreign namespace children and their descendants (carve#6867)', () => {
-    const input = '<svg><g xmlns="urn:x"><rect/></g><g xmlns=""/><g xmlns="http://www.w3.org/2000/svg"/><g xmlns:xlink="urn:é"/></svg>'
+    const input = '<svg><g xmlns="urn:x"><rect/></g><g xmlns="javascript:x"><rect/></g><g xmlns=""/><g xmlns="http://www.w3.org/2000/svg"/><g xmlns:xlink="urn:é"/></svg>'
     expect(sanitizeSvg(input)).toEqual({
       svg: '<svg xmlns="http://www.w3.org/2000/svg"><g xmlns="http://www.w3.org/2000/svg"/><g xmlns:xlink="urn:é"/></svg>',
       ok: true,
