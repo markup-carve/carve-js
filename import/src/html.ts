@@ -525,7 +525,12 @@ function lineBlockFault(node: Html.Element): string | undefined {
 
 function divElement(node: Html.Element, context: HtmlContext): Block {
   const parts = titled(node, context)
-  const mapped = attrs(context, node, [], true)
+  const authored = attrs(context, node, [], true)
+  const classes = authored.attrs?.classes
+  const labelKey = classes?.[0] === 'tabs' ? 'tabsGroup' : classes?.[0] === 'code-group' ? 'codeGroup' : undefined
+  const generated = labelKey !== undefined && authored.attrs?.keyValues?.some(([key, value]) =>
+    key === 'aria-label' && value === context.labels[labelKey])
+  const mapped = generated ? withoutKeys(authored, ['aria-label']) : authored
   const kind = mapped.attrs?.classes?.[0]
   const head = { ...(parts.title ? { title: parts.title } : {}),
     ...(parts.groupLabel !== undefined ? { groupLabel: parts.groupLabel } : {}) }
