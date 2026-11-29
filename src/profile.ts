@@ -7,7 +7,7 @@ import {
   isBlockParent, isInlineParent, type ListItemNode, type Node, type NodeHandlers, type NodeOfType, type ParagraphNode, type TableCellNode,
   type TableNode, type TableRowNode, titleOf,
 } from './ast.ts'
-import { blockText as taskBlockText, plainText } from './ast-text.ts'
+import { blockText as taskBlockText, plainText, sourcePlainText } from './ast-text.ts'
 import { NODE_TABLE } from './ast-validate.ts'
 import { addFinding, type Findings } from './diagnostics.ts'
 import { passesPolicy } from './html-attributes.ts'
@@ -50,6 +50,11 @@ const UNWRITTEN = ['comment', 'frontmatter', ...DEFINITION_TYPES]
 const NO_TEXTS: ReadonlyMap<Node, string> = new Map()
 // The link text of each resolved cross-reference (C2-H-096), for the render that degrades.
 let xrefTexts = NO_TEXTS
+let smartTypography = true
+
+function profilePlainText(nodes: readonly Inline[]): string {
+  return smartTypography ? plainText(nodes) : sourcePlainText(nodes)
+}
 
 // C2-H-165: the nodes with no children whose degraded text, at both levels, is not their plain text by C2-H-143.
 const LEAF_TEXT: NodeHandlers<string> = {
@@ -69,7 +74,7 @@ function leafText<T extends keyof NodeOfType>(type: T, node: NodeOfType[T]): str
 function inlineText(node: Inline): string {
   const leaf = leafText(node.type, node)
   if (leaf !== undefined) return leaf
-  return isInlineParent(node) && node.type !== 'inline_footnote' ? inlinesText(viewOf(node)) : plainText([node])
+  return isInlineParent(node) && node.type !== 'inline_footnote' ? inlinesText(viewOf(node)) : profilePlainText([node])
 }
 
 /** C2-X-032, C2-H-165: a qualified inline extension degrades to the text of its fallback. */
@@ -78,15 +83,18 @@ function viewOf(node: Inline & { children: Inline[] }): readonly Inline[] {
 }
 
 /** The block-level text of `nodes`; `texts` gives the link texts of the cross-references where the caller has them. */
-export function inlinesText(nodes: readonly Inline[], texts?: ReadonlyMap<Node, string>): string {
+export function inlinesText(nodes: readonly Inline[], texts?: ReadonlyMap<Node, string>, typography?: boolean): string {
   const outer = xrefTexts
+  const outerTypography = smartTypography
   if (texts !== undefined) xrefTexts = texts
+  if (typography !== undefined) smartTypography = typography
   try {
     let out = ''
     for (const node of nodes) out += inlineText(node)
     return out
   } finally {
     xrefTexts = outer
+    smartTypography = outerTypography
   }
 }
 
@@ -222,7 +230,7 @@ function inlineForm(node: Inline): string {
     for (const child of viewOf(node)) out += inlineForm(child)
     return out
   }
-  return plainText([node])
+  return profilePlainText([node])
 }
 
 function degradedInline(node: Inline): Inline[] {
@@ -390,7 +398,7 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
  */
 export function applyProfile(
   document: DocumentNode, name: string, rule: ProfileRule, findings: Findings, texts: ReadonlyMap<Node, string>,
-  policy: Pick<Settings, 'allowed' | 'denied'>,
+  policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>,
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
   const collectTasks = (node: Node): void => {
@@ -402,11 +410,14 @@ export function applyProfile(
     name, rule, findings, declarations: document.extensions ?? [], undo: [], gone: new Set(), goneTargets: new Set(),
     writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy),
   }
+  const outerTypography = smartTypography
   xrefTexts = texts
+  smartTypography = policy.smartTypography
   try {
     filterNode(filter, document, 0)
   } finally {
     xrefTexts = NO_TEXTS
+    smartTypography = outerTypography
   }
   return {
     taskLabels,

@@ -158,7 +158,7 @@ export function startExport(target: ExportTarget, document: DocumentNode, option
 export function applyExportProfile(x: Exporter, options: ExportOptions | undefined): void {
   const profile = options?.profile
   if (profile === undefined || profile === 'full') return
-  const settings = readOptions({ profile, urlPolicy: options?.urlPolicy }, 'render')
+  const settings = readOptions({ profile, urlPolicy: options?.urlPolicy, smartTypography: options?.smartTypography }, 'render')
   const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.losses, x.resolution.xrefText, settings)
   x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
   x.restoreProfile = run.restore
@@ -231,7 +231,7 @@ export function commentDeniedLink(x: Exporter, node: LinkNode): boolean {
 
 /** The same degraded child text the HTML comment profile writes for a denied link. */
 export function commentLinkText(x: Exporter, node: LinkNode): string {
-  return inlinesText(node.children, x.resolution.xrefText)
+  return inlinesText(node.children, x.resolution.xrefText, x.smartTypography)
 }
 
 /** Whether a definition that stayed in the resolved tree may be written under this profile. */
