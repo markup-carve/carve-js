@@ -11777,25 +11777,11 @@
             ]
           },
           {
-            "any": [
+            "matches": [
               {
-                "gt": [
-                  {
-                    "f": "prev.quote_depth"
-                  },
-                  {
-                    "f": "quote_depth"
-                  }
-                ]
+                "f": "prev.text"
               },
-              {
-                "matches": [
-                  {
-                    "f": "prev.text"
-                  },
-                  "^\\s*>"
-                ]
-              }
+              "^\\s*>"
             ]
           }
         ]

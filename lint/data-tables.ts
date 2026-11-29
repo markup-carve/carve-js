@@ -1647,7 +1647,7 @@ function rule87(self: ModelBlock, path: string, context: LintContext): void {
 
 function rule88(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
-  if (!((hit(K191, K192, self.text) && mark(num(self.start))) && ((num(self.prev?.["quote_depth"]) > num(self.quote_depth)) || test(K193, self.prev?.["text"])))) return
+  if (!((hit(K191, K192, self.text) && mark(num(self.start))) && test(K193, self.prev?.["text"]))) return
   context.report("quote-fence-ends-the-quote-above", num(group("fence", 0)), num(group("fence", 1)), path, {  }, 0)
   return
 }

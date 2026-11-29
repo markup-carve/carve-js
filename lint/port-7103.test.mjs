@@ -13,4 +13,6 @@ it('reports a sibling quote fence after a marked quote in a list item (carve#710
     entry.code === 'quote-fence-ends-the-quote-above')).toHaveLength(1)
   expect(lint('- > a\n  > \n  ::: >\n  b\n  :::\n').filter((entry) =>
     entry.code === 'quote-fence-ends-the-quote-above')).toHaveLength(1)
+  expect(lint('- > a\n::: >\nb\n:::\n').filter((entry) =>
+    entry.code === 'quote-fence-ends-the-quote-above')).toHaveLength(0)
 })
