@@ -23,6 +23,8 @@ interface MarkdownState {
   inlineLevel: number
   /** The delimiter runs open around the inline being written. */
   open: string[]
+  /** An inline HTML mark separates the current run from its enclosing run. */
+  htmlBoundary: boolean
   /** Inside a table cell or a heading, which hold one line: a hard break is `<br>` and a soft break a space. */
   singleLine: number
 }
@@ -191,22 +193,20 @@ function element(m: MarkdownState, tag: string, node: Node & { children: Inline[
 
 /** An HTML mark separates its children's Markdown runs from enclosing runs. */
 function htmlMark(m: MarkdownState, tag: string, node: Node & { children: Inline[] }): string {
-  const open = m.open
-  // A single star can pair across inline HTML boundaries. Keep it active so
-  // deeper star marks also take HTML; a double-star boundary admits a single
-  // inner star run, as in **<em>*x*</em>**.
-  m.open = open.includes('*') ? ['*'] : []
+  const boundary = m.htmlBoundary
+  m.htmlBoundary = true
   try {
     return element(m, tag, node)
   } finally {
-    m.open = open
+    m.htmlBoundary = boundary
   }
 }
 
 /** Adjacent star runs can pair in a different order from the source marks. */
 function delimitedNode(m: MarkdownState, node: Node & { children: Inline[] }, delimiter: string, tag: string): string {
   const star = delimiter === '*' || delimiter === '**'
-  const clashes = m.open.includes(delimiter) || (star && m.open.some((run) => run === '*' || run === '**'))
+  const singleStar = delimiter === '*' && m.htmlBoundary && !m.open.includes('*')
+  const clashes = m.open.includes(delimiter) || (star && !singleStar && m.open.some((run) => run === '*' || run === '**'))
   if (hasAttributes(node.attrs) || clashes) return htmlMark(m, tag, node)
   m.open.push(delimiter)
   try {
@@ -837,7 +837,9 @@ function collectKeys(document: DocumentNode): { footnotes: Set<string>, referenc
 /** The Markdown of a resolved tree. */
 export function exportMarkdown(x: Exporter): string {
   const keys = collectKeys(x.document)
-  const m: MarkdownState = { x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], singleLine: 0, ...keys }
+  const m: MarkdownState = {
+    x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false, singleLine: 0, ...keys,
+  }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m, x.document)}`
   const body = trimEndLine(written.replace(/\n{3,}/gu, '\n\n').replace(/^\n+/u, ''))
   const head = frontmatter(x.document)
