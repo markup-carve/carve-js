@@ -78,6 +78,11 @@ function unreadChild(child: Html.Element, parent: Html.Element): boolean {
   return false
 }
 
+function readsOnlyInline(node: Html.Element): boolean {
+  if (['pre', 'code', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(node.tagName)) return true
+  return ['dt', 'summary', 'legend'].includes(node.tagName) && !isOrphan(node)
+}
+
 function importedTableCell(node: Html.Element, templateRoots: WeakSet<Html.ChildNode>): boolean {
   const table = tableOfCell(node)
   if (table === undefined) return false
@@ -89,8 +94,7 @@ function importedTableCell(node: Html.Element, templateRoots: WeakSet<Html.Child
     const kind = treatment(ancestor)
     const structural = ['td', 'th', 'tr', 'thead', 'tbody', 'tfoot'].includes(ancestor.tagName)
     if (kind === 'drop' || kind === 'raw' || isRawSpan(ancestor) || (isPhrasing(ancestor) && !structural) ||
-      ['pre', 'code', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dt', 'summary', 'legend']
-        .includes(ancestor.tagName)) return false
+      readsOnlyInline(ancestor)) return false
   }
   return true
 }

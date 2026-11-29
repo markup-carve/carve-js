@@ -58,6 +58,21 @@ describe('carve#7102 HTML table slot budget', () => {
     expect(result(input, 1006).document.children[0]?.type).toBe('figure_group')
   })
 
+  it.each(['summary', 'legend', 'dt'])('charges a table under orphan <%s>', name => {
+    const input = `<${name}><table><tr><td colspan="1000">x</td></tr></table></${name}>`
+    expect(() => result(input, 10)).toThrow(ImportLimitError)
+    expect(result(input, 1006).document.children[0]?.type).toBe('table')
+  })
+
+  it.each([
+    ['<details><summary>', '</summary></details>'],
+    ['<fieldset><legend>', '</legend></fieldset>'],
+    ['<dl><dt>', '</dt></dl>'],
+  ])('does not charge a table read inline under %s', (open, close) => {
+    const input = `${open}<table><tr><td colspan="1000">x</td></tr></table>${close}`
+    expect(result(input, 10).source).toBe(importDocument(input, { from: 'html' }).source)
+  })
+
   it.each([1000, 1001])('charges a real colspan %i as 1,000 slots', span => {
     const input = `<table><tr><td colspan="${span}">x</td></tr></table>`
     expect(() => result(input, 1003)).toThrow(ImportLimitError)
