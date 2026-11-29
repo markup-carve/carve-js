@@ -9,7 +9,7 @@ import { derivedTextBudget } from '../derived-text.ts'
 import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
 import { isUrlAllowed } from '../html-attributes.ts'
 import { CarveOptionError, checkType, readOptions, type Profile, type UrlPolicy } from '../options.ts'
-import { applyProfile, liveResolution } from '../profile.ts'
+import { admitsType, applyProfile, liveResolution } from '../profile.ts'
 import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
 import { resolve, type Resolution } from '../resolve.ts'
@@ -227,6 +227,11 @@ export function allowedDestination(x: Exporter, url: string, node: Node): string
 export function commentDeniedLink(x: Exporter, node: LinkNode): boolean {
   if (x.profile !== 'comment' || (node.key !== undefined && node.href === undefined)) return false
   return !isUrlAllowed(node.href ?? '', x.urlPolicy)
+}
+
+/** Whether a definition that stayed in the resolved tree may be written under this profile. */
+export function profileAdmitsBlock(x: Exporter, type: string): boolean {
+  return admitsType(PROFILES.get(x.profile)!, type, true)
 }
 
 export function rawDropped(x: Exporter, node: Node & { format: string }, block: boolean): void {

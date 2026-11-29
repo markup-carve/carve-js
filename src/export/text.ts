@@ -6,7 +6,8 @@ import {
 } from '../ast.ts'
 import {
   allowedDestination, commentDeniedLink, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink, isSkippedBreak,
-  isUnresolved, loss, nested, noteNumber, plainInlineText, rawDropped, referenceLabel, smartText, stripBidi, unexpandedInclude, xrefText,
+  isUnresolved, loss, nested, noteNumber, plainInlineText, profileAdmitsBlock, rawDropped, referenceLabel, smartText, stripBidi,
+  unexpandedInclude, xrefText,
 } from './common.ts'
 import { displayWidth, toSubscript, toSuperscript } from './terminal.ts'
 
@@ -199,11 +200,13 @@ const BLOCKS: NodeHandlers<string, TextState> = {
     return ''
   },
   abbreviation_def: (node, s) => {
+    if (!profileAdmitsBlock(s.x, node.type)) return ''
     // A definition whose expansion this run writes beside its occurrences loses its line.
     if (s.expandedBefore.has(pairKey(node.key, node.expansion))) return ''
     return `${style(s, `*[${clean(s, node.key)}]: ${clean(s, node.expansion)}`, DIM)}\n\n`
   },
   link_reference_definition: (node, s) => {
+    if (!profileAdmitsBlock(s.x, node.type)) return ''
     if (s.referenced.has(node.key)) return ''
     const href = allowedDestination(s.x, stripBidi(clean(s, node.href)), node)
     const title = node.tooltip === undefined ? '' : ` "${clean(s, node.tooltip)}"`

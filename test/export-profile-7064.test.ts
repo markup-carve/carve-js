@@ -58,4 +58,29 @@ describe('export profiles (carve#7064)', () => {
       expect(result.diagnostics.map((entry) => entry.code)).toContain('destination-denied')
     }
   })
+
+  it('does not write frontmatter excluded by a profile', () => {
+    const tree = parse('---\ntitle: Secret\n---\n\nHello\n')
+    const result = toMarkdown(tree, { profile: 'minimal' })
+    expect(result.output).toBe('Hello\n')
+    expect(result.diagnostics.map((entry) => entry.code)).toContain('profile-construct-degraded')
+  })
+
+  it('does not retain a note referenced only inside a text-only denied link', () => {
+    const source = '[bad [^n]](javascript:foo)\n\n[^n]: note\n'
+    const tree = parse(source)
+    expect(render(source, { profile: 'comment' })).not.toContain('note')
+    for (const write of [toMarkdown, toPlainText, toAnsi]) {
+      expect(write(tree, { profile: 'comment' }).output).not.toContain('note')
+    }
+  })
+
+  it('does not write excluded definitions kept for resolution', () => {
+    for (const source of ['[id]: https://example.com\n\nHello.\n', '*[A]: expansion\n\nHello.\n']) {
+      const tree = parse(source)
+      for (const write of [toMarkdown, toPlainText, toAnsi]) {
+        expect(write(tree, { profile: 'minimal' }).output).toBe('Hello.\n')
+      }
+    }
+  })
 })

@@ -10,8 +10,8 @@ import { slugify } from '../slug.ts'
 import { listTableAsTable } from './list-table.ts'
 import {
   allowedDestination, commentDeniedLink, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
-  isSkippedBreak, isUnresolved, loss, nested, noteNumber, plainInlineText, rawDropped, referenceLabel, smartText, stripBidi,
-  unexpandedInclude, xrefText,
+  isSkippedBreak, isUnresolved, loss, nested, noteNumber, plainInlineText, profileAdmitsBlock, rawDropped, referenceLabel,
+  smartText, stripBidi, unexpandedInclude, xrefText,
 } from './common.ts'
 
 interface MarkdownState {
@@ -536,8 +536,10 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
     loss(m.x, node, 'raw-html-escaped', 'Escaped raw HTML in Markdown')
     return `${escapeHtml(node.value)}\n\n`
   },
-  abbreviation_def: (node, _m) => `*[${escapeHtml(node.key)}]: ${escapeHtml(node.expansion)}\n\n`,
+  abbreviation_def: (node, m) => profileAdmitsBlock(m.x, node.type)
+    ? `*[${escapeHtml(node.key)}]: ${escapeHtml(node.expansion)}\n\n` : '',
   link_reference_definition: (node, m) => {
+    if (!profileAdmitsBlock(m.x, node.type)) return ''
     if (m.referenced.has(node.key)) return ''
     const allowed = allowedDestination(m.x, stripBidi(clean(node.href)), node)
     const href = allowed === '' ? '<>' : destinationText(allowed)
@@ -800,8 +802,9 @@ function footnoteSection(m: MarkdownState): string {
   return out
 }
 
-function frontmatter(document: DocumentNode): string {
-  const node = document.children.find((child) => child.type === 'frontmatter')
+function frontmatter(x: Exporter): string {
+  if (!profileAdmitsBlock(x, 'frontmatter')) return ''
+  const node = x.document.children.find((child) => child.type === 'frontmatter')
   if (node === undefined) return ''
   const value = node.value.endsWith('\n') ? node.value.slice(0, -1) : node.value
   return `---${node.format === 'yaml' ? '' : node.format}\n${value}\n---\n\n`
@@ -856,7 +859,7 @@ export function exportMarkdown(x: Exporter): string {
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
   const body = trimEndLine(written.replace(/\n{3,}/gu, '\n\n').replace(/^\n+/u, ''))
-  const head = frontmatter(x.document)
+  const head = frontmatter(x)
   if (body === '') return head === '' ? '' : `${head.trimEnd()}\n`
   return stripBidi(`${head}${body}\n`)
 }

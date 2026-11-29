@@ -323,7 +323,10 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
       for (const part of out) kept.push(part)
       changed = true
       continue
-    } else if (!filter.writesAsText(node)) {
+    } else if (filter.writesAsText(node)) {
+      // A text-only link writes no nested references, so they cannot keep notes live.
+      noteGone(filter, node)
+    } else {
       filterNode(filter, node, depth + containerLevel(node))
     }
     kept.push(node)
