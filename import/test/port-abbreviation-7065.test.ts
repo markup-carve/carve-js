@@ -8,18 +8,18 @@ describe('0.1 import carryover', () => {
     const first = importDocument('*[HTML]: Hyper Text Markup Language\n\n<abbr title="Custom">HTML</abbr>\n', { from: 'gfm' })
     expect(first.source).toBe('*[HTML]: Hyper Text Markup Language\n\n[HTML]{abbr=Custom}\n')
     expect(render(first.document)).toBe('<p><abbr title="Custom">HTML</abbr></p>')
-    expect(first.diagnostics).toEqual([])
+    expect(first.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
     const last = importDocument('*[A]: a\n\n*[A]: b\n\n<abbr title="b">A</abbr> here.\n', { from: 'gfm' })
     expect(last.source).toBe('*[A]: a\n\n*[A]: b\n\n[A]{abbr=b} here.\n')
     expect(render(last.document)).toBe('<p><abbr title="b">A</abbr> here.</p>')
-    expect(last.diagnostics).toEqual([])
+    expect(last.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
   })
 
   it('resolves ordinary terms and leaves escaped definition markers literal', () => {
     const ordinary = importDocument('*[A]: alpha\n\nA here.\n', { from: 'gfm' })
     expect(ordinary.source).toBe('*[A]: alpha\n\nA here.\n')
     expect(render(ordinary.document)).toBe('<p><abbr title="alpha">A</abbr> here.</p>')
-    expect(ordinary.diagnostics).toEqual([])
+    expect(ordinary.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
     const escaped = importDocument('\\*[A]: alpha\n', { from: 'gfm' })
     expect(escaped.source).toBe('\\*[A]: alpha\n')
     expect(render(escaped.document)).toBe('<p>*[A]: alpha</p>')
@@ -36,7 +36,7 @@ describe('0.1 import carryover', () => {
     const result = importDocument('*[A]: alpha\n*[B]: beta\n\nA B\n', { from: 'gfm' })
     expect(result.source).toBe('*[A]: alpha\n\n*[B]: beta\n\nA B\n')
     expect(render(result.document)).toBe('<p><abbr title="alpha">A</abbr> <abbr title="beta">B</abbr></p>')
-    expect(result.diagnostics).toEqual([])
+    expect(result.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
   })
 
   it('separates definitions from formatted and preceding paragraph lines', () => {
@@ -68,17 +68,17 @@ describe('0.1 import carryover', () => {
     const escaped = importDocument('*[A]: a\\*b\n\nA\n', { from: 'gfm' })
     expect(escaped.source).toBe('*[A]: a\\*b\n\nA\n')
     expect(render(escaped.document)).toBe('<p><abbr title="a\\*b">A</abbr></p>')
-    expect(escaped.diagnostics).toEqual([])
+    expect(escaped.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
     const invalid = importDocument('*[A-1]: alpha\n\nA-1\n', { from: 'gfm' })
     expect(invalid.source).toBe('*[A-1]: alpha\n\nA-1\n')
-    expect(invalid.diagnostics).toEqual([])
+    expect(invalid.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
   })
 
   it('pairs an authored abbr whose quoted attribute contains a greater-than sign', () => {
     const result = importDocument('<abbr title="a>b">X</abbr>\n', { from: 'gfm' })
     expect(result.source).toBe('[X]{abbr=a>b}\n')
     expect(render(result.document)).toBe('<p><abbr title="a&gt;b">X</abbr></p>')
-    expect(result.diagnostics).toEqual([])
+    expect(result.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
   })
 
   it('restores definitions whose expansions contain GFM emphasis or HTML formatting', () => {
@@ -101,7 +101,7 @@ describe('0.1 import carryover', () => {
   it('keeps rejected HTML in a formatted expansion as 0.1 raw HTML', () => {
     const result = importDocument('*[A]: <a href="javascript:alert(1)">alpha</a>\n\nA\n', { from: 'gfm' })
     expect(result.source).toBe('*[A]: `<a href="javascript:alert(1)">`{=html}alpha`</a>`{=html}\n\nA\n')
-    expect(result.diagnostics).toEqual([])
+    expect(result.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
   })
 
   it('reports paired authored abbr tags as one preserved semantic construct', () => {

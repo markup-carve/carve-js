@@ -1308,6 +1308,8 @@ function resolveImportedAbbreviations(result: ImportResult, sink: Sink): ImportR
     ...result.diagnostics.filter(entry => entry.code !== 'field-unspellable'),
     ...rewritten.diagnostics.filter(entry => entry.code === 'field-unspellable'),
   ] }
+}
+
 function hubSink(format: HubFormat, constructs: boolean): Sink {
   return { raw: [], ...(constructs ? { constructs: [] } : {}),
     ...(format === 'gfm' ? { assessments: [], paragraphParents: new Map() } : {}) }
