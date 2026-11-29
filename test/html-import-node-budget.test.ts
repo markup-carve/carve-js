@@ -37,6 +37,19 @@ describe('HTML import node budget', () => {
     expect(() => importCore(input, { from: 'html', maxNodes: 83 })).not.toThrow()
   })
 
+  it('charges every covered slot when a cell spans columns and rows', () => {
+    const input = '<table><tr><td rowspan="3" colspan="3">x</td></tr><tr></tr><tr></tr></table>'
+    expect(() => importCore(input, { from: 'html', maxNodes: 14 })).toThrow(ImportLimitError)
+    expect(() => importCore(input, { from: 'html', maxNodes: 15 })).not.toThrow()
+    expect(() => importCore(input, { from: 'html', maxNodes: 16 })).not.toThrow()
+  })
+
+  it('charges covered list-table items before materializing the list', () => {
+    const input = '<table><tr><td rowspan="3" colspan="3"><p>x</p><p>y</p></td></tr><tr></tr><tr></tr></table>'
+    expect(() => importCore(input, { from: 'html', listTable: true, maxNodes: 17 })).toThrow(ImportLimitError)
+    expect(() => importCore(input, { from: 'html', listTable: true, maxNodes: 18 })).not.toThrow()
+  })
+
   it.each([1000, 1001, 65537, 1_000_000_000])('clamps colspan %i to 1,000 without a diagnostic', (span) => {
     const result = importCore(html(span), { from: 'html' })
     const table = result.document.children[0] as TableNode
