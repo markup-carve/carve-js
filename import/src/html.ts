@@ -43,112 +43,34 @@ function htmlSpan(value: string | undefined, maximum: number): number | undefine
   return parsed !== undefined && parsed > 1 ? Math.min(parsed, maximum) : undefined
 }
 
-function parentElement(node: Html.Element): Html.Element | undefined {
-  const parent = node.parentNode
-  return parent !== null && parent !== undefined && defaultTreeAdapter.isElementNode(parent) ? parent : undefined
-}
-
-/** The tableGroups/rowsOf path that reads a cell as a table cell. */
-function tableOfCell(node: Html.Element): Html.Element | undefined {
-  if ((node.tagName !== 'td' && node.tagName !== 'th') || node.namespaceURI !== html.NS.HTML) return undefined
-  const row = parentElement(node)
-  if (row?.tagName !== 'tr' || row.namespaceURI !== html.NS.HTML) return undefined
-  const owner = parentElement(row)
-  const table = owner?.tagName === 'table' ? owner : owner !== undefined &&
-    ['thead', 'tbody', 'tfoot'].includes(owner.tagName) ? parentElement(owner) : undefined
-  return table?.tagName === 'table' && table.namespaceURI === html.NS.HTML ? table : undefined
-}
-
-/** An opaque or inline ancestor prevents the table reader from seeing this table. */
-function unreadFootnoteChild(child: Html.Element, parent: Html.Element): boolean {
-  if (parent.tagName === 'section' && isFootnoteSection(parent)) {
-    return child !== elements(parent).find(entry => entry.tagName === 'ol')
-  }
-  const section = parentElement(parent)
-  if (parent.tagName !== 'ol' || section?.tagName !== 'section' || !isFootnoteSection(section)) return false
-  const id = attr(child, 'id')
-  return child.tagName !== 'li' || !id || (footnoteKeyOf(id) === '' && !attr(child, 'data-carve-footnote-label'))
-}
-
-function unreadChild(child: Html.Element, parent: Html.Element): boolean {
-  if (unreadFootnoteChild(child, parent)) return true
-  if (['ul', 'ol', 'menu'].includes(parent.tagName)) return child.tagName !== 'li'
-  if (parent.tagName === 'dl') return !['dt', 'dd', 'div'].includes(child.tagName)
-  if (parent.tagName === 'div' && parentElement(parent)?.tagName === 'dl') return !['dt', 'dd'].includes(child.tagName)
-  return false
-}
-
-function readsOnlyInline(node: Html.Element): boolean {
-  if (node.tagName === 'div' && headingLevel(node) !== undefined) return true
-  if (['pre', 'code', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(node.tagName)) return true
-  return ['dt', 'summary', 'legend'].includes(node.tagName) && !isOrphan(node)
-}
-
-function directFigureGroupBlock(node: Html.Element): boolean {
-  if (node.tagName !== 'picture') return false
-  const parent = parentElement(node)
-  return parent?.tagName === 'figure' && classList(parent)[0] === 'carve-figure-group'
-}
-
-function importedTableCell(node: Html.Element, templateRoots: WeakSet<Html.ChildNode>): boolean {
-  const table = tableOfCell(node)
-  if (table === undefined) return false
-  if (templateRoots.has(table)) return false
-  for (let child = table, ancestor = parentElement(table); ancestor !== undefined;
-    child = ancestor, ancestor = parentElement(ancestor)) {
-    if (unreadChild(child, ancestor)) return false
-    if (templateRoots.has(ancestor)) return false
-    const kind = treatment(ancestor)
-    const structural = ['td', 'th', 'tr', 'thead', 'tbody', 'tfoot'].includes(ancestor.tagName)
-    if (kind === 'drop' || kind === 'raw' || isRawSpan(ancestor) ||
-      (isPhrasing(ancestor) && !structural && !directFigureGroupBlock(ancestor)) ||
-      readsOnlyInline(ancestor)) return false
-  }
-  return true
-}
-
-function extraCellCount(node: Html.Element, remainingRows: Map<Html.Element, number>,
-  templateRoots: WeakSet<Html.ChildNode>): number {
-  if (!importedTableCell(node, templateRoots)) return 0
+function extraCellCount(node: Html.Element, rows: number): number {
   const columns = htmlSpan(attr(node, 'colspan'), 1_000) ?? 1
-  const row = node.parentNode
-  const rows = row && 'tagName' in row ? (remainingRows.get(row as Html.Element) ?? 1) : 1
   const down = Math.min(htmlSpan(attr(node, 'rowspan'), 65_534) ?? 1, rows)
   return columns * down - 1
 }
 
-function indexRows(group: Html.Element, remainingRows: Map<Html.Element, number>): void {
-  if (group.tagName !== 'thead' && group.tagName !== 'tbody' && group.tagName !== 'tfoot') return
-  const rows = elements(group).filter(child => child.tagName === 'tr')
-  for (let index = 0; index < rows.length; index++) remainingRows.set(rows[index]!, rows.length - index)
-}
-
-function queueChildren(node: Html.Element, pending: Html.ChildNode[], templateRoots: WeakSet<Html.ChildNode>): void {
+function queueChildren(node: Html.Element, pending: Html.ChildNode[]): void {
   for (const child of content(node)) pending.push(child)
   if (node.tagName === 'template') {
-    for (const child of defaultTreeAdapter.getTemplateContent(node as Html.Template).childNodes) {
-      templateRoots.add(child)
-      pending.push(child)
-    }
+    for (const child of defaultTreeAdapter.getTemplateContent(node as Html.Template).childNodes) pending.push(child)
   }
 }
 
-/** Refuse a caller budget before a column span can expand into tree cells. */
-function preflightNodes(root: Html.Document | Html.DocumentFragment, maxNodes?: number): void {
-  if (maxNodes === undefined) return
+/** Refuse a caller's parsed-node budget before reading any table cells. */
+function preflightNodes(root: Html.Document | Html.DocumentFragment, maxNodes?: number): number | undefined {
+  if (maxNodes === undefined) return undefined
   const pending: Html.ChildNode[] = [...root.childNodes]
-  const remainingRows = new Map<Html.Element, number>()
-  const templateRoots = new WeakSet<Html.ChildNode>()
   let count = 0
   while (pending.length > 0) {
     const node = pending.pop()!
     if (++count > maxNodes) throw new ImportLimitError()
-    if (!isElement(node)) continue
-    indexRows(node, remainingRows)
-    count += extraCellCount(node, remainingRows, templateRoots)
-    if (count > maxNodes) throw new ImportLimitError()
-    queueChildren(node, pending, templateRoots)
+    if (isElement(node)) queueChildren(node, pending)
   }
+  return count
+}
+
+function setNodeBudget(context: HtmlContext, parsedNodes: number | undefined, maxNodes: number | undefined): void {
+  if (parsedNodes !== undefined && maxNodes !== undefined) context.nodeBudget = { count: parsedNodes, limit: maxNodes }
 }
 
 function htmlRowspan(node: Html.Element, context: HtmlContext): number | undefined {
@@ -953,7 +875,12 @@ function panel(node: Html.Element, context: HtmlContext): Block {
   return figure(node, context, classList(node)[0] === 'carve-figure-panel' ? ['carve-figure-panel'] : [])
 }
 
-function tableCell(node: Html.Element, context: HtmlContext, inHead: boolean): TableCellNode {
+function tableCell(node: Html.Element, context: HtmlContext, inHead: boolean, rowsLeft: number): TableCellNode {
+  const budget = context.nodeBudget
+  if (budget !== undefined) {
+    budget.count += extraCellCount(node, rowsLeft)
+    if (budget.count > budget.limit) throw new ImportLimitError()
+  }
   const hasBlocks = elements(node).some(child => isBlockElement(child) || treatment(child) === 'div')
   const result: TableCellNode = hasBlocks ? { type: 'table_cell', header: node.tagName === 'th',
     children: blockChildren(node, context) } : cell(cellInline(node, context), node.tagName === 'th')
@@ -1073,14 +1000,14 @@ function rows(node: Html.Element, context: HtmlContext, inHead: boolean): TableR
 }
 
 function rowsOf(groupRows: Html.Element[], context: HtmlContext, inHead: boolean): TableRowNode[] {
-  const result: TableRowNode[] = groupRows.map(child => {
+  const result: TableRowNode[] = groupRows.map((child, index) => {
     for (const entry of elements(child)) {
       if (entry.nodeName !== 'th' && entry.nodeName !== 'td') {
         report(context, entry, 'import-structure-repaired', 'Non-cell child in HTML row')
       }
     }
     return { ...row(elements(child).filter(entry => entry.nodeName === 'th' || entry.nodeName === 'td')
-      .map(entry => tableCell(entry, context, inHead))), ...attrs(context, child) }
+      .map(entry => tableCell(entry, context, inHead, groupRows.length - index))), ...attrs(context, child) }
   })
   clampRowspans(result, groupRows, context)
   return result
@@ -1351,12 +1278,14 @@ export function importHtml(
   const full = isFullDocument(input)
   const foreign = full ? parse(input, { sourceCodeLocationInfo: sourceLocations }) : parseFragment(input, sourceLocations)
   ensureForeignDepth(foreign, 'html')
-  preflightNodes(foreign, settings?.maxNodes)
+  const maxNodes = settings?.maxNodes
+  const parsedNodes = preflightNodes(foreign, maxNodes)
   hooks.prepare?.(foreign.childNodes)
   applyAdapter(foreign, adapter)
   const context: HtmlContext = { format: 'html', input, rawHtml, labels: { ...DEFAULT_LABELS, ...labels }, diagnostics: [], deferred: [],
     notes: new Map(), footnotes: [], abbreviations: new Map(), templates: new Map(), definitions: new Map(),
     anchorKeys: new Set() }
+  setNodeBudget(context, parsedNodes, maxNodes)
   if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true })
   if (!full) fragmentBody(input, context)
   collectNotes(foreign.childNodes, context)

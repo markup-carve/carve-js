@@ -75,9 +75,24 @@ describe('carve#7102 HTML table slot budget', () => {
     expect(result(input, 10).document.children[0]?.type).toBe('heading')
   })
 
+  it.each([
+    '<table><caption>one</caption><caption><table><tr><td colspan="1000">x</td></tr></table></caption><tr><td>z</td></tr></table>',
+    '<figure><figcaption>one</figcaption><figcaption><table><tr><td colspan="1000">x</td></tr></table></figcaption></figure>',
+    '<section role="doc-endnotes"><ol><li id="fn" data-carve-footnote-label="A  B"><table><tr><td colspan="1000">x</td></tr></table></li></ol></section>',
+  ])('does not charge a table the reader drops or reads inline: %s', input => {
+    const expected = importDocument(input, { from: 'html' })
+    expect(result(input, 20).source).toBe(expected.source)
+  })
+
   it('charges a table under a div whose heading level is not accepted', () => {
     const input = '<div role="heading" aria-level="5"><table><tr><td colspan="1000">x</td></tr></table></div>'
     expect(() => result(input, 10)).toThrow(ImportLimitError)
+  })
+
+  it('charges only the row slots left in the imported head group', () => {
+    const input = '<table><tr><th colspan="2" rowspan="2">x</th></tr><tr><td>y</td></tr></table>'
+    expect(() => result(input, 8)).toThrow(ImportLimitError)
+    expect(result(input, 9).document.children[0]?.type).toBe('table')
   })
 
   it.each([
