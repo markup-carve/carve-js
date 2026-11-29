@@ -802,12 +802,12 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const labels = format === 'gfm' && input.includes('\\|') ? gfmTableLabels(input) : undefined
   const source = labels?.input ?? input
   const compiled: Event[] = postprocess(parseMarkdown(options).document().write(preprocess()(source, undefined, true)))
-  const evidence = source !== input && (sink.constructs !== undefined || input.includes('>'))
+  const evidence = source !== input && (sink.constructs !== undefined || input.includes('>') || input.includes('*['))
     ? postprocess(parseMarkdown(options).document().write(preprocess()(input, undefined, true))) : compiled
   recordMarkdownEvidence(sink, format, evidence, input)
   if (labels !== undefined) sink.tableFootnotes = labels.footnotes
   const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(compiled),
-    ...(format === 'gfm' ? [tabbedTrailingBreaks(compiled)] : [])]
+    ...(format === 'gfm' && input.includes('\t  ') ? [tabbedTrailingBreaks(compiled)] : [])]
   return compile({ ...options, htmlExtensions })(compiled)
 }
 
@@ -965,6 +965,57 @@ export function djotHtml(input: string, sink: Sink): string {
   } })
 }
 
+/** Apply the optional GFM heading fragment fixup to the tree the HTML bridge produced. */
+function appendHeadingFragmentFixups(
+  format: HubFormat, enabled: boolean, input: string, children: DocumentNode['children'], fixups: ImportDiagnostic[],
+): void {
+  if (format === 'gfm' && enabled) {
+    fixups.push(...rewriteHeadingFragmentCase(documentOf({ format: 'html', input, diagnostics: [] }, children)))
+  }
+}
+
+function finishImportedChildren(
+  children: DocumentNode['children'], sink: Sink, lead: DocumentNode['children'], format: HubFormat,
+  fragmentCase: boolean, input: string, fixups: ImportDiagnostic[],
+): DocumentNode['children'] {
+  const restored = sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children
+  const mapped = sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) === true
+    ? restoreAbbreviationDefinitions(restored, sink.abbreviationParagraphs) : restored
+  commentEmptyItems(mapped)
+  const all = [...lead, ...mapped]
+  appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
+  return all
+}
+
+function prepareHubNodes(nodes: Html.ChildNode[], format: HubFormat, input: string, sink: Sink): void {
+  if (format === 'gfm') {
+    liftLooseTaskBoxes(nodes)
+    restoreGfmAbbrPairs(nodes, input, sink.constructs)
+  }
+  markTightLists(nodes)
+  if (format !== 'gfm') return
+  dropNoteLabelPointers(nodes)
+  const converted = githubAlerts(nodes, (sink.alertQuotes ?? []).filter(quote => quote.topLevel).map(quote => quote.eligible))
+  let quote = 0
+  let topLevel = 0
+  for (const entry of sink.constructs ?? []) {
+    if (entry.construct !== 'blockQuote') continue
+    const info = sink.alertQuotes?.[quote++]
+    if (info?.topLevel) entry.node = converted[topLevel++] === true ? 'admonition' : 'block_quote'
+  }
+}
+
+/** Reparse canonical source so definition terms resolve throughout the imported document. */
+function resolveImportedAbbreviations(result: ImportResult, sink: Sink): ImportResult {
+  if (sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) !== true) return result
+  const document = parseTree(result.source, { positions: false }).document
+  const rewritten = writeWithDiagnostics(document)
+  return { ...result, document, diagnostics: [
+    ...result.diagnostics.filter(entry => entry.code !== 'field-unspellable'),
+    ...rewritten.diagnostics.filter(entry => entry.code === 'field-unspellable'),
+  ] }
+}
+
 /** Imports through the hub: library HTML, then the 0.2 HTML importer with raw HTML kept, then the frontmatter. */
 export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
   fragmentCase = true): ImportResult {
@@ -979,44 +1030,9 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   const lead: DocumentNode['children'] = sink.format === undefined ? []
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
   const fixups: ImportDiagnostic[] = []
-  let result = importHtml(html, true, { prepare: nodes => {
-    if (format === 'gfm') {
-      liftLooseTaskBoxes(nodes)
-      restoreGfmAbbrPairs(nodes, input, sink.constructs)
-    }
-    markTightLists(nodes)
-    if (format !== 'gfm') return
-    dropNoteLabelPointers(nodes)
-    const converted = githubAlerts(nodes, (sink.alertQuotes ?? []).filter(quote => quote.topLevel).map(quote => quote.eligible))
-    let quote = 0
-    let topLevel = 0
-    for (const entry of sink.constructs ?? []) {
-      if (entry.construct !== 'blockQuote') continue
-      const info = sink.alertQuotes?.[quote++]
-      if (info?.topLevel) entry.node = converted[topLevel++] === true ? 'admonition' : 'block_quote'
-    }
-  },
-    finish: children => {
-      const restored = sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children
-      const mapped = sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) === true
-        ? restoreAbbreviationDefinitions(restored, sink.abbreviationParagraphs) : restored
-      commentEmptyItems(mapped)
-      const all = [...lead, ...mapped]
-      if (format === 'gfm' && fragmentCase) {
-        fixups.push(...rewriteHeadingFragmentCase(documentOf({ format: 'html', input, diagnostics: [] }, all)))
-      }
-      return all
-    } })
-  // A definition resolves ordinary term text as well as authored abbr tags. Read the canonical source so both routes
-  // return the same tree, including references the HTML bridge could not resolve before it saw the definitions.
-  if (sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) === true) {
-    const document = parseTree(result.source, { positions: false }).document
-    const rewritten = writeWithDiagnostics(document)
-    result = { ...result, document, diagnostics: [
-      ...result.diagnostics.filter(entry => entry.code !== 'field-unspellable'),
-      ...rewritten.diagnostics.filter(entry => entry.code === 'field-unspellable'),
-    ] }
-  }
+  let result = importHtml(html, true, { prepare: nodes => prepareHubNodes(nodes, format, input, sink),
+    finish: children => finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups) })
+  result = resolveImportedAbbreviations(result, sink)
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
   // The libraries' own line breaks around tags are no whitespace of the input.
   const diagnostics = [...withoutHtmlRanges(result.diagnostics), ...fixups]
