@@ -33,11 +33,16 @@ describe('carve#7102 HTML table slot budget', () => {
   it.each([
     '<ul><div><table><tr><td colspan="1000">x</td></tr></table></div></ul>',
     '<dl><div><table><tr><td colspan="1000">x</td></tr></table></div></dl>',
-    '<section role="doc-endnotes"><table><tr><td colspan="1000">x</td></tr></table></section>',
     '<section role="doc-endnotes"><ol><li><table><tr><td colspan="1000">x</td></tr></table></li></ol></section>',
   ])('does not charge a table inside discarded content: %s', input => {
     const expected = importDocument(input, { from: 'html' })
     expect(result(input, 10).source).toBe(expected.source)
+  })
+
+  it('charges a table in an endnotes section without a list, which #7060 imports as ordinary content', () => {
+    const input = '<section role="doc-endnotes"><table><tr><td colspan="1000">x</td></tr></table></section>'
+    expect(() => result(input, 10)).toThrow(ImportLimitError)
+    expect(importDocument(input, { from: 'html' }).document.children[0]?.type).toBe('table')
   })
 
   it('charges a table inside a footnote item the importer reads', () => {
