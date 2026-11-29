@@ -294,7 +294,7 @@ function recordAbbreviationStrikeTag(
     if (prior?.name !== name) return
     open.pop()
     spans.push([prior.start, prior.end], [start, end])
-  } else if (!tag[0].endsWith('/>')) open.push({ name, start, end })
+  } else if (tag[0].toLowerCase() === `<${name}>`) open.push({ name, start, end })
 }
 
 /** The source ranges of paired strike tags; tags inside code and quoted attributes do not count. */
@@ -332,7 +332,8 @@ function abbreviationStrikeHtml(html: string, marker: string): string {
 
 /** An authored HTML break remains raw inline syntax inside a one-line definition. */
 function abbreviationInlineBreaks(source: string, html: string): string | undefined {
-  const tags = [...html.matchAll(/<br\b(?:[^<>"']|"[^"]*"|'[^']*')*>/giu)].map(match => match[0])
+  const tags = [...html.matchAll(/<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)]
+    .filter(match => match[1]?.toLowerCase() === 'br' && !match[0].startsWith('</')).map(match => match[0])
   const breaks = source.match(/\\\n/gu)?.length ?? 0
   if (tags.length !== breaks) return source.includes('\n') ? undefined : source
   for (const tag of tags) source = source.replace('\\\n', `\`${tag}\`{=html}`)
