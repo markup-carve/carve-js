@@ -227,19 +227,21 @@ function restoredParagraph(
   node: object, lines: readonly AbbreviationLine[], evidence: AbbreviationParagraph, state: AbbreviationState, root: boolean,
 ): unknown[] | undefined {
   const result: unknown[] = []
-  let pending: AbbreviationLine[] = []
+  const pending: AbbreviationLine[] = []
+  const delayed: DocumentNode['children'] = []
   let restored = false
   for (let i = 0; i < lines.length; i++) {
     const candidate = evidence.lines[i]
     const definitions = candidate?.authored === true ? parsedAbbreviationDefinitions(candidate.value) : undefined
     if (definitions === undefined) { pending.push(lines[i]!); continue }
     restored = true
-    appendParagraphRun(result, node, pending)
-    pending = []
-    if (root) result.push(...definitions)
+    if (pending.length > 0) delayed.push(...definitions)
+    else if (root) result.push(...definitions)
     else state.deferred.push(...definitions)
   }
   appendParagraphRun(result, node, pending)
+  if (root) result.push(...delayed)
+  else state.deferred.push(...delayed)
   return restored ? result : undefined
 }
 

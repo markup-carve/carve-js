@@ -44,6 +44,9 @@ describe('0.1 import carryover', () => {
       .toBe('*[A]: alpha\n\n*bold*\n')
     expect(importDocument('hello\n*[A]: alpha\n', { from: 'gfm' }).source)
       .toBe('hello\n\n*[A]: alpha\n')
+    const mixed = importDocument('hello\n*[A]: alpha\nA here.\n', { from: 'gfm' })
+    expect(mixed.source).toBe('hello\nA here.\n\n*[A]: alpha\n')
+    expect(render(mixed.document)).toBe('<p>hello\n<abbr title="alpha">A</abbr> here.</p>')
   })
 
   it('keeps nested and root definitions in source order', () => {
