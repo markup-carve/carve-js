@@ -123,6 +123,10 @@ function decodedDestination(source: string): string {
   return htmlLabelText(parseFragment(`<span>${escaped}</span>`).childNodes)
 }
 
+function spellableKey(key: string): string {
+  return key.replace(/[\\[\]]/gu, '\\$&')
+}
+
 function mediaKey(kind: MediaKind, href: string, label: string, noteKey = ''): string {
   return `${noteKey}\0${kind === 'autolink' ? 'link' : kind}\0${normalizedUrl(href)}\0${label}`
 }
@@ -155,7 +159,8 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
     const key = foldLabel(decodedDestination(definition.key))
     const id = key.toLowerCase()
     if (id !== '' && !scan.definitions.has(id)) {
-      scan.definitions.set(id, { type: 'link_reference_definition', namespace: 'link', key, href: definition.href,
+      scan.definitions.set(id, { type: 'link_reference_definition', namespace: 'link', key: spellableKey(key),
+        href: definition.href,
         ...(definition.tooltip !== undefined ? { tooltip: definition.tooltip } : {}) })
       scan.definitionSources.push(definition.source)
     }

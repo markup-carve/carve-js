@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../src/index.ts'
+import { render } from '../../src/api.ts'
 
 const fromGfm = (input: string): string => importDocument(input, { from: 'gfm' }).source
 
@@ -90,6 +91,15 @@ describe('carve#7070: authored GFM references', () => {
   it('keeps references outside an escaped-pipe table on the 0.1 route', () => {
     const input = '| [t][a\\|b] |\n|---|\n\noutside[a][a|b]\n\n[a|b]: /u\n'
     expect(fromGfm(input)).toBe('|= [t](/u) |\n\noutside[a][a|b]\n\n[a|b]: /u\n')
+  })
+
+  it('keeps escaped and entity brackets in reference keys spellable', () => {
+    for (const input of ['[x][a\\]b]\n\n[a\\]b]: /u\n', '[x][a&#93;b]\n\n[a&#93;b]: /u\n',
+      '[x][a\\[b]\n\n[a\\[b]: /u\n', '[x][a\\\\b]\n\n[a\\\\b]: /u\n']) {
+      const result = importDocument(input, { from: 'gfm' })
+      expect(render(result.source), input).toBe('<p><a href="/u">x</a></p>')
+      expect(result.source, input).toContain('[x][a\\')
+    }
   })
 
   it('preserves 500 formatted and nested-image reference variants', () => {
