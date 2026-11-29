@@ -8,7 +8,9 @@ import { validateTree } from '../ast-validate.ts'
 import { derivedTextBudget } from '../derived-text.ts'
 import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
 import { isUrlAllowed } from '../html-attributes.ts'
-import { CarveOptionError, checkType, type UrlPolicy } from '../options.ts'
+import { CarveOptionError, checkType, readOptions, type Profile, type UrlPolicy } from '../options.ts'
+import { applyProfile, liveResolution } from '../profile.ts'
+import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
 import { resolve, type Resolution } from '../resolve.ts'
 import { smartGlyph } from '../ast-text.ts'
@@ -24,6 +26,8 @@ export interface ExportOptions {
   strictLosses?: boolean
   /** The schemes a link or an image may use; a denied destination is written empty and reported. */
   urlPolicy?: UrlPolicy
+  /** Degrades constructs outside this render profile before export. */
+  profile?: Profile
 }
 
 /** What an export returns: its text and the losses of the run. */
@@ -69,6 +73,7 @@ export interface Exporter {
   derivedReported: boolean
   depth: number
   linkDepth: number
+  restoreProfile: (() => void) | undefined
 }
 
 function checkPolicy(value: unknown): void {
@@ -111,12 +116,22 @@ export function checkExportOptions(options: unknown, own: readonly string[] = []
   if (typeof options !== 'object' || options === null || Array.isArray(options)) throw new CarveOptionError('options', 'not an object')
   for (const [name, value] of Object.entries(options)) {
     if (value === undefined) continue
-    if (name === 'smartTypography' || name === 'strictLosses' || own.includes(name)) {
-      if (typeof value !== 'boolean') throw new CarveOptionError(name, 'not a boolean')
-    } else if (name === 'urlPolicy') checkPolicy(value)
-    else if (name === 'headingShift' && target === 'markdown') checkType(name, value)
-    else throw new CarveOptionError(name, 'unknown option')
+    checkExportOption(name, value, own, target)
   }
+}
+
+function checkExportOption(name: string, value: unknown, own: readonly string[], target: ExportTarget | undefined): void {
+  if (name === 'smartTypography' || name === 'strictLosses' || own.includes(name)) {
+    if (typeof value !== 'boolean') throw new CarveOptionError(name, 'not a boolean')
+    return
+  }
+  if (name === 'urlPolicy') return checkPolicy(value)
+  if (name === 'profile') {
+    if (typeof value !== 'string' || !PROFILES.has(value)) throw new CarveOptionError(name, 'unknown profile')
+    return
+  }
+  if (name === 'headingShift' && target === 'markdown') return checkType(name, value)
+  throw new CarveOptionError(name, 'unknown option')
 }
 
 /** Validates `document`, then expands and resolves a copy, so the caller's tree is not changed. */
@@ -127,17 +142,27 @@ export function startExport(target: ExportTarget, document: DocumentNode, option
   const losses: Findings = { entries: [], nodes: [] }
   if (summary.snippetUses) expandSnippets(copy, losses, { roundtrip: false, source: undefined }, document)
   const snippetBudget = SNIPPET_BUDGETS.get(copy)
-  const resolution = resolve(copy, 'keep-case', null)
+  let resolution = resolve(copy, 'keep-case', null)
+  let restoreProfile: (() => void) | undefined
+  if (options?.profile !== undefined && options.profile !== 'full') {
+    const settings = readOptions({ profile: options.profile, urlPolicy: options.urlPolicy }, 'render')
+    const rule = PROFILES.get(options.profile)!
+    const run = applyProfile(copy, options.profile, rule, losses, resolution.xrefText, settings)
+    resolution = liveResolution(resolution, run.gone, run.goneTargets)
+    restoreProfile = run.restore
+  }
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
     target, document: copy, resolution, smartTypography: options?.smartTypography !== false, urlPolicy: options?.urlPolicy ?? {},
     losses, derivedBudget, derivedLeft: snippetBudget?.left ?? derivedBudget,
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
+    restoreProfile,
   }
 }
 
 /** The result of a run: the losses take their positions from the copy, which keeps the positions of the input. */
 export function finishExport(x: Exporter, output: string, strict: boolean | undefined): ExportResult {
+  x.restoreProfile?.()
   const diagnostics = locateFindings(x.document, x.losses)
   if (strict === true && diagnostics.length > 0) throw new CarveExportError(diagnostics)
   return { output, diagnostics }

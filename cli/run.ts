@@ -23,7 +23,7 @@ import { flatten } from '../src/flatten.ts'
 import { migrateCaseOnlyReferences } from '../build/engine-0.1/index.js'
 import includeTable from '../data/includes.json' with { type: 'json' }
 import {
-  EXPORT_LOSS_CODES, exportTo, type ExportOptions, type ExportTarget, type MarkdownExportOptions,
+  EXPORT_LOSS_CODES, exportTo, type AnsiExportOptions, type ExportOptions, type ExportTarget, type MarkdownExportOptions,
 } from '../src/export/index.ts'
 import { diffTree, type PatchOperation } from '../src/tree-patch.ts'
 import { type IncludeAnswer, type IncludeConfig, type IncludeRequest } from '../src/include-settings.ts'
@@ -371,16 +371,23 @@ function includeEntry(display: string, document: DocumentNode): object {
 }
 
 /** `render --to markdown|plain|ansi`: the export of the file, with the loss gate of `render`. */
+function exportSettings(args: ParsedArgs, target: ExportTarget): MarkdownExportOptions & AnsiExportOptions {
+  const settings: MarkdownExportOptions & AnsiExportOptions = {}
+  if (args.values['smart-typography'] !== undefined) settings.smartTypography = args.values['smart-typography'] as boolean
+  // C2-H-209: the Markdown export reads it, and the plain-text and ANSI exports refuse it with the category usage.
+  if (args.values['heading-shift'] !== undefined) settings.headingShift = args.values['heading-shift'] as number
+  if (args.values['url-policy'] !== undefined) settings.urlPolicy = args.values['url-policy'] as NonNullable<ExportOptions['urlPolicy']>
+  if (args.values['profile'] !== undefined) settings.profile = args.values['profile'] as NonNullable<ExportOptions['profile']>
+  if (target === 'ansi' && args.values['color'] !== undefined) settings.useColors = args.values['color'] as boolean
+  return settings
+}
+
 function exportFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs, target: ExportTarget): FileResult {
   const fromAst = args.values['from-ast'] === true
   const parsed = fromAst ? null : parseWithDiagnostics(bytes, { ...includesOf(path, args), ...registered() })
   const document = parsed === null ? tree(strictText(path, bytes)) : parsed.document
   const source = fromAst ? '' : lenientText(bytes)
-  const settings: MarkdownExportOptions = {}
-  if (args.values['smart-typography'] !== undefined) settings.smartTypography = args.values['smart-typography'] as boolean
-  // C2-H-209: the Markdown export reads it, and the plain-text and ANSI exports refuse it with the category usage.
-  if (args.values['heading-shift'] !== undefined) settings.headingShift = args.values['heading-shift'] as number
-  if (args.values['url-policy'] !== undefined) settings.urlPolicy = args.values['url-policy'] as NonNullable<ExportOptions['urlPolicy']>
+  const settings = exportSettings(args, target)
   const result = exportTo(target, document, settings)
   const entries = [...(parsed?.diagnostics ?? []), ...result.diagnostics]
   const { losses, retained, suppressed } = lossesOf(args, entries)

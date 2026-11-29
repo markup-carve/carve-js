@@ -1,0 +1,35 @@
+// Ports carve-rs 0.1.14 tests/profiles.rs::applies_to_non_html_renderers_too.
+import { describe, expect, it } from 'vitest'
+import { parse, render } from '../src/api.ts'
+import { toAnsi, toMarkdown, toPlainText } from '../src/export/index.ts'
+
+describe('export profiles (carve#7064)', () => {
+  it('degrades an image in the export view and reports its original path', () => {
+    const tree = parse('![a](x.png)\n')
+    const before = JSON.stringify(tree)
+    const plain = toPlainText(tree, { profile: 'minimal' })
+    expect(plain.output).toBe('[img: a]\n')
+    expect(plain.diagnostics).toMatchObject([{ code: 'profile-construct-degraded', path: '/children/0/children/0' }])
+    expect(toPlainText(tree, { profile: 'full' }).output).toBe('a\n')
+    expect(toAnsi(tree, { profile: 'minimal' }).output).toBe('[img: a]\n')
+    expect(toMarkdown(tree, { profile: 'minimal' }).output).toContain('img: a')
+    expect(JSON.stringify(tree)).toBe(before)
+  })
+
+  it('applies the same profile rule around 500 image contexts', () => {
+    let cases = 0
+    for (let prefix = 0; prefix < 10; prefix++) {
+      for (let alt = 0; alt < 10; alt++) {
+        for (let suffix = 0; suffix < 5; suffix++) {
+          const source = `p${prefix} ![a${alt}](x.png) s${suffix}\n`
+          const tree = parse(source)
+          const expected = `p${prefix} [img: a${alt}] s${suffix}\n`
+          expect(toPlainText(tree, { profile: 'minimal' }).output).toBe(expected)
+          expect(render(source, { profile: 'minimal' })).toBe(`<p>${expected.trimEnd()}</p>`)
+          cases++
+        }
+      }
+    }
+    expect(cases).toBe(500)
+  })
+})

@@ -23,6 +23,7 @@ const ENGINE_COMMANDS: readonly Command[] = ['diff']
 const EXTRA_FROM = ['markdown', 'gfm', 'djot', 'bbcode']
 // The engine's export targets of `render` (`@markup-carve/carve/export`).
 const RENDER_FLAGS: readonly Flag[] = [{ name: 'to', commands: ['render'], kind: 'enum', values: ['html', 'markdown', 'plain', 'ansi'] }]
+const ANSI_FLAGS: readonly Flag[] = [{ name: 'color', commands: ['render'], kind: 'switch' }]
 const UPGRADE_FLAGS: readonly Flag[] = [
   { name: 'check', commands: ['upgrade'], kind: 'switch' },
   { name: 'write', commands: ['upgrade'], kind: 'switch' },
@@ -56,6 +57,7 @@ function specified(row: (typeof cli.flags)[number]): Flag {
 export const FLAGS: readonly Flag[] = [
   ...cli.flags.filter((row) => row.name !== 'help' && row.name !== 'version').map(specified),
   ...RENDER_FLAGS,
+  ...ANSI_FLAGS,
   ...UPGRADE_FLAGS,
   ...ENGINE_FLAGS,
 ]
@@ -193,6 +195,7 @@ function checkCombinations(parsed: ParsedArgs, files: readonly string[]): void {
   checkEngineCombinations(parsed)
   checkDirectoryCombinations(parsed)
   const values = parsed.values
+  if (values['color'] !== undefined && values['to'] !== 'ansi') throw new UsageError('--color needs --to ansi')
   if (values['from-ast'] === true && values['normalize'] === true) throw new UsageError('--normalize needs source input')
   const losses = values['report-losses']
   const includes = values['report-includes']
