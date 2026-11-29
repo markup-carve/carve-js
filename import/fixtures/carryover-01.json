@@ -835,24 +835,24 @@
     "id": "fidelity/markdown-image-alone-in-its-paragraph",
     "from": "gfm",
     "input": "![x](/ü.png)\n",
-    "expectedSource": "![x](/%C3%BC.png)\n",
-    "expectedHtml": "<img src=\"/%C3%BC.png\" alt=\"x\">",
+    "expectedSource": "![x](/ü.png)\n",
+    "expectedHtml": "<img src=\"/ü.png\" alt=\"x\">",
     "expectedDiagnostics": []
   },
   {
     "id": "fidelity/markdown-link-destination-keeps-its-brackets",
     "from": "gfm",
     "input": "[a](/x[y]) and ![b](/p[q].png)\n",
-    "expectedSource": "[a](/x%5By%5D) and ![b](/p%5Bq%5D.png)\n",
-    "expectedHtml": "<p><a href=\"/x%5By%5D\">a</a> and <img src=\"/p%5Bq%5D.png\" alt=\"b\"></p>",
+    "expectedSource": "[a](/x[y]) and ![b](/p[q].png)\n",
+    "expectedHtml": "<p><a href=\"/x[y]\">a</a> and <img src=\"/p[q].png\" alt=\"b\"></p>",
     "expectedDiagnostics": []
   },
   {
     "id": "fidelity/markdown-destination-keeps-non-ascii",
     "from": "gfm",
     "input": "[a](/ü.png) and ![b](/ü.png) and [c](/%C3%BC)\n",
-    "expectedSource": "[a](/%C3%BC.png) and ![b](/%C3%BC.png) and [c](/%C3%BC)\n",
-    "expectedHtml": "<p><a href=\"/%C3%BC.png\">a</a> and <img src=\"/%C3%BC.png\" alt=\"b\"> and <a href=\"/%C3%BC\">c</a></p>",
+    "expectedSource": "[a](/ü.png) and ![b](/ü.png) and [c](/%C3%BC)\n",
+    "expectedHtml": "<p><a href=\"/ü.png\">a</a> and <img src=\"/ü.png\" alt=\"b\"> and <a href=\"/%C3%BC\">c</a></p>",
     "expectedDiagnostics": []
   },
   {
@@ -867,8 +867,8 @@
     "id": "fidelity/markdown-autolink-fallback-keeps-its-brackets",
     "from": "gfm",
     "input": "<https://example.com/\\[\\>\n",
-    "expectedSource": "[https://example.com/\\\\\\[\\\\](https://example.com/%5C%5B%5C)\n",
-    "expectedHtml": "<p><a href=\"https://example.com/%5C%5B%5C\">https://example.com/\\[\\</a></p>",
+    "expectedSource": "[https://example.com/\\\\\\[\\\\](https://example.com/\\[\\\\)\n",
+    "expectedHtml": "<p><a href=\"https://example.com/\\[\\\">https://example.com/\\[\\</a></p>",
     "expectedDiagnostics": []
   },
   {
@@ -891,32 +891,32 @@
     "id": "fidelity/markdown-destination-keeps-ascii-punctuation",
     "from": "gfm",
     "input": "[a](/x\\y) [b](/a`b) [c](/a^b{c}) [d](/a\"b) [e](/a<b>)\n",
-    "expectedSource": "[a](/x%5Cy) [b](/a%60b) [c](/a%5Eb%7Bc%7D) [d](/a%22b) [e](/a%3Cb%3E)\n",
-    "expectedHtml": "<p><a href=\"/x%5Cy\">a</a> <a href=\"/a%60b\">b</a> <a href=\"/a%5Eb%7Bc%7D\">c</a> <a href=\"/a%22b\">d</a> <a href=\"/a%3Cb%3E\">e</a></p>",
+    "expectedSource": "[a](/x\\y) [b](/a`b) [c](/a^b{c}) [d](/a\"b) [e](/a<b>)\n",
+    "expectedHtml": "<p><a href=\"/x\\y\">a</a> <a href=\"/a`b\">b</a> <a href=\"/a^b{c}\">c</a> <a href=\"/a&quot;b\">d</a> <a href=\"/a&lt;b&gt;\">e</a></p>",
     "expectedDiagnostics": []
   },
   {
     "id": "fidelity/markdown-destination-backslash-takes-the-minimal-escape",
     "from": "gfm",
     "input": "[e](/x\\\\) [f](</a\\\\(>) [g](/a\\\\\\\\b)\n",
-    "expectedSource": "[e](/x%5C) [f](/a%5C\\() [g](/a%5C%5Cb)\n",
-    "expectedHtml": "<p><a href=\"/x%5C\">e</a> <a href=\"/a%5C(\">f</a> <a href=\"/a%5C%5Cb\">g</a></p>",
+    "expectedSource": "[e](/x\\\\) [f](/a\\\\\\() [g](/a\\\\\\b)\n",
+    "expectedHtml": "<p><a href=\"/x\\\">e</a> <a href=\"/a\\(\">f</a> <a href=\"/a\\\\b\">g</a></p>",
     "expectedDiagnostics": []
   },
   {
     "id": "fidelity/markdown-destination-pairs-its-parentheses",
     "from": "gfm",
     "input": "[a](</x)(a>) [b](</x(a))>) [c](</x((a)>) [d](</x\\\\(a)>)\n",
-    "expectedSource": "[a](/x\\)\\(a) [b](/x(a)\\)) [c](/x\\((a)) [d](/x%5C(a))\n",
-    "expectedHtml": "<p><a href=\"/x)(a\">a</a> <a href=\"/x(a))\">b</a> <a href=\"/x((a)\">c</a> <a href=\"/x%5C(a)\">d</a></p>",
+    "expectedSource": "[a](/x\\)\\(a) [b](/x(a)\\)) [c](/x\\((a)) [d](/x\\\\(a))\n",
+    "expectedHtml": "<p><a href=\"/x)(a\">a</a> <a href=\"/x(a))\">b</a> <a href=\"/x((a)\">c</a> <a href=\"/x\\(a)\">d</a></p>",
     "expectedDiagnostics": []
   },
   {
     "id": "fidelity/markdown-bare-url-keeps-its-text-as-destination",
     "from": "gfm",
     "input": "see https://e.com/ü here\n",
-    "expectedSource": "see [https://e.com/ü](https://e.com/%C3%BC) here\n",
-    "expectedHtml": "<p>see <a href=\"https://e.com/%C3%BC\">https://e.com/ü</a> here</p>",
+    "expectedSource": "see [https://e.com/ü](https://e.com/ü) here\n",
+    "expectedHtml": "<p>see <a href=\"https://e.com/ü\">https://e.com/ü</a> here</p>",
     "expectedDiagnostics": []
   },
   {
@@ -966,8 +966,8 @@
     "id": "fidelity/markdown-link-destination-holding-a-pipe-is-assessed",
     "from": "gfm",
     "input": "[c](/a|b)\n",
-    "expectedSource": "[c](/a%7Cb)\n",
-    "expectedHtml": "<p><a href=\"/a%7Cb\">c</a></p>",
+    "expectedSource": "[c](/a|b)\n",
+    "expectedHtml": "<p><a href=\"/a|b\">c</a></p>",
     "expectedDiagnostics": []
   },
   {
