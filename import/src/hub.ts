@@ -108,6 +108,7 @@ interface Sink {
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
 const RAW_INLINE_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->$/u
+const GFM_COMMENT = /^<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
 const GFM_INLINE_TAG = /^<\/?(?:abbr|b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?\s*>$/iu
 
 /**
@@ -171,13 +172,36 @@ function keptRaw(record: Record<string, unknown>, raw: Sink['raw']): { format: s
   return { format: kept.format, value: kept.value.replace(/(?:\r?\n|\r)+$/u, '') }
 }
 
-function restoreRaw<T>(value: T, raw: Sink['raw']): T {
-  if (Array.isArray(value)) return value.map((item: unknown) => restoreRaw(item, raw)) as T
+function nativeGfmComment(record: Record<string, unknown>, raw: Sink['raw'][number] | undefined):
+  { type: 'comment', form: 'line' | 'block' | 'braced', value: string } | undefined {
+  const block = record['type'] === 'raw_block'
+  if (!block && record['type'] !== 'raw_inline') return undefined
+  const value = raw?.value ?? record['value']
+  if (typeof value !== 'string') return undefined
+  const match = GFM_COMMENT.exec(value)
+  if (match === null) return undefined
+  const form = block ? (match[1]!.includes('\n') ? 'block' : 'line') : 'braced'
+  return { type: 'comment', form, value: match[1]!.trim() }
+}
+
+function restoredChildren(record: Record<string, unknown>, raw: Sink['raw'], format: HubFormat): unknown {
+  const children = restoreRaw(record['children'] as unknown[], raw, format)
+  const first = children[0] as Record<string, unknown> | undefined
+  if (format === 'gfm' && record['type'] === 'paragraph' && children.length === 1 && first?.['type'] === 'comment') {
+    return { ...first, form: 'line' }
+  }
+  return { ...record, children }
+}
+
+function restoreRaw<T>(value: T, raw: Sink['raw'], format: HubFormat): T {
+  if (Array.isArray(value)) return value.map((item: unknown) => restoreRaw(item, raw, format)) as T
   if (value === null || typeof value !== 'object') return value
   const record = value as Record<string, unknown>
   const kept = keptRaw(record, raw)
+  const comment = format === 'gfm' ? nativeGfmComment(record, kept) : undefined
+  if (comment !== undefined) return comment as T
   if (kept !== undefined) return { ...record, ...kept } as T
-  if (Array.isArray(record['children'])) return { ...record, children: restoreRaw(record['children'], raw) } as T
+  if (Array.isArray(record['children'])) return restoredChildren(record, raw, format) as T
   return value
 }
 
@@ -349,6 +373,35 @@ function restoreAbbreviationDefinitions(
   const state: AbbreviationState = { at: 0, deferred: [] }
   const restored = restoreDefinitionChildren(children, evidence, state, true) as DocumentNode['children']
   return restored
+}
+
+/** A comment between GFM lists belongs to the last item, as native comment-only lines do. */
+function attachListComments(children: DocumentNode['children']): void {
+  for (let at = 1; at + 1 < children.length; at++) {
+    const before = children[at - 1]
+    const comment = children[at]
+    const after = children[at + 1]
+    if (before?.type !== 'list' || comment?.type !== 'comment' || after?.type !== 'list') continue
+    const item = before.children.at(-1)
+    if (item === undefined) continue
+    item.children.push(comment)
+    children.splice(at, 1)
+    at--
+  }
+}
+
+/** A comment after a GFM soft break occupies its own line in the native tree. */
+function splitLineComments(nodes: Node[]): void {
+  for (let at = 0; at < nodes.length; at++) {
+    const node = nodes[at]!
+    if ('children' in node && Array.isArray(node.children)) splitLineComments(node.children as Node[])
+    if (node.type !== 'paragraph') continue
+    const last = node.children.at(-1)
+    if (last?.type !== 'comment' || node.children.at(-2)?.type !== 'soft_break') continue
+    node.children.splice(-2)
+    nodes.splice(at + 1, 0, { ...last, form: 'line' })
+    at++
+  }
 }
 
 function directiveAttributes(node: Directive, extraClass?: string): string {
@@ -1258,11 +1311,16 @@ function finishImportedChildren(
   children: DocumentNode['children'], sink: Sink, lead: DocumentNode['children'], format: HubFormat,
   fragmentCase: boolean, input: string, fixups: ImportDiagnostic[],
 ): DocumentNode['children'] {
-  const restored = sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children
+  const hasGfmComment = format === 'gfm' && input.includes('<!--')
+  const restored = sink.raw.length > 0 || hasGfmComment ? restoreRaw(children, sink.raw, format) : children
   const mapped = sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) === true
     ? restoreAbbreviationDefinitions(restored, sink.abbreviationParagraphs) : restored
   commentEmptyItems(mapped)
   const all = [...lead, ...mapped]
+  if (hasGfmComment) {
+    splitLineComments(all)
+    attachListComments(all)
+  }
   appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
   return all
 }
