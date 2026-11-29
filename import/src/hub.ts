@@ -15,7 +15,10 @@ import { directive, directiveHtml, type Directive } from 'micromark-extension-di
 import { parse as parseDjot, parseEvents as parseDjotEvents, renderHTML as renderDjot } from '@djot/djot'
 import type { Definition, HTMLRenderer, Pos } from '@djot/djot'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
-import { childNodes, type Node } from '../../src/ast.ts'
+import { childNodes, isInlineParent, type Node } from '../../src/ast.ts'
+import { applyAbbreviations } from '../../src/ast-abbreviations.ts'
+import type { TreeContext } from '../../src/ast-inline.ts'
+import { derivedTextBudget } from '../../src/derived-text.ts'
 import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, type ImportDiagnostic, type ImportResult,
   withoutHtmlRanges } from './kit.ts'
 import { defaultTreeAdapter, parseFragment as parseHtmlFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
@@ -465,34 +468,56 @@ function mergeAbbrConstructs(
   if (at >= 0) constructs.splice(at, 1)
 }
 
-function matchingAbbrEnd(children: readonly Html.ChildNode[], start: number): number | undefined {
-  let depth = 1
-  for (let end = start + 1; end < children.length; end++) {
-    const kind = rawAbbrTag(children[end]!)?.kind
-    if (kind === 'open') depth++
-    else if (kind === 'close') depth--
-    if (depth === 0) return end
+function abbrPairs(children: readonly Html.ChildNode[]): Set<number> {
+  const openers: number[] = []
+  const paired = new Set<number>()
+  for (let at = 0; at < children.length; at++) {
+    const kind = rawAbbrTag(children[at]!)?.kind
+    if (kind === 'open') openers.push(at)
+    else if (kind === 'close' && openers.length > 0) paired.add(openers.pop()!)
   }
-  return undefined
+  return paired
+}
+
+interface AbbrFrame { opener: Html.ChildNode, children: Html.ChildNode[] }
+
+function closeAbbrFrame(
+  frame: AbbrFrame, closer: Html.ChildNode, constructs: Sink['constructs'],
+  matched: WeakMap<Html.ChildNode, HubConstruct> | undefined,
+): Html.ChildNode[] {
+  const tag = rawAbbrTag(frame.opener)
+  const element = tag === undefined ? undefined : parseHtmlFragment(`${tag.value}</abbr>`).childNodes[0]
+  if (element === undefined || !defaultTreeAdapter.isElementNode(element)) {
+    return [frame.opener, ...frame.children, closer]
+  }
+  element.childNodes = frame.children
+  for (const child of frame.children) child.parentNode = element
+  mergeAbbrConstructs(frame.opener, closer, constructs, matched)
+  return [element]
 }
 
 function pairAbbrs(
   parent: Html.Element, constructs: Sink['constructs'], matched: WeakMap<Html.ChildNode, HubConstruct> | undefined,
 ): void {
   const children = parent.childNodes
-  for (let start = 0; start < children.length; start++) {
-    const opener = rawAbbrTag(children[start]!)
-    if (opener?.kind !== 'open') continue
-    const end = matchingAbbrEnd(children, start)
-    if (end === undefined) continue
-    const element = parseHtmlFragment(`${opener.value}</abbr>`).childNodes[0]
-    if (element === undefined || !defaultTreeAdapter.isElementNode(element)) continue
-    element.childNodes = children.slice(start + 1, end)
-    for (const child of element.childNodes) child.parentNode = element
-    element.parentNode = parent
-    mergeAbbrConstructs(children[start]!, children[end]!, constructs, matched)
-    children.splice(start, end - start + 1, element)
+  const paired = abbrPairs(children)
+  if (paired.size === 0) return
+  const frames: AbbrFrame[] = []
+  const output: Html.ChildNode[] = []
+  for (let at = 0; at < children.length; at++) {
+    const child = children[at]!
+    const kind = rawAbbrTag(child)?.kind
+    if (kind === 'open' && paired.has(at)) {
+      frames.push({ opener: child, children: [] })
+      continue
+    }
+    const values = kind === 'close' && frames.length > 0
+      ? closeAbbrFrame(frames.pop()!, child, constructs, matched) : [child]
+    const destination = frames.length > 0 ? frames[frames.length - 1]!.children : output
+    for (const value of values) destination.push(value)
   }
+  parent.childNodes = output
+  for (const child of output) child.parentNode = parent
 }
 
 function restoreGfmAbbrPairs(nodes: Html.ChildNode[], input: string, constructs: Sink['constructs']): void {
@@ -1005,12 +1030,34 @@ function prepareHubNodes(nodes: Html.ChildNode[], format: HubFormat, input: stri
   }
 }
 
-/** Reparse canonical source so definition terms resolve throughout the imported document. */
+/** Resolve imported definitions on the imported tree, preserving fields that the writer cannot spell. */
 function resolveImportedAbbreviations(result: ImportResult, sink: Sink): ImportResult {
   if (sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) !== true) return result
-  const document = parseTree(result.source, { positions: false }).document
-  const rewritten = writeWithDiagnostics(document)
-  return { ...result, document, diagnostics: [
+  const ctx = {
+    src: result.source, positions: false, abbreviations: new Map<string, string>(),
+    abbreviationBytesLeft: derivedTextBudget(result.document, result.source),
+    abbreviationCosts: new Map<string, number>(), atoms: new Map(), resolvable: false,
+  } as TreeContext
+  function visit(node: Node, inherited: Map<string, string>): void {
+    if (isInlineParent(node)) {
+      ctx.abbreviations = inherited
+      if (inherited.size > 0) applyAbbreviations(ctx, node.children)
+      return
+    }
+    const children = childNodes(node)
+    if (children.length === 0) return
+    let terms: Map<string, string> | undefined
+    for (const child of children) {
+      if (child.type !== 'abbreviation_def') continue
+      terms ??= new Map()
+      if (!terms.has(child.key)) terms.set(child.key, child.expansion)
+    }
+    if (terms !== undefined) for (const [key, expansion] of inherited) if (!terms.has(key)) terms.set(key, expansion)
+    for (const child of children) visit(child, terms ?? inherited)
+  }
+  visit(result.document, new Map())
+  const rewritten = writeWithDiagnostics(result.document)
+  return { ...result, diagnostics: [
     ...result.diagnostics.filter(entry => entry.code !== 'field-unspellable'),
     ...rewritten.diagnostics.filter(entry => entry.code === 'field-unspellable'),
   ] }

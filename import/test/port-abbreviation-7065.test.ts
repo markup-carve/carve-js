@@ -135,6 +135,24 @@ describe('0.1 import carryover', () => {
       .toContain('`<abbr title="x">`{=html}')
   })
 
+  it('keeps unrelated multiline link titles when abbreviations resolve', () => {
+    const result = importDocument("*[A]: a\n\n[foo]: /url '\ntitle\nline1\n'\n\nA here [foo]\n", { from: 'gfm' })
+    const paragraph = result.document.children.find(node => node.type === 'paragraph')
+    expect(paragraph?.type).toBe('paragraph')
+    if (paragraph?.type !== 'paragraph') return
+    expect(paragraph.children[0]?.type).toBe('abbreviation')
+    const link = paragraph.children.find(node => node.type === 'link')
+    expect(link?.type === 'link' ? link.tooltip : undefined).toBe('\ntitle\nline1\n')
+    expect(result.diagnostics.map(entry => entry.code)).toContain('field-unspellable')
+  })
+
+  it('scans unmatched authored abbr tags once', () => {
+    const input = `${'<abbr title="x"> '.repeat(1200)}end\n`
+    const result = importDocument(input, { from: 'gfm' })
+    expect(result.source).toContain('`<abbr title="x">`{=html}')
+    expect(result.source).toContain('end')
+  })
+
   it('checks 500 varied labels, expansions and neighboring text for abbreviation carryover', () => {
     for (let i = 0; i < 500; i++) {
       const label = `Term${i}`
