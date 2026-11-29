@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { format, parse, treesEqual } from '../src/index.ts'
+import { format, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 
 describe('C2-W-088: a round reports the constructs behind the place its comparison stopped (carve#6802)', () => {
   it('escapes every potential `*` opener of the paragraph past the inline depth cap', () => {
@@ -31,5 +31,12 @@ describe('C2-W-088: a round reports the constructs behind the place its comparis
     const written = format(source)
     expect(treesEqual(parse(written), parse(source))).toBe(true)
     expect(format(written)).toBe(written)
+  })
+
+  it('keeps the case-eight closer repair beside a caret opener in a supplied tree', () => {
+    const source = '^\\[ ] ^[x [^[b]\\]][]]\n'
+    const written = writeWithDiagnostics(parse(source))
+    expect(written.diagnostics).toEqual([])
+    expect(written.source).toBe(source)
   })
 })

@@ -593,7 +593,7 @@ function compareWithLinkFallback(w: Writer, document: DocumentNode, group: reado
   const check = compareGroup(w, document, group, first)
   if (attempts === null) return check
   if (asksNothing(check) && readsBack(w, group, first)) return check
-  if (reportsConstruct(check, group)) {
+  if (reportsConstruct(check, group) && !caretLinkRepair(check, group)) {
     // C2-W-088: keep every kind from the bare parse. C2-W-125 places link-bracket case backslashes in the next round;
     // they cannot replace the kind report of this one (carve#6802, carve#6656).
     w.linkFallback = true
@@ -619,6 +619,23 @@ function reportsConstruct(check: Check, group: readonly Node[]): boolean {
   if (check.constructs.size === 0) return false
   if (!group.some(holdsCaretPair)) return true
   for (const [node, at] of check.constructs) if (node.value[at] === '[' && node.value[at - 1] !== '^') return true
+  return false
+}
+
+/** C2-W-125 case eight places the repair for a text `^[` in its link, not on that opener. */
+function caretLinkRepair(check: Check, group: readonly Node[]): boolean {
+  if (check.constructs.size === 0 ||
+    ![...check.constructs].every(([node, at]) => node.value[at] === '[' && node.value[at - 1] === '^')) return false
+  const asked = new Set<Node>()
+  for (const [node] of check.escapes) asked.add(node)
+  for (const [node] of check.losses) asked.add(node)
+  for (const node of check.forms) asked.add(node)
+  const pending: [Node, boolean][] = group.map((node) => [node, false])
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    const inside = item[1] || item[0].type === 'link'
+    if (inside && asked.has(item[0])) return true
+    for (const child of childNodes(item[0])) pending.push([child, inside])
+  }
   return false
 }
 
@@ -1951,7 +1968,8 @@ function attemptPlan(w: Writer, run: WriterRun, document: DocumentNode, from: nu
   const end = groupEnd(w, document.children, from)
   // The `both` path compares with a repair from the escapes before the plan, which `planGroup` changes in place.
   const before = run.path === 'both' ? new Map(w.escapes) : w.escapes
-  const bare = run.path === 'plan' && document.children.slice(from, end).some(hasFullReference) ? saveGroup(w, end) : null
+  const bare = run.path === 'plan' && w.facts !== null && w.authored !== null &&
+    document.children.slice(from, end).some(hasFullReference) ? saveGroup(w, end) : null
   if (planGroup(w, run, document.children.slice(from, end), first, pairs)) {
     run.stats.planned++
     return { done: true, end: run.path === 'both' ? compareWithRepair(w, run, document, from, first, before) : end, bare }
