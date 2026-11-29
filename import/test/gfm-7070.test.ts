@@ -59,6 +59,15 @@ describe('carve#7070: authored GFM references', () => {
       .toBe('[x](/u)\n\n[^a]: [x][r]\n\n[r]: /u\n')
   })
 
+  it('matches nested reference images and raw HTML within reference labels', () => {
+    expect(fromGfm('[![a][i]][r]\n\n[i]: /img\n[r]: /u\n'))
+      .toBe('[![a][i]][r]\n\n[i]: /img\n\n[r]: /u\n')
+    expect(fromGfm('[a<br>b][r]\n\n[r]: /u\n'))
+      .toBe('[a`<br>`{=html}b][r]\n\n[r]: /u\n')
+    expect(fromGfm('[a<img src="/i" alt="x">b][r]\n\n[r]: /u\n'))
+      .toBe('[a`<img src="/i" alt="x">`{=html}b][r]\n\n[r]: /u\n')
+  })
+
   it('preserves 500 formatted and nested-image reference variants', () => {
     for (let index = 0; index < 500; index++) {
       const key = `r${index}`

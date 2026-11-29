@@ -42,6 +42,10 @@ interface Scan {
   enableMath: boolean
 }
 
+const SOURCE_ON_ENTER = new Set(['definition', 'gfmFootnoteDefinition', 'autolink'])
+const SOURCE_ON_EXIT = new Set(['definitionLabelString', 'definitionDestinationString', 'definitionTitleString',
+  'gfmFootnoteDefinitionLabelString', 'labelText', 'referenceString', 'resourceDestinationString'])
+
 export interface GfmReferences {
   media: Media[]
   definitions: LinkReferenceDefinitionNode[]
@@ -87,12 +91,23 @@ function labelMathHtml(): HtmlExtension {
       mathTextData(this: CompileContext, token: Token) { this.raw(this.encode(this.sliceSerialize(token))) } } }
 }
 
+const SEMANTIC_LABEL_TAG = /^(?:abbr|b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)$/iu
+
+function preserveRawLabelTags(source: string): string {
+  return source.replace(/<\/?([a-z][a-z0-9-]*)(?:\s[^<>]*)?\s*>/giu, (tag, name: string) =>
+    SEMANTIC_LABEL_TAG.test(name) ? tag : tag.replaceAll('<', '&lt;').replaceAll('>', '&gt;'))
+}
+
 /** Match the imported link by what its GFM label renders, including emphasis, entities, and image alt text. */
-function renderedLabel(source: string, enableMath: boolean): string {
+function renderedLabel(source: string, enableMath: boolean, definitions = ''): string {
   if (!/[*_`!&\\<~]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
-  const html = micromark(source, { extensions: [gfm(), ...(enableMath ? [math()] : [])],
+  const label = preserveRawLabelTags(source)
+  const html = micromark(definitions === '' ? label : `${label}\n\n${definitions}`, {
+    extensions: [gfm(), ...(enableMath ? [math()] : [])],
     htmlExtensions: enableMath ? [labelMathHtml()] : [], allowDangerousHtml: true })
-  return htmlLabelText(parseFragment(html).childNodes)
+  const nodes = parseFragment(html).childNodes
+  const paragraph = nodes.find(node => defaultTreeAdapter.isElementNode(node) && node.tagName === 'p')
+  return htmlLabelText(paragraph !== undefined && defaultTreeAdapter.isElementNode(paragraph) ? paragraph.childNodes : nodes)
 }
 
 function decodedDestination(source: string): string {
@@ -162,17 +177,20 @@ function exitToken(scan: Scan, token: Event[1], source: string): void {
 
 function resolvedMedia(scan: Scan): Media[] {
   const resolved: Media[] = []
+  const definitions = scan.definitionSources.join('\n')
   for (const entry of scan.unresolved) {
+    const label = entry.rawLabel.includes('![') && definitions !== ''
+      ? renderedLabel(entry.rawLabel, scan.enableMath, definitions) : entry.label
     if (entry.inline) {
-      resolved.push({ kind: entry.kind, at: entry.at, label: entry.label, href: entry.href ?? '',
+      resolved.push({ kind: entry.kind, at: entry.at, label, href: entry.href ?? '',
         noteKey: entry.noteKey })
       continue
     }
     const key = entry.form === 'full' ? entry.reference ?? '' : entry.rawLabel
     const definition = scan.definitions.get(identifier(key))
     if (definition === undefined) continue
-    const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(entry.label)
-    resolved.push({ kind: entry.kind, at: entry.at, label: entry.label, href: definition.href, key: definition.key,
+    const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(label)
+    resolved.push({ kind: entry.kind, at: entry.at, label, href: definition.href, key: definition.key,
       noteKey: entry.noteKey,
       form: entry.form ?? (alertLabel ? 'collapsed' : 'shortcut') })
   }
@@ -185,10 +203,7 @@ export function gfmReferences(events: readonly Event[], input: string, enableMat
     definition: undefined, media: [], enableMath,
     note: undefined }
   for (const [action, token] of events) {
-    const needsSource = action === 'enter'
-      ? ['definition', 'gfmFootnoteDefinition', 'autolink'].includes(token.type)
-      : ['definitionLabelString', 'definitionDestinationString', 'definitionTitleString',
-        'gfmFootnoteDefinitionLabelString', 'labelText', 'referenceString', 'resourceDestinationString'].includes(token.type)
+    const needsSource = action === 'enter' ? SOURCE_ON_ENTER.has(token.type) : SOURCE_ON_EXIT.has(token.type)
     const source = needsSource ? input.slice(token.start.offset, token.end.offset) : ''
     if (action === 'enter') enterToken(scan, token, source)
     else exitToken(scan, token, source)
