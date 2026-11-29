@@ -7,7 +7,7 @@ import { ENTER, EventCursor, SPAN } from './events.ts'
 import { EMPHASIS, ESCAPE, FLAG_COLLAPSED, FLAG_SHORTCUT, HARD_BREAK, LABEL, LINK, SOFT_BREAK, STRONG } from './inline-kinds.ts'
 import { scanInline } from './inline-scan.ts'
 import { acquireInlineState, releaseInlineState } from './inline-state.ts'
-import { ATOM, CLOSE, createLeaf, ESCAPE as WRITTEN_ESCAPE, leafText, modelContent, OPEN } from './write-plan-model.ts'
+import { ATOM, CLOSE, createLeaf, ESCAPE as WRITTEN_ESCAPE, leafText, modelContent, OPEN, TEXT } from './write-plan-model.ts'
 import type { Writer } from './write-state.ts'
 
 export type Pair = readonly [type: 'emphasis' | 'strong' | 'link', start: number, end: number, key: string | null]
@@ -115,6 +115,55 @@ export function counterPairs(lines: readonly string[]): Pair[] | null {
   return counterScan(lines)?.pairs ?? null
 }
 
+/**
+ * Kinds of extra parsed pairs whose openers belong to text of the intended paragraph. A changed key or an absent
+ * intended pair changes how the writer aligns its node lists, so those cases need the tree comparison.
+ */
+export function counterReportedKinds(w: Writer, paragraph: Node, lines: readonly string[]): string[] | null {
+  if (paragraph.type !== 'paragraph' || !safeParagraphLines(lines) || w.linkKeys.size > 0 ||
+    w.abbreviations.size > 0 || w.extensions.length > 0) return null
+  const source = lines.join('\n')
+  const expected = expectedPairs(w, paragraph, source)
+  const actual = counterScan(lines)
+  if (expected === null || actual === null) return null
+  const leaf = createLeaf()
+  modelContent(w, leaf, paragraph.children, 0)
+  if (leaf.undecided !== null || leafText(leaf) !== source) return null
+  return reportedKindsFromPairs(leaf, source, expected.pairs, actual.pairs)
+}
+
+function reportedKindsFromPairs(leaf: ReturnType<typeof createLeaf>, source: string,
+  expected: readonly Pair[], actual: readonly Pair[]): string[] | null {
+  const byteAt = byteOffsets(source)
+  const kinds = new Set<string>()
+  let wanted = 0
+  for (const pair of actual) {
+    const next = expected[wanted]
+    if (next !== undefined && samePair(pair, next)) {
+      wanted++
+      continue
+    }
+    // At the same opener, a different key, extent, or owner is a changed intended node, not an extra construct.
+    if (next !== undefined && next[1] <= pair[1]) return null
+    const kind = reportedKindAt(leaf, source, byteAt, pair[1])
+    if (kind === null) return null
+    kinds.add(kind)
+  }
+  return wanted === expected.length ? [...kinds].sort() : null
+}
+
+function reportedKindAt(leaf: ReturnType<typeof createLeaf>, source: string,
+  byteAt: Uint32Array, offset: number): string | null {
+  let unit = 0
+  while (unit < source.length && byteAt[unit]! < offset) unit++
+  if (byteAt[unit] !== offset || leaf.kinds[unit] !== TEXT || leaf.owners[unit]?.type !== 'text') return null
+  return source[unit] === '{' ? source.slice(unit, unit + 2) : source[unit] ?? null
+}
+
+function samePair(a: Pair, b: Pair): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3]
+}
+
 type Range = { start: number, end: number, open: boolean, close: boolean }
 
 function leafRanges(leaf: ReturnType<typeof createLeaf>, byteAt: Uint32Array): { ranges: Map<Node, Range>, escapes: number[] } {
@@ -149,7 +198,7 @@ function pairsOfRanges(ranges: ReadonlyMap<Node, Range>, byteAt: Uint32Array): P
 }
 
 function expectedPairs(w: Writer, paragraph: Node, source: string): CounterScan | null {
-  if (paragraph.type !== 'paragraph' || treePairs(paragraph) === null) return null
+  if (paragraph.type !== 'paragraph' || !modeledTree(paragraph) || treePairs(paragraph) === null) return null
   const leaf = createLeaf()
   modelContent(w, leaf, paragraph.children, 0)
   if (leaf.undecided !== null || leaf.lostValues.length > 0 || leafText(leaf) !== source) return null
@@ -157,6 +206,17 @@ function expectedPairs(w: Writer, paragraph: Node, source: string): CounterScan 
   const { ranges, escapes } = leafRanges(leaf, byteAt)
   const pairs = pairsOfRanges(ranges, byteAt)
   return pairs === null ? null : { pairs, escapes }
+}
+
+/** The counter compares only source fields it records; other AST fields still need a tree readback. */
+function modeledTree(node: Node): boolean {
+  const fields = node.type === 'paragraph' || node.type === 'emphasis' || node.type === 'strong'
+    ? ['type', 'children', 'pos']
+    : node.type === 'link' ? ['type', 'children', 'pos', 'key', 'namespace', 'refForm']
+      : node.type === 'text' ? ['type', 'value', 'pos']
+        : node.type === 'soft_break' || node.type === 'hard_break' ? ['type', 'pos'] : null
+  if (fields === null || Object.keys(node).some((field) => !fields.includes(field))) return false
+  return !('children' in node) || node.children.every(modeledTree)
 }
 
 /** Exact readback for a plain paragraph whose writer spelling has only modeled events. */

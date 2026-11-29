@@ -36,7 +36,7 @@ import {
   createWriter, isBracedAnyway, type LossMark, lose, markLosses, recordedRaw, rollBackLosses, type Writer, type WriterFacts,
 } from './write-state.ts'
 import { createPlan, notePlaces, type Plan } from './write-plan.ts'
-import { counterPairs, counterReadsBack, treePairs } from './write-counter-model.ts'
+import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from './write-counter-model.ts'
 import { plainParagraph } from './write-plain.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
 import { sourceCoreEquivalent, withCoreInlines } from './write-extension-source.ts'
@@ -2290,17 +2290,17 @@ function compareGroup(w: Writer, document: DocumentNode, group: readonly Node[],
   const check = createCheck(w)
   check.source = source
   const parsed = parseChunk(w, source)
-  assertCounterGroup(w, group, parsed, first)
   w.parsed = parsed
   roundSources.set(parsed, source)
   if (escapeTableCloser(w, check, group, parsed)) return check
   compareBlocks(check, group, parsed.children, document)
   escapeOpeners(check, parsed, first ? 1 : 2)
+  assertCounterGroup(w, group, parsed, first, check)
   return check
 }
 
 /** Test mode: the opener counter's pair decision must equal the tree readback's. */
-function assertCounterGroup(w: Writer, group: readonly Node[], parsed: DocumentNode, first: boolean): void {
+function assertCounterGroup(w: Writer, group: readonly Node[], parsed: DocumentNode, first: boolean, check: Check): void {
   if (!counterEligible(w, group, parsed, first)) return
   const model = counterPairs(w.lines)
   const actual = treePairs(parsed.children[0]!)
@@ -2314,6 +2314,15 @@ function assertCounterGroup(w: Writer, group: readonly Node[], parsed: DocumentN
   if (decision !== null && decision !== treeDecision) {
     throw new Error(`C2-W-088 counter/tree readback mismatch: model ${decision}, tree ${treeDecision}, ` +
       `${w.lines.length} lines, ${JSON.stringify(w.lines[0])}`)
+  }
+  const kinds = counterReportedKinds(w, group[0]!, w.lines)
+  if (kinds !== null) {
+    const reported = [...new Set([...check.constructs].map(([node, at]) =>
+      node.value[at] === '{' ? node.value.slice(at, at + 2) : node.value[at]!))].sort()
+    if (JSON.stringify(kinds) !== JSON.stringify(reported)) {
+      throw new Error(`C2-W-088 counter/tree reported kinds mismatch: model ${kinds}, tree ${reported}, ` +
+        `${w.lines.length} lines, ${JSON.stringify(w.lines[0])}`)
+    }
   }
 }
 
