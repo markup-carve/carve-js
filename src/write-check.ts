@@ -1194,6 +1194,10 @@ function trialProbeBatch(c: Check, w: Writer, expected: readonly Node[], flags: 
   const trial: Check = { ...c, w: parent, escapes: [...c.escapes],
     marks: new Map([...c.marks].map(([node, offsets]) => [node, new Map(offsets)])),
     leadTrials: new Set(c.leadTrials) }
+  if (candidates.slice(0, size).every(([node, offset]) => node.value === '[' && offset === 0)) {
+    const charged = fastProbeCharge(c, expected, flags, candidates, size, trial, probe)
+    if (charged !== undefined) return charged === null ? null : { trial, probe, charged }
+  }
   let charged = 0
   for (let at = 0; at <= size; at++) {
     const source = `${writeInlines(probe, expected, flags)}\n`
@@ -1205,6 +1209,22 @@ function trialProbeBatch(c: Check, w: Writer, expected: readonly Node[], flags: 
     addProbeEscape(probe, node, offset)
   }
   return { trial, probe, charged }
+}
+
+/** The lengths of one-character bracket escapes form an arithmetic sequence. Undefined calls for the ordinary count. */
+function fastProbeCharge(c: Check, expected: readonly Node[], flags: number,
+  candidates: readonly [TextNode, number][], size: number, trial: Check, probe: Writer): number | null | undefined {
+  const first = `${writeInlines(probe, expected, flags)}\n`
+  // A cached intermediate source would not have been charged by the ordinary sequence.
+  if ([...c.w.parseCache.trees.keys()].some((source) =>
+    source.length >= first.length && source.length <= first.length + size)) return undefined
+  for (const [node, offset] of candidates.slice(0, size)) {
+    if (!escapeAt(trial, node, offset)) return null
+    addProbeEscape(probe, node, offset)
+  }
+  // The final write checks that no adjacent code span or other writer rule changed the expected length.
+  if (`${writeInlines(probe, expected, flags)}\n`.length !== first.length + size) return null
+  return (size + 1) * first.length + size * (size + 1) / 2
 }
 
 /** Forward bracket chains have one bare text opener between each pair of verbatim code nodes. */
