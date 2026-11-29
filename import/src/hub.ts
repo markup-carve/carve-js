@@ -14,7 +14,7 @@ import { math } from 'micromark-extension-math'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
 import { parse as parseDjot, parseEvents as parseDjotEvents, renderHTML as renderDjot } from '@djot/djot'
 import type { Definition, HTMLRenderer, Pos } from '@djot/djot'
-import type { DocumentNode } from '../../src/index.ts'
+import { parseTree, type DocumentNode } from '../../src/index.ts'
 import { childNodes, type Node } from '../../src/ast.ts'
 import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, type ImportDiagnostic, type ImportResult,
   withoutHtmlRanges } from './kit.ts'
@@ -98,7 +98,7 @@ const RAW_INLINE_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->$/u
  * Raw HTML stays raw, as the 0.1 importer kept it: an inline run is the `data-carve-raw` carrier (C2-H-186), and a
  * block a placeholder comment (C2-M-065) the hub swaps back for the block's HTML after the import.
  */
-function rawHtmlCarrier(sink: Sink): HtmlExtension {
+function rawHtmlCarrier(sink: Sink, gfm: boolean): HtmlExtension {
   let slurp: boolean | undefined
   return {
     enter: {
@@ -120,7 +120,10 @@ function rawHtmlCarrier(sink: Sink): HtmlExtension {
       },
       htmlText(this: CompileContext) {
         this.setData('ignoreEncode')
-        this.tag(`<span data-carve-raw="html">${escapeHtml(this.resume())}</span>`)
+        const value = this.resume()
+        // GFM import retains the 0.1 abbreviation extension's semantic HTML.
+        this.tag(gfm && /^<\/?abbr(?:\s[^<>]*?)?\s*>$/iu.test(value) ? value
+          : `<span data-carve-raw="html">${escapeHtml(value)}</span>`)
       },
     },
   }
@@ -161,6 +164,20 @@ function restoreRaw<T>(value: T, raw: Sink['raw']): T {
   if (kept !== undefined) return { ...record, ...kept } as T
   if (Array.isArray(record['children'])) return { ...record, children: restoreRaw(record['children'], raw) } as T
   return value
+}
+
+/** The 0.1 GFM abbreviation extension reads a whole definition line as a block, wherever a paragraph can stand. */
+function restoreAbbreviationDefinitions(children: DocumentNode['children']): DocumentNode['children'] {
+  return children.flatMap(child => {
+    if (child.type === 'paragraph' && child.children.length === 1 && child.children[0]?.type === 'text') {
+      const value = child.children[0].value
+      if (/^\*\[[^\]\r\n]+\]:[ \t]*/u.test(value)) {
+        const parsed = parseTree(`${value}\n`, { positions: false }).document.children
+        if (parsed.length > 0 && parsed.every(node => node.type === 'abbreviation_def')) return parsed
+      }
+    }
+    return [child]
+  })
 }
 
 function directiveAttributes(node: Directive, extraClass?: string): string {
@@ -465,8 +482,8 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
     extensions: [...(closedFrontmatter(input) ? [frontmatter(['yaml', 'toml'])] : []),
       ...(enableMath ? [math()] : []), containerDirectives(),
       indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm()] : [])],
-    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink), ...(enableMath ? [mathHtml()] : []),
-      codeLineEndings(), directiveHandlers(),
+    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink, format === 'gfm'),
+      ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(),
       ...(format === 'gfm' ? GFM_HTML() : [])],
   }
 }
@@ -671,7 +688,8 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   },
     finish: children => {
       commentEmptyItems(children)
-      const all = [...lead, ...(sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children)]
+      const restored = sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children
+      const all = [...lead, ...(format === 'gfm' ? restoreAbbreviationDefinitions(restored) : restored)]
       if (format === 'gfm' && fragmentCase) {
         fixups.push(...rewriteHeadingFragmentCase(documentOf({ format: 'html', input, diagnostics: [] }, all)))
       }

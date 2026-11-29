@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest'
+import { importDocument } from '../src/index.ts'
+import { render } from '../../src/index.ts'
+
+describe('0.1 import carryover', () => {
+  // Port of tests/MarkdownImportFixedPointTest.php::testImportUsesWriterSpellings in PHP 0.1.18 (carve#7065).
+  it('retains GFM abbreviation definitions and authored abbr elements', () => {
+    const first = importDocument('*[HTML]: Hyper Text Markup Language\n\n<abbr title="Custom">HTML</abbr>\n', { from: 'gfm' })
+    expect(first.source).toBe('*[HTML]: Hyper Text Markup Language\n\n[HTML]{abbr=Custom}\n')
+    expect(render(first.document)).toBe('<p><abbr title="Custom">HTML</abbr></p>')
+    const last = importDocument('*[A]: a\n\n*[A]: b\n\n<abbr title="b">A</abbr> here.\n', { from: 'gfm' })
+    expect(last.source).toBe('*[A]: a\n\n*[A]: b\n\n[A]{abbr=b} here.\n')
+    expect(render(last.document)).toBe('<p><abbr title="b">A</abbr> here.</p>')
+  })
+
+  it('checks 500 varied labels, expansions and neighboring text for abbreviation carryover', () => {
+    for (let i = 0; i < 500; i++) {
+      const label = `Term${i}`
+      const expansion = `Expansion ${i}`
+      const title = `Title ${i}`
+      const before = i % 2 === 0 ? 'Before\n\n' : ''
+      const input = `${before}*[${label}]: ${expansion}\n\n<abbr title="${title}">${label}</abbr>\n`
+      const result = importDocument(input, { from: 'gfm' })
+      expect(result.source).toBe(`${before}*[${label}]: ${expansion}\n\n[${label}]{abbr="${title}"}\n`)
+      expect(render(result.document)).toContain(`<abbr title="${title}">${label}</abbr>`)
+    }
+  })
+
+})
