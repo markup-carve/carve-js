@@ -81,6 +81,23 @@ describe('0.1 import carryover', () => {
     expect(result.diagnostics).toEqual([])
   })
 
+  it('restores definitions whose expansions contain GFM emphasis or HTML formatting', () => {
+    const emphasis = importDocument('*[A]: *alpha*\n\nA\n', { from: 'gfm' })
+    expect(emphasis.source).toBe('*[A]: /alpha/\n\nA\n')
+    expect(render(emphasis.document)).toBe('<p><abbr title="/alpha/">A</abbr></p>')
+    const html = importDocument('*[A]: <b>alpha</b>\n\nA\n', { from: 'gfm' })
+    expect(html.source).toBe('*[A]: *alpha*\n\nA\n')
+    expect(render(html.document)).toBe('<p><abbr title="*alpha*">A</abbr></p>')
+    const following = importDocument('*[A]: *alpha*\n\n*[B]: beta\n\nB\n', { from: 'gfm' })
+    expect(following.source).toBe('*[A]: /alpha/\n\n*[B]: beta\n\nB\n')
+  })
+
+  it('keeps authored GFM strong inside an apparent definition literal as 0.1 did', () => {
+    const result = importDocument('*[A]: **alpha**\n\nA\n', { from: 'gfm' })
+    expect(result.source).toBe('\\*[A]: *alpha*\n\nA\n')
+    expect(render(result.document)).toBe('<p>*[A]: <strong>alpha</strong></p>\n<p>A</p>')
+  })
+
   it.each([
     ['> *[A]: alpha\n> A here.\n', '> A here.\n\n*[A]: alpha\n'],
     ['- *[A]: alpha\n  A here.\n', '- A here.\n\n*[A]: alpha\n'],

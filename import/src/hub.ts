@@ -1,6 +1,6 @@
 // Markdown, GFM and Djot import through the HTML hub (ruling of 17 November): the reference library renders HTML and
 // the 0.2 HTML importer reads it. Hooks here only shape what the library's HTML cannot carry on its own.
-import { compile, parse as parseMarkdown, postprocess, preprocess } from 'micromark'
+import { compile, micromark, parse as parseMarkdown, postprocess, preprocess } from 'micromark'
 import type { CompileContext, Construct, Event, Extension, Handle, HtmlExtension, Options, State, Token } from 'micromark-util-types'
 import { EditMap } from 'micromark-util-edit-map'
 import { gfm } from 'micromark-extension-gfm'
@@ -201,13 +201,42 @@ function decodedGfmEscapes(value: string): string {
   return value.replace(/\\([\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E])/gu, '$1')
 }
 
+/** A formatted expansion follows the same GFM-to-HTML import path as ordinary inline content. */
+function formattedAbbreviationSource(value: string): string {
+  const match = /^(\*\[[^\]]+\]:[ \t]*)(.*)$/u.exec(value)
+  if (match === null) return value
+  const html = micromark(match[2]!, { allowDangerousHtml: true, extensions: [gfm()] })
+  return `${match[1]}${importHtml(html).source.trimEnd()}`
+}
+
+/** The 0.1 GFM bridge leaves an authored strong run in a definition-shaped paragraph. */
+function hasStrongInline(parts: readonly unknown[]): boolean {
+  const pending = [...parts]
+  while (pending.length > 0) {
+    const part = pending.pop()
+    if (part === null || typeof part !== 'object') continue
+    if (Reflect.get(part, 'type') === 'strong') return true
+    const children: unknown = Reflect.get(part, 'children')
+    if (Array.isArray(children)) pending.push(...(children as unknown[]))
+  }
+  return false
+}
+
+function evidenceLineMatches(line: AbbreviationLine, expected: AbbreviationEvidence): boolean {
+  if (definitionLineText(line) === decodedGfmEscapes(expected.value)) return true
+  const prefix = /^(\*\[[^\]]+\]:[ \t]*)/u.exec(expected.value)?.[1]
+  const first = line.parts[0]
+  return prefix !== undefined && first !== null && typeof first === 'object' && Reflect.get(first, 'type') === 'text' &&
+    (Reflect.get(first, 'value') as string).startsWith(decodedGfmEscapes(prefix))
+}
+
 function evidenceMatches(lines: readonly AbbreviationLine[], evidence: AbbreviationParagraph): boolean {
   if (lines.length !== evidence.lines.length) return false
   let matched = false
   for (let i = 0; i < lines.length; i++) {
     const expected = evidence.lines[i]
     if (expected === undefined) continue
-    if (definitionLineText(lines[i]!) !== decodedGfmEscapes(expected.value)) return false
+    if (!evidenceLineMatches(lines[i]!, expected)) return false
     matched = true
   }
   return matched
@@ -226,6 +255,12 @@ function appendParagraphRun(result: unknown[], node: object, pending: readonly A
   if (pending.length > 0) result.push(paragraphRun(node, pending))
 }
 
+function definitionsForLine(line: AbbreviationLine, candidate: AbbreviationEvidence | undefined): DocumentNode['children'] | undefined {
+  if (candidate?.authored !== true || hasStrongInline(line.parts)) return undefined
+  const value = line.parts.length > 1 ? formattedAbbreviationSource(candidate.value) : candidate.value
+  return parsedAbbreviationDefinitions(value)
+}
+
 function restoredParagraph(
   node: object, lines: readonly AbbreviationLine[], evidence: AbbreviationParagraph, state: AbbreviationState, root: boolean,
 ): unknown[] | undefined {
@@ -234,10 +269,7 @@ function restoredParagraph(
   const delayed: DocumentNode['children'] = []
   let restored = false
   for (let i = 0; i < lines.length; i++) {
-    const candidate = evidence.lines[i]
-    const text = definitionLineText(lines[i]!)
-    const definitions = candidate?.authored === true && text !== undefined
-      ? parsedAbbreviationDefinitions(candidate.value) : undefined
+    const definitions = definitionsForLine(lines[i]!, evidence.lines[i])
     if (definitions === undefined) { pending.push(lines[i]!); continue }
     restored = true
     if (pending.length > 0) delayed.push(...definitions)
