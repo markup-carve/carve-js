@@ -37,6 +37,13 @@ describe('0.1 import carryover', () => {
     expect(result.diagnostics).toEqual([])
   })
 
+  it('keeps unmatched abbr tags on the raw HTML path', () => {
+    expect(importDocument('foo </abbr> bar\n', { from: 'gfm' }).source)
+      .toBe('foo `<\/abbr>`{=html} bar\n')
+    expect(importDocument('foo <abbr title="x"> bar\n', { from: 'gfm' }).source)
+      .toContain('`<abbr title="x">`{=html}')
+  })
+
   it('checks 500 varied labels, expansions and neighboring text for abbreviation carryover', () => {
     for (let i = 0; i < 500; i++) {
       const label = `Term${i}`

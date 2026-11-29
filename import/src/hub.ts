@@ -18,7 +18,7 @@ import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/in
 import { childNodes, type Node } from '../../src/ast.ts'
 import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, type ImportDiagnostic, type ImportResult,
   withoutHtmlRanges } from './kit.ts'
-import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5'
+import { defaultTreeAdapter, parseFragment as parseHtmlFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { ADMONITION_KINDS, importHtml } from './html.ts'
 import { constructRecords, djotConstructs, markdownConstructs } from './hub-constructs.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
@@ -99,7 +99,7 @@ const RAW_INLINE_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->$/u
  * Raw HTML stays raw, as the 0.1 importer kept it: an inline run is the `data-carve-raw` carrier (C2-H-186), and a
  * block a placeholder comment (C2-M-065) the hub swaps back for the block's HTML after the import.
  */
-function rawHtmlCarrier(sink: Sink, gfm: boolean): HtmlExtension {
+function rawHtmlCarrier(sink: Sink): HtmlExtension {
   let slurp: boolean | undefined
   return {
     enter: {
@@ -121,10 +121,7 @@ function rawHtmlCarrier(sink: Sink, gfm: boolean): HtmlExtension {
       },
       htmlText(this: CompileContext) {
         this.setData('ignoreEncode')
-        const value = this.resume()
-        // GFM import retains the 0.1 abbreviation extension's semantic HTML.
-        this.tag(gfm && /^<\/?abbr(?:\s[^<>]*?)?\s*>$/iu.test(value) ? value
-          : `<span data-carve-raw="html">${escapeHtml(value)}</span>`)
+        this.tag(`<span data-carve-raw="html">${escapeHtml(this.resume())}</span>`)
       },
     },
   }
@@ -272,6 +269,53 @@ function liftLooseTaskBoxes(nodes: Html.ChildNode[]): void {
     }
     node.childNodes.splice(node.childNodes.indexOf(first), 0, box)
     box.parentNode = node
+  }
+}
+
+/** An abbr tag is semantic only when its matching tag is in the same inline parent. */
+function rawAbbrTag(node: Html.ChildNode): { kind: 'open' | 'close', value: string } | undefined {
+  if (!defaultTreeAdapter.isElementNode(node) || node.tagName !== 'span' ||
+    !node.attrs.some(entry => entry.name === 'data-carve-raw' && entry.value === 'html') || node.childNodes.length !== 1) return
+  const text = node.childNodes[0]
+  if (text === undefined || !defaultTreeAdapter.isTextNode(text)) return
+  if (/^<abbr(?:\s[^<>]*?)?\s*>$/iu.test(text.value)) return { kind: 'open', value: text.value }
+  return /^<\/abbr\s*>$/iu.test(text.value) ? { kind: 'close', value: text.value } : undefined
+}
+
+function matchingAbbrEnd(children: readonly Html.ChildNode[], start: number): number | undefined {
+  let depth = 1
+  for (let end = start + 1; end < children.length; end++) {
+    const kind = rawAbbrTag(children[end]!)?.kind
+    if (kind === 'open') depth++
+    else if (kind === 'close') depth--
+    if (depth === 0) return end
+  }
+  return undefined
+}
+
+function pairAbbrs(parent: Html.Element): void {
+  const children = parent.childNodes
+  for (let start = 0; start < children.length; start++) {
+    const opener = rawAbbrTag(children[start]!)
+    if (opener?.kind !== 'open') continue
+    const end = matchingAbbrEnd(children, start)
+    if (end === undefined) continue
+    const element = parseHtmlFragment(`${opener.value}</abbr>`).childNodes[0]
+    if (element === undefined || !defaultTreeAdapter.isElementNode(element)) continue
+    element.childNodes = children.slice(start + 1, end)
+    for (const child of element.childNodes) child.parentNode = element
+    element.parentNode = parent
+    children.splice(start, end - start + 1, element)
+  }
+}
+
+function restoreGfmAbbrPairs(nodes: Html.ChildNode[]): void {
+  const pending = [...nodes]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
+    pairAbbrs(node)
+    pending.push(...node.childNodes)
   }
 }
 
@@ -528,7 +572,7 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
     extensions: [...(closedFrontmatter(input) ? [frontmatter(['yaml', 'toml'])] : []),
       ...(enableMath ? [math()] : []), containerDirectives(),
       indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm()] : [])],
-    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink, format === 'gfm'),
+    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink),
       ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(),
       ...(format === 'gfm' ? GFM_HTML() : [])],
   }
@@ -718,7 +762,10 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
   const fixups: ImportDiagnostic[] = []
   let result = importHtml(html, true, { prepare: nodes => {
-    if (format === 'gfm') liftLooseTaskBoxes(nodes)
+    if (format === 'gfm') {
+      liftLooseTaskBoxes(nodes)
+      restoreGfmAbbrPairs(nodes)
+    }
     markTightLists(nodes)
     if (format !== 'gfm') return
     dropNoteLabelPointers(nodes)
