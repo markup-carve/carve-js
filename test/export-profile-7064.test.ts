@@ -4,6 +4,45 @@ import { parse, render } from '../src/api.ts'
 import { toAnsi, toMarkdown, toPlainText } from '../src/export/index.ts'
 
 describe('export profiles (carve#7064)', () => {
+  it.each([
+    ['Markdown/GFM', toMarkdown],
+    ['plain', toPlainText],
+    ['ANSI', toAnsi],
+  ] as const)('keeps source punctuation in %s when typography is disabled', (_target, write) => {
+    const source = 'a --- b -- c... "d" \'e\'\n'
+    const tree = parse(source)
+    expect(write(tree, { profile: 'minimal', smartTypography: false }).output).toBe(source)
+    expect(write(tree, { profile: 'full', smartTypography: false }).output).toBe(source)
+    expect(write(tree, { profile: 'minimal' }).output).not.toBe(source)
+  })
+
+  it('keeps source punctuation inside a degraded heading and denied link label', () => {
+    const heading = parse('= a --- b\n')
+    expect(toPlainText(heading, { profile: 'minimal', smartTypography: false }).output).toBe('# a --- b\n')
+    const link = parse('[a --- b](javascript:foo)\n')
+    expect(toPlainText(link, { profile: 'comment', smartTypography: false }).output).toBe('a --- b\n')
+  })
+
+  it('keeps five punctuation forms across 500 inline and column variants in every export', () => {
+    const marks = ['---', '--', '...', '"word"', "'word'"]
+    const wrap = [
+      (text: string) => `${text}\n`,
+      (text: string) => `*${text}*\n`,
+      (text: string) => `**${text}**\n`,
+      (text: string) => `prefix *${text}* suffix\n`,
+      (text: string) => `prefix ${text} suffix\n`,
+    ]
+    let variants = 0
+    for (const mark of marks) for (const container of wrap) for (let shift = 1; shift <= 20; shift++) {
+      const tree = parse(container(`${'a'.repeat(shift)} ${mark} b`))
+      for (const write of [toMarkdown, toPlainText, toAnsi]) {
+        expect(write(tree, { profile: 'minimal', smartTypography: false }).output).toContain(mark)
+      }
+      variants++
+    }
+    expect(variants).toBe(500)
+  })
+
   it('degrades an image in the export view and reports its original path', () => {
     const tree = parse('![a](x.png)\n')
     const before = JSON.stringify(tree)

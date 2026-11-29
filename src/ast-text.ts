@@ -93,6 +93,21 @@ export function plainText(nodes: readonly Inline[]): string {
   return out
 }
 
+/** Plain text that keeps the source spelling of smart punctuation, including nested inline nodes. */
+export function sourcePlainText(nodes: readonly Inline[]): string {
+  let out = ''
+  for (const node of nodes) {
+    if (node.type === 'smart_punctuation') out += node.source
+    else if (node.type === 'ruby') {
+      for (const pair of node.pairs) out += `${sourcePlainText(pair.base)}(${sourcePlainText(pair.annotation)})`
+    } else if (node.type === 'inline_extension') {
+      if (node.name !== 'index') out += sourcePlainText(node.children)
+    } else if (isInlineParent(node) && !SILENT.includes(node.type)) out += sourcePlainText(node.children)
+    else out += ownText(node) ?? ''
+  }
+  return out
+}
+
 /** The plain text of the blocks of an item, for the label of its task box: the text of its leaves, joined by spaces. */
 export function blockText(nodes: readonly Block[]): string {
   const parts: string[] = []
