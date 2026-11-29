@@ -13,6 +13,7 @@ export const OPTION_KINDS: ReadonlyMap<string, string> = new Map([
   ["labels", "render"],
   ["listTable", "import"],
   ["maxLosses", "render"],
+  ["maxNodes", "import"],
   ["mode", "render"],
   ["normalize", "format"],
   ["platforms", "lint"],
@@ -45,6 +46,7 @@ export const OPTION_TYPES: ReadonlyMap<string, string> = new Map([
   ["labels", "map"],
   ["listTable", "boolean"],
   ["maxLosses", "count"],
+  ["maxNodes", "count"],
   ["mode", "enum"],
   ["normalize", "boolean"],
   ["platforms", "list"],
@@ -65,7 +67,7 @@ export const OPTION_TYPES: ReadonlyMap<string, string> = new Map([
 ])
 
 /** The options whose default is null, which take null as that default. */
-export const NULL_DEFAULTS: readonly string[] = ["codeBlockRenderer","includes","social"]
+export const NULL_DEFAULTS: readonly string[] = ["codeBlockRenderer","includes","maxNodes","social"]
 
 export const ENUM_VALUES: ReadonlyMap<string, readonly string[]> = new Map([
   ["adapter", ["generic","tiptap","prosemirror","ckeditor","tinymce","word","google-docs"]],
@@ -99,6 +101,7 @@ export const BOOLEAN_DEFAULTS: ReadonlyMap<string, boolean> = new Map([
 export const COUNT_DEFAULTS: ReadonlyMap<string, number> = new Map([
   ["headingShift", 0],
   ["maxLosses", 100],
+  ["maxNodes", null],
 ])
 
 /** The largest value of each count option that has one; a larger value is refused. */
