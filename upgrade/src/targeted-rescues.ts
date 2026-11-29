@@ -154,13 +154,17 @@ function floatingAttributeCandidates(output: string, gate: Gate): Candidate[] {
 }
 
 /** An attribute at an old list boundary may have been consumed or owned by the following block. */
-function listBoundaryAttributeCandidates(output: string, gate: Gate): Candidate[] {
+function listBoundaryAttributeCandidates(input: string, output: string, gate: Gate): Candidate[] {
   const lines = output.split('\n')
   const found: Candidate[] = []
+  const source = input.split('\n')
+  const separated = new Set<string>()
+  for (let at = 1; at < source.length; at++) if (source[at - 1] === '') separated.add((source[at] ?? '').trim())
   for (let at = 1; at < lines.length; at++) {
     const value = lines[at] ?? ''
     const indent = value.length - value.trimStart().length
-    if (indent === 0 || !/^\{(?:[#.:]|[A-Za-z][\w-]*=)[^{}]*\}$/u.test(value.trim()) || !gate.lines(at + 1)) continue
+    if (indent === 0 || separated.has(value.trim())
+      || !/^\{(?:[#.:]|[A-Za-z][\w-]*=)[^{}]*\}$/u.test(value.trim()) || !gate.lines(at + 1)) continue
     const dropped = [...lines]
     dropped.splice(at, 1)
     if (dropped[at - 1] === '') dropped.splice(at - 1, 1)
@@ -379,7 +383,7 @@ function firstPreserving(
     () => smartQuoteCandidates(output, expected, near).flatMap((candidate) => closedRunCandidates(candidate.output, 'U-190', near)),
     () => languageCandidates(output, near),
     () => substitutionAttributeCandidates(input, output, near),
-    () => listBoundaryAttributeCandidates(output, near),
+    () => listBoundaryAttributeCandidates(input, output, near),
     () => floatingAttributeCandidates(output, near),
     () => underlineBoundaryCandidates(output, near),
     () => unresolvedFootnoteAttributeCandidates(output, near)
