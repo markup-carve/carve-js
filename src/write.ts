@@ -36,6 +36,7 @@ import {
   createWriter, isBracedAnyway, type LossMark, lose, markLosses, recordedRaw, rollBackLosses, type Writer, type WriterFacts,
 } from './write-state.ts'
 import { createPlan, notePlaces, type Plan } from './write-plan.ts'
+import { counterPairs, counterReadsBack, treePairs } from './write-counter-model.ts'
 import { plainParagraph } from './write-plain.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
 import { sourceCoreEquivalent, withCoreInlines } from './write-extension-source.ts'
@@ -1131,13 +1132,15 @@ function readsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   // Equality disregards positions (C2-A-161), so the readback builds none, and the last round's parse of the same source stands in.
   const last = w.parsed
-  if (last !== null && roundSources.get(last) === source) return groupEqual(w, group, last.children)
+  if (last !== null && roundSources.get(last) === source) {
+    return checkedReadback(w, group, first, groupEqual(w, group, last.children))
+  }
   // The passes of a repair write the same source again; its result is kept, and the parse is charged as it was made.
   const kept = w.readBacks.get(source)
     ?.find((entry) => entry.lineFeedValues === w.lineFeedValues && sameNodes(entry.group, group))
   if (kept !== undefined) {
     chargeReadback(w, source)
-    return kept.result
+    return checkedReadback(w, group, first, kept.result)
   }
   const result = groupEqual(w, group, readbackParse(w, source).children)
   if (w.readBacks.size >= MAX_READ_BACKS) w.readBacks.clear()
@@ -1146,6 +1149,19 @@ function readsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
   if (entries.length >= MAX_READ_BACK_GROUPS) entries.shift()
   entries.push({ group, lineFeedValues: w.lineFeedValues, result })
   w.readBacks.set(source, entries)
+  return checkedReadback(w, group, first, result)
+}
+
+/** Test mode: verify the counter against every whole-paragraph repair readback. */
+function checkedReadback(w: Writer, group: readonly Node[], first: boolean, result: boolean): boolean {
+  if (typeof process !== 'undefined' && process.env.CARVE_COUNTER_CHECK === '1' && first && group.length === 1 &&
+    group[0]?.type === 'paragraph') {
+    const decision = counterReadsBack(w, group[0]!, w.lines)
+    if (decision !== null && decision !== result) {
+      throw new Error(`C2-W-088 counter/tree repair readback mismatch: model ${decision}, tree ${result}, ` +
+        `${w.lines.length} lines, ${JSON.stringify(w.lines[0])}`)
+    }
+  }
   return result
 }
 
@@ -2274,12 +2290,38 @@ function compareGroup(w: Writer, document: DocumentNode, group: readonly Node[],
   const check = createCheck(w)
   check.source = source
   const parsed = parseChunk(w, source)
+  assertCounterGroup(w, group, parsed, first)
   w.parsed = parsed
   roundSources.set(parsed, source)
   if (escapeTableCloser(w, check, group, parsed)) return check
   compareBlocks(check, group, parsed.children, document)
   escapeOpeners(check, parsed, first ? 1 : 2)
   return check
+}
+
+/** Test mode: the opener counter's pair decision must equal the tree readback's. */
+function assertCounterGroup(w: Writer, group: readonly Node[], parsed: DocumentNode, first: boolean): void {
+  if (!counterEligible(w, group, parsed, first)) return
+  const model = counterPairs(w.lines)
+  const actual = treePairs(parsed.children[0]!)
+  const expected = treePairs(group[0]!)
+  if (model === null || actual === null || expected === null) return
+  if (JSON.stringify(model) !== JSON.stringify(actual)) {
+    throw new Error(`C2-W-088 counter/tree pair decision mismatch: ${JSON.stringify(w.lines.join('\n'))}`)
+  }
+  const decision = counterReadsBack(w, group[0]!, w.lines)
+  const treeDecision = groupEqual(w, group, parsed.children)
+  if (decision !== null && decision !== treeDecision) {
+    throw new Error(`C2-W-088 counter/tree readback mismatch: model ${decision}, tree ${treeDecision}, ` +
+      `${w.lines.length} lines, ${JSON.stringify(w.lines[0])}`)
+  }
+}
+
+function counterEligible(w: Writer, group: readonly Node[], parsed: DocumentNode, first: boolean): boolean {
+  return typeof process !== 'undefined' && process.env.CARVE_COUNTER_CHECK === '1' && first &&
+    group.length === 1 && group[0]?.type === 'paragraph' && parsed.children.length === 1 &&
+    parsed.children[0]?.type === 'paragraph' && w.linkKeys.size === 0 && w.extensions.length === 0 &&
+    w.lines.every((line) => line.length > 0)
 }
 
 /** The last block of `nodes[from..to)` that is no comment, or `list` where all of them are comments. */
