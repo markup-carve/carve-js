@@ -21,5 +21,12 @@ it.each([
 ] as const)('writes the %s autolink import without a link loss', (from, input, source) => {
   const result = importDocument(input, { from })
   expect(result.source).toBe(source)
-  expect(result.diagnostics).toEqual([])
+  if (from === 'gfm') {
+    // carve#7059: construct assessments do not make a preserved link a loss.
+    expect(result.diagnostics.map(entry => [entry.code, entry.sourceLine, entry.fidelity, entry.severity, entry.confidence]))
+      .toEqual([
+        ['markdown-paragraph', 1, 'preserved', 'info', 'exact'],
+        ['markdown-autolink', 1, 'normalized', 'info', 'exact'],
+      ])
+  } else expect(result.diagnostics).toEqual([])
 })

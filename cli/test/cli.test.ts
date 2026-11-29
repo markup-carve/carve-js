@@ -281,6 +281,11 @@ describe('carve process', () => {
     expect(cli(['import', '--from=markdown', '/path/that/does/not/exist']).status).toBe(2)
   })
 
+  it('keeps GFM assessment records out of the ordinary import stderr (carve#7059)', () => {
+    const result = cli(['import', '--from=gfm'], 'Hi\n')
+    expect(result).toMatchObject({ status: 0, stdout: 'Hi\n', stderr: '' })
+  })
+
   it('C2-B-218: a file that is not well-formed UTF-8 is read, and the tree counts its bytes', () => {
     const path = join(temp(), 'bad.crv')
     writeFileSync(path, Uint8Array.from([0x61, 0xff, 0x0a]))

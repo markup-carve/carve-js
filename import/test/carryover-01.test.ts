@@ -11,6 +11,7 @@ interface Case {
   expectedSource?: string
   expectedHtml?: string
   expectedDiagnostics?: string[]
+  expectedAssessments?: [string, number, string, string, string][]
   skip?: string
 }
 
@@ -23,7 +24,11 @@ function mismatches(row: Case): string[] {
   const found: string[] = []
   if (result.source !== row.expectedSource) found.push('source')
   if (render(result.document) !== row.expectedHtml) found.push('html')
-  if (JSON.stringify(result.diagnostics.map(entry => entry.code)) !== JSON.stringify(row.expectedDiagnostics)) found.push('diagnostics')
+  if (JSON.stringify(result.diagnostics.filter(entry => entry.channel !== 'import-assessment').map(entry => entry.code)) !==
+    JSON.stringify(row.expectedDiagnostics)) found.push('diagnostics')
+  if (row.expectedAssessments !== undefined && JSON.stringify(result.diagnostics.filter(entry => entry.channel === 'import-assessment')
+    .map(entry => [entry.code, entry.sourceLine, entry.fidelity, entry.severity, entry.confidence])) !==
+    JSON.stringify(row.expectedAssessments)) found.push('assessments')
   if (format(result.source) !== result.source) found.push('canonical')
   return found
 }
@@ -99,7 +104,7 @@ describe('0.1 Markdown and Djot input carryover on the 0.2 import routes', () =>
     const task = importDocument('1. a\n\n2. [x] done\n', { from: 'gfm' })
     const list = task.document.children[0]
     expect(list?.type === 'list' ? list.children[1]?.task?.mark : undefined).toBe('x')
-    expect(task.diagnostics.map(entry => entry.code)).toEqual([])
+    expect(task.diagnostics.filter(entry => entry.channel !== 'import-assessment').map(entry => entry.code)).toEqual([])
     const authored = importDocument('1. a\n\n2. <input type="checkbox" disabled=""> done\n', { from: 'gfm' })
     const authoredList = authored.document.children[0]
     expect(authoredList?.type === 'list' ? authoredList.children[1]?.task : undefined).toBeUndefined()

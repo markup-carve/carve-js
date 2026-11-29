@@ -1,6 +1,6 @@
 interface Label { raw: string, start: number, end: number }
 interface Edit { start: number, end: number, text: string }
-export interface TableLabels { input: string, footnotes: Map<string, string> }
+export interface TableLabels { input: string, footnotes: Map<string, string>, originalOffset: (at: number) => number }
 interface State { serial: number, edits: Edit[], footnotes: Map<string, string>,
   assigned: Map<number, string> }
 
@@ -386,17 +386,30 @@ function outsideReferences(lines: Line[], rows: Set<number>, links: Map<string, 
   }
 }
 
-function apply(input: string, edits: Edit[]): string {
-  if (edits.length === 0) return input
+function appendPlainOffsets(offsets: number[], start: number, end: number): void {
+  for (let at = start; at < end; at++) offsets.push(at + 1)
+}
+
+function appendEditOffsets(offsets: number[], edit: Edit): void {
+  for (let at = 0; at < edit.text.length; at++)
+    offsets.push(edit.start + Math.floor((at + 1) * (edit.end - edit.start) / edit.text.length))
+}
+
+function apply(input: string, edits: Edit[]): { input: string, originalOffset: (at: number) => number } {
+  if (edits.length === 0) return { input, originalOffset: at => at }
   const parts: string[] = []
+  const offsets = [0]
   let cursor = 0
   for (const edit of edits.sort((a, b) => a.start - b.start)) {
     if (edit.start < cursor) continue
     parts.push(input.slice(cursor, edit.start), edit.text)
+    appendPlainOffsets(offsets, cursor, edit.start)
+    appendEditOffsets(offsets, edit)
     cursor = edit.end
   }
   parts.push(input.slice(cursor))
-  return parts.join('')
+  appendPlainOffsets(offsets, cursor, input.length)
+  return { input: parts.join(''), originalOffset: at => offsets[Math.min(Math.max(at, 0), offsets.length - 1)] ?? input.length }
 }
 
 /** Match labels after the table cell has decoded its escaped pipes, before micromark resolves definitions. */
@@ -404,9 +417,9 @@ export function gfmTableLabels(input: string): TableLabels {
   const lines = linesOf(input)
   const allRows = tableRows(lines)
   const { links: linkDefs, footnotes: footDefs } = definitions(lines, new Set(allRows.map(line => line.start)))
-  if (linkDefs.length + footDefs.length === 0) return { input, footnotes: new Map() }
+  if (linkDefs.length + footDefs.length === 0) return { input, footnotes: new Map(), originalOffset: at => at }
   const rows = allRows.filter(line => line.text.includes('\\|'))
-  if (rows.length === 0) return { input, footnotes: new Map() }
+  if (rows.length === 0) return { input, footnotes: new Map(), originalOffset: at => at }
   const state: State = { serial: 0, edits: [], footnotes: new Map(), assigned: new Map() }
   const spans = maskedSpans(input, lines)
   for (const line of rows) {
@@ -415,5 +428,5 @@ export function gfmTableLabels(input: string): TableLabels {
     editFootnotes(content, footDefs, state, input, spans)
   }
   outsideReferences(lines, new Set(allRows.map(line => line.start)), renamed(linkDefs, state), renamed(footDefs, state), spans, state)
-  return { input: apply(input, state.edits), footnotes: state.footnotes }
+  return { ...apply(input, state.edits), footnotes: state.footnotes }
 }

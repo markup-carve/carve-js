@@ -992,7 +992,23 @@
     "input": "<https://example.org>",
     "expectedSource": "[https://example.org](https://example.org)\n",
     "expectedHtml": "<p><a href=\"https://example.org\">https://example.org</a></p>",
-    "expectedDiagnostics": []
+    "expectedDiagnostics": [],
+    "expectedAssessments": [
+      [
+        "markdown-paragraph",
+        1,
+        "preserved",
+        "info",
+        "exact"
+      ],
+      [
+        "markdown-autolink",
+        1,
+        "normalized",
+        "info",
+        "exact"
+      ]
+    ]
   },
   {
     "id": "fidelity/markdown-hard-break",

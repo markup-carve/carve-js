@@ -8,7 +8,12 @@ import { writeWithLossBudget, writerHasLoss } from '../../src/write.ts'
 import type { ImportConstruct } from './hub-constructs.ts'
 
 export type Format = 'markdown' | 'gfm' | 'djot' | 'bbcode' | 'html'
-export type ImportDiagnostic = Diagnostic & { foreignType?: string }
+export type ImportDiagnostic = Diagnostic & {
+  foreignType?: string
+  sourceLine?: number
+  fidelity?: 'preserved' | 'normalized' | 'degraded' | 'dropped'
+  confidence?: 'exact' | 'inferred' | 'fallback'
+}
 export interface ImportResult {
   document: DocumentNode
   source: string
