@@ -51,7 +51,7 @@ describe('ruled 0.1 GFM import carryover', () => {
     expect(frontmatter.document.children[0]).toMatchObject({ type: 'frontmatter', value: 'title: [a](/x( "t")\n' })
     const angleFrontmatter = importDocument('---\ntitle: [a](<x\\\ny>)\n---\n', { from: 'gfm' })
     expect(angleFrontmatter.document.children[0]).toMatchObject({ type: 'frontmatter', value: 'title: [a](<x\\\ny>)\n' })
-    expect(importDocument('$[a](/x( "t")$', { from: 'gfm' }).document.children[0])
+    expect(importDocument('$[a](/x( "t")$', { from: 'gfm', math: true }).document.children[0])
       .toMatchObject({ type: 'paragraph', children: [{ type: 'math', value: '[a](/x( "t")' }] })
   })
 
