@@ -302,18 +302,23 @@ function abbreviationStrikeSpans(html: string): [number, number][] {
   const tags = html.matchAll(/<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)
   const open: { name: string, start: number, end: number, plain: boolean }[] = []
   const spans: [number, number][] = []
-  let codeDepth = 0
+  const protectedTags: string[] = []
   for (const tag of tags) {
     const name = tag[1]?.toLowerCase()
     if (name === 'code' || name === 'pre' || name === 'script' || name === 'style' || name === 'textarea') {
-      if (tag[0].startsWith('</')) codeDepth = Math.max(0, codeDepth - 1)
-      else if (!tag[0].endsWith('/>')) codeDepth++
+      updateProtectedTags(protectedTags, name, tag[0])
       continue
     }
-    if (codeDepth > 0) continue
+    if (protectedTags.length > 0) continue
     recordAbbreviationStrikeTag(tag, open, spans)
   }
   return spans
+}
+
+function updateProtectedTags(stack: string[], name: string, tag: string): void {
+  if (tag.startsWith('</')) {
+    if (stack.at(-1) === name) stack.pop()
+  } else if (!tag.endsWith('/>')) stack.push(name)
 }
 
 /** Replace only matched strike elements, leaving tag-looking attribute text and unpaired raw tags intact. */
@@ -333,13 +338,12 @@ function abbreviationStrikeHtml(html: string, marker: string): string {
 /** An authored HTML break remains raw inline syntax inside a one-line definition. */
 function abbreviationBreakTags(html: string): string[] {
   const tags: string[] = []
-  let codeDepth = 0
+  const protectedTags: string[] = []
   for (const match of html.matchAll(/<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)) {
     const name = match[1]?.toLowerCase()
     if (name === 'code' || name === 'pre' || name === 'script' || name === 'style' || name === 'textarea') {
-      if (match[0].startsWith('</')) codeDepth = Math.max(0, codeDepth - 1)
-      else if (!match[0].endsWith('/>')) codeDepth++
-    } else if (name === 'br' && codeDepth === 0 && !match[0].startsWith('</')) tags.push(match[0])
+      updateProtectedTags(protectedTags, name, match[0])
+    } else if (name === 'br' && protectedTags.length === 0 && !match[0].startsWith('</')) tags.push(match[0])
   }
   return tags
 }
@@ -362,25 +366,23 @@ function abbreviationRawTag(tag: string): string {
 function abbreviationRawCodeTags(html: string, expansion: string): { html: string, markers: [string, string][] } {
   const authored = expansion.replace(/(`+)[\s\S]*?\1/gu, '')
   if (!/<(?:code|pre|script|style|textarea)\b/iu.test(authored)) return { html, markers: [] }
+  if (/(`+)[\s\S]*?\1/u.test(expansion)) return { html, markers: [] }
   let base = '\uE100'
   while (html.includes(base)) base += '\uE101'
   const markers: [string, string][] = []
   let output = ''
   let at = 0
-  let depth = 0
+  const protectedTags: string[] = []
   for (const match of html.matchAll(/<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)) {
     const name = match[1]?.toLowerCase()
     const outer = name === 'code' || name === 'pre' || name === 'script' || name === 'style' || name === 'textarea'
-    if (outer || depth > 0) {
+    if (outer || protectedTags.length > 0) {
       const token = `${base}${markers.length}${base}`
       output += html.slice(at, match.index) + token
       markers.push([token, abbreviationRawTag(match[0])])
       at = match.index + match[0].length
     }
-    if (outer) {
-      if (match[0].startsWith('</')) depth = Math.max(0, depth - 1)
-      else if (!match[0].endsWith('/>')) depth++
-    }
+    if (outer) updateProtectedTags(protectedTags, name!, match[0])
   }
   return { html: output + html.slice(at), markers }
 }

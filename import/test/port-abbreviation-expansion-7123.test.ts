@@ -33,6 +33,7 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
     ['a<br title="a`b">c', 'a``<br title="a`b">``{=html}c'],
     ['~~x~~<code><br></code><br>y', '~x~`<code>`{=html}`<br>`{=html}`</code>`{=html}`<br>`{=html}y'],
     ['`<code>`', '`<code>`'],
+    ['<code>x</code> and `y`', '`x` and `y`'],
   ])('keeps the HTML break in %s inside the definition line', (input, expected) => {
     const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
     expect(result.source).toBe(`*[A]: ${expected}\n\nA\n`)
@@ -47,6 +48,13 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
   ])('keeps authored attributes and scans only real breaks in %s', (input, expected) => {
     const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
     expect(result.source).toBe(`*[A]: ${expected}\n\nA\n`)
+    expect(result.diagnostics).toEqual([])
+  })
+
+  it('keeps strike-looking script content literal after an unmatched closing tag', () => {
+    const result = importDocument('*[A]: <script>const s="</code><del>x</del>";</script>\n\nA\n', { from: 'gfm' })
+    expect(result.source).toContain('`<del>`{=html}x`</del>`{=html}')
+    expect(result.source).not.toContain('~x~')
     expect(result.diagnostics).toEqual([])
   })
 })
