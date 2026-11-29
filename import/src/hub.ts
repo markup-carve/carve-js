@@ -108,12 +108,13 @@ interface Sink {
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
 const RAW_INLINE_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->$/u
+const GFM_INLINE_TAG = /^<\/?(?:abbr|b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?\s*>$/iu
 
 /**
  * Raw HTML stays raw, as the 0.1 importer kept it: an inline run is the `data-carve-raw` carrier (C2-H-186), and a
  * block a placeholder comment (C2-M-065) the hub swaps back for the block's HTML after the import.
  */
-function rawHtmlCarrier(sink: Sink): HtmlExtension {
+function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm'): HtmlExtension {
   let slurp: boolean | undefined
   return {
     enter: {
@@ -135,7 +136,9 @@ function rawHtmlCarrier(sink: Sink): HtmlExtension {
       },
       htmlText(this: CompileContext) {
         this.setData('ignoreEncode')
-        this.tag(`<span data-carve-raw="html">${escapeHtml(this.resume())}</span>`)
+        const value = this.resume()
+        this.tag(format === 'gfm' && GFM_INLINE_TAG.test(value) ? value
+          : `<span data-carve-raw="html">${escapeHtml(value)}</span>`)
       },
     },
   }
@@ -1056,7 +1059,7 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
     extensions: [...(closedFrontmatter(input) ? [frontmatter(['yaml', 'toml'])] : []),
       ...(enableMath ? [math()] : []), containerDirectives(),
       indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm()] : [])],
-    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink),
+    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink, format),
       ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(),
       ...(format === 'gfm' ? GFM_HTML() : [])],
   }
