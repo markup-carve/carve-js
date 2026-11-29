@@ -177,6 +177,7 @@ function safeParagraphLines(lines: readonly string[]): boolean {
 function safeParagraphLine(line: string): boolean {
   if (badEdge(line)) return false
   if (/^[#=*+\-:>|`%^!{]/u.test(line)) return false
+  if (/^\d{1,9}[.)][ \t]/u.test(line)) return false
   return line[0] !== '[' || !/^\[(?:\\.|[^\\\]])*\]:[ \t]/u.test(line)
 }
 
@@ -203,6 +204,8 @@ function treePairOf(node: Node): Pair | null | false {
     if (node.pos === undefined) return false
     return [node.type, node.pos.startOffset, node.pos.endOffset, node.type === 'link' ? node.key ?? null : null]
   }
-  return node.type === 'text' || node.type === 'soft_break' || node.type === 'hard_break' ? null : false
+  // A text node containing LF reads back as separate text and soft-break nodes.
+  if (node.type === 'text') return node.value.includes('\n') ? false : null
+  return node.type === 'soft_break' || node.type === 'hard_break' ? null : false
 }
 

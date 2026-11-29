@@ -27,6 +27,23 @@ describe('C2-I-118: counter scan and tree pairing on the CC-2323 family', () => 
     expect(counterReadsBack(writer, paragraph, lines)).toBe(true)
   })
 
+  it('leaves embedded line feeds and a later list marker to the tree path', () => {
+    const writer = createWriter(null, false)
+    const paragraph = { type: 'paragraph' as const, children: [{ type: 'text' as const, value: 'a\nb' }] }
+    expect(counterReadsBack(writer, paragraph, ['a', 'b'])).toBeNull()
+    expect(counterReadsBack(writer, paragraph, ['a', '1. y'])).toBeNull()
+    const previous = process.env.CARVE_COUNTER_CHECK
+    process.env.CARVE_COUNTER_CHECK = '1'
+    try {
+      const document = parse('a\nb\n')
+      document.children = [paragraph]
+      writeTreeWithStats(document, undefined, 'plan')
+    } finally {
+      if (previous === undefined) delete process.env.CARVE_COUNTER_CHECK
+      else process.env.CARVE_COUNTER_CHECK = previous
+    }
+  })
+
   it('agrees at the depth transitions of the original line', () => {
     for (const lines of [1, 98, 100, 105, 106, 107, 108, 112, 116, 120, 122, 154, 168, 682]) {
       const source = `${unit}\n`.repeat(lines)
