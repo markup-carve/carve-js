@@ -43,8 +43,41 @@ function htmlSpan(value: string | undefined, maximum: number): number | undefine
   return parsed !== undefined && parsed > 1 ? Math.min(parsed, maximum) : undefined
 }
 
-function extraCellCount(node: Html.Element, remainingRows: Map<Html.Element, number>): number {
-  if (node.tagName !== 'td' && node.tagName !== 'th') return 0
+function parentElement(node: Html.Element): Html.Element | undefined {
+  const parent = node.parentNode
+  return parent !== null && parent !== undefined && defaultTreeAdapter.isElementNode(parent) ? parent : undefined
+}
+
+/** The tableGroups/rowsOf path that reads a cell as a table cell. */
+function tableOfCell(node: Html.Element): Html.Element | undefined {
+  if ((node.tagName !== 'td' && node.tagName !== 'th') || node.namespaceURI !== html.NS.HTML) return undefined
+  const row = parentElement(node)
+  if (row?.tagName !== 'tr' || row.namespaceURI !== html.NS.HTML) return undefined
+  const owner = parentElement(row)
+  const table = owner?.tagName === 'table' ? owner : owner !== undefined &&
+    ['thead', 'tbody', 'tfoot'].includes(owner.tagName) ? parentElement(owner) : undefined
+  return table?.tagName === 'table' && table.namespaceURI === html.NS.HTML ? table : undefined
+}
+
+/** An opaque or inline ancestor prevents the table reader from seeing this table. */
+function importedTableCell(node: Html.Element, templateRoots: WeakSet<Html.ChildNode>): boolean {
+  const table = tableOfCell(node)
+  if (table === undefined) return false
+  if (templateRoots.has(table)) return false
+  for (let ancestor = parentElement(table); ancestor !== undefined; ancestor = parentElement(ancestor)) {
+    if (templateRoots.has(ancestor)) return false
+    const kind = treatment(ancestor)
+    const structural = ['td', 'th', 'tr', 'thead', 'tbody', 'tfoot'].includes(ancestor.tagName)
+    if (kind === 'drop' || kind === 'raw' || isRawSpan(ancestor) || (isPhrasing(ancestor) && !structural) ||
+      ['pre', 'code', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'caption', 'figcaption', 'dt', 'summary', 'legend']
+        .includes(ancestor.tagName)) return false
+  }
+  return true
+}
+
+function extraCellCount(node: Html.Element, remainingRows: Map<Html.Element, number>,
+  templateRoots: WeakSet<Html.ChildNode>): number {
+  if (!importedTableCell(node, templateRoots)) return 0
   const columns = htmlSpan(attr(node, 'colspan'), 1_000) ?? 1
   const row = node.parentNode
   const rows = row && 'tagName' in row ? (remainingRows.get(row as Html.Element) ?? 1) : 1
@@ -58,10 +91,13 @@ function indexRows(group: Html.Element, remainingRows: Map<Html.Element, number>
   for (let index = 0; index < rows.length; index++) remainingRows.set(rows[index]!, rows.length - index)
 }
 
-function queueChildren(node: Html.Element, pending: Html.ChildNode[]): void {
+function queueChildren(node: Html.Element, pending: Html.ChildNode[], templateRoots: WeakSet<Html.ChildNode>): void {
   for (const child of content(node)) pending.push(child)
   if (node.tagName === 'template') {
-    for (const child of defaultTreeAdapter.getTemplateContent(node as Html.Template).childNodes) pending.push(child)
+    for (const child of defaultTreeAdapter.getTemplateContent(node as Html.Template).childNodes) {
+      templateRoots.add(child)
+      pending.push(child)
+    }
   }
 }
 
@@ -70,15 +106,16 @@ function preflightNodes(root: Html.Document | Html.DocumentFragment, maxNodes?: 
   if (maxNodes === undefined) return
   const pending: Html.ChildNode[] = [...root.childNodes]
   const remainingRows = new Map<Html.Element, number>()
+  const templateRoots = new WeakSet<Html.ChildNode>()
   let count = 0
   while (pending.length > 0) {
     const node = pending.pop()!
     if (++count > maxNodes) throw new ImportLimitError()
     if (!isElement(node)) continue
     indexRows(node, remainingRows)
-    count += extraCellCount(node, remainingRows)
+    count += extraCellCount(node, remainingRows, templateRoots)
     if (count > maxNodes) throw new ImportLimitError()
-    queueChildren(node, pending)
+    queueChildren(node, pending, templateRoots)
   }
 }
 

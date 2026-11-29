@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest'
+import { importDocument, ImportLimitError } from '../public/index.ts'
+
+const result = (input: string, maxNodes: number) => importDocument(input, { from: 'html', maxNodes })
+
+describe('carve#7102 HTML table slot budget', () => {
+  // Port the node/slot distinction of 0.1.17:test/html-import.test.ts (the span clamp and
+  // math node-count assertions); the SVG acceptance is the #7102 regression case.
+  it('counts parsed SVG nodes but no discarded table slots', () => {
+    const imported = result('<svg><td colspan="1000">x</td></svg>', 10)
+    expect({ source: imported.source, children: imported.document.children,
+      codes: imported.diagnostics.map(diagnostic => diagnostic.code) })
+      .toEqual({ source: '\n', children: [], codes: ['import-element-dropped'] })
+  })
+
+  it('does not charge a foreign cell inside a real table', () => {
+    const input = '<table><tr><td>a<svg><td colspan="1000">x</td></svg></td></tr></table>'
+    const expected = importDocument(input, { from: 'html' })
+    expect(result(input, 10).source).toBe(expected.source)
+  })
+
+  it('does not charge a MathML cell that is read as text', () => {
+    const input = '<math><mtext><td colspan="1000">x</td></mtext></math>'
+    const expected = importDocument(input, { from: 'html' })
+    expect(result(input, 10).source).toBe(expected.source)
+  })
+
+  it('counts template contents as nodes without charging their table slots', () => {
+    const input = '<template><div><table><tr><td colspan="1000">x</td></tr></table></div></template>'
+    expect(result(input, 7).document.children).toEqual([])
+  })
+
+  it('charges nested tables that the cell reader builds', () => {
+    const input = '<table><tr><td>z<table><tr><td colspan="3">x</td></tr></table></td></tr></table>'
+    expect(() => result(input, 11)).toThrow(ImportLimitError)
+    expect(result(input, 12).document.children[0]?.type).toBe('table')
+  })
+
+  it.each([1000, 1001])('charges a real colspan %i as 1,000 slots', span => {
+    const input = `<table><tr><td colspan="${span}">x</td></tr></table>`
+    expect(() => result(input, 1003)).toThrow(ImportLimitError)
+    expect(result(input, 1004).document.children[0]?.type).toBe('table')
+  })
+})
