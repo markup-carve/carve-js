@@ -211,6 +211,21 @@ describe('sanitizeSvg — attribute filtering', () => {
 })
 
 describe('sanitizeSvg — root guard + xmlns', () => {
+  it('keeps prefixed attributes only in their exact XML case (carve#6781)', () => {
+    expect(sanitizeSvg('<svg XMLNS:XLINK="http://www.w3.org/1999/xlink"><rect/></svg>').svg)
+      .toBe('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>')
+    expect(sanitizeSvg('<svg xmlns:xlink="http://www.w3.org/1999/xlink"><use XLINK:HREF="#a"/></svg>').svg)
+      .toBe('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><use/></svg>')
+  })
+
+  it('removes foreign namespace children and their descendants (carve#6867)', () => {
+    const input = '<svg><g xmlns="urn:x"><rect/></g><g xmlns="javascript:x"><rect/></g><g xmlns=""/><g xmlns="http://www.w3.org/2000/svg"/><g xmlns:xlink="urn:é"/></svg>'
+    expect(sanitizeSvg(input)).toEqual({
+      svg: '<svg xmlns="http://www.w3.org/2000/svg"><g xmlns="http://www.w3.org/2000/svg"/><g xmlns:xlink="urn:é"/></svg>',
+      ok: true,
+    })
+  })
+
   it('rejects a non-svg root', () => {
     expect(sanitizeSvg('<div>not svg</div>').ok).toBe(false)
     expect(sanitizeSvg('hello').ok).toBe(false)
