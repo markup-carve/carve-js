@@ -283,7 +283,14 @@ function addKinds(check: Check, kinds: readonly [KindBlock, string][]): void {
     if (key.startsWith('{')) check.w.reportedBraceKinds.add(key)
     block.leaves.forEach((leaf, index) => {
       if (leaf.text === null) return
-      for (const offset of kindOffsets(key, block, index)) escapeAt(check, leaf.text, offset)
+      for (const offset of kindOffsets(key, block, index)) {
+        if (key === '*') {
+          const reported = check.w.reportedStarEscapes.get(leaf.text) ?? new Set<number>()
+          reported.add(offset)
+          check.w.reportedStarEscapes.set(leaf.text, reported)
+        }
+        escapeAt(check, leaf.text, offset)
+      }
     })
   }
 }

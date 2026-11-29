@@ -104,6 +104,8 @@ export interface Writer {
   prunedFrom: Map<string, { group: readonly Node[], written: readonly string[] }>
   /** Braced kinds reported by this group's repair rounds. */
   reportedBraceKinds: Set<string>
+  /** Star escapes placed by a reported C2-W-088 kind, which the final prune must keep. */
+  reportedStarEscapes: Map<TextNode, Set<number>>
   /** The spelling of a node that has more than one: 0 is the first choice of its clause. */
   forms: Map<Node, number>
   /** C2-W-069: the nodes braced only because their bare mark glued to the same mark before them in the last write. */
@@ -251,6 +253,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     extensions,
     lines: [], lead: null, leadSkip: 0, bareDotLead: null, escapes: new Map(), escapeTrace: null, prunedFrom: new Map(),
     reportedBraceKinds: new Set(),
+    reportedStarEscapes: new Map(),
     forms: new Map(), glued: new Set(),
     bracedAnyway: new Set(), caseEightLinks: new Set(),
     openColons: new Set(), starts: new Map(),
