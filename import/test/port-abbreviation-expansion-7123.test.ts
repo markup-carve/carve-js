@@ -10,6 +10,8 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
     ['before `foo\nbar` after', 'before `foo bar` after'],
     ['[link](/url) `foo\nbar`', '[link](/url) `foo bar`'],
     ['`foo\nbar` ~~strike~~', '`foo bar` ~strike~'],
+    ['`&amp;\nfoo`', '`&amp; foo`'],
+    ['`&#38;\nfoo`', '`&#38; foo`'],
   ])('keeps an authored definition when GFM code spans a line ending in %s', (input, expected) => {
     const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
     expect(result.source).toBe(`*[A]: ${expected}\n\nA\n`)
@@ -31,6 +33,11 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
   it('leaves a source-escaped multiline definition marker literal', () => {
     const input = '\\*[A]: `foo\nbar`\n\nA\n'
     expect(importDocument(input, { from: 'gfm' }).source).toBe('\\*[A]: `foo bar`\n\nA\n')
+  })
+
+  it('keeps entities inside single-line code literal and decodes plain text', () => {
+    expect(importDocument('*[A]: `&amp;` and &amp;\n\nA\n', { from: 'gfm' }).source)
+      .toBe('*[A]: `&amp;` and &\n\nA\n')
   })
 
   it.each([

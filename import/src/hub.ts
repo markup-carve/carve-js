@@ -241,7 +241,7 @@ function restoreRaw<T>(value: T, raw: Sink['raw'], format: HubFormat): T {
 
 /** Keep the line breaks between GFM inline nodes while recognizing whole definition lines. */
 interface AbbreviationLine { parts: unknown[], separator?: unknown }
-interface AbbreviationEvidence { value: string, authored: boolean }
+interface AbbreviationEvidence { value: string, raw: string, authored: boolean }
 interface AbbreviationParagraph { lines: (AbbreviationEvidence | undefined)[] }
 interface AbbreviationState { at: number, deferred: DocumentNode['children'] }
 
@@ -465,7 +465,7 @@ function appendParagraphRun(result: unknown[], node: object, pending: readonly A
 
 function definitionsForLine(line: AbbreviationLine, candidate: AbbreviationEvidence | undefined): DocumentNode['children'] | undefined {
   if (candidate?.authored !== true || hasStrongInline(line.parts)) return undefined
-  const value = line.parts.length > 1 ? formattedAbbreviationSource(candidate.value, line) : candidate.value
+  const value = line.parts.length > 1 ? formattedAbbreviationSource(candidate.raw, line) : candidate.value
   return parsedAbbreviationDefinitions(value)
 }
 
@@ -844,7 +844,9 @@ function abbreviationParagraphs(events: readonly Event[], input: string): Abbrev
     const lines = source.split(/\r\n?|\n/u).map(line => {
       const content = line.replace(/^(?:[ \t]*>[ \t]?)*[ \t]*/u, '')
       const match = /^(\\)?(\*\[[^\]\r\n]+\]:[^\r\n]*)$/u.exec(content)
-      return match === null ? undefined : { value: decodedGfmText(match[2]!.trimEnd()), authored: match[1] === undefined }
+      if (match === null) return undefined
+      const raw = match[2]!.trimEnd()
+      return { value: decodedGfmText(raw), raw, authored: match[1] === undefined }
     })
     if (lines.some(line => line !== undefined)) found.push({ lines })
   }
