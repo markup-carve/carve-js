@@ -576,18 +576,21 @@ function authoredAlertMarker(source: string): boolean {
   return match !== null && !match[1]!.endsWith('  ')
 }
 
-function recordMarkdownEvidence(sink: Sink, format: 'markdown' | 'gfm', events: readonly Event[], input: string): void {
+function recordMarkdownEvidence(sink: Sink, format: 'markdown' | 'gfm', events: readonly Event[], input: string,
+  collectAssessments = false): void {
   if (format === 'gfm') {
-    sink.alertQuotes = alertQuotes(events, input)
+    sink.alertQuotes = alertQuotes(events, input, collectAssessments ? sink : undefined)
     if (input.includes('*[')) sink.abbreviationParagraphs = abbreviationParagraphs(events, input)
   }
   if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, input)
 }
 
-function alertQuotes(events: readonly Event[], input: string): { topLevel: boolean, eligible: boolean }[] {
+function alertQuotes(events: readonly Event[], input: string, sink?: Sink): { topLevel: boolean, eligible: boolean }[] {
   const matches: { topLevel: boolean, eligible: boolean }[] = []
   let depth = 0
+  const state: GfmAssessmentState = { definition: undefined, paragraph: undefined }
   for (const [kind, token] of events) {
+    if (sink !== undefined && GFM_ASSESSMENT_TYPES.has(token.type)) recordGfmAssessmentEvent(kind, token, sink, input, state)
     if (!ALERT_CONTAINERS.has(token.type)) continue
     if (kind === 'exit') { depth--; continue }
     if (token.type === 'blockQuote') {
@@ -599,6 +602,16 @@ function alertQuotes(events: readonly Event[], input: string): { topLevel: boole
     depth++
   }
   return matches
+}
+
+function recordGfmAssessmentEvent(kind: Event[0], token: Token, sink: Sink, source: string,
+  state: GfmAssessmentState): void {
+  if (kind === 'exit') {
+    if (token.type === 'definition') state.definition = undefined
+    if (token.type === 'paragraph') state.paragraph = undefined
+    return
+  }
+  addGfmAssessment(token, sink, source, state)
 }
 
 /** The alert kind of a quote whose first line is `[!KIND]` alone, and the text node that holds the marker. */
@@ -1027,10 +1040,11 @@ function prepareMarkdownEvents(input: string, format: 'markdown' | 'gfm', option
 
 function recordPreparedMarkdownEvidence(input: string, format: 'markdown' | 'gfm', sink: Sink, prepared: MarkdownEvents): void {
   const { source, events, evidence, originalOffset, transformed } = prepared
-  recordMarkdownEvidence(sink, format, evidence, input)
+  const fused = format === 'gfm' && evidence === events && source === input && !transformed
+  recordMarkdownEvidence(sink, format, evidence, input, fused)
   const lineAt = transformed ? lineAtSourceOffset(input) : undefined
   const sourceLine = lineAt === undefined ? undefined : (token: Token): number => lineAt(originalOffset(token.start.offset))
-  collectGfmAssessments(events, format, sink, source, sourceLine)
+  if (!fused) collectGfmAssessments(events, format, sink, source, sourceLine)
   if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, source, originalOffset)
 }
 
