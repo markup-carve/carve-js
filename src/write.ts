@@ -3076,8 +3076,7 @@ function pruneGroupEscapes(w: Writer, group: readonly Node[], first: boolean): v
 
 /** Locate the backslashes of reported star-kind rounds in the current group spelling. */
 function reportedStarPositions(w: Writer, group: readonly Node[], source: string): Set<number> {
-  // A source-backed fmt may keep its authored block after the rounds (C2-W-088).
-  if (w.authored !== null || w.reportedStarEscapes.size === 0) return new Set()
+  if (w.reportedStarEscapes.size === 0) return new Set()
   const starts = locateTexts(createCheck(w), group, source).starts
   const positions = new Set<number>()
   for (const [node, reported] of w.reportedStarEscapes) {
