@@ -12,7 +12,7 @@ import {
 import { dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
 import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
 import { htmlImage, inline, inlineChildren, normalizeBreaks, trimInlineEdges } from './html-inline.ts'
-import { collectNotes, isFootnoteSection } from './html-notes.ts'
+import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
 import { applyAdapter, type Adapter } from './html-adapter.ts'
 import { abbreviationTemplate, collectTemplates } from './html-template.ts'
 import { blockSnippet } from './html-snippets.ts'
@@ -390,11 +390,13 @@ function sectionAttributes(node: Html.Element, context: HtmlContext): void {
 
 /** C2-H-026, C2-H-027: a section a render opens at a heading reads back as the heading and the blocks it holds. */
 function section<T extends DocumentChild>(node: Html.Element, context: HtmlContext, reader: Reader<T | Block> = block): (T | Block)[] {
-  if (isFootnoteSection(node)) return footnoteSection(node, context)
+  const marked = hasFootnoteMarker(node)
+  if (marked && isFootnoteSection(node)) return footnoteSection(node, context)
   const first = elements(node)[0]
   const level = first === undefined ? undefined : headingLevel(first)
   const before = first === undefined ? [] : content(node).slice(0, content(node).indexOf(first))
   if (first === undefined || level === undefined || !before.every(isBlank)) {
+    if (marked) return ordinaryMarkedSection(node, context, reader)
     for (const name of ['data-carve-explicit-id', 'data-carve-generated-id']) {
       if (has(node, name)) ignoredCarrier(context, node, name, 'the section opens with no heading')
     }
@@ -405,6 +407,18 @@ function section<T extends DocumentChild>(node: Html.Element, context: HtmlConte
   sectionAttributes(node, context)
   const rest = content(node).slice(content(node).indexOf(first) + 1)
   return [heading(first, level, context, sectionId(node, first, context)), ...flow(rest, node, context, reader)]
+}
+
+/** A marked section without notes keeps its ordinary attributes when it needs a wrapper. */
+function ordinaryMarkedSection<T extends DocumentChild>(
+  node: Html.Element, context: HtmlContext, reader: Reader<T | Block>,
+): (T | Block)[] {
+  const omit = attr(node, 'role') === 'doc-endnotes' ? ['role'] : []
+  const mapped = withoutClasses(attrs(context, node, omit), ['footnotes'])
+  if (mapped.attrs !== undefined || mapped.lang !== undefined || mapped.dir !== undefined) {
+    return [{ type: 'div', children: blockChildren(node, context), ...mapped }]
+  }
+  return flow(content(node), node, context, reader)
 }
 
 /** C2-M-026: the id of the section is the heading's, unless the heading carries an id of its own that differs. */
@@ -421,10 +435,7 @@ function sectionId(node: Html.Element, first: Html.Element, context: HtmlContext
 /** C2-H-089: the notes stand at the section; an inline footnote reads back at its reference (C2-H-114). */
 function footnoteSection(node: Html.Element, context: HtmlContext): Block[] {
   const ordered = elements(node).find(child => child.tagName === 'ol')
-  if (ordered === undefined) {
-    report(context, node, 'import-structure-repaired', 'Footnote section has no ordered list')
-    return []
-  }
+  if (ordered === undefined) return []
   const notes: DocumentNode['children'] = []
   for (const item of elements(ordered).filter(child => child.tagName === 'li')) {
     const id = attr(item, 'id')
