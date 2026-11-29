@@ -14,6 +14,6 @@ describe('GFM table URL pipe escapes', () => {
 
   it('keeps the URL escape outside a table', () => {
     const result = importDocument('<https://e.com/a\\|b>\n', { from: 'gfm' })
-    expect(result.source).toContain('https://e.com/a%5C%7Cb')
+    expect(result.source).toContain('(https://e.com/a\\|b)')
   })
 })

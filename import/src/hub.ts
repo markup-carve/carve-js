@@ -32,8 +32,11 @@ import { keepParsedAngles, recoverMultilineAngles } from './gfm-angle-destinatio
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
-import { gfmTableLabels } from './gfm-table-labels.ts'
+import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
+import { authoredGfmDestinations } from './gfm-destinations.ts'
+import { cappedGfmQuotes } from './gfm-quote-cap.ts'
+import { escapedGfmEmails } from './gfm-email-escapes.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
 import { gfmReferences, restoreGfmReferences, type GfmReferences } from './gfm-references.ts'
 
@@ -75,6 +78,69 @@ function mathHtml(): HtmlExtension {
   }
 }
 
+function writeDialectPair(context: CompileContext, value: string, match: RegExpMatchArray, highlight: boolean): void {
+  const at = match.index ?? 0
+  const mark = highlight && match[1] !== undefined
+  const literal = mark && (/[\p{L}\p{N}]/u.test(value[at - 1] ?? '')
+    || /[\p{L}\p{N}]/u.test(value[at + match[0].length] ?? ''))
+  const body = context.encode(match[mark ? 1 : highlight ? 2 : 1]!)
+  if (literal) { context.raw(`=${body}=`); return }
+  context.tag(mark ? '<mark>' : '<sup>')
+  context.raw(body)
+  context.tag(mark ? '</mark>' : '</sup>')
+}
+
+/** Render the released opt-in dialect pairs only in ordinary Markdown text tokens. */
+function dialectHtml(highlight: boolean, superscript: boolean): HtmlExtension {
+  const pairs = new RegExp([
+    highlight ? '==(?!\\s)([^=\\n]+?)(?<!\\s)==' : '(?!)',
+    superscript ? '(?<![{\\[])\\^(?![\\s\\[])([^^\\n]+?)(?<![\\s\\[])\\^(?!\\})' : '(?!)',
+  ].join('|'), 'gu')
+  return { exit: { data(this: CompileContext, token: Token) {
+    const value = this.sliceSerialize(token)
+    if (this.getData('ignoreEncode')) { this.raw(this.encode(value)); return }
+    let start = 0
+    for (const match of value.matchAll(pairs)) {
+      this.raw(this.encode(value.slice(start, match.index)))
+      writeDialectPair(this, value, match, highlight)
+      start = match.index + match[0].length
+    }
+    this.raw(this.encode(value.slice(start)))
+  } } }
+}
+
+function dataPair(events: readonly Event[], at: number): readonly [Event, Event] | undefined {
+  const enter = events[at]
+  const exit = events[at + 1]
+  return enter?.[0] === 'enter' && enter[1].type === 'data' && exit?.[0] === 'exit' && exit[1] === enter[1]
+    ? [enter, exit] : undefined
+}
+
+/** Micromark may split plain data at punctuation that did not become a construct. */
+function joinDialectData(events: readonly Event[]): Event[] {
+  const joined: Event[] = []
+  for (let at = 0; at < events.length;) {
+    const pair = dataPair(events, at)
+    if (pair === undefined) {
+      joined.push(events[at]!)
+      at++
+      continue
+    }
+    const [enter, exit] = pair
+    const first = enter[1]
+    let end = first.end
+    let next = at + 2
+    while (dataPair(events, next)?.[0][1].start.offset === end.offset) {
+      end = events[next + 1]![1].end
+      next += 2
+    }
+    const token = { ...first, end }
+    joined.push(['enter', token, enter[2]], ['exit', token, exit[2]])
+    at = next
+  }
+  return joined
+}
+
 /** The YAML frontmatter is not HTML; the hub keeps its text and adds it to the tree after the HTML import. */
 function frontmatterCapture(sink: Sink): HtmlExtension {
   // `yaml` and `toml` are token types the frontmatter extension adds; the handle map does not list them.
@@ -101,6 +167,8 @@ interface Sink {
   constructs?: ReturnType<typeof markdownConstructs>
   alertQuotes?: { topLevel: boolean, eligible: boolean }[]
   tableFootnotes?: Map<string, string>
+  tableUrls?: Map<number, string[]>
+  tableUrlUses?: Map<number, number>
   abbreviationParagraphs?: AbbreviationParagraph[]
   assessments?: ImportResult['diagnostics']
   paragraphParents?: Map<ImportResult['diagnostics'][number], ImportResult['diagnostics'][number]>
@@ -1161,8 +1229,13 @@ function markedGfmTasks(): HtmlExtension {
   }
 }
 
-const GFM_HTML = (): HtmlExtension[] => [gfmAutolinkLiteralHtml(), gfmFootnoteHtml(), gfmStrikethroughHtml(), gfmTableHtml(),
-  markedGfmTasks(), gfmTableUrls()]
+const GFM_HTML = (sink: Sink): HtmlExtension[] => [gfmAutolinkLiteralHtml(), gfmFootnoteHtml(), gfmStrikethroughHtml(), gfmTableHtml(),
+  markedGfmTasks(), gfmTableUrls(token => {
+    const line = token.start.line
+    const at = sink.tableUrlUses?.get(line) ?? 0
+    sink.tableUrlUses?.set(line, at + 1)
+    return sink.tableUrls?.get(line)?.[at]
+  })]
 
 interface RecoveredDestinations { source: string, originalOffset: (at: number) => number }
 
@@ -1366,20 +1439,35 @@ function lineAtSourceOffset(input: string): (offset: number) => number {
   }
 }
 
+function quoteCappedEvents(input: string, events: Event[], options: Options): {
+  source: string, events: Event[], originalOffset: (at: number) => number, transformed: boolean
+} {
+  const capped = cappedGfmQuotes(input, events)
+  return capped === undefined
+    ? { source: input, events, originalOffset: at => at, transformed: false }
+    : { source: capped.source, events: parsedEvents(capped.source, options),
+      originalOffset: capped.originalOffset, transformed: true }
+}
+
 function markdownRecovery(input: string, format: 'markdown' | 'gfm', options: Options):
   { source: string, events: Event[], originalOffset: (at: number) => number, transformed: boolean } {
   const original = parsedEvents(input, options)
   if (format !== 'gfm') return { source: input, events: original, originalOffset: at => at, transformed: false }
-  const candidateAngle = recoverMultilineAngles(input, original)
-  const candidateEvents = candidateAngle === undefined ? original : parsedEvents(candidateAngle.source, options)
-  const angle = candidateAngle === undefined ? undefined : keepParsedAngles(input, candidateAngle, candidateEvents)
-  const first = angle?.source ?? input
-  const firstEvents = first === candidateAngle?.source ? candidateEvents : angle === undefined ? original : parsedEvents(first, options)
+  const capped = quoteCappedEvents(input, original, options)
+  const cappedSource = capped.source
+  const cappedEvents = capped.events
+  const candidateAngle = recoverMultilineAngles(cappedSource, cappedEvents)
+  const candidateEvents = candidateAngle === undefined ? cappedEvents : parsedEvents(candidateAngle.source, options)
+  const angle = candidateAngle === undefined ? undefined : keepParsedAngles(cappedSource, candidateAngle, candidateEvents)
+  const first = angle?.source ?? cappedSource
+  const firstEvents = first === candidateAngle?.source ? candidateEvents : angle === undefined ? cappedEvents : parsedEvents(first, options)
   const native = recoverNativeDestinations(first, firstEvents)
   const source = native?.source ?? first
   const events = native === undefined ? firstEvents : parsedEvents(source, options)
-  return { source, events, originalOffset: at => angle?.originalOffset(native?.originalOffset(at) ?? at) ??
-    native?.originalOffset(at) ?? at, transformed: angle !== undefined }
+  const toCapped = (at: number): number => angle?.originalOffset(native?.originalOffset(at) ?? at) ??
+    native?.originalOffset(at) ?? at
+  return { source, events, originalOffset: at => capped.originalOffset(toCapped(at)),
+    transformed: angle !== undefined || capped.transformed }
 }
 
 interface MarkdownEvents {
@@ -1389,21 +1477,33 @@ interface MarkdownEvents {
   changedLabels: boolean
   originalOffset: (at: number) => number
   transformed: boolean
+  recovered: boolean
+}
+
+function tablePrepared(input: string, format: 'markdown' | 'gfm'):
+  { split: ReturnType<typeof gfmTablePipeEscapes>, labels: ReturnType<typeof gfmTableLabels> | undefined } {
+  const split = format === 'gfm' && input.includes('\\|') ? gfmTablePipeEscapes(input)
+    : { input, originalOffset: (at: number) => at }
+  const labels = format === 'gfm' && split.input.includes('\\|') && split.input.includes(']:')
+    ? gfmTableLabels(split.input) : undefined
+  return { split, labels }
 }
 
 function prepareMarkdownEvents(input: string, format: 'markdown' | 'gfm', options: Options, sink: Sink): MarkdownEvents {
-  const labels = format === 'gfm' && input.includes('\\|') ? gfmTableLabels(input) : undefined
-  const prepared = labels?.input ?? input
-  const changedLabels = prepared !== input
+  const { split, labels } = tablePrepared(input, format)
+  const prepared = labels?.input ?? split.input
+  const changedLabels = prepared !== split.input
   const recovered = markdownRecovery(prepared, format, options)
   const { source, events, transformed } = recovered
-  const originalOffset = (at: number): number => labels?.originalOffset(recovered.originalOffset(at)) ??
-    recovered.originalOffset(at)
+  const originalOffset = (at: number): number => split.originalOffset(
+    labels?.originalOffset(recovered.originalOffset(at)) ?? recovered.originalOffset(at))
   if (format === 'gfm') { sink.gfmEvents = events; sink.gfmSource = source }
-  const evidence = source !== input && (sink.constructs !== undefined || input.includes('>') || input.includes('*['))
+  const evidence = source !== input && (sink.constructs !== undefined || input.includes('>') || input.includes('*[')
+    || input.includes('`') || input.includes('http'))
     ? parsedEvents(input, options) : events
   if (labels !== undefined) sink.tableFootnotes = labels.footnotes
-  return { source, events, evidence, changedLabels, originalOffset, transformed }
+  return { source, events, evidence, changedLabels, originalOffset,
+    transformed: transformed || split.input !== input, recovered: transformed }
 }
 
 function recordPreparedMarkdownEvidence(input: string, format: 'markdown' | 'gfm', sink: Sink, prepared: MarkdownEvents): void {
@@ -1417,7 +1517,8 @@ function recordPreparedMarkdownEvidence(input: string, format: 'markdown' | 'gfm
 }
 
 /** Install only the dialect extensions the caller selected. */
-function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean): Options {
+function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean,
+  highlight: boolean, superscript: boolean): Options {
   return {
     allowDangerousHtml: true,
     allowDangerousProtocol: true,
@@ -1426,22 +1527,53 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
       indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm()] : [])],
     htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink, format, input),
       ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(),
-      ...(format === 'gfm' ? GFM_HTML() : [])],
+      ...(highlight || superscript ? [dialectHtml(highlight, superscript)] : []),
+      ...(format === 'gfm' ? GFM_HTML(sink) : [])],
   }
 }
 
+function tableUrlEvidence(events: readonly Event[]): Map<number, string[]> {
+  const urls = new Map<number, string[]>()
+  const types = new Set(['literalAutolinkHttp', 'literalAutolinkWww', 'literalAutolinkEmail',
+    'autolinkProtocol', 'autolinkEmail'])
+  for (const [kind, token, context] of events) {
+    if (kind !== 'exit' || !types.has(token.type)) continue
+    const row = urls.get(token.start.line) ?? []
+    row.push(context.sliceSerialize(token))
+    urls.set(token.start.line, row)
+  }
+  return urls
+}
+
+function attachTableUrls(sink: Sink, input: string, prepared: MarkdownEvents, format: 'markdown' | 'gfm'): void {
+  if (format !== 'gfm' || !input.includes('\\|') || prepared.source === input) return
+  sink.tableUrls = tableUrlEvidence(prepared.evidence)
+  sink.tableUrlUses = new Map()
+}
+
 /** Markdown (CommonMark) or GFM to HTML with micromark. */
-export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean): string {
-  const options = markdownOptions(input, format, sink, enableMath)
+export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean,
+  highlight = false, superscript = false): string {
+  const options = markdownOptions(input, format, sink, enableMath, highlight, superscript)
   const prepared = prepareMarkdownEvents(input, format, options, sink)
   recordPreparedMarkdownEvidence(input, format, sink, prepared)
   const referenceEvents = prepared.source === input ? prepared.evidence : parsedEvents(input, options)
   recordSemanticTags(sink, format, prepared.source, prepared.events)
   recordGfmReferences(sink, format, referenceEvents, input, enableMath)
-  const { events } = prepared
-  const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(events),
-    ...(format === 'gfm' && input.includes('\t  ') ? [tabbedTrailingBreaks(events)] : [])]
-  return compile({ ...options, htmlExtensions })(events)
+  const email = format === 'gfm' ? escapedGfmEmails(prepared.source, prepared.events)
+    : { extension: undefined, restore: (html: string) => html }
+  const preserve = (token: Token): boolean => !prepared.recovered || prepared.source.slice(token.start.offset, token.end.offset)
+    === input.slice(prepared.originalOffset(token.start.offset), prepared.originalOffset(token.end.offset))
+  const authored = format === 'gfm' ? authoredGfmDestinations(prepared.source, prepared.events, prepared.evidence, preserve)
+    : { events: prepared.events, restore: (html: string) => html }
+  const compiled = authored.events
+  attachTableUrls(sink, input, prepared, format)
+  const htmlExtensions = [...options.htmlExtensions ?? [], ...(email.extension === undefined ? [] : [email.extension]),
+    unclosedFenceLineEndings(compiled),
+    ...(format === 'gfm' && input.includes('\t  ') ? [tabbedTrailingBreaks(compiled)] : [])]
+  const html = email.restore(authored.restore(compile({ ...options, htmlExtensions })(
+    highlight || superscript ? joinDialectData(compiled) : compiled)))
+  return format === 'gfm' ? gfmTableCodeBackslashes(input, prepared.evidence, html) : html
 }
 
 /** The characters the 0.1 importer percent-encoded in a Djot destination; Carve cannot spell whitespace there (C2-I-067). */
@@ -1758,17 +1890,21 @@ function hubSink(format: HubFormat, constructs: boolean): Sink {
     ...(format === 'gfm' ? { assessments: [], paragraphParents: new Map() } : {}) }
 }
 
-/** Imports through the hub: library HTML, then the 0.2 HTML importer with raw HTML kept, then the frontmatter. */
-export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
-  fragmentCase = true, restoreMissingNotes = true): ImportResult {
-  const sink = hubSink(format, constructs)
-  let html: string
+function hubHtml(input: string, format: HubFormat, sink: Sink, enableMath: boolean,
+  highlight: boolean, superscript: boolean): string {
   try {
-    html = format === 'djot' ? djotHtml(input, sink) : markdownHtml(input, format, sink, enableMath)
+    return format === 'djot' ? djotHtml(input, sink) : markdownHtml(input, format, sink, enableMath, highlight, superscript)
   } catch (error) {
     if (error instanceof ImportInputError) throw error
     throw new ImportInputError(error instanceof Error ? error.message : String(error), format)
   }
+}
+
+/** Imports through the hub: library HTML, then the 0.2 HTML importer with raw HTML kept, then the frontmatter. */
+export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
+  fragmentCase = true, restoreMissingNotes = true, highlight = false, superscript = false): ImportResult {
+  const sink = hubSink(format, constructs)
+  const html = hubHtml(input, format, sink, enableMath, highlight, superscript)
   const lead: DocumentNode['children'] = sink.format === undefined ? []
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
   const fixups: ImportDiagnostic[] = []

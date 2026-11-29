@@ -125,7 +125,7 @@ describe('GFM table reference keys (carve-js#5826)', () => {
   it('does not rewrite a label-shaped segment of a link destination', () => {
     const source = '| [t][a\\|b] |\n|---|\n\n[x](/path/[a|b])\n\n[a|b]: /u\n'
     expect(importDocument(source, { from: 'gfm' }).source)
-      .toBe("|= [t](/u) |\n\n[x](/path/%5Ba%7Cb%5D)\n\n[a|b]: /u\n")
+      .toBe('|= [t](/u) |\n\n[x](/path/[a|b])\n\n[a|b]: /u\n')
   })
 
   it('does not turn escaped reference text into a link', () => {
