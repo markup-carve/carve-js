@@ -43,9 +43,19 @@ function htmlSpan(value: string | undefined, maximum: number): number | undefine
   return parsed !== undefined && parsed > 1 ? Math.min(parsed, maximum) : undefined
 }
 
-function extraCellCount(node: Html.Element): number {
+function extraCellCount(node: Html.Element, remainingRows: Map<Html.Element, number>): number {
   if (node.tagName !== 'td' && node.tagName !== 'th') return 0
-  return (htmlSpan(attr(node, 'colspan'), 1_000) ?? 1) - 1
+  const columns = (htmlSpan(attr(node, 'colspan'), 1_000) ?? 1) - 1
+  const row = node.parentNode
+  const rows = row && 'tagName' in row ? (remainingRows.get(row as Html.Element) ?? 1) : 1
+  const down = Math.min(htmlSpan(attr(node, 'rowspan'), 65_534) ?? 1, rows) - 1
+  return columns + down
+}
+
+function indexRows(group: Html.Element, remainingRows: Map<Html.Element, number>): void {
+  if (group.tagName !== 'thead' && group.tagName !== 'tbody' && group.tagName !== 'tfoot') return
+  const rows = elements(group).filter(child => child.tagName === 'tr')
+  for (let index = 0; index < rows.length; index++) remainingRows.set(rows[index]!, rows.length - index)
 }
 
 function queueChildren(node: Html.Element, pending: Html.ChildNode[]): void {
@@ -59,12 +69,14 @@ function queueChildren(node: Html.Element, pending: Html.ChildNode[]): void {
 function preflightNodes(root: Html.Document | Html.DocumentFragment, maxNodes?: number): void {
   if (maxNodes === undefined) return
   const pending: Html.ChildNode[] = [...root.childNodes]
+  const remainingRows = new Map<Html.Element, number>()
   let count = 0
   while (pending.length > 0) {
     const node = pending.pop()!
     if (++count > maxNodes) throw new ImportLimitError()
     if (!isElement(node)) continue
-    count += extraCellCount(node)
+    indexRows(node, remainingRows)
+    count += extraCellCount(node, remainingRows)
     if (count > maxNodes) throw new ImportLimitError()
     queueChildren(node, pending)
   }

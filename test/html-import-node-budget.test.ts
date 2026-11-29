@@ -31,6 +31,12 @@ describe('HTML import node budget', () => {
     expect(() => importCore(details, { from: 'html', maxNodes: 2 })).not.toThrow()
   })
 
+  it('charges cells generated below a row span before building the table', () => {
+    const input = '<table><tr><td rowspan="20">x</td><td>a</td></tr>' + '<tr><td>b</td></tr>'.repeat(19) + '</table>'
+    expect(() => importCore(input, { from: 'html', maxNodes: 82 })).toThrow(ImportLimitError)
+    expect(() => importCore(input, { from: 'html', maxNodes: 83 })).not.toThrow()
+  })
+
   it.each([1000, 1001, 65537, 1_000_000_000])('clamps colspan %i to 1,000 without a diagnostic', (span) => {
     const result = importCore(html(span), { from: 'html' })
     const table = result.document.children[0] as TableNode
