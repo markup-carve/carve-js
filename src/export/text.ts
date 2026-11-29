@@ -372,7 +372,10 @@ function boxTable(s: TextState, rows: Cell[][]): string {
 function link(s: TextState, node: LinkNode): string {
   const key = node.key
   if (key !== undefined && isUnresolved(node)) return `[${inlines(s, node.children)}]${clean(s, referenceLabel(node, key))}`
-  if (commentDeniedLink(s.x, node)) return clean(s, plainInlineText(s.x, node.children))
+  if (commentDeniedLink(s.x, node)) {
+    allowedDestination(s.x, node.href ?? '', node)
+    return clean(s, plainInlineText(s.x, node.children))
+  }
   // A link inside link text writes its content only.
   if (s.x.linkDepth > 0) return inlines(s, node.children)
   const label = insideLink(s.x, () => inlines(s, node.children))

@@ -26,6 +26,8 @@ import {
   EXPORT_LOSS_CODES, exportTo, type AnsiExportOptions, type ExportOptions, type ExportTarget, type MarkdownExportOptions,
 } from '../src/export/index.ts'
 import { diffTree, type PatchOperation } from '../src/tree-patch.ts'
+import { utf8Length } from '../src/positions.ts'
+import { PROFILES } from '../src/render-tables.ts'
 import { type IncludeAnswer, type IncludeConfig, type IncludeRequest } from '../src/include-settings.ts'
 
 /** C2-T-040: the failure categories and their status. */
@@ -382,11 +384,20 @@ function exportSettings(args: ParsedArgs, target: ExportTarget): MarkdownExportO
   return settings
 }
 
+/** A source-profile limit applies before parsing, including for a non-HTML export. */
+function checkExportProfileLength(source: string, args: ParsedArgs): void {
+  const profile = args.values['profile'] as string | undefined
+  if (profile === undefined) return
+  const limit = PROFILES.get(profile)?.maxLength ?? -1
+  if (limit >= 0 && utf8Length(source) > limit) throw new CarveInputError(profile, limit)
+}
+
 function exportFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs, target: ExportTarget): FileResult {
   const fromAst = args.values['from-ast'] === true
+  const source = fromAst ? '' : lenientText(bytes)
+  if (!fromAst) checkExportProfileLength(source, args)
   const parsed = fromAst ? null : parseWithDiagnostics(bytes, { ...includesOf(path, args), ...registered() })
   const document = parsed === null ? tree(strictText(path, bytes)) : parsed.document
-  const source = fromAst ? '' : lenientText(bytes)
   const settings = exportSettings(args, target)
   const result = exportTo(target, document, settings)
   const entries = [...(parsed?.diagnostics ?? []), ...result.diagnostics]

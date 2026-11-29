@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest'
 const root = join(import.meta.dirname, '../..')
 const main = join(root, 'cli/main.ts')
 
-function cli(args: string[], input: string): { status: number | null, stdout: string } {
+function cli(args: string[], input: string): { status: number | null, stdout: string, stderr: string } {
   const result = spawnSync(process.execPath, [main, ...args], { cwd: root, input, encoding: 'utf8' })
-  return { status: result.status, stdout: result.stdout }
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
 describe('export command options', () => {
@@ -19,5 +19,12 @@ describe('export command options', () => {
   it('turns ANSI colors off while keeping layout', () => {
     expect(cli(['render', '--to', 'ansi', '--no-color'], '= Title\n\nSee </#Title>.\n'))
       .toMatchObject({ status: 0, stdout: 'Title\n═════\n\nSee Title.\n' })
+  })
+
+  it('refuses a source beyond the profile limit for an export', () => {
+    const result = cli(['render', '--to', 'plain', '--profile', 'minimal'], 'x'.repeat(10_001))
+    expect(result.status).toBe(2)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain('the 10000 bytes the profile minimal accepts')
   })
 })

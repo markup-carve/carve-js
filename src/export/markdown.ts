@@ -283,7 +283,10 @@ function safeDecode(fragment: string): string {
 function link(m: MarkdownState, node: LinkNode): string {
   const key = node.key
   if (key !== undefined && isUnresolved(node)) return `[${inlines(m, node.children)}\\]${escapeText(referenceLabel(node, key))}`
-  if (commentDeniedLink(m.x, node)) return escapeText(plainInlineText(m.x, node.children))
+  if (commentDeniedLink(m.x, node)) {
+    allowedDestination(m.x, node.href ?? '', node)
+    return escapeText(plainInlineText(m.x, node.children))
+  }
   if (m.x.linkDepth > 0) return inlines(m, node.children)
   const destination = linkDestination(m, node.href ?? '', node)
   const text = insideLink(m.x, () => inlines(m, node.children))

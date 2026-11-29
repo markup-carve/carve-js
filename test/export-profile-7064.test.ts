@@ -53,7 +53,9 @@ describe('export profiles (carve#7064)', () => {
     const tree = parse(source)
     expect(render(source, { profile: 'comment' })).toBe('<p>bad</p>')
     for (const write of [toMarkdown, toPlainText, toAnsi]) {
-      expect(write(tree, { profile: 'comment' }).output).toBe('bad\n')
+      const result = write(tree, { profile: 'comment' })
+      expect(result.output).toBe('bad\n')
+      expect(result.diagnostics.map((entry) => entry.code)).toContain('destination-denied')
     }
   })
 })
