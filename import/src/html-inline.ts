@@ -227,7 +227,7 @@ function isEmpty(item: Inline): boolean {
 function nonEmpty(nodes: Inline[], node: Html.Element, context: HtmlContext): Inline[] {
   return nodes.filter(item => {
     if (!isEmpty(item)) return true
-    const kept = 'attrs' in item && item.attrs !== undefined
+    const kept = ('attrs' in item && item.attrs !== undefined) || item.lang !== undefined || item.dir !== undefined
     if (item.type === 'span' && (kept || item.lang !== undefined || item.dir !== undefined)) return true
     if (kept) report(context, node, 'import-structure-repaired', `Empty HTML ${node.tagName} with attributes dropped`)
     return false
