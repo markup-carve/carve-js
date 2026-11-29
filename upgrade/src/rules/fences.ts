@@ -45,12 +45,21 @@ function commentInLineBlock(ctx: Context, visit: Visit): void {
   for (let at = visit.parent; at !== null; at = at.parent) inLineBlock ||= at.node.type === 'line_block'
   if (!inLineBlock) return
   const { startOffset: start, endOffset: end } = node.pos!
+  // The 0.1 inline scanner consumes separating spaces before a trailing comment.
+  // A comment-only line may have a quote or item prefix, whose spaces are structural.
+  const line = lineStart(ctx.lines, node.pos!.startLine)
+  const prefix = ctx.src.slice(line, start)
+  const trailingSpaces = / +$/u.exec(prefix)?.[0].length ?? 0
+  const beforeSpaces = prefix.slice(0, prefix.length - trailingSpaces)
+  const trailing = beforeSpaces.trim() !== '' && !/^[ \t]*(?:>[ \t]*)+$/u.test(beforeSpaces)
+  const from = trailing ? start - trailingSpaces : start
+  const content = String(node.content ?? '')
   change(
     ctx,
     'U-052',
-    start,
+    from,
     end,
-    `{% ${ctx.src.slice(start + 2, end).trim()} %}`,
+    content === '' ? '{%%}' : `{% ${content} %}`,
     'comment line in a line block written as a braced comment'
   )
 }
