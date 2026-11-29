@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { parse } from '../src/api.ts'
+import { parse, render } from '../src/api.ts'
+import { importDocument } from '../import/src/index.ts'
 import { toAnsi, toMarkdown, toPlainText } from '../public/export.ts'
 
 const md = (source: string): string => toMarkdown(parse(source)).output
@@ -7,7 +8,10 @@ const md = (source: string): string => toMarkdown(parse(source)).output
 describe('released export behavior, batch two', () => {
   // Port of 0.1.17 test/issue-3695-3696-markdown-label-brackets.test.ts.
   it('keeps a Markdown link when an unresolved cross-reference has a bracket (carve#7035)', () => {
-    expect(md('[a </#x]> b](u)\n')).toBe('[a </#x\\]> b](u)\n')
+    const source = '[a </#x]> b](u)\n'
+    const output = md(source)
+    expect(output).toBe('[a </#x\\]> b](u)\n')
+    expect(render(importDocument(output, { from: 'gfm' }).source)).toBe(render(source))
     for (let index = 0; index < 100; index++) {
       for (let shift = 0; shift < 5; shift++) {
         const source = `[a${index} </#x${shift}]> b](u)\n`
@@ -23,7 +27,11 @@ describe('released export behavior, batch two', () => {
     if (code?.type !== 'code_block') throw new Error('expected code block')
     code.syntax = '~x'
     code.title = [{ type: 'text', value: 'a`b' }]
-    expect(toMarkdown(tree).output).toBe('~~~ ~x "a`b"\nbody\n~~~\n\nafter\n')
+    const output = toMarkdown(tree).output
+    expect(output).toBe('~~~ ~x "a`b"\nbody\n~~~\n\nafter\n')
+    const readBack = importDocument(output, { from: 'gfm' }).document
+    expect(readBack.children).toMatchObject([{ type: 'code_block', syntax: '~x', value: 'body\n' },
+      { type: 'paragraph' }])
     for (let index = 0; index < 100; index++) {
       for (let length = 1; length <= 5; length++) {
         code.syntax = `${'~'.repeat(length)}lang${index}`
