@@ -64,6 +64,22 @@ describe('carve#7102 HTML table slot budget', () => {
     expect(result(input, 1006).document.children[0]?.type).toBe('table')
   })
 
+  it('charges a table unwrapped from a direct figure-group picture', () => {
+    const input = '<figure class="carve-figure-group"><picture><table><tr><td colspan="1000">x</td></tr></table></picture></figure>'
+    expect(() => result(input, 20)).toThrow(ImportLimitError)
+    expect(importDocument(input, { from: 'html' }).document.children[0]?.type).toBe('figure_group')
+  })
+
+  it('does not charge table slots read inline by a role-based heading', () => {
+    const input = '<div role="heading" aria-level="7"><table><tr><td colspan="1000">x</td></tr></table></div>'
+    expect(result(input, 10).document.children[0]?.type).toBe('heading')
+  })
+
+  it('charges a table under a div whose heading level is not accepted', () => {
+    const input = '<div role="heading" aria-level="5"><table><tr><td colspan="1000">x</td></tr></table></div>'
+    expect(() => result(input, 10)).toThrow(ImportLimitError)
+  })
+
   it.each([
     ['<details><summary>', '</summary></details>'],
     ['<fieldset><legend>', '</legend></fieldset>'],

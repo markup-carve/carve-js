@@ -79,8 +79,15 @@ function unreadChild(child: Html.Element, parent: Html.Element): boolean {
 }
 
 function readsOnlyInline(node: Html.Element): boolean {
+  if (node.tagName === 'div' && headingLevel(node) !== undefined) return true
   if (['pre', 'code', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(node.tagName)) return true
   return ['dt', 'summary', 'legend'].includes(node.tagName) && !isOrphan(node)
+}
+
+function directFigureGroupBlock(node: Html.Element): boolean {
+  if (node.tagName !== 'picture') return false
+  const parent = parentElement(node)
+  return parent?.tagName === 'figure' && classList(parent)[0] === 'carve-figure-group'
 }
 
 function importedTableCell(node: Html.Element, templateRoots: WeakSet<Html.ChildNode>): boolean {
@@ -93,7 +100,8 @@ function importedTableCell(node: Html.Element, templateRoots: WeakSet<Html.Child
     if (templateRoots.has(ancestor)) return false
     const kind = treatment(ancestor)
     const structural = ['td', 'th', 'tr', 'thead', 'tbody', 'tfoot'].includes(ancestor.tagName)
-    if (kind === 'drop' || kind === 'raw' || isRawSpan(ancestor) || (isPhrasing(ancestor) && !structural) ||
+    if (kind === 'drop' || kind === 'raw' || isRawSpan(ancestor) ||
+      (isPhrasing(ancestor) && !structural && !directFigureGroupBlock(ancestor)) ||
       readsOnlyInline(ancestor)) return false
   }
   return true
