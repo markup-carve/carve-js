@@ -13,13 +13,14 @@ import { frontmatter } from 'micromark-extension-frontmatter'
 import { math } from 'micromark-extension-math'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
 import { parse as parseDjot, parseEvents as parseDjotEvents, renderHTML as renderDjot } from '@djot/djot'
+import type { Definition, HTMLRenderer, Pos } from '@djot/djot'
 import type { DocumentNode } from '../../src/index.ts'
 import { childNodes, type Node } from '../../src/ast.ts'
 import { commentEmptyItems, ensureForeignDepth, ImportInputError, type ImportResult, withoutHtmlRanges } from './kit.ts'
 import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { ADMONITION_KINDS, importHtml } from './html.ts'
 import { constructRecords, djotConstructs, markdownConstructs } from './hub-constructs.ts'
-import { installDjotUpstreamFixes } from './djot-upstream.ts'
+import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
 import { gfmTableLabels } from './gfm-table-labels.ts'
 
 export type HubFormat = 'markdown' | 'gfm' | 'djot'
@@ -477,16 +478,47 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   return compile({ ...options, htmlExtensions })(compiled)
 }
 
-/** djot.js generates a section id from each heading; Carve generates its own, so only an authored id is written. */
-function dropGeneratedIds(root: object): void {
-  const pending: unknown[] = [root]
+/** Match code nodes to their Djot events, and drop generated ids that Carve supplies itself. */
+function djotFootnotes(root: object): unknown[] {
+  const footnotes: unknown = Reflect.get(root, 'footnotes')
+  return footnotes !== null && typeof footnotes === 'object' ? Object.values(footnotes as Record<string, unknown>) : []
+}
+
+function unmatchedDjotCode(node: object, positioned: boolean, kind: boolean | undefined): boolean {
+  if (positioned) {
+    const pos = 'pos' in node ? node.pos as Pos | undefined : undefined
+    return pos !== undefined && pos.start.offset === pos.end.offset
+  }
+  return kind === true
+}
+
+function pushDjotChildren(pending: unknown[], node: object): void {
+  const children: unknown = Reflect.get(node, 'children')
+  if (Array.isArray(children)) for (let index = children.length - 1; index >= 0; index--) pending.push(children[index])
+  const caption: unknown = Reflect.get(node, 'caption')
+  if (caption !== undefined) pending.push(caption)
+}
+
+function stripDjotMetadata(node: object): void {
+  if ('autoAttributes' in node) Reflect.deleteProperty(node, 'autoAttributes')
+  if ('pos' in node) Reflect.deleteProperty(node, 'pos')
+}
+
+function prepareDjotTree(root: object, kinds: readonly boolean[], positioned: boolean, strip = true): WeakSet<object> {
+  const unmatched = new WeakSet<object>()
+  const pending: unknown[] = [root, ...(positioned ? djotFootnotes(root) : [])]
+  let code = 0
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === null || typeof node !== 'object') continue
-    if ('autoAttributes' in node) Reflect.deleteProperty(node, 'autoAttributes')
-    const children: unknown = Reflect.get(node, 'children')
-    if (Array.isArray(children)) pending.push(...(children as unknown[]))
+    if ('tag' in node && node.tag === 'verbatim') {
+      const kind = kinds[code++]
+      if ('text' in node && node.text === '' && unmatchedDjotCode(node, positioned, kind)) unmatched.add(node)
+    }
+    if (strip) stripDjotMetadata(node)
+    pushDjotChildren(pending, node)
   }
+  return unmatched
 }
 
 interface InlineMatch { startpos: number, endpos: number, annot: string }
@@ -556,15 +588,42 @@ patchEditMapConsume()
 
 interface InTags { inTags: (tag: string, node: unknown, newlines: number, extra: Record<string, string>) => string }
 
+/** A tight Djot list omits p tags, but a definition still needs them to carry separate paragraphs through HTML. */
+function djotDefinition(node: Definition, renderer: HTMLRenderer): string {
+  let paragraphs = 0
+  for (const child of node.children) {
+    if (child.tag === 'para') paragraphs++
+    if (paragraphs === 2) break
+  }
+  if (paragraphs < 2) return renderer.inTags('dd', node, 2)
+  // The pinned renderer's renderChildren honors a local tight flag and restores the enclosing list's setting.
+  const expanded = { ...node, tight: false }
+  return renderer.inTags('dd', expanded, 2)
+}
+
 /** Djot to HTML with djot.js, the reference implementation; raw content of every format is carried as in Markdown. */
 export function djotHtml(input: string, sink: Sink): string {
-  const doc = parseDjot(input, { sourcePositions: sink.constructs !== undefined })
+  // Detached footnotes and table captions can reorder code nodes relative to the event stream.
+  const hasCodeMark = input.includes('`')
+  const positioned = sink.constructs !== undefined || (hasCodeMark &&
+    (input.includes('[^') || input.includes('|') || input.includes('^')))
+  const parsed = !positioned && hasCodeMark
+    ? withVerbatimKinds(() => parseDjot(input))
+    : { value: parseDjot(input, { sourcePositions: positioned }), kinds: [] }
+  const doc = parsed.value
   ensureForeignDepth(doc, 'djot')
-  if (sink.constructs !== undefined) sink.constructs = djotConstructs(doc, input.length)
-  dropGeneratedIds(doc)
+  const constructs = sink.constructs !== undefined
+  const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs)
+  if (constructs) {
+    sink.constructs = djotConstructs(doc, input.length)
+    prepareDjotTree(doc, [], true)
+  }
   return renderDjot(doc, { overrides: {
     raw_inline: node => `<span data-carve-raw="${escapeHtml(node.format)}">${escapeHtml(node.text)}</span>`,
     raw_block: node => `${rawBlockPlaceholder(sink, node.format, node.text)}\n`,
+    definition: djotDefinition,
+    // Empty Djot code has no 0.2 code spelling; keep its unmatched marker as text.
+    verbatim: (node, renderer) => unmatched.has(node) ? '&#96;' : renderer.renderAstNodeDefault(node),
     // djot.js leaves out `start="0"`, which C2-B-041 keeps.
     ordered_list: (node, renderer) => (renderer as unknown as InTags).inTags('ol', node, 2, {
       ...(node.start !== undefined && node.start !== 1 ? { start: String(node.start) } : {}),
