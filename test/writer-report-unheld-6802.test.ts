@@ -20,4 +20,16 @@ describe('C2-W-088: a round reports the constructs behind the place its comparis
     expect(treesEqual(parse(written), parse(source))).toBe(true)
     expect(format(written)).toBe(written)
   })
+
+  it('keeps the round result stable across explicit and collapsed references in a quote', () => {
+    const lines = Array.from({ length: 110 }, (_, at) =>
+      `> [a *[a]${at % 7 === 0 ? '[]' : '[x]'}*[x]: /u`)
+    lines[0] = '> [a  *[a](u)*[x]: /u'
+    lines[13] = '> ![a *[a][x]*[x]: /u'
+    lines[28] = '> [a *\\[a][x]*[x]: /u'
+    const source = `${lines.join('\n')}\n`
+    const written = format(source)
+    expect(treesEqual(parse(written), parse(source))).toBe(true)
+    expect(format(written)).toBe(written)
+  })
 })
