@@ -35,6 +35,7 @@ import { lineEnd, lineOf, lineStart, lineText, readLines } from './source.ts'
 import { mappedRemainderReport, mappedReport, mappedRewrite, mathClassReport } from './mapped-rows.ts'
 import { applyTabs, planTabs, sameHost } from './tabs.ts'
 import { respellExtensions, sameExtensionHosts, type RegisteredExtension } from './extension-respell.ts'
+import { includeExplainsMismatch, withoutIncludeEdits } from './include-preservation.ts'
 
 export interface UpgradeResult {
   /** The Carve 0.2 source. */
@@ -67,7 +68,7 @@ function rewrite(input: string, rules: readonly Rule[] = RULES, late = false, pa
   for (const finding of ctx.findings) {
     if (finding.edit !== null) collected.push(finding.edit)
   }
-  const selected = selectEdits(collected)
+  const selected = selectEdits(withoutIncludeEdits(input, collected))
   const rawHtml = ctx.findings.some((finding) => finding.record.entry === 'U-076' || finding.record.entry === 'U-077')
   const edits = removeNoEffectEntries(input, selected, rawHtml)
   const kept = new Set(edits)
@@ -680,6 +681,12 @@ function firstPass(input: string): { done: Rewritten; check: UpgradeResult['chec
   if (mathClass !== null && !hasEntry(done.records, 'U-249')) done.records.push(mathClass)
   const rewrittenRecords = done.records.map((record) => ({ ...record }))
   const check = selfCheck(input, done)
+  if (check === 'mismatch' && includeExplainsMismatch(input, done.output)) {
+    done.records = done.records.filter((record) => record.entry !== 'upgrade-mismatch')
+    if (!hasEntry(done.records, 'U-011')) done.records.push(recordOf('U-011', 0,
+      'a valid include is unchanged; its no-resolver HTML comparison needs review'))
+    return { done, check: 'explained' }
+  }
   const mismatch = [...done.records].reverse().find((record) => record.entry === 'upgrade-mismatch')
   if (check !== 'mismatch' || mismatch === undefined) return { done, check }
   const rescued = hasFusedCommentBlockOpener(input, done.context)

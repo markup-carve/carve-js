@@ -7,6 +7,7 @@ import {
   type LinkNode, type ListNode, type Node, type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
 import { slugify } from '../slug.ts'
+import { listTableAsTable } from './list-table.ts'
 import {
   allowedDestination, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink, isSkippedBreak, isUnresolved,
   loss, nested, noteNumber, plainInlineText, rawDropped, referenceLabel, smartText, stripBidi, unexpandedInclude, xrefText,
@@ -514,7 +515,14 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
     }
     return captioned(m, node, blocks(m, node.children), node.caption, '\n\n')
   },
-  block_extension: (node, m) => blocks(m, node.fallback.length > 0 ? node.fallback : node.children),
+  block_extension: (node, m) => {
+    const converted = listTableAsTable(node)
+    if (converted !== undefined) {
+      const label = typeof node.props?.['label'] === 'string' ? strongLine(escapeText(node.props['label'])) : ''
+      return `${label}${table(m, converted)}`
+    }
+    return blocks(m, node.fallback.length > 0 ? node.fallback : node.children)
+  },
   raw_block: (node, m) => {
     if (node.format !== 'html') {
       rawDropped(m.x, node, true)

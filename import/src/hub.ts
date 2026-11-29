@@ -14,11 +14,13 @@ import { math } from 'micromark-extension-math'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
 import { parse as parseDjot, parseEvents as parseDjotEvents, renderHTML as renderDjot } from '@djot/djot'
 import type { DocumentNode } from '../../src/index.ts'
+import { childNodes, type Node } from '../../src/ast.ts'
 import { commentEmptyItems, ensureForeignDepth, ImportInputError, type ImportResult, withoutHtmlRanges } from './kit.ts'
 import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { ADMONITION_KINDS, importHtml } from './html.ts'
 import { constructRecords, djotConstructs, markdownConstructs } from './hub-constructs.ts'
 import { installDjotUpstreamFixes } from './djot-upstream.ts'
+import { gfmTableLabels } from './gfm-table-labels.ts'
 
 export type HubFormat = 'markdown' | 'gfm' | 'djot'
 
@@ -83,6 +85,7 @@ interface Sink {
   /** Set when the caller asks for construct records; the routes then fill it. */
   constructs?: ReturnType<typeof markdownConstructs>
   alertQuotes?: { topLevel: boolean, eligible: boolean }[]
+  tableFootnotes?: Map<string, string>
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -462,11 +465,16 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
       ...(format === 'gfm' ? GFM_HTML() : [])],
   }
   // micromark's own pipeline, run here so the constructs come from the events it compiles.
-  const events: Event[] = postprocess(parseMarkdown(options).document().write(preprocess()(input, undefined, true)))
-  if (format === 'gfm') sink.alertQuotes = alertQuotes(events, input)
-  if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, input)
-  const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(events)]
-  return compile({ ...options, htmlExtensions })(events)
+  const labels = format === 'gfm' && input.includes('\\|') ? gfmTableLabels(input) : undefined
+  const source = labels?.input ?? input
+  const compiled: Event[] = postprocess(parseMarkdown(options).document().write(preprocess()(source, undefined, true)))
+  const evidence = source !== input && (sink.constructs !== undefined || input.includes('>'))
+    ? postprocess(parseMarkdown(options).document().write(preprocess()(input, undefined, true))) : compiled
+  if (format === 'gfm') sink.alertQuotes = alertQuotes(evidence, input)
+  if (sink.constructs !== undefined) sink.constructs = markdownConstructs(evidence, input)
+  if (labels !== undefined) sink.tableFootnotes = labels.footnotes
+  const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(compiled)]
+  return compile({ ...options, htmlExtensions })(compiled)
 }
 
 /** djot.js generates a section id from each heading; Carve generates its own, so only an authored id is written. */
@@ -595,8 +603,19 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
       commentEmptyItems(children)
       return [...lead, ...(sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children)]
     } })
+  if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
   // The libraries' own line breaks around tags are no whitespace of the input.
   const diagnostics = withoutHtmlRanges(result.diagnostics)
   if (sink.constructs === undefined) return { ...result, diagnostics }
   return { ...result, diagnostics, constructs: constructRecords(input, sink.constructs, result.document, diagnostics) }
+}
+
+function restoreTableFootnotes(result: ImportResult, keys: Map<string, string>): void {
+  const pending: Node[] = [result.document]
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    if (node.type === 'footnote_ref' || node.type === 'footnote') node.key = keys.get(node.key) ?? node.key
+    pending.push(...childNodes(node))
+  }
+  for (const [temporary, key] of keys) result.source = result.source.replaceAll(temporary, key)
 }
