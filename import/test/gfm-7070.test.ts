@@ -131,8 +131,11 @@ describe('carve#7070: authored GFM references', () => {
   it('preserves 500 formatted and nested-image reference variants', () => {
     for (let index = 0; index < 500; index++) {
       const key = `r${index}`
-      const label = index % 2 === 0 ? `a *b${index}*` : `![a${index}](/i${index})`
-      const expectedLabel = index % 2 === 0 ? `a /b${index}/` : label
+      const lead = index % 8 >= 4 ? ' ' : ''
+      const trail = index % 4 >= 2 ? ' ' : ''
+      const label = index % 2 === 0 ? `${lead}a *b${index}*${trail}`
+        : `${lead}![a${index}](/i${index})${trail}`
+      const expectedLabel = index % 2 === 0 ? `${lead}a /b${index}/${trail}` : label
       const input = `[${label}][${key}]\n\n[${key}]: /u${index}\n`
       expect(fromGfm(input), input).toBe(`[${expectedLabel}][${key}]\n\n[${key}]: /u${index}\n`)
     }
