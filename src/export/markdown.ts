@@ -353,7 +353,10 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
   autolink: (node, m) => autolink(m, node),
   xref: (node, m) => {
     const { text, resolved } = xrefText(m.x, node)
-    if (!resolved) return `</#${escapeHtml(node.key)}>`
+    if (!resolved) {
+      const fallback = `</#${escapeHtml(node.key)}>`
+      return m.x.linkDepth > 0 ? fallback.replace(/[\[\]]/gu, '\\$&') : fallback
+    }
     const slug = m.slugs.get(safeDecode((node.href ?? '').slice(1)))
     if (m.x.linkDepth > 0 || slug === undefined) return escapeText(text)
     return `[${escapeText(text)}](#${slug})`
@@ -612,8 +615,9 @@ function codeBlock(m: MarkdownState, node: CodeBlockNode): string {
   const content = clean(node.value)
   const info = fenceInfo(m, node)
   const delimiter = fence(content, info.includes('`') ? '~' : '`')
+  const separator = delimiter.startsWith('~') && info.startsWith('~') ? ' ' : ''
   const body = content === '' || content.endsWith('\n') ? content : `${content}\n`
-  return `${delimiter}${info}\n${body}${delimiter}\n\n`
+  return `${delimiter}${separator}${info}\n${body}${delimiter}\n\n`
 }
 
 function quote(inner: string): string {
