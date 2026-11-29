@@ -73,6 +73,10 @@ function setNodeBudget(context: HtmlContext, parsedNodes: number | undefined, ma
   if (parsedNodes !== undefined && maxNodes !== undefined) context.nodeBudget = { count: parsedNodes, limit: maxNodes }
 }
 
+function nodeBudget(settings?: { maxNodes?: number | null }): number | undefined {
+  return settings?.maxNodes ?? undefined
+}
+
 function htmlRowspan(node: Html.Element, context: HtmlContext): number | undefined {
   const raw = attr(node, 'rowspan')
   if (htmlInteger(raw) === 0) report(context, node, 'import-structure-repaired', 'HTML rowspan=0 gives no span')
@@ -1283,7 +1287,7 @@ export function importHtml(
   const full = isFullDocument(input)
   const foreign = full ? parse(input, { sourceCodeLocationInfo: sourceLocations }) : parseFragment(input, sourceLocations)
   ensureForeignDepth(foreign, 'html')
-  const maxNodes = settings?.maxNodes ?? undefined
+  const maxNodes = nodeBudget(settings)
   const parsedNodes = preflightNodes(foreign, maxNodes)
   hooks.prepare?.(foreign.childNodes)
   applyAdapter(foreign, adapter)
