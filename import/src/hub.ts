@@ -120,7 +120,8 @@ function pairedSemanticTags(events: readonly Event[], input: string): Set<number
   const open: { name: string, at: number }[] = []
   for (const [action, token] of events) {
     if (action !== 'exit') continue
-    if (token.type === 'paragraph' || token.type === 'atxHeading' || token.type === 'setextHeading') {
+    if (token.type === 'paragraph' || token.type === 'atxHeading' || token.type === 'setextHeading'
+      || token.type === 'tableHeader' || token.type === 'tableData') {
       open.length = 0
       continue
     }

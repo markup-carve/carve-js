@@ -18,6 +18,11 @@ describe('carve#7098: known GFM inline HTML', () => {
     expect(fromGfm('a <b>open\n')).toBe('a `<b>`{=html}open\n')
   })
 
+  it('does not pair semantic tags across table cells', () => {
+    expect(fromGfm('| <b>x | y</b> |\n|---|---|\n'))
+      .toBe('|= `<b>`{=html}x |= y`</b>`{=html} |\n')
+  })
+
   it('maps 1,000 known inline tags inside paragraphs and containers', () => {
     for (let index = 0; index < 1000; index++) {
       const tag = index % 2 === 0 ? 'b' : 'u'

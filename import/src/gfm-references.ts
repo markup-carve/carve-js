@@ -63,7 +63,7 @@ function decoded(source: string): string {
   return source.replace(/\\([!"#$%&'()*+,./:;<=>?@[\\\]^_`{|}~-])/gu, '$1')
 }
 
-function identifier(key: string): string { return foldLabel(decodedDestination(key)).toLowerCase() }
+function identifier(key: string): string { return normalizeIdentifier(decodedDestination(key)).toLowerCase() }
 
 function normalizedUrl(href: string): string {
   if (!href.includes('%')) return href
@@ -164,7 +164,7 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
   else if (type === 'definitionTitleString') definition.tooltip = decodedDestination(source)
   else if (type === 'definition') {
     const key = foldLabel(decodedDestination(definition.key))
-    const id = key.toLowerCase()
+    const id = identifier(definition.key)
     if (id !== '' && !scan.definitions.has(id)) {
       scan.definitions.set(id, { type: 'link_reference_definition', namespace: 'link', key: spellableKey(key),
         href: definition.href,

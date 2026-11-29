@@ -115,6 +115,12 @@ describe('carve#7070: authored GFM references', () => {
     }
   })
 
+  it('matches GFM Unicode-equivalent reference labels', () => {
+    expect(fromGfm('[x][ß]\n\n[SS]: /u\n')).toBe('[x][SS]\n\n[SS]: /u\n')
+    expect(fromGfm('[ß]: /one\n[SS]: /two\n\n[x][SS]\n'))
+      .toBe('[x][ß]\n\n[ß]: /one\n')
+  })
+
   it('preserves 500 formatted and nested-image reference variants', () => {
     for (let index = 0; index < 500; index++) {
       const key = `r${index}`
