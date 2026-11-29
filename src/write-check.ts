@@ -1124,32 +1124,37 @@ function runProbe(c: Check, e: Node, expected: readonly Node[], flags: number, t
     if (taken === null) return round === 0 ? null : found
     if (taken.length === 0) return found
     found = true
-    // One copy and one sort per node and round: one per escape made a node with many escapes quadratic.
-    const added = new Map<TextNode, number[]>()
-    for (const [node, at] of taken) {
-      const list = added.get(node) ?? [...(w.escapes.get(node) ?? [])]
-      list.push(at)
-      added.set(node, list)
-    }
-    for (const [node, list] of added) w.escapes.set(node, list.sort((x, y) => x - y))
+    addProbeEscapes(w, taken)
     const only = step.pure ? taken[0] : undefined
-    if (only === undefined || only[0].value[only[1]] !== '[') {
-      chains = []
-      continue
-    }
-    const following = chains.find((chain) => chain[0]?.[0] === only[0] && chain[0]?.[1] === only[1])
-    if (following !== undefined) {
-      const candidates = following === chains[0] ? openersBefore(w, expected, only) : forwardProbeOpeners(w, expected, only)
-      const skipped = batchProbeBrackets(c, w, e, expected, flags, takes, candidates, MAX_PROBE_ROUNDS - round - 1)
-      if (skipped > 0) {
-        round += skipped
-        chains = []
-        continue
-      }
-    }
-    chains = [openersBefore(w, expected, only), forwardProbeOpeners(w, expected, only)]
+    const next = advanceProbeChain(c, w, e, expected, flags, takes, only, chains, MAX_PROBE_ROUNDS - round - 1)
+    round += next.skipped
+    chains = next.chains
   }
   return found
+}
+
+/** One copy and one sort per node and round, so several escapes on one node stay linear. */
+function addProbeEscapes(w: Writer, taken: readonly [TextNode, number][]): void {
+  const added = new Map<TextNode, number[]>()
+  for (const [node, at] of taken) {
+    const list = added.get(node) ?? [...(w.escapes.get(node) ?? [])]
+    list.push(at)
+    added.set(node, list)
+  }
+  for (const [node, list] of added) w.escapes.set(node, list.sort((x, y) => x - y))
+}
+
+function advanceProbeChain(c: Check, w: Writer, e: Node, expected: readonly Node[], flags: number, takes: Takes,
+  only: [TextNode, number] | undefined, chains: [TextNode, number][][], remaining: number):
+  { chains: [TextNode, number][][], skipped: number } {
+  if (only === undefined || only[0].value[only[1]] !== '[') return { chains: [], skipped: 0 }
+  const following = chains.find((chain) => chain[0]?.[0] === only[0] && chain[0]?.[1] === only[1])
+  if (following !== undefined) {
+    const candidates = following === chains[0] ? openersBefore(w, expected, only) : forwardProbeOpeners(w, expected, only)
+    const skipped = batchProbeBrackets(c, w, e, expected, flags, takes, candidates, remaining)
+    if (skipped > 0) return { chains: [], skipped }
+  }
+  return { chains: [openersBefore(w, expected, only), forwardProbeOpeners(w, expected, only)], skipped: 0 }
 }
 
 /** Test a chain batch in an isolated probe before charging and taking its escapes. */
@@ -1157,43 +1162,49 @@ function batchProbeBrackets(c: Check, w: Writer, e: Node, expected: readonly Nod
   candidates: readonly [TextNode, number][], remaining: number): number {
   if (remaining < 3 || c.leadTrials.size > 0 || expected.some((node) => node.type !== 'text' && node.type !== 'code')) return 0
   for (let size = Math.min(remaining - 1, candidates.length - 1); size >= 2; size >>= 1) {
-    const parent = isolatedProbeWriter(c.w)
-    const probe = probeWriter({ ...c, w: parent }, expected)
-    probe.escapes = new Map([...w.escapes].map(([node, offsets]) => [node, [...offsets]]))
-    const trial: Check = { ...c, w: parent, escapes: [...c.escapes],
-      marks: new Map([...c.marks].map(([node, offsets]) => [node, new Map(offsets)])),
-      leadTrials: new Set(c.leadTrials) }
-    let charged = 0
-    let valid = true
-    for (let at = 0; at <= size; at++) {
-      const source = `${writeInlines(probe, expected, flags)}\n`
-      if (source.length <= 8192 && c.w.parseCache.trees.has(source)) { valid = false; break }
-      charged += source.length
-      if (at === size) break
-      const [node, offset] = candidates[at]!
-      if (!escapeAt(trial, node, offset)) { valid = false; break }
-      addProbeEscape(probe, node, offset)
-    }
-    if (!valid || c.w.work.chars + charged > c.w.work.limit) continue
+    const attempt = trialProbeBatch(c, w, expected, flags, candidates, size)
+    if (attempt === null || c.w.work.chars + attempt.charged > c.w.work.limit) continue
     const checked = { pure: false }
-    const next = probeRound(trial, probe, e, expected, flags, takes, checked)
+    const next = probeRound(attempt.trial, attempt.probe, e, expected, flags, takes, checked)
     const target = candidates[size]!
     if (!checked.pure || next?.length !== 1 || next[0]![0] !== target[0] || next[0]![1] !== target[1] ||
-      trial.leadTrials.size !== c.leadTrials.size) continue
+      attempt.trial.leadTrials.size !== c.leadTrials.size) continue
     for (const [node, offset] of candidates.slice(0, size + 1)) {
       escapeAt(c, node, offset)
       addProbeEscape(w, node, offset)
     }
     c.w.parses += size + 1
-    c.w.work.chars += charged
+    c.w.work.chars += attempt.charged
     if (c.w.pass !== null) {
       c.w.pass.skipped[0] += size + 1
-      c.w.pass.skipped[1] += charged
+      c.w.pass.skipped[1] += attempt.charged
     }
 
     return size + 1
   }
   return 0
+}
+
+/** The candidate source of each skipped round is written without using the real writer's readback stores. */
+function trialProbeBatch(c: Check, w: Writer, expected: readonly Node[], flags: number,
+  candidates: readonly [TextNode, number][], size: number): { trial: Check, probe: Writer, charged: number } | null {
+  const parent = isolatedProbeWriter(c.w)
+  const probe = probeWriter({ ...c, w: parent }, expected)
+  probe.escapes = new Map([...w.escapes].map(([node, offsets]) => [node, [...offsets]]))
+  const trial: Check = { ...c, w: parent, escapes: [...c.escapes],
+    marks: new Map([...c.marks].map(([node, offsets]) => [node, new Map(offsets)])),
+    leadTrials: new Set(c.leadTrials) }
+  let charged = 0
+  for (let at = 0; at <= size; at++) {
+    const source = `${writeInlines(probe, expected, flags)}\n`
+    if (source.length <= 8192 && c.w.parseCache.trees.has(source)) return null
+    charged += source.length
+    if (at === size) break
+    const [node, offset] = candidates[at]!
+    if (!escapeAt(trial, node, offset)) return null
+    addProbeEscape(probe, node, offset)
+  }
+  return { trial, probe, charged }
 }
 
 /** Forward bracket chains have one bare text opener between each pair of verbatim code nodes. */
@@ -1231,33 +1242,48 @@ function probeRound(c: Check, w: Writer, e: Node, expected: readonly Node[], fla
   const parsed = parseChunk(c.w, source).children
   const block = parsed[0]
   if (parsed.length !== 1 || block?.type !== 'paragraph') return null
+  const probe = createContentProbe(c, w, e, flags, source)
+  compareInlines(probe, expected, block.children, e)
+  closeProbeNote(probe)
+  // C2-W-088: a probe round escapes every opener of each kind its parse reports in the probed leaf block, as a round
+  // of the group does; where that loses a node, the group runs again without kinds (CC-1633), and so do its probes.
+  // A closer that ended a node early is no reported construct: its backslash is C2-W-125's and gives no kind (CC-1568).
+  probeKinds(w, probe, expected)
+  extendChains(probe)
+  const taken = probe.escapes.filter(([node, at]) => takes(node, at) && escapeAt(c, node, at))
+  for (const escape of probe.leadTrials) if (taken.includes(escape)) markLead(c, escape)
+  if (step !== undefined) step.pure = pureProbeStep(c, probe, taken)
+  return taken.length === 0 && probe.losses.length > 0 ? null : taken
+}
+
+function createContentProbe(c: Check, w: Writer, e: Node, flags: number, source: string): Check {
   const probe = createCheck(w)
   probe.formsAround = c.formsAround || !unformable(e, c.flags) || c.around.some(([list, at, around]) => !unformable(list[at]!, around))
   probe.flags = flags
   probe.source = source
   if (e.type === 'inline_footnote' && !readsBracketConstruct(c, e)) probe.note = e
-  compareInlines(probe, expected, block.children, e)
-  // C2-W-125, case five: the lone brackets of such a note keep it open in its context, which the probe does not read.
-  if (probe.note !== null) {
-    const before = probe.escapes.length
-    escapeUnclosedOpeners(probe, probe.note)
-    for (const escape of probe.escapes.slice(before)) probe.closers.add(escape)
-  }
-  // C2-W-088: a probe round escapes every opener of each kind its parse reports in the probed leaf block, as a round
-  // of the group does; where that loses a node, the group runs again without kinds (CC-1633), and so do its probes.
-  // A closer that ended a node early is no reported construct: its backslash is C2-W-125's and gives no kind (CC-1568).
-  if (w.kindRounds) {
-    const leaf: Node[] = [{ type: 'paragraph', children: expected } as ParagraphNode]
-    escapeKinds(probe, leaf, new Set([...probe.closers, ...probe.readOn]))
-    escapePartnerClosers(probe, leaf)
-  }
-  extendChains(probe)
-  const taken = probe.escapes.filter(([node, at]) => takes(node, at) && escapeAt(c, node, at))
-  for (const escape of probe.leadTrials) if (taken.includes(escape)) markLead(c, escape)
-  if (step !== undefined) step.pure = taken.length === 1 && probe.escapes.length === 1 && probe.forms.length === 0 &&
+  return probe
+}
+
+/** C2-W-125, case five: lone note brackets stay open in context that the probe does not read. */
+function closeProbeNote(probe: Check): void {
+  if (probe.note === null) return
+  const before = probe.escapes.length
+  escapeUnclosedOpeners(probe, probe.note)
+  for (const escape of probe.escapes.slice(before)) probe.closers.add(escape)
+}
+
+function probeKinds(w: Writer, probe: Check, expected: readonly Node[]): void {
+  if (!w.kindRounds) return
+  const leaf: Node[] = [{ type: 'paragraph', children: expected } as ParagraphNode]
+  escapeKinds(probe, leaf, new Set([...probe.closers, ...probe.readOn]))
+  escapePartnerClosers(probe, leaf)
+}
+
+function pureProbeStep(c: Check, probe: Check, taken: readonly [TextNode, number][]): boolean {
+  return taken.length === 1 && probe.escapes.length === 1 && probe.forms.length === 0 &&
     probe.retracted.length === 0 && probe.trials.length === 0 && probe.losses.length === 0 && !probe.misaligned &&
     probe.constructs.size === 1 && c.leadTrials.size === 0
-  return taken.length === 0 && probe.losses.length > 0 ? null : taken
 }
 
 /** Marks the escape `[node, at]` that `c` holds as a content-start trial, which the round tests in its context. */
