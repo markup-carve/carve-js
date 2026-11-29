@@ -1200,6 +1200,36 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   return compile({ ...options, htmlExtensions })(events)
 }
 
+/** The characters the 0.1 importer percent-encoded in a Djot destination; Carve cannot spell whitespace there (C2-I-067). */
+const UNSPELLED_DESTINATION = /[\s"<>`]/gu
+
+function encodeDestination(holder: object): void {
+  const destination: unknown = Reflect.get(holder, 'destination')
+  if (typeof destination === 'string') {
+    Reflect.set(holder, 'destination', destination.replace(UNSPELLED_DESTINATION, encodeURIComponent))
+  }
+}
+
+function encodeReferenceDestinations(references: unknown): void {
+  if (references === null || typeof references !== 'object') return
+  for (const reference of Object.values(references as Record<string, unknown>)) {
+    if (reference !== null && typeof reference === 'object') encodeDestination(reference)
+  }
+}
+
+/** Percent-encode every link and image destination, inline or from a reference definition, before djot.js renders it. */
+function encodeDjotDestinations(root: object): void {
+  encodeReferenceDestinations(Reflect.get(root, 'references'))
+  encodeReferenceDestinations(Reflect.get(root, 'autoReferences'))
+  const pending: unknown[] = [root, ...djotFootnotes(root)]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === null || typeof node !== 'object') continue
+    if ('tag' in node && (node.tag === 'link' || node.tag === 'image')) encodeDestination(node)
+    pushDjotChildren(pending, node)
+  }
+}
+
 /** Match code nodes to their Djot events, and drop generated ids that Carve supplies itself. */
 function djotFootnotes(root: object): unknown[] {
   const footnotes: unknown = Reflect.get(root, 'footnotes')
@@ -1353,6 +1383,7 @@ export function djotHtml(input: string, sink: Sink): string {
     sink.constructs = djotConstructs(doc, input.length)
     prepareDjotTree(doc, [], true)
   }
+  encodeDjotDestinations(doc)
   const renderer = new HTMLRenderer({ overrides: {
     raw_inline: node => `<span data-carve-raw="${escapeHtml(node.format)}">${escapeHtml(node.text)}</span>`,
     raw_block: node => `${rawBlockPlaceholder(sink, node.format, node.text)}\n`,
