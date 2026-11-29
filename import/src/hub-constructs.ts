@@ -29,6 +29,10 @@ const MARKDOWN_NODES: Readonly<Record<string, string>> = {
   htmlText: 'raw_inline', mathText: 'math', gfmFootnoteCall: 'footnote_ref',
 }
 
+export const GFM_ASSESSMENT_TYPES: ReadonlySet<string> = new Set([
+  ...Object.keys(MARKDOWN_NODES), 'paragraph', 'definition', 'definitionDestinationString',
+])
+
 const NORMALIZED_GFM = new Set(['autolink', 'literalAutolink'])
 
 const MARKDOWN_CODES = Object.fromEntries(Object.keys(MARKDOWN_NODES)

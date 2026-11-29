@@ -25,7 +25,8 @@ import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, ty
   withoutHtmlRanges } from './kit.ts'
 import { defaultTreeAdapter, parseFragment as parseHtmlFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { ADMONITION_KINDS, importHtml } from './html.ts'
-import { constructRecords, djotConstructs, finishGfmAssessments, gfmAssessment, markdownConstructs } from './hub-constructs.ts'
+import { constructRecords, djotConstructs, finishGfmAssessments, GFM_ASSESSMENT_TYPES, gfmAssessment,
+  markdownConstructs } from './hub-constructs.ts'
 import { keepParsedAngles, recoverMultilineAngles } from './gfm-angle-destinations.ts'
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
@@ -933,12 +934,10 @@ function markDeniedDefinition(definition: ImportResult['diagnostics'][number] | 
 interface GfmAssessmentState {
   definition: ImportResult['diagnostics'][number] | undefined
   paragraph: ImportResult['diagnostics'][number] | undefined
-  hasQuote: boolean
 }
 
 function addGfmAssessment(token: Token, sink: Sink, source: string, state: GfmAssessmentState,
   sourceLine?: (token: Token) => number): void {
-  if (token.type === 'blockQuote') state.hasQuote = true
   const assessment = gfmAssessment(token, token.start.line)
   if (assessment !== undefined) {
     if (sourceLine !== undefined) assessment.sourceLine = sourceLine(token)
@@ -951,18 +950,17 @@ function addGfmAssessment(token: Token, sink: Sink, source: string, state: GfmAs
 }
 
 function collectGfmAssessments(events: readonly Event[], format: 'markdown' | 'gfm', sink: Sink,
-  source: string, sourceLine?: (token: Token) => number): boolean {
-  if (format !== 'gfm') return false
-  const state: GfmAssessmentState = { definition: undefined, paragraph: undefined, hasQuote: false }
+  source: string, sourceLine?: (token: Token) => number): void {
+  if (format !== 'gfm') return
+  const state: GfmAssessmentState = { definition: undefined, paragraph: undefined }
   for (const [kind, token] of events) {
     if (kind === 'exit') {
       if (token.type === 'definition') state.definition = undefined
       if (token.type === 'paragraph') state.paragraph = undefined
       continue
     }
-    addGfmAssessment(token, sink, source, state, sourceLine)
+    if (GFM_ASSESSMENT_TYPES.has(token.type)) addGfmAssessment(token, sink, source, state, sourceLine)
   }
-  return state.hasQuote
 }
 
 function parsedEvents(input: string, options: Options): Event[] {
