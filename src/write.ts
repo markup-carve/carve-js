@@ -41,8 +41,8 @@ import { type ExtensionDefinition } from './extensions/types.ts'
 import { sourceCoreEquivalent, withCoreInlines } from './write-extension-source.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import {
-  logTrials, MAX_RETESTED_TRIALS, memoPass, type Snapshot, noteLogClosed, noteRead, noteWholeTest, type PassMemo, type PassRun,
-  READ_CLOSER_KINDS, READ_TRIAL_LOG, READ_WHOLE_TRIALS,
+  logTrials, MAX_RETESTED_TRIALS, memoPass, type Snapshot, noteRead, noteWholeTest, type PassMemo, type PassRun,
+  READ_CLOSER_KINDS, READ_WHOLE_TRIALS,
 } from './write-passes.ts'
 import { advanceChain, type Chain, createChain, type RoundStep, startRound, watchRound } from './write-chain.ts'
 
@@ -473,71 +473,6 @@ function isAsked(w: Writer, group: readonly Node[], first: boolean, node: TextNo
 }
 
 
-/**
- * C2-W-125: each trial was tested with only the escapes placed before it, so one that needs a closer escape placed in
- * a later round was dropped (the caret of `^[\[^[a\^[b][[b]\]]`), and one that a later escape makes harmful was kept
- * (the bracket of ` [^` in `^[ [^[b][[^b]\[]]`). Where the pass then loses a node, the trials are tested again
- * together with the other escapes the pass asked for, fewest first, and the first set that gives the tree is taken.
- */
-function retestTrials(w: Writer, group: readonly Node[], first: boolean, check: Check): void {
-  const log = w.trialLog
-  if (check.escapes.length + check.forms.length + check.retracted.length > 0 || check.losses.length === 0) return
-  if (log === null || w.trialsRetested || log.length > MAX_RETESTED_TRIALS) {
-    noteLogClosed(w)
-    return
-  }
-  noteRead(w, READ_TRIAL_LOG)
-  if (log.length === 0) return
-  w.trialsRetested = true
-  const placed = w.escapes
-  const base = new Map<TextNode, number[]>()
-  for (const [node, offsets] of placed) {
-    base.set(node, offsets.filter((at) => !log.some((entry) => entry[0] === node && entry[1] === at)))
-  }
-  const lines = w.lines
-  const lead = w.lead
-  const leadSkip = w.leadSkip
-  const starts = new Map(w.starts)
-  let found = -1
-  const subsets = subsetOrder(log.length)
-  for (const subset of subsets) {
-    const escapes = new Map(base)
-    log.forEach(([node, at], bit) => {
-      if ((subset & (1 << bit)) !== 0) escapes.set(node, [...(escapes.get(node) ?? []), at].sort((a, b) => a - b))
-    })
-    const parsed = groupTree(w, group, first, escapes).children
-    if (parsed.length === group.length && parsed.every((block, index) => writerEqual(w, group[index]!, block))) {
-      found = subset
-      break
-    }
-  }
-  w.escapes = placed
-  w.lines = lines
-  w.lead = lead
-  w.leadSkip = leadSkip
-  w.starts.clear()
-  for (const [key, value] of starts) w.starts.set(key, value)
-  if (found < 0) return
-  log.forEach((escape, bit) => {
-    const isPlaced = placed.get(escape[0])?.includes(escape[1]) === true
-    if ((found & (1 << bit)) !== 0 && !isPlaced) check.escapes.push(escape)
-    else if ((found & (1 << bit)) === 0 && isPlaced) check.retracted.push(escape)
-  })
-}
-
-// The subsets of each log length, fewest first: the same for every retest.
-const SUBSET_ORDERS: number[][] = []
-
-function subsetOrder(length: number): readonly number[] {
-  return SUBSET_ORDERS[length] ??= [...Array(1 << length).keys()].sort((a, b) => bitCount(a) - bitCount(b) || a - b)
-}
-
-function bitCount(value: number): number {
-  let count = 0
-  for (let rest = value; rest !== 0; rest &= rest - 1) count++
-  return count
-}
-
 /** C2-W-088: backtick trials that the test kept stopped a code span of the parse, which reports the backtick kind. */
 function keepCodeTrial(check: Check): void {
   const kept = (trial: [TextNode, number]): boolean => check.codeTrials.has(trial) && check.escapes.includes(trial)
@@ -624,7 +559,6 @@ function settle(w: Writer, document: DocumentNode, group: readonly Node[], first
   extendClosers(w, check, group)
   escapeCappedRun(check)
   dropEscapesAfterConstruct(w, group, first, check)
-  retestTrials(w, group, first, check)
   logTrials(w, check.escapes)
   const changes = check.escapes.length + check.forms.length + check.retracted.length
   if (changes === 0 && check.losses.length > 0 && first && !w.blankFirst) {

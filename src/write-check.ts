@@ -2883,6 +2883,13 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
   const flags = c.flags
   if (e.type === 'table' && a.type === 'table') c.spanMarks = hasSpanMarks(e) || hasSpanMarks(a)
   if (e.type === 'table_cell') c.flags |= IN_CELL
+  // C2-W-088: a literal attribute line consumed as attributes of the following paragraph is a
+  // reported block opener. Give it a line kind so every matching line of this leaf is escaped.
+  if (e.type === 'paragraph' && a.type === 'paragraph' && e.attrs === undefined && a.attrs !== undefined &&
+    e.children[0]?.type === 'text' && e.children[1]?.type === 'soft_break' &&
+    readAttributeBlock(e.children[0].value, 0, e.children[0].value.length, emptyMemo(), null) === e.children[0].value.length) {
+    escapeLineStart(c, e.children, 0, e)
+  }
   compareFields(c, e, a)
   // A content that ended early in another block keeps nothing of this one from being compared.
   c.cut = false
