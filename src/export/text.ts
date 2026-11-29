@@ -414,7 +414,7 @@ function noteRef(s: TextState, node: NoteReference): string {
   }
   const key = clean(s, node.key)
   // An unresolved reference stays as typed and unstyled: the construct did not form.
-  if (noteNumber(s.x, node) === undefined && !s.footnotes.has(node.key)) return `[^${key}]${braceBlock(node)}`
+  if (noteNumber(s.x, node) === undefined && !s.footnotes.has(node.key)) return `[^${key}]${clean(s, braceBlock(node))}`
   return style(s, `[${key}]`, FG_CYAN + BOLD)
 }
 

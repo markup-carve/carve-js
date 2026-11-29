@@ -12,6 +12,8 @@ describe('released export behavior, batch two', () => {
     const output = md(source)
     expect(output).toBe('[a </#x\\]> b](u)\n')
     expect(render(importDocument(output, { from: 'gfm' }).source)).toBe(render(source))
+    const escapedKey = '[a </#x\\]> b](u)\n'
+    expect(render(importDocument(md(escapedKey), { from: 'gfm' }).source)).toBe(render(escapedKey))
     for (let index = 0; index < 100; index++) {
       for (let shift = 0; shift < 5; shift++) {
         const source = `[a${index} </#x${shift}]> b](u)\n`
@@ -44,6 +46,7 @@ describe('released export behavior, batch two', () => {
   it('keeps visible unresolved footnote attributes in plain and ANSI (carve#7037)', () => {
     expect(toPlainText(parse('x[^n]{.c}\n')).output).toBe('x[^n]{.c}\n')
     expect(toAnsi(parse('x[^n]{.c}\n')).output).toBe('x[^n]{.c}\n')
+    expect(toAnsi(parse('x[^n]{foo="a\x1b[31mb"}\n')).output).not.toContain('\x1b[31m')
     for (let index = 0; index < 100; index++) {
       for (let shift = 0; shift < 5; shift++) {
         const source = `x[^n${index}]{.c${shift}}\n`

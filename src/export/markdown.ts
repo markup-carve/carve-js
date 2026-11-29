@@ -355,7 +355,7 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
     const { text, resolved } = xrefText(m.x, node)
     if (!resolved) {
       const fallback = `</#${escapeHtml(node.key)}>`
-      return m.x.linkDepth > 0 ? fallback.replace(/[\[\]]/gu, '\\$&') : fallback
+      return m.x.linkDepth > 0 ? fallback.replace(/[\\\[\]]/gu, '\\$&') : fallback
     }
     const slug = m.slugs.get(safeDecode((node.href ?? '').slice(1)))
     if (m.x.linkDepth > 0 || slug === undefined) return escapeText(text)
