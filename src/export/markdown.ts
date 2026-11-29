@@ -582,7 +582,8 @@ function panel(m: MarkdownState, node: Block): string {
 }
 
 function heading(m: MarkdownState, node: HeadingNode): string {
-  let text = trimLine(singleLine(m, () => inlines(m, node.children)))
+  // Tree text can contain line breaks even though a Markdown heading occupies one line.
+  let text = trimLine(singleLine(m, () => inlines(m, node.children)).replace(/[\r\n]+/gu, ' '))
   // A closing run of `#` would be read as the optional closing sequence.
   text = text.replace(/(^|[ \t])(#+)$/u, '$1\\$2')
   return `${'#'.repeat(Math.min(node.level, 6))}${text === '' ? '' : ` ${text}`}\n\n`
