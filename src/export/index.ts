@@ -2,7 +2,7 @@
 // writer registry.
 import { type DocumentNode } from '../ast.ts'
 import {
-  checkExportOptions, type ExportOptions, type ExportResult, type ExportTarget, finishExport, loss, startExport,
+  applyExportProfile, checkExportOptions, type ExportOptions, type ExportResult, type ExportTarget, finishExport, loss, startExport,
 } from './common.ts'
 import { firstAboveSix, HEADING_SHIFT_CODE, headingShiftMessage, shiftHeadings } from '../heading-shift.ts'
 import { exportMarkdown } from './markdown.ts'
@@ -15,13 +15,16 @@ export interface MarkdownExportOptions extends ExportOptions {
   headingShift?: number
 }
 export type PlainTextExportOptions = ExportOptions
-export type AnsiExportOptions = ExportOptions
+export interface AnsiExportOptions extends ExportOptions {
+  /** Keeps ANSI layout and omits SGR color and style sequences when false. */
+  useColors?: boolean
+}
 
 /** The targets of the exports, in the order the writer registry lists them. */
 export const EXPORT_TARGETS: readonly ExportTarget[] = ['markdown', 'plain', 'ansi']
 
-function run(target: ExportTarget, document: DocumentNode, options: MarkdownExportOptions | undefined): ExportResult {
-  checkExportOptions(options, [], target)
+function run(target: ExportTarget, document: DocumentNode, options: (MarkdownExportOptions & AnsiExportOptions) | undefined): ExportResult {
+  checkExportOptions(options, target === 'ansi' ? ['useColors'] : [], target)
   const x = startExport(target, document, options)
   const headingShift = options?.headingShift
   // C2-H-209: the shift runs on the resolved copy, and the Markdown writer spells a level above 6 as 6.
@@ -30,7 +33,8 @@ function run(target: ExportTarget, document: DocumentNode, options: MarkdownExpo
     const above = firstAboveSix(x.document)
     if (above !== undefined) loss(x, above, HEADING_SHIFT_CODE, headingShiftMessage(headingShift))
   }
-  const output = target === 'markdown' ? exportMarkdown(x) : exportText(x, target === 'ansi')
+  applyExportProfile(x, options)
+  const output = target === 'markdown' ? exportMarkdown(x) : exportText(x, target === 'ansi', options?.useColors !== false)
   return finishExport(x, output, options?.strictLosses)
 }
 
@@ -50,6 +54,6 @@ export function toAnsi(document: DocumentNode, options?: AnsiExportOptions): Exp
 }
 
 /** The export of `document` for `target`. */
-export function exportTo(target: ExportTarget, document: DocumentNode, options?: MarkdownExportOptions): ExportResult {
+export function exportTo(target: ExportTarget, document: DocumentNode, options?: MarkdownExportOptions & AnsiExportOptions): ExportResult {
   return run(target, document, options)
 }

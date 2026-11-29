@@ -9,8 +9,9 @@ import {
 import { slugify } from '../slug.ts'
 import { listTableAsTable } from './list-table.ts'
 import {
-  allowedDestination, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink, isSkippedBreak, isUnresolved,
-  loss, nested, noteNumber, plainInlineText, rawDropped, referenceLabel, smartText, stripBidi, unexpandedInclude, xrefText,
+  allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
+  isSkippedBreak, isUnresolved, loss, nested, noteNumber, plainInlineText, profileAdmitsBlock, rawDropped, referenceLabel,
+  smartText, stripBidi, unexpandedInclude, xrefText,
 } from './common.ts'
 
 interface MarkdownState {
@@ -282,6 +283,10 @@ function safeDecode(fragment: string): string {
 function link(m: MarkdownState, node: LinkNode): string {
   const key = node.key
   if (key !== undefined && isUnresolved(node)) return `[${inlines(m, node.children)}\\]${escapeText(referenceLabel(node, key))}`
+  if (commentDeniedLink(m.x, node)) {
+    allowedDestination(m.x, node.href ?? '', node)
+    return escapeText(commentLinkText(m.x, node))
+  }
   if (m.x.linkDepth > 0) return inlines(m, node.children)
   const destination = linkDestination(m, node.href ?? '', node)
   const text = insideLink(m.x, () => inlines(m, node.children))
@@ -531,8 +536,10 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
     loss(m.x, node, 'raw-html-escaped', 'Escaped raw HTML in Markdown')
     return `${escapeHtml(node.value)}\n\n`
   },
-  abbreviation_def: (node, _m) => `*[${escapeHtml(node.key)}]: ${escapeHtml(node.expansion)}\n\n`,
+  abbreviation_def: (node, m) => profileAdmitsBlock(m.x, node.type)
+    ? `*[${escapeHtml(node.key)}]: ${escapeHtml(node.expansion)}\n\n` : '',
   link_reference_definition: (node, m) => {
+    if (!profileAdmitsBlock(m.x, node.type)) return ''
     if (m.referenced.has(node.key)) return ''
     const allowed = allowedDestination(m.x, stripBidi(clean(node.href)), node)
     const href = allowed === '' ? '<>' : destinationText(allowed)
@@ -781,9 +788,9 @@ function unwrapStrong(nodes: readonly Inline[]): Inline[] {
   })
 }
 
-function footnoteSection(m: MarkdownState, document: DocumentNode): string {
+function footnoteSection(m: MarkdownState): string {
   let out = ''
-  for (const child of footnoteDefinitions(document)) {
+  for (const child of footnoteDefinitions(m.x)) {
     const depth = m.x.linkDepth
     m.x.linkDepth = 0
     try {
@@ -795,8 +802,9 @@ function footnoteSection(m: MarkdownState, document: DocumentNode): string {
   return out
 }
 
-function frontmatter(document: DocumentNode): string {
-  const node = document.children.find((child) => child.type === 'frontmatter')
+function frontmatter(x: Exporter): string {
+  if (!profileAdmitsBlock(x, 'frontmatter')) return ''
+  const node = x.document.children.find((child) => child.type === 'frontmatter')
   if (node === undefined) return ''
   const value = node.value.endsWith('\n') ? node.value.slice(0, -1) : node.value
   return `---${node.format === 'yaml' ? '' : node.format}\n${value}\n---\n\n`
@@ -849,9 +857,9 @@ export function exportMarkdown(x: Exporter): string {
   const m: MarkdownState = {
     x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false, singleLine: 0, ...keys,
   }
-  const written = `${blocks(m, x.document.children)}${footnoteSection(m, x.document)}`
+  const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
   const body = trimEndLine(written.replace(/\n{3,}/gu, '\n\n').replace(/^\n+/u, ''))
-  const head = frontmatter(x.document)
+  const head = frontmatter(x)
   if (body === '') return head === '' ? '' : `${head.trimEnd()}\n`
   return stripBidi(`${head}${body}\n`)
 }

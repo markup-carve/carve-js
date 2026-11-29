@@ -8,7 +8,9 @@ import { validateTree } from '../ast-validate.ts'
 import { derivedTextBudget } from '../derived-text.ts'
 import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
 import { isUrlAllowed } from '../html-attributes.ts'
-import { CarveOptionError, checkType, type UrlPolicy } from '../options.ts'
+import { CarveOptionError, checkType, readOptions, type Profile, type UrlPolicy } from '../options.ts'
+import { admitsType, applyProfile, inlinesText, liveResolution } from '../profile.ts'
+import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
 import { resolve, type Resolution } from '../resolve.ts'
 import { smartGlyph } from '../ast-text.ts'
@@ -24,6 +26,8 @@ export interface ExportOptions {
   strictLosses?: boolean
   /** The schemes a link or an image may use; a denied destination is written empty and reported. */
   urlPolicy?: UrlPolicy
+  /** Degrades constructs outside this render profile before export. */
+  profile?: Profile
 }
 
 /** What an export returns: its text and the losses of the run. */
@@ -58,6 +62,7 @@ export const MAX_EXPORT_DEPTH = 1000
 
 export interface Exporter {
   target: ExportTarget
+  profile: Profile
   document: DocumentNode
   resolution: Resolution
   smartTypography: boolean
@@ -69,6 +74,7 @@ export interface Exporter {
   derivedReported: boolean
   depth: number
   linkDepth: number
+  restoreProfile: (() => void) | undefined
 }
 
 function checkPolicy(value: unknown): void {
@@ -111,12 +117,22 @@ export function checkExportOptions(options: unknown, own: readonly string[] = []
   if (typeof options !== 'object' || options === null || Array.isArray(options)) throw new CarveOptionError('options', 'not an object')
   for (const [name, value] of Object.entries(options)) {
     if (value === undefined) continue
-    if (name === 'smartTypography' || name === 'strictLosses' || own.includes(name)) {
-      if (typeof value !== 'boolean') throw new CarveOptionError(name, 'not a boolean')
-    } else if (name === 'urlPolicy') checkPolicy(value)
-    else if (name === 'headingShift' && target === 'markdown') checkType(name, value)
-    else throw new CarveOptionError(name, 'unknown option')
+    checkExportOption(name, value, own, target)
   }
+}
+
+function checkExportOption(name: string, value: unknown, own: readonly string[], target: ExportTarget | undefined): void {
+  if (name === 'smartTypography' || name === 'strictLosses' || own.includes(name)) {
+    if (typeof value !== 'boolean') throw new CarveOptionError(name, 'not a boolean')
+    return
+  }
+  if (name === 'urlPolicy') return checkPolicy(value)
+  if (name === 'profile') {
+    if (typeof value !== 'string' || !PROFILES.has(value)) throw new CarveOptionError(name, 'unknown profile')
+    return
+  }
+  if (name === 'headingShift' && target === 'markdown') return checkType(name, value)
+  throw new CarveOptionError(name, 'unknown option')
 }
 
 /** Validates `document`, then expands and resolves a copy, so the caller's tree is not changed. */
@@ -130,14 +146,27 @@ export function startExport(target: ExportTarget, document: DocumentNode, option
   const resolution = resolve(copy, 'keep-case', null)
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
-    target, document: copy, resolution, smartTypography: options?.smartTypography !== false, urlPolicy: options?.urlPolicy ?? {},
+    target, profile: options?.profile ?? 'full', document: copy, resolution,
+    smartTypography: options?.smartTypography !== false, urlPolicy: options?.urlPolicy ?? {},
     losses, derivedBudget, derivedLeft: snippetBudget?.left ?? derivedBudget,
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
+    restoreProfile: undefined,
   }
+}
+
+/** Applies a profile after target-specific tree changes, such as the Markdown heading shift. */
+export function applyExportProfile(x: Exporter, options: ExportOptions | undefined): void {
+  const profile = options?.profile
+  if (profile === undefined || profile === 'full') return
+  const settings = readOptions({ profile, urlPolicy: options?.urlPolicy }, 'render')
+  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.losses, x.resolution.xrefText, settings)
+  x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
+  x.restoreProfile = run.restore
 }
 
 /** The result of a run: the losses take their positions from the copy, which keeps the positions of the input. */
 export function finishExport(x: Exporter, output: string, strict: boolean | undefined): ExportResult {
+  x.restoreProfile?.()
   const diagnostics = locateFindings(x.document, x.losses)
   if (strict === true && diagnostics.length > 0) throw new CarveExportError(diagnostics)
   return { output, diagnostics }
@@ -192,6 +221,22 @@ export function allowedDestination(x: Exporter, url: string, node: Node): string
   const message = node.type === 'image' ? 'Blanked a denied image source' : 'Blanked a denied destination scheme'
   loss(x, node, 'destination-denied', message, 'error')
   return ''
+}
+
+/** A denied link under the comment profile keeps only its label text. */
+export function commentDeniedLink(x: Exporter, node: LinkNode): boolean {
+  if (x.profile !== 'comment' || (node.key !== undefined && node.href === undefined)) return false
+  return !isUrlAllowed(node.href ?? '', x.urlPolicy)
+}
+
+/** The same degraded child text the HTML comment profile writes for a denied link. */
+export function commentLinkText(x: Exporter, node: LinkNode): string {
+  return inlinesText(node.children, x.resolution.xrefText)
+}
+
+/** Whether a definition that stayed in the resolved tree may be written under this profile. */
+export function profileAdmitsBlock(x: Exporter, type: string): boolean {
+  return admitsType(PROFILES.get(x.profile)!, type, true)
 }
 
 export function rawDropped(x: Exporter, node: Node & { format: string }, block: boolean): void {
@@ -256,19 +301,20 @@ export function isSkippedBreak(nodes: readonly Inline[], at: number, nested: boo
   return isCommentOnlyLine(nodes, at - 1, -1, false, nested) || isCommentOnlyLine(nodes, at + 1, 1, true, nested)
 }
 
-/** The footnote definitions of the document in source order, the first of each key only. */
-export function footnoteDefinitions(document: DocumentNode): FootnoteNode[] {
+/** The footnote definitions in source order, the first of each key; a profile keeps only reachable notes. */
+export function footnoteDefinitions(x: Exporter): FootnoteNode[] {
   const found: FootnoteNode[] = []
   const keys = new Set<string>()
+  const active = x.restoreProfile === undefined ? null : new Set(x.resolution.notes.map((note) => note.definition))
   const visit = (children: readonly Node[]): void => {
     for (const child of children) {
       if (child.type === 'include') visit(child.children ?? [])
-      if (child.type !== 'footnote' || keys.has(child.key)) continue
+      if (child.type !== 'footnote' || keys.has(child.key) || (active !== null && !active.has(child))) continue
       keys.add(child.key)
       found.push(child)
     }
   }
-  visit(document.children)
+  visit(x.document.children)
   return found
 }
 

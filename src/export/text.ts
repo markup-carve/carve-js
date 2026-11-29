@@ -5,8 +5,9 @@ import {
   type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
 import {
-  allowedDestination, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink, isSkippedBreak, isUnresolved,
-  loss, nested, noteNumber, rawDropped, referenceLabel, smartText, stripBidi, unexpandedInclude, xrefText,
+  allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
+  isSkippedBreak, isUnresolved, loss, nested, noteNumber, profileAdmitsBlock, rawDropped, referenceLabel, smartText, stripBidi,
+  unexpandedInclude, xrefText,
 } from './common.ts'
 import { displayWidth, toSubscript, toSuperscript } from './terminal.ts'
 
@@ -38,6 +39,7 @@ const NBSP_HOLD = '\0'
 interface TextState {
   x: Exporter
   ansi: boolean
+  useColors: boolean
   listDepth: number
   /** The list depth whose indentation an enclosing continuation prefix already wrote. */
   indentBase: number
@@ -55,7 +57,7 @@ interface TextState {
 }
 
 function style(s: TextState, text: string, codes: string): string {
-  return s.ansi ? `${codes}${text}${RESET}` : text
+  return s.ansi && s.useColors ? `${codes}${text}${RESET}` : text
 }
 
 /**
@@ -198,11 +200,13 @@ const BLOCKS: NodeHandlers<string, TextState> = {
     return ''
   },
   abbreviation_def: (node, s) => {
+    if (!profileAdmitsBlock(s.x, node.type)) return ''
     // A definition whose expansion this run writes beside its occurrences loses its line.
     if (s.expandedBefore.has(pairKey(node.key, node.expansion))) return ''
     return `${style(s, `*[${clean(s, node.key)}]: ${clean(s, node.expansion)}`, DIM)}\n\n`
   },
   link_reference_definition: (node, s) => {
+    if (!profileAdmitsBlock(s.x, node.type)) return ''
     if (s.referenced.has(node.key)) return ''
     const href = allowedDestination(s.x, stripBidi(clean(s, node.href)), node)
     const title = node.tooltip === undefined ? '' : ` "${clean(s, node.tooltip)}"`
@@ -371,6 +375,10 @@ function boxTable(s: TextState, rows: Cell[][]): string {
 function link(s: TextState, node: LinkNode): string {
   const key = node.key
   if (key !== undefined && isUnresolved(node)) return `[${inlines(s, node.children)}]${clean(s, referenceLabel(node, key))}`
+  if (commentDeniedLink(s.x, node)) {
+    allowedDestination(s.x, node.href ?? '', node)
+    return clean(s, commentLinkText(s.x, node))
+  }
   // A link inside link text writes its content only.
   if (s.x.linkDepth > 0) return inlines(s, node.children)
   const label = insideLink(s.x, () => inlines(s, node.children))
@@ -516,9 +524,9 @@ function unwrapStrong(nodes: readonly Inline[]): Inline[] {
   })
 }
 
-function footnoteSection(s: TextState, document: DocumentNode): string {
+function footnoteSection(s: TextState): string {
   let out = ''
-  for (const child of footnoteDefinitions(document)) {
+  for (const child of footnoteDefinitions(s.x)) {
     {
       const depth = s.x.linkDepth
       s.x.linkDepth = 0
@@ -549,30 +557,32 @@ function collectKeys(document: DocumentNode): { footnotes: Set<string>, referenc
 
 type Keys = ReturnType<typeof collectKeys>
 
-function run(x: Exporter, ansi: boolean, keys: Keys, before: ReadonlySet<string>): { text: string, expanded: Set<string> } {
+function run(
+  x: Exporter, ansi: boolean, useColors: boolean, keys: Keys, before: ReadonlySet<string>,
+): { text: string, expanded: Set<string> } {
   const s: TextState = {
-    x, ansi, listDepth: 0, indentBase: 0, abbrDepth: 0, inlineLevel: 0, footnotes: keys.footnotes, referenced: keys.referenced,
+    x, ansi, useColors, listDepth: 0, indentBase: 0, abbrDepth: 0, inlineLevel: 0, footnotes: keys.footnotes, referenced: keys.referenced,
     expanded: new Set(), expandedBefore: before,
   }
-  const body = `${blocks(s, x.document.children)}${footnoteSection(s, x.document)}`.replace(/\n{3,}/gu, '\n\n')
+  const body = `${blocks(s, x.document.children)}${footnoteSection(s)}`.replace(/\n{3,}/gu, '\n\n')
   // The plain target keeps the indentation of its first line, which may be code; ANSI trims both ends.
   const text = ansi ? trim(body) : trimEnd(body.replace(/^\n+/u, ''))
   return { text: stripBidi(`${text}\n`.replaceAll(NBSP_HOLD, ' ')), expanded: s.expanded }
 }
 
 /** The text of a resolved tree: plain, or styled for a terminal. */
-export function exportText(x: Exporter, ansi: boolean): string {
+export function exportText(x: Exporter, ansi: boolean, useColors = true): string {
   const keys = collectKeys(x.document)
   // A definition's line depends on whether the occurrences after it wrote its expansion, so a document with one
   // runs twice, the first time only to learn that, with its losses and budget thrown away.
-  if (!keys.abbreviations) return run(x, ansi, keys, new Set()).text
+  if (!keys.abbreviations) return run(x, ansi, useColors, keys, new Set()).text
   const entries = x.losses.entries.length
   const budget = x.derivedLeft
   const reported = x.derivedReported
-  const probe = run(x, ansi, keys, new Set())
+  const probe = run(x, ansi, useColors, keys, new Set())
   x.losses.entries.length = entries
   x.losses.nodes.length = entries
   x.derivedLeft = budget
   x.derivedReported = reported
-  return run(x, ansi, keys, probe.expanded).text
+  return run(x, ansi, useColors, keys, probe.expanded).text
 }
