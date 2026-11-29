@@ -34,6 +34,7 @@ import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
 import { gfmTableLabels } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
+import { gfmReferences, restoreGfmReferences, type GfmReferences } from './gfm-references.ts'
 
 export type HubFormat = 'markdown' | 'gfm' | 'djot'
 
@@ -104,6 +105,7 @@ interface Sink {
   paragraphParents?: Map<ImportResult['diagnostics'][number], ImportResult['diagnostics'][number]>
   gfmEvents?: readonly Event[]
   gfmSource?: string
+  references?: GfmReferences
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -401,6 +403,22 @@ function splitLineComments(nodes: Node[]): void {
     node.children.splice(-2)
     nodes.splice(at + 1, 0, { ...last, form: 'line' })
     at++
+  }
+}
+
+/** Micromark only renders a footnote definition after it finds a call; keep unused GFM notes as well. */
+function restoreUnusedNotes(children: DocumentNode['children'], references: GfmReferences): void {
+  const used = new Set(children.filter(node => node.type === 'footnote').map(node => node.key))
+  const missing = references.notes.filter(note => !used.has(note.key))
+  if (missing.length === 0) return
+  const calls = missing.map(note => `[^${note.key}]`).join(' ')
+  const definitions = missing.map(note => note.source).join('\n\n')
+  const synthetic = importThroughHtml(`${calls}\n\n${definitions}\n`, 'gfm')
+  for (const node of synthetic.document.children) {
+    if (node.type === 'footnote' && !used.has(node.key)) {
+      children.push(node)
+      used.add(node.key)
+    }
   }
 }
 
@@ -1123,6 +1141,10 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const options = markdownOptions(input, format, sink, enableMath)
   const prepared = prepareMarkdownEvents(input, format, options, sink)
   recordPreparedMarkdownEvidence(input, format, sink, prepared)
+  if (format === 'gfm' && (input.includes('[') || input.includes('<'))) {
+    const referenceEvents = prepared.source === input ? prepared.evidence : parsedEvents(input, options)
+    sink.references = gfmReferences(referenceEvents, input)
+  }
   const { events } = prepared
   const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(events),
     ...(format === 'gfm' && input.includes('\t  ') ? [tabbedTrailingBreaks(events)] : [])]
@@ -1320,6 +1342,10 @@ function finishImportedChildren(
   if (hasGfmComment) {
     splitLineComments(all)
     attachListComments(all)
+  }
+  if (sink.references !== undefined) {
+    restoreUnusedNotes(all, sink.references)
+    restoreGfmReferences(all, sink.references)
   }
   appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
   return all

@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest'
+import { importDocument } from '../src/index.ts'
+
+const fromGfm = (input: string): string => importDocument(input, { from: 'gfm' }).source
+
+describe('carve#7070: authored GFM references', () => {
+  it('ports the 0.1 footnote and alert assertions', () => {
+    // test/a-reference-definition-in-a-footnote-body-is-the-documents.test.ts
+    expect(fromGfm('a[^1]\n\n[^1]: [x][r]\n\n    [r]: <https://e>\n'))
+      .toBe('a[^1]\n\n[^1]: [x][r]\n\n[r]: https://e\n')
+    // test/a-markdown-github-alert-imports-as-an-admonition.test.ts
+    expect(fromGfm('[!NOTE]: /u\n\n>\n> [!NOTE]\n> x\n'))
+      .toBe('> [!NOTE][]\n> x\n\n[!NOTE]: /u\n')
+  })
+
+  it('keeps unused and empty definitions and the authored URI autolink form', () => {
+    // test/a-link-reference-definition-folds-at-any-indent.test.ts
+    expect(fromGfm('[a]: /u\n---\n')).toBe('***\n\n[a]: /u\n')
+    // test/a-markdown-github-alert-imports-as-an-admonition.test.ts
+    expect(fromGfm('[^a]:\n    > \\[!NOTE]\n    > x\n')).toBe('[^a]: > [!NOTE]\n  > x\n')
+    // test/a-markdown-empty-destination-is-a-link.test.ts
+    expect(fromGfm('[w][r]\n\n[r]: <>\n')).toBe('[w][r]\n\n[r]:\n')
+    // test/a-markdown-destination-keeps-non-ascii.test.ts
+    for (const href of ['https://e.com/a[b]', 'https://e.com/ü']) {
+      expect(fromGfm(`<${href}>\n`)).toBe(`<${href}>\n`)
+    }
+    expect(fromGfm('[x](/u) [x][r]\n\n[r]: /u\n')).toBe('[x](/u) [x][r]\n\n[r]: /u\n')
+    expect(fromGfm('[https://e.com/ü](https://e.com/ü) <https://e.com/ü>\n'))
+      .toBe('[https://e.com/ü](https://e.com/%C3%BC) <https://e.com/ü>\n')
+  })
+
+  it('preserves 1,000 reference and autolink variants across labels and containers', () => {
+    for (let index = 0; index < 1000; index++) {
+      const label = `r${index}`
+      const word = `x${index}`
+      const href = `https://e.test/${index}`
+      const prefix = ['', '> ', '- '][index % 3]!
+      const form = index % 4
+      const link = form === 0 ? `[${word}][${label}]` : form === 1 ? `[${word}][]`
+        : form === 2 ? `[${word}]` : `<${href}>`
+      const definition = form === 0 ? `[${label}]: ${href}` : `[${word}]: ${href}`
+      const input = form === 3 ? `${prefix}${link}\n` : `${prefix}${link}\n\n${definition}\n`
+      expect(fromGfm(input), input).toBe(input)
+    }
+  })
+})
