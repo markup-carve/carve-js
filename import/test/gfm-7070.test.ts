@@ -28,6 +28,9 @@ describe('carve#7070: authored GFM references', () => {
     expect(fromGfm('[x](/u) [x][r]\n\n[r]: /u\n')).toBe('[x](/u) [x][r]\n\n[r]: /u\n')
     expect(fromGfm('[https://e.com/ü](https://e.com/ü) <https://e.com/ü>\n'))
       .toBe('[https://e.com/ü](https://e.com/%C3%BC) <https://e.com/ü>\n')
+    // test/writer-link-tail-backtick.test.ts keeps a URI backtick on the link route.
+    expect(fromGfm('<http://foo.bar.`baz>`\n'))
+      .toBe('[http://foo.bar.\\`baz](http://foo.bar.%60baz)\\`\n')
   })
 
   it('keeps mixed-case unused notes and references with rendered or nested labels', () => {

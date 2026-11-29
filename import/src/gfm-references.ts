@@ -297,7 +297,7 @@ function restoreMedia(node: Node, pending: Map<string, MediaQueue>, ordered: Map
     node.namespace = 'link'
     node.refForm = media.form ?? 'full'
   }
-  if (media?.kind === 'autolink' && node.type === 'link' && !media.label.includes('\\')) {
+  if (media?.kind === 'autolink' && node.type === 'link' && !/[\\`]/u.test(media.label)) {
     Object.assign(node, { type: 'autolink', href: media.href,
       ...(media.href.startsWith('mailto:') && media.label !== media.href ? { text: media.label } : {}) })
     Reflect.deleteProperty(node, 'children')
