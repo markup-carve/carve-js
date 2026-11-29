@@ -228,19 +228,35 @@ function visit(node: Node, path: string, context: LintContext, controls: Control
   if ((node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined) && node.pos !== undefined) {
     context.state.attachedLines.add(node.pos.startLine)
   }
-  const pos = node.pos
-  markDescriptionAndCloser(node, context)
-  if (pos !== undefined) markNodeLines(context.lines, node.type === 'comment' && node.form === 'block' ? 'comment_block' :
-    node.type, path, pos.startLine, pos.endLine)
-  markContent(node, context)
-  maskLeaf(node, path, context, quotes)
-  const control = controlOf(node, context)
-  if (control !== null && pos !== undefined) controls[pos.startLine]!.push(control)
+  markVisitFacts(node, path, context, controls, quotes)
   runNodeRules(node, path, context)
   visitChildren(node, path, context, controls, quotes)
 }
 
 const CONTENT_TYPES: ReadonlySet<Node['type']> = new Set(['paragraph', 'caption', 'line', 'heading', 'definition_term', 'thematic_break', 'table_row'])
+const LINE_MARK_TYPES: ReadonlySet<Node['type']> = new Set([
+  'paragraph', 'caption', 'definition_term', 'heading', 'line', 'table_row',
+  'code_block', 'raw_block', 'frontmatter', 'comment',
+])
+
+/** Dispatch source facts only for node kinds that can contribute them. */
+function markVisitFacts(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number): void {
+  const facts = VISIT_FACTS.get(node.type) ?? 0
+  if (facts === 0) return
+  const type = node.type
+  const pos = node.pos
+  if (pos !== undefined && (facts & FACT_CLOSER) !== 0) markDescriptionAndCloser(node, context)
+  if (pos !== undefined && (facts & FACT_LINE) !== 0) {
+    markNodeLines(context.lines, type === 'comment' && node.form === 'block' ? 'comment_block' : type,
+      path, pos.startLine, pos.endLine)
+  }
+  if (pos !== undefined && (facts & FACT_CONTENT) !== 0) markContent(node, context)
+  if ((facts & FACT_OPAQUE) !== 0) maskLeaf(node, path, context, quotes)
+  if ((facts & FACT_CONTROL) !== 0 && pos !== undefined) {
+    const control = controlOf(node, context)
+    if (control !== null) controls[pos.startLine]!.push(control)
+  }
+}
 
 /** A leaf block starts its first line's text, and each break ends where the next line's text starts. */
 function markContent(node: Node, context: LintContext): void {
@@ -257,6 +273,26 @@ function markContent(node: Node, context: LintContext): void {
 
 const OPAQUE_LEAF_TYPES: ReadonlySet<Node['type']> = new Set(['autolink', 'code', 'raw_inline', 'literal_inline', 'math', 'comment',
   'code_block', 'raw_block', 'frontmatter', 'include', 'link_reference_definition', 'abbreviation_def'])
+
+const FACT_LINE = 1
+const FACT_CONTENT = 2
+const FACT_OPAQUE = 4
+const FACT_CLOSER = 8
+const FACT_CONTROL = 16
+
+const VISIT_FACTS: ReadonlyMap<Node['type'], number> = (() => {
+  const flags = new Map<Node['type'], number>()
+  const add = (types: ReadonlySet<Node['type']>, bit: number): void => {
+    for (const type of types) flags.set(type, (flags.get(type) ?? 0) | bit)
+  }
+  add(LINE_MARK_TYPES, FACT_LINE)
+  add(CONTENT_TYPES, FACT_CONTENT)
+  add(new Set<Node['type']>(['soft_break', 'hard_break']), FACT_CONTENT)
+  add(OPAQUE_LEAF_TYPES, FACT_OPAQUE)
+  add(CONTAINER_CLOSER_TYPES, FACT_CLOSER)
+  flags.set('comment', (flags.get('comment') ?? 0) | FACT_CONTROL)
+  return flags
+})()
 
 function maskLeaf(node: Node, path: string, context: LintContext, quotes: number): void {
   if (!OPAQUE_LEAF_TYPES.has(node.type)) return
