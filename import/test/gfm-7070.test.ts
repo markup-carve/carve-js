@@ -68,6 +68,16 @@ describe('carve#7070: authored GFM references', () => {
       .toBe('[a`<img src="/i" alt="x">`{=html}b][r]\n\n[r]: /u\n')
   })
 
+  it('keeps reference forms when labels contain soft or hard line breaks', () => {
+    expect(fromGfm('[a\nb][r]\n\n[r]: /u\n')).toBe('[a\nb][r]\n\n[r]: /u\n')
+    expect(fromGfm('[a  \nb][r]\n\n[r]: /u\n')).toBe('[a\\\nb][r]\n\n[r]: /u\n')
+  })
+
+  it('uses an explicit reference form before an ambiguous parenthesis', () => {
+    expect(fromGfm('[foo](not a link)\n\n[foo]: /url1\n'))
+      .toBe('[foo][](not a link)\n\n[foo]: /url1\n')
+  })
+
   it('preserves 500 formatted and nested-image reference variants', () => {
     for (let index = 0; index < 500; index++) {
       const key = `r${index}`

@@ -106,12 +106,37 @@ interface Sink {
   gfmEvents?: readonly Event[]
   gfmSource?: string
   references?: GfmReferences
+  semanticTags?: Set<number>
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
 const RAW_INLINE_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->$/u
 const GFM_COMMENT = /^<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
 const GFM_INLINE_TAG = /^<\/?(?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?\s*>$/iu
+const TAG_NAME = /^<(\/?)((?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u))(?:\s[^<>]*)?\s*>$/iu
+
+function pairedSemanticTags(events: readonly Event[], input: string): Set<number> {
+  const pairs = new Set<number>()
+  const open: { name: string, at: number }[] = []
+  for (const [action, token] of events) {
+    if (action !== 'exit') continue
+    if (token.type === 'paragraph' || token.type === 'atxHeading' || token.type === 'setextHeading') {
+      open.length = 0
+      continue
+    }
+    if (token.type !== 'htmlText') continue
+    const tag = TAG_NAME.exec(input.slice(token.start.offset, token.end.offset))
+    if (tag === null) continue
+    const name = tag[2]!.toLowerCase()
+    if (tag[1] === '') { open.push({ name, at: token.start.offset }); continue }
+    const last = open.at(-1)
+    if (last?.name !== name) { open.length = 0; continue }
+    pairs.add(last.at)
+    pairs.add(token.start.offset)
+    open.pop()
+  }
+  return pairs
+}
 
 function authoredAbbreviationLine(input: string, at: number): boolean {
   const start = input.lastIndexOf('\n', at - 1) + 1
@@ -145,7 +170,8 @@ function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm', input: string): 
       htmlText(this: CompileContext, token: Token) {
         this.setData('ignoreEncode')
         const value = this.resume()
-        this.tag(format === 'gfm' && GFM_INLINE_TAG.test(value) && !authoredAbbreviationLine(input, token.start.offset) ? value
+        this.tag(format === 'gfm' && GFM_INLINE_TAG.test(value) && sink.semanticTags?.has(token.start.offset) === true
+          && !authoredAbbreviationLine(input, token.start.offset) ? value
           : `<span data-carve-raw="html">${escapeHtml(value)}</span>`)
       },
     },
@@ -182,12 +208,12 @@ function keptRaw(record: Record<string, unknown>, raw: Sink['raw']): { format: s
 function nativeGfmComment(record: Record<string, unknown>, raw: Sink['raw'][number] | undefined):
   { type: 'comment', form: 'line' | 'block' | 'braced', value: string } | undefined {
   const block = record['type'] === 'raw_block'
-  if (!block && record['type'] !== 'raw_inline') return undefined
+  if (!block) return undefined
   const value = raw?.value ?? record['value']
   if (typeof value !== 'string') return undefined
   const match = GFM_COMMENT.exec(value)
   if (match === null) return undefined
-  const form = block ? (match[1]!.includes('\n') ? 'block' : 'line') : 'braced'
+  const form = match[1]!.includes('\n') ? 'block' : 'line'
   return { type: 'comment', form, value: match[1]!.trim() }
 }
 
@@ -382,13 +408,15 @@ function restoreAbbreviationDefinitions(
   return restored
 }
 
-/** A comment between GFM lists belongs to the last item, as native comment-only lines do. */
-function attachListComments(children: DocumentNode['children']): void {
-  for (let at = 1; at + 1 < children.length; at++) {
+/** A comment following a GFM list belongs to its last item, including within a quote or list item. */
+function attachListComments(children: Node[]): void {
+  for (const child of children) {
+    if ('children' in child && Array.isArray(child.children)) attachListComments(child.children as Node[])
+  }
+  for (let at = 1; at < children.length; at++) {
     const before = children[at - 1]
     const comment = children[at]
-    const after = children[at + 1]
-    if (before?.type !== 'list' || comment?.type !== 'comment' || after?.type !== 'list') continue
+    if (before?.type !== 'list' || comment?.type !== 'comment') continue
     const item = before.children.at(-1)
     if (item === undefined) continue
     item.children.push(comment)
@@ -665,10 +693,14 @@ function recordMarkdownEvidence(sink: Sink, format: 'markdown' | 'gfm', events: 
 }
 
 function recordGfmReferences(sink: Sink, format: 'markdown' | 'gfm', events: readonly Event[], input: string,
-  enableMath: boolean): void {
-  if (format === 'gfm' && (input.includes('[') || input.includes('<'))) {
+  enableMath: boolean, tableRewrite: boolean): void {
+  if (!tableRewrite && format === 'gfm' && (input.includes('[') || input.includes('<'))) {
     sink.references = gfmReferences(events, input, enableMath)
   }
+}
+
+function recordSemanticTags(sink: Sink, format: 'markdown' | 'gfm', source: string, events: readonly Event[]): void {
+  if (format === 'gfm' && source.includes('<')) sink.semanticTags = pairedSemanticTags(events, source)
 }
 
 function alertQuotes(events: readonly Event[], input: string, sink?: Sink): { topLevel: boolean, eligible: boolean }[] {
@@ -1154,7 +1186,9 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const prepared = prepareMarkdownEvents(input, format, options, sink)
   recordPreparedMarkdownEvidence(input, format, sink, prepared)
   const referenceEvents = prepared.source === input ? prepared.evidence : parsedEvents(input, options)
-  recordGfmReferences(sink, format, referenceEvents, input, enableMath)
+  recordSemanticTags(sink, format, prepared.source, prepared.events)
+  // Escaped-pipe table labels use a separate source rewrite; its 0.1 import path writes those links inline.
+  recordGfmReferences(sink, format, referenceEvents, input, enableMath, prepared.changedLabels)
   const { events } = prepared
   const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(events),
     ...(format === 'gfm' && input.includes('\t  ') ? [tabbedTrailingBreaks(events)] : [])]

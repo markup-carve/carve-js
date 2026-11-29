@@ -114,7 +114,7 @@ describe('0.1 import carryover', () => {
     const input = '| [t][a\\|b] |\n|---|\n\n[a|b]: /u\n\n*[A]: alpha\n\nA\n'
     for (const constructs of [false, true]) {
       const result = importDocument(input, { from: 'gfm', constructs })
-      expect(result.source).toBe('|= [t](/u) |\n\n*[A]: alpha\n\nA\n\n[a|b]: /u\n')
+      expect(result.source).toBe('|= [t](/u) |\n\n*[A]: alpha\n\nA\n')
       expect(render(result.document)).toContain('<abbr title="alpha">A</abbr>')
     }
   })

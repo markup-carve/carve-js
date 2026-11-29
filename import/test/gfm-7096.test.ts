@@ -13,14 +13,16 @@ describe('carve#7096: GFM HTML comments', () => {
     expect(format(source)).toBe(source)
   })
 
-  it('keeps 1,000 comments invisible across list boundaries and item columns', () => {
+  it('checks 1,000 block comments and tight-list raw comments against the 0.1 reading', () => {
     for (let index = 0; index < 1000; index++) {
       const nested = index % 2 === 1
       const input = `- a${index}\n${nested ? '  ' : ''}<!-- c${index} -->\n- b${index}\n`
       const source = fromGfm(input)
-      const gap = nested ? '' : '\n\n\n'
-      expect(source, input).toBe(`- a${index}\n\n  %% c${index}\n${gap}- b${index}\n`)
-      expect(render(source), input).not.toContain(`c${index}`)
+      const expected = nested ? `- a${index}\n  \`<!-- c${index} -->\`{=html}\n- b${index}\n`
+        : `- a${index}\n\n  %% c${index}\n\n\n\n- b${index}\n`
+      expect(source, input).toBe(expected)
+      if (nested) expect(render(source), input).not.toContain('<code>')
+      else expect(render(source), input).not.toContain(`c${index}`)
     }
   })
 })

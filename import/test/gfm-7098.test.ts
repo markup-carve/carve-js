@@ -13,6 +13,11 @@ describe('carve#7098: known GFM inline HTML', () => {
     expect(fromGfm('<u>z</u>/y/\n')).toBe('{_z_}\\/y/\n')
   })
 
+  it('keeps unmatched inline tags on the raw HTML path', () => {
+    expect(fromGfm('a </b> close\n')).toBe('a `</b>`{=html} close\n')
+    expect(fromGfm('a <b>open\n')).toBe('a `<b>`{=html}open\n')
+  })
+
   it('maps 1,000 known inline tags inside paragraphs and containers', () => {
     for (let index = 0; index < 1000; index++) {
       const tag = index % 2 === 0 ? 'b' : 'u'

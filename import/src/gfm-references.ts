@@ -21,6 +21,7 @@ interface Media {
 interface PendingMedia {
   kind: 'link' | 'image'
   at: number
+  end: number
   label: string
   rawLabel: string
   href?: string
@@ -45,6 +46,8 @@ interface Scan {
 const SOURCE_ON_ENTER = new Set(['definition', 'gfmFootnoteDefinition', 'autolink'])
 const SOURCE_ON_EXIT = new Set(['definitionLabelString', 'definitionDestinationString', 'definitionTitleString',
   'gfmFootnoteDefinitionLabelString', 'labelText', 'referenceString', 'resourceDestinationString'])
+const SCAN_ON_ENTER = new Set([...SOURCE_ON_ENTER, 'link', 'image', 'reference', 'resource'])
+const SCAN_ON_EXIT = new Set([...SOURCE_ON_EXIT, 'definition', 'gfmFootnoteDefinition', 'link', 'image'])
 
 export interface GfmReferences {
   media: Media[]
@@ -60,6 +63,7 @@ function decoded(source: string): string {
 function identifier(key: string): string { return foldLabel(decodedDestination(key)).toLowerCase() }
 
 function normalizedUrl(href: string): string {
+  if (!href.includes('%')) return href
   try { return decodeURIComponent(href) } catch { return href }
 }
 
@@ -67,6 +71,7 @@ function nodeText(nodes: readonly Inline[]): string {
   let text = ''
   for (const node of nodes) {
     if (node.type === 'image') text += node.alt ?? ''
+    else if (node.type === 'soft_break' || node.type === 'hard_break') text += '\n'
     else if ('value' in node && typeof node.value === 'string') text += node.value
     else if ('children' in node && Array.isArray(node.children)) text += nodeText(node.children as Inline[])
   }
@@ -79,6 +84,7 @@ function htmlLabelText(nodes: readonly Html.ChildNode[]): string {
     if (defaultTreeAdapter.isTextNode(node)) result += node.value
     else if (defaultTreeAdapter.isElementNode(node)) {
       if (node.tagName === 'img') result += node.attrs.find(attr => attr.name === 'alt')?.value ?? ''
+      else if (node.tagName === 'br') result += '\n'
       else result += htmlLabelText(node.childNodes)
     }
   }
@@ -100,7 +106,7 @@ function preserveRawLabelTags(source: string): string {
 
 /** Match the imported link by what its GFM label renders, including emphasis, entities, and image alt text. */
 function renderedLabel(source: string, enableMath: boolean, definitions = ''): string {
-  if (!/[*_`!&\\<~]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
+  if (!/[*_`!&\\<~\n]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
   const label = preserveRawLabelTags(source)
   const html = micromark(definitions === '' ? label : `${label}\n\n${definitions}`, {
     extensions: [gfm(), ...(enableMath ? [math()] : [])],
@@ -108,6 +114,7 @@ function renderedLabel(source: string, enableMath: boolean, definitions = ''): s
   const nodes = parseFragment(html).childNodes
   const paragraph = nodes.find(node => defaultTreeAdapter.isElementNode(node) && node.tagName === 'p')
   return htmlLabelText(paragraph !== undefined && defaultTreeAdapter.isElementNode(paragraph) ? paragraph.childNodes : nodes)
+    .replace(/\n\n/gu, '\n')
 }
 
 function decodedDestination(source: string): string {
@@ -124,7 +131,8 @@ function enterToken(scan: Scan, token: Event[1], source: string): void {
   if (token.type === 'definition') scan.definition = { key: '', href: '', source }
   else if (token.type === 'gfmFootnoteDefinition') scan.note = { key: '', source }
   else if (token.type === 'link' || token.type === 'image') {
-    scan.media.push({ kind: token.type, at: token.start.offset, label: '', rawLabel: '', inline: false,
+    scan.media.push({ kind: token.type, at: token.start.offset, end: token.end.offset,
+      label: '', rawLabel: '', inline: false,
       noteKey: scan.note?.key.toLowerCase() })
   } else if (token.type === 'reference' && media !== undefined) media.form = 'collapsed'
   else if (token.type === 'resource' && media !== undefined) { media.inline = true; media.href = '' }
@@ -175,26 +183,42 @@ function exitToken(scan: Scan, token: Event[1], source: string): void {
   exitMedia(scan, token.type, source)
 }
 
-function resolvedMedia(scan: Scan): Media[] {
+function resolveEntry(entry: PendingMedia, scan: Scan, definitions: string, identifiers: Map<string, string>,
+  input: string): Media | undefined {
+  const label = entry.rawLabel.includes('![') && definitions !== ''
+    ? renderedLabel(entry.rawLabel, scan.enableMath, definitions) : entry.label
+  if (entry.inline) return { kind: entry.kind, at: entry.at, label, href: entry.href ?? '', noteKey: entry.noteKey }
+  const key = entry.form === 'full' ? entry.reference ?? '' : entry.rawLabel
+  let id = identifiers.get(key)
+  if (id === undefined) { id = identifier(key); identifiers.set(key, id) }
+  const definition = scan.definitions.get(id)
+  if (definition === undefined) return
+  const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(label)
+  const form = entry.form ?? (alertLabel ? 'collapsed' : 'shortcut')
+  return { kind: entry.kind, at: entry.at, label, href: definition.href, key: definition.key,
+    noteKey: entry.noteKey, form: form === 'shortcut' && input[entry.end] === '(' ? 'collapsed' : form }
+}
+
+function resolvedMedia(scan: Scan, input: string): Media[] {
   const resolved: Media[] = []
   const definitions = scan.definitionSources.join('\n')
+  const identifiers = new Map<string, string>()
   for (const entry of scan.unresolved) {
-    const label = entry.rawLabel.includes('![') && definitions !== ''
-      ? renderedLabel(entry.rawLabel, scan.enableMath, definitions) : entry.label
-    if (entry.inline) {
-      resolved.push({ kind: entry.kind, at: entry.at, label, href: entry.href ?? '',
-        noteKey: entry.noteKey })
-      continue
-    }
-    const key = entry.form === 'full' ? entry.reference ?? '' : entry.rawLabel
-    const definition = scan.definitions.get(identifier(key))
-    if (definition === undefined) continue
-    const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(label)
-    resolved.push({ kind: entry.kind, at: entry.at, label, href: definition.href, key: definition.key,
-      noteKey: entry.noteKey,
-      form: entry.form ?? (alertLabel ? 'collapsed' : 'shortcut') })
+    const media = resolveEntry(entry, scan, definitions, identifiers, input)
+    if (media !== undefined) resolved.push(media)
   }
   return resolved
+}
+
+function scanEvent(scan: Scan, event: Event, input: string): void {
+  const [action, token] = event
+  if (action === 'enter') {
+    if (!SCAN_ON_ENTER.has(token.type)) return
+    enterToken(scan, token, SOURCE_ON_ENTER.has(token.type) ? input.slice(token.start.offset, token.end.offset) : '')
+    return
+  }
+  if (!SCAN_ON_EXIT.has(token.type)) return
+  exitToken(scan, token, SOURCE_ON_EXIT.has(token.type) ? input.slice(token.start.offset, token.end.offset) : '')
 }
 
 /** The first parsed definition of each GFM identifier wins, including unused definitions. */
@@ -202,24 +226,24 @@ export function gfmReferences(events: readonly Event[], input: string, enableMat
   const scan: Scan = { definitions: new Map(), definitionSources: [], unresolved: [], autos: [], notes: [],
     definition: undefined, media: [], enableMath,
     note: undefined }
-  for (const [action, token] of events) {
-    const needsSource = action === 'enter' ? SOURCE_ON_ENTER.has(token.type) : SOURCE_ON_EXIT.has(token.type)
-    const source = needsSource ? input.slice(token.start.offset, token.end.offset) : ''
-    if (action === 'enter') enterToken(scan, token, source)
-    else exitToken(scan, token, source)
-  }
-  return { media: [...resolvedMedia(scan), ...scan.autos].sort((a, b) => a.at - b.at),
+  for (const event of events) scanEvent(scan, event, input)
+  return { media: [...resolvedMedia(scan, input), ...scan.autos].sort((a, b) => a.at - b.at),
     definitions: [...scan.definitions.values()], definitionSources: scan.definitionSources, notes: scan.notes }
 }
 
-function matchingMedia(node: LinkNode | ImageNode, pending: Map<string, Media[]>, noteKey: string): Media | undefined {
+interface MediaQueue { entries: Media[], next: number }
+
+function matchingMedia(node: LinkNode | ImageNode, pending: Map<string, MediaQueue>, noteKey: string): Media | undefined {
   const href = node.type === 'link' ? node.href : node.src
   if (href === undefined) return
-  const label = node.type === 'link' ? nodeText(node.children) : node.alt ?? ''
-  return pending.get(mediaKey(node.type, href, label, noteKey))?.shift()
+  const label = node.type === 'link'
+    ? node.children.length === 1 && node.children[0]?.type === 'text' ? node.children[0].value : nodeText(node.children)
+    : node.alt ?? ''
+  const queue = pending.get(mediaKey(node.type, href, label, noteKey))
+  return queue?.entries[queue.next++]
 }
 
-function restoreMedia(node: Node, pending: Map<string, Media[]>, noteKey: string): void {
+function restoreMedia(node: Node, pending: Map<string, MediaQueue>, noteKey: string): void {
   if (node.type !== 'link' && node.type !== 'image') return
   const media = matchingMedia(node, pending, noteKey)
   if (media?.key !== undefined) {
@@ -227,7 +251,7 @@ function restoreMedia(node: Node, pending: Map<string, Media[]>, noteKey: string
     node.namespace = 'link'
     node.refForm = media.form ?? 'full'
   }
-  if (media?.kind === 'autolink' && node.type === 'link') {
+  if (media?.kind === 'autolink' && node.type === 'link' && !media.label.includes('\\')) {
     Object.assign(node, { type: 'autolink', href: media.href,
       ...(media.href.startsWith('mailto:') ? { text: media.label } : {}) })
     Reflect.deleteProperty(node, 'children')
@@ -237,12 +261,12 @@ function restoreMedia(node: Node, pending: Map<string, Media[]>, noteKey: string
 /** Attach source forms to the imported nodes before the 0.2 writer runs. */
 export function restoreGfmReferences(children: DocumentNode['children'], references: GfmReferences): void {
   if (references.media.length === 0 && references.definitions.length === 0) return
-  const pending = new Map<string, Media[]>()
+  const pending = new Map<string, MediaQueue>()
   for (const media of references.media) {
     const key = mediaKey(media.kind, media.href, media.label, media.noteKey)
-    const entries = pending.get(key) ?? []
-    entries.push(media)
-    pending.set(key, entries)
+    let queue = pending.get(key)
+    if (queue === undefined) { queue = { entries: [], next: 0 }; pending.set(key, queue) }
+    queue.entries.push(media)
   }
   const visit = (node: Node, noteKey = ''): void => {
     const owner = node.type === 'footnote' ? node.key.toLowerCase() : noteKey
