@@ -73,6 +73,10 @@ describe('carve#7070: authored GFM references', () => {
   it('keeps reference forms when labels contain soft or hard line breaks', () => {
     expect(fromGfm('[a\nb][r]\n\n[r]: /u\n')).toBe('[a\nb][r]\n\n[r]: /u\n')
     expect(fromGfm('[a  \nb][r]\n\n[r]: /u\n')).toBe('[a\\\nb][r]\n\n[r]: /u\n')
+    const rule = fromGfm('[a\n---][r]\n\n[r]: /u\n')
+    expect(rule).toContain('][r]')
+    expect(rule).toContain('[r]: /u')
+    expect(render(rule)).toBe('<p><a href="/u">a\n---</a></p>')
   })
 
   it('uses an explicit reference form before an ambiguous parenthesis', () => {

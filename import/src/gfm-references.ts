@@ -107,14 +107,25 @@ function preserveRawLabelTags(source: string): string {
     SEMANTIC_LABEL_TAG.test(name) ? tag : tag.replaceAll('<', '&lt;').replaceAll('>', '&gt;'))
 }
 
+function wrappedLabelText(nodes: readonly Html.ChildNode[]): string | undefined {
+  const paragraph = nodes.find(node => defaultTreeAdapter.isElementNode(node) && node.tagName === 'p')
+  if (paragraph === undefined || !defaultTreeAdapter.isElementNode(paragraph)) return
+  const link = paragraph.childNodes.find(node => defaultTreeAdapter.isElementNode(node) && node.tagName === 'a')
+  if (link === undefined || !defaultTreeAdapter.isElementNode(link)) return
+  return htmlLabelText(link.childNodes).replace(/\n\n/gu, '\n')
+}
+
 /** Match the imported link by what its GFM label renders, including emphasis, entities, and image alt text. */
 function renderedLabel(source: string, enableMath: boolean): string {
   if (!/[*_`!&\\<~\n]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
   const label = preserveRawLabelTags(source)
-  const html = micromark(label, {
+  const inline = source.includes('\n')
+  const html = micromark(inline ? `[${label}](#)` : label, {
     extensions: [gfm(), ...(enableMath ? [math()] : [])],
     htmlExtensions: enableMath ? [labelMathHtml()] : [], allowDangerousHtml: true })
   const nodes = parseFragment(html).childNodes
+  const wrapped = inline ? wrappedLabelText(nodes) : undefined
+  if (wrapped !== undefined) return wrapped
   const paragraph = nodes.find(node => defaultTreeAdapter.isElementNode(node) && node.tagName === 'p')
   const content = htmlLabelText(paragraph !== undefined && defaultTreeAdapter.isElementNode(paragraph)
     ? paragraph.childNodes : nodes).replace(/\n\n/gu, '\n')
