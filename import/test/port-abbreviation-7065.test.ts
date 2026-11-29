@@ -64,6 +64,23 @@ describe('0.1 import carryover', () => {
     expect(render(result.document)).toBe('<p><abbr title="alpha &amp; beta">A</abbr></p>')
   })
 
+  it('retains escaped expansion punctuation and only accepts grammar-valid definitions', () => {
+    const escaped = importDocument('*[A]: a\\*b\n\nA\n', { from: 'gfm' })
+    expect(escaped.source).toBe('*[A]: a\\*b\n\nA\n')
+    expect(render(escaped.document)).toBe('<p><abbr title="a\\*b">A</abbr></p>')
+    expect(escaped.diagnostics).toEqual([])
+    const invalid = importDocument('*[A-1]: alpha\n\nA-1\n', { from: 'gfm' })
+    expect(invalid.source).toBe('*[A-1]: alpha\n\nA-1\n')
+    expect(invalid.diagnostics).toEqual([])
+  })
+
+  it('pairs an authored abbr whose quoted attribute contains a greater-than sign', () => {
+    const result = importDocument('<abbr title="a>b">X</abbr>\n', { from: 'gfm' })
+    expect(result.source).toBe('[X]{abbr=a>b}\n')
+    expect(render(result.document)).toBe('<p><abbr title="a&gt;b">X</abbr></p>')
+    expect(result.diagnostics).toEqual([])
+  })
+
   it.each([
     ['> *[A]: alpha\n> A here.\n', '> A here.\n\n*[A]: alpha\n'],
     ['- *[A]: alpha\n  A here.\n', '- A here.\n\n*[A]: alpha\n'],

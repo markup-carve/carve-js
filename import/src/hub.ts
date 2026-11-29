@@ -192,10 +192,13 @@ function definitionLineText(line: AbbreviationLine): string | undefined {
 }
 
 function parsedAbbreviationDefinitions(value: string): DocumentNode['children'] | undefined {
-  const simple = /^\*\[([\p{L}\p{N}][\p{L}\p{N} -]*)\]:[ \t]*([\p{L}\p{N}][\p{L}\p{N} -]*)$/u.exec(value)
-  if (simple !== null) return [{ type: 'abbreviation_def', key: simple[1]!, namespace: 'abbr', expansion: simple[2]! }]
   const parsed = parseTree(`${value}\n`, { positions: false }).document.children
   return parsed.length > 0 && parsed.every(node => node.type === 'abbreviation_def') ? parsed : undefined
+}
+
+/** Micromark removes backslashes before ASCII punctuation in paragraph text. */
+function decodedGfmEscapes(value: string): string {
+  return value.replace(/\\([\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E])/gu, '$1')
 }
 
 function evidenceMatches(lines: readonly AbbreviationLine[], evidence: AbbreviationParagraph): boolean {
@@ -204,7 +207,7 @@ function evidenceMatches(lines: readonly AbbreviationLine[], evidence: Abbreviat
   for (let i = 0; i < lines.length; i++) {
     const expected = evidence.lines[i]
     if (expected === undefined) continue
-    if (definitionLineText(lines[i]!) !== expected.value) return false
+    if (definitionLineText(lines[i]!) !== decodedGfmEscapes(expected.value)) return false
     matched = true
   }
   return matched
@@ -233,7 +236,8 @@ function restoredParagraph(
   for (let i = 0; i < lines.length; i++) {
     const candidate = evidence.lines[i]
     const text = definitionLineText(lines[i]!)
-    const definitions = candidate?.authored === true && text !== undefined ? parsedAbbreviationDefinitions(text) : undefined
+    const definitions = candidate?.authored === true && text !== undefined
+      ? parsedAbbreviationDefinitions(candidate.value) : undefined
     if (definitions === undefined) { pending.push(lines[i]!); continue }
     restored = true
     if (pending.length > 0) delayed.push(...definitions)
@@ -373,7 +377,12 @@ function rawAbbrTag(node: Html.ChildNode): { kind: 'open' | 'close', value: stri
     !node.attrs.some(entry => entry.name === 'data-carve-raw' && entry.value === 'html') || node.childNodes.length !== 1) return
   const text = node.childNodes[0]
   if (text === undefined || !defaultTreeAdapter.isTextNode(text)) return
-  if (/^<abbr(?:\s[^<>]*?)?\s*>$/iu.test(text.value)) return { kind: 'open', value: text.value }
+  if (/^<abbr(?:\s|>)/iu.test(text.value) && text.value.endsWith('>')) {
+    const fragment = parseHtmlFragment(text.value)
+    const element = fragment.childNodes[0]
+    if (fragment.childNodes.length === 1 && element !== undefined && defaultTreeAdapter.isElementNode(element) &&
+      element.tagName === 'abbr' && element.childNodes.length === 0) return { kind: 'open', value: text.value }
+  }
   return /^<\/abbr\s*>$/iu.test(text.value) ? { kind: 'close', value: text.value } : undefined
 }
 
