@@ -103,6 +103,7 @@ function resetScan(state: InlineState): void {
   state.ownReads.stop()
   state.depthLength = 0
   state.depthLive = 0
+  state.depthTextNotes = 0
   state.depthFloor = NONE
   state.depthLastSlash = NONE
   state.depthLastStar = NONE

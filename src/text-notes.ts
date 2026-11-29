@@ -17,6 +17,11 @@ export class TextNotes {
     return this.spans.has(start)
   }
 
+  /** An unclosed note was pushed during an earlier scan, even though its caret pair is now text. */
+  wasUnclosed(start: number): boolean {
+    return this.spans.get(start) === start + 1
+  }
+
   /** Adds the note at `start` whose `]` stood at `end` in the pass it closed in. */
   add(start: number, end: number): void {
     this.spans.set(start, end)
