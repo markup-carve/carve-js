@@ -118,7 +118,8 @@ function labelOpenerBeforeComment(before: string): boolean {
   if (hasUnescapedClose(before.slice(open + 1))) return false
   // C2-I-072, C2-I-087: a label follows an unescaped `]`, or starts with `[^` outside an inline footnote.
   const full = pairClosesBefore(before, open)
-  const footnote = before[open + 1] === '^' && before[open - 1] !== '^' && !escaped(before, open + 1)
+  const footnote = before[open + 1] === '^'
+    && (before[open - 1] !== '^' || escaped(before, open - 1))
     && !insideInlineFootnote(before, open)
   return full || footnote
 }
@@ -141,7 +142,8 @@ function pairClosesBefore(before: string, open: number): boolean {
     if (before[at] === '[') brackets.push(at)
     else if (before[at] === ']') {
       const start = brackets.pop()
-      if (at === open - 1) return start !== undefined && before[start - 1] !== '^'
+      if (at === open - 1) return start !== undefined
+        && (before[start - 1] !== '^' || escaped(before, start - 1))
     }
   }
   return false
