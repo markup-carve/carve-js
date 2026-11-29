@@ -38,7 +38,8 @@ describe('Markdown and Djot through the HTML hub', () => {
   })
 
   it('writes frontmatter, math and an admonition directive', () => {
-    expect(source('---\ntitle: a\n---\n\n$x$ and\n\n$$\n\\sum\n$$\n\n:::note[Head]\nbody\n:::\n', 'markdown'))
+    const input = '---\ntitle: a\n---\n\n$x$ and\n\n$$\n\\sum\n$$\n\n:::note[Head]\nbody\n:::\n'
+    expect(importDocument(input, { from: 'markdown', math: true }).source)
       .toBe('---\ntitle: a\n---\n\n$`x` and\n\n$$`\\sum`\n\n::: note "Head"\nbody\n:::\n')
   })
 
@@ -167,7 +168,7 @@ describe('micromark 4.0.3 workarounds', () => {
     expect(source('[r]: /u\n\n    a\n    b\n', 'gfm')).toBe('```\na\nb\n```\n')
     expect(source('[r]: /u\n```\n\na\nb\n```\n', 'markdown')).toBe('```\n\na\nb\n```\n')
     expect(source('- a\n  ```\n  b\n  c\n  ```\n', 'gfm')).toBe('- a\n\n  ```\n  b\n  c\n  ```\n')
-    expect(source('- a\n  $$\n  b\n  c\n  $$\n', 'gfm')).toBe('- a\n\n  $$`b\n  c`\n')
+    expect(importDocument('- a\n  $$\n  b\n  c\n  $$\n', { from: 'gfm', math: true }).source).toBe('- a\n\n  $$`b\n  c`\n')
   })
 
   it('starts a list at any number below indented code, which it does not interrupt (carve-js#5403)', () => {

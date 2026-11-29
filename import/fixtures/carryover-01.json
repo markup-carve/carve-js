@@ -57,8 +57,8 @@
     "id": "corpus/08-markdown-superscript-highlight-and-math-stay-text",
     "from": "gfm",
     "input": "a ^b^ c\n\nd ==e== f\n\ng $x+y$ h\n",
-    "expectedSource": "a ^b^ c\n\nd ==e== f\n\ng $`x+y` h\n",
-    "expectedHtml": "<p>a ^b^ c</p>\n<p>d ==e== f</p>\n<p>g <span class=\"math inline\" role=\"math\">\\(x+y\\)</span> h</p>",
+    "expectedSource": "a ^b^ c\n\nd ==e== f\n\ng $x+y$ h\n",
+    "expectedHtml": "<p>a ^b^ c</p>\n<p>d ==e== f</p>\n<p>g $x+y$ h</p>",
     "expectedDiagnostics": []
   },
   {

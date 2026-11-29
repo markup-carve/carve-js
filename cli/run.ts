@@ -575,6 +575,7 @@ function importFile(display: string, bytes: Uint8Array, args: ParsedArgs): FileR
   try {
     result = importDocument(html, { from: args.values['from'] as Format, rawHtml: args.values['raw-html'] === true, strictLosses: strict,
       listTable: args.values['list-table'] === true,
+      ...(args.values['math'] === true ? { math: true } : {}),
       allowLosses: [...allowed], maxLosses: (args.values['max-render-losses'] as number | undefined) ?? 100,
       ...(args.values['adapter'] !== undefined ? { adapter: args.values['adapter'] as Adapter } : {}) })
   } catch (error) {

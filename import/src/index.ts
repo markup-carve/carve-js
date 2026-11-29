@@ -21,6 +21,8 @@ export interface ImportOptions {
   adapter?: Adapter
   /** C2-M-112: HTML only; a table with a cell of blocks becomes a list table. */
   listTable?: boolean
+  /** Markdown and GFM only: convert dollar-delimited math. Off by default (carve#7026). */
+  math?: boolean
   strictLosses?: boolean
   /** Markdown, GFM and Djot: adds `constructs`, a record of each construct of the input. */
   constructs?: boolean
@@ -36,13 +38,17 @@ export function importDocument(input: string, options: ImportOptions): ImportRes
   if (options.listTable !== undefined && typeof options.listTable !== 'boolean') throw new CarveOptionError('listTable', 'not a boolean')
   if (options.listTable === true && options.from !== 'html') throw new CarveOptionError('listTable', 'HTML only')
   if (options.maxNodes !== undefined && options.from !== 'html') throw new CarveOptionError('maxNodes', 'HTML only')
+  if (options.math !== undefined && typeof options.math !== 'boolean') throw new CarveOptionError('math', 'not a boolean')
+  if (options.math !== undefined && options.from !== 'markdown' && options.from !== 'gfm') {
+    throw new CarveOptionError('math', 'Markdown or GFM only')
+  }
   return runImport(options.from, options, () => importByFormat(input, options))
 }
 
 function importByFormat(input: string, options: ImportOptions): ImportResult {
   switch (options.from) {
     case 'markdown':
-    case 'gfm':
+    case 'gfm': return importThroughHtml(input, options.from, options.constructs === true, options.math === true)
     case 'djot': return importThroughHtml(input, options.from, options.constructs === true)
     case 'bbcode': return importBbcode(input)
     case 'html': return importHtml(input, options.rawHtml === true, {}, true, options.labels, readAdapter(options.adapter), options)
