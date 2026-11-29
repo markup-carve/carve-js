@@ -283,7 +283,7 @@ function rawAbbreviationSource(line: AbbreviationLine): string {
 }
 
 function recordAbbreviationStrikeTag(
-  tag: RegExpMatchArray, open: { name: string, start: number, end: number }[], spans: [number, number][],
+  tag: RegExpMatchArray, open: { name: string, start: number, end: number, plain: boolean }[], spans: [number, number][],
 ): void {
   const name = tag[1]?.toLowerCase()
   if (name !== 'del' && name !== 's' && name !== 'strike') return
@@ -293,19 +293,19 @@ function recordAbbreviationStrikeTag(
     const prior = open.at(-1)
     if (prior?.name !== name) return
     open.pop()
-    spans.push([prior.start, prior.end], [start, end])
-  } else if (tag[0].toLowerCase() === `<${name}>`) open.push({ name, start, end })
+    if (prior.plain) spans.push([prior.start, prior.end], [start, end])
+  } else if (!tag[0].endsWith('/>')) open.push({ name, start, end, plain: tag[0].toLowerCase() === `<${name}>` })
 }
 
 /** The source ranges of paired strike tags; tags inside code and quoted attributes do not count. */
 function abbreviationStrikeSpans(html: string): [number, number][] {
   const tags = html.matchAll(/<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)
-  const open: { name: string, start: number, end: number }[] = []
+  const open: { name: string, start: number, end: number, plain: boolean }[] = []
   const spans: [number, number][] = []
   let codeDepth = 0
   for (const tag of tags) {
     const name = tag[1]?.toLowerCase()
-    if (name === 'code' || name === 'pre') {
+    if (name === 'code' || name === 'pre' || name === 'script' || name === 'style' || name === 'textarea') {
       if (tag[0].startsWith('</')) codeDepth = Math.max(0, codeDepth - 1)
       else if (!tag[0].endsWith('/>')) codeDepth++
       continue
