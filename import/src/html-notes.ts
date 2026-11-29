@@ -6,8 +6,12 @@ import {
 } from './html-dom.ts'
 import { append } from '../../src/append.ts'
 
-export function isFootnoteSection(node: Html.Element): boolean {
+export function hasFootnoteMarker(node: Html.Element): boolean {
   return attr(node, 'role') === 'doc-endnotes' || attr(node, 'class')?.split(' ').includes('footnotes') === true
+}
+
+export function isFootnoteSection(node: Html.Element): boolean {
+  return hasFootnoteMarker(node) && elements(node).some(child => child.tagName === 'ol')
 }
 
 /** C2-M-063: the backlink of a note, as a render and as GitHub write it. */
