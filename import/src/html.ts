@@ -387,10 +387,10 @@ function section<T extends DocumentChild>(node: Html.Element, context: HtmlConte
   const level = first === undefined ? undefined : headingLevel(first)
   const before = first === undefined ? [] : content(node).slice(0, content(node).indexOf(first))
   if (first === undefined || level === undefined || !before.every(isBlank)) {
-    if (marked) return ordinaryMarkedSection(node, context, reader)
     for (const name of ['data-carve-explicit-id', 'data-carve-generated-id']) {
       if (has(node, name)) ignoredCarrier(context, node, name, 'the section opens with no heading')
     }
+    if (marked) return ordinaryMarkedSection(node, context, reader)
     // C2-M-028: a section that does not open with a heading is a div.
     report(context, node, 'import-element-mapped', 'HTML section without a heading read as a div')
     return [{ type: 'div', children: blockChildren(node, context), ...attrs(context, node) }]
