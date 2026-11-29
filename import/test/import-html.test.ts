@@ -305,6 +305,20 @@ describe('normalization', () => {
     expect(codes('<p class="c"></p>')).toEqual(['import-structure-repaired'])
   })
 
+  it('C2-M-069: dropping an empty inline reports a retained lang or dir once', () => {
+    for (const tag of ['code', 'em', 'strong', 'del']) {
+      for (const attribute of ['lang="de"', 'dir="RTL"', 'lang="de" dir="ltr"', 'lang="de" class="x"']) {
+        const html = `<p>a<${tag} ${attribute}></${tag}>b</p>`
+        expect(source(html), html).toBe('ab\n')
+        expect(codes(html), html).toEqual(['import-structure-repaired'])
+      }
+    }
+    expect(codes('<p>a<code dir="sideways"></code>b</p>')).toEqual(['import-attribute-dropped'])
+    expect(codes('<p>a<em></em>b</p>')).toEqual([])
+    expect(source('<p>a<span lang="de"></span>b</p>')).toBe('a[]{:de}b\n')
+    expect(codes('<p>a<span lang="de"></span>b</p>')).toEqual([])
+  })
+
   it('C2-M-069: an empty code, math, raw or comment node is dropped, and so is a parent it leaves empty', () => {
     expect(source('<p>a<code></code>b</p>')).toBe('ab\n')
     expect(codes('<p>a<code></code>b</p>')).toEqual([])
