@@ -11777,11 +11777,13 @@
             ]
           },
           {
-            "matches": [
+            "gt": [
               {
-                "f": "prev.text"
+                "f": "prev.quote_depth"
               },
-              "^\\s*>"
+              {
+                "f": "quote_depth"
+              }
             ]
           }
         ]
