@@ -33,6 +33,7 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
     ['a<br title="a`b">c', 'a``<br title="a`b">``{=html}c'],
     ['~~x~~<code><br></code><br>y', '~x~`<code>`{=html}`<br>`{=html}`</code>`{=html}`<br>`{=html}y'],
     ['`<code>`', '`<code>`'],
+    ['<code>x</code>', '`x`'],
     ['<code>x</code> and `y`', '`x` and `y`'],
   ])('keeps the HTML break in %s inside the definition line', (input, expected) => {
     const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })

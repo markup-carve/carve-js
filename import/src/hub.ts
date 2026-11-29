@@ -365,7 +365,9 @@ function abbreviationRawTag(tag: string): string {
 
 function abbreviationRawCodeTags(html: string, expansion: string): { html: string, markers: [string, string][] } {
   const authored = expansion.replace(/(`+)[\s\S]*?\1/gu, '')
-  if (!/<(?:code|pre|script|style|textarea)\b/iu.test(authored)) return { html, markers: [] }
+  const rawText = /<(?:script|style|textarea)\b/iu.test(authored)
+  const nestedCode = /<(code|pre)\b[^>]*>[\s\S]*?<[^>]+>[\s\S]*?<\/\1>/iu.test(authored)
+  if (!rawText && !nestedCode) return { html, markers: [] }
   if (/(`+)[\s\S]*?\1/u.test(expansion)) return { html, markers: [] }
   let base = '\uE100'
   while (html.includes(base)) base += '\uE101'
