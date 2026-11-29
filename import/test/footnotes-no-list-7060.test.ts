@@ -10,6 +10,14 @@ describe('carve#7060: an endnotes section needs an ordered list', () => {
     expect(result.diagnostics.map(entry => entry.code)).toEqual([])
   })
 
+  it('reports a heading ID carrier on a section without an opening heading', () => {
+    // Follow-up to the 0.1.18 no-list content assertion above; C2-H-184/186 and C2-M-009.
+    const input = '<section role="doc-endnotes" data-carve-explicit-id=""><p>x</p></section>'
+    const result = importDocument(input, { from: 'html' })
+    expect(result.source).toBe('x\n')
+    expect(result.diagnostics.map(entry => entry.code)).toEqual(['import-carrier-ignored'])
+  })
+
   it('reads children in place for either footnote marker', () => {
     for (const marker of ['role="doc-endnotes"', 'class="footnotes"']) {
       const input = `<p>before</p><section ${marker}><p>one</p><p>two</p></section><p>after</p>`
