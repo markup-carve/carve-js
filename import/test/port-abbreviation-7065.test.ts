@@ -98,6 +98,18 @@ describe('0.1 import carryover', () => {
     expect(render(result.document)).toBe('<p>*[A]: <strong>alpha</strong></p>\n<p>A</p>')
   })
 
+  it('keeps rejected HTML in a formatted expansion as 0.1 raw HTML', () => {
+    const result = importDocument('*[A]: <a href="javascript:alert(1)">alpha</a>\n\nA\n', { from: 'gfm' })
+    expect(result.source).toBe('*[A]: `<a href="javascript:alert(1)">`{=html}alpha`</a>`{=html}\n\nA\n')
+    expect(result.diagnostics).toEqual([])
+  })
+
+  it('reports paired authored abbr tags as one preserved semantic construct', () => {
+    const result = importDocument('<abbr title="x">X</abbr>\n', { from: 'gfm', constructs: true })
+    expect(result.constructs).toEqual([{ construct: 'htmlText', node: 'span', status: 'preserved',
+      range: { startOffset: 0, endOffset: 24 } }])
+  })
+
   it.each([
     ['> *[A]: alpha\n> A here.\n', '> A here.\n\n*[A]: alpha\n'],
     ['- *[A]: alpha\n  A here.\n', '- A here.\n\n*[A]: alpha\n'],

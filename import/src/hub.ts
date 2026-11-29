@@ -202,11 +202,17 @@ function decodedGfmEscapes(value: string): string {
 }
 
 /** A formatted expansion follows the same GFM-to-HTML import path as ordinary inline content. */
-function formattedAbbreviationSource(value: string): string {
+function rawAbbreviationSource(line: AbbreviationLine): string {
+  const document = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: line.parts }] } as DocumentNode
+  return writeWithDiagnostics(document).source.trimEnd().replace(/^\\\*/u, '*')
+}
+
+function formattedAbbreviationSource(value: string, line: AbbreviationLine): string {
   const match = /^(\*\[[^\]]+\]:[ \t]*)(.*)$/u.exec(value)
   if (match === null) return value
   const html = micromark(match[2]!, { allowDangerousHtml: true, extensions: [gfm()] })
-  return `${match[1]}${importHtml(html).source.trimEnd()}`
+  const imported = importHtml(html)
+  return imported.diagnostics.length > 0 ? rawAbbreviationSource(line) : `${match[1]}${imported.source.trimEnd()}`
 }
 
 /** The 0.1 GFM bridge leaves an authored strong run in a definition-shaped paragraph. */
@@ -257,7 +263,7 @@ function appendParagraphRun(result: unknown[], node: object, pending: readonly A
 
 function definitionsForLine(line: AbbreviationLine, candidate: AbbreviationEvidence | undefined): DocumentNode['children'] | undefined {
   if (candidate?.authored !== true || hasStrongInline(line.parts)) return undefined
-  const value = line.parts.length > 1 ? formattedAbbreviationSource(candidate.value) : candidate.value
+  const value = line.parts.length > 1 ? formattedAbbreviationSource(candidate.value, line) : candidate.value
   return parsedAbbreviationDefinitions(value)
 }
 
@@ -418,6 +424,47 @@ function rawAbbrTag(node: Html.ChildNode): { kind: 'open' | 'close', value: stri
   return /^<\/abbr\s*>$/iu.test(text.value) ? { kind: 'close', value: text.value } : undefined
 }
 
+type HubConstruct = NonNullable<Sink['constructs']>[number]
+
+/** Tie authored HTML token ranges to their raw carrier spans before pairing changes the DOM. */
+function abbrConstructs(nodes: readonly Html.ChildNode[], input: string, constructs: readonly HubConstruct[]):
+  WeakMap<Html.ChildNode, HubConstruct> {
+  const records = new Map<string, HubConstruct[]>()
+  for (const entry of constructs) {
+    if (entry.construct !== 'htmlText') continue
+    const value = input.slice(entry.start, entry.end)
+    if (!/^<\/?abbr(?:\s|>)/iu.test(value)) continue
+    const queue = records.get(value) ?? []
+    queue.push(entry)
+    records.set(value, queue)
+  }
+  const matched = new WeakMap<Html.ChildNode, HubConstruct>()
+  const pending = [...nodes].reverse()
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    if (!defaultTreeAdapter.isElementNode(node)) continue
+    const tag = rawAbbrTag(node)
+    const entry = tag === undefined ? undefined : records.get(tag.value)?.shift()
+    if (entry !== undefined) matched.set(node, entry)
+    pending.push(...node.childNodes.slice().reverse())
+  }
+  return matched
+}
+
+function mergeAbbrConstructs(
+  opener: Html.ChildNode, closer: Html.ChildNode,
+  constructs: Sink['constructs'], matched: WeakMap<Html.ChildNode, HubConstruct> | undefined,
+): void {
+  if (constructs === undefined || matched === undefined) return
+  const first = matched.get(opener)
+  const last = matched.get(closer)
+  if (first === undefined || last === undefined) return
+  first.node = 'span'
+  first.end = last.end
+  const at = constructs.indexOf(last)
+  if (at >= 0) constructs.splice(at, 1)
+}
+
 function matchingAbbrEnd(children: readonly Html.ChildNode[], start: number): number | undefined {
   let depth = 1
   for (let end = start + 1; end < children.length; end++) {
@@ -429,7 +476,9 @@ function matchingAbbrEnd(children: readonly Html.ChildNode[], start: number): nu
   return undefined
 }
 
-function pairAbbrs(parent: Html.Element): void {
+function pairAbbrs(
+  parent: Html.Element, constructs: Sink['constructs'], matched: WeakMap<Html.ChildNode, HubConstruct> | undefined,
+): void {
   const children = parent.childNodes
   for (let start = 0; start < children.length; start++) {
     const opener = rawAbbrTag(children[start]!)
@@ -441,16 +490,18 @@ function pairAbbrs(parent: Html.Element): void {
     element.childNodes = children.slice(start + 1, end)
     for (const child of element.childNodes) child.parentNode = element
     element.parentNode = parent
+    mergeAbbrConstructs(children[start]!, children[end]!, constructs, matched)
     children.splice(start, end - start + 1, element)
   }
 }
 
-function restoreGfmAbbrPairs(nodes: Html.ChildNode[]): void {
+function restoreGfmAbbrPairs(nodes: Html.ChildNode[], input: string, constructs: Sink['constructs']): void {
+  const matched = constructs === undefined ? undefined : abbrConstructs(nodes, input, constructs)
   const pending = [...nodes]
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
-    pairAbbrs(node)
+    pairAbbrs(node, constructs, matched)
     pending.push(...node.childNodes)
   }
 }
@@ -911,7 +962,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   let result = importHtml(html, true, { prepare: nodes => {
     if (format === 'gfm') {
       liftLooseTaskBoxes(nodes)
-      restoreGfmAbbrPairs(nodes)
+      restoreGfmAbbrPairs(nodes, input, sink.constructs)
     }
     markTightLists(nodes)
     if (format !== 'gfm') return
