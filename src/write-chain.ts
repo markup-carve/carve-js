@@ -4,7 +4,8 @@
 // that would follow are taken as a batch of the brackets before it, and one real round decides whether the procedure
 // would have reached that state: it must ask, as its only change, for the next bracket. Where it does not, the batch
 // is halved down to the round-by-round procedure. The skipped rounds are charged to the budget as they would be.
-import { type Node, type TextNode, forEachSlot, SOURCE_ORDER } from './ast.ts'
+import { type Node, type TextNode } from './ast.ts'
+import { openersBefore } from './write-bracket-chain.ts'
 import { logTrials, restore, sameBesideRound, type Snapshot, snapshot, snapshotEscapes } from './write-passes.ts'
 import { type Writer } from './write-state.ts'
 
@@ -152,7 +153,7 @@ export function advanceChain(w: Writer, chain: Chain, history: ChainHistory, gro
   }
   chain.candidates = openersBefore(w, group, step.escape!)
   chain.next = 0
-  chain.size = 2
+  chain.size = Math.max(2, chain.candidates.length - 1)
   chain.last = step.escape
   startBatch(w, chain, history, step)
   return true
@@ -225,41 +226,6 @@ function takeBack(w: Writer, chain: Chain, history: ChainHistory, batch: Batch):
   w.trialLog = batch.trialLog
   w.trialsRetested = batch.trialsRetested
   chain.batch = null
-}
-
-/**
- * The bare `[` of the group's text before `escape`, nearest first, that no bare `]` between closes: the brackets a
- * closer freed by the escape would take in turn. A bracket this misreads costs a round that is taken back.
- */
-function openersBefore(w: Writer, group: readonly Node[], [node, at]: Escape): Escape[] {
-  const texts: TextNode[] = []
-  const collect = (nodes: readonly Node[]): boolean => {
-    for (const child of nodes) {
-      if (child.type === 'text') {
-        texts.push(child)
-        if (child === node) return true
-      }
-      let found = false
-      forEachSlot(child, (slot) => { if (!found) found = collect(slot) }, SOURCE_ORDER)
-      if (found) return true
-    }
-    return false
-  }
-  if (!collect(group)) return []
-  const openers: Escape[] = []
-  let depth = 0
-  for (let k = texts.length - 1; k >= 0; k--) {
-    const text = texts[k]!
-    const escaped = new Set(w.escapes.get(text))
-    for (let i = (text === node ? at : text.value.length) - 1; i >= 0; i--) {
-      const char = text.value[i]
-      if ((char !== '[' && char !== ']') || escaped.has(i)) continue
-      if (char === ']') depth++
-      else if (depth > 0) depth--
-      else openers.push([text, i])
-    }
-  }
-  return openers
 }
 
 function addEscapes(w: Writer, added: readonly Escape[]): void {
