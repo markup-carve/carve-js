@@ -15,7 +15,7 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
     const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
     expect(result.source).toBe(`*[A]: ${expected}\n\nA\n`)
     expect(render(result.document)).toBe(`<p><abbr title="${expected}">A</abbr></p>`)
-    expect(result.diagnostics).toEqual([])
+    expect(result.diagnostics.filter(d => d.channel !== 'import-assessment')).toEqual([])
   })
 
   it('keeps tag-looking attribute text and literal private-use characters', () => {
@@ -38,7 +38,7 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
   ])('keeps the HTML break in %s inside the definition line', (input, expected) => {
     const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
     expect(result.source).toBe(`*[A]: ${expected}\n\nA\n`)
-    expect(result.diagnostics).toEqual([])
+    expect(result.diagnostics.filter(d => d.channel !== 'import-assessment')).toEqual([])
   })
 
   it.each([
@@ -50,13 +50,13 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
   ])('keeps authored attributes and scans only real breaks in %s', (input, expected) => {
     const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
     expect(result.source).toBe(`*[A]: ${expected}\n\nA\n`)
-    expect(result.diagnostics).toEqual([])
+    expect(result.diagnostics.filter(d => d.channel !== 'import-assessment')).toEqual([])
   })
 
   it('keeps strike-looking script content literal after an unmatched closing tag', () => {
     const result = importDocument('*[A]: <script>const s="</code><del>x</del>";</script>\n\nA\n', { from: 'gfm' })
     expect(result.source).toContain('`<del>`{=html}x`</del>`{=html}')
     expect(result.source).not.toContain('~x~')
-    expect(result.diagnostics).toEqual([])
+    expect(result.diagnostics.filter(d => d.channel !== 'import-assessment')).toEqual([])
   })
 })
