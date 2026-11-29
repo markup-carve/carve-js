@@ -39,6 +39,22 @@ describe('0.1 import carryover', () => {
     expect(result.diagnostics).toEqual([])
   })
 
+  it('separates definitions from formatted and preceding paragraph lines', () => {
+    expect(importDocument('*[A]: alpha\n**bold**\n', { from: 'gfm' }).source)
+      .toBe('*[A]: alpha\n\n*bold*\n')
+    expect(importDocument('hello\n*[A]: alpha\n', { from: 'gfm' }).source)
+      .toBe('hello\n\n*[A]: alpha\n')
+  })
+
+  it('keeps nested and root definitions in source order', () => {
+    const input = '> *[A]: first\n> A in quote.\n\n*[A]: second\n\nA outside.\n'
+    const result = importDocument(input, { from: 'gfm' })
+    expect(result.source).toBe('> A in quote.\n\n*[A]: first\n\n*[A]: second\n\nA outside.\n')
+    expect(render(result.document))
+      .toBe('<blockquote><p><abbr title="first">A</abbr> in quote.</p></blockquote>\n' +
+        '<p><abbr title="first">A</abbr> outside.</p>')
+  })
+
   it.each([
     ['> *[A]: alpha\n> A here.\n', '> A here.\n\n*[A]: alpha\n'],
     ['- *[A]: alpha\n  A here.\n', '- A here.\n\n*[A]: alpha\n'],

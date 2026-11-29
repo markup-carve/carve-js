@@ -164,19 +164,31 @@ function restoreRaw<T>(value: T, raw: Sink['raw']): T {
   return value
 }
 
-/** The 0.1 GFM abbreviation extension reads a whole definition line as a block. */
-function definitionParagraphText(child: unknown): string | undefined {
-  if (child === null || typeof child !== 'object' || Reflect.get(child, 'type') !== 'paragraph') return undefined
-  const children: unknown = Reflect.get(child, 'children')
+/** Keep the line breaks between GFM inline nodes while recognizing whole definition lines. */
+interface AbbreviationLine { parts: unknown[], separator?: unknown }
+interface AbbreviationEvidence { value: string, authored: boolean }
+interface AbbreviationParagraph { lines: (AbbreviationEvidence | undefined)[] }
+interface AbbreviationState { at: number, deferred: DocumentNode['children'] }
+
+function paragraphLines(node: unknown): AbbreviationLine[] | undefined {
+  if (node === null || typeof node !== 'object' || Reflect.get(node, 'type') !== 'paragraph') return undefined
+  const children: unknown = Reflect.get(node, 'children')
   if (!Array.isArray(children)) return undefined
-  let value = ''
-  for (const part of children) {
-    if (part === null || typeof part !== 'object') return undefined
-    if (Reflect.get(part, 'type') === 'text') value += Reflect.get(part, 'value') as string
-    else if (Reflect.get(part, 'type') === 'soft_break') value += '\n'
-    else return undefined
+  const lines: AbbreviationLine[] = [{ parts: [] }]
+  for (const child of children) {
+    const type: unknown = child !== null && typeof child === 'object' ? Reflect.get(child, 'type') : undefined
+    if (type === 'soft_break' || type === 'hard_break') {
+      lines[lines.length - 1]!.separator = child
+      lines.push({ parts: [] })
+    } else lines[lines.length - 1]!.parts.push(child)
   }
-  return value
+  return lines
+}
+
+function definitionLineText(line: AbbreviationLine): string | undefined {
+  const part = line.parts[0]
+  return line.parts.length === 1 && part !== null && typeof part === 'object' && Reflect.get(part, 'type') === 'text'
+    ? Reflect.get(part, 'value') as string : undefined
 }
 
 function parsedAbbreviationDefinitions(value: string): DocumentNode['children'] | undefined {
@@ -186,61 +198,61 @@ function parsedAbbreviationDefinitions(value: string): DocumentNode['children'] 
   return parsed.length > 0 && parsed.every(node => node.type === 'abbreviation_def') ? parsed : undefined
 }
 
-interface AbbreviationState {
-  at: number
-  deferred: DocumentNode['children']
-}
-
-interface AbbreviationParagraph {
-  first: string
-  authoredLines: boolean[]
-}
-
-function precedingLiteralLines(children: readonly unknown[], authoredLines: readonly boolean[]):
-  { at: number, leadingEnd: number, line: number } {
-  let at = 0
-  let leadingEnd = 0
-  let line = 0
-  while (authoredLines[line] === false && line < authoredLines.length) {
-    const part = children[at]
-    if (part === null || typeof part !== 'object' || Reflect.get(part, 'type') !== 'text') break
-    leadingEnd = ++at
-    if (Reflect.get(children[at] ?? {}, 'type') === 'soft_break') at++
-    line++
+function evidenceMatches(lines: readonly AbbreviationLine[], evidence: AbbreviationParagraph): boolean {
+  if (lines.length !== evidence.lines.length) return false
+  let matched = false
+  for (let i = 0; i < lines.length; i++) {
+    const expected = evidence.lines[i]
+    if (expected === undefined) continue
+    if (definitionLineText(lines[i]!) !== expected.value) return false
+    matched = true
   }
-  return { at, leadingEnd, line }
+  return matched
 }
 
-function takeParagraphDefinitions(node: object, evidence: AbbreviationParagraph, root: boolean):
-  { leading: unknown[], definitions: DocumentNode['children'], remainder: unknown[] } | undefined {
-  const children = Reflect.get(node, 'children') as unknown[]
-  const definitions: DocumentNode['children'] = []
-  const prior = root ? precedingLiteralLines(children, evidence.authoredLines) : { at: 0, leadingEnd: 0, line: 0 }
-  let { at, line } = prior
-  for (; line < evidence.authoredLines.length && evidence.authoredLines[line] === true; line++) {
-    const part = children[at]
-    if (part === null || typeof part !== 'object' || Reflect.get(part, 'type') !== 'text') break
-    const parsed = parsedAbbreviationDefinitions(Reflect.get(part, 'value') as string)
-    if (parsed === undefined) break
-    definitions.push(...parsed)
-    at++
-    const breakNode = children[at]
-    if (breakNode !== null && typeof breakNode === 'object' && Reflect.get(breakNode, 'type') === 'soft_break') at++
+function paragraphRun(node: object, lines: readonly AbbreviationLine[]): unknown {
+  const children: unknown[] = []
+  for (let i = 0; i < lines.length; i++) {
+    children.push(...lines[i]!.parts)
+    if (i + 1 < lines.length && lines[i]!.separator !== undefined) children.push(lines[i]!.separator)
   }
-  return definitions.length > 0 ? { leading: children.slice(0, prior.leadingEnd), definitions, remainder: children.slice(at) } : undefined
+  return { ...node, children }
+}
+
+function appendParagraphRun(result: unknown[], node: object, pending: readonly AbbreviationLine[]): void {
+  if (pending.length > 0) result.push(paragraphRun(node, pending))
+}
+
+function restoredParagraph(
+  node: object, lines: readonly AbbreviationLine[], evidence: AbbreviationParagraph, state: AbbreviationState, root: boolean,
+): unknown[] | undefined {
+  const result: unknown[] = []
+  let pending: AbbreviationLine[] = []
+  let restored = false
+  for (let i = 0; i < lines.length; i++) {
+    const candidate = evidence.lines[i]
+    const definitions = candidate?.authored === true ? parsedAbbreviationDefinitions(candidate.value) : undefined
+    if (definitions === undefined) { pending.push(lines[i]!); continue }
+    restored = true
+    appendParagraphRun(result, node, pending)
+    pending = []
+    if (root) result.push(...definitions)
+    else state.deferred.push(...definitions)
+  }
+  appendParagraphRun(result, node, pending)
+  return restored ? result : undefined
 }
 
 function appendRestoredParagraph(
   result: unknown[], node: unknown, evidence: readonly AbbreviationParagraph[], state: AbbreviationState, root: boolean,
 ): boolean {
-  const value = definitionParagraphText(node)
-  if (value === undefined || evidence[state.at]?.first !== value.split('\n', 1)[0]) return false
-  const found = takeParagraphDefinitions(node as object, evidence[state.at++]!, root)
-  if (found === undefined) return false
-  if (found.leading.length > 0) result.push({ ...node as object, children: found.leading })
-  if (root) result.push(...found.definitions)
-  else state.deferred.push(...found.definitions)
-  if (found.remainder.length > 0) result.push({ ...node as object, children: found.remainder })
+  const lines = paragraphLines(node)
+  const next = evidence[state.at]
+  if (lines === undefined || next === undefined || !evidenceMatches(lines, next)) return false
+  state.at++
+  const restored = restoredParagraph(node as object, lines, next, state, root)
+  if (restored === undefined) return false
+  result.push(...restored)
   return true
 }
 
@@ -264,6 +276,7 @@ function restoreDefinitionChildren(
   const result: unknown[] = []
   for (const node of nodes) {
     if (!appendRestoredParagraph(result, node, evidence, state, root)) appendRestoredBranch(result, node, evidence, state)
+    if (root && state.deferred.length > 0) result.push(...state.deferred.splice(0))
   }
   return result
 }
@@ -273,7 +286,7 @@ function restoreAbbreviationDefinitions(
 ): DocumentNode['children'] {
   const state: AbbreviationState = { at: 0, deferred: [] }
   const restored = restoreDefinitionChildren(children, evidence, state, true) as DocumentNode['children']
-  return [...restored, ...state.deferred]
+  return restored
 }
 
 function directiveAttributes(node: Directive, extraClass?: string): string {
@@ -403,19 +416,18 @@ const ALERT = /^>[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\r?\n|\r|$)
 const ALERT_CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered', 'listItem', 'directiveContainer',
   'gfmFootnoteDefinition'])
 
-/** Keep the source escape evidence of top-level definition-shaped paragraphs before micromark decodes it. */
+/** Keep the source escape evidence of definition-shaped lines before micromark decodes it. */
 function abbreviationParagraphs(events: readonly Event[], input: string): AbbreviationParagraph[] {
   const found: AbbreviationParagraph[] = []
   for (const [kind, token] of events) {
     if (kind !== 'enter' || token.type !== 'paragraph') continue
     const source = input.slice(token.start.offset, token.end.offset)
-    const lines = source.split(/\r\n?|\n/u)
-    const first = lines[0]?.trimStart()
-    if (first === undefined || !/^\\?\*\[[^\]\r\n]+\]:/u.test(first)) continue
-    found.push({
-      first: first.startsWith('\\') ? first.slice(1) : first,
-      authoredLines: lines.map(line => /^\*\[[^\]\r\n]+\]:/u.test(line.replace(/^(?:[ \t]*>[ \t]?)*[ \t]*/u, ''))),
+    const lines = source.split(/\r\n?|\n/u).map(line => {
+      const content = line.replace(/^(?:[ \t]*>[ \t]?)*[ \t]*/u, '')
+      const match = /^(\\)?(\*\[[^\]\r\n]+\]:[^\r\n]*)$/u.exec(content)
+      return match === null ? undefined : { value: match[2]!.trimEnd(), authored: match[1] === undefined }
     })
+    if (lines.some(line => line !== undefined)) found.push({ lines })
   }
   return found
 }
@@ -858,7 +870,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   },
     finish: children => {
       const restored = sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children
-      const mapped = sink.abbreviationParagraphs?.some(entry => entry.authoredLines.some(Boolean)) === true
+      const mapped = sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) === true
         ? restoreAbbreviationDefinitions(restored, sink.abbreviationParagraphs) : restored
       commentEmptyItems(mapped)
       const all = [...lead, ...mapped]
@@ -869,7 +881,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     } })
   // A definition resolves ordinary term text as well as authored abbr tags. Read the canonical source so both routes
   // return the same tree, including references the HTML bridge could not resolve before it saw the definitions.
-  if (sink.abbreviationParagraphs?.some(entry => entry.authoredLines.some(Boolean)) === true) {
+  if (sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) === true) {
     const document = parseTree(result.source, { positions: false }).document
     const rewritten = writeWithDiagnostics(document)
     result = { ...result, document, diagnostics: [
