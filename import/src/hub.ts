@@ -1,6 +1,6 @@
 // Markdown, GFM and Djot import through the HTML hub (ruling of 17 November): the reference library renders HTML and
 // the 0.2 HTML importer reads it. Hooks here only shape what the library's HTML cannot carry on its own.
-import { compile, parse as parseMarkdown, postprocess, preprocess } from 'micromark'
+import { compile, micromark, parse as parseMarkdown, postprocess, preprocess } from 'micromark'
 import type { CompileContext, Construct, Event, Extension, Handle, HtmlExtension, Options, State, Token } from 'micromark-util-types'
 import { EditMap } from 'micromark-util-edit-map'
 import { gfm } from 'micromark-extension-gfm'
@@ -14,11 +14,14 @@ import { math } from 'micromark-extension-math'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
 import { parse as parseDjot, parseEvents as parseDjotEvents, renderHTML as renderDjot } from '@djot/djot'
 import type { Definition, HTMLRenderer, Pos } from '@djot/djot'
-import type { DocumentNode } from '../../src/index.ts'
-import { childNodes, type Node } from '../../src/ast.ts'
+import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
+import { childNodes, isInlineParent, type Node } from '../../src/ast.ts'
+import { applyAbbreviations } from '../../src/ast-abbreviations.ts'
+import type { TreeContext } from '../../src/ast-inline.ts'
+import { derivedTextBudget } from '../../src/derived-text.ts'
 import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, type ImportDiagnostic, type ImportResult,
   withoutHtmlRanges } from './kit.ts'
-import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5'
+import { defaultTreeAdapter, parseFragment as parseHtmlFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { ADMONITION_KINDS, importHtml } from './html.ts'
 import { constructRecords, djotConstructs, markdownConstructs } from './hub-constructs.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
@@ -89,6 +92,7 @@ interface Sink {
   constructs?: ReturnType<typeof markdownConstructs>
   alertQuotes?: { topLevel: boolean, eligible: boolean }[]
   tableFootnotes?: Map<string, string>
+  abbreviationParagraphs?: AbbreviationParagraph[]
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -161,6 +165,176 @@ function restoreRaw<T>(value: T, raw: Sink['raw']): T {
   if (kept !== undefined) return { ...record, ...kept } as T
   if (Array.isArray(record['children'])) return { ...record, children: restoreRaw(record['children'], raw) } as T
   return value
+}
+
+/** Keep the line breaks between GFM inline nodes while recognizing whole definition lines. */
+interface AbbreviationLine { parts: unknown[], separator?: unknown }
+interface AbbreviationEvidence { value: string, authored: boolean }
+interface AbbreviationParagraph { lines: (AbbreviationEvidence | undefined)[] }
+interface AbbreviationState { at: number, deferred: DocumentNode['children'] }
+
+function paragraphLines(node: unknown): AbbreviationLine[] | undefined {
+  if (node === null || typeof node !== 'object' || Reflect.get(node, 'type') !== 'paragraph') return undefined
+  const children: unknown = Reflect.get(node, 'children')
+  if (!Array.isArray(children)) return undefined
+  const lines: AbbreviationLine[] = [{ parts: [] }]
+  for (const child of children) {
+    const type: unknown = child !== null && typeof child === 'object' ? Reflect.get(child, 'type') : undefined
+    if (type === 'soft_break' || type === 'hard_break') {
+      lines[lines.length - 1]!.separator = child
+      lines.push({ parts: [] })
+    } else lines[lines.length - 1]!.parts.push(child)
+  }
+  return lines
+}
+
+function definitionLineText(line: AbbreviationLine): string | undefined {
+  const part = line.parts[0]
+  return line.parts.length === 1 && part !== null && typeof part === 'object' && Reflect.get(part, 'type') === 'text'
+    ? Reflect.get(part, 'value') as string : undefined
+}
+
+function parsedAbbreviationDefinitions(value: string): DocumentNode['children'] | undefined {
+  const parsed = parseTree(`${value}\n`, { positions: false }).document.children
+  return parsed.length > 0 && parsed.every(node => node.type === 'abbreviation_def') ? parsed : undefined
+}
+
+/** Micromark removes backslashes before ASCII punctuation in paragraph text. */
+function decodedGfmEscapes(value: string): string {
+  return value.replace(/\\([\x21-\x2F\x3A-\x40\x5B-\x60\x7B-\x7E])/gu, '$1')
+}
+
+/** A formatted expansion follows the same GFM-to-HTML import path as ordinary inline content. */
+function rawAbbreviationSource(line: AbbreviationLine): string {
+  const document = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: line.parts }] } as DocumentNode
+  return writeWithDiagnostics(document).source.trimEnd().replace(/^\\\*/u, '*')
+}
+
+function formattedAbbreviationSource(value: string, line: AbbreviationLine): string {
+  const match = /^(\*\[[^\]]+\]:[ \t]*)(.*)$/u.exec(value)
+  if (match === null) return value
+  const html = micromark(match[2]!, { allowDangerousHtml: true, extensions: [gfm()] })
+  const imported = importHtml(html)
+  return imported.diagnostics.length > 0 ? rawAbbreviationSource(line) : `${match[1]}${imported.source.trimEnd()}`
+}
+
+/** The 0.1 GFM bridge leaves an authored strong run in a definition-shaped paragraph. */
+function hasStrongInline(parts: readonly unknown[]): boolean {
+  const pending = [...parts]
+  while (pending.length > 0) {
+    const part = pending.pop()
+    if (part === null || typeof part !== 'object') continue
+    if (Reflect.get(part, 'type') === 'strong') return true
+    const children: unknown = Reflect.get(part, 'children')
+    if (Array.isArray(children)) pending.push(...(children as unknown[]))
+  }
+  return false
+}
+
+function evidenceLineMatches(line: AbbreviationLine, expected: AbbreviationEvidence): boolean {
+  if (definitionLineText(line) === decodedGfmEscapes(expected.value)) return true
+  const prefix = /^(\*\[[^\]]+\]:[ \t]*)/u.exec(expected.value)?.[1]
+  const first = line.parts[0]
+  return prefix !== undefined && first !== null && typeof first === 'object' && Reflect.get(first, 'type') === 'text' &&
+    (Reflect.get(first, 'value') as string).startsWith(decodedGfmEscapes(prefix))
+}
+
+function evidenceMatches(lines: readonly AbbreviationLine[], evidence: AbbreviationParagraph): boolean {
+  if (lines.length !== evidence.lines.length) return false
+  let matched = false
+  for (let i = 0; i < lines.length; i++) {
+    const expected = evidence.lines[i]
+    if (expected === undefined) continue
+    if (!evidenceLineMatches(lines[i]!, expected)) return false
+    matched = true
+  }
+  return matched
+}
+
+function paragraphRun(node: object, lines: readonly AbbreviationLine[]): unknown {
+  const children: unknown[] = []
+  for (let i = 0; i < lines.length; i++) {
+    children.push(...lines[i]!.parts)
+    if (i + 1 < lines.length && lines[i]!.separator !== undefined) children.push(lines[i]!.separator)
+  }
+  return { ...node, children }
+}
+
+function appendParagraphRun(result: unknown[], node: object, pending: readonly AbbreviationLine[]): void {
+  if (pending.length > 0) result.push(paragraphRun(node, pending))
+}
+
+function definitionsForLine(line: AbbreviationLine, candidate: AbbreviationEvidence | undefined): DocumentNode['children'] | undefined {
+  if (candidate?.authored !== true || hasStrongInline(line.parts)) return undefined
+  const value = line.parts.length > 1 ? formattedAbbreviationSource(candidate.value, line) : candidate.value
+  return parsedAbbreviationDefinitions(value)
+}
+
+function restoredParagraph(
+  node: object, lines: readonly AbbreviationLine[], evidence: AbbreviationParagraph, state: AbbreviationState, root: boolean,
+): unknown[] | undefined {
+  const result: unknown[] = []
+  const pending: AbbreviationLine[] = []
+  const delayed: DocumentNode['children'] = []
+  let restored = false
+  for (let i = 0; i < lines.length; i++) {
+    const definitions = definitionsForLine(lines[i]!, evidence.lines[i])
+    if (definitions === undefined) { pending.push(lines[i]!); continue }
+    restored = true
+    if (pending.length > 0) delayed.push(...definitions)
+    else if (root) result.push(...definitions)
+    else state.deferred.push(...definitions)
+  }
+  appendParagraphRun(result, node, pending)
+  if (root) result.push(...delayed)
+  else state.deferred.push(...delayed)
+  return restored ? result : undefined
+}
+
+function appendRestoredParagraph(
+  result: unknown[], node: unknown, evidence: readonly AbbreviationParagraph[], state: AbbreviationState, root: boolean,
+): boolean {
+  const lines = paragraphLines(node)
+  const next = evidence[state.at]
+  if (lines === undefined || next === undefined || !evidenceMatches(lines, next)) return false
+  state.at++
+  const restored = restoredParagraph(node as object, lines, next, state, root)
+  if (restored === undefined) return false
+  result.push(...restored)
+  return true
+}
+
+function appendRestoredBranch(
+  result: unknown[], node: unknown, evidence: readonly AbbreviationParagraph[], state: AbbreviationState,
+): void {
+  if (node !== null && typeof node === 'object') {
+    const children: unknown = Reflect.get(node, 'children')
+    if (Array.isArray(children)) {
+      const nested = restoreDefinitionChildren(children, evidence, state, false)
+      if (nested.length > 0 || Reflect.get(node, 'type') !== 'block_quote') result.push({ ...node, children: nested })
+      return
+    }
+  }
+  result.push(node)
+}
+
+function restoreDefinitionChildren(
+  nodes: readonly unknown[], evidence: readonly AbbreviationParagraph[], state: AbbreviationState, root: boolean,
+): unknown[] {
+  const result: unknown[] = []
+  for (const node of nodes) {
+    if (!appendRestoredParagraph(result, node, evidence, state, root)) appendRestoredBranch(result, node, evidence, state)
+    if (root && state.deferred.length > 0) result.push(...state.deferred.splice(0))
+  }
+  return result
+}
+
+function restoreAbbreviationDefinitions(
+  children: DocumentNode['children'], evidence: readonly AbbreviationParagraph[],
+): DocumentNode['children'] {
+  const state: AbbreviationState = { at: 0, deferred: [] }
+  const restored = restoreDefinitionChildren(children, evidence, state, true) as DocumentNode['children']
+  return restored
 }
 
 function directiveAttributes(node: Directive, extraClass?: string): string {
@@ -238,10 +412,166 @@ function liftLooseTaskBoxes(nodes: Html.ChildNode[]): void {
   }
 }
 
+/** An abbr tag is semantic only when its matching tag is in the same inline parent. */
+function rawAbbrTag(node: Html.ChildNode): { kind: 'open' | 'close', value: string } | undefined {
+  if (!defaultTreeAdapter.isElementNode(node) || node.tagName !== 'span' ||
+    !node.attrs.some(entry => entry.name === 'data-carve-raw' && entry.value === 'html') || node.childNodes.length !== 1) return
+  const text = node.childNodes[0]
+  if (text === undefined || !defaultTreeAdapter.isTextNode(text)) return
+  if (/^<abbr(?:\s|>)/iu.test(text.value) && text.value.endsWith('>')) {
+    const fragment = parseHtmlFragment(text.value)
+    const element = fragment.childNodes[0]
+    if (fragment.childNodes.length === 1 && element !== undefined && defaultTreeAdapter.isElementNode(element) &&
+      element.tagName === 'abbr' && element.childNodes.length === 0) return { kind: 'open', value: text.value }
+  }
+  return /^<\/abbr\s*>$/iu.test(text.value) ? { kind: 'close', value: text.value } : undefined
+}
+
+type HubConstruct = NonNullable<Sink['constructs']>[number]
+
+/** Tie authored HTML token ranges to their raw carrier spans before pairing changes the DOM. */
+function abbrConstructs(nodes: readonly Html.ChildNode[], input: string, constructs: readonly HubConstruct[]):
+  WeakMap<Html.ChildNode, HubConstruct> {
+  const records = new Map<string, HubConstruct[]>()
+  for (const entry of constructs) {
+    if (entry.construct !== 'htmlText') continue
+    const value = input.slice(entry.start, entry.end)
+    if (!/^<\/?abbr(?:\s|>)/iu.test(value)) continue
+    const queue = records.get(value) ?? []
+    queue.push(entry)
+    records.set(value, queue)
+  }
+  const matched = new WeakMap<Html.ChildNode, HubConstruct>()
+  const pending = [...nodes].reverse()
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    if (!defaultTreeAdapter.isElementNode(node)) continue
+    const tag = rawAbbrTag(node)
+    const entry = tag === undefined ? undefined : records.get(tag.value)?.shift()
+    if (entry !== undefined) matched.set(node, entry)
+    pending.push(...node.childNodes.slice().reverse())
+  }
+  return matched
+}
+
+function mergeAbbrConstructs(
+  opener: Html.ChildNode, closer: Html.ChildNode,
+  constructs: Sink['constructs'], matched: WeakMap<Html.ChildNode, HubConstruct> | undefined,
+): void {
+  if (constructs === undefined || matched === undefined) return
+  const first = matched.get(opener)
+  const last = matched.get(closer)
+  if (first === undefined || last === undefined) return
+  first.node = 'span'
+  first.end = last.end
+  const at = constructs.indexOf(last)
+  if (at >= 0) constructs.splice(at, 1)
+}
+
+function abbrPairs(children: readonly Html.ChildNode[]): Set<number> {
+  const openers: number[] = []
+  const paired = new Set<number>()
+  for (let at = 0; at < children.length; at++) {
+    const kind = rawAbbrTag(children[at]!)?.kind
+    if (kind === 'open') openers.push(at)
+    else if (kind === 'close' && openers.length > 0) paired.add(openers.pop()!)
+  }
+  return paired
+}
+
+interface AbbrFrame { opener: Html.ChildNode, children: Html.ChildNode[] }
+
+function closeAbbrFrame(
+  frame: AbbrFrame, closer: Html.ChildNode, constructs: Sink['constructs'],
+  matched: WeakMap<Html.ChildNode, HubConstruct> | undefined,
+): Html.ChildNode[] {
+  const tag = rawAbbrTag(frame.opener)
+  const element = tag === undefined ? undefined : parseHtmlFragment(`${tag.value}</abbr>`).childNodes[0]
+  if (element === undefined || !defaultTreeAdapter.isElementNode(element)) {
+    return [frame.opener, ...frame.children, closer]
+  }
+  element.childNodes = frame.children
+  for (const child of frame.children) child.parentNode = element
+  mergeAbbrConstructs(frame.opener, closer, constructs, matched)
+  return [element]
+}
+
+function pairAbbrs(
+  parent: Html.Element, constructs: Sink['constructs'], matched: WeakMap<Html.ChildNode, HubConstruct> | undefined,
+): void {
+  const children = parent.childNodes
+  const paired = abbrPairs(children)
+  if (paired.size === 0) return
+  const frames: AbbrFrame[] = []
+  const output: Html.ChildNode[] = []
+  for (let at = 0; at < children.length; at++) {
+    const child = children[at]!
+    const kind = rawAbbrTag(child)?.kind
+    if (kind === 'open' && paired.has(at)) {
+      frames.push({ opener: child, children: [] })
+      continue
+    }
+    const values = kind === 'close' && frames.length > 0
+      ? closeAbbrFrame(frames.pop()!, child, constructs, matched) : [child]
+    const destination = frames.length > 0 ? frames[frames.length - 1]!.children : output
+    for (const value of values) destination.push(value)
+  }
+  parent.childNodes = output
+  for (const child of output) child.parentNode = parent
+}
+
+function restoreGfmAbbrPairs(nodes: Html.ChildNode[], input: string, constructs: Sink['constructs']): void {
+  const matched = constructs === undefined ? undefined : abbrConstructs(nodes, input, constructs)
+  const pending = [...nodes]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
+    pairAbbrs(node, constructs, matched)
+    pending.push(...node.childNodes)
+  }
+}
+
 const ALERT_KINDS: Record<string, string> = { NOTE: 'note', TIP: 'tip', IMPORTANT: 'info', WARNING: 'warning', CAUTION: 'danger' }
-const ALERT = /^>[ \t]?\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\r?\n|\r|$)/u
+const ALERT = /^>[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]([ \t]*)(?:\r?\n|\r|$)/u
 const ALERT_CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered', 'listItem', 'directiveContainer',
   'gfmFootnoteDefinition'])
+
+/** Keep the source escape evidence of definition-shaped lines before micromark decodes it. */
+function abbreviationParagraphs(events: readonly Event[], input: string): AbbreviationParagraph[] {
+  const found: AbbreviationParagraph[] = []
+  for (const [kind, token] of events) {
+    if (kind !== 'enter' || token.type !== 'paragraph') continue
+    const source = input.slice(token.start.offset, token.end.offset)
+    const lines = source.split(/\r\n?|\n/u).map(line => {
+      const content = line.replace(/^(?:[ \t]*>[ \t]?)*[ \t]*/u, '')
+      const match = /^(\\)?(\*\[[^\]\r\n]+\]:[^\r\n]*)$/u.exec(content)
+      return match === null ? undefined : { value: decodedGfmText(match[2]!.trimEnd()), authored: match[1] === undefined }
+    })
+    if (lines.some(line => line !== undefined)) found.push({ lines })
+  }
+  return found
+}
+
+/** Decode character references as the HTML bridge does, without treating source angle brackets as elements. */
+function decodedGfmText(value: string): string {
+  const escaped = value.replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  const span = parseHtmlFragment(`<span>${escaped}</span>`).childNodes[0]
+  return span !== undefined && defaultTreeAdapter.isElementNode(span)
+    ? span.childNodes.filter(defaultTreeAdapter.isTextNode).map(node => node.value).join('') : value
+}
+
+function authoredAlertMarker(source: string): boolean {
+  const match = ALERT.exec(source)
+  return match !== null && !match[1]!.endsWith('  ')
+}
+
+function recordMarkdownEvidence(sink: Sink, format: 'markdown' | 'gfm', events: readonly Event[], input: string): void {
+  if (format === 'gfm') {
+    sink.alertQuotes = alertQuotes(events, input)
+    if (input.includes('*[')) sink.abbreviationParagraphs = abbreviationParagraphs(events, input)
+  }
+  if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, input)
+}
 
 function alertQuotes(events: readonly Event[], input: string): { topLevel: boolean, eligible: boolean }[] {
   const matches: { topLevel: boolean, eligible: boolean }[] = []
@@ -252,7 +582,7 @@ function alertQuotes(events: readonly Event[], input: string): { topLevel: boole
     if (token.type === 'blockQuote') {
       const source = input.slice(token.start.offset, token.end.offset)
       const topLevel = depth === 0
-      matches.push({ topLevel, eligible: topLevel && ALERT.test(source) && source.split(/\r\n?|\n/u).slice(1)
+      matches.push({ topLevel, eligible: topLevel && authoredAlertMarker(source) && source.split(/\r\n?|\n/u).slice(1)
         .some(line => line.replace(/^[ \t]*>[ \t]?/u, '').trim() !== '') })
     }
     depth++
@@ -413,6 +743,25 @@ function unclosedFenceLineEndings(events: Event[]): HtmlExtension {
   } } }
 }
 
+/** The 0.1 GFM import keeps two trailing spaces after a tab as a hard break in a paragraph. */
+function tabbedTrailingBreaks(events: readonly Event[]): HtmlExtension {
+  const breaks = new Set<Token>()
+  let paragraph = 0
+  events.forEach(([kind, token, context], index) => {
+    if (token.type === 'paragraph') paragraph += kind === 'enter' ? 1 : -1
+    if (paragraph === 0 || kind !== 'exit' || token.type !== 'lineSuffix') return
+    const next = events[index + 1]
+    if (next?.[0] === 'enter' && next[1].type === 'lineEnding' && /\t[ \t]* {2,}$/u.test(context.sliceSerialize(token))) {
+      breaks.add(token)
+    }
+  })
+  return { exit: { lineSuffix(token) {
+    if (!breaks.has(token)) return
+    this.raw(this.sliceSerialize(token).replace(/ {2,}$/u, ''))
+    this.tag('<br />')
+  } } }
+}
+
 function markedGfmTasks(): HtmlExtension {
   return {
     enter: { taskListCheck(this: CompileContext) { this.tag('<input data-carve-import-task="" type="checkbox" disabled="" ') } },
@@ -465,8 +814,8 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
     extensions: [...(closedFrontmatter(input) ? [frontmatter(['yaml', 'toml'])] : []),
       ...(enableMath ? [math()] : []), containerDirectives(),
       indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm()] : [])],
-    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink), ...(enableMath ? [mathHtml()] : []),
-      codeLineEndings(), directiveHandlers(),
+    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink),
+      ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(),
       ...(format === 'gfm' ? GFM_HTML() : [])],
   }
 }
@@ -478,12 +827,12 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const labels = format === 'gfm' && input.includes('\\|') ? gfmTableLabels(input) : undefined
   const source = labels?.input ?? input
   const compiled: Event[] = postprocess(parseMarkdown(options).document().write(preprocess()(source, undefined, true)))
-  const evidence = source !== input && (sink.constructs !== undefined || input.includes('>'))
+  const evidence = source !== input && (sink.constructs !== undefined || input.includes('>') || input.includes('*['))
     ? postprocess(parseMarkdown(options).document().write(preprocess()(input, undefined, true))) : compiled
-  if (format === 'gfm') sink.alertQuotes = alertQuotes(evidence, input)
-  if (sink.constructs !== undefined) sink.constructs = markdownConstructs(evidence, input)
+  recordMarkdownEvidence(sink, format, evidence, input)
   if (labels !== undefined) sink.tableFootnotes = labels.footnotes
-  const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(compiled)]
+  const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(compiled),
+    ...(format === 'gfm' && input.includes('\t  ') ? [tabbedTrailingBreaks(compiled)] : [])]
   return compile({ ...options, htmlExtensions })(compiled)
 }
 
@@ -641,6 +990,86 @@ export function djotHtml(input: string, sink: Sink): string {
   } })
 }
 
+/** Apply the optional GFM heading fragment fixup to the tree the HTML bridge produced. */
+function appendHeadingFragmentFixups(
+  format: HubFormat, enabled: boolean, input: string, children: DocumentNode['children'], fixups: ImportDiagnostic[],
+): void {
+  if (format === 'gfm' && enabled) {
+    fixups.push(...rewriteHeadingFragmentCase(documentOf({ format: 'html', input, diagnostics: [] }, children)))
+  }
+}
+
+function finishImportedChildren(
+  children: DocumentNode['children'], sink: Sink, lead: DocumentNode['children'], format: HubFormat,
+  fragmentCase: boolean, input: string, fixups: ImportDiagnostic[],
+): DocumentNode['children'] {
+  const restored = sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children
+  const mapped = sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) === true
+    ? restoreAbbreviationDefinitions(restored, sink.abbreviationParagraphs) : restored
+  commentEmptyItems(mapped)
+  const all = [...lead, ...mapped]
+  appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
+  return all
+}
+
+function prepareHubNodes(nodes: Html.ChildNode[], format: HubFormat, input: string, sink: Sink): void {
+  if (format === 'gfm') {
+    liftLooseTaskBoxes(nodes)
+    restoreGfmAbbrPairs(nodes, input, sink.constructs)
+  }
+  markTightLists(nodes)
+  if (format !== 'gfm') return
+  dropNoteLabelPointers(nodes)
+  const converted = githubAlerts(nodes, (sink.alertQuotes ?? []).filter(quote => quote.topLevel).map(quote => quote.eligible))
+  let quote = 0
+  let topLevel = 0
+  for (const entry of sink.constructs ?? []) {
+    if (entry.construct !== 'blockQuote') continue
+    const info = sink.alertQuotes?.[quote++]
+    if (info?.topLevel) entry.node = converted[topLevel++] === true ? 'admonition' : 'block_quote'
+  }
+}
+
+function abbreviationScope(children: readonly Node[], inherited: Map<string, string>): Map<string, string> {
+  let terms: Map<string, string> | undefined
+  for (const child of children) {
+    if (child.type !== 'abbreviation_def') continue
+    terms ??= new Map()
+    if (!terms.has(child.key)) terms.set(child.key, child.expansion)
+  }
+  if (terms === undefined) return inherited
+  for (const [key, expansion] of inherited) if (!terms.has(key)) terms.set(key, expansion)
+  return terms
+}
+
+function resolveAbbreviationsInNode(node: Node, inherited: Map<string, string>, ctx: TreeContext): void {
+  if (isInlineParent(node)) {
+    ctx.abbreviations = inherited
+    if (inherited.size > 0) applyAbbreviations(ctx, node.children)
+    return
+  }
+  const children = childNodes(node)
+  if (children.length === 0) return
+  const terms = abbreviationScope(children, inherited)
+  for (const child of children) resolveAbbreviationsInNode(child, terms, ctx)
+}
+
+/** Resolve imported definitions on the imported tree, preserving fields that the writer cannot spell. */
+function resolveImportedAbbreviations(result: ImportResult, sink: Sink): ImportResult {
+  if (sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) !== true) return result
+  const ctx = {
+    src: result.source, positions: false, abbreviations: new Map<string, string>(),
+    abbreviationBytesLeft: derivedTextBudget(result.document, result.source),
+    abbreviationCosts: new Map<string, number>(), atoms: new Map(), resolvable: false,
+  } as TreeContext
+  resolveAbbreviationsInNode(result.document, new Map(), ctx)
+  const rewritten = writeWithDiagnostics(result.document)
+  return { ...result, diagnostics: [
+    ...result.diagnostics.filter(entry => entry.code !== 'field-unspellable'),
+    ...rewritten.diagnostics.filter(entry => entry.code === 'field-unspellable'),
+  ] }
+}
+
 /** Imports through the hub: library HTML, then the 0.2 HTML importer with raw HTML kept, then the frontmatter. */
 export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
   fragmentCase = true): ImportResult {
@@ -655,28 +1084,9 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   const lead: DocumentNode['children'] = sink.format === undefined ? []
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
   const fixups: ImportDiagnostic[] = []
-  const result = importHtml(html, true, { prepare: nodes => {
-    if (format === 'gfm') liftLooseTaskBoxes(nodes)
-    markTightLists(nodes)
-    if (format !== 'gfm') return
-    dropNoteLabelPointers(nodes)
-    const converted = githubAlerts(nodes, (sink.alertQuotes ?? []).filter(quote => quote.topLevel).map(quote => quote.eligible))
-    let quote = 0
-    let topLevel = 0
-    for (const entry of sink.constructs ?? []) {
-      if (entry.construct !== 'blockQuote') continue
-      const info = sink.alertQuotes?.[quote++]
-      if (info?.topLevel) entry.node = converted[topLevel++] === true ? 'admonition' : 'block_quote'
-    }
-  },
-    finish: children => {
-      commentEmptyItems(children)
-      const all = [...lead, ...(sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children)]
-      if (format === 'gfm' && fragmentCase) {
-        fixups.push(...rewriteHeadingFragmentCase(documentOf({ format: 'html', input, diagnostics: [] }, all)))
-      }
-      return all
-    } })
+  let result = importHtml(html, true, { prepare: nodes => prepareHubNodes(nodes, format, input, sink),
+    finish: children => finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups) })
+  result = resolveImportedAbbreviations(result, sink)
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
   // The libraries' own line breaks around tags are no whitespace of the input.
   const diagnostics = [...withoutHtmlRanges(result.diagnostics), ...fixups]

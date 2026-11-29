@@ -691,8 +691,8 @@
     "id": "corpus/99-markdown-an-escaped-or-broken-alert-label-keeps-the-quote",
     "from": "gfm",
     "input": "> \\[!NOTE]\n> Escaped bracket.\n\n> [!TIP]\\\n> Backslash break.\n\n> [!WARNING]  \n> Two-space break.\n",
-    "expectedSource": "> [!NOTE]\n> Escaped bracket.\n\n> [!TIP]\\\n> Backslash break.\n\n::: warning\n\\\nTwo-space break.\n:::\n",
-    "expectedHtml": "<blockquote><p>[!NOTE]\nEscaped bracket.</p></blockquote>\n<blockquote><p>[!TIP]<br>\nBackslash break.</p></blockquote>\n<aside class=\"admonition warning\" aria-label=\"Warning\">\n  <p><br>\nTwo-space break.</p>\n</aside>",
+    "expectedSource": "> [!NOTE]\n> Escaped bracket.\n\n> [!TIP]\\\n> Backslash break.\n\n> [!WARNING]\\\n> Two-space break.\n",
+    "expectedHtml": "<blockquote><p>[!NOTE]\nEscaped bracket.</p></blockquote>\n<blockquote><p>[!TIP]<br>\nBackslash break.</p></blockquote>\n<blockquote><p>[!WARNING]<br>\nTwo-space break.</p></blockquote>",
     "expectedDiagnostics": []
   },
   {

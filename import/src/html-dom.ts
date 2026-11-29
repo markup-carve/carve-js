@@ -210,10 +210,15 @@ export function attrs(
 
 function languageOf(node: Html.Element): MappedAttrs {
   const result: MappedAttrs = {}
-  const lang = attr(node, 'lang')
-  const dir = directionOf(attr(node, 'dir'))
-  if (lang) result.lang = lang
-  if (dir !== undefined) result.dir = dir
+  let hasDirection = false
+  for (const item of node.attrs) {
+    if (item.name === 'lang' && result.lang === undefined) result.lang = item.value
+    if (item.name === 'dir' && !hasDirection) {
+      const dir = directionOf(item.value)
+      if (dir !== undefined) result.dir = dir
+      hasDirection = true
+    }
+  }
   return result
 }
 
