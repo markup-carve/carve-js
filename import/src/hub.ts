@@ -408,16 +408,16 @@ function splitLineComments(nodes: Node[]): void {
 
 /** Micromark only renders a footnote definition after it finds a call; keep unused GFM notes as well. */
 function restoreUnusedNotes(children: DocumentNode['children'], references: GfmReferences): void {
-  const used = new Set(children.filter(node => node.type === 'footnote').map(node => node.key))
-  const missing = references.notes.filter(note => !used.has(note.key))
+  const used = new Set(children.filter(node => node.type === 'footnote').map(node => node.key.toLowerCase()))
+  const missing = references.notes.filter(note => !used.has(note.key.toLowerCase()))
   if (missing.length === 0) return
   const calls = missing.map(note => `[^${note.key}]`).join(' ')
   const definitions = missing.map(note => note.source).join('\n\n')
   const synthetic = importThroughHtml(`${calls}\n\n${definitions}\n`, 'gfm')
   for (const node of synthetic.document.children) {
-    if (node.type === 'footnote' && !used.has(node.key)) {
+    if (node.type === 'footnote' && !used.has(node.key.toLowerCase())) {
       children.push(node)
-      used.add(node.key)
+      used.add(node.key.toLowerCase())
     }
   }
 }

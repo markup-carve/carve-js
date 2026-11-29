@@ -1,5 +1,8 @@
 // GFM reference syntax is absent from micromark's HTML; carry it beside the compiled events.
 import type { Event } from 'micromark-util-types'
+import { micromark } from 'micromark'
+import { gfm } from 'micromark-extension-gfm'
+import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { childNodes, type DocumentNode, type ImageNode, type Inline, type LinkNode, type LinkReferenceDefinitionNode,
   type Node } from '../../src/ast.ts'
 import { foldLabel } from '../../src/ast-attributes.ts'
@@ -17,6 +20,7 @@ interface PendingMedia {
   kind: 'link' | 'image'
   at: number
   label: string
+  rawLabel: string
   href?: string
   reference?: string
   form?: Media['form']
@@ -29,7 +33,7 @@ interface Scan {
   autos: Media[]
   notes: GfmReferences['notes']
   definition: PendingDefinition | undefined
-  media: PendingMedia | undefined
+  media: PendingMedia[]
   note: GfmReferences['notes'][number] | undefined
 }
 
@@ -52,10 +56,30 @@ function normalizedUrl(href: string): string {
 function nodeText(nodes: readonly Inline[]): string {
   let text = ''
   for (const node of nodes) {
-    if ('value' in node && typeof node.value === 'string') text += node.value
+    if (node.type === 'image') text += node.alt ?? ''
+    else if ('value' in node && typeof node.value === 'string') text += node.value
     else if ('children' in node && Array.isArray(node.children)) text += nodeText(node.children as Inline[])
   }
   return text
+}
+
+function htmlLabelText(nodes: readonly Html.ChildNode[]): string {
+  let result = ''
+  for (const node of nodes) {
+    if (defaultTreeAdapter.isTextNode(node)) result += node.value
+    else if (defaultTreeAdapter.isElementNode(node)) {
+      if (node.tagName === 'img') result += node.attrs.find(attr => attr.name === 'alt')?.value ?? ''
+      else result += htmlLabelText(node.childNodes)
+    }
+  }
+  return result
+}
+
+/** Match the imported link by what its GFM label renders, including emphasis, entities, and image alt text. */
+function renderedLabel(source: string): string {
+  if (!/[*_`!&\\<]/u.test(source)) return decoded(source)
+  const html = micromark(source, { extensions: [gfm()], allowDangerousHtml: true })
+  return htmlLabelText(parseFragment(html).childNodes)
 }
 
 function mediaKey(kind: MediaKind, href: string, label: string): string {
@@ -63,12 +87,13 @@ function mediaKey(kind: MediaKind, href: string, label: string): string {
 }
 
 function enterToken(scan: Scan, token: Event[1], source: string): void {
+  const media = scan.media.at(-1)
   if (token.type === 'definition') scan.definition = { key: '', href: '' }
   else if (token.type === 'gfmFootnoteDefinition') scan.note = { key: '', source }
   else if (token.type === 'link' || token.type === 'image') {
-    scan.media = { kind: token.type, at: token.start.offset, label: '', inline: false }
-  } else if (token.type === 'reference' && scan.media !== undefined) scan.media.form = 'collapsed'
-  else if (token.type === 'resource' && scan.media !== undefined) { scan.media.inline = true; scan.media.href = '' }
+    scan.media.push({ kind: token.type, at: token.start.offset, label: '', rawLabel: '', inline: false })
+  } else if (token.type === 'reference' && media !== undefined) media.form = 'collapsed'
+  else if (token.type === 'resource' && media !== undefined) { media.inline = true; media.href = '' }
   else if (token.type === 'autolink') {
     const value = source.slice(1, -1)
     scan.autos.push({ kind: 'autolink', at: token.start.offset, label: value, href: value })
@@ -92,12 +117,12 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
 }
 
 function exitMedia(scan: Scan, type: string, source: string): void {
-  const media = scan.media
+  const media = scan.media.at(-1)
   if (media === undefined) return
-  if (type === 'labelText') media.label = decoded(source)
+  if (type === 'labelText') { media.rawLabel = source; media.label = renderedLabel(source) }
   else if (type === 'resourceDestinationString') media.href = decoded(source)
   else if (type === 'referenceString') { media.reference = decoded(source); media.form = 'full' }
-  else if (type === media.kind) { scan.unresolved.push(media); scan.media = undefined }
+  else if (type === media.kind) { scan.unresolved.push(media); scan.media.pop() }
 }
 
 function exitToken(scan: Scan, token: Event[1], source: string): void {
@@ -119,7 +144,7 @@ function resolvedMedia(scan: Scan): Media[] {
       resolved.push({ kind: entry.kind, at: entry.at, label: entry.label, href: entry.href ?? '' })
       continue
     }
-    const key = entry.form === 'full' ? entry.reference ?? '' : entry.label
+    const key = entry.form === 'full' ? entry.reference ?? '' : entry.rawLabel
     const definition = scan.definitions.get(identifier(key))
     if (definition === undefined) continue
     const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(entry.label)
@@ -131,7 +156,7 @@ function resolvedMedia(scan: Scan): Media[] {
 
 /** The first parsed definition of each GFM identifier wins, including unused definitions. */
 export function gfmReferences(events: readonly Event[], input: string): GfmReferences {
-  const scan: Scan = { definitions: new Map(), unresolved: [], autos: [], notes: [], definition: undefined, media: undefined,
+  const scan: Scan = { definitions: new Map(), unresolved: [], autos: [], notes: [], definition: undefined, media: [],
     note: undefined }
   for (const [action, token] of events) {
     const needsSource = action === 'enter' ? token.type === 'gfmFootnoteDefinition' || token.type === 'autolink'

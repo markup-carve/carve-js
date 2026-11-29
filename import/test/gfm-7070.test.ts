@@ -29,6 +29,23 @@ describe('carve#7070: authored GFM references', () => {
       .toBe('[https://e.com/ü](https://e.com/%C3%BC) <https://e.com/ü>\n')
   })
 
+  it('keeps mixed-case unused notes and references with rendered or nested labels', () => {
+    expect(fromGfm('[^X]: note\n')).toBe('[^x]: note\n')
+    expect(fromGfm('[a *b*][r]\n\n[r]: /u\n')).toBe('[a /b/][r]\n\n[r]: /u\n')
+    expect(fromGfm('[a &amp; b][r]\n\n[r]: /u\n')).toBe('[a & b][r]\n\n[r]: /u\n')
+    expect(fromGfm('[![a](/i)][r]\n\n[r]: /u\n')).toBe('[![a](/i)][r]\n\n[r]: /u\n')
+  })
+
+  it('preserves 500 formatted and nested-image reference variants', () => {
+    for (let index = 0; index < 500; index++) {
+      const key = `r${index}`
+      const label = index % 2 === 0 ? `a *b${index}*` : `![a${index}](/i${index})`
+      const expectedLabel = index % 2 === 0 ? `a /b${index}/` : label
+      const input = `[${label}][${key}]\n\n[${key}]: /u${index}\n`
+      expect(fromGfm(input), input).toBe(`[${expectedLabel}][${key}]\n\n[${key}]: /u${index}\n`)
+    }
+  })
+
   it('preserves 1,000 reference and autolink variants across labels and containers', () => {
     for (let index = 0; index < 1000; index++) {
       const label = `r${index}`
