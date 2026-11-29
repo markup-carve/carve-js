@@ -332,13 +332,12 @@ interface XlinkUse {
   used: boolean
 }
 
-function sanitizeAttrs(raw: string, opts: SanitizeSvgOptions, tag: string, isRoot: boolean, xlink: XlinkUse): { text: string, namespace: string } {
+function sanitizeAttrs(raw: string, opts: SanitizeSvgOptions, tag: string, isRoot: boolean, xlink: XlinkUse): string {
   const allowExternalHref = (opts.allowLinks === true && tag.toLowerCase() === 'a') ||
     (opts.allowExternalImages === true && tag.toLowerCase() === 'image')
   const attrs = parseAttrs(raw)
   const hrefAnimation = animatesHref(attrs)
   let out = ''
-  let namespace = SVG_NS
   const seen = attrs.length > 1 ? new Set<string>() : null
   for (const { name, value } of attrs) {
     if (seen !== null) {
@@ -349,11 +348,16 @@ function sanitizeAttrs(raw: string, opts: SanitizeSvgOptions, tag: string, isRoo
     // carve#6755: the root's own xmlns is replaced by name, never by searching the written attributes.
     if (isRoot && n === 'xmlns') continue
     if (hrefAnimation && value !== null && ANIMATION_VALUE_ATTRS.has(n) && !localRefs(value)) continue
-    const written = sanitizeAttribute(name, n, value, opts, allowExternalHref)
-    if (name === 'xmlns' && value !== null && !namespaceUnwritable(name, value)) namespace = decodeEntities(value)
-    out += noteXlink(name, written, xlink)
+    out += noteXlink(name, sanitizeAttribute(name, n, value, opts, allowExternalHref), xlink)
   }
-  return { text: out, namespace }
+  return out
+}
+
+function foreignDefaultNamespace(raw: string): boolean {
+  if (!raw.includes('xmlns')) return false
+  const declaration = parseAttrs(raw).find(({ name }) => name === 'xmlns')
+  const value = declaration?.value
+  return value !== null && value !== undefined && !namespaceUnwritable('xmlns', value) && decodeEntities(value) !== SVG_NS
 }
 
 function noteXlink(name: string, written: string, xlink: XlinkUse): string {
@@ -427,21 +431,23 @@ function closeTag(name: string, state: SvgState): boolean {
   return true
 }
 
+function dropOpeningTag(
+  name: string, raw: string, selfClose: boolean, isRoot: boolean, state: SvgState, opts: SanitizeSvgOptions,
+): boolean {
+  if (state.dropStack.length > 0 || !tagAllowed(name, opts) || (!isRoot && foreignDefaultNamespace(raw))) {
+    if (!selfClose) state.dropStack.push(name)
+    return true
+  }
+  return false
+}
+
 function openTag(name: string, raw: string, selfClose: boolean, state: SvgState, opts: SanitizeSvgOptions): boolean {
   const isRoot = state.kept.length === 0 && state.dropStack.length === 0 && !state.sawRoot
   if (rootInvalid(name, isRoot, state)) return false
-  if (state.dropStack.length > 0 || !tagAllowed(name, opts)) {
-    if (!selfClose) state.dropStack.push(name)
-    return true
-  }
+  if (dropOpeningTag(name, raw, selfClose, isRoot, state, opts)) return true
   if (isRoot) markRoot(state, selfClose)
   const xlink: XlinkUse = { declared: false, used: false }
-  const sanitized = sanitizeAttrs(raw, opts, name, isRoot, xlink)
-  if (sanitized.namespace !== SVG_NS) {
-    if (!selfClose) state.dropStack.push(name)
-    return true
-  }
-  let attrs = sanitized.text
+  let attrs = sanitizeAttrs(raw, opts, name, isRoot, xlink)
   if (isRoot) attrs = ` xmlns="${SVG_NS}"` + attrs
   const xlinkBound = xlink.declared || state.kept.at(-1)?.xlinkBound === true
   if (xlink.used && !xlinkBound) state.bindXlink = true
