@@ -12,7 +12,7 @@ import { CarveOptionError } from '../src/options.ts'
 import { checkOptions } from './check.ts'
 
 export { BBCODE_MAX_INPUT_LENGTH, BbcodeInputTooLargeError } from '../import/src/bbcode.ts'
-export { ImportInputError, type ImportDiagnostic, type ImportResult } from '../import/src/kit.ts'
+export { ImportInputError, ImportLimitError, type ImportDiagnostic, type ImportResult } from '../import/src/kit.ts'
 export type { ImportConstruct } from '../import/src/hub-constructs.ts'
 
 /** The formats this entry reads. */
@@ -35,6 +35,8 @@ export interface ImportOptions {
   strictLosses?: boolean
   /** Markdown, GFM and Djot: adds `constructs`, a record of each construct of the input and whether the tree holds it. */
   constructs?: boolean
+  /** Maximum HTML nodes, including cells produced by column spans. HTML only. */
+  maxNodes?: number
 }
 
 /**
@@ -45,7 +47,7 @@ export interface ImportOptions {
 export function importDocument(input: string, options: ImportOptions): ImportResult {
   if (options === undefined) throw new CarveOptionError('from', 'required')
   checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', strictLosses: 'boolean',
-    constructs: 'boolean' })
+    constructs: 'boolean', maxNodes: 'count' })
   if (!FORMATS.includes(options.from)) throw new CarveOptionError('from', `unknown value ${JSON.stringify(options.from)}`)
   if (typeof input !== 'string') throw new ImportInputError('the input is not text', options.from)
   return importAny(input, options)
