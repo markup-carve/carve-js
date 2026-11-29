@@ -27,6 +27,12 @@ describe('single-file GFM heading fragments (carve#7024)', () => {
     expect(result.diagnostics.some(row => row.code === 'link-fragment-case-rewritten')).toBe(false)
   })
 
+  it('keeps an exact generated footnote id ahead of a case-only heading match', () => {
+    const result = importDocument('# Fn1\n\nnote[^1] [note](#fn1)\n\n[^1]: body\n', { from: 'gfm' })
+    expect(result.source).toContain('[note](#fn1)')
+    expect(result.diagnostics.some(row => row.code === 'link-fragment-case-rewritten')).toBe(false)
+  })
+
   it('rewrites a Unicode fragment with its authored spelling', () => {
     const result = importDocument('# Über Uns\n\nSee [a](#über-uns).\n', { from: 'gfm' })
     expect(result.source).toContain('[a](#Über-Uns)')

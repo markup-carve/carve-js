@@ -1,10 +1,11 @@
 import { parseFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { resolveTree, type DocumentNode } from '../../src/index.ts'
+import { renderTree, resolveTree, type DocumentNode } from '../../src/index.ts'
 import { plainText } from '../../src/ast-text.ts'
 import { slugify } from '../../src/slug.ts'
 import type { ImportDiagnostic } from './kit.ts'
 
 const SKIPPED = new Set(['pos', 'segments', 'attrs', 'data', 'metadata'])
+const SIMPLE_TYPES = new Set(['document', 'heading', 'paragraph', 'text', 'link'])
 
 function walk(root: unknown, visit: (node: Record<string, unknown>, path: string) => void): void {
   const pending: { value: unknown, path: string }[] = [{ value: root, path: '' }]
@@ -54,7 +55,7 @@ function sites(document: DocumentNode): { links: LinkSite[], heading: Record<str
   const links: LinkSite[] = []
   walk(document, (node, path) => {
     if (node['type'] === 'link' && String(node['href'] ?? '').startsWith('#')) links.push({ node, path })
-    if (node['type'] === 'frontmatter' || node['type'] === 'raw_inline' || node['type'] === 'raw_block'
+    if (typeof node['type'] === 'string' && !SIMPLE_TYPES.has(node['type'])
       || (node['attrs'] as { id?: string } | undefined)?.id) complex = true
     if (node['type'] === 'heading') {
       if (heading !== undefined) complex = true
@@ -87,6 +88,7 @@ function headingTargets(document: DocumentNode): { aliases: Map<string, string |
     }
     addHeading(node, resolved.settings.headingIds, aliases, ids)
   })
+  try { rawIds(renderTree(resolved), ids) } catch { aliases.clear() }
   return { aliases, ids }
 }
 
