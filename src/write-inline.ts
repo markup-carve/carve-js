@@ -1077,6 +1077,7 @@ function writeOwn<T extends keyof NodeOfType>(w: Writer, type: T, node: NodeOfTy
 export function writeInline(w: Writer, node: Node, flags: number): string {
   const out = writeOwn(w, node.type, node, flags & ~AT_PAIRED_END)
   if (out === null) return childrenOnly(w, node, flags)
+  if (node.type === 'small_caps' || node.type === 'ruby') return out
   // C2-W-076: the attribute block is glued to its host. C2-I-040: a span takes the block with no part.
   const block = braceBlock(node, (flags & IN_CELL) !== 0 ? { pipes: true } : undefined)
   return node.type === 'span' && block === '' ? `${out}{}` : out + block

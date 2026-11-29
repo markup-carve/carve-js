@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest'
+import { parse, render, renderWithDiagnostics } from '../src/api.ts'
+import { importDocument } from '../import/src/index.ts'
+import { toMarkdown, toPlainText } from '../public/export.ts'
+import { writeWithDiagnostics } from '../public/index.ts'
+import { type DocumentNode } from '../src/ast.ts'
+
+const md = (source: string): string => toMarkdown(parse(source)).output
+
+describe('released export and rendering behavior, batch three', () => {
+  // Port of 0.1.14 tests/a_markdown_deletion_is_not_a_strike.rs.
+  it('writes a deletion with GFM spelling that imports as a deletion (carve#7097)', () => {
+    expect(md('delete {-del-} here\n')).toBe('delete ~~del~~ here\n')
+    expect(importDocument(md('delete {-del-} here\n'), { from: 'gfm' }).source).toBe('delete {-del-} here\n')
+    for (let index = 0; index < 100; index++) {
+      for (let shift = 0; shift < 5; shift++) {
+        const source = `before${index} {-word${shift}-} after\n`
+        expect(md(source), source).toBe(`before${index} ~~word${shift}~~ after\n`)
+      }
+    }
+  })
+
+  // Port of 0.1.14 tests/markdown_blank_below_a_nested_list_before_an_image.rs.
+  it('omits a redundant blank before a heading after a nested list (carve#7074)', () => {
+    expect(md('- - text\n\n  # h\n\n- c\n')).toBe('- - text\n  # h\n\n- c\n')
+    for (let index = 0; index < 100; index++) {
+      for (let level = 1; level <= 5; level++) {
+        const source = `- - text${index}\n\n  ${'#'.repeat(level)} h${index}\n\n- c\n`
+        expect(md(source), source).toBe(`- - text${index}\n  ${'#'.repeat(level)} h${index}\n\n- c\n`)
+      }
+    }
+  })
+
+  // Port of 0.1.14 tests/markdown_underscore_escapes.rs.
+  it('leaves unpaired literal underscores bare and escapes paired ones (carve#7072)', () => {
+    expect(md('trailing_\n')).toBe('trailing_\n')
+    expect(md('_leading\n')).toBe('_leading\n')
+    expect(md('_paired_\n')).toBe('\\_paired\\_\n')
+    for (let index = 0; index < 100; index++) {
+      for (let shift = 0; shift < 5; shift++) {
+        const word = `word${index}x${shift}`
+        expect(md(`${word}_\n`)).toBe(`${word}_\n`)
+        expect(md(`_${word}\n`)).toBe(`_${word}\n`)
+      }
+    }
+  })
+
+  // Port of 0.1.18 tests/TestCase/Transform/TableIncludeSelectionTest.php.
+  it('writes an expanded include caption once (carve#7069)', () => {
+    const tableTree = parse('|= Name |= Price |\n| A | 1 |\n^ Plans\n')
+    const table = tableTree.children[0]
+    if (table?.type !== 'table' || table.caption === undefined) throw new Error('expected captioned table')
+    const tree: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'include', path: 'data.csv', file: 'data.csv', options: { code: 'csv' }, children: [table], caption: table.caption },
+    ] }
+    expect(toMarkdown(tree).output).toBe('| Name | Price |\n| --- | --- |\n| A | 1 |\n\nPlans\n')
+    expect(toPlainText(tree).output).toBe('Name | Price\nA | 1\nPlans\n')
+    const caption = table.caption.children[0]
+    if (caption?.type !== 'paragraph' || caption.children[0]?.type !== 'text') throw new Error('expected caption text')
+    for (let index = 0; index < 100; index++) {
+      for (let shift = 0; shift < 5; shift++) {
+        const label = `Plan${index}x${shift}`
+        caption.children[0].value = label
+        expect(toMarkdown(tree).output.split(label)).toHaveLength(2)
+        expect(toPlainText(tree).output.split(label)).toHaveLength(2)
+      }
+    }
+  })
+
+  // Port of carve-grammars v0.1.24 tests/interchange-nodes-test.js.
+  it('drops attributes of unspellable interchange wrappers (carve#7083)', () => {
+    const tree: DocumentNode = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [
+      { type: 'small_caps', attrs: { id: 'agency', classes: ['org'] }, children: [{ type: 'text', value: 'nasa' }] },
+    ] }] }
+    const written = writeWithDiagnostics(tree)
+    expect(written.source).toBe('nasa\n')
+    expect(written.diagnostics).toMatchObject([{ code: 'structure-unspellable', path: '/children/0/children/0' }])
+    const small = tree.children[0]?.type === 'paragraph' ? tree.children[0].children[0] : undefined
+    if (small?.type !== 'small_caps' || small.children[0]?.type !== 'text') throw new Error('expected small caps')
+    for (let index = 0; index < 100; index++) {
+      for (let shift = 0; shift < 5; shift++) {
+        small.children[0].value = `name${index}x${shift}`
+        small.attrs = { id: `id${index}`, classes: [`class${shift}`] }
+        expect(writeWithDiagnostics(tree).source).toBe(`${small.children[0].value}\n`)
+      }
+    }
+
+    const ruby: DocumentNode = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [
+      { type: 'ruby', attrs: { classes: ['furigana'] }, pairs: [{ type: 'ruby_pair', base: [{ type: 'text', value: 'a' }],
+        annotation: [{ type: 'text', value: 'b' }] }] },
+    ] }] }
+    expect(writeWithDiagnostics(ruby).source).toBe('a(b)\n')
+  })
+
+  // Port of 0.1.17 test/a-quote-framing-counts-visible-children.test.ts.
+  it('uses compact quote framing after a dropped raw block (carve-js#5855)', () => {
+    const source = '> ```=latex\n> \\x\n> ```\n> y\n'
+    expect(render(source)).toBe('<blockquote><p>y</p></blockquote>')
+    expect(renderWithDiagnostics(source).diagnostics.map((entry) => entry.code)).toContain('raw-format-dropped')
+    for (const format of ['latex', 'svg', 'css', 'json', 'other']) {
+      for (let index = 0; index < 100; index++) {
+        const source = `> \`\`\`=${format}\n> raw${index}\n> \`\`\`\n> y${index}\n`
+        expect(render(source), source).toBe(`<blockquote><p>y${index}</p></blockquote>`)
+      }
+    }
+  })
+})

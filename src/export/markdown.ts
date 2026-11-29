@@ -61,8 +61,6 @@ function escapeAttribute(text: string): string {
   return escapeHtml(text).replace(/"/gu, '&quot;')
 }
 
-const WORD = /[\p{L}\p{N}]/u
-
 /**
  * Backslash-escapes the characters that would read as Markdown inside a line. An underscore between two letters or
  * digits cannot open or close emphasis, so it stays as written; a `<` is escaped only where it could open HTML. An
@@ -72,15 +70,43 @@ const WORD = /[\p{L}\p{N}]/u
 function escapeText(text: string, label = false): string {
   let out = ''
   const value = clean(text)
-  for (let at = 0; at < value.length; at++) out += escapedCharacter(value, at, label)
+  const paired = value.includes('_') ? pairedUnderscores(value) : new Set<number>()
+  for (let at = 0; at < value.length; at++) out += escapedCharacter(value, at, label, paired)
   return out
+}
+
+/** Literal underscores need an escape only where a later underscore can close a GFM emphasis run. */
+function underscoreRoles(value: string, at: number): number {
+  const before = value[at - 1] ?? ''
+  const after = value[at + 1] ?? ''
+  const left = flanks(before, after, true)
+  const right = flanks(before, after, false)
+  return (left && (!right || PUNCTUATION.test(before)) ? 1 : 0) |
+    (right && (!left || PUNCTUATION.test(after)) ? 2 : 0)
+}
+
+function pairedUnderscores(value: string): Set<number> {
+  const open: number[] = []
+  const close: number[] = []
+  for (let at = 0; at < value.length; at++) {
+    if (value[at] !== '_') continue
+    const roles = underscoreRoles(value, at)
+    if ((roles & 1) !== 0) open.push(at)
+    if ((roles & 2) !== 0) close.push(at)
+  }
+  const paired = new Set<number>()
+  const firstOpen = open[0] ?? Infinity
+  const lastClose = close.at(-1) ?? -Infinity
+  for (const at of open) if (at < lastClose) paired.add(at)
+  for (const at of close) if (at > firstOpen) paired.add(at)
+  return paired
 }
 
 const REFERENCE_OPENER = /^&(?:#[0-9]{1,7};|#[xX][0-9a-fA-F]{1,6};|[A-Za-z][A-Za-z0-9]*;)/u
 
-function escapedCharacter(value: string, at: number, label: boolean): string {
+function escapedCharacter(value: string, at: number, label: boolean, paired: ReadonlySet<number>): string {
   const ch = value[at]!
-  if (ch === '_') return WORD.test(value[at - 1] ?? '') && WORD.test(value[at + 1] ?? '') ? ch : '\\_'
+  if (ch === '_') return paired.has(at) ? '\\_' : ch
   if ('\\`*~]'.includes(ch) || (ch === '[' && label)) return `\\${ch}`
   if (ch === '<') return /[A-Za-z/!?]/u.test(value[at + 1] ?? '') ? '\\<' : ch
   if (ch === '&') return REFERENCE_OPENER.test(value.slice(at, at + 40)) ? '\\&' : ch
@@ -326,7 +352,8 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
   superscript: (node, m) => element(m, 'sup', node),
   highlight: (node, m) => element(m, 'mark', node),
   insert: (node, m) => element(m, 'ins', node),
-  delete: (node, m) => element(m, 'del', node, ['critic-delete']),
+  delete: (node, m) => hasAttributes(node.attrs) || m.open.includes('~~')
+    ? element(m, 'del', node, ['critic-delete']) : delimitedNode(m, node, '~~', 'del'),
   small_caps: (node, m) => element(m, 'span', node, ['smallcaps']),
   span: (node, m) => {
     const abbr = node.attrs?.keyValues?.find(([key]) => key === 'abbr')?.[1]
@@ -521,7 +548,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
     if (node.children === undefined) {
       return captioned(m, node, `${paragraphText(escapeText(unexpandedInclude(m.x, node)))}\n\n`, node.caption, '\n')
     }
-    return captioned(m, node, blocks(m, node.children), node.caption, '\n\n')
+    return blocks(m, node.children)
   },
   block_extension: (node, m) => {
     const converted = listTableAsTable(node)
@@ -681,7 +708,9 @@ function itemContent(m: MarkdownState, children: readonly Block[], tight: boolea
     let written = block(m, child)
     if (written === '') continue
     if (tight && child.type === 'thematic_break' && (above === 'paragraph' || above === 'block_quote')) written = '***\n\n'
-    if (tight && out.endsWith('\n\n') && separatorCanGo(written, above, aboveWritten)) out = out.slice(0, -1)
+    if ((tight || above === 'list') && out.endsWith('\n\n') && separatorCanGo(written, above, aboveWritten)) {
+      out = out.slice(0, -1)
+    }
     out += written
     above = child.type
     aboveWritten = written

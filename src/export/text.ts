@@ -191,7 +191,7 @@ const BLOCKS: NodeHandlers<string, TextState> = {
   },
   include: (node, s) => {
     if (node.children === undefined) return captioned(s, `${clean(s, unexpandedInclude(s.x, node))}\n\n`, node.caption)
-    return captioned(s, blocks(s, node.children), node.caption)
+    return blocks(s, node.children)
   },
   block_extension: (node, s) => blocks(s, node.fallback.length > 0 ? node.fallback : node.children),
   raw_block: (node, s) => {
