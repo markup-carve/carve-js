@@ -203,6 +203,8 @@ export function finishGfmAssessments(assessments: ImportDiagnostic[], diagnostic
   paragraphParents?: ReadonlyMap<ImportDiagnostic, ImportDiagnostic>,
   destinationUrls: ReadonlyMap<ImportDiagnostic, string | null> = new Map()): ImportDiagnostic[] {
   if (assessments.length === 0) return assessments
+  if (diagnostics.length === 0 && records === undefined &&
+    assessments.every(entry => DIRECT_ASSESSMENTS.has(entry.foreignType ?? ''))) return assessments
   const context: GfmFinishContext = {
     flagged: new Set(diagnostics.flatMap(entry => entry.foreignType === undefined ? [] : [entry.foreignType])),
     writer: writerLossNodes(document, diagnostics),
