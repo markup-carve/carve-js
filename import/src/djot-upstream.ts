@@ -34,6 +34,27 @@ interface Block {
 type Events = Iterator<Match, undefined>
 
 const TASK_MARKER = /[*+-] \[[Xx ]\][ \t\r\n]/y
+let verbatimKinds: boolean[] | undefined
+
+/** Capture which code nodes came from a single unmatched backtick while Djot consumes its existing event stream. */
+export function withVerbatimKinds<T>(run: () => T): { value: T, kinds: boolean[] } {
+  const previous = verbatimKinds
+  const kinds: boolean[] = []
+  verbatimKinds = kinds
+  try { return { value: run(), kinds } } finally { verbatimKinds = previous }
+}
+
+function recordVerbatimEvents(inner: Events, kinds: boolean[]): Events {
+  let opener = -1
+  return { next(): IteratorResult<Match> {
+    const step = inner.next()
+    if (step.done) return step
+    const event = step.value
+    if (event.annot === '+verbatim') opener = event.startpos === event.endpos ? event.startpos : -1
+    else if (event.annot === '-verbatim') kinds.push(opener === event.startpos && opener >= 0)
+    return step
+  } }
+}
 
 /** Installs every patch; the prototypes are taken from a parser the library opens. */
 export function installDjotUpstreamFixes(): void {
@@ -44,7 +65,8 @@ export function installDjotUpstreamFixes(): void {
   const iterate = block[Symbol.iterator]
   block[Symbol.iterator] = function (this: Block) {
     separateTaskBullets(this)
-    return detachAttributesAtBlankLines(iterate.call(this))
+    const events = detachAttributesAtBlankLines(iterate.call(this))
+    return verbatimKinds === undefined ? events : recordVerbatimEvents(events, verbatimKinds)
   }
   iterate.call(events as unknown as Block).next()
   const containers: unknown = Reflect.get(events, 'containers')
