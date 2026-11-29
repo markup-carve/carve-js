@@ -14,7 +14,7 @@ import { math } from 'micromark-extension-math'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
 import { parse as parseDjot, parseEvents as parseDjotEvents, renderHTML as renderDjot } from '@djot/djot'
 import type { Definition, HTMLRenderer, Pos } from '@djot/djot'
-import { parseTree, type DocumentNode } from '../../src/index.ts'
+import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
 import { childNodes, type Node } from '../../src/ast.ts'
 import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, type ImportDiagnostic, type ImportResult,
   withoutHtmlRanges } from './kit.ts'
@@ -166,12 +166,21 @@ function restoreRaw<T>(value: T, raw: Sink['raw']): T {
   return value
 }
 
-/** The 0.1 GFM abbreviation extension reads a whole definition line as a block, wherever a paragraph can stand. */
-function restoreAbbreviationDefinitions(children: DocumentNode['children']): DocumentNode['children'] {
+/** Only an authored, unescaped definition line may become an abbreviation: micromark has decoded paragraph escapes. */
+function authoredAbbreviationLines(input: string): Set<string> {
+  const lines = new Set<string>()
+  for (const line of input.split(/\r\n?|\n/u)) {
+    if (/^ {0,3}\*\[[^\]\r\n]+\]:[ \t]*/u.test(line)) lines.add(line.trimStart().trimEnd())
+  }
+  return lines
+}
+
+/** The 0.1 GFM abbreviation extension reads a whole definition line as a block. */
+function restoreAbbreviationDefinitions(children: DocumentNode['children'], authored: ReadonlySet<string>): DocumentNode['children'] {
   return children.flatMap(child => {
     if (child.type === 'paragraph' && child.children.length === 1 && child.children[0]?.type === 'text') {
       const value = child.children[0].value
-      if (/^\*\[[^\]\r\n]+\]:[ \t]*/u.test(value)) {
+      if (authored.has(value)) {
         const simple = /^\*\[([\p{L}\p{N}][\p{L}\p{N} -]*)\]:[ \t]*([\p{L}\p{N}][\p{L}\p{N} -]*)$/u.exec(value)
         if (simple !== null) return [{ type: 'abbreviation_def', key: simple[1]!, namespace: 'abbr', expansion: simple[2]! }]
         const parsed = parseTree(`${value}\n`, { positions: false }).document.children
@@ -664,6 +673,7 @@ export function djotHtml(input: string, sink: Sink): string {
 export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
   fragmentCase = true): ImportResult {
   const sink: Sink = { raw: [], ...(constructs ? { constructs: [] } : {}) }
+  const abbreviationLines = format === 'gfm' && input.includes('*[') ? authoredAbbreviationLines(input) : new Set<string>()
   let html: string
   try {
     html = format === 'djot' ? djotHtml(input, sink) : markdownHtml(input, format, sink, enableMath)
@@ -674,7 +684,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   const lead: DocumentNode['children'] = sink.format === undefined ? []
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
   const fixups: ImportDiagnostic[] = []
-  const result = importHtml(html, true, { prepare: nodes => {
+  let result = importHtml(html, true, { prepare: nodes => {
     if (format === 'gfm') liftLooseTaskBoxes(nodes)
     markTightLists(nodes)
     if (format !== 'gfm') return
@@ -691,12 +701,22 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     finish: children => {
       commentEmptyItems(children)
       const restored = sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children
-      const all = [...lead, ...(format === 'gfm' && input.includes('*[') ? restoreAbbreviationDefinitions(restored) : restored)]
+      const all = [...lead, ...(abbreviationLines.size > 0 ? restoreAbbreviationDefinitions(restored, abbreviationLines) : restored)]
       if (format === 'gfm' && fragmentCase) {
         fixups.push(...rewriteHeadingFragmentCase(documentOf({ format: 'html', input, diagnostics: [] }, all)))
       }
       return all
     } })
+  // A definition resolves ordinary term text as well as authored abbr tags. Read the canonical source so both routes
+  // return the same tree, including references the HTML bridge could not resolve before it saw the definitions.
+  if (abbreviationLines.size > 0) {
+    const document = parseTree(result.source, { positions: false }).document
+    const rewritten = writeWithDiagnostics(document)
+    result = { ...result, document, diagnostics: [
+      ...result.diagnostics.filter(entry => entry.code !== 'field-unspellable'),
+      ...rewritten.diagnostics.filter(entry => entry.code === 'field-unspellable'),
+    ] }
+  }
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
   // The libraries' own line breaks around tags are no whitespace of the input.
   const diagnostics = [...withoutHtmlRanges(result.diagnostics), ...fixups]

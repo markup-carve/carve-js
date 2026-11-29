@@ -8,9 +8,21 @@ describe('0.1 import carryover', () => {
     const first = importDocument('*[HTML]: Hyper Text Markup Language\n\n<abbr title="Custom">HTML</abbr>\n', { from: 'gfm' })
     expect(first.source).toBe('*[HTML]: Hyper Text Markup Language\n\n[HTML]{abbr=Custom}\n')
     expect(render(first.document)).toBe('<p><abbr title="Custom">HTML</abbr></p>')
+    expect(first.diagnostics).toEqual([])
     const last = importDocument('*[A]: a\n\n*[A]: b\n\n<abbr title="b">A</abbr> here.\n', { from: 'gfm' })
     expect(last.source).toBe('*[A]: a\n\n*[A]: b\n\n[A]{abbr=b} here.\n')
     expect(render(last.document)).toBe('<p><abbr title="b">A</abbr> here.</p>')
+    expect(last.diagnostics).toEqual([])
+  })
+
+  it('resolves ordinary terms and leaves escaped definition markers literal', () => {
+    const ordinary = importDocument('*[A]: alpha\n\nA here.\n', { from: 'gfm' })
+    expect(ordinary.source).toBe('*[A]: alpha\n\nA here.\n')
+    expect(render(ordinary.document)).toBe('<p><abbr title="alpha">A</abbr> here.</p>')
+    expect(ordinary.diagnostics).toEqual([])
+    const escaped = importDocument('\\*[A]: alpha\n', { from: 'gfm' })
+    expect(escaped.source).toBe('\\*[A]: alpha\n')
+    expect(render(escaped.document)).toBe('<p>*[A]: alpha</p>')
   })
 
   it('checks 500 varied labels, expansions and neighboring text for abbreviation carryover', () => {
