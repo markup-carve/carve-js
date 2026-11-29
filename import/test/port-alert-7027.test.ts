@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../src/index.ts'
-import { render } from '../../src/index.ts'
 
 describe('0.1 import carryover', () => {
   // Port of test/a-markdown-github-alert-imports-as-an-admonition.test.ts in JS 0.1.17 (carve#7027).

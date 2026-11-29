@@ -89,6 +89,7 @@ interface Sink {
   constructs?: ReturnType<typeof markdownConstructs>
   alertQuotes?: { topLevel: boolean, eligible: boolean }[]
   tableFootnotes?: Map<string, string>
+  abbreviationParagraphs?: { value: string, authored: boolean }[]
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -166,21 +167,29 @@ function restoreRaw<T>(value: T, raw: Sink['raw']): T {
   return value
 }
 
-/** Only an authored, unescaped definition line may become an abbreviation: micromark has decoded paragraph escapes. */
-function authoredAbbreviationLines(input: string): Set<string> {
-  const lines = new Set<string>()
-  for (const line of input.split(/\r\n?|\n/u)) {
-    if (/^ {0,3}\*\[[^\]\r\n]+\]:[ \t]*/u.test(line)) lines.add(line.trimStart().trimEnd())
+/** The 0.1 GFM abbreviation extension reads a whole definition line as a block. */
+function definitionParagraphText(child: DocumentNode['children'][number]): string | undefined {
+  if (child.type !== 'paragraph') return undefined
+  let value = ''
+  for (const part of child.children) {
+    if (part.type === 'text') value += part.value
+    else if (part.type === 'soft_break') value += '\n'
+    else return undefined
   }
-  return lines
+  return value
 }
 
-/** The 0.1 GFM abbreviation extension reads a whole definition line as a block. */
-function restoreAbbreviationDefinitions(children: DocumentNode['children'], authored: ReadonlySet<string>): DocumentNode['children'] {
+function restoreAbbreviationDefinitions(
+  children: DocumentNode['children'], evidence: readonly { value: string, authored: boolean }[],
+): DocumentNode['children'] {
+  let at = 0
   return children.flatMap(child => {
-    if (child.type === 'paragraph' && child.children.length === 1 && child.children[0]?.type === 'text') {
-      const value = child.children[0].value
-      if (authored.has(value)) {
+    const value = definitionParagraphText(child)
+    if (value !== undefined) {
+      const next = evidence[at]
+      if (next?.value === value) {
+        at++
+        if (!next.authored) return [child]
         const simple = /^\*\[([\p{L}\p{N}][\p{L}\p{N} -]*)\]:[ \t]*([\p{L}\p{N}][\p{L}\p{N} -]*)$/u.exec(value)
         if (simple !== null) return [{ type: 'abbreviation_def', key: simple[1]!, namespace: 'abbr', expansion: simple[2]! }]
         const parsed = parseTree(`${value}\n`, { positions: false }).document.children
@@ -270,6 +279,32 @@ const ALERT_KINDS: Record<string, string> = { NOTE: 'note', TIP: 'tip', IMPORTAN
 const ALERT = /^>[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\r?\n|\r|$)/u
 const ALERT_CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered', 'listItem', 'directiveContainer',
   'gfmFootnoteDefinition'])
+
+/** Keep the source escape evidence of top-level definition-shaped paragraphs before micromark decodes it. */
+function abbreviationParagraphs(events: readonly Event[], input: string): { value: string, authored: boolean }[] {
+  const found: { value: string, authored: boolean }[] = []
+  let depth = 0
+  for (const [kind, token] of events) {
+    if (ALERT_CONTAINERS.has(token.type)) depth += kind === 'enter' ? 1 : -1
+    if (kind !== 'enter' || token.type !== 'paragraph' || depth !== 0) continue
+    const source = input.slice(token.start.offset, token.end.offset)
+    const lines = source.split(/\r\n?|\n/u)
+    const matches = lines.map(line => /^ {0,3}(\\)?(\*\[[^\]\r\n]+\]:[^\r\n]*)$/u.exec(line))
+    if (matches.every(match => match !== null)) found.push({
+      value: matches.map(match => match![2]!.trimEnd()).join('\n'),
+      authored: matches.every(match => match![1] === undefined),
+    })
+  }
+  return found
+}
+
+function recordMarkdownEvidence(sink: Sink, format: 'markdown' | 'gfm', events: readonly Event[], input: string): void {
+  if (format === 'gfm') {
+    sink.alertQuotes = alertQuotes(events, input)
+    if (input.includes('*[')) sink.abbreviationParagraphs = abbreviationParagraphs(events, input)
+  }
+  if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, input)
+}
 
 function alertQuotes(events: readonly Event[], input: string): { topLevel: boolean, eligible: boolean }[] {
   const matches: { topLevel: boolean, eligible: boolean }[] = []
@@ -508,8 +543,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const compiled: Event[] = postprocess(parseMarkdown(options).document().write(preprocess()(source, undefined, true)))
   const evidence = source !== input && (sink.constructs !== undefined || input.includes('>'))
     ? postprocess(parseMarkdown(options).document().write(preprocess()(input, undefined, true))) : compiled
-  if (format === 'gfm') sink.alertQuotes = alertQuotes(evidence, input)
-  if (sink.constructs !== undefined) sink.constructs = markdownConstructs(evidence, input)
+  recordMarkdownEvidence(sink, format, evidence, input)
   if (labels !== undefined) sink.tableFootnotes = labels.footnotes
   const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(compiled)]
   return compile({ ...options, htmlExtensions })(compiled)
@@ -673,7 +707,6 @@ export function djotHtml(input: string, sink: Sink): string {
 export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
   fragmentCase = true): ImportResult {
   const sink: Sink = { raw: [], ...(constructs ? { constructs: [] } : {}) }
-  const abbreviationLines = format === 'gfm' && input.includes('*[') ? authoredAbbreviationLines(input) : new Set<string>()
   let html: string
   try {
     html = format === 'djot' ? djotHtml(input, sink) : markdownHtml(input, format, sink, enableMath)
@@ -701,7 +734,8 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     finish: children => {
       commentEmptyItems(children)
       const restored = sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children
-      const all = [...lead, ...(abbreviationLines.size > 0 ? restoreAbbreviationDefinitions(restored, abbreviationLines) : restored)]
+      const all = [...lead, ...(sink.abbreviationParagraphs?.some(entry => entry.authored) === true
+        ? restoreAbbreviationDefinitions(restored, sink.abbreviationParagraphs) : restored)]
       if (format === 'gfm' && fragmentCase) {
         fixups.push(...rewriteHeadingFragmentCase(documentOf({ format: 'html', input, diagnostics: [] }, all)))
       }
@@ -709,7 +743,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     } })
   // A definition resolves ordinary term text as well as authored abbr tags. Read the canonical source so both routes
   // return the same tree, including references the HTML bridge could not resolve before it saw the definitions.
-  if (abbreviationLines.size > 0) {
+  if (sink.abbreviationParagraphs?.some(entry => entry.authored) === true) {
     const document = parseTree(result.source, { positions: false }).document
     const rewritten = writeWithDiagnostics(document)
     result = { ...result, document, diagnostics: [

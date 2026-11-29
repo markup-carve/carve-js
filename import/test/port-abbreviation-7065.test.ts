@@ -23,6 +23,18 @@ describe('0.1 import carryover', () => {
     const escaped = importDocument('\\*[A]: alpha\n', { from: 'gfm' })
     expect(escaped.source).toBe('\\*[A]: alpha\n')
     expect(render(escaped.document)).toBe('<p>*[A]: alpha</p>')
+    for (const input of ['\\*[A]: alpha\n\n*[A]: alpha\n', '*[A]: alpha\n\n\\*[A]: alpha\n']) {
+      const result = importDocument(input, { from: 'gfm' })
+      expect(result.document.children.map(node => node.type)).toEqual(input.startsWith('\\')
+        ? ['paragraph', 'abbreviation_def'] : ['abbreviation_def', 'paragraph'])
+    }
+  })
+
+  it('restores consecutive authored definitions from one GFM paragraph', () => {
+    const result = importDocument('*[A]: alpha\n*[B]: beta\n\nA B\n', { from: 'gfm' })
+    expect(result.source).toBe('*[A]: alpha\n\n*[B]: beta\n\nA B\n')
+    expect(render(result.document)).toBe('<p><abbr title="alpha">A</abbr> <abbr title="beta">B</abbr></p>')
+    expect(result.diagnostics).toEqual([])
   })
 
   it('checks 500 varied labels, expansions and neighboring text for abbreviation carryover', () => {
