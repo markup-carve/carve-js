@@ -34,6 +34,7 @@ import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
 import { gfmTableLabels } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
+import { gfmReferences, restoreGfmReferences, type GfmReferences } from './gfm-references.ts'
 
 export type HubFormat = 'markdown' | 'gfm' | 'djot'
 
@@ -104,16 +105,50 @@ interface Sink {
   paragraphParents?: Map<ImportResult['diagnostics'][number], ImportResult['diagnostics'][number]>
   gfmEvents?: readonly Event[]
   gfmSource?: string
+  references?: GfmReferences
+  semanticTags?: Set<number>
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
 const RAW_INLINE_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->$/u
+const GFM_COMMENT = /^<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
+const GFM_INLINE_TAG = /^<\/?(?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?\s*>$/iu
+const TAG_NAME = /^<(\/?)((?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u))(?:\s[^<>]*)?\s*>$/iu
+
+function pairedSemanticTags(events: readonly Event[], input: string): Set<number> {
+  const pairs = new Set<number>()
+  const open: { name: string, at: number }[] = []
+  for (const [action, token] of events) {
+    if (action !== 'exit') continue
+    if (token.type === 'paragraph' || token.type === 'atxHeading' || token.type === 'setextHeading'
+      || token.type === 'tableHeader' || token.type === 'tableData') {
+      open.length = 0
+      continue
+    }
+    if (token.type !== 'htmlText') continue
+    const tag = TAG_NAME.exec(input.slice(token.start.offset, token.end.offset))
+    if (tag === null) continue
+    const name = tag[2]!.toLowerCase()
+    if (tag[1] === '') { open.push({ name, at: token.start.offset }); continue }
+    const last = open.at(-1)
+    if (last?.name !== name) { open.length = 0; continue }
+    pairs.add(last.at)
+    pairs.add(token.start.offset)
+    open.pop()
+  }
+  return pairs
+}
+
+function authoredAbbreviationLine(input: string, at: number): boolean {
+  const start = input.lastIndexOf('\n', at - 1) + 1
+  return /^[ \t]*\*\[[^\]\r\n]+\]:/u.test(input.slice(start, at))
+}
 
 /**
  * Raw HTML stays raw, as the 0.1 importer kept it: an inline run is the `data-carve-raw` carrier (C2-H-186), and a
  * block a placeholder comment (C2-M-065) the hub swaps back for the block's HTML after the import.
  */
-function rawHtmlCarrier(sink: Sink): HtmlExtension {
+function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm', input: string): HtmlExtension {
   let slurp: boolean | undefined
   return {
     enter: {
@@ -133,9 +168,12 @@ function rawHtmlCarrier(sink: Sink): HtmlExtension {
         this.setData('slurpAllLineEndings', slurp)
         this.tag(rawBlockPlaceholder(sink, 'html', this.resume()))
       },
-      htmlText(this: CompileContext) {
+      htmlText(this: CompileContext, token: Token) {
         this.setData('ignoreEncode')
-        this.tag(`<span data-carve-raw="html">${escapeHtml(this.resume())}</span>`)
+        const value = this.resume()
+        this.tag(format === 'gfm' && GFM_INLINE_TAG.test(value) && sink.semanticTags?.has(token.start.offset) === true
+          && !authoredAbbreviationLine(input, token.start.offset) ? value
+          : `<span data-carve-raw="html">${escapeHtml(value)}</span>`)
       },
     },
   }
@@ -168,13 +206,36 @@ function keptRaw(record: Record<string, unknown>, raw: Sink['raw']): { format: s
   return { format: kept.format, value: kept.value.replace(/(?:\r?\n|\r)+$/u, '') }
 }
 
-function restoreRaw<T>(value: T, raw: Sink['raw']): T {
-  if (Array.isArray(value)) return value.map((item: unknown) => restoreRaw(item, raw)) as T
+function nativeGfmComment(record: Record<string, unknown>, raw: Sink['raw'][number] | undefined):
+  { type: 'comment', form: 'line' | 'block' | 'braced', value: string } | undefined {
+  const block = record['type'] === 'raw_block'
+  if (!block) return undefined
+  const value = raw?.value ?? record['value']
+  if (typeof value !== 'string') return undefined
+  const match = GFM_COMMENT.exec(value)
+  if (match === null || match[1]!.includes('<!--') || match[1]!.includes('-->')) return undefined
+  const form = match[1]!.includes('\n') ? 'block' : 'line'
+  return { type: 'comment', form, value: match[1]!.trim() }
+}
+
+function restoredChildren(record: Record<string, unknown>, raw: Sink['raw'], format: HubFormat): unknown {
+  const children = restoreRaw(record['children'] as unknown[], raw, format)
+  const first = children[0] as Record<string, unknown> | undefined
+  if (format === 'gfm' && record['type'] === 'paragraph' && children.length === 1 && first?.['type'] === 'comment') {
+    return { ...first, form: 'line' }
+  }
+  return { ...record, children }
+}
+
+function restoreRaw<T>(value: T, raw: Sink['raw'], format: HubFormat): T {
+  if (Array.isArray(value)) return value.map((item: unknown) => restoreRaw(item, raw, format)) as T
   if (value === null || typeof value !== 'object') return value
   const record = value as Record<string, unknown>
   const kept = keptRaw(record, raw)
+  const comment = format === 'gfm' ? nativeGfmComment(record, kept) : undefined
+  if (comment !== undefined) return comment as T
   if (kept !== undefined) return { ...record, ...kept } as T
-  if (Array.isArray(record['children'])) return { ...record, children: restoreRaw(record['children'], raw) } as T
+  if (Array.isArray(record['children'])) return restoredChildren(record, raw, format) as T
   return value
 }
 
@@ -346,6 +407,58 @@ function restoreAbbreviationDefinitions(
   const state: AbbreviationState = { at: 0, deferred: [] }
   const restored = restoreDefinitionChildren(children, evidence, state, true) as DocumentNode['children']
   return restored
+}
+
+/** A comment following a GFM list belongs to its last item, including within a quote or list item. */
+function attachListComments(children: Node[]): void {
+  for (const child of children) {
+    if ('children' in child && Array.isArray(child.children)) attachListComments(child.children as Node[])
+  }
+  for (let at = 1; at < children.length; at++) {
+    const before = children[at - 1]
+    const comment = children[at]
+    if (before?.type !== 'list' || comment?.type !== 'comment') continue
+    const item = before.children.at(-1)
+    if (item === undefined) continue
+    item.children.push(comment)
+    children.splice(at, 1)
+    at--
+  }
+}
+
+/** A comment after a GFM soft break occupies its own line in the native tree. */
+function splitLineComments(nodes: Node[]): void {
+  for (let at = 0; at < nodes.length; at++) {
+    const node = nodes[at]!
+    if ('children' in node && Array.isArray(node.children)) splitLineComments(node.children as Node[])
+    if (node.type !== 'paragraph') continue
+    const last = node.children.at(-1)
+    if (last?.type !== 'comment' || node.children.at(-2)?.type !== 'soft_break') continue
+    node.children.splice(-2)
+    nodes.splice(at + 1, 0, { ...last, form: 'line' })
+    at++
+  }
+}
+
+/** Micromark only renders a footnote definition after it finds a call; keep unused GFM notes as well. */
+function restoreUnusedNotes(children: DocumentNode['children'], references: GfmReferences, enableMath: boolean,
+  tableFootnotes: Map<string, string> | undefined): void {
+  const keyOf = (key: string): string => {
+    const decoded = tableFootnotes?.get(key) ?? key
+    try { return decodeURIComponent(decoded).toLowerCase() } catch { return decoded.toLowerCase() }
+  }
+  const used = new Set(children.filter(node => node.type === 'footnote').map(node => keyOf(node.key)))
+  const missing = references.notes.filter(note => !used.has(keyOf(note.key)))
+  if (missing.length === 0) return
+  const calls = missing.map(note => `[^${note.sourceKey}]`).join(' ')
+  const definitions = [...references.notes.map(note => note.source), ...references.definitionSources].join('\n\n')
+  const synthetic = importThroughHtml(`${calls}\n\n${definitions}\n`, 'gfm', false, enableMath, true, false)
+  for (const node of synthetic.document.children) {
+    if (node.type === 'footnote' && !used.has(keyOf(node.key))) {
+      children.push(node)
+      used.add(keyOf(node.key))
+    }
+  }
 }
 
 function directiveAttributes(node: Directive, extraClass?: string): string {
@@ -583,6 +696,17 @@ function recordMarkdownEvidence(sink: Sink, format: 'markdown' | 'gfm', events: 
     if (input.includes('*[')) sink.abbreviationParagraphs = abbreviationParagraphs(events, input)
   }
   if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, input)
+}
+
+function recordGfmReferences(sink: Sink, format: 'markdown' | 'gfm', events: readonly Event[], input: string,
+  enableMath: boolean): void {
+  if (format === 'gfm' && (input.includes('[') || input.includes('<'))) {
+    sink.references = gfmReferences(events, input, enableMath)
+  }
+}
+
+function recordSemanticTags(sink: Sink, format: 'markdown' | 'gfm', source: string, events: readonly Event[]): void {
+  if (format === 'gfm' && source.includes('<')) sink.semanticTags = pairedSemanticTags(events, source)
 }
 
 function alertQuotes(events: readonly Event[], input: string, sink?: Sink): { topLevel: boolean, eligible: boolean }[] {
@@ -1056,7 +1180,7 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
     extensions: [...(closedFrontmatter(input) ? [frontmatter(['yaml', 'toml'])] : []),
       ...(enableMath ? [math()] : []), containerDirectives(),
       indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm()] : [])],
-    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink),
+    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink, format, input),
       ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(),
       ...(format === 'gfm' ? GFM_HTML() : [])],
   }
@@ -1067,6 +1191,9 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const options = markdownOptions(input, format, sink, enableMath)
   const prepared = prepareMarkdownEvents(input, format, options, sink)
   recordPreparedMarkdownEvidence(input, format, sink, prepared)
+  const referenceEvents = prepared.source === input ? prepared.evidence : parsedEvents(input, options)
+  recordSemanticTags(sink, format, prepared.source, prepared.events)
+  recordGfmReferences(sink, format, referenceEvents, input, enableMath)
   const { events } = prepared
   const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(events),
     ...(format === 'gfm' && input.includes('\t  ') ? [tabbedTrailingBreaks(events)] : [])]
@@ -1253,13 +1380,22 @@ function appendHeadingFragmentFixups(
 
 function finishImportedChildren(
   children: DocumentNode['children'], sink: Sink, lead: DocumentNode['children'], format: HubFormat,
-  fragmentCase: boolean, input: string, fixups: ImportDiagnostic[],
+  fragmentCase: boolean, input: string, fixups: ImportDiagnostic[], enableMath: boolean, restoreMissingNotes: boolean,
 ): DocumentNode['children'] {
-  const restored = sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children
+  const hasGfmComment = format === 'gfm' && input.includes('<!--')
+  const restored = sink.raw.length > 0 || hasGfmComment ? restoreRaw(children, sink.raw, format) : children
   const mapped = sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) === true
     ? restoreAbbreviationDefinitions(restored, sink.abbreviationParagraphs) : restored
   commentEmptyItems(mapped)
   const all = [...lead, ...mapped]
+  if (hasGfmComment) {
+    splitLineComments(all)
+    attachListComments(all)
+  }
+  if (sink.references !== undefined) {
+    if (restoreMissingNotes) restoreUnusedNotes(all, sink.references, enableMath, sink.tableFootnotes)
+    restoreGfmReferences(all, sink.references)
+  }
   appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
   return all
 }
@@ -1329,7 +1465,7 @@ function hubSink(format: HubFormat, constructs: boolean): Sink {
 
 /** Imports through the hub: library HTML, then the 0.2 HTML importer with raw HTML kept, then the frontmatter. */
 export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
-  fragmentCase = true): ImportResult {
+  fragmentCase = true, restoreMissingNotes = true): ImportResult {
   const sink = hubSink(format, constructs)
   let html: string
   try {
@@ -1342,9 +1478,14 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
   const fixups: ImportDiagnostic[] = []
   let result = importHtml(html, true, { prepare: nodes => prepareHubNodes(nodes, format, input, sink),
-    finish: children => finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups) })
+    finish: children => finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups, enableMath,
+      restoreMissingNotes) })
   result = resolveImportedAbbreviations(result, sink)
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
+  return finishHubImport(result, sink, input, fixups)
+}
+
+function finishHubImport(result: ImportResult, sink: Sink, input: string, fixups: ImportDiagnostic[]): ImportResult {
   // The libraries' own line breaks around tags are no whitespace of the input.
   const diagnostics = [...withoutHtmlRanges(result.diagnostics), ...fixups]
   const records = sink.constructs === undefined ? undefined : constructRecords(input, sink.constructs, result.document, diagnostics)

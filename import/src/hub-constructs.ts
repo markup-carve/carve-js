@@ -153,10 +153,10 @@ function directDestinationCounts(document: DocumentNode): Map<string, number> {
   const pending: Node[] = [document]
   while (pending.length > 0) {
     const node = pending.pop()!
-    const url = node.type === 'link' ? node.href : node.type === 'image' ? node.src
+    const url = node.type === 'link' || node.type === 'autolink' ? node.href : node.type === 'image' ? node.src
       : node.type === 'footnote_ref' ? node.key : undefined
     if (url !== undefined) {
-      const key = destinationKey(node.type, url)
+      const key = destinationKey(node.type === 'autolink' ? 'link' : node.type, url)
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
     forEachSlot(node, children => { for (const child of children) pending.push(child) })

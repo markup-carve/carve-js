@@ -166,7 +166,7 @@ describe('a denied block image', () => {
 
 describe('micromark 4.0.3 workarounds', () => {
   it('keeps the line endings of code after a definition or a tight paragraph (carve-js#5402)', () => {
-    expect(source('[r]: /u\n\n    a\n    b\n', 'gfm')).toBe('```\na\nb\n```\n')
+    expect(source('[r]: /u\n\n    a\n    b\n', 'gfm')).toBe('```\na\nb\n```\n\n[r]: /u\n')
     expect(source('[r]: /u\n```\n\na\nb\n```\n', 'markdown')).toBe('```\n\na\nb\n```\n')
     expect(source('- a\n  ```\n  b\n  c\n  ```\n', 'gfm')).toBe('- a\n\n  ```\n  b\n  c\n  ```\n')
     expect(importDocument('- a\n  $$\n  b\n  c\n  $$\n', { from: 'gfm', math: true }).source).toBe('- a\n\n  $$`b\n  c`\n')

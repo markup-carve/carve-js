@@ -87,9 +87,9 @@ describe('0.1 Markdown and Djot input carryover on the 0.2 import routes', () =>
   it('keeps a quote marker as a reference link when the quote is no alert', () => {
     const definition = '\n[!NOTE]: /target\n'
     const bodyless = importDocument(`> [!NOTE]\n${definition}`, { from: 'gfm' })
-    expect(bodyless.source).toContain('[!NOTE](/target)')
+    expect(bodyless.source).toContain('[!NOTE][]')
     const nested = importDocument(`- item\n  > [!NOTE]\n  > Body\n${definition}`, { from: 'gfm' })
-    expect(nested.source).toContain('[!NOTE](/target)')
+    expect(nested.source).toContain('[!NOTE][]')
   })
 
   it('matches a top-level alert after a quote in a footnote definition', () => {
