@@ -46,7 +46,7 @@ describe('0.1 nested Markdown marks (carve#7048)', () => {
           const chain = Array.from({ length: depth }, (_, at) => marks[(mask + at * 2) % marks.length]!)
           const prefix = mask % 2 === 0 ? 'a ' : ''
           const suffix = mask % 3 === 0 ? ' z' : ''
-          const source = prefix + chain.map((mark) => `{${mark}`).join('') + word
+          const source = prefix + chain.map((mark) => `{${mark}`).join('') + `${word}${mask}`
             + chain.slice().reverse().map((mark) => `${mark}}`).join('') + suffix
           const tree = parse(source)
           const children = (tree.children[0] as { children: Inline[] }).children
