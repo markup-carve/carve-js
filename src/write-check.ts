@@ -2870,6 +2870,16 @@ function compareSlots(c: Check, e: Node, a: Node): void {
  * Compares one block with its parse. Returns false where the blocks behind it cannot be compared. `absorbed`: a lost
  * block written after `e` reads as its last block, so the parse of `e` may end in more blocks than `e` has.
  */
+function consumedAttributePrefix(children: readonly Node[]): number {
+  let from = 2
+  while (true) {
+    const first = children[from]
+    if (first?.type !== 'text' || children[from + 1]?.type !== 'soft_break' ||
+      !isAttributeLine(first.value, 0, first.value.length)) return from
+    from += 2
+  }
+}
+
 function reportConsumedAttributeLine(c: Check, e: Node, a: Node): number {
   // C2-W-088: a literal attribute line consumed as attributes of the following paragraph is a
   // reported block opener. Give it a line kind so every matching line of this leaf is escaped.
@@ -2879,14 +2889,7 @@ function reportConsumedAttributeLine(c: Check, e: Node, a: Node): number {
   escapeLineStart(c, e.children, 0, e)
   // These text and break nodes became block attributes in the parse. Comparing them with the
   // paragraph's first remaining text would mistake a key character for a missing inline opener.
-  let from = 2
-  while (true) {
-    const first = e.children[from]
-    if (first?.type !== 'text' || e.children[from + 1]?.type !== 'soft_break' ||
-      !isAttributeLine(first.value, 0, first.value.length)) break
-    from += 2
-  }
-  return from
+  return consumedAttributePrefix(e.children)
 }
 
 function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
