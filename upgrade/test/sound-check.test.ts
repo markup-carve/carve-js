@@ -16,6 +16,13 @@ const crlfCases = contract.flatMap((entry) => entry.inputs.map((input, index) =>
     .map((item, index) => ({ entry: item.entries[0] ?? 'measured', input: item.input, index })))
 
 describe('C2-W-100: the upgrade self-check', () => {
+  it('reports a space lost inside a multiline caption code span (carve-js#5853)', () => {
+    const result = upgrade('||\n^ `\n ^\n')
+    expect(result.check).toBe('mismatch')
+    expect(canWriteUpgrade(result)).toBe(false)
+    expect(result.records.some((record) => record.entry === 'upgrade-mismatch')).toBe(true)
+  })
+
   it('keeps the review mismatch visible beside a raw HTML report', () => {
     const input = 'Some text\n# Heading\n\na `<b>x</b>`{=html} b\n\n' + unrelated
     const result = upgrade(input)

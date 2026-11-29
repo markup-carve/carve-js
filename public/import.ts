@@ -30,7 +30,7 @@ export interface ImportOptions {
   /** C2-H-205: the cap on the losses the result keeps; default 100. */
   maxLosses?: number
   /** Maximum HTML nodes, including cells produced by column spans. */
-  maxNodes?: number
+  maxNodes?: number | null
 }
 
 /**

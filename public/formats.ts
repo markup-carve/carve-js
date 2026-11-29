@@ -38,7 +38,7 @@ export interface ImportOptions {
   /** Markdown, GFM and Djot: adds `constructs`, a record of each construct of the input and whether the tree holds it. */
   constructs?: boolean
   /** Maximum HTML nodes, including cells produced by column spans. HTML only. */
-  maxNodes?: number
+  maxNodes?: number | null
 }
 
 /**

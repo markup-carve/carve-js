@@ -1,4 +1,5 @@
 import { type RuleId } from './catalog.ts'
+import { columnOf } from '../src/layout-lines.ts'
 import { type ModelAttribute, attributeRecords } from './data-attributes.ts'
 import { buildModel, DataWalk, type LineModel, linePaths, type ModelBlock, type ModelInline, type ModelLine, type Walked } from './data-model.ts'
 import { DATA_RULES, type DataRule, useRecords, VERBATIM_LEAVES } from './data-tables.ts'
@@ -116,7 +117,22 @@ function runAttributes(walk: DataWalk, rules: Active, context: LintContext): voi
   }
 }
 
-function runLines(model: LineModel<BlockRun>, walked: readonly Walked[], rules: Active, context: LintContext): void {
+/** The catalog's raw-line rule also reaches a marked quote behind a list marker in the same item. */
+function reportListQuoteFence(line: ModelLine, context: LintContext): void {
+  if (!line.text.includes('::: >') || VERBATIM_LEAVES.has(line.leaf)) return
+  const prev = line.prev
+  if (prev === undefined || prev.quote_depth <= line.quote_depth || /^\s*>/.test(prev.text)) return
+  const match = /^([ \t]*)(::: >[\s\S]*?)[ \t]*$/.exec(line.text)
+  if (match === null) return
+  const start = line.start + match[1]!.length
+  const ownerColumn = prev.ancestor_ids.map((id) => context.layouts.get(id)?.contentColumn)
+    .find((column) => column !== undefined)
+  if (ownerColumn === undefined || columnOf(context.source, start, line.quote_depth) < ownerColumn) return
+  context.report('quote-fence-ends-the-quote-above', start, start + match[2]!.length, '')
+}
+
+function runLines(model: LineModel<BlockRun>, walked: readonly Walked[], rules: Active, context: LintContext,
+  quoteFence: boolean): void {
   if (rules.lines.length === 0) return
   // The paths are built on the first finding: most documents have none.
   let paths: string[] | undefined
@@ -130,6 +146,7 @@ function runLines(model: LineModel<BlockRun>, walked: readonly Walked[], rules: 
     if (runs.length === 0) continue
     at = line.number - 1
     for (const run of runs) run(line, '', lineContext)
+    if (quoteFence) reportListQuoteFence(line, lineContext)
   }
 }
 
@@ -200,7 +217,7 @@ export function runDataRules(walk: DataWalk, context: LintContext, active: (id: 
   // The hand-written node rules report during the visit, before the line rules: findings at one offset keep that order.
   runBlocks(model, context, active('deprecated-cell-alignment'))
   runInline(walk, rules, context)
-  runLines(model, walk.walked, rules, context)
+  runLines(model, walk.walked, rules, context, active('quote-fence-ends-the-quote-above'))
   // The lookup index holds every record of the document; kept past the call it would hold the whole document alive.
   useRecords([], [])
 }
