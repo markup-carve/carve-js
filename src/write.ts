@@ -1440,6 +1440,7 @@ function clearGroupChoices(w: Writer): void {
   if (w.escapes.size > 0) w.escapes = new Map()
   w.prunedFrom.clear()
   w.reportedBraceKinds.clear()
+  w.reportedStarEscapes.clear()
   if (w.forms.size > 0) w.forms.clear()
   if (w.attempts.size > 0) w.attempts.clear()
 }
@@ -1951,6 +1952,7 @@ interface SavedGroup {
   lines: string[]
   escapes: Map<TextNode, number[]>
   reportedBraceKinds: Set<string>
+  reportedStarEscapes: Map<TextNode, Set<number>>
   forms: Map<Node, number>
   glued: Set<Node>
   /** The pairs braced for their content or place: a pass that starts again from here writes them anew. */
@@ -1964,7 +1966,9 @@ interface SavedGroup {
 function saveGroup(w: Writer, end: number): SavedGroup {
   return {
     end, lines: [...w.lines], escapes: new Map([...w.escapes].map(([node, at]) => [node, [...at]])),
-    reportedBraceKinds: new Set(w.reportedBraceKinds), forms: new Map(w.forms),
+    reportedBraceKinds: new Set(w.reportedBraceKinds),
+    reportedStarEscapes: new Map([...w.reportedStarEscapes].map(([node, at]) => [node, new Set(at)])),
+    forms: new Map(w.forms),
     glued: new Set(w.glued), bracedAnyway: new Set(w.bracedAnyway), attempts: new Map(w.attempts), blankFirst: w.blankFirst,
     losses: markLosses(w), parsed: w.parsed,
   }
@@ -1974,6 +1978,7 @@ function restoreGroup(w: Writer, saved: SavedGroup): number {
   w.lines = saved.lines
   w.escapes = saved.escapes
   w.reportedBraceKinds = saved.reportedBraceKinds
+  w.reportedStarEscapes = saved.reportedStarEscapes
   w.forms = saved.forms
   w.glued = saved.glued
   w.bracedAnyway = new Set(saved.bracedAnyway)
@@ -2900,12 +2905,12 @@ function reportedBraceEscape(w: Writer, source: string, at: number): boolean {
 }
 
 /** The prunable backslashes of `source`, by their offset. */
-function pruneCandidates(w: Writer, source: string): number[] {
+function pruneCandidates(w: Writer, source: string, protectedStars: ReadonlySet<number>): number[] {
   const found: number[] = []
   const scan: PruneScan = { scanned: 0, byte: 0, stars: null, others: null, found: new Map() }
   for (let at = source.indexOf('\\'); at >= 0; at = source.indexOf('\\', at + 1)) {
     // C2-W-125, case two: a backslash directly behind a quote mark is the escape of the neighbor that decides its direction.
-    if (!reportedBraceEscape(w, source, at) && source[at - 1] !== '"' && source[at - 1] !== "'" &&
+    if (!protectedStars.has(at) && !reportedBraceEscape(w, source, at) && source[at - 1] !== '"' && source[at - 1] !== "'" &&
       prunableOpener(w, source, at, scan)) found.push(at)
   }
   return found
@@ -2965,7 +2970,8 @@ function placeDifferences(ranges: readonly [number, number][], pending: readonly
 }
 
 /** `source` without the backslashes at `removed`, and the backslashes at `kept` by their offset there. */
-function prunedSource(source: string, removed: number[], kept: readonly number[]): { source: string, kept: Set<number> } {
+function prunedSource(source: string, removed: number[], kept: readonly number[]):
+  { source: string, kept: Set<number>, removed: number[] } {
   removed.sort((a, b) => a - b)
   const shifted = new Set<number>()
   let before = 0
@@ -2973,7 +2979,7 @@ function prunedSource(source: string, removed: number[], kept: readonly number[]
     while (before < removed.length && removed[before]! < at) before++
     shifted.add(at - before)
   }
-  return { source: withoutBackslashes(source, removed).text, kept: shifted }
+  return { source: withoutBackslashes(source, removed).text, kept: shifted, removed }
 }
 
 /**
@@ -2982,7 +2988,7 @@ function prunedSource(source: string, removed: number[], kept: readonly number[]
  * Returns the source with the removals that read back and the backslashes it kept, or null to prune one by one.
  */
 function pruneInRounds(w: Writer, group: readonly Node[], source: string, candidates: readonly number[]):
-  { source: string, kept: Set<number> } | null {
+  { source: string, kept: Set<number>, removed: number[] } | null {
   let pending = [...candidates]
   let waiting: number[] = []
   const removed: number[] = []
@@ -3015,11 +3021,12 @@ function pruneInRounds(w: Writer, group: readonly Node[], source: string, candid
 }
 
 /** The source after the rounds of `pruneInRounds`, with the backslashes they kept; as given where they do not apply. */
-function pruneBatch(w: Writer, group: readonly Node[], source: string): { source: string, kept: Set<number> } {
-  const candidates = pruneCandidates(w, source)
-  if (candidates.length < 2 || !matchesGroup(parseChunk(w, source).children, group)) return { source, kept: new Set() }
+function pruneBatch(w: Writer, group: readonly Node[], source: string, protectedStars: ReadonlySet<number>):
+  { source: string, kept: Set<number>, removed: number[] } {
+  const candidates = pruneCandidates(w, source, protectedStars)
+  if (candidates.length < 2 || !matchesGroup(parseChunk(w, source).children, group)) return { source, kept: new Set(), removed: [] }
   const batched = pruneInRounds(w, group, source, candidates)
-  if (batched === null) return { source, kept: new Set() }
+  if (batched === null) return { source, kept: new Set(), removed: [] }
   if (batched.source !== source) w.parsed = parseChunk(w, batched.source)
   return batched
 }
@@ -3027,7 +3034,11 @@ function pruneBatch(w: Writer, group: readonly Node[], source: string): { source
 /** C2-W-088 and C2-W-089: test candidate escapes within the group that wrote them. */
 function pruneGroupEscapes(w: Writer, group: readonly Node[], first: boolean): void {
   const written = w.lines
-  let { source, kept } = pruneBatch(w, group, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
+  const original = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
+  let protectedStars = reportedStarPositions(w, group, original)
+  const batch = pruneBatch(w, group, original, protectedStars)
+  let { source, kept } = batch
+  protectedStars = shiftedPositions(protectedStars, batch.removed)
   let at = source.indexOf('\\')
   // A pruned backslash at `at` leaves the source before `at` as it was, so the scan goes on from there.
   const scan: PruneScan = { scanned: 0, byte: 0, stars: null, others: null, found: new Map() }
@@ -3039,7 +3050,8 @@ function pruneGroupEscapes(w: Writer, group: readonly Node[], first: boolean): v
       break
     }
     // C2-W-125, case two: a backslash directly behind a quote mark is the escape of the neighbor that decides its direction.
-    if (!kept.has(at) && !reportedBraceEscape(w, source, at) && source[at - 1] !== '"' && source[at - 1] !== "'" &&
+    if (!kept.has(at) && !protectedStars.has(at) && !reportedBraceEscape(w, source, at) &&
+      source[at - 1] !== '"' && source[at - 1] !== "'" &&
       prunableOpener(w, source, at, scan)) {
       const candidate = source.slice(0, at) + source.slice(at + 1)
       const parsed = parseChunk(w, candidate)
@@ -3051,6 +3063,7 @@ function pruneGroupEscapes(w: Writer, group: readonly Node[], first: boolean): v
         scan.found.clear()
         const pruned = at
         kept = new Set([...kept].map((offset) => (offset > pruned ? offset - 1 : offset)))
+        protectedStars = shiftedPositions(protectedStars, [pruned])
         at = source.indexOf('\\', at)
         continue
       }
@@ -3059,6 +3072,36 @@ function pruneGroupEscapes(w: Writer, group: readonly Node[], first: boolean): v
   }
   w.lines = source.slice(first ? 0 : 1, -1).split('\n')
   if (!sameLines(w.lines, written)) w.prunedFrom.set(w.lines.join('\n'), { group: [...group], written })
+}
+
+/** Locate the backslashes of reported star-kind rounds in the current group spelling. */
+function reportedStarPositions(w: Writer, group: readonly Node[], source: string): Set<number> {
+  if (w.reportedStarEscapes.size === 0) return new Set()
+  const starts = locateTexts(createCheck(w), group, source).starts
+  const positions = new Set<number>()
+  for (const [node, reported] of w.reportedStarEscapes) {
+    const place = starts.get(node)
+    if (place === undefined) continue
+    const [start, escapes] = place
+    const placed = new Set(w.escapes.get(node) ?? [])
+    let before = 0
+    for (const at of [...reported].sort((a, b) => a - b)) {
+      while (before < escapes.length && escapes[before]! < at) before++
+      if (placed.has(at)) positions.add(start + at + before)
+    }
+  }
+  return positions
+}
+
+/** Shift protected positions when earlier backslashes have been pruned. */
+function shiftedPositions(positions: ReadonlySet<number>, removed: readonly number[]): Set<number> {
+  if (removed.length === 0) return new Set(positions)
+  const shifted = new Set<number>()
+  const sorted = [...removed].sort((a, b) => a - b)
+  for (const at of positions) {
+    shifted.add(at - firstAtLeast(sorted, at))
+  }
+  return shifted
 }
 
 /**
