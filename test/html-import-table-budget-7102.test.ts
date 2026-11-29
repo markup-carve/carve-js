@@ -33,9 +33,17 @@ describe('carve#7102 HTML table slot budget', () => {
   it.each([
     '<ul><div><table><tr><td colspan="1000">x</td></tr></table></div></ul>',
     '<dl><div><table><tr><td colspan="1000">x</td></tr></table></div></dl>',
-  ])('does not charge a table inside a discarded list child: %s', input => {
+    '<section role="doc-endnotes"><table><tr><td colspan="1000">x</td></tr></table></section>',
+    '<section role="doc-endnotes"><ol><li><table><tr><td colspan="1000">x</td></tr></table></li></ol></section>',
+  ])('does not charge a table inside discarded content: %s', input => {
     const expected = importDocument(input, { from: 'html' })
     expect(result(input, 10).source).toBe(expected.source)
+  })
+
+  it('charges a table inside a footnote item the importer reads', () => {
+    const input = '<section role="doc-endnotes"><ol><li id="fn-a"><table><tr><td colspan="1000">x</td></tr></table></li></ol></section>'
+    expect(() => result(input, 1006)).toThrow(ImportLimitError)
+    expect(result(input, 1007).document.children[0]?.type).toBe('footnote')
   })
 
   it('charges nested tables that the cell reader builds', () => {

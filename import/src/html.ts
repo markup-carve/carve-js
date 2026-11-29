@@ -60,7 +60,18 @@ function tableOfCell(node: Html.Element): Html.Element | undefined {
 }
 
 /** An opaque or inline ancestor prevents the table reader from seeing this table. */
+function unreadFootnoteChild(child: Html.Element, parent: Html.Element): boolean {
+  if (parent.tagName === 'section' && isFootnoteSection(parent)) {
+    return child !== elements(parent).find(entry => entry.tagName === 'ol')
+  }
+  const section = parentElement(parent)
+  if (parent.tagName !== 'ol' || section?.tagName !== 'section' || !isFootnoteSection(section)) return false
+  const id = attr(child, 'id')
+  return child.tagName !== 'li' || !id || (footnoteKeyOf(id) === '' && !attr(child, 'data-carve-footnote-label'))
+}
+
 function unreadChild(child: Html.Element, parent: Html.Element): boolean {
+  if (unreadFootnoteChild(child, parent)) return true
   if (['ul', 'ol', 'menu'].includes(parent.tagName)) return child.tagName !== 'li'
   if (parent.tagName === 'dl') return !['dt', 'dd', 'div'].includes(child.tagName)
   if (parent.tagName === 'div' && parentElement(parent)?.tagName === 'dl') return !['dt', 'dd'].includes(child.tagName)
