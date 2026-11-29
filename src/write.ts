@@ -1954,9 +1954,10 @@ function writeGroupOnce(w: Writer, run: WriterRun, document: DocumentNode, from:
       run.stats.planned++
       return run.path === 'both' ? compareWithRepair(w, run, document, from, first, before) : end
     }
+    const work = w.work.chars
     if (run.path === 'plan' && authoredCappedParagraph(w, document, from, end, first)) {
       run.stats.repaired++
-      run.stats.work.push([w.lines.reduce((total, line) => total + line.length + 1, 0), 0])
+      run.stats.work.push([w.lines.reduce((total, line) => total + line.length + 1, 0), w.work.chars - work])
       return end
     }
   }
@@ -1998,7 +1999,8 @@ function authoredParagraphSource(w: Writer, document: DocumentNode, from: number
 
 function simpleAuthoredText(authored: Uint8Array): string | null {
   const source = new TextDecoder().decode(authored)
-  return !source.endsWith('\n') || source.endsWith('\n\n') || /[\\\r\t]/u.test(source) || / +\n/u.test(source)
+  return /^[ \n\uFEFF]/u.test(source) || !source.endsWith('\n') || source.endsWith('\n\n') ||
+    /[\\\r\t]/u.test(source) || / +\n/u.test(source)
     ? null : source
 }
 
