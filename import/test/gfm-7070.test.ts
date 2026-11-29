@@ -36,6 +36,7 @@ describe('carve#7070: authored GFM references', () => {
     expect(fromGfm('[![a](/i)][r]\n\n[r]: /u\n')).toBe('[![a](/i)][r]\n\n[r]: /u\n')
     expect(fromGfm('[x][r]\n\n[r]: /a&amp;b\n')).toBe('[x][r]\n\n[r]: /a&b\n')
     expect(fromGfm('<a@b.com>\n')).toBe('<a@b.com>\n')
+    expect(fromGfm('<mailto:a@b.com>\n')).toBe('<mailto:a@b.com>\n')
     expect(fromGfm('[^a]: [x][r]\n\n[r]: /u\n')).toBe('[^a]: [x][r]\n\n[r]: /u\n')
     expect(fromGfm('[x][r]\n\n[r]: /u "a &amp; b"\n')).toBe('[x][r]\n\n[r]: /u "a & b"\n')
     expect(fromGfm('[x](/a&amp;b) [x][r]\n\n[r]: /a&b\n'))
@@ -77,6 +78,14 @@ describe('carve#7070: authored GFM references', () => {
     expect(fromGfm('[foo](not a link)\n\n[foo]: /url1\n'))
       .toBe('[foo][](not a link)\n\n[foo]: /url1\n')
   })
+
+  it('keeps many nested reference images without repeated definition parses', () => {
+    const links = Array.from({ length: 400 }, (_, index) => `[![a${index}][i${index}]][r]`)
+    const images = Array.from({ length: 400 }, (_, index) => `[i${index}]: /img${index}`)
+    const source = fromGfm(`${links.join('\n')}\n\n${images.join('\n')}\n[r]: /u\n`)
+    expect(source.match(/\]\[r\]/gu)).toHaveLength(400)
+    expect(source).toContain('[i399]: /img399')
+  }, 10_000)
 
   it('preserves 500 formatted and nested-image reference variants', () => {
     for (let index = 0; index < 500; index++) {

@@ -15,6 +15,7 @@ interface Media {
   label: string
   href: string
   noteKey: string | undefined
+  matchByOrder?: boolean
   key?: string
   form?: 'full' | 'collapsed' | 'shortcut'
 }
@@ -105,10 +106,10 @@ function preserveRawLabelTags(source: string): string {
 }
 
 /** Match the imported link by what its GFM label renders, including emphasis, entities, and image alt text. */
-function renderedLabel(source: string, enableMath: boolean, definitions = ''): string {
+function renderedLabel(source: string, enableMath: boolean): string {
   if (!/[*_`!&\\<~\n]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
   const label = preserveRawLabelTags(source)
-  const html = micromark(definitions === '' ? label : `${label}\n\n${definitions}`, {
+  const html = micromark(label, {
     extensions: [gfm(), ...(enableMath ? [math()] : [])],
     htmlExtensions: enableMath ? [labelMathHtml()] : [], allowDangerousHtml: true })
   const nodes = parseFragment(html).childNodes
@@ -183,11 +184,11 @@ function exitToken(scan: Scan, token: Event[1], source: string): void {
   exitMedia(scan, token.type, source)
 }
 
-function resolveEntry(entry: PendingMedia, scan: Scan, definitions: string, identifiers: Map<string, string>,
-  input: string): Media | undefined {
-  const label = entry.rawLabel.includes('![') && definitions !== ''
-    ? renderedLabel(entry.rawLabel, scan.enableMath, definitions) : entry.label
-  if (entry.inline) return { kind: entry.kind, at: entry.at, label, href: entry.href ?? '', noteKey: entry.noteKey }
+function resolveEntry(entry: PendingMedia, scan: Scan, identifiers: Map<string, string>, input: string): Media | undefined {
+  const label = entry.label
+  const matchByOrder = entry.kind === 'link' && entry.rawLabel.includes('![')
+  if (entry.inline) return { kind: entry.kind, at: entry.at, label, href: entry.href ?? '', noteKey: entry.noteKey,
+    matchByOrder }
   const key = entry.form === 'full' ? entry.reference ?? '' : entry.rawLabel
   let id = identifiers.get(key)
   if (id === undefined) { id = identifier(key); identifiers.set(key, id) }
@@ -196,15 +197,15 @@ function resolveEntry(entry: PendingMedia, scan: Scan, definitions: string, iden
   const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(label)
   const form = entry.form ?? (alertLabel ? 'collapsed' : 'shortcut')
   return { kind: entry.kind, at: entry.at, label, href: definition.href, key: definition.key,
-    noteKey: entry.noteKey, form: form === 'shortcut' && input[entry.end] === '(' ? 'collapsed' : form }
+    noteKey: entry.noteKey, matchByOrder,
+    form: form === 'shortcut' && input[entry.end] === '(' ? 'collapsed' : form }
 }
 
 function resolvedMedia(scan: Scan, input: string): Media[] {
   const resolved: Media[] = []
-  const definitions = scan.definitionSources.join('\n')
   const identifiers = new Map<string, string>()
   for (const entry of scan.unresolved) {
-    const media = resolveEntry(entry, scan, definitions, identifiers, input)
+    const media = resolveEntry(entry, scan, identifiers, input)
     if (media !== undefined) resolved.push(media)
   }
   return resolved
@@ -233,19 +234,37 @@ export function gfmReferences(events: readonly Event[], input: string, enableMat
 
 interface MediaQueue { entries: Media[], next: number }
 
-function matchingMedia(node: LinkNode | ImageNode, pending: Map<string, MediaQueue>, noteKey: string): Media | undefined {
+function containsImage(nodes: readonly Inline[]): boolean {
+  for (const node of nodes) {
+    if (node.type === 'image') return true
+    if ('children' in node && Array.isArray(node.children) && containsImage(node.children as Inline[])) return true
+  }
+  return false
+}
+
+function takeMedia(queue: MediaQueue | undefined): Media | undefined {
+  return queue?.entries[queue.next++]
+}
+
+function matchingMedia(node: LinkNode | ImageNode, pending: Map<string, MediaQueue>, ordered: Map<string, MediaQueue>,
+  noteKey: string): Media | undefined {
   const href = node.type === 'link' ? node.href : node.src
   if (href === undefined) return
   const label = node.type === 'link'
     ? node.children.length === 1 && node.children[0]?.type === 'text' ? node.children[0].value : nodeText(node.children)
     : node.alt ?? ''
-  const queue = pending.get(mediaKey(node.type, href, label, noteKey))
-  return queue?.entries[queue.next++]
+  const source = mediaKey(node.type, href, label, noteKey)
+  if (ordered.size === 0) return takeMedia(pending.get(source))
+  const fallback = mediaKey(node.type, href, '', noteKey)
+  if (node.type === 'link' && containsImage(node.children)) {
+    return takeMedia(ordered.get(fallback)) ?? takeMedia(pending.get(source))
+  }
+  return takeMedia(pending.get(source)) ?? takeMedia(ordered.get(fallback))
 }
 
-function restoreMedia(node: Node, pending: Map<string, MediaQueue>, noteKey: string): void {
+function restoreMedia(node: Node, pending: Map<string, MediaQueue>, ordered: Map<string, MediaQueue>, noteKey: string): void {
   if (node.type !== 'link' && node.type !== 'image') return
-  const media = matchingMedia(node, pending, noteKey)
+  const media = matchingMedia(node, pending, ordered, noteKey)
   if (media?.key !== undefined) {
     node.key = media.key
     node.namespace = 'link'
@@ -253,7 +272,7 @@ function restoreMedia(node: Node, pending: Map<string, MediaQueue>, noteKey: str
   }
   if (media?.kind === 'autolink' && node.type === 'link' && !media.label.includes('\\')) {
     Object.assign(node, { type: 'autolink', href: media.href,
-      ...(media.href.startsWith('mailto:') ? { text: media.label } : {}) })
+      ...(media.href.startsWith('mailto:') && media.label !== media.href ? { text: media.label } : {}) })
     Reflect.deleteProperty(node, 'children')
   }
 }
@@ -262,15 +281,17 @@ function restoreMedia(node: Node, pending: Map<string, MediaQueue>, noteKey: str
 export function restoreGfmReferences(children: DocumentNode['children'], references: GfmReferences): void {
   if (references.media.length === 0 && references.definitions.length === 0) return
   const pending = new Map<string, MediaQueue>()
+  const ordered = new Map<string, MediaQueue>()
   for (const media of references.media) {
-    const key = mediaKey(media.kind, media.href, media.label, media.noteKey)
-    let queue = pending.get(key)
-    if (queue === undefined) { queue = { entries: [], next: 0 }; pending.set(key, queue) }
+    const target = media.matchByOrder === true ? ordered : pending
+    const key = mediaKey(media.kind, media.href, media.matchByOrder === true ? '' : media.label, media.noteKey)
+    let queue = target.get(key)
+    if (queue === undefined) { queue = { entries: [], next: 0 }; target.set(key, queue) }
     queue.entries.push(media)
   }
   const visit = (node: Node, noteKey = ''): void => {
     const owner = node.type === 'footnote' ? node.key.toLowerCase() : noteKey
-    restoreMedia(node, pending, owner)
+    restoreMedia(node, pending, ordered, owner)
     for (const child of childNodes(node)) visit(child, owner)
   }
   for (const child of children) visit(child)
