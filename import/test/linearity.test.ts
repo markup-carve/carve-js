@@ -29,4 +29,18 @@ describe('C2-H-182 Markdown import time grows linearly with the input', () => {
     const excess = linearityExcess(() => importDocument(small, { from: 'gfm' }), () => importDocument(large, { from: 'gfm' }), 8)
     expect(excess).toBeLessThan(LINEARITY_LIMIT)
   })
+  it('C2-H-182 importing repeated unclosed destination titles stays linear', () => {
+    const small = '[a](x( ('.repeat(1000)
+    const large = '[a](x( ('.repeat(8000)
+    const excess = linearityExcess(() => importDocument(small, { from: 'gfm' }),
+      () => importDocument(large, { from: 'gfm' }), 8)
+    expect(excess).toBeLessThan(LINEARITY_LIMIT)
+  })
+  it('C2-H-182 importing repeated unclosed titles after continued angle destinations stays linear', () => {
+    const small = '[a](<x\\\ny> ('.repeat(1000)
+    const large = '[a](<x\\\ny> ('.repeat(8000)
+    const excess = linearityExcess(() => importDocument(small, { from: 'gfm' }),
+      () => importDocument(large, { from: 'gfm' }), 8)
+    expect(excess).toBeLessThan(LINEARITY_LIMIT)
+  })
 })

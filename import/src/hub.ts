@@ -24,6 +24,8 @@ import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, ty
 import { defaultTreeAdapter, parseFragment as parseHtmlFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { ADMONITION_KINDS, importHtml } from './html.ts'
 import { constructRecords, djotConstructs, markdownConstructs } from './hub-constructs.ts'
+import { keepParsedAngles, recoverMultilineAngles } from './gfm-angle-destinations.ts'
+import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
 import { gfmTableLabels } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
@@ -773,6 +775,112 @@ function markedGfmTasks(): HtmlExtension {
 const GFM_HTML = (): HtmlExtension[] => [gfmAutolinkLiteralHtml(), gfmFootnoteHtml(), gfmStrikethroughHtml(), gfmTableHtml(),
   markedGfmTasks(), gfmTableUrls()]
 
+interface RecoveredDestinations { source: string, originalOffset: (at: number) => number }
+
+function recoverySpace(char: string | undefined): boolean {
+  return char === ' ' || char === '\t' || char === '\n' || char === '\r'
+}
+
+function afterSpaces(input: string, at: number): number {
+  while (recoverySpace(input[at])) at++
+  return at
+}
+
+function destinationOpeners(input: string, at: number): { open: number[], end: number } {
+  const open: number[] = []
+  let end = afterSpaces(input, at + 2)
+  for (; end < input.length; end++) {
+    const char = input[end]
+    if (char === '\\') { end++; continue }
+    if (char === '(') open.push(end)
+    else if (char === ')') {
+      if (open.length === 0) break
+      open.pop()
+    } else if (recoverySpace(char)) break
+  }
+  return { open, end }
+}
+
+function closesAfterTitle(input: string, end: number, failedUntil: Map<string, number>): boolean {
+  let at = afterSpaces(input, end)
+  const quote = input[at]
+  if (quote === ')') return true
+  if (quote !== '"' && quote !== "'" && quote !== '(') return false
+  at++
+  const close = quote === '(' ? ')' : quote
+  if (at < (failedUntil.get(close) ?? 0)) return false
+  while (at < input.length && input[at] !== close) {
+    if (input[at] === '\\') at++
+    at++
+  }
+  const closes = input[at] === close && input[afterSpaces(input, at + 1)] === ')'
+  if (!closes) failedUntil.set(close, at)
+  return closes
+}
+
+function recoveryAt(input: string, candidate: LinkCandidate, failedUntil: Map<string, number>):
+  { open: number[], end: number } {
+  if (!candidate.eligible) return { open: [], end: candidate.at + 2 }
+  const { open, end } = destinationOpeners(input, candidate.at)
+  if (open.length === 0 || end === input.length || input[end] === ')') return { open: [], end }
+  return { open: closesAfterTitle(input, end, failedUntil) ? open : [], end }
+}
+
+function recoveredSource(input: string, insert: number[]): RecoveredDestinations {
+  insert.sort((a, b) => a - b)
+  const unique = insert.filter((at, index) => index === 0 || at !== insert[index - 1])
+  let source = ''
+  let start = 0
+  const placed: number[] = []
+  for (const at of unique) {
+    source += `${input.slice(start, at)}\\`
+    placed.push(source.length - 1)
+    start = at
+  }
+  source += input.slice(start)
+  return { source, originalOffset: at => {
+    let low = 0
+    let high = placed.length
+    while (low < high) {
+      const mid = (low + high) >>> 1
+      if (placed[mid]! < at) low = mid + 1
+      else high = mid
+    }
+    return at - low
+  } }
+}
+
+/** Escape unmatched destination openers before a title, so micromark reads the 0.1 recovery. */
+function recoverNativeDestinations(input: string, events: readonly Event[]): RecoveredDestinations | undefined {
+  if (!nativeCandidate(input)) return undefined
+  const insert: number[] = []
+  let scannedEnd = 0
+  // An unclosed title can cover many later candidates on one line. Remember failed spans by closing character.
+  const failedTitleUntil = new Map<string, number>()
+  for (const candidate of linkCandidates(input, events)) {
+    if (candidate.at < scannedEnd) continue
+    const result = recoveryAt(input, candidate, failedTitleUntil)
+    scannedEnd = Math.max(candidate.at + 2, result.end)
+    insert.push(...result.open)
+  }
+  return insert.length === 0 ? undefined : recoveredSource(input, insert)
+}
+
+function nativeCandidate(input: string): boolean {
+  let at = input.indexOf('](')
+  while (at >= 0) {
+    let end = at + 2
+    for (; end < input.length; end++) {
+      const char = input[end]
+      if (char === '\\') { end++; continue }
+      if (char === '(') return true
+      if (char === ')') break
+    }
+    at = input.indexOf('](', end + 1)
+  }
+  return false
+}
+
 /**
  * micromark-extension-frontmatter 2.0.0 tries an opening fence as a concrete construct up to the end of the input, so an
  * unclosed `---` on the first line kept the document from opening any list or quote. It runs only on a closed one.
@@ -807,6 +915,27 @@ function closedFrontmatter(input: string): boolean {
   return false
 }
 
+/** Parse Markdown events for compilation and source evidence. */
+function parsedEvents(input: string, options: Options): Event[] {
+  return postprocess(parseMarkdown(options).document().write(preprocess()(input, undefined, true)))
+}
+
+function markdownRecovery(input: string, format: 'markdown' | 'gfm', options: Options):
+  { source: string, events: Event[], originalOffset: (at: number) => number, transformed: boolean } {
+  const original = parsedEvents(input, options)
+  if (format !== 'gfm') return { source: input, events: original, originalOffset: at => at, transformed: false }
+  const candidateAngle = recoverMultilineAngles(input, original)
+  const candidateEvents = candidateAngle === undefined ? original : parsedEvents(candidateAngle.source, options)
+  const angle = candidateAngle === undefined ? undefined : keepParsedAngles(input, candidateAngle, candidateEvents)
+  const first = angle?.source ?? input
+  const firstEvents = first === candidateAngle?.source ? candidateEvents : angle === undefined ? original : parsedEvents(first, options)
+  const native = recoverNativeDestinations(first, firstEvents)
+  const source = native?.source ?? first
+  const events = native === undefined ? firstEvents : parsedEvents(source, options)
+  return { source, events, originalOffset: at => angle?.originalOffset(native?.originalOffset(at) ?? at) ??
+    native?.originalOffset(at) ?? at, transformed: angle !== undefined }
+}
+
 /** Install only the dialect extensions the caller selected. */
 function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean): Options {
   return {
@@ -826,15 +955,19 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const options = markdownOptions(input, format, sink, enableMath)
   // micromark's own pipeline, run here so the constructs come from the events it compiles.
   const labels = format === 'gfm' && input.includes('\\|') ? gfmTableLabels(input) : undefined
-  const source = labels?.input ?? input
-  const compiled: Event[] = postprocess(parseMarkdown(options).document().write(preprocess()(source, undefined, true)))
+  const prepared = labels?.input ?? input
+  const recovered = markdownRecovery(prepared, format, options)
+  const { source, events } = recovered
+  const originalOffset = (at: number): number => labels?.originalOffset(recovered.originalOffset(at)) ??
+    recovered.originalOffset(at)
   const evidence = source !== input && (sink.constructs !== undefined || input.includes('>') || input.includes('*['))
-    ? postprocess(parseMarkdown(options).document().write(preprocess()(input, undefined, true))) : compiled
+    ? parsedEvents(input, options) : events
   recordMarkdownEvidence(sink, format, evidence, input)
+  if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, source, originalOffset)
   if (labels !== undefined) sink.tableFootnotes = labels.footnotes
-  const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(compiled),
-    ...(format === 'gfm' && input.includes('\t  ') ? [tabbedTrailingBreaks(compiled)] : [])]
-  return compile({ ...options, htmlExtensions })(compiled)
+  const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(events),
+    ...(format === 'gfm' && input.includes('\t  ') ? [tabbedTrailingBreaks(events)] : [])]
+  return compile({ ...options, htmlExtensions })(events)
 }
 
 /** Match code nodes to their Djot events, and drop generated ids that Carve supplies itself. */
