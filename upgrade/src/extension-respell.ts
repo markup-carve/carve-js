@@ -29,7 +29,17 @@ function walk(node: Node01, found: Node01[]): void {
 }
 
 // The form-specific predicates below keep unrelated host and core nodes out of the rewrite.
-// eslint-disable-next-line complexity
+function respelling(node: Node01, original: string, registered: readonly RegisteredExtension[]): { id: string, text: string } | undefined {
+  if (registered.includes('wikilinks') && node.type === 'link' && original.startsWith('[[') && original.endsWith(']]')) {
+    return { id: original.includes('|') ? 'U-424' : 'U-423', text: `:wiki[${original.slice(2, -2)}]` }
+  }
+  if (registered.includes('samp') && node.type === 'inline_extension' && node.name === 'samp'
+    && original.startsWith(':samp[') && original.endsWith(']')) {
+    return { id: 'U-425', text: `[${original.slice(6, -1)}]{samp}` }
+  }
+  return undefined
+}
+
 export function respellExtensions(source: string, registered: readonly RegisteredExtension[]): {
   output: string, records: ReportRecord[]
 } {
@@ -44,19 +54,10 @@ export function respellExtensions(source: string, registered: readonly Registere
     const start = node.pos!.startOffset
     const end = node.pos!.endOffset
     const original = source.slice(start, end)
-    let id: string | undefined
-    let text: string | undefined
-    if (registered.includes('wikilinks') && node.type === 'link' && original.startsWith('[[') && original.endsWith(']]')) {
-      id = original.includes('|') ? 'U-424' : 'U-423'
-      text = `:wiki[${original.slice(2, -2)}]`
-    } else if (registered.includes('samp') && node.type === 'inline_extension' && node.name === 'samp'
-      && original.startsWith(':samp[') && original.endsWith(']')) {
-      id = 'U-425'
-      text = `[${original.slice(6, -1)}]{samp}`
-    }
-    if (id === undefined || text === undefined) continue
-    edits.push({ start, end, text, entry: id, sequence: edits.length })
-    records.push(recordOf(id, lineOf(lines, start), meaning.get(id) ?? 'standard extension source respelled'))
+    const change = respelling(node, original, registered)
+    if (change === undefined) continue
+    edits.push({ start, end, text: change.text, entry: change.id, sequence: edits.length })
+    records.push(recordOf(change.id, lineOf(lines, start), meaning.get(change.id) ?? 'standard extension source respelled'))
   }
   return { output: applyEdits(source, selectEdits(edits)), records }
 }

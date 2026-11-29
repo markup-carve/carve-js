@@ -1,4 +1,3 @@
-/* eslint-disable complexity, sonarjs/cognitive-complexity -- preserve the 0.1 editor session's mapping and atomic update behavior */
 import type { DocumentNode } from './ast.ts'
 import type { ParseOptions } from './options.ts'
 import { parse } from './api.ts'
@@ -70,6 +69,150 @@ function byteToUtf16(source: string): Uint32Array {
   return result
 }
 
+function collectMappedNodes(value: unknown, path: string, offsets: Uint32Array,
+  result: EditorMappedNode[], hasAttrs: Set<string>): void {
+  if (!value || typeof value !== 'object') return
+  const node = value as Positioned
+  const start = node.pos?.startOffset
+  const end = node.pos?.endOffset
+  if (typeof start === 'number' && typeof end === 'number' && offsets[start] !== undefined && offsets[end] !== undefined) {
+    result.push({ path, start: offsets[start], end: offsets[end],
+      ...(typeof node.type === 'string' ? { type: node.type } : {}), tokens: [] })
+    if (node.attrs && typeof node.attrs === 'object') hasAttrs.add(path)
+  }
+  if (Array.isArray(value)) value.forEach((child, index) => collectMappedNodes(child, `${path}/${index}`, offsets, result, hasAttrs))
+  else for (const [key, child] of Object.entries(value)) {
+    if (key !== 'pos') collectMappedNodes(child, `${path}/${key.replace(/~/g, '~0').replace(/\//g, '~1')}`, offsets, result, hasAttrs)
+  }
+}
+
+function linkLabels(nodes: readonly EditorMappedNode[], byPath: ReadonlyMap<string, EditorMappedNode>): Map<string, EditorRange> {
+  const labels = new Map<string, EditorRange>()
+  for (const node of nodes) {
+    const split = node.path.lastIndexOf('/children/')
+    if (split < 0 || byPath.get(node.path.slice(0, split))?.type !== 'link') continue
+    const link = node.path.slice(0, split)
+    const previous = labels.get(link)
+    labels.set(link, previous
+      ? { start: Math.min(previous.start, node.start), end: Math.max(previous.end, node.end) }
+      : { start: node.start, end: node.end })
+  }
+  return labels
+}
+
+function rowCells(nodes: readonly EditorMappedNode[]): Map<string, EditorRange[]> {
+  const cellsByRow = new Map<string, EditorRange[]>()
+  for (const node of nodes) {
+    if (node.type !== 'table_cell') continue
+    const row = node.path.slice(0, node.path.lastIndexOf('/children/'))
+    const cells = cellsByRow.get(row)
+    if (cells) cells.push(node)
+    else cellsByRow.set(row, [node])
+  }
+  return cellsByRow
+}
+
+type TokenRole = EditorToken['role']
+function addToken(tokens: EditorToken[], role: TokenRole, start: number, end: number): void {
+  if (end > start) tokens.push({ role, start, end })
+}
+
+interface MappingContext {
+  source: string
+  lineStarts: Int32Array
+  hasAttrs: ReadonlySet<string>
+  byPath: ReadonlyMap<string, EditorMappedNode>
+  labelByLink: ReadonlyMap<string, EditorRange>
+  cellsByRow: ReadonlyMap<string, EditorRange[]>
+}
+
+function attributePrefix(node: EditorMappedNode, context: MappingContext, tokens: EditorToken[]): number {
+  let contentStart = node.start
+  if (!context.hasAttrs.has(node.path) || INLINE_TYPES.has(node.type ?? '')) return contentStart
+  // The attribute lines above a block lie inside its range; the block's own markers start behind them.
+  // An attribute line is followed by the rest of its block, so the last line of the range never is one.
+  // A later line carries the container prefixes the first one stands behind.
+  const column = node.start - context.lineStarts[node.start]!
+  for (let line = attributeLine(context.source, contentStart); line !== null && line.next + column < node.end;) {
+    addToken(tokens, 'attribute', contentStart, line.end)
+    contentStart = line.next + column
+    line = attributeLine(context.source, contentStart)
+  }
+  return contentStart
+}
+
+function linkTokens(node: EditorMappedNode, context: MappingContext, tokens: EditorToken[]): void {
+  const { source, labelByLink, hasAttrs } = context
+  // The label ends at the `]` behind the link's last child, whatever kind of node that is.
+  const label = labelByLink.get(node.path) ?? { start: node.start + 1, end: node.start + 1 }
+  if (source[node.start] !== '[' || source[label.end] !== ']') return
+  addToken(tokens, 'open-marker', node.start, label.start)
+  const tail = source.slice(label.end, node.end)
+  const close = tail.startsWith('](') ? closingParen(tail) : tail.startsWith('][') ? referenceClose(tail) : 0
+  const end = close < 0 ? node.end : label.end + close + 1
+  if (close > 0 && tail[1] === '(') {
+    addToken(tokens, 'close-marker', label.end, label.end + 2)
+    addToken(tokens, 'destination', label.end + 2, label.end + 2 + destinationLength(tail.slice(2, close)))
+    addToken(tokens, 'close-marker', end - 1, end)
+  } else addToken(tokens, 'close-marker', label.end, end)
+  if (end < node.end && hasAttrs.has(node.path) && source[end] === '{') addToken(tokens, 'attribute', end, node.end)
+  else if (end < node.end) addToken(tokens, 'close-marker', end, node.end)
+}
+
+function codeBlockTokens(node: EditorMappedNode, contentStart: number, authored: string,
+  context: MappingContext, tokens: EditorToken[]): void {
+  const first = authored.indexOf('\n')
+  const last = authored.lastIndexOf('\n')
+  if (first >= 0) addToken(tokens, 'fence-open', contentStart, contentStart + first + 1)
+  const opener = /`{3,}/.exec(authored)?.[0].length ?? 3
+  // The closer stands alone on its line, behind the quote marks of the opener's line and indentation only.
+  const closer = first >= 0 ? /^([ \t>]*)(`{3,})[ \t]*$/.exec(authored.slice(last + 1)) : null
+  const quotes = (text: string): number => text.split('>').length - 1
+  if (closer && closer[2]!.length >= opener && quotes(closer[1]!) ===
+    quotes(context.source.slice(context.lineStarts[contentStart], contentStart))) {
+    addToken(tokens, 'fence-close', contentStart + last + 1 + closer[1]!.length, node.end)
+  }
+}
+
+function tableRowTokens(node: EditorMappedNode, contentStart: number,
+  context: MappingContext, tokens: EditorToken[]): void {
+  const cells = (context.cellsByRow.get(node.path) ?? []).sort((a, b) => a.start - b.start)
+  let cell = 0
+  for (let index = contentStart; index < node.end; index++) {
+    while (cell < cells.length && cells[cell]!.end <= index) cell++
+    const inCell = cell < cells.length && cells[cell]!.start <= index
+    if (context.source[index] === '|' && !inCell) addToken(tokens, 'table-marker', index, index + 1)
+  }
+}
+
+function trailingAttribute(node: EditorMappedNode, contentStart: number,
+  context: MappingContext, tokens: EditorToken[]): void {
+  if (!context.hasAttrs.has(node.path) || contentStart !== node.start) return
+  let end = node.start
+  if (context.source[end - 1] === '\n') { end--; if (context.source[end - 1] === '\r') end-- }
+  else if (context.source[end - 1] === '\r') end--
+  const lineStart = context.lineStarts[end]!
+  const line = context.source.slice(lineStart, end)
+  if (/^\{[^\r\n]+\}$/.test(line)) addToken(tokens, 'attribute', lineStart, lineStart + line.length)
+}
+
+function mappedTokens(node: EditorMappedNode, context: MappingContext): void {
+  const tokens: EditorToken[] = []
+  const contentStart = attributePrefix(node, context, tokens)
+  const authored = context.source.slice(contentStart, node.end)
+  if (node.type === 'heading') {
+    const marker = /^([ \t]*)(?:={1,6}|#{1,6})[ \t]+/.exec(authored)
+    if (marker) addToken(tokens, 'block-marker', contentStart + marker[1]!.length, contentStart + marker[0].length)
+  } else if (node.type === 'list_item') {
+    const content = context.byPath.get(`${node.path}/children/0`)
+    if (content && content.start > contentStart) addToken(tokens, 'block-marker', contentStart, content.start)
+  } else if (node.type === 'link') linkTokens(node, context, tokens)
+  else if (node.type === 'code_block') codeBlockTokens(node, contentStart, authored, context, tokens)
+  else if (node.type === 'table_row') tableRowTokens(node, contentStart, context, tokens)
+  trailingAttribute(node, contentStart, context, tokens)
+  node.tokens = Object.freeze(tokens.sort((a, b) => a.start - b.start || a.end - b.end))
+}
+
 function mappedNodes(source: string, ast: AstJsonDocument): EditorMappedNode[] {
   const offsets = byteToUtf16(source)
   const lineStarts = new Int32Array(source.length + 1)
@@ -80,108 +223,11 @@ function mappedNodes(source: string, ast: AstJsonDocument): EditorMappedNode[] {
   }
   const result: EditorMappedNode[] = []
   const hasAttrs = new Set<string>()
-  const escape = (key: string): string => key.replace(/~/g, '~0').replace(/\//g, '~1')
-  const walk = (value: unknown, path: string): void => {
-    if (!value || typeof value !== 'object') return
-    const node = value as Positioned
-    const start = node.pos?.startOffset
-    const end = node.pos?.endOffset
-    if (typeof start === 'number' && typeof end === 'number' && offsets[start] !== undefined && offsets[end] !== undefined) {
-      result.push({ path, start: offsets[start], end: offsets[end],
-        ...(typeof node.type === 'string' ? { type: node.type } : {}), tokens: [] })
-      if (node.attrs && typeof node.attrs === 'object') hasAttrs.add(path)
-    }
-    if (Array.isArray(value)) value.forEach((child, index) => walk(child, `${path}/${index}`))
-    else for (const [key, child] of Object.entries(value)) if (key !== 'pos') walk(child, `${path}/${escape(key)}`)
-  }
-  walk(ast, '')
+  collectMappedNodes(ast, '', offsets, result, hasAttrs)
   const byPath = new Map(result.map((node) => [node.path, node]))
-  const labelByLink = new Map<string, EditorRange>()
-  for (const node of result) {
-    const split = node.path.lastIndexOf('/children/')
-    if (split < 0 || byPath.get(node.path.slice(0, split))?.type !== 'link') continue
-    const link = node.path.slice(0, split)
-    const previous = labelByLink.get(link)
-    labelByLink.set(link, previous
-      ? { start: Math.min(previous.start, node.start), end: Math.max(previous.end, node.end) }
-      : { start: node.start, end: node.end })
-  }
-  const cellsByRow = new Map<string, EditorRange[]>()
-  for (const node of result) {
-    if (node.type !== 'table_cell') continue
-    const row = node.path.slice(0, node.path.lastIndexOf('/children/'))
-    const cells = cellsByRow.get(row)
-    if (cells) cells.push(node)
-    else cellsByRow.set(row, [node])
-  }
-  for (const node of result) {
-    const tokens: EditorToken[] = []
-    const token = (role: EditorToken['role'], start: number, end: number): void => { if (end > start) tokens.push({ role, start, end }) }
-    // The attribute lines above a block lie inside its range; the block's own markers start behind them.
-    let contentStart = node.start
-    if (hasAttrs.has(node.path) && !INLINE_TYPES.has(node.type ?? '')) {
-      // An attribute line is followed by the rest of its block, so the last line of the range never is one.
-      // A later line carries the container prefixes the first one stands behind.
-      const column = node.start - lineStarts[node.start]!
-      for (let line = attributeLine(source, contentStart); line !== null && line.next + column < node.end;) {
-        token('attribute', contentStart, line.end)
-        contentStart = line.next + column
-        line = attributeLine(source, contentStart)
-      }
-    }
-    const authored = source.slice(contentStart, node.end)
-    if (node.type === 'heading') {
-      const marker = /^([ \t]*)(?:={1,6}|#{1,6})[ \t]+/.exec(authored)
-      if (marker) token('block-marker', contentStart + marker[1]!.length, contentStart + marker[0].length)
-    } else if (node.type === 'list_item') {
-      const content = byPath.get(`${node.path}/children/0`)
-      if (content && content.start > contentStart) token('block-marker', contentStart, content.start)
-    } else if (node.type === 'link') {
-      // The label ends at the `]` behind the link's last child, whatever kind of node that is.
-      const label = labelByLink.get(node.path) ?? { start: node.start + 1, end: node.start + 1 }
-      if (source[node.start] === '[' && source[label.end] === ']') {
-        token('open-marker', node.start, label.start)
-        const tail = source.slice(label.end, node.end)
-        const close = tail.startsWith('](') ? closingParen(tail) : tail.startsWith('][') ? referenceClose(tail) : 0
-        const end = close < 0 ? node.end : label.end + close + 1
-        if (close > 0 && tail[1] === '(') {
-          token('close-marker', label.end, label.end + 2)
-          token('destination', label.end + 2, label.end + 2 + destinationLength(tail.slice(2, close)))
-          token('close-marker', end - 1, end)
-        } else token('close-marker', label.end, end)
-        if (end < node.end && hasAttrs.has(node.path) && source[end] === '{') token('attribute', end, node.end)
-        else if (end < node.end) token('close-marker', end, node.end)
-      }
-    } else if (node.type === 'code_block') {
-      const first = authored.indexOf('\n')
-      const last = authored.lastIndexOf('\n')
-      if (first >= 0) token('fence-open', contentStart, contentStart + first + 1)
-      const opener = /`{3,}/.exec(authored)?.[0].length ?? 3
-      // The closer stands alone on its line, behind the quote marks of the opener's line and indentation only.
-      const closer = first >= 0 ? /^([ \t>]*)(`{3,})[ \t]*$/.exec(authored.slice(last + 1)) : null
-      const quotes = (text: string): number => text.split('>').length - 1
-      if (closer && closer[2]!.length >= opener && quotes(closer[1]!) === quotes(source.slice(lineStarts[contentStart], contentStart))) {
-        token('fence-close', contentStart + last + 1 + closer[1]!.length, node.end)
-      }
-    } else if (node.type === 'table_row') {
-      const cells = (cellsByRow.get(node.path) ?? []).sort((a, b) => a.start - b.start)
-      let cell = 0
-      for (let index = contentStart; index < node.end; index++) {
-        while (cell < cells.length && cells[cell]!.end <= index) cell++
-        const inCell = cell < cells.length && cells[cell]!.start <= index
-        if (source[index] === '|' && !inCell) token('table-marker', index, index + 1)
-      }
-    }
-    if (hasAttrs.has(node.path) && contentStart === node.start) {
-      let end = node.start
-      if (source[end - 1] === '\n') { end--; if (source[end - 1] === '\r') end-- }
-      else if (source[end - 1] === '\r') end--
-      const lineStart = lineStarts[end]!
-      const line = source.slice(lineStart, end)
-      if (/^\{[^\r\n]+\}$/.test(line)) token('attribute', lineStart, lineStart + line.length)
-    }
-    node.tokens = Object.freeze(tokens.sort((a, b) => a.start - b.start || a.end - b.end))
-  }
+  const context: MappingContext = { source, lineStarts, hasAttrs, byPath,
+    labelByLink: linkLabels(result, byPath), cellsByRow: rowCells(result) }
+  for (const node of result) mappedTokens(node, context)
   return result.sort((a, b) => a.path.localeCompare(b.path))
 }
 
@@ -204,20 +250,25 @@ function referenceClose(tail: string): number {
 }
 
 /** The index of the `)` that closes the destination and title of the link tail `](...`, or -1. */
-function closingParen(tail: string): number {
+function destinationEnd(tail: string): number {
   let at = 2
   // A `<` without its `>` opens no angle destination.
   const angle = tail[at] === '<' ? tail.indexOf('>', at) : -1
-  if (angle >= 0) at = angle + 1
-  else {
-    for (let depth = 0; at < tail.length; at++) {
-      const char = tail[at]
-      if (char === '\\') at++
-      else if (char === '(') depth++
-      else if (char === ')' && depth-- === 0) return at
-      else if (depth === 0 && (char === ' ' || char === '\t' || char === '\n' || char === '\r')) break
-    }
+  if (angle >= 0) return angle + 1
+  for (let depth = 0; at < tail.length; at++) {
+    const char = tail[at]
+    if (char === '\\') at++
+    else if (char === '(') depth++
+    else if (char === ')' && depth-- === 0) return at
+    else if (depth === 0 && (char === ' ' || char === '\t' || char === '\n' || char === '\r')) break
   }
+  return at
+}
+
+function closingParen(tail: string): number {
+  const destination = destinationEnd(tail)
+  if (tail[destination] === ')') return destination
+  let at = destination
   for (let quote = ''; at < tail.length; at++) {
     const char = tail[at]!
     if (char === '\\') at++
@@ -328,6 +379,38 @@ function freezeAst(ast: AstJsonDocument): void {
   }
 }
 
+function shiftFollowingParagraphs(children: AstJsonBlock[], index: number, delta: number): boolean {
+  for (let following = index + 1; following < children.length; following++) {
+    const paragraph = children[following]!
+    if (paragraph.type !== 'paragraph') return false
+    children[following] = {
+      ...paragraph,
+      pos: { ...paragraph.pos!, startOffset: paragraph.pos!.startOffset + delta, endOffset: paragraph.pos!.endOffset + delta },
+      children: paragraph.children.map(inline => ({
+        ...inline,
+        pos: { ...inline.pos!, startOffset: inline.pos!.startOffset + delta, endOffset: inline.pos!.endOffset + delta },
+      })),
+    }
+  }
+  return true
+}
+
+function reparseBlock(source: string, previous: EditorSnapshot, change: EditorChange,
+  parseDocument: (source: string) => AstJsonDocument, block: AstJsonBlock, index: number,
+  start: number, end: number): AstJsonDocument | undefined {
+  const fragment = previous.source.slice(start, change.from) + change.insert + previous.source.slice(change.to, end)
+  if (!fragment || fragment.includes('\n') || fragment.startsWith(' ') || fragment.endsWith(' ')) return undefined
+  const replacement = parseDocument(fragment)
+  if (replacement.children.length !== 1 || !reusableParagraphs(fragment, replacement)) return undefined
+  const delta = utf8Length(fragment) - (block.pos!.endOffset - block.pos!.startOffset)
+  const children = [...previous.ast.children]
+  const edited = replacement.children[0]!
+  shiftParagraph(edited, block.pos!.startOffset, block.pos!.startLine - 1)
+  children[index] = edited
+  if (!shiftFollowingParagraphs(children, index, delta)) return undefined
+  return { ...previous.ast, children, srcByteLength: utf8Length(source) }
+}
+
 function reparseParagraph(
   source: string, previous: EditorSnapshot, changes: readonly EditorChange[],
   parseDocument: (source: string) => AstJsonDocument,
@@ -343,30 +426,49 @@ function reparseParagraph(
       block.pos.endOffset === undefined) return undefined
     const start = offsets[block.pos.startOffset]!, end = offsets[block.pos.endOffset]!
     if (change.from < start || change.to > end) continue
-    const fragment = previous.source.slice(start, change.from) + change.insert + previous.source.slice(change.to, end)
-    if (!fragment || fragment.includes('\n') || fragment.startsWith(' ') || fragment.endsWith(' ')) return undefined
-    const replacement = parseDocument(fragment)
-    if (replacement.children.length !== 1 || !reusableParagraphs(fragment, replacement)) return undefined
-    const delta = utf8Length(fragment) - (block.pos.endOffset - block.pos.startOffset)
-    const children = [...previous.ast.children]
-    const edited = replacement.children[0]!
-    shiftParagraph(edited, block.pos.startOffset, block.pos.startLine - 1)
-    children[index] = edited
-    for (let following = index + 1; following < children.length; following++) {
-      const paragraph = children[following]!
-      if (paragraph.type !== 'paragraph') return undefined
-      children[following] = {
-        ...paragraph,
-        pos: { ...paragraph.pos!, startOffset: paragraph.pos!.startOffset + delta, endOffset: paragraph.pos!.endOffset + delta },
-        children: paragraph.children.map(inline => ({
-          ...inline,
-          pos: { ...inline.pos!, startOffset: inline.pos!.startOffset + delta, endOffset: inline.pos!.endOffset + delta },
-        })),
-      }
-    }
-    return { ...previous.ast, children, srcByteLength: utf8Length(source) }
+    return reparseBlock(source, previous, change, parseDocument, block, index, start, end)
   }
   return undefined
+}
+
+function matchingPreviousNode(old: EditorMappedNode, changes: readonly EditorChange[], deltas: readonly number[],
+  candidates: ReadonlyMap<string, EditorMappedNode[]>): EditorMappedNode | undefined {
+  let low = 0, high = changes.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    if (changes[mid]!.to <= old.start) low = mid + 1
+    else high = mid
+  }
+  if (low < changes.length && changes[low]!.from < old.end) return undefined
+  const delta = deltas[low]!
+  const start = old.start + delta, end = old.end + delta
+  const matches = candidates.get(`${old.type ?? ''}:${start}:${end}`) ?? []
+  return matches.length === 1 ? matches[0] : undefined
+}
+
+function previousNodeIds(previous: EditorSnapshot | undefined, nodes: readonly EditorMappedNode[],
+  changes: readonly EditorChange[]): Map<string, string> {
+  const ids = new Map<string, string>()
+  if (!previous) return ids
+  ids.set('', previous.identity.nodes.find((entry) => entry.path === '')!.id)
+  const oldIds = new Map(previous.identity.nodes.map((entry) => [entry.path, entry.id]))
+  const candidates = new Map<string, EditorMappedNode[]>()
+  for (const node of nodes) {
+    const key = `${node.type ?? ''}:${node.start}:${node.end}`
+    const bucket = candidates.get(key) ?? []
+    bucket.push(node)
+    candidates.set(key, bucket)
+  }
+  const deltas = [0]
+  for (const change of changes) deltas.push(deltas.at(-1)! + change.insert.length - (change.to - change.from))
+  for (const old of previous.nodes) {
+    if (old.path === '') continue
+    const match = matchingPreviousNode(old, changes, deltas, candidates)
+    if (match === undefined) continue
+    const id = oldIds.get(old.path)
+    if (id && !ids.has(match.path)) ids.set(match.path, id)
+  }
+  return ids
 }
 
 /**
@@ -394,36 +496,7 @@ export function createEditorSessionInternal(
     const reusedPreviousTree = incremental !== undefined && (changes.length === 0 || ast.children.length > 1)
     if (allowParagraphReuse) freezeAst(ast)
     const nodes = Object.freeze(mappedNodes(source, ast))
-    const ids = new Map<string, string>()
-    if (previous) {
-      ids.set('', previous.identity.nodes.find((entry) => entry.path === '')!.id)
-      const oldIds = new Map(previous.identity.nodes.map((entry) => [entry.path, entry.id]))
-      const candidates = new Map<string, EditorMappedNode[]>()
-      for (const node of nodes) {
-        const key = `${node.type ?? ''}:${node.start}:${node.end}`
-        const bucket = candidates.get(key) ?? []
-        bucket.push(node)
-        candidates.set(key, bucket)
-      }
-      const deltas = [0]
-      for (const change of changes) deltas.push(deltas.at(-1)! + change.insert.length - (change.to - change.from))
-      for (const old of previous.nodes) {
-        if (old.path === '') continue
-        let low = 0, high = changes.length
-        while (low < high) {
-          const mid = (low + high) >> 1
-          if (changes[mid]!.to <= old.start) low = mid + 1
-          else high = mid
-        }
-        if (low < changes.length && changes[low]!.from < old.end) continue
-        const delta = deltas[low]!
-        const start = old.start + delta, end = old.end + delta
-        const matches = candidates.get(`${old.type ?? ''}:${start}:${end}`) ?? []
-        if (matches.length !== 1) continue
-        const id = oldIds.get(old.path)
-        if (id && !ids.has(matches[0]!.path)) ids.set(matches[0]!.path, id)
-      }
-    }
+    const ids = previousNodeIds(previous, nodes, changes)
     const paths = astNodePaths(ast)
     pathsByAst.set(ast, paths)
     for (const path of paths) if (!ids.has(path)) ids.set(path, `n${nextId++}`)
