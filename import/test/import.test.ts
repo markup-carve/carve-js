@@ -265,6 +265,15 @@ describe('Carve 0.2 importers', () => {
     expect(result.stderr).not.toContain('    at ')
   })
 
+  it('keeps GFM construct assessments off the import CLI stderr (carve#7059)', () => {
+    const input = join(import.meta.dirname, 'fixtures/gfm-assessment-cli.gfm')
+    const result = spawnSync(process.execPath, ['import/src/cli.ts', '--from', 'gfm', input],
+      { cwd: join(import.meta.dirname, '../..'), encoding: 'utf8' })
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('[https://e.com/a\\b](https://e.com/a%5Cb)')
+    expect(result.stderr).toBe('')
+  })
+
   it.each([
     ['markdown', '## Heading\n', '== Heading\n'],
     ['gfm', '- [x] done\n', '- [x] done\n'],

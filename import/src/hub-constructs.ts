@@ -1,7 +1,8 @@
 // The preserved-construct record of a hub import: what the library read in the caller's input, and whether the
 // imported tree holds it. Ranges are UTF-8 bytes of the input, as the importer's own findings count them (C2-M-081).
-import type { Event } from 'micromark-util-types'
+import type { Event, Token } from 'micromark-util-types'
 import type { DocumentNode } from '../../src/index.ts'
+import { forEachSlot, type Node } from '../../src/ast.ts'
 import { ADMONITION_KINDS } from './html.ts'
 import { byteOffsetTable, type ImportDiagnostic } from './kit.ts'
 
@@ -26,6 +27,199 @@ const MARKDOWN_NODES: Readonly<Record<string, string>> = {
   strong: 'strong', emphasis: 'emphasis', strikethrough: 'delete', codeText: 'code', link: 'link', image: 'image',
   autolink: 'link', literalAutolink: 'link', hardBreakEscape: 'hard_break', hardBreakTrailing: 'hard_break',
   htmlText: 'raw_inline', mathText: 'math', gfmFootnoteCall: 'footnote_ref',
+}
+
+const NORMALIZED_GFM = new Set(['autolink', 'literalAutolink'])
+
+const MARKDOWN_CODES = Object.fromEntries(Object.keys(MARKDOWN_NODES)
+  .map(type => [type, `markdown-${type.replace(/[A-Z]/gu, letter => `-${letter.toLowerCase()}`)}`])) as Record<string, string>
+
+/** One source-line assessment, built while the hub is already walking micromark's events. */
+export function gfmAssessment(token: Token, sourceLine: number): ImportDiagnostic | undefined {
+  if (token.type === 'paragraph') return { code: 'markdown-paragraph', channel: 'import-assessment',
+    severity: 'info', message: 'paragraph assessed during GFM import', foreignType: 'paragraph',
+    sourceLine, fidelity: 'preserved', confidence: 'exact' }
+  if (token.type === 'definition') return { code: 'markdown-definition', channel: 'import-assessment',
+    severity: 'info', message: 'definition assessed during GFM import', foreignType: 'definition',
+    sourceLine, fidelity: 'normalized', confidence: 'exact' }
+  const node = MARKDOWN_NODES[token.type]
+  if (node === undefined) return undefined
+  const normalized = NORMALIZED_GFM.has(token.type)
+  return { code: MARKDOWN_CODES[token.type] ?? `markdown-${token.type}`, channel: 'import-assessment',
+    severity: 'info', message: `${token.type} assessed during GFM import`, foreignType: token.type,
+    sourceLine, fidelity: normalized ? 'normalized' : 'preserved', confidence: 'exact' }
+}
+
+/** A loss can lower the confidence of the construct it came from. */
+const WRITER_LOSSES = new Set(['writer-refused', 'structure-unspellable', 'field-unspellable'])
+
+function nodeTypeAtPath(document: DocumentNode, path: string): string | undefined {
+  let value: unknown = document
+  let type: string | undefined
+  for (const segment of path.split('/').slice(1)) {
+    if (value === null || typeof value !== 'object') break
+    const kind: unknown = Reflect.get(value, 'type')
+    if (typeof kind === 'string') type = kind
+    value = Reflect.get(value, segment.replaceAll('~1', '/').replaceAll('~0', '~'))
+  }
+  if (value !== null && typeof value === 'object') {
+    const kind: unknown = Reflect.get(value, 'type')
+    if (typeof kind === 'string') type = kind
+  }
+  return type === 'document' ? undefined : type
+}
+
+function writerLossNodes(document: DocumentNode, diagnostics: readonly ImportDiagnostic[]):
+  { nodes: Set<string>, unknown: boolean } {
+  const nodes = new Set<string>()
+  let unknown = false
+  for (const entry of diagnostics) {
+    if (!WRITER_LOSSES.has(entry.code)) continue
+    const node = entry.path === undefined ? undefined : nodeTypeAtPath(document, entry.path)
+    if (node === undefined) unknown = true
+    else nodes.add(node)
+  }
+  return { nodes, unknown }
+}
+
+function assessmentNode(entry: ImportDiagnostic): string | undefined {
+  return entry.foreignType === 'paragraph' ? 'paragraph' : MARKDOWN_NODES[entry.foreignType ?? '']
+}
+
+function assessmentGroup(node: string): string {
+  return node === 'block_quote' || node === 'div' ? 'admonition-host' : node
+}
+
+// These inline constructs keep their tree node unless an HTML or writer loss names it. Other constructs can flatten
+// children without a loss (notably image alt text), so their imports need a node-count check.
+const DIRECT_ASSESSMENTS = new Set(['paragraph', 'strong', 'emphasis', 'strikethrough', 'codeText', 'link',
+  'autolink', 'literalAutolink', 'hardBreakEscape', 'hardBreakTrailing', 'definition'])
+
+function unverifiedAssessmentNodes(assessments: readonly ImportDiagnostic[], document: DocumentNode,
+  records?: readonly ImportConstruct[]): Set<string> {
+  if (records !== undefined) return new Set()
+  if (assessments.every(entry => DIRECT_ASSESSMENTS.has(entry.foreignType ?? ''))) return new Set()
+  const expected = new Map<string, number>()
+  for (const entry of assessments) {
+    const node = assessmentNode(entry)
+    if (node !== undefined && node !== 'paragraph') {
+      const group = assessmentGroup(node)
+      expected.set(group, (expected.get(group) ?? 0) + 1)
+    }
+  }
+  const counts = countNodes(document)
+  const failures = new Set([...expected].filter(([group, count]) =>
+    (group === 'admonition-host'
+      ? (counts.get('block_quote') ?? 0) + (counts.get('div') ?? 0) + (counts.get('admonition') ?? 0)
+      : counts.get(group)) !== count).map(([group]) => group))
+  return new Set([...assessments].map(assessmentNode).filter((node): node is string =>
+    node !== undefined && failures.has(assessmentGroup(node))))
+}
+
+function degradeParagraph(parent: ImportDiagnostic): void {
+  parent.fidelity = 'degraded'
+  parent.severity = 'warning'
+  parent.confidence = 'inferred'
+  parent.message = 'paragraph contains a construct that could not be verified during GFM import'
+}
+
+function nodeVerified(node: string | undefined, record: ImportConstruct | undefined,
+  unverified: ReadonlySet<string>, directVerified: boolean): boolean {
+  return directVerified || (record?.status !== 'unverified' && !unverified.has(node ?? ''))
+}
+
+function assessOne(entry: ImportDiagnostic, flagged: ReadonlySet<string>, writer: { nodes: ReadonlySet<string>, unknown: boolean },
+  unverified: ReadonlySet<string>, record: ImportConstruct | undefined, directVerified: boolean,
+  directDenied: boolean): void {
+  const node = record?.node ?? assessmentNode(entry)
+  const elementFlagged = !directVerified && (NODE_ELEMENTS[node ?? ''] ?? []).some(element => flagged.has(element))
+  const verified = nodeVerified(node, record, unverified, directVerified)
+  const writerClean = !writer.unknown && !writer.nodes.has(node ?? '')
+  if (!directDenied && verified && writerClean && !elementFlagged) return
+  entry.severity = 'warning'
+  entry.fidelity = 'degraded'
+  entry.confidence = 'inferred'
+  entry.message = `${entry.foreignType} could not be verified during GFM import`
+}
+
+function destinationKey(node: string, url: string): string { return `${node}\0${url}` }
+
+function directDestinationCounts(document: DocumentNode): Map<string, number> {
+  const counts = new Map<string, number>()
+  const pending: Node[] = [document]
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    const url = node.type === 'link' ? node.href : node.type === 'image' ? node.src
+      : node.type === 'footnote_ref' ? node.key : undefined
+    if (url !== undefined) {
+      const key = destinationKey(node.type, url)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    forEachSlot(node, children => { for (const child of children) pending.push(child) })
+  }
+  return counts
+}
+
+function verifiedDestinations(document: DocumentNode, urls: ReadonlyMap<ImportDiagnostic, string | null>): Set<ImportDiagnostic> {
+  const expected = new Map<string, number>()
+  for (const [entry, url] of urls) {
+    const node = assessmentNode(entry)
+    if (url === null || node === undefined) continue
+    const key = destinationKey(node, url)
+    expected.set(key, (expected.get(key) ?? 0) + 1)
+  }
+  const actual = directDestinationCounts(document)
+  return new Set([...urls].filter(([entry, url]) => {
+    const node = assessmentNode(entry)
+    return url !== null && node !== undefined && (actual.get(destinationKey(node, url)) ?? 0) >=
+      (expected.get(destinationKey(node, url)) ?? 0)
+  }).map(([entry]) => entry))
+}
+
+interface GfmFinishContext {
+  flagged: ReadonlySet<string>
+  writer: { nodes: ReadonlySet<string>, unknown: boolean }
+  unverified: ReadonlySet<string>
+  verified: ReadonlySet<ImportDiagnostic>
+  otherFindings: ReadonlySet<string>
+  paragraphParents: ReadonlyMap<ImportDiagnostic, ImportDiagnostic> | undefined
+  destinationUrls: ReadonlyMap<ImportDiagnostic, string | null>
+}
+
+function finishGfmEntry(entry: ImportDiagnostic, record: ImportConstruct | undefined, context: GfmFinishContext): void {
+  const node = assessmentNode(entry)
+  const element = node === 'link' || node === 'footnote_ref' ? 'a' : node === 'image' ? 'img' : undefined
+  const directVerified = context.verified.has(entry) && element !== undefined && !context.otherFindings.has(element)
+  if (directVerified && record !== undefined) record.status = 'preserved'
+  assessOne(entry, context.flagged, context.writer, context.unverified, record, directVerified,
+    context.destinationUrls.get(entry) === null)
+  if (record?.range !== undefined) entry.range = record.range
+  const parent = context.paragraphParents?.get(entry)
+  if (parent !== undefined && (entry.fidelity === 'degraded' || entry.fidelity === 'dropped')) degradeParagraph(parent)
+}
+
+export function finishGfmAssessments(assessments: ImportDiagnostic[], diagnostics: readonly ImportDiagnostic[],
+  document: DocumentNode, records?: readonly ImportConstruct[],
+  paragraphParents?: ReadonlyMap<ImportDiagnostic, ImportDiagnostic>,
+  destinationUrls: ReadonlyMap<ImportDiagnostic, string | null> = new Map()): ImportDiagnostic[] {
+  if (assessments.length === 0) return assessments
+  const context: GfmFinishContext = {
+    flagged: new Set(diagnostics.flatMap(entry => entry.foreignType === undefined ? [] : [entry.foreignType])),
+    writer: writerLossNodes(document, diagnostics),
+    unverified: unverifiedAssessmentNodes(assessments, document, records),
+    verified: destinationUrls.size === 0 ? new Set() : verifiedDestinations(document, destinationUrls),
+    paragraphParents,
+    destinationUrls,
+    otherFindings: new Set(diagnostics.filter(entry => entry.code !== 'import-destination-denied')
+    .flatMap(entry => entry.foreignType === undefined ? [] : [entry.foreignType]))
+  }
+  let recordIndex = 0
+  for (const entry of assessments) {
+    if (entry.foreignType === 'definition') continue
+    const record = entry.foreignType === 'paragraph' ? undefined : records?.[recordIndex++]
+    finishGfmEntry(entry, record, context)
+  }
+  return assessments
 }
 
 /** djot.js node tags and the node each one imports as. */
@@ -56,7 +250,7 @@ function nameDirective(directive: Found | undefined, name: string): undefined {
 }
 
 /** The constructs micromark entered, from the events the hub compiles anyway. */
-export function markdownConstructs(events: readonly Event[], input: string): Found[] {
+export function markdownConstructs(events: readonly Event[], input: string, originalOffset: (at: number) => number = at => at): Found[] {
   const found: Found[] = []
   let directive: Found | undefined
   for (const [kind, token] of events) {
@@ -66,7 +260,8 @@ export function markdownConstructs(events: readonly Event[], input: string): Fou
     if (type === 'directiveContainerName') directive = nameDirective(directive, text())
     const mapped = MARKDOWN_NODES[type]
     if (mapped === undefined) continue
-    found.push({ construct: type, node: mapped, start: token.start.offset, end: token.end.offset })
+    found.push({ construct: type, node: mapped, start: originalOffset(token.start.offset),
+      end: originalOffset(token.end.offset) })
     if (type === 'directiveContainer') directive = found.at(-1)
   }
   return found
@@ -108,14 +303,11 @@ export function djotConstructs(root: object, inputLength: number): Found[] {
 
 function countNodes(document: DocumentNode): Map<string, number> {
   const counts = new Map<string, number>()
-  const pending: unknown[] = [document]
+  const pending: Node[] = [document]
   while (pending.length > 0) {
-    const value = pending.pop()
-    if (value === null || typeof value !== 'object') continue
-    if (Array.isArray(value)) { pending.push(...(value as unknown[])); continue }
-    const type: unknown = Reflect.get(value, 'type')
-    if (typeof type === 'string') counts.set(type, (counts.get(type) ?? 0) + 1)
-    for (const [key, child] of Object.entries(value)) if (key !== 'data' && key !== 'attrs') pending.push(child)
+    const node = pending.pop()!
+    counts.set(node.type, (counts.get(node.type) ?? 0) + 1)
+    forEachSlot(node, children => { for (const child of children) pending.push(child) })
   }
   return counts
 }

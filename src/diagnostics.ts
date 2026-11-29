@@ -5,8 +5,8 @@ import { type DocumentNode, type ExtensionDeclaration, forEachSlot, type Node, S
 /** C2-A-173: one entry of the diagnostics record. */
 export interface Diagnostic {
   code: string
-  severity: 'error' | 'warning' | 'hint'
-  channel: 'parse' | 'render-loss' | 'lint'
+  severity: 'error' | 'warning' | 'hint' | 'info'
+  channel: 'parse' | 'render-loss' | 'lint' | 'import-assessment'
   message: string
   /** The node the entry is about, as an RFC 6901 pointer into the tree. The empty pointer is the document. */
   path?: string

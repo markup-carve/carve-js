@@ -151,7 +151,8 @@ describe('a denied block image', () => {
       expect(source('p\n\n1. ![](data:x)\n', from)).toBe('p\n\n. %%\n')
       const result = importDocument('- a\n- ![](data:x)\n', { from })
       expect(result.source).toBe('- a\n- %%\n')
-      expect(result.diagnostics.map(entry => entry.code)).toEqual(['import-destination-denied'])
+      expect(result.diagnostics.filter(entry => entry.channel !== 'import-assessment').map(entry => entry.code))
+        .toEqual(['import-destination-denied'])
     }
     expect(source(': t\n\n  ![](data:x)\n', 'djot')).toBe(':: t\n: %%\n')
     expect(source('-\n', 'gfm')).toBe('- %%\n')

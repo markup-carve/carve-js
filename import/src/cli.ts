@@ -31,7 +31,8 @@ if (!isFormat(from) || file === undefined || parsed.positionals.length !== 1) {
       const result = importDocument(input, { from, rawHtml: parsed.values['raw-html'] === true,
         ...(parsed.values.math === true ? { math: true } : {}) })
       process.stdout.write(result.source)
-      if (result.diagnostics.length) process.stderr.write(`${JSON.stringify(result.diagnostics, null, 2)}\n`)
+      const losses = result.diagnostics.filter(entry => entry.channel !== 'import-assessment')
+      if (losses.length) process.stderr.write(`${JSON.stringify(losses, null, 2)}\n`)
     } catch (error) {
       if (!(error instanceof ImportInputError) && !(error instanceof CarveOptionError)) throw error
       const category = error instanceof CarveOptionError ? 'usage' : 'import-input-invalid'

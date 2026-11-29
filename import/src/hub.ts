@@ -9,6 +9,7 @@ import { gfmFootnoteHtml } from 'micromark-extension-gfm-footnote'
 import { gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough'
 import { gfmTableHtml } from 'micromark-extension-gfm-table'
 import { gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item'
+import { decodeString } from 'micromark-util-decode-string'
 import { frontmatter } from 'micromark-extension-frontmatter'
 import { math } from 'micromark-extension-math'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
@@ -19,12 +20,14 @@ import { childNodes, isInlineParent, type Node } from '../../src/ast.ts'
 import { applyAbbreviations } from '../../src/ast-abbreviations.ts'
 import type { TreeContext } from '../../src/ast-inline.ts'
 import { derivedTextBudget } from '../../src/derived-text.ts'
+import { isUrlAllowed } from '../../src/html-attributes.ts'
 import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, type ImportDiagnostic, type ImportResult,
   withoutHtmlRanges } from './kit.ts'
 import { defaultTreeAdapter, parseFragment as parseHtmlFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { ADMONITION_KINDS, importHtml } from './html.ts'
-import { constructRecords, djotConstructs, markdownConstructs } from './hub-constructs.ts'
+import { constructRecords, djotConstructs, finishGfmAssessments, gfmAssessment, markdownConstructs } from './hub-constructs.ts'
 import { keepParsedAngles, recoverMultilineAngles } from './gfm-angle-destinations.ts'
+import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
 import { gfmTableLabels } from './gfm-table-labels.ts'
@@ -96,6 +99,10 @@ interface Sink {
   alertQuotes?: { topLevel: boolean, eligible: boolean }[]
   tableFootnotes?: Map<string, string>
   abbreviationParagraphs?: AbbreviationParagraph[]
+  assessments?: ImportResult['diagnostics']
+  paragraphParents?: Map<ImportResult['diagnostics'][number], ImportResult['diagnostics'][number]>
+  gfmEvents?: readonly Event[]
+  gfmSource?: string
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -915,9 +922,69 @@ function closedFrontmatter(input: string): boolean {
   return false
 }
 
-/** Parse Markdown events for compilation and source evidence. */
+function markDeniedDefinition(definition: ImportResult['diagnostics'][number] | undefined, token: Token, source: string): void {
+  if (definition === undefined || token.type !== 'definitionDestinationString' ||
+    isUrlAllowed(decodeString(source.slice(token.start.offset, token.end.offset)))) return
+  definition.severity = 'warning'
+  definition.fidelity = 'dropped'
+  definition.message = 'Denied URL scheme in reference definition'
+}
+
+interface GfmAssessmentState {
+  definition: ImportResult['diagnostics'][number] | undefined
+  paragraph: ImportResult['diagnostics'][number] | undefined
+  hasQuote: boolean
+}
+
+function addGfmAssessment(token: Token, sink: Sink, source: string, state: GfmAssessmentState,
+  sourceLine?: (token: Token) => number): void {
+  if (token.type === 'blockQuote') state.hasQuote = true
+  const assessment = gfmAssessment(token, token.start.line)
+  if (assessment !== undefined) {
+    if (sourceLine !== undefined) assessment.sourceLine = sourceLine(token)
+    sink.assessments?.push(assessment)
+    if (token.type === 'paragraph') state.paragraph = assessment
+    else if (state.paragraph !== undefined) sink.paragraphParents?.set(assessment, state.paragraph)
+  }
+  if (token.type === 'definition') state.definition = assessment
+  markDeniedDefinition(state.definition, token, source)
+}
+
+function collectGfmAssessments(events: readonly Event[], format: 'markdown' | 'gfm', sink: Sink,
+  source: string, sourceLine?: (token: Token) => number): boolean {
+  if (format !== 'gfm') return false
+  const state: GfmAssessmentState = { definition: undefined, paragraph: undefined, hasQuote: false }
+  for (const [kind, token] of events) {
+    if (kind === 'exit') {
+      if (token.type === 'definition') state.definition = undefined
+      if (token.type === 'paragraph') state.paragraph = undefined
+      continue
+    }
+    addGfmAssessment(token, sink, source, state, sourceLine)
+  }
+  return state.hasQuote
+}
+
 function parsedEvents(input: string, options: Options): Event[] {
   return postprocess(parseMarkdown(options).document().write(preprocess()(input, undefined, true)))
+}
+
+function lineAtSourceOffset(input: string): (offset: number) => number {
+  const starts = [0]
+  for (let at = 0; at < input.length; at++) {
+    if (input[at] === '\r') { if (input[at + 1] === '\n') at++; starts.push(at + 1) }
+    else if (input[at] === '\n') starts.push(at + 1)
+  }
+  return offset => {
+    let low = 0
+    let high = starts.length
+    while (low + 1 < high) {
+      const middle = (low + high) >>> 1
+      if (starts[middle]! <= offset) low = middle
+      else high = middle
+    }
+    return low + 1
+  }
 }
 
 function markdownRecovery(input: string, format: 'markdown' | 'gfm', options: Options):
@@ -934,6 +1001,39 @@ function markdownRecovery(input: string, format: 'markdown' | 'gfm', options: Op
   const events = native === undefined ? firstEvents : parsedEvents(source, options)
   return { source, events, originalOffset: at => angle?.originalOffset(native?.originalOffset(at) ?? at) ??
     native?.originalOffset(at) ?? at, transformed: angle !== undefined }
+}
+
+interface MarkdownEvents {
+  source: string
+  events: Event[]
+  evidence: Event[]
+  changedLabels: boolean
+  originalOffset: (at: number) => number
+  transformed: boolean
+}
+
+function prepareMarkdownEvents(input: string, format: 'markdown' | 'gfm', options: Options, sink: Sink): MarkdownEvents {
+  const labels = format === 'gfm' && input.includes('\\|') ? gfmTableLabels(input) : undefined
+  const prepared = labels?.input ?? input
+  const changedLabels = prepared !== input
+  const recovered = markdownRecovery(prepared, format, options)
+  const { source, events, transformed } = recovered
+  const originalOffset = (at: number): number => labels?.originalOffset(recovered.originalOffset(at)) ??
+    recovered.originalOffset(at)
+  if (format === 'gfm') { sink.gfmEvents = events; sink.gfmSource = source }
+  const evidence = source !== input && (sink.constructs !== undefined || input.includes('>') || input.includes('*['))
+    ? parsedEvents(input, options) : events
+  if (labels !== undefined) sink.tableFootnotes = labels.footnotes
+  return { source, events, evidence, changedLabels, originalOffset, transformed }
+}
+
+function recordPreparedMarkdownEvidence(input: string, format: 'markdown' | 'gfm', sink: Sink, prepared: MarkdownEvents): void {
+  const { source, events, evidence, originalOffset, transformed } = prepared
+  recordMarkdownEvidence(sink, format, evidence, input)
+  const lineAt = transformed ? lineAtSourceOffset(input) : undefined
+  const sourceLine = lineAt === undefined ? undefined : (token: Token): number => lineAt(originalOffset(token.start.offset))
+  collectGfmAssessments(events, format, sink, source, sourceLine)
+  if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, source, originalOffset)
 }
 
 /** Install only the dialect extensions the caller selected. */
@@ -953,18 +1053,9 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
 /** Markdown (CommonMark) or GFM to HTML with micromark. */
 export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean): string {
   const options = markdownOptions(input, format, sink, enableMath)
-  // micromark's own pipeline, run here so the constructs come from the events it compiles.
-  const labels = format === 'gfm' && input.includes('\\|') ? gfmTableLabels(input) : undefined
-  const prepared = labels?.input ?? input
-  const recovered = markdownRecovery(prepared, format, options)
-  const { source, events } = recovered
-  const originalOffset = (at: number): number => labels?.originalOffset(recovered.originalOffset(at)) ??
-    recovered.originalOffset(at)
-  const evidence = source !== input && (sink.constructs !== undefined || input.includes('>') || input.includes('*['))
-    ? parsedEvents(input, options) : events
-  recordMarkdownEvidence(sink, format, evidence, input)
-  if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, source, originalOffset)
-  if (labels !== undefined) sink.tableFootnotes = labels.footnotes
+  const prepared = prepareMarkdownEvents(input, format, options, sink)
+  recordPreparedMarkdownEvidence(input, format, sink, prepared)
+  const { events } = prepared
   const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(events),
     ...(format === 'gfm' && input.includes('\t  ') ? [tabbedTrailingBreaks(events)] : [])]
   return compile({ ...options, htmlExtensions })(events)
@@ -1222,7 +1313,8 @@ function resolveImportedAbbreviations(result: ImportResult, sink: Sink): ImportR
 /** Imports through the hub: library HTML, then the 0.2 HTML importer with raw HTML kept, then the frontmatter. */
 export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
   fragmentCase = true): ImportResult {
-  const sink: Sink = { raw: [], ...(constructs ? { constructs: [] } : {}) }
+  const sink: Sink = { raw: [], ...(constructs ? { constructs: [] } : {}),
+    ...(format === 'gfm' ? { assessments: [], paragraphParents: new Map() } : {}) }
   let html: string
   try {
     html = format === 'djot' ? djotHtml(input, sink) : markdownHtml(input, format, sink, enableMath)
@@ -1239,8 +1331,18 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
   // The libraries' own line breaks around tags are no whitespace of the input.
   const diagnostics = [...withoutHtmlRanges(result.diagnostics), ...fixups]
-  if (sink.constructs === undefined) return { ...result, diagnostics }
-  return { ...result, diagnostics, constructs: constructRecords(input, sink.constructs, result.document, diagnostics) }
+  const records = sink.constructs === undefined ? undefined : constructRecords(input, sink.constructs, result.document, diagnostics)
+  const urls = deniedDestinationUrls(sink, diagnostics, input)
+  const assessments = sink.assessments === undefined ? [] : finishGfmAssessments(sink.assessments, diagnostics,
+    result.document, records, sink.paragraphParents, urls)
+  return { ...result, diagnostics: [...assessments, ...diagnostics], ...(records ? { constructs: records } : {}) }
+}
+
+function deniedDestinationUrls(sink: Sink, diagnostics: readonly ImportResult['diagnostics'][number][], input: string):
+  Map<ImportResult['diagnostics'][number], string | null> | undefined {
+  if (!diagnostics.some(entry => entry.code === 'import-destination-denied')) return undefined
+  if (sink.gfmEvents === undefined || sink.assessments === undefined) return undefined
+  return gfmDestinationUrls(sink.gfmEvents, sink.assessments, sink.gfmSource ?? input, sink.tableFootnotes)
 }
 
 function restoreTableFootnotes(result: ImportResult, keys: Map<string, string>): void {

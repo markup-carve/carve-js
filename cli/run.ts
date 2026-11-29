@@ -603,7 +603,7 @@ function importFile(display: string, bytes: Uint8Array, args: ParsedArgs): FileR
   const { losses, retained, suppressed } = lossesOf(args, result.diagnostics)
   const totalSuppressed = suppressed + (result.suppressedDiagnostics ?? 0)
   const file: FileResult = { status: 0, losses: { file: display, diagnostics: located(html, retained), suppressed: totalSuppressed } }
-  const others = result.diagnostics.filter((entry) => entry.channel !== 'render-loss')
+  const others = result.diagnostics.filter((entry) => entry.channel !== 'render-loss' && entry.channel !== 'import-assessment')
   // An allowed code is no loss (C2-T-025), so only the writer entries left after --allow-loss refuse the file.
   const failure = strict && losses.length + totalSuppressed > 0 ? 'render-loss' : hasUnallowedWriterLoss(result) ? 'writer-refused' : null
   if (failure !== null) process.stderr.write(`carve[${failure}]: ${display}: the import lost content\n`)

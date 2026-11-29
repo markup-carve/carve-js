@@ -8,7 +8,8 @@ import { importMarkdownDirectory as migrateMarkdownDirectory, placeOutput, readC
 interface Report {
   schemaVersion: number
   sourceFormat: string
-  files: { source: string, output: string, diagnostics: { code: string }[], links: { target: string, status: string, reason?: string }[] }[]
+  files: { source: string, output: string, diagnostics: { code: string, channel?: string }[],
+    links: { target: string, status: string, reason?: string }[] }[]
   assets: string[]
   skipped: string[]
   review: string[]
@@ -329,7 +330,11 @@ it('imports a directory on the command line, with the link of carve#6315 rewritt
   expect(readFileSync(join(root, 'DST', 'a.crv'), 'utf8')).toBe('Hello\n\n[Next](b.crv)\n')
   expect(readFileSync(join(root, 'DST', 'b.crv'), 'utf8')).toBe(cli(['import', '--from', 'gfm', join(root, 'SRC', 'b.md')]).stdout)
   const report = reportOf(join(root, 'DST', 'migration-report.json'))
-  expect(report).toEqual({ schemaVersion: 1, sourceFormat: 'gfm', assets: [], skipped: [], review: [], files: [
+  // carve#7059 restores construct assessments; this assertion still checks that no content was lost.
+  expect(report.files.every(file => file.diagnostics.some(entry => entry.channel === 'import-assessment'))).toBe(true)
+  const lossesOnly = { ...report, files: report.files.map(file => ({ ...file,
+    diagnostics: file.diagnostics.filter(entry => entry.channel !== 'import-assessment') })) }
+  expect(lossesOnly).toEqual({ schemaVersion: 1, sourceFormat: 'gfm', assets: [], skipped: [], review: [], files: [
     { source: 'a.md', output: 'a.crv', diagnostics: [], links: [{ target: 'b.md', status: 'rewritten' }] },
     { source: 'b.md', output: 'b.crv', diagnostics: [], links: [] },
   ] })

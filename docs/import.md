@@ -42,7 +42,7 @@ carve import --from html --list-table page.html > page.crv
 
 ## Construct records
 
-The diagnostics name what an import lost. With `constructs: true`, a Markdown, GFM or Djot import also lists what
+GFM diagnostics also assess each construct with a source line, fidelity, severity and confidence. Loss diagnostics remain in the same array. With `constructs: true`, a Markdown, GFM or Djot import also lists what
 it read, so a host can show a receipt for each construct:
 
 ```js

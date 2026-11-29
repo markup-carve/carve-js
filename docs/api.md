@@ -190,7 +190,8 @@ try {
 | `CarveLayoutError` | a sidecar is not valid | `ast-json-invalid` |
 | `ImportInputError` | the importer cannot read the HTML | `import-input-invalid` |
 
-A diagnostic is plain data: `code`, `severity`, `channel` (`parse`, `render-loss` or `lint`), `message`, and where
+A diagnostic is plain data: `code`, `severity` (`error`, `warning`, `hint` or `info`), `channel` (`parse`,
+`render-loss`, `lint` or `import-assessment`), `message`, and where
 known `path` (an RFC 6901 pointer into the tree), `range` (UTF-8 byte offsets) and `file` (the included file).
 
 ## Includes
