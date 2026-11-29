@@ -16,12 +16,14 @@ import { parse as parseDjot, parseEvents as parseDjotEvents, renderHTML as rende
 import type { Definition, HTMLRenderer, Pos } from '@djot/djot'
 import type { DocumentNode } from '../../src/index.ts'
 import { childNodes, type Node } from '../../src/ast.ts'
-import { commentEmptyItems, ensureForeignDepth, ImportInputError, type ImportResult, withoutHtmlRanges } from './kit.ts'
+import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, type ImportDiagnostic, type ImportResult,
+  withoutHtmlRanges } from './kit.ts'
 import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { ADMONITION_KINDS, importHtml } from './html.ts'
 import { constructRecords, djotConstructs, markdownConstructs } from './hub-constructs.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
 import { gfmTableLabels } from './gfm-table-labels.ts'
+import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
 
 export type HubFormat = 'markdown' | 'gfm' | 'djot'
 
@@ -640,7 +642,8 @@ export function djotHtml(input: string, sink: Sink): string {
 }
 
 /** Imports through the hub: library HTML, then the 0.2 HTML importer with raw HTML kept, then the frontmatter. */
-export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false): ImportResult {
+export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
+  fragmentCase = true): ImportResult {
   const sink: Sink = { raw: [], ...(constructs ? { constructs: [] } : {}) }
   let html: string
   try {
@@ -651,6 +654,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   }
   const lead: DocumentNode['children'] = sink.format === undefined ? []
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
+  const fixups: ImportDiagnostic[] = []
   const result = importHtml(html, true, { prepare: nodes => {
     if (format === 'gfm') liftLooseTaskBoxes(nodes)
     markTightLists(nodes)
@@ -667,11 +671,15 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   },
     finish: children => {
       commentEmptyItems(children)
-      return [...lead, ...(sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children)]
+      const all = [...lead, ...(sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children)]
+      if (format === 'gfm' && fragmentCase) {
+        fixups.push(...rewriteHeadingFragmentCase(documentOf({ format: 'html', input, diagnostics: [] }, all)))
+      }
+      return all
     } })
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
   // The libraries' own line breaks around tags are no whitespace of the input.
-  const diagnostics = withoutHtmlRanges(result.diagnostics)
+  const diagnostics = [...withoutHtmlRanges(result.diagnostics), ...fixups]
   if (sink.constructs === undefined) return { ...result, diagnostics }
   return { ...result, diagnostics, constructs: constructRecords(input, sink.constructs, result.document, diagnostics) }
 }

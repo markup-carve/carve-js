@@ -409,7 +409,8 @@ function importTree(entries: readonly Entry[], sourceRoot: string, temporary: st
       continue
     }
     // Decoded as a single-file import is: ill-formed bytes become U+FFFD.
-    const result = importDocument(new TextDecoder('utf-8', { ignoreBOM: true }).decode(read.bytes), { from })
+    const result = importDocument(new TextDecoder('utf-8', { ignoreBOM: true }).decode(read.bytes),
+      { from, deferFragmentCase: true })
     const file: ConvertedFile = { source: entry.path, output: destination, diagnostics: [...result.diagnostics] }
     tree.imported.push({ file, document: result.document, source: result.source })
   }
