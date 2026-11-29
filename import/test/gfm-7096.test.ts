@@ -13,6 +13,11 @@ describe('carve#7096: GFM HTML comments', () => {
     expect(format(source)).toBe(source)
   })
 
+  it('retains a compound HTML block on the raw route', () => {
+    expect(fromGfm('<!-- a -->x<!-- b -->\n'))
+      .toBe('```=html\n<!-- a -->x<!-- b -->\n```\n')
+  })
+
   it('checks 1,000 block comments and tight-list raw comments against the 0.1 reading', () => {
     for (let index = 0; index < 1000; index++) {
       const nested = index % 2 === 1

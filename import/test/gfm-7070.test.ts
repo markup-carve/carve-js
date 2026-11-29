@@ -87,6 +87,11 @@ describe('carve#7070: authored GFM references', () => {
     expect(source).toContain('[i399]: /img399')
   }, 10_000)
 
+  it('keeps references outside an escaped-pipe table on the 0.1 route', () => {
+    const input = '| [t][a\\|b] |\n|---|\n\noutside[a][a|b]\n\n[a|b]: /u\n'
+    expect(fromGfm(input)).toBe('|= [t](/u) |\n\noutside[a][a|b]\n\n[a|b]: /u\n')
+  })
+
   it('preserves 500 formatted and nested-image reference variants', () => {
     for (let index = 0; index < 500; index++) {
       const key = `r${index}`
