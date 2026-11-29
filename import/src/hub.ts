@@ -331,16 +331,57 @@ function abbreviationStrikeHtml(html: string, marker: string): string {
 }
 
 /** An authored HTML break remains raw inline syntax inside a one-line definition. */
+function abbreviationBreakTags(html: string): string[] {
+  const tags: string[] = []
+  let codeDepth = 0
+  for (const match of html.matchAll(/<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)) {
+    const name = match[1]?.toLowerCase()
+    if (name === 'code' || name === 'pre' || name === 'script' || name === 'style' || name === 'textarea') {
+      if (match[0].startsWith('</')) codeDepth = Math.max(0, codeDepth - 1)
+      else if (!match[0].endsWith('/>')) codeDepth++
+    } else if (name === 'br' && codeDepth === 0 && !match[0].startsWith('</')) tags.push(match[0])
+  }
+  return tags
+}
+
 function abbreviationInlineBreaks(source: string, html: string): string | undefined {
-  const tags = [...html.matchAll(/<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)]
-    .filter(match => match[1]?.toLowerCase() === 'br' && !match[0].startsWith('</')).map(match => match[0])
+  const tags = abbreviationBreakTags(html)
   const breaks = source.match(/\\\n/gu)?.length ?? 0
   if (tags.length !== breaks) return source.includes('\n') ? undefined : source
   for (const tag of tags) {
-    const fence = '`'.repeat(1 + (tag.match(/`+/gu) ?? []).reduce((length, run) => Math.max(length, run.length), 0))
-    source = source.replace('\\\n', `${fence}${tag}${fence}{=html}`)
+    source = source.replace('\\\n', abbreviationRawTag(tag))
   }
   return source
+}
+
+function abbreviationRawTag(tag: string): string {
+  const fence = '`'.repeat(1 + (tag.match(/`+/gu) ?? []).reduce((length, run) => Math.max(length, run.length), 0))
+  return `${fence}${tag}${fence}{=html}`
+}
+
+function abbreviationRawCodeTags(html: string, expansion: string): { html: string, markers: [string, string][] } {
+  if (!/<(?:code|pre|script|style|textarea)\b/iu.test(expansion)) return { html, markers: [] }
+  let base = '\uE100'
+  while (html.includes(base)) base += '\uE101'
+  const markers: [string, string][] = []
+  let output = ''
+  let at = 0
+  let depth = 0
+  for (const match of html.matchAll(/<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)) {
+    const name = match[1]?.toLowerCase()
+    const outer = name === 'code' || name === 'pre' || name === 'script' || name === 'style' || name === 'textarea'
+    if (outer || depth > 0) {
+      const token = `${base}${markers.length}${base}`
+      output += html.slice(at, match.index) + token
+      markers.push([token, abbreviationRawTag(match[0])])
+      at = match.index + match[0].length
+    }
+    if (outer) {
+      if (match[0].startsWith('</')) depth = Math.max(0, depth - 1)
+      else if (!match[0].endsWith('/>')) depth++
+    }
+  }
+  return { html: output + html.slice(at), markers }
 }
 
 function formattedAbbreviationSource(value: string, line: AbbreviationLine): string {
@@ -351,11 +392,14 @@ function formattedAbbreviationSource(value: string, line: AbbreviationLine): str
     htmlExtensions: [gfmStrikethroughHtml()] })
   let marker = '\uE000'
   while (rendered.includes(marker)) marker += '\uE001'
-  const html = abbreviationStrikeHtml(rendered, marker)
-  const imported = importHtml(html)
+  const raw = abbreviationRawCodeTags(abbreviationStrikeHtml(rendered, marker), expansion)
+  const imported = importHtml(raw.html)
   if (imported.diagnostics.length > 0) return rawAbbreviationSource(line)
-  const inline = abbreviationInlineBreaks(imported.source.trimEnd(), html)
-  return inline === undefined ? rawAbbreviationSource(line) : `${match[1]}${inline.replaceAll(marker, '~')}`
+  const inline = abbreviationInlineBreaks(imported.source.trimEnd(), raw.html)
+  if (inline === undefined) return rawAbbreviationSource(line)
+  let normalized = inline.replaceAll(marker, '~')
+  for (const [token, tag] of raw.markers) normalized = normalized.replaceAll(token, tag)
+  return `${match[1]}${normalized}`
 }
 
 /** The 0.1 GFM bridge leaves an authored strong run in a definition-shaped paragraph. */
