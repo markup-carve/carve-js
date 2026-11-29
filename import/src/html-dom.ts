@@ -70,6 +70,8 @@ export interface HtmlContext extends Context {
   templates: Map<Html.Element, (AbbreviationDefNode | SnippetDefinitionNode)[]>
   /** C2-H-217: the ordinals of the accepted snippet carriers. */
   snippetOrdinals?: Set<string>
+  /** Parsed HTML nodes plus table slots charged when the table reader builds cells. */
+  nodeBudget?: { count: number, limit: number }
   /** C2-M-112: a table with a cell of blocks becomes a list table. */
   listTable?: boolean
   /** Elements known to give no inline, which the reader skips: set only on the scratch context of the C2-M-113 range walk. */
