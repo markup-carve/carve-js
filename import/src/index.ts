@@ -29,6 +29,8 @@ export interface ImportOptions {
   allowLosses?: readonly string[]
   maxLosses?: number
   maxNodes?: number
+  /** The directory importer owns its link report and applies this fixup after cross-file checks. */
+  deferFragmentCase?: boolean
 }
 
 /** Parse a foreign document to a Carve 0.2 tree and write its canonical source. */
@@ -48,7 +50,9 @@ export function importDocument(input: string, options: ImportOptions): ImportRes
 function importByFormat(input: string, options: ImportOptions): ImportResult {
   switch (options.from) {
     case 'markdown':
-    case 'gfm': return importThroughHtml(input, options.from, options.constructs === true, options.math === true)
+    case 'gfm':
+      return importThroughHtml(input, options.from, options.constructs === true, options.math === true,
+        options.deferFragmentCase !== true)
     case 'djot': return importThroughHtml(input, options.from, options.constructs === true)
     case 'bbcode': return importBbcode(input)
     case 'html': return importHtml(input, options.rawHtml === true, {}, true, options.labels, readAdapter(options.adapter), options)
