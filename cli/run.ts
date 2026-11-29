@@ -9,6 +9,7 @@ import { forEachSlot, type Node } from '../src/ast.ts'
 import { canWriteUpgrade, ENGINE_01_VERSION, formatRecord, needsAttention, type ReportRecord, upgrade } from '../upgrade/src/index.ts'
 import { decodeUpgradeBytes } from '../upgrade/src/bytes.ts'
 import { importDocument, ImportInputError, type Adapter, type Format } from '../import/src/index.ts'
+import { hasUnallowedWriterLoss } from '../import/src/kit.ts'
 import { migrateTree, type MigrationResult } from '../migrate/index.ts'
 import cli from '../data/cli.json' with { type: 'json' }
 import lintRules from '../data/lint-rules.json' with { type: 'json' }
@@ -94,8 +95,9 @@ function writeOut(path: string, text: string): void {
   catch (error) { throw new CliError('output-unwritable', `${path}: ${String(error)}`) }
 }
 
+/** C2-X-003: a required extension that `--extensions` registers is known to the reader. */
 function tree(text: string): DocumentNode {
-  try { return decodeTree(text) }
+  try { return decodeTree(text, undefined, standard.extensions) }
   catch (error) { throw new CliError('ast-json-invalid', error instanceof Error ? error.message : String(error)) }
 }
 
@@ -145,8 +147,8 @@ function decodedWidth(bytes: Uint8Array, at: number): number {
   return width
 }
 
-function lineBom(bytes: Uint8Array, at: number, lineStart: number, width: number): boolean {
-  return at === lineStart && width === 3 && bytes[at] === 0xef &&
+function leadingBom(bytes: Uint8Array, at: number, width: number): boolean {
+  return at === 0 && width === 3 && bytes[at] === 0xef &&
     bytes[at + 1] === 0xbb && bytes[at + 2] === 0xbf
 }
 
@@ -167,13 +169,11 @@ export function locationIndex(input: string | Uint8Array, requested: ReadonlySet
   const columns = new Map<number, number>()
   if (ascii || requested.size === 0) return { bytes, starts, columns, ascii }
   let column = 1
-  let lineStart = 0
   for (let at = 0; at < bytes.length;) {
     if (requested.has(at)) columns.set(at, column)
     const first = bytes[at]!
     if (first === 0x0a) {
       column = 1
-      lineStart = at + 1
       at++
       continue
     }
@@ -181,7 +181,7 @@ export function locationIndex(input: string | Uint8Array, requested: ReadonlySet
     // that prefix includes the replacement, just as decoding a sliced prefix does.
     const width = decodedWidth(bytes, at)
     for (let step = 1; step < width; step++) if (requested.has(at + step)) columns.set(at + step, column + 1)
-    if (!lineBom(bytes, at, lineStart, width)) column++
+    if (!leadingBom(bytes, at, width)) column++
     at += width
   }
   // location() clamps a reported offset beyond EOF, so keep EOF available even when no
@@ -453,7 +453,7 @@ function formatted(path: string, bytes: Uint8Array, args: ParsedArgs): { before:
   const settings = options(args) as FormatOptions
   if (args.values['from-ast'] === true) {
     const text = strictText(path, bytes)
-    return { before: text, after: write(tree(text), { alignTables: settings.alignTables === true }) }
+    return { before: text, after: write(tree(text), { alignTables: settings.alignTables === true, ...registered() }) }
   }
   const before = lenientText(bytes)
   return { before, after: format(before, settings) }
@@ -560,20 +560,23 @@ function diagnosticsFile(path: string, display: string, bytes: Uint8Array, args:
 function importFile(display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
   const html = lenientText(bytes)
   const strict = args.values['strict-losses'] === true
+  const allowed = allowedLosses(args)
   let result: ReturnType<typeof importDocument>
   try {
     result = importDocument(html, { from: args.values['from'] as Format, rawHtml: args.values['raw-html'] === true, strictLosses: strict,
       listTable: args.values['list-table'] === true,
+      allowLosses: [...allowed], maxLosses: (args.values['max-render-losses'] as number | undefined) ?? 100,
       ...(args.values['adapter'] !== undefined ? { adapter: args.values['adapter'] as Adapter } : {}) })
   } catch (error) {
     if (error instanceof CarveTreeError) throw new FileFailure('import-tree-invalid', `${display}: ${error.message}`, { status: 1 })
     throw error
   }
   const { losses, retained, suppressed } = lossesOf(args, result.diagnostics)
-  const file: FileResult = { status: 0, losses: { file: display, diagnostics: located(html, retained), suppressed } }
+  const totalSuppressed = suppressed + (result.suppressedDiagnostics ?? 0)
+  const file: FileResult = { status: 0, losses: { file: display, diagnostics: located(html, retained), suppressed: totalSuppressed } }
   const others = result.diagnostics.filter((entry) => entry.channel !== 'render-loss')
   // An allowed code is no loss (C2-T-025), so only the writer entries left after --allow-loss refuse the file.
-  const failure = strict && losses.length > 0 ? 'render-loss' : writerHasLoss(losses) ? 'writer-refused' : null
+  const failure = strict && losses.length + totalSuppressed > 0 ? 'render-loss' : hasUnallowedWriterLoss(result) ? 'writer-refused' : null
   if (failure !== null) process.stderr.write(`carve[${failure}]: ${display}: the import lost content\n`)
   process.stderr.write(lines(display, html, [...others, ...retained]))
   if (failure !== null) return { ...file, status: 1 }

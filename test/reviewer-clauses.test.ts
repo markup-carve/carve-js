@@ -186,13 +186,6 @@ describe('the other changed clauses', () => {
     expect(render('::: x "T"\nbody\n:::', { profile: 'minimal' })).toBe('<p>T body</p>')
   })
 
-  it('C2-A-115: tooltip is the title of the link tail, and a resolved reference keeps none of its own', () => {
-    const link = (src: string): unknown => (parse(src, { positions: false }).children[0] as { children: unknown[] }).children[0]
-    expect(link('[x](/u "T")')).toMatchObject({ type: 'link', tooltip: 'T' })
-    expect(link('[x][a]\n\n[a]: /u "T"')).not.toHaveProperty('tooltip')
-    expect(render('[x][a]\n\n[a]: /u "T"')).toBe('<p><a href="/u" title="T">x</a></p>')
-  })
-
   it('C2-B-166: the separator row of a Markdown table is an ordinary body row', () => {
     expect(render('|= a |\n|:--|\n| b |')).toBe(
       '<table>\n  <thead>\n    <tr><th scope="col">a</th></tr>\n  </thead>\n  <tbody>\n    <tr><td>:–</td></tr>\n    <tr><td>b</td></tr>\n'

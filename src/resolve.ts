@@ -670,7 +670,7 @@ function setDestination(reference: Reference, destination: string | undefined): 
   }
 }
 
-/** C2-A-135: no result field is read from the tree; C2-A-115: the tooltip of a use is its definition's, at render. */
+/** C2-A-135: no result field is read from the tree; C2-A-115: a resolved use takes its definition's tooltip. */
 function setDestinations(walk: Walk, targets: Map<Reference, Target>): void {
   for (const reference of walk.references) {
     const target = targets.get(reference)
@@ -682,6 +682,7 @@ function setDestinations(walk: Walk, targets: Map<Reference, Target>): void {
       setDestination(reference, `#${headingId(target) ?? ''}`)
     } else {
       setDestination(reference, target.href)
+      if (target.tooltip !== undefined) reference.tooltip = target.tooltip
     }
   }
 }
@@ -801,7 +802,7 @@ export function resolve(
   // C2-N-090: a later snippet definition of a name stays, renders nothing and reports at its `$` and name.
   if (walk.snippets) snippetRegistry(document, (node) => {
     const entry: Diagnostic = { code: 'duplicate-snippet', severity: 'warning', channel: 'parse',
-      message: `A snippet named ${node.name} is defined earlier; this definition is not used` }
+      message: `Duplicate snippet "$${node.name}": the first definition of the name wins. Rename or remove this one.` }
     const start = node.pos?.startOffset
     if (start !== undefined) entry.range = { startOffset: start + 1, endOffset: start + 2 + node.name.length }
     addFinding(resolution.findings, node, entry)

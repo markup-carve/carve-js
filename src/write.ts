@@ -36,13 +36,14 @@ import {
   createWriter, isBracedAnyway, type LossMark, lose, markLosses, recordedRaw, rollBackLosses, type Writer, type WriterFacts,
 } from './write-state.ts'
 import { createPlan, notePlaces, type Plan } from './write-plan.ts'
+import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from './write-counter-model.ts'
 import { plainParagraph } from './write-plain.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
 import { sourceCoreEquivalent, withCoreInlines } from './write-extension-source.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import {
-  logTrials, MAX_RETESTED_TRIALS, memoPass, type Snapshot, noteLogClosed, noteRead, noteWholeTest, type PassMemo, type PassRun,
-  READ_CLOSER_KINDS, READ_TRIAL_LOG, READ_WHOLE_TRIALS,
+  logTrials, MAX_RETESTED_TRIALS, memoPass, type Snapshot, noteRead, noteWholeTest, type PassMemo, type PassRun,
+  READ_CLOSER_KINDS, READ_WHOLE_TRIALS,
 } from './write-passes.ts'
 import { advanceChain, type Chain, createChain, type RoundStep, startRound, watchRound } from './write-chain.ts'
 
@@ -473,71 +474,6 @@ function isAsked(w: Writer, group: readonly Node[], first: boolean, node: TextNo
 }
 
 
-/**
- * C2-W-125: each trial was tested with only the escapes placed before it, so one that needs a closer escape placed in
- * a later round was dropped (the caret of `^[\[^[a\^[b][[b]\]]`), and one that a later escape makes harmful was kept
- * (the bracket of ` [^` in `^[ [^[b][[^b]\[]]`). Where the pass then loses a node, the trials are tested again
- * together with the other escapes the pass asked for, fewest first, and the first set that gives the tree is taken.
- */
-function retestTrials(w: Writer, group: readonly Node[], first: boolean, check: Check): void {
-  const log = w.trialLog
-  if (check.escapes.length + check.forms.length + check.retracted.length > 0 || check.losses.length === 0) return
-  if (log === null || w.trialsRetested || log.length > MAX_RETESTED_TRIALS) {
-    noteLogClosed(w)
-    return
-  }
-  noteRead(w, READ_TRIAL_LOG)
-  if (log.length === 0) return
-  w.trialsRetested = true
-  const placed = w.escapes
-  const base = new Map<TextNode, number[]>()
-  for (const [node, offsets] of placed) {
-    base.set(node, offsets.filter((at) => !log.some((entry) => entry[0] === node && entry[1] === at)))
-  }
-  const lines = w.lines
-  const lead = w.lead
-  const leadSkip = w.leadSkip
-  const starts = new Map(w.starts)
-  let found = -1
-  const subsets = subsetOrder(log.length)
-  for (const subset of subsets) {
-    const escapes = new Map(base)
-    log.forEach(([node, at], bit) => {
-      if ((subset & (1 << bit)) !== 0) escapes.set(node, [...(escapes.get(node) ?? []), at].sort((a, b) => a - b))
-    })
-    const parsed = groupTree(w, group, first, escapes).children
-    if (parsed.length === group.length && parsed.every((block, index) => writerEqual(w, group[index]!, block))) {
-      found = subset
-      break
-    }
-  }
-  w.escapes = placed
-  w.lines = lines
-  w.lead = lead
-  w.leadSkip = leadSkip
-  w.starts.clear()
-  for (const [key, value] of starts) w.starts.set(key, value)
-  if (found < 0) return
-  log.forEach((escape, bit) => {
-    const isPlaced = placed.get(escape[0])?.includes(escape[1]) === true
-    if ((found & (1 << bit)) !== 0 && !isPlaced) check.escapes.push(escape)
-    else if ((found & (1 << bit)) === 0 && isPlaced) check.retracted.push(escape)
-  })
-}
-
-// The subsets of each log length, fewest first: the same for every retest.
-const SUBSET_ORDERS: number[][] = []
-
-function subsetOrder(length: number): readonly number[] {
-  return SUBSET_ORDERS[length] ??= [...Array(1 << length).keys()].sort((a, b) => bitCount(a) - bitCount(b) || a - b)
-}
-
-function bitCount(value: number): number {
-  let count = 0
-  for (let rest = value; rest !== 0; rest &= rest - 1) count++
-  return count
-}
-
 /** C2-W-088: backtick trials that the test kept stopped a code span of the parse, which reports the backtick kind. */
 function keepCodeTrial(check: Check): void {
   const kept = (trial: [TextNode, number]): boolean => check.codeTrials.has(trial) && check.escapes.includes(trial)
@@ -624,7 +560,6 @@ function settle(w: Writer, document: DocumentNode, group: readonly Node[], first
   extendClosers(w, check, group)
   escapeCappedRun(check)
   dropEscapesAfterConstruct(w, group, first, check)
-  retestTrials(w, group, first, check)
   logTrials(w, check.escapes)
   const changes = check.escapes.length + check.forms.length + check.retracted.length
   if (changes === 0 && check.losses.length > 0 && first && !w.blankFirst) {
@@ -1182,13 +1117,15 @@ function readsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   // Equality disregards positions (C2-A-161), so the readback builds none, and the last round's parse of the same source stands in.
   const last = w.parsed
-  if (last !== null && roundSources.get(last) === source) return groupEqual(w, group, last.children)
+  if (last !== null && roundSources.get(last) === source) {
+    return checkedReadback(w, group, first, groupEqual(w, group, last.children))
+  }
   // The passes of a repair write the same source again; its result is kept, and the parse is charged as it was made.
   const kept = w.readBacks.get(source)
     ?.find((entry) => entry.lineFeedValues === w.lineFeedValues && sameNodes(entry.group, group))
   if (kept !== undefined) {
     chargeReadback(w, source)
-    return kept.result
+    return checkedReadback(w, group, first, kept.result)
   }
   const result = groupEqual(w, group, readbackParse(w, source).children)
   if (w.readBacks.size >= MAX_READ_BACKS) w.readBacks.clear()
@@ -1197,6 +1134,19 @@ function readsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
   if (entries.length >= MAX_READ_BACK_GROUPS) entries.shift()
   entries.push({ group, lineFeedValues: w.lineFeedValues, result })
   w.readBacks.set(source, entries)
+  return checkedReadback(w, group, first, result)
+}
+
+/** Test mode: verify the counter against every whole-paragraph repair readback. */
+function checkedReadback(w: Writer, group: readonly Node[], first: boolean, result: boolean): boolean {
+  if (typeof process !== 'undefined' && process.env.CARVE_COUNTER_CHECK === '1' && first && group.length === 1 &&
+    group[0]?.type === 'paragraph') {
+    const decision = counterReadsBack(w, group[0]!, w.lines)
+    if (decision !== null && decision !== result) {
+      throw new Error(`C2-W-088 counter/tree repair readback mismatch: model ${decision}, tree ${result}, ` +
+        `${w.lines.length} lines, ${JSON.stringify(w.lines[0])}`)
+    }
+  }
   return result
 }
 
@@ -1425,6 +1375,7 @@ function clearGroupChoices(w: Writer): void {
   if (w.escapes.size > 0) w.escapes = new Map()
   w.prunedFrom.clear()
   w.reportedBraceKinds.clear()
+  w.reportedStarEscapes.clear()
   if (w.forms.size > 0) w.forms.clear()
   if (w.attempts.size > 0) w.attempts.clear()
 }
@@ -1936,6 +1887,7 @@ interface SavedGroup {
   lines: string[]
   escapes: Map<TextNode, number[]>
   reportedBraceKinds: Set<string>
+  reportedStarEscapes: Map<TextNode, Set<number>>
   forms: Map<Node, number>
   glued: Set<Node>
   /** The pairs braced for their content or place: a pass that starts again from here writes them anew. */
@@ -1949,7 +1901,9 @@ interface SavedGroup {
 function saveGroup(w: Writer, end: number): SavedGroup {
   return {
     end, lines: [...w.lines], escapes: new Map([...w.escapes].map(([node, at]) => [node, [...at]])),
-    reportedBraceKinds: new Set(w.reportedBraceKinds), forms: new Map(w.forms),
+    reportedBraceKinds: new Set(w.reportedBraceKinds),
+    reportedStarEscapes: new Map([...w.reportedStarEscapes].map(([node, at]) => [node, new Set(at)])),
+    forms: new Map(w.forms),
     glued: new Set(w.glued), bracedAnyway: new Set(w.bracedAnyway), attempts: new Map(w.attempts), blankFirst: w.blankFirst,
     losses: markLosses(w), parsed: w.parsed,
   }
@@ -1959,6 +1913,7 @@ function restoreGroup(w: Writer, saved: SavedGroup): number {
   w.lines = saved.lines
   w.escapes = saved.escapes
   w.reportedBraceKinds = saved.reportedBraceKinds
+  w.reportedStarEscapes = saved.reportedStarEscapes
   w.forms = saved.forms
   w.glued = saved.glued
   w.bracedAnyway = new Set(saved.bracedAnyway)
@@ -1984,6 +1939,12 @@ function writeGroupOnce(w: Writer, run: WriterRun, document: DocumentNode, from:
       run.stats.planned++
       return run.path === 'both' ? compareWithRepair(w, run, document, from, first, before) : end
     }
+    const work = w.work.chars
+    if (run.path === 'plan' && authoredCappedParagraph(w, document, from, end, first)) {
+      run.stats.repaired++
+      run.stats.work.push([w.lines.reduce((total, line) => total + line.length + 1, 0), w.work.chars - work])
+      return end
+    }
   }
   run.stats.repaired++
   const work = w.work.chars
@@ -1995,6 +1956,37 @@ function writeGroupOnce(w: Writer, run: WriterRun, document: DocumentNode, from:
   }
   run.stats.work.push([w.lines.reduce((total, line) => total + line.length + 1, 0), w.work.chars - work])
   return end
+}
+
+/** Test the authored fallback early when the initial tree spelling has fewer event pairs than intended. */
+function authoredCappedParagraph(w: Writer, document: DocumentNode, from: number, end: number, first: boolean): boolean {
+  if (w.planWhy !== 'line start [' && w.planWhy !== 'depth cap') return false
+  const source = authoredParagraphSource(w, document, from, end, first)
+  if (source === null) return false
+  const paragraph = document.children[0]!
+  const wanted = treePairs(paragraph)
+  const got = counterPairs(w.lines)
+  if (wanted === null || got === null || got.length >= wanted.length) return false
+  const saved = saveGroup(w, end)
+  w.lines = source.slice(0, -1).split('\n')
+  if (readsBack(w, [paragraph], first)) return true
+  restoreGroup(w, saved)
+  return false
+}
+
+function authoredParagraphSource(w: Writer, document: DocumentNode, from: number, end: number,
+  first: boolean): string | null {
+  if (!first || from !== 0 || end !== 1 || document.children.length !== 1 ||
+    document.children[0]?.type !== 'paragraph' || w.authored === null || w.facts === null ||
+    w.linkKeys.size > 0 || w.abbreviations.size > 0 || w.extensions.length > 0) return null
+  return simpleAuthoredText(w.authored)
+}
+
+function simpleAuthoredText(authored: Uint8Array): string | null {
+  const source = new TextDecoder().decode(authored)
+  return /^[ \n\uFEFF]/u.test(source) || !source.endsWith('\n') || source.endsWith('\n\n') ||
+    /[\\\r\t]/u.test(source) || / +\n/u.test(source)
+    ? null : source
 }
 
 /** C2-W-010: where the rounds lose a node of a group the plan writes whole, the plan's form is taken. */
@@ -2325,7 +2317,42 @@ function compareGroup(w: Writer, document: DocumentNode, group: readonly Node[],
   if (escapeTableCloser(w, check, group, parsed)) return check
   compareBlocks(check, group, parsed.children, document)
   escapeOpeners(check, parsed, first ? 1 : 2)
+  assertCounterGroup(w, group, parsed, first, check)
   return check
+}
+
+/** Test mode: the opener counter's pair decision must equal the tree readback's. */
+function assertCounterGroup(w: Writer, group: readonly Node[], parsed: DocumentNode, first: boolean, check: Check): void {
+  if (!counterEligible(w, group, parsed, first)) return
+  const model = counterPairs(w.lines)
+  const actual = treePairs(parsed.children[0]!)
+  const expected = treePairs(group[0]!)
+  if (model === null || actual === null || expected === null) return
+  if (JSON.stringify(model) !== JSON.stringify(actual)) {
+    throw new Error(`C2-W-088 counter/tree pair decision mismatch: ${JSON.stringify(w.lines.join('\n'))}`)
+  }
+  const decision = counterReadsBack(w, group[0]!, w.lines)
+  const treeDecision = groupEqual(w, group, parsed.children)
+  if (decision !== null && decision !== treeDecision) {
+    throw new Error(`C2-W-088 counter/tree readback mismatch: model ${decision}, tree ${treeDecision}, ` +
+      `${w.lines.length} lines, ${JSON.stringify(w.lines[0])}`)
+  }
+  const kinds = counterReportedKinds(w, group[0]!, w.lines)
+  if (kinds !== null) {
+    const reported = [...new Set([...check.constructs].map(([node, at]) =>
+      node.value[at] === '{' ? node.value.slice(at, at + 2) : node.value[at]!))].sort()
+    if (JSON.stringify(kinds) !== JSON.stringify(reported)) {
+      throw new Error(`C2-W-088 counter/tree reported kinds mismatch: model ${kinds}, tree ${reported}, ` +
+        `${w.lines.length} lines, ${JSON.stringify(w.lines[0])}`)
+    }
+  }
+}
+
+function counterEligible(w: Writer, group: readonly Node[], parsed: DocumentNode, first: boolean): boolean {
+  return typeof process !== 'undefined' && process.env.CARVE_COUNTER_CHECK === '1' && first &&
+    group.length === 1 && group[0]?.type === 'paragraph' && parsed.children.length === 1 &&
+    parsed.children[0]?.type === 'paragraph' && w.linkKeys.size === 0 && w.extensions.length === 0 &&
+    w.lines.every((line) => line.length > 0)
 }
 
 /** The last block of `nodes[from..to)` that is no comment, or `list` where all of them are comments. */
@@ -2885,12 +2912,12 @@ function reportedBraceEscape(w: Writer, source: string, at: number): boolean {
 }
 
 /** The prunable backslashes of `source`, by their offset. */
-function pruneCandidates(w: Writer, source: string): number[] {
+function pruneCandidates(w: Writer, source: string, protectedStars: ReadonlySet<number>): number[] {
   const found: number[] = []
   const scan: PruneScan = { scanned: 0, byte: 0, stars: null, others: null, found: new Map() }
   for (let at = source.indexOf('\\'); at >= 0; at = source.indexOf('\\', at + 1)) {
     // C2-W-125, case two: a backslash directly behind a quote mark is the escape of the neighbor that decides its direction.
-    if (!reportedBraceEscape(w, source, at) && source[at - 1] !== '"' && source[at - 1] !== "'" &&
+    if (!protectedStars.has(at) && !reportedBraceEscape(w, source, at) && source[at - 1] !== '"' && source[at - 1] !== "'" &&
       prunableOpener(w, source, at, scan)) found.push(at)
   }
   return found
@@ -2950,7 +2977,8 @@ function placeDifferences(ranges: readonly [number, number][], pending: readonly
 }
 
 /** `source` without the backslashes at `removed`, and the backslashes at `kept` by their offset there. */
-function prunedSource(source: string, removed: number[], kept: readonly number[]): { source: string, kept: Set<number> } {
+function prunedSource(source: string, removed: number[], kept: readonly number[]):
+  { source: string, kept: Set<number>, removed: number[] } {
   removed.sort((a, b) => a - b)
   const shifted = new Set<number>()
   let before = 0
@@ -2958,7 +2986,7 @@ function prunedSource(source: string, removed: number[], kept: readonly number[]
     while (before < removed.length && removed[before]! < at) before++
     shifted.add(at - before)
   }
-  return { source: withoutBackslashes(source, removed).text, kept: shifted }
+  return { source: withoutBackslashes(source, removed).text, kept: shifted, removed }
 }
 
 /**
@@ -2967,7 +2995,7 @@ function prunedSource(source: string, removed: number[], kept: readonly number[]
  * Returns the source with the removals that read back and the backslashes it kept, or null to prune one by one.
  */
 function pruneInRounds(w: Writer, group: readonly Node[], source: string, candidates: readonly number[]):
-  { source: string, kept: Set<number> } | null {
+  { source: string, kept: Set<number>, removed: number[] } | null {
   let pending = [...candidates]
   let waiting: number[] = []
   const removed: number[] = []
@@ -3000,11 +3028,12 @@ function pruneInRounds(w: Writer, group: readonly Node[], source: string, candid
 }
 
 /** The source after the rounds of `pruneInRounds`, with the backslashes they kept; as given where they do not apply. */
-function pruneBatch(w: Writer, group: readonly Node[], source: string): { source: string, kept: Set<number> } {
-  const candidates = pruneCandidates(w, source)
-  if (candidates.length < 2 || !matchesGroup(parseChunk(w, source).children, group)) return { source, kept: new Set() }
+function pruneBatch(w: Writer, group: readonly Node[], source: string, protectedStars: ReadonlySet<number>):
+  { source: string, kept: Set<number>, removed: number[] } {
+  const candidates = pruneCandidates(w, source, protectedStars)
+  if (candidates.length < 2 || !matchesGroup(parseChunk(w, source).children, group)) return { source, kept: new Set(), removed: [] }
   const batched = pruneInRounds(w, group, source, candidates)
-  if (batched === null) return { source, kept: new Set() }
+  if (batched === null) return { source, kept: new Set(), removed: [] }
   if (batched.source !== source) w.parsed = parseChunk(w, batched.source)
   return batched
 }
@@ -3012,7 +3041,11 @@ function pruneBatch(w: Writer, group: readonly Node[], source: string): { source
 /** C2-W-088 and C2-W-089: test candidate escapes within the group that wrote them. */
 function pruneGroupEscapes(w: Writer, group: readonly Node[], first: boolean): void {
   const written = w.lines
-  let { source, kept } = pruneBatch(w, group, `${first ? '' : '\n'}${w.lines.join('\n')}\n`)
+  const original = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
+  let protectedStars = reportedStarPositions(w, group, original)
+  const batch = pruneBatch(w, group, original, protectedStars)
+  let { source, kept } = batch
+  protectedStars = shiftedPositions(protectedStars, batch.removed)
   let at = source.indexOf('\\')
   // A pruned backslash at `at` leaves the source before `at` as it was, so the scan goes on from there.
   const scan: PruneScan = { scanned: 0, byte: 0, stars: null, others: null, found: new Map() }
@@ -3024,7 +3057,8 @@ function pruneGroupEscapes(w: Writer, group: readonly Node[], first: boolean): v
       break
     }
     // C2-W-125, case two: a backslash directly behind a quote mark is the escape of the neighbor that decides its direction.
-    if (!kept.has(at) && !reportedBraceEscape(w, source, at) && source[at - 1] !== '"' && source[at - 1] !== "'" &&
+    if (!kept.has(at) && !protectedStars.has(at) && !reportedBraceEscape(w, source, at) &&
+      source[at - 1] !== '"' && source[at - 1] !== "'" &&
       prunableOpener(w, source, at, scan)) {
       const candidate = source.slice(0, at) + source.slice(at + 1)
       const parsed = parseChunk(w, candidate)
@@ -3036,6 +3070,7 @@ function pruneGroupEscapes(w: Writer, group: readonly Node[], first: boolean): v
         scan.found.clear()
         const pruned = at
         kept = new Set([...kept].map((offset) => (offset > pruned ? offset - 1 : offset)))
+        protectedStars = shiftedPositions(protectedStars, [pruned])
         at = source.indexOf('\\', at)
         continue
       }
@@ -3044,6 +3079,36 @@ function pruneGroupEscapes(w: Writer, group: readonly Node[], first: boolean): v
   }
   w.lines = source.slice(first ? 0 : 1, -1).split('\n')
   if (!sameLines(w.lines, written)) w.prunedFrom.set(w.lines.join('\n'), { group: [...group], written })
+}
+
+/** Locate the backslashes of reported star-kind rounds in the current group spelling. */
+function reportedStarPositions(w: Writer, group: readonly Node[], source: string): Set<number> {
+  if (w.reportedStarEscapes.size === 0) return new Set()
+  const starts = locateTexts(createCheck(w), group, source).starts
+  const positions = new Set<number>()
+  for (const [node, reported] of w.reportedStarEscapes) {
+    const place = starts.get(node)
+    if (place === undefined) continue
+    const [start, escapes] = place
+    const placed = new Set(w.escapes.get(node) ?? [])
+    let before = 0
+    for (const at of [...reported].sort((a, b) => a - b)) {
+      while (before < escapes.length && escapes[before]! < at) before++
+      if (placed.has(at)) positions.add(start + at + before)
+    }
+  }
+  return positions
+}
+
+/** Shift protected positions when earlier backslashes have been pruned. */
+function shiftedPositions(positions: ReadonlySet<number>, removed: readonly number[]): Set<number> {
+  if (removed.length === 0) return new Set(positions)
+  const shifted = new Set<number>()
+  const sorted = [...removed].sort((a, b) => a - b)
+  for (const at of positions) {
+    shifted.add(at - firstAtLeast(sorted, at))
+  }
+  return shifted
 }
 
 /**
@@ -3530,14 +3595,15 @@ function prepareDocumentWriter(w: Writer, document: DocumentNode, layout: WriteO
 }
 
 /**
- * C2-W-011: `document` with each image without `alt` given the empty alt that `![](URL)` reads back as.
- * A decorative image is no loss; one whose alt text is unknown is reported with `image-alt-unknown` at the image.
+ * C2-W-011: `document` with each image without `alt` given the empty alt that `![](URL)` reads back as, and each
+ * image with neither `src` nor `key` the empty `src` that `![alt]()` reads back as. A decorative image is no loss; an
+ * unknown alt text is reported with `image-alt-unknown` and an unknown `src` with `image-src-unknown`, at the image.
  * Only the ancestors of such images are copied.
  */
 function withSourceAlts(w: Writer, document: DocumentNode): DocumentNode {
   const spine = new Set<object>()
   const visit = (item: Node): boolean => {
-    let below = item.type === 'image' && item.alt === undefined
+    let below = item.type === 'image' && unspelledImage(item as unknown as Record<string, unknown>)
     forEachSlot(item, (children) => { for (const child of children) below = visit(child) || below })
     if (below) spine.add(item)
     return below
@@ -3549,14 +3615,7 @@ function withSourceAlts(w: Writer, document: DocumentNode): DocumentNode {
     const fields = value as Record<string, unknown>
     // A node off the spine holds no image to rewrite; the fields between two nodes (slot arrays, records) are walked.
     if (typeof fields['type'] === 'string' && !spine.has(value)) return value
-    if (fields['type'] === 'image' && fields['alt'] === undefined) {
-      const image: Record<string, unknown> = { ...fields, alt: '' }
-      delete image['decorative']
-      if (fields['decorative'] !== true) addFinding(w.losses, image as unknown as Node, {
-        code: 'image-alt-unknown', severity: 'warning', channel: 'render-loss',
-        message: 'Carve source cannot spell an unknown alt text; the image is written with an empty one' })
-      return image
-    }
+    if (fields['type'] === 'image' && unspelledImage(fields)) return sourceImage(w, fields)
     let copy: Record<string, unknown> | null = null
     for (const key of Object.keys(fields)) {
       const next = rewrite(fields[key])
@@ -3567,6 +3626,29 @@ function withSourceAlts(w: Writer, document: DocumentNode): DocumentNode {
     return copy ?? value
   }
   return rewrite(document) as DocumentNode
+}
+
+function unspelledImage(fields: Record<string, unknown>): boolean {
+  return fields['alt'] === undefined || (fields['src'] === undefined && fields['key'] === undefined)
+}
+
+/** A copy of the image `fields` with the empty alt and `src` its source spelling reads back as, its losses reported. */
+function sourceImage(w: Writer, fields: Record<string, unknown>): Record<string, unknown> {
+  const image: Record<string, unknown> = { ...fields }
+  if (fields['alt'] === undefined) {
+    image['alt'] = ''
+    delete image['decorative']
+    if (fields['decorative'] !== true) addFinding(w.losses, image as unknown as Node, {
+      code: 'image-alt-unknown', severity: 'warning', channel: 'render-loss',
+      message: 'Carve source cannot spell an unknown alt text; the image is written with an empty one' })
+  }
+  if (fields['src'] === undefined && fields['key'] === undefined) {
+    image['src'] = ''
+    addFinding(w.losses, image as unknown as Node, {
+      code: 'image-src-unknown', severity: 'warning', channel: 'render-loss',
+      message: 'Carve source cannot spell an image without a destination; the image is written with an empty one' })
+  }
+  return image
 }
 
 /** Writes a tree that is known to be valid, by the path `path`, and reports how it wrote it. */

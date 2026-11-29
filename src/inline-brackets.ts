@@ -35,7 +35,7 @@ function readOwn(state: InlineState, start: number, form: number, open: number):
 }
 
 export function openBracket(state: InlineState, start: number, end: number, form: number): number {
-  const open = state.bracketDepth + state.depthLive
+  const open = state.bracketDepth + state.depthLive + state.depthTextNotes
   const probes = readOwn(state, start, form, open)
   if (atDepthCap(state)) return end
   if (state.bracketDepth === state.brackets.length) {
@@ -106,7 +106,10 @@ export function scanFootnoteOpen(state: InlineState, pos: number): number {
     if (state.closedNotes?.has(pos) === true) state.swallowedNotes.push(pos)
     return pos + 1
   }
-  if (state.textNotes?.has(pos) === true) return pos + 2
+  if (state.textNotes?.has(pos) === true) {
+    if (state.textNotes.wasUnclosed(pos)) state.depthTextNotes++
+    return pos + 2
+  }
   return openBracket(state, pos, pos + 2, OPEN_FOOTNOTE)
 }
 

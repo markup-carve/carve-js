@@ -4,6 +4,7 @@ import {
   CarveOptionError, CarveRenderError, format, lint, parse, render, renderWithDiagnostics, renderWithDocumentTransforms,
 } from '../public/index.ts'
 import { parseTree, renderTree, resolveTree } from '../src/index.ts'
+import { describeGrowth, growth } from './helpers/growth.ts'
 import { toMarkdown, toPlainText } from '../public/export.ts'
 import { importDocument } from '../import/src/index.ts'
 
@@ -131,13 +132,8 @@ describe('headingShift', () => {
   })
 
   it('scales linearly with the shift on', () => {
-    const time = (n: number): number => {
-      const source = generated(7, n)
-      const start = performance.now()
-      for (let run = 0; run < 3; run++) render(source, { headingShift: 1, roundtrip: true })
-      return performance.now() - start
-    }
-    time(500)
-    expect(time(8000) / Math.max(time(1000), 1)).toBeLessThan(24)
-  })
+    const measured = growth((source: string) => render(source, { headingShift: 1, roundtrip: true }),
+      [generated(7, 1000), generated(7, 8000)], 24)
+    expect(measured.ratio, describeGrowth(measured)).toBeLessThan(24)
+  }, 120_000)
 })

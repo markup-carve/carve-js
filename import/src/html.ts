@@ -66,6 +66,29 @@ function isImage(node: Html.ChildNode): boolean {
   return isElement(node) && isDisplayImage(node)
 }
 
+/**
+ * Exception C2-M-013: the images of a run of only images, whitespace and comments, or undefined for any other run. An
+ * `unwrap` element stands for its children and a `drop` element counts as nothing (C2-M-056), so a `<picture>` is its `<img>`.
+ */
+function runImages(nodes: Html.ChildNode[]): number | undefined {
+  let images = 0
+  for (const node of nodes) {
+    if (isBlank(node) || isComment(node)) continue
+    if (!isElement(node)) return undefined
+    if (isDisplayImage(node)) images++
+    else if (treatment(node) === 'unwrap') {
+      const inner = runImages(content(node))
+      if (inner === undefined) return undefined
+      images += inner
+    } else if (treatment(node) !== 'drop') return undefined
+  }
+  return images
+}
+
+function isImageRun(nodes: Html.ChildNode[]): boolean {
+  return (runImages(nodes) ?? 0) > 0
+}
+
 /** C2-H-020: a bare image is a block image; C2-H-102: a paragraph of one display formula has the role `math`. */
 function runParagraph(children: Inline[]): Block {
   const only = children.length === 1 ? children[0] : undefined
@@ -84,7 +107,7 @@ function flow<T extends DocumentChild = Block>(nodes: Html.ChildNode[], host: Ht
   const flush = (): void => {
     const solid = run.filter(node => !isBlank(node))
     // C2-M-013: a run of images, whitespace and comments is one image paragraph per image; C2-M-065: raw nodes alone are blocks.
-    if (solid.length > 0 && (solid.every(isRaw) || (solid.some(isImage) && solid.every(node => isImage(node) || isComment(node))))) {
+    if (solid.length > 0 && (solid.every(isRaw) || isImageRun(solid))) {
       for (const node of solid) append(result, reader(node, context))
     } else if (solid.length > 0) {
       const children = trimInlineEdges(normalizeBreaks(coalesce(run.flatMap(node => inline(node, context))), host, context),
@@ -601,7 +624,7 @@ function hasLooseItem(node: Html.Element): boolean {
  */
 function isKeptParagraph(item: Html.Element, paragraph: Html.Element): boolean {
   const solid = content(paragraph).filter(entry => !isBlank(entry))
-  if (solid.some(isImage) && solid.every(entry => isImage(entry) || isComment(entry))) return true
+  if (isImageRun(solid)) return true
   const siblings = content(item)
   // A comment is part of a run (C2-M-012), so it does not stand between the paragraph and the image.
   const next = siblings.slice(siblings.indexOf(paragraph) + 1).find(entry => !isBlank(entry) && !isComment(entry))
@@ -629,7 +652,7 @@ function hasBareRun(node: Html.Element): boolean {
       const solid = run.filter(entry => !isBlank(entry))
       run = []
       return solid.length > 0 && !solid.every(isRaw)
-        && !(solid.some(isImage) && solid.every(entry => isImage(entry) || isComment(entry)))
+        && !isImageRun(solid)
     }
     for (const entry of content(item)) {
       if (isElement(entry) && entry.tagName === 'input' && attr(entry, 'type') === 'checkbox') continue

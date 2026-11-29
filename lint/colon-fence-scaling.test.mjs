@@ -1,16 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { lint } from './lint.ts'
+import { describeGrowth, growth } from './scaling.mjs'
 
 // carve-js#5280: the open colon containers of a line were found by walking every container of the document.
-const best = (source) => {
-  let fastest = Infinity
-  for (let run = 0; run < 3; run++) {
-    const started = performance.now()
-    lint(source)
-    fastest = Math.min(fastest, performance.now() - started)
-  }
-  return fastest
-}
 
 describe('colon fence lines in linear time', () => {
   // carve#6491: an empty group searched every layout of the document for a child around its closer.
@@ -20,8 +12,8 @@ describe('colon fence lines in linear time', () => {
     it(`lints 8 times the ${name} in at most about 8 times the time`, () => {
       const small = unit.repeat(Math.ceil(4000 / unit.length))
       const large = unit.repeat(Math.ceil(32000 / unit.length))
-      lint(small)
-      expect(best(large)).toBeLessThan(Math.max(best(small), 2) * 24)
+      const measured = growth(lint, [small, large], 24)
+      expect(measured.ratio, describeGrowth(measured)).toBeLessThan(24)
     }, 60_000)
   }
 

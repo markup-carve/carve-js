@@ -1,0 +1,1457 @@
+[
+  {
+    "id": "corpus/01-markdown-an-inline-footnote-stays-text",
+    "from": "gfm",
+    "input": "a ^[note] b\n",
+    "expectedSource": "a ^\\[note] b\n",
+    "expectedHtml": "<p>a ^[note] b</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/02-markdown-an-abbreviation-definition-is-read",
+    "from": "gfm",
+    "input": "*[HTML]: HyperText Markup Language\n\nHTML is a language.\n",
+    "skip": "The 0.1 Markdown abbreviation extension is not part of the GFM reader used in 0.2."
+  },
+  {
+    "id": "corpus/03-markdown-a-fenced-div-stays-text",
+    "from": "gfm",
+    "input": "::: note\nx\n:::\n",
+    "expectedSource": "\\::: note\nx\n\\:::\n",
+    "expectedHtml": "<p>::: note\nx\n:::</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/04-markdown-attribute-forms-stay-text",
+    "from": "gfm",
+    "input": "a [t]{.c} b\n\n{.cls}\n\npara\n",
+    "expectedSource": "a \\[t]{.c} b\n\n{.cls}\n\npara\n",
+    "expectedHtml": "<p>a [t]{.c} b</p>\n<p>{.cls}</p>\n<p>para</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/05-markdown-verbatim-sigils-stay-text",
+    "from": "gfm",
+    "input": "a $`x+y` b\n\nc $$`x+y` d\n\ne !`x` f\n",
+    "expectedSource": "a \\$`x+y` b\n\nc \\$\\$`x+y` d\n\ne \\!`x` f\n",
+    "expectedHtml": "<p>a $<code>x+y</code> b</p>\n<p>c $$<code>x+y</code> d</p>\n<p>e !<code>x</code> f</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/06-markdown-an-extension-call-stays-text",
+    "from": "gfm",
+    "input": "a :term[x] b\n",
+    "expectedSource": "a \\:term[x] b\n",
+    "expectedHtml": "<p>a :term[x] b</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/07-markdown-a-caption-line-stays-text",
+    "from": "gfm",
+    "input": "para\n^ caption\n",
+    "expectedSource": "para\n\\^ caption\n",
+    "expectedHtml": "<p>para\n^ caption</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/08-markdown-superscript-highlight-and-math-stay-text",
+    "from": "gfm",
+    "input": "a ^b^ c\n\nd ==e== f\n\ng $x+y$ h\n",
+    "expectedSource": "a ^b^ c\n\nd ==e== f\n\ng $`x+y` h\n",
+    "expectedHtml": "<p>a ^b^ c</p>\n<p>d ==e== f</p>\n<p>g <span class=\"math inline\" role=\"math\">\\(x+y\\)</span> h</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/09-markdown-gfm-strikethrough-is-converted",
+    "from": "gfm",
+    "input": "a ~b~ c\n\nd ~~e~~ f\n",
+    "expectedSource": "a {-b-} c\n\nd {-e-} f\n",
+    "expectedHtml": "<p>a <del>b</del> c</p>\n<p>d <del>e</del> f</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/10-markdown-a-hard-break-survives",
+    "from": "gfm",
+    "input": "a  \nb\n",
+    "expectedSource": "a\\\nb\n",
+    "expectedHtml": "<p>a<br>\nb</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/100-markdown-an-alert-body-keeps-a-nested-label-as-a-quote",
+    "from": "gfm",
+    "input": "> [!NOTE]\n> Outer body.\n>\n> > [!TIP]\n> > Inner quote.\n",
+    "expectedSource": "::: note\nOuter body.\n\n> [!TIP]\n> Inner quote.\n:::\n",
+    "expectedHtml": "<aside class=\"admonition note\" aria-label=\"Note\">\n  <p>Outer body.</p>\n  <blockquote><p>[!TIP]\nInner quote.</p></blockquote>\n</aside>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/101-markdown-an-html-comment-block-imports-as-a-line-comment",
+    "from": "gfm",
+    "input": "Before.\n\n<!-- TODO secret -->\n\nAfter.\n",
+    "expectedSource": "Before.\n\n```=html\n<!-- TODO secret -->\n```\n\nAfter.\n",
+    "expectedHtml": "<p>Before.</p>\n<pre><code class=\"language-html\">&lt;!-- TODO secret --&gt;\n</code></pre>\n<p>After.</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/102-markdown-a-multi-line-html-comment-imports-as-a-comment-fence",
+    "from": "gfm",
+    "input": "Before.\n\n<!--\nTODO\n  secret\n-->\n\nAfter.\n",
+    "expectedSource": "Before.\n\n```=html\n<!--\nTODO\n  secret\n-->\n```\n\nAfter.\n",
+    "expectedHtml": "<p>Before.</p>\n<pre><code class=\"language-html\">&lt;!--\nTODO\n  secret\n--&gt;\n</code></pre>\n<p>After.</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/103-markdown-an-html-comment-that-ends-a-list-keeps-the-next-list-apart",
+    "from": "gfm",
+    "input": "- foo\n- bar\n\n<!-- -->\n\n- baz\n- bim\n",
+    "expectedSource": "- foo\n- bar\n\n```=html\n<!-- -->\n```\n\n- baz\n- bim\n",
+    "expectedHtml": "<ul>\n  <li>foo</li>\n  <li>bar</li>\n</ul>\n<pre><code class=\"language-html\">&lt;!-- --&gt;\n</code></pre>\n<ul>\n  <li>baz</li>\n  <li>bim</li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/104-markdown-an-html-comment-that-ends-a-list-before-indented-code",
+    "from": "gfm",
+    "input": "-   foo\n\n    notcode\n\n-   foo\n\n<!-- -->\n\n    code\n",
+    "expectedSource": "- foo\n\n  notcode\n\n- foo\n\n```=html\n<!-- -->\n```\n\n```\ncode\n```\n",
+    "expectedHtml": "<ul>\n  <li><p>foo</p>\n    <p>notcode</p>\n  </li>\n  <li><p>foo</p></li>\n</ul>\n<pre><code class=\"language-html\">&lt;!-- --&gt;\n</code></pre>\n<pre><code>code\n</code></pre>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/105-markdown-an-html-comment-that-ends-a-nested-list-stays-in-the-outer-item",
+    "from": "gfm",
+    "input": "- x\n  - a\n\n  <!-- c -->\n\n  - b\n- y\n",
+    "expectedSource": "- x\n\n  - a\n\n  ```=html\n  <!-- c -->\n  ```\n\n  - b\n\n- y\n",
+    "expectedHtml": "<ul>\n  <li><p>x</p>\n    <ul>\n      <li>a</li>\n    </ul>\n    <pre><code class=\"language-html\">&lt;!-- c --&gt;\n</code></pre>\n    <ul>\n      <li>b</li>\n    </ul>\n  </li>\n  <li><p>y</p></li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/106-markdown-an-html-comment-that-ends-a-list-in-a-quote",
+    "from": "gfm",
+    "input": "> - a\n>\n> <!-- c -->\n>\n> - b\n",
+    "expectedSource": "> - a\n>\n> ```=html\n> <!-- c -->\n> ```\n>\n> - b\n",
+    "expectedHtml": "<blockquote>\n  <ul>\n    <li>a</li>\n  </ul>\n  <pre><code class=\"language-html\">&lt;!-- c --&gt;\n</code></pre>\n  <ul>\n    <li>b</li>\n  </ul>\n</blockquote>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/107-markdown-an-html-comment-that-ends-an-ordered-list",
+    "from": "gfm",
+    "input": "1. a\n\n<!-- c -->\n\n1. b\n",
+    "expectedSource": ". a\n\n```=html\n<!-- c -->\n```\n\n. b\n",
+    "expectedHtml": "<ol>\n  <li>a</li>\n</ol>\n<pre><code class=\"language-html\">&lt;!-- c --&gt;\n</code></pre>\n<ol>\n  <li>b</li>\n</ol>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/108-markdown-an-html-comment-that-interrupts-a-list-item",
+    "from": "gfm",
+    "input": "- a\n<!-- c -->\n- b\n",
+    "expectedSource": "- a\n\n```=html\n<!-- c -->\n```\n\n- b\n",
+    "expectedHtml": "<ul>\n  <li>a</li>\n</ul>\n<pre><code class=\"language-html\">&lt;!-- c --&gt;\n</code></pre>\n<ul>\n  <li>b</li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/11-markdown-an-indented-code-block-survives",
+    "from": "gfm",
+    "input": "para\n\n    code line\n    second line\n",
+    "expectedSource": "para\n\n```\ncode line\nsecond line\n```\n",
+    "expectedHtml": "<p>para</p>\n<pre><code>code line\nsecond line\n</code></pre>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/17-markdown-ordinary-blocks-survive",
+    "from": "gfm",
+    "input": "# Title\n\n- one\n- two\n\n> quoted\n\n```js\nconst x = 1\n```\n\n[link](https://example.com) stays a link.\n",
+    "expectedSource": "= Title\n\n- one\n- two\n\n> quoted\n\n```js\nconst x = 1\n```\n\n[link](https://example.com) stays a link.\n",
+    "expectedHtml": "<section id=\"Title\">\n  <h1>Title</h1>\n  <ul>\n    <li>one</li>\n    <li>two</li>\n  </ul>\n  <blockquote><p>quoted</p></blockquote>\n  <pre><code class=\"language-js\">const x = 1\n</code></pre>\n  <p><a href=\"https://example.com\">link</a> stays a link.</p>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/18-markdown-a-gfm-table-survives",
+    "from": "gfm",
+    "input": "| Name | Age |\n|------|-----|\n| Ann  | 30  |\n",
+    "expectedSource": "|= Name |= Age |\n| Ann | 30 |\n",
+    "expectedHtml": "<table>\n  <thead>\n    <tr><th scope=\"col\">Name</th><th scope=\"col\">Age</th></tr>\n  </thead>\n  <tbody>\n    <tr><td>Ann</td><td>30</td></tr>\n  </tbody>\n</table>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/19-markdown-a-setext-heading-is-a-heading",
+    "from": "gfm",
+    "input": "Title\n=====\n\nSub\n---\n",
+    "expectedSource": "= Title\n\n== Sub\n",
+    "expectedHtml": "<section id=\"Title\">\n  <h1>Title</h1>\n  <section id=\"Sub\">\n    <h2>Sub</h2>\n  </section>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/20-markdown-a-reference-link-resolves",
+    "from": "gfm",
+    "input": "See [the spec][ref].\n\n[ref]: https://example.com \"Spec\"\n",
+    "expectedSource": "See [the spec](https://example.com \"Spec\").\n",
+    "expectedHtml": "<p>See <a href=\"https://example.com\" title=\"Spec\">the spec</a>.</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/21-markdown-an-autolink-survives",
+    "from": "gfm",
+    "input": "Go to <https://example.com/a> now.\n",
+    "expectedSource": "Go to [https://example.com/a](https://example.com/a) now.\n",
+    "expectedHtml": "<p>Go to <a href=\"https://example.com/a\">https://example.com/a</a> now.</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/25-djot-ordinary-blocks-survive",
+    "from": "djot",
+    "input": "# Title\n\nplain _em_ and *strong* and `code`.\n",
+    "expectedSource": "= Title\n\nplain /em/ and *strong* and `code`.\n",
+    "expectedHtml": "<section id=\"Title\">\n  <h1>Title</h1>\n  <p>plain <em>em</em> and <strong>strong</strong> and <code>code</code>.</p>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/26-djot-a-hash-in-text-opens-no-tag",
+    "from": "djot",
+    "input": "price #42 and #tag stay text.\n",
+    "expectedSource": "price \\#42 and \\#tag stay text.\n",
+    "expectedHtml": "<p>price #42 and #tag stay text.</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/34-djot-site-frontmatter-is-not-djot",
+    "from": "djot",
+    "input": "---\nkey: my_long_value\n---\n\nBody.\n",
+    "skip": "The 0.1 site-frontmatter envelope adapter is absent from the 0.2 Djot route."
+  },
+  {
+    "id": "corpus/35-djot-multiple-footnote-references-survive",
+    "from": "djot",
+    "input": "Here's the reference.[^foo] Here's another reference.[^bar]\n\n[^foo]: This is a note\n\n[^bar]: This is another note\n",
+    "expectedSource": "Here’s the reference.[^1] Here’s another reference.[^2]\n\n[^1]: This is a note\n\n[^2]: This is another note\n",
+    "expectedHtml": "<p>Here’s the reference.<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a> Here’s another reference.<a id=\"fnref2\" href=\"#fn2\" role=\"doc-noteref\"><sup>2</sup></a></p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>This is a note<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n    <li id=\"fn2\">\n      <p>This is another note<a href=\"#fnref2\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/36-djot-definition-list-survives",
+    "from": "djot",
+    "input": ": orange\n\n  A citrus fruit.\n",
+    "expectedSource": ":: orange\n: A citrus fruit.\n",
+    "expectedHtml": "<dl>\n  <dt>orange</dt>\n  <dd>A citrus fruit.</dd>\n</dl>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/37-djot-thematic-break-spellings-survive",
+    "from": "djot",
+    "input": "* * *\n\n      - - -\n\n- item\n\n  * * *\n",
+    "expectedSource": "***\n\n***\n\n- item\n\n  ***\n",
+    "expectedHtml": "<hr>\n<hr>\n<ul>\n  <li>item\n    <hr>\n  </li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/38-djot-parenthesized-ordered-lists-survive",
+    "from": "djot",
+    "input": "(1) decimal\n(2) second\n\n(a) alpha\n(b) beta\n\n(i) roman\n(ii) second\n",
+    "expectedSource": ". decimal\n. second\na. alpha\n\nb. beta\n\nc. roman\nii. second\n",
+    "expectedHtml": "<ol>\n  <li>decimal</li>\n  <li>second</li>\n</ol>\n<ol type=\"a\">\n  <li><p>alpha</p></li>\n  <li><p>beta</p></li>\n  <li><p>roman</p></li>\n</ol>\n<ol type=\"i\" start=\"2\">\n  <li>second</li>\n</ol>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/39-djot-native-structure-sweep",
+    "from": "djot",
+    "input": "# Heading\n\n> quoted _text_\n\n- [x] done\n- [ ] pending\n\n`code` [link](https://example.com) <https://example.com> ![alt](image.png)\n\n{=highlight=} {+insert+} {-delete-} H~2~O x^2^ $`x+y` [span]{.mark}\n\nhard\\\nbreak\n\nBefore {% hidden %} after :smile: \"smart\" -- ... `<i>raw inline</i>`{=html}\n\n``` js\nconst value = \"_literal_\";\n```\n\n``` =html\n<b>raw</b>\n```\n\n::: note\ncontainer\n:::\n\n| left | right |\n|------|-------|\n| a    | b     |\n\n[reference][ref]\n\n[ref]: /target\n",
+    "expectedSource": "= Heading\n\n> quoted /text/\n\n- [x] done\n- [ ] pending\n\n`code` [link](https://example.com) [https://example.com](https://example.com) ![alt](image.png)\n\n{=highlight=} {+insert+} {-delete-} H{,2,}O x{^2^} $`x+y` [span]{.mark}\n\nhard\\\nbreak\n\nBefore  after \\:smile\\: “smart” – … `<i>raw inline</i>`{=html}\n\n```js\nconst value = \"_literal_\";\n```\n\n```=html\n<b>raw</b>\n```\n\n{.note}\n:::\ncontainer\n:::\n\n|= left |= right |\n| a | b |\n\n[reference](/target)\n",
+    "expectedHtml": "<section id=\"Heading\">\n  <h1>Heading</h1>\n  <blockquote><p>quoted <em>text</em></p></blockquote>\n  <ul class=\"task-list\">\n    <li data-task-state=\"x\" class=\"task\" style=\"list-style: none\"><input type=\"checkbox\" checked disabled aria-label=\"done\"> done</li>\n    <li class=\"task\" style=\"list-style: none\"><input type=\"checkbox\" disabled aria-label=\"pending\"> pending</li>\n  </ul>\n  <p><code>code</code> <a href=\"https://example.com\">link</a> <a href=\"https://example.com\">https://example.com</a> <img src=\"image.png\" alt=\"alt\"></p>\n  <p><mark>highlight</mark> <ins>insert</ins> <del>delete</del> H<sub>2</sub>O x<sup>2</sup> <span class=\"math inline\" role=\"math\">\\(x+y\\)</span> <span class=\"mark\">span</span></p>\n  <p>hard<br>\nbreak</p>\n  <p>Before  after :smile: “smart” – … &lt;i&gt;raw inline&lt;/i&gt;</p>\n  <pre><code class=\"language-js\">const value = \"_literal_\";\n</code></pre>\n  <pre><code class=\"language-html\">&lt;b&gt;raw&lt;/b&gt;\n</code></pre>\n  <div class=\"note\">\n    <p>container</p>\n  </div>\n  <table>\n    <thead>\n      <tr><th scope=\"col\">left</th><th scope=\"col\">right</th></tr>\n    </thead>\n    <tbody>\n      <tr><td>a</td><td>b</td></tr>\n    </tbody>\n  </table>\n  <p><a href=\"/target\">reference</a></p>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/40-djot-a-brace-run-continuation-must-be-indented",
+    "from": "djot",
+    "input": "Inline {% x\ny %} remains.\n\n{% x\ny %}\n\n{% x\n  y %}\n\n{#one\nkey=1}\nalpha\n\n{#two\n  key=2}\nbeta\n\n# a\n{% x\ny %}\n# b\n",
+    "expectedSource": "Inline  remains.\n\n\\{% x\ny %}\n\n{\\#one\nkey=1}\nalpha\n\n{#two key=2}\nbeta\n\n= a\n\n\\{% x\ny %}\n# b\n",
+    "expectedHtml": "<p>Inline  remains.</p>\n<p>{% x\ny %}</p>\n<p>{#one\nkey=1}\nalpha</p>\n<p id=\"two\" key=\"2\">beta</p>\n<section id=\"a\">\n  <h1>a</h1>\n  <p>{% x\ny %}\n# b</p>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/42-markdown-native-structure-sweep",
+    "from": "gfm",
+    "input": "# Heading\n\n> quote with **strong** and *emphasis*\n\n- [x] done\n- [ ] pending\n\n1. ordered\n2. second\n\n---\n\n`code` [link](https://example.com) <https://example.com> ![alt](image.png)\n\n```js\nconst value = \"*literal*\";\n```\n",
+    "expectedSource": "= Heading\n\n> quote with *strong* and /emphasis/\n\n- [x] done\n- [ ] pending\n\n. ordered\n. second\n\n***\n\n`code` [link](https://example.com) [https://example.com](https://example.com) ![alt](image.png)\n\n```js\nconst value = \"*literal*\";\n```\n",
+    "expectedHtml": "<section id=\"Heading\">\n  <h1>Heading</h1>\n  <blockquote><p>quote with <strong>strong</strong> and <em>emphasis</em></p></blockquote>\n  <ul class=\"task-list\">\n    <li data-task-state=\"x\" class=\"task\" style=\"list-style: none\"><input type=\"checkbox\" checked disabled aria-label=\"done\"> done</li>\n    <li class=\"task\" style=\"list-style: none\"><input type=\"checkbox\" disabled aria-label=\"pending\"> pending</li>\n  </ul>\n  <ol>\n    <li>ordered</li>\n    <li>second</li>\n  </ol>\n  <hr>\n  <p><code>code</code> <a href=\"https://example.com\">link</a> <a href=\"https://example.com\">https://example.com</a> <img src=\"image.png\" alt=\"alt\"></p>\n  <pre><code class=\"language-js\">const value = \"*literal*\";\n</code></pre>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/43-markdown-raw-html-uses-the-html-importer",
+    "from": "gfm",
+    "input": "<details><summary>More</summary>body</details>\n",
+    "expectedSource": "```=html\n<details><summary>More</summary>body</details>\n```\n",
+    "expectedHtml": "<pre><code class=\"language-html\">&lt;details&gt;&lt;summary&gt;More&lt;/summary&gt;body&lt;/details&gt;\n</code></pre>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/44-markdown-character-references-keep-their-meaning",
+    "from": "gfm",
+    "input": "Copyright &copy; and text &lt;b&gt;not a tag&lt;/b&gt;.\n",
+    "expectedSource": "Copyright © and text <b>not a tag</b>.\n",
+    "expectedHtml": "<p>Copyright © and text &lt;b&gt;not a tag&lt;/b&gt;.</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/45-markdown-inline-html-is-imported",
+    "from": "gfm",
+    "input": "Text with a <span>tag</span>, some <b>bold</b>, and a <!-- note --> comment.\n",
+    "expectedSource": "Text with a `<span>`{=html}tag`</span>`{=html}, some `<b>`{=html}bold`</b>`{=html}, and a `<!-- note -->`{=html} comment.\n",
+    "expectedHtml": "<p>Text with a &lt;span&gt;tag&lt;/span&gt;, some &lt;b&gt;bold&lt;/b&gt;, and a &lt;!-- note --&gt; comment.</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/47-markdown-table-body-rows-are-written-unpadded",
+    "from": "gfm",
+    "input": "| Name | Value |\n|------|-------|\n| a    | 1     |\n",
+    "expectedSource": "|= Name |= Value |\n| a | 1 |\n",
+    "expectedHtml": "<table>\n  <thead>\n    <tr><th scope=\"col\">Name</th><th scope=\"col\">Value</th></tr>\n  </thead>\n  <tbody>\n    <tr><td>a</td><td>1</td></tr>\n  </tbody>\n</table>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/48-markdown-a-table-row-is-fitted-to-the-header",
+    "from": "gfm",
+    "input": "| a | b |\n|---|---|\n| 1 | 2 | 3 |\n| 4 |\n",
+    "expectedSource": "|= a |= b |\n| 1 | 2 |\n| 4 | |\n",
+    "expectedHtml": "<table>\n  <thead>\n    <tr><th scope=\"col\">a</th><th scope=\"col\">b</th></tr>\n  </thead>\n  <tbody>\n    <tr><td>1</td><td>2</td></tr>\n    <tr><td>4</td><td></td></tr>\n  </tbody>\n</table>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/49-markdown-a-tilde-fence-becomes-a-backtick-fence",
+    "from": "gfm",
+    "input": "~~~ python\nx = 1\n~~~\n",
+    "expectedSource": "```python\nx = 1\n```\n",
+    "expectedHtml": "<pre><code class=\"language-python\">x = 1\n</code></pre>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/50-markdown-an-over-long-fence-is-narrowed",
+    "from": "gfm",
+    "input": "`````\ny\n`````\n",
+    "expectedSource": "```\ny\n```\n",
+    "expectedHtml": "<pre><code>y\n</code></pre>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/51-markdown-a-quoted-tilde-fence-stays-code",
+    "from": "gfm",
+    "input": "> ~~~\n> *y*\n> ~~~\n",
+    "expectedSource": "> ```\n> *y*\n> ```\n",
+    "expectedHtml": "<blockquote>\n  <pre><code>*y*\n</code></pre>\n</blockquote>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/52-markdown-ordered-items-are-numbered-on",
+    "from": "gfm",
+    "input": "1. a\n1. b\n1. c\n",
+    "expectedSource": ". a\n. b\n. c\n",
+    "expectedHtml": "<ol>\n  <li>a</li>\n  <li>b</li>\n  <li>c</li>\n</ol>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/53-markdown-a-bullet-change-starts-a-second-list",
+    "from": "gfm",
+    "input": "- x\n+ y\n",
+    "expectedSource": "- x\n\n\n\n- y\n",
+    "expectedHtml": "<ul>\n  <li>x</li>\n</ul>\n<ul>\n  <li>y</li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/54-markdown-a-nested-quote-under-a-quote-paragraph",
+    "from": "gfm",
+    "input": "> a\n> > b\n",
+    "expectedSource": "> a\n>\n> > b\n",
+    "expectedHtml": "<blockquote>\n  <p>a</p>\n  <blockquote><p>b</p></blockquote>\n</blockquote>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/55-markdown-an-unclosed-fence-closes-with-its-container",
+    "from": "gfm",
+    "input": "> ```\n> x\n\nafter\n",
+    "expectedSource": "> ```\n> x\n> ```\n\nafter\n",
+    "expectedHtml": "<blockquote>\n  <pre><code>x\n</code></pre>\n</blockquote>\n<p>after</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/56-markdown-a-wider-number-moves-its-item-content",
+    "from": "gfm",
+    "input": "9. a\n9. b\n\n   c\n",
+    "expectedSource": "{start=9}\n. a\n\n. b\n\n  c\n",
+    "expectedHtml": "<ol start=\"9\">\n  <li><p>a</p></li>\n  <li><p>b</p>\n    <p>c</p>\n  </li>\n</ol>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/57-markdown-a-loose-list-is-written-with-blank-lines",
+    "from": "gfm",
+    "input": "- a\n\n- b\n- c\n",
+    "expectedSource": "- a\n\n- b\n\n- c\n",
+    "expectedHtml": "<ul>\n  <li><p>a</p></li>\n  <li><p>b</p></li>\n  <li><p>c</p></li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/58-markdown-an-over-indented-continuation-line-moves-to-the-item",
+    "from": "gfm",
+    "input": "- a\n      b\n",
+    "expectedSource": "- a\n  b\n",
+    "expectedHtml": "<ul>\n  <li>a\nb</li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/59-markdown-a-marker-between-list-levels-is-a-sibling",
+    "from": "gfm",
+    "input": "- a\n  - b\n - c\n",
+    "expectedSource": "- a\n  - b\n- c\n",
+    "expectedHtml": "<ul>\n  <li>a\n    <ul>\n      <li>b</li>\n    </ul>\n  </li>\n  <li>c</li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/60-markdown-a-lazy-line-after-a-quote-in-an-item",
+    "from": "gfm",
+    "input": "- > a\nlazy\n",
+    "expectedSource": "- > a\n  > lazy\n",
+    "expectedHtml": "<ul>\n  <li>\n    <blockquote><p>a\nlazy</p></blockquote>\n  </li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/61-markdown-a-pipe-table-under-an-item-belongs-to-it",
+    "from": "gfm",
+    "input": "- a | b\n  --- | ---\n",
+    "expectedSource": "- |= a |= b |\n",
+    "expectedHtml": "<ul>\n  <li>\n    <table>\n      <thead>\n        <tr><th scope=\"col\">a</th><th scope=\"col\">b</th></tr>\n      </thead>\n    </table>\n  </li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/62-markdown-a-tab-after-a-marker-is-its-padding",
+    "from": "gfm",
+    "input": "-\t- a\n",
+    "expectedSource": "- - a\n",
+    "expectedHtml": "<ul>\n  <li>\n    <ul>\n      <li>a</li>\n    </ul>\n  </li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/63-markdown-indented-code-on-an-item-line-is-code",
+    "from": "gfm",
+    "input": "-     code\n",
+    "expectedSource": "- ```\n  code\n  ```\n",
+    "expectedHtml": "<ul>\n  <li>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/64-markdown-dash-runs-in-text-stay-hyphens",
+    "from": "gfm",
+    "input": "a -- b --- c\n",
+    "expectedSource": "a -\\- b -\\-- c\n",
+    "expectedHtml": "<p>a -- b --- c</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/65-markdown-a-multi-line-setext-heading-in-an-item",
+    "from": "gfm",
+    "input": "- a\n  b\n  ---\n",
+    "expectedSource": "- == a\n     b\n",
+    "expectedHtml": "<ul>\n  <li>\n    <h2 id=\"a-b\">a\nb</h2>\n  </li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/66-markdown-a-one-item-list-parted-by-a-blank-is-loose",
+    "from": "gfm",
+    "input": "- a\n\n  ## b\n",
+    "expectedSource": "- a\n\n  == b\n",
+    "expectedHtml": "<ul>\n  <li>a\n    <h2 id=\"b\">b</h2>\n  </li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/67-markdown-quoted-item-marker-padding-collapses",
+    "from": "gfm",
+    "input": "> -  a\n",
+    "expectedSource": "> - a\n",
+    "expectedHtml": "<blockquote>\n  <ul>\n    <li>a</li>\n  </ul>\n</blockquote>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/68-markdown-a-quoted-lazy-line-four-columns-in-is-text",
+    "from": "gfm",
+    "input": "> a\n    # b\n",
+    "expectedSource": "> a\n> # b\n",
+    "expectedHtml": "<blockquote><p>a\n# b</p></blockquote>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/69-markdown-only-one-interrupts-an-item-paragraph",
+    "from": "gfm",
+    "input": "- a\n  2. b\n",
+    "expectedSource": "- a\n  2. b\n",
+    "expectedHtml": "<ul>\n  <li>a\n2. b</li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/70-markdown-a-task-label-that-is-also-a-reference-definition",
+    "from": "gfm",
+    "input": "- [x] done\n\n[x]: /u\n",
+    "expectedSource": "- [x] done\n",
+    "expectedHtml": "<ul class=\"task-list\">\n  <li data-task-state=\"x\" class=\"task\" style=\"list-style: none\"><input type=\"checkbox\" checked disabled aria-label=\"done\"> done</li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/71-markdown-a-scalar-leading-block-is-not-front-matter",
+    "from": "gfm",
+    "input": "---\nFoo\n---\nBar\n---\nBaz\n",
+    "expectedSource": "***\n\n== Foo\n\n== Bar\n\nBaz\n",
+    "expectedHtml": "<hr>\n<section id=\"Foo\">\n  <h2>Foo</h2>\n</section>\n<section id=\"Bar\">\n  <h2>Bar</h2>\n  <p>Baz</p>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/72-markdown-a-mapping-leading-block-is-front-matter",
+    "from": "gfm",
+    "input": "---\ntitle: Hi\n---\nBody\n",
+    "expectedSource": "---\ntitle: Hi\n---\n\nBody\n",
+    "expectedHtml": "<p>Body</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/73-markdown-a-comment-only-leading-block-is-not-front-matter",
+    "from": "gfm",
+    "input": "---\n# just a note\n---\nBody\n",
+    "expectedSource": "***\n\n= just a note\n\n***\n\nBody\n",
+    "expectedHtml": "<hr>\n<section id=\"just-a-note\">\n  <h1>just a note</h1>\n  <hr>\n  <p>Body</p>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/74-markdown-an-empty-leading-block-is-not-front-matter",
+    "from": "gfm",
+    "input": "---\n---\nBody\n",
+    "expectedSource": "***\n\n***\n\nBody\n",
+    "expectedHtml": "<hr>\n<hr>\n<p>Body</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/75-markdown-a-comment-above-a-front-matter-key-is-skipped",
+    "from": "gfm",
+    "input": "---\n# site settings\ntitle: Hi\n---\nBody\n",
+    "expectedSource": "---\n# site settings\ntitle: Hi\n---\n\nBody\n",
+    "expectedHtml": "<p>Body</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/76-markdown-a-quoted-front-matter-key-is-a-mapping",
+    "from": "gfm",
+    "input": "---\n\"my title\": Hi\n---\nBody\n",
+    "expectedSource": "---\n\"my title\": Hi\n---\n\nBody\n",
+    "expectedHtml": "<p>Body</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/77-markdown-a-key-holding-a-colon-is-not-a-mapping",
+    "from": "gfm",
+    "input": "---\na:b: Hi\n---\nBody\n",
+    "expectedSource": "***\n\n== a:b: Hi\n\nBody\n",
+    "expectedHtml": "<hr>\n<section id=\"a-b-Hi\">\n  <h2>a:b: Hi</h2>\n  <p>Body</p>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/78-markdown-a-list-first-line-is-not-a-mapping",
+    "from": "gfm",
+    "input": "---\n- one\n- two\n---\nBody\n",
+    "expectedSource": "***\n\n- one\n- two\n\n***\n\nBody\n",
+    "expectedHtml": "<hr>\n<ul>\n  <li>one</li>\n  <li>two</li>\n</ul>\n<hr>\n<p>Body</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/79-markdown-malformed-front-matter-content-is-front-matter",
+    "from": "gfm",
+    "input": "---\ntitle: [unclosed\n---\nBody\n",
+    "expectedSource": "---\ntitle: [unclosed\n---\n\nBody\n",
+    "expectedHtml": "<p>Body</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/80-markdown-a-typed-toml-opener-needs-no-mapping",
+    "from": "gfm",
+    "input": "---toml\nFoo\n---\nBody\n",
+    "skip": "The 0.1 typed frontmatter syntax is not recognized by the 0.2 Markdown reader."
+  },
+  {
+    "id": "corpus/81-markdown-a-typed-yaml-opener-needs-no-mapping",
+    "from": "gfm",
+    "input": "---yaml\nFoo\n---\nBody\n",
+    "skip": "The 0.1 typed frontmatter syntax is not recognized by the 0.2 Markdown reader."
+  },
+  {
+    "id": "corpus/82-markdown-a-front-matter-key-may-end-its-line",
+    "from": "gfm",
+    "input": "---\ntitle:\n---\nBody\n",
+    "expectedSource": "---\ntitle:\n---\n\nBody\n",
+    "expectedHtml": "<p>Body</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/83-markdown-a-bare-opener-takes-no-toml-shape",
+    "from": "gfm",
+    "input": "---\n[table]\n---\nBody\n",
+    "expectedSource": "***\n\n== [table]\n\nBody\n",
+    "expectedHtml": "<hr>\n<section id=\"table\">\n  <h2>[table]</h2>\n  <p>Body</p>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/87-markdown-unresolved-references",
+    "from": "gfm",
+    "input": "# [x][r]\n\n- [ ] [x][r]\n- [ ] [^n]\n",
+    "expectedSource": "= \\[x]\\[r]\n\n- [ ] \\[x]\\[r]\n- [ ] \\[^n]\n",
+    "expectedHtml": "<section id=\"x-r\">\n  <h1>[x][r]</h1>\n  <ul class=\"task-list\">\n    <li class=\"task\" style=\"list-style: none\"><input type=\"checkbox\" disabled aria-label=\"[x][r]\"> [x][r]</li>\n    <li class=\"task\" style=\"list-style: none\"><input type=\"checkbox\" disabled aria-label=\"[^n]\"> [^n]</li>\n  </ul>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/88-markdown-a-note-alert-is-a-note-admonition",
+    "from": "gfm",
+    "input": "> [!NOTE]\n> Read this first,\neven when skimming.\n>\n> - one\n> - two\n",
+    "expectedSource": "::: note\nRead this first,\neven when skimming.\n\n- one\n- two\n:::\n",
+    "expectedHtml": "<aside class=\"admonition note\" aria-label=\"Note\">\n  <p>Read this first,\neven when skimming.</p>\n  <ul>\n    <li>one</li>\n    <li>two</li>\n  </ul>\n</aside>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/89-markdown-a-tip-alert-is-a-tip-admonition",
+    "from": "gfm",
+    "input": "> [!TIP]\n> Do it the easy way.\n",
+    "expectedSource": "::: tip\nDo it the easy way.\n:::\n",
+    "expectedHtml": "<aside class=\"admonition tip\" aria-label=\"Tip\">\n  <p>Do it the easy way.</p>\n</aside>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/90-markdown-an-important-alert-is-an-info-admonition",
+    "from": "gfm",
+    "input": "> [!IMPORTANT]\n> Needed to reach the goal.\n",
+    "expectedSource": "::: info\nNeeded to reach the goal.\n:::\n",
+    "expectedHtml": "<aside class=\"admonition info\" aria-label=\"Info\">\n  <p>Needed to reach the goal.</p>\n</aside>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/91-markdown-a-warning-alert-is-a-warning-admonition",
+    "from": "gfm",
+    "input": "> [!WARNING]\n> Act on this now.\n",
+    "expectedSource": "::: warning\nAct on this now.\n:::\n",
+    "expectedHtml": "<aside class=\"admonition warning\" aria-label=\"Warning\">\n  <p>Act on this now.</p>\n</aside>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/92-markdown-a-caution-alert-is-a-danger-admonition",
+    "from": "gfm",
+    "input": "> [!CAUTION]\n> This can go wrong.\n",
+    "expectedSource": "::: danger\nThis can go wrong.\n:::\n",
+    "expectedHtml": "<aside class=\"admonition danger\" aria-label=\"Danger\">\n  <p>This can go wrong.</p>\n</aside>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/93-markdown-a-lower-case-alert-label-keeps-the-quote",
+    "from": "gfm",
+    "input": "> [!note]\n> Lower case.\n\n> [!Warning]\n> Mixed case.\n",
+    "expectedSource": "> [!note]\n> Lower case.\n\n> [!Warning]\n> Mixed case.\n",
+    "expectedHtml": "<blockquote><p>[!note]\nLower case.</p></blockquote>\n<blockquote><p>[!Warning]\nMixed case.</p></blockquote>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/94-markdown-text-after-an-alert-label-keeps-the-quote",
+    "from": "gfm",
+    "input": "> [!NOTE] Heads up\n> The label shares its line.\n",
+    "expectedSource": "> [!NOTE] Heads up\n> The label shares its line.\n",
+    "expectedHtml": "<blockquote><p>[!NOTE] Heads up\nThe label shares its line.</p></blockquote>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/95-markdown-an-alert-label-with-no-body-keeps-the-quote",
+    "from": "gfm",
+    "input": "> [!WARNING]\n\n> [!TIP]\n>\n",
+    "expectedSource": "> [!WARNING]\n\n> [!TIP]\n",
+    "expectedHtml": "<blockquote><p>[!WARNING]</p></blockquote>\n<blockquote><p>[!TIP]</p></blockquote>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/96-markdown-a-nested-alert-label-keeps-the-quote",
+    "from": "gfm",
+    "input": "> Outer quote.\n>\n> > [!NOTE]\n> > Inside a quote.\n\n- Item.\n\n  > [!TIP]\n  > Inside a list item.\n",
+    "expectedSource": "> Outer quote.\n>\n> > [!NOTE]\n> > Inside a quote.\n\n- Item.\n\n  > [!TIP]\n  > Inside a list item.\n",
+    "expectedHtml": "<blockquote>\n  <p>Outer quote.</p>\n  <blockquote><p>[!NOTE]\nInside a quote.</p></blockquote>\n</blockquote>\n<ul>\n  <li>Item.\n    <blockquote><p>[!TIP]\nInside a list item.</p></blockquote>\n  </li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/97-markdown-an-unknown-alert-label-keeps-the-quote",
+    "from": "gfm",
+    "input": "> [!DANGER]\n> Not a GitHub label.\n\n> [! NOTE]\n> A space after the bang.\n",
+    "expectedSource": "> [!DANGER]\n> Not a GitHub label.\n\n> [! NOTE]\n> A space after the bang.\n",
+    "expectedHtml": "<blockquote><p>[!DANGER]\nNot a GitHub label.</p></blockquote>\n<blockquote><p>[! NOTE]\nA space after the bang.</p></blockquote>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/98-markdown-an-alert-label-off-the-first-line-keeps-the-quote",
+    "from": "gfm",
+    "input": "> First line.\n> [!NOTE]\n> Later label.\n",
+    "expectedSource": "> First line.\n> [!NOTE]\n> Later label.\n",
+    "expectedHtml": "<blockquote><p>First line.\n[!NOTE]\nLater label.</p></blockquote>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "corpus/99-markdown-an-escaped-or-broken-alert-label-keeps-the-quote",
+    "from": "gfm",
+    "input": "> \\[!NOTE]\n> Escaped bracket.\n\n> [!TIP]\\\n> Backslash break.\n\n> [!WARNING]  \n> Two-space break.\n",
+    "expectedSource": "> [!NOTE]\n> Escaped bracket.\n\n> [!TIP]\\\n> Backslash break.\n\n::: warning\n\\\nTwo-space break.\n:::\n",
+    "expectedHtml": "<blockquote><p>[!NOTE]\nEscaped bracket.</p></blockquote>\n<blockquote><p>[!TIP]<br>\nBackslash break.</p></blockquote>\n<aside class=\"admonition warning\" aria-label=\"Warning\">\n  <p><br>\nTwo-space break.</p>\n</aside>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal",
+    "from": "gfm",
+    "input": "hello",
+    "expectedSource": "hello\n",
+    "expectedHtml": "<p>hello</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-paragraph",
+    "from": "gfm",
+    "input": "hello!",
+    "expectedSource": "hello!\n",
+    "expectedHtml": "<p>hello!</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-atx-heading",
+    "from": "gfm",
+    "input": "# heading",
+    "expectedSource": "= heading\n",
+    "expectedHtml": "<section id=\"heading\">\n  <h1>heading</h1>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-setext-heading",
+    "from": "gfm",
+    "input": "heading\n=======",
+    "expectedSource": "= heading\n",
+    "expectedHtml": "<section id=\"heading\">\n  <h1>heading</h1>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-thematic-break",
+    "from": "gfm",
+    "input": "---",
+    "expectedSource": "***\n",
+    "expectedHtml": "<hr>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-quote",
+    "from": "gfm",
+    "input": "> quoted",
+    "expectedSource": "> quoted\n",
+    "expectedHtml": "<blockquote><p>quoted</p></blockquote>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-bullet-list",
+    "from": "gfm",
+    "input": "- one\n- two\n",
+    "expectedSource": "- one\n- two\n",
+    "expectedHtml": "<ul>\n  <li>one</li>\n  <li>two</li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-ordered-list",
+    "from": "gfm",
+    "input": "3. one\n4. two\n",
+    "expectedSource": "{start=3}\n. one\n. two\n",
+    "expectedHtml": "<ol start=\"3\">\n  <li>one</li>\n  <li>two</li>\n</ol>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-ordered-list-right-aligned-numbers",
+    "from": "gfm",
+    "input": " 9. nine\n10. ten\n11. eleven\n",
+    "expectedSource": "{start=9}\n. nine\n. ten\n. eleven\n",
+    "expectedHtml": "<ol start=\"9\">\n  <li>nine</li>\n  <li>ten</li>\n  <li>eleven</li>\n</ol>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-fenced-code",
+    "from": "gfm",
+    "input": "```js\n**code**\n```\n",
+    "expectedSource": "```js\n**code**\n```\n",
+    "expectedHtml": "<pre><code class=\"language-js\">**code**\n</code></pre>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-indented-code",
+    "from": "gfm",
+    "input": "    code\n",
+    "expectedSource": "```\ncode\n```\n",
+    "expectedHtml": "<pre><code>code\n</code></pre>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-code-span",
+    "from": "gfm",
+    "input": "a `**code**` b",
+    "expectedSource": "a `**code**` b\n",
+    "expectedHtml": "<p>a <code>**code**</code> b</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-emphasis",
+    "from": "gfm",
+    "input": "*emphasis*",
+    "expectedSource": "/emphasis/\n",
+    "expectedHtml": "<p><em>emphasis</em></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-strong",
+    "from": "gfm",
+    "input": "**strong**",
+    "expectedSource": "*strong*\n",
+    "expectedHtml": "<p><strong>strong</strong></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-strike",
+    "from": "gfm",
+    "input": "~~gone~~",
+    "expectedSource": "{-gone-}\n",
+    "expectedHtml": "<p><del>gone</del></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-link",
+    "from": "gfm",
+    "input": "[label](https://example.org \"Title\")",
+    "expectedSource": "[label](https://example.org \"Title\")\n",
+    "expectedHtml": "<p><a href=\"https://example.org\" title=\"Title\">label</a></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-image",
+    "from": "gfm",
+    "input": "A ![img](a.png \"Pic\").",
+    "expectedSource": "A ![img](a.png \"Pic\").\n",
+    "expectedHtml": "<p>A <img src=\"a.png\" alt=\"img\" title=\"Pic\">.</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-image-alone-in-its-paragraph",
+    "from": "gfm",
+    "input": "![x](/ü.png)\n",
+    "expectedSource": "![x](/%C3%BC.png)\n",
+    "expectedHtml": "<img src=\"/%C3%BC.png\" alt=\"x\">",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-link-destination-keeps-its-brackets",
+    "from": "gfm",
+    "input": "[a](/x[y]) and ![b](/p[q].png)\n",
+    "expectedSource": "[a](/x%5By%5D) and ![b](/p%5Bq%5D.png)\n",
+    "expectedHtml": "<p><a href=\"/x%5By%5D\">a</a> and <img src=\"/p%5Bq%5D.png\" alt=\"b\"></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-destination-keeps-non-ascii",
+    "from": "gfm",
+    "input": "[a](/ü.png) and ![b](/ü.png) and [c](/%C3%BC)\n",
+    "expectedSource": "[a](/%C3%BC.png) and ![b](/%C3%BC.png) and [c](/%C3%BC)\n",
+    "expectedHtml": "<p><a href=\"/%C3%BC.png\">a</a> and <img src=\"/%C3%BC.png\" alt=\"b\"> and <a href=\"/%C3%BC\">c</a></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-pointy-autolink-keeps-its-brackets",
+    "from": "gfm",
+    "input": "<https://e.com/a[b]>\n",
+    "expectedSource": "[https://e.com/a[b]](https://e.com/a%5Bb%5D)\n",
+    "expectedHtml": "<p><a href=\"https://e.com/a%5Bb%5D\">https://e.com/a[b]</a></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-autolink-fallback-keeps-its-brackets",
+    "from": "gfm",
+    "input": "<https://example.com/\\[\\>\n",
+    "expectedSource": "[https://example.com/\\\\\\[\\\\](https://example.com/%5C%5B%5C)\n",
+    "expectedHtml": "<p><a href=\"https://example.com/%5C%5B%5C\">https://example.com/\\[\\</a></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-angle-destination-is-assessed",
+    "from": "gfm",
+    "input": "[a](</x y>) and ![b](<p.png> \"t\")\n",
+    "expectedSource": "[a](/x%20y) and ![b](p.png \"t\")\n",
+    "expectedHtml": "<p><a href=\"/x%20y\">a</a> and <img src=\"p.png\" alt=\"b\" title=\"t\"></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-bare-url-label-escapes-only-what-it-must",
+    "from": "gfm",
+    "input": "see https://example.com/[a]b here\n",
+    "expectedSource": "see [https://example.com/[a]b](https://example.com/%5Ba%5Db) here\n",
+    "expectedHtml": "<p>see <a href=\"https://example.com/%5Ba%5Db\">https://example.com/[a]b</a> here</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-destination-keeps-ascii-punctuation",
+    "from": "gfm",
+    "input": "[a](/x\\y) [b](/a`b) [c](/a^b{c}) [d](/a\"b) [e](/a<b>)\n",
+    "expectedSource": "[a](/x%5Cy) [b](/a%60b) [c](/a%5Eb%7Bc%7D) [d](/a%22b) [e](/a%3Cb%3E)\n",
+    "expectedHtml": "<p><a href=\"/x%5Cy\">a</a> <a href=\"/a%60b\">b</a> <a href=\"/a%5Eb%7Bc%7D\">c</a> <a href=\"/a%22b\">d</a> <a href=\"/a%3Cb%3E\">e</a></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-destination-backslash-takes-the-minimal-escape",
+    "from": "gfm",
+    "input": "[e](/x\\\\) [f](</a\\\\(>) [g](/a\\\\\\\\b)\n",
+    "expectedSource": "[e](/x%5C) [f](/a%5C\\() [g](/a%5C%5Cb)\n",
+    "expectedHtml": "<p><a href=\"/x%5C\">e</a> <a href=\"/a%5C(\">f</a> <a href=\"/a%5C%5Cb\">g</a></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-destination-pairs-its-parentheses",
+    "from": "gfm",
+    "input": "[a](</x)(a>) [b](</x(a))>) [c](</x((a)>) [d](</x\\\\(a)>)\n",
+    "expectedSource": "[a](/x\\)\\(a) [b](/x(a)\\)) [c](/x\\((a)) [d](/x%5C(a))\n",
+    "expectedHtml": "<p><a href=\"/x)(a\">a</a> <a href=\"/x(a))\">b</a> <a href=\"/x((a)\">c</a> <a href=\"/x%5C(a)\">d</a></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-bare-url-keeps-its-text-as-destination",
+    "from": "gfm",
+    "input": "see https://e.com/ü here\n",
+    "expectedSource": "see [https://e.com/ü](https://e.com/%C3%BC) here\n",
+    "expectedHtml": "<p>see <a href=\"https://e.com/%C3%BC\">https://e.com/ü</a> here</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-autolink-in-link-text-keeps-the-link",
+    "from": "gfm",
+    "input": "[x <https://e.com/a]b> y](/u)\n",
+    "expectedSource": "[x ](/u)[https://e.com/a\\]b](https://e.com/a%5Db) y\n",
+    "expectedHtml": "<p><a href=\"/u\">x </a><a href=\"https://e.com/a%5Db\">https://e.com/a]b</a> y</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-destination-pipe-in-a-table-cell-stays-encoded",
+    "from": "gfm",
+    "input": "| h |\n| --- |\n| [a](/x\\|y) z |\n",
+    "expectedSource": "|= h |\n| [a](/x%7Cy) z |\n",
+    "expectedHtml": "<table>\n  <thead>\n    <tr><th scope=\"col\">h</th></tr>\n  </thead>\n  <tbody>\n    <tr><td><a href=\"/x%7Cy\">a</a> z</td></tr>\n  </tbody>\n</table>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-denied-scheme-destination",
+    "from": "gfm",
+    "input": "Siehe [x](javascript:alert(1)) und ![b](data:image/png;base64,AA).\n",
+    "expectedSource": "Siehe x und b.\n",
+    "expectedHtml": "<p>Siehe x und b.</p>",
+    "expectedDiagnostics": [
+      "import-destination-denied",
+      "import-destination-denied"
+    ]
+  },
+  {
+    "id": "fidelity/markdown-allowed-scheme-destination",
+    "from": "gfm",
+    "input": "Siehe [x](mailto:a@example.org) und ![b](/data:b.png).\n",
+    "expectedSource": "Siehe [x](mailto:a@example.org) und ![b](/data:b.png).\n",
+    "expectedHtml": "<p>Siehe <a href=\"mailto:a@example.org\">x</a> und <img src=\"/data:b.png\" alt=\"b\">.</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-paragraph-holding-a-pipe-is-assessed",
+    "from": "gfm",
+    "input": "a | b\n",
+    "expectedSource": "a | b\n",
+    "expectedHtml": "<p>a | b</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-link-destination-holding-a-pipe-is-assessed",
+    "from": "gfm",
+    "input": "[c](/a|b)\n",
+    "expectedSource": "[c](/a%7Cb)\n",
+    "expectedHtml": "<p><a href=\"/a%7Cb\">c</a></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-bracket-that-opens-no-link-is-assessed",
+    "from": "gfm",
+    "input": "a [b <https://e.com/]> c\n",
+    "expectedSource": "a \\[b [https://e.com/\\]](https://e.com/%5D) c\n",
+    "expectedHtml": "<p>a [b <a href=\"https://e.com/%5D\">https://e.com/]</a> c</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-reference",
+    "from": "gfm",
+    "input": "[ref]: https://example.org \"Title\"\n\nSee [ref].",
+    "expectedSource": "See [ref](https://example.org \"Title\").\n",
+    "expectedHtml": "<p>See <a href=\"https://example.org\" title=\"Title\">ref</a>.</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-autolink",
+    "from": "gfm",
+    "input": "<https://example.org>",
+    "expectedSource": "[https://example.org](https://example.org)\n",
+    "expectedHtml": "<p><a href=\"https://example.org\">https://example.org</a></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-hard-break",
+    "from": "gfm",
+    "input": "a  \nb",
+    "expectedSource": "a\\\nb\n",
+    "expectedHtml": "<p>a<br>\nb</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-soft-break",
+    "from": "gfm",
+    "input": "a\nb",
+    "expectedSource": "a\nb\n",
+    "expectedHtml": "<p>a\nb</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-entity",
+    "from": "gfm",
+    "input": "x &amp; y",
+    "expectedSource": "x & y\n",
+    "expectedHtml": "<p>x &amp; y</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-escape",
+    "from": "gfm",
+    "input": "x\\!",
+    "expectedSource": "x!\n",
+    "expectedHtml": "<p>x!</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-table",
+    "from": "gfm",
+    "input": "| A | B |\n| --- | --- |\n| x | y |\n",
+    "expectedSource": "|= A |= B |\n| x | y |\n",
+    "expectedHtml": "<table>\n  <thead>\n    <tr><th scope=\"col\">A</th><th scope=\"col\">B</th></tr>\n  </thead>\n  <tbody>\n    <tr><td>x</td><td>y</td></tr>\n  </tbody>\n</table>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-bullet-task",
+    "from": "gfm",
+    "input": "- [x] done\n",
+    "expectedSource": "- [x] done\n",
+    "expectedHtml": "<ul class=\"task-list\">\n  <li data-task-state=\"x\" class=\"task\" style=\"list-style: none\"><input type=\"checkbox\" checked disabled aria-label=\"done\"> done</li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-ordered-task",
+    "from": "gfm",
+    "input": "1. [x] done\n2. [ ] next\n",
+    "expectedSource": ". [x] done\n. [ ] next\n",
+    "expectedHtml": "<ol class=\"task-list\">\n  <li data-task-state=\"x\" class=\"task\"><input type=\"checkbox\" checked disabled aria-label=\"done\"> done</li>\n  <li class=\"task\"><input type=\"checkbox\" disabled aria-label=\"next\"> next</li>\n</ol>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-raw-html",
+    "from": "gfm",
+    "input": "A <span class=\"k\">raw</span>.",
+    "expectedSource": "A `<span class=\"k\">`{=html}raw`</span>`{=html}.\n",
+    "expectedHtml": "<p>A &lt;span class=\"k\"&gt;raw&lt;/span&gt;.</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-code-locations",
+    "from": "gfm",
+    "input": "```\r\n1. [x] **code**\r\n```\r\n\r\n**text**",
+    "expectedSource": "```\n1. [x] **code**\n```\n\n*text*\n",
+    "expectedHtml": "<pre><code>1. [x] **code**\n</code></pre>\n<p><strong>text</strong></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-bare-autolink",
+    "from": "gfm",
+    "input": "https://example.org",
+    "expectedSource": "[https://example.org](https://example.org)\n",
+    "expectedHtml": "<p><a href=\"https://example.org\">https://example.org</a></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-unsupported-footnote",
+    "from": "gfm",
+    "input": "[^note]\n\n[^note]: note",
+    "expectedSource": "[^note]\n\n[^note]: note\n",
+    "expectedHtml": "<p><a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>note<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-issue-probe",
+    "from": "gfm",
+    "input": "A [link](https://x.org \"Title\") and ![img](a.png \"Pic\").\n\nLine with hard break  \nnext line, and <span class=\"k\">inline html</span> &copy; ~~gone~~.\n\n    indented code\n\n[ref]: https://ref.example \"Ref title\"\n\nSee [ref] and <https://auto.example>.",
+    "expectedSource": "A [link](https://x.org \"Title\") and ![img](a.png \"Pic\").\n\nLine with hard break\\\nnext line, and `<span class=\"k\">`{=html}inline html`</span>`{=html} © {-gone-}.\n\n```\nindented code\n```\n\nSee [ref](https://ref.example \"Ref title\") and [https://auto.example](https://auto.example).\n",
+    "expectedHtml": "<p>A <a href=\"https://x.org\" title=\"Title\">link</a> and <img src=\"a.png\" alt=\"img\" title=\"Pic\">.</p>\n<p>Line with hard break<br>\nnext line, and &lt;span class=\"k\"&gt;inline html&lt;/span&gt; © <del>gone</del>.</p>\n<pre><code>indented code\n</code></pre>\n<p>See <a href=\"https://ref.example\" title=\"Ref title\">ref</a> and <a href=\"https://auto.example\">https://auto.example</a>.</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-01",
+    "from": "gfm",
+    "input": "",
+    "expectedSource": "\n",
+    "expectedHtml": "",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-02",
+    "from": "gfm",
+    "input": "hello",
+    "expectedSource": "hello\n",
+    "expectedHtml": "<p>hello</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-03",
+    "from": "gfm",
+    "input": "hello world",
+    "expectedSource": "hello world\n",
+    "expectedHtml": "<p>hello world</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-04",
+    "from": "gfm",
+    "input": "café 世界 123",
+    "expectedSource": "café 世界 123\n",
+    "expectedHtml": "<p>café 世界 123</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-05",
+    "from": "gfm",
+    "input": "hello\n",
+    "expectedSource": "hello\n",
+    "expectedHtml": "<p>hello</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-06",
+    "from": "gfm",
+    "input": "hello\r\n",
+    "expectedSource": "hello\n",
+    "expectedHtml": "<p>hello</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-07",
+    "from": "gfm",
+    "input": "hello\r",
+    "expectedSource": "hello\n",
+    "expectedHtml": "<p>hello</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-08",
+    "from": "gfm",
+    "input": "hello!",
+    "expectedSource": "hello!\n",
+    "expectedHtml": "<p>hello!</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-09",
+    "from": "gfm",
+    "input": " hello",
+    "expectedSource": "hello\n",
+    "expectedHtml": "<p>hello</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-10",
+    "from": "gfm",
+    "input": "hello ",
+    "expectedSource": "hello\n",
+    "expectedHtml": "<p>hello</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-11",
+    "from": "gfm",
+    "input": "hello  world",
+    "expectedSource": "hello  world\n",
+    "expectedHtml": "<p>hello  world</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-12",
+    "from": "gfm",
+    "input": "hello\nworld",
+    "expectedSource": "hello\nworld\n",
+    "expectedHtml": "<p>hello\nworld</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-13",
+    "from": "gfm",
+    "input": "hello\tworld",
+    "expectedSource": "hello\tworld\n",
+    "expectedHtml": "<p>hello\tworld</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-14",
+    "from": "gfm",
+    "input": "hello world",
+    "expectedSource": "hello world\n",
+    "expectedHtml": "<p>hello&nbsp;world</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-15",
+    "from": "gfm",
+    "input": "é",
+    "expectedSource": "é\n",
+    "expectedHtml": "<p>é</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-16",
+    "from": "gfm",
+    "input": "*markup*",
+    "expectedSource": "/markup/\n",
+    "expectedHtml": "<p><em>markup</em></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-17",
+    "from": "gfm",
+    "input": "𝐀 ٣ Ⅻ ½",
+    "expectedSource": "𝐀 ٣ Ⅻ ½\n",
+    "expectedHtml": "<p>𝐀 ٣ Ⅻ ½</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-18",
+    "from": "gfm",
+    "input": "hello\n\n",
+    "expectedSource": "hello\n",
+    "expectedHtml": "<p>hello</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-19",
+    "from": "gfm",
+    "input": "hello\r\n\r\n",
+    "expectedSource": "hello\n",
+    "expectedHtml": "<p>hello</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-20",
+    "from": "gfm",
+    "input": "\n",
+    "expectedSource": "\n",
+    "expectedHtml": "",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-21",
+    "from": "gfm",
+    "input": "hello\rworld",
+    "expectedSource": "hello\nworld\n",
+    "expectedHtml": "<p>hello\nworld</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-literal-edge-22",
+    "from": "gfm",
+    "input": "hello\r\nworld",
+    "expectedSource": "hello\nworld\n",
+    "expectedHtml": "<p>hello\nworld</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-setext-hashtag",
+    "from": "gfm",
+    "input": "#hashtag\n===\n",
+    "expectedSource": "= \\#hashtag\n",
+    "expectedHtml": "<section id=\"hashtag\">\n  <h1>#hashtag</h1>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-html-block",
+    "from": "gfm",
+    "input": "<div>\nx\n</div>\n",
+    "expectedSource": "```=html\n<div>\nx\n</div>\n```\n",
+    "expectedHtml": "<pre><code class=\"language-html\">&lt;div&gt;\nx\n&lt;/div&gt;\n</code></pre>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-task-strong-label",
+    "from": "gfm",
+    "input": "- [x] **done**\n",
+    "expectedSource": "- [x] *done*\n",
+    "expectedHtml": "<ul class=\"task-list\">\n  <li data-task-state=\"x\" class=\"task\" style=\"list-style: none\"><input type=\"checkbox\" checked disabled aria-label=\"done\"> <strong>done</strong></li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-duplicate-reference",
+    "from": "gfm",
+    "input": "[ref]: https://one.example\n[ref]: https://two.example\n\nSee [ref].",
+    "expectedSource": "See [ref](https://one.example).\n",
+    "expectedHtml": "<p>See <a href=\"https://one.example\">ref</a>.</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-quoted-reference-definition",
+    "from": "gfm",
+    "input": "> [a]: /u\n",
+    "expectedSource": ">\n",
+    "expectedHtml": "<blockquote>\n\n</blockquote>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-nested-emphasis-loss",
+    "from": "gfm",
+    "input": "*outer *inner* outer*",
+    "expectedSource": "{/outer {/inner/} outer/}\n",
+    "expectedHtml": "<p><em>outer <em>inner</em> outer</em></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-blank-table-row",
+    "from": "gfm",
+    "input": "| A | B |\n| --- | --- |\n| | |\n| x | y |\n",
+    "expectedSource": "|= A |= B |\n| | |\n| x | y |\n",
+    "expectedHtml": "<table>\n  <thead>\n    <tr><th scope=\"col\">A</th><th scope=\"col\">B</th></tr>\n  </thead>\n  <tbody>\n    <tr><td></td><td></td></tr>\n    <tr><td>x</td><td>y</td></tr>\n  </tbody>\n</table>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-indented-code-before-ordered-task",
+    "from": "gfm",
+    "input": "1.     [x] code\n\n1. [x] real\n",
+    "expectedSource": ". ```\n  [x] code\n  ```\n\n. [x] real\n",
+    "expectedHtml": "<ol class=\"task-list\">\n  <li>\n    <pre><code>[x] code\n</code></pre>\n  </li>\n  <li data-task-state=\"x\" class=\"task\"><input type=\"checkbox\" checked disabled aria-label=\"real\"> <p>real</p></li>\n</ol>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-incomplete-before-ordered-task",
+    "from": "gfm",
+    "input": "[^note]\n\n[^note]: note\n\n1. [x] done\n",
+    "expectedSource": "[^note]\n\n. [x] done\n\n[^note]: note\n",
+    "expectedHtml": "<p><a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<ol class=\"task-list\">\n  <li data-task-state=\"x\" class=\"task\"><input type=\"checkbox\" checked disabled aria-label=\"done\"> done</li>\n</ol>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>note<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-quoted-ordered-marker",
+    "from": "gfm",
+    "input": "> 1. [x] done\n",
+    "expectedSource": "> . [x] done\n",
+    "expectedHtml": "<blockquote>\n  <ol class=\"task-list\">\n    <li data-task-state=\"x\" class=\"task\"><input type=\"checkbox\" checked disabled aria-label=\"done\"> done</li>\n  </ol>\n</blockquote>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-unknown-entity",
+    "from": "gfm",
+    "input": "x &bogus;",
+    "expectedSource": "x &bogus;\n",
+    "expectedHtml": "<p>x &amp;bogus;</p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-nested-different-emphasis",
+    "from": "gfm",
+    "input": "**strong _emphasis_**",
+    "expectedSource": "*strong /emphasis/*\n",
+    "expectedHtml": "<p><strong>strong <em>emphasis</em></strong></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-task-after-noninterrupting-marker",
+    "from": "gfm",
+    "input": "a\n2. [x] b\n\n1. [x] c",
+    "expectedSource": "a\n2. [x] b\n\n. [x] c\n",
+    "expectedHtml": "<p>a\n2. [x] b</p>\n<ol class=\"task-list\">\n  <li data-task-state=\"x\" class=\"task\"><input type=\"checkbox\" checked disabled aria-label=\"c\"> c</li>\n</ol>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-task-nested-four-spaces",
+    "from": "gfm",
+    "input": "- a\n    1. [x] b\n\n1. [x] c",
+    "expectedSource": "- a\n  . [x] b\n\n. [x] c\n",
+    "expectedHtml": "<ul>\n  <li>a\n    <ol class=\"task-list\">\n      <li data-task-state=\"x\" class=\"task\"><input type=\"checkbox\" checked disabled aria-label=\"b\"> b</li>\n    </ol>\n  </li>\n</ul>\n<ol class=\"task-list\">\n  <li data-task-state=\"x\" class=\"task\"><input type=\"checkbox\" checked disabled aria-label=\"c\"> c</li>\n</ol>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-reference-shaped-list-text",
+    "from": "gfm",
+    "input": "- a\n  [x]: /u\n",
+    "expectedSource": "- a\n  [x]: /u\n",
+    "expectedHtml": "<ul>\n  <li>a\n[x]: /u</li>\n</ul>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/markdown-reference-shaped-table-text",
+    "from": "gfm",
+    "input": "| a |\n| --- |\n[x]: /u\n",
+    "expectedSource": "|= a |\n| [x]: /u |\n",
+    "expectedHtml": "<table>\n  <thead>\n    <tr><th scope=\"col\">a</th></tr>\n  </thead>\n  <tbody>\n    <tr><td>[x]: /u</td></tr>\n  </tbody>\n</table>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "fidelity/link-fragment-case-rewritten",
+    "from": "gfm",
+    "input": "# Install Steps\n\nSee [steps](#install-steps).\n",
+    "skip": "The 0.1 migration report fragment fixup has no 0.2 import equivalent."
+  },
+  {
+    "id": "fidelity/link-fragment-case-rewritten-names-the-authored-spelling",
+    "from": "gfm",
+    "input": "# Über Uns\n\nSee [a](#über-uns).\n",
+    "skip": "The 0.1 migration report fragment fixup has no 0.2 import equivalent."
+  },
+  {
+    "id": "target/markdown-nested-emphasis",
+    "from": "gfm",
+    "input": "*(*foo*)*\n",
+    "expectedSource": "{/({/foo/})/}\n",
+    "expectedHtml": "<p><em>(<em>foo</em>)</em></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "target/djot-inline-attribute",
+    "from": "djot",
+    "input": "a *b{#id key=\"*\"}*\n",
+    "expectedSource": "a *[b]{#id key=*}*\n",
+    "expectedHtml": "<p>a <strong><span id=\"id\" key=\"*\">b</span></strong></p>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "target/markdown-entity-crossref-literal",
+    "from": "gfm",
+    "input": "# id\n\n&lt;/#id>\n",
+    "expectedSource": "= id\n\n\\</\\#id>\n",
+    "expectedHtml": "<section id=\"id\">\n  <h1>id</h1>\n  <p>&lt;/#id&gt;</p>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "target/markdown-numeric-entity-crossref-literal",
+    "from": "gfm",
+    "input": "# id\n\n&#60;/#id>\n",
+    "expectedSource": "= id\n\n\\</\\#id>\n",
+    "expectedHtml": "<section id=\"id\">\n  <h1>id</h1>\n  <p>&lt;/#id&gt;</p>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "target/markdown-encoded-slash-crossref-literal",
+    "from": "gfm",
+    "input": "# id\n\n&lt;&#47;#id>\n",
+    "expectedSource": "= id\n\n\\</\\#id>\n",
+    "expectedHtml": "<section id=\"id\">\n  <h1>id</h1>\n  <p>&lt;/#id&gt;</p>\n</section>",
+    "expectedDiagnostics": []
+  },
+  {
+    "id": "target/markdown-encoded-hash-crossref-literal",
+    "from": "gfm",
+    "input": "# id\n\n&lt;/&#35;id>\n",
+    "expectedSource": "= id\n\n\\</\\#id>\n",
+    "expectedHtml": "<section id=\"id\">\n  <h1>id</h1>\n  <p>&lt;/#id&gt;</p>\n</section>",
+    "expectedDiagnostics": []
+  }
+]

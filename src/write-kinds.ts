@@ -14,6 +14,8 @@ type Leaf = { text: TextNode, lineStart: boolean }
 
 interface KindBlock {
   leaves: Leaf[]
+  /** C2-W-075 may restore a reference after the kind rounds, changing which closer escapes remain needed. */
+  reference: boolean
   /** The place of each text node in `leaves`. */
   places?: Map<TextNode, number>
 }
@@ -25,8 +27,9 @@ function kindBlocks(w: Check['w'], group: readonly Node[]): Map<TextNode, KindBl
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
     const [node, bareBreaks] = item
     if (isInlineParent(node)) {
-      const block: KindBlock = { leaves: [] }
-      flatten(childNodes(node), block.leaves, bareBreaks)
+      const children = childNodes(node)
+      const block: KindBlock = { leaves: [], reference: hasReference(children) }
+      flatten(children, block.leaves, bareBreaks)
       block.places = new Map()
       block.leaves.forEach((leaf, index) => {
         if (leaf.text === null) return
@@ -40,6 +43,16 @@ function kindBlocks(w: Check['w'], group: readonly Node[]): Map<TextNode, KindBl
     for (const child of childNodes(node)) pending.push([child, bare])
   }
   return owners
+}
+
+/** Whether a leaf block holds a reference whose spelling C2-W-075 may restore. */
+function hasReference(nodes: readonly Node[]): boolean {
+  const pending = [...nodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if ((node.type === 'link' || node.type === 'image') && node.key !== undefined) return true
+    pushAll(pending, childNodes(node))
+  }
+  return false
 }
 
 const kindBlockCache = new WeakMap<Check['w'], { group: readonly Node[], owners: Map<TextNode, KindBlock> }>()
@@ -283,7 +296,14 @@ function addKinds(check: Check, kinds: readonly [KindBlock, string][]): void {
     if (key.startsWith('{')) check.w.reportedBraceKinds.add(key)
     block.leaves.forEach((leaf, index) => {
       if (leaf.text === null) return
-      for (const offset of kindOffsets(key, block, index)) escapeAt(check, leaf.text, offset)
+      for (const offset of kindOffsets(key, block, index)) {
+        if (key === '*' && !block.reference) {
+          const reported = check.w.reportedStarEscapes.get(leaf.text) ?? new Set<number>()
+          reported.add(offset)
+          check.w.reportedStarEscapes.set(leaf.text, reported)
+        }
+        escapeAt(check, leaf.text, offset)
+      }
     })
   }
 }
@@ -470,7 +490,7 @@ function isLineOpener(leaf: { text: TextNode, lineStart: boolean }, at: number):
   if (!leaf.lineStart) return false
   const value = leaf.text.value
   if (!isAsciiAlphanumeric(value.charCodeAt(0)) && !LINE_FIRST.includes(value[0] ?? '')) return false
-  return kindOffsets(`L${lineShape(value)}`, { leaves: [leaf] }, 0).includes(at)
+  return kindOffsets(`L${lineShape(value)}`, { leaves: [leaf], reference: false }, 0).includes(at)
 }
 
 /** The kinds of the escapes `escapes` in `block`; without the parse a line-start escape may be of either kind. */

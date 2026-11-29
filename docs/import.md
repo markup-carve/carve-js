@@ -42,6 +42,8 @@ The diagnostics name what an import lost. With `constructs: true`, a Markdown, G
 it read, so a host can show a receipt for each construct:
 
 ```js
+import { importDocument } from '@markup-carve/carve/import'
+
 const { constructs } = importDocument('**Hello**', { from: 'markdown', constructs: true })
 // [{ construct: 'strong', node: 'strong', status: 'preserved', range: { startOffset: 0, endOffset: 9 } }]
 ```
@@ -116,6 +118,6 @@ BBCode is read by the engine, not by a library, with the tag set of the 0.1 `bbc
 | `[color]`, `[size]`, `[font]` | their text |
 | `[noparse]` | its content as text |
 
-An unknown tag keeps its content and is reported with `import-unsupported`; an unclosed tag and a stray closing
+An unknown tag keeps its content and is reported with `import-element-mapped`; an unclosed tag and a stray closing
 tag stay text. An input over `BBCODE_MAX_INPUT_LENGTH` (262144 UTF-8 bytes) throws `BbcodeInputTooLargeError`,
 an `ImportInputError`.

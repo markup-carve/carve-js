@@ -17,6 +17,8 @@ const LEFT_DOUBLE = 0x201c
 const NO_MATCH = -1
 // Whether a character can start a match, as bytes: the text is asked this once per character.
 const TRIGGERS = Uint8Array.from(CHARACTER_CLASSES, (classes) => ((classes & CLASS_SMART_TRIGGER) === 0 ? 0 : 1))
+const SMART_TRIGGER_SEARCH = new RegExp(`[${Array.from(TRIGGERS, (trigger, code) =>
+  trigger === 0 ? '' : `\\x${code.toString(16).padStart(2, '0')}`).join('')}]`)
 
 /** Offset in the source of the offset `pos` of the content. Offsets are asked for in rising order. */
 export function toSource(state: InlineState, pos: number): number {
@@ -173,6 +175,12 @@ export function writeText(state: InlineState, from: number, to: number): void {
   if (from >= to) return
   const text = state.text
   state.textRun = from
+  // Native search is cheaper than the code-unit walk for a long stretch without smart punctuation.
+  if (to - from >= 128 && !SMART_TRIGGER_SEARCH.test(text.slice(from, to))) {
+    state.previous = codePointBefore(text, to)
+    flushSpan(state, to)
+    return
+  }
   let start = from
   for (let pos = from; pos < to;) {
     const code = text.charCodeAt(pos)

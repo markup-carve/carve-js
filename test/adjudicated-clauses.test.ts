@@ -320,6 +320,16 @@ describe('C2-H-051: the carrier of a raw span stands only around the escaped pay
 })
 
 describe('C2-I-118: the open entries of both stacks count when an opener is read', () => {
+  it('C2-I-089, C2-I-118: an unclosed note keeps its depth through later note passes', () => {
+    const input = Array(150).fill('[a ^[b *c*').join('\n')
+    const lines = render(input).split('\n')
+    expect(lines).toHaveLength(150)
+    for (let line = 0; line < lines.length; line++) {
+      const strong = line < 99 ? '<strong>c</strong>' : '*c*'
+      expect(lines[line]).toBe(`${line === 0 ? '<p>' : ''}[a ^[b ${strong}${line === 149 ? '</p>' : ''}`)
+    }
+  })
+
   // The inline children of the first paragraph behind `open` unpaired star openers, as `type` or `type(children)`.
   const leaf = (open: number, content: string): string => {
     const node = parse(`${'*a '.repeat(open)}${content}`).children[0] as unknown as { children: { type: string }[] }

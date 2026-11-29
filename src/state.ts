@@ -98,6 +98,10 @@ export interface LineCursor {
 export interface BlockState {
   src: string
   frontmatterOpens: boolean
+  /** The colon run most recently probed on this line. */
+  divRunPos: number
+  divRunEnd: number
+  divRunLength: number
 
   // The output: events and the line-start table, which the tree builder reads.
   events: Int32Array
@@ -117,6 +121,9 @@ function createState(): BlockState {
   return {
     src: '',
     frontmatterOpens: true,
+    divRunPos: -1,
+    divRunEnd: -1,
+    divRunLength: 0,
     events: new Int32Array(INITIAL_EVENTS),
     eventLength: 0,
     lineStarts: new Int32Array(INITIAL_LINES),

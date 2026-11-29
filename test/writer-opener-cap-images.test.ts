@@ -2,6 +2,7 @@
 // the cap of 200. The writer keeps a run of openers past the cap as it is, also where an image stands behind it.
 import { describe, expect, it } from 'vitest'
 import { formatWithDiagnostics, parse, treesEqual } from '../src/index.ts'
+import { describeGrowth, growth } from './helpers/growth.ts'
 
 function roundTrip(source: string): string {
   const written = formatWithDiagnostics(source)
@@ -32,15 +33,7 @@ describe('runs of openers past the depth cap before images', () => {
 
   it('C2-W-133: a run of braced openers without brackets stays on the plan and linear', () => {
     const unit = '{/a {/b /} { '
-    const time = (copies: number): number => {
-      const source = `${unit.repeat(copies)}\n`
-      const started = performance.now()
-      formatWithDiagnostics(source)
-      return performance.now() - started
-    }
-    time(80)
-    const small = Math.min(time(80), time(80))
-    const large = Math.min(time(320), time(320))
-    expect(large).toBeLessThan(Math.max(small, 2) * 16)
-  })
+    const measured = growth(formatWithDiagnostics, [`${unit.repeat(400)}\n`, `${unit.repeat(3200)}\n`], 24)
+    expect(measured.ratio, describeGrowth(measured)).toBeLessThan(24)
+  }, 120_000)
 })
