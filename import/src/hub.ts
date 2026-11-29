@@ -1308,13 +1308,15 @@ function resolveImportedAbbreviations(result: ImportResult, sink: Sink): ImportR
     ...result.diagnostics.filter(entry => entry.code !== 'field-unspellable'),
     ...rewritten.diagnostics.filter(entry => entry.code === 'field-unspellable'),
   ] }
+function hubSink(format: HubFormat, constructs: boolean): Sink {
+  return { raw: [], ...(constructs ? { constructs: [] } : {}),
+    ...(format === 'gfm' ? { assessments: [], paragraphParents: new Map() } : {}) }
 }
 
 /** Imports through the hub: library HTML, then the 0.2 HTML importer with raw HTML kept, then the frontmatter. */
 export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
   fragmentCase = true): ImportResult {
-  const sink: Sink = { raw: [], ...(constructs ? { constructs: [] } : {}),
-    ...(format === 'gfm' ? { assessments: [], paragraphParents: new Map() } : {}) }
+  const sink = hubSink(format, constructs)
   let html: string
   try {
     html = format === 'djot' ? djotHtml(input, sink) : markdownHtml(input, format, sink, enableMath)
