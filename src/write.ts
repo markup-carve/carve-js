@@ -1954,6 +1954,11 @@ function writeGroupOnce(w: Writer, run: WriterRun, document: DocumentNode, from:
       run.stats.planned++
       return run.path === 'both' ? compareWithRepair(w, run, document, from, first, before) : end
     }
+    if (run.path === 'plan' && authoredCappedParagraph(w, document, from, end, first)) {
+      run.stats.repaired++
+      run.stats.work.push([w.lines.reduce((total, line) => total + line.length + 1, 0), 0])
+      return end
+    }
   }
   run.stats.repaired++
   const work = w.work.chars
@@ -1965,6 +1970,36 @@ function writeGroupOnce(w: Writer, run: WriterRun, document: DocumentNode, from:
   }
   run.stats.work.push([w.lines.reduce((total, line) => total + line.length + 1, 0), w.work.chars - work])
   return end
+}
+
+/** Test the authored fallback early when the initial tree spelling has fewer event pairs than intended. */
+function authoredCappedParagraph(w: Writer, document: DocumentNode, from: number, end: number, first: boolean): boolean {
+  if (w.planWhy !== 'line start [' && w.planWhy !== 'depth cap') return false
+  const source = authoredParagraphSource(w, document, from, end, first)
+  if (source === null) return false
+  const paragraph = document.children[0]!
+  const wanted = treePairs(paragraph)
+  const got = counterPairs(w.lines)
+  if (wanted === null || got === null || got.length >= wanted.length) return false
+  const saved = saveGroup(w, end)
+  w.lines = source.slice(0, -1).split('\n')
+  if (readsBack(w, [paragraph], first)) return true
+  restoreGroup(w, saved)
+  return false
+}
+
+function authoredParagraphSource(w: Writer, document: DocumentNode, from: number, end: number,
+  first: boolean): string | null {
+  if (!first || from !== 0 || end !== 1 || document.children.length !== 1 ||
+    document.children[0]?.type !== 'paragraph' || w.authored === null || w.facts === null ||
+    w.linkKeys.size > 0 || w.abbreviations.size > 0 || w.extensions.length > 0) return null
+  return simpleAuthoredText(w.authored)
+}
+
+function simpleAuthoredText(authored: Uint8Array): string | null {
+  const source = new TextDecoder().decode(authored)
+  return !source.endsWith('\n') || source.endsWith('\n\n') || /[\\\r\t]/u.test(source) || / +\n/u.test(source)
+    ? null : source
 }
 
 /** C2-W-010: where the rounds lose a node of a group the plan writes whole, the plan's form is taken. */
