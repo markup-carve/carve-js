@@ -114,7 +114,7 @@ describe('0.1 import carryover', () => {
     const input = '| [t][a\\|b] |\n|---|\n\n[a|b]: /u\n\n*[A]: alpha\n\nA\n'
     for (const constructs of [false, true]) {
       const result = importDocument(input, { from: 'gfm', constructs })
-      expect(result.source).toBe('|= [t](/u) |\n\n*[A]: alpha\n\nA\n')
+      expect(result.source).toBe('|= [t](/u) |\n\n*[A]: alpha\n\nA\n\n[a|b]: /u\n')
       expect(render(result.document)).toContain('<abbr title="alpha">A</abbr>')
     }
   })
@@ -143,7 +143,7 @@ describe('0.1 import carryover', () => {
     expect(paragraph.children[0]?.type).toBe('abbreviation')
     const link = paragraph.children.find(node => node.type === 'link')
     expect(link?.type === 'link' ? link.tooltip : undefined).toBe('\ntitle\nline1\n')
-    expect(result.diagnostics.map(entry => entry.code)).toContain('field-unspellable')
+    expect(result.diagnostics.map(entry => entry.code)).toContain('structure-unspellable')
   })
 
   it('scans unmatched authored abbr tags once', () => {

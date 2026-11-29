@@ -111,13 +111,18 @@ interface Sink {
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
 const RAW_INLINE_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->$/u
 const GFM_COMMENT = /^<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
-const GFM_INLINE_TAG = /^<\/?(?:abbr|b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?\s*>$/iu
+const GFM_INLINE_TAG = /^<\/?(?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?\s*>$/iu
+
+function authoredAbbreviationLine(input: string, at: number): boolean {
+  const start = input.lastIndexOf('\n', at - 1) + 1
+  return /^[ \t]*\*\[[^\]\r\n]+\]:/u.test(input.slice(start, at))
+}
 
 /**
  * Raw HTML stays raw, as the 0.1 importer kept it: an inline run is the `data-carve-raw` carrier (C2-H-186), and a
  * block a placeholder comment (C2-M-065) the hub swaps back for the block's HTML after the import.
  */
-function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm'): HtmlExtension {
+function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm', input: string): HtmlExtension {
   let slurp: boolean | undefined
   return {
     enter: {
@@ -137,10 +142,10 @@ function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm'): HtmlExtension {
         this.setData('slurpAllLineEndings', slurp)
         this.tag(rawBlockPlaceholder(sink, 'html', this.resume()))
       },
-      htmlText(this: CompileContext) {
+      htmlText(this: CompileContext, token: Token) {
         this.setData('ignoreEncode')
         const value = this.resume()
-        this.tag(format === 'gfm' && GFM_INLINE_TAG.test(value) ? value
+        this.tag(format === 'gfm' && GFM_INLINE_TAG.test(value) && !authoredAbbreviationLine(input, token.start.offset) ? value
           : `<span data-carve-raw="html">${escapeHtml(value)}</span>`)
       },
     },
@@ -412,7 +417,7 @@ function restoreUnusedNotes(children: DocumentNode['children'], references: GfmR
   const missing = references.notes.filter(note => !used.has(note.key.toLowerCase()))
   if (missing.length === 0) return
   const calls = missing.map(note => `[^${note.key}]`).join(' ')
-  const definitions = [...missing.map(note => note.source), ...references.definitionSources].join('\n\n')
+  const definitions = [...references.notes.map(note => note.source), ...references.definitionSources].join('\n\n')
   const synthetic = importThroughHtml(`${calls}\n\n${definitions}\n`, 'gfm', false, enableMath)
   for (const node of synthetic.document.children) {
     if (node.type === 'footnote' && !used.has(node.key.toLowerCase())) {
@@ -657,6 +662,13 @@ function recordMarkdownEvidence(sink: Sink, format: 'markdown' | 'gfm', events: 
     if (input.includes('*[')) sink.abbreviationParagraphs = abbreviationParagraphs(events, input)
   }
   if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, input)
+}
+
+function recordGfmReferences(sink: Sink, format: 'markdown' | 'gfm', events: readonly Event[], input: string,
+  enableMath: boolean): void {
+  if (format === 'gfm' && (input.includes('[') || input.includes('<'))) {
+    sink.references = gfmReferences(events, input, enableMath)
+  }
 }
 
 function alertQuotes(events: readonly Event[], input: string, sink?: Sink): { topLevel: boolean, eligible: boolean }[] {
@@ -1130,7 +1142,7 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
     extensions: [...(closedFrontmatter(input) ? [frontmatter(['yaml', 'toml'])] : []),
       ...(enableMath ? [math()] : []), containerDirectives(),
       indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm()] : [])],
-    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink, format),
+    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink, format, input),
       ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(),
       ...(format === 'gfm' ? GFM_HTML() : [])],
   }
@@ -1141,10 +1153,8 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const options = markdownOptions(input, format, sink, enableMath)
   const prepared = prepareMarkdownEvents(input, format, options, sink)
   recordPreparedMarkdownEvidence(input, format, sink, prepared)
-  if (format === 'gfm' && (input.includes('[') || input.includes('<'))) {
-    const referenceEvents = prepared.source === input ? prepared.evidence : parsedEvents(input, options)
-    sink.references = gfmReferences(referenceEvents, input, enableMath)
-  }
+  const referenceEvents = prepared.source === input ? prepared.evidence : parsedEvents(input, options)
+  recordGfmReferences(sink, format, referenceEvents, input, enableMath)
   const { events } = prepared
   const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(events),
     ...(format === 'gfm' && input.includes('\t  ') ? [tabbedTrailingBreaks(events)] : [])]

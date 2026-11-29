@@ -50,6 +50,15 @@ describe('carve#7070: authored GFM references', () => {
     expect(importDocument('[^a]: $x$\n', { from: 'gfm', math: true }).source).toBe('[^a]: $`x`\n')
   })
 
+  it('keeps note references and source forms when definitions move after body content', () => {
+    expect(fromGfm('a[^u]\n\n[^u]: Used\n\n[^n]: See [^u]\n'))
+      .toBe('a[^u]\n\n[^u]: Used\n\n[^n]: See [^u]\n')
+    expect(fromGfm('[^a]: [x](/u)\n\n[x][r]\n\n[r]: /u\n'))
+      .toBe('[x][r]\n\n[^a]: [x](/u)\n\n[r]: /u\n')
+    expect(fromGfm('[^a]: [x][r]\n\n[x](/u)\n\n[r]: /u\n'))
+      .toBe('[x](/u)\n\n[^a]: [x][r]\n\n[r]: /u\n')
+  })
+
   it('preserves 500 formatted and nested-image reference variants', () => {
     for (let index = 0; index < 500; index++) {
       const key = `r${index}`

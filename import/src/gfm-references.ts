@@ -14,6 +14,7 @@ interface Media {
   at: number
   label: string
   href: string
+  noteKey: string | undefined
   key?: string
   form?: 'full' | 'collapsed' | 'shortcut'
 }
@@ -26,6 +27,7 @@ interface PendingMedia {
   reference?: string
   form?: Media['form']
   inline: boolean
+  noteKey: string | undefined
 }
 interface PendingDefinition { key: string, href: string, source: string, tooltip?: string }
 interface Scan {
@@ -98,8 +100,8 @@ function decodedDestination(source: string): string {
   return htmlLabelText(parseFragment(`<span>${escaped}</span>`).childNodes)
 }
 
-function mediaKey(kind: MediaKind, href: string, label: string): string {
-  return `${kind === 'autolink' ? 'link' : kind}\0${normalizedUrl(href)}\0${label}`
+function mediaKey(kind: MediaKind, href: string, label: string, noteKey = ''): string {
+  return `${noteKey}\0${kind === 'autolink' ? 'link' : kind}\0${normalizedUrl(href)}\0${label}`
 }
 
 function enterToken(scan: Scan, token: Event[1], source: string): void {
@@ -107,13 +109,15 @@ function enterToken(scan: Scan, token: Event[1], source: string): void {
   if (token.type === 'definition') scan.definition = { key: '', href: '', source }
   else if (token.type === 'gfmFootnoteDefinition') scan.note = { key: '', source }
   else if (token.type === 'link' || token.type === 'image') {
-    scan.media.push({ kind: token.type, at: token.start.offset, label: '', rawLabel: '', inline: false })
+    scan.media.push({ kind: token.type, at: token.start.offset, label: '', rawLabel: '', inline: false,
+      noteKey: scan.note?.key.toLowerCase() })
   } else if (token.type === 'reference' && media !== undefined) media.form = 'collapsed'
   else if (token.type === 'resource' && media !== undefined) { media.inline = true; media.href = '' }
   else if (token.type === 'autolink') {
     const value = source.slice(1, -1)
     const href = value.includes('@') && !value.includes(':') ? `mailto:${value}` : value
-    scan.autos.push({ kind: 'autolink', at: token.start.offset, label: value, href })
+    scan.autos.push({ kind: 'autolink', at: token.start.offset, label: value, href,
+      noteKey: scan.note?.key.toLowerCase() })
   }
 }
 
@@ -160,7 +164,8 @@ function resolvedMedia(scan: Scan): Media[] {
   const resolved: Media[] = []
   for (const entry of scan.unresolved) {
     if (entry.inline) {
-      resolved.push({ kind: entry.kind, at: entry.at, label: entry.label, href: entry.href ?? '' })
+      resolved.push({ kind: entry.kind, at: entry.at, label: entry.label, href: entry.href ?? '',
+        noteKey: entry.noteKey })
       continue
     }
     const key = entry.form === 'full' ? entry.reference ?? '' : entry.rawLabel
@@ -168,6 +173,7 @@ function resolvedMedia(scan: Scan): Media[] {
     if (definition === undefined) continue
     const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(entry.label)
     resolved.push({ kind: entry.kind, at: entry.at, label: entry.label, href: definition.href, key: definition.key,
+      noteKey: entry.noteKey,
       form: entry.form ?? (alertLabel ? 'collapsed' : 'shortcut') })
   }
   return resolved
@@ -191,16 +197,16 @@ export function gfmReferences(events: readonly Event[], input: string, enableMat
     definitions: [...scan.definitions.values()], definitionSources: scan.definitionSources, notes: scan.notes }
 }
 
-function matchingMedia(node: LinkNode | ImageNode, pending: Map<string, Media[]>): Media | undefined {
+function matchingMedia(node: LinkNode | ImageNode, pending: Map<string, Media[]>, noteKey: string): Media | undefined {
   const href = node.type === 'link' ? node.href : node.src
   if (href === undefined) return
   const label = node.type === 'link' ? nodeText(node.children) : node.alt ?? ''
-  return pending.get(mediaKey(node.type, href, label))?.shift()
+  return pending.get(mediaKey(node.type, href, label, noteKey))?.shift()
 }
 
-function restoreMedia(node: Node, pending: Map<string, Media[]>): void {
+function restoreMedia(node: Node, pending: Map<string, Media[]>, noteKey: string): void {
   if (node.type !== 'link' && node.type !== 'image') return
-  const media = matchingMedia(node, pending)
+  const media = matchingMedia(node, pending, noteKey)
   if (media?.key !== undefined) {
     node.key = media.key
     node.namespace = 'link'
@@ -218,14 +224,15 @@ export function restoreGfmReferences(children: DocumentNode['children'], referen
   if (references.media.length === 0 && references.definitions.length === 0) return
   const pending = new Map<string, Media[]>()
   for (const media of references.media) {
-    const key = mediaKey(media.kind, media.href, media.label)
+    const key = mediaKey(media.kind, media.href, media.label, media.noteKey)
     const entries = pending.get(key) ?? []
     entries.push(media)
     pending.set(key, entries)
   }
-  const visit = (node: Node): void => {
-    restoreMedia(node, pending)
-    for (const child of childNodes(node)) visit(child)
+  const visit = (node: Node, noteKey = ''): void => {
+    const owner = node.type === 'footnote' ? node.key.toLowerCase() : noteKey
+    restoreMedia(node, pending, owner)
+    for (const child of childNodes(node)) visit(child, owner)
   }
   for (const child of children) visit(child)
   children.push(...references.definitions)
