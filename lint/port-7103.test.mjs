@@ -9,4 +9,8 @@ it('reports a sibling quote fence after a marked quote in a list item (carve#710
   expect(found[0].range.startOffset).toBe(8)
   expect(lint('- > a\n  > ::: >\n  > b\n  > :::\n').map((entry) => entry.code))
     .not.toContain('quote-fence-ends-the-quote-above')
+  expect(lint('> a\n> \n::: >\nb\n:::\n').filter((entry) =>
+    entry.code === 'quote-fence-ends-the-quote-above')).toHaveLength(1)
+  expect(lint('- > a\n  > \n  ::: >\n  b\n  :::\n').filter((entry) =>
+    entry.code === 'quote-fence-ends-the-quote-above')).toHaveLength(1)
 })

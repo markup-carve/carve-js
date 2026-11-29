@@ -11777,12 +11777,24 @@
             ]
           },
           {
-            "gt": [
+            "any": [
               {
-                "f": "prev.quote_depth"
+                "gt": [
+                  {
+                    "f": "prev.quote_depth"
+                  },
+                  {
+                    "f": "quote_depth"
+                  }
+                ]
               },
               {
-                "f": "quote_depth"
+                "matches": [
+                  {
+                    "f": "prev.text"
+                  },
+                  "^\\s*>"
+                ]
               }
             ]
           }
