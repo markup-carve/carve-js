@@ -36,6 +36,8 @@ describe('carve#7070: authored GFM references', () => {
     expect(fromGfm('[![a](/i)][r]\n\n[r]: /u\n')).toBe('[![a](/i)][r]\n\n[r]: /u\n')
     expect(fromGfm('[x][r]\n\n[r]: /a&amp;b\n')).toBe('[x][r]\n\n[r]: /a&b\n')
     expect(fromGfm('<a@b.com>\n')).toBe('<a@b.com>\n')
+    expect(fromGfm('[^a]: [x][r]\n\n[r]: /u\n')).toBe('[^a]: [x][r]\n\n[r]: /u\n')
+    expect(fromGfm('[x][r]\n\n[r]: /u "a &amp; b"\n')).toBe('[x][r]\n\n[r]: /u "a & b"\n')
   })
 
   it('preserves 500 formatted and nested-image reference variants', () => {

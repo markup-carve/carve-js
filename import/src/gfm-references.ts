@@ -26,9 +26,10 @@ interface PendingMedia {
   form?: Media['form']
   inline: boolean
 }
-interface PendingDefinition { key: string, href: string, tooltip?: string }
+interface PendingDefinition { key: string, href: string, source: string, tooltip?: string }
 interface Scan {
   definitions: Map<string, LinkReferenceDefinitionNode>
+  definitionSources: string[]
   unresolved: PendingMedia[]
   autos: Media[]
   notes: GfmReferences['notes']
@@ -40,6 +41,7 @@ interface Scan {
 export interface GfmReferences {
   media: Media[]
   definitions: LinkReferenceDefinitionNode[]
+  definitionSources: string[]
   notes: { key: string, source: string }[]
 }
 
@@ -93,7 +95,7 @@ function mediaKey(kind: MediaKind, href: string, label: string): string {
 
 function enterToken(scan: Scan, token: Event[1], source: string): void {
   const media = scan.media.at(-1)
-  if (token.type === 'definition') scan.definition = { key: '', href: '' }
+  if (token.type === 'definition') scan.definition = { key: '', href: '', source }
   else if (token.type === 'gfmFootnoteDefinition') scan.note = { key: '', source }
   else if (token.type === 'link' || token.type === 'image') {
     scan.media.push({ kind: token.type, at: token.start.offset, label: '', rawLabel: '', inline: false })
@@ -111,13 +113,15 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
   if (definition === undefined) return
   if (type === 'definitionLabelString') definition.key = decoded(source)
   else if (type === 'definitionDestinationString') definition.href = decodedDestination(source)
-  else if (type === 'definitionTitleString') definition.tooltip = decoded(source)
+  else if (type === 'definitionTitleString') definition.tooltip = decodedDestination(source)
   else if (type === 'definition') {
     const key = foldLabel(definition.key)
     const id = identifier(key)
-    if (id !== '' && !scan.definitions.has(id)) scan.definitions.set(id, { type: 'link_reference_definition',
-      namespace: 'link', key, href: definition.href,
-      ...(definition.tooltip !== undefined ? { tooltip: definition.tooltip } : {}) })
+    if (id !== '' && !scan.definitions.has(id)) {
+      scan.definitions.set(id, { type: 'link_reference_definition', namespace: 'link', key, href: definition.href,
+        ...(definition.tooltip !== undefined ? { tooltip: definition.tooltip } : {}) })
+      scan.definitionSources.push(definition.source)
+    }
     scan.definition = undefined
   }
 }
@@ -162,10 +166,12 @@ function resolvedMedia(scan: Scan): Media[] {
 
 /** The first parsed definition of each GFM identifier wins, including unused definitions. */
 export function gfmReferences(events: readonly Event[], input: string): GfmReferences {
-  const scan: Scan = { definitions: new Map(), unresolved: [], autos: [], notes: [], definition: undefined, media: [],
+  const scan: Scan = { definitions: new Map(), definitionSources: [], unresolved: [], autos: [], notes: [],
+    definition: undefined, media: [],
     note: undefined }
   for (const [action, token] of events) {
-    const needsSource = action === 'enter' ? token.type === 'gfmFootnoteDefinition' || token.type === 'autolink'
+    const needsSource = action === 'enter'
+      ? ['definition', 'gfmFootnoteDefinition', 'autolink'].includes(token.type)
       : ['definitionLabelString', 'definitionDestinationString', 'definitionTitleString',
         'gfmFootnoteDefinitionLabelString', 'labelText', 'referenceString', 'resourceDestinationString'].includes(token.type)
     const source = needsSource ? input.slice(token.start.offset, token.end.offset) : ''
@@ -173,7 +179,7 @@ export function gfmReferences(events: readonly Event[], input: string): GfmRefer
     else exitToken(scan, token, source)
   }
   return { media: [...resolvedMedia(scan), ...scan.autos].sort((a, b) => a.at - b.at),
-    definitions: [...scan.definitions.values()], notes: scan.notes }
+    definitions: [...scan.definitions.values()], definitionSources: scan.definitionSources, notes: scan.notes }
 }
 
 function matchingMedia(node: LinkNode | ImageNode, pending: Map<string, Media[]>): Media | undefined {
