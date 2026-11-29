@@ -28,6 +28,8 @@ describe('0.1 import carryover', () => {
       expect(result.document.children.map(node => node.type)).toEqual(input.startsWith('\\')
         ? ['paragraph', 'abbreviation_def'] : ['abbreviation_def', 'paragraph'])
     }
+    const adjacent = importDocument('\\*[A]: a\n*[B]: b\n\nA B\n', { from: 'gfm' })
+    expect(adjacent.source).toBe('\\*[A]: a\n\n*[B]: b\n\nA B\n')
   })
 
   it('restores consecutive authored definitions from one GFM paragraph', () => {
@@ -35,6 +37,15 @@ describe('0.1 import carryover', () => {
     expect(result.source).toBe('*[A]: alpha\n\n*[B]: beta\n\nA B\n')
     expect(render(result.document)).toBe('<p><abbr title="alpha">A</abbr> <abbr title="beta">B</abbr></p>')
     expect(result.diagnostics).toEqual([])
+  })
+
+  it.each([
+    ['> *[A]: alpha\n> A here.\n', '> A here.\n\n*[A]: alpha\n'],
+    ['- *[A]: alpha\n  A here.\n', '- A here.\n\n*[A]: alpha\n'],
+    ['> > *[A]: alpha\n> > A here.\n', '> > A here.\n\n*[A]: alpha\n'],
+    ['- > *[A]: alpha\n  > A here.\n', '- > A here.\n\n*[A]: alpha\n'],
+  ])('lifts a nested GFM definition as the 0.1 importer did', (input, expected) => {
+    expect(importDocument(input, { from: 'gfm' }).source).toBe(expected)
   })
 
   it('keeps unmatched abbr tags on the raw HTML path', () => {
