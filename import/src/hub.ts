@@ -1030,6 +1030,30 @@ function prepareHubNodes(nodes: Html.ChildNode[], format: HubFormat, input: stri
   }
 }
 
+function abbreviationScope(children: readonly Node[], inherited: Map<string, string>): Map<string, string> {
+  let terms: Map<string, string> | undefined
+  for (const child of children) {
+    if (child.type !== 'abbreviation_def') continue
+    terms ??= new Map()
+    if (!terms.has(child.key)) terms.set(child.key, child.expansion)
+  }
+  if (terms === undefined) return inherited
+  for (const [key, expansion] of inherited) if (!terms.has(key)) terms.set(key, expansion)
+  return terms
+}
+
+function resolveAbbreviationsInNode(node: Node, inherited: Map<string, string>, ctx: TreeContext): void {
+  if (isInlineParent(node)) {
+    ctx.abbreviations = inherited
+    if (inherited.size > 0) applyAbbreviations(ctx, node.children)
+    return
+  }
+  const children = childNodes(node)
+  if (children.length === 0) return
+  const terms = abbreviationScope(children, inherited)
+  for (const child of children) resolveAbbreviationsInNode(child, terms, ctx)
+}
+
 /** Resolve imported definitions on the imported tree, preserving fields that the writer cannot spell. */
 function resolveImportedAbbreviations(result: ImportResult, sink: Sink): ImportResult {
   if (sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) !== true) return result
@@ -1038,24 +1062,7 @@ function resolveImportedAbbreviations(result: ImportResult, sink: Sink): ImportR
     abbreviationBytesLeft: derivedTextBudget(result.document, result.source),
     abbreviationCosts: new Map<string, number>(), atoms: new Map(), resolvable: false,
   } as TreeContext
-  function visit(node: Node, inherited: Map<string, string>): void {
-    if (isInlineParent(node)) {
-      ctx.abbreviations = inherited
-      if (inherited.size > 0) applyAbbreviations(ctx, node.children)
-      return
-    }
-    const children = childNodes(node)
-    if (children.length === 0) return
-    let terms: Map<string, string> | undefined
-    for (const child of children) {
-      if (child.type !== 'abbreviation_def') continue
-      terms ??= new Map()
-      if (!terms.has(child.key)) terms.set(child.key, child.expansion)
-    }
-    if (terms !== undefined) for (const [key, expansion] of inherited) if (!terms.has(key)) terms.set(key, expansion)
-    for (const child of children) visit(child, terms ?? inherited)
-  }
-  visit(result.document, new Map())
+  resolveAbbreviationsInNode(result.document, new Map(), ctx)
   const rewritten = writeWithDiagnostics(result.document)
   return { ...result, diagnostics: [
     ...result.diagnostics.filter(entry => entry.code !== 'field-unspellable'),
