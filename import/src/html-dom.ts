@@ -212,7 +212,7 @@ function languageOf(node: Html.Element): MappedAttrs {
   const result: MappedAttrs = {}
   const lang = attr(node, 'lang')
   const dir = directionOf(attr(node, 'dir'))
-  if (lang) result.lang = lang
+  if (lang !== undefined) result.lang = lang
   if (dir !== undefined) result.dir = dir
   return result
 }
