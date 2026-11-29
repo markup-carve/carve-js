@@ -18,11 +18,13 @@ const { document, source, diagnostics } = importDocument('# Hello *world*\n', { 
 | `labels` | map of label keys to text | HTML only: identifies generated accessible names from the renderer (C2-M-101). |
 | `adapter` | `generic` (default), `tiptap`, `prosemirror`, `ckeditor`, `tinymce`, `word`, `google-docs` | HTML only: the editor that wrote the HTML (C2-M-102). `word` and `google-docs` read a word processor's notes, a reference and a note linked to each other, as footnotes; the other values read the HTML as `generic` does. |
 | `listTable` | boolean, default `false` | HTML only: a table with a cell of two or more blocks, or of one block that is not a paragraph, becomes a `::: list-table` div (C2-M-112). |
+| `maxNodes` | nonnegative integer | HTML only: refuse an import whose nodes, including generated table cells, exceed this caller budget. |
 | `strictLosses` | boolean, default `false` | Makes each loss of the import an error (C2-M-082). |
 | `constructs` | boolean, default `false` | Markdown, GFM and Djot: adds `constructs` to the result, a record of each construct of the input. |
 
 The result holds `document` (the validated tree), `source` (the writer's Carve text) and `diagnostics`. An input
-the importer cannot read throws `ImportInputError`; an unknown option throws `CarveOptionError`. The core entry
+the importer cannot read throws `ImportInputError`; exceeding `maxNodes` throws its typed subclass
+`ImportLimitError` before returning a tree. An unknown option throws `CarveOptionError`. The core entry
 keeps its own `importDocument`, which reads HTML only (C2-T-005): it refuses `markdown`, `gfm`, `djot` and `bbcode`
 with a `CarveOptionError` that names this entry.
 

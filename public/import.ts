@@ -6,7 +6,7 @@ import { ImportInputError, type ImportResult, runImport } from '../import/src/ki
 import { CarveOptionError } from '../src/options.ts'
 import { checkOptions } from './check.ts'
 
-export { ImportInputError, type ImportDiagnostic, type ImportResult } from '../import/src/kit.ts'
+export { ImportInputError, ImportLimitError, type ImportDiagnostic, type ImportResult } from '../import/src/kit.ts'
 
 // The formats of the `/import` entry that this entry refuses with a pointer to it.
 const OTHER_FORMATS = ['markdown', 'gfm', 'djot', 'bbcode'] as const
@@ -29,6 +29,8 @@ export interface ImportOptions {
   allowLosses?: readonly string[]
   /** C2-H-205: the cap on the losses the result keeps; default 100. */
   maxLosses?: number
+  /** Maximum HTML nodes, including cells produced by column spans. */
+  maxNodes?: number
 }
 
 /**
@@ -37,7 +39,7 @@ export interface ImportOptions {
  */
 export function importDocument(input: string, options: ImportOptions): ImportResult {
   if (options === undefined) throw new CarveOptionError('from', 'required')
-  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses' })
+  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses', maxNodes: 'count' })
   if (options.from !== 'html') {
     const routed = (OTHER_FORMATS as readonly unknown[]).includes(options.from)
     throw new CarveOptionError('from', routed ? `${JSON.stringify(options.from)} is read by @markup-carve/carve/import`

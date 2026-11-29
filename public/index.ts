@@ -66,7 +66,7 @@ export {
 } from '../src/extensions/types.ts'
 /** Provisional (spec/0.2/extensions.md): the standard tabs extension and its renderer. */
 export { tabsExtensions, tabsRenderer } from '../src/extensions/tabs.ts'
-export { importDocument, ImportInputError, type ImportDiagnostic, type ImportOptions, type ImportResult } from './import.ts'
+export { importDocument, ImportInputError, ImportLimitError, type ImportDiagnostic, type ImportOptions, type ImportResult } from './import.ts'
 export {
   createWriterRegistry, RESERVED_WRITER_TARGETS, type Writer, type WriterOptions, type WriterRegistry, type WriterResult,
   writeDocument,

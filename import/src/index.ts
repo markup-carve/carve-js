@@ -6,7 +6,7 @@ import { CarveOptionError } from '../../src/options.ts'
 import { runImport, type Format, type ImportResult } from './kit.ts'
 
 export { BBCODE_MAX_INPUT_LENGTH, BbcodeInputTooLargeError } from './bbcode.ts'
-export { ImportInputError, type ImportDiagnostic, type ImportResult } from './kit.ts'
+export { ImportInputError, ImportLimitError, type ImportDiagnostic, type ImportResult } from './kit.ts'
 export type { ImportConstruct } from './hub-constructs.ts'
 export type { Format } from './kit.ts'
 export { ADAPTERS, type Adapter } from './html-adapter.ts'
@@ -26,6 +26,7 @@ export interface ImportOptions {
   constructs?: boolean
   allowLosses?: readonly string[]
   maxLosses?: number
+  maxNodes?: number
 }
 
 /** Parse a foreign document to a Carve 0.2 tree and write its canonical source. */
@@ -34,6 +35,7 @@ export function importDocument(input: string, options: ImportOptions): ImportRes
   if (adapter !== 'generic' && options.from !== 'html') throw new CarveOptionError('adapter', 'HTML only')
   if (options.listTable !== undefined && typeof options.listTable !== 'boolean') throw new CarveOptionError('listTable', 'not a boolean')
   if (options.listTable === true && options.from !== 'html') throw new CarveOptionError('listTable', 'HTML only')
+  if (options.maxNodes !== undefined && options.from !== 'html') throw new CarveOptionError('maxNodes', 'HTML only')
   return runImport(options.from, options, () => importByFormat(input, options))
 }
 
