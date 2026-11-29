@@ -360,7 +360,8 @@ function abbreviationRawTag(tag: string): string {
 }
 
 function abbreviationRawCodeTags(html: string, expansion: string): { html: string, markers: [string, string][] } {
-  if (!/<(?:code|pre|script|style|textarea)\b/iu.test(expansion)) return { html, markers: [] }
+  const authored = expansion.replace(/(`+)[\s\S]*?\1/gu, '')
+  if (!/<(?:code|pre|script|style|textarea)\b/iu.test(authored)) return { html, markers: [] }
   let base = '\uE100'
   while (html.includes(base)) base += '\uE101'
   const markers: [string, string][] = []
