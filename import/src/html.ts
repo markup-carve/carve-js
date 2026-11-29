@@ -45,11 +45,11 @@ function htmlSpan(value: string | undefined, maximum: number): number | undefine
 
 function extraCellCount(node: Html.Element, remainingRows: Map<Html.Element, number>): number {
   if (node.tagName !== 'td' && node.tagName !== 'th') return 0
-  const columns = (htmlSpan(attr(node, 'colspan'), 1_000) ?? 1) - 1
+  const columns = htmlSpan(attr(node, 'colspan'), 1_000) ?? 1
   const row = node.parentNode
   const rows = row && 'tagName' in row ? (remainingRows.get(row as Html.Element) ?? 1) : 1
-  const down = Math.min(htmlSpan(attr(node, 'rowspan'), 65_534) ?? 1, rows) - 1
-  return columns + down
+  const down = Math.min(htmlSpan(attr(node, 'rowspan'), 65_534) ?? 1, rows)
+  return columns * down - 1
 }
 
 function indexRows(group: Html.Element, remainingRows: Map<Html.Element, number>): void {
