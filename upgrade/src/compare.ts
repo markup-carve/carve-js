@@ -264,14 +264,14 @@ function layoutText(text: string): string {
   return out
 }
 
-/** Merges neighboring text, drops whitespace between tags and lays text out, outside `<pre>`. */
+/** Merges neighboring text and drops layout whitespace outside verbatim HTML text. */
 function settle(tokens: Token[]): Token[] {
   const out: Token[] = []
-  let pre = 0
+  let verbatim = 0
   let text = ''
   let line = 0
   const flush = (): void => {
-    const laid = pre > 0 ? text : layoutText(text)
+    const laid = verbatim > 0 ? text : layoutText(text)
     if (laid !== '') out.push({ kind: TEXT, name: '', text: laid, line })
     text = ''
   }
@@ -282,7 +282,7 @@ function settle(tokens: Token[]): Token[] {
       continue
     }
     flush()
-    if (token.name === 'pre') pre += token.kind === OPEN ? 1 : -1
+    if (token.name === 'pre' || token.name === 'code') verbatim += token.kind === OPEN ? 1 : -1
     out.push(token)
   }
   flush()

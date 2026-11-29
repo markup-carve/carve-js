@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { compareHtml } from '../src/compare.ts'
+import { compareHtml, compareHtmlExact } from '../src/compare.ts'
 import { applyEdits, type Edit, offsetBefore, selectEdits } from '../src/edits.ts'
 import { ENTRIES, EXTENSIONS, upgrade } from '../src/index.ts'
 import { lineEnd, lineOf, lineStart, lineText, readLines } from '../src/source.ts'
@@ -95,6 +95,13 @@ describe('the comparison of section 1', () => {
   it('compares the inside of pre as it is', () => {
     expect(compareHtml('<pre><code>a\n  b\n</code></pre>', '<pre><code>a\n b\n</code></pre>').equal).toBe(false)
     expect(compareHtml('<pre><code> a\n</code></pre>', '<pre><code> a\n</code></pre>').equal).toBe(true)
+  })
+
+  it('compares multiline code text outside pre as it is', () => {
+    const old = '<table><caption><code>\n ^</code></caption></table>'
+    const next = '<table><caption><code>\n^</code></caption></table>'
+    expect(compareHtml(old, next).equal).toBe(false)
+    expect(compareHtmlExact(old, next).equal).toBe(false)
   })
 
   it('keeps a space next to a tag on one line', () => {
