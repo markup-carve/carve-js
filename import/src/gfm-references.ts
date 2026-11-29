@@ -9,6 +9,7 @@ import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes as Html
 import { childNodes, type DocumentNode, type ImageNode, type Inline, type LinkNode, type LinkReferenceDefinitionNode,
   type Node } from '../../src/ast.ts'
 import { foldLabel } from '../../src/ast-attributes.ts'
+import { isUrlAllowed } from '../../src/html-attributes.ts'
 
 type MediaKind = 'link' | 'image' | 'autolink'
 interface Media {
@@ -102,9 +103,26 @@ function labelMathHtml(): HtmlExtension {
 
 const SEMANTIC_LABEL_TAG = /^(?:abbr|b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)$/iu
 
+function pairedLabelTagOffsets(source: string): Set<number> {
+  const paired = new Set<number>()
+  const open: { name: string, at: number }[] = []
+  for (const match of source.matchAll(/<(\/?)([a-z][a-z0-9-]*)(?:\s[^<>]*)?\s*>/giu)) {
+    const name = match[2]!.toLowerCase()
+    if (!SEMANTIC_LABEL_TAG.test(name)) continue
+    if (match[1] === '') { open.push({ name, at: match.index }); continue }
+    const last = open.at(-1)
+    if (last?.name !== name) { open.length = 0; continue }
+    paired.add(last.at)
+    paired.add(match.index)
+    open.pop()
+  }
+  return paired
+}
+
 function preserveRawLabelTags(source: string): string {
-  return source.replace(/<\/?([a-z][a-z0-9-]*)(?:\s[^<>]*)?\s*>/giu, (tag, name: string) =>
-    SEMANTIC_LABEL_TAG.test(name) ? tag : tag.replaceAll('<', '&lt;').replaceAll('>', '&gt;'))
+  const paired = pairedLabelTagOffsets(source)
+  return source.replace(/<\/?([a-z][a-z0-9-]*)(?:\s[^<>]*)?\s*>/giu, (tag, name: string, at: number) =>
+    SEMANTIC_LABEL_TAG.test(name) && paired.has(at) ? tag : tag.replaceAll('<', '&lt;').replaceAll('>', '&gt;'))
 }
 
 function wrappedLabelText(nodes: readonly Html.ChildNode[]): string | undefined {
@@ -181,7 +199,7 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
       scan.definitions.set(id, { type: 'link_reference_definition', namespace: 'link', key: spellableKey(key),
         href: definition.href,
         ...(definition.tooltip !== undefined ? { tooltip: definition.tooltip } : {}) })
-      scan.definitionSources.push(definition.source)
+      if (isUrlAllowed(definition.href)) scan.definitionSources.push(definition.source)
     }
     scan.definition = undefined
   }
@@ -256,7 +274,8 @@ export function gfmReferences(events: readonly Event[], input: string, enableMat
     note: undefined }
   for (const event of events) scanEvent(scan, event, input)
   return { media: [...resolvedMedia(scan, input), ...scan.autos].sort((a, b) => a.at - b.at),
-    definitions: [...scan.definitions.values()], definitionSources: scan.definitionSources, notes: scan.notes }
+    definitions: [...scan.definitions.values()].filter(definition => isUrlAllowed(definition.href)),
+    definitionSources: scan.definitionSources, notes: scan.notes }
 }
 
 interface MediaQueue { entries: Media[], next: number }
@@ -297,7 +316,7 @@ function restoreMedia(node: Node, pending: Map<string, MediaQueue>, ordered: Map
     node.namespace = 'link'
     node.refForm = media.form ?? 'full'
   }
-  if (media?.kind === 'autolink' && node.type === 'link' && !/[\\`]/u.test(media.label)) {
+  if (media?.kind === 'autolink' && node.type === 'link' && !/[\\`]/u.test(media.label) && !media.label.includes('](')) {
     Object.assign(node, { type: 'autolink', href: media.href,
       ...(media.href.startsWith('mailto:') && media.label !== media.href ? { text: media.label } : {}) })
     Reflect.deleteProperty(node, 'children')

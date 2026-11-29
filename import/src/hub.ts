@@ -1482,6 +1482,10 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
       restoreMissingNotes) })
   result = resolveImportedAbbreviations(result, sink)
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
+  return finishHubImport(result, sink, input, fixups)
+}
+
+function finishHubImport(result: ImportResult, sink: Sink, input: string, fixups: ImportDiagnostic[]): ImportResult {
   // The libraries' own line breaks around tags are no whitespace of the input.
   const diagnostics = [...withoutHtmlRanges(result.diagnostics), ...fixups]
   const records = sink.constructs === undefined ? undefined : constructRecords(input, sink.constructs, result.document, diagnostics)
