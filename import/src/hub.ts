@@ -172,6 +172,8 @@ function restoreAbbreviationDefinitions(children: DocumentNode['children']): Doc
     if (child.type === 'paragraph' && child.children.length === 1 && child.children[0]?.type === 'text') {
       const value = child.children[0].value
       if (/^\*\[[^\]\r\n]+\]:[ \t]*/u.test(value)) {
+        const simple = /^\*\[([\p{L}\p{N}][\p{L}\p{N} -]*)\]:[ \t]*([\p{L}\p{N}][\p{L}\p{N} -]*)$/u.exec(value)
+        if (simple !== null) return [{ type: 'abbreviation_def', key: simple[1]!, namespace: 'abbr', expansion: simple[2]! }]
         const parsed = parseTree(`${value}\n`, { positions: false }).document.children
         if (parsed.length > 0 && parsed.every(node => node.type === 'abbreviation_def')) return parsed
       }
@@ -689,7 +691,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     finish: children => {
       commentEmptyItems(children)
       const restored = sink.raw.length > 0 ? restoreRaw(children, sink.raw) : children
-      const all = [...lead, ...(format === 'gfm' ? restoreAbbreviationDefinitions(restored) : restored)]
+      const all = [...lead, ...(format === 'gfm' && input.includes('*[') ? restoreAbbreviationDefinitions(restored) : restored)]
       if (format === 'gfm' && fragmentCase) {
         fixups.push(...rewriteHeadingFragmentCase(documentOf({ format: 'html', input, diagnostics: [] }, all)))
       }
