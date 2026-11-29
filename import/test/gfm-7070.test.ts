@@ -121,6 +121,13 @@ describe('carve#7070: authored GFM references', () => {
       .toBe('[x][ß]\n\n[ß]: /one\n')
   })
 
+  it('keeps boundary spaces in formatted link and image labels', () => {
+    expect(fromGfm('[a *b* ][r]\n\n[r]: /u\n')).toBe('[a /b/ ][r]\n\n[r]: /u\n')
+    expect(fromGfm('[ a *b*][r]\n\n[r]: /u\n')).toBe('[ a /b/][r]\n\n[r]: /u\n')
+    expect(fromGfm('![a *b* ][r]\n\n[r]: /u\n')).toBe('![a b ][r]\n\n[r]: /u\n')
+    expect(fromGfm('[a &amp; b ][r]\n\n[r]: /u\n')).toBe('[a & b ][r]\n\n[r]: /u\n')
+  })
+
   it('preserves 500 formatted and nested-image reference variants', () => {
     for (let index = 0; index < 500; index++) {
       const key = `r${index}`

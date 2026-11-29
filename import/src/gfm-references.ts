@@ -116,8 +116,9 @@ function renderedLabel(source: string, enableMath: boolean): string {
     htmlExtensions: enableMath ? [labelMathHtml()] : [], allowDangerousHtml: true })
   const nodes = parseFragment(html).childNodes
   const paragraph = nodes.find(node => defaultTreeAdapter.isElementNode(node) && node.tagName === 'p')
-  return htmlLabelText(paragraph !== undefined && defaultTreeAdapter.isElementNode(paragraph) ? paragraph.childNodes : nodes)
-    .replace(/\n\n/gu, '\n')
+  const content = htmlLabelText(paragraph !== undefined && defaultTreeAdapter.isElementNode(paragraph)
+    ? paragraph.childNodes : nodes).replace(/\n\n/gu, '\n')
+  return `${/^[ \t]*/u.exec(source)?.[0] ?? ''}${content}${/[ \t]*$/u.exec(source)?.[0] ?? ''}`
 }
 
 function decodedDestination(source: string): string {
