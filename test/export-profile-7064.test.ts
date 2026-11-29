@@ -47,4 +47,13 @@ describe('export profiles (carve#7064)', () => {
       expect(result.diagnostics.map((entry) => entry.code)).toContain('profile-construct-degraded')
     }
   })
+
+  it('writes a denied comment-profile link as label text in every target', () => {
+    const source = '[bad](javascript:alert(1))\n'
+    const tree = parse(source)
+    expect(render(source, { profile: 'comment' })).toBe('<p>bad</p>')
+    for (const write of [toMarkdown, toPlainText, toAnsi]) {
+      expect(write(tree, { profile: 'comment' }).output).toBe('bad\n')
+    }
+  })
 })

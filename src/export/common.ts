@@ -62,6 +62,7 @@ export const MAX_EXPORT_DEPTH = 1000
 
 export interface Exporter {
   target: ExportTarget
+  profile: Profile
   document: DocumentNode
   resolution: Resolution
   smartTypography: boolean
@@ -145,7 +146,8 @@ export function startExport(target: ExportTarget, document: DocumentNode, option
   const resolution = resolve(copy, 'keep-case', null)
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
-    target, document: copy, resolution, smartTypography: options?.smartTypography !== false, urlPolicy: options?.urlPolicy ?? {},
+    target, profile: options?.profile ?? 'full', document: copy, resolution,
+    smartTypography: options?.smartTypography !== false, urlPolicy: options?.urlPolicy ?? {},
     losses, derivedBudget, derivedLeft: snippetBudget?.left ?? derivedBudget,
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
     restoreProfile: undefined,
@@ -219,6 +221,12 @@ export function allowedDestination(x: Exporter, url: string, node: Node): string
   const message = node.type === 'image' ? 'Blanked a denied image source' : 'Blanked a denied destination scheme'
   loss(x, node, 'destination-denied', message, 'error')
   return ''
+}
+
+/** A denied link under the comment profile keeps only its label text. */
+export function commentDeniedLink(x: Exporter, node: LinkNode): boolean {
+  if (x.profile !== 'comment' || (node.key !== undefined && node.href === undefined)) return false
+  return !isUrlAllowed(node.href ?? '', x.urlPolicy)
 }
 
 export function rawDropped(x: Exporter, node: Node & { format: string }, block: boolean): void {

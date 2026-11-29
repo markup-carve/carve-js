@@ -5,8 +5,8 @@ import {
   type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
 import {
-  allowedDestination, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink, isSkippedBreak, isUnresolved,
-  loss, nested, noteNumber, rawDropped, referenceLabel, smartText, stripBidi, unexpandedInclude, xrefText,
+  allowedDestination, commentDeniedLink, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink, isSkippedBreak,
+  isUnresolved, loss, nested, noteNumber, plainInlineText, rawDropped, referenceLabel, smartText, stripBidi, unexpandedInclude, xrefText,
 } from './common.ts'
 import { displayWidth, toSubscript, toSuperscript } from './terminal.ts'
 
@@ -372,6 +372,7 @@ function boxTable(s: TextState, rows: Cell[][]): string {
 function link(s: TextState, node: LinkNode): string {
   const key = node.key
   if (key !== undefined && isUnresolved(node)) return `[${inlines(s, node.children)}]${clean(s, referenceLabel(node, key))}`
+  if (commentDeniedLink(s.x, node)) return clean(s, plainInlineText(s.x, node.children))
   // A link inside link text writes its content only.
   if (s.x.linkDepth > 0) return inlines(s, node.children)
   const label = insideLink(s.x, () => inlines(s, node.children))
