@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { render } from '../../src/index.ts'
 import { CarveOptionError } from '../../src/options.ts'
@@ -24,5 +26,14 @@ describe('carve#7026: Markdown and GFM dollar math is opt-in', () => {
       expect(() => importDocument('x', { from, math: true })).toThrow(CarveOptionError)
     }
     expect(() => importDocument('x', { from: 'markdown', math: 'yes' as never })).toThrow(CarveOptionError)
+  })
+
+  it('reports --math with an unsupported format as CLI usage, without a stack trace', () => {
+    const cli = join(import.meta.dirname, '../src/cli.ts')
+    const input = join(import.meta.dirname, '../README.md')
+    const result = spawnSync(process.execPath, [cli, '--from', 'html', '--math', input], { encoding: 'utf8' })
+    expect(result.status).toBe(2)
+    expect(result.stderr).toMatch(/^carve\[usage\]:/)
+    expect(result.stderr).not.toContain('    at ')
   })
 })

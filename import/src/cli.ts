@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { ImportInputError, importDocument, type Format } from './index.ts'
+import { CarveOptionError } from '../../src/options.ts'
 
 function isFormat(value: string | undefined): value is Format {
   return value === 'markdown' || value === 'gfm' || value === 'djot' || value === 'html'
@@ -32,8 +33,9 @@ if (!isFormat(from) || file === undefined || parsed.positionals.length !== 1) {
       process.stdout.write(result.source)
       if (result.diagnostics.length) process.stderr.write(`${JSON.stringify(result.diagnostics, null, 2)}\n`)
     } catch (error) {
-      if (!(error instanceof ImportInputError)) throw error
-      process.stderr.write(`carve[import-input-invalid]: ${file}: ${error.message}\n`)
+      if (!(error instanceof ImportInputError) && !(error instanceof CarveOptionError)) throw error
+      const category = error instanceof CarveOptionError ? 'usage' : 'import-input-invalid'
+      process.stderr.write(`carve[${category}]: ${file}: ${error.message}\n`)
       process.exitCode = 2
     }
   }
