@@ -282,14 +282,43 @@ function rawAbbreviationSource(line: AbbreviationLine): string {
   return writeWithDiagnostics(document).source.trimEnd().replace(/^\\\*/u, '*')
 }
 
+/** Replace only matched strike elements, leaving tag-looking attribute text and unpaired raw tags intact. */
+function abbreviationStrikeHtml(html: string, marker: string): string {
+  const tags = html.matchAll(/<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)
+  const open: { name: string, start: number, end: number }[] = []
+  const spans: [number, number][] = []
+  for (const tag of tags) {
+    const name = tag[1]?.toLowerCase()
+    if (name !== 'del' && name !== 's' && name !== 'strike') continue
+    const start = tag.index
+    const end = start + tag[0].length
+    if (tag[0].startsWith('</')) {
+      const prior = open.at(-1)
+      if (prior?.name !== name) continue
+      open.pop()
+      spans.push([prior.start, prior.end], [start, end])
+    } else if (!tag[0].endsWith('/>')) open.push({ name, start, end })
+  }
+  if (spans.length === 0) return html
+  spans.sort((a, b) => a[0] - b[0])
+  let result = ''
+  let at = 0
+  for (const [start, end] of spans) {
+    result += html.slice(at, start) + marker
+    at = end
+  }
+  return result + html.slice(at)
+}
+
 function formattedAbbreviationSource(value: string, line: AbbreviationLine): string {
   const match = /^(\*\[[^\]]+\]:[ \t]*)(.*)$/u.exec(value)
   if (match === null) return value
   const expansion = match[2]!
-  const marker = expansion.includes('\uE000') ? '\uE001' : '\uE000'
-  const html = micromark(expansion, { allowDangerousHtml: true, extensions: [gfm()],
+  const rendered = micromark(expansion, { allowDangerousHtml: true, extensions: [gfm()],
     htmlExtensions: [gfmStrikethroughHtml()] })
-    .replace(/<\/?(?:del|s|strike)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/giu, marker)
+  let marker = '\uE000'
+  while (rendered.includes(marker)) marker += '\uE001'
+  const html = abbreviationStrikeHtml(rendered, marker)
   const imported = importHtml(html)
   return imported.diagnostics.length > 0 ? rawAbbreviationSource(line)
     : `${match[1]}${imported.source.trimEnd().replaceAll(marker, '~')}`

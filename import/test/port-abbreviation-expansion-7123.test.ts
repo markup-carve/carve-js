@@ -17,4 +17,13 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
     expect(render(result.document)).toBe(`<p><abbr title="${expected}">A</abbr></p>`)
     expect(result.diagnostics).toEqual([])
   })
+
+  it('keeps tag-looking attribute text and literal private-use characters', () => {
+    const attribute = importDocument('*[A]: <img alt="<del>" src="/x">\n\nA\n', { from: 'gfm' })
+    expect(attribute.source).toContain('<del>')
+    expect(attribute.source).not.toContain('![~]')
+    const chars = '\uE000 \uE001'
+    const literal = importDocument(`*[A]: ~~word~~ ${chars}\n\nA\n`, { from: 'gfm' })
+    expect(literal.source).toBe(`*[A]: ~word~ ${chars}\n\nA\n`)
+  })
 })
