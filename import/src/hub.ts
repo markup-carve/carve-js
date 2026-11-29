@@ -12,8 +12,8 @@ import { gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item'
 import { frontmatter } from 'micromark-extension-frontmatter'
 import { math } from 'micromark-extension-math'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
-import { parse as parseDjot, parseEvents as parseDjotEvents, renderHTML as renderDjot } from '@djot/djot'
-import type { Definition, HTMLRenderer, Pos } from '@djot/djot'
+import { HTMLRenderer, parse as parseDjot, parseEvents as parseDjotEvents } from '@djot/djot'
+import type { Definition, Pos } from '@djot/djot'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
 import { childNodes, isInlineParent, type Node } from '../../src/ast.ts'
 import { applyAbbreviations } from '../../src/ast-abbreviations.ts'
@@ -26,6 +26,7 @@ import { ADMONITION_KINDS, importHtml } from './html.ts'
 import { constructRecords, djotConstructs, markdownConstructs } from './hub-constructs.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
 import { gfmTableLabels } from './gfm-table-labels.ts'
+import { gfmTableUrls } from './gfm-table-urls.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
 
 export type HubFormat = 'markdown' | 'gfm' | 'djot'
@@ -770,7 +771,7 @@ function markedGfmTasks(): HtmlExtension {
 }
 
 const GFM_HTML = (): HtmlExtension[] => [gfmAutolinkLiteralHtml(), gfmFootnoteHtml(), gfmStrikethroughHtml(), gfmTableHtml(),
-  markedGfmTasks()]
+  markedGfmTasks(), gfmTableUrls()]
 
 /**
  * micromark-extension-frontmatter 2.0.0 tries an opening fence as a concrete construct up to the end of the input, so an
@@ -959,6 +960,19 @@ function djotDefinition(node: Definition, renderer: HTMLRenderer): string {
   return renderer.inTags('dd', expanded, 2)
 }
 
+/** Add the parsed key to generated note items after the Djot renderer has numbered every reference. */
+function carryDjotNoteKeys(renderer: HTMLRenderer): void {
+  const renderNotes = renderer.renderNotes.bind(renderer)
+  renderer.renderNotes = notes => {
+    const html = renderNotes(notes)
+    const keys = new Map(Object.entries(renderer.footnoteIndex).map(([key, number]) => [number, key]))
+    return html.replace(/^<li id="fn(\d+)">/gmu, (item, digits: string) => {
+      const key = keys.get(Number(digits))
+      return key === undefined ? item : `<li id="fn${digits}" data-carve-footnote-label="${escapeHtml(key)}">`
+    })
+  }
+}
+
 /** Djot to HTML with djot.js, the reference implementation; raw content of every format is carried as in Markdown. */
 export function djotHtml(input: string, sink: Sink): string {
   // Detached footnotes and table captions can reorder code nodes relative to the event stream.
@@ -976,7 +990,7 @@ export function djotHtml(input: string, sink: Sink): string {
     sink.constructs = djotConstructs(doc, input.length)
     prepareDjotTree(doc, [], true)
   }
-  return renderDjot(doc, { overrides: {
+  const renderer = new HTMLRenderer({ overrides: {
     raw_inline: node => `<span data-carve-raw="${escapeHtml(node.format)}">${escapeHtml(node.text)}</span>`,
     raw_block: node => `${rawBlockPlaceholder(sink, node.format, node.text)}\n`,
     definition: djotDefinition,
@@ -988,6 +1002,8 @@ export function djotHtml(input: string, sink: Sink): string {
       ...(node.style && !/1/u.test(node.style) ? { type: node.style.replace(/[().]/gu, '') } : {}),
     }),
   } })
+  carryDjotNoteKeys(renderer)
+  return renderer.render(doc)
 }
 
 /** Apply the optional GFM heading fragment fixup to the tree the HTML bridge produced. */

@@ -223,7 +223,7 @@
     "id": "corpus/35-djot-multiple-footnote-references-survive",
     "from": "djot",
     "input": "Here's the reference.[^foo] Here's another reference.[^bar]\n\n[^foo]: This is a note\n\n[^bar]: This is another note\n",
-    "expectedSource": "Here’s the reference.[^1] Here’s another reference.[^2]\n\n[^1]: This is a note\n\n[^2]: This is another note\n",
+    "expectedSource": "Here’s the reference.[^foo] Here’s another reference.[^bar]\n\n[^foo]: This is a note\n\n[^bar]: This is another note\n",
     "expectedHtml": "<p>Here’s the reference.<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a> Here’s another reference.<a id=\"fnref2\" href=\"#fn2\" role=\"doc-noteref\"><sup>2</sup></a></p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>This is a note<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n    <li id=\"fn2\">\n      <p>This is another note<a href=\"#fnref2\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
     "expectedDiagnostics": []
   },
