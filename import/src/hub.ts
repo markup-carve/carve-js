@@ -26,6 +26,7 @@ import { ADMONITION_KINDS, importHtml } from './html.ts'
 import { constructRecords, djotConstructs, markdownConstructs } from './hub-constructs.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
 import { gfmTableLabels } from './gfm-table-labels.ts'
+import { gfmTableUrls } from './gfm-table-urls.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
 
 export type HubFormat = 'markdown' | 'gfm' | 'djot'
@@ -770,7 +771,7 @@ function markedGfmTasks(): HtmlExtension {
 }
 
 const GFM_HTML = (): HtmlExtension[] => [gfmAutolinkLiteralHtml(), gfmFootnoteHtml(), gfmStrikethroughHtml(), gfmTableHtml(),
-  markedGfmTasks()]
+  markedGfmTasks(), gfmTableUrls()]
 
 /**
  * micromark-extension-frontmatter 2.0.0 tries an opening fence as a concrete construct up to the end of the input, so an
