@@ -336,7 +336,10 @@ function abbreviationInlineBreaks(source: string, html: string): string | undefi
     .filter(match => match[1]?.toLowerCase() === 'br' && !match[0].startsWith('</')).map(match => match[0])
   const breaks = source.match(/\\\n/gu)?.length ?? 0
   if (tags.length !== breaks) return source.includes('\n') ? undefined : source
-  for (const tag of tags) source = source.replace('\\\n', `\`${tag}\`{=html}`)
+  for (const tag of tags) {
+    const fence = '`'.repeat(1 + (tag.match(/`+/gu) ?? []).reduce((length, run) => Math.max(length, run.length), 0))
+    source = source.replace('\\\n', `${fence}${tag}${fence}{=html}`)
+  }
   return source
 }
 
