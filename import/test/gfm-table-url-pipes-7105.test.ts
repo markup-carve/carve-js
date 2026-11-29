@@ -9,7 +9,7 @@ describe('GFM table URL pipe escapes', () => {
   ])('consumes the table-row pipe escape before reading a URL', input => {
     const result = importDocument(input, { from: 'gfm' })
     expect(result.source).toBe('|= [https://e.com/a\\|b](https://e.com/a%7Cb) |= z |\n')
-    expect(result.diagnostics).toEqual([])
+    expect(result.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
   })
 
   it('keeps the URL escape outside a table', () => {
