@@ -341,6 +341,12 @@ function lossesOf(args: ParsedArgs, entries: readonly Diagnostic[]): { losses: D
   return { losses, retained: losses.slice(0, limit), suppressed: Math.max(0, losses.length - limit) }
 }
 
+/** `render --strict` counts parse entries even though C2-T-025 writes only retained losses on stderr. */
+function strictEntries(entries: readonly Diagnostic[], retainedLosses: readonly Diagnostic[]): Diagnostic[] {
+  const retained = new Set(retainedLosses)
+  return entries.filter((entry) => entry.channel !== 'render-loss' || retained.has(entry))
+}
+
 function hasRawHtml(document: DocumentNode): boolean {
   const pending: Node[] = [document]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
@@ -367,7 +373,8 @@ function includeEntry(display: string, document: DocumentNode): object {
 /** `render --to markdown|plain|ansi`: the export of the file, with the loss gate of `render`. */
 function exportFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs, target: ExportTarget): FileResult {
   const fromAst = args.values['from-ast'] === true
-  const document = fromAst ? tree(strictText(path, bytes)) : parse(bytes, { ...includesOf(path, args), ...registered() })
+  const parsed = fromAst ? null : parseWithDiagnostics(bytes, { ...includesOf(path, args), ...registered() })
+  const document = parsed === null ? tree(strictText(path, bytes)) : parsed.document
   const source = fromAst ? '' : lenientText(bytes)
   const settings: MarkdownExportOptions = {}
   if (args.values['smart-typography'] !== undefined) settings.smartTypography = args.values['smart-typography'] as boolean
@@ -375,15 +382,17 @@ function exportFile(path: string, display: string, bytes: Uint8Array, args: Pars
   if (args.values['heading-shift'] !== undefined) settings.headingShift = args.values['heading-shift'] as number
   if (args.values['url-policy'] !== undefined) settings.urlPolicy = args.values['url-policy'] as NonNullable<ExportOptions['urlPolicy']>
   const result = exportTo(target, document, settings)
-  const { losses, retained, suppressed } = lossesOf(args, result.diagnostics)
+  const entries = [...(parsed?.diagnostics ?? []), ...result.diagnostics]
+  const { losses, retained, suppressed } = lossesOf(args, entries)
+  const strict = strictEntries(entries, retained)
   const file: FileResult = { status: 0, losses: { file: display,
     diagnostics: located(source, retained, fromAst ? undefined : bytes), suppressed } }
   if (args.values['report-includes'] !== undefined) file.includes = includeEntry(display, document)
-  const strict = args.values['strict-losses'] === true && losses.length > 0
-  if (strict) process.stderr.write(`carve[render-loss]: ${display}: ${losses.length} render losses under --strict-losses\n`)
+  const strictLosses = args.values['strict-losses'] === true && losses.length > 0
+  if (strictLosses) process.stderr.write(`carve[render-loss]: ${display}: ${losses.length} render losses under --strict-losses\n`)
   process.stderr.write(lines(display, source, retained, fromAst ? undefined : bytes))
-  if (strict) return { ...file, status: 1 }
-  file.status = strictStatus(args, retained)
+  if (strictLosses) return { ...file, status: 1 }
+  file.status = strictStatus(args, strict)
   emit(result.output)
   return file
 }
@@ -398,17 +407,18 @@ function renderFile(path: string, display: string, bytes: Uint8Array, args: Pars
   const result = standard.transforms.length > 0 ? renderWithDocumentTransforms(input, standard.transforms, unlimited)
     : renderWithDiagnostics(input, unlimited)
   const { losses, retained, suppressed } = lossesOf(args, result.diagnostics)
+  const strict = strictEntries(result.diagnostics, retained)
   const file: FileResult = { status: 0, losses: { file: display,
     diagnostics: located(source, retained, fromAst ? undefined : bytes), suppressed } }
   if (args.values['report-includes'] !== undefined) {
     const document = fromAst ? input as DocumentNode : parseWithDiagnostics(bytes, includesOf(path, args)).document
     file.includes = includeEntry(display, document)
   }
-  const strict = settings.strictLosses === true && losses.length > 0
-  if (strict) process.stderr.write(`carve[render-loss]: ${display}: ${losses.length} render losses under --strict-losses\n`)
+  const strictLosses = settings.strictLosses === true && losses.length > 0
+  if (strictLosses) process.stderr.write(`carve[render-loss]: ${display}: ${losses.length} render losses under --strict-losses\n`)
   process.stderr.write(lines(display, source, retained, fromAst ? undefined : bytes))
-  if (strict) return { ...file, status: 1 }
-  file.status = strictStatus(args, retained)
+  if (strictLosses) return { ...file, status: 1 }
+  file.status = strictStatus(args, strict)
   rawHtmlEscaped ||= settings.rawHtml !== true && holdsRawHtml(fromAst ? input as DocumentNode : bytes)
   emit(`${result.html}\n`)
   return file

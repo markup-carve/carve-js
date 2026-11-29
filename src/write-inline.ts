@@ -407,7 +407,7 @@ function escapedDestination(value: string, pipes: boolean): string {
   for (let at = 0; at < value.length; at++) {
     const char = value[at]!
     const next = at + 1 < value.length ? value[at + 1]! : ')'
-    if (unmatched.has(at) || (char === '\\' && '()\\'.includes(next)) || (pipes && char === '|')) out += '\\'
+    if (unmatched.has(at) || (char === '\\' && ('()\\'.includes(next) || (pipes && next === '|'))) || (pipes && char === '|')) out += '\\'
     out += char
   }
   return out
