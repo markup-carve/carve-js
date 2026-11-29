@@ -83,4 +83,14 @@ describe('export profiles (carve#7064)', () => {
       }
     }
   })
+
+  it('keeps degraded image text inside a denied link label', () => {
+    const source = '[bad ![alt](x.png)](javascript:foo)\n'
+    const tree = parse(source)
+    expect(render(source, { profile: 'comment' })).toBe('<p>bad [img: alt]</p>')
+    expect(toMarkdown(tree, { profile: 'comment' }).output).toBe('bad [img: alt\\]\n')
+    for (const write of [toPlainText, toAnsi]) {
+      expect(write(tree, { profile: 'comment' }).output).toBe('bad [img: alt]\n')
+    }
+  })
 })

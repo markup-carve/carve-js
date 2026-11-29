@@ -9,7 +9,7 @@ import {
 import { slugify } from '../slug.ts'
 import { listTableAsTable } from './list-table.ts'
 import {
-  allowedDestination, commentDeniedLink, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
+  allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
   isSkippedBreak, isUnresolved, loss, nested, noteNumber, plainInlineText, profileAdmitsBlock, rawDropped, referenceLabel,
   smartText, stripBidi, unexpandedInclude, xrefText,
 } from './common.ts'
@@ -285,7 +285,7 @@ function link(m: MarkdownState, node: LinkNode): string {
   if (key !== undefined && isUnresolved(node)) return `[${inlines(m, node.children)}\\]${escapeText(referenceLabel(node, key))}`
   if (commentDeniedLink(m.x, node)) {
     allowedDestination(m.x, node.href ?? '', node)
-    return escapeText(plainInlineText(m.x, node.children))
+    return escapeText(commentLinkText(m.x, node))
   }
   if (m.x.linkDepth > 0) return inlines(m, node.children)
   const destination = linkDestination(m, node.href ?? '', node)

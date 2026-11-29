@@ -5,8 +5,8 @@ import {
   type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
 import {
-  allowedDestination, commentDeniedLink, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink, isSkippedBreak,
-  isUnresolved, loss, nested, noteNumber, plainInlineText, profileAdmitsBlock, rawDropped, referenceLabel, smartText, stripBidi,
+  allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
+  isSkippedBreak, isUnresolved, loss, nested, noteNumber, profileAdmitsBlock, rawDropped, referenceLabel, smartText, stripBidi,
   unexpandedInclude, xrefText,
 } from './common.ts'
 import { displayWidth, toSubscript, toSuperscript } from './terminal.ts'
@@ -377,7 +377,7 @@ function link(s: TextState, node: LinkNode): string {
   if (key !== undefined && isUnresolved(node)) return `[${inlines(s, node.children)}]${clean(s, referenceLabel(node, key))}`
   if (commentDeniedLink(s.x, node)) {
     allowedDestination(s.x, node.href ?? '', node)
-    return clean(s, plainInlineText(s.x, node.children))
+    return clean(s, commentLinkText(s.x, node))
   }
   // A link inside link text writes its content only.
   if (s.x.linkDepth > 0) return inlines(s, node.children)
