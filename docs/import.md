@@ -18,6 +18,7 @@ const { document, source, diagnostics } = importDocument('# Hello *world*\n', { 
 | `labels` | map of label keys to text | HTML only: identifies generated accessible names from the renderer (C2-M-101). |
 | `adapter` | `generic` (default), `tiptap`, `prosemirror`, `ckeditor`, `tinymce`, `word`, `google-docs` | HTML only: the editor that wrote the HTML (C2-M-102). `word` and `google-docs` read a word processor's notes, a reference and a note linked to each other, as footnotes; the other values read the HTML as `generic` does. |
 | `listTable` | boolean, default `false` | HTML only: a table with a cell of two or more blocks, or of one block that is not a paragraph, becomes a `::: list-table` div (C2-M-112). |
+| `math` | boolean, default `false` | Markdown and GFM only: convert `$x$` and `$$` math. Dollar text stays literal unless this is true (carve#7026). |
 | `maxNodes` | nonnegative integer | HTML only: refuse an import whose nodes, including generated table cells, exceed this caller budget. |
 | `strictLosses` | boolean, default `false` | Makes each loss of the import an error (C2-M-082). |
 | `constructs` | boolean, default `false` | Markdown, GFM and Djot: adds `constructs` to the result, a record of each construct of the input. |
@@ -32,6 +33,7 @@ On the command line:
 
 ```sh
 carve import --from markdown README.md > README.crv
+carve import --from gfm --math equations.md > equations.crv
 carve import --from djot notes.dj > notes.crv
 carve import --from bbcode post.txt > post.crv
 carve import --from html --adapter word export.html > export.crv
@@ -70,7 +72,7 @@ The hub step adds what library HTML cannot carry on its own:
 
 - Raw HTML of Markdown and raw content of Djot stay raw nodes, with their format.
 - A tight list stays tight when an item holds a second block (`data-carve-tight`, C2-M-033).
-- Markdown frontmatter (YAML or TOML), math (`$x$`, `$$`), container directives and GitHub alerts
+- Markdown frontmatter (YAML or TOML), opt-in math (`$x$`, `$$`), container directives and GitHub alerts
   (`> [!NOTE]`) become frontmatter, math, admonitions and divs.
 - A Djot list that starts at `0` keeps its start, and the section ids djot.js generates are left to the
   Carve renderer.

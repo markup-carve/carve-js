@@ -10,10 +10,11 @@ import { importDocument } from './src/index.ts'
 const { document, source, diagnostics } = importDocument('**hello**', { from: 'gfm' })
 ```
 
-`from` is `markdown`, `gfm`, `djot`, `bbcode` or `html`. `markdown` uses CommonMark syntax plus frontmatter, math and
+`from` is `markdown`, `gfm`, `djot`, `bbcode` or `html`. `markdown` uses CommonMark syntax plus frontmatter and
 directives; `gfm` also enables GFM tables, tasks, strikethrough, autolinks, footnotes and alerts. `document` is the
 validated 2.0 tree. `source` is canonical when the writer settles, and `diagnostics` records unsupported input,
 degradation and any writer refusal. Foreign parse or tree failures are `ImportInputError`.
+For `markdown` and `gfm`, pass `math: true` to convert dollar math; the default leaves dollar text literal.
 Raw HTML nodes render as HTML only when the caller enables the engine's `rawHtml` option.
 
 The HTML importer follows `spec/0.2/import-html.md`. Its option `rawHtml` (default off, C2-M-066) keeps comments,

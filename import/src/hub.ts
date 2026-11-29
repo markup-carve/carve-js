@@ -455,16 +455,23 @@ function closedFrontmatter(input: string): boolean {
   return false
 }
 
-/** Markdown (CommonMark) or GFM to HTML with micromark. */
-export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Sink): string {
-  const options: Options = {
+/** Install only the dialect extensions the caller selected. */
+function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean): Options {
+  return {
     allowDangerousHtml: true,
     allowDangerousProtocol: true,
-    extensions: [...(closedFrontmatter(input) ? [frontmatter(['yaml', 'toml'])] : []), math(), containerDirectives(),
+    extensions: [...(closedFrontmatter(input) ? [frontmatter(['yaml', 'toml'])] : []),
+      ...(enableMath ? [math()] : []), containerDirectives(),
       indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm()] : [])],
-    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink), mathHtml(), codeLineEndings(), directiveHandlers(),
+    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink), ...(enableMath ? [mathHtml()] : []),
+      codeLineEndings(), directiveHandlers(),
       ...(format === 'gfm' ? GFM_HTML() : [])],
   }
+}
+
+/** Markdown (CommonMark) or GFM to HTML with micromark. */
+export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean): string {
+  const options = markdownOptions(input, format, sink, enableMath)
   // micromark's own pipeline, run here so the constructs come from the events it compiles.
   const labels = format === 'gfm' && input.includes('\\|') ? gfmTableLabels(input) : undefined
   const source = labels?.input ?? input
@@ -633,11 +640,11 @@ export function djotHtml(input: string, sink: Sink): string {
 }
 
 /** Imports through the hub: library HTML, then the 0.2 HTML importer with raw HTML kept, then the frontmatter. */
-export function importThroughHtml(input: string, format: HubFormat, constructs = false): ImportResult {
+export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false): ImportResult {
   const sink: Sink = { raw: [], ...(constructs ? { constructs: [] } : {}) }
   let html: string
   try {
-    html = format === 'djot' ? djotHtml(input, sink) : markdownHtml(input, format, sink)
+    html = format === 'djot' ? djotHtml(input, sink) : markdownHtml(input, format, sink, enableMath)
   } catch (error) {
     if (error instanceof ImportInputError) throw error
     throw new ImportInputError(error instanceof Error ? error.message : String(error), format)

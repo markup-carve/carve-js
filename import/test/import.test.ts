@@ -312,7 +312,7 @@ describe('Carve 0.2 importers', () => {
   })
 
   it('C2-A-050 gives display math its paragraph role', () => {
-    const result = importDocument('$$\nx + y\n$$\n', { from: 'markdown' })
+    const result = importDocument('$$\nx + y\n$$\n', { from: 'markdown', math: true })
     const first = result.document.children[0]
     if (first?.type === 'paragraph') expect(first.role).toBe('math')
     else expect(first?.type).toBe('paragraph')
