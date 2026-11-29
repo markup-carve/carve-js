@@ -4,7 +4,7 @@
 import { pushAll, pushReversed } from './arrays.ts'
 import {
   childNodes, type CommentNode, type DocumentNode, forEachSlot, isBreak, isInlineParent, isRecord, type Node, pointerToken, SOURCE_ORDER,
-  type TextNode,
+  type ParagraphNode, type TextNode,
 } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { beyondParserLevels, nodeLevels, validateTree } from './ast-validate.ts'
@@ -3594,8 +3594,74 @@ function meetLineFeeds(walk: LineFeedWalk, frame: Frame, ordinal: number, keyVal
   }
 }
 
+/** The only paragraph below a flattened wrapper, or null when boundaries would merge. */
+function soleCaptionParagraph(block: Node): ParagraphNode | null {
+  let paragraph: ParagraphNode | null = null
+  const pending = [...childNodes(block)]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'paragraph') {
+      if (paragraph !== null) return null
+      paragraph = node
+    } else for (const child of childNodes(node)) pending.push(child)
+  }
+  return paragraph
+}
+
+/** The common plain text caption needs no second parse. */
+function plainCaptionText(paragraph: ParagraphNode): string | null {
+  if (Object.keys(paragraph).some((key) => key !== 'type' && key !== 'children')) return null
+  const inline = paragraph.children.length === 1 ? paragraph.children[0] : undefined
+  if (inline?.type !== 'text' || Object.keys(inline).some((key) => key !== 'type' && key !== 'value')) return null
+  return /^[A-Za-z0-9]+$/u.test(inline.value) ? inline.value : null
+}
+
+/** Whether the emitted caption part reads as the paragraph under the lost wrapper. */
+function captionParagraphReadsBack(w: Writer, paragraph: ParagraphNode, part: string): boolean {
+  const plain = w.abbreviations.size === 0 && w.extensions.length === 0 ? plainCaptionText(paragraph) : null
+  if (plain !== null) return part === plain
+  const source = `![](x)\n^ ${part.replaceAll('\n', '\n  ')}\n`
+  const host = parseWritten(w, source).children[0]
+  const caption = host === undefined ? undefined : 'caption' in host ? host.caption : undefined
+  const read = caption?.children[0]
+  return read !== undefined && treesEqual(paragraph, read)
+}
+
+/** Paragraphs that read back unchanged beneath a lost caption wrapper. */
+function survivingCaptionParagraphs(w: Writer): Set<Node> {
+  const lost = new Set(w.losses.nodes.flatMap((node, at) =>
+    node !== null && w.losses.entries[at]?.code === 'structure-unspellable' ? [node] : []))
+  const surviving = new Set<Node>()
+  for (const [block, { part, sole }] of w.captionParts) {
+    if (!sole || part.trim() === '' || !lost.has(block)) continue
+    const paragraph = soleCaptionParagraph(block)
+    if (paragraph !== null && lost.has(paragraph) && captionParagraphReadsBack(w, paragraph, part)) surviving.add(paragraph)
+  }
+  return surviving
+}
+
+/** C2-W-117, C2-W-124: a wrapper is lost, but its unchanged paragraph survives caption flattening. */
+function suppressSurvivingCaptionParagraphs(w: Writer): void {
+  if (w.captionParts.size === 0) return
+  // Each direct caption block is flattened into inline text, even when multiple blocks share the line.
+  for (const block of w.captionParts.keys()) if (!w.lost.has(block)) lose(w, block, null)
+  const surviving = survivingCaptionParagraphs(w)
+  if (surviving.size === 0) return
+  const entries: Diagnostic[] = []
+  const nodes: (Node | null)[] = []
+  for (let at = 0; at < w.losses.entries.length; at++) {
+    const node = w.losses.nodes[at]!
+    if (node !== null && surviving.has(node) && w.losses.entries[at]?.code === 'structure-unspellable') continue
+    entries.push(w.losses.entries[at]!)
+    nodes.push(node)
+  }
+  w.losses.entries = entries
+  w.losses.nodes = nodes
+  for (const node of surviving) w.lost.delete(node)
+}
+
 /** Locate writer losses, moving a line-feed mismatch from a wrapper to its written leaf. */
 function writerDiagnostics(document: DocumentNode, w: Writer, stats: WriterStats, budget?: LossBudget): Diagnostic[] {
+  suppressSurvivingCaptionParagraphs(w)
   if (w.lineFeedValues) {
     const placed = placedLineFeedLosses(document, w, stats, budget)
     if (placed !== null) return placed

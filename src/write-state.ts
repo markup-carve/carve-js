@@ -137,6 +137,8 @@ export interface Writer {
   /** C2-W-011: what could not be written, one entry per node. */
   losses: Findings
   lost: Set<Node>
+  /** Source content last written for a non-paragraph block flattened into a caption. */
+  captionParts: Map<Node, { part: string; sole: boolean }>
   /** C2-B-137: the line comments reported because the open container above reads them in. */
   readComments: Set<Node>
   /** C2-W-136: the keys of `attrs` of a node that were reported and not written; the reparse check does not ask for them. */
@@ -258,7 +260,8 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     bracedAnyway: new Set(), caseEightLinks: new Set(),
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), wrapPoints: null,
-    wrapStarts: null,    alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new Set(), readComments: new Set(),
+    wrapStarts: null,    alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new Set(),
+    captionParts: new Map(), readComments: new Set(),
     lostKeys: new Map(), lineFeedValues: false,
     lossLog: [], colonRuns: new Map(), kindsBelow: new Map(), contentKeys: new Map(), abbreviations: new Map(), linkKeys: new Set(),
     parsed: null,
