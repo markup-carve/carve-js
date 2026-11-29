@@ -781,9 +781,9 @@ function unwrapStrong(nodes: readonly Inline[]): Inline[] {
   })
 }
 
-function footnoteSection(m: MarkdownState, document: DocumentNode): string {
+function footnoteSection(m: MarkdownState): string {
   let out = ''
-  for (const child of footnoteDefinitions(document)) {
+  for (const child of footnoteDefinitions(m.x)) {
     const depth = m.x.linkDepth
     m.x.linkDepth = 0
     try {
@@ -849,7 +849,7 @@ export function exportMarkdown(x: Exporter): string {
   const m: MarkdownState = {
     x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false, singleLine: 0, ...keys,
   }
-  const written = `${blocks(m, x.document.children)}${footnoteSection(m, x.document)}`
+  const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
   const body = trimEndLine(written.replace(/\n{3,}/gu, '\n\n').replace(/^\n+/u, ''))
   const head = frontmatter(x.document)
   if (body === '') return head === '' ? '' : `${head.trimEnd()}\n`

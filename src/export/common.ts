@@ -142,22 +142,24 @@ export function startExport(target: ExportTarget, document: DocumentNode, option
   const losses: Findings = { entries: [], nodes: [] }
   if (summary.snippetUses) expandSnippets(copy, losses, { roundtrip: false, source: undefined }, document)
   const snippetBudget = SNIPPET_BUDGETS.get(copy)
-  let resolution = resolve(copy, 'keep-case', null)
-  let restoreProfile: (() => void) | undefined
-  if (options?.profile !== undefined && options.profile !== 'full') {
-    const settings = readOptions({ profile: options.profile, urlPolicy: options.urlPolicy }, 'render')
-    const rule = PROFILES.get(options.profile)!
-    const run = applyProfile(copy, options.profile, rule, losses, resolution.xrefText, settings)
-    resolution = liveResolution(resolution, run.gone, run.goneTargets)
-    restoreProfile = run.restore
-  }
+  const resolution = resolve(copy, 'keep-case', null)
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
     target, document: copy, resolution, smartTypography: options?.smartTypography !== false, urlPolicy: options?.urlPolicy ?? {},
     losses, derivedBudget, derivedLeft: snippetBudget?.left ?? derivedBudget,
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
-    restoreProfile,
+    restoreProfile: undefined,
   }
+}
+
+/** Applies a profile after target-specific tree changes, such as the Markdown heading shift. */
+export function applyExportProfile(x: Exporter, options: ExportOptions | undefined): void {
+  const profile = options?.profile
+  if (profile === undefined || profile === 'full') return
+  const settings = readOptions({ profile, urlPolicy: options?.urlPolicy }, 'render')
+  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.losses, x.resolution.xrefText, settings)
+  x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
+  x.restoreProfile = run.restore
 }
 
 /** The result of a run: the losses take their positions from the copy, which keeps the positions of the input. */
@@ -281,19 +283,20 @@ export function isSkippedBreak(nodes: readonly Inline[], at: number, nested: boo
   return isCommentOnlyLine(nodes, at - 1, -1, false, nested) || isCommentOnlyLine(nodes, at + 1, 1, true, nested)
 }
 
-/** The footnote definitions of the document in source order, the first of each key only. */
-export function footnoteDefinitions(document: DocumentNode): FootnoteNode[] {
+/** The footnote definitions in source order, the first of each key; a profile keeps only reachable notes. */
+export function footnoteDefinitions(x: Exporter): FootnoteNode[] {
   const found: FootnoteNode[] = []
   const keys = new Set<string>()
+  const active = x.restoreProfile === undefined ? null : new Set(x.resolution.notes.map((note) => note.definition))
   const visit = (children: readonly Node[]): void => {
     for (const child of children) {
       if (child.type === 'include') visit(child.children ?? [])
-      if (child.type !== 'footnote' || keys.has(child.key)) continue
+      if (child.type !== 'footnote' || keys.has(child.key) || (active !== null && !active.has(child))) continue
       keys.add(child.key)
       found.push(child)
     }
   }
-  visit(document.children)
+  visit(x.document.children)
   return found
 }
 

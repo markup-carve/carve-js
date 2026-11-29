@@ -2,7 +2,7 @@
 // writer registry.
 import { type DocumentNode } from '../ast.ts'
 import {
-  checkExportOptions, type ExportOptions, type ExportResult, type ExportTarget, finishExport, loss, startExport,
+  applyExportProfile, checkExportOptions, type ExportOptions, type ExportResult, type ExportTarget, finishExport, loss, startExport,
 } from './common.ts'
 import { firstAboveSix, HEADING_SHIFT_CODE, headingShiftMessage, shiftHeadings } from '../heading-shift.ts'
 import { exportMarkdown } from './markdown.ts'
@@ -33,6 +33,7 @@ function run(target: ExportTarget, document: DocumentNode, options: (MarkdownExp
     const above = firstAboveSix(x.document)
     if (above !== undefined) loss(x, above, HEADING_SHIFT_CODE, headingShiftMessage(headingShift))
   }
+  applyExportProfile(x, options)
   const output = target === 'markdown' ? exportMarkdown(x) : exportText(x, target === 'ansi', options?.useColors !== false)
   return finishExport(x, output, options?.strictLosses)
 }

@@ -32,4 +32,19 @@ describe('export profiles (carve#7064)', () => {
     }
     expect(cases).toBe(500)
   })
+
+  it('shifts a heading before writing its degraded Markdown text', () => {
+    const source = '= Title\n'
+    expect(render(source, { profile: 'minimal', headingShift: 2 })).toBe('<p>### Title</p>')
+    expect(toMarkdown(parse(source), { profile: 'minimal', headingShift: 2 }).output).toBe('\\### Title\n')
+  })
+
+  it('omits definitions whose only reference the profile degraded', () => {
+    const tree = parse('A [^n].\n\n[^n]: note\n')
+    for (const write of [toMarkdown, toPlainText, toAnsi]) {
+      const result = write(tree, { profile: 'minimal' })
+      expect(result.output).not.toContain('note')
+      expect(result.diagnostics.map((entry) => entry.code)).toContain('profile-construct-degraded')
+    }
+  })
 })

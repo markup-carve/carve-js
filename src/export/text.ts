@@ -517,9 +517,9 @@ function unwrapStrong(nodes: readonly Inline[]): Inline[] {
   })
 }
 
-function footnoteSection(s: TextState, document: DocumentNode): string {
+function footnoteSection(s: TextState): string {
   let out = ''
-  for (const child of footnoteDefinitions(document)) {
+  for (const child of footnoteDefinitions(s.x)) {
     {
       const depth = s.x.linkDepth
       s.x.linkDepth = 0
@@ -557,7 +557,7 @@ function run(
     x, ansi, useColors, listDepth: 0, indentBase: 0, abbrDepth: 0, inlineLevel: 0, footnotes: keys.footnotes, referenced: keys.referenced,
     expanded: new Set(), expandedBefore: before,
   }
-  const body = `${blocks(s, x.document.children)}${footnoteSection(s, x.document)}`.replace(/\n{3,}/gu, '\n\n')
+  const body = `${blocks(s, x.document.children)}${footnoteSection(s)}`.replace(/\n{3,}/gu, '\n\n')
   // The plain target keeps the indentation of its first line, which may be code; ANSI trims both ends.
   const text = ansi ? trim(body) : trimEnd(body.replace(/^\n+/u, ''))
   return { text: stripBidi(`${text}\n`.replaceAll(NBSP_HOLD, ' ')), expanded: s.expanded }
