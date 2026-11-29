@@ -670,8 +670,16 @@ function itemContent(m: MarkdownState, children: readonly Block[], tight: boolea
 
 function cellText(m: MarkdownState, cell: TableCellNode): string {
   const text = singleLine(m, () => cell.children.map((child) =>
-    child.type === 'cell_paragraph' ? inlines(m, child.children) : trimLine(blocks(m, [child])).replace(/\n+/gu, ' ')).join(' '))
+    child.type === 'cell_paragraph' ? inlines(m, child.children) : cellBlockText(m, child)).join(' '))
   return escapePipes(trimLine(text.replace(/[\r\n]/gu, ' ')))
+}
+
+function cellBlockText(m: MarkdownState, child: Block): string {
+  if (child.type === 'code_block') {
+    const content = child.value.replace(/\r\n|\r|\n/gu, ' ')
+    return trimLine(/[\\`*~\[\]_<&]/u.test(content) ? escapeText(content) : clean(content))
+  }
+  return trimLine(blocks(m, [child])).replace(/\n+/gu, ' ')
 }
 
 /** GFM splits a row on every `|` that no backslash escapes, code spans included. */
