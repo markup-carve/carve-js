@@ -407,13 +407,13 @@ function splitLineComments(nodes: Node[]): void {
 }
 
 /** Micromark only renders a footnote definition after it finds a call; keep unused GFM notes as well. */
-function restoreUnusedNotes(children: DocumentNode['children'], references: GfmReferences): void {
+function restoreUnusedNotes(children: DocumentNode['children'], references: GfmReferences, enableMath: boolean): void {
   const used = new Set(children.filter(node => node.type === 'footnote').map(node => node.key.toLowerCase()))
   const missing = references.notes.filter(note => !used.has(note.key.toLowerCase()))
   if (missing.length === 0) return
   const calls = missing.map(note => `[^${note.key}]`).join(' ')
   const definitions = [...missing.map(note => note.source), ...references.definitionSources].join('\n\n')
-  const synthetic = importThroughHtml(`${calls}\n\n${definitions}\n`, 'gfm')
+  const synthetic = importThroughHtml(`${calls}\n\n${definitions}\n`, 'gfm', false, enableMath)
   for (const node of synthetic.document.children) {
     if (node.type === 'footnote' && !used.has(node.key.toLowerCase())) {
       children.push(node)
@@ -1143,7 +1143,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   recordPreparedMarkdownEvidence(input, format, sink, prepared)
   if (format === 'gfm' && (input.includes('[') || input.includes('<'))) {
     const referenceEvents = prepared.source === input ? prepared.evidence : parsedEvents(input, options)
-    sink.references = gfmReferences(referenceEvents, input)
+    sink.references = gfmReferences(referenceEvents, input, enableMath)
   }
   const { events } = prepared
   const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(events),
@@ -1331,7 +1331,7 @@ function appendHeadingFragmentFixups(
 
 function finishImportedChildren(
   children: DocumentNode['children'], sink: Sink, lead: DocumentNode['children'], format: HubFormat,
-  fragmentCase: boolean, input: string, fixups: ImportDiagnostic[],
+  fragmentCase: boolean, input: string, fixups: ImportDiagnostic[], enableMath: boolean,
 ): DocumentNode['children'] {
   const hasGfmComment = format === 'gfm' && input.includes('<!--')
   const restored = sink.raw.length > 0 || hasGfmComment ? restoreRaw(children, sink.raw, format) : children
@@ -1344,7 +1344,7 @@ function finishImportedChildren(
     attachListComments(all)
   }
   if (sink.references !== undefined) {
-    restoreUnusedNotes(all, sink.references)
+    restoreUnusedNotes(all, sink.references, enableMath)
     restoreGfmReferences(all, sink.references)
   }
   appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
@@ -1429,7 +1429,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
   const fixups: ImportDiagnostic[] = []
   let result = importHtml(html, true, { prepare: nodes => prepareHubNodes(nodes, format, input, sink),
-    finish: children => finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups) })
+    finish: children => finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups, enableMath) })
   result = resolveImportedAbbreviations(result, sink)
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
   // The libraries' own line breaks around tags are no whitespace of the input.

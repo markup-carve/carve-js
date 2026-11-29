@@ -38,6 +38,16 @@ describe('carve#7070: authored GFM references', () => {
     expect(fromGfm('<a@b.com>\n')).toBe('<a@b.com>\n')
     expect(fromGfm('[^a]: [x][r]\n\n[r]: /u\n')).toBe('[^a]: [x][r]\n\n[r]: /u\n')
     expect(fromGfm('[x][r]\n\n[r]: /u "a &amp; b"\n')).toBe('[x][r]\n\n[r]: /u "a & b"\n')
+    expect(fromGfm('[x](/a&amp;b) [x][r]\n\n[r]: /a&b\n'))
+      .toBe('[x](/a&b) [x][r]\n\n[r]: /a&b\n')
+    expect(fromGfm('[x][a&amp;b]\n\n[a&amp;b]: /u\n')).toBe('[x][a&b]\n\n[a&b]: /u\n')
+  })
+
+  it('keeps strikethrough and opt-in math labels, including unused math notes', () => {
+    expect(fromGfm('[a ~~b~~][r]\n\n[r]: /u\n')).toBe('[a {-b-}][r]\n\n[r]: /u\n')
+    expect(importDocument('[a $x$][r]\n\n[r]: /u\n', { from: 'gfm', math: true }).source)
+      .toBe('[a $`x`][r]\n\n[r]: /u\n')
+    expect(importDocument('[^a]: $x$\n', { from: 'gfm', math: true }).source).toBe('[^a]: $`x`\n')
   })
 
   it('preserves 500 formatted and nested-image reference variants', () => {

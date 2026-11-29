@@ -1,7 +1,8 @@
 // GFM reference syntax is absent from micromark's HTML; carry it beside the compiled events.
-import type { Event } from 'micromark-util-types'
+import type { CompileContext, Event, HtmlExtension, Token } from 'micromark-util-types'
 import { micromark } from 'micromark'
 import { gfm } from 'micromark-extension-gfm'
+import { math } from 'micromark-extension-math'
 import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { childNodes, type DocumentNode, type ImageNode, type Inline, type LinkNode, type LinkReferenceDefinitionNode,
   type Node } from '../../src/ast.ts'
@@ -36,6 +37,7 @@ interface Scan {
   definition: PendingDefinition | undefined
   media: PendingMedia[]
   note: GfmReferences['notes'][number] | undefined
+  enableMath: boolean
 }
 
 export interface GfmReferences {
@@ -49,7 +51,7 @@ function decoded(source: string): string {
   return source.replace(/\\([!"#$%&'()*+,./:;<=>?@[\\\]^_`{|}~-])/gu, '$1')
 }
 
-function identifier(key: string): string { return foldLabel(decoded(key)).toLowerCase() }
+function identifier(key: string): string { return foldLabel(decodedDestination(key)).toLowerCase() }
 
 function normalizedUrl(href: string): string {
   try { return decodeURIComponent(href) } catch { return href }
@@ -77,10 +79,17 @@ function htmlLabelText(nodes: readonly Html.ChildNode[]): string {
   return result
 }
 
+function labelMathHtml(): HtmlExtension {
+  return { enter: { mathText(this: CompileContext) { this.tag('<span>') } },
+    exit: { mathText(this: CompileContext) { this.tag('</span>') },
+      mathTextData(this: CompileContext, token: Token) { this.raw(this.encode(this.sliceSerialize(token))) } } }
+}
+
 /** Match the imported link by what its GFM label renders, including emphasis, entities, and image alt text. */
-function renderedLabel(source: string): string {
-  if (!/[*_`!&\\<]/u.test(source)) return decoded(source)
-  const html = micromark(source, { extensions: [gfm()], allowDangerousHtml: true })
+function renderedLabel(source: string, enableMath: boolean): string {
+  if (!/[*_`!&\\<~]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
+  const html = micromark(source, { extensions: [gfm(), ...(enableMath ? [math()] : [])],
+    htmlExtensions: enableMath ? [labelMathHtml()] : [], allowDangerousHtml: true })
   return htmlLabelText(parseFragment(html).childNodes)
 }
 
@@ -111,12 +120,12 @@ function enterToken(scan: Scan, token: Event[1], source: string): void {
 function exitDefinition(scan: Scan, type: string, source: string): void {
   const definition = scan.definition
   if (definition === undefined) return
-  if (type === 'definitionLabelString') definition.key = decoded(source)
+  if (type === 'definitionLabelString') definition.key = source
   else if (type === 'definitionDestinationString') definition.href = decodedDestination(source)
   else if (type === 'definitionTitleString') definition.tooltip = decodedDestination(source)
   else if (type === 'definition') {
-    const key = foldLabel(definition.key)
-    const id = identifier(key)
+    const key = foldLabel(decodedDestination(definition.key))
+    const id = key.toLowerCase()
     if (id !== '' && !scan.definitions.has(id)) {
       scan.definitions.set(id, { type: 'link_reference_definition', namespace: 'link', key, href: definition.href,
         ...(definition.tooltip !== undefined ? { tooltip: definition.tooltip } : {}) })
@@ -129,9 +138,9 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
 function exitMedia(scan: Scan, type: string, source: string): void {
   const media = scan.media.at(-1)
   if (media === undefined) return
-  if (type === 'labelText') { media.rawLabel = source; media.label = renderedLabel(source) }
-  else if (type === 'resourceDestinationString') media.href = decoded(source)
-  else if (type === 'referenceString') { media.reference = decoded(source); media.form = 'full' }
+  if (type === 'labelText') { media.rawLabel = source; media.label = renderedLabel(source, scan.enableMath) }
+  else if (type === 'resourceDestinationString') media.href = decodedDestination(source)
+  else if (type === 'referenceString') { media.reference = source; media.form = 'full' }
   else if (type === media.kind) { scan.unresolved.push(media); scan.media.pop() }
 }
 
@@ -165,9 +174,9 @@ function resolvedMedia(scan: Scan): Media[] {
 }
 
 /** The first parsed definition of each GFM identifier wins, including unused definitions. */
-export function gfmReferences(events: readonly Event[], input: string): GfmReferences {
+export function gfmReferences(events: readonly Event[], input: string, enableMath: boolean): GfmReferences {
   const scan: Scan = { definitions: new Map(), definitionSources: [], unresolved: [], autos: [], notes: [],
-    definition: undefined, media: [],
+    definition: undefined, media: [], enableMath,
     note: undefined }
   for (const [action, token] of events) {
     const needsSource = action === 'enter'
