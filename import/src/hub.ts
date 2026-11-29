@@ -294,7 +294,10 @@ function recordAbbreviationStrikeTag(
     if (prior?.name !== name) return
     open.pop()
     if (prior.plain) spans.push([prior.start, prior.end], [start, end])
-  } else if (!tag[0].endsWith('/>')) open.push({ name, start, end, plain: tag[0].toLowerCase() === `<${name}>` })
+  } else if (!tag[0].endsWith('/>')) {
+    const plain = tag[0].toLowerCase() === `<${name}>` && !open.some(parent => parent.plain)
+    open.push({ name, start, end, plain })
+  }
 }
 
 /** The source ranges of paired strike tags; tags inside code and quoted attributes do not count. */
