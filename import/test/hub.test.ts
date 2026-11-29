@@ -38,7 +38,8 @@ describe('Markdown and Djot through the HTML hub', () => {
   })
 
   it('writes frontmatter, math and an admonition directive', () => {
-    expect(importDocument('---\ntitle: a\n---\n\n$x$ and\n\n$$\n\\sum\n$$\n\n:::note[Head]\nbody\n:::\n', { from: 'markdown', math: true }).source)
+    const input = '---\ntitle: a\n---\n\n$x$ and\n\n$$\n\\sum\n$$\n\n:::note[Head]\nbody\n:::\n'
+    expect(importDocument(input, { from: 'markdown', math: true }).source)
       .toBe('---\ntitle: a\n---\n\n$`x` and\n\n$$`\\sum`\n\n::: note "Head"\nbody\n:::\n')
   })
 
