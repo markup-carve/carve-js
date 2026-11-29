@@ -22,7 +22,10 @@ describe('released export and rendering behavior, batch three', () => {
 
   // Port of 0.1.14 tests/markdown_blank_below_a_nested_list_before_an_image.rs.
   it('omits a redundant blank before a heading after a nested list (carve#7074)', () => {
-    expect(md('- - text\n\n  # h\n\n- c\n')).toBe('- - text\n  # h\n\n- c\n')
+    const source = '- - text\n\n  # h\n\n- c\n'
+    const output = md(source)
+    expect(output).toBe('- - text\n  # h\n\n- c\n')
+    expect(render(importDocument(output, { from: 'gfm' }).source)).toBe(render(source))
     for (let index = 0; index < 100; index++) {
       for (let level = 1; level <= 5; level++) {
         const source = `- - text${index}\n\n  ${'#'.repeat(level)} h${index}\n\n- c\n`
