@@ -5,6 +5,8 @@ describe('0.1 import carryover', () => {
   // Port of test/a-markdown-github-alert-imports-as-an-admonition.test.ts in JS 0.1.17 (carve#7027).
   it('keeps the alert boundary around quote spacing and hard breaks', () => {
     expect(importDocument('>  [!NOTE]\n> x\n', { from: 'gfm' }).source).toBe('::: note\nx\n:::\n')
+    expect(importDocument('> [!NOTE] \n> x\n', { from: 'gfm' }).source).toBe('::: note\nx\n:::\n')
+    expect(importDocument('> [!NOTE]\t\n> x\n', { from: 'gfm' }).source).toBe('::: note\nx\n:::\n')
     expect(importDocument('> [!TIP]  \n> x\n', { from: 'gfm' }).source).toBe('> [!TIP]\\\n> x\n')
   })
 

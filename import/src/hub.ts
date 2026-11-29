@@ -232,7 +232,8 @@ function restoredParagraph(
   let restored = false
   for (let i = 0; i < lines.length; i++) {
     const candidate = evidence.lines[i]
-    const definitions = candidate?.authored === true ? parsedAbbreviationDefinitions(candidate.value) : undefined
+    const text = definitionLineText(lines[i]!)
+    const definitions = candidate?.authored === true && text !== undefined ? parsedAbbreviationDefinitions(text) : undefined
     if (definitions === undefined) { pending.push(lines[i]!); continue }
     restored = true
     if (pending.length > 0) delayed.push(...definitions)
@@ -414,7 +415,7 @@ function restoreGfmAbbrPairs(nodes: Html.ChildNode[]): void {
 }
 
 const ALERT_KINDS: Record<string, string> = { NOTE: 'note', TIP: 'tip', IMPORTANT: 'info', WARNING: 'warning', CAUTION: 'danger' }
-const ALERT = /^>[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\r?\n|\r|$)/u
+const ALERT = /^>[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]([ \t]*)(?:\r?\n|\r|$)/u
 const ALERT_CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered', 'listItem', 'directiveContainer',
   'gfmFootnoteDefinition'])
 
@@ -427,11 +428,24 @@ function abbreviationParagraphs(events: readonly Event[], input: string): Abbrev
     const lines = source.split(/\r\n?|\n/u).map(line => {
       const content = line.replace(/^(?:[ \t]*>[ \t]?)*[ \t]*/u, '')
       const match = /^(\\)?(\*\[[^\]\r\n]+\]:[^\r\n]*)$/u.exec(content)
-      return match === null ? undefined : { value: match[2]!.trimEnd(), authored: match[1] === undefined }
+      return match === null ? undefined : { value: decodedGfmText(match[2]!.trimEnd()), authored: match[1] === undefined }
     })
     if (lines.some(line => line !== undefined)) found.push({ lines })
   }
   return found
+}
+
+/** Decode character references as the HTML bridge does, without treating source angle brackets as elements. */
+function decodedGfmText(value: string): string {
+  const escaped = value.replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  const span = parseHtmlFragment(`<span>${escaped}</span>`).childNodes[0]
+  return span !== undefined && defaultTreeAdapter.isElementNode(span)
+    ? span.childNodes.filter(defaultTreeAdapter.isTextNode).map(node => node.value).join('') : value
+}
+
+function authoredAlertMarker(source: string): boolean {
+  const match = ALERT.exec(source)
+  return match !== null && !match[1]!.endsWith('  ')
 }
 
 function recordMarkdownEvidence(sink: Sink, format: 'markdown' | 'gfm', events: readonly Event[], input: string): void {
@@ -451,7 +465,7 @@ function alertQuotes(events: readonly Event[], input: string): { topLevel: boole
     if (token.type === 'blockQuote') {
       const source = input.slice(token.start.offset, token.end.offset)
       const topLevel = depth === 0
-      matches.push({ topLevel, eligible: topLevel && ALERT.test(source) && source.split(/\r\n?|\n/u).slice(1)
+      matches.push({ topLevel, eligible: topLevel && authoredAlertMarker(source) && source.split(/\r\n?|\n/u).slice(1)
         .some(line => line.replace(/^[ \t]*>[ \t]?/u, '').trim() !== '') })
     }
     depth++

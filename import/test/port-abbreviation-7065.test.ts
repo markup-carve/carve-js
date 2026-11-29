@@ -58,6 +58,12 @@ describe('0.1 import carryover', () => {
         '<p><abbr title="first">A</abbr> outside.</p>')
   })
 
+  it('decodes GFM character references in an abbreviation expansion', () => {
+    const result = importDocument('*[A]: alpha &amp; beta\n\nA\n', { from: 'gfm' })
+    expect(result.source).toBe('*[A]: alpha & beta\n\nA\n')
+    expect(render(result.document)).toBe('<p><abbr title="alpha &amp; beta">A</abbr></p>')
+  })
+
   it.each([
     ['> *[A]: alpha\n> A here.\n', '> A here.\n\n*[A]: alpha\n'],
     ['- *[A]: alpha\n  A here.\n', '- A here.\n\n*[A]: alpha\n'],
