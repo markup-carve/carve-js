@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import tseslint from 'typescript-eslint'
+import { complexityPlugin } from '../eslint.config.mjs'
 
 // The rules of the engine: typed checks and a complexity cap of 15. The frozen 0.1 reader is not linted.
 export default [{
@@ -13,7 +14,8 @@ export default [{
       tsconfigRootDir: fileURLToPath(new URL('.', import.meta.url)),
     },
   },
-  plugins: { '@typescript-eslint': tseslint.plugin },
+  plugins: { '@typescript-eslint': tseslint.plugin, carve: complexityPlugin },
+  linterOptions: { reportUnusedDisableDirectives: 'error' },
   rules: {
     '@typescript-eslint/no-unsafe-assignment': 'error',
     '@typescript-eslint/no-unsafe-argument': 'error',
@@ -24,5 +26,6 @@ export default [{
     '@typescript-eslint/no-misused-promises': 'error',
     '@typescript-eslint/switch-exhaustiveness-check': 'error',
     complexity: ['error', { max: 15 }],
+    'carve/no-complexity-disable': 'error',
   },
 }]
