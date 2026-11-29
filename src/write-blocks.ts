@@ -707,7 +707,9 @@ function caption(w: Writer, node: CaptionNode | undefined, prefix: string, flags
   for (const block of blocks) {
     if (holdsMarkBeforeNumber(childNodes(block))) unplanned(w, 'caption number')
     escapeBacktickKind(w, childNodes(block))
-    parts.push(planLeaf(w, childNodes(block), flags, writeContent(w, childNodes(block), flags), AS_CONTENT, AFTER_MARK))
+    const part = planLeaf(w, childNodes(block), flags, writeContent(w, childNodes(block), flags), AS_CONTENT, AFTER_MARK)
+    if (block.type !== 'paragraph') w.captionParts.set(block, { part, sole: blocks.length === 1 })
+    parts.push(part)
   }
   w.lead = `${w.lead ?? prefix}^ `
   emitLines(w, prefix, '  ', parts.join(' '))
