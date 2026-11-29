@@ -332,12 +332,13 @@ interface XlinkUse {
   used: boolean
 }
 
-function sanitizeAttrs(raw: string, opts: SanitizeSvgOptions, tag: string, isRoot: boolean, xlink: XlinkUse): string {
+function sanitizeAttrs(raw: string, opts: SanitizeSvgOptions, tag: string, isRoot: boolean, xlink: XlinkUse): { text: string, namespace: string } {
   const allowExternalHref = (opts.allowLinks === true && tag.toLowerCase() === 'a') ||
     (opts.allowExternalImages === true && tag.toLowerCase() === 'image')
   const attrs = parseAttrs(raw)
   const hrefAnimation = animatesHref(attrs)
   let out = ''
+  let namespace = SVG_NS
   const seen = attrs.length > 1 ? new Set<string>() : null
   for (const { name, value } of attrs) {
     if (seen !== null) {
@@ -348,9 +349,11 @@ function sanitizeAttrs(raw: string, opts: SanitizeSvgOptions, tag: string, isRoo
     // carve#6755: the root's own xmlns is replaced by name, never by searching the written attributes.
     if (isRoot && n === 'xmlns') continue
     if (hrefAnimation && value !== null && ANIMATION_VALUE_ATTRS.has(n) && !localRefs(value)) continue
-    out += noteXlink(name, sanitizeAttribute(name, n, value, opts, allowExternalHref), xlink)
+    const written = sanitizeAttribute(name, n, value, opts, allowExternalHref)
+    if (name === 'xmlns' && written !== '' && value !== null) namespace = decodeEntities(value)
+    out += noteXlink(name, written, xlink)
   }
-  return out
+  return { text: out, namespace }
 }
 
 function noteXlink(name: string, written: string, xlink: XlinkUse): string {
@@ -433,7 +436,12 @@ function openTag(name: string, raw: string, selfClose: boolean, state: SvgState,
   }
   if (isRoot) markRoot(state, selfClose)
   const xlink: XlinkUse = { declared: false, used: false }
-  let attrs = sanitizeAttrs(raw, opts, name, isRoot, xlink)
+  const sanitized = sanitizeAttrs(raw, opts, name, isRoot, xlink)
+  if (sanitized.namespace !== SVG_NS) {
+    if (!selfClose) state.dropStack.push(name)
+    return true
+  }
+  let attrs = sanitized.text
   if (isRoot) attrs = ` xmlns="${SVG_NS}"` + attrs
   const xlinkBound = xlink.declared || state.kept.at(-1)?.xlinkBound === true
   if (xlink.used && !xlinkBound) state.bindXlink = true

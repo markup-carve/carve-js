@@ -532,7 +532,7 @@ describe('sanitizeSvg namespace names (carve#6783)', () => {
       }
     }
     expect(sanitizeSvg('<svg><g xmlns=""/><g xmlns="urn:x"/><g xmlns="http://www.w3.org/2000/svg"/></svg>').svg)
-      .toBe(`${SVG_OPEN}><g xmlns=""/><g xmlns="urn:x"/><g xmlns="http://www.w3.org/2000/svg"/></svg>`)
+      .toBe(`${SVG_OPEN}><g xmlns="http://www.w3.org/2000/svg"/></svg>`)
   })
 
   const NAMES = ['xmlns:xlink', 'XMLNS:XLINK', 'Xmlns:xlink', 'xmlns:XLINK', 'xlink:href', 'XLINK:HREF', 'Xlink:href', 'xml:space',
