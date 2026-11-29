@@ -82,6 +82,11 @@ function renderedLabel(source: string): string {
   return htmlLabelText(parseFragment(html).childNodes)
 }
 
+function decodedDestination(source: string): string {
+  const escaped = decoded(source).replaceAll('<', '&lt;')
+  return htmlLabelText(parseFragment(`<span>${escaped}</span>`).childNodes)
+}
+
 function mediaKey(kind: MediaKind, href: string, label: string): string {
   return `${kind === 'autolink' ? 'link' : kind}\0${normalizedUrl(href)}\0${label}`
 }
@@ -96,7 +101,8 @@ function enterToken(scan: Scan, token: Event[1], source: string): void {
   else if (token.type === 'resource' && media !== undefined) { media.inline = true; media.href = '' }
   else if (token.type === 'autolink') {
     const value = source.slice(1, -1)
-    scan.autos.push({ kind: 'autolink', at: token.start.offset, label: value, href: value })
+    const href = value.includes('@') && !value.includes(':') ? `mailto:${value}` : value
+    scan.autos.push({ kind: 'autolink', at: token.start.offset, label: value, href })
   }
 }
 
@@ -104,7 +110,7 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
   const definition = scan.definition
   if (definition === undefined) return
   if (type === 'definitionLabelString') definition.key = decoded(source)
-  else if (type === 'definitionDestinationString') definition.href = decoded(source)
+  else if (type === 'definitionDestinationString') definition.href = decodedDestination(source)
   else if (type === 'definitionTitleString') definition.tooltip = decoded(source)
   else if (type === 'definition') {
     const key = foldLabel(definition.key)
@@ -186,7 +192,8 @@ function restoreMedia(node: Node, pending: Map<string, Media[]>): void {
     node.refForm = media.form ?? 'full'
   }
   if (media?.kind === 'autolink' && node.type === 'link') {
-    Object.assign(node, { type: 'autolink', href: media.href })
+    Object.assign(node, { type: 'autolink', href: media.href,
+      ...(media.href.startsWith('mailto:') ? { text: media.label } : {}) })
     Reflect.deleteProperty(node, 'children')
   }
 }
