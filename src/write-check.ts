@@ -25,6 +25,7 @@ import { BACKSLASH, BRACKET_CLOSE, BRACKET_OPEN, CARET } from './chars.ts'
 import { escapeKinds, escapePartnerClosers } from './write-kinds.ts'
 import { BRACED_MARKS, CLASS_KEY_REST } from './inline-tables.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
+import { isAttributeLine } from './lines.ts'
 import { textQuoteKind } from './write-plan-smart.ts'
 
 /** The tree of `src`, one block of the document that `w` writes. Each call is counted in `w.parses`. */
@@ -459,7 +460,7 @@ function escapeAttributeLinesAbove(c: Check, nodes: readonly Node[], from: numbe
     const node = nodes[at]!
     if (isBreak(node)) {
       const text = line.replace(/[ \t]+$/u, '')
-      if (text[0] !== '{' || readAttributeBlock(text, 0, text.length, emptyMemo(), null) !== text.length) return false
+      if (!isAttributeLine(text, 0, text.length)) return false
       line = ''
     } else if (node.type === 'text') line += node.value
     else return false
@@ -2869,13 +2870,23 @@ function compareSlots(c: Check, e: Node, a: Node): void {
  * Compares one block with its parse. Returns false where the blocks behind it cannot be compared. `absorbed`: a lost
  * block written after `e` reads as its last block, so the parse of `e` may end in more blocks than `e` has.
  */
-function reportConsumedAttributeLine(c: Check, e: Node, a: Node): void {
+function reportConsumedAttributeLine(c: Check, e: Node, a: Node): number {
   // C2-W-088: a literal attribute line consumed as attributes of the following paragraph is a
   // reported block opener. Give it a line kind so every matching line of this leaf is escaped.
   if (e.type !== 'paragraph' || a.type !== 'paragraph' || e.attrs !== undefined || a.attrs === undefined ||
     e.children[0]?.type !== 'text' || e.children[1]?.type !== 'soft_break' ||
-    readAttributeBlock(e.children[0].value, 0, e.children[0].value.length, emptyMemo(), null) !== e.children[0].value.length) return
+    !isAttributeLine(e.children[0].value, 0, e.children[0].value.length)) return 0
   escapeLineStart(c, e.children, 0, e)
+  // These text and break nodes became block attributes in the parse. Comparing them with the
+  // paragraph's first remaining text would mistake a key character for a missing inline opener.
+  let from = 2
+  while (true) {
+    const first = e.children[from]
+    if (first?.type !== 'text' || e.children[from + 1]?.type !== 'soft_break' ||
+      !isAttributeLine(first.value, 0, first.value.length)) break
+    from += 2
+  }
+  return from
 }
 
 function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
@@ -2892,11 +2903,11 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
   const flags = c.flags
   if (e.type === 'table' && a.type === 'table') c.spanMarks = hasSpanMarks(e) || hasSpanMarks(a)
   if (e.type === 'table_cell') c.flags |= IN_CELL
-  reportConsumedAttributeLine(c, e, a)
+  const consumed = reportConsumedAttributeLine(c, e, a)
   compareFields(c, e, a)
   // A content that ended early in another block keeps nothing of this one from being compared.
   c.cut = false
-  if (isInlineParent(e)) compareInlines(c, e.children, childNodes(a), e)
+  if (isInlineParent(e)) compareInlines(c, consumed === 0 ? e.children : e.children.slice(consumed), childNodes(a), e)
   // C2-N-081: the children of an include are a result of its expansion, which the source does not hold.
   else if (e.type !== 'include') compareBlocks(c, childNodes(e), childNodes(a), e, absorbed)
   compareSlots(c, e, a)
