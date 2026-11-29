@@ -161,6 +161,8 @@ export interface InlineState {
   depthStar: Int32Array
   depthLength: number
   depthLive: number
+  /** Unclosed notes that became text still count as pushed openers for later depth decisions (C2-I-118). */
+  depthTextNotes: number
   depthFloor: number
   depthLastSlash: number
   depthLastStar: number
@@ -244,6 +246,7 @@ function createState(): InlineState {
     depthStar: new Int32Array(INITIAL_STACK),
     depthLength: 0,
     depthLive: 0,
+    depthTextNotes: 0,
     depthFloor: NONE,
     depthLastSlash: NONE,
     depthLastStar: NONE,
