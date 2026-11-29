@@ -8,6 +8,8 @@ describe('0.1 import carryover', () => {
     expect(importDocument('> [!NOTE] \n> x\n', { from: 'gfm' }).source).toBe('::: note\nx\n:::\n')
     expect(importDocument('> [!NOTE]\t\n> x\n', { from: 'gfm' }).source).toBe('::: note\nx\n:::\n')
     expect(importDocument('> [!TIP]  \n> x\n', { from: 'gfm' }).source).toBe('> [!TIP]\\\n> x\n')
+    expect(importDocument('> [!TIP]\t  \n> x\n', { from: 'gfm' }).source).toBe('> [!TIP]\t\\\n> x\n')
+    expect(importDocument('a\t  \nb\n', { from: 'gfm' }).source).toBe('a\t\\\nb\n')
   })
 
   it('checks 500 varied alert bodies across all five recognized kinds', () => {

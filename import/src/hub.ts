@@ -718,6 +718,25 @@ function unclosedFenceLineEndings(events: Event[]): HtmlExtension {
   } } }
 }
 
+/** The 0.1 GFM import keeps two trailing spaces after a tab as a hard break in a paragraph. */
+function tabbedTrailingBreaks(events: readonly Event[]): HtmlExtension {
+  const breaks = new Set<Token>()
+  let paragraph = 0
+  events.forEach(([kind, token, context], index) => {
+    if (token.type === 'paragraph') paragraph += kind === 'enter' ? 1 : -1
+    if (paragraph === 0 || kind !== 'exit' || token.type !== 'lineSuffix') return
+    const next = events[index + 1]
+    if (next?.[0] === 'enter' && next[1].type === 'lineEnding' && /\t[ \t]* {2,}$/u.test(context.sliceSerialize(token))) {
+      breaks.add(token)
+    }
+  })
+  return { exit: { lineSuffix(token) {
+    if (!breaks.has(token)) return
+    this.raw(this.sliceSerialize(token).replace(/ {2,}$/u, ''))
+    this.tag('<br />')
+  } } }
+}
+
 function markedGfmTasks(): HtmlExtension {
   return {
     enter: { taskListCheck(this: CompileContext) { this.tag('<input data-carve-import-task="" type="checkbox" disabled="" ') } },
@@ -787,7 +806,8 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
     ? postprocess(parseMarkdown(options).document().write(preprocess()(input, undefined, true))) : compiled
   recordMarkdownEvidence(sink, format, evidence, input)
   if (labels !== undefined) sink.tableFootnotes = labels.footnotes
-  const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(compiled)]
+  const htmlExtensions = [...options.htmlExtensions ?? [], unclosedFenceLineEndings(compiled),
+    ...(format === 'gfm' ? [tabbedTrailingBreaks(compiled)] : [])]
   return compile({ ...options, htmlExtensions })(compiled)
 }
 
