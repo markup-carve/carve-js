@@ -813,27 +813,43 @@ function frontmatter(x: Exporter): string {
 
 const SLUG_CONTAINERS: ReadonlySet<string> = new Set([
   'section', 'include', 'block_quote', 'div', 'admonition', 'directive', 'list', 'list_item', 'footnote',
+  'figure_group',
 ])
 
 /** GFM's slug of the text of a heading: lower case, punctuation dropped, spaces as hyphens. */
-function gfmSlug(x: Exporter, heading: HeadingNode): string {
-  return slugify(plainInlineText(x, heading.children), 'keep-case').toLowerCase()
+function gfmSlug(x: Exporter, heading: HeadingNode, cache: Map<string, string>): string {
+  const text = heading.children.length === 1 && heading.children[0]?.type === 'text'
+    ? heading.children[0].value : plainInlineText(x, heading.children)
+  const known = cache.get(text)
+  if (known !== undefined) return known
+  const slug = slugify(text, 'keep-case').toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /gu, '-')
+  cache.set(text, slug)
+  return slug
 }
 
 /** The GFM slug of each heading with an id, in document order, with GFM's numbering of repeats. */
+function recordHeadingSlug(x: Exporter, heading: HeadingNode, slugs: Map<string, string>, counts: Map<string, number>,
+  cache: Map<string, string>): void {
+  const id = heading.attrs?.id ?? heading.generatedId
+  const base = gfmSlug(x, heading, cache)
+  const seen = counts.get(base) ?? 0
+  counts.set(base, seen + 1)
+  if (id !== undefined && !slugs.has(id)) slugs.set(id, seen === 0 ? base : `${base}-${seen}`)
+}
+
+/** Number only headings whose containing block contributes to the rendered Markdown document. */
 function headingSlugs(x: Exporter, document: DocumentNode): Map<string, string> {
   const slugs = new Map<string, string>()
   const counts = new Map<string, number>()
+  const cache = new Map<string, string>()
+  const usedFootnotes = new Set(x.resolution.notes.map((note) => note.definition))
   const visit = (children: readonly Node[]): void => {
     for (const child of children) {
       if (child.type === 'heading') {
-        const id = child.attrs?.id ?? child.generatedId
-        const base = gfmSlug(x, child)
-        const seen = counts.get(base) ?? 0
-        counts.set(base, seen + 1)
-        if (id !== undefined && !slugs.has(id)) slugs.set(id, seen === 0 ? base : `${base}-${seen}`)
-      } else if (SLUG_CONTAINERS.has(child.type) && 'children' in child && Array.isArray(child.children)) {
+        recordHeadingSlug(x, child, slugs, counts, cache)
+      } else if (SLUG_CONTAINERS.has(child.type) && (child.type !== 'footnote' || usedFootnotes.has(child)) &&
+        'children' in child && Array.isArray(child.children)) {
         visit(child.children as Node[])
       }
     }
@@ -859,7 +875,7 @@ export function exportMarkdown(x: Exporter): string {
     x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false, singleLine: 0, ...keys,
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
-  const body = trimEndLine(written.replace(/\n{3,}/gu, '\n\n').replace(/^\n+/u, ''))
+  const body = trimEndLine(written.replace(/^\n+/u, ''))
   const head = frontmatter(x)
   if (body === '') return head === '' ? '' : `${head.trimEnd()}\n`
   return stripBidi(`${head}${body}\n`)
