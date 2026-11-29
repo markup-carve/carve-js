@@ -65,7 +65,7 @@ export function installDjotUpstreamFixes(): void {
   const iterate = block[Symbol.iterator]
   block[Symbol.iterator] = function (this: Block) {
     separateTaskBullets(this)
-    const events = detachAttributesAtBlankLines(iterate.call(this))
+    const events = detachAttributesAtBlankLines(iterate.call(this), this.subject)
     return verbatimKinds === undefined ? events : recordVerbatimEvents(events, verbatimKinds)
   }
   iterate.call(events as unknown as Block).next()
@@ -77,21 +77,26 @@ export function installDjotUpstreamFixes(): void {
 /**
  * jgm/djot.js df32bf3: block attributes apply only to a block right after them; a blank line drops them. Attribute
  * groups wait for the next event that consumes them (a container opener or a thematic break); a blank line first
- * strips their attribute events, so nothing is merged and the event order, which decides tight lists, is kept.
+ * strips their attribute events, so nothing is merged and the event order, which decides tight lists, is kept. Other
+ * events held behind a group (a fence closer) always pass through.
  */
-function detachAttributesAtBlankLines(inner: Events): Events {
+function detachAttributesAtBlankLines(inner: Events, subject: string): Events {
   const held: Match[] = []
   let inGroup = false
+  let lastEnd = -1
   let ready: Match[] = []
   let next = 0
   let finished = false
   const settle = (event: Match): Match[] => {
     const annot = event.annot
+    const grouped = inGroup || annot === '+block_attributes'
+    const blankLine = annot === 'blankline' && startsLine(subject, lastEnd, event.startpos)
+    if (!grouped) lastEnd = event.endpos
     if (held.length === 0 && annot !== '+block_attributes') return [event]
     if (annot === '+block_attributes') inGroup = true
     else if (annot === '-block_attributes') inGroup = false
-    else if (!inGroup && decides(annot)) {
-      const out = annot === 'blankline' ? held.filter(isGroupBoundary) : held.slice()
+    else if (!inGroup && (blankLine || (annot !== 'blankline' && decides(annot)))) {
+      const out = blankLine ? withoutAttributes(held) : held.slice()
       held.length = 0
       out.push(event)
       return out
@@ -113,9 +118,26 @@ function detachAttributesAtBlankLines(inner: Events): Events {
   }
 }
 
-/** A blank line drops held attributes; a container opener or a thematic break takes them. */
+/** djot.js also reports the line end after a closing fence as `blankline`; only a line no other event touches is blank. */
+function startsLine(subject: string, lastEnd: number, at: number): boolean {
+  return lastEnd < 0 || subject.lastIndexOf('\n', at - 1) >= lastEnd
+}
+
+/** A container opener or a thematic break takes held attributes. */
 function decides(annot: string): boolean {
-  return annot === 'blankline' || annot === 'thematic_break' || annot.startsWith('+')
+  return annot === 'thematic_break' || annot.startsWith('+')
+}
+
+/** The held events with each attribute group emptied to its boundaries. */
+function withoutAttributes(held: readonly Match[]): Match[] {
+  const out: Match[] = []
+  let inside = false
+  for (const event of held) {
+    if (event.annot === '+block_attributes') inside = true
+    if (!inside || isGroupBoundary(event)) out.push(event)
+    if (event.annot === '-block_attributes') inside = false
+  }
+  return out
 }
 
 function isGroupBoundary(event: Match): boolean {
