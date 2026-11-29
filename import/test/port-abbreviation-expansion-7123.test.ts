@@ -26,4 +26,13 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
     const literal = importDocument(`*[A]: ~~word~~ ${chars}\n\nA\n`, { from: 'gfm' })
     expect(literal.source).toBe(`*[A]: ~word~ ${chars}\n\nA\n`)
   })
+
+  it.each([
+    ['one<br>two', 'one`<br>`{=html}two'],
+    ['~~x~~<br>y', '~x~`<br>`{=html}y'],
+  ])('keeps the HTML break in %s inside the definition line', (input, expected) => {
+    const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
+    expect(result.source).toBe(`*[A]: ${expected}\n\nA\n`)
+    expect(result.diagnostics).toEqual([])
+  })
 })

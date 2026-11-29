@@ -330,6 +330,15 @@ function abbreviationStrikeHtml(html: string, marker: string): string {
   return result + html.slice(at)
 }
 
+/** An authored HTML break remains raw inline syntax inside a one-line definition. */
+function abbreviationInlineBreaks(source: string, html: string): string | undefined {
+  const tags = [...html.matchAll(/<br\b(?:[^<>"']|"[^"]*"|'[^']*')*>/giu)].map(match => match[0])
+  const breaks = source.match(/\\\n/gu)?.length ?? 0
+  if (tags.length !== breaks) return source.includes('\n') ? undefined : source
+  for (const tag of tags) source = source.replace('\\\n', `\`${tag}\`{=html}`)
+  return source
+}
+
 function formattedAbbreviationSource(value: string, line: AbbreviationLine): string {
   const match = /^(\*\[[^\]]+\]:[ \t]*)(.*)$/u.exec(value)
   if (match === null) return value
@@ -340,8 +349,9 @@ function formattedAbbreviationSource(value: string, line: AbbreviationLine): str
   while (rendered.includes(marker)) marker += '\uE001'
   const html = abbreviationStrikeHtml(rendered, marker)
   const imported = importHtml(html)
-  return imported.diagnostics.length > 0 ? rawAbbreviationSource(line)
-    : `${match[1]}${imported.source.trimEnd().replaceAll(marker, '~')}`
+  if (imported.diagnostics.length > 0) return rawAbbreviationSource(line)
+  const inline = abbreviationInlineBreaks(imported.source.trimEnd(), html)
+  return inline === undefined ? rawAbbreviationSource(line) : `${match[1]}${inline.replaceAll(marker, '~')}`
 }
 
 /** The 0.1 GFM bridge leaves an authored strong run in a definition-shaped paragraph. */
