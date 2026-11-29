@@ -205,8 +205,9 @@ function htmlMark(m: MarkdownState, tag: string, node: Node & { children: Inline
 /** Adjacent star runs can pair in a different order from the source marks. */
 function delimitedNode(m: MarkdownState, node: Node & { children: Inline[] }, delimiter: string, tag: string): string {
   const star = delimiter === '*' || delimiter === '**'
-  const singleStar = delimiter === '*' && m.htmlBoundary && !m.open.includes('*')
-  const clashes = m.open.includes(delimiter) || (star && !singleStar && m.open.some((run) => run === '*' || run === '**'))
+  const clashes = star
+    ? m.open.includes('*') || (m.open.includes('**') && !(delimiter === '*' && m.htmlBoundary))
+    : m.open.includes(delimiter)
   if (hasAttributes(node.attrs) || clashes) return htmlMark(m, tag, node)
   m.open.push(delimiter)
   try {
