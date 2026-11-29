@@ -788,11 +788,59 @@ const ALERT_CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered', 
   'gfmFootnoteDefinition'])
 
 /** Keep the source escape evidence of definition-shaped lines before micromark decodes it. */
+interface FoldedCodeSpan { start: number, end: number, source: string }
+
+function codeSpanPart(kind: string, token: Token, input: string): string | undefined {
+  if (kind !== 'enter') return undefined
+  if (token.type === 'codeTextData') return input.slice(token.start.offset, token.end.offset)
+  return token.type === 'lineEnding' ? ' ' : undefined
+}
+
+function codeSpanLineEndings(events: readonly Event[], input: string): FoldedCodeSpan[] {
+  const spans: FoldedCodeSpan[] = []
+  let current: { start: number, end: number, fence: string, parts: string[] } | undefined
+  for (const [kind, token] of events) {
+    if (kind === 'enter' && token.type === 'codeText') {
+      const start = token.start.offset
+      const end = token.end.offset
+      if (!/[\r\n]/u.test(input.slice(start, end))) continue
+      const fence = /^`+/u.exec(input.slice(start, end))?.[0] ?? '`'
+      current = { start, end, fence, parts: [] }
+      continue
+    }
+    if (current === undefined) continue
+    if (kind === 'exit' && token.type === 'codeText') {
+      spans.push({ start: current.start, end: current.end,
+        source: `${current.fence}${current.parts.join('')}${current.fence}` })
+      current = undefined
+      continue
+    }
+    const part = codeSpanPart(kind, token, input)
+    if (part !== undefined) current.parts.push(part)
+  }
+  return spans
+}
+
+function paragraphWithFoldedCode(input: string, start: number, end: number, spans: readonly FoldedCodeSpan[],
+  cursor: { at: number }): string {
+  while (cursor.at < spans.length && spans[cursor.at]!.end <= start) cursor.at++
+  let at = start
+  let result = ''
+  for (let i = cursor.at; i < spans.length && spans[i]!.start < end; i++) {
+    const code = spans[i]!
+    result += input.slice(at, code.start) + code.source
+    at = code.end
+  }
+  return result + input.slice(at, end)
+}
+
 function abbreviationParagraphs(events: readonly Event[], input: string): AbbreviationParagraph[] {
   const found: AbbreviationParagraph[] = []
+  const spans = codeSpanLineEndings(events, input)
+  const cursor = { at: 0 }
   for (const [kind, token] of events) {
     if (kind !== 'enter' || token.type !== 'paragraph') continue
-    const source = input.slice(token.start.offset, token.end.offset)
+    const source = paragraphWithFoldedCode(input, token.start.offset, token.end.offset, spans, cursor)
     const lines = source.split(/\r\n?|\n/u).map(line => {
       const content = line.replace(/^(?:[ \t]*>[ \t]?)*[ \t]*/u, '')
       const match = /^(\\)?(\*\[[^\]\r\n]+\]:[^\r\n]*)$/u.exec(content)

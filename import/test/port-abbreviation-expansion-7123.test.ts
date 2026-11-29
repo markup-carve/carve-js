@@ -5,6 +5,35 @@ import { render } from '../../src/index.ts'
 describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
   // Port of carve-php 0.1.18 tests/MarkdownImportFixedPointTest.php::testImportUsesWriterSpellings.
   it.each([
+    ['`foo\nbar`', '`foo bar`'],
+    ['``foo\nbar``', '`foo bar`'],
+    ['before `foo\nbar` after', 'before `foo bar` after'],
+    ['[link](/url) `foo\nbar`', '[link](/url) `foo bar`'],
+    ['`foo\nbar` ~~strike~~', '`foo bar` ~strike~'],
+  ])('keeps an authored definition when GFM code spans a line ending in %s', (input, expected) => {
+    const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
+    expect(result.source).toBe(`*[A]: ${expected}\n\nA\n`)
+    expect(result.diagnostics.filter(d => d.channel !== 'import-assessment')).toEqual([])
+  })
+
+  it('keeps a line ending outside code as a paragraph separator', () => {
+    expect(importDocument('*[A]: `foo\nbar`\n*[B]: beta\n\nA B\n', { from: 'gfm' }).source)
+      .toBe('*[A]: `foo bar`\n\n*[B]: beta\n\nA B\n')
+  })
+
+  it.each([
+    ['> *[A]: `foo\n> bar`\n> A\n', '> A\n\n*[A]: `foo bar`\n'],
+    ['- *[A]: `foo\n  bar`\n  A\n', '- A\n\n*[A]: `foo bar`\n'],
+  ])('omits container prefixes from a multiline code expansion', (input, expected) => {
+    expect(importDocument(input, { from: 'gfm' }).source).toBe(expected)
+  })
+
+  it('leaves a source-escaped multiline definition marker literal', () => {
+    const input = '\\*[A]: `foo\nbar`\n\nA\n'
+    expect(importDocument(input, { from: 'gfm' }).source).toBe('\\*[A]: `foo bar`\n\nA\n')
+  })
+
+  it.each([
     ['~~strike~~', '~strike~'],
     ['*italic*', '/italic/'],
     ['~~*both*~~', '~/both/~'],
