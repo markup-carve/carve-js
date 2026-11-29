@@ -1,5 +1,6 @@
 // Option checks of the public calls that the engine does not check itself (C2-H-137: an unknown option is refused).
 import { CarveOptionError, readOptions } from '../src/options.ts'
+import { NULL_DEFAULTS } from '../src/option-tables.ts'
 
 export type OptionKind = 'boolean' | 'string' | 'count' | 'extensions' | 'extension-names' | 'layout' | 'annotations' | 'losses' | 'labels'
 
@@ -22,6 +23,11 @@ function checkLayout(name: string, value: unknown): void {
   }
 }
 
+function checkCount(name: string, value: unknown): void {
+  if (value === null && NULL_DEFAULTS.includes(name)) return
+  if (!Number.isSafeInteger(value) || (value as number) < 0) throw new CarveOptionError(name, 'not a count')
+}
+
 function checkValue(name: string, kind: OptionKind, value: unknown): void {
   switch (kind) {
     case 'boolean':
@@ -31,7 +37,7 @@ function checkValue(name: string, kind: OptionKind, value: unknown): void {
       if (typeof value !== 'string') throw new CarveOptionError(name, 'not a string')
       return
     case 'count':
-      if (!Number.isSafeInteger(value) || (value as number) < 0) throw new CarveOptionError(name, 'not a count')
+      checkCount(name, value)
       return
     case 'extensions':
       readOptions({ extensions: value }, 'parse')

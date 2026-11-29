@@ -58,7 +58,8 @@ export function generateOptionTables(json: string): string {
     '])',
     '',
     'export const COUNT_DEFAULTS: ReadonlyMap<string, number> = new Map([',
-    ...counts.map((option) => `  [${JSON.stringify(option.name)}, ${JSON.stringify(option.default)}],`),
+    ...counts.filter((option) => option.default !== null)
+      .map((option) => `  [${JSON.stringify(option.name)}, ${JSON.stringify(option.default)}],`),
     '])',
     '',
     '/** The largest value of each count option that has one; a larger value is refused. */',

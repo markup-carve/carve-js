@@ -101,7 +101,6 @@ export const BOOLEAN_DEFAULTS: ReadonlyMap<string, boolean> = new Map([
 export const COUNT_DEFAULTS: ReadonlyMap<string, number> = new Map([
   ["headingShift", 0],
   ["maxLosses", 100],
-  ["maxNodes", null],
 ])
 
 /** The largest value of each count option that has one; a larger value is refused. */

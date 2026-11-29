@@ -2,7 +2,7 @@ import { importThroughHtml } from './hub.ts'
 import { importBbcode } from './bbcode.ts'
 import { importHtml } from './html.ts'
 import { readAdapter, type Adapter } from './html-adapter.ts'
-import { CarveOptionError } from '../../src/options.ts'
+import { CarveOptionError, checkType } from '../../src/options.ts'
 import { runImport, type Format, type ImportResult } from './kit.ts'
 
 export { BBCODE_MAX_INPUT_LENGTH, BbcodeInputTooLargeError } from './bbcode.ts'
@@ -28,7 +28,7 @@ export interface ImportOptions {
   constructs?: boolean
   allowLosses?: readonly string[]
   maxLosses?: number
-  maxNodes?: number
+  maxNodes?: number | null
   /** The directory importer owns its link report and applies this fixup after cross-file checks. */
   deferFragmentCase?: boolean
 }
@@ -39,6 +39,7 @@ export function importDocument(input: string, options: ImportOptions): ImportRes
   if (adapter !== 'generic' && options.from !== 'html') throw new CarveOptionError('adapter', 'HTML only')
   if (options.listTable !== undefined && typeof options.listTable !== 'boolean') throw new CarveOptionError('listTable', 'not a boolean')
   if (options.listTable === true && options.from !== 'html') throw new CarveOptionError('listTable', 'HTML only')
+  checkType('maxNodes', options.maxNodes)
   if (options.maxNodes !== undefined && options.from !== 'html') throw new CarveOptionError('maxNodes', 'HTML only')
   if (options.math !== undefined && typeof options.math !== 'boolean') throw new CarveOptionError('math', 'not a boolean')
   if (options.math !== undefined && options.from !== 'markdown' && options.from !== 'gfm') {

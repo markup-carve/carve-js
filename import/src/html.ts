@@ -1278,12 +1278,12 @@ export interface HubHooks {
 
 export function importHtml(
   input: string, rawHtml = false, hooks: HubHooks = {}, sourceLocations = true, labels: Readonly<Record<string, string>> = {},
-  adapter: Adapter = 'generic', settings?: LossSettings & { listTable?: boolean, maxNodes?: number },
+  adapter: Adapter = 'generic', settings?: LossSettings & { listTable?: boolean, maxNodes?: number | null },
 ): ImportResult {
   const full = isFullDocument(input)
   const foreign = full ? parse(input, { sourceCodeLocationInfo: sourceLocations }) : parseFragment(input, sourceLocations)
   ensureForeignDepth(foreign, 'html')
-  const maxNodes = settings?.maxNodes
+  const maxNodes = settings?.maxNodes ?? undefined
   const parsedNodes = preflightNodes(foreign, maxNodes)
   hooks.prepare?.(foreign.childNodes)
   applyAdapter(foreign, adapter)
