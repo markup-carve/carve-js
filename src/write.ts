@@ -593,8 +593,9 @@ function compareWithLinkFallback(w: Writer, document: DocumentNode, group: reado
   const check = compareGroup(w, document, group, first)
   if (attempts === null) return check
   if (asksNothing(check) && readsBack(w, group, first)) return check
-  if (reportsConstruct(check, group) && !linkRepairRequested(group, check)) {
-    // C2-W-125: the case backslash is placed in this round, beside the kind escapes (carve#6656 ruling A, carve#6681).
+  if (reportsConstruct(check, group) && !caretLinkRepair(check, group)) {
+    // C2-W-088: keep every kind from the bare parse. C2-W-125 places link-bracket case backslashes in the next round;
+    // they cannot replace the kind report of this one (carve#6802, carve#6656).
     w.linkFallback = true
     return check
   }
@@ -621,6 +622,23 @@ function reportsConstruct(check: Check, group: readonly Node[]): boolean {
   return false
 }
 
+/** C2-W-125 case eight places the repair for a text `^[` in its link, not on that opener. */
+function caretLinkRepair(check: Check, group: readonly Node[]): boolean {
+  if (check.constructs.size === 0 ||
+    ![...check.constructs].every(([node, at]) => node.value[at] === '[' && node.value[at - 1] === '^')) return false
+  const asked = new Set<Node>()
+  for (const [node] of check.escapes) asked.add(node)
+  for (const [node] of check.losses) asked.add(node)
+  for (const node of check.forms) asked.add(node)
+  const pending: [Node, boolean][] = group.map((node) => [node, false])
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    const inside = item[1] || item[0].type === 'link'
+    if (inside && asked.has(item[0])) return true
+    for (const child of childNodes(item[0])) pending.push([child, inside])
+  }
+  return false
+}
+
 function copyAttempts(attempts: Writer['attempts']): Writer['attempts'] {
   const copy: Writer['attempts'] = new Map()
   for (const [node, attempt] of attempts) copy.set(node, { step: attempt.step, escapes: [...attempt.escapes] })
@@ -634,22 +652,6 @@ function dropLinkFallback(w: Writer): void {
     if (current !== undefined && current.some((at) => placed.has(at))) w.escapes.set(node, current.filter((at) => !placed.has(at)))
   }
   w.linkPlaced.clear()
-}
-
-/** Whether the round asks for an escape, a form or a loss in a link or below one. */
-function linkRepairRequested(group: readonly Node[], check: Check): boolean {
-  const asked = new Set<Node>()
-  for (const [node] of check.escapes) asked.add(node)
-  for (const [node] of check.losses) asked.add(node)
-  for (const node of check.forms) asked.add(node)
-  if (asked.size === 0) return false
-  const pending: [Node, boolean][] = group.map((node) => [node, false])
-  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
-    const inside = item[1] || item[0].type === 'link'
-    if (inside && asked.has(item[0])) return true
-    for (const child of childNodes(item[0])) pending.push([child, inside])
-  }
-  return false
 }
 
 /** A reported construct's opener can settle the tree before repairs beside its marks are needed. */
@@ -1946,25 +1948,12 @@ function writeGroupOnce(w: Writer, run: WriterRun, document: DocumentNode, from:
   // C2-W-002: the losses that the first write reports count for the repair that follows a plan with no decision.
   const reported = w.losses.entries.length
   w.planWhy = null
-  if (run.path !== 'repair') {
-    const end = groupEnd(w, document.children, from)
-    // The `both` path compares with a repair from the escapes before the plan, which `planGroup` changes in place.
-    const before = run.path === 'both' ? new Map(w.escapes) : w.escapes
-    if (planGroup(w, run, document.children.slice(from, end), first, pairs)) {
-      run.stats.planned++
-      return run.path === 'both' ? compareWithRepair(w, run, document, from, first, before) : end
-    }
-    const work = w.work.chars
-    if (run.path === 'plan' && authoredCappedParagraph(w, document, from, end, first)) {
-      run.stats.repaired++
-      run.stats.work.push([w.lines.reduce((total, line) => total + line.length + 1, 0), w.work.chars - work])
-      return end
-    }
-  }
+  const attempted = attemptPlan(w, run, document, from, first, pairs)
+  if (attempted?.done) return attempted.end
   run.stats.repaired++
   const work = w.work.chars
   const saved = w.planWhy === 'kind' ? saveGroup(w, groupEnd(w, document.children, from)) : null
-  let end = w.planWhy === 'depth cap'
+  let end = w.planWhy === 'depth cap' && attempted?.bare === null
     ? repairBareAlts(w, document, from, first, reported) : repairGroup(w, document, from, first, reported)
   if (saved !== null && !passSettled(w, document.children.slice(from, end), first, reported)) {
     end = planInstead(w, run, document, from, first, pairs, saved, reported)
@@ -1973,12 +1962,36 @@ function writeGroupOnce(w: Writer, run: WriterRun, document: DocumentNode, from:
   return end
 }
 
+function attemptPlan(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
+  pairs: GroupPairs): { done: boolean, end: number, bare: SavedGroup | null } | null {
+  if (run.path === 'repair') return null
+  const end = groupEnd(w, document.children, from)
+  // The `both` path compares with a repair from the escapes before the plan, which `planGroup` changes in place.
+  const before = run.path === 'both' ? new Map(w.escapes) : w.escapes
+  const bare = run.path === 'plan' && w.facts !== null && w.authored !== null &&
+    document.children.slice(from, end).some(hasFullReference) ? saveGroup(w, end) : null
+  if (planGroup(w, run, document.children.slice(from, end), first, pairs)) {
+    run.stats.planned++
+    return { done: true, end: run.path === 'both' ? compareWithRepair(w, run, document, from, first, before) : end, bare }
+  }
+  // A failed plan with explicit references has no final key restoration yet. Run the rounds from its bare spelling.
+  if (bare !== null && w.planWhy === 'depth cap') restoreGroup(w, bare)
+  const work = w.work.chars
+  if (run.path === 'plan' && authoredCappedParagraph(w, document, from, end, first)) {
+    run.stats.repaired++
+    run.stats.work.push([w.lines.reduce((total, line) => total + line.length + 1, 0), w.work.chars - work])
+    return { done: true, end, bare }
+  }
+  return { done: false, end, bare }
+}
+
 /** Test the authored fallback early when the initial tree spelling has fewer event pairs than intended. */
 function authoredCappedParagraph(w: Writer, document: DocumentNode, from: number, end: number, first: boolean): boolean {
   if (w.planWhy !== 'line start [' && w.planWhy !== 'depth cap') return false
   const source = authoredParagraphSource(w, document, from, end, first)
   if (source === null) return false
   const paragraph = document.children[0]!
+  if (hasFullReference(paragraph)) return false
   const wanted = treePairs(paragraph)
   const got = counterPairs(w.lines)
   if (wanted === null || got === null || got.length >= wanted.length) return false
@@ -1986,6 +1999,16 @@ function authoredCappedParagraph(w: Writer, document: DocumentNode, from: number
   w.lines = source.slice(0, -1).split('\n')
   if (readsBack(w, [paragraph], first)) return true
   restoreGroup(w, saved)
+  return false
+}
+
+/** The event-pair shortcut does not model restoration of explicit reference keys (C2-W-075). */
+function hasFullReference(paragraph: Node): boolean {
+  const pending = [paragraph]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if ((node.type === 'link' || node.type === 'image') && node.refForm === 'full') return true
+    pending.push(...childNodes(node))
+  }
   return false
 }
 
