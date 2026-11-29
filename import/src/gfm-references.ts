@@ -3,6 +3,8 @@ import type { CompileContext, Event, HtmlExtension, Token } from 'micromark-util
 import { micromark } from 'micromark'
 import { gfm } from 'micromark-extension-gfm'
 import { math } from 'micromark-extension-math'
+import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
+import { sanitizeUri } from 'micromark-util-sanitize-uri'
 import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { childNodes, type DocumentNode, type ImageNode, type Inline, type LinkNode, type LinkReferenceDefinitionNode,
   type Node } from '../../src/ast.ts'
@@ -54,7 +56,7 @@ export interface GfmReferences {
   media: Media[]
   definitions: LinkReferenceDefinitionNode[]
   definitionSources: string[]
-  notes: { key: string, source: string }[]
+  notes: { key: string, sourceKey: string, source: string }[]
 }
 
 function decoded(source: string): string {
@@ -127,6 +129,11 @@ function spellableKey(key: string): string {
   return key.replace(/[\\[\]]/gu, '\\$&')
 }
 
+function importedNoteKey(source: string): string {
+  const safe = sanitizeUri(normalizeIdentifier(source).toLowerCase())
+  return htmlLabelText(parseFragment(`<span>${safe}</span>`).childNodes)
+}
+
 function mediaKey(kind: MediaKind, href: string, label: string, noteKey = ''): string {
   return `${noteKey}\0${kind === 'autolink' ? 'link' : kind}\0${normalizedUrl(href)}\0${label}`
 }
@@ -134,7 +141,7 @@ function mediaKey(kind: MediaKind, href: string, label: string, noteKey = ''): s
 function enterToken(scan: Scan, token: Event[1], source: string): void {
   const media = scan.media.at(-1)
   if (token.type === 'definition') scan.definition = { key: '', href: '', source }
-  else if (token.type === 'gfmFootnoteDefinition') scan.note = { key: '', source }
+  else if (token.type === 'gfmFootnoteDefinition') scan.note = { key: '', sourceKey: '', source }
   else if (token.type === 'link' || token.type === 'image') {
     scan.media.push({ kind: token.type, at: token.start.offset, end: token.end.offset,
       label: '', rawLabel: '', inline: false,
@@ -180,7 +187,10 @@ function exitMedia(scan: Scan, type: string, source: string): void {
 function exitToken(scan: Scan, token: Event[1], source: string): void {
   exitDefinition(scan, token.type, source)
   if (scan.note !== undefined) {
-    if (token.type === 'gfmFootnoteDefinitionLabelString') scan.note.key = decoded(source)
+    if (token.type === 'gfmFootnoteDefinitionLabelString') {
+      scan.note.key = importedNoteKey(source)
+      scan.note.sourceKey = source
+    }
     else if (token.type === 'gfmFootnoteDefinition') {
       scan.notes.push(scan.note)
       scan.note = undefined

@@ -102,6 +102,19 @@ describe('carve#7070: authored GFM references', () => {
     }
   })
 
+  it('keeps reference forms inside used and unused notes with escaped labels', () => {
+    for (const prefix of ['', 'x[^a\\*b]\n\n']) {
+      const input = `${prefix}[^a\\*b]: [link][r]\n\n[r]: /u\n`
+      const source = fromGfm(input)
+      expect(source, input).toContain('[^a%5C*b]: [link][r]')
+      expect(source, input).toContain('[r]: /u')
+      if (prefix !== '') {
+        expect(source).toContain('x[^a%5C*b]')
+        expect(render(source), input).toContain('<a href="/u">link</a>')
+      }
+    }
+  })
+
   it('preserves 500 formatted and nested-image reference variants', () => {
     for (let index = 0; index < 500; index++) {
       const key = `r${index}`

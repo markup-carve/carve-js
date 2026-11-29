@@ -449,7 +449,7 @@ function restoreUnusedNotes(children: DocumentNode['children'], references: GfmR
   const used = new Set(children.filter(node => node.type === 'footnote').map(node => keyOf(node.key)))
   const missing = references.notes.filter(note => !used.has(keyOf(note.key)))
   if (missing.length === 0) return
-  const calls = missing.map(note => `[^${note.key}]`).join(' ')
+  const calls = missing.map(note => `[^${note.sourceKey}]`).join(' ')
   const definitions = [...references.notes.map(note => note.source), ...references.definitionSources].join('\n\n')
   const synthetic = importThroughHtml(`${calls}\n\n${definitions}\n`, 'gfm', false, enableMath, true, false)
   for (const node of synthetic.document.children) {
