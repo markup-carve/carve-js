@@ -189,9 +189,25 @@ function element(m: MarkdownState, tag: string, node: Node & { children: Inline[
   return `<${tag}${htmlAttributes(node.attrs, base)}>${inlines(m, node.children)}</${tag}>`
 }
 
-/** A delimiter run inside a run of the same delimiter would close the outer one, so it takes the HTML element. */
+/** An HTML mark separates its children's Markdown runs from enclosing runs. */
+function htmlMark(m: MarkdownState, tag: string, node: Node & { children: Inline[] }): string {
+  const open = m.open
+  // A single star can pair across inline HTML boundaries. Keep it active so
+  // deeper star marks also take HTML; a double-star boundary admits a single
+  // inner star run, as in **<em>*x*</em>**.
+  m.open = open.includes('*') ? ['*'] : []
+  try {
+    return element(m, tag, node)
+  } finally {
+    m.open = open
+  }
+}
+
+/** Adjacent star runs can pair in a different order from the source marks. */
 function delimitedNode(m: MarkdownState, node: Node & { children: Inline[] }, delimiter: string, tag: string): string {
-  if (hasAttributes(node.attrs) || m.open.includes(delimiter)) return element(m, tag, node)
+  const star = delimiter === '*' || delimiter === '**'
+  const clashes = m.open.includes(delimiter) || (star && m.open.some((run) => run === '*' || run === '**'))
+  if (hasAttributes(node.attrs) || clashes) return htmlMark(m, tag, node)
   m.open.push(delimiter)
   try {
     return delimited(inlines(m, node.children), delimiter, tag)
