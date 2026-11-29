@@ -60,16 +60,25 @@ function tableOfCell(node: Html.Element): Html.Element | undefined {
 }
 
 /** An opaque or inline ancestor prevents the table reader from seeing this table. */
+function unreadChild(child: Html.Element, parent: Html.Element): boolean {
+  if (['ul', 'ol', 'menu'].includes(parent.tagName)) return child.tagName !== 'li'
+  if (parent.tagName === 'dl') return !['dt', 'dd', 'div'].includes(child.tagName)
+  if (parent.tagName === 'div' && parentElement(parent)?.tagName === 'dl') return !['dt', 'dd'].includes(child.tagName)
+  return false
+}
+
 function importedTableCell(node: Html.Element, templateRoots: WeakSet<Html.ChildNode>): boolean {
   const table = tableOfCell(node)
   if (table === undefined) return false
   if (templateRoots.has(table)) return false
-  for (let ancestor = parentElement(table); ancestor !== undefined; ancestor = parentElement(ancestor)) {
+  for (let child = table, ancestor = parentElement(table); ancestor !== undefined;
+    child = ancestor, ancestor = parentElement(ancestor)) {
+    if (unreadChild(child, ancestor)) return false
     if (templateRoots.has(ancestor)) return false
     const kind = treatment(ancestor)
     const structural = ['td', 'th', 'tr', 'thead', 'tbody', 'tfoot'].includes(ancestor.tagName)
     if (kind === 'drop' || kind === 'raw' || isRawSpan(ancestor) || (isPhrasing(ancestor) && !structural) ||
-      ['pre', 'code', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'caption', 'figcaption', 'dt', 'summary', 'legend']
+      ['pre', 'code', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dt', 'summary', 'legend']
         .includes(ancestor.tagName)) return false
   }
   return true

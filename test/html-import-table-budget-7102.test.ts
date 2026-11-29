@@ -30,10 +30,24 @@ describe('carve#7102 HTML table slot budget', () => {
     expect(result(input, 7).document.children).toEqual([])
   })
 
+  it.each([
+    '<ul><div><table><tr><td colspan="1000">x</td></tr></table></div></ul>',
+    '<dl><div><table><tr><td colspan="1000">x</td></tr></table></div></dl>',
+  ])('does not charge a table inside a discarded list child: %s', input => {
+    const expected = importDocument(input, { from: 'html' })
+    expect(result(input, 10).source).toBe(expected.source)
+  })
+
   it('charges nested tables that the cell reader builds', () => {
     const input = '<table><tr><td>z<table><tr><td colspan="3">x</td></tr></table></td></tr></table>'
     expect(() => result(input, 11)).toThrow(ImportLimitError)
     expect(result(input, 12).document.children[0]?.type).toBe('table')
+  })
+
+  it('charges a table read inside a figure caption', () => {
+    const input = '<figure><figcaption><table><tr><td colspan="1000">x</td></tr></table></figcaption></figure>'
+    expect(() => result(input, 10)).toThrow(ImportLimitError)
+    expect(result(input, 1006).document.children[0]?.type).toBe('figure_group')
   })
 
   it.each([1000, 1001])('charges a real colspan %i as 1,000 slots', span => {
