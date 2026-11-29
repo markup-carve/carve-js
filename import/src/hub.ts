@@ -285,9 +285,14 @@ function rawAbbreviationSource(line: AbbreviationLine): string {
 function formattedAbbreviationSource(value: string, line: AbbreviationLine): string {
   const match = /^(\*\[[^\]]+\]:[ \t]*)(.*)$/u.exec(value)
   if (match === null) return value
-  const html = micromark(match[2]!, { allowDangerousHtml: true, extensions: [gfm()] })
+  const expansion = match[2]!
+  const marker = expansion.includes('\uE000') ? '\uE001' : '\uE000'
+  const html = micromark(expansion, { allowDangerousHtml: true, extensions: [gfm()],
+    htmlExtensions: [gfmStrikethroughHtml()] })
+    .replace(/<\/?(?:del|s|strike)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/giu, marker)
   const imported = importHtml(html)
-  return imported.diagnostics.length > 0 ? rawAbbreviationSource(line) : `${match[1]}${imported.source.trimEnd()}`
+  return imported.diagnostics.length > 0 ? rawAbbreviationSource(line)
+    : `${match[1]}${imported.source.trimEnd().replaceAll(marker, '~')}`
 }
 
 /** The 0.1 GFM bridge leaves an authored strong run in a definition-shaped paragraph. */
@@ -307,8 +312,15 @@ function evidenceLineMatches(line: AbbreviationLine, expected: AbbreviationEvide
   if (definitionLineText(line) === decodedGfmEscapes(expected.value)) return true
   const prefix = /^(\*\[[^\]]+\]:[ \t]*)/u.exec(expected.value)?.[1]
   const first = line.parts[0]
-  return prefix !== undefined && first !== null && typeof first === 'object' && Reflect.get(first, 'type') === 'text' &&
-    (Reflect.get(first, 'value') as string).startsWith(decodedGfmEscapes(prefix))
+  if (prefix === undefined || first === null || typeof first !== 'object') return false
+  if (Reflect.get(first, 'type') === 'text') {
+    return (Reflect.get(first, 'value') as string).startsWith(decodedGfmEscapes(prefix))
+  }
+  // A later emphasis marker can pair with the opening `*` of an authored definition.
+  const children: unknown = Reflect.get(first, 'children')
+  const lead: unknown = Array.isArray(children) ? children[0] : undefined
+  return Reflect.get(first, 'type') === 'emphasis' && lead !== null && typeof lead === 'object' &&
+    Reflect.get(lead, 'type') === 'text' && (Reflect.get(lead, 'value') as string).startsWith(prefix.slice(1))
 }
 
 function evidenceMatches(lines: readonly AbbreviationLine[], evidence: AbbreviationParagraph): boolean {
