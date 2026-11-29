@@ -282,23 +282,43 @@ function rawAbbreviationSource(line: AbbreviationLine): string {
   return writeWithDiagnostics(document).source.trimEnd().replace(/^\\\*/u, '*')
 }
 
-/** Replace only matched strike elements, leaving tag-looking attribute text and unpaired raw tags intact. */
-function abbreviationStrikeHtml(html: string, marker: string): string {
+function recordAbbreviationStrikeTag(
+  tag: RegExpMatchArray, open: { name: string, start: number, end: number }[], spans: [number, number][],
+): void {
+  const name = tag[1]?.toLowerCase()
+  if (name !== 'del' && name !== 's' && name !== 'strike') return
+  const start = tag.index!
+  const end = start + tag[0].length
+  if (tag[0].startsWith('</')) {
+    const prior = open.at(-1)
+    if (prior?.name !== name) return
+    open.pop()
+    spans.push([prior.start, prior.end], [start, end])
+  } else if (!tag[0].endsWith('/>')) open.push({ name, start, end })
+}
+
+/** The source ranges of paired strike tags; tags inside code and quoted attributes do not count. */
+function abbreviationStrikeSpans(html: string): [number, number][] {
   const tags = html.matchAll(/<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)
   const open: { name: string, start: number, end: number }[] = []
   const spans: [number, number][] = []
+  let codeDepth = 0
   for (const tag of tags) {
     const name = tag[1]?.toLowerCase()
-    if (name !== 'del' && name !== 's' && name !== 'strike') continue
-    const start = tag.index
-    const end = start + tag[0].length
-    if (tag[0].startsWith('</')) {
-      const prior = open.at(-1)
-      if (prior?.name !== name) continue
-      open.pop()
-      spans.push([prior.start, prior.end], [start, end])
-    } else if (!tag[0].endsWith('/>')) open.push({ name, start, end })
+    if (name === 'code' || name === 'pre') {
+      if (tag[0].startsWith('</')) codeDepth = Math.max(0, codeDepth - 1)
+      else if (!tag[0].endsWith('/>')) codeDepth++
+      continue
+    }
+    if (codeDepth > 0) continue
+    recordAbbreviationStrikeTag(tag, open, spans)
   }
+  return spans
+}
+
+/** Replace only matched strike elements, leaving tag-looking attribute text and unpaired raw tags intact. */
+function abbreviationStrikeHtml(html: string, marker: string): string {
+  const spans = abbreviationStrikeSpans(html)
   if (spans.length === 0) return html
   spans.sort((a, b) => a[0] - b[0])
   let result = ''
