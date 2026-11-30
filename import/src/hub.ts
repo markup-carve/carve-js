@@ -32,6 +32,7 @@ import { keepParsedAngles, recoverMultilineAngles } from './gfm-angle-destinatio
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
+import { djotNoteAttributeLosses, hasNoteAttributes } from './djot-note-attributes.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
 import { authoredGfmDestinations } from './gfm-destinations.ts'
@@ -181,6 +182,8 @@ interface Sink {
   gfmSource?: string
   references?: GfmReferences
   semanticTags?: Set<number>
+  /** carve-js#5833: the footnote definition attributes djot.js drops, located in the input. */
+  noteAttributeLosses?: ImportDiagnostic[]
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -1758,6 +1761,7 @@ export function djotHtml(input: string, sink: Sink): string {
     : { value: parseDjot(input, { sourcePositions: positioned }), kinds: [] }
   const doc = parsed.value
   ensureForeignDepth(doc, 'djot')
+  if (hasNoteAttributes(doc)) sink.noteAttributeLosses = djotNoteAttributeLosses(input, positioned ? doc : undefined)
   const constructs = sink.constructs !== undefined
   const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs)
   if (constructs) {
@@ -1923,6 +1927,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     } })
   result = reconcileImportedAbbreviations(result, imported)
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
+  if (sink.noteAttributeLosses !== undefined) fixups.push(...sink.noteAttributeLosses)
   return finishHubImport(result, sink, input, fixups)
 }
 
