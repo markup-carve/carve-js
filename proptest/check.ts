@@ -12,7 +12,7 @@ import { forEachSlot, isRecord, type DocumentNode, type Node } from '../src/ast.
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { type SourceLayout } from '../src/layout.ts'
 import { type Random } from './generate.ts'
-import { importDocument } from '../import/src/index.ts'
+import { ImportLimitError, importDocument } from '../import/src/index.ts'
 import { type Target } from './targets.ts'
 import { checkScaling } from './scaling.ts'
 
@@ -630,6 +630,8 @@ function checkValidOption(source: string, entry: OptionCase, value: unknown): Fi
   } catch (error) {
     if (entry.kind === 'parse' && error instanceof CarveInputError) return null
     if (entry.name === 'strictLosses' && value === true && error instanceof CarveRenderError) return null
+    // A budget under the input's node count must refuse it (C2-M-114).
+    if (entry.name === 'maxNodes' && error instanceof ImportLimitError) return null
     return finding('option-valid-rejected', `${entry.name}: ${description(error)}`)
   }
   return null
