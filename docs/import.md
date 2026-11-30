@@ -96,6 +96,9 @@ remains. The 0.1 importer could split code inside a list quote or drop that extr
 from each end of a padded code span. The 0.1 importer kept both original spaces in some multiline definitions;
 the 0.2 import keeps the GFM content instead.
 
+A Djot footnote label defined twice keeps only its last definition, the one djot.js renders. The 0.1 importer wrote
+both, and Carve renders the first.
+
 Measured over the CommonMark 0.31 (652 examples), GFM (648) and djot.js (253) test suites, each route rendered
 by its own engine and compared with the suite's HTML (`import/scripts/hub-gaps.ts`):
 
