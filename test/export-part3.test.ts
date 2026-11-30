@@ -19,6 +19,16 @@ describe('released export and rendering behavior, batch three', () => {
       { type: 'paragraph', children: [{ type: 'text', value: 'a' }, { type: 'delete', children: [] }, { type: 'text', value: 'b' }] },
     ] }
     expect(toMarkdown(empty).output).toBe('a<del class="critic-delete"></del>b\n')
+    const joined: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'paragraph', children: [
+        { type: 'strike', children: [{ type: 'text', value: 'foo' }] },
+        { type: 'span', children: [] },
+        { type: 'delete', children: [{ type: 'text', value: 'bar' }] },
+      ] },
+    ] }
+    expect(toMarkdown(joined).output).toBe('~~foo~~<del class="critic-delete">bar</del>\n')
+    expect(render(importDocument(toMarkdown(joined).output, { from: 'gfm' }).source))
+      .toBe('<p><del>foo</del><del class="critic-delete">bar</del></p>')
     for (let index = 0; index < 100; index++) {
       for (let shift = 0; shift < 5; shift++) {
         const source = `before${index} {-word${shift}-} after\n`

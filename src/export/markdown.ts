@@ -225,7 +225,8 @@ function inlines(m: MarkdownState, list: readonly Inline[]): string {
         if ((node.type === 'soft_break' || node.type === 'hard_break') && isSkippedBreak(list, at, inside)) continue
         const written = node.type === 'delete' && adjacentDeletion(list, at)
           ? element(m, 'del', node, ['critic-delete']) : inline(m, node)
-        out += flankingSafe(node, written, out.at(-1) ?? '', () => firstCharacter(m, list, at + 1))
+        const safe = flankingSafe(node, written, out.at(-1) ?? '', () => firstCharacter(m, list, at + 1))
+        out += adjacentTildeFallback(node, out, safe)
       }
     } finally {
       m.inlineLevel--
@@ -233,6 +234,13 @@ function inlines(m: MarkdownState, list: readonly Inline[]): string {
     }
     return out
   })
+}
+
+/** Two emitted tilde runs would join into one GFM delimiter run, even across a node that wrote nothing. */
+function adjacentTildeFallback(node: Inline, before: string, written: string): string {
+  if ((node.type !== 'delete' && node.type !== 'strike') || !before.endsWith('~~') ||
+    !written.startsWith('~~') || !written.endsWith('~~') || written.length <= 4) return written
+  return flankingFallback(node, written.slice(2, -2))
 }
 
 /** Two deletions with no emitted text between them would join their GFM tilde runs. */
