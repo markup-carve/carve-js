@@ -15,25 +15,26 @@ export function repairDjotWordAttributes(roots: unknown[], input: string, positi
   // Before any repair: the parallel walk needs both trees in the same shape.
   const positions: Positions = positioned === undefined
     ? node => Reflect.get(node, 'pos') as Pos | undefined
-    : parents.some(escapeMatters) ? positionsOf(roots, positioned) : () => undefined
-  for (const node of parents) {
-    const children = Reflect.get(node, 'children') as Record<string, unknown>[]
-    repairWordChildren(children, { input, positions, linkText: Reflect.get(node, 'tag') === 'link' })
+    : parents.some(([node]) => escapeMatters(node)) ? positionsOf(roots, positioned) : () => undefined
+  for (const [node, linkText] of parents) {
+    repairWordChildren(Reflect.get(node, 'children') as Record<string, unknown>[], { input, positions, linkText })
   }
 }
 
-function wordParents(roots: unknown[]): object[] {
-  const parents: object[] = []
-  const pending = roots.slice()
+/** Nodes whose children hold an attributed word, each with whether it sits in link text. */
+function wordParents(roots: unknown[]): Array<[object, boolean]> {
+  const parents: Array<[object, boolean]> = []
+  const pending: Array<[unknown, boolean]> = roots.map(root => [root, false])
   while (pending.length > 0) {
-    const node = pending.pop()
+    const [node, outer] = pending.pop()!
     if (node === null || typeof node !== 'object') continue
     const children: unknown = Reflect.get(node, 'children')
     if (!Array.isArray(children)) continue
-    if (hasWordCandidate(children as Record<string, unknown>[])) parents.push(node)
+    const linkText = outer || Reflect.get(node, 'tag') === 'link'
+    if (hasWordCandidate(children as Record<string, unknown>[])) parents.push([node, linkText])
     for (let index = children.length - 1; index >= 0; index--) {
       const child: unknown = children[index]
-      if (child !== null && typeof child === 'object' && 'children' in child) pending.push(child)
+      if (child !== null && typeof child === 'object' && 'children' in child) pending.push([child, linkText])
     }
   }
   return parents

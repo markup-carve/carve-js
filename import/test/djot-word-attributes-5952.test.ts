@@ -25,6 +25,7 @@ it('keeps escaped brackets, literal brace pairs and link-text brackets inside th
   expect(html('_}\\_{.c}')).toBe('<p><span class="c">_}_</span></p>')
   expect(html('a\\*}\\]{.c}')).toBe('<p><span class="c">a*}]</span></p>')
   expect(html('{-}\\]{.c}')).toBe('<p>{-<span class="c">}]</span></p>')
+  expect(html('[x *a]b\\_{.c}*](u)')).toBe('<p><a href="u">x <strong><span class="c">a]b_</span></strong></a></p>')
   expect(html('[link x]y\\*{.c}](u)')).toBe('<p><a href="u">link <span class="c">x]y*</span></a></p>')
 })
 
