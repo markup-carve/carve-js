@@ -1281,8 +1281,9 @@ function definitionEntries(nodes: Html.ChildNode[], context: HtmlContext, inGrou
   const children: DefinitionEntry[] = []
   for (const child of nodes) {
     if (isElement(child) && child.nodeName === 'dt') {
-      children.push(...withContent<DefinitionEntry>({ type: 'definition_term', children: inlineChildren(child, context),
-        ...attrs(context, child) }, child, context))
+      const term: DefinitionEntry = { type: 'definition_term', children: inlineChildren(child, context), ...attrs(context, child) }
+      if (term.children.length === 0 && context.commentEmptyTerms === true) term.children.push({ type: 'comment', form: 'line', value: '' })
+      children.push(...withContent(term, child, context))
     } else if (isElement(child) && child.nodeName === 'dd') {
       children.push({ type: 'definition_description', children: blockChildren(child, context), ...attrs(context, child) })
     } else if (isElement(child) && child.nodeName === 'div' && !inGroup) {
@@ -1366,6 +1367,7 @@ export interface HubHooks {
   prepare?: (nodes: Html.ChildNode[]) => void
   finish?: (children: DocumentNode['children']) => DocumentNode['children']
   markdownEdges?: boolean
+  commentEmptyTerms?: boolean
 }
 
 export function importHtml(
@@ -1388,6 +1390,7 @@ export function importHtml(
   setNodeBudget(context, parsedNodes, maxNodes)
   if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true })
   context.markdownEdges = hooks.markdownEdges === true
+  context.commentEmptyTerms = hooks.commentEmptyTerms === true
   if (!full) fragmentBody(parsed, context)
   collectNotes(foreign.childNodes, context)
   rootLanguage(foreign.childNodes, context)
