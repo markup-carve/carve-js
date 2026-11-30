@@ -324,13 +324,22 @@ function spelledAsAutolink(media: Media): boolean {
   return media.kind === 'autolink' && media.keepLink !== true && !/[\\`]/u.test(media.label) && !media.label.includes('](')
 }
 
+/**
+ * carve-js#5894: the 0.2 writer spells formatted link content in Carve, which no longer folds to the GFM key, so such a
+ * collapsed or shortcut reference is written in full, as 0.1.17 wrote it.
+ */
+function spelledForm(node: LinkNode | ImageNode, form: NonNullable<LinkNode['refForm']>): NonNullable<LinkNode['refForm']> {
+  if (node.type !== 'link' || node.children.length === 0) return form
+  return node.children.length === 1 && node.children[0]!.type === 'text' ? form : 'full'
+}
+
 function restoreMedia(node: Node, pending: Map<string, MediaQueue>, ordered: Map<string, MediaQueue>, noteKey: string): void {
   if (node.type !== 'link' && node.type !== 'image') return
   const media = matchingMedia(node, pending, ordered, noteKey)
   if (media?.key !== undefined) {
     node.key = media.key
     node.namespace = 'link'
-    node.refForm = media.form ?? 'full'
+    node.refForm = spelledForm(node, media.form ?? 'full')
   }
   if (media?.emptyTitle === true && node.tooltip === undefined) node.tooltip = ''
   if (node.type === 'link' && media !== undefined && spelledAsAutolink(media)) {
