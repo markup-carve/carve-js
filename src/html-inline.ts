@@ -16,6 +16,7 @@ import { type SocialRequest } from './options.ts'
 import { drawDerivedText } from './derived-text.ts'
 import { withoutUnpairedSurrogates } from './unicode.ts'
 import { utf8Length } from './positions.ts'
+import { verseSpacing } from './verse.ts'
 import { SNIPPET_CARRIERS, SNIPPET_MARKS } from './snippet-marks.ts'
 
 type InlineWriter = (node: InlineParent, r: Render) => string
@@ -74,39 +75,12 @@ function inlineList(r: Render, nodes: readonly Inline[], nested: boolean): strin
   return out
 }
 
-const TAB_STOP = 4
-
-const VERSE_RUN = /[ \t]+/g
-const HIGH_SURROGATE = /[\uD800-\uDBFF]/g
-
-/** The columns of `text` with no space or tab in it: one per code point. */
-function verseColumns(text: string): number {
-  return text.length - (text.match(HIGH_SURROGATE)?.length ?? 0)
-}
-
 /**
- * C2-H-043: the text of a line of a line block. Each run of spaces and tabs is written as one `&nbsp;` per column
- * when it leads the line (`lead`: the node is the line's first child, and the run starts it) or covers two or more
- * columns, and as one space otherwise.
- * Columns count code points from the start of the text node; a tab advances to the next multiple of 4.
+ * C2-H-043: the text of a line of a line block, with its spaces and tabs written by `verseSpacing`.
+ * `lead`: the node is the line's first child.
  */
 function verseText(r: Render, text: string, lead: boolean): string {
-  const leads = lead && (text[0] === ' ' || text[0] === '\t')
-  if (!leads && !text.includes('\t') && !text.includes('  ')) return escapeTextNode(r, text)
-  let out = ''
-  let column = 0
-  let from = 0
-  VERSE_RUN.lastIndex = 0
-  for (let match = VERSE_RUN.exec(text); match !== null; match = VERSE_RUN.exec(text)) {
-    const word = text.slice(from, match.index)
-    out += escapeTextNode(r, word)
-    column += verseColumns(word)
-    const start = column
-    for (const char of match[0]) column = char === '\t' ? column + TAB_STOP - column % TAB_STOP : column + 1
-    out += (leads && match.index === 0) || column - start >= 2 ? '&nbsp;'.repeat(column - start) : ' '
-    from = VERSE_RUN.lastIndex
-  }
-  return out + escapeTextNode(r, text.slice(from))
+  return verseSpacing(text, lead, '&nbsp;', (part) => escapeTextNode(r, part))
 }
 
 export function inlineHtml(r: Render, nodes: readonly Inline[]): string {

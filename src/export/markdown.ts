@@ -7,6 +7,7 @@ import {
   type LinkNode, type ListNode, type Node, type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
 import { slugify } from '../slug.ts'
+import { verseSpacing } from '../verse.ts'
 import { listTableAsTable } from './list-table.ts'
 import {
   allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
@@ -31,6 +32,8 @@ interface MarkdownState {
   singleLine: number
   /** Literal underscores that could pair across flattened inline nodes. */
   underscorePairs: Map<Inline, ReadonlySet<number>> | undefined
+  /** Inside a line of a line block, whose spaces keep their columns (C2-H-043). */
+  verse: boolean
 }
 
 function isLineSpace(code: number): boolean {
@@ -237,8 +240,8 @@ function inlines(m: MarkdownState, list: readonly Inline[]): string {
       for (let at = 0; at < list.length; at++) {
         const node = list[at]!
         if ((node.type === 'soft_break' || node.type === 'hard_break') && isSkippedBreak(list, at, inside)) continue
-        const written = node.type === 'delete' && adjacentDeletion(list, at)
-          ? element(m, 'del', node, ['critic-delete']) : inline(m, node)
+        const written = node.type === 'text' && m.verse ? verseText(m, node, !inside && at === 0)
+          : node.type === 'delete' && adjacentDeletion(list, at) ? element(m, 'del', node, ['critic-delete']) : inline(m, node)
         const safe = flankingSafe(node, written, out.at(-1) ?? '', () => firstCharacter(m, list, at + 1))
         out += node.type === 'delete' || node.type === 'strike' ? adjacentTildeFallback(node, out, safe) : safe
       }
@@ -288,6 +291,27 @@ function leadingCharacter(m: MarkdownState, node: Inline): string {
   if (node.type === 'link' || node.type === 'image' || node.type === 'autolink') return '['
   // Every other inline starts with markup or a letter of its own; a letter stands for both.
   return 'a'
+}
+
+/** C2-H-043: the text of a line-block line, escaped as a whole, with U+00A0 where the HTML render writes `&nbsp;`. */
+function verseText(m: MarkdownState, node: Inline & { type: 'text' }, lead: boolean): string {
+  const value = clean(node.value)
+  const paired = m.underscorePairs?.get(node) ?? (value.includes('_') ? pairedUnderscores(value) : new Set<number>())
+  const label = m.x.linkDepth > 0
+  return verseSpacing(value, lead, '\u00a0', (part, from) => {
+    let out = ''
+    for (let at = from; at < from + part.length; at++) out += escapedCharacter(value, at, label, paired)
+    return out
+  })
+}
+
+function verseLine(m: MarkdownState, list: readonly Inline[]): string {
+  m.verse = true
+  try {
+    return inlines(m, list)
+  } finally {
+    m.verse = false
+  }
 }
 
 function singleLine<T>(m: MarkdownState, run: () => T): T {
@@ -627,7 +651,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
   },
   line_block: (node, m) => {
     const lines = node.children.filter((line) => line.type === 'line').map((line) =>
-      paragraphText(inlines(m, line.children.at(-1)?.type === 'hard_break' ? line.children.slice(0, -1) : line.children)))
+      paragraphText(verseLine(m, line.children.at(-1)?.type === 'hard_break' ? line.children.slice(0, -1) : line.children)))
     return lines.length === 0 ? '' : `${lines.join('\\\n')}\n\n`
   },
   definition_list: (node, m) => {
@@ -1009,7 +1033,7 @@ export function exportMarkdown(x: Exporter): string {
   const keys = collectKeys(x.document)
   const m: MarkdownState = {
     x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false, singleLine: 0,
-    underscorePairs: undefined, ...keys,
+    underscorePairs: undefined, verse: false, ...keys,
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
   const body = trimEndLine(written.replace(/^\n+/u, ''))
