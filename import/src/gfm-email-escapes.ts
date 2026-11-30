@@ -85,11 +85,17 @@ function emailReplacement(input: string, literal: EmailLiteral, at: number, seri
     html: `<a href="mailto:${address}">${address}</a>` }
 }
 
-function restoreEmails(html: string, byKey: ReadonlyMap<string, EmailReplacement>): string {
+/** The key a match starts with: an `x` after the escaped plus runs on into the match (carve-js#5920). */
+function keyAt(match: string, bySerial: readonly EmailReplacement[]): EmailReplacement | undefined {
+  const replacement = bySerial[Number(/\d+/u.exec(match)![0])]
+  return replacement !== undefined && match.startsWith(replacement.key) ? replacement : undefined
+}
+
+function restoreEmails(html: string, bySerial: readonly EmailReplacement[]): string {
   let out = ''
   let last = 0
   for (const match of html.matchAll(/carveescapedemail\d+x+/gu)) {
-    const replacement = byKey.get(match[0])
+    const replacement = keyAt(match[0], bySerial)
     if (replacement === undefined) continue
     const start = match.index - replacement.before.length
     if (start >= last && html.startsWith(replacement.marker, start)) {
@@ -97,7 +103,7 @@ function restoreEmails(html: string, byKey: ReadonlyMap<string, EmailReplacement
       last = start + replacement.marker.length
     } else {
       out += `${html.slice(last, match.index)}+`
-      last = match.index + match[0].length
+      last = match.index + replacement.key.length
     }
   }
   return out + html.slice(last)
@@ -111,7 +117,7 @@ export function escapedGfmEmails(input: string, events: readonly Event[]): {
   const denied = input.includes('[') ? nestedEmailEscapes(events) : new Set<number>()
   const sequences = events.filter(([kind, token]) => kind === 'exit' && SEQUENCES.has(token.type)).map(([, token]) => token)
   const markers = { starts: new Set(sequences.map(token => token.start.offset)), ends: new Set(sequences.map(token => token.end.offset)) }
-  const byKey = new Map<string, EmailReplacement>()
+  const bySerial: EmailReplacement[] = []
   const linked = new Set<number>()
   const extension: HtmlExtension = { exit: { characterEscapeValue(this: CompileContext, token: Token) {
     const value = this.sliceSerialize(token)
@@ -120,10 +126,10 @@ export function escapedGfmEmails(input: string, events: readonly Event[]): {
     if (literal === undefined) { this.raw(this.encode(value)); return }
     // Later escaped pluses of a literal already marked are plain text inside the restored link.
     if (linked.has(literal.start)) { this.raw('+'); return }
-    const replacement = emailReplacement(input, literal, token.start.offset - 1, byKey.size)
+    const replacement = emailReplacement(input, literal, token.start.offset - 1, bySerial.length)
     linked.add(literal.start)
-    byKey.set(replacement.key, replacement)
+    bySerial.push(replacement)
     this.raw(replacement.key)
   } } }
-  return { extension, restore: html => byKey.size === 0 ? html : restoreEmails(html, byKey) }
+  return { extension, restore: html => bySerial.length === 0 ? html : restoreEmails(html, bySerial) }
 }
