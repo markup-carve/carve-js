@@ -490,7 +490,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `carveToCarveWithReport` | `formatWithDiagnostics` |  |
 | `renderCarve` | `write` |  |
 | `renderCarveWithReport` | `writeWithDiagnostics` |  |
-| `carveToMarkdown`, `carveToMarkdownWithReport`, `renderMarkdown`, `renderMarkdownWithReport` | `toMarkdown` (`@markup-carve/carve/export`) | one result with `output` and `diagnostics`; source goes through `parse` first; writer target `markdown` |
+| `carveToMarkdown`, `carveToMarkdownWithReport`, `renderMarkdown`, `renderMarkdownWithReport` | `toMarkdown` (`@markup-carve/carve/export`) | one result with `output`, `diagnostics` and `suppressedDiagnostics`; `maxRenderLosses` becomes `maxLosses`; source goes through `parse` first; writer target `markdown` |
 | `carveToPlainText`, `carveToPlainTextWithReport`, `renderPlainText`, `renderPlainTextWithReport` | `toPlainText` (`@markup-carve/carve/export`) | as above; writer target `plain` |
 | `carveToAnsi`, `carveToAnsiWithReport`, `renderAnsi`, `renderAnsiWithReport` | `toAnsi` (`@markup-carve/carve/export`) | as above; writer target `ansi` |
 | `carveToAstJson` | `encodeTree(parse(source))` |  |

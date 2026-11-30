@@ -38,7 +38,7 @@ function run(target: ExportTarget, document: DocumentNode, options: (MarkdownExp
     applyExportProfile(x, options)
     return target === 'markdown' ? exportMarkdown(x) : exportText(x, target === 'ansi', options?.useColors !== false)
   })
-  return finishExport(x, output, options?.strictLosses)
+  return finishExport(x, output, options)
 }
 
 /** The Markdown (CommonMark with GFM tables, task lists, strikethrough and footnotes) of a tree. */
