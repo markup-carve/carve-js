@@ -538,11 +538,13 @@ function htmlLink(node: Html.Element, children: Inline[], context: HtmlContext):
   const safe = href === undefined ? undefined : safeUrl(context, node.tagName, href, ...at(node))
   const ref = reference(node, context)
   if (ref !== undefined) define(context, ref.key, safe, node)
+  // C2-M-051: a link that falls back to a span keeps its `title` as an attribute of the span.
+  const span = safe === undefined && ref === undefined
   // C2-H-141: the title of a reference is that of its definition, which HTML does not keep apart.
-  const tooltip = ref === undefined ? attr(node, 'title') : undefined
+  const tooltip = ref === undefined && !span ? attr(node, 'title') : undefined
   return withDestination({ type: 'link', children, ...(safe !== undefined ? { href: safe } : {}),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
-    ...attrs(context, node, ['href', 'title']) })
+    ...attrs(context, node, span ? ['href'] : ['href', 'title']) })
 }
 
 export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
@@ -550,19 +552,28 @@ export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
   const safe = src === undefined ? undefined : safeUrl(context, node.tagName, src, ...at(node))
   const long = attr(node, 'longdesc')
   const longSafe = long === undefined ? undefined : safeUrl(context, node.tagName, long, ...at(node))
-  const longDescription = longSafe !== undefined ? [paragraph([{ type: 'link' as const, href: longSafe,
-    children: [text(longSafe)] }])] : undefined
   const ref = reference(node, context)
   if (ref !== undefined) define(context, ref.key, safe, node)
-  const tooltip = ref === undefined ? attr(node, 'title') : undefined
-  // C2-M-050, C2-A-115: an empty alt is decorative, a missing one leaves the alt text unknown.
-  const alt = attr(node, 'alt')
-  const image: Inline = { type: 'image', ...(safe !== undefined ? { src: safe } : {}),
-    ...(alt === '' ? { decorative: true } : alt !== undefined ? { alt } : {}),
-    ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
-    ...(longDescription ? { longDescription } : {}), ...attrs(context, node, ['src', 'alt', 'title', 'longdesc']) }
   // C2-M-050: an absent `src` keeps the image; only a denied one falls back to its alt text (C2-M-051).
-  return src === undefined ? [image] : withDestination(image)
+  if (src !== undefined && safe === undefined && ref === undefined) return deniedImage(node, context, longSafe !== undefined)
+  const longDescription = longSafe !== undefined ? [paragraph([{ type: 'link' as const, href: longSafe,
+    children: [text(longSafe)] }])] : undefined
+  const tooltip = ref === undefined ? attr(node, 'title') : undefined
+  return [{ type: 'image', ...(safe !== undefined ? { src: safe } : {}), ...imageAlt(node),
+    ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
+    ...(longDescription ? { longDescription } : {}), ...attrs(context, node, ['src', 'alt', 'title', 'longdesc']) }]
+}
+
+/** C2-M-050, C2-A-115: an empty alt is decorative, a missing one leaves the alt text unknown. */
+function imageAlt(node: Html.Element): { decorative: true } | { alt: string } | Record<string, never> {
+  const alt = attr(node, 'alt')
+  return alt === '' ? { decorative: true } : alt !== undefined ? { alt } : {}
+}
+
+/** C2-M-051: the span of a denied image keeps its `title` and an allowed `longdesc` as attributes. */
+function deniedImage(node: Html.Element, context: HtmlContext, longAllowed: boolean): Inline[] {
+  const dropped = longAllowed ? ['src', 'alt'] : ['src', 'alt', 'longdesc']
+  return withDestination({ type: 'image', ...imageAlt(node), ...attrs(context, node, dropped) })
 }
 
 function formatInline(node: Html.Element, children: Inline[], context: HtmlContext): Inline[] | undefined {

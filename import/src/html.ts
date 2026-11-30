@@ -453,6 +453,11 @@ function footnoteSection(node: Html.Element, context: HtmlContext): Block[] {
 function notesDirective(node: Html.Element, context: HtmlContext): Block[] {
   const parts = titled(node, context)
   const parent = node.parentNode
+  // C2-H-158, C2-M-082: only a top-level directive places the section, so a nested one moves to the end, reported.
+  if (parent !== null && parent.nodeName !== '#document-fragment' && parent.nodeName !== 'body') {
+    report(context, node, 'import-structure-repaired', 'Nested footnote section moved to the end of the document')
+    return []
+  }
   const siblings = parent === null ? [] : parent.childNodes
   const behind = siblings.slice(siblings.indexOf(node) + 1).some(child =>
     !isBlank(child) && !(isElement(child) && isFootnoteSection(child)))
@@ -785,7 +790,8 @@ function listItem(node: Html.Element, context: HtmlContext): ListItemNode {
     nodes[0] = { ...lead, value: lead.value.slice(1) }
   }
   const kept = nodes.filter(child => !further.some(box => box === child))
-  const mapped = attrs(context, node, ['data-task-state'])
+  // C2-M-032, C2-M-053: only a task item reads `data-task-state` into its mark; any other item keeps it as a key.
+  const mapped = attrs(context, node, checkbox ? ['data-task-state'] : [])
   const own = checkbox ? withoutStyle(withoutClasses(mapped, ['task'])) : mapped
   const task = checkbox ? { task: { mark: taskMark(node, checkbox, context) } } : {}
   return { type: 'list_item', children: blocks(kept, node, context), ...task, ...own }
@@ -1278,6 +1284,8 @@ function parseFragment(input: string, sourceLocations = true): Html.DocumentFrag
 export interface HubHooks {
   prepare?: (nodes: Html.ChildNode[]) => void
   finish?: (children: DocumentNode['children']) => DocumentNode['children']
+  /** BBCode keeps parse5's own NUL handling: dropped in text, U+FFFD in an attribute. */
+  parserNul?: boolean
 }
 
 export function importHtml(
@@ -1285,7 +1293,9 @@ export function importHtml(
   adapter: Adapter = 'generic', settings?: LossSettings & { listTable?: boolean, maxNodes?: number | null },
 ): ImportResult {
   const full = isFullDocument(input)
-  const foreign = full ? parse(input, { sourceCodeLocationInfo: sourceLocations }) : parseFragment(input, sourceLocations)
+  // C2-M-003: U+0000 in text is U+FFFD, where parse5 drops it in body text; the swap keeps every UTF-16 offset.
+  const parsed = hooks.parserNul === true ? input : input.replaceAll('\0', '\ufffd')
+  const foreign = full ? parse(parsed, { sourceCodeLocationInfo: sourceLocations }) : parseFragment(parsed, sourceLocations)
   ensureForeignDepth(foreign, 'html')
   const maxNodes = nodeBudget(settings)
   const parsedNodes = preflightNodes(foreign, maxNodes)
@@ -1296,7 +1306,7 @@ export function importHtml(
     anchorKeys: new Set() }
   setNodeBudget(context, parsedNodes, maxNodes)
   if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true })
-  if (!full) fragmentBody(input, context)
+  if (!full) fragmentBody(parsed, context)
   collectNotes(foreign.childNodes, context)
   rootLanguage(foreign.childNodes, context)
   for (const child of foreign.childNodes) auditElement(child, context)
