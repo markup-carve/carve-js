@@ -6,7 +6,7 @@ import type {
 import { resolveTree } from '../../src/index.ts'
 import {
   asciiLower, attr, attrs, CARRIERS, classList, content, directionOf, droppedAttribute, elements, has, ignoredCarrier, isBlank,
-  isComment, isElement, isRawSpan, readsCarrier, SOURCE_LEVEL,
+  isCheckbox, isComment, isElement, isRawSpan, readsCarrier, SOURCE_LEVEL,
   isText, plain, report, withoutClasses, withoutKeys, type HtmlContext, type MappedAttrs,
 } from './html-dom.ts'
 import { dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
@@ -711,7 +711,7 @@ function hasBareRun(node: Html.Element): boolean {
         && !isImageRun(solid)
     }
     for (const entry of content(item)) {
-      if (isElement(entry) && entry.tagName === 'input' && attr(entry, 'type') === 'checkbox') continue
+      if (isElement(entry) && isCheckbox(entry)) continue
       if (isPhrasing(entry) || isImage(entry) || isComment(entry)) run.push(entry)
       else if (paragraph()) return true
     }
@@ -778,7 +778,7 @@ function taskMark(node: Html.Element, checkbox: Html.Element, context: HtmlConte
 
 /** C2-H-032, C2-H-033: the box of a task item, its state, and the class and style every render gives the item. */
 function listItem(node: Html.Element, context: HtmlContext): ListItemNode {
-  const [checkbox, ...further] = elements(node).filter(child => child.nodeName === 'input' && attr(child, 'type') === 'checkbox')
+  const [checkbox, ...further] = elements(node).filter(isCheckbox)
   // C2-M-032: each box after the first is dropped, also with rawHtml on.
   for (const box of further) report(context, box, 'import-element-dropped', 'A further checkbox of a task item dropped')
   if (checkbox?.attrs.some(entry => !['type', 'checked', 'disabled', 'aria-label'].includes(entry.name)) === true) {
