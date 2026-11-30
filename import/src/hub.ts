@@ -198,7 +198,7 @@ interface Sink {
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
 const RAW_INLINE_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->$/u
-const GFM_COMMENT = /^<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
+const GFM_COMMENT = /^[ \t]*<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
 const GFM_INLINE_TAG = /^<\/?(?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?\s*>$/iu
 const TAG_NAME = /^<(\/?)((?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u))(?:\s[^<>]*)?\s*>$/iu
 
@@ -309,8 +309,8 @@ function keptRaw(record: Record<string, unknown>, raw: Sink['raw']): { format: s
 
 function nativeGfmComment(record: Record<string, unknown>, raw: Sink['raw'][number] | undefined):
   { type: 'comment', form: 'line' | 'block' | 'braced', value: string } | undefined {
-  const block = record['type'] === 'raw_block'
-  if (!block) return undefined
+  // An inline placeholder is a block in a tight item's paragraph (splitBlockPlaceholders).
+  if (record['type'] !== 'raw_block' && (record['type'] !== 'raw_inline' || raw === undefined)) return undefined
   const value = raw?.value ?? record['value']
   if (typeof value !== 'string') return undefined
   const match = GFM_COMMENT.exec(value)
@@ -319,8 +319,63 @@ function nativeGfmComment(record: Record<string, unknown>, raw: Sink['raw'][numb
   return { type: 'comment', form, value: match[1]!.trim() }
 }
 
+function blockPlaceholder(node: unknown, raw: Sink['raw']): Sink['raw'][number] | undefined {
+  if (node === null || typeof node !== 'object' || Reflect.get(node, 'type') !== 'raw_inline') return undefined
+  const value: unknown = Reflect.get(node, 'value')
+  const index = typeof value === 'string' ? RAW_INLINE_PLACEHOLDER.exec(value)?.[1] : undefined
+  return index === undefined ? undefined : raw[Number(index)]
+}
+
+function isLineBreak(node: unknown): boolean {
+  const type: unknown = node !== null && typeof node === 'object' ? Reflect.get(node, 'type') : undefined
+  return type === 'soft_break' || type === 'hard_break'
+}
+
+/**
+ * A tight list item renders its paragraph without `<p>`, so an HTML block that interrupts it (CommonMark 4.6) reaches
+ * the tree inside the paragraph. The block placeholder splits the paragraph again, as the 0.1 importer wrote it; a GFM
+ * comment stays in the paragraph as a line comment.
+ */
+function splitBlockPlaceholders(children: unknown[], raw: Sink['raw'], format: HubFormat): unknown[] {
+  const lineComment = (node: unknown): boolean => {
+    const kept = blockPlaceholder(node, raw)
+    return format === 'gfm' && kept !== undefined && nativeGfmComment({ type: 'raw_block' }, kept)?.form === 'line'
+  }
+  const splits = (node: unknown): boolean => blockPlaceholder(node, raw) !== undefined && !lineComment(node)
+  const result: unknown[] = []
+  for (const child of children) {
+    const inlines: unknown = child !== null && typeof child === 'object' && Reflect.get(child, 'type') === 'paragraph'
+      ? Reflect.get(child, 'children') : undefined
+    if (!Array.isArray(inlines) || !inlines.some(node => blockPlaceholder(node, raw) !== undefined)) {
+      result.push(child)
+      continue
+    }
+    let run: unknown[] = []
+    const flush = (): void => {
+      while (run.length > 0 && isLineBreak(run[0])) run.shift()
+      while (run.length > 0 && isLineBreak(run.at(-1))) run.pop()
+      if (run.length > 0) result.push({ ...(child as Record<string, unknown>), children: run })
+      run = []
+    }
+    inlines.forEach((inline, at) => {
+      if (!splits(inline)) {
+        run.push(inline)
+        // A line comment runs to the end of its line; the 0.1 importer wrote the next line below it.
+        const next: unknown = inlines[at + 1]
+        if (lineComment(inline) && next !== undefined && !isLineBreak(next)) run.push({ type: 'soft_break' })
+        return
+      }
+      flush()
+      result.push({ type: 'raw_block', format: 'html', value: `${String(Reflect.get(inline as object, 'value'))}\n` })
+    })
+    flush()
+  }
+  return result
+}
+
 function restoredChildren(record: Record<string, unknown>, raw: Sink['raw'], format: HubFormat): unknown {
-  const children = restoreRaw(record['children'] as unknown[], raw, format)
+  const own = record['children'] as unknown[]
+  const children = restoreRaw(record['type'] === 'list_item' ? splitBlockPlaceholders(own, raw, format) : own, raw, format)
   const first = children[0] as Record<string, unknown> | undefined
   if (format === 'gfm' && record['type'] === 'paragraph' && children.length === 1 && first?.['type'] === 'comment') {
     return { ...first, form: 'line' }
@@ -746,11 +801,12 @@ function attachListComments(children: Node[]): void {
 }
 
 /** A comment after a GFM soft break occupies its own line in the native tree. */
-function splitLineComments(nodes: Node[]): void {
+function splitLineComments(nodes: Node[], inItem = false): void {
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]!
-    if ('children' in node && Array.isArray(node.children)) splitLineComments(node.children as Node[])
-    if (node.type !== 'paragraph') continue
+    if ('children' in node && Array.isArray(node.children)) splitLineComments(node.children as Node[], node.type === 'list_item')
+    // A comment that interrupts a tight item's paragraph stays in it (splitBlockPlaceholders).
+    if (node.type !== 'paragraph' || inItem) continue
     const last = node.children.at(-1)
     if (last?.type !== 'comment' || node.children.at(-2)?.type !== 'soft_break') continue
     node.children.splice(-2)
