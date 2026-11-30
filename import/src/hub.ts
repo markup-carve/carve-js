@@ -32,6 +32,7 @@ import { keepParsedAngles, recoverMultilineAngles } from './gfm-angle-destinatio
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
+import { siteFrontmatter } from './djot-frontmatter.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
 import { authoredGfmDestinations } from './gfm-destinations.ts'
@@ -1775,6 +1776,8 @@ function carryDjotNoteKeys(renderer: HTMLRenderer): void {
 
 /** Djot to HTML with djot.js, the reference implementation; raw content of every format is carried as in Markdown. */
 export function djotHtml(input: string, sink: Sink): string {
+  const envelope = siteFrontmatter(input)
+  if (envelope !== undefined) { sink.format = 'yaml'; sink.value = envelope.value; input = envelope.body }
   // Detached footnotes and table captions can reorder code nodes relative to the event stream.
   const hasCodeMark = input.includes('`')
   const positioned = sink.constructs !== undefined || (hasCodeMark &&
@@ -1787,7 +1790,8 @@ export function djotHtml(input: string, sink: Sink): string {
   const constructs = sink.constructs !== undefined
   const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs)
   if (constructs) {
-    sink.constructs = djotConstructs(doc, input.length)
+    sink.constructs = [...(envelope === undefined ? [] : [{ construct: 'yaml', node: 'frontmatter', start: 0, end: envelope.end }]),
+      ...djotConstructs(doc, input.length)]
     prepareDjotTree(doc, [], true)
   }
   encodeDjotDestinations(doc)
