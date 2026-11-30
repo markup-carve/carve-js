@@ -262,6 +262,19 @@ export function bbcodeHtml(input: string, diagnostics: ImportDiagnostic[] = []):
   return blocksHtml(readItems(input, diagnostics))
 }
 
+/** BBCode has no loose list: 0.1 `bbcodeToCarve` wrote every list tight, whatever its items hold. */
+function finishBbcode<T extends readonly object[]>(nodes: T): T {
+  const pending: unknown[] = [...commentEmptyItems(nodes)]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === null || typeof node !== 'object') continue
+    if (Reflect.get(node, 'type') === 'list') Reflect.set(node, 'spacing', 'tight')
+    const children: unknown = Reflect.get(node, 'children')
+    if (Array.isArray(children)) pending.push(...(children as unknown[]))
+  }
+  return nodes
+}
+
 export function importBbcode(input: string): ImportResult {
   const length = new TextEncoder().encode(input).length
   if (length > BBCODE_MAX_INPUT_LENGTH) throw new BbcodeInputTooLargeError(length)
@@ -269,7 +282,7 @@ export function importBbcode(input: string): ImportResult {
   const items = readItems(input, diagnostics)
   // This HTML is generated here; its byte positions do not locate the BBCode input.
   const result = needsHtmlRoute(input, items)
-    ? importHtml(blocksHtml(items), false, { finish: commentEmptyItems, parserNul: true }, false)
-    : importBbcodeItems(items)
+    ? importHtml(blocksHtml(items), false, { finish: finishBbcode, parserNul: true }, false)
+    : importBbcodeItems(items, finishBbcode)
   return { ...result, diagnostics: [...diagnostics, ...withoutHtmlRanges(result.diagnostics)] }
 }

@@ -301,8 +301,8 @@ function table(tag: Tag, context: Context, out: Blocks): void {
 }
 
 /** The import of BBCode items that `needsHtmlRoute` lets through. */
-export function importBbcodeItems(items: Item[]): ImportResult {
+export function importBbcodeItems(items: Item[], finish: (blocks: Block[]) => Block[] = commentEmptyItems): ImportResult {
   // The HTML importer reads these trees, so the source format and the finding codes stay those of HTML.
   const context: Context = { format: 'html', input: '', diagnostics: [] }
-  return complete(context, commentEmptyItems(blocksOf(items, context).blocks))
+  return complete(context, finish(blocksOf(items, context).blocks))
 }
