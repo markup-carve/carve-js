@@ -14,6 +14,11 @@ describe('released export and rendering behavior, batch three', () => {
     expect(importDocument(md('delete {-del-} here\n'), { from: 'gfm' }).source).toBe('delete {-del-} here\n')
     expect(md('foo{-!bar-}baz\n')).toBe('foo<del class="critic-delete">!bar</del>baz\n')
     expect(md('{-foo-}{-bar-}\n')).toBe('<del class="critic-delete">foo</del><del class="critic-delete">bar</del>\n')
+    expect(md('a{- b -}c\n')).toBe('a<del class="critic-delete"> b </del>c\n')
+    const empty: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'paragraph', children: [{ type: 'text', value: 'a' }, { type: 'delete', children: [] }, { type: 'text', value: 'b' }] },
+    ] }
+    expect(toMarkdown(empty).output).toBe('a<del class="critic-delete"></del>b\n')
     for (let index = 0; index < 100; index++) {
       for (let shift = 0; shift < 5; shift++) {
         const source = `before${index} {-word${shift}-} after\n`
@@ -50,6 +55,12 @@ describe('released export and rendering behavior, batch three', () => {
       ] },
     ] }
     expect(toMarkdown(generated).output).toBe('\\_foobar\\_\n')
+    const afterCode: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'paragraph', children: [
+        { type: 'code', value: 'a' }, { type: 'text', value: '_foo' }, { type: 'text', value: 'bar_' },
+      ] },
+    ] }
+    expect(toMarkdown(afterCode).output).toBe('`a`\\_foobar\\_\n')
     for (let index = 0; index < 100; index++) {
       for (let shift = 0; shift < 5; shift++) {
         const word = `word${index}x${shift}`

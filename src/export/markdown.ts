@@ -129,7 +129,8 @@ function inlineUnderscorePairs(list: readonly Inline[]): Map<Inline, ReadonlySet
       } else if (node.type === 'soft_break' || node.type === 'hard_break') view += '\n'
       else if (node.type === 'comment') continue
       else if ('children' in node && Array.isArray(node.children)) visit(node.children as Inline[])
-      else view += 'x'
+      // A generated inline may end in punctuation. Treat its unknown edge as punctuation so literal marks cannot pair.
+      else view += '~'
     }
   }
   visit(list)
@@ -306,6 +307,21 @@ function delimitedNode(m: MarkdownState, node: Node & { children: Inline[] }, de
   }
 }
 
+/** GFM deletion delimiters cannot keep empty content or whitespace at the deleted span's edges. */
+function deletion(m: MarkdownState, node: Node & { children: Inline[] }): string {
+  if (hasAttributes(node.attrs) || m.open.includes('~~')) return element(m, 'del', node, ['critic-delete'])
+  m.open.push('~~')
+  try {
+    const body = inlines(m, node.children)
+    if (body === '' || SPACE.test(body[0] ?? '') || SPACE.test(body.at(-1) ?? '')) {
+      return `<del class="critic-delete">${body}</del>`
+    }
+    return delimited(body, '~~', 'del')
+  } finally {
+    m.open.pop()
+  }
+}
+
 const SPACE = /[\p{White_Space}]/u
 const PUNCTUATION = /[\p{P}\p{S}]/u
 
@@ -418,8 +434,7 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
   superscript: (node, m) => element(m, 'sup', node),
   highlight: (node, m) => element(m, 'mark', node),
   insert: (node, m) => element(m, 'ins', node),
-  delete: (node, m) => hasAttributes(node.attrs) || m.open.includes('~~')
-    ? element(m, 'del', node, ['critic-delete']) : delimitedNode(m, node, '~~', 'del'),
+  delete: (node, m) => deletion(m, node),
   small_caps: (node, m) => element(m, 'span', node, ['smallcaps']),
   span: (node, m) => {
     const abbr = node.attrs?.keyValues?.find(([key]) => key === 'abbr')?.[1]
