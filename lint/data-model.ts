@@ -93,7 +93,7 @@ export interface ModelInline {
   readonly key_text?: string | undefined
 }
 
-export interface Container { readonly type: string, readonly content_column: number, readonly marker_column: number | undefined }
+export interface Container { readonly type: string, readonly content_column: number, readonly marker_column: number | undefined, readonly start_line: number }
 
 export interface LineModel<T> {
   /** Made on first read. */
@@ -456,6 +456,12 @@ class ContainerRecord implements Container {
   }
 
   get marker_column(): number | undefined { return this.context.layouts.get(this.path)?.markerColumn }
+
+  get start_line(): number {
+    const layout = this.context.layouts.get(this.path)
+    if (layout === undefined) return 1
+    return this.context.offsetLines[this.context.chars[layout.startByte] ?? 0] ?? 1
+  }
 }
 
 class BlockRecord {

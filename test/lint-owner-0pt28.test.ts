@@ -39,3 +39,14 @@ it('carve#7089 and #7090: 1000 footnote owner and opener variants retain the 0.1
     expect(found[0]?.message, source).toContain(`This ${kind} is indented ${spaces - 2} column${spaces === 3 ? '' : 's'} past the content column of its footnote body`)
   }
 })
+
+it('an opener on the footnote marker line uses the actual content column', () => {
+  expect(warning('x[^1]\n\n[^1]: > q\n')).toHaveLength(0)
+  expect(warning('x[^1]\n\n[^1]:   > q\n')).toHaveLength(0)
+})
+
+it('an overindented opener in a description names its description owner', () => {
+  const found = warning(':: term\n: desc\n\n    ***\n')
+  expect(found).toHaveLength(1)
+  expect(found[0]?.message).toContain('of its description,')
+})
