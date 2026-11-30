@@ -8,15 +8,13 @@ import { build } from 'esbuild'
 
 const shared = { bundle: true, format: 'esm', target: 'es2022', legalComments: 'none', external: ['parse5'] }
 
-// Build both entries together so the import entry reuses the exact engine modules loaded by the root entry.
-await build({ ...shared, entryPoints: { index: 'public/index.ts', import: 'public/formats.ts' },
-  outdir: 'dist', splitting: true, chunkNames: 'chunks/shared', platform: 'neutral',
-  external: ['parse5', 'micromark', 'micromark-extension-*', '@djot/djot'] })
-await build({ ...shared, entryPoints: ['public/node.ts'], outfile: 'dist/node.js', platform: 'node' })
-await build({ ...shared, entryPoints: ['public/extensions.ts'], outfile: 'dist/extensions.js', platform: 'neutral' })
-await build({ ...shared, entryPoints: ['public/export.ts'], outfile: 'dist/export.js', platform: 'neutral' })
-await build({ ...shared, entryPoints: ['public/upgrade.ts'], outfile: 'dist/upgrade.js', platform: 'neutral' })
-await build({ ...shared, entryPoints: ['public/prettier.ts'], outfile: 'dist/prettier.js', platform: 'neutral' })
+// One build with shared chunks: every entry loads the same engine modules, so an error a sub-entry throws is an
+// instance of the class the root entry exports.
+await build({ ...shared, entryPoints: {
+  index: 'public/index.ts', import: 'public/formats.ts', node: 'public/node.ts', extensions: 'public/extensions.ts',
+  export: 'public/export.ts', upgrade: 'public/upgrade.ts', prettier: 'public/prettier.ts',
+}, outdir: 'dist', splitting: true, chunkNames: 'chunks/[name]-[hash]', platform: 'neutral',
+external: ['parse5', 'micromark', 'micromark-extension-*', '@djot/djot', 'node:*'] })
 
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'public/tsconfig.build.json'], { stdio: 'inherit' })
 
