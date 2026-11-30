@@ -400,7 +400,10 @@ function exportFile(path: string, display: string, bytes: Uint8Array, args: Pars
   const fromAst = args.values['from-ast'] === true
   const source = fromAst ? '' : lenientText(bytes)
   if (!fromAst) checkExportProfileLength(source, args)
-  const parsed = fromAst ? null : parseWithDiagnostics(bytes, { ...includesOf(path, args), ...registered() })
+  // The export resolves with the heading ids of this parse (C2-H-022), as `render` does.
+  const headingIds = args.values['heading-ids'] as RenderOptions['headingIds']
+  const ids = headingIds === undefined ? {} : { headingIds }
+  const parsed = fromAst ? null : parseWithDiagnostics(bytes, { ...includesOf(path, args), ...registered(), ...ids })
   const document = parsed === null ? tree(strictText(path, bytes)) : parsed.document
   const settings = exportSettings(args, target)
   const result = exportTo(target, document, settings)

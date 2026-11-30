@@ -4,21 +4,23 @@ import {
   type DocumentNode, type FootnoteNode, type ImageNode, type IncludeNode, type Inline, type LinkNode, type Node, type NodeHandlers,
   type SmartPunctuationNode,
 } from '../ast.ts'
-import { validateTree } from '../ast-validate.ts'
+import { type TreeSummary, validateTree } from '../ast-validate.ts'
 import { type ExtensionDefinition } from '../extensions/types.ts'
 import { derivedTextBudget } from '../derived-text.ts'
 import { capLosses } from '../api.ts'
 import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
-import { isUrlAllowed } from '../html-attributes.ts'
+import { attributeBlockText, isUrlAllowed } from '../html-attributes.ts'
 import {
-  CarveOptionError, checkType, extensionQuotes, extensionsValue, readOptions, type Profile, type Social, socialValue, type UrlPolicy,
+  CarveOptionError, checkType, extensionQuotes, extensionsValue, type HeadingIds, readOptions, type Profile, type Social, socialValue,
+  type UrlPolicy,
 } from '../options.ts'
 import { admitsType, applyProfile, inlinesText, liveResolution } from '../profile.ts'
 import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
-import { resolve, type Resolution } from '../resolve.ts'
-import { quotedGlyph, type QuoteGlyphs, withTextTypography } from '../ast-text.ts'
+import { type IdMode, resolve, type Resolution } from '../resolve.ts'
+import { slugify } from '../slug.ts'
+import { plainText, quotedGlyph, type QuoteGlyphs, withTextTypography } from '../ast-text.ts'
 import { includeMessage } from '../expand.ts'
 import { includeSource } from '../include.ts'
 import { expandSnippets, SNIPPET_BUDGETS } from '../snippet-expand.ts'
@@ -103,6 +105,8 @@ export interface Exporter {
   depth: number
   linkDepth: number
   restoreProfile: (() => void) | undefined
+  /** The footnote definitions whose every reference the profile removed; they are not written. */
+  hiddenNotes: ReadonlySet<Node>
 }
 
 function checkPolicy(value: unknown): void {
@@ -173,7 +177,7 @@ function checkExportOption(name: string, value: unknown, own: readonly string[],
 export function startExport(
   target: ExportTarget, document: DocumentNode, options: (ExportOptions & MarkdownSocialOptions) | undefined,
 ): Exporter {
-  const summary = { snippetUses: false }
+  const summary: TreeSummary = { snippetUses: false }
   validateTree(document, undefined, undefined, [], undefined, summary)
   const copy = structuredClone(document)
   const losses: Findings = { entries: [], nodes: [] }
@@ -181,7 +185,7 @@ export function startExport(
   const snippetBudget = SNIPPET_BUDGETS.get(copy)
   const smartTypography = options?.smartTypography !== false
   const quotes = smartTypography ? extensionQuotes(extensionsValue(options?.extensions)) : null
-  const resolution = withTextTypography(smartTypography, quotes, () => resolve(copy, 'keep-case', null))
+  const resolution = withTextTypography(smartTypography, quotes, () => resolve(copy, exportHeadingIds(document, summary), null))
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
     target, profile: options?.profile ?? 'full', document: copy, resolution,
@@ -189,8 +193,30 @@ export function startExport(
     ...linkSettings(options),
     losses, derivedBudget, derivedLeft: snippetBudget?.left ?? derivedBudget,
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
-    restoreProfile: undefined,
+    restoreProfile: undefined, hiddenNotes: new Set(),
   }
+}
+
+/**
+ * C2-H-022, C2-H-131: a resolved tree keeps the heading ids of its parse, so a reference resolves where its HTML resolves
+ * it. Those ids predate snippet expansion, so a tree with snippet uses regenerates them under the value they carry.
+ */
+function exportHeadingIds(document: DocumentNode, summary: TreeSummary): IdMode {
+  if (document.stages?.includes('referenceResolution') !== true) return 'keep-case'
+  if (!summary.snippetUses) return 'parse'
+  const headings = (summary.headings ?? []).filter((heading) => heading.attrs?.id === undefined)
+  if (headings.length === 0) return 'keep-case'
+  if (headings.every((heading) => heading.generatedId === undefined)) return 'off'
+  const carries = (mode: HeadingIds): boolean => headings.every((heading) =>
+    heading.generatedId === undefined || carriesSlug(heading.generatedId, slugify(plainText(heading.children), mode)))
+  return SLUG_MODES.find(carries) ?? 'keep-case'
+}
+
+const SLUG_MODES: readonly HeadingIds[] = ['keep-case', 'lower', 'ascii', 'ascii-lower', 'ascii-strict', 'ascii-strict-lower']
+
+/** Whether `id` is `slug`, or `slug` with the suffix of C2-H-024. */
+function carriesSlug(id: string, slug: string): boolean {
+  return id === slug || (id.startsWith(`${slug}-`) && /^[1-9][0-9]*$/u.test(id.slice(slug.length + 1)))
 }
 
 /** `checkExportOptions` admits `social` on the Markdown export only; links follow the profile (C2-H-167). */
@@ -208,8 +234,11 @@ export function applyExportProfile(x: Exporter, options: ExportOptions | undefin
   if (profile === undefined || profile === 'full') return
   const settings = readOptions({ profile, urlPolicy: options?.urlPolicy, smartTypography: options?.smartTypography }, 'render')
   const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.losses, x.resolution.xrefText, settings)
+  const before = x.resolution.notes
   x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
   x.restoreProfile = run.restore
+  const written = new Set(x.resolution.notes.map((note) => note.definition))
+  x.hiddenNotes = new Set(before.flatMap((note) => (note.definition === null || written.has(note.definition) ? [] : [note.definition])))
 }
 
 /** The result of a run: the losses take their positions from the copy, which keeps the positions of the input. */
@@ -301,11 +330,10 @@ export function smartText(x: Exporter, node: SmartPunctuationNode): string {
   return x.smartTypography ? quotedGlyph(node, x.quotes) : node.source
 }
 
-/** C2-H-086: the label part of an unresolved reference, as typed. */
+/** C2-H-086, C2-H-139: the label part of an unresolved reference as typed, then its attribute block as text. */
 export function referenceLabel(node: LinkNode | ImageNode, key: string): string {
-  if (node.refForm === 'collapsed') return '[]'
-  if (node.refForm === 'shortcut') return ''
-  return `[${key}]`
+  const label = node.refForm === 'collapsed' ? '[]' : node.refForm === 'shortcut' ? '' : `[${key}]`
+  return label + attributeBlockText(node)
 }
 
 /** Whether a link or an image is a reference that found no definition. */
@@ -355,15 +383,18 @@ export function isSkippedBreak(nodes: readonly Inline[], at: number, nested: boo
   return isCommentOnlyLine(nodes, at - 1, -1, false, nested) || isCommentOnlyLine(nodes, at + 1, 1, true, nested)
 }
 
-/** The footnote definitions in source order, the first of each key; a profile keeps only reachable notes. */
+/**
+ * The footnote definitions in source order, the first of each key. A profile that admits footnotes drops only a note
+ * whose references it removed; an unreferenced definition stays, as without a profile.
+ */
 export function footnoteDefinitions(x: Exporter): FootnoteNode[] {
   const found: FootnoteNode[] = []
+  if (!profileAdmitsBlock(x, 'footnote')) return found
   const keys = new Set<string>()
-  const active = x.restoreProfile === undefined ? null : new Set(x.resolution.notes.map((note) => note.definition))
   const visit = (children: readonly Node[]): void => {
     for (const child of children) {
       if (child.type === 'include') visit(child.children ?? [])
-      if (child.type !== 'footnote' || keys.has(child.key) || (active !== null && !active.has(child))) continue
+      if (child.type !== 'footnote' || keys.has(child.key) || x.hiddenNotes.has(child)) continue
       keys.add(child.key)
       found.push(child)
     }

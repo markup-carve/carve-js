@@ -1,6 +1,6 @@
 // The reader side of contract 2.0 (C2-A-167 to C2-A-171): a tree that the tree document refuses
 // fails with a typed error that names what was wrong and the path of the node.
-import { AST_VERSION, type DocumentNode, type ExtensionDeclaration, INLINE_PARENTS, isRecord, pointerKey } from './ast.ts'
+import { AST_VERSION, type DocumentNode, type ExtensionDeclaration, type HeadingNode, INLINE_PARENTS, isRecord, pointerKey } from './ast.ts'
 import { annotationText, isCharacterBoundary, nodeAtPointer } from './annotation-text.ts'
 import { isFenceWord } from './opener.ts'
 import { isIncludeIdentifier, isRange } from './include.ts'
@@ -550,6 +550,7 @@ function checkCount(name: string, value: Value, path: string): boolean {
 /** What the walk counts over the whole tree for the bounds of C2-A-132 and the manifest of C2-A-131. */
 interface TreeFacts {
   snippetUses?: boolean
+  headings?: Fields[]
   resourceReferences: number
   metadataFields: number
   annotationIds: Map<string, string>
@@ -1294,6 +1295,7 @@ const TYPE_CHECKS: ReadonlyMap<string, TypeCheck> = new Map([
   ['table_cell', (value, _type, path, _allowed, walk) => { checkCellReferences(value, path, walk) }],
   ['snippet_use', checkSnippet],
   ['snippet_definition', checkSnippet],
+  ['heading', (value, _type, _path, _allowed, walk) => { walk.tree.headings?.push(value) }],
 ])
 
 function checkCellReferences(value: Fields, path: string, walk: Walk): void {
@@ -1443,7 +1445,7 @@ export function validateTree(
   document: unknown, envelope?: Readonly<Record<string, unknown>>, source?: string,
   extensions: readonly ExtensionDefinition[] = [],
   annotations?: AnnotationRangeSidecar,
-  summary?: { snippetUses: boolean },
+  summary?: TreeSummary,
 ): asserts document is DocumentNode {
   // C2-A-168.
   if (!isRecord(document)) fail('', 'not a tree')
@@ -1455,6 +1457,7 @@ export function validateTree(
     declarations: new Map(declarations),
     registry: new Map(extensions.map((entry) => [entry.name, entry])),
     headerIds: new Set(), headerReferences: [], sourcePositions: source === undefined ? undefined : sourcePositions(source) }
+  if (summary !== undefined) tree.headings = []
   if (source !== undefined && document['srcByteLength'] !== undefined && document['srcByteLength'] !== utf8Length(source)) {
     fail('/srcByteLength', 'the byte count disagrees with the source')
   }
@@ -1463,7 +1466,15 @@ export function validateTree(
   checkNodeBounds(document, '', { depth: 0, fallbacks: 0, tree })
   checkReferences(document, tree)
   if (annotations !== undefined) checkAnnotations(annotations, tree)
-  if (summary !== undefined) summary.snippetUses = tree.snippetUses === true
+  if (summary === undefined) return
+  summary.snippetUses = tree.snippetUses === true
+  summary.headings = tree.headings as unknown as HeadingNode[]
+}
+
+/** What `validateTree` reports of a valid tree: whether it holds snippet uses, and its headings in walk order. */
+export interface TreeSummary {
+  snippetUses: boolean
+  headings?: HeadingNode[]
 }
 
 /**
