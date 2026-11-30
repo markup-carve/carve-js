@@ -2,11 +2,14 @@
 // `./prettier`: one ES module each, and their declarations. The import entry keeps its Markdown and Djot libraries
 // external, as package dependencies.
 import { execFileSync } from 'node:child_process'
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { build } from 'esbuild'
 
 const shared = { bundle: true, format: 'esm', target: 'es2022', legalComments: 'none', external: ['parse5'] }
+
+// Chunk names carry a hash, so chunks of an earlier build would otherwise ship in the package.
+rmSync('dist/chunks', { recursive: true, force: true })
 
 // One build with shared chunks: every entry loads the same engine modules, so an error a sub-entry throws is an
 // instance of the class the root entry exports.
