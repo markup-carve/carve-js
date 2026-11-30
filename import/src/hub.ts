@@ -32,6 +32,8 @@ import { keepParsedAngles, recoverMultilineAngles } from './gfm-angle-destinatio
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
+import { djotNoteAttributeLosses, hasNoteAttributes } from './djot-note-attributes.ts'
+import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
@@ -186,6 +188,8 @@ interface Sink {
   gfmSource?: string
   references?: GfmReferences
   semanticTags?: Set<number>
+  /** carve-js#5833: the footnote definition attributes djot.js drops, located in the input. */
+  noteAttributeLosses?: ImportDiagnostic[]
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -1801,6 +1805,7 @@ export function djotHtml(input: string, sink: Sink): string {
     : { value: parseDjot(input, { sourcePositions: positioned }), kinds: [] }
   const doc = parsed.value
   ensureForeignDepth(doc, 'djot')
+  if (hasNoteAttributes(doc)) sink.noteAttributeLosses = djotNoteAttributeLosses(input, positioned ? doc : undefined)
   if (input.includes('\\') && input.includes('{')) repairDjotWordAttributes([doc, ...djotFootnotes(doc)], input)
   const constructs = sink.constructs !== undefined
   const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs)
@@ -1952,7 +1957,8 @@ function hubHtml(input: string, format: HubFormat, sink: Sink, enableMath: boole
 
 /** Imports through the hub: library HTML, then the 0.2 HTML importer with raw HTML kept, then the frontmatter. */
 export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
-  fragmentCase = true, restoreMissingNotes = true, highlight = false, superscript = false): ImportResult {
+  fragmentCase = true, restoreMissingNotes = true, highlight = false, superscript = false,
+  headingIds?: readonly string[]): ImportResult {
   const sink = hubSink(format, constructs)
   const html = hubHtml(input, format, sink, enableMath, highlight, superscript)
   const lead: DocumentNode['children'] = sink.format === undefined ? []
@@ -1963,11 +1969,13 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     finish: children => {
       const finished = finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups, enableMath,
         restoreMissingNotes)
+      if (headingIds !== undefined) applyPublishedHeadingIds(finished, headingIds, format)
       imported = resolveImportedAbbreviations(finished, sink)
       return finished
     } })
   result = reconcileImportedAbbreviations(result, imported)
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
+  if (sink.noteAttributeLosses !== undefined) fixups.push(...sink.noteAttributeLosses)
   return finishHubImport(result, sink, input, fixups)
 }
 

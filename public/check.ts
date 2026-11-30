@@ -2,7 +2,7 @@
 import { CarveOptionError, readOptions } from '../src/options.ts'
 import { NULL_DEFAULTS } from '../src/option-tables.ts'
 
-export type OptionKind = 'boolean' | 'string' | 'count' | 'extensions' | 'extension-names' | 'layout' | 'annotations' | 'losses' | 'labels'
+export type OptionKind = 'boolean' | 'string' | 'count' | 'extensions' | 'extension-names' | 'layout' | 'annotations' | 'losses' | 'labels' | 'ids'
 
 function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
   if (typeof value !== 'object' || value === null) return false
@@ -56,6 +56,10 @@ function checkValue(name: string, kind: OptionKind, value: unknown): void {
       return
     case 'annotations':
       return
+    case 'ids':
+      if (!Array.isArray(value) || !value.every((id) => typeof id === 'string' && id !== '' && !/\s/u.test(id))) {
+        throw new CarveOptionError(name, 'not a list of ids')
+      }
   }
 }
 
