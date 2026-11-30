@@ -115,7 +115,7 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
     ['<del class="x">word</del>', '`<del class="x">`{=html}word`</del>`{=html}'],
     ['~~x~~<span title="<br>">y</span><br>z', '~x~`<span title="<br>">`{=html}y`</span>`{=html}`<br>`{=html}z'],
     ['<del><del class="x">x</del>y</del>', '~`<del class="x">`{=html}x~y`</del>`{=html}'],
-    ['<del><del>x</del>y</del>', '~{-x-}y~'],
+    ['<del><del>x</del>y</del>', '`<del>`{=html}~x~y`</del>`{=html}'],
     ['<script><del>x</del></script>', '`<script>`{=html}~x~`</script>`{=html}'],
   ])('keeps authored attributes and scans only real breaks in %s', (input, expected) => {
     const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })

@@ -378,7 +378,7 @@ function recordAbbreviationStrikeTag(
     open.pop()
     if (prior.plain) spans.push([prior.start, prior.end], [start, end])
   } else if (!tag[0].endsWith('/>')) {
-    const plain = tag[0].toLowerCase() === `<${name}>` && !open.some(parent => parent.plain)
+    const plain = tag[0].toLowerCase() === `<${name}>`
     open.push({ name, start, end, plain })
   }
 }
@@ -468,12 +468,21 @@ function abbreviationRawComments(raw: { html: string, markers: [string, string][
 const ABBREVIATION_READ_TAG = /^<\/?(?:b|code|del|em|i|ins|mark|s|strong|sub|sup|u)>$/iu
 
 /** Pops the opener a closer names, and returns it only when the closer crosses no other opener. */
-function abbreviationPairOpener(open: { name: string, at: number }[], name: string): number | undefined {
+interface AbbreviationOpenTag { name: string, at: number, strikeInside: boolean }
+
+function abbreviationPairOpener(open: AbbreviationOpenTag[], name: string): AbbreviationOpenTag | undefined {
   let depth = open.length - 1
   while (depth >= 0 && open[depth]!.name !== name) depth--
   if (depth < 0) return undefined
   const crossed = open.splice(depth)
-  return crossed.length === 1 ? crossed[0]!.at : undefined
+  return crossed.length === 1 ? crossed[0] : undefined
+}
+
+/** An empty pair, code holding any element or comment, and a strike holding a strike stay raw. */
+function abbreviationPairRead(opener: AbbreviationOpenTag, content: string): boolean {
+  if (content === '') return false
+  if (opener.name === 'code') return !content.includes('<')
+  return !(opener.strikeInside && (opener.name === 'del' || opener.name === 's'))
 }
 
 /**
@@ -483,18 +492,19 @@ function abbreviationPairOpener(open: { name: string, at: number }[], name: stri
 function abbreviationReadTags(tags: readonly { tag: string, name: string | undefined, start: number, end: number }[],
   html: string, authored: string): boolean[] {
   const read = tags.map(() => false)
-  const open: { name: string, at: number }[] = []
+  const open: AbbreviationOpenTag[] = []
   for (const [at, { tag, name }] of tags.entries()) {
     if (name === undefined || !ABBREVIATION_READ_TAG.test(tag)) continue
     if (!tag.startsWith('</')) {
-      open.push({ name, at })
+      open.push({ name, at, strikeInside: false })
       continue
     }
     const opener = abbreviationPairOpener(open, name)
     if (opener === undefined) continue
-    const content = html.slice(tags[opener]!.end, tags[at]!.start).replaceAll(authored, '')
-    // An empty pair, and code holding any element or comment, stays raw.
-    if (content !== '' && !(name === 'code' && content.includes('<'))) read[opener] = read[at] = true
+    if (name === 'del' || name === 's') for (const outer of open) outer.strikeInside = true
+    if (abbreviationPairRead(opener, html.slice(tags[opener.at]!.end, tags[at]!.start).replaceAll(authored, ''))) {
+      read[opener.at] = read[at] = true
+    }
   }
   return read
 }
