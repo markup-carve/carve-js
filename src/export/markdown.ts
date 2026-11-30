@@ -763,7 +763,11 @@ function block(m: MarkdownState, node: Node, mark?: string): string {
 const BLOCKS: NodeHandlers<string, MarkdownState> = {
   section: (node, m) => blocks(m, node.children),
   heading: (node, m) => heading(m, node),
-  paragraph: (node, m) => captioned(m, node, `${paragraphText(inlines(m, node.children))}\n\n`, node.caption, '\n'),
+  paragraph: (node, m) => {
+    const text = paragraphText(inlines(m, node.children))
+    // A paragraph that writes nothing, such as one holding only a comment, adds no blank lines.
+    return text === '' && node.caption === undefined ? '' : captioned(m, node, `${text}\n\n`, node.caption, '\n')
+  },
   code_block: (node, m) => captioned(m, node, codeBlock(m, node), node.caption, '\n'),
   block_quote: (node, m) => captioned(m, node, quote(blocks(m, node.children)), node.caption, '\n\n'),
   list: (node, m) => list(m, node, listMark(node)),
