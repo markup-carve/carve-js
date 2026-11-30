@@ -235,13 +235,14 @@ function inlines(m: MarkdownState, list: readonly Inline[]): string {
     const previousPairs = m.underscorePairs
     if (list.length > 1) m.underscorePairs = mergedUnderscorePairs(previousPairs, inlineUnderscorePairs(list))
     let out = ''
+    let lastBreak = -1
     m.inlineLevel++
     try {
       for (let at = 0; at < list.length; at++) {
         const node = list[at]!
         if ((node.type === 'soft_break' || node.type === 'hard_break') && isSkippedBreak(list, at, inside)) continue
-        const written = node.type === 'text' && m.verse ? verseText(m, node, !inside && at === 0)
-          : node.type === 'delete' && adjacentDeletion(list, at) ? element(m, 'del', node, ['critic-delete']) : inline(m, node)
+        const written = inlineAt(m, list, at, inside)
+        if (node.type === 'hard_break' && written === '\\\n') lastBreak = out.length
         const safe = flankingSafe(node, written, out.at(-1) ?? '', () => firstCharacter(m, list, at + 1))
         out += node.type === 'delete' || node.type === 'strike' ? adjacentTildeFallback(node, out, safe) : safe
       }
@@ -249,8 +250,16 @@ function inlines(m: MarkdownState, list: readonly Inline[]): string {
       m.inlineLevel--
       m.underscorePairs = previousPairs
     }
-    return out
+    return lastBreak < 0 ? out : terminalBreak(out, lastBreak)
   })
+}
+
+/** The Markdown of the inline at `at` of `list`, before the checks against its neighbors' delimiter runs. */
+function inlineAt(m: MarkdownState, list: readonly Inline[], at: number, inside: boolean): string {
+  const node = list[at]!
+  if (node.type === 'text' && m.verse) return verseText(m, node, !inside && at === 0)
+  if (node.type === 'delete' && adjacentDeletion(list, at)) return element(m, 'del', node, ['critic-delete'])
+  return inline(m, node)
 }
 
 /** Two emitted tilde runs would join into one GFM delimiter run, even across a node that wrote nothing. */
@@ -271,6 +280,19 @@ function adjacentDeletion(list: readonly Inline[], at: number): boolean {
     }
   }
   return false
+}
+
+const VISIBLE = /[^ \t\r\n]/u
+
+/**
+ * A backslash at the end of the content reads as text, so the last hard break that only whitespace follows in its
+ * inline list is `<br>`; with nothing visible before it, an empty comment keeps a lone `<br>` from opening an HTML block.
+ */
+function terminalBreak(out: string, at: number): string {
+  const rest = out.slice(at + 2)
+  if (VISIBLE.test(rest)) return out
+  const before = out.slice(0, at)
+  return `${before}${VISIBLE.test(before) ? '<br>' : '<br><!---->'}${rest}`
 }
 
 /** The first character the inlines from `from` on would write, without reporting anything twice. */
