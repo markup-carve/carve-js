@@ -84,6 +84,8 @@ it('keeps a trailing Djot hard break inside a sole link child', () => {
 it('keeps an authored raw inline that spells the break marker', () => {
   const input = 'a\\\n\nb\\\n`<!--carve-hub-break-->`{=html}'
   expect(importDocument(input, { from: 'djot' }).source).toContain('carve-hub-break')
+  const elsewhere = 'a\\\n\nb\n\n`<!--carve-hub-break-->`{=html}'
+  expect(importDocument(elsewhere, { from: 'djot' }).source).toBe('a\\\n\nb\n\n`<!--carve-hub-break-->`{=html}\n')
 })
 
 it('omits note references nested in Djot image alt text', () => {

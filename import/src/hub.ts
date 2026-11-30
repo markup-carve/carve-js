@@ -197,7 +197,7 @@ interface Sink {
   noteAttributeLosses?: ImportDiagnostic[]
   losses?: ImportDiagnostic[]
   djotNotePositions?: { key: string, before: number, at: number }[]
-  djotBreakMarks?: boolean
+  djotBreakMark?: string | undefined
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -2261,28 +2261,31 @@ function lastDjotInline(node: object): object | undefined {
 }
 
 /** A comment after a trailing break keeps it in the block; `dropBreakMarks` removes the comment again. */
-const BREAK_MARK = '<!--carve-hub-break-->'
+interface BreakMarks { breaks: WeakSet<object>, mark: string }
 
-/** An authored raw inline equal to the marker could not be told apart from it. */
-function djotBreakMarkTargets(input: string, doc: object): WeakSet<object> | undefined {
-  return input.includes('\\') && !input.includes(BREAK_MARK) ? trailingDjotBreaks(doc) : undefined
+/** The marker is a comment the input does not spell, so no authored raw inline is mistaken for it. */
+function djotBreakMarkTargets(input: string, doc: object): BreakMarks | undefined {
+  if (!input.includes('\\')) return undefined
+  let mark = '<!--carve-hub-break-->'
+  for (let index = 0; input.includes(mark); index++) mark = `<!--carve-hub-break-${index}-->`
+  return { breaks: trailingDjotBreaks(doc), mark }
 }
 
-function dropBreakMarks(children: readonly unknown[]): void {
+function dropBreakMarks(children: readonly unknown[], mark: string): void {
   for (const child of children) {
     if (child === null || typeof child !== 'object') continue
     const type = Reflect.get(child, 'type') as unknown
     const inner = Reflect.get(child, 'children') as unknown
-    if (type === 'paragraph' || type === 'heading') dropLastBreakMark(child)
-    else if (Array.isArray(inner)) dropBreakMarks(inner)
+    if (type === 'paragraph' || type === 'heading') dropLastBreakMark(child, mark)
+    else if (Array.isArray(inner)) dropBreakMarks(inner, mark)
   }
 }
 
-function dropLastBreakMark(block: object): void {
+function dropLastBreakMark(block: object, mark: string): void {
   for (let children = Reflect.get(block, 'children') as unknown; Array.isArray(children) && children.length > 0;) {
     const last = children.at(-1) as unknown
     if (last === null || typeof last !== 'object') return
-    if (children.length > 1 && Reflect.get(last, 'type') === 'raw_inline' && Reflect.get(last, 'value') === BREAK_MARK
+    if (children.length > 1 && Reflect.get(last, 'type') === 'raw_inline' && Reflect.get(last, 'value') === mark
       && Reflect.get(children.at(-2) as object, 'type') === 'hard_break') {
       children.pop()
       return
@@ -2333,17 +2336,17 @@ export function djotHtml(input: string, sink: Sink): string {
     prepareDjotTree(doc, [], true)
   }
   encodeDjotDestinations(doc)
-  const breaks = djotBreakMarkTargets(input, doc)
-  sink.djotBreakMarks = false
+  const marks = djotBreakMarkTargets(input, doc)
+  sink.djotBreakMark = undefined
   const renderer = new HTMLRenderer({ overrides: {
     raw_inline: node => `<span data-carve-raw="${escapeHtml(node.format)}">${escapeHtml(node.text)}</span>`,
     raw_block: node => `${rawBlockPlaceholder(sink, node.format, node.text)}\n`,
     definition: djotDefinition,
     ...djotReferenceOverrides(unresolved),
     hard_break: (node, renderer) => {
-      if (breaks?.has(node) !== true) return renderer.renderAstNodeDefault(node)
-      sink.djotBreakMarks = true
-      return `<br>${BREAK_MARK}`
+      if (marks?.breaks.has(node) !== true) return renderer.renderAstNodeDefault(node)
+      sink.djotBreakMark = marks.mark
+      return `<br>${marks.mark}`
     },
     // Empty Djot code has no 0.2 code spelling; keep its unmatched marker as text.
     verbatim: (node, renderer) => unmatched.has(node) ? '&#96;' : renderer.renderAstNodeDefault(node),
@@ -2374,7 +2377,7 @@ function finishImportedChildren(
   const restored = sink.raw.length > 0 || hasGfmComment ? restoreRaw(children, sink.raw, format) : children
   const mapped = sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) === true
     ? restoreAbbreviationDefinitions(restored, sink.abbreviationParagraphs) : restored
-  if (sink.djotBreakMarks === true) dropBreakMarks(mapped)
+  if (sink.djotBreakMark !== undefined) dropBreakMarks(mapped, sink.djotBreakMark)
   commentEmptyItems(mapped)
   const hasDjotNotes = format === 'djot' && input.includes('[^')
   if (hasDjotNotes) commentEmptyDjotNotes(mapped)
