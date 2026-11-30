@@ -27,7 +27,7 @@ import {
   chargeReadback, type Check, compareBlocks, createCheck, escapeAt, escapeCappedRun, escapeOpeners, exhausted, extendChains,
   openerOffsets,
   simpleSpanForest, earlyLoneNoteBrackets, earlyTextNoteClosers, holdsCaretPair,
-  parseChunk, parseWritten, readbackParse,
+  hasNoSpelling, parseChunk, parseWritten, readbackParse, withLostContentRead,
 } from './write-check.ts'
 import { type Wrap } from './layout.ts'
 import { isSecondHalf, unitBytes, utf8Length } from './positions.ts'
@@ -434,7 +434,23 @@ function givesTree(
   const all = new Map(placed)
   all.set(node, [...(placed.get(node) ?? []), at].sort((a, b) => a - b))
   const parsed = groupTree(w, group, first, all).children
-  return parsed.length === group.length && parsed.every((block, index) => writerEqual(w, group[index]!, block))
+  return parsed.length === group.length && parsed.every((block, index) => writerEqual(w, group[index]!, block) ||
+    treesEqualDefined(withLostContentRead(w, group[index]!), block))
+}
+
+/**
+ * C2-A-175: a ruby or small caps has no spelling, so its loss alone is no sign of a pass that failed, where the group
+ * reads back as its tree with each such node read as its content.
+ */
+function onlyUnspelledLost(w: Writer, group: readonly Node[], first: boolean, reported: number): boolean {
+  if (!w.losses.nodes.slice(reported).every((node) => node !== null && hasNoSpelling(w, node))) return false
+  const parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`).children
+  return parsed.length === group.length &&
+    parsed.every((block, index) => treesEqual(withLostContentRead(w, group[index]!) ?? group[index]!, block))
+}
+
+function treesEqualDefined(expected: Node | undefined, actual: Node): boolean {
+  return expected !== undefined && treesEqual(expected, actual)
 }
 
 /** Whether a trial escape changes the tree with earlier escapes in place, or gives it in a form of `wholeTrials`. */
@@ -2049,6 +2065,7 @@ function planInstead(w: Writer, run: WriterRun, document: DocumentNode, from: nu
  */
 function passSettled(w: Writer, group: readonly Node[], first: boolean, reported: number): boolean {
   if (w.losses.entries.length === reported) return true
+  if (onlyUnspelledLost(w, group, first, reported)) return true
   if (w.facts === null || w.verbatimRefs) return false
   const lines = w.lines
   const tree = new Set(w.treeReferences)

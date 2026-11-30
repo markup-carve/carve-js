@@ -34,7 +34,7 @@ const FIELDS: Record<keyof Writer, 'state' | 'loss' | 'added' | 'mode' | 'cache'
   planWhy: 'state', plan: 'state', parses: 'work', parseCache: 'cache', extensionSources: 'cache',
   verifiedSourceBytes: 'fixed', authored: 'fixed', authoredLeaves: 'state', collapsedLabels: 'cache',
   labelReads: 'cache', readBacks: 'cache', readTrees: 'cache', readTreeVersion: 'cache',
-  probes: 'cache', nodeIds: 'cache', standIns: 'cache', lineOpens: 'cache', work: 'work',
+  probes: 'cache', nodeIds: 'cache', standIns: 'cache', lostContent: 'cache', lineOpens: 'cache', work: 'work',
   leadingFrontmatter: 'fixed', pass: 'work',
 }
 
