@@ -9,6 +9,7 @@ import {
 import { slugify } from '../slug.ts'
 import { verseSpacing } from '../verse.ts'
 import { listTableAsTable } from './list-table.ts'
+import { autolinkEscapes, isCandidate } from './markdown-autolinks.ts'
 import {
   allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
   isSkippedBreak, isUnresolved, loss, nested, noteNumber, plainInlineText, profileAdmitsBlock, rawDropped, referenceLabel,
@@ -32,6 +33,11 @@ interface MarkdownState {
   singleLine: number
   /** Literal underscores that could pair across flattened inline nodes. */
   underscorePairs: Map<Inline, ReadonlySet<number>> | undefined
+  /** Whether any text of the document could open a GFM autolink, so a document without one skips the line views. */
+  autolinkCandidates: boolean
+  /** Literal `:`, `.` and `@` that would open a GFM autolink, decided once per outermost inline list. */
+  autolinks: Map<Inline, ReadonlySet<number>> | undefined
+  autolinkLine: boolean
   /** Inside a line of a line block, whose spaces keep their columns (C2-H-043). */
   verse: boolean
 }
@@ -72,12 +78,33 @@ function escapeAttribute(text: string): string {
  * escaped `]` already keeps a bracket from forming a link, so `[` is escaped only inside a link label, where an
  * unbalanced one would take the label's closing bracket.
  */
-function escapeText(text: string, label = false, across?: ReadonlySet<number>): string {
+function escapeText(text: string, label = false, across?: ReadonlySet<number>, autolinks?: ReadonlySet<number>): string {
   let out = ''
   const value = clean(text)
   const paired = across ?? (value.includes('_') ? pairedUnderscores(value) : new Set<number>())
-  for (let at = 0; at < value.length; at++) out += escapedCharacter(value, at, label, paired)
+  if (autolinks === undefined) {
+    for (let at = 0; at < value.length; at++) out += escapedCharacter(value, at, label, paired)
+    return out
+  }
+  for (let at = 0; at < value.length; at++) {
+    out += autolinks.has(at) ? autolinkEscape(value[at]!) : escapedCharacter(value, at, label, paired)
+  }
   return out
+}
+
+/** Both GFM readers link an address whatever escape its `@` takes, so an empty comment splits it (0.1 section 8i E1). */
+function autolinkEscape(ch: string): string {
+  return ch === '@' ? '<!---->@' : `\\${ch}`
+}
+
+/**
+ * The inlines a span or an inline extension writes with no markup around them. An abbreviation counts too: the
+ * derived-text budget can refuse its `<abbr>`, and an escape too many reads the same while one too few makes a link.
+ */
+function flattenedInlines(node: Inline): readonly Inline[] | undefined {
+  if (node.type === 'span') return node.children
+  if (node.type === 'inline_extension') return node.name.includes('.') && node.fallback !== undefined ? node.fallback : node.children
+  return undefined
 }
 
 /** Literal underscores need an escape only where a later underscore can close a GFM emphasis run. */
@@ -229,11 +256,25 @@ function delimited(inner: string, delimiter: string, tag: string): string {
   return `${lead}${delimiter}${core}${delimiter}${trail}`
 }
 
+/** The outermost inline list outside link text decides the autolink escapes for every list it writes. */
+function enterAutolinkLine(m: MarkdownState, list: readonly Inline[]): boolean {
+  if (!m.autolinkCandidates || m.autolinkLine || m.x.linkDepth > 0) return false
+  m.autolinkLine = true
+  m.autolinks = autolinkEscapes(list, inlineLiteral, flattenedInlines)
+  return true
+}
+
+function leaveAutolinkLine(m: MarkdownState): void {
+  m.autolinkLine = false
+  m.autolinks = undefined
+}
+
 function inlines(m: MarkdownState, list: readonly Inline[]): string {
   return nested(m.x, () => {
     const inside = m.inlineLevel > 0
     const previousPairs = m.underscorePairs
     if (list.length > 1) m.underscorePairs = mergedUnderscorePairs(previousPairs, inlineUnderscorePairs(list))
+    const autolinkRoot = enterAutolinkLine(m, list)
     let out = ''
     let lastBreak = -1
     m.inlineLevel++
@@ -250,6 +291,7 @@ function inlines(m: MarkdownState, list: readonly Inline[]): string {
     } finally {
       m.inlineLevel--
       m.underscorePairs = previousPairs
+      if (autolinkRoot) leaveAutolinkLine(m)
     }
     return lastBreak < 0 ? out : terminalBreak(out, lastBreak)
   })
@@ -361,9 +403,12 @@ function verseText(m: MarkdownState, node: Inline & { type: 'text' }, lead: bool
   const value = clean(node.value)
   const paired = m.underscorePairs?.get(node) ?? (value.includes('_') ? pairedUnderscores(value) : new Set<number>())
   const label = m.x.linkDepth > 0
+  const autolinks = autolinksOf(m, node)
   return verseSpacing(value, lead, '\u00a0', (part, from) => {
     let out = ''
-    for (let at = from; at < from + part.length; at++) out += escapedCharacter(value, at, label, paired)
+    for (let at = from; at < from + part.length; at++) {
+      out += autolinks?.has(at) === true ? autolinkEscape(value[at]!) : escapedCharacter(value, at, label, paired)
+    }
     return out
   })
 }
@@ -529,12 +574,16 @@ function autolink(m: MarkdownState, node: Node & { type: 'autolink', href: strin
   return `[${escapeText(label)}](${destinationText(href)})`
 }
 
+function autolinksOf(m: MarkdownState, node: Inline): ReadonlySet<number> | undefined {
+  return m.x.linkDepth > 0 ? undefined : m.autolinks?.get(node)
+}
+
 function inline(m: MarkdownState, node: Inline): string {
   return dispatch(INLINES, node, m) ?? ''
 }
 
 const INLINES: NodeHandlers<string, MarkdownState> = {
-  text: (node, m) => escapeText(node.value, m.x.linkDepth > 0, m.underscorePairs?.get(node)),
+  text: (node, m) => escapeText(node.value, m.x.linkDepth > 0, m.underscorePairs?.get(node), autolinksOf(m, node)),
   emphasis: (node, m) => delimitedNode(m, node, '*', 'em'),
   strong: (node, m) => delimitedNode(m, node, '**', 'strong'),
   strike: (node, m) => delimitedNode(m, node, '~~', 'del'),
@@ -559,7 +608,7 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
     return `<abbr title="${escapeAttribute(abbr)}">${inner}</abbr>`
   },
   code: (node, _m) => codeSpan(node.value),
-  literal_inline: (node, m) => escapeText(node.value, false, m.underscorePairs?.get(node)),
+  literal_inline: (node, m) => escapeText(node.value, false, m.underscorePairs?.get(node), autolinksOf(m, node)),
   math: (node, _m) => {
     const value = escapeHtml(node.value)
     const number = node.display && node.number !== undefined ? ` ${escapeText(node.numberPrefix ?? '')} ${node.number}` : ''
@@ -610,13 +659,13 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
     loss(m.x, node, 'raw-html-escaped', 'Escaped raw HTML in Markdown')
     return escapeHtml(node.value)
   },
-  symbol: (node, m) => escapeText(`:${node.name}:`, false, m.underscorePairs?.get(node)),
-  mention: (node, m) => escapeText(node.label ?? `@${node.target}`, false, m.underscorePairs?.get(node)),
-  tag: (node, m) => escapeText(`#${node.name}`, false, m.underscorePairs?.get(node)),
+  symbol: (node, m) => escapeText(`:${node.name}:`, false, m.underscorePairs?.get(node), autolinksOf(m, node)),
+  mention: (node, m) => escapeText(node.label ?? `@${node.target}`, false, m.underscorePairs?.get(node), autolinksOf(m, node)),
+  tag: (node, m) => escapeText(`#${node.name}`, false, m.underscorePairs?.get(node), autolinksOf(m, node)),
   inline_extension: (node, m) => inlines(m, node.name.includes('.') && node.fallback !== undefined ? node.fallback : node.children),
   critic_comment: (node, _m) => `<span class="critic-comment">${escapeText(node.value)}</span>`,
   caption_number: (node, _m) => node.n === undefined ? '#' : String(node.n),
-  citation_group: (node, m) => escapeText(node.raw, false, m.underscorePairs?.get(node)),
+  citation_group: (node, m) => escapeText(node.raw, false, m.underscorePairs?.get(node), autolinksOf(m, node)),
   smart_punctuation: (node, m) => escapeText(smartText(m.x, node)),
   non_breaking_space: (_node, _m) => ' ',
   soft_break: (_node, m) => m.singleLine > 0 ? ' ' : '\n',
@@ -1082,14 +1131,24 @@ function headingSlugs(x: Exporter, document: DocumentNode): Map<string, string> 
   return slugs
 }
 
-function collectKeys(document: DocumentNode): { footnotes: Set<string>, referenced: Set<string> } {
+function collectKeys(document: DocumentNode): { footnotes: Set<string>, referenced: Set<string>, autolinkCandidates: boolean } {
   const footnotes = new Set<string>()
   const referenced = new Set<string>()
+  let autolinkCandidates = false
   eachNode(document, (node) => {
     if (node.type === 'footnote') footnotes.add(node.key)
     else if ((node.type === 'link' || node.type === 'image') && node.key !== undefined && !isUnresolved(node)) referenced.add(node.key)
+    else if (!autolinkCandidates) autolinkCandidates = mayAutolink(node as Inline)
   })
-  return { footnotes, referenced }
+  return { footnotes, referenced, autolinkCandidates }
+}
+
+/** Whether a node's text could take part in a bare autolink; an inline extension's fallback is no child of the walk. */
+function mayAutolink(node: Inline): boolean {
+  if (node.type === 'text' || node.type === 'literal_inline') return isCandidate(node.value)
+  if (node.type === 'inline_extension') return true
+  const value = inlineLiteral(node)
+  return value !== undefined && isCandidate(value)
 }
 
 /** The Markdown of a resolved tree. */
@@ -1097,7 +1156,7 @@ export function exportMarkdown(x: Exporter): string {
   const keys = collectKeys(x.document)
   const m: MarkdownState = {
     x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false, singleLine: 0,
-    underscorePairs: undefined, verse: false, ...keys,
+    underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false, ...keys,
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
   const body = trimEndLine(written.replace(/^\n+/u, ''))
