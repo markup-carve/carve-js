@@ -4,7 +4,7 @@
 // budget it runs.
 import { type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { type Diagnostic } from './diagnostics.ts'
-import { type Attempt, type PassTrace, type WholeTest, type Writer } from './write-state.ts'
+import { type Attempt, type PassTrace, rollBackLosses, type WholeTest, type Writer } from './write-state.ts'
 import { chargeParse, exhausted } from './write-check.ts'
 
 /** The switches of a pass that a recorded pass may have left unread (`PassTrace.reads`). */
@@ -15,17 +15,18 @@ export const READ_TRIAL_LOG = 4
 /**
  * How a pass treats each field of the writer. `state` is compared before a pass and restored after it, `mode` is
  * compared as the switches a pass reads, `cache` and `fixed` hold nothing a pass decides. `added` is only added to by
- * the rounds and read after the repair, so a replayed pass adds what the recorded one added. Every field is listed, so a
- * new field of `Writer` does not compile until it is placed here.
+ * the rounds and read after the repair, so a replayed pass adds what the recorded one added. `loss` fields follow the
+ * loss log, which the snapshot of `losses` holds. Every field is listed, so a new field of `Writer` does not compile
+ * until it is placed here.
  */
-const FIELDS: Record<keyof Writer, 'state' | 'added' | 'mode' | 'cache' | 'fixed' | 'work'> = {
+const FIELDS: Record<keyof Writer, 'state' | 'loss' | 'added' | 'mode' | 'cache' | 'fixed' | 'work'> = {
   extensions: 'fixed', lines: 'state', lead: 'state', leadSkip: 'state', bareDotLead: 'state', escapes: 'state',
   escapeTrace: 'cache', prunedFrom: 'cache',
   reportedBraceKinds: 'state', reportedStarEscapes: 'state', forms: 'state', glued: 'state', bracedAnyway: 'state', caseEightLinks: 'state',
   openColons: 'state', starts: 'state', attempts: 'state', facts: 'fixed', verbatimRefs: 'state',
   treeReferences: 'state', wrapPoints: 'state', wrapStarts: 'state', alignTables: 'fixed', blankFirst: 'state',
-  losses: 'state', lost: 'state', captionParts: 'cache', readComments: 'state', lostKeys: 'state',
-  lineFeedValues: 'state', lossLog: 'state',
+  losses: 'state', lost: 'loss', captionParts: 'cache', readComments: 'state', lostKeys: 'loss',
+  lineFeedValues: 'state', lossLog: 'loss',
   colonRuns: 'cache', kindsBelow: 'cache', contentKeys: 'state', abbreviations: 'fixed', linkKeys: 'fixed',
   parsed: 'state', prewrittenAttributes: 'state', bareAlts: 'mode', cappedRuns: 'state', kindRounds: 'mode',
   closerKinds: 'mode', linkFallback: 'state', sawLink: 'state', linkPlaced: 'added', wholeTrials: 'mode',
@@ -44,6 +45,7 @@ export type Snapshot = unknown[]
 
 const BRACED = STATE.indexOf('bracedAnyway')
 const ESCAPES = STATE.indexOf('escapes')
+const LOSSES = STATE.indexOf('losses')
 
 /** The escapes a snapshot holds. */
 export function snapshotEscapes(taken: Snapshot): Map<TextNode, number[]> {
@@ -129,7 +131,6 @@ function copy(value: unknown): unknown {
     return out
   }
   if (value instanceof Set) return value.size === 0 ? EMPTY_SET : new Set(value as Set<unknown>)
-  if (isLosses(value)) return { ...value, entries: [...value.entries], nodes: [...value.nodes] }
   return value
 }
 
@@ -144,8 +145,92 @@ function isAttempt(item: unknown): item is Attempt {
   return typeof item === 'object' && item !== null && !('type' in item) && 'step' in item && 'escapes' in item
 }
 
-function isLosses(value: unknown): value is { entries: Diagnostic[], nodes: (Node | null)[] } {
-  return typeof value === 'object' && value !== null && !('type' in value) && 'entries' in value && 'nodes' in value
+/**
+ * One entry of a loss stack (`lossLog`, or `losses.entries` with its node) as snapshots share it: the entries below it
+ * are its `below` cells. A snapshot holds the top cell of each stack, so taking one does not copy the losses of the
+ * whole document.
+ */
+interface LossCell {
+  item: object
+  node: Node | null
+  below: LossCell | null
+  depth: number
+}
+
+class LossSnap {
+  readonly log: LossCell | null
+  readonly entries: LossCell | null
+
+  constructor(log: LossCell | null, entries: LossCell | null) {
+    this.log = log
+    this.entries = entries
+  }
+}
+
+// Every item is pushed once (`lose`, `loseKey` and `addFinding` make a fresh one) and only `restoreLosses` pushes it
+// again, onto its own cells, so the cell of the item at a depth stands for the whole stack below it.
+const cells = new WeakMap<object, LossCell>()
+
+function lossSnap(w: Writer): LossSnap {
+  return new LossSnap(topCell(w.lossLog, null), topCell(w.losses.entries, w.losses.nodes))
+}
+
+/** The cell of the top item of `items`, made for each item above the highest that has one. */
+function topCell(items: readonly object[], nodes: readonly (Node | null)[] | null): LossCell | null {
+  let at = items.length
+  while (at > 0 && cells.get(items[at - 1]!)?.depth !== at - 1) at--
+  let top = at === 0 ? null : cells.get(items[at - 1]!)!
+  for (; at < items.length; at++) {
+    top = { item: items[at]!, node: nodes === null ? null : nodes[at]!, below: top, depth: at }
+    cells.set(items[at]!, top)
+  }
+  return top
+}
+
+/** Whether two loss logs hold the same entries; the cells below the first shared one are the same. */
+function sameLog(a: LossCell | null, b: LossCell | null): boolean {
+  while (a !== b) {
+    if (a === null || b === null || a.depth !== b.depth) return false
+    const [aNode, aKey] = a.item as [Node, string | null]
+    const [bNode, bKey] = b.item as [Node, string | null]
+    if (aNode !== bNode || aKey !== bKey) return false
+    a = a.below
+    b = b.below
+  }
+  return true
+}
+
+/** The highest cell two stacks share. */
+function sharedCell(a: LossCell | null, b: LossCell | null): LossCell | null {
+  while (a !== b) {
+    if (b === null || (a !== null && a.depth > b.depth)) a = a!.below
+    else b = b.below
+  }
+  return a
+}
+
+/** The cells of `top` above `floor`, from the bottom. */
+function cellsAbove(top: LossCell | null, floor: LossCell | null): LossCell[] {
+  const found: LossCell[] = []
+  for (let cell = top; cell !== floor; cell = cell!.below) found.push(cell!)
+  return found.reverse()
+}
+
+/** Takes the losses of `w` back to the cells they share with `taken`, then pushes the cells of `taken` above them. */
+function restoreLosses(w: Writer, taken: LossSnap): void {
+  const log = sharedCell(topCell(w.lossLog, null), taken.log)
+  const entries = sharedCell(topCell(w.losses.entries, w.losses.nodes), taken.entries)
+  rollBackLosses(w, { entries: entries === null ? 0 : entries.depth + 1, log: log === null ? 0 : log.depth + 1 })
+  for (const cell of cellsAbove(taken.log, log)) {
+    const item = cell.item as [Node, string | null]
+    w.lossLog.push(item)
+    if (item[1] === null) w.lost.add(item[0])
+    else w.lostKeys.set(item[0], [...(w.lostKeys.get(item[0]) ?? []), item[1]])
+  }
+  for (const cell of cellsAbove(taken.entries, entries)) {
+    w.losses.entries.push(cell.item as Diagnostic)
+    w.losses.nodes.push(cell.node)
+  }
 }
 
 /** Whether two copies are the same: containers by their items, nodes and trees by identity. */
@@ -155,7 +240,7 @@ function same(a: unknown, b: unknown): boolean {
   if (a instanceof Map && b instanceof Map) return sameMaps(a as Map<unknown, unknown>, b as Map<unknown, unknown>)
   if (a instanceof Set && b instanceof Set) return a.size === b.size && [...(a as Set<unknown>)].every((item) => b.has(item))
   if (isAttempt(a) && isAttempt(b)) return a.step === b.step && same(a.escapes, b.escapes)
-  if (isLosses(a) && isLosses(b)) return same(a.entries, b.entries) && same(a.nodes, b.nodes)
+  if (a instanceof LossSnap && b instanceof LossSnap) return a.entries === b.entries && sameLog(a.log, b.log)
   return false
 }
 
@@ -171,7 +256,7 @@ function sameMaps(a: Map<unknown, unknown>, b: Map<unknown, unknown>): boolean {
 
 export function snapshot(w: Writer): Snapshot {
   const taken: Snapshot = new Array(STATE.length)
-  for (let at = 0; at < STATE.length; at++) taken[at] = copy(w[STATE[at]!])
+  for (let at = 0; at < STATE.length; at++) taken[at] = at === LOSSES ? lossSnap(w) : copy(w[STATE[at]!])
   return taken
 }
 
@@ -186,7 +271,8 @@ export function restore(w: Writer, taken: Snapshot): void {
   for (let at = 0; at < STATE.length; at++) {
     const key = STATE[at]!
     const value = taken[at]
-    if (!refill(target[key], value)) target[key] = copyOut(value)
+    if (value instanceof LossSnap) restoreLosses(w, value)
+    else if (!refill(target[key], value)) target[key] = copyOut(value)
   }
 }
 
@@ -205,9 +291,6 @@ function refill(held: unknown, value: unknown): boolean {
   else if (held instanceof Set && value instanceof Set) {
     held.clear()
     for (const item of value as Set<unknown>) held.add(item)
-  } else if (isLosses(held) && isLosses(value)) {
-    held.entries.splice(0, held.entries.length, ...value.entries)
-    held.nodes.splice(0, held.nodes.length, ...value.nodes)
   } else return false
   return true
 }
