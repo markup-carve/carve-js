@@ -7,13 +7,15 @@ interface WordContext { input: string, positions: Positions, linkText: boolean }
 
 /**
  * carve#2848: an attribute on a word includes escaped characters before djot.js split it into strings.
- * `positioned` parses the same input with source positions; it runs only when an unpositioned tree needs them.
+ * `positioned` parses the same input with source positions (undefined when the tree has them); it runs only when needed.
  */
-export function repairDjotWordAttributes(roots: unknown[], input: string, positioned: () => unknown[]): void {
+export function repairDjotWordAttributes(roots: unknown[], input: string, positioned: (() => unknown[]) | undefined): void {
   const parents = wordParents(roots)
   if (parents.length === 0) return
   // Before any repair: the parallel walk needs both trees in the same shape.
-  const positions = parents.some(escapeMatters) ? positionsOf(roots, positioned) : () => undefined
+  const positions: Positions = positioned === undefined
+    ? node => Reflect.get(node, 'pos') as Pos | undefined
+    : parents.some(escapeMatters) ? positionsOf(roots, positioned) : () => undefined
   for (const node of parents) {
     const children = Reflect.get(node, 'children') as Record<string, unknown>[]
     repairWordChildren(children, { input, positions, linkText: Reflect.get(node, 'tag') === 'link' })
@@ -51,12 +53,8 @@ function hasWordCandidate(children: Record<string, unknown>[]): boolean {
   return false
 }
 
-/** Positions from the tree itself, else from a positioned parse walked in parallel (same parser, same shape). */
+/** Positions from a positioned parse walked in parallel (same parser, same shape). */
 function positionsOf(roots: unknown[], positioned: () => unknown[]): Positions {
-  const first: unknown = roots[0]
-  if (first !== null && typeof first === 'object' && Reflect.get(first, 'pos') !== undefined) {
-    return node => Reflect.get(node, 'pos') as Pos | undefined
-  }
   const table = new WeakMap<object, Pos>()
   const twins = positioned()
   const pending: Array<[unknown, unknown]> = roots.map((root, index) => [root, twins[index]])

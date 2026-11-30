@@ -2399,6 +2399,14 @@ function djotSpaceSentinel(body: string, input: string, sink: Sink): string | un
   return sentinel
 }
 
+/** Word attributes over escaped text; an unpositioned tree gets a positioned parse only when the repair needs it. */
+function repairDjotWords(doc: DjotDoc, input: string, positioned: boolean): void {
+  repairDjotWordAttributes([doc, ...djotFootnotes(doc)], input, positioned ? undefined : () => {
+    const twin = parseDjot(input, { sourcePositions: true })
+    return [twin, ...djotFootnotes(twin)]
+  })
+}
+
 /** Djot to HTML with djot.js, the reference implementation; raw content of every format is carried as in Markdown. */
 export function djotHtml(input: string, sink: Sink): string {
   const originalInput = input
@@ -2414,10 +2422,7 @@ export function djotHtml(input: string, sink: Sink): string {
   ensureForeignDepth(doc, 'djot')
   const unresolved = input.includes('][') ? unresolvedReferences(doc, input) : undefined
   if (hasNoteAttributes(doc)) sink.noteAttributeLosses = djotNoteAttributeLosses(input, positioned ? doc : undefined)
-  if (input.includes('\\') && input.includes('{')) repairDjotWordAttributes([doc, ...djotFootnotes(doc)], input, () => {
-    const twin = parseDjot(input, { sourcePositions: true })
-    return [twin, ...djotFootnotes(twin)]
-  })
+  if (input.includes('\\') && input.includes('{')) repairDjotWords(doc, input, positioned)
   sink.djotNotePositions = positions
   const constructs = sink.constructs !== undefined
   const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs, sentinel)
