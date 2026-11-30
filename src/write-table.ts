@@ -6,7 +6,7 @@ import {
   childNodes, type CommentNode, type TableBodyNode, type TableCellNode, type TableColumnNode, type TableNode, type TableRowNode,
 } from './ast.ts'
 import { type BlockParts, braceBlock } from './write-attributes.ts'
-import { IN_CELL, lineCommentText, writeInlines } from './write-inline.ts'
+import { IN_CELL, lineCommentText, TICKED_CELL, writeInlines } from './write-inline.ts'
 import { AFTER_MARK, AS_INLINES, planLeaf, unplanned } from './write-plan.ts'
 import { emit, lose, loseKey, type Writer } from './write-state.ts'
 import { type Wrap } from './layout.ts'
@@ -14,6 +14,7 @@ import { longestBareRun } from './write-fences.ts'
 import { displayWidth } from './width.ts'
 import { percentageText } from './decimal.ts'
 import { trimSpaces } from './source.ts'
+import { separatorPipes } from './lines.ts'
 
 const ALIGN_MARKS = new Map([['left', '<'], ['right', '>'], ['center', '~']])
 const VALIGN_MARKS = new Map([['top', '^'], ['middle', '~'], ['bottom', 'v']])
@@ -319,8 +320,15 @@ function writtenCell(w: Writer, row: TableRowNode, cell: TableCellNode, flags: n
   return { prefix: cellPrefix(w, cell, bare), parts: [joined], places: [] }
 }
 
+/** C2-B-169: a backtick of a quoted title can pair with one in a later cell, so the written row splits otherwise. */
+function splitsOtherwise(cells: readonly WrittenCell[]): boolean {
+  const line = `|${cells.map((cell) => segment(cell.prefix, cell.parts[0]!)).join('|')}|`
+  return line.includes('`') && separatorPipes(line, 0, line.length).length !== cells.length + 1
+}
+
 function writtenRow(w: Writer, row: TableRowNode, flags: number, head: boolean, bare = false): WrittenRow {
-  const cells = row.children.map((cell) => writtenCell(w, row, cell, flags, head, bare))
+  let cells = row.children.map((cell) => writtenCell(w, row, cell, flags, head, bare))
+  if (splitsOtherwise(cells)) cells = row.children.map((cell) => writtenCell(w, row, cell, flags | TICKED_CELL, head, bare))
   let below = w.facts?.get(row)?.continuationLines ?? 0
   for (const cell of cells) for (const place of cell.places) below = Math.max(below, place.line)
   const lines: string[][] = []
