@@ -2414,7 +2414,10 @@ export function djotHtml(input: string, sink: Sink): string {
   ensureForeignDepth(doc, 'djot')
   const unresolved = input.includes('][') ? unresolvedReferences(doc, input) : undefined
   if (hasNoteAttributes(doc)) sink.noteAttributeLosses = djotNoteAttributeLosses(input, positioned ? doc : undefined)
-  if (input.includes('\\') && input.includes('{')) repairDjotWordAttributes([doc, ...djotFootnotes(doc)], input)
+  if (input.includes('\\') && input.includes('{')) repairDjotWordAttributes([doc, ...djotFootnotes(doc)], input, () => {
+    const twin = parseDjot(input, { sourcePositions: true })
+    return [twin, ...djotFootnotes(twin)]
+  })
   sink.djotNotePositions = positions
   const constructs = sink.constructs !== undefined
   const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs, sentinel)
