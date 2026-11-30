@@ -201,7 +201,7 @@ function projectRow(row: TableRowNode, columns: readonly number[], widest: numbe
 function selectColumns(node: IncludeNode, table: TableNode, cols: string | string[]): Failure | null {
   const columns = Array.isArray(cols) ? namedColumns(table, cols) : rangeColumns(node, table, cols)
   if (!Array.isArray(columns)) return columns
-  const widest = Math.max(...columns)
+  const widest = columns.reduce((most, at) => Math.max(most, at), -1)
   for (const group of table.children) {
     if (group.type === 'comment') continue
     for (const row of group.children) {
