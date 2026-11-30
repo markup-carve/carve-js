@@ -8,7 +8,6 @@ import {
   type TagNode,
 } from '../ast.ts'
 import { socialUrl } from '../social.ts'
-import { slugify } from '../slug.ts'
 import { verseSpacing } from '../verse.ts'
 import { listTableAsTable } from './list-table.ts'
 import { autolinkEscapes, isCandidate } from './markdown-autolinks.ts'
@@ -1101,10 +1100,10 @@ const SLUG_CONTAINERS: ReadonlySet<string> = new Set([
 /** GFM's slug of the text of a heading: lower case, punctuation dropped, spaces as hyphens. */
 function gfmSlug(x: Exporter, heading: HeadingNode, cache: Map<string, string>): string {
   const text = heading.children.length === 1 && heading.children[0]?.type === 'text'
-    ? heading.children[0].value : plainInlineText(x, heading.children)
+    ? heading.children[0].value : plainInlineText(x, heading.children, GFM_HEADING_TEXT)
   const known = cache.get(text)
   if (known !== undefined) return known
-  const slug = slugify(text, 'keep-case').toLowerCase()
+  const slug = text.normalize('NFC').replace(/^[ \t\n]+|[ \t\n]+$/gu, '').toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /gu, '-')
   cache.set(text, slug)
   return slug
@@ -1158,6 +1157,11 @@ function mayAutolink(node: Inline): boolean {
   if (node.type === 'inline_extension') return true
   const value = inlineLiteral(node)
   return value !== undefined && isCandidate(value)
+/** The text GFM slugs: `<br>` adds none, a no-break space and an emoji shortcode are dropped, as 0.1 slugged them. */
+const GFM_HEADING_TEXT: NodeHandlers<string, Exporter> = {
+  hard_break: () => '', non_breaking_space: () => '\u00a0', symbol: () => '',
+}
+
 }
 
 /** The Markdown of a resolved tree. */

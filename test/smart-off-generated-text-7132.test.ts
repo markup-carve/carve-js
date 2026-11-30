@@ -48,7 +48,7 @@ describe('generated text with smart typography off (carve#7132)', () => {
   })
 
   it.each([
-    ['Markdown', toMarkdown, '[\"Q\" it\'s](#q-it-s)'],
+    ['Markdown', toMarkdown, '[\"Q\" it\'s](#q-its)'],
     ['plain', toPlainText, '\n"Q" it\'s\n'],
     ['ANSI', toAnsi, '\u001b[34m"Q" it\'s\u001b[0m'],
   ] as const)('writes the source in the %s export', (_target, write, expected) => {
