@@ -6,6 +6,11 @@ import { FORMAT_RANGES, LETTER_OR_NUMBER_RANGES, LETTER_RANGES, MARK_RANGES, NUM
 
 /** The start and the end of a content, which count as whitespace. */
 export const NO_CHARACTER = -1
+/**
+ * C2-I-104: what a quote sees behind a closing mark or an atom, which are no neighbors. It closes a quote as a
+ * letter does but is no word character, so it never makes an apostrophe (C2-I-105).
+ */
+export const AFTER_NODE = 0x110000
 
 const ASCII = 128
 const HIGH_SURROGATE = 0xd800

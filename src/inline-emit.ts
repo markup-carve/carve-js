@@ -1,6 +1,6 @@
 // The last step of the inline pass: writes the events of a content from its tokens, attaches
 // attribute blocks to their hosts (C2-I-009) and runs smart typography over the text.
-import { BRACE_CLOSE, LF, LOWER_A, SPACE } from './chars.ts'
+import { BRACE_CLOSE, LF, SPACE } from './chars.ts'
 import { ENTER, eventTag, EXIT, SPAN } from './events.ts'
 import {
   ATTRIBUTE_BLOCK, BRACED_KINDS, BRACKET_SPAN, DESTINATION, EMPHASIS, ESCAPE, FLAG_ATOM, FLAG_BRACED, FLAG_COLLAPSED,
@@ -13,6 +13,7 @@ import {
 } from './inline-state.ts'
 import { BARE_MARKS, BRACED_MARKS, SMART_GLYPHS } from './inline-tables.ts'
 import { startOfContent, toSource, writeText } from './typography.ts'
+import { AFTER_NODE } from './unicode.ts'
 
 const SLASH_MARK = BRACED_MARKS.indexOf(BARE_MARKS[0]!)
 const NO_BREAK_SPACE = 0xa0
@@ -58,7 +59,7 @@ function writeLabel(state: InlineState, at: number): void {
 
 /** What a quote or a hyphen run sees before it, after a closed node (C2-I-104): a word character. */
 function afterNode(state: InlineState): void {
-  state.previous = LOWER_A
+  state.previous = AFTER_NODE
 }
 
 /**

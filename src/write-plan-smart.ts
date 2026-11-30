@@ -5,13 +5,12 @@
 import { type Node } from './ast.ts'
 import { smartGlyph } from './ast-text.ts'
 import { CHARACTER_CLASSES, CLASS_QUOTE_OPENS_AFTER } from './inline-tables.ts'
-import { isAsciiDigit, isBoundarySpace, NO_CHARACTER } from './unicode.ts'
+import { AFTER_NODE, isAsciiDigit, isBoundarySpace, isWordCharacter, NO_CHARACTER } from './unicode.ts'
 import { ATOM, CLOSE, type Leaf, OPEN, TEXT, undecide } from './write-plan-model.ts'
 
 const LEFT_SINGLE = 0x2018
 const LEFT_DOUBLE = 0x201c
 const LF = 10
-const LOWER_A = 97
 const NO_BREAK_SPACE = 0xa0
 // The characters that a run of smart punctuation can continue with (data/smart-punctuation.json).
 const RUN_CHARACTERS = '!+-.<=>()'
@@ -43,7 +42,7 @@ function isBracedComment(leaf: Leaf, at: number): boolean {
 
 /**
  * What the reader sees before the unit behind a mark or an atom: the glyph of a quote, the start of a content, a
- * break, a no-break space, and behind any other node that closed, a word character (`afterNode` in inline-emit.ts).
+ * break, a no-break space, and behind any other node that closed, AFTER_NODE (`afterNode` in inline-emit.ts).
  */
 function previousOfNode(leaf: Leaf, at: number): number | null {
   const owner = leaf.owners[at]
@@ -51,10 +50,10 @@ function previousOfNode(leaf: Leaf, at: number): number | null {
   if (kind === ATOM && owner?.type === 'smart_punctuation') return lastCodePoint(smartGlyph(owner))
   // C2-I-104: the content of a node starts with no character before it.
   if (kind === OPEN) return NO_CHARACTER
-  if (kind === CLOSE) return LOWER_A
+  if (kind === CLOSE) return AFTER_NODE
   if (kind !== ATOM || owner === undefined || owner.type === 'comment') return null
   if (owner.type === 'non_breaking_space') return NO_BREAK_SPACE
-  return owner.type === 'soft_break' || owner.type === 'hard_break' ? LF : LOWER_A
+  return owner.type === 'soft_break' || owner.type === 'hard_break' ? LF : AFTER_NODE
 }
 
 /** The code point of text that ends at unit `at`, the edge of the leaf, what a node leaves before it, or null. */
@@ -82,17 +81,28 @@ function nextOf(leaf: Leaf, from: number): number | null {
   return (code - 0xd800) * 0x400 + low - 0xdc00 + 0x10000
 }
 
-/** C2-I-105: before an ASCII digit a single quote is the apostrophe; a digit written by a node is left to the repair. */
+/** C2-I-104, C2-I-105: the reader's `singleQuoteKind` in typography.ts. */
+function singleQuoteKind(previous: number, next: number): string {
+  if (isAsciiDigit(next) || (isWordCharacter(previous) && isWordCharacter(next))) return 'apostrophe'
+  return quoteOpens(previous) ? 'left_single_quote' : 'right_single_quote'
+}
+
+/**
+ * C2-I-105: the kind a single quote reads back as. A node behind it is no neighbor, so a word character it writes
+ * makes no apostrophe; a digit written by a node is left to the repair.
+ */
 function singleKind(leaf: Leaf, end: number, previous: number, next: number): string | null {
-  const digit = isAsciiDigit(next)
-  if (digit && end < leaf.kinds.length && leaf.kinds[end] !== TEXT) return null
-  return quoteOpens(previous) && !digit ? 'left_single_quote' : 'right_single_quote'
+  let at = end
+  while (at < leaf.codes.length && isBracedComment(leaf, at)) at++
+  const byNode = at < leaf.kinds.length && leaf.kinds[at] !== TEXT
+  if (byNode && isAsciiDigit(next)) return null
+  return singleQuoteKind(previous, byNode ? NO_CHARACTER : next)
 }
 
 /** C2-I-104, C2-I-105: the kind the reader gives a straight quote `source` between two text characters. */
 export function textQuoteKind(source: string, previous: number, next: number): string {
   if (source === '"') return quoteOpens(previous) ? 'left_double_quote' : 'right_double_quote'
-  return quoteOpens(previous) && !isAsciiDigit(next) ? 'left_single_quote' : 'right_single_quote'
+  return singleQuoteKind(previous, next)
 }
 
 function isRunCharacter(code: number): boolean {

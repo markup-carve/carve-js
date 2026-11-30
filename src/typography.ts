@@ -6,10 +6,10 @@ import { INLINE_COMMENT, SMART } from './inline-kinds.ts'
 import { type InlineState, TOKEN_END, TOKEN_START, TOKEN_TEXT, TOKEN_WIDTH, writeInlineEvent } from './inline-state.ts'
 import {
   CHARACTER_CLASSES, CLASS_QUOTE_OPENS_AFTER, CLASS_SMART_TRIGGER,
-  SMART_EM_DASH, SMART_EN_DASH, SMART_GLYPHS, SMART_LEFT_DOUBLE_QUOTE, SMART_PLUS_MINUS, SMART_LEFT_SINGLE_QUOTE,
+  SMART_APOSTROPHE, SMART_EM_DASH, SMART_EN_DASH, SMART_GLYPHS, SMART_LEFT_DOUBLE_QUOTE, SMART_PLUS_MINUS, SMART_LEFT_SINGLE_QUOTE,
   SMART_RIGHT_DOUBLE_QUOTE, SMART_RIGHT_SINGLE_QUOTE, SMART_RIGHTWARDS_ARROW, SMART_RUNS,
 } from './inline-tables.ts'
-import { codePointAt, codePointBefore, isAsciiDigit, isBoundarySpace, NO_CHARACTER } from './unicode.ts'
+import { codePointAt, codePointBefore, isAsciiDigit, isBoundarySpace, isWordCharacter, NO_CHARACTER } from './unicode.ts'
 
 const ASCII = 128
 const LEFT_SINGLE = 0x2018
@@ -127,13 +127,18 @@ function flushSpan(state: InlineState, end: number): void {
   state.textRun = end
 }
 
+/** C2-I-105: the apostrophe is a single quote before an ASCII digit or between two word characters. */
+function singleQuoteKind(previous: number, next: number): number {
+  if (isAsciiDigit(next) || (isWordCharacter(previous) && isWordCharacter(next))) return SMART_APOSTROPHE
+  return quoteOpens(previous) ? SMART_LEFT_SINGLE_QUOTE : SMART_RIGHT_SINGLE_QUOTE
+}
+
 function quote(state: InlineState, pos: number, from: number, to: number, code: number): number {
-  const opens = quoteOpens(before(state, pos, from))
-  let kind = opens ? SMART_LEFT_DOUBLE_QUOTE : SMART_RIGHT_DOUBLE_QUOTE
+  const previous = before(state, pos, from)
+  let kind = quoteOpens(previous) ? SMART_LEFT_DOUBLE_QUOTE : SMART_RIGHT_DOUBLE_QUOTE
   if (code === APOSTROPHE) {
-    // C2-I-105: before an ASCII digit a single quote is the apostrophe.
     const next = pos + 1 < to ? codePointAt(state.text, pos + 1, to) : runNeighborAfter(state, to)
-    kind = opens && !isAsciiDigit(next) ? SMART_LEFT_SINGLE_QUOTE : SMART_RIGHT_SINGLE_QUOTE
+    kind = singleQuoteKind(previous, next)
   }
   flushSpan(state, pos)
   writeSmart(state, pos, pos + 1, kind)

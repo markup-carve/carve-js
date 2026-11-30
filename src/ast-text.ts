@@ -25,13 +25,14 @@ export function smartGlyph(node: SmartPunctuationNode): string {
   return node.glyph ?? GLYPH_OF_KIND.get(node.kind) ?? node.source
 }
 
-export type QuoteGlyphs = readonly [string, string, string, string]
+/** The opening and closing double quote, the opening and closing single quote, and the apostrophe. */
+export type QuoteGlyphs = readonly [string, string, string, string, string]
 
-const QUOTE_KINDS = ['left_double_quote', 'right_double_quote', 'left_single_quote', 'right_single_quote']
+const QUOTE_KINDS = ['left_double_quote', 'right_double_quote', 'left_single_quote', 'right_single_quote', 'apostrophe']
 
 /**
- * C2-X-075, C2-I-105: the glyph a node is written as. A quote, the apostrophe included, that carries the glyph of
- * its kind takes that of `quotes`; an authored glyph stays.
+ * C2-X-075, C2-I-105: the glyph a node is written as. A quote or the apostrophe that carries the glyph of its kind
+ * takes that of `quotes`; an authored glyph stays.
  */
 export function quotedGlyph(node: SmartPunctuationNode, quotes: QuoteGlyphs | null): string {
   const glyph = smartGlyph(node)

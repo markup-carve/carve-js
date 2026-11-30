@@ -57,5 +57,5 @@ export function smartQuotes(options: SmartQuotesOptions = {}): ExtensionBundle {
   return { extensions: [{ name: 'carve.smartQuotes', version: '1', props: {}, slots: {}, quotes: [
     options.openDoubleQuote ?? quotes[0], options.closeDoubleQuote ?? quotes[1],
     options.openSingleQuote ?? quotes[2], options.closeSingleQuote ?? quotes[3],
-  ] }], renderers: {} }
+  ], ...(options.closeSingleQuote === undefined ? {} : { apostrophe: options.closeSingleQuote }) }], renderers: {} }
 }
