@@ -26,7 +26,8 @@ An unknown option is refused with
 | Option | Default | Effect |
 |---|---|---|
 | `smartTypography` | `true` | Writes the glyph of smart punctuation (`–`, `…`, `“`); `false` writes the characters as typed. |
-| `strictLosses` | `false` | Throws `CarveExportError` (with `diagnostics`) instead of returning a result that lost something. |
+| `strictLosses` | `false` | Throws `CarveExportError` (with `diagnostics` and `suppressedDiagnostics`) instead of returning a result that lost something. It counts every loss, also those `maxLosses` does not keep. |
+| `maxLosses` | `100` | Keeps the first losses in `diagnostics` and counts the rest in `suppressedDiagnostics`; the output does not change. Replaces the 0.1 `maxRenderLosses` (C2-H-205). |
 | `urlPolicy` | `{}` | `{ deny }` or `{ allow }` lists of schemes. A denied destination is written empty and reported. |
 | `profile` | `full` | `article`, `comment`, or `minimal` degrades constructs outside the profile before export and reports each degradation. This works for all three targets. |
 | `extensions` | `[]` | Registered extension definitions, as the render option takes them. The quote glyphs of `smartQuotes()` apply while `smartTypography` is on: `{ extensions: withExtensions(smartQuotes({ openDoubleQuote: '"', closeDoubleQuote: '"', openSingleQuote: "'", closeSingleQuote: "'" })).extensions }` writes straight quotes and keeps the other substitutions. The CLI passes its `--extensions` here. |

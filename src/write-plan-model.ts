@@ -6,7 +6,7 @@ import { type CommentNode, forEachSlot, type LinkNode, type Node, type NodeOfTyp
 import { braceBlock } from './write-attributes.ts'
 import {
   BARE_BREAKS, edgeComment, edgeSpace, escapeOffsets, IN_BRACKET, lineStartBreak, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, joinsNextCode,
-  kindsBelow, leadingCaret, pairingMark, rawReference, target, writeInline,
+  kindsBelow, leadingCaret, pairingMark, rawReference, target, TICKED_CELL, writeInline,
 } from './write-inline.ts'
 import { type Writer } from './write-state.ts'
 import { append } from './append.ts'
@@ -222,7 +222,7 @@ function linkUnits(w: Writer, leaf: Leaf, node: LinkNode, flags: number): boolea
   pushString(leaf, '[', OPEN, node)
   modelInlines(w, leaf, node.children, flags | IN_BRACKET)
   pushString(leaf, ']', CLOSE, node)
-  pushString(leaf, target(node, node.href, (flags & IN_CELL) !== 0), ATOM, node)
+  pushString(leaf, target(node, node.href, (flags & IN_CELL) !== 0, (flags & TICKED_CELL) !== 0), ATOM, node)
   return true
 }
 

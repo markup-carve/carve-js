@@ -7,10 +7,12 @@ import {
 import { validateTree } from '../ast-validate.ts'
 import { type ExtensionDefinition } from '../extensions/types.ts'
 import { derivedTextBudget } from '../derived-text.ts'
+import { capLosses } from '../api.ts'
 import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
 import { isUrlAllowed } from '../html-attributes.ts'
 import { CarveOptionError, checkType, extensionQuotes, extensionsValue, readOptions, type Profile, type UrlPolicy } from '../options.ts'
 import { admitsType, applyProfile, inlinesText, liveResolution } from '../profile.ts'
+import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
 import { resolve, type Resolution } from '../resolve.ts'
@@ -25,6 +27,8 @@ export interface ExportOptions {
   smartTypography?: boolean
   /** Throws `CarveExportError` instead of returning a result that lost something. */
   strictLosses?: boolean
+  /** C2-H-205: the losses the result keeps, the first ones in order; the rest are counted. Default 100. */
+  maxLosses?: number
   /** The schemes a link or an image may use; a denied destination is written empty and reported. */
   urlPolicy?: UrlPolicy
   /** Degrades constructs outside this render profile before export. */
@@ -37,17 +41,25 @@ export interface ExportOptions {
 export interface ExportResult {
   output: string
   diagnostics: Diagnostic[]
+  /** C2-H-205: the losses past `maxLosses`, counted and not kept. */
+  suppressedDiagnostics: number
 }
 
-/** Thrown under `strictLosses` when the export lost something. */
+/**
+ * Thrown under `strictLosses` when the export lost something. `diagnostics` holds the losses `maxLosses` keeps and
+ * `suppressedDiagnostics` counts the others, so the total is their sum.
+ */
 export class CarveExportError extends Error {
   diagnostics: Diagnostic[]
+  suppressedDiagnostics: number
 
-  constructor(diagnostics: Diagnostic[]) {
+  constructor(diagnostics: Diagnostic[], suppressedDiagnostics = 0) {
+    const total = diagnostics.length + suppressedDiagnostics
     const codes = diagnostics.map((entry) => entry.code).join(', ')
-    super(`the export lost ${diagnostics.length} construct${diagnostics.length === 1 ? '' : 's'}: ${codes}`)
+    super(`the export lost ${total} construct${total === 1 ? '' : 's'}${codes === '' ? '' : `: ${codes}`}`)
     this.name = 'CarveExportError'
     this.diagnostics = diagnostics
+    this.suppressedDiagnostics = suppressedDiagnostics
   }
 }
 
@@ -136,6 +148,7 @@ function checkExportOption(name: string, value: unknown, own: readonly string[],
     extensionsValue(value)
     return
   }
+  if (name === 'maxLosses') return checkType(name, value)
   if (name === 'profile') {
     if (typeof value !== 'string' || !PROFILES.has(value)) throw new CarveOptionError(name, 'unknown profile')
     return
@@ -176,12 +189,18 @@ export function applyExportProfile(x: Exporter, options: ExportOptions | undefin
 }
 
 /** The result of a run: the losses take their positions from the copy, which keeps the positions of the input. */
-export function finishExport(x: Exporter, output: string, strict: boolean | undefined): ExportResult {
+export function finishExport(x: Exporter, output: string, options: ExportOptions | undefined): ExportResult {
   x.restoreProfile?.()
-  const diagnostics = locateFindings(x.document, x.losses)
-  if (strict === true && diagnostics.length > 0) throw new CarveExportError(diagnostics)
-  return { output, diagnostics }
+  const found = locateFindings(x.document, x.losses)
+  // C2-H-205: the cap keeps the first losses and changes no output; strictLosses counts the suppressed ones too.
+  const maxLosses = options?.maxLosses ?? MAX_LOSSES_DEFAULT
+  const { diagnostics, suppressedDiagnostics } = capLosses(found, { allowLosses: NO_ALLOWED_LOSSES, maxLosses })
+  if (options?.strictLosses === true && found.length > 0) throw new CarveExportError(diagnostics, suppressedDiagnostics)
+  return { output, diagnostics, suppressedDiagnostics }
 }
+
+const NO_ALLOWED_LOSSES: ReadonlySet<string> = new Set()
+const MAX_LOSSES_DEFAULT = COUNT_DEFAULTS.get('maxLosses')!
 
 export function loss(x: Exporter, node: Node | null, code: string, message: string, severity: 'warning' | 'error' = 'warning'): void {
   x.losses.entries.push({ code, severity, channel: 'render-loss', message })

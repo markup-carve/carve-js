@@ -34,12 +34,17 @@ import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
 import { djotNoteAttributeLosses, hasNoteAttributes } from './djot-note-attributes.ts'
 import { applyPublishedHeadingIds } from './published-heading-ids.ts'
+import { siteFrontmatter } from './djot-frontmatter.ts'
+import { repairDjotWordAttributes } from './djot-word-attributes.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
 import { authoredGfmDestinations } from './gfm-destinations.ts'
 import { cappedGfmQuotes } from './gfm-quote-cap.ts'
 import { escapedGfmEmails } from './gfm-email-escapes.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
+import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
+import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
+import { flattenMediaText } from './gfm-media-text.ts'
 import { gfmReferences, restoreGfmReferences, type GfmReferences } from './gfm-references.ts'
 
 export type HubFormat = 'markdown' | 'gfm' | 'djot'
@@ -149,7 +154,7 @@ function joinDialectData(events: readonly Event[]): Event[] {
 }
 
 /** The YAML frontmatter is not HTML; the hub keeps its text and adds it to the tree after the HTML import. */
-function frontmatterCapture(sink: Sink): HtmlExtension {
+function frontmatterCapture(sink: Sink, typed: string | undefined): HtmlExtension {
   // `yaml` and `toml` are token types the frontmatter extension adds; the handle map does not list them.
   const enter: Record<string, Handle> = {}
   const exit: Record<string, Handle> = {}
@@ -159,7 +164,7 @@ function frontmatterCapture(sink: Sink): HtmlExtension {
       this.resume()
       this.setData('slurpOneLineEnding', true)
       const lines = this.sliceSerialize(token).split(/\r?\n|\r/u).slice(1, -1)
-      sink.format = kind
+      sink.format = kind === 'yaml' ? typed ?? kind : kind
       sink.value = lines.length > 0 ? `${lines.join('\n')}\n` : ''
     }
   }
@@ -167,7 +172,7 @@ function frontmatterCapture(sink: Sink): HtmlExtension {
 }
 
 interface Sink {
-  format?: 'yaml' | 'toml'
+  format?: string
   value?: string
   raw: { format: string, value: string }[]
   /** Set when the caller asks for construct records; the routes then fill it. */
@@ -456,7 +461,7 @@ interface RawCodeSourceItem { start: number, end: number, tag?: string }
 
 /** Source code spans and raw tags in order, with tags inside code spans omitted. */
 function rawCodeSourceItems(expansion: string, prefix: string): RawCodeSourceItem[] {
-  const events = postprocess(parseMarkdown({ extensions: [gfm()] }).document().write(preprocess()(
+  const events = postprocess(parseMarkdown({ extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()] }).document().write(preprocess()(
     `${prefix}${expansion}`, undefined, true)))
   const code = events.filter(([kind, token]) => kind === 'enter' && token.type === 'codeText')
     .map(([, token]) => ({ start: token.start.offset - prefix.length, end: token.end.offset - prefix.length }))
@@ -559,7 +564,8 @@ function formattedAbbreviationSource(value: string, line: AbbreviationLine): str
   let prefix = '\uE200'
   while (expansion.includes(prefix)) prefix += '\uE201'
   prefix += ' '
-  const withPrefix = micromark(`${prefix}${expansion}`, { allowDangerousHtml: true, extensions: [gfm()],
+  const withPrefix = micromark(`${prefix}${expansion}`, { allowDangerousHtml: true,
+    extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()],
     htmlExtensions: [gfmStrikethroughHtml()] })
   if (!withPrefix.startsWith(`<p>${prefix}`)) return rawAbbreviationSource(line)
   const rendered = `<p>${withPrefix.slice(prefix.length + 3)}`
@@ -1385,6 +1391,14 @@ function nativeCandidate(input: string): boolean {
 const CLOSED_FRONTMATTER = /^\uFEFF?(---|\+\+\+)[ \t]*(?:\r\n?|\n)(?:[^\n\r]*(?:\r\n?|\n))*?\1[ \t]*(?:\r\n?|\n|$)/u
 const YAML_MAPPING_KEY = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s\-[{"'#][^:\r\n]*):(?:[ \t]|$)/u
 
+/** C2-B-164's typed opener, one ASCII word glued or after one space; 0.1 imported it with a bare `---` closer. */
+const TYPED_FRONTMATTER = /^\uFEFF?(--- ?([A-Za-z0-9]+))[ \t]*(?:\r\n?|\n)(?:[^\n\r]*(?:\r\n?|\n))*?---[ \t]*(?:\r\n?|\n|$)/u
+
+function frontmatterExtension(input: string, typed: RegExpExecArray | null): Extension[] {
+  if (typed !== null) return [frontmatter([{ type: 'yaml', fence: { open: typed[1]!, close: '---' } }])]
+  return closedFrontmatter(input) ? [frontmatter(['yaml', 'toml'])] : []
+}
+
 function frontmatterBodyStart(input: string): number {
   let at = (input.charCodeAt(0) === 0xFEFF ? 1 : 0) + 3
   while (input[at] === ' ' || input[at] === '\t') at++
@@ -1554,13 +1568,14 @@ function recordPreparedMarkdownEvidence(input: string, format: 'markdown' | 'gfm
 /** Install only the dialect extensions the caller selected. */
 function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean,
   highlight: boolean, superscript: boolean): Options {
+  const typed = TYPED_FRONTMATTER.exec(input)
   return {
     allowDangerousHtml: true,
     allowDangerousProtocol: true,
-    extensions: [...(closedFrontmatter(input) ? [frontmatter(['yaml', 'toml'])] : []),
+    extensions: [...frontmatterExtension(input, typed),
       ...(enableMath ? [math()] : []), containerDirectives(),
-      indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm()] : [])],
-    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink, format, input),
+      indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()] : [])],
+    htmlExtensions: [frontmatterCapture(sink, typed?.[2]), rawHtmlCarrier(sink, format, input),
       ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(),
       ...(highlight || superscript ? [dialectHtml(highlight, superscript)] : []),
       ...(format === 'gfm' ? GFM_HTML(sink) : [])],
@@ -1601,7 +1616,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
     === input.slice(prepared.originalOffset(token.start.offset), prepared.originalOffset(token.end.offset))
   const authored = format === 'gfm' ? authoredGfmDestinations(prepared.source, prepared.events, prepared.evidence, preserve)
     : { events: prepared.events, restore: (html: string) => html }
-  const compiled = authored.events
+  const compiled = format === 'gfm' ? flattenMediaText(authored.events) : authored.events
   attachTableUrls(sink, input, prepared, format)
   const htmlExtensions = [...options.htmlExtensions ?? [], ...(email.extension === undefined ? [] : [email.extension]),
     unclosedFenceLineEndings(compiled),
@@ -1779,6 +1794,8 @@ function carryDjotNoteKeys(renderer: HTMLRenderer): void {
 
 /** Djot to HTML with djot.js, the reference implementation; raw content of every format is carried as in Markdown. */
 export function djotHtml(input: string, sink: Sink): string {
+  const envelope = siteFrontmatter(input)
+  if (envelope !== undefined) { sink.format = 'yaml'; sink.value = envelope.value; input = envelope.body }
   // Detached footnotes and table captions can reorder code nodes relative to the event stream.
   const hasCodeMark = input.includes('`')
   const positioned = sink.constructs !== undefined || (hasCodeMark &&
@@ -1789,10 +1806,12 @@ export function djotHtml(input: string, sink: Sink): string {
   const doc = parsed.value
   ensureForeignDepth(doc, 'djot')
   if (hasNoteAttributes(doc)) sink.noteAttributeLosses = djotNoteAttributeLosses(input, positioned ? doc : undefined)
+  if (input.includes('\\') && input.includes('{')) repairDjotWordAttributes([doc, ...djotFootnotes(doc)], input)
   const constructs = sink.constructs !== undefined
   const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs)
   if (constructs) {
-    sink.constructs = djotConstructs(doc, input.length)
+    sink.constructs = [...(envelope === undefined ? [] : [{ construct: 'yaml', node: 'frontmatter', start: 0, end: envelope.end }]),
+      ...djotConstructs(doc, input.length)]
     prepareDjotTree(doc, [], true)
   }
   encodeDjotDestinations(doc)

@@ -374,7 +374,8 @@ function includeEntry(display: string, document: DocumentNode): object {
 
 /** `render --to markdown|plain|ansi`: the export of the file, with the loss gate of `render`. */
 function exportSettings(args: ParsedArgs, target: ExportTarget): MarkdownExportOptions & AnsiExportOptions {
-  const settings: MarkdownExportOptions & AnsiExportOptions = {}
+  // C2-T-029: the command caps the losses itself, after the allow list.
+  const settings: MarkdownExportOptions & AnsiExportOptions = { maxLosses: Number.MAX_SAFE_INTEGER }
   if (args.values['smart-typography'] !== undefined) settings.smartTypography = args.values['smart-typography'] as boolean
   // C2-H-209: the Markdown export reads it, and the plain-text and ANSI exports refuse it with the category usage.
   if (args.values['heading-shift'] !== undefined) settings.headingShift = args.values['heading-shift'] as number

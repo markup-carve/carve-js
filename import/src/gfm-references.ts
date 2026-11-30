@@ -10,6 +10,8 @@ import { childNodes, type DocumentNode, type ImageNode, type Inline, type LinkNo
   type Node } from '../../src/ast.ts'
 import { foldLabel } from '../../src/ast-attributes.ts'
 import { isUrlAllowed } from '../../src/html-attributes.ts'
+import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
+import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
 
 type MediaKind = 'link' | 'image' | 'autolink'
 interface Media {
@@ -139,7 +141,7 @@ function renderedLabel(source: string, enableMath: boolean): string {
   const label = preserveRawLabelTags(source)
   const inline = source.includes('\n')
   const html = micromark(inline ? `[${label}](#)` : label, {
-    extensions: [gfm(), ...(enableMath ? [math()] : [])],
+    extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail(), ...(enableMath ? [math()] : [])],
     htmlExtensions: enableMath ? [labelMathHtml()] : [], allowDangerousHtml: true })
   const nodes = parseFragment(html).childNodes
   const wrapped = inline ? wrappedLabelText(nodes) : undefined
