@@ -7,6 +7,8 @@ import { importDocument } from '../src/index.ts'
 const project = (input: string): unknown[] => importDocument(input, { from: 'djot' }).diagnostics
   .map((entry) => ({ code: entry.code, sourceLine: entry.sourceLine, range: entry.range, fidelity: entry.fidelity }))
 
+const lines = (input: string): unknown[] => project(input).map((entry) => (entry as { sourceLine: number }).sourceLine)
+
 describe('Djot footnote definition attributes (carve-js#5833)', () => {
   it('reports the dropped attribute of the reproduction at its line and keeps the source', () => {
     const input = '[^m]: m\n\n {.c}\n [^n]: note\n\n more\n\nx[^n][^m]\n'
@@ -17,10 +19,13 @@ describe('Djot footnote definition attributes (carve-js#5833)', () => {
     ])
   })
 
-  it('reports one loss per definition, at the first attribute line, with positions on or off', () => {
+  // carve-js#5906: 0.1.17 reports each attribute block (`line:1`, `line:2`), replacing one loss per definition.
+  it('reports one loss per attribute block, at its line, with positions on or off', () => {
     expect(project('{#a}\n{.b}\n[^n]: note\n\nx[^n]\n')).toEqual([
       { code: 'import-attribute-dropped', sourceLine: 1, range: { startOffset: 0, endOffset: 4 }, fidelity: 'dropped' },
+      { code: 'import-attribute-dropped', sourceLine: 2, range: { startOffset: 5, endOffset: 9 }, fidelity: 'dropped' },
     ])
+    expect(lines('x[^n]\n\n{.a}\n{.b}\n[^n]: y\n')).toEqual([3, 4])
     expect(project('é\n\n{.c}\n[^n]: x\n\nx[^n] `c`\n')).toEqual([
       { code: 'import-attribute-dropped', sourceLine: 3, range: { startOffset: 4, endOffset: 8 }, fidelity: 'dropped' },
     ])
@@ -33,6 +38,16 @@ describe('Djot footnote definition attributes (carve-js#5833)', () => {
       { code: 'import-attribute-dropped', sourceLine: 2, range: { startOffset: 4, endOffset: 8 }, fidelity: 'dropped' },
     ])
     expect(project('{.a\n .b}\n[^n]: note\n\nx[^n]\n').map((entry) => (entry as { sourceLine: number }).sourceLine)).toEqual([1])
+  })
+
+  it('skips a block of Djot comments only (carve-js#5906)', () => {
+    expect(lines('x[^n]\n\n{%c%}\n{#i}\n[^n]: y\n')).toEqual([4])
+    expect(lines('{%c%}\n[^n]: y\n\nx[^n]\n')).toEqual([])
+    expect(lines('{.a %c%}\n[^n]: y\n\nx[^n]\n')).toEqual([1])
+    expect(lines('x[^n]\n\n# h\n{%x%}{.y}\n{.a %c%}\n[^n]: y\n')).toEqual([5])
+    expect(lines('{.b}\n{.a %c}\n[^n]: y\n\nx[^n]\n')).toEqual([1, 2])
+    expect(lines('{.a}\n{%c}\n[^n]: y\n\nx[^n]\n')).toEqual([1])
+    expect(lines('{title="a\n {b}\n " .a}\n[^n]: y\n\nx[^n]\n')).toEqual([1])
   })
 
   it('reports nothing for definitions without attributes', () => {

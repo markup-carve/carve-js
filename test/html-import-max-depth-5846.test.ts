@@ -35,6 +35,12 @@ describe('HTML import maxDepth (carve-js#5846)', () => {
       expect(limitOf(() => run('text only', { from: 'html', maxDepth: 0 }))).toBe('none')
     })
 
+    it(`${name}: checks the caller budgets before the engine depth guard (carve-js#5906)`, () => {
+      const deep = `${'<div>'.repeat(1000)}x${'</div>'.repeat(1000)}`
+      expect(limitOf(() => run(deep, { from: 'html', maxDepth: 1 }))).toBe('depth')
+      expect(limitOf(() => run(deep, { from: 'html', maxNodes: 10 }))).toBe('nodes')
+    })
+
     it(`${name}: refuses a maxDepth that is not a count`, () => {
       for (const value of [-1, 1.5, '3', null]) {
         expect(() => run('<p>x</p>', { from: 'html', maxDepth: value as never })).toThrow(CarveOptionError)

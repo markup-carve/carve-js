@@ -1351,9 +1351,10 @@ export function importHtml(
   // C2-M-003: U+0000 in text is U+FFFD, where parse5 drops it in body text; the swap keeps every UTF-16 offset.
   const parsed = hooks.parserNul === true ? input : input.replaceAll('\0', '\ufffd')
   const foreign = full ? parse(parsed, { sourceCodeLocationInfo: sourceLocations }) : parseFragment(parsed, sourceLocations)
-  ensureForeignDepth(foreign, 'html')
   const maxNodes = nodeBudget(settings)
+  // The caller's budgets run first, so a caller limit throws `ImportLimitError` even past the engine depth guard (0.1).
   const parsedNodes = preflightNodes(foreign, maxNodes, depthBudget(settings))
+  ensureForeignDepth(foreign, 'html')
   hooks.prepare?.(foreign.childNodes)
   applyAdapter(foreign, adapter)
   const context: HtmlContext = { format: 'html', input, rawHtml, labels: { ...DEFAULT_LABELS, ...labels }, diagnostics: [], deferred: [],
