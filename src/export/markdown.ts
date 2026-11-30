@@ -1047,7 +1047,7 @@ function table(m: MarkdownState, node: TableNode): string {
   const line = (cells: string[]): string => `| ${pad(cells).join(' | ')} |`
   const align = (at: number): string => {
     const column = node.columns[at]
-    return ALIGN_ROW[column?.align ?? column?.resolvedAlign ?? ''] ?? '---'
+    return ALIGN_ROW[column?.align ?? column?.resolvedAlign ?? fallback[at] ?? ''] ?? '---'
   }
   let out = `${line(header ?? [])}\n| ${Array.from({ length: width }, (_, at) => align(at)).join(' | ')} |\n`
   for (const row of rows) out += `${line(row)}\n`
@@ -1084,6 +1084,13 @@ function footnoteSection(m: MarkdownState): string {
     try {
       out += withMarker(`[^${escapeHtml(child.key)}]: `, blocks(m, child.children), 4)
     } finally {
+/** A table without a header row: each column takes the alignment of its first cell that has one, as 0.1 wrote it. */
+function bodyAligns(node: TableNode): (string | undefined)[] {
+  const aligns: (string | undefined)[] = []
+  for (const { row } of rowsOf(node)) row.children.forEach((cell, at) => { aligns[at] ??= cell.align })
+  return aligns
+}
+
       m.x.linkDepth = depth
     }
   }
@@ -1091,6 +1098,7 @@ function footnoteSection(m: MarkdownState): string {
 }
 
 function frontmatter(x: Exporter): string {
+  const fallback = header === undefined ? bodyAligns(node) : []
   if (!profileAdmitsBlock(x, 'frontmatter')) return ''
   const node = x.document.children.find((child) => child.type === 'frontmatter')
   if (node === undefined) return ''
