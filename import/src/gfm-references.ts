@@ -12,7 +12,7 @@ import { isUrlAllowed } from '../../src/html-attributes.ts'
 import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
 import { dollarMath, dollarMathValue } from './gfm-dollar-math.ts'
-import { decodeReferences } from './character-references.ts'
+import { angleAutolinkHref, decodeReferences } from './character-references.ts'
 
 type MediaKind = 'link' | 'image' | 'autolink'
 interface Media {
@@ -205,7 +205,7 @@ function enterToken(scan: Scan, token: Event[1], source: string): void {
   else if (token.type === 'autolink') {
     const raw = source.slice(1, -1)
     const value = decodeReferences(raw)
-    const href = value.includes('@') && !value.includes(':') ? `mailto:${value}` : value
+    const href = angleAutolinkHref(raw)
     scan.autos.push({ kind: 'autolink', at: token.start.offset, label: value, href,
       noteKey: scan.note?.key.toLowerCase(), ...(value !== raw ? { keepLink: true } : {}) })
   }

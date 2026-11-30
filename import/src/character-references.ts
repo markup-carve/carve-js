@@ -21,6 +21,12 @@ export function decodeReferences(value: string): string {
   return value.includes('&') ? value.replace(REFERENCE, reference) : value
 }
 
+/** The href of an angle autolink: references decoded, no escapes, no URI normalization; a bare address gets `mailto:`. */
+export function angleAutolinkHref(raw: string): string {
+  const value = decodeReferences(raw)
+  return value.includes('@') && !value.includes(':') ? `mailto:${value}` : value
+}
+
 /** `decodeString` with CommonMark's numeric references. */
 export function decodeCommonmark(value: string): string {
   return value.replace(ESCAPE_OR_REFERENCE, (whole, escape: string | undefined, body: string | undefined) =>

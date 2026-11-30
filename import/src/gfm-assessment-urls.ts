@@ -5,6 +5,7 @@ import { normalizeUri, sanitizeUri } from 'micromark-util-sanitize-uri'
 import { isUrlAllowed } from '../../src/html-attributes.ts'
 import type { ImportDiagnostic } from './kit.ts'
 import { AUTHORED_URL_CHAR } from './gfm-destinations.ts'
+import { angleAutolinkHref } from './character-references.ts'
 
 interface LinkFrame {
   entry?: ImportDiagnostic
@@ -67,9 +68,9 @@ function standaloneUrl(source: string, token: Token, tableFootnotes?: ReadonlyMa
     const key = sanitizeUri(normalizeIdentifier(raw.slice(2, -1)).toLowerCase())
     return tableFootnotes?.get(key) ?? key
   }
-  const text = token.type === 'autolink' ? raw.slice(1, -1) : raw
-  const url = text.startsWith('www.') ? `http://${text}` : !text.includes(':') && text.includes('@')
-    ? `mailto:${text}` : text
+  if (token.type === 'autolink') return angleAutolinkHref(raw.slice(1, -1))
+  const url = raw.startsWith('www.') ? `http://${raw}` : !raw.includes(':') && raw.includes('@')
+    ? `mailto:${raw}` : raw
   return normalizeUri(url)
 }
 
