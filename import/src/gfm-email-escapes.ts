@@ -1,9 +1,12 @@
 import type { CompileContext, Event, HtmlExtension, Token } from 'micromark-util-types'
 
 interface EmailLiteral { start: number, end: number }
+/** The offsets where emphasis and strike markers start and end. */
+interface Markers { starts: ReadonlySet<number>, ends: ReadonlySet<number> }
 interface EmailReplacement { key: string, before: string, marker: string, html: string }
 
 const ATEXT = /[A-Za-z0-9._+-]/u
+const SEQUENCES: ReadonlySet<string> = new Set(['emphasisSequence', 'strongSequence', 'strikethroughSequence'])
 
 function nestedEmailEscapes(events: readonly Event[]): Set<number> {
   const denied = new Set<number>()
@@ -24,13 +27,15 @@ function escapedPlus(input: string, at: number): boolean {
   return input[at] === '\\' && input[at + 1] === '+'
 }
 
-function localStart(input: string, at: number): number {
+function localStart(input: string, at: number, markers: Markers): number {
   let start = at
   for (;;) {
+    if (markers.ends.has(start)) return start
     if (start >= 2 && escapedPlus(input, start - 2)) { start -= 2; continue }
     const char = input[start - 1]
-    // An escaped `.`, `-` or `_` still precedes the literal, so micromark refuses it.
-    if (char === undefined || !ATEXT.test(char) || (input[start - 2] === '\\' && /[._-]/u.test(char))) return start
+    // An escaped `.`, `-` or `_` is text of the address, as cmark-gfm and 0.1 read it (carve-js#5887).
+    if (input[start - 2] === '\\' && char !== undefined && /[._-]/u.test(char)) { start -= 2; continue }
+    if (char === undefined || !ATEXT.test(char)) return start
     start--
   }
 }
@@ -46,11 +51,11 @@ function localEnd(input: string, at: number): number {
 }
 
 /** Micromark's email domain: labels of alphanumerics, `-` and `_`, at least one inner dot, ending in a letter. */
-function domainEnd(input: string, at: number): number | undefined {
+function domainEnd(input: string, at: number, closers: ReadonlySet<number>): number | undefined {
   let end = at
   let dot = false
   for (;;) {
-    const char = input[end] ?? ''
+    const char = closers.has(end) ? '' : input[end] ?? ''
     if (char === '.' && /[A-Za-z0-9]/u.test(input[end + 1] ?? '')) dot = true
     else if (!/[A-Za-z0-9_-]/u.test(char)) break
     end++
@@ -59,20 +64,21 @@ function domainEnd(input: string, at: number): number | undefined {
 }
 
 /** The GFM email literal around the escaped plus at `at`, with every escaped plus read as `+` (the 0.1 reading). */
-function emailLiteral(input: string, at: number): EmailLiteral | undefined {
-  const start = localStart(input, at)
+function emailLiteral(input: string, at: number, markers: Markers): EmailLiteral | undefined {
+  const start = localStart(input, at, markers)
   const previous = input[start - 1]
-  if (previous !== undefined && (previous === '/' || ATEXT.test(previous))) return undefined
+  // An emphasis marker before the address closes the text before it (carve-js#5887).
+  if (previous !== undefined && !markers.ends.has(start) && ATEXT.test(previous)) return undefined
   const at2 = localEnd(input, at)
   if (input[at2] !== '@') return undefined
-  const end = domainEnd(input, at2 + 1)
+  const end = domainEnd(input, at2 + 1, markers.starts)
   return end === undefined ? undefined : { start, end }
 }
 
 function emailReplacement(input: string, literal: EmailLiteral, at: number, serial: number): EmailReplacement {
   let key = `carveescapedemail${serial}x`
   while (input.includes(key)) key += 'x'
-  const plain = (from: number, to: number): string => escapeHtml(input.slice(from, to).replaceAll('\\+', '+'))
+  const plain = (from: number, to: number): string => escapeHtml(input.slice(from, to).replace(/\\([._+-])/gu, '$1'))
   const before = plain(literal.start, at)
   const address = plain(literal.start, literal.end)
   return { key, before, marker: `${before}${key}${plain(at + 2, literal.end)}`,
@@ -103,12 +109,14 @@ export function escapedGfmEmails(input: string, events: readonly Event[]): {
 } {
   if (!input.includes('\\+') || !input.includes('@')) return { extension: undefined, restore: html => html }
   const denied = input.includes('[') ? nestedEmailEscapes(events) : new Set<number>()
+  const sequences = events.filter(([kind, token]) => kind === 'exit' && SEQUENCES.has(token.type)).map(([, token]) => token)
+  const markers = { starts: new Set(sequences.map(token => token.start.offset)), ends: new Set(sequences.map(token => token.end.offset)) }
   const byKey = new Map<string, EmailReplacement>()
   const linked = new Set<number>()
   const extension: HtmlExtension = { exit: { characterEscapeValue(this: CompileContext, token: Token) {
     const value = this.sliceSerialize(token)
     const literal = value === '+' && !denied.has(token.start.offset)
-      ? emailLiteral(input, token.start.offset - 1) : undefined
+      ? emailLiteral(input, token.start.offset - 1, markers) : undefined
     if (literal === undefined) { this.raw(this.encode(value)); return }
     // Later escaped pluses of a literal already marked are plain text inside the restored link.
     if (linked.has(literal.start)) { this.raw('+'); return }

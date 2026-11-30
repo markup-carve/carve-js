@@ -44,6 +44,7 @@ import { escapedGfmEmails } from './gfm-email-escapes.ts'
 import { scopedGfmTasks } from './gfm-task-scope.ts'
 import { gfmLiteralUrlSpaces } from './gfm-literal-url-spaces.ts'
 import { commonmarkReferences } from './character-references.ts'
+import { linkedTextEmails } from './gfm-text-emails.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
 import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
@@ -1761,7 +1762,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
     === input.slice(prepared.originalOffset(token.start.offset), prepared.originalOffset(token.end.offset))
   const authored = format === 'gfm' ? authoredGfmDestinations(prepared.source, prepared.events, prepared.evidence, preserve)
     : { events: prepared.events, restore: (html: string) => html }
-  const compiled = format === 'gfm' ? flattenMediaText(authored.events) : authored.events
+  const compiled = format === 'gfm' ? linkedTextEmails(prepared.source, flattenMediaText(authored.events)) : authored.events
   attachTableUrls(sink, input, prepared, format)
   const htmlExtensions = [...options.htmlExtensions ?? [], ...(email.extension === undefined ? [] : [email.extension]),
     unclosedFenceLineEndings(compiled),
