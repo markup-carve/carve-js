@@ -270,7 +270,7 @@ describe('Carve 0.2 importers', () => {
     const result = spawnSync(process.execPath, ['import/src/cli.ts', '--from', 'gfm', input],
       { cwd: join(import.meta.dirname, '../..'), encoding: 'utf8' })
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('[https://e.com/a\\b](https://e.com/a%5Cb)')
+    expect(result.stdout).toContain('[https://e.com/a\\b](https://e.com/a\\b)')
     expect(result.stderr).toBe('')
   })
 

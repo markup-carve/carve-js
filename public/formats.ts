@@ -33,6 +33,10 @@ export interface ImportOptions {
   listTable?: boolean
   /** Markdown and GFM only: convert dollar-delimited math; default false (carve#7026). */
   math?: boolean
+  /** Markdown and GFM only: convert opt-in highlight pairs. */
+  highlight?: boolean
+  /** Markdown and GFM only: convert opt-in superscript pairs. */
+  superscript?: boolean
   /** C2-M-082: makes each loss of the import an error. */
   strictLosses?: boolean
   /** Markdown, GFM and Djot: adds `constructs`, a record of each construct of the input and whether the tree holds it. */
@@ -48,7 +52,7 @@ export interface ImportOptions {
  */
 export function importDocument(input: string, options: ImportOptions): ImportResult {
   if (options === undefined) throw new CarveOptionError('from', 'required')
-  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', math: 'boolean', strictLosses: 'boolean',
+  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', math: 'boolean', highlight: 'boolean', superscript: 'boolean', strictLosses: 'boolean',
     constructs: 'boolean', maxNodes: 'count' })
   if (!FORMATS.includes(options.from)) throw new CarveOptionError('from', `unknown value ${JSON.stringify(options.from)}`)
   if (typeof input !== 'string') throw new ImportInputError('the input is not text', options.from)

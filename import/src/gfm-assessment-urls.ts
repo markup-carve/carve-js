@@ -24,8 +24,10 @@ function tokenRaw(source: string, token: Token): string {
 }
 
 function safeUrl(source: string, token: Token): string | null {
+  const raw = tokenRaw(source, token)
   const url = tokenText(source, token)
-  return isUrlAllowed(url) ? normalizeUri(url) : null
+  if (!isUrlAllowed(url)) return null
+  return /[%"<>\\^`{|}\[\]\u007F-\uFFFF]/u.test(raw) ? url.replaceAll(' ', '%20') : normalizeUri(url)
 }
 
 function definitionEnter(state: DefinitionState, source: string, token: Token): void {

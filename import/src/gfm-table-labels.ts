@@ -1,3 +1,5 @@
+import type { Event } from 'micromark-util-types'
+
 interface Label { raw: string, start: number, end: number }
 interface Edit { start: number, end: number, text: string }
 export interface TableLabels { input: string, footnotes: Map<string, string>, originalOffset: (at: number) => number }
@@ -14,6 +16,7 @@ function linesOf(input: string): Line[] {
     lines.push({ text: input.slice(start, at).replace(/\r$/u, ''), start, code: false, raw: false })
     start = at + 1
   }
+  if (!/[<`~]/u.test(input) && !input.includes('    ')) return lines
   let marker = ''
   let length = 0
   for (const line of lines) {
@@ -117,11 +120,11 @@ function delimiter(text: string): boolean {
   return line.includes('|') && /^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?$/u.test(line)
 }
 
-function columns(text: string): number {
+function columns(text: string, consumeSlash = false): number {
   const row = cellLine(text).replace(/^\|/u, '').replace(/\|$/u, '')
   let count = 1
   for (let at = 0; at < row.length; at++) {
-    if (row[at] === '|' && !isEscaped(row, at)) count++
+    if (row[at] === '|' && !(consumeSlash ? row[at - 1] === '\\' : isEscaped(row, at))) count++
   }
   return count
 }
@@ -149,14 +152,14 @@ function isEscaped(text: string, at: number): boolean {
   return slashes % 2 !== 0
 }
 
-function tableOpens(lines: Line[], at: number): boolean {
+function tableOpens(lines: Line[], at: number, consumeSlash = false): boolean {
   if (at === 0) return false
   const header = lines[at - 1]!
   const separator = lines[at]!
   if (/^#{1,6}(?:[ \t]|$)/u.test(quoteContent(header.text).trimStart())) return false
   return !header.code && !header.raw && !separator.code && !separator.raw
     && delimiter(separator.text) && cellLine(header.text) !== ''
-    && columns(header.text) === columns(separator.text) && sameTableContext(header.text, separator.text)
+    && columns(header.text, consumeSlash) === columns(separator.text) && sameTableContext(header.text, separator.text)
 }
 
 function tableContinues(header: Line, line: Line): boolean {
@@ -164,15 +167,55 @@ function tableContinues(header: Line, line: Line): boolean {
     && !startsBlock(line.text) && sameTableContext(header.text, line.text)
 }
 
-function tableRows(lines: Line[]): Line[] {
+function tableRows(lines: Line[], consumeSlash = false): Line[] {
   const rows: Line[] = []
   for (let at = 0; at < lines.length; at++) {
-    if (!tableOpens(lines, at)) continue
+    if (!tableOpens(lines, at, consumeSlash)) continue
     const header = lines[at - 1]!
     rows.push(header, lines[at]!)
     for (let next = at + 1; next < lines.length && tableContinues(header, lines[next]!); next++) rows.push(lines[next]!)
   }
   return rows
+}
+
+/** A GFM table consumes one slash before a pipe at every run length (the released cmark-gfm reading). */
+export function gfmTablePipeEscapes(input: string): { input: string, originalOffset: (at: number) => number } {
+  if (!input.includes('\\|')) return { input, originalOffset: at => at }
+  const rows = tableRows(linesOf(input), true)
+  if (rows.length === 0) return { input, originalOffset: at => at }
+  const edits: Edit[] = []
+  for (const row of rows) {
+    for (const match of row.text.matchAll(/(\\+)\|/gu)) {
+      const slashes = match[1]!.length
+      if (slashes % 2 === 1) continue
+      edits.push({ start: row.start + match.index, end: row.start + match.index + slashes,
+        text: '\\'.repeat(slashes - 1) })
+    }
+  }
+  return apply(input, edits)
+}
+
+/** A table consumes one slash inside code too; Micromark otherwise consumes the replacement escape twice. */
+export function gfmTableCodeBackslashes(input: string, events: readonly Event[], html: string): string {
+  if (!input.includes('\\|') || !input.includes('`')) return html
+  const rows = tableRows(linesOf(input), true)
+  if (rows.length === 0) return html
+  const spans: boolean[][] = []
+  for (const [kind, token, context] of events) {
+    if (kind !== 'exit' || token.type !== 'codeText') continue
+    if (!rows.some(row => token.start.offset >= row.start && token.end.offset <= row.start + row.text.length)) continue
+    spans.push([...context.sliceSerialize(token).matchAll(/(\\*)\|/gu)].map(match => match[1]!.length > 0
+      && match[1]!.length % 2 === 0))
+  }
+  if (!spans.some(span => span.includes(true))) return html
+  let at = 0
+  return html.replace(/<table>[\s\S]*?<\/table>/gu, table => table.replace(/<code>([\s\S]*?)<\/code>/gu, (whole, body: string) => {
+    const repairs = spans[at++] ?? []
+    if (!repairs.includes(true)) return whole
+    let pipe = 0
+    const fixed = body.replace(/\|/gu, () => (repairs[pipe++] ? '\\|' : '|'))
+    return `<code>${fixed}</code>`
+  }))
 }
 
 function safeKey(input: string, serial: number): string {

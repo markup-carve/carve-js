@@ -190,7 +190,9 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
   const definition = scan.definition
   if (definition === undefined) return
   if (type === 'definitionLabelString') definition.key = source
-  else if (type === 'definitionDestinationString') definition.href = decodedDestination(source)
+  else if (type === 'definitionDestinationString') {
+    definition.href = decodedDestination(source).replaceAll(' ', '%20').replaceAll('\t', '%09')
+  }
   else if (type === 'definitionTitleString') definition.tooltip = decodedDestination(source)
   else if (type === 'definition') {
     const key = foldLabel(decodedDestination(definition.key))

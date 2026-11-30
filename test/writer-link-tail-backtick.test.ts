@@ -17,7 +17,8 @@ it('keeps a link when a backtick in its label pairs with one after its tail', ()
 
 it.each([
   ['markdown', '<https://foo.bar.`baz>`\n', '[https://foo.bar.\\`baz](https://foo.bar.%60baz)\\`\n'],
-  ['gfm', '<http://foo.bar.`baz>`\n', '[http://foo.bar.\\`baz](http://foo.bar.%60baz)\\`\n'],
+  // carve#7043: the GFM importer keeps the authored backtick, as 0.1 did.
+  ['gfm', '<http://foo.bar.`baz>`\n', '[http://foo.bar.\\`baz](http://foo.bar.`baz)\\`\n'],
 ] as const)('writes the %s autolink import without a link loss', (from, input, source) => {
   const result = importDocument(input, { from })
   expect(result.source).toBe(source)

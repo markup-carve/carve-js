@@ -16,20 +16,23 @@ async function readInput(file: string): Promise<string | undefined> {
 }
 
 const parsed = parseArgs({
-  options: { from: { type: 'string' }, 'raw-html': { type: 'boolean' }, math: { type: 'boolean' } },
+  options: { from: { type: 'string' }, 'raw-html': { type: 'boolean' }, math: { type: 'boolean' },
+    highlight: { type: 'boolean' }, superscript: { type: 'boolean' } },
   allowPositionals: true,
 })
 const from = parsed.values.from
 const file = parsed.positionals[0]
 if (!isFormat(from) || file === undefined || parsed.positionals.length !== 1) {
-  process.stderr.write('Usage: carve-import --from markdown|gfm|djot|html [--raw-html] [--math] FILE\n')
+  process.stderr.write('Usage: carve-import --from markdown|gfm|djot|html [--raw-html] [--math] [--highlight] [--superscript] FILE\n')
   process.exitCode = 2
 } else {
   const input = await readInput(file)
   if (input !== undefined) {
     try {
       const result = importDocument(input, { from, rawHtml: parsed.values['raw-html'] === true,
-        ...(parsed.values.math === true ? { math: true } : {}) })
+        ...(parsed.values.math === true ? { math: true } : {}),
+        ...(parsed.values.highlight === true ? { highlight: true } : {}),
+        ...(parsed.values.superscript === true ? { superscript: true } : {}) })
       process.stdout.write(result.source)
       const losses = result.diagnostics.filter(entry => entry.channel !== 'import-assessment')
       if (losses.length) process.stderr.write(`${JSON.stringify(losses, null, 2)}\n`)

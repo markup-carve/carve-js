@@ -23,6 +23,10 @@ export interface ImportOptions {
   listTable?: boolean
   /** Markdown and GFM only: convert dollar-delimited math. Off by default (carve#7026). */
   math?: boolean
+  /** Markdown and GFM only: convert opt-in highlight pairs. */
+  highlight?: boolean
+  /** Markdown and GFM only: convert opt-in superscript pairs. */
+  superscript?: boolean
   strictLosses?: boolean
   /** Markdown, GFM and Djot: adds `constructs`, a record of each construct of the input. */
   constructs?: boolean
@@ -33,6 +37,15 @@ export interface ImportOptions {
   deferFragmentCase?: boolean
 }
 
+function validateDialectOptions(options: ImportOptions): void {
+  for (const key of ['math', 'highlight', 'superscript'] as const) {
+    if (options[key] !== undefined && typeof options[key] !== 'boolean') throw new CarveOptionError(key, 'not a boolean')
+    if (options[key] !== undefined && options.from !== 'markdown' && options.from !== 'gfm') {
+      throw new CarveOptionError(key, 'Markdown or GFM only')
+    }
+  }
+}
+
 /** Parse a foreign document to a Carve 0.2 tree and write its canonical source. */
 export function importDocument(input: string, options: ImportOptions): ImportResult {
   const adapter = readAdapter(options.adapter)
@@ -41,10 +54,7 @@ export function importDocument(input: string, options: ImportOptions): ImportRes
   if (options.listTable === true && options.from !== 'html') throw new CarveOptionError('listTable', 'HTML only')
   checkType('maxNodes', options.maxNodes)
   if (options.maxNodes !== undefined && options.from !== 'html') throw new CarveOptionError('maxNodes', 'HTML only')
-  if (options.math !== undefined && typeof options.math !== 'boolean') throw new CarveOptionError('math', 'not a boolean')
-  if (options.math !== undefined && options.from !== 'markdown' && options.from !== 'gfm') {
-    throw new CarveOptionError('math', 'Markdown or GFM only')
-  }
+  validateDialectOptions(options)
   return runImport(options.from, options, () => importByFormat(input, options))
 }
 
@@ -53,7 +63,7 @@ function importByFormat(input: string, options: ImportOptions): ImportResult {
     case 'markdown':
     case 'gfm':
       return importThroughHtml(input, options.from, options.constructs === true, options.math === true,
-        options.deferFragmentCase !== true)
+        options.deferFragmentCase !== true, true, options.highlight === true, options.superscript === true)
     case 'djot': return importThroughHtml(input, options.from, options.constructs === true)
     case 'bbcode': return importBbcode(input)
     case 'html': return importHtml(input, options.rawHtml === true, {}, true, options.labels, readAdapter(options.adapter), options)
