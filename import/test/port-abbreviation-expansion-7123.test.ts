@@ -112,21 +112,20 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
   })
 
   it.each([
-    ['<del class="x">word</del>', '{-word-}{.x}'],
-    ['~~x~~<span title="<br>">y</span><br>z', '~x~[y]{title=<br>}`<br>`{=html}z'],
-    ['<del><del class="x">x</del>y</del>', '~{-x-}{.x}y~'],
-    ['<del><del>x</del>y</del>', '~{-x-}y~'],
-    ['<script><del>x</del></script>', '`<script>`{=html}`<del>`{=html}x`</del>`{=html}`</script>`{=html}'],
+    ['<del class="x">word</del>', '`<del class="x">`{=html}word`</del>`{=html}'],
+    ['~~x~~<span title="<br>">y</span><br>z', '~x~`<span title="<br>">`{=html}y`</span>`{=html}`<br>`{=html}z'],
+    ['<del><del class="x">x</del>y</del>', '~`<del class="x">`{=html}x~y`</del>`{=html}'],
+    ['<del><del>x</del>y</del>', '`<del>`{=html}~x~y`</del>`{=html}'],
+    ['<script><del>x</del></script>', '`<script>`{=html}~x~`</script>`{=html}'],
   ])('keeps authored attributes and scans only real breaks in %s', (input, expected) => {
     const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
     expect(result.source).toBe(`*[A]: ${expected}\n\nA\n`)
     expect(result.diagnostics.filter(d => d.channel !== 'import-assessment')).toEqual([])
   })
 
-  it('keeps strike-looking script content literal after an unmatched closing tag', () => {
+  it('reads a strike pair inside script content as both released importers did', () => {
     const result = importDocument('*[A]: <script>const s="</code><del>x</del>";</script>\n\nA\n', { from: 'gfm' })
-    expect(result.source).toContain('`<del>`{=html}x`</del>`{=html}')
-    expect(result.source).not.toContain('~x~')
+    expect(result.source).toBe('*[A]: `<script>`{=html}const s=\\"`</code>`{=html}~x~\\";`</script>`{=html}\n\nA\n')
     expect(result.diagnostics.filter(d => d.channel !== 'import-assessment')).toEqual([])
   })
 })

@@ -6,8 +6,8 @@ describe('raw HTML in GFM abbreviation expansions (carve#7123)', () => {
   it.each([
     ['<!-- c --> <code>y</code>', '`<!-- c -->`{=html} `y`'],
     ['<!-- <script> --> <code>y</code>', '`<!-- <script> -->`{=html} `y`'],
-    ['<span title="<!-- c -->">x</span> <!-- d -->', '[x]{title="<!-- c -->"} `<!-- d -->`{=html}'],
-    ['<span title="<script>">x</span> <code>y</code>', '[x]{title=<script>} `y`'],
+    ['<span title="<!-- c -->">x</span> <!-- d -->', '`<span title="<!-- c -->">`{=html}x`</span>`{=html} `<!-- d -->`{=html}'],
+    ['<span title="<script>">x</span> <code>y</code>', '`<span title="<script>">`{=html}x`</span>`{=html} `y`'],
     ['<script>a="<code>";</script><del>z</del>', '`<script>`{=html}a=\\"`<code>`{=html}\\";`</script>`{=html}~z~'],
   ])('writes %j as the released importers did', (input, expected) => {
     const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
