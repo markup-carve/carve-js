@@ -31,6 +31,7 @@ import { constructRecords, djotConstructs, finishGfmAssessments, GFM_ASSESSMENT_
 import { keepParsedAngles, recoverMultilineAngles } from './gfm-angle-destinations.ts'
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
+import { djotNoteAttributeLosses } from './djot-note-attributes.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
@@ -186,6 +187,8 @@ interface Sink {
   gfmSource?: string
   references?: GfmReferences
   semanticTags?: Set<number>
+  /** Djot footnote attributes, which djot.js keeps in its tree but not in its HTML. */
+  noteAttributes?: ImportDiagnostic[]
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -1802,6 +1805,7 @@ export function djotHtml(input: string, sink: Sink): string {
   const doc = parsed.value
   ensureForeignDepth(doc, 'djot')
   if (input.includes('\\') && input.includes('{')) repairDjotWordAttributes([doc, ...djotFootnotes(doc)], input)
+  sink.noteAttributes = djotNoteAttributeLosses(input, doc, positioned)
   const constructs = sink.constructs !== undefined
   const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs)
   if (constructs) {
@@ -1957,7 +1961,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   const html = hubHtml(input, format, sink, enableMath, highlight, superscript)
   const lead: DocumentNode['children'] = sink.format === undefined ? []
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
-  const fixups: ImportDiagnostic[] = []
+  const fixups: ImportDiagnostic[] = [...sink.noteAttributes ?? []]
   let imported = new Map<AbbreviationNode, string>()
   let result = importHtml(html, true, { prepare: nodes => prepareHubNodes(nodes, format, input, sink),
     finish: children => {
