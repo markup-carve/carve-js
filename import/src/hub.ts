@@ -2546,7 +2546,8 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
   const fixups: ImportDiagnostic[] = []
   let imported = new Map<AbbreviationNode, string>()
-  let result = importHtml(html, true, { markdownEdges: format !== 'djot', prepare: nodes => prepareHubNodes(nodes, format, input, sink),
+  let result = importHtml(html, true, { markdownEdges: format !== 'djot', commentEmptyTerms: true,
+    prepare: nodes => prepareHubNodes(nodes, format, input, sink),
     finish: children => {
       const finished = finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups, enableMath,
         restoreMissingNotes)
