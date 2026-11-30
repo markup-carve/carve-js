@@ -101,5 +101,6 @@ intended:
 | `heading` (ANSI) | the rule takes the grapheme width (spec 0.2 C2-W-119) | 0.1 counted code points |
 | `autolink` | the text as written, `mailto:` kept where the source had it | 0.1 dropped `mailto:` from the shown text |
 | `list_item` (Markdown) | an empty item writes its bare marker | 0.1 kept a trailing space |
+| `strong`, `emphasis`, `strike`, `delete` (Markdown) | the HTML element where a run beside a symbol or emoji does not flank for cmark-gfm, CommonMark 0.31 and micromark alike | 0.1 wrote `a😀**!b**`, which GitHub reads as literal asterisks |
 
 The `roundtrip` option of the 0.1 Markdown writer is gone: 0.2 has no Markdown carrier format.
