@@ -40,17 +40,24 @@ export function quotedGlyph(node: SmartPunctuationNode, quotes: QuoteGlyphs | nu
   return at < 0 || glyph !== kindGlyph(node.kind) ? glyph : quotes[at]!
 }
 
-// The quote glyphs plain text writes; a render or an export sets them while smart typography is on.
+// How plain text writes smart punctuation; a render or an export sets it from its smartTypography and quote glyphs.
 let textQuotes: QuoteGlyphs | null = null
+let textSmart = true
 
-/** Runs `run` with plain text writing the quotes as `quotes` (C2-H-143: the glyph a node is written as). */
-export function withTextQuotes<T>(quotes: QuoteGlyphs | null, run: () => T): T {
-  const outer = textQuotes
-  textQuotes = quotes
+/**
+ * Runs `run` with plain text writing smart punctuation as a render with `smart` and `quotes` writes it
+ * (C2-H-143: the glyph a node is written as; C2-H-078: its source while smart typography is off).
+ */
+export function withTextTypography<T>(smart: boolean, quotes: QuoteGlyphs | null, run: () => T): T {
+  const outerQuotes = textQuotes
+  const outerSmart = textSmart
+  textQuotes = smart ? quotes : null
+  textSmart = smart
   try {
     return run()
   } finally {
-    textQuotes = outer
+    textQuotes = outerQuotes
+    textSmart = outerSmart
   }
 }
 
@@ -137,11 +144,19 @@ export function sourcePlainText(nodes: readonly Inline[]): string {
   return out
 }
 
+/**
+ * The plain text a render writes as generated text (cross-reference text, task names, index back-link names): the
+ * source of smart punctuation while smart typography is off, as 0.1 wrote it. Ids and keys keep `plainText`.
+ */
+export function writtenText(nodes: readonly Inline[]): string {
+  return textSmart ? plainText(nodes) : sourcePlainText(nodes)
+}
+
 /** The plain text of the blocks of an item, for the label of its task box: the text of its leaves, joined by spaces. */
 export function blockText(nodes: readonly Block[]): string {
   const parts: string[] = []
   for (const node of nodes) {
-    if (node.type === 'paragraph' || node.type === 'heading') parts.push(plainText(node.children))
+    if (node.type === 'paragraph' || node.type === 'heading') parts.push(writtenText(node.children))
   }
   return parts.join(' ')
 }

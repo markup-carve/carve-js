@@ -1,7 +1,7 @@
 // The Markdown, plain-text and ANSI exports of a 0.2 tree: one call per format, and a writer of each target for the
 // writer registry.
 import { type DocumentNode } from '../ast.ts'
-import { withTextQuotes } from '../ast-text.ts'
+import { withTextTypography } from '../ast-text.ts'
 import {
   applyExportProfile, checkExportOptions, type ExportOptions, type ExportResult, type ExportTarget, finishExport, loss,
   type MarkdownSocialOptions, startExport,
@@ -35,7 +35,7 @@ function run(target: ExportTarget, document: DocumentNode, options: (MarkdownExp
     const above = firstAboveSix(x.document)
     if (above !== undefined) loss(x, above, HEADING_SHIFT_CODE, headingShiftMessage(headingShift))
   }
-  const output = withTextQuotes(x.quotes, () => {
+  const output = withTextTypography(x.smartTypography, x.quotes, () => {
     applyExportProfile(x, options)
     return target === 'markdown' ? exportMarkdown(x) : exportText(x, target === 'ansi', options?.useColors !== false)
   })
