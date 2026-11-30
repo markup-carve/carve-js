@@ -31,6 +31,8 @@ export interface ImportOptions {
   maxLosses?: number
   /** Maximum HTML nodes, including cells produced by column spans. */
   maxNodes?: number | null
+  /** The deepest element nesting the HTML may have, the body's top level being 1; deeper throws `ImportLimitError`. */
+  maxDepth?: number
 }
 
 /**
@@ -39,7 +41,7 @@ export interface ImportOptions {
  */
 export function importDocument(input: string, options: ImportOptions): ImportResult {
   if (options === undefined) throw new CarveOptionError('from', 'required')
-  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses', maxNodes: 'count' })
+  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses', maxNodes: 'count', maxDepth: 'count' })
   if (options.from !== 'html') {
     const routed = (OTHER_FORMATS as readonly unknown[]).includes(options.from)
     throw new CarveOptionError('from', routed ? `${JSON.stringify(options.from)} is read by @markup-carve/carve/import`

@@ -33,6 +33,8 @@ export interface ImportOptions {
   allowLosses?: readonly string[]
   maxLosses?: number
   maxNodes?: number | null
+  /** HTML only: the deepest element nesting the input may have; a deeper element throws `ImportLimitError`. */
+  maxDepth?: number
   /** The directory importer owns its link report and applies this fixup after cross-file checks. */
   deferFragmentCase?: boolean
 }
@@ -46,6 +48,13 @@ function validateDialectOptions(options: ImportOptions): void {
   }
 }
 
+function checkMaxDepth(options: ImportOptions): void {
+  const value = options.maxDepth
+  if (value === undefined) return
+  if (!Number.isSafeInteger(value) || value < 0) throw new CarveOptionError('maxDepth', 'not a count')
+  if (options.from !== 'html') throw new CarveOptionError('maxDepth', 'HTML only')
+}
+
 /** Parse a foreign document to a Carve 0.2 tree and write its canonical source. */
 export function importDocument(input: string, options: ImportOptions): ImportResult {
   const adapter = readAdapter(options.adapter)
@@ -54,6 +63,7 @@ export function importDocument(input: string, options: ImportOptions): ImportRes
   if (options.listTable === true && options.from !== 'html') throw new CarveOptionError('listTable', 'HTML only')
   checkType('maxNodes', options.maxNodes)
   if (options.maxNodes !== undefined && options.from !== 'html') throw new CarveOptionError('maxNodes', 'HTML only')
+  checkMaxDepth(options)
   validateDialectOptions(options)
   return runImport(options.from, options, () => importByFormat(input, options))
 }

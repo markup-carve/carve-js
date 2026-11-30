@@ -37,10 +37,14 @@ export class ImportInputError extends Error {
   constructor(message: string, foreignType: string) { super(message); this.name = 'ImportInputError'; this.foreignType = foreignType }
 }
 
-/** A caller's HTML node budget was exhausted before an import result could be returned. */
+/** A caller's HTML node or depth budget was exhausted before an import result could be returned. */
 export class ImportLimitError extends ImportInputError {
-  readonly limit = 'nodes'
-  constructor() { super('HTML import nodes limit exceeded', 'html'); this.name = 'ImportLimitError' }
+  readonly limit: 'nodes' | 'depth'
+  constructor(limit: 'nodes' | 'depth' = 'nodes') {
+    super(`HTML import ${limit} limit exceeded`, 'html')
+    this.name = 'ImportLimitError'
+    this.limit = limit
+  }
 }
 
 /** C2-H-204, C2-H-205, C2-M-082: leaves out allowed losses, keeps the first `maxLosses` and marks them under `strictLosses`. */

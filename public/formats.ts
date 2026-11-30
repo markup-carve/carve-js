@@ -43,6 +43,8 @@ export interface ImportOptions {
   constructs?: boolean
   /** Maximum HTML nodes, including cells produced by column spans. HTML only. */
   maxNodes?: number | null
+  /** HTML only: the deepest element nesting, the body's top level being 1; deeper throws `ImportLimitError`. */
+  maxDepth?: number
 }
 
 /**
@@ -53,7 +55,7 @@ export interface ImportOptions {
 export function importDocument(input: string, options: ImportOptions): ImportResult {
   if (options === undefined) throw new CarveOptionError('from', 'required')
   checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', math: 'boolean', highlight: 'boolean', superscript: 'boolean', strictLosses: 'boolean',
-    constructs: 'boolean', maxNodes: 'count' })
+    constructs: 'boolean', maxNodes: 'count', maxDepth: 'count' })
   if (!FORMATS.includes(options.from)) throw new CarveOptionError('from', `unknown value ${JSON.stringify(options.from)}`)
   if (typeof input !== 'string') throw new ImportInputError('the input is not text', options.from)
   return importAny(input, options)

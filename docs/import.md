@@ -20,12 +20,13 @@ const { document, source, diagnostics } = importDocument('# Hello *world*\n', { 
 | `listTable` | boolean, default `false` | HTML only: a table with a cell of two or more blocks, or of one block that is not a paragraph, becomes a `::: list-table` div (C2-M-112). |
 | `math` | boolean, default `false` | Markdown and GFM only: convert `$x$` and `$$` math. Dollar text stays literal unless this is true (carve#7026). |
 | `maxNodes` | nonnegative integer | HTML only: refuse an import whose nodes, including generated table cells, exceed this caller budget. |
+| `maxDepth` | nonnegative integer | HTML only: refuse an import whose elements nest deeper than this; an element of the body's top level stands at depth 1, and text and comments do not count. |
 | `strictLosses` | boolean, default `false` | Makes each loss of the import an error (C2-M-082). |
 | `constructs` | boolean, default `false` | Markdown, GFM and Djot: adds `constructs` to the result, a record of each construct of the input. |
 
 The result holds `document` (the validated tree), `source` (the writer's Carve text) and `diagnostics`. An input
-the importer cannot read throws `ImportInputError`; exceeding `maxNodes` throws its typed subclass
-`ImportLimitError` before returning a tree. An unknown option throws `CarveOptionError`. The core entry
+the importer cannot read throws `ImportInputError`; exceeding `maxNodes` or `maxDepth` throws its typed subclass
+`ImportLimitError` before returning a tree; its `limit` is `nodes` or `depth`. An unknown option throws `CarveOptionError`. The core entry
 keeps its own `importDocument`, which reads HTML only (C2-T-005): it refuses `markdown`, `gfm`, `djot` and `bbcode`
 with a `CarveOptionError` that names this entry.
 

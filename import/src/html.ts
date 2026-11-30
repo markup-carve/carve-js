@@ -56,15 +56,28 @@ function queueChildren(node: Html.Element, pending: Html.ChildNode[]): void {
   }
 }
 
-/** Refuse a caller's parsed-node budget before reading any table cells. */
-function preflightNodes(root: Html.Document | Html.DocumentFragment, maxNodes?: number): number | undefined {
-  if (maxNodes === undefined) return undefined
+// The frame of a full document, which a fragment of the same body does not have.
+const DOCUMENT_FRAME = new Set(['html', 'head', 'body'])
+
+/**
+ * Refuse a caller's parsed-node and depth budgets before reading any table cells. An element of the body's top level
+ * stands at depth 1; text and comments are leaves and count toward the nodes only, as in 0.1 (carve-js#5846).
+ */
+function preflightNodes(root: Html.Document | Html.DocumentFragment, maxNodes?: number, maxDepth?: number): number | undefined {
+  if (maxNodes === undefined && maxDepth === undefined) return undefined
   const pending: Html.ChildNode[] = [...root.childNodes]
+  const depths: number[] = pending.map(() => 0)
   let count = 0
   while (pending.length > 0) {
     const node = pending.pop()!
-    if (++count > maxNodes) throw new ImportLimitError()
-    if (isElement(node)) queueChildren(node, pending)
+    const parent = depths.pop()!
+    if (maxNodes !== undefined && ++count > maxNodes) throw new ImportLimitError()
+    if (!isElement(node)) continue
+    const depth = DOCUMENT_FRAME.has(node.tagName) ? parent : parent + 1
+    if (maxDepth !== undefined && depth > maxDepth) throw new ImportLimitError('depth')
+    const queued = pending.length
+    queueChildren(node, pending)
+    for (let at = queued; at < pending.length; at++) depths.push(depth)
   }
   return count
 }
@@ -75,6 +88,10 @@ function setNodeBudget(context: HtmlContext, parsedNodes: number | undefined, ma
 
 function nodeBudget(settings?: { maxNodes?: number | null }): number | undefined {
   return settings?.maxNodes ?? undefined
+}
+
+function depthBudget(settings?: { maxDepth?: number }): number | undefined {
+  return settings?.maxDepth
 }
 
 function htmlRowspan(node: Html.Element, context: HtmlContext): number | undefined {
@@ -1290,7 +1307,7 @@ export interface HubHooks {
 
 export function importHtml(
   input: string, rawHtml = false, hooks: HubHooks = {}, sourceLocations = true, labels: Readonly<Record<string, string>> = {},
-  adapter: Adapter = 'generic', settings?: LossSettings & { listTable?: boolean, maxNodes?: number | null },
+  adapter: Adapter = 'generic', settings?: LossSettings & { listTable?: boolean, maxNodes?: number | null, maxDepth?: number },
 ): ImportResult {
   const full = isFullDocument(input)
   // C2-M-003: U+0000 in text is U+FFFD, where parse5 drops it in body text; the swap keeps every UTF-16 offset.
@@ -1298,7 +1315,7 @@ export function importHtml(
   const foreign = full ? parse(parsed, { sourceCodeLocationInfo: sourceLocations }) : parseFragment(parsed, sourceLocations)
   ensureForeignDepth(foreign, 'html')
   const maxNodes = nodeBudget(settings)
-  const parsedNodes = preflightNodes(foreign, maxNodes)
+  const parsedNodes = preflightNodes(foreign, maxNodes, depthBudget(settings))
   hooks.prepare?.(foreign.childNodes)
   applyAdapter(foreign, adapter)
   const context: HtmlContext = { format: 'html', input, rawHtml, labels: { ...DEFAULT_LABELS, ...labels }, diagnostics: [], deferred: [],
