@@ -23,17 +23,6 @@ function destinationEdit(input: string, token: Token, context: Event[2], serial:
   return { key, value }
 }
 
-function tableDestinationRows(events: readonly Event[]): Map<number, string[]> {
-  const rows = new Map<number, string[]>()
-  for (const [kind, token, context] of events) {
-    if (kind !== 'exit' || token.type !== 'resourceDestinationString') continue
-    const row = rows.get(token.start.line) ?? []
-    row.push(context.sliceSerialize(token))
-    rows.set(token.start.line, row)
-  }
-  return rows
-}
-
 /** A bare destination ends at whitespace or its unbalanced `)`; `]` counts as encoded, so scans never overlap. */
 function encodedResourceAt(input: string, at: number): boolean {
   let depth = 0
@@ -70,17 +59,15 @@ function syntheticData(token: Token, context: Event[2], key: string): [Event, Ev
 interface DestinationState {
   compiled: Event[]
   edits: DestinationEdit[]
-  rows: Map<number, string[]>
-  used: Map<number, number>
+  authored: (token: Token) => string
   tableDepth: number
   preserve: (token: Token) => boolean
 }
 
-function tableDestination(state: DestinationState, line: number): string | undefined {
+function tableDestination(state: DestinationState, token: Token): string | undefined {
   if (state.tableDepth === 0) return undefined
-  const raw = state.rows.get(line)?.[state.used.get(line) ?? 0]
-  state.used.set(line, (state.used.get(line) ?? 0) + 1)
-  return raw?.includes('\\|') ? raw : undefined
+  const raw = state.authored(token)
+  return raw.includes('\\|') ? raw : undefined
 }
 
 function appendDestinationEvent(input: string, events: readonly Event[], at: number, state: DestinationState): number {
@@ -92,8 +79,7 @@ function appendDestinationEvent(input: string, events: readonly Event[], at: num
     return at
   }
   if (!state.preserve(token)) { state.compiled.push(event); return at }
-  const line = token.start.line
-  const edit = destinationEdit(input, token, context, state.edits.length, tableDestination(state, line))
+  const edit = destinationEdit(input, token, context, state.edits.length, tableDestination(state, token))
   if (edit === undefined) { state.compiled.push(event); return at }
   let end = at + 1
   while (end < events.length && !(events[end]![0] === 'exit' && events[end]![1] === token)) end++
@@ -104,13 +90,12 @@ function appendDestinationEvent(input: string, events: readonly Event[], at: num
 }
 
 /** Keep decoded destination values through Micromark's URI encoder without parsing the document again. */
-export function authoredGfmDestinations(input: string, events: readonly Event[], evidence: readonly Event[],
+export function authoredGfmDestinations(input: string, events: readonly Event[], authored: (token: Token) => string,
   preserve: (token: Token) => boolean): {
   events: Event[], restore: (html: string) => string
 } {
   if (!mayEncodeDestination(input)) return { events: events as Event[], restore: html => html }
-  const state: DestinationState = { compiled: [], edits: [], rows: tableDestinationRows(evidence), used: new Map(),
-    tableDepth: 0, preserve }
+  const state: DestinationState = { compiled: [], edits: [], authored, tableDepth: 0, preserve }
   for (let at = 0; at < events.length; at++) at = appendDestinationEvent(input, events, at, state)
   const values = new Map(state.edits.map(edit => [edit.key, htmlAttribute(edit.value)]))
   return { events: state.compiled, restore: html => values.size === 0 ? html
