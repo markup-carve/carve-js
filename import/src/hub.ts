@@ -10,6 +10,7 @@ import { gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough'
 import { gfmTableHtml } from 'micromark-extension-gfm-table'
 import { gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item'
 import { decodeString } from 'micromark-util-decode-string'
+import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { frontmatter } from 'micromark-extension-frontmatter'
 import { math } from 'micromark-extension-math'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
@@ -468,9 +469,12 @@ function restoreRaw<T>(value: T, raw: Sink['raw'], format: HubFormat): T {
 
 /** Keep the line breaks between GFM inline nodes while recognizing whole definition lines. */
 interface AbbreviationLine { parts: unknown[], separator?: unknown }
-interface AbbreviationEvidence { value: string, raw: string, authored: boolean }
+interface AbbreviationEvidence { value: string, raw: string, authored: boolean, start: number, end: number }
 interface AbbreviationParagraph { lines: (AbbreviationEvidence | undefined)[] }
-interface AbbreviationState { at: number, deferred: DocumentNode['children'] }
+interface AbbreviationState {
+  at: number, deferred: DocumentNode['children'], references: GfmReferences | undefined, restored: [number, number][]
+  definitions?: Map<string, string[]>
+}
 
 function paragraphLines(node: unknown): AbbreviationLine[] | undefined {
   if (node === null || typeof node !== 'object' || Reflect.get(node, 'type') !== 'paragraph') return undefined
@@ -698,14 +702,54 @@ function markedExpansionHtml(source: string, expansion: string): { html: string,
   }
 }
 
-function formattedAbbreviationSource(value: string, line: AbbreviationLine): string {
+const BRACKETED_LABEL = /\[((?:\\[^]|[^\\[\]])*)\]/gu
+const DEFINITION_LABEL = /^\[((?:\\[^]|[^\\[\]])*)\]:/u
+
+function labelKey(label: string): string { return normalizeIdentifier(label).toLowerCase() }
+
+/** Each expansion re-reads only the definitions its bracketed text can name; '' holds those whose label was not read. */
+function definitionsByLabel(sources: readonly string[]): Map<string, string[]> {
+  const found = new Map<string, string[]>()
+  for (const source of sources) {
+    const label = DEFINITION_LABEL.exec(source)?.[1]
+    const key = label === undefined ? '' : labelKey(label)
+    const entries = found.get(key)
+    if (entries === undefined) found.set(key, [source])
+    else entries.push(source)
+  }
+  return found
+}
+
+function releasedForm(kind: 'link' | 'image', form: 'full' | 'collapsed' | 'shortcut'): 'full' | 'collapsed' {
+  return kind === 'image' || form === 'full' ? 'full' : 'collapsed'
+}
+
+/** The document's reference definitions follow the expansion, so its reference links resolve as in the document. */
+function expansionReferences(
+  source: string, definitions: ReadonlyMap<string, string[]>,
+): { source: string, references?: GfmReferences } {
+  const used = new Set<string>()
+  for (const match of source.matchAll(BRACKETED_LABEL)) for (const entry of definitions.get(labelKey(match[1]!)) ?? []) used.add(entry)
+  for (const entry of definitions.get('') ?? []) used.add(entry)
+  if (used.size === 0) return { source }
+  const withDefinitions = `${source}\n\n${[...used].join('\n\n')}\n`
+  const events = parsedEvents(withDefinitions, { extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()] })
+  const found = gfmReferences(events, withDefinitions, false)
+  // Strike markers change link text, so links match in order; 0.1 wrote image references in full and links collapsed.
+  const media = found.media.map(entry => entry.kind === 'autolink' ? entry
+    : { ...entry, matchByOrder: true, ...(entry.form === undefined ? {} : { form: releasedForm(entry.kind, entry.form) }) })
+  return { source: withDefinitions, references: { ...found, media, definitions: [] } }
+}
+
+function formattedAbbreviationSource(value: string, line: AbbreviationLine, definitions: ReadonlyMap<string, string[]>): string {
   const match = /^(\*\[[^\]]+\]:[ \t]*)(.*)$/u.exec(value)
   if (match === null) return value
   const expansion = match[2]!
   let prefix = '\uE200'
   while (expansion.includes(prefix)) prefix += '\uE201'
   prefix += ' '
-  const { html: withPrefix, authored } = markedExpansionHtml(`${prefix}${expansion}`, expansion)
+  const { source, references } = expansionReferences(`${prefix}${expansion}`, definitions)
+  const { html: withPrefix, authored } = markedExpansionHtml(source, expansion)
   if (!withPrefix.startsWith(`<p>${prefix}`)) return rawAbbreviationSource(line)
   const rendered = `<p>${withPrefix.slice(prefix.length + 3)}`
   let marker = '\uE000'
@@ -713,7 +757,8 @@ function formattedAbbreviationSource(value: string, line: AbbreviationLine): str
   const raw = abbreviationRawComments(abbreviationRawUnknownTags({ html: rendered, markers: [] }, authored))
   raw.html = raw.html.replaceAll(authored, '')
   raw.html = abbreviationStrikeHtml(raw.html, marker)
-  const imported = importHtml(raw.html)
+  const imported = importHtml(raw.html, false, references === undefined ? {}
+    : { finish: children => { restoreGfmReferences(children, references); return children } })
   if (imported.diagnostics.length > 0) return rawAbbreviationSource(line)
   const inline = abbreviationInlineBreaks(imported.source.trimEnd(), raw.html)
   if (inline === undefined) return rawAbbreviationSource(line)
@@ -775,9 +820,13 @@ function appendParagraphRun(result: unknown[], node: object, pending: readonly A
   if (pending.length > 0) result.push(paragraphRun(node, pending))
 }
 
-function definitionsForLine(line: AbbreviationLine, candidate: AbbreviationEvidence | undefined): DocumentNode['children'] | undefined {
+function definitionsForLine(
+  line: AbbreviationLine, candidate: AbbreviationEvidence | undefined, state: AbbreviationState,
+): DocumentNode['children'] | undefined {
   if (candidate?.authored !== true || hasStrongInline(line.parts)) return undefined
-  const value = line.parts.length > 1 ? formattedAbbreviationSource(candidate.raw, line) : candidate.value
+  if (line.parts.length <= 1) return parsedAbbreviationDefinitions(candidate.value)
+  state.definitions ??= definitionsByLabel(state.references?.definitionSources ?? [])
+  const value = formattedAbbreviationSource(candidate.raw, line, state.definitions)
   return parsedAbbreviationDefinitions(value)
 }
 
@@ -789,9 +838,10 @@ function restoredParagraph(
   const delayed: DocumentNode['children'] = []
   let restored = false
   for (let i = 0; i < lines.length; i++) {
-    const definitions = definitionsForLine(lines[i]!, evidence.lines[i])
+    const definitions = definitionsForLine(lines[i]!, evidence.lines[i], state)
     if (definitions === undefined) { pending.push(lines[i]!); continue }
     restored = true
+    state.restored.push([evidence.lines[i]!.start, evidence.lines[i]!.end])
     if (pending.length > 0) delayed.push(...definitions)
     else if (root) result.push(...definitions)
     else state.deferred.push(...definitions)
@@ -840,11 +890,22 @@ function restoreDefinitionChildren(
   return result
 }
 
+function mediaOutside(media: GfmReferences['media'], ranges: [number, number][]): GfmReferences['media'] {
+  ranges.sort((a, b) => a[0] - b[0])
+  let range = 0
+  return media.filter(entry => {
+    while (range < ranges.length && ranges[range]![1] <= entry.at) range++
+    return range === ranges.length || entry.at < ranges[range]![0]
+  })
+}
+
 function restoreAbbreviationDefinitions(
-  children: DocumentNode['children'], evidence: readonly AbbreviationParagraph[],
+  children: DocumentNode['children'], evidence: readonly AbbreviationParagraph[], references: GfmReferences | undefined,
 ): DocumentNode['children'] {
-  const state: AbbreviationState = { at: 0, deferred: [] }
+  const state: AbbreviationState = { at: 0, deferred: [], references, restored: [] }
   const restored = restoreDefinitionChildren(children, evidence, state, true) as DocumentNode['children']
+  // The links of a restored line are gone from the tree; their sources must not pair with later links.
+  if (references !== undefined && state.restored.length > 0) references.media = mediaOutside(references.media, state.restored)
   return restored
 }
 
@@ -1156,6 +1217,25 @@ function paragraphWithFoldedCode(input: string, start: number, end: number, span
   return result + input.slice(at, end)
 }
 
+/** The input range of each paragraph line; a folded code span holds no line break. */
+function paragraphLineOffsets(input: string, start: number, end: number, spans: readonly FoldedCodeSpan[],
+  from: number): [number, number][] {
+  const offsets: [number, number][] = []
+  let lineStart = start
+  let span = from
+  for (let at = start; at < end; at++) {
+    while (span < spans.length && spans[span]!.end <= at) span++
+    if (span < spans.length && spans[span]!.start <= at) { at = spans[span]!.end - 1; continue }
+    const char = input[at]
+    if (char !== '\n' && char !== '\r') continue
+    offsets.push([lineStart, at])
+    if (char === '\r' && input[at + 1] === '\n') at++
+    lineStart = at + 1
+  }
+  offsets.push([lineStart, end])
+  return offsets
+}
+
 function abbreviationParagraphs(events: readonly Event[], input: string): AbbreviationParagraph[] {
   const found: AbbreviationParagraph[] = []
   const spans = codeSpanLineEndings(events, input)
@@ -1163,12 +1243,15 @@ function abbreviationParagraphs(events: readonly Event[], input: string): Abbrev
   for (const [kind, token] of events) {
     if (kind !== 'enter' || token.type !== 'paragraph') continue
     const source = paragraphWithFoldedCode(input, token.start.offset, token.end.offset, spans, cursor)
-    const lines = source.split(/\r\n?|\n/u).map(line => {
+    let offsets: [number, number][] | undefined
+    const lines = source.split(/\r\n?|\n/u).map((line, index) => {
       const content = line.replace(/^(?:[ \t]*>[ \t]?)*[ \t]*/u, '')
       const match = /^(\\)?(\*\[[^\]\r\n]+\]:[^\r\n]*)$/u.exec(content)
       if (match === null) return undefined
       const raw = match[2]!.trimEnd()
-      return { value: decodedGfmText(raw), raw, authored: match[1] === undefined }
+      offsets ??= paragraphLineOffsets(input, token.start.offset, token.end.offset, spans, cursor.at)
+      const [start, end] = offsets[index]!
+      return { value: decodedGfmText(raw), raw, authored: match[1] === undefined, start, end }
     })
     if (lines.some(line => line !== undefined)) found.push({ lines })
   }
@@ -2340,7 +2423,7 @@ function finishImportedChildren(
   const hasGfmComment = format === 'gfm' && input.includes('<!--')
   const restored = sink.raw.length > 0 || hasGfmComment ? restoreRaw(children, sink.raw, format) : children
   const mapped = sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) === true
-    ? restoreAbbreviationDefinitions(restored, sink.abbreviationParagraphs) : restored
+    ? restoreAbbreviationDefinitions(restored, sink.abbreviationParagraphs, sink.references) : restored
   if (sink.djotBreakMark !== undefined) dropBreakMarks(mapped, sink.djotBreakMark)
   commentEmptyItems(mapped)
   const hasDjotNotes = format === 'djot' && input.includes('[^')
