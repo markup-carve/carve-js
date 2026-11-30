@@ -9,7 +9,7 @@ import {
 } from '../ast.ts'
 import { socialUrl } from '../social.ts'
 import { verseSpacing } from '../verse.ts'
-import { listTableAsTable } from './list-table.ts'
+import { listTableAsTable, listTableDivAsTable } from './list-table.ts'
 import { autolinkEscapes, isCandidate } from './markdown-autolinks.ts'
 import {
   allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
@@ -800,6 +800,11 @@ const FLATTENED: NodeHandlers<void, BlockRun> = {
   admonition: (node, run) => titled(run, node.title, node.groupLabel, node.children),
   directive: (node, run) => titled(run, node.title, node.groupLabel, node.children),
   div: (node, run) => {
+    const converted = listTableDivAsTable(node)
+    if (converted !== undefined) {
+      writeText(run, `${node.groupLabel === undefined ? '' : strongLine(escapeText(node.groupLabel))}${table(run.m, converted)}`)
+      return
+    }
     loss(run.m.x, node, 'markdown-container-flattened', 'Flattened a container in Markdown')
     titled(run, node.title, node.groupLabel, node.children)
   },
