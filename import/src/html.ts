@@ -49,24 +49,33 @@ function extraCellCount(node: Html.Element, rows: number): number {
   return columns * down - 1
 }
 
-function queueChildren(node: Html.Element, pending: Html.ChildNode[]): void {
-  for (const child of content(node)) pending.push(child)
+function queueChildren(node: Html.Element, depth: number, pending: [Html.ChildNode, number][]): void {
+  for (const child of content(node)) pending.push([child, depth])
   if (node.tagName === 'template') {
-    for (const child of defaultTreeAdapter.getTemplateContent(node as Html.Template).childNodes) pending.push(child)
+    for (const child of defaultTreeAdapter.getTemplateContent(node as Html.Template).childNodes) pending.push([child, depth])
   }
 }
 
-/** Refuse a caller's parsed-node budget before reading any table cells. */
-function preflightNodes(root: Html.Document | Html.DocumentFragment, maxNodes?: number): number | undefined {
-  if (maxNodes === undefined) return undefined
-  const pending: Html.ChildNode[] = [...root.childNodes]
+/** The document wrappers a full document adds around what a fragment holds, which are no nesting level of their own. */
+const DOCUMENT_WRAPPERS = new Set(['html', 'head', 'body'])
+
+/**
+ * Refuse a caller's parsed-node and nesting budgets before reading any table cells. An element is one level below its
+ * parent; a text or comment leaf charges `maxNodes` but is no level (0.1 `maxDepth`).
+ */
+function preflightNodes(root: Html.Document | Html.DocumentFragment, maxNodes?: number, maxDepth?: number): number | undefined {
+  if (maxNodes === undefined && maxDepth === undefined) return undefined
+  const pending: [Html.ChildNode, number][] = root.childNodes.map((child) => [child, 0])
   let count = 0
   while (pending.length > 0) {
-    const node = pending.pop()!
-    if (++count > maxNodes) throw new ImportLimitError()
-    if (isElement(node)) queueChildren(node, pending)
+    const [node, parentDepth] = pending.pop()!
+    if (maxNodes !== undefined && ++count > maxNodes) throw new ImportLimitError('nodes')
+    if (!isElement(node)) continue
+    const depth = DOCUMENT_WRAPPERS.has(node.tagName) ? parentDepth : parentDepth + 1
+    if (maxDepth !== undefined && depth > maxDepth) throw new ImportLimitError('depth')
+    queueChildren(node, depth, pending)
   }
-  return count
+  return maxNodes === undefined ? undefined : count
 }
 
 function setNodeBudget(context: HtmlContext, parsedNodes: number | undefined, maxNodes: number | undefined): void {
@@ -75,6 +84,10 @@ function setNodeBudget(context: HtmlContext, parsedNodes: number | undefined, ma
 
 function nodeBudget(settings?: { maxNodes?: number | null }): number | undefined {
   return settings?.maxNodes ?? undefined
+}
+
+function depthBudget(settings?: { maxDepth?: number }): number | undefined {
+  return settings?.maxDepth
 }
 
 function htmlRowspan(node: Html.Element, context: HtmlContext): number | undefined {
@@ -1327,15 +1340,16 @@ export interface HubHooks {
 
 export function importHtml(
   input: string, rawHtml = false, hooks: HubHooks = {}, sourceLocations = true, labels: Readonly<Record<string, string>> = {},
-  adapter: Adapter = 'generic', settings?: LossSettings & { listTable?: boolean, maxNodes?: number | null },
+  adapter: Adapter = 'generic', settings?: LossSettings & { listTable?: boolean, maxNodes?: number | null, maxDepth?: number },
 ): ImportResult {
   const full = isFullDocument(input)
   // C2-M-003: U+0000 in text is U+FFFD, where parse5 drops it in body text; the swap keeps every UTF-16 offset.
   const parsed = hooks.parserNul === true ? input : input.replaceAll('\0', '\ufffd')
   const foreign = full ? parse(parsed, { sourceCodeLocationInfo: sourceLocations }) : parseFragment(parsed, sourceLocations)
-  ensureForeignDepth(foreign, 'html')
   const maxNodes = nodeBudget(settings)
-  const parsedNodes = preflightNodes(foreign, maxNodes)
+  // The caller's budgets come first, so a caller limit reports `ImportLimitError` even past the engine depth limit.
+  const parsedNodes = preflightNodes(foreign, maxNodes, depthBudget(settings))
+  ensureForeignDepth(foreign, 'html')
   hooks.prepare?.(foreign.childNodes)
   applyAdapter(foreign, adapter)
   const context: HtmlContext = { format: 'html', input, rawHtml, labels: { ...DEFAULT_LABELS, ...labels }, diagnostics: [], deferred: [],
