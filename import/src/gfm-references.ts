@@ -1,9 +1,9 @@
 // GFM reference syntax is absent from micromark's HTML; carry it beside the compiled events.
 import type { CompileContext, Event, HtmlExtension, Token } from 'micromark-util-types'
-import { micromark } from 'micromark'
 import { gfm } from 'micromark-extension-gfm'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { sanitizeUri } from 'micromark-util-sanitize-uri'
+import { micromarkLinear } from './micromark-linear.ts'
 import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { childNodes, type DocumentNode, type ImageNode, type Inline, type LinkNode, type LinkReferenceDefinitionNode,
   type Node } from '../../src/ast.ts'
@@ -160,7 +160,7 @@ function renderedLabel(source: string, enableMath: boolean): string {
   if (!/[*_`!&\\<~\n]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
   const label = preserveRawLabelTags(source)
   const inline = source.includes('\n')
-  const html = micromark(inline ? `[${label}](#)` : label, {
+  const html = micromarkLinear(inline ? `[${label}](#)` : label, {
     extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail(), ...(enableMath ? [dollarMath()] : [])],
     htmlExtensions: enableMath ? [labelMathHtml()] : [], allowDangerousHtml: true })
   const nodes = parseFragment(html).childNodes

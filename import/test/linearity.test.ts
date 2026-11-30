@@ -43,4 +43,11 @@ describe('C2-H-182 Markdown import time grows linearly with the input', () => {
       () => importDocument(large, { from: 'gfm' }), 8)
     expect(excess).toBeLessThan(LINEARITY_LIMIT)
   })
+  it.each(['gfm', 'markdown'] as const)('C2-H-182 importing a line of unclosed inline links as %s from 8 KB to 128 KB stays linear',
+    from => {
+      const small = '[a](x '.repeat(1366)
+      const large = '[a](x '.repeat(1366 * 16)
+      const excess = linearityExcess(() => importDocument(small, { from }), () => importDocument(large, { from }), 16)
+      expect(excess).toBeLessThan(LINEARITY_LIMIT)
+    })
 })
