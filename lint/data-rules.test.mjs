@@ -275,7 +275,7 @@ it('C2-W-149: row_index counts rows, not the comments among them', () => {
 it('C2-A-158: a continued row is reported from the plus sign of its continuation row', () => {
   for (const mode of ['code', 'data']) {
     expect(findings('| a | b |\n| c | d |\n+ | | | e |\n', mode)).toEqual(['table-row-cell-count@20-31'])
-    expect(findings('| a | b c |\n+ | | x |\n| d | e |\n', mode)).toEqual(['table-row-cell-count@22-31'])
+    expect(findings('| a | b c |\n+ | | x |\n| d | e |\n', mode)).toEqual(['table-row-cell-count@12-21', 'table-row-cell-count@22-31'])
   }
 })
 
