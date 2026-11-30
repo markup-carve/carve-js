@@ -89,3 +89,7 @@ it('keeps an authored raw inline that spells the break marker', () => {
 it('omits note references nested in Djot image alt text', () => {
   expect(importDocument('![x _y_ [^a] z](i.png)', { from: 'djot' }).source).toBe('![x y  z](i.png)\n')
 })
+
+it('omits note references from the alt text of an unresolved Djot image', () => {
+  expect(importDocument('![x _y_ [^a] z][missing]', { from: 'djot' }).source).toBe('![x y  z][missing]\n')
+})
