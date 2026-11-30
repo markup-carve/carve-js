@@ -44,6 +44,35 @@ export function withVerbatimKinds<T>(run: () => T): { value: T, kinds: boolean[]
   try { return { value: run(), kinds } } finally { verbatimKinds = previous }
 }
 
+/** Top-level block events and note labels in source order, so note placement needs no positions on every node. */
+export interface DjotBlockStart { annot: string, start: number, end: number, depth: number }
+let blockStarts: DjotBlockStart[] | undefined
+const PLUS = 43
+const MINUS = 45
+
+export function withDjotBlockStarts<T>(run: () => T): { value: T, starts: DjotBlockStart[] } {
+  const previous = blockStarts
+  const starts: DjotBlockStart[] = []
+  blockStarts = starts
+  try { return { value: run(), starts } } finally { blockStarts = previous }
+}
+
+function recordBlockStarts(inner: Events, starts: DjotBlockStart[]): Events {
+  let depth = 0
+  return { next(): IteratorResult<Match> {
+    const step = inner.next()
+    if (step.done) return step
+    const annot = step.value.annot
+    const sign = annot.charCodeAt(0)
+    if ((depth === 0 && annot !== 'blankline') || annot === 'note_label') {
+      starts.push({ annot, start: step.value.startpos, end: step.value.endpos, depth })
+    }
+    if (sign === PLUS) depth++
+    else if (sign === MINUS) depth--
+    return step
+  } }
+}
+
 function recordVerbatimEvents(inner: Events, kinds: boolean[]): Events {
   let opener = -1
   return { next(): IteratorResult<Match> {
@@ -66,7 +95,8 @@ export function installDjotUpstreamFixes(): void {
   block[Symbol.iterator] = function (this: Block) {
     separateTaskBullets(this)
     const events = detachAttributesAtBlankLines(iterate.call(this), this.subject)
-    return verbatimKinds === undefined ? events : recordVerbatimEvents(events, verbatimKinds)
+    const recorded = blockStarts === undefined ? events : recordBlockStarts(events, blockStarts)
+    return verbatimKinds === undefined ? recorded : recordVerbatimEvents(recorded, verbatimKinds)
   }
   iterate.call(events as unknown as Block).next()
   const containers: unknown = Reflect.get(events, 'containers')

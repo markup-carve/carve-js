@@ -13,7 +13,8 @@ describe('Djot footnote definition attributes (carve-js#5833)', () => {
   it('reports the dropped attribute of the reproduction at its line and keeps the source', () => {
     const input = '[^m]: m\n\n {.c}\n [^n]: note\n\n more\n\nx[^n][^m]\n'
     const result = importDocument(input, { from: 'djot' })
-    expect(result.source).toBe('x[^n][^m]\n\n[^n]: note\n\n[^m]: m\n\n  more\n')
+    // markup-carve/carve#7094: definitions keep their place before the paragraph that references them.
+    expect(result.source).toBe('[^m]: m\n\n  more\n\n[^n]: note\n\nx[^n][^m]\n')
     expect(project(input)).toEqual([
       { code: 'import-attribute-dropped', sourceLine: 3, range: { startOffset: 10, endOffset: 14 }, fidelity: 'dropped' },
     ])

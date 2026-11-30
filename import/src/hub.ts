@@ -14,7 +14,7 @@ import { frontmatter } from 'micromark-extension-frontmatter'
 import { math } from 'micromark-extension-math'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
 import { HTMLRenderer, parse as parseDjot, parseEvents as parseDjotEvents } from '@djot/djot'
-import type { Definition, Doc, Pos } from '@djot/djot'
+import type { Definition, Doc, Image, Link, Pos } from '@djot/djot'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
 import { childNodes, isInlineParent, type AbbreviationNode, type Node } from '../../src/ast.ts'
 import { applyAbbreviations } from '../../src/ast-abbreviations.ts'
@@ -31,7 +31,7 @@ import { constructRecords, djotConstructs, finishGfmAssessments, GFM_ASSESSMENT_
 import { keepParsedAngles, recoverMultilineAngles } from './gfm-angle-destinations.ts'
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
-import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
+import { installDjotUpstreamFixes, withDjotBlockStarts, withVerbatimKinds, type DjotBlockStart } from './djot-upstream.ts'
 import { djotNoteAttributeLosses, hasNoteAttributes } from './djot-note-attributes.ts'
 import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
@@ -196,6 +196,8 @@ interface Sink {
   /** carve-js#5833: the footnote definition attributes djot.js drops, located in the input. */
   noteAttributeLosses?: ImportDiagnostic[]
   losses?: ImportDiagnostic[]
+  djotNotePositions?: { key: string, before: number, at: number }[]
+  djotBreakMarks?: boolean
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -1824,6 +1826,221 @@ function djotFootnotes(root: object): unknown[] {
   return footnotes !== null && typeof footnotes === 'object' ? Object.values(footnotes as Record<string, unknown>) : []
 }
 
+/** A single final definition already occupies the renderer's terminal note position. */
+function singleTerminalDjotNote(input: string): boolean {
+  const final = /(?:^|\r?\n)\[\^[^\]\r\n]+\]:[^\r\n]*(?:\r?\n)?$/u.exec(input)
+  if (final === null) return false
+  return !/\[\^[^\]\r\n]+\]:/u.test(input.slice(0, final.index))
+}
+
+/** Detached Djot notes render at the end; record their place among authored top-level blocks. */
+function djotInlineSurvives(node: unknown): boolean {
+  if (node === null || typeof node !== 'object') return false
+  const tag = Reflect.get(node, 'tag') as unknown
+  if (tag === 'soft_break') return false
+  if (tag === 'hard_break') return true
+  if (tag === 'str') return String(Reflect.get(node, 'text') ?? '').trim() !== ''
+  if (tag === 'image' || tag === 'footnote_reference' || tag === 'verbatim') return true
+  const children = Reflect.get(node, 'children') as unknown
+  return !Array.isArray(children) || children.some(djotInlineSurvives)
+}
+
+function djotBlockSurvives(node: object): boolean {
+  const tag = Reflect.get(node, 'tag') as unknown
+  if (tag !== 'para' && tag !== 'heading') return true
+  const children = Reflect.get(node, 'children') as unknown
+  return Array.isArray(children) && children.some(djotInlineSurvives)
+}
+
+function pushDjotSectionChildren(pending: unknown[], node: object): void {
+  const inner: unknown = Reflect.get(node, 'children')
+  if (Array.isArray(inner)) for (let index = inner.length - 1; index >= 0; index--) pending.push(inner[index])
+}
+
+function djotFlowBlocks(root: object): object[] {
+  const children: unknown = Reflect.get(root, 'children')
+  const pending: unknown[] = []
+  if (Array.isArray(children)) for (let index = children.length - 1; index >= 0; index--) pending.push(children[index] as unknown)
+  const blocks: object[] = []
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === null || typeof node !== 'object') continue
+    if (Reflect.get(node, 'tag') !== 'section') {
+      if (djotBlockSurvives(node)) blocks.push(node)
+      continue
+    }
+    pushDjotSectionChildren(pending, node)
+  }
+  return blocks
+}
+
+function recordDjotReference(node: object, numbers: Map<string, number>, wanted: ReadonlyMap<string, object>,
+  referenced: string[]): boolean {
+  const label = Reflect.get(node, 'text') as unknown
+  if (typeof label !== 'string' || numbers.has(label)) return false
+  numbers.set(label, numbers.size + 1)
+  referenced.push(label)
+  return wanted.has(label)
+}
+
+function djotNotesByLabel(notes: unknown[]): Map<string, object> {
+  const byLabel = new Map<string, object>()
+  for (const note of notes) {
+    if (note !== null && typeof note === 'object') byLabel.set(Reflect.get(note, 'label') as string, note)
+  }
+  return byLabel
+}
+
+function pushDjotReferenceChildren(pending: unknown[], node: object): void {
+  const inner = Reflect.get(node, 'children') as unknown
+  if (Array.isArray(inner)) for (let index = inner.length - 1; index >= 0; index--) pending.push(inner[index])
+}
+
+function djotReferenceNumbers(blocks: object[], byLabel: ReadonlyMap<string, object>): Map<string, number> {
+  const numbers = new Map<string, number>()
+  const referenced: string[] = []
+  const pending: unknown[] = [...blocks].reverse()
+  let found = 0
+  let noteIndex = 0
+  while ((pending.length > 0 || noteIndex < referenced.length) && found < byLabel.size) {
+    if (pending.length === 0) {
+      const note = byLabel.get(referenced[noteIndex++]!)
+      if (note !== undefined) pending.push(note)
+      continue
+    }
+    const node = pending.pop()
+    if (node === null || typeof node !== 'object') continue
+    const tag = Reflect.get(node, 'tag') as unknown
+    if (tag === 'footnote_reference') {
+      if (recordDjotReference(node, numbers, byLabel, referenced)) found++
+    } else if (tag !== 'image') pushDjotReferenceChildren(pending, node)
+  }
+  return numbers
+}
+
+function djotStart(node: object): number | undefined {
+  return (Reflect.get(node, 'pos') as Pos | undefined)?.start.offset
+}
+
+const DJOT_EVENT_TAGS: Readonly<Record<string, readonly string[]>> = {
+  '+para': ['para'], '+heading': ['heading'], '+block_quote': ['block_quote'], '+div': ['div'], '+table': ['table'],
+  '+list': ['bullet_list', 'ordered_list', 'task_list', 'definition_list'], '+code_block': ['code_block', 'raw_block'],
+  'thematic_break': ['thematic_break'],
+}
+const DJOT_UNPLACED_EVENTS = new Set(['+reference_definition', '+block_attributes'])
+
+function djotTopBlocks(root: object): object[] {
+  const pending: unknown[] = []
+  pushDjotSectionChildren(pending, root)
+  const blocks: object[] = []
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === null || typeof node !== 'object') continue
+    if (Reflect.get(node, 'tag') === 'section') pushDjotSectionChildren(pending, node)
+    else blocks.push(node)
+  }
+  return blocks
+}
+
+interface DjotOffsets { flow: object[], blocks: number[], notes: Map<object, number> }
+
+interface DjotPairing { located: DjotOffsets, blocks: object[], block: number, notes: Map<string, object>, note: number }
+
+function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string): boolean {
+  const bar = event.annot.indexOf('|')
+  const base = bar < 0 ? event.annot : event.annot.slice(0, bar)
+  if (base === '+footnote') state.note = event.start
+  else if (base === 'note_label') {
+    const found = state.notes.get(input.slice(event.start, event.end + 1).trim().replace(/[ \t\r\n]+/gu, ' '))
+    if (found === undefined || state.note < 0 || event.depth !== 1) return false
+    state.located.notes.set(found, state.note)
+  } else if (!DJOT_UNPLACED_EVENTS.has(base)) {
+    const node = state.blocks[state.block++]
+    if (node === undefined || DJOT_EVENT_TAGS[base]?.includes(Reflect.get(node, 'tag') as string) !== true) return false
+    if (djotBlockSurvives(node)) {
+      state.located.flow.push(node)
+      state.located.blocks.push(event.start)
+    }
+  }
+  return true
+}
+
+/** Pairs top-level block events with the tree; any event the table does not place means the positioned parse. */
+function djotEventOffsets(root: object, byLabel: Map<string, object>, starts: readonly DjotBlockStart[], input: string):
+  DjotOffsets | undefined {
+  const state: DjotPairing = { located: { flow: [], blocks: [], notes: new Map() }, blocks: djotTopBlocks(root), block: 0,
+    notes: byLabel, note: -1 }
+  for (const event of starts) if (!pairDjotEvent(state, event, input)) return undefined
+  return state.block === state.blocks.length && state.located.notes.size === state.notes.size ? state.located : undefined
+}
+
+function djotNotePositions(root: object, byLabel: Map<string, object>, located?: DjotOffsets):
+  { key: string, before: number, at: number }[] {
+  const blocks = located?.flow ?? djotFlowBlocks(root)
+  const starts = located?.blocks ?? blocks.map(block => djotStart(block) ?? Infinity)
+  const numbers = djotReferenceNumbers(blocks, byLabel)
+  return [...byLabel.values()].flatMap(note => {
+    const at = located !== undefined ? located.notes.get(note) : djotStart(note)
+    const key = Reflect.get(note, 'label') as unknown
+    if (at === undefined || typeof key !== 'string' || !numbers.has(key)) return []
+    let low = 0
+    let high = starts.length
+    while (low < high) {
+      const middle = (low + high) >>> 1
+      if (starts[middle]! < at) low = middle + 1
+      else high = middle
+    }
+    return [{ key, before: low, at }]
+  })
+}
+
+/** An empty Djot note needs a comment to have a Carve footnote spelling. */
+function commentEmptyDjotNotes(children: DocumentNode['children']): DocumentNode['children'] {
+  for (const node of children) {
+    if (node.type === 'footnote' && node.children.length === 0) {
+      node.children.push({ type: 'comment', form: 'line', value: '' })
+    }
+  }
+  return children
+}
+
+function djotFootnoteNodes(children: DocumentNode['children']):
+  { byKey: Map<string, DocumentNode['children'][number]>, blocks: number } {
+  const byKey = new Map<string, DocumentNode['children'][number]>()
+  let blocks = 0
+  for (const node of children) {
+    if (node.type === 'footnote') byKey.set(node.key, node)
+    else blocks++
+  }
+  return { byKey, blocks }
+}
+
+function restoreDjotNotes(children: DocumentNode['children'], positions: readonly { key: string, before: number, at: number }[]):
+  DocumentNode['children'] {
+  if (positions.length === 0) return children
+  const { byKey, blocks } = djotFootnoteNodes(children)
+  if (byKey.size === 0) return children
+  const ordered = positions.filter(entry => entry.before <= blocks && byKey.has(entry.key))
+    .sort((a, b) => a.before - b.before || a.at - b.at)
+  const moving = new Set(ordered.map(entry => entry.key))
+  const flow: DocumentNode['children'] = []
+  let placed = 0
+  let passed = 0
+  for (const node of children) {
+    if (node.type === 'footnote' && moving.has(node.key)) continue
+    if (node.type !== 'footnote') {
+      while (ordered[placed] !== undefined && ordered[placed]!.before <= passed) {
+        flow.push(byKey.get(ordered[placed]!.key)!)
+        placed++
+      }
+      passed++
+    }
+    flow.push(node)
+  }
+  for (; placed < ordered.length; placed++) flow.push(byKey.get(ordered[placed]!.key)!)
+  return flow
+}
+
 function unmatchedDjotCode(node: object, positioned: boolean, kind: boolean | undefined): boolean {
   if (positioned) {
     const pos = 'pos' in node ? node.pos as Pos | undefined : undefined
@@ -1841,7 +2058,7 @@ function pushDjotChildren(pending: unknown[], node: object): void {
 
 function stripDjotMetadata(node: object): void {
   if ('autoAttributes' in node) Reflect.deleteProperty(node, 'autoAttributes')
-  if ('pos' in node) Reflect.deleteProperty(node, 'pos')
+  if ('pos' in node) (node as { pos: Pos | undefined }).pos = undefined
 }
 
 function prepareDjotTree(root: object, kinds: readonly boolean[], positioned: boolean, strip = true): WeakSet<object> {
@@ -1989,19 +2206,125 @@ function renderDjot(renderer: HTMLRenderer, doc: Doc): string {
   return html + renderer.renderNotes(doc.footnotes)
 }
 
+type DjotInline = Image['children'][number]
+
+/** Unresolved references take the carrier spelling; other images drop note references from their alt text. */
+function djotReferenceOverrides(unresolved: ReturnType<typeof unresolvedReferences> | undefined):
+  { link?: (node: Link, renderer: HTMLRenderer) => string, image: (node: Image, renderer: HTMLRenderer) => string } {
+  const carriers = unresolvedReferenceOverrides(unresolved)
+  const image = carriers.image
+  if (image === undefined) return { ...carriers, image: djotImageAlt }
+  return { ...carriers, image: (node, renderer) => unresolved?.has(node) === true ? image(node, renderer) : djotImageAlt(node, renderer) }
+}
+
+/** The 0.1 importer read image alt text without note references; djot.js writes their labels into it. */
+function djotImageAlt(node: Image, renderer: HTMLRenderer): string {
+  if (!hasDjotNoteReference(node.children)) return renderer.renderAstNodeDefault(node)
+  return renderer.renderAstNodeDefault({ ...node, children: withoutDjotNoteReferences(node.children) })
+}
+
+function hasDjotNoteReference(children: readonly DjotInline[]): boolean {
+  return children.some(child => child.tag === 'footnote_reference'
+    || ('children' in child && hasDjotNoteReference(child.children as DjotInline[])))
+}
+
+function withoutDjotNoteReferences(children: readonly DjotInline[]): DjotInline[] {
+  return children.flatMap(child => {
+    if (child.tag === 'footnote_reference') return []
+    return 'children' in child ? [{ ...child, children: withoutDjotNoteReferences(child.children as DjotInline[]) } as DjotInline] : [child]
+  })
+}
+
+/** The last hard break of each paragraph and heading, which the HTML reading trims as a `<br>` at a block edge. */
+function trailingDjotBreaks(root: object): WeakSet<object> {
+  const breaks = new WeakSet<object>()
+  const pending: unknown[] = [root, ...djotFootnotes(root)]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === null || typeof node !== 'object') continue
+    const tag = Reflect.get(node, 'tag') as unknown
+    if (tag === 'para' || tag === 'heading') {
+      const last = lastDjotInline(node)
+      if (last !== undefined && Reflect.get(last, 'tag') === 'hard_break') breaks.add(last)
+      continue
+    }
+    pushDjotChildren(pending, node)
+  }
+  return breaks
+}
+
+function lastDjotInline(node: object): object | undefined {
+  let last: unknown = node
+  for (let children = Reflect.get(node, 'children') as unknown; Array.isArray(children) && children.length > 0;
+    children = Reflect.get(last as object, 'children') as unknown) last = children.at(-1) as unknown
+  return last === node || last === null || typeof last !== 'object' ? undefined : last
+}
+
+/** A comment after a trailing break keeps it in the block; `dropBreakMarks` removes the comment again. */
+const BREAK_MARK = '<!--carve-hub-break-->'
+
+/** An authored raw inline equal to the marker could not be told apart from it. */
+function djotBreakMarkTargets(input: string, doc: object): WeakSet<object> | undefined {
+  return input.includes('\\') && !input.includes(BREAK_MARK) ? trailingDjotBreaks(doc) : undefined
+}
+
+function dropBreakMarks(children: readonly unknown[]): void {
+  for (const child of children) {
+    if (child === null || typeof child !== 'object') continue
+    const type = Reflect.get(child, 'type') as unknown
+    const inner = Reflect.get(child, 'children') as unknown
+    if (type === 'paragraph' || type === 'heading') dropLastBreakMark(child)
+    else if (Array.isArray(inner)) dropBreakMarks(inner)
+  }
+}
+
+function dropLastBreakMark(block: object): void {
+  for (let children = Reflect.get(block, 'children') as unknown; Array.isArray(children) && children.length > 0;) {
+    const last = children.at(-1) as unknown
+    if (last === null || typeof last !== 'object') return
+    if (children.length > 1 && Reflect.get(last, 'type') === 'raw_inline' && Reflect.get(last, 'value') === BREAK_MARK
+      && Reflect.get(children.at(-2) as object, 'type') === 'hard_break') {
+      children.pop()
+      return
+    }
+    children = Reflect.get(last, 'children') as unknown
+  }
+}
+
+type DjotDoc = ReturnType<typeof parseDjot>
+interface DjotParse { parsed: { value: DjotDoc, kinds: readonly boolean[] }, positioned: boolean,
+  positions: { key: string, before: number, at: number }[] }
+
+/** Note placement reads top-level offsets from the event stream; the positioned parse is the fallback. */
+function parseDjotNotes(input: string, notePositions: boolean, positioned: boolean): DjotParse {
+  if (notePositions && !positioned) {
+    const { value, starts } = withDjotBlockStarts(() => parseDjot(input))
+    const byLabel = djotNotesByLabel(djotFootnotes(value))
+    const offsets = input.includes('][') && needsSourcePositions(value) ? undefined : djotEventOffsets(value, byLabel, starts, input)
+    if (offsets !== undefined) {
+      return { parsed: { value, kinds: [] }, positioned, positions: djotNotePositions(value, byLabel, offsets) }
+    }
+  }
+  const { parsed, positioned: located } = parseDjotInput(input, positioned || notePositions, input.includes('`'))
+  return { parsed, positioned: located,
+    positions: notePositions ? djotNotePositions(parsed.value, djotNotesByLabel(djotFootnotes(parsed.value))) : [] }
+}
+
 /** Djot to HTML with djot.js, the reference implementation; raw content of every format is carried as in Markdown. */
 export function djotHtml(input: string, sink: Sink): string {
   const envelope = siteFrontmatter(input)
   if (envelope !== undefined) { sink.format = 'yaml'; sink.value = envelope.value; input = envelope.body }
   // Detached footnotes and table captions can reorder code nodes relative to the event stream.
   const hasCodeMark = input.includes('`')
-  const { parsed, positioned } = parseDjotInput(input, sink.constructs !== undefined || (hasCodeMark &&
-    (input.includes('[^') || input.includes('|') || input.includes('^'))), hasCodeMark)
+  const notePositions = input.includes('[^') && !singleTerminalDjotNote(input)
+  const { parsed, positioned, positions } = parseDjotNotes(input, notePositions, sink.constructs !== undefined || (hasCodeMark &&
+    (input.includes('[^') || input.includes('|') || input.includes('^'))))
   const doc = parsed.value
   ensureForeignDepth(doc, 'djot')
   const unresolved = input.includes('][') ? unresolvedReferences(doc, input) : undefined
   if (hasNoteAttributes(doc)) sink.noteAttributeLosses = djotNoteAttributeLosses(input, positioned ? doc : undefined)
   if (input.includes('\\') && input.includes('{')) repairDjotWordAttributes([doc, ...djotFootnotes(doc)], input)
+  sink.djotNotePositions = positions
   const constructs = sink.constructs !== undefined
   const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs)
   if (constructs) {
@@ -2010,11 +2333,18 @@ export function djotHtml(input: string, sink: Sink): string {
     prepareDjotTree(doc, [], true)
   }
   encodeDjotDestinations(doc)
+  const breaks = djotBreakMarkTargets(input, doc)
+  sink.djotBreakMarks = false
   const renderer = new HTMLRenderer({ overrides: {
     raw_inline: node => `<span data-carve-raw="${escapeHtml(node.format)}">${escapeHtml(node.text)}</span>`,
     raw_block: node => `${rawBlockPlaceholder(sink, node.format, node.text)}\n`,
     definition: djotDefinition,
-    ...unresolvedReferenceOverrides(unresolved),
+    ...djotReferenceOverrides(unresolved),
+    hard_break: (node, renderer) => {
+      if (breaks?.has(node) !== true) return renderer.renderAstNodeDefault(node)
+      sink.djotBreakMarks = true
+      return `<br>${BREAK_MARK}`
+    },
     // Empty Djot code has no 0.2 code spelling; keep its unmatched marker as text.
     verbatim: (node, renderer) => unmatched.has(node) ? '&#96;' : renderer.renderAstNodeDefault(node),
     // djot.js leaves out `start="0"`, which C2-B-041 keeps.
@@ -2044,8 +2374,12 @@ function finishImportedChildren(
   const restored = sink.raw.length > 0 || hasGfmComment ? restoreRaw(children, sink.raw, format) : children
   const mapped = sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) === true
     ? restoreAbbreviationDefinitions(restored, sink.abbreviationParagraphs) : restored
+  if (sink.djotBreakMarks === true) dropBreakMarks(mapped)
   commentEmptyItems(mapped)
-  const all = [...lead, ...mapped]
+  const hasDjotNotes = format === 'djot' && input.includes('[^')
+  if (hasDjotNotes) commentEmptyDjotNotes(mapped)
+  const placed = hasDjotNotes ? restoreDjotNotes(mapped, sink.djotNotePositions ?? []) : mapped
+  const all = [...lead, ...placed]
   if (hasGfmComment) {
     splitLineComments(all)
     attachListComments(all)
