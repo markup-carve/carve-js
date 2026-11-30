@@ -453,6 +453,11 @@ function footnoteSection(node: Html.Element, context: HtmlContext): Block[] {
 function notesDirective(node: Html.Element, context: HtmlContext): Block[] {
   const parts = titled(node, context)
   const parent = node.parentNode
+  // C2-H-158, C2-M-082: only a top-level directive places the section, so a nested one moves to the end, reported.
+  if (parent !== null && parent.nodeName !== '#document-fragment' && parent.nodeName !== 'body') {
+    report(context, node, 'import-structure-repaired', 'Nested footnote section moved to the end of the document')
+    return []
+  }
   const siblings = parent === null ? [] : parent.childNodes
   const behind = siblings.slice(siblings.indexOf(node) + 1).some(child =>
     !isBlank(child) && !(isElement(child) && isFootnoteSection(child)))
