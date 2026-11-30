@@ -20,6 +20,7 @@ describe('authored HTML the 0.1 bridge kept raw in GFM abbreviation expansions (
     ['<b>y ~~s~~', '`<b>`{=html}y ~s~'],
     ['<b><b>y</b>', '`<b>`{=html}*y*'],
     ['x &#xE500; <span>z</span>', 'x \uE500 `<span>`{=html}z`</span>`{=html}'],
+    ['<code>~~x~~</code> <script><b>y</b></script>', '`<code>`{=html}~x~`</code>`{=html} `<script>`{=html}*y*`</script>`{=html}'],
     ['[x](u) <a href="u">y</a>', '[x](u) `<a href="u">`{=html}y`</a>`{=html}'],
     ['![m](i.png) <img src="i.png" alt="m" />', '![m](i.png) `<img src="i.png" alt="m" />`{=html}'],
   ])('writes %j as the released importer did', (input, expected) => {
