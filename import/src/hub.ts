@@ -607,8 +607,21 @@ function abbreviationRawUnknownTags(raw: { html: string, markers: [string, strin
 }
 
 /** Prefixes authored inline HTML with a mark, so it stays apart from tags generated for links and images. */
-function authoredHtmlMark(mark: string): HtmlExtension {
-  return { enter: { htmlText(this: CompileContext) { this.raw(mark); this.setData('ignoreEncode', true) } } }
+function authoredHtmlMark(mark: { value: string, count: number }): HtmlExtension {
+  return { enter: { htmlText(this: CompileContext) { mark.count++; this.raw(mark.value); this.setData('ignoreEncode', true) } } }
+}
+
+/** The expansion as HTML with authored tags marked; a decoded character reference can collide with the mark. */
+function markedExpansionHtml(source: string, expansion: string): { html: string, authored: string } {
+  let authored = '\uE500'
+  for (;;) {
+    while (expansion.includes(authored)) authored += '\uE501'
+    const mark = { value: authored, count: 0 }
+    const html = micromark(source, { allowDangerousHtml: true, extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()],
+      htmlExtensions: [gfmStrikethroughHtml(), authoredHtmlMark(mark)] })
+    if (html.split(authored).length - 1 === mark.count) return { html, authored }
+    authored += '\uE501'
+  }
 }
 
 function formattedAbbreviationSource(value: string, line: AbbreviationLine): string {
@@ -618,11 +631,7 @@ function formattedAbbreviationSource(value: string, line: AbbreviationLine): str
   let prefix = '\uE200'
   while (expansion.includes(prefix)) prefix += '\uE201'
   prefix += ' '
-  let authored = '\uE500'
-  while (expansion.includes(authored)) authored += '\uE501'
-  const withPrefix = micromark(`${prefix}${expansion}`, { allowDangerousHtml: true,
-    extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()],
-    htmlExtensions: [gfmStrikethroughHtml(), authoredHtmlMark(authored)] })
+  const { html: withPrefix, authored } = markedExpansionHtml(`${prefix}${expansion}`, expansion)
   if (!withPrefix.startsWith(`<p>${prefix}`)) return rawAbbreviationSource(line)
   const rendered = `<p>${withPrefix.slice(prefix.length + 3)}`
   let marker = '\uE000'
