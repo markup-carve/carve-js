@@ -94,6 +94,7 @@ function addTerm(split: Split, at: number, end: number, expansion: string): void
   if (at > split.done) addText(ctx, parts, value.slice(split.done, at), offsetOf(split, split.done), offsetOf(split, at))
   const key = value.slice(at, end)
   const term: AbbreviationNode = { type: 'abbreviation', key, namespace: 'abbr' }
+  ctx.importedAbbreviations?.set(term, expansion)
   let cost = ctx.abbreviationCosts.get(key)
   if (cost === undefined) {
     cost = utf8Length(expansion)
@@ -128,6 +129,7 @@ function outsideAtoms(split: Split, at: number, end: number): boolean {
 
 function splitText(ctx: TreeContext, node: TextNode, before: number, after: number): Inline[] | null {
   const value = node.value
+  if (ctx.abbreviations.size === 1 && !value.includes(ctx.abbreviations.keys().next().value!)) return null
   const start = node.pos?.startOffset ?? -1
   const split: Split = {
     ctx, node, value, start, parts: [], done: 0, seen: 0, seenOffset: start, atoms: ctx.atoms.get(node), atom: 0,

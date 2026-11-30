@@ -1,6 +1,6 @@
 // The inline nodes of the public tree (spec/0.2/ast.md), built straight from the events of the inline pass.
 import {
-  type Attrs, type DeleteNode, type EmphasisNode, type HighlightNode, type ImageNode, type IncludeNode, type Inline,
+  type AbbreviationNode, type Attrs, type DeleteNode, type EmphasisNode, type HighlightNode, type ImageNode, type IncludeNode, type Inline,
   type InlineFootnoteNode, type InsertNode, type LinkNode, type Node, type SpanNode, type StrikeNode, type StrongNode, type SubscriptNode,
   type SuperscriptNode, type TextNode, type UnderlineNode,
 } from './ast.ts'
@@ -67,6 +67,8 @@ export interface TreeContext {
   abbreviationBytesLeft: number
   /** The UTF-8 cost of each term's expansion, computed once even when it has many uses. */
   abbreviationCosts: Map<string, number>
+  /** Imported terms, in source order, when the hub must reconcile its final source length. */
+  importedAbbreviations?: Map<AbbreviationNode, string>
   /** C2-I-100: the `[start, end)` ranges of each text node's value that are atoms, where no term matches. */
   atoms: Map<TextNode, number[]>
   /** The lines from the first attribute line of each block that took attribute lines to its own markup (C2-A-148). */

@@ -16,10 +16,11 @@ import { directive, directiveHtml, type Directive } from 'micromark-extension-di
 import { HTMLRenderer, parse as parseDjot, parseEvents as parseDjotEvents } from '@djot/djot'
 import type { Definition, Pos } from '@djot/djot'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
-import { childNodes, isInlineParent, type Node } from '../../src/ast.ts'
+import { childNodes, isInlineParent, type AbbreviationNode, type Node } from '../../src/ast.ts'
 import { applyAbbreviations } from '../../src/ast-abbreviations.ts'
 import type { TreeContext } from '../../src/ast-inline.ts'
 import { derivedTextBudget } from '../../src/derived-text.ts'
+import { utf8Length } from '../../src/positions.ts'
 import { isUrlAllowed } from '../../src/html-attributes.ts'
 import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, type ImportDiagnostic, type ImportResult,
   withoutHtmlRanges } from './kit.ts'
@@ -1650,17 +1651,37 @@ function resolveAbbreviationsInNode(node: Node, inherited: Map<string, string>, 
   for (const child of children) resolveAbbreviationsInNode(child, terms, ctx)
 }
 
-/** Resolve imported definitions on the imported tree, preserving fields that the writer cannot spell. */
-function resolveImportedAbbreviations(result: ImportResult, sink: Sink): ImportResult {
-  if (sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) !== true) return result
+/** Resolve authored definitions before the HTML importer writes the tree. */
+function resolveImportedAbbreviations(children: DocumentNode['children'], sink: Sink): Map<AbbreviationNode, string> {
+  const imported = new Map<AbbreviationNode, string>()
+  if (sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) !== true) return imported
+  const document: DocumentNode = { type: 'document', astVersion: '2.0', children }
   const ctx = {
-    src: result.source, positions: false, abbreviations: new Map<string, string>(),
-    abbreviationBytesLeft: derivedTextBudget(result.document, result.source),
-    abbreviationCosts: new Map<string, number>(), atoms: new Map(), resolvable: false,
+    src: '', positions: false, abbreviations: new Map<string, string>(),
+    abbreviationBytesLeft: derivedTextBudget(document, undefined),
+    abbreviationCosts: new Map<string, number>(), importedAbbreviations: imported, atoms: new Map(), resolvable: false,
   } as TreeContext
-  resolveAbbreviationsInNode(result.document, new Map(), ctx)
+  resolveAbbreviationsInNode(document, new Map(), ctx)
+  return imported
+}
+
+/** A source longer than the fixed minimum can fund expansions omitted by the provisional write. */
+function reconcileImportedAbbreviations(result: ImportResult, imported: Map<AbbreviationNode, string>): ImportResult {
+  if (imported.size === 0) return result
+  let bytesLeft = derivedTextBudget(result.document, result.source)
+  let changed = false
+  for (const [node, expansion] of imported) {
+    const cost = utf8Length(expansion)
+    const value = cost <= bytesLeft ? expansion : undefined
+    if (value !== undefined) bytesLeft -= cost
+    if (node.expansion === value) continue
+    if (value === undefined) delete node.expansion
+    else node.expansion = value
+    changed = true
+  }
+  if (!changed) return result
   const rewritten = writeWithDiagnostics(result.document)
-  return { ...result, diagnostics: [
+  return { ...result, source: rewritten.source, diagnostics: [
     ...result.diagnostics.filter(entry => entry.code !== 'field-unspellable'),
     ...rewritten.diagnostics.filter(entry => entry.code === 'field-unspellable'),
   ] }
@@ -1685,10 +1706,15 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   const lead: DocumentNode['children'] = sink.format === undefined ? []
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
   const fixups: ImportDiagnostic[] = []
+  let imported = new Map<AbbreviationNode, string>()
   let result = importHtml(html, true, { prepare: nodes => prepareHubNodes(nodes, format, input, sink),
-    finish: children => finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups, enableMath,
-      restoreMissingNotes) })
-  result = resolveImportedAbbreviations(result, sink)
+    finish: children => {
+      const finished = finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups, enableMath,
+        restoreMissingNotes)
+      imported = resolveImportedAbbreviations(finished, sink)
+      return finished
+    } })
+  result = reconcileImportedAbbreviations(result, imported)
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
   return finishHubImport(result, sink, input, fixups)
 }
