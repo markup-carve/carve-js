@@ -403,12 +403,12 @@ const PLAIN_TEXT: NodeHandlers<string, Exporter> = {
 }
 
 /** The text of inline content with no styling, for a measure or a slug. */
-export function plainInlineText(x: Exporter, nodes: readonly Inline[]): string {
+export function plainInlineText(x: Exporter, nodes: readonly Inline[], own: NodeHandlers<string, Exporter> = {}): string {
   let out = ''
   for (const node of nodes) {
-    const own = dispatch(PLAIN_TEXT, node, x)
-    if (own !== undefined) out += own
-    else if ('children' in node && Array.isArray(node.children)) out += plainInlineText(x, node.children as readonly Inline[])
+    const text = dispatch(own, node, x) ?? dispatch(PLAIN_TEXT, node, x)
+    if (text !== undefined) out += text
+    else if ('children' in node && Array.isArray(node.children)) out += plainInlineText(x, node.children as readonly Inline[], own)
   }
   return out
 }

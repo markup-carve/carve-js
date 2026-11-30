@@ -8,7 +8,6 @@ import {
   type TagNode,
 } from '../ast.ts'
 import { socialUrl } from '../social.ts'
-import { slugify } from '../slug.ts'
 import { verseSpacing } from '../verse.ts'
 import { listTableAsTable } from './list-table.ts'
 import { autolinkEscapes, isCandidate } from './markdown-autolinks.ts'
@@ -544,6 +543,12 @@ function safeDecode(fragment: string): string {
   }
 }
 
+/** The Markdown title of a link or image: its own, its definition's, or its `title` attribute, as 0.1 wrote it. */
+function linkTitle(m: MarkdownState, node: LinkNode | ImageNode, key: string | undefined): string | undefined {
+  return node.tooltip ?? m.x.resolution.definitions.get(key ?? '')?.tooltip
+    ?? node.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
+}
+
 function link(m: MarkdownState, node: LinkNode): string {
   const key = node.key
   if (key !== undefined && isUnresolved(node)) return `[${inlines(m, node.children)}\\]${escapeText(referenceLabel(node, key))}`
@@ -554,7 +559,7 @@ function link(m: MarkdownState, node: LinkNode): string {
   if (m.x.linkDepth > 0) return inlines(m, node.children)
   const destination = linkDestination(m, node.href ?? '', node)
   const text = insideLink(m.x, () => inlines(m, node.children))
-  const title = node.tooltip ?? m.x.resolution.definitions.get(key ?? '')?.tooltip
+  const title = linkTitle(m, node, key)
   return title === undefined ? `[${text}](${destination})` : `[${text}](${destination} "${escapeTitle(title)}")`
 }
 
@@ -563,7 +568,7 @@ function image(m: MarkdownState, node: ImageNode): string {
   const alt = escapeText(node.alt ?? '', true)
   if (key !== undefined && isUnresolved(node)) return `![${alt}\\]${escapeText(referenceLabel(node, key))}`
   const src = destinationText(allowedDestination(m.x, stripBidi(clean(node.src ?? '')), node))
-  const title = node.tooltip ?? m.x.resolution.definitions.get(key ?? '')?.tooltip
+  const title = linkTitle(m, node, key)
   return title === undefined ? `![${alt}](${src})` : `![${alt}](${src} "${escapeTitle(title)}")`
 }
 
@@ -709,28 +714,50 @@ function paragraphText(text: string): string {
     line !== '' || at === 0 || at === lines.length - 1).join('\n')
 }
 
-/**
- * The blocks of a container. Two lists in a row keep apart only where their markers differ, so the second of two
- * lists with the same bullet or delimiter takes the other one.
- */
+/** The Markdown written so far for a run of blocks, and the marker of the list it ends with. */
+interface BlockRun {
+  m: MarkdownState
+  out: string
+  previous: string | undefined
+}
+
+/** The blocks of a container. */
 function blocks(m: MarkdownState, list: readonly Node[]): string {
-  return nested(m.x, () => {
-    let out = ''
-    let previous: string | undefined
-    for (const node of list) {
-      if (node.type !== 'list') {
-        const written = block(m, node)
-        if (written !== '') previous = undefined
-        out += written
-        continue
-      }
-      const mark = listMark(node)
-      const used = previous === mark ? alternateMark(mark) : mark
-      out += block(m, node, used)
-      previous = used
-    }
-    return out
+  const run: BlockRun = { m, out: '', previous: undefined }
+  writeBlocks(run, list)
+  return run.out
+}
+
+/**
+ * Two lists in a row keep apart only where their markers differ, so the second of two lists with the same bullet or
+ * delimiter takes the other one. A flattened container writes its blocks into the same run, so a list after it
+ * compares with the last block it wrote.
+ */
+function writeBlocks(run: BlockRun, list: readonly Node[]): void {
+  nested(run.m.x, () => {
+    for (const node of list) writeBlock(run, node)
   })
+}
+
+function writeBlock(run: BlockRun, node: Node): void {
+  const flat = FLATTENED[node.type] as ((node: Node, run: BlockRun) => void) | undefined
+  if (flat !== undefined) {
+    attributesLoss(run.m, node)
+    flat(node, run)
+  } else if (node.type === 'list') {
+    const mark = listMark(node)
+    const used = run.previous === mark ? alternateMark(mark) : mark
+    run.out += block(run.m, node, used)
+    run.previous = used
+  } else {
+    writeText(run, block(run.m, node))
+  }
+}
+
+function writeText(run: BlockRun, written: string): void {
+  if (written === '') return
+  run.out += written
+  run.previous = undefined
 }
 
 function listMark(node: ListNode): string {
@@ -747,41 +774,76 @@ const ATTRIBUTE_BLOCKS: ReadonlySet<string> = new Set([
   'definition_list', 'figure_group',
 ])
 
-function block(m: MarkdownState, node: Node, mark?: string): string {
+function attributesLoss(m: MarkdownState, node: Node): void {
   if (ATTRIBUTE_BLOCKS.has(node.type) && hasAttributes(node.attrs)) {
     loss(m.x, node, 'markdown-attributes-dropped', 'Dropped block attributes in Markdown')
   }
+}
+
+function block(m: MarkdownState, node: Node, mark?: string): string {
+  attributesLoss(m, node)
   if (node.type === 'list' && mark !== undefined) return list(m, node, mark)
+  if (FLATTENED[node.type] !== undefined) return flattened(m, node)
   return dispatch(BLOCKS, node, m) ?? ''
 }
 
+/** A flattened container written on its own, outside a run of its siblings. */
+function flattened(m: MarkdownState, node: Node): string {
+  const run: BlockRun = { m, out: '', previous: undefined }
+  ;(FLATTENED[node.type] as (node: Node, run: BlockRun) => void)(node, run)
+  return run.out
+}
+
+/** The containers Markdown has no form for: their title lines and blocks join the blocks around them. */
+const FLATTENED: NodeHandlers<void, BlockRun> = {
+  section: (node, run) => writeBlocks(run, node.children),
+  admonition: (node, run) => titled(run, node.title, node.groupLabel, node.children),
+  directive: (node, run) => titled(run, node.title, node.groupLabel, node.children),
+  div: (node, run) => {
+    loss(run.m.x, node, 'markdown-container-flattened', 'Flattened a container in Markdown')
+    titled(run, node.title, node.groupLabel, node.children)
+  },
+  definition_list: (node, run) => {
+    for (const child of node.children) {
+      if (child.type === 'definition_term') writeText(run, strongLine(inlines(run.m, child.children)))
+      else if (child.type === 'definition_description') writeBlocks(run, child.children)
+    }
+  },
+  include: (node, run) => {
+    if (node.children !== undefined) writeBlocks(run, node.children)
+    else writeText(run, captioned(run.m, node, `${paragraphText(escapeText(unexpandedInclude(run.m.x, node)))}\n\n`, node.caption, '\n'))
+  },
+  block_extension: (node, run) => {
+    const converted = listTableAsTable(node)
+    if (converted === undefined) writeBlocks(run, node.fallback.length > 0 ? node.fallback : node.children)
+    else {
+      const label = typeof node.props?.['label'] === 'string' ? strongLine(escapeText(node.props['label'])) : ''
+      writeText(run, `${label}${table(run.m, converted)}`)
+    }
+  },
+}
+
+function titled(run: BlockRun, title: readonly Inline[] | undefined, groupLabel: string | undefined, children: readonly Node[]): void {
+  writeText(run, titleLines(run.m, title, groupLabel))
+  writeBlocks(run, children)
+}
+
 const BLOCKS: NodeHandlers<string, MarkdownState> = {
-  section: (node, m) => blocks(m, node.children),
   heading: (node, m) => heading(m, node),
-  paragraph: (node, m) => captioned(m, node, `${paragraphText(inlines(m, node.children))}\n\n`, node.caption, '\n'),
+  paragraph: (node, m) => {
+    const text = paragraphText(inlines(m, node.children))
+    // A paragraph that writes nothing, such as one holding only a comment, adds no blank lines.
+    return text === '' && node.caption === undefined ? '' : captioned(m, node, `${text}\n\n`, node.caption, '\n')
+  },
   code_block: (node, m) => captioned(m, node, codeBlock(m, node), node.caption, '\n'),
   block_quote: (node, m) => captioned(m, node, quote(blocks(m, node.children)), node.caption, '\n\n'),
   list: (node, m) => list(m, node, listMark(node)),
   thematic_break: (_node, _m) => '---\n\n',
   table: (node, m) => table(m, node),
-  admonition: (node, m) => `${titleLines(m, node.title, node.groupLabel)}${blocks(m, node.children)}`,
-  directive: (node, m) => `${titleLines(m, node.title, node.groupLabel)}${blocks(m, node.children)}`,
-  div: (node, m) => {
-    loss(m.x, node, 'markdown-container-flattened', 'Flattened a container in Markdown')
-    return `${titleLines(m, node.title, node.groupLabel)}${blocks(m, node.children)}`
-  },
   line_block: (node, m) => {
     const lines = node.children.filter((line) => line.type === 'line').map((line) =>
       paragraphText(verseLine(m, line.children.at(-1)?.type === 'hard_break' ? line.children.slice(0, -1) : line.children)))
     return lines.length === 0 ? '' : `${lines.join('\\\n')}\n\n`
-  },
-  definition_list: (node, m) => {
-    let out = ''
-    for (const child of node.children) {
-      if (child.type === 'definition_term') out += strongLine(inlines(m, child.children))
-      else if (child.type === 'definition_description') out += blocks(m, child.children)
-    }
-    return out
   },
   figure_group: (node, m) => {
     let out = ''
@@ -791,20 +853,6 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
       out += strongLine(captionText(m, node.caption))
     }
     return out
-  },
-  include: (node, m) => {
-    if (node.children === undefined) {
-      return captioned(m, node, `${paragraphText(escapeText(unexpandedInclude(m.x, node)))}\n\n`, node.caption, '\n')
-    }
-    return blocks(m, node.children)
-  },
-  block_extension: (node, m) => {
-    const converted = listTableAsTable(node)
-    if (converted !== undefined) {
-      const label = typeof node.props?.['label'] === 'string' ? strongLine(escapeText(node.props['label'])) : ''
-      return `${label}${table(m, converted)}`
-    }
-    return blocks(m, node.fallback.length > 0 ? node.fallback : node.children)
   },
   raw_block: (node, m) => {
     if (node.format !== 'html') {
@@ -953,8 +1001,11 @@ function itemContent(m: MarkdownState, children: readonly Block[], tight: boolea
   let out = ''
   let above: string | undefined
   let aboveWritten = ''
+  const run: BlockRun = { m, out: '', previous: undefined }
   for (const child of children) {
-    let written = block(m, child)
+    run.out = ''
+    writeBlock(run, child)
+    let written = run.out
     if (written === '') continue
     if (tight && child.type === 'thematic_break' && (above === 'paragraph' || above === 'block_quote')) written = '***\n\n'
     if ((tight || above === 'list') && out.endsWith('\n\n') && separatorCanGo(written, above, aboveWritten)) {
@@ -1033,6 +1084,13 @@ function tableRows(m: MarkdownState, node: TableNode): { header: string[] | unde
   return { header, rows }
 }
 
+/** A table without a header row: each column takes the alignment of its first cell that has one, as 0.1 wrote it. */
+function bodyAligns(node: TableNode): (string | undefined)[] {
+  const aligns: (string | undefined)[] = []
+  for (const { row } of rowsOf(node)) row.children.forEach((cell, at) => { aligns[at] ??= cell.align })
+  return aligns
+}
+
 const ALIGN_ROW: Readonly<Record<string, string>> = { left: ':---', center: ':---:', right: '---:' }
 
 function table(m: MarkdownState, node: TableNode): string {
@@ -1040,9 +1098,10 @@ function table(m: MarkdownState, node: TableNode): string {
   const width = maxOf(rows.map((row) => row.length), Math.max(node.columns.length, header?.length ?? 0))
   const pad = (cells: string[]): string[] => [...cells, ...Array.from({ length: width - cells.length }, () => '')]
   const line = (cells: string[]): string => `| ${pad(cells).join(' | ')} |`
+  const fallback = header === undefined ? bodyAligns(node) : []
   const align = (at: number): string => {
     const column = node.columns[at]
-    return ALIGN_ROW[column?.align ?? column?.resolvedAlign ?? ''] ?? '---'
+    return ALIGN_ROW[column?.align ?? column?.resolvedAlign ?? fallback[at] ?? ''] ?? '---'
   }
   let out = `${line(header ?? [])}\n| ${Array.from({ length: width }, (_, at) => align(at)).join(' | ')} |\n`
   for (const row of rows) out += `${line(row)}\n`
@@ -1098,13 +1157,18 @@ const SLUG_CONTAINERS: ReadonlySet<string> = new Set([
   'figure_group',
 ])
 
+/** The text GFM slugs: `<br>` adds none, a no-break space and an emoji shortcode are dropped, as 0.1 slugged them. */
+const GFM_HEADING_TEXT: NodeHandlers<string, Exporter> = {
+  hard_break: () => '', non_breaking_space: () => '\u00a0', symbol: () => '',
+}
+
 /** GFM's slug of the text of a heading: lower case, punctuation dropped, spaces as hyphens. */
 function gfmSlug(x: Exporter, heading: HeadingNode, cache: Map<string, string>): string {
   const text = heading.children.length === 1 && heading.children[0]?.type === 'text'
-    ? heading.children[0].value : plainInlineText(x, heading.children)
+    ? heading.children[0].value : plainInlineText(x, heading.children, GFM_HEADING_TEXT)
   const known = cache.get(text)
   if (known !== undefined) return known
-  const slug = slugify(text, 'keep-case').toLowerCase()
+  const slug = text.normalize('NFC').replace(/^[ \t\n]+|[ \t\n]+$/gu, '').toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /gu, '-')
   cache.set(text, slug)
   return slug
