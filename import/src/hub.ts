@@ -14,7 +14,7 @@ import { frontmatter } from 'micromark-extension-frontmatter'
 import { math } from 'micromark-extension-math'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
 import { HTMLRenderer, parse as parseDjot, parseEvents as parseDjotEvents } from '@djot/djot'
-import type { Definition, Pos } from '@djot/djot'
+import type { Definition, Doc, Pos } from '@djot/djot'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
 import { childNodes, isInlineParent, type AbbreviationNode, type Node } from '../../src/ast.ts'
 import { applyAbbreviations } from '../../src/ast-abbreviations.ts'
@@ -35,6 +35,7 @@ import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
 import { djotNoteAttributeLosses, hasNoteAttributes } from './djot-note-attributes.ts'
 import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
+import { needsSourcePositions, unresolvedReferenceOverrides, unresolvedReferences } from './djot-unresolved.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
@@ -1831,19 +1832,28 @@ function carryDjotNoteKeys(renderer: HTMLRenderer): void {
   }
 }
 
+/** Parse Djot, with source positions when asked or when an unresolved reference needs them for its spelling. */
+function parseDjotInput(input: string, positioned: boolean, hasCodeMark: boolean): {
+  parsed: { value: Doc, kinds: readonly boolean[] }, positioned: boolean
+} {
+  const parsed = !positioned && hasCodeMark
+    ? withVerbatimKinds(() => parseDjot(input))
+    : { value: parseDjot(input, { sourcePositions: positioned }), kinds: [] }
+  if (positioned || !input.includes('][') || !needsSourcePositions(parsed.value)) return { parsed, positioned }
+  return { parsed: { value: parseDjot(input, { sourcePositions: true }), kinds: [] }, positioned: true }
+}
+
 /** Djot to HTML with djot.js, the reference implementation; raw content of every format is carried as in Markdown. */
 export function djotHtml(input: string, sink: Sink): string {
   const envelope = siteFrontmatter(input)
   if (envelope !== undefined) { sink.format = 'yaml'; sink.value = envelope.value; input = envelope.body }
   // Detached footnotes and table captions can reorder code nodes relative to the event stream.
   const hasCodeMark = input.includes('`')
-  const positioned = sink.constructs !== undefined || (hasCodeMark &&
-    (input.includes('[^') || input.includes('|') || input.includes('^')))
-  const parsed = !positioned && hasCodeMark
-    ? withVerbatimKinds(() => parseDjot(input))
-    : { value: parseDjot(input, { sourcePositions: positioned }), kinds: [] }
+  const { parsed, positioned } = parseDjotInput(input, sink.constructs !== undefined || (hasCodeMark &&
+    (input.includes('[^') || input.includes('|') || input.includes('^'))), hasCodeMark)
   const doc = parsed.value
   ensureForeignDepth(doc, 'djot')
+  const unresolved = input.includes('][') ? unresolvedReferences(doc, input) : undefined
   if (hasNoteAttributes(doc)) sink.noteAttributeLosses = djotNoteAttributeLosses(input, positioned ? doc : undefined)
   if (input.includes('\\') && input.includes('{')) repairDjotWordAttributes([doc, ...djotFootnotes(doc)], input)
   const constructs = sink.constructs !== undefined
@@ -1858,6 +1868,7 @@ export function djotHtml(input: string, sink: Sink): string {
     raw_inline: node => `<span data-carve-raw="${escapeHtml(node.format)}">${escapeHtml(node.text)}</span>`,
     raw_block: node => `${rawBlockPlaceholder(sink, node.format, node.text)}\n`,
     definition: djotDefinition,
+    ...unresolvedReferenceOverrides(unresolved),
     // Empty Djot code has no 0.2 code spelling; keep its unmatched marker as text.
     verbatim: (node, renderer) => unmatched.has(node) ? '&#96;' : renderer.renderAstNodeDefault(node),
     // djot.js leaves out `start="0"`, which C2-B-041 keeps.
