@@ -200,16 +200,20 @@ const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
 const RAW_INLINE_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->$/u
 const GFM_COMMENT = /^[ \t]*<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
 const GFM_INLINE_TAG = /^<\/?(?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?\s*>$/iu
+const DEFINITION_LINE = /^(?:[ \t]*>[ \t]?)*[ \t]*\*\[[^\]\r\n]+\]:/u
 const TAG_NAME = /^<(\/?)((?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u))(?:\s[^<>]*)?\s*>$/iu
 
 function pairedSemanticTags(events: readonly Event[], input: string): Set<number> {
   const pairs = new Set<number>()
   const open: { name: string, at: number }[] = []
+  const definition: DefinitionTags = { start: 0, tags: [], strongLines: new Set(),
+    lines: input.includes('*[') ? lineStarts(input) : undefined }
   for (const [action, token] of events) {
+    trackDefinitionLines(action, token, definition)
     if (action !== 'exit') continue
-    if (token.type === 'paragraph' || token.type === 'atxHeading' || token.type === 'setextHeading'
-      || token.type === 'tableHeader' || token.type === 'tableData') {
+    if (INLINE_RUN_ENDS.has(token.type)) {
       open.length = 0
+      keepDefinitionTagsRaw(pairs, input, definition)
       continue
     }
     if (token.type !== 'htmlText') continue
@@ -221,21 +225,68 @@ function pairedSemanticTags(events: readonly Event[], input: string): Set<number
     if (last?.name !== name) { open.length = 0; continue }
     pairs.add(last.at)
     pairs.add(token.start.offset)
+    definition.tags.push(last.at, token.start.offset)
     open.pop()
   }
   return pairs
 }
 
-function authoredAbbreviationLine(input: string, at: number): boolean {
-  const start = input.lastIndexOf('\n', at - 1) + 1
-  return /^[ \t]*\*\[[^\]\r\n]+\]:/u.test(input.slice(start, at))
+/** `lines` holds the line starts, only where the input can hold an abbreviation definition. */
+interface DefinitionTags { start: number, tags: number[], strongLines: Set<number>, lines: number[] | undefined }
+
+const INLINE_RUN_ENDS: ReadonlySet<string> = new Set(['paragraph', 'atxHeading', 'setextHeading', 'tableHeader', 'tableData'])
+
+function trackDefinitionLines(action: string, token: Token, definition: DefinitionTags): void {
+  if (action === 'enter' && token.type === 'paragraph') definition.start = token.start.offset
+  if (action === 'exit' && token.type === 'strong' && definition.lines !== undefined) {
+    definition.strongLines.add(paragraphLineStart(definition.lines, definition.start, token.start.offset))
+  }
+}
+
+function lineStarts(input: string): number[] {
+  const starts = [0]
+  for (const match of input.matchAll(/\r\n?|\n/gu)) starts.push(match.index + match[0].length)
+  return starts
+}
+
+function paragraphLineStart(lines: readonly number[], paragraph: number, at: number): number {
+  let low = 0
+  let high = lines.length - 1
+  while (low < high) {
+    const middle = (low + high + 1) >> 1
+    if (lines[middle]! <= at) low = middle
+    else high = middle - 1
+  }
+  return Math.max(paragraph, lines[low]!)
+}
+
+/**
+ * The tags of an authored abbreviation definition line stay raw; the definition reads its expansion from the source.
+ * A line with an authored strong run is no definition in 0.1 (hasStrongInline), so its tags stay semantic.
+ */
+function keepDefinitionTagsRaw(pairs: Set<number>, input: string, definition: DefinitionTags): void {
+  const lines = definition.lines
+  const authored = (at: number): boolean => {
+    if (lines === undefined) return false
+    const line = paragraphLineStart(lines, definition.start, at)
+    return !definition.strongLines.has(line) && DEFINITION_LINE.test(input.slice(line, at))
+  }
+  for (let i = 0; i < definition.tags.length; i += 2) {
+    const [open, close] = [definition.tags[i]!, definition.tags[i + 1]!]
+    if (authored(open) || authored(close)) {
+      pairs.delete(open)
+      pairs.delete(close)
+    }
+  }
+  definition.tags.length = 0
+  definition.strongLines.clear()
 }
 
 /**
  * Raw HTML stays raw, as the 0.1 importer kept it: an inline run is the `data-carve-raw` carrier (C2-H-186), and a
  * block a placeholder comment (C2-M-065) the hub swaps back for the block's HTML after the import.
  */
-function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm', input: string): HtmlExtension {
+function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm'): HtmlExtension {
   let slurp: boolean | undefined
   return {
     enter: {
@@ -258,8 +309,7 @@ function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm', input: string): 
       htmlText(this: CompileContext, token: Token) {
         this.setData('ignoreEncode')
         const value = this.resume()
-        this.tag(format === 'gfm' && GFM_INLINE_TAG.test(value) && sink.semanticTags?.has(token.start.offset) === true
-          && !authoredAbbreviationLine(input, token.start.offset) ? value
+        this.tag(format === 'gfm' && GFM_INLINE_TAG.test(value) && sink.semanticTags?.has(token.start.offset) === true ? value
           : `<span data-carve-raw="html">${escapeHtml(trimmedRawSpan(sink, value, token.start.line))}</span>`)
       },
     },
@@ -1653,7 +1703,7 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
     extensions: [...frontmatterExtension(input, typed),
       ...(enableMath ? [math()] : []), containerDirectives(),
       indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()] : [])],
-    htmlExtensions: [frontmatterCapture(sink, typed?.[2]), rawHtmlCarrier(sink, format, input),
+    htmlExtensions: [frontmatterCapture(sink, typed?.[2]), rawHtmlCarrier(sink, format),
       ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(), commonmarkReferences(),
       ...(highlight || superscript ? [dialectHtml(highlight, superscript)] : []),
       ...(format === 'gfm' ? GFM_HTML(sink) : [])],
