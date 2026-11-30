@@ -44,6 +44,7 @@ import { escapedGfmEmails } from './gfm-email-escapes.ts'
 import { scopedGfmTasks } from './gfm-task-scope.ts'
 import { gfmLiteralUrlSpaces } from './gfm-literal-url-spaces.ts'
 import { commonmarkReferences } from './character-references.ts'
+import { linkedTextEmails } from './gfm-text-emails.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
 import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
@@ -198,18 +199,22 @@ interface Sink {
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
 const RAW_INLINE_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->$/u
-const GFM_COMMENT = /^<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
+const GFM_COMMENT = /^[ \t]*<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
 const GFM_INLINE_TAG = /^<\/?(?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?\s*>$/iu
+const DEFINITION_LINE = /^(?:[ \t]*>[ \t]?)*[ \t]*\*\[[^\]\r\n]+\]:/u
 const TAG_NAME = /^<(\/?)((?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u))(?:\s[^<>]*)?\s*>$/iu
 
 function pairedSemanticTags(events: readonly Event[], input: string): Set<number> {
   const pairs = new Set<number>()
   const open: { name: string, at: number }[] = []
+  const definition: DefinitionTags = { start: 0, tags: [], strongLines: new Set(),
+    lines: input.includes('*[') ? lineStarts(input) : undefined }
   for (const [action, token] of events) {
+    trackDefinitionLines(action, token, definition)
     if (action !== 'exit') continue
-    if (token.type === 'paragraph' || token.type === 'atxHeading' || token.type === 'setextHeading'
-      || token.type === 'tableHeader' || token.type === 'tableData') {
+    if (INLINE_RUN_ENDS.has(token.type)) {
       open.length = 0
+      keepDefinitionTagsRaw(pairs, input, definition)
       continue
     }
     if (token.type !== 'htmlText') continue
@@ -221,21 +226,68 @@ function pairedSemanticTags(events: readonly Event[], input: string): Set<number
     if (last?.name !== name) { open.length = 0; continue }
     pairs.add(last.at)
     pairs.add(token.start.offset)
+    definition.tags.push(last.at, token.start.offset)
     open.pop()
   }
   return pairs
 }
 
-function authoredAbbreviationLine(input: string, at: number): boolean {
-  const start = input.lastIndexOf('\n', at - 1) + 1
-  return /^[ \t]*\*\[[^\]\r\n]+\]:/u.test(input.slice(start, at))
+/** `lines` holds the line starts, only where the input can hold an abbreviation definition. */
+interface DefinitionTags { start: number, tags: number[], strongLines: Set<number>, lines: number[] | undefined }
+
+const INLINE_RUN_ENDS: ReadonlySet<string> = new Set(['paragraph', 'atxHeading', 'setextHeading', 'tableHeader', 'tableData'])
+
+function trackDefinitionLines(action: string, token: Token, definition: DefinitionTags): void {
+  if (action === 'enter' && token.type === 'paragraph') definition.start = token.start.offset
+  if (action === 'exit' && token.type === 'strong' && definition.lines !== undefined) {
+    definition.strongLines.add(paragraphLineStart(definition.lines, definition.start, token.start.offset))
+  }
+}
+
+function lineStarts(input: string): number[] {
+  const starts = [0]
+  for (const match of input.matchAll(/\r\n?|\n/gu)) starts.push(match.index + match[0].length)
+  return starts
+}
+
+function paragraphLineStart(lines: readonly number[], paragraph: number, at: number): number {
+  let low = 0
+  let high = lines.length - 1
+  while (low < high) {
+    const middle = (low + high + 1) >> 1
+    if (lines[middle]! <= at) low = middle
+    else high = middle - 1
+  }
+  return Math.max(paragraph, lines[low]!)
+}
+
+/**
+ * The tags of an authored abbreviation definition line stay raw; the definition reads its expansion from the source.
+ * A line with an authored strong run is no definition in 0.1 (hasStrongInline), so its tags stay semantic.
+ */
+function keepDefinitionTagsRaw(pairs: Set<number>, input: string, definition: DefinitionTags): void {
+  const lines = definition.lines
+  const authored = (at: number): boolean => {
+    if (lines === undefined) return false
+    const line = paragraphLineStart(lines, definition.start, at)
+    return !definition.strongLines.has(line) && DEFINITION_LINE.test(input.slice(line, at))
+  }
+  for (let i = 0; i < definition.tags.length; i += 2) {
+    const [open, close] = [definition.tags[i]!, definition.tags[i + 1]!]
+    if (authored(open) || authored(close)) {
+      pairs.delete(open)
+      pairs.delete(close)
+    }
+  }
+  definition.tags.length = 0
+  definition.strongLines.clear()
 }
 
 /**
  * Raw HTML stays raw, as the 0.1 importer kept it: an inline run is the `data-carve-raw` carrier (C2-H-186), and a
  * block a placeholder comment (C2-M-065) the hub swaps back for the block's HTML after the import.
  */
-function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm', input: string): HtmlExtension {
+function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm'): HtmlExtension {
   let slurp: boolean | undefined
   return {
     enter: {
@@ -258,8 +310,7 @@ function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm', input: string): 
       htmlText(this: CompileContext, token: Token) {
         this.setData('ignoreEncode')
         const value = this.resume()
-        this.tag(format === 'gfm' && GFM_INLINE_TAG.test(value) && sink.semanticTags?.has(token.start.offset) === true
-          && !authoredAbbreviationLine(input, token.start.offset) ? value
+        this.tag(format === 'gfm' && GFM_INLINE_TAG.test(value) && sink.semanticTags?.has(token.start.offset) === true ? value
           : `<span data-carve-raw="html">${escapeHtml(trimmedRawSpan(sink, value, token.start.line))}</span>`)
       },
     },
@@ -309,8 +360,8 @@ function keptRaw(record: Record<string, unknown>, raw: Sink['raw']): { format: s
 
 function nativeGfmComment(record: Record<string, unknown>, raw: Sink['raw'][number] | undefined):
   { type: 'comment', form: 'line' | 'block' | 'braced', value: string } | undefined {
-  const block = record['type'] === 'raw_block'
-  if (!block) return undefined
+  // An inline placeholder is a block in a tight item's paragraph (splitBlockPlaceholders).
+  if (record['type'] !== 'raw_block' && (record['type'] !== 'raw_inline' || raw === undefined)) return undefined
   const value = raw?.value ?? record['value']
   if (typeof value !== 'string') return undefined
   const match = GFM_COMMENT.exec(value)
@@ -319,8 +370,63 @@ function nativeGfmComment(record: Record<string, unknown>, raw: Sink['raw'][numb
   return { type: 'comment', form, value: match[1]!.trim() }
 }
 
+function blockPlaceholder(node: unknown, raw: Sink['raw']): Sink['raw'][number] | undefined {
+  if (node === null || typeof node !== 'object' || Reflect.get(node, 'type') !== 'raw_inline') return undefined
+  const value: unknown = Reflect.get(node, 'value')
+  const index = typeof value === 'string' ? RAW_INLINE_PLACEHOLDER.exec(value)?.[1] : undefined
+  return index === undefined ? undefined : raw[Number(index)]
+}
+
+function isLineBreak(node: unknown): boolean {
+  const type: unknown = node !== null && typeof node === 'object' ? Reflect.get(node, 'type') : undefined
+  return type === 'soft_break' || type === 'hard_break'
+}
+
+/**
+ * A tight list item renders its paragraph without `<p>`, so an HTML block that interrupts it (CommonMark 4.6) reaches
+ * the tree inside the paragraph. The block placeholder splits the paragraph again, as the 0.1 importer wrote it; a GFM
+ * comment stays in the paragraph as a line comment.
+ */
+function splitBlockPlaceholders(children: unknown[], raw: Sink['raw'], format: HubFormat): unknown[] {
+  const lineComment = (node: unknown): boolean => {
+    const kept = blockPlaceholder(node, raw)
+    return format === 'gfm' && kept !== undefined && nativeGfmComment({ type: 'raw_block' }, kept)?.form === 'line'
+  }
+  const splits = (node: unknown): boolean => blockPlaceholder(node, raw) !== undefined && !lineComment(node)
+  const result: unknown[] = []
+  for (const child of children) {
+    const inlines: unknown = child !== null && typeof child === 'object' && Reflect.get(child, 'type') === 'paragraph'
+      ? Reflect.get(child, 'children') : undefined
+    if (!Array.isArray(inlines) || !inlines.some(node => blockPlaceholder(node, raw) !== undefined)) {
+      result.push(child)
+      continue
+    }
+    let run: unknown[] = []
+    const flush = (): void => {
+      while (run.length > 0 && isLineBreak(run[0])) run.shift()
+      while (run.length > 0 && isLineBreak(run.at(-1))) run.pop()
+      if (run.length > 0) result.push({ ...(child as Record<string, unknown>), children: run })
+      run = []
+    }
+    inlines.forEach((inline, at) => {
+      if (!splits(inline)) {
+        run.push(inline)
+        // A line comment runs to the end of its line; the 0.1 importer wrote the next line below it.
+        const next: unknown = inlines[at + 1]
+        if (lineComment(inline) && next !== undefined && !isLineBreak(next)) run.push({ type: 'soft_break' })
+        return
+      }
+      flush()
+      result.push({ type: 'raw_block', format: 'html', value: `${String(Reflect.get(inline as object, 'value'))}\n` })
+    })
+    flush()
+  }
+  return result
+}
+
 function restoredChildren(record: Record<string, unknown>, raw: Sink['raw'], format: HubFormat): unknown {
-  const children = restoreRaw(record['children'] as unknown[], raw, format)
+  const own = record['children'] as unknown[]
+  const children = restoreRaw(record['type'] === 'list_item' ? splitBlockPlaceholders(own, raw, format) : own, raw, format)
   const first = children[0] as Record<string, unknown> | undefined
   if (format === 'gfm' && record['type'] === 'paragraph' && children.length === 1 && first?.['type'] === 'comment') {
     return { ...first, form: 'line' }
@@ -746,11 +852,12 @@ function attachListComments(children: Node[]): void {
 }
 
 /** A comment after a GFM soft break occupies its own line in the native tree. */
-function splitLineComments(nodes: Node[]): void {
+function splitLineComments(nodes: Node[], inItem = false): void {
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]!
-    if ('children' in node && Array.isArray(node.children)) splitLineComments(node.children as Node[])
-    if (node.type !== 'paragraph') continue
+    if ('children' in node && Array.isArray(node.children)) splitLineComments(node.children as Node[], node.type === 'list_item')
+    // A comment that interrupts a tight item's paragraph stays in it (splitBlockPlaceholders).
+    if (node.type !== 'paragraph' || inItem) continue
     const last = node.children.at(-1)
     if (last?.type !== 'comment' || node.children.at(-2)?.type !== 'soft_break') continue
     node.children.splice(-2)
@@ -1597,7 +1704,7 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
     extensions: [...frontmatterExtension(input, typed),
       ...(enableMath ? [math()] : []), containerDirectives(),
       indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()] : [])],
-    htmlExtensions: [frontmatterCapture(sink, typed?.[2]), rawHtmlCarrier(sink, format, input),
+    htmlExtensions: [frontmatterCapture(sink, typed?.[2]), rawHtmlCarrier(sink, format),
       ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(), commonmarkReferences(),
       ...(highlight || superscript ? [dialectHtml(highlight, superscript)] : []),
       ...(format === 'gfm' ? GFM_HTML(sink) : [])],
@@ -1655,7 +1762,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
     === input.slice(prepared.originalOffset(token.start.offset), prepared.originalOffset(token.end.offset))
   const authored = format === 'gfm' ? authoredGfmDestinations(prepared.source, prepared.events, prepared.evidence, preserve)
     : { events: prepared.events, restore: (html: string) => html }
-  const compiled = format === 'gfm' ? flattenMediaText(authored.events) : authored.events
+  const compiled = format === 'gfm' ? linkedTextEmails(prepared.source, flattenMediaText(authored.events)) : authored.events
   attachTableUrls(sink, input, prepared, format)
   const htmlExtensions = [...options.htmlExtensions ?? [], ...(email.extension === undefined ? [] : [email.extension]),
     unclosedFenceLineEndings(compiled),

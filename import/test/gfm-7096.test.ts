@@ -23,11 +23,11 @@ describe('carve#7096: GFM HTML comments', () => {
       const nested = index % 2 === 1
       const input = `- a${index}\n${nested ? '  ' : ''}<!-- c${index} -->\n- b${index}\n`
       const source = fromGfm(input)
-      const expected = nested ? `- a${index}\n  \`<!-- c${index} -->\`{=html}\n- b${index}\n`
+      // carve#7129: 0.1.17 writes the indented comment as a line comment of the item.
+      const expected = nested ? `- a${index}\n  %% c${index}\n- b${index}\n`
         : `- a${index}\n\n  %% c${index}\n\n\n\n- b${index}\n`
       expect(source, input).toBe(expected)
-      if (nested) expect(render(source), input).not.toContain('<code>')
-      else expect(render(source), input).not.toContain(`c${index}`)
+      expect(render(source), input).not.toContain(`c${index}`)
     }
   })
 })

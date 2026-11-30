@@ -18,11 +18,13 @@ describe('Markdown and Djot through the HTML hub', () => {
     expect(source('<script>a()</script>\n', 'gfm')).toBe('```=html\n<script>a()</script>\n```\n')
   })
 
+  // carve#7129: the block stays a block, as 0.1.17 read it (0.1 import policy, carve#7048 and carve#7065).
   it('keeps a raw HTML block that follows text in a tight list item (C2-M-065)', () => {
     for (const from of ['markdown', 'gfm'] as const) {
-      expect(source('- a\n  <!--x-->\n- b\n', from)).toBe('- a\n  `<!--x-->`{=html}\n- b\n')
-      expect(source('- a\n  <div>\n  x\n- b\n', from)).toBe('- a\n  `<div>\n  x`{=html}\n- b\n')
+      expect(source('- a\n  <div>\n  x\n- b\n', from)).toBe('- a\n\n  ```=html\n  <div>\n  x\n  ```\n- b\n')
     }
+    expect(source('- a\n  <!--x-->\n- b\n', 'markdown')).toBe('- a\n\n  ```=html\n  <!--x-->\n  ```\n- b\n')
+    expect(source('- a\n  <!--x-->\n- b\n', 'gfm')).toBe('- a\n  %% x\n- b\n')
   })
 
   it('reads container directives only, so prose with a colon keeps its text', () => {
