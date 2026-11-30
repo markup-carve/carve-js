@@ -13,6 +13,7 @@ import { fileSystemResolver } from '@markup-carve/carve/node'
 import { BBCODE_MAX_INPUT_LENGTH, BbcodeInputTooLargeError, importDocument as importFormat } from '@markup-carve/carve/import'
 import * as prettierPlugin from '@markup-carve/carve/prettier'
 import { upgrade } from '@markup-carve/carve/upgrade'
+import { exportDocument } from '@markup-carve/carve/export'
 import { tableOfContents, tocRenderers } from '@markup-carve/carve/extensions'
 
 function check(ok: boolean, what: string): void {
@@ -78,13 +79,12 @@ refuses(() => validateLayout({}), CarveLayoutError, 'CarveLayoutError')
 refuses(() => importDocument(1 as never, { from: 'html' }), ImportInputError, 'ImportInputError')
 check(typeof CarveWriteError === 'function', 'CarveWriteError')
 check(typeof fileSystemResolver('/') === 'function', 'fileSystemResolver')
-// The `/node` bundle has its own copy of the error classes, so the refusal is checked by name.
-try {
-  fileSystemResolver('')
-  throw new Error('fileSystemResolver blank root: not refused')
-} catch (error) {
-  check(error instanceof Error && error.name === 'CarveOptionError', 'fileSystemResolver blank root')
-}
+refuses(() => fileSystemResolver(''), CarveOptionError, 'fileSystemResolver blank root')
+// Every entry throws the error classes of the root entry.
+refuses(() => importFormat('a', { from: 'x' } as never), CarveOptionError, 'import entry: CarveOptionError')
+refuses(() => importFormat(1 as never, { from: 'gfm' }), ImportInputError, 'import entry: ImportInputError')
+refuses(() => exportDocument('x', parse('a')), CarveOptionError, 'export entry: CarveOptionError')
+refuses(() => upgrade(1 as never), CarveOptionError, 'upgrade entry: CarveOptionError')
 check(Object.keys(carve).length === 61, `the 0.2 entry exports ${Object.keys(carve).length} values`)
 check(carve.VERSION.length > 0 && carve.SPEC_VERSION.version === '0.2' && carve.NODE_TYPES.inline.includes('text'), 'constants')
 const before = parse('a')
