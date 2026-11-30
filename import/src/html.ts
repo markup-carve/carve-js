@@ -404,10 +404,8 @@ function sectionAttributes(node: Html.Element, context: HtmlContext): void {
 function section<T extends DocumentChild>(node: Html.Element, context: HtmlContext, reader: Reader<T | Block> = block): (T | Block)[] {
   const marked = hasFootnoteMarker(node)
   if (marked && isFootnoteSection(node)) return footnoteSection(node, context)
-  const first = elements(node)[0]
-  const level = first === undefined ? undefined : headingLevel(first)
-  const before = first === undefined ? [] : content(node).slice(0, content(node).indexOf(first))
-  if (first === undefined || level === undefined || !before.every(isBlank)) {
+  const opening = sectionHeading(node)
+  if (opening === undefined) {
     for (const name of ['data-carve-explicit-id', 'data-carve-generated-id']) {
       if (has(node, name)) ignoredCarrier(context, node, name, 'the section opens with no heading')
     }
@@ -416,9 +414,18 @@ function section<T extends DocumentChild>(node: Html.Element, context: HtmlConte
     report(context, node, 'import-element-mapped', 'HTML section without a heading read as a div')
     return [{ type: 'div', children: blockChildren(node, context), ...attrs(context, node) }]
   }
+  const { first, level } = opening
   sectionAttributes(node, context)
   const rest = content(node).slice(content(node).indexOf(first) + 1)
   return [heading(first, level, context, sectionId(node, first, context)), ...flow(rest, node, context, reader)]
+}
+
+/** The heading a section opens at, so it reads back as the heading and its blocks; undefined when it opens at none. */
+function sectionHeading(node: Html.Element): { first: Html.Element, level: number } | undefined {
+  const first = elements(node)[0]
+  const level = first === undefined ? undefined : headingLevel(first)
+  if (first === undefined || level === undefined) return undefined
+  return content(node).slice(0, content(node).indexOf(first)).every(isBlank) ? { first, level } : undefined
 }
 
 /** A marked section without notes keeps its ordinary attributes when it needs a wrapper. */
@@ -469,18 +476,36 @@ function footnoteSection(node: Html.Element, context: HtmlContext): Block[] {
  */
 function notesDirective(node: Html.Element, context: HtmlContext): Block[] {
   const parts = titled(node, context)
-  const parent = node.parentNode
+  const place = placement(node)
   // C2-H-158, C2-M-082: only a top-level directive places the section, so a nested one moves to the end, reported.
-  if (parent !== null && parent.nodeName !== '#document-fragment' && parent.nodeName !== 'body') {
+  if (place === undefined) {
     report(context, node, 'import-structure-repaired', 'Nested footnote section moved to the end of the document')
     return []
   }
-  const siblings = parent === null ? [] : parent.childNodes
-  const behind = siblings.slice(siblings.indexOf(node) + 1).some(child =>
-    !isBlank(child) && !(isElement(child) && isFootnoteSection(child)))
-  if (parts.title === undefined && parts.groupLabel === undefined && !behind) return []
+  if (parts.title === undefined && parts.groupLabel === undefined && !place.behind) return []
   return [{ type: 'directive', kind: 'footnotes', children: [], ...(parts.title ? { title: parts.title } : {}),
     ...(parts.groupLabel !== undefined ? { groupLabel: parts.groupLabel } : {}) }]
+}
+
+/**
+ * Whether blocks stand behind a top-level section, or undefined when it is nested. A section opened at a heading
+ * reads back as top-level blocks (C2-H-026), so a footnote section in one is top-level too.
+ */
+function placement(node: Html.Element): { behind: boolean } | undefined {
+  let current: Html.ChildNode = node
+  let behind = false
+  for (;;) {
+    const parent: Html.ParentNode | null = current.parentNode
+    if (parent === null) return { behind }
+    const siblings = parent.childNodes
+    behind ||= siblings.slice(siblings.indexOf(current) + 1).some(child =>
+      !isBlank(child) && !(isElement(child) && isFootnoteSection(child)))
+    if (parent.nodeName === '#document-fragment' || parent.nodeName === 'body') return { behind }
+    if (parent.nodeName !== 'section') return undefined
+    const outer = parent as Html.Element
+    if (isFootnoteSection(outer) || sectionHeading(outer) === undefined) return undefined
+    current = outer
+  }
 }
 
 function footnoteKeyOf(id: string): string {
