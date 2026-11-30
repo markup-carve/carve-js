@@ -420,7 +420,7 @@ const K109 = new Set<string>(["list_item"])
 const K110 = new RegExp("^(?:\\((?:[0-9]+|[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)\\)|(?:[0-9]+|[A-Za-z]|[ivxlcdm]+|[IVXLCDM]+)[.)])(?:[ \\t]|$)", "")
 const K111 = new RegExp("^\\+[ \\t]+[^ \\t]", "")
 const K112 = new RegExp("^\\^|\\^$", "")
-const K113 = new Set<unknown>(["ellipsis","em_dash","en_dash","left_double_quote","left_single_quote","right_double_quote","right_single_quote"])
+const K113 = new Set<unknown>(["apostrophe","ellipsis","em_dash","en_dash","left_double_quote","left_single_quote","right_double_quote","right_single_quote"])
 const K114 = new Set<string>(["link_reference_definition"])
 const K115 = (item: unknown): unknown => obj(obj(item)?.["node"])?.["href"]
 const K116 = new Set<unknown>(["emphasis","strong"])

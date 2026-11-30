@@ -41,6 +41,8 @@ export interface ExtensionDefinition {
   semanticKeys?: readonly (readonly [string, string | null])[]
   /** Provisional: the opening and closing double, then single, quote glyphs that smart typography writes. */
   quotes?: readonly [string, string, string, string]
+  /** Provisional: the glyph of the apostrophe (C2-I-105) while `quotes` is set; `’` when it is not given (C2-X-075). */
+  apostrophe?: string
   /** C2-X-053: a document transform the extension registers; it runs in registration order on the render view. */
   documentTransform?: (view: DocumentNode) => DocumentNode
 }

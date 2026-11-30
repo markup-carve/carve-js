@@ -6,6 +6,10 @@ import {
 import { type ExtensionDefinition, type ExtensionRenderer } from './extensions/types.ts'
 import { includeSettings, type IncludeSettings } from './include-settings.ts'
 import { type CodeBlockNode } from './ast.ts'
+import { type QuoteGlyphs } from './ast-text.ts'
+import { SMART_APOSTROPHE, SMART_GLYPHS } from './inline-tables.ts'
+
+const APOSTROPHE_GLYPH = SMART_GLYPHS[SMART_APOSTROPHE]!
 
 export type HeadingIds = 'off' | 'keep-case' | 'lower' | 'ascii' | 'ascii-lower' | 'ascii-strict' | 'ascii-strict-lower'
 export type Mode = 'interactive' | 'static'
@@ -99,8 +103,8 @@ export interface Settings {
   strictLosses: boolean
   /** C2-H-075 order of the semantic span keys, with what extensions add (`ExtensionDefinition.semanticKeys`). */
   semanticKeys: readonly (readonly [string, string | null])[]
-  /** The quote glyphs of a registered extension, or null for those of C2-H-078. */
-  quotes: readonly [string, string, string, string] | null
+  /** The quote glyphs of a registered extension and its apostrophe, or null for those of C2-H-078. */
+  quotes: QuoteGlyphs | null
   allowLosses: ReadonlySet<string>
   maxLosses: number
   softBreak: SoftBreak
@@ -363,6 +367,9 @@ function checkHostFields(entry: Readonly<Record<string, unknown>>): void {
   if (quotes !== undefined && !(Array.isArray(quotes) && quotes.length === 4 && quotes.every((glyph) => typeof glyph === 'string'))) {
     throw new CarveOptionError('extensions', 'invalid quotes')
   }
+  if (entry['apostrophe'] !== undefined && typeof entry['apostrophe'] !== 'string') {
+    throw new CarveOptionError('extensions', 'invalid apostrophe')
+  }
 }
 
 function validSemanticKeys(keys: unknown): boolean {
@@ -377,12 +384,18 @@ function validSemanticKeys(keys: unknown): boolean {
 }
 
 /** The last registration of a field wins; null when no extension sets it. */
-/** C2-X-075: the quote glyphs of the last registered extension that sets them, or null. */
+/**
+ * C2-X-075: the quote glyphs of the last registered extension that sets them, or null. The apostrophe is `’`
+ * unless that extension gives its own (C2-I-105).
+ */
 export function extensionQuotes(extensions: readonly ExtensionDefinition[]): Settings['quotes'] {
-  return lastField(extensions, 'quotes')
+  let found: ExtensionDefinition | null = null
+  for (const entry of extensions) if (entry.quotes !== undefined) found = entry
+  if (found?.quotes === undefined) return null
+  return [...found.quotes, found.apostrophe ?? APOSTROPHE_GLYPH]
 }
 
-function lastField<K extends 'semanticKeys' | 'quotes'>(extensions: readonly ExtensionDefinition[], field: K):
+function lastField<K extends 'semanticKeys'>(extensions: readonly ExtensionDefinition[], field: K):
   NonNullable<ExtensionDefinition[K]> | null {
   let found: NonNullable<ExtensionDefinition[K]> | null = null
   for (const entry of extensions) if (entry[field] !== undefined) found = entry[field]
@@ -434,7 +447,7 @@ export function readOptions(options: object | undefined, stage: 'parse' | 'rende
     profile: enumValue(given, 'profile') as Profile,
     strictLosses: booleanValue(given, 'strictLosses'),
     semanticKeys: lastField(extensions, 'semanticKeys') ?? CORE_SEMANTIC_KEYS,
-    quotes: lastField(extensions, 'quotes'),
+    quotes: extensionQuotes(extensions),
     allowLosses: new Set(allowLossesValue(given['allowLosses'])),
     maxLosses: (given['maxLosses'] as number | undefined) ?? MAX_LOSSES_DEFAULT,
     softBreak: enumValue(given, 'softBreak') as SoftBreak,

@@ -35,50 +35,51 @@ export const CHARACTER_CLASSES: readonly number[] = [
   262143, 262143, 262143, 262143, 262143, 262143, 262143, 262143, 262143, 262143, 262143, 1048576, 262144, 262144, 524292, 0,
 ]
 
-export const SMART_ELLIPSIS = 0
-export const SMART_EM_DASH = 1
-export const SMART_EN_DASH = 2
-export const SMART_GREATER_THAN_OR_EQUAL = 3
-export const SMART_LEFT_DOUBLE_QUOTE = 4
-export const SMART_LEFT_RIGHT_ARROW = 5
-export const SMART_LEFT_RIGHT_DOUBLE_ARROW = 6
-export const SMART_LEFT_SINGLE_QUOTE = 7
-export const SMART_LEFTWARDS_ARROW = 8
-export const SMART_LEFTWARDS_DOUBLE_ARROW = 9
-export const SMART_LESS_THAN_OR_EQUAL = 10
-export const SMART_NOT_EQUAL = 11
-export const SMART_PLUS_MINUS = 12
-export const SMART_RIGHT_DOUBLE_QUOTE = 13
-export const SMART_RIGHT_SINGLE_QUOTE = 14
-export const SMART_RIGHTWARDS_ARROW = 15
-export const SMART_RIGHTWARDS_DOUBLE_ARROW = 16
-export const SMART_TRADEMARK = 17
+export const SMART_APOSTROPHE = 0
+export const SMART_ELLIPSIS = 1
+export const SMART_EM_DASH = 2
+export const SMART_EN_DASH = 3
+export const SMART_GREATER_THAN_OR_EQUAL = 4
+export const SMART_LEFT_DOUBLE_QUOTE = 5
+export const SMART_LEFT_RIGHT_ARROW = 6
+export const SMART_LEFT_RIGHT_DOUBLE_ARROW = 7
+export const SMART_LEFT_SINGLE_QUOTE = 8
+export const SMART_LEFTWARDS_ARROW = 9
+export const SMART_LEFTWARDS_DOUBLE_ARROW = 10
+export const SMART_LESS_THAN_OR_EQUAL = 11
+export const SMART_NOT_EQUAL = 12
+export const SMART_PLUS_MINUS = 13
+export const SMART_RIGHT_DOUBLE_QUOTE = 14
+export const SMART_RIGHT_SINGLE_QUOTE = 15
+export const SMART_RIGHTWARDS_ARROW = 16
+export const SMART_RIGHTWARDS_DOUBLE_ARROW = 17
+export const SMART_TRADEMARK = 18
 
 export const SMART_KIND_NAMES = [
-  "ellipsis", "em_dash", "en_dash", "greater_than_or_equal", "left_double_quote", "left_right_arrow", "left_right_double_arrow",
-  "left_single_quote", "leftwards_arrow", "leftwards_double_arrow", "less_than_or_equal", "not_equal", "plus_minus", "right_double_quote",
-  "right_single_quote", "rightwards_arrow", "rightwards_double_arrow", "trademark",
+  "apostrophe", "ellipsis", "em_dash", "en_dash", "greater_than_or_equal", "left_double_quote", "left_right_arrow",
+  "left_right_double_arrow", "left_single_quote", "leftwards_arrow", "leftwards_double_arrow", "less_than_or_equal", "not_equal",
+  "plus_minus", "right_double_quote", "right_single_quote", "rightwards_arrow", "rightwards_double_arrow", "trademark",
 ] as const
-export const SMART_GLYPHS: readonly string[] = ["…","—","–","≥","“","↔","⇔","‘","←","⇐","≤","≠","±","”","’","→","⇒","™"]
+export const SMART_GLYPHS: readonly string[] = ["’","…","—","–","≥","“","↔","⇔","‘","←","⇐","≤","≠","±","”","’","→","⇒","™"]
 /** C2-A-098: the source of each kind, as SMART_KIND_NAMES orders them. */
 export const SMART_SOURCES: readonly string[] = [
-  "...", "---", "--", ">=", "\"", "<-->", "<=>", "'", "<--", "<==", "<=", "!=", "+-", "\"", "'", "-->", "==>", "(tm)",
+  "'", "...", "---", "--", ">=", "\"", "<-->", "<=>", "'", "<--", "<==", "<=", "!=", "+-", "\"", "'", "-->", "==>", "(tm)",
 ]
 
 /** The replaced runs, the longest first, as [source, kind]. */
 export const SMART_RUNS: readonly (readonly [string, number])[] = [
-  ["(tm)", 17],
-  ["<-->", 5],
-  ["-->", 15],
-  ["...", 0],
-  ["<--", 8],
-  ["<==", 9],
-  ["<=>", 6],
-  ["==>", 16],
-  ["!=", 11],
-  ["+-", 12],
-  ["<=", 10],
-  [">=", 3],
+  ["(tm)", 18],
+  ["<-->", 6],
+  ["-->", 16],
+  ["...", 1],
+  ["<--", 9],
+  ["<==", 10],
+  ["<=>", 7],
+  ["==>", 17],
+  ["!=", 12],
+  ["+-", 13],
+  ["<=", 11],
+  [">=", 4],
 ]
 
 /** The marks of the braced forms, the node each makes, and the marks that are bare delimiters. */
