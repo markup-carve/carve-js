@@ -698,7 +698,8 @@ function contradictsTight(node: Html.Element): boolean {
 
 /**
  * C2-H-186: `data-carve-loose` is ignored where an item holds a run that C2-M-012 reads as a paragraph, other than an
- * image run of C2-M-013, since a loose list writes every paragraph in `<p>`. A checkbox is no part of the run (C2-M-032).
+ * image run of C2-M-013, since a loose list writes every paragraph in `<p>`. A task box, also in its label, is no part of
+ * the run (C2-M-032).
  */
 function hasBareRun(node: Html.Element): boolean {
   return elements(node).some(item => {
@@ -710,8 +711,9 @@ function hasBareRun(node: Html.Element): boolean {
       return solid.length > 0 && !solid.every(isRaw)
         && !isImageRun(solid)
     }
+    const label = labeledBox(item)?.label
     for (const entry of content(item)) {
-      if (isElement(entry) && isCheckbox(entry)) continue
+      if (entry === label || (isElement(entry) && isCheckbox(entry))) continue
       if (isPhrasing(entry) || isImage(entry) || isComment(entry)) run.push(entry)
       else if (paragraph()) return true
     }

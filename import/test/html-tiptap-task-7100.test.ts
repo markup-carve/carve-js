@@ -47,3 +47,16 @@ describe('carve#7100: a Tiptap task item reads its labeled box as the task box (
     expect(html(item('', '<input type="checkbox">', '<input type="checkbox">a')).codes).toContain('import-element-dropped')
   })
 })
+
+describe('carve#7100: list spacing around a labeled box (C2-M-033, C2-H-186)', () => {
+  const two = (list: string): string => `${list}<li><label><input type="checkbox"></label><div><p>a</p></div></li>`
+    + '<li><label><input type="checkbox"></label><div><p>b</p></div></li></ul>'
+
+  it('reads a list of Tiptap items as tight, as 0.1 did: the body div is no first paragraph', () => {
+    expect(html(two('<ul data-type="taskList">'))).toEqual({ source: '- [ ] a\n- [ ] b\n', codes: [] })
+  })
+
+  it('accepts data-carve-loose: the label of the box is no bare run', () => {
+    expect(html(two('<ul data-carve-loose>'))).toEqual({ source: '- [ ] a\n\n- [ ] b\n', codes: [] })
+  })
+})
