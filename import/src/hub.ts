@@ -1926,10 +1926,27 @@ function djotDefinition(node: Definition, renderer: HTMLRenderer): string {
   return renderer.inTags('dd', expanded, 2)
 }
 
-/** Add the parsed key to generated note items after the Djot renderer has numbered every reference. */
-function carryDjotNoteKeys(renderer: HTMLRenderer): void {
+const INDEX_KEY = /^(?:0|[1-9]\d*)$/u
+
+/** Unreferenced note labels in source order; object keys put integer-like labels first, so those take positions. */
+function unreferencedDjotNotes(keys: string[], index: Record<string, number>, input: string): string[] {
+  const unreferenced = keys.filter(key => !Object.hasOwn(index, key))
+  if (unreferenced.length < 2 || !unreferenced.some(key => INDEX_KEY.test(key))) return unreferenced
+  const footnotes = parseDjot(input, { sourcePositions: true }).footnotes ?? {}
+  const start = (key: string): number => Object.hasOwn(footnotes, key) ? footnotes[key]!.pos?.start.offset ?? Infinity : Infinity
+  return unreferenced.sort((left, right) => start(left) - start(right))
+}
+
+/**
+ * Add the parsed key to generated note items after the Djot renderer has numbered every reference. djot.js leaves out
+ * a note no reference reaches, which 0.1 kept (carve-js#5908), so such notes are numbered after the referenced ones.
+ */
+function carryDjotNoteKeys(renderer: HTMLRenderer, input: string): void {
   const renderNotes = renderer.renderNotes.bind(renderer)
   renderer.renderNotes = notes => {
+    for (const key of unreferencedDjotNotes(Object.keys(notes), renderer.footnoteIndex, input)) {
+      renderer.footnoteIndex[key] = renderer.nextFootnoteIndex++
+    }
     const html = renderNotes(notes)
     const keys = new Map(Object.entries(renderer.footnoteIndex).map(([key, number]) => [number, key]))
     return html.replace(/^<li id="fn(\d+)">/gmu, (item, digits: string) => {
@@ -1948,6 +1965,13 @@ function parseDjotInput(input: string, positioned: boolean, hasCodeMark: boolean
     : { value: parseDjot(input, { sourcePositions: positioned }), kinds: [] }
   if (positioned || !input.includes('][') || !needsSourcePositions(parsed.value)) return { parsed, positioned }
   return { parsed: { value: parseDjot(input, { sourcePositions: true }), kinds: [] }, positioned: true }
+}
+
+/** djot.js writes the note section only after a reference; a document whose notes are all unreferenced adds it. */
+function renderDjot(renderer: HTMLRenderer, doc: Doc): string {
+  const html = renderer.render(doc)
+  if (renderer.nextFootnoteIndex > 1 || Object.keys(doc.footnotes ?? {}).length === 0) return html
+  return html + renderer.renderNotes(doc.footnotes)
 }
 
 /** Djot to HTML with djot.js, the reference implementation; raw content of every format is carried as in Markdown. */
@@ -1984,8 +2008,8 @@ export function djotHtml(input: string, sink: Sink): string {
       ...(node.style && !/1/u.test(node.style) ? { type: node.style.replace(/[().]/gu, '') } : {}),
     }),
   } })
-  carryDjotNoteKeys(renderer)
-  return renderer.render(doc)
+  carryDjotNoteKeys(renderer, input)
+  return renderDjot(renderer, doc)
 }
 
 /** Apply the optional GFM heading fragment fixup to the tree the HTML bridge produced. */
