@@ -37,7 +37,7 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
   })
 
   it.each([
-    ['>  *[A]: `foo\n>  bar`\n>  A\n', '> A\n\n*[A]: `foo  bar`\n'],
+    ['>  *[A]: `foo\n>  bar`\n>  A\n', '> A\n\n*[A]: `foo bar`\n'], // carve-js#5907
     ['- > *[A]: `foo\n  > bar`\n  > A\n', '- > A\n\n*[A]: `foo bar`\n'],
   ])('keeps GFM code content when released 0.1 dropped or split it', (input, expected) => {
     expect(importDocument(input, { from: 'gfm' }).source).toBe(expected)
