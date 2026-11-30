@@ -254,7 +254,8 @@ function resolveEntry(entry: PendingMedia, scan: Scan, identifiers: Map<string, 
   let id = identifiers.get(key)
   if (id === undefined) { id = identifier(key); identifiers.set(key, id) }
   const definition = scan.definitions.get(id)
-  if (definition === undefined) return
+  // C2-W-056: a definition needs a destination, so a reference to an empty one stays an inline link (carve#7153).
+  if (definition === undefined || definition.href === '') return
   const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(label)
   const form = entry.form ?? (alertLabel ? 'collapsed' : 'shortcut')
   return { kind: entry.kind, at: entry.at, label, href: definition.href, key: definition.key,
@@ -297,7 +298,7 @@ export function gfmReferences(events: readonly Event[], input: string, enableMat
     note: undefined }
   for (const event of events) scanEvent(scan, event, input)
   return { media: [...resolvedMedia(scan, input), ...scan.autos].sort((a, b) => a.at - b.at),
-    definitions: [...scan.definitions.values()].filter(definition => isUrlAllowed(definition.href)),
+    definitions: [...scan.definitions.values()].filter(definition => definition.href !== '' && isUrlAllowed(definition.href)),
     definitionSources: scan.definitionSources, notes: scan.notes }
 }
 

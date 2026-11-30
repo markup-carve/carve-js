@@ -20,7 +20,8 @@ describe('carve#7070: authored GFM references', () => {
     // test/a-markdown-github-alert-imports-as-an-admonition.test.ts
     expect(fromGfm('[^a]:\n    > \\[!NOTE]\n    > x\n')).toBe('[^a]: > [!NOTE]\n  > x\n')
     // test/a-markdown-empty-destination-is-a-link.test.ts
-    expect(fromGfm('[w][r]\n\n[r]: <>\n')).toBe('[w][r]\n\n[r]:\n')
+    // C2-W-056: `[r]:` is text in 0.2, so the reference is written inline (carve#7153).
+    expect(fromGfm('[w][r]\n\n[r]: <>\n')).toBe('[w]()\n')
     // test/a-markdown-destination-keeps-non-ascii.test.ts
     for (const href of ['https://e.com/a[b]', 'https://e.com/ü']) {
       expect(fromGfm(`<${href}>\n`)).toBe(`<${href}>\n`)
