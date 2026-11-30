@@ -10,7 +10,9 @@ import { derivedTextBudget } from '../derived-text.ts'
 import { capLosses } from '../api.ts'
 import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
 import { isUrlAllowed } from '../html-attributes.ts'
-import { CarveOptionError, checkType, extensionQuotes, extensionsValue, readOptions, type Profile, type UrlPolicy } from '../options.ts'
+import {
+  CarveOptionError, checkType, extensionQuotes, extensionsValue, readOptions, type Profile, type Social, socialValue, type UrlPolicy,
+} from '../options.ts'
 import { admitsType, applyProfile, inlinesText, liveResolution } from '../profile.ts'
 import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
@@ -35,6 +37,11 @@ export interface ExportOptions {
   profile?: Profile
   /** Registered extensions; the quote glyphs of `carve.smartQuotes` apply while smart typography is on (C2-X-075). */
   extensions?: readonly ExtensionDefinition[]
+}
+
+export interface MarkdownSocialOptions {
+  /** C2-H-126 for the Markdown export: a mention or a tag with a URL is written as a link. */
+  social?: Social | null
 }
 
 /** What an export returns: its text and the losses of the run. */
@@ -84,6 +91,10 @@ export interface Exporter {
   /** The quote glyphs smart typography writes, or null for those of C2-H-078. */
   quotes: QuoteGlyphs | null
   urlPolicy: UrlPolicy
+  /** The social option of the Markdown export, null for the other targets. */
+  social: Social | null
+  /** Whether the profile admits links (C2-H-167). */
+  linksAllowed: boolean
   losses: Findings
   derivedBudget: number
   /** Bytes of derived text (abbreviation expansions, cross-reference labels) still allowed in this run. */
@@ -154,11 +165,14 @@ function checkExportOption(name: string, value: unknown, own: readonly string[],
     return
   }
   if (name === 'headingShift' && target === 'markdown') return checkType(name, value)
+  if (name === 'social' && target === 'markdown') return void socialValue({ social: value })
   throw new CarveOptionError(name, 'unknown option')
 }
 
 /** Validates `document`, then expands and resolves a copy, so the caller's tree is not changed. */
-export function startExport(target: ExportTarget, document: DocumentNode, options: ExportOptions | undefined): Exporter {
+export function startExport(
+  target: ExportTarget, document: DocumentNode, options: (ExportOptions & MarkdownSocialOptions) | undefined,
+): Exporter {
   const summary = { snippetUses: false }
   validateTree(document, undefined, undefined, [], undefined, summary)
   const copy = structuredClone(document)
@@ -172,10 +186,21 @@ export function startExport(target: ExportTarget, document: DocumentNode, option
   return {
     target, profile: options?.profile ?? 'full', document: copy, resolution,
     smartTypography, quotes, urlPolicy: options?.urlPolicy ?? {},
+    social: socialOf(options), linksAllowed: profileAdmitsLinks(options?.profile),
     losses, derivedBudget, derivedLeft: snippetBudget?.left ?? derivedBudget,
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
     restoreProfile: undefined,
   }
+}
+
+/** `checkExportOptions` admits `social` on the Markdown export only. */
+function socialOf(options: MarkdownSocialOptions | undefined): Social | null {
+  return options?.social ?? null
+}
+
+function profileAdmitsLinks(profile: Profile | undefined): boolean {
+  const rule = profile === undefined ? undefined : PROFILES.get(profile)
+  return rule === undefined || ((rule.allowedInline?.includes('link') ?? true) && !(rule.deniedInline?.includes('link') ?? false))
 }
 
 /** Applies a profile after target-specific tree changes, such as the Markdown heading shift. */
