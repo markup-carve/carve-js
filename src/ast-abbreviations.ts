@@ -146,6 +146,12 @@ function splitText(ctx: TreeContext, node: TextNode, before: number, after: numb
   return split.parts
 }
 
+function splitCandidate(ctx: TreeContext, node: TextNode, before: number, next: () => number,
+  singleTerm: string | undefined): Inline[] | null {
+  if (singleTerm !== undefined && !node.value.includes(singleTerm)) return null
+  return splitText(ctx, node, before, next())
+}
+
 function applyTo(ctx: TreeContext, nodes: Inline[], before: number, after: number): Inline[] {
   let out: Inline[] | null = null
   let previous = before
@@ -156,7 +162,7 @@ function applyTo(ctx: TreeContext, nodes: Inline[], before: number, after: numbe
     const next = (): number => (following ??= followingCharacters(nodes, after))[at]!
     let parts: Inline[] | null = null
     if (node.type === 'text') {
-      if (singleTerm === undefined || node.value.includes(singleTerm)) parts = splitText(ctx, node, previous, next())
+      parts = splitCandidate(ctx, node, previous, next, singleTerm)
       previous = codePointBefore(node.value, node.value.length)
     } else if (node.type === 'inline_footnote') {
       // C2-I-109: an inline footnote is a flow of its own.
