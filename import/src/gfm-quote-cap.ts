@@ -1,4 +1,4 @@
-import type { Event } from 'micromark-util-types'
+import type { Event, Token } from 'micromark-util-types'
 import { MAX_DEPTH } from '../../src/state.ts'
 
 function prefixForQuote(input: string, depth: number, at: number): string | undefined {
@@ -13,15 +13,33 @@ function depthStep(kind: string, type: string): number {
   return 0
 }
 
+/** A continuation line's n-th quote marker continues the n-th open quote, so its depth is that quote's. */
+function markerDepths(): (kind: string, token: Token) => number | undefined {
+  let depth = 0
+  let line = 0
+  let onLine = 0
+  const quoteDepths: number[] = []
+  return (kind, token) => {
+    depth += depthStep(kind, token.type)
+    if (token.type === 'blockQuote') {
+      if (kind === 'enter') quoteDepths.push(depth)
+      else quoteDepths.pop()
+    }
+    if (kind !== 'enter' || token.type !== 'blockQuoteMarker') return undefined
+    if (token.start.line !== line) [line, onLine] = [token.start.line, 0]
+    return quoteDepths[onLine++] ?? depth
+  }
+}
+
 /** Carry quote marks past the native container ceiling as text before building a foreign tree. */
 export function cappedGfmQuotes(input: string, events: readonly Event[]):
   { source: string, originalOffset: (at: number) => number } | undefined {
   if (!input.includes('>') || !/(?:^|\n)[ \t]*(?:(?:[-*+] |\d+[.)] )|>[ \t]*){3}/u.test(input)) return undefined
-  let depth = 0
+  const depthOf = markerDepths()
   const prefixes = new Map<number, string>()
   for (const [kind, token] of events) {
-    depth += depthStep(kind, token.type)
-    if (kind !== 'enter' || token.type !== 'blockQuoteMarker' || depth <= MAX_DEPTH) continue
+    const depth = depthOf(kind, token)
+    if (depth === undefined || depth <= MAX_DEPTH) continue
     const prefix = prefixForQuote(input, depth, token.start.offset)
     if (prefix !== undefined) prefixes.set(token.start.offset, prefix)
   }
