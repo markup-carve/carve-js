@@ -1,0 +1,11 @@
+{
+  "id": "cell-collapsed-label-escape",
+  "kind": "format-tree-change",
+  "detail": "normalize=true",
+  "seed": 778670962,
+  "engineCommit": "e1b01cec",
+  "inputJson": "|[\\\\\\^][]|",
+  "originalBytes": 43,
+  "minimizedBytes": 10,
+  "clause": "C2-W-075"
+}
