@@ -65,8 +65,9 @@ inside out is `abbr`, `time`, `samp`, `var`, `kbd`, `cite`, `dfn`. `lint` report
 a span (`semantic-attribute-outside-span`) when the definition is in its `extensions` option.
 
 `smartQuotes` takes `locale` (the exact locale, then its language, then English) and `openDoubleQuote`,
-`closeDoubleQuote`, `openSingleQuote` and `closeSingleQuote` overrides. A closing single quote between two letters is
-an apostrophe and keeps `’`. `smartQuoteLocales()`, `isSmartQuoteLocaleSupported(locale)` and `SMART_QUOTE_LOCALES`
+`closeDoubleQuote`, `openSingleQuote` and `closeSingleQuote` overrides. An apostrophe is a closing single quote and
+takes its glyph (C2-I-105). The glyphs also reach generated text, such as task names, cross-reference text and index
+back-link names, and the exports through their `extensions` option. `smartQuoteLocales()`, `isSmartQuoteLocaleSupported(locale)` and `SMART_QUOTE_LOCALES`
 list the locales.
 
 ## Document transforms

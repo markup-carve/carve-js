@@ -25,6 +25,35 @@ export function smartGlyph(node: SmartPunctuationNode): string {
   return node.glyph ?? GLYPH_OF_KIND.get(node.kind) ?? node.source
 }
 
+export type QuoteGlyphs = readonly [string, string, string, string]
+
+const QUOTE_KINDS = ['left_double_quote', 'right_double_quote', 'left_single_quote', 'right_single_quote']
+
+/**
+ * C2-X-075, C2-I-105: the glyph a node is written as. A quote, the apostrophe included, that carries the glyph of
+ * its kind takes that of `quotes`; an authored glyph stays.
+ */
+export function quotedGlyph(node: SmartPunctuationNode, quotes: QuoteGlyphs | null): string {
+  const glyph = smartGlyph(node)
+  if (quotes === null) return glyph
+  const at = QUOTE_KINDS.indexOf(node.kind)
+  return at < 0 || glyph !== kindGlyph(node.kind) ? glyph : quotes[at]!
+}
+
+// The quote glyphs plain text writes; a render or an export sets them while smart typography is on.
+let textQuotes: QuoteGlyphs | null = null
+
+/** Runs `run` with plain text writing the quotes as `quotes` (C2-H-143: the glyph a node is written as). */
+export function withTextQuotes<T>(quotes: QuoteGlyphs | null, run: () => T): T {
+  const outer = textQuotes
+  textQuotes = quotes
+  try {
+    return run()
+  } finally {
+    textQuotes = outer
+  }
+}
+
 function valueText(node: { value: string }): string {
   return node.value
 }
@@ -34,7 +63,7 @@ const TEXT_OF: NodeHandlers<string> = {
   text: valueText, code: valueText, math: valueText, literal_inline: valueText,
   non_breaking_space: () => NO_BREAK_SPACE,
   soft_break: () => ' ', hard_break: () => ' ',
-  smart_punctuation: smartGlyph,
+  smart_punctuation: (node) => quotedGlyph(node, textQuotes),
   abbreviation: (node) => node.key,
   mention: (node) => `@${node.target}`,
   tag: (node) => `#${node.name}`,

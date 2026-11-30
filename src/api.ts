@@ -2,6 +2,7 @@
 // Both are compositions of three stages: parse (source to tree), resolve (tree to resolved tree) and render.
 import { cloneTree, type DocumentNode, forEachSlot, sameTree } from './ast.ts'
 import { buildSource, type ParseFacts, type ParsedTree } from './ast-blocks.ts'
+import { withTextQuotes } from './ast-text.ts'
 import { expandTree, reportNoResolver } from './expand.ts'
 import { type LayoutTrace } from './ast-inline.ts'
 import { validateTree } from './ast-validate.ts'
@@ -187,6 +188,11 @@ function inputStage(input: string | Uint8Array | DocumentNode, settings: Setting
   return { document: input, facts: null }
 }
 
+/** C2-X-075: the quote glyphs the plain text of this render writes, which apply only while smart typography is on. */
+function textQuotesOf(settings: Settings): Settings['quotes'] {
+  return settings.smartTypography ? settings.quotes : null
+}
+
 /** The resolve stage: the tree is resolved in place. C2-H-121: the profile waits for the render. */
 function resolveStage(parsed: ParsedTree, settings: Settings): ResolvedTree {
   const rule = profileRule(settings)
@@ -194,7 +200,8 @@ function resolveStage(parsed: ParsedTree, settings: Settings): ResolvedTree {
   const admitted = { block: admitsType(rule, 'block_extension', true), inline: admitsType(rule, 'inline_extension', false) }
   const selectedRenderers = Object.fromEntries(Object.entries(settings.renderers).filter(([, renderer]) =>
     settings.mode === 'static' ? renderer.buildTime !== undefined : renderer.render !== undefined))
-  const resolution = resolve(parsed.document, settings.headingIds, parsed.facts, settings.symbols, selectedRenderers, admitted)
+  const resolution = withTextQuotes(textQuotesOf(settings), () =>
+    resolve(parsed.document, settings.headingIds, parsed.facts, settings.symbols, selectedRenderers, admitted))
   // A degraded node turns source that the inline scan did not read into text.
   const bidi = parsed.facts === null || rule !== NO_PROFILE || parsed.facts.bidi
   const source = parsed.source
@@ -220,6 +227,10 @@ function renderStage(resolved: ResolvedTree, reportShift = true): { html: string
 }
 
 function renderProfiled(resolved: ResolvedTree, reportShift: boolean): { html: string, losses: Findings } {
+  return withTextQuotes(textQuotesOf(resolved.settings), () => renderProfiledText(resolved, reportShift))
+}
+
+function renderProfiledText(resolved: ResolvedTree, reportShift: boolean): { html: string, losses: Findings } {
   const { document, settings } = resolved
   const losses: Findings = { entries: [...resolved.losses.entries], nodes: [...resolved.losses.nodes] }
   if (reportShift && settings.headingShift !== 0) reportShiftAboveSix(document, settings.headingShift, losses)
@@ -745,7 +756,8 @@ function transformedRender(
   }
   const shiftDiagnostics = settings.allowLosses.has(HEADING_SHIFT_CODE) ? [] : locateFindings(resolved.document, shiftLosses)
   markTransformBaseline(input, resolved.document)
-  const { view, failures, validated, changed } = applyDocumentTransforms(resolved.document, transforms, settings.extensions)
+  const { view, failures, validated, changed } = withTextQuotes(textQuotesOf(settings), () =>
+    applyDocumentTransforms(resolved.document, transforms, settings.extensions))
   if (!changed) {
     const direct = unchangedViewRender(resolved, sourceDiagnostics, failures, settings)
     if (direct !== undefined) return direct
