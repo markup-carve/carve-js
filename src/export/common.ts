@@ -105,6 +105,8 @@ export interface Exporter {
   depth: number
   linkDepth: number
   restoreProfile: (() => void) | undefined
+  /** The footnote definitions whose every reference the profile removed; they are not written. */
+  hiddenNotes: ReadonlySet<Node>
 }
 
 function checkPolicy(value: unknown): void {
@@ -191,7 +193,7 @@ export function startExport(
     ...linkSettings(options),
     losses, derivedBudget, derivedLeft: snippetBudget?.left ?? derivedBudget,
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
-    restoreProfile: undefined,
+    restoreProfile: undefined, hiddenNotes: new Set(),
   }
 }
 
@@ -232,8 +234,11 @@ export function applyExportProfile(x: Exporter, options: ExportOptions | undefin
   if (profile === undefined || profile === 'full') return
   const settings = readOptions({ profile, urlPolicy: options?.urlPolicy, smartTypography: options?.smartTypography }, 'render')
   const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.losses, x.resolution.xrefText, settings)
+  const before = x.resolution.notes
   x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
   x.restoreProfile = run.restore
+  const written = new Set(x.resolution.notes.map((note) => note.definition))
+  x.hiddenNotes = new Set(before.flatMap((note) => (note.definition === null || written.has(note.definition) ? [] : [note.definition])))
 }
 
 /** The result of a run: the losses take their positions from the copy, which keeps the positions of the input. */
@@ -378,15 +383,18 @@ export function isSkippedBreak(nodes: readonly Inline[], at: number, nested: boo
   return isCommentOnlyLine(nodes, at - 1, -1, false, nested) || isCommentOnlyLine(nodes, at + 1, 1, true, nested)
 }
 
-/** The footnote definitions in source order, the first of each key; a profile keeps only reachable notes. */
+/**
+ * The footnote definitions in source order, the first of each key. A profile that admits footnotes drops only a note
+ * whose references it removed; an unreferenced definition stays, as without a profile.
+ */
 export function footnoteDefinitions(x: Exporter): FootnoteNode[] {
   const found: FootnoteNode[] = []
+  if (!profileAdmitsBlock(x, 'footnote')) return found
   const keys = new Set<string>()
-  const active = x.restoreProfile === undefined ? null : new Set(x.resolution.notes.map((note) => note.definition))
   const visit = (children: readonly Node[]): void => {
     for (const child of children) {
       if (child.type === 'include') visit(child.children ?? [])
-      if (child.type !== 'footnote' || keys.has(child.key) || (active !== null && !active.has(child))) continue
+      if (child.type !== 'footnote' || keys.has(child.key) || x.hiddenNotes.has(child)) continue
       keys.add(child.key)
       found.push(child)
     }
