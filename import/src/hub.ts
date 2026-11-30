@@ -148,7 +148,7 @@ function joinDialectData(events: readonly Event[]): Event[] {
 }
 
 /** The YAML frontmatter is not HTML; the hub keeps its text and adds it to the tree after the HTML import. */
-function frontmatterCapture(sink: Sink): HtmlExtension {
+function frontmatterCapture(sink: Sink, typed: string | undefined): HtmlExtension {
   // `yaml` and `toml` are token types the frontmatter extension adds; the handle map does not list them.
   const enter: Record<string, Handle> = {}
   const exit: Record<string, Handle> = {}
@@ -158,7 +158,7 @@ function frontmatterCapture(sink: Sink): HtmlExtension {
       this.resume()
       this.setData('slurpOneLineEnding', true)
       const lines = this.sliceSerialize(token).split(/\r?\n|\r/u).slice(1, -1)
-      sink.format = kind
+      sink.format = kind === 'yaml' ? typed ?? kind : kind
       sink.value = lines.length > 0 ? `${lines.join('\n')}\n` : ''
     }
   }
@@ -166,7 +166,7 @@ function frontmatterCapture(sink: Sink): HtmlExtension {
 }
 
 interface Sink {
-  format?: 'yaml' | 'toml'
+  format?: string
   value?: string
   raw: { format: string, value: string }[]
   /** Set when the caller asks for construct records; the routes then fill it. */
@@ -1383,6 +1383,14 @@ function nativeCandidate(input: string): boolean {
 const CLOSED_FRONTMATTER = /^\uFEFF?(---|\+\+\+)[ \t]*(?:\r\n?|\n)(?:[^\n\r]*(?:\r\n?|\n))*?\1[ \t]*(?:\r\n?|\n|$)/u
 const YAML_MAPPING_KEY = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s\-[{"'#][^:\r\n]*):(?:[ \t]|$)/u
 
+/** C2-B-164's typed opener, one ASCII word glued or after one space; 0.1 imported it with a bare `---` closer. */
+const TYPED_FRONTMATTER = /^\uFEFF?(--- ?([A-Za-z0-9]+))[ \t]*(?:\r\n?|\n)(?:[^\n\r]*(?:\r\n?|\n))*?---[ \t]*(?:\r\n?|\n|$)/u
+
+function frontmatterExtension(input: string, typed: RegExpExecArray | null): Extension[] {
+  if (typed !== null) return [frontmatter([{ type: 'yaml', fence: { open: typed[1]!, close: '---' } }])]
+  return closedFrontmatter(input) ? [frontmatter(['yaml', 'toml'])] : []
+}
+
 function frontmatterBodyStart(input: string): number {
   let at = (input.charCodeAt(0) === 0xFEFF ? 1 : 0) + 3
   while (input[at] === ' ' || input[at] === '\t') at++
@@ -1552,13 +1560,14 @@ function recordPreparedMarkdownEvidence(input: string, format: 'markdown' | 'gfm
 /** Install only the dialect extensions the caller selected. */
 function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean,
   highlight: boolean, superscript: boolean): Options {
+  const typed = TYPED_FRONTMATTER.exec(input)
   return {
     allowDangerousHtml: true,
     allowDangerousProtocol: true,
-    extensions: [...(closedFrontmatter(input) ? [frontmatter(['yaml', 'toml'])] : []),
+    extensions: [...frontmatterExtension(input, typed),
       ...(enableMath ? [math()] : []), containerDirectives(),
       indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm(), gfmStrikeFlanks()] : [])],
-    htmlExtensions: [frontmatterCapture(sink), rawHtmlCarrier(sink, format, input),
+    htmlExtensions: [frontmatterCapture(sink, typed?.[2]), rawHtmlCarrier(sink, format, input),
       ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(),
       ...(highlight || superscript ? [dialectHtml(highlight, superscript)] : []),
       ...(format === 'gfm' ? GFM_HTML(sink) : [])],
