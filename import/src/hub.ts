@@ -37,6 +37,7 @@ import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
 import { needsSourcePositions, unresolvedReferenceOverrides, unresolvedReferences } from './djot-unresolved.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
+import { orderNotesBySource, rankOf } from './note-order.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
 import { authoredGfmDestinations } from './gfm-destinations.ts'
@@ -877,13 +878,17 @@ function splitLineComments(nodes: Node[], inItem = false): void {
   }
 }
 
-/** Micromark only renders a footnote definition after it finds a call; keep unused GFM notes as well. */
-function restoreUnusedNotes(children: DocumentNode['children'], references: GfmReferences, enableMath: boolean,
-  tableFootnotes: Map<string, string> | undefined): void {
-  const keyOf = (key: string): string => {
+function gfmNoteKey(tableFootnotes: Map<string, string> | undefined): (key: string) => string {
+  return key => {
     const decoded = tableFootnotes?.get(key) ?? key
     try { return decodeURIComponent(decoded).toLowerCase() } catch { return decoded.toLowerCase() }
   }
+}
+
+/** Micromark only renders a footnote definition after it finds a call; keep unused GFM notes as well. */
+function restoreUnusedNotes(children: DocumentNode['children'], references: GfmReferences, enableMath: boolean,
+  tableFootnotes: Map<string, string> | undefined): void {
+  const keyOf = gfmNoteKey(tableFootnotes)
   const used = new Set(children.filter(node => node.type === 'footnote').map(node => keyOf(node.key)))
   const missing = references.notes.filter(note => !used.has(keyOf(note.key)))
   if (missing.length === 0) return
@@ -2052,6 +2057,7 @@ function finishImportedChildren(
   }
   if (sink.references !== undefined) {
     if (restoreMissingNotes) restoreUnusedNotes(all, sink.references, enableMath, sink.tableFootnotes)
+    orderNotesBySource(all, rankOf(sink.references.notes.map(note => note.key), gfmNoteKey(sink.tableFootnotes)))
     restoreGfmReferences(all, sink.references)
   }
   appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
