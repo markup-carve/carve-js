@@ -147,6 +147,20 @@ function inlineUnderscorePairs(list: readonly Inline[]): Map<Inline, ReadonlySet
   return byNode
 }
 
+function mergedUnderscorePairs(
+  parent: Map<Inline, ReadonlySet<number>> | undefined,
+  local: Map<Inline, ReadonlySet<number>> | undefined,
+): Map<Inline, ReadonlySet<number>> | undefined {
+  if (local === undefined) return parent
+  if (parent === undefined) return local
+  const merged = new Map(parent)
+  for (const [node, positions] of local) {
+    const inherited = merged.get(node)
+    merged.set(node, inherited === undefined ? positions : new Set([...inherited, ...positions]))
+  }
+  return merged
+}
+
 const REFERENCE_OPENER = /^&(?:#[0-9]{1,7};|#[xX][0-9a-fA-F]{1,6};|[A-Za-z][A-Za-z0-9]*;)/u
 
 function escapedCharacter(value: string, at: number, label: boolean, paired: ReadonlySet<number>): string {
@@ -216,7 +230,7 @@ function inlines(m: MarkdownState, list: readonly Inline[]): string {
   return nested(m.x, () => {
     const inside = m.inlineLevel > 0
     const previousPairs = m.underscorePairs
-    if (previousPairs === undefined && list.length > 1) m.underscorePairs = inlineUnderscorePairs(list)
+    if (list.length > 1) m.underscorePairs = mergedUnderscorePairs(previousPairs, inlineUnderscorePairs(list))
     let out = ''
     m.inlineLevel++
     try {
@@ -226,7 +240,7 @@ function inlines(m: MarkdownState, list: readonly Inline[]): string {
         const written = node.type === 'delete' && adjacentDeletion(list, at)
           ? element(m, 'del', node, ['critic-delete']) : inline(m, node)
         const safe = flankingSafe(node, written, out.at(-1) ?? '', () => firstCharacter(m, list, at + 1))
-        out += adjacentTildeFallback(node, out, safe)
+        out += node.type === 'delete' || node.type === 'strike' ? adjacentTildeFallback(node, out, safe) : safe
       }
     } finally {
       m.inlineLevel--

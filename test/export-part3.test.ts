@@ -71,6 +71,15 @@ describe('released export and rendering behavior, batch three', () => {
       ] },
     ] }
     expect(toMarkdown(afterCode).output).toBe('`a`\\_foobar\\_\n')
+    const ruby: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'paragraph', children: [
+        { type: 'text', value: '_a' }, { type: 'text', value: 'b_ ' },
+        { type: 'ruby', pairs: [{ type: 'ruby_pair', base: [
+          { type: 'text', value: '_foo' }, { type: 'text', value: 'bar_' },
+        ], annotation: [{ type: 'text', value: 'x' }] }] },
+      ] },
+    ] }
+    expect(toMarkdown(ruby).output).toContain('<ruby>\\_foobar\\_<rp>')
     for (let index = 0; index < 100; index++) {
       for (let shift = 0; shift < 5; shift++) {
         const word = `word${index}x${shift}`
