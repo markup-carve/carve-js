@@ -76,6 +76,8 @@ export interface HtmlContext extends Context {
   listTable?: boolean
   /** Elements known to give no inline, which the reader skips: set only on the scratch context of the C2-M-113 range walk. */
   dropped?: WeakSet<Html.Element>
+  /** Markdown and GFM through the hub: a block's edges keep U+000C. */
+  markdownEdges?: boolean
 }
 
 export function attr(node: Html.Element, name: string): string | undefined {

@@ -1340,6 +1340,7 @@ export interface HubHooks {
   finish?: (children: DocumentNode['children']) => DocumentNode['children']
   /** BBCode keeps parse5's own NUL handling: dropped in text, U+FFFD in an attribute. */
   parserNul?: boolean
+  markdownEdges?: boolean
 }
 
 export function importHtml(
@@ -1360,6 +1361,7 @@ export function importHtml(
     anchorKeys: new Set() }
   setNodeBudget(context, parsedNodes, maxNodes)
   if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true })
+  context.markdownEdges = hooks.markdownEdges === true
   if (!full) fragmentBody(parsed, context)
   collectNotes(foreign.childNodes, context)
   rootLanguage(foreign.childNodes, context)

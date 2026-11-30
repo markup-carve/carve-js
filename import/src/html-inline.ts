@@ -83,41 +83,43 @@ export function collapseBreaks(children: Inline[]): [Inline[], boolean] {
   return [result, changed]
 }
 
-function edgeSpace(code: number): boolean { return code === 32 || (code >= 9 && code <= 13 && code !== 11) }
+function edgeSpace(code: number, formFeed: boolean): boolean {
+  return code === 32 || (code >= 9 && code <= 13 && code !== 11 && (formFeed || code !== 12))
+}
 
-function stripStart(value: string): string {
+function stripStart(value: string, formFeed = true): string {
   let index = 0
-  while (index < value.length && edgeSpace(value.charCodeAt(index))) index++
+  while (index < value.length && edgeSpace(value.charCodeAt(index), formFeed)) index++
   return value.slice(index)
 }
 
-function stripEnd(value: string): string {
+function stripEnd(value: string, formFeed = true): string {
   let index = value.length
-  while (index > 0 && edgeSpace(value.charCodeAt(index - 1))) index--
+  while (index > 0 && edgeSpace(value.charCodeAt(index - 1), formFeed)) index--
   return value.slice(0, index)
 }
 
 /** C2-M-018: whitespace of every kind and a soft break at the start of the inline content of a block. */
-function trimLeading(children: Inline[]): boolean {
+function trimLeading(children: Inline[], formFeed = true): boolean {
   let trimmed = false
   for (let first = children[0]; first !== undefined; first = children[0]) {
     if (first.type === 'soft_break') children.shift()
-    else if (first.type !== 'text' || stripStart(first.value) === first.value) break
-    else if (stripStart(first.value) === '') children.shift()
-    else first.value = stripStart(first.value)
+    else if (first.type !== 'text' || stripStart(first.value, formFeed) === first.value) break
+    else if (stripStart(first.value, formFeed) === '') children.shift()
+    else first.value = stripStart(first.value, formFeed)
     trimmed = true
   }
   return trimmed
 }
 
 /** C2-M-018, C2-M-019: the same at the end, where a `<br>` renders no line either. */
-function trimTrailing(children: Inline[]): boolean {
+function trimTrailing(children: Inline[], formFeed = true): boolean {
   let trimmed = false
   for (let last = children.at(-1); last !== undefined; last = children.at(-1)) {
     if (last.type === 'soft_break' || last.type === 'hard_break') children.pop()
-    else if (last.type !== 'text' || stripEnd(last.value) === last.value) break
-    else if (stripEnd(last.value) === '') children.pop()
-    else last.value = stripEnd(last.value)
+    else if (last.type !== 'text' || stripEnd(last.value, formFeed) === last.value) break
+    else if (stripEnd(last.value, formFeed) === '') children.pop()
+    else last.value = stripEnd(last.value, formFeed)
     trimmed = true
   }
   return trimmed
@@ -131,8 +133,10 @@ export function trimEdges(children: Inline[]): Inline[] {
 }
 
 export function trimInlineEdges(children: Inline[], node: Html.ChildNode, context: HtmlContext): Inline[] {
-  const leading = trimLeading(children)
-  const trailing = trimTrailing(children)
+  // CommonMark strips spaces and tabs at a block's edges, not U+000C; a GFM table cell strips it (carve#7076).
+  const formFeed = context.markdownEdges !== true || (isElement(node) && (node.tagName === 'td' || node.tagName === 'th'))
+  const leading = trimLeading(children, formFeed)
+  const trailing = trimTrailing(children, formFeed)
   if (leading || trailing) {
     const raw = isElement(node) ? content(node) : [node]
     report(context, leading ? raw[0] ?? node : raw.at(-1) ?? node,
