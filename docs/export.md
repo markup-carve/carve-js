@@ -29,6 +29,7 @@ An unknown option is refused with
 | `strictLosses` | `false` | Throws `CarveExportError` (with `diagnostics`) instead of returning a result that lost something. |
 | `urlPolicy` | `{}` | `{ deny }` or `{ allow }` lists of schemes. A denied destination is written empty and reported. |
 | `profile` | `full` | `article`, `comment`, or `minimal` degrades constructs outside the profile before export and reports each degradation. This works for all three targets. |
+| `extensions` | `[]` | Registered extension definitions, as the render option takes them. The quote glyphs of `smartQuotes()` apply while `smartTypography` is on: `{ extensions: withExtensions(smartQuotes({ openDoubleQuote: '"', closeDoubleQuote: '"', openSingleQuote: "'", closeSingleQuote: "'" })).extensions }` writes straight quotes and keeps the other substitutions. The CLI passes its `--extensions` here. |
 | `headingShift` | `0` | Markdown only: moves every heading down by 0 to 5 levels, as the render option does. A level above 6 is written as `######` and reported once as `heading-shift-above-6`. `toPlainText` and `toAnsi` refuse it, whatever its value (C2-H-209). |
 | `useColors` | `true` | ANSI only: `false` keeps terminal layout, including heading rules and table borders, without SGR color or style sequences. The CLI spelling is `render --to ansi --no-color`. |
 

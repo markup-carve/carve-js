@@ -187,9 +187,9 @@ describe('wikilinks', () => {
 })
 
 describe('smartQuotes', () => {
-  it('writes the locale quotes and leaves apostrophes', () => {
+  it('writes the locale quotes, the apostrophe as the closing single quote (carve#7082)', () => {
     const options = use(smartQuotes({ locale: 'de' }))
-    expect(render('"Hi" it\'s \'x\'', { ...options, smartTypography: true })).toBe('<p>„Hi“ it’s ‚x‘</p>')
+    expect(render('"Hi" it\'s \'x\'', { ...options, smartTypography: true })).toBe('<p>„Hi“ it‘s ‚x‘</p>')
     expect(render('"Hi"', { ...options, smartTypography: false })).toBe('<p>"Hi"</p>')
   })
 
