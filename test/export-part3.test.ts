@@ -80,6 +80,10 @@ describe('released export and rendering behavior, batch three', () => {
       ] },
     ] }
     expect(toMarkdown(ruby).output).toContain('<ruby>\\_foobar\\_<rp>')
+    // carve#7179: escaped raw HTML is written bare, so its underscores pair with literal ones.
+    expect(md('_foo `bar_`{=html}\n')).toBe('\\_foo bar_\n')
+    expect(md('`_foo`{=html} bar_\n')).toBe('_foo bar\\_\n')
+    expect(md('_foo `bar_`{=latex}\n')).toBe('_foo\n')
     for (let index = 0; index < 100; index++) {
       for (let shift = 0; shift < 5; shift++) {
         const word = `word${index}x${shift}`
