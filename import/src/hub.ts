@@ -16,10 +16,11 @@ import { directive, directiveHtml, type Directive } from 'micromark-extension-di
 import { HTMLRenderer, parse as parseDjot, parseEvents as parseDjotEvents } from '@djot/djot'
 import type { Definition, Pos } from '@djot/djot'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
-import { childNodes, isInlineParent, type Node } from '../../src/ast.ts'
+import { childNodes, isInlineParent, type AbbreviationNode, type Node } from '../../src/ast.ts'
 import { applyAbbreviations } from '../../src/ast-abbreviations.ts'
 import type { TreeContext } from '../../src/ast-inline.ts'
 import { derivedTextBudget } from '../../src/derived-text.ts'
+import { utf8Length } from '../../src/positions.ts'
 import { isUrlAllowed } from '../../src/html-attributes.ts'
 import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, type ImportDiagnostic, type ImportResult,
   withoutHtmlRanges } from './kit.ts'
@@ -241,7 +242,7 @@ function restoreRaw<T>(value: T, raw: Sink['raw'], format: HubFormat): T {
 
 /** Keep the line breaks between GFM inline nodes while recognizing whole definition lines. */
 interface AbbreviationLine { parts: unknown[], separator?: unknown }
-interface AbbreviationEvidence { value: string, authored: boolean }
+interface AbbreviationEvidence { value: string, raw: string, authored: boolean }
 interface AbbreviationParagraph { lines: (AbbreviationEvidence | undefined)[] }
 interface AbbreviationState { at: number, deferred: DocumentNode['children'] }
 
@@ -282,12 +283,196 @@ function rawAbbreviationSource(line: AbbreviationLine): string {
   return writeWithDiagnostics(document).source.trimEnd().replace(/^\\\*/u, '*')
 }
 
+function recordAbbreviationStrikeTag(
+  tag: RegExpMatchArray, open: { name: string, start: number, end: number, plain: boolean }[], spans: [number, number][],
+): void {
+  const name = tag[1]?.toLowerCase()
+  if (name !== 'del' && name !== 's' && name !== 'strike') return
+  const start = tag.index!
+  const end = start + tag[0].length
+  if (tag[0].startsWith('</')) {
+    const prior = open.at(-1)
+    if (prior?.name !== name) return
+    open.pop()
+    if (prior.plain) spans.push([prior.start, prior.end], [start, end])
+  } else if (!tag[0].endsWith('/>')) {
+    const plain = tag[0].toLowerCase() === `<${name}>` && !open.some(parent => parent.plain)
+    open.push({ name, start, end, plain })
+  }
+}
+
+/** The source ranges of paired strike tags; tags inside code and quoted attributes do not count. */
+function abbreviationStrikeSpans(html: string): [number, number][] {
+  const tags = html.matchAll(/<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)
+  const open: { name: string, start: number, end: number, plain: boolean }[] = []
+  const spans: [number, number][] = []
+  const protectedTags: string[] = []
+  for (const tag of tags) {
+    const name = tag[1]?.toLowerCase()
+    if (name === 'code' || name === 'pre' || name === 'script' || name === 'style' || name === 'textarea') {
+      updateProtectedTags(protectedTags, name, tag[0])
+      continue
+    }
+    if (protectedTags.length > 0) continue
+    recordAbbreviationStrikeTag(tag, open, spans)
+  }
+  return spans
+}
+
+function updateProtectedTags(stack: string[], name: string, tag: string): void {
+  if (tag.startsWith('</')) {
+    if (stack.at(-1) === name) stack.pop()
+  } else if (!tag.endsWith('/>')) stack.push(name)
+}
+
+/** Replace only matched strike elements, leaving tag-looking attribute text and unpaired raw tags intact. */
+function abbreviationStrikeHtml(html: string, marker: string): string {
+  const spans = abbreviationStrikeSpans(html)
+  if (spans.length === 0) return html
+  spans.sort((a, b) => a[0] - b[0])
+  let result = ''
+  let at = 0
+  for (const [start, end] of spans) {
+    result += html.slice(at, start) + marker
+    at = end
+  }
+  return result + html.slice(at)
+}
+
+/** An authored HTML break remains raw inline syntax inside a one-line definition. */
+function abbreviationBreakTags(html: string): string[] {
+  const tags: string[] = []
+  const protectedTags: string[] = []
+  for (const match of html.matchAll(/<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)) {
+    const name = match[1]?.toLowerCase()
+    if (name === 'code' || name === 'pre' || name === 'script' || name === 'style' || name === 'textarea') {
+      updateProtectedTags(protectedTags, name, match[0])
+    } else if (name === 'br' && protectedTags.length === 0 && !match[0].startsWith('</')) tags.push(match[0])
+  }
+  return tags
+}
+
+function abbreviationInlineBreaks(source: string, html: string): string | undefined {
+  const tags = abbreviationBreakTags(html)
+  const breaks = source.match(/\\\n/gu)?.length ?? 0
+  if (tags.length !== breaks) return source.includes('\n') ? undefined : source
+  for (const tag of tags) {
+    source = source.replace('\\\n', abbreviationRawTag(tag))
+  }
+  return source
+}
+
+function abbreviationRawTag(tag: string): string {
+  const fence = '`'.repeat(1 + (tag.match(/`+/gu) ?? []).reduce((length, run) => Math.max(length, run.length), 0))
+  return `${fence}${tag}${fence}{=html}`
+}
+
+interface RawCodeSourceItem { start: number, end: number, tag?: string }
+
+/** Source code spans and raw tags in order, with tags inside code spans omitted. */
+function rawCodeSourceItems(expansion: string, prefix: string): RawCodeSourceItem[] {
+  const events = postprocess(parseMarkdown({ extensions: [gfm()] }).document().write(preprocess()(
+    `${prefix}${expansion}`, undefined, true)))
+  const code = events.filter(([kind, token]) => kind === 'enter' && token.type === 'codeText')
+    .map(([, token]) => ({ start: token.start.offset - prefix.length, end: token.end.offset - prefix.length }))
+  const items: RawCodeSourceItem[] = [...code]
+  let at = 0
+  for (const match of expansion.matchAll(/<!--[\s\S]*?-->|<\/?[A-Za-z][A-Za-z0-9:-]*\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)) {
+    while (at < code.length && code[at]!.end <= match.index) at++
+    if (at < code.length && code[at]!.start <= match.index) continue
+    items.push({ start: match.index, end: match.index + match[0].length, tag: match[0] })
+  }
+  return items.sort((left, right) => left.start - right.start)
+}
+
+function afterGeneratedCode(html: string, at: number): number {
+  const open = html.indexOf('<code>', at)
+  if (open < 0) return -1
+  const close = html.indexOf('</code>', open + 6)
+  return close < 0 ? -1 : close + 7
+}
+
+/** Keep raw code tags while leaving the HTML wrappers generated by backtick spans alone. */
+function rawCodeTagsBesideSpans(html: string, expansion: string, prefix: string, base: string):
+  { html: string, markers: [string, string][] } | undefined {
+  const markers: [string, string][] = []
+  const protectedTags: string[] = []
+  let output = ''
+  let sourceAt = 0
+  let htmlAt = 0
+  for (const item of rawCodeSourceItems(expansion, prefix)) {
+    if (item.tag === undefined) {
+      htmlAt = afterGeneratedCode(html, htmlAt)
+      if (htmlAt < 0) return undefined
+      continue
+    }
+    const found = html.indexOf(item.tag, htmlAt)
+    if (found < 0) return undefined
+    htmlAt = found + item.tag.length
+    const name = /^<\/?([A-Za-z][A-Za-z0-9:-]*)\b/u.exec(item.tag)?.[1]?.toLowerCase()
+    if (name === undefined) continue
+    const outer = name === 'code' || name === 'pre' || name === 'script' || name === 'style' || name === 'textarea'
+    if (outer || protectedTags.length > 0) {
+      const token = `${base}${markers.length}${base}`
+      output += html.slice(sourceAt, found) + token
+      markers.push([token, abbreviationRawTag(item.tag)])
+      sourceAt = found + item.tag.length
+    }
+    if (outer) updateProtectedTags(protectedTags, name, item.tag)
+  }
+  return { html: output + html.slice(sourceAt), markers }
+}
+
+function abbreviationRawCodeTags(html: string, expansion: string, prefix: string):
+  { html: string, markers: [string, string][] } | undefined {
+  const authored = expansion.replace(/(`+)[\s\S]*?\1/gu, '')
+  const rawText = /<(?:script|style|textarea)\b/iu.test(authored)
+  const nestedCode = /<(code|pre)\b[^>]*>[\s\S]*?<[^>]+>[\s\S]*?<\/\1>/iu.test(authored)
+  if (!rawText && !nestedCode) return { html, markers: [] }
+  let base = '\uE100'
+  while (html.includes(base)) base += '\uE101'
+  if (/(`+)[\s\S]*?\1/u.test(expansion)) return rawCodeTagsBesideSpans(html, expansion, prefix, base)
+  const markers: [string, string][] = []
+  let output = ''
+  let at = 0
+  const protectedTags: string[] = []
+  for (const match of html.matchAll(/<!--[\s\S]*?-->|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)) {
+    const name = match[1]?.toLowerCase()
+    const outer = name === 'code' || name === 'pre' || name === 'script' || name === 'style' || name === 'textarea'
+    if (outer || protectedTags.length > 0) {
+      const token = `${base}${markers.length}${base}`
+      output += html.slice(at, match.index) + token
+      markers.push([token, abbreviationRawTag(match[0])])
+      at = match.index + match[0].length
+    }
+    if (outer) updateProtectedTags(protectedTags, name!, match[0])
+  }
+  return { html: output + html.slice(at), markers }
+}
+
 function formattedAbbreviationSource(value: string, line: AbbreviationLine): string {
   const match = /^(\*\[[^\]]+\]:[ \t]*)(.*)$/u.exec(value)
   if (match === null) return value
-  const html = micromark(match[2]!, { allowDangerousHtml: true, extensions: [gfm()] })
-  const imported = importHtml(html)
-  return imported.diagnostics.length > 0 ? rawAbbreviationSource(line) : `${match[1]}${imported.source.trimEnd()}`
+  const expansion = match[2]!
+  let prefix = '\uE200'
+  while (expansion.includes(prefix)) prefix += '\uE201'
+  prefix += ' '
+  const withPrefix = micromark(`${prefix}${expansion}`, { allowDangerousHtml: true, extensions: [gfm()],
+    htmlExtensions: [gfmStrikethroughHtml()] })
+  if (!withPrefix.startsWith(`<p>${prefix}`)) return rawAbbreviationSource(line)
+  const rendered = `<p>${withPrefix.slice(prefix.length + 3)}`
+  let marker = '\uE000'
+  while (rendered.includes(marker)) marker += '\uE001'
+  const raw = abbreviationRawCodeTags(rendered, expansion, prefix)
+  if (raw === undefined) return rawAbbreviationSource(line)
+  raw.html = abbreviationStrikeHtml(raw.html, marker)
+  const imported = importHtml(raw.html)
+  if (imported.diagnostics.length > 0) return rawAbbreviationSource(line)
+  const inline = abbreviationInlineBreaks(imported.source.trimEnd(), raw.html)
+  if (inline === undefined) return rawAbbreviationSource(line)
+  let normalized = inline.replaceAll(marker, '~')
+  for (const [token, tag] of raw.markers) normalized = normalized.replaceAll(token, tag)
+  return `${match[1]}${normalized}`
 }
 
 /** The 0.1 GFM bridge leaves an authored strong run in a definition-shaped paragraph. */
@@ -307,8 +492,15 @@ function evidenceLineMatches(line: AbbreviationLine, expected: AbbreviationEvide
   if (definitionLineText(line) === decodedGfmEscapes(expected.value)) return true
   const prefix = /^(\*\[[^\]]+\]:[ \t]*)/u.exec(expected.value)?.[1]
   const first = line.parts[0]
-  return prefix !== undefined && first !== null && typeof first === 'object' && Reflect.get(first, 'type') === 'text' &&
-    (Reflect.get(first, 'value') as string).startsWith(decodedGfmEscapes(prefix))
+  if (prefix === undefined || first === null || typeof first !== 'object') return false
+  if (Reflect.get(first, 'type') === 'text') {
+    return (Reflect.get(first, 'value') as string).startsWith(decodedGfmEscapes(prefix))
+  }
+  // A later emphasis marker can pair with the opening `*` of an authored definition.
+  const children: unknown = Reflect.get(first, 'children')
+  const lead: unknown = Array.isArray(children) ? children[0] : undefined
+  return Reflect.get(first, 'type') === 'emphasis' && lead !== null && typeof lead === 'object' &&
+    Reflect.get(lead, 'type') === 'text' && (Reflect.get(lead, 'value') as string).startsWith(prefix.slice(1))
 }
 
 function evidenceMatches(lines: readonly AbbreviationLine[], evidence: AbbreviationParagraph): boolean {
@@ -338,7 +530,7 @@ function appendParagraphRun(result: unknown[], node: object, pending: readonly A
 
 function definitionsForLine(line: AbbreviationLine, candidate: AbbreviationEvidence | undefined): DocumentNode['children'] | undefined {
   if (candidate?.authored !== true || hasStrongInline(line.parts)) return undefined
-  const value = line.parts.length > 1 ? formattedAbbreviationSource(candidate.value, line) : candidate.value
+  const value = line.parts.length > 1 ? formattedAbbreviationSource(candidate.raw, line) : candidate.value
   return parsedAbbreviationDefinitions(value)
 }
 
@@ -661,15 +853,67 @@ const ALERT_CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered', 
   'gfmFootnoteDefinition'])
 
 /** Keep the source escape evidence of definition-shaped lines before micromark decodes it. */
+interface FoldedCodeSpan { start: number, end: number, source: string }
+
+function codeSpanPart(kind: string, token: Token, input: string): string | undefined {
+  if (kind !== 'enter') return undefined
+  if (token.type === 'codeTextData' || token.type === 'codeTextPadding') {
+    return input.slice(token.start.offset, token.end.offset)
+  }
+  return token.type === 'lineEnding' ? ' ' : undefined
+}
+
+function codeSpanLineEndings(events: readonly Event[], input: string): FoldedCodeSpan[] {
+  const spans: FoldedCodeSpan[] = []
+  let current: { start: number, end: number, fence: string, parts: string[] } | undefined
+  for (const [kind, token] of events) {
+    if (kind === 'enter' && token.type === 'codeText') {
+      const start = token.start.offset
+      const end = token.end.offset
+      if (!/[\r\n]/u.test(input.slice(start, end))) continue
+      const fence = /^`+/u.exec(input.slice(start, end))?.[0] ?? '`'
+      current = { start, end, fence, parts: [] }
+      continue
+    }
+    if (current === undefined) continue
+    if (kind === 'exit' && token.type === 'codeText') {
+      spans.push({ start: current.start, end: current.end,
+        source: `${current.fence}${current.parts.join('')}${current.fence}` })
+      current = undefined
+      continue
+    }
+    const part = codeSpanPart(kind, token, input)
+    if (part !== undefined) current.parts.push(part)
+  }
+  return spans
+}
+
+function paragraphWithFoldedCode(input: string, start: number, end: number, spans: readonly FoldedCodeSpan[],
+  cursor: { at: number }): string {
+  while (cursor.at < spans.length && spans[cursor.at]!.end <= start) cursor.at++
+  let at = start
+  let result = ''
+  for (let i = cursor.at; i < spans.length && spans[i]!.start < end; i++) {
+    const code = spans[i]!
+    result += input.slice(at, code.start) + code.source
+    at = code.end
+  }
+  return result + input.slice(at, end)
+}
+
 function abbreviationParagraphs(events: readonly Event[], input: string): AbbreviationParagraph[] {
   const found: AbbreviationParagraph[] = []
+  const spans = codeSpanLineEndings(events, input)
+  const cursor = { at: 0 }
   for (const [kind, token] of events) {
     if (kind !== 'enter' || token.type !== 'paragraph') continue
-    const source = input.slice(token.start.offset, token.end.offset)
+    const source = paragraphWithFoldedCode(input, token.start.offset, token.end.offset, spans, cursor)
     const lines = source.split(/\r\n?|\n/u).map(line => {
       const content = line.replace(/^(?:[ \t]*>[ \t]?)*[ \t]*/u, '')
       const match = /^(\\)?(\*\[[^\]\r\n]+\]:[^\r\n]*)$/u.exec(content)
-      return match === null ? undefined : { value: decodedGfmText(match[2]!.trimEnd()), authored: match[1] === undefined }
+      if (match === null) return undefined
+      const raw = match[2]!.trimEnd()
+      return { value: decodedGfmText(raw), raw, authored: match[1] === undefined }
     })
     if (lines.some(line => line !== undefined)) found.push({ lines })
   }
@@ -1473,17 +1717,37 @@ function resolveAbbreviationsInNode(node: Node, inherited: Map<string, string>, 
   for (const child of children) resolveAbbreviationsInNode(child, terms, ctx)
 }
 
-/** Resolve imported definitions on the imported tree, preserving fields that the writer cannot spell. */
-function resolveImportedAbbreviations(result: ImportResult, sink: Sink): ImportResult {
-  if (sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) !== true) return result
+/** Resolve authored definitions before the HTML importer writes the tree. */
+function resolveImportedAbbreviations(children: DocumentNode['children'], sink: Sink): Map<AbbreviationNode, string> {
+  const imported = new Map<AbbreviationNode, string>()
+  if (sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) !== true) return imported
+  const document: DocumentNode = { type: 'document', astVersion: '2.0', children }
   const ctx = {
-    src: result.source, positions: false, abbreviations: new Map<string, string>(),
-    abbreviationBytesLeft: derivedTextBudget(result.document, result.source),
-    abbreviationCosts: new Map<string, number>(), atoms: new Map(), resolvable: false,
+    src: '', positions: false, abbreviations: new Map<string, string>(),
+    abbreviationBytesLeft: derivedTextBudget(document, undefined),
+    abbreviationCosts: new Map<string, number>(), importedAbbreviations: imported, atoms: new Map(), resolvable: false,
   } as TreeContext
-  resolveAbbreviationsInNode(result.document, new Map(), ctx)
+  resolveAbbreviationsInNode(document, new Map(), ctx)
+  return imported
+}
+
+/** A source longer than the fixed minimum can fund expansions omitted by the provisional write. */
+function reconcileImportedAbbreviations(result: ImportResult, imported: Map<AbbreviationNode, string>): ImportResult {
+  if (imported.size === 0) return result
+  let bytesLeft = derivedTextBudget(result.document, result.source)
+  let changed = false
+  for (const [node, expansion] of imported) {
+    const cost = utf8Length(expansion)
+    const value = cost <= bytesLeft ? expansion : undefined
+    if (value !== undefined) bytesLeft -= cost
+    if (node.expansion === value) continue
+    if (value === undefined) delete node.expansion
+    else node.expansion = value
+    changed = true
+  }
+  if (!changed) return result
   const rewritten = writeWithDiagnostics(result.document)
-  return { ...result, diagnostics: [
+  return { ...result, source: rewritten.source, diagnostics: [
     ...result.diagnostics.filter(entry => entry.code !== 'field-unspellable'),
     ...rewritten.diagnostics.filter(entry => entry.code === 'field-unspellable'),
   ] }
@@ -1508,10 +1772,15 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   const lead: DocumentNode['children'] = sink.format === undefined ? []
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
   const fixups: ImportDiagnostic[] = []
+  let imported = new Map<AbbreviationNode, string>()
   let result = importHtml(html, true, { prepare: nodes => prepareHubNodes(nodes, format, input, sink),
-    finish: children => finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups, enableMath,
-      restoreMissingNotes) })
-  result = resolveImportedAbbreviations(result, sink)
+    finish: children => {
+      const finished = finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups, enableMath,
+        restoreMissingNotes)
+      imported = resolveImportedAbbreviations(finished, sink)
+      return finished
+    } })
+  result = reconcileImportedAbbreviations(result, imported)
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
   return finishHubImport(result, sink, input, fixups)
 }

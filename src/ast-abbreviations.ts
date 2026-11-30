@@ -94,6 +94,7 @@ function addTerm(split: Split, at: number, end: number, expansion: string): void
   if (at > split.done) addText(ctx, parts, value.slice(split.done, at), offsetOf(split, split.done), offsetOf(split, at))
   const key = value.slice(at, end)
   const term: AbbreviationNode = { type: 'abbreviation', key, namespace: 'abbr' }
+  ctx.importedAbbreviations?.set(term, expansion)
   let cost = ctx.abbreviationCosts.get(key)
   if (cost === undefined) {
     cost = utf8Length(expansion)
@@ -145,16 +146,23 @@ function splitText(ctx: TreeContext, node: TextNode, before: number, after: numb
   return split.parts
 }
 
+function splitCandidate(ctx: TreeContext, node: TextNode, before: number, next: () => number,
+  singleTerm: string | undefined): Inline[] | null {
+  if (singleTerm !== undefined && !node.value.includes(singleTerm)) return null
+  return splitText(ctx, node, before, next())
+}
+
 function applyTo(ctx: TreeContext, nodes: Inline[], before: number, after: number): Inline[] {
   let out: Inline[] | null = null
   let previous = before
   let following: Int32Array | null = null
+  const singleTerm = ctx.abbreviations.size === 1 ? ctx.abbreviations.keys().next().value : undefined
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]!
     const next = (): number => (following ??= followingCharacters(nodes, after))[at]!
     let parts: Inline[] | null = null
     if (node.type === 'text') {
-      parts = splitText(ctx, node, previous, next())
+      parts = splitCandidate(ctx, node, previous, next, singleTerm)
       previous = codePointBefore(node.value, node.value.length)
     } else if (node.type === 'inline_footnote') {
       // C2-I-109: an inline footnote is a flow of its own.

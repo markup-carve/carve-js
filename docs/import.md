@@ -85,6 +85,12 @@ the HTML importer name no byte range, since the HTML they point into is not the 
 
 ## What differs from the 0.1 importers
 
+In a GFM abbreviation definition, a code span that crosses a quote or list line now follows GFM's code-span rules.
+The container prefix is removed, the line ending becomes a space, and an extra authored space after a quote marker
+remains. The 0.1 importer could split code inside a list quote or drop that extra space. GFM also removes one space
+from each end of a padded code span. The 0.1 importer kept both original spaces in some multiline definitions;
+the 0.2 import keeps the GFM content instead.
+
 Measured over the CommonMark 0.31 (652 examples), GFM (648) and djot.js (253) test suites, each route rendered
 by its own engine and compared with the suite's HTML (`import/scripts/hub-gaps.ts`):
 

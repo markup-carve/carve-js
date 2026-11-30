@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../src/index.ts'
 import { render } from '../../src/index.ts'
+import { withSnippetLimits } from '../../src/harness-limits.ts'
 
 describe('0.1 import carryover', () => {
   // Port of tests/MarkdownImportFixedPointTest.php::testImportUsesWriterSpellings in PHP 0.1.18 (carve#7065).
@@ -144,6 +145,27 @@ describe('0.1 import carryover', () => {
     const link = paragraph.children.find(node => node.type === 'link')
     expect(link?.type === 'link' ? link.tooltip : undefined).toBe('\ntitle\nline1\n')
     expect(result.diagnostics.map(entry => entry.code)).toContain('structure-unspellable')
+  })
+
+  it('keeps the existing derived-text limit while resolving before the first write', () => {
+    const result = withSnippetLimits({ derivedTextBytes: 6 }, () =>
+      importDocument('*[A]: alpha\n\nA A A\n', { from: 'gfm' }))
+    const paragraph = result.document.children.find(node => node.type === 'paragraph')
+    expect(paragraph?.type).toBe('paragraph')
+    if (paragraph?.type !== 'paragraph') return
+    expect(paragraph.children.filter(node => node.type === 'abbreviation').map(node =>
+      node.type === 'abbreviation' ? node.expansion : undefined)).toEqual(['alpha', undefined, undefined])
+  })
+
+  it('uses the final source budget when it exceeds the fixed minimum', () => {
+    const expansion = 'x'.repeat(125_000)
+    const input = `*[A]: ${expansion}\n\n${'A '.repeat(9)}\n\n${'z'.repeat(20_000)}\n`
+    const result = importDocument(input, { from: 'gfm' })
+    const paragraph = result.document.children.find(node => node.type === 'paragraph')
+    expect(paragraph?.type).toBe('paragraph')
+    if (paragraph?.type !== 'paragraph') return
+    expect(paragraph.children.filter(node => node.type === 'abbreviation').map(node =>
+      node.type === 'abbreviation' ? node.expansion : undefined)).toEqual(Array(9).fill(expansion))
   })
 
   it('scans unmatched authored abbr tags once', () => {
