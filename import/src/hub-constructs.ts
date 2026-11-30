@@ -312,7 +312,9 @@ function countNodes(document: DocumentNode): Map<string, number> {
   const pending: Node[] = [document]
   while (pending.length > 0) {
     const node = pending.pop()!
-    counts.set(node.type, (counts.get(node.type) ?? 0) + 1)
+    // An angle autolink imports as an `autolink` node, or as a link where its text needs one; both count as `link`.
+    const type = node.type === 'autolink' ? 'link' : node.type
+    counts.set(type, (counts.get(type) ?? 0) + 1)
     forEachSlot(node, children => { for (const child of children) pending.push(child) })
   }
   return counts
