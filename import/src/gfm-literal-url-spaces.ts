@@ -24,8 +24,8 @@ function trimmedEnd(value: string, end: number): number {
   return end
 }
 
-/** The data tokens right after the link, as long as they are contiguous text. */
-function followingData(events: readonly Event[], index: number): Token[] {
+/** The data tokens right after the link, and whether the text runs on into other inline syntax after them. */
+function followingData(events: readonly Event[], index: number): { data: Token[], open: boolean } {
   const data: Token[] = []
   let at = index + 1
   while (events[at]?.[0] === 'exit' && events[at]![1].type === 'literalAutolink') at++
@@ -36,18 +36,21 @@ function followingData(events: readonly Event[], index: number): Token[] {
     data.push(token)
     offset = token.end.offset
   }
-  return data
+  const next = events[at]
+  return { data, open: next !== undefined && next[0] === 'enter' && next[1].type !== 'lineEnding' }
 }
 
 interface Extended { links: Map<Token, string>, cuts: Map<Token, number> }
 
 function extend(events: readonly Event[], index: number, found: Extended): void {
   const [, token, context] = events[index]!
-  const data = followingData(events, index)
+  const { data, open } = followingData(events, index)
   if (data.length === 0) return
   const own = context.sliceSerialize(token)
   const full = own + data.map(each => context.sliceSerialize(each)).join('')
   const stop = /[\t\n\v\f\r <]/u.exec(full.slice(own.length))
+  // cmark-gfm's URL would run on through the inline syntax that follows; micromark's end is kept there.
+  if (stop === null && open) return
   const end = trimmedEnd(full, stop === null ? full.length : own.length + stop.index)
   // Only a non-ASCII space separates micromark's end from cmark-gfm's; ASCII text the two read alike.
   if (end <= own.length || !/[^\P{White_Space}\t\n\v\f\r ]/u.test(full.slice(own.length, end))) return

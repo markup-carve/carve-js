@@ -109,6 +109,8 @@ describe('0.1 GFM import carryover, batch 6', () => {
     expect(gfm('https://x.test/a b\n')).toBe('[https://x.test/a b](https://x.test/a%C2%A0b)\n')
     expect(gfm('see https://x.test/a b. c\n')).toBe('see [https://x.test/a b](https://x.test/a%C2%A0b). c\n')
     expect(gfm('https://x.test/a b\n')).toBe('[https://x.test/a](https://x.test/a) b\n')
+    // Where the URL would run on into inline syntax, micromark's end stays.
+    expect(gfm('https://x.test/a\u00a0*b*\n')).toBe('[https://x.test/a](https://x.test/a)\u00a0/b/\n')
     for (let i = 0; i < 500; i++) {
       const space = [' ', ' ', '　', ' '][i % 4]!
       const encoded = encodeURIComponent(space)
