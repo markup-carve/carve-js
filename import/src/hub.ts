@@ -1839,7 +1839,7 @@ function djotInlineSurvives(node: unknown): boolean {
   const tag = Reflect.get(node, 'tag') as unknown
   if (tag === 'soft_break') return false
   if (tag === 'hard_break') return true
-  if (tag === 'str') return String(Reflect.get(node, 'text') ?? '').trim() !== ''
+  if (tag === 'str') return /[^ \t\r\n]/u.test(String(Reflect.get(node, 'text') ?? ''))
   if (tag === 'image' || tag === 'footnote_reference' || tag === 'verbatim') return true
   const children = Reflect.get(node, 'children') as unknown
   return !Array.isArray(children) || children.some(djotInlineSurvives)

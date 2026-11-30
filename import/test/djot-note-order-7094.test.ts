@@ -95,3 +95,7 @@ it('omits note references nested in Djot image alt text', () => {
 it('omits note references from the alt text of an unresolved Djot image', () => {
   expect(importDocument('![x _y_ [^a] z][missing]', { from: 'djot' }).source).toBe('![x y  z][missing]\n')
 })
+
+it('counts a paragraph of Unicode spaces before a note', () => {
+  expect(importDocument('a\n\n\u00a0\n\n[^n]: N\n\nb[^n]', { from: 'djot' }).source).toBe('a\n\n\u00a0\n\n[^n]: N\n\nb[^n]\n')
+})
