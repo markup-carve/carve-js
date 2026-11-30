@@ -33,6 +33,7 @@ import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
+import { repairDjotWordAttributes } from './djot-word-attributes.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
 import { authoredGfmDestinations } from './gfm-destinations.ts'
@@ -1787,6 +1788,7 @@ export function djotHtml(input: string, sink: Sink): string {
     : { value: parseDjot(input, { sourcePositions: positioned }), kinds: [] }
   const doc = parsed.value
   ensureForeignDepth(doc, 'djot')
+  if (input.includes('\\') && input.includes('{')) repairDjotWordAttributes([doc, ...djotFootnotes(doc)], input)
   const constructs = sink.constructs !== undefined
   const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs)
   if (constructs) {
