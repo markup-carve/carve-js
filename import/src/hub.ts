@@ -1788,14 +1788,19 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
   }
 }
 
-function tableUrlEvidence(events: readonly Event[]): Map<number, string[]> {
+/** The authored text of a token of the prepared parse; table repairs read the slash runs the split removed. */
+function authoredText(input: string, prepared: MarkdownEvents): (token: Token) => string {
+  return token => input.slice(prepared.originalOffset(token.start.offset), prepared.originalOffset(token.end.offset))
+}
+
+function tableUrlEvidence(events: readonly Event[], authored: (token: Token) => string): Map<number, string[]> {
   const urls = new Map<number, string[]>()
   const types = new Set(['literalAutolinkHttp', 'literalAutolinkWww', 'literalAutolinkEmail',
     'autolinkProtocol', 'autolinkEmail'])
-  for (const [kind, token, context] of events) {
+  for (const [kind, token] of events) {
     if (kind !== 'exit' || !types.has(token.type)) continue
     const row = urls.get(token.start.line) ?? []
-    row.push(context.sliceSerialize(token))
+    row.push(authored(token))
     urls.set(token.start.line, row)
   }
   return urls
@@ -1803,7 +1808,7 @@ function tableUrlEvidence(events: readonly Event[]): Map<number, string[]> {
 
 function attachTableUrls(sink: Sink, input: string, prepared: MarkdownEvents, format: 'markdown' | 'gfm'): void {
   if (format !== 'gfm' || !input.includes('\\|') || prepared.source === input) return
-  sink.tableUrls = tableUrlEvidence(prepared.evidence)
+  sink.tableUrls = tableUrlEvidence(prepared.events, authoredText(input, prepared))
   sink.tableUrlUses = new Map()
 }
 
@@ -1837,7 +1842,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
     : { extension: undefined, restore: (html: string) => html }
   const preserve = (token: Token): boolean => !prepared.recovered || prepared.source.slice(token.start.offset, token.end.offset)
     === input.slice(prepared.originalOffset(token.start.offset), prepared.originalOffset(token.end.offset))
-  const authored = format === 'gfm' ? authoredGfmDestinations(prepared.source, prepared.events, prepared.evidence, preserve)
+  const authored = format === 'gfm' ? authoredGfmDestinations(prepared.source, prepared.events, authoredText(input, prepared), preserve)
     : { events: prepared.events, restore: (html: string) => html }
   const compiled = format === 'gfm' ? linkedTextEmails(prepared.source, flattenMediaText(authored.events)) : authored.events
   attachTableUrls(sink, input, prepared, format)
@@ -1846,7 +1851,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
     ...(format === 'gfm' ? gfmCompileExtensions(input, prepared.source, compiled, sink, highlight || superscript) : [])]
   const html = email.restore(authored.restore(compile({ ...options, htmlExtensions })(
     highlight || superscript ? joinDialectData(compiled) : compiled)))
-  return format === 'gfm' ? gfmTableCodeBackslashes(input, prepared.evidence, html) : html
+  return format === 'gfm' ? gfmTableCodeBackslashes(input, prepared.events, authoredText(input, prepared), html) : html
 }
 
 /** The characters the 0.1 importer percent-encoded in a Djot destination; Carve cannot spell whitespace there (C2-I-067). */

@@ -1,4 +1,4 @@
-import type { Event } from 'micromark-util-types'
+import type { Event, Token } from 'micromark-util-types'
 
 interface Label { raw: string, start: number, end: number }
 interface Edit { start: number, end: number, text: string }
@@ -196,16 +196,15 @@ export function gfmTablePipeEscapes(input: string): { input: string, originalOff
 }
 
 /** A table consumes one slash inside code too; Micromark otherwise consumes the replacement escape twice. */
-export function gfmTableCodeBackslashes(input: string, events: readonly Event[], html: string): string {
+export function gfmTableCodeBackslashes(input: string, events: readonly Event[], authored: (token: Token) => string,
+  html: string): string {
   if (!input.includes('\\|') || !input.includes('`')) return html
-  const rows = tableRows(linesOf(input), true)
-  if (rows.length === 0) return html
   const spans: boolean[][] = []
-  for (const [kind, token, context] of events) {
-    if (kind !== 'exit' || token.type !== 'codeText') continue
-    if (!rows.some(row => token.start.offset >= row.start && token.end.offset <= row.start + row.text.length)) continue
-    spans.push([...context.sliceSerialize(token).matchAll(/(\\*)\|/gu)].map(match => match[1]!.length > 0
-      && match[1]!.length % 2 === 0))
+  let tables = 0
+  for (const [kind, token] of events) {
+    if (token.type === 'table') tables += kind === 'enter' ? 1 : -1
+    if (kind !== 'exit' || token.type !== 'codeText' || tables === 0) continue
+    spans.push([...authored(token).matchAll(/(\\*)\|/gu)].map(match => match[1]!.length > 0 && match[1]!.length % 2 === 0))
   }
   if (!spans.some(span => span.includes(true))) return html
   let at = 0
