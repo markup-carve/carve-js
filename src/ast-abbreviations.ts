@@ -129,7 +129,6 @@ function outsideAtoms(split: Split, at: number, end: number): boolean {
 
 function splitText(ctx: TreeContext, node: TextNode, before: number, after: number): Inline[] | null {
   const value = node.value
-  if (ctx.abbreviations.size === 1 && !value.includes(ctx.abbreviations.keys().next().value!)) return null
   const start = node.pos?.startOffset ?? -1
   const split: Split = {
     ctx, node, value, start, parts: [], done: 0, seen: 0, seenOffset: start, atoms: ctx.atoms.get(node), atom: 0,
@@ -151,12 +150,13 @@ function applyTo(ctx: TreeContext, nodes: Inline[], before: number, after: numbe
   let out: Inline[] | null = null
   let previous = before
   let following: Int32Array | null = null
+  const singleTerm = ctx.abbreviations.size === 1 ? ctx.abbreviations.keys().next().value : undefined
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]!
     const next = (): number => (following ??= followingCharacters(nodes, after))[at]!
     let parts: Inline[] | null = null
     if (node.type === 'text') {
-      parts = splitText(ctx, node, previous, next())
+      if (singleTerm === undefined || node.value.includes(singleTerm)) parts = splitText(ctx, node, previous, next())
       previous = codePointBefore(node.value, node.value.length)
     } else if (node.type === 'inline_footnote') {
       // C2-I-109: an inline footnote is a flow of its own.
