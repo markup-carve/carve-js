@@ -540,14 +540,24 @@ function flanks(before: string, after: string, opening: boolean): boolean {
  * such an emphasis is written with its HTML element instead.
  */
 function flankingSafe(node: Inline, written: string, out: string, next: () => string): string {
-  if (node.type !== 'emphasis' && node.type !== 'strong' && node.type !== 'strike' && node.type !== 'delete') return written
-  const delimiter = node.type === 'emphasis' ? '*' : node.type === 'strong' ? '**' : '~~'
-  if (!written.startsWith(delimiter) || !written.endsWith(delimiter) || written.length <= delimiter.length * 2) return written
-  const core = written.slice(delimiter.length, -delimiter.length)
-  const after = next()
-  const opens = flanks(codePointBefore(out, out.length), codePointAt(core, 0), true)
+  const run = markRun(node, written)
+  if (run === undefined) return written
+  const { lead, core, trail } = run
+  const before = lead === '' ? codePointBefore(out, out.length) : codePointBefore(lead, lead.length)
+  const after = trail === '' ? next() : codePointAt(trail, 0)
+  const opens = flanks(before, codePointAt(core, 0), true)
   if (opens && flanks(codePointBefore(core, core.length), after, false)) return written
-  return flankingFallback(node, core)
+  return `${lead}${flankingFallback(node, core)}${trail}`
+}
+
+/** carve#7182: the delimited run of a mark and the edge spaces `delimited` moved outside it. */
+function markRun(node: Inline, written: string): { lead: string, core: string, trail: string } | undefined {
+  const delimiter = MARK_DELIMITERS[node.type]
+  if (delimiter === undefined) return undefined
+  const bare = written.startsWith(delimiter) && written.endsWith(delimiter)
+  const [, lead = '', run = '', trail = ''] = bare ? [written, '', written, ''] : EDGE_SPACE.exec(written) ?? []
+  if (!run.startsWith(delimiter) || !run.endsWith(delimiter) || run.length <= delimiter.length * 2) return undefined
+  return { lead, core: run.slice(delimiter.length, -delimiter.length), trail }
 }
 
 function flankingFallback(node: Inline, core: string): string {
