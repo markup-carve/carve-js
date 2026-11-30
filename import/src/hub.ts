@@ -38,6 +38,7 @@ import { siteFrontmatter } from './djot-frontmatter.ts'
 import { needsSourcePositions, unresolvedReferenceOverrides, unresolvedReferences } from './djot-unresolved.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
 import { djotSpaceMarker, restoreDjotSpaces } from './djot-space.ts'
+import { separateMathFromCode } from './gfm-math-code.ts'
 import { orderNotesBySource, rankOf } from './note-order.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
@@ -2448,6 +2449,7 @@ function finishImportedChildren(
     orderNotesBySource(all, rankOf(sink.references.notes.map(note => note.key), gfmNoteKey(sink.tableFootnotes)))
     restoreGfmReferences(all, sink.references)
   }
+  separateMathFromCode(all, enableMath)
   appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
   return all
 }
