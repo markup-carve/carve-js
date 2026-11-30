@@ -1,7 +1,7 @@
 // Index: invisible `:index[term]` markers, collected into a sorted list by a `::: index` directive.
 import { type Block, type DirectiveNode, type DocumentNode, type Inline, type InlineExtensionNode, type ListNode,
   type Node } from '../ast.ts'
-import { plainText } from '../ast-text.ts'
+import { plainText, writtenText } from '../ast-text.ts'
 import { DEFAULT_LABELS } from '../option-tables.ts'
 import { slugify } from '../slug.ts'
 import { type ExtensionBundle, claimDirective, coreInlines, declare, directiveDefinition, freshId, slotRenderer, viewIds,
@@ -59,7 +59,7 @@ function backref(id: string, label: string, m: number, total: number): Inline {
 
 /** One line of the index: the term and a back-link per use, drawn from the budget until it runs out. */
 function indexLine(entry: Entry, backrefLabel: string, budget: { left: number }): Inline[] {
-  const label = `${backrefLabel} ${plainText(entry.display)}`
+  const label = `${backrefLabel} ${writtenText(entry.display)}`
   const line: Inline[] = [...structuredClone(entry.display), { type: 'text', value: ' ' }]
   for (const [at, id] of entry.ids.entries()) {
     budget.left -= utf8Length(id) + utf8Length(label) + 80

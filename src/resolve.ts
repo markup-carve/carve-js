@@ -17,7 +17,7 @@ import {
 } from './ast.ts'
 import { inlineContent, type ParseFacts } from './ast-blocks.ts'
 import { foldLabel } from './ast-attributes.ts'
-import { captionLabelText, plainText } from './ast-text.ts'
+import { captionLabelText, plainText, writtenText } from './ast-text.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import { type HeadingIds } from './options.ts'
 import { attributesAct } from './include.ts'
@@ -758,7 +758,7 @@ function headingAnchors(walk: Walk): Map<string, string> {
   const anchors = new Map<string, string>()
   for (const heading of walk.headings) {
     const id = headingId(heading)
-    if (id !== undefined && !anchors.has(id)) anchors.set(id, walk.xrefs.length === 0 ? '' : plainText(heading.children))
+    if (id !== undefined && !anchors.has(id)) anchors.set(id, walk.xrefs.length === 0 ? '' : writtenText(heading.children))
   }
   return anchors
 }

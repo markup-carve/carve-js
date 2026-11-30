@@ -18,7 +18,7 @@ import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
 import { resolve, type Resolution } from '../resolve.ts'
-import { quotedGlyph, type QuoteGlyphs, withTextQuotes } from '../ast-text.ts'
+import { quotedGlyph, type QuoteGlyphs, withTextTypography } from '../ast-text.ts'
 import { includeMessage } from '../expand.ts'
 import { includeSource } from '../include.ts'
 import { expandSnippets, SNIPPET_BUDGETS } from '../snippet-expand.ts'
@@ -181,7 +181,7 @@ export function startExport(
   const snippetBudget = SNIPPET_BUDGETS.get(copy)
   const smartTypography = options?.smartTypography !== false
   const quotes = smartTypography ? extensionQuotes(extensionsValue(options?.extensions)) : null
-  const resolution = withTextQuotes(quotes, () => resolve(copy, 'keep-case', null))
+  const resolution = withTextTypography(smartTypography, quotes, () => resolve(copy, 'keep-case', null))
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
     target, profile: options?.profile ?? 'full', document: copy, resolution,
