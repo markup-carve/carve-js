@@ -82,6 +82,11 @@ export function attr(node: Html.Element, name: string): string | undefined {
   return node.attrs.find(item => item.name === name)?.value
 }
 
+/** C2-M-032: an `<input>` whose type is the keyword `checkbox`, compared without ASCII case as HTML compares it. */
+export function isCheckbox(node: Html.Element): boolean {
+  return node.tagName === 'input' && asciiLower(attr(node, 'type') ?? '') === 'checkbox'
+}
+
 export function has(node: Html.Element, name: string): boolean {
   return node.attrs.some(item => item.name === name)
 }
