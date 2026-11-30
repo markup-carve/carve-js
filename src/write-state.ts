@@ -219,6 +219,8 @@ export interface Writer {
   nodeIds: Map<Node, number>
   /** The text nodes that stand in for markup in a probe, one per node they stand beside, so that a probe keeps their identity. */
   standIns: Map<Node, Map<string, TextNode>>
+  /** C2-A-175: the pair text of each ruby or small caps it lost, and the stand-ins for its parentheses. */
+  lostContent: Set<Node>
   /** Whether a content line written alone opens a block, by its text (write-check.ts). */
   lineOpens: Map<string, boolean>
   /**
@@ -275,7 +277,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
       kept: { parsed: new Map(), bare: new Map(), chars: 0 } },
     extensionSources: new Map(), verifiedSourceBytes: undefined, authored: null, authoredLeaves: new Map(), collapsedLabels: new Map(),
     labelReads: new Map(), readBacks: new Map(), readTrees: new Map(), readTreeVersion: 0,
-    probes: new Map(), nodeIds: new Map(), standIns: new Map(), lineOpens: new Map(),
+    probes: new Map(), nodeIds: new Map(), standIns: new Map(), lostContent: new Set(), lineOpens: new Map(),
     work: { chars: 0, limit: Infinity, spent: 0, source: 0, written: 0, rewritten: 0 },
     leadingFrontmatter: null, pass: null,
   }

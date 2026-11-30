@@ -381,6 +381,8 @@ export function isEscaped(c: Check, node: TextNode, at: number): boolean {
 export function escapeAt(c: Check, node: TextNode, at: number): boolean {
   const value = node.value
   if (at < 0 || at >= value.length || !isAsciiPunctuation(value.charCodeAt(at)) || isEscaped(c, node, at)) return false
+  // C2-A-175: text written for a lost node takes only the escapes of the bracket it stands in.
+  if (c.w.lostContent.has(node) && value[at] !== '[' && value[at] !== ']') return false
   c.escapes.push([node, at])
   mark(c, node, at, true)
   return true
@@ -1353,7 +1355,7 @@ function probeKey(c: Check, e: Node, expected: readonly Node[], flags: number, s
   for (;;) {
     const node = pending.pop()
     if (node === undefined) break
-    for (const child of childNodes(node)) pending.push(child)
+    for (const child of writtenInlines(node)) pending.push(child)
     const state = nodeState(c, node)
     if (state !== null) parts.push(nodeIdOf(w, node), state)
   }
@@ -1414,7 +1416,7 @@ function escapeAcrossCloser(c: Check, es: readonly Node[], i: number): boolean {
   // The stand-ins for markup take no escape, and neither does a mark of the node in its content,
   // which asks for the braced form instead (C2-W-069).
   const mark = CLOSING_MARKS.get(e.type)
-  const own = new Set(textsBelow(e))
+  const own = new Set(textsBelow(e, writtenInlines))
   // Behind the closers around it, the stand-ins read as text, not as the closers they are, so what stands there takes none.
   // A mark of the node behind it would pair with the stand-in of its closer, and one of a paired node around it asks for
   // the braced form of that node.
@@ -1533,7 +1535,7 @@ function mayCross(c: Check, e: Node, flags: number): boolean {
   const type: string = e.type
   // A span is written as a link label is; a note is probed behind a stand-in for its sigil.
   if ((!isPairedMark(e) && type !== 'span' && type !== 'inline_footnote') || !('children' in e)) return false
-  if (!textsBelow(e).some((text) => opensAcross(text.value))) return false
+  if (!textsBelow(e, writtenInlines).some((text) => opensAcross(text.value))) return false
   return type !== 'link' || canCrossLinkCloser(c.w, e.children as Node[], flags)
 }
 
@@ -2915,7 +2917,90 @@ function noteStop(c: Check, e: Node, as: readonly Node[], at: Cursor): void {
   c.stopByte = (as[at.j] ?? as[as.length - 1])?.pos?.startOffset ?? 0
 }
 
-function compareList(c: Check, es: readonly Node[], as: readonly Node[], owner: Node): void {
+function compareList(c: Check, written: readonly Node[], as: readonly Node[], owner: Node): void {
+  const es = withLostContent(c, written)
+  if (es === written) return compareWritten(c, es, as, owner)
+  const before = c.losses.length
+  compareWritten(c, es, as, owner)
+  // C2-A-175: the lost node is reported already; what its content reads as is no loss of its own.
+  const kept = c.losses.slice(before).filter(([node]) => !c.w.lostContent.has(node))
+  c.losses.length = before
+  pushAll(c.losses, kept)
+}
+
+/**
+ * C2-A-175: `tree` with each lost ruby or small caps replaced by what its spelling reads as, or undefined where it holds
+ * none. Such a node never reads back as itself, so a trial is judged on the tree it can give.
+ */
+export function withLostContentRead(w: Writer, tree: Node): Node | undefined {
+  let changed = false
+  const walk = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+      return mergeTexts(value.flatMap((item: unknown) => {
+        const node = item as Node
+        return isRecord(item) && hasNoSpelling(w, node) ? readAlone(node) : [walk(item)]
+      }))
+    }
+    if (!isRecord(value)) return value
+    return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, walk(field)]))
+  }
+  const readAlone = (node: Node): unknown[] => {
+    changed = true
+    // A leading word keeps a spelling that starts like a block opener inline; the space keeps it apart from it.
+    const read = parseChunk(w, `${LEAD}${writeInlines(w, [node], 0)}\n`).children[0]
+    const inlines = read?.type === 'paragraph' ? [...read.children] : []
+    const first = inlines[0]
+    if (first?.type !== 'text' || !first.value.startsWith(LEAD)) return [node]
+    if (first.value === LEAD) inlines.shift()
+    else inlines[0] = { ...first, value: first.value.slice(LEAD.length) }
+    return inlines
+  }
+  const result = walk(tree) as Node
+  return changed ? result : undefined
+}
+
+/** C2-A-175: a lost ruby or small caps, which the writer writes as its content. */
+export function hasNoSpelling(w: Writer, node: Node): boolean {
+  return (node.type === 'ruby' || node.type === 'small_caps') && w.lost.has(node)
+}
+
+/** Adjacent plain text nodes as the parse gives them, one node. */
+function mergeTexts(items: unknown[]): unknown[] {
+  const out: unknown[] = []
+  for (const item of items) {
+    const last = out[out.length - 1]
+    if (isPlainText(item) && isPlainText(last)) out[out.length - 1] = { type: 'text', value: last.value + item.value }
+    else out.push(item)
+  }
+  return out
+}
+
+function isPlainText(item: unknown): item is TextNode {
+  return isRecord(item) && item['type'] === 'text' && Object.keys(item).every((key) => key === 'type' || key === 'value' || key === 'pos')
+}
+
+const LEAD = 'a '
+
+/** `es` with each lost ruby or small caps replaced by its content in written order, nested ones too, or `es` itself. */
+function withLostContent(c: Check, es: readonly Node[]): readonly Node[] {
+  if (!es.some((node) => hasNoSpelling(c.w, node))) return es
+  return es.flatMap((node) => (hasNoSpelling(c.w, node) ? withLostContent(c, lostContent(c, node)) : [node]))
+}
+
+function lostContent(c: Check, node: Node): Node[] {
+  if (node.type !== 'ruby') return [...childNodes(node)]
+  return node.pairs.flatMap((pair): Node[] => [...pair.base, pairMark(c, pair, '('), ...pair.annotation, pairMark(c, pair, ')')])
+}
+
+/** The stand-in for a parenthesis of the ruby fallback, which takes no escape. */
+function pairMark(c: Check, pair: Node, mark: string): TextNode {
+  const node = standIn(c.w, pair, 'ruby', mark)
+  c.w.lostContent.add(node)
+  return node
+}
+
+
+function compareWritten(c: Check, es: readonly Node[], as: readonly Node[], owner: Node): void {
   const at: Cursor = { i: 0, vi: 0, j: 0, aj: 0, anchor: -1, anchorByte: 0 }
   while (at.i < es.length) {
     setAnchor(es, as, at)

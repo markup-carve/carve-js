@@ -1010,14 +1010,21 @@ function abbreviationNode(w: Writer, node: NodeOfType['abbreviation']): string {
 /** C2-A-175: ruby is each base with its annotation in parentheses. */
 function rubyNode(w: Writer, node: RubyNode, flags: number): string {
   lose(w, node, null)
+  markLostContent(w, node)
   let out = ''
   for (const pair of node.pairs) out += `${writeInlines(w, pair.base, flags)}(${writeInlines(w, pair.annotation, flags)})`
   return out
 }
 
+/** C2-A-175: records the pair text of the lost `node`, which takes only bracket escapes (write-check.ts). */
+function markLostContent(w: Writer, node: Node): void {
+  for (const child of writtenInlines(node)) if (child.type === 'text') w.lostContent.add(child)
+}
+
 /** C2-A-175: a node with no spelling of its own is its children, or its fallback. */
 function childrenOnly(w: Writer, node: Node, flags: number): string {
   lose(w, node, null)
+  if (node.type === 'small_caps') markLostContent(w, node)
   const fallback = 'fallback' in node ? node.fallback : undefined
   return writeInlines(w, fallback ?? childNodes(node), flags)
 }
