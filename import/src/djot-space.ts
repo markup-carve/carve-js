@@ -1,4 +1,4 @@
-import { childNodes, isInlineParent, type InlineParent, type Node } from '../../src/ast.ts'
+import { forEachSlot, isInlineParent, type InlineParent, type Node } from '../../src/ast.ts'
 
 /** A marker absent from authored text can pass a leading space through the HTML bridge. */
 export function djotSpaceMarker(input: string): string | undefined {
@@ -25,10 +25,11 @@ export function restoreDjotSpaces(nodes: readonly Node[], sentinel: string): voi
 function restoreDjotNode(node: Node, pending: Node[], sentinel: string): void {
   if (node.type === 'text') { node.value = node.value.replaceAll(sentinel, ''); return }
   if (node.type === 'image' && node.alt !== undefined) node.alt = node.alt.replaceAll(sentinel, '')
-  if (isInlineParent(node)) {
-    protectLeadingSpace(node, sentinel)
-    for (const child of node.children) if (child.type !== 'text') pending.push(child)
-  } else for (const child of childNodes(node)) pending.push(child)
+  const inline = isInlineParent(node)
+  if (inline) protectLeadingSpace(node, sentinel)
+  forEachSlot(node, (nodes, step) => {
+    for (const child of nodes) if (!inline || step !== 'children' || child.type !== 'text') pending.push(child)
+  })
 }
 
 function protectLeadingSpace(node: InlineParent, sentinel: string): void {

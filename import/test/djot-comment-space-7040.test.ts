@@ -36,6 +36,10 @@ it('keeps the space after a Djot braced comment (carve#7040, 0.1 tests/djot_mult
     expect(render(result.source)).toBe(html)
     expect(writeWithDiagnostics(result.document)).toMatchObject({ source, diagnostics: [] })
   }
+  const caption = importDocument('| a |\n^ {% x %} z', { from: 'djot' })
+  expect(caption.source).not.toContain('Q')
+  expect(render(caption.source)).toContain('<caption> z</caption>')
+  expect(writeWithDiagnostics(caption.document)).toMatchObject({ source: caption.source, diagnostics: [] })
   for (const space of [' ', '  ']) {
     const hardBreak = importDocument(`a\\\n{% c %}${space}z`, { from: 'djot' })
     expect(render(hardBreak.source)).toBe(`<p>a<br>\n${space}z</p>`)
