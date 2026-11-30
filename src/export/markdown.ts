@@ -7,6 +7,7 @@ import {
   type LinkNode, type ListNode, type Node, type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
 import { slugify } from '../slug.ts'
+import { verseSpacing } from '../verse.ts'
 import { listTableAsTable } from './list-table.ts'
 import {
   allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
@@ -31,6 +32,8 @@ interface MarkdownState {
   singleLine: number
   /** Literal underscores that could pair across flattened inline nodes. */
   underscorePairs: Map<Inline, ReadonlySet<number>> | undefined
+  /** Inside a line of a line block, whose spaces keep their columns (C2-H-043). */
+  verse: boolean
 }
 
 function isLineSpace(code: number): boolean {
@@ -232,22 +235,32 @@ function inlines(m: MarkdownState, list: readonly Inline[]): string {
     const previousPairs = m.underscorePairs
     if (list.length > 1) m.underscorePairs = mergedUnderscorePairs(previousPairs, inlineUnderscorePairs(list))
     let out = ''
+    let lastBreak = -1
     m.inlineLevel++
     try {
       for (let at = 0; at < list.length; at++) {
         const node = list[at]!
         if ((node.type === 'soft_break' || node.type === 'hard_break') && isSkippedBreak(list, at, inside)) continue
-        const written = node.type === 'delete' && adjacentDeletion(list, at)
-          ? element(m, 'del', node, ['critic-delete']) : inline(m, node)
-        const safe = flankingSafe(node, written, out.at(-1) ?? '', () => firstCharacter(m, list, at + 1))
+        const own = inlineAt(m, list, at, inside)
+        const written = MARK_DELIMITERS[node.type] === undefined ? own : seamSafe(node, own, out, list, at)
+        if (node.type === 'hard_break' && written === '\\\n') lastBreak = out.length
+        const safe = flankingSafe(node, written, out.at(-1) ?? '', () => firstCharacter(m, list, at + 1, node))
         out += node.type === 'delete' || node.type === 'strike' ? adjacentTildeFallback(node, out, safe) : safe
       }
     } finally {
       m.inlineLevel--
       m.underscorePairs = previousPairs
     }
-    return out
+    return lastBreak < 0 ? out : terminalBreak(out, lastBreak)
   })
+}
+
+/** The Markdown of the inline at `at` of `list`, before the checks against its neighbors' delimiter runs. */
+function inlineAt(m: MarkdownState, list: readonly Inline[], at: number, inside: boolean): string {
+  const node = list[at]!
+  if (node.type === 'text' && m.verse) return verseText(m, node, !inside && at === 0)
+  if (node.type === 'delete' && adjacentDeletion(list, at)) return element(m, 'del', node, ['critic-delete'])
+  return inline(m, node)
 }
 
 /** Two emitted tilde runs would join into one GFM delimiter run, even across a node that wrote nothing. */
@@ -270,11 +283,64 @@ function adjacentDeletion(list: readonly Inline[], at: number): boolean {
   return false
 }
 
+const VISIBLE = /[^ \t\r\n]/u
+
+/**
+ * A backslash at the end of the content reads as text, so the last hard break that only whitespace follows in its
+ * inline list is `<br>`; with nothing visible before it, an empty comment keeps a lone `<br>` from opening an HTML block.
+ */
+function terminalBreak(out: string, at: number): string {
+  const rest = out.slice(at + 2)
+  if (VISIBLE.test(rest)) return out
+  const before = out.slice(0, at)
+  return `${before}${VISIBLE.test(before) ? '<br>' : '<br><!---->'}${rest}`
+}
+
+/** The delimiter run of each mark the export can write with one. */
+const MARK_DELIMITERS: Readonly<Record<string, string>> = { emphasis: '*', strong: '**', strike: '~~', delete: '~~' }
+
+/** The sibling before `at`, past comments and empty text, which write nothing. */
+function previousSibling(list: readonly Inline[], at: number): Inline | undefined {
+  for (let before = at - 1; before >= 0; before--) {
+    const node = list[before]!
+    if (node.type !== 'comment' && !(node.type === 'text' && node.value === '')) return node
+  }
+  return undefined
+}
+
+/** Whether `node` and `previous` are marks whose delimiters are made of one character. */
+function sharesRun(node: Inline, previous: Inline | undefined): boolean {
+  return previous !== undefined && MARK_DELIMITERS[previous.type]?.[0] === MARK_DELIMITERS[node.type]![0]
+}
+
+/**
+ * carve#2045: touching delimiter runs of one character read as one run. The right of two adjacent marks takes its
+ * HTML element, unless they are an emphasis and a strong whose joined run can both close the left and open the right.
+ */
+function seamSafe(node: Inline, written: string, out: string, list: readonly Inline[], at: number): string {
+  const previous = previousSibling(list, at)
+  if (!sharesRun(node, previous)) return written
+  const delimiter = MARK_DELIMITERS[node.type]!
+  const closing = MARK_DELIMITERS[previous!.type]!
+  if (!written.startsWith(delimiter) || !out.endsWith(closing)) return written
+  const [, lead = '', core = '', trail = ''] = EDGE_SPACE.exec(written) ?? []
+  if (lead !== '' || !core.endsWith(delimiter) || core.length <= delimiter.length * 2) return written
+  if (closing !== delimiter && joinedRunFlanks(out.at(-closing.length - 1) ?? '', core[delimiter.length]!)) return written
+  return `${flankingFallback(node, core.slice(delimiter.length, -delimiter.length))}${trail}`
+}
+
+/** A run joined from `*` and `**` (the rule of 3 lets it split) works only where it can both open and close. */
+function joinedRunFlanks(before: string, after: string): boolean {
+  return flanks(before, after, true) && flanks(before, after, false)
+}
+
 /** The first character the inlines from `from` on would write, without reporting anything twice. */
-function firstCharacter(m: MarkdownState, list: readonly Inline[], from: number): string {
+function firstCharacter(m: MarkdownState, list: readonly Inline[], from: number, previous: Inline): string {
   for (let at = from; at < list.length; at++) {
     const node = list[at]!
     if (node.type === 'comment' || (node.type === 'text' && node.value === '')) continue
+    // The right of two adjacent marks on one delimiter character takes its HTML element where the run fails (`seamSafe`).
+    if (MARK_DELIMITERS[node.type] !== undefined && sharesRun(node, previous)) return '<'
     return leadingCharacter(m, node)
   }
   return ''
@@ -288,6 +354,27 @@ function leadingCharacter(m: MarkdownState, node: Inline): string {
   if (node.type === 'link' || node.type === 'image' || node.type === 'autolink') return '['
   // Every other inline starts with markup or a letter of its own; a letter stands for both.
   return 'a'
+}
+
+/** C2-H-043: the text of a line-block line, escaped as a whole, with U+00A0 where the HTML render writes `&nbsp;`. */
+function verseText(m: MarkdownState, node: Inline & { type: 'text' }, lead: boolean): string {
+  const value = clean(node.value)
+  const paired = m.underscorePairs?.get(node) ?? (value.includes('_') ? pairedUnderscores(value) : new Set<number>())
+  const label = m.x.linkDepth > 0
+  return verseSpacing(value, lead, '\u00a0', (part, from) => {
+    let out = ''
+    for (let at = from; at < from + part.length; at++) out += escapedCharacter(value, at, label, paired)
+    return out
+  })
+}
+
+function verseLine(m: MarkdownState, list: readonly Inline[]): string {
+  m.verse = true
+  try {
+    return inlines(m, list)
+  } finally {
+    m.verse = false
+  }
 }
 
 function singleLine<T>(m: MarkdownState, run: () => T): T {
@@ -627,7 +714,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
   },
   line_block: (node, m) => {
     const lines = node.children.filter((line) => line.type === 'line').map((line) =>
-      paragraphText(inlines(m, line.children.at(-1)?.type === 'hard_break' ? line.children.slice(0, -1) : line.children)))
+      paragraphText(verseLine(m, line.children.at(-1)?.type === 'hard_break' ? line.children.slice(0, -1) : line.children)))
     return lines.length === 0 ? '' : `${lines.join('\\\n')}\n\n`
   },
   definition_list: (node, m) => {
@@ -1009,7 +1096,7 @@ export function exportMarkdown(x: Exporter): string {
   const keys = collectKeys(x.document)
   const m: MarkdownState = {
     x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false, singleLine: 0,
-    underscorePairs: undefined, ...keys,
+    underscorePairs: undefined, verse: false, ...keys,
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
   const body = trimEndLine(written.replace(/^\n+/u, ''))
