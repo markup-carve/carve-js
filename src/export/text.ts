@@ -4,6 +4,7 @@ import {
   type Block, type CaptionNode, type DocumentNode, type Inline, type ImageNode, type LinkNode, type ListNode, type Node,
   type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
+import { braceBlock } from '../write-attributes.ts'
 import {
   allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
   isSkippedBreak, isUnresolved, loss, nested, noteNumber, profileAdmitsBlock, rawDropped, referenceLabel, smartText, stripBidi,
@@ -413,7 +414,7 @@ function noteRef(s: TextState, node: NoteReference): string {
   }
   const key = clean(s, node.key)
   // An unresolved reference stays as typed and unstyled: the construct did not form.
-  if (noteNumber(s.x, node) === undefined && !s.footnotes.has(node.key)) return `[^${key}]`
+  if (noteNumber(s.x, node) === undefined && !s.footnotes.has(node.key)) return `[^${key}]${clean(s, braceBlock(node))}`
   return style(s, `[${key}]`, FG_CYAN + BOLD)
 }
 
