@@ -64,6 +64,17 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
   })
 
   it.each([
+    ['<script>x</script> *em*', '`<script>`{=html}x`</script>`{=html} /em/'],
+    ['<style>x</style> *em*', '`<style>`{=html}x`</style>`{=html} /em/'],
+    ['<textarea>x</textarea> *em*', '`<textarea>`{=html}x`</textarea>`{=html} /em/'],
+    ['<script>x</script> `code`', '`<script>`{=html}x`</script>`{=html} `code`'],
+    ['<script>x</script> <code><br></code> *em*',
+      '`<script>`{=html}x`</script>`{=html} `<code>`{=html}`<br>`{=html}`</code>`{=html} /em/'],
+  ])('parses raw HTML first in its authored inline context: %s', (input, expected) => {
+    expect(importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' }).source).toBe(`*[A]: ${expected}\n\nA\n`)
+  })
+
+  it.each([
     ['~~strike~~', '~strike~'],
     ['*italic*', '/italic/'],
     ['~~*both*~~', '~/both/~'],
