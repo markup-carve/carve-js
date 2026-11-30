@@ -4,6 +4,7 @@ import { snippetUseSpelling } from './snippets.ts'
 import {
   type AutolinkNode, childNodes, type CitationGroupNode, type CommentNode, type ImageNode, type Inline, type InlineParent, isBreak,
   type LinkNode, type MentionNode, type Node, type NodeOfType, type ParagraphNode, type RubyNode, type TextNode, type InlineExtensionNode,
+  writtenInlines,
 } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { foldLabel } from './ast-attributes.ts'
@@ -568,7 +569,7 @@ function loneLinkBrackets(w: Writer, nodes: readonly Inline[], scan: BracketScan
     if (node.type === 'text') textBracketPlaces(node, scan)
     // A nested link bounds no pairs (carve#6544): text brackets on either side pair through it.
     else if (node.type === 'link') countedBrackets(nestedLinkBrackets(w, node), scan)
-    else if ('children' in node && node.type !== 'citation_group') loneLinkBrackets(w, node.children, scan)
+    else if (node.type !== 'citation_group') loneLinkBrackets(w, writtenInlines(node) as readonly Inline[], scan)
   }
 }
 

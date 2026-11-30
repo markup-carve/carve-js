@@ -4,7 +4,7 @@
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import { pushAll } from './arrays.ts'
 import {
-  captionOf, childNodes, type CommentNode, type DocumentNode, type EmphasisNode, isBreak, isInlineParent, isRecord,
+  captionOf, childNodes, writtenInlines, type CommentNode, type DocumentNode, type EmphasisNode, isBreak, isInlineParent, isRecord,
   type LinkNode, type Node, type ParagraphNode, type StrongNode, type TableNode, type TableRowNode, type TextNode, titleOf,
 } from './ast.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -570,7 +570,7 @@ export function contentClosers(nodes: readonly Node[], bare: (node: TextNode, at
     if (BRACKETED.has(node.type)) inner?.push(node)
     else if (node.type === 'text') pairBrackets(node, bare, open, closers)
     else {
-      const children = childNodes(node)
+      const children = writtenInlines(node)
       for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!)
     }
   }
@@ -623,8 +623,8 @@ function escapeOwnerMark(c: Check, e: Node): boolean {
 function escapeOwnerBrackets(c: Check, es: readonly Node[], i: number): boolean {
   const owner = c.owner
   const e = es[i]!
-  if (owner === null || !BRACKETED.has(owner.type) || !('children' in e)) return false
-  const below = new Set(textsBelow(e))
+  if (owner === null || !BRACKETED.has(owner.type) || writtenInlines(e).length === 0) return false
+  const below = new Set(textsBelow(e, writtenInlines))
   const open: [TextNode, number][] = []
   let asked = false
   for (const [text, at, partner] of contentClosers(childNodes(owner), (node, offset) => !isEscaped(c, node, offset), null, open)) {
@@ -1665,9 +1665,9 @@ function holdsPairingMark(value: string, mark: string): boolean {
   return false
 }
 
-/** The text nodes below `node`. */
-function textsBelow(node: Node): TextNode[] {
-  return childNodes(node).flatMap((child) => (child.type === 'text' ? [child] : textsBelow(child)))
+/** The text nodes below `node`; `content` gives ruby pair text too, which only brackets reach (C2-A-175). */
+function textsBelow(node: Node, content: (node: Node) => readonly Node[] = childNodes): TextNode[] {
+  return content(node).flatMap((child) => (child.type === 'text' ? [child] : textsBelow(child, content)))
 }
 
 // The nodes spelled with one mark before and one after their content, or with a brace around those marks.
@@ -1997,12 +1997,17 @@ function escapeCloser(c: Check, nodes: readonly Node[], start: number, from: num
   return true
 }
 
+/** C2-A-175: ruby pair text takes the escapes of a bracket, not those of a paired mark. */
+function markContent(node: Node, mark: string): readonly Node[] {
+  return mark === '[' || mark === ']' ? writtenInlines(node) : childNodes(node)
+}
+
 /** Asks for a backslash before the first bare `mark` in the text below `nodes`, from the offset `from` of the first node on. */
 function escapeMark(c: Check, nodes: readonly Node[], start: number, from: number, mark: string): boolean {
   for (let at = start; at < nodes.length; at++) {
     const node = nodes[at]!
     if (node.type !== 'text') {
-      if ('children' in node && escapeMark(c, node.children, 0, 0, mark)) return true
+      if (escapeMark(c, markContent(node, mark), 0, 0, mark)) return true
       continue
     }
     const value = node.value
