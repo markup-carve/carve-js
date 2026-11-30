@@ -158,6 +158,12 @@ export function childNodes(node: NodeSlots): readonly Node[] {
   return node.children ?? NO_NODES
 }
 
+/** C2-A-175: the inline content of `node` in written order; a ruby gives each base, then its annotation. */
+export function writtenInlines(node: Node): readonly Node[] {
+  if (node.type !== 'ruby') return childNodes(node)
+  return node.pairs.flatMap((pair): Node[] => [...pair.base, ...pair.annotation])
+}
+
 /** C2-A-024: the inline title of `node`, where it has one. */
 export function titleOf(node: NodeSlots): Inline[] | undefined {
   return node.title
