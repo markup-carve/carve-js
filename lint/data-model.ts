@@ -465,8 +465,25 @@ class ContainerRecord implements Container {
   get start_line(): number {
     const layout = this.context.layouts.get(this.path)
     if (layout === undefined) return 1
-    return this.context.offsetLines[this.context.chars[layout.startByte] ?? 0] ?? 1
+    const { chars, source } = this.context
+    const start = chars[layout.startByte] ?? 0
+    const end = chars[layout.endByte] ?? source.length
+    const marker = layout.markerRaw === undefined ? -1 : markerLineStart(source, start, end, layout.markerRaw)
+    return this.context.offsetLines[marker < 0 ? start : marker] ?? 1
   }
+}
+
+/** carve#7137: the first line in `start..end` that opens with `marker` after indentation and quote marks; an attribute line never does. */
+function markerLineStart(source: string, start: number, end: number, marker: string): number {
+  const pattern = /[\t >]*/y
+  for (let at = start; at < end;) {
+    pattern.lastIndex = at
+    pattern.exec(source)
+    if (source.startsWith(marker, pattern.lastIndex)) return pattern.lastIndex
+    while (at < end && source[at] !== '\n' && source[at] !== '\r') at++
+    at += source.startsWith('\r\n', at) ? 2 : 1
+  }
+  return -1
 }
 
 class BlockRecord {
