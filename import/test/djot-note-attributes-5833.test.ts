@@ -28,6 +28,13 @@ describe('Djot footnote definition attributes (carve-js#5833)', () => {
       .toEqual([1, 4])
   })
 
+  it('reports the attribute line, not a block right above it', () => {
+    expect(project('# h\n{.c}\n[^n]: note\n\nx[^n]\n')).toEqual([
+      { code: 'import-attribute-dropped', sourceLine: 2, range: { startOffset: 4, endOffset: 8 }, fidelity: 'dropped' },
+    ])
+    expect(project('{.a\n .b}\n[^n]: note\n\nx[^n]\n').map((entry) => (entry as { sourceLine: number }).sourceLine)).toEqual([1])
+  })
+
   it('reports nothing for definitions without attributes', () => {
     expect(project('[^n]: plain\n\nx[^n] `c`\n')).toEqual([])
     expect(project('{.c}\npara\n\n[^n]: plain\n\nx[^n]\n')).toEqual([])

@@ -22,15 +22,27 @@ export function hasNoteAttributes(root: object): boolean {
   return attributedNotes(root).length > 0
 }
 
-// A line holds no text once its block quote markers and spaces are gone.
-function blank(line: string): boolean {
-  return /^[ \t>]*$/u.test(line)
+// The text of a line once its block quote markers and spaces are gone.
+function content(line: string): string {
+  return line.replace(/^[ \t>]*/u, '').trimEnd()
+}
+
+/** The opening line of the attribute block that ends on `last`, or undefined when `last` ends none. */
+function attributeOpener(lines: readonly string[], last: number): number | undefined {
+  if (!content(lines[last - 1]!).endsWith('}')) return undefined
+  for (let line = last; line >= 1; line--) {
+    const text = content(lines[line - 1]!)
+    if (text === '') return undefined
+    if (text.startsWith('{')) return line
+  }
+  return undefined
 }
 
 /** The block attributes stand on the lines right above the definition; the first of them is reported. */
 function attributeLine(lines: readonly string[], definitionLine: number): number {
   let line = definitionLine
-  while (line > 1 && !blank(lines[line - 2]!)) line--
+  for (let opener = line > 1 ? attributeOpener(lines, line - 1) : undefined; opener !== undefined;
+    opener = line > 1 ? attributeOpener(lines, line - 1) : undefined) line = opener
   return line
 }
 
@@ -47,7 +59,7 @@ export function djotNoteAttributeLosses(input: string, positioned?: object): Imp
   return starts.map((definitionLine) => {
     const sourceLine = attributeLine(lines, definitionLine)
     const text = lines[sourceLine - 1]!
-    const lead = /^[ \t>]*/u.exec(text)![0].length
+    const lead = text.length - text.replace(/^[ \t>]*/u, '').length
     const start = lineStarts[sourceLine - 1]! + lead
     const end = lineStarts[sourceLine - 1]! + text.length
     return { code: 'import-attribute-dropped', severity: 'warning', channel: 'render-loss', message: MESSAGE,
