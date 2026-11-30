@@ -3,6 +3,9 @@ import type { Event, Token } from 'micromark-util-types'
 
 interface DestinationEdit { key: string, value: string }
 
+/** Characters whose authored spelling 0.1 kept; astral code points too, which `\uFFFF` misses under the `u` flag. */
+export const AUTHORED_URL_CHAR = /[%"<>\\^`{|}\[\]\u007F-\u{10FFFF}]/u
+
 function htmlAttribute(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 }
@@ -10,7 +13,7 @@ function htmlAttribute(value: string): string {
 function destinationEdit(input: string, token: Token, context: Event[2], serial: number,
   tableRaw?: string): DestinationEdit | undefined {
   const raw = context.sliceSerialize(token)
-  if (tableRaw === undefined && !/[%"<>\\^`{|}\[\]\u007F-\uFFFF]/u.test(raw)) return undefined
+  if (tableRaw === undefined && !AUTHORED_URL_CHAR.test(raw)) return undefined
   const consumed = tableRaw?.replace(/(\\+)\|/gu, (_whole, slashes: string) => `${'\\'.repeat(slashes.length - 1)}|`)
   // Carve ends a destination at a space or tab, so those stay encoded, as do the controls 0.1 encoded (carve-js#5838).
   const value = (consumed === undefined ? decodeCommonmark(raw) : decodeCommonmark(consumed).replaceAll('|', '%7C'))
@@ -31,8 +34,6 @@ function tableDestinationRows(events: readonly Event[]): Map<number, string[]> {
   return rows
 }
 
-const ENCODED = /[%"<>\\^`{|}\[\]\u007F-\uFFFF]/u
-
 /** A bare destination ends at whitespace or its unbalanced `)`; `]` counts as encoded, so scans never overlap. */
 function encodedResourceAt(input: string, at: number): boolean {
   let depth = 0
@@ -40,7 +41,7 @@ function encodedResourceAt(input: string, at: number): boolean {
   while (begin < input.length && /[ \t\n]/u.test(input[begin]!)) begin++
   for (let end = begin; end < input.length; end++) {
     const char = input[end]!
-    if (ENCODED.test(char)) return true
+    if (AUTHORED_URL_CHAR.test(char)) return true
     if (char === ' ' || char === '\t' || char === '\n') return false
     if (char === '(') depth++
     if (char === ')' && depth-- === 0) return false
@@ -57,7 +58,7 @@ function mayEncodeResource(input: string): boolean {
 
 function mayEncodeDestination(input: string): boolean {
   return mayEncodeResource(input)
-    || /(?:^|\n)[ \t]*\[[^\]\n]+\]:[^\n]*[%"<>\\^`{|}\[\]\u007F-\uFFFF]/u.test(input)
+    || /(?:^|\n)[ \t]*\[[^\]\n]+\]:[^\n]*[%"<>\\^`{|}\[\]\u007F-\u{10FFFF}]/u.test(input)
 }
 
 function syntheticData(token: Token, context: Event[2], key: string): [Event, Event] {

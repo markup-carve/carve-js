@@ -4,6 +4,7 @@ import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { normalizeUri, sanitizeUri } from 'micromark-util-sanitize-uri'
 import { isUrlAllowed } from '../../src/html-attributes.ts'
 import type { ImportDiagnostic } from './kit.ts'
+import { AUTHORED_URL_CHAR } from './gfm-destinations.ts'
 
 interface LinkFrame {
   entry?: ImportDiagnostic
@@ -27,7 +28,7 @@ function safeUrl(source: string, token: Token): string | null {
   const raw = tokenRaw(source, token)
   const url = tokenText(source, token)
   if (!isUrlAllowed(url)) return null
-  return /[%"<>\\^`{|}\[\]\u007F-\uFFFF]/u.test(raw) ? url.replaceAll(' ', '%20') : normalizeUri(url)
+  return AUTHORED_URL_CHAR.test(raw) ? url.replaceAll(' ', '%20') : normalizeUri(url)
 }
 
 function definitionEnter(state: DefinitionState, source: string, token: Token): void {
