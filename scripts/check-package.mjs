@@ -85,6 +85,22 @@ try {
     "if (EditMap.prototype.carveSplice !== true) throw new Error('micromark loads an unpatched micromark-util-edit-map')",
   ].join('\n'))
   run(process.execPath, ['edit-map.mjs'], consumer)
+  // The parser wrapper that merges micromark's text data runs in one pass (carve-js#5950) must ship in the import entry.
+  writeFileSync(join(consumer, 'text-runs.mjs'), [
+    "import { cpuUsage } from 'node:process'",
+    "const { importDocument } = await import('@markup-carve/carve/import')",
+    "const cpu = run => { const start = cpuUsage(); run(); const used = cpuUsage(start); return used.user + used.system }",
+    "const small = '[a](x '.repeat(1366)",
+    "const large = small.repeat(16)",
+    "importDocument(large, { from: 'gfm' })",
+    "let excess = Infinity",
+    "for (let round = 0; round < 3; round++) {",
+    "  const batch = cpu(() => { for (let index = 0; index < 16; index++) importDocument(small, { from: 'gfm' }) })",
+    "  excess = Math.min(excess, cpu(() => importDocument(large, { from: 'gfm' })) / Math.max(1, batch))",
+    "}",
+    "if (excess >= 3) throw new Error(`importing a line of unclosed links grows ${excess.toFixed(1)} times faster than linear`)",
+  ].join('\n'))
+  run(process.execPath, ['text-runs.mjs'], consumer)
   // Hosts include browsers: the root entry bundles for the browser with no Node built-in.
   await build({
     stdin: { contents: "import { render } from '@markup-carve/carve'\nglobalThis.out = render('a')\n", resolveDir: consumer },

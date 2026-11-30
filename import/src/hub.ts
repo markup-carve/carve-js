@@ -1,8 +1,9 @@
 // Markdown, GFM and Djot import through the HTML hub (ruling of 17 November): the reference library renders HTML and
 // the 0.2 HTML importer reads it. Hooks here only shape what the library's HTML cannot carry on its own.
-import { compile, micromark, parse as parseMarkdown, postprocess, preprocess } from 'micromark'
+import { compile, parse as parseMarkdown, postprocess, preprocess } from 'micromark'
 import type { CompileContext, Construct, Event, Extension, Handle, HtmlExtension, Options, State, Token } from 'micromark-util-types'
 import { EditMap } from 'micromark-util-edit-map'
+import { micromarkLinear, parseLinear } from './micromark-linear.ts'
 import { gfm } from 'micromark-extension-gfm'
 import { gfmAutolinkLiteralHtml } from 'micromark-extension-gfm-autolink-literal'
 import { gfmFootnoteHtml } from 'micromark-extension-gfm-footnote'
@@ -667,7 +668,7 @@ function markedExpansionHtml(source: string, expansion: string): { html: string,
   for (;;) {
     while (expansion.includes(authored)) authored += '\uE501'
     const mark = { value: authored, count: 0 }
-    const html = micromark(source, { allowDangerousHtml: true, extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()],
+    const html = micromarkLinear(source, { allowDangerousHtml: true, extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()],
       htmlExtensions: [gfmStrikethroughHtml(), authoredHtmlMark(mark)] })
     if (html.split(authored).length - 1 === mark.count) return { html, authored }
     authored += '\uE501'
@@ -1719,7 +1720,7 @@ function collectGfmAssessments(events: readonly Event[], format: 'markdown' | 'g
 }
 
 function parsedEvents(input: string, options: Options): Event[] {
-  return postprocess(parseMarkdown(options).document().write(preprocess()(input, undefined, true)))
+  return postprocess(parseLinear(options).document().write(preprocess()(input, undefined, true)))
 }
 
 function lineAtSourceOffset(input: string): (offset: number) => number {
