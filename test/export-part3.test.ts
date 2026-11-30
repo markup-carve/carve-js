@@ -12,6 +12,8 @@ describe('released export and rendering behavior, batch three', () => {
   it('writes a deletion with GFM spelling that imports as a deletion (carve#7097)', () => {
     expect(md('delete {-del-} here\n')).toBe('delete ~~del~~ here\n')
     expect(importDocument(md('delete {-del-} here\n'), { from: 'gfm' }).source).toBe('delete {-del-} here\n')
+    expect(md('foo{-!bar-}baz\n')).toBe('foo<del class="critic-delete">!bar</del>baz\n')
+    expect(md('{-foo-}{-bar-}\n')).toBe('<del class="critic-delete">foo</del><del class="critic-delete">bar</del>\n')
     for (let index = 0; index < 100; index++) {
       for (let shift = 0; shift < 5; shift++) {
         const source = `before${index} {-word${shift}-} after\n`
@@ -39,6 +41,9 @@ describe('released export and rendering behavior, batch three', () => {
     expect(md('trailing_\n')).toBe('trailing_\n')
     expect(md('_leading\n')).toBe('_leading\n')
     expect(md('_paired_\n')).toBe('\\_paired\\_\n')
+    const split = '_foo[bar]{}baz_\n'
+    expect(md(split)).toBe('\\_foobarbaz\\_\n')
+    expect(render(importDocument(md(split), { from: 'gfm' }).source)).toBe('<p>_foobarbaz_</p>')
     for (let index = 0; index < 100; index++) {
       for (let shift = 0; shift < 5; shift++) {
         const word = `word${index}x${shift}`
@@ -100,6 +105,16 @@ describe('released export and rendering behavior, batch three', () => {
     const source = '> ```=latex\n> \\x\n> ```\n> y\n'
     expect(render(source)).toBe('<blockquote><p>y</p></blockquote>')
     expect(renderWithDiagnostics(source).diagnostics.map((entry) => entry.code)).toContain('raw-format-dropped')
+    const list = '- y\n  ```=latex\n  x\n  ```\n'
+    expect(renderWithDiagnostics(list).diagnostics.map((entry) => entry.code)).toContain('raw-format-dropped')
+    const included: DocumentNode = { type: 'document', astVersion: '2.0', children: [{ type: 'block_quote', children: [
+      { type: 'include', path: 'x.crv', file: 'x.crv', children: [
+        { type: 'raw_block', format: 'latex', value: 'x' },
+        { type: 'paragraph', children: [{ type: 'text', value: 'y' }] },
+      ] },
+    ] }] }
+    expect(renderWithDiagnostics(included).html).toBe('<blockquote><p>y</p></blockquote>')
+    expect(renderWithDiagnostics(included).diagnostics.map((entry) => entry.code)).toContain('raw-format-dropped')
     for (const format of ['latex', 'svg', 'css', 'json', 'other']) {
       for (let index = 0; index < 100; index++) {
         const source = `> \`\`\`=${format}\n> raw${index}\n> \`\`\`\n> y${index}\n`
