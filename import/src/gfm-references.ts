@@ -56,13 +56,20 @@ interface Scan {
   media: PendingMedia[]
   note: GfmReferences['notes'][number] | undefined
   enableMath: boolean
+  containers: number
+  sourced: SourcedBlock[]
 }
+/** A definition or note inside a quote or list: its source without the outer containers' line prefixes. */
+interface SourcedBlock { start: number, outer: number, pending: number, cuts: [number, number][] }
 
 const SOURCE_ON_ENTER = new Set(['definition', 'gfmFootnoteDefinition', 'autolink'])
 const SOURCE_ON_EXIT = new Set(['definitionLabelString', 'definitionDestinationString', 'definitionTitleString',
   'gfmFootnoteDefinitionLabelString', 'labelText', 'referenceString', 'resourceDestinationString', 'resourceTitle'])
 const SCAN_ON_ENTER = new Set([...SOURCE_ON_ENTER, 'link', 'image', 'reference', 'resource'])
 const SCAN_ON_EXIT = new Set([...SOURCE_ON_EXIT, 'definition', 'gfmFootnoteDefinition', 'link', 'image'])
+const CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered'])
+const CONTAINER_PREFIXES = new Set(['blockQuotePrefix', 'listItemIndent'])
+const LINE_ENDINGS = new Set(['lineEnding', 'lineEndingBlank'])
 
 export interface GfmReferences {
   media: Media[]
@@ -211,6 +218,7 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
   }
   else if (type === 'definitionTitleString') definition.tooltip = decodedDestination(source)
   else if (type === 'definition') {
+    definition.source = source
     const key = foldLabel(decodedDestination(definition.key))
     const id = identifier(definition.key)
     if (id !== '' && !scan.definitions.has(id)) {
@@ -242,7 +250,7 @@ function exitToken(scan: Scan, token: Event[1], source: string): void {
       scan.note.sourceKey = source
     }
     else if (token.type === 'gfmFootnoteDefinition') {
-      scan.notes.push(scan.note)
+      scan.notes.push({ ...scan.note, source })
       scan.note = undefined
     }
   }
@@ -284,11 +292,44 @@ function resolvedMedia(scan: Scan, input: string): Media[] {
  */
 function lineSource(source: string): string { return source.replace(/(\r\n?|\n)[ \t]+/gu, '$1') }
 
+/** Each continuation line repeats the prefixes of the containers open around the block, outermost first. */
+function trackPrefix(sourced: SourcedBlock, token: Token): void {
+  if (token.start.offset < (sourced.cuts.at(-1)?.[1] ?? 0)) return
+  if (LINE_ENDINGS.has(token.type)) sourced.pending = sourced.outer
+  else if (sourced.pending > 0 && CONTAINER_PREFIXES.has(token.type)) {
+    sourced.cuts.push([token.start.offset, token.end.offset])
+    sourced.pending--
+  } else sourced.pending = 0
+}
+
+function blockSource(scan: Scan, token: Token, input: string): string {
+  const sourced = scan.sourced.pop()
+  if (sourced === undefined || sourced.cuts.length === 0) return input.slice(token.start.offset, token.end.offset)
+  let source = ''
+  let at = sourced.start
+  for (const [start, end] of sourced.cuts) { source += input.slice(at, start); at = end }
+  return source + input.slice(at, token.end.offset)
+}
+
+function enterScanned(scan: Scan, token: Token, input: string): void {
+  if (!SCAN_ON_ENTER.has(token.type)) return
+  if (!SOURCE_ON_ENTER.has(token.type)) { enterToken(scan, token, ''); return }
+  if (token.type !== 'autolink') {
+    scan.sourced.push({ start: token.start.offset, outer: scan.containers, pending: 0, cuts: [] })
+  }
+  enterToken(scan, token, input.slice(token.start.offset, token.end.offset))
+}
+
 function scanEvent(scan: Scan, event: Event, input: string): void {
   const [action, token, context] = event
+  if (CONTAINERS.has(token.type)) scan.containers += action === 'enter' ? 1 : -1
   if (action === 'enter') {
-    if (!SCAN_ON_ENTER.has(token.type)) return
-    enterToken(scan, token, SOURCE_ON_ENTER.has(token.type) ? input.slice(token.start.offset, token.end.offset) : '')
+    for (const sourced of scan.sourced) trackPrefix(sourced, token)
+    enterScanned(scan, token, input)
+    return
+  }
+  if (token.type === 'definition' || token.type === 'gfmFootnoteDefinition') {
+    exitToken(scan, token, blockSource(scan, token, input))
     return
   }
   if (!SCAN_ON_EXIT.has(token.type)) return
@@ -299,7 +340,7 @@ function scanEvent(scan: Scan, event: Event, input: string): void {
 export function gfmReferences(events: readonly Event[], input: string, enableMath: boolean): GfmReferences {
   const scan: Scan = { definitions: new Map(), plainKeys: new Map(), definitionSources: [], unresolved: [], autos: [], notes: [],
     definition: undefined, media: [], enableMath,
-    note: undefined }
+    note: undefined, containers: 0, sourced: [] }
   for (const event of events) scanEvent(scan, event, input)
   return { media: [...resolvedMedia(scan, input), ...scan.autos].sort((a, b) => a.at - b.at),
     definitions: [...scan.definitions.values()].filter(definition => definition.href !== '' && isUrlAllowed(definition.href)),
