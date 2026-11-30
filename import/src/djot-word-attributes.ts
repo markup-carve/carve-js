@@ -16,9 +16,10 @@ export function repairDjotWordAttributes(roots: unknown[], input: string, positi
   const parents = wordParents(roots)
   if (parents.length === 0) return
   // Before any repair: the parallel walk needs both trees in the same shape.
+  const escaped = input.includes('\\')
   const positions: Positions = positioned === undefined
     ? node => Reflect.get(node, 'pos') as Pos | undefined
-    : input.includes('\\') && parents.some(([node]) => escapeMatters(node)) ? positionsOf(roots, positioned) : () => undefined
+    : parents.some(([node]) => escaped && escapeMatters(node) || emphasisMatters(node)) ? positionsOf(roots, positioned) : () => undefined
   for (const [node, linkText, noteStart] of parents) {
     repairWordChildren(Reflect.get(node, 'children') as Record<string, unknown>[], { input, positions, linkText, noteStart })
   }
@@ -50,13 +51,26 @@ function escapeMatters(parent: object): boolean {
   return children.some(child => child.tag === 'str' && typeof child.text === 'string' && /^[\s"'[\]`>|{}*_~^]/u.test(child.text))
 }
 
+/** An attributed `str` whose word can reach an emphasis sibling, which the walk reads from source. */
+function emphasisMatters(parent: object): boolean {
+  const children = Reflect.get(parent, 'children') as Record<string, unknown>[]
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index]!
+    if (child.tag !== 'str' || child.attributes === undefined) continue
+    let before = index - 1
+    while (before >= 0 && plainStr(children[before]!) && !/\s/u.test(children[before]!.text as string)) before--
+    if (before >= 0 && emphasis(children[before]!)) return true
+  }
+  return false
+}
+
 /** An attributed `str` right after text, or one holding a character that can end its word. */
 function hasWordCandidate(children: Record<string, unknown>[]): boolean {
   for (let index = 0; index < children.length; index++) {
     const child = children[index]!
     if (child.tag !== 'str' || child.attributes === undefined || typeof child.text !== 'string') continue
     const previous = children[index - 1]
-    if (previous?.tag === 'str' && /\S$/u.test(previous.text as string)) return true
+    if (previous?.tag === 'str' && /\S$/u.test(previous.text as string) || previous !== undefined && emphasis(previous)) return true
     if (/["'[\]`>|{}*_~^]/u.test(child.text)) return true
   }
   return false
@@ -91,49 +105,116 @@ function repairWordChildren(children: Record<string, unknown>[], context: WordCo
   for (let index = 0; index < out.length; index++) children[index] = out[index]!
 }
 
-interface RunPiece { node: Record<string, unknown>, text: string }
+/** A run piece: a plain `str`, or an emphasis read from source (`emphasis`), which joins the word only whole. */
+interface RunPiece { node: Record<string, unknown>, text: string, emphasis: boolean }
 
-/** `current`, an attributed `str`, takes its 0.1.17 word: a suffix of the plain run before it plus its own text, cut at the word start. */
+/** `current`, an attributed `str`, takes its 0.1.17 word: a suffix of the run before it plus its own text, cut at the word start. */
 function repairWord(out: Record<string, unknown>[], current: Record<string, unknown>, context: WordContext): void {
   const text = current.text as string
   const { run, chars, escapes } = wordChars(out, current, context)
   const runLength = chars.length - text.length
   const own = noWordBefore(chars, escapes) ? chars.length : wordBegin(chars, chars.length, escapes, context.linkText)
   // No word of its own (0.1.17 leaves the attribute as text): the attributed text stays whole, as before carve-js#5960.
-  const begin = own < chars.length ? own : Math.min(wordBegin(chars, runLength, escapes, context.linkText), runLength)
+  const begin = own < chars.length
+    ? own
+    : Math.max(Math.min(wordBegin(chars, runLength, escapes, context.linkText), runLength), afterEmphasis(run))
   if (begin > runLength) splitAttributedText(out, current, begin - runLength)
-  else if (begin < runLength) takeRunSuffix(out, run, runLength - begin, current, context)
+  else if (begin < runLength) takeRunSuffix(out, run, runLength - wholeEmphasis(run, begin), current, context)
 }
 
-/** The plain run before `current` and the characters of run and word, with the positions 0.1.17 reads as escaped. */
+/** The run before `current` and the characters of run and word, with the positions 0.1.17 reads as escaped. */
 function wordChars(out: Record<string, unknown>[], current: Record<string, unknown>, context: WordContext):
   { run: RunPiece[], chars: string, escapes: Set<number> } {
+  const run: RunPiece[] = []
   let first = out.length
-  while (first > 0 && plainStr(out[first - 1]!)) first--
-  const run = out.slice(first).map(node => ({ node, text: node.text as string }))
+  for (; first > 0; first--) {
+    const node = out[first - 1]!
+    const source = emphasis(node) ? emphasisSource(node, context) : undefined
+    if (source === undefined && !plainStr(node)) break
+    run.push({ node, text: source ?? node.text as string, emphasis: source !== undefined })
+  }
+  run.reverse()
   let chars = ''
   const escapes = new Set<number>()
-  for (const { node, text: piece } of [...run, { node: current, text: current.text as string }]) {
-    const located = context.positions(node)
+  for (const piece of [...run, { node: current, text: current.text as string, emphasis: false }]) {
+    if (piece.emphasis) {
+      chars += unescapeInto(piece, chars.length, escapes)
+      continue
+    }
+    const located = context.positions(piece.node)
     if (located !== undefined && escapedAt(context.input, located.start.offset)) escapes.add(chars.length)
-    chars += piece
+    chars += piece.text
   }
   // 0.1.17 escapes a `|` that opens a continuation line or a note body, so it stays in the word.
   if (chars[0] === '|' && (first > 0 ? out[first - 1]!.tag === 'soft_break' : context.noteStart)) escapes.add(0)
   return { run, chars, escapes }
 }
 
+function emphasis(node: Record<string, unknown>): boolean {
+  return node.tag === 'strong' || node.tag === 'emph' || node.tag === 'superscript' || node.tag === 'subscript'
+}
+
+/** The emphasis as written, delimiters included; undefined without positions. */
+function emphasisSource(node: Record<string, unknown>, context: WordContext): string | undefined {
+  const pos = context.positions(node)
+  return pos === undefined ? undefined : context.input.slice(pos.start.offset, pos.end.offset + 1)
+}
+
+/** Replaces the piece's source text with its characters and records each escaped one at its index after `offset`. */
+function unescapeInto(piece: RunPiece, offset: number, escapes: Set<number>): string {
+  let text = ''
+  for (let at = 0; at < piece.text.length; at++) {
+    if (piece.text[at] === '\\' && /[!-/:-@[-`{-~]/u.test(piece.text[at + 1] ?? '')) {
+      escapes.add(offset + text.length)
+      at++
+    }
+    text += piece.text[at]!
+  }
+  piece.text = text
+  return text
+}
+
+/** A word start inside an emphasis moves past it: 0.1.17 breaks the emphasis there, the tree keeps it. */
+function wholeEmphasis(run: RunPiece[], begin: number): number {
+  let at = 0
+  for (const piece of run) {
+    const end = at + piece.text.length
+    if (piece.emphasis && begin > at && begin < end) return end
+    at = end
+  }
+  return begin
+}
+
+/** Where the run's last emphasis ends, 0 without one. */
+function afterEmphasis(run: RunPiece[]): number {
+  let at = 0
+  let end = 0
+  for (const piece of run) {
+    at += piece.text.length
+    if (piece.emphasis) end = at
+  }
+  return end
+}
+
 function takeRunSuffix(out: Record<string, unknown>[], run: RunPiece[], taken: number, current: Record<string, unknown>,
   context: WordContext): void {
-  let word = current.text as string
+  const word: Record<string, unknown>[] = [{ tag: 'str', text: current.text }]
   let start: Pos['start'] | undefined
   while (taken > 0) {
-    const { node, text: previous } = run.pop()!
+    const piece = run.pop()!
+    if (piece.emphasis) {
+      taken -= piece.text.length
+      start = context.positions(piece.node)?.start
+      word.unshift(piece.node)
+      out.pop()
+      continue
+    }
+    const { node, text: previous } = piece
     const suffix = previous.slice(Math.max(0, previous.length - taken))
     taken -= suffix.length
     const pos = node.pos as Pos | undefined
     if (pos !== undefined) start = suffixStart(pos, suffix.length, suffix === previous && escapedAt(context.input, pos.start.offset))
-    word = suffix + word
+    word.unshift({ tag: 'str', text: suffix })
     node.text = previous.slice(0, previous.length - suffix.length)
     if (node.text === '') out.pop()
   }
@@ -156,15 +237,25 @@ function splitAttributedText(out: Record<string, unknown>[], current: Record<str
     prefix.pos = { start: pos.start, end: { ...start, col: start.col - 1, offset: start.offset - 1 } }
   }
   out.push(prefix)
-  toWordSpan(current, text.slice(cut), start)
+  toWordSpan(current, [{ tag: 'str', text: text.slice(cut) }], start)
 }
 
-function toWordSpan(current: Record<string, unknown>, word: string, start: Pos['start'] | undefined): void {
+function toWordSpan(current: Record<string, unknown>, word: Record<string, unknown>[], start: Pos['start'] | undefined): void {
   current.tag = 'span'
-  current.children = [{ tag: 'str', text: word }]
+  current.children = mergeStrs(word)
   const pos = current.pos as Pos | undefined
   if (pos !== undefined && start !== undefined) current.pos = { ...pos, start }
   Reflect.deleteProperty(current, 'text')
+}
+
+function mergeStrs(nodes: Record<string, unknown>[]): Record<string, unknown>[] {
+  const merged: Record<string, unknown>[] = []
+  for (const node of nodes) {
+    const last = merged.at(-1)
+    if (node.tag === 'str' && last?.tag === 'str') last.text = (last.text as string) + (node.text as string)
+    else merged.push(node.tag === 'str' ? { tag: 'str', text: node.text } : node)
+  }
+  return merged
 }
 
 function plainStr(node: Record<string, unknown>): boolean {
