@@ -264,7 +264,7 @@ export function importBbcode(input: string): ImportResult {
   const items = readItems(input, diagnostics)
   // This HTML is generated here; its byte positions do not locate the BBCode input.
   const result = needsHtmlRoute(input, items)
-    ? importHtml(blocksHtml(items), false, { finish: commentEmptyItems }, false)
+    ? importHtml(blocksHtml(items), false, { finish: commentEmptyItems, parserNul: true }, false)
     : importBbcodeItems(items)
   return { ...result, diagnostics: [...diagnostics, ...withoutHtmlRanges(result.diagnostics)] }
 }

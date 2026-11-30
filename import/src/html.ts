@@ -1278,6 +1278,8 @@ function parseFragment(input: string, sourceLocations = true): Html.DocumentFrag
 export interface HubHooks {
   prepare?: (nodes: Html.ChildNode[]) => void
   finish?: (children: DocumentNode['children']) => DocumentNode['children']
+  /** BBCode keeps parse5's own NUL handling: dropped in text, U+FFFD in an attribute. */
+  parserNul?: boolean
 }
 
 export function importHtml(
@@ -1285,7 +1287,9 @@ export function importHtml(
   adapter: Adapter = 'generic', settings?: LossSettings & { listTable?: boolean, maxNodes?: number | null },
 ): ImportResult {
   const full = isFullDocument(input)
-  const foreign = full ? parse(input, { sourceCodeLocationInfo: sourceLocations }) : parseFragment(input, sourceLocations)
+  // C2-M-003: U+0000 in text is U+FFFD, where parse5 drops it in body text; the swap keeps every UTF-16 offset.
+  const parsed = hooks.parserNul === true ? input : input.replaceAll('\0', '\ufffd')
+  const foreign = full ? parse(parsed, { sourceCodeLocationInfo: sourceLocations }) : parseFragment(parsed, sourceLocations)
   ensureForeignDepth(foreign, 'html')
   const maxNodes = nodeBudget(settings)
   const parsedNodes = preflightNodes(foreign, maxNodes)
@@ -1296,7 +1300,7 @@ export function importHtml(
     anchorKeys: new Set() }
   setNodeBudget(context, parsedNodes, maxNodes)
   if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true })
-  if (!full) fragmentBody(input, context)
+  if (!full) fragmentBody(parsed, context)
   collectNotes(foreign.childNodes, context)
   rootLanguage(foreign.childNodes, context)
   for (const child of foreign.childNodes) auditElement(child, context)
