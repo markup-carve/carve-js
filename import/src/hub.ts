@@ -2386,13 +2386,19 @@ function parseDjotNotes(input: string, notePositions: boolean, positioned: boole
     positions: notePositions ? djotNotePositions(parsed.value, djotNotesByLabel(djotFootnotes(parsed.value))) : [] }
 }
 
+function djotSpaceSentinel(body: string, input: string, sink: Sink): string | undefined {
+  if (!body.includes('{%')) return undefined
+  const sentinel = djotSpaceMarker(input)
+  if (sentinel !== undefined) sink.djotSentinel = sentinel
+  return sentinel
+}
+
 /** Djot to HTML with djot.js, the reference implementation; raw content of every format is carried as in Markdown. */
 export function djotHtml(input: string, sink: Sink): string {
   const originalInput = input
   const envelope = siteFrontmatter(input)
   if (envelope !== undefined) { sink.format = 'yaml'; sink.value = envelope.value; input = envelope.body }
-  const sentinel = input.includes('{%') ? djotSpaceMarker(originalInput) : undefined
-  if (sentinel !== undefined) sink.djotSentinel = sentinel
+  const sentinel = djotSpaceSentinel(input, originalInput, sink)
   // Detached footnotes and table captions can reorder code nodes relative to the event stream.
   const hasCodeMark = input.includes('`')
   const notePositions = input.includes('[^') && !singleTerminalDjotNote(input)
