@@ -171,7 +171,7 @@ describe('micromark 4.0.3 workarounds', () => {
     expect(source('[r]: /u\n\n    a\n    b\n', 'gfm')).toBe('```\na\nb\n```\n\n[r]: /u\n')
     expect(source('[r]: /u\n```\n\na\nb\n```\n', 'markdown')).toBe('```\n\na\nb\n```\n')
     expect(source('- a\n  ```\n  b\n  c\n  ```\n', 'gfm')).toBe('- a\n\n  ```\n  b\n  c\n  ```\n')
-    expect(importDocument('- a\n  $$\n  b\n  c\n  $$\n', { from: 'gfm', math: true }).source).toBe('- a\n\n  $$`b\n  c`\n')
+    expect(importDocument('- a\n  $$\n  b\n  c\n  $$\n', { from: 'gfm', math: true }).source).toBe('- a\n  $$`b\n  c`\n')
   })
 
   it('starts a list at any number below indented code, which it does not interrupt (carve-js#5403)', () => {

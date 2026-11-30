@@ -12,7 +12,6 @@ import { gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item'
 import { decodeString } from 'micromark-util-decode-string'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { frontmatter } from 'micromark-extension-frontmatter'
-import { math } from 'micromark-extension-math'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
 import { HTMLRenderer, parse as parseDjot, parseEvents as parseDjotEvents } from '@djot/djot'
 import type { Definition, Doc, Image, Link, Pos } from '@djot/djot'
@@ -53,43 +52,12 @@ import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
 import { flattenMediaText } from './gfm-media-text.ts'
 import { gfmReferences, restoreGfmReferences, type GfmReferences } from './gfm-references.ts'
+import { dollarMath, dollarMathHtml } from './gfm-dollar-math.ts'
 
 export type HubFormat = 'markdown' | 'gfm' | 'djot'
 
 function escapeHtml(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
-}
-
-/** Math as the Carve render spells it, which the HTML importer reads back as a typed formula (no KaTeX). */
-function mathHtml(): HtmlExtension {
-  return {
-    enter: {
-      mathFlow(this: CompileContext) { this.lineEndingIfNeeded(); this.tag('<p><span class="math display">\\[') },
-      mathFlowFenceMeta(this: CompileContext) { this.buffer() },
-      mathText(this: CompileContext) { this.tag('<span class="math inline">\\(') },
-    },
-    exit: {
-      mathFlow(this: CompileContext) {
-        const value = this.resume()
-        this.raw(value.replace(/(?:\r?\n|\r)$/u, ''))
-        this.tag('\\]</span></p>')
-        this.setData('mathFlowOpen')
-        this.setData('slurpOneLineEnding')
-      },
-      mathFlowFence(this: CompileContext) {
-        if (!this.getData('mathFlowOpen')) {
-          this.setData('mathFlowOpen', true)
-          this.setData('slurpAllLineEndings')
-          this.setData('slurpOneLineEnding', true)
-          this.buffer()
-        }
-      },
-      mathFlowFenceMeta(this: CompileContext) { this.resume() },
-      mathFlowValue(this: CompileContext, token: Token) { this.raw(escapeHtml(this.sliceSerialize(token))) },
-      mathText(this: CompileContext) { this.tag('\\)</span>') },
-      mathTextData(this: CompileContext, token: Token) { this.raw(escapeHtml(this.sliceSerialize(token))) },
-    },
-  }
 }
 
 function writeDialectPair(context: CompileContext, value: string, match: RegExpMatchArray, highlight: boolean): void {
@@ -1806,10 +1774,10 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
     allowDangerousHtml: true,
     allowDangerousProtocol: true,
     extensions: [...frontmatterExtension(input, typed),
-      ...(enableMath ? [math()] : []), containerDirectives(),
+      ...(enableMath ? [dollarMath()] : []), containerDirectives(),
       indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()] : [])],
     htmlExtensions: [frontmatterCapture(sink, typed?.[2]), rawHtmlCarrier(sink, format),
-      ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(), commonmarkReferences(),
+      ...(enableMath ? [dollarMathHtml(escapeHtml)] : []), codeLineEndings(), directiveHandlers(), commonmarkReferences(),
       ...(highlight || superscript ? [dialectHtml(highlight, superscript)] : []),
       ...(format === 'gfm' ? GFM_HTML(sink) : []),
       // Last, so gfmTableHtml's own codeTextData handler does not replace it.
