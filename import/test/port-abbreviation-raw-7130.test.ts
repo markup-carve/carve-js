@@ -14,6 +14,8 @@ describe('authored HTML the 0.1 bridge kept raw in GFM abbreviation expansions (
     ['<strike>y</strike> ~~z~~', '`<strike>`{=html}y`</strike>`{=html} ~z~'],
     ['x <?pi y?> <![CDATA[z]]>', 'x `<?pi y?>`{=html} `<![CDATA[z]]>`{=html}'],
     ['<B>y</B> <del>z</del>', '*y* ~z~'],
+    ['[x](u) <a href="u">y</a>', '[x](u) `<a href="u">`{=html}y`</a>`{=html}'],
+    ['![m](i.png) <img src="i.png" alt="m" />', '![m](i.png) `<img src="i.png" alt="m" />`{=html}'],
   ])('writes %j as the released importer did', (input, expected) => {
     const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
     expect(result.source).toBe(`*[A]: ${expected}\n\nA\n`)

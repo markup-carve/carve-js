@@ -578,25 +578,30 @@ function abbreviationTagRead(tag: string, name: string | undefined, open: { name
 
 /**
  * Any other authored tag stays raw inline HTML, as in 0.1; the rest of the expansion is read. Only authored tags count:
- * raw inline HTML passes through verbatim, and Markdown images render as tags.
+ * they carry the authored mark, while links and images render as unmarked tags.
  */
-function abbreviationRawUnknownTags(raw: { html: string, markers: [string, string][] }, expansion: string):
+function abbreviationRawUnknownTags(raw: { html: string, markers: [string, string][] }, authored: string):
   { html: string, markers: [string, string][] } {
   const match = /^<p>([\s\S]*)<\/p>\n?$/u.exec(raw.html)
-  if (!expansion.includes('<') || match === null || !match[1]!.includes('<')) return raw
+  if (!raw.html.includes(authored) || match === null || !match[1]!.includes('<')) return raw
   let base = '\uE400'
   while (raw.html.includes(base)) base += '\uE401'
   const markers = [...raw.markers]
   const open: { name: string, read: boolean }[] = []
-  const inner = match[1]!.replace(
-    /<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<![A-Za-z][^>]*>|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu,
-    (tag: string, name: string | undefined) => {
-      if (!expansion.includes(tag) || abbreviationTagRead(tag, name?.toLowerCase(), open)) return tag
-      const token = `${base}${markers.length}${base}`
-      markers.push([token, abbreviationRawTag(tag)])
-      return token
-    })
+  const tags = new RegExp(`(?<=${authored})(?:<\\?[\\s\\S]*?\\?>|<!\\[CDATA\\[[\\s\\S]*?\\]\\]>|<![A-Za-z][^>]*>`
+    + `|<\\/?([A-Za-z][A-Za-z0-9:-]*)\\b(?:[^<>"']|"[^"]*"|'[^']*')*>)`, 'gu')
+  const inner = match[1]!.replace(tags, (tag: string, name: string | undefined) => {
+    if (abbreviationTagRead(tag, name?.toLowerCase(), open)) return tag
+    const token = `${base}${markers.length}${base}`
+    markers.push([token, abbreviationRawTag(tag)])
+    return token
+  })
   return { html: `<p>${inner}</p>`, markers }
+}
+
+/** Prefixes authored inline HTML with a mark, so it stays apart from tags generated for links and images. */
+function authoredHtmlMark(mark: string): HtmlExtension {
+  return { enter: { htmlText(this: CompileContext) { this.raw(mark); this.setData('ignoreEncode', true) } } }
 }
 
 function formattedAbbreviationSource(value: string, line: AbbreviationLine): string {
@@ -606,16 +611,19 @@ function formattedAbbreviationSource(value: string, line: AbbreviationLine): str
   let prefix = '\uE200'
   while (expansion.includes(prefix)) prefix += '\uE201'
   prefix += ' '
+  let authored = '\uE500'
+  while (expansion.includes(authored)) authored += '\uE501'
   const withPrefix = micromark(`${prefix}${expansion}`, { allowDangerousHtml: true,
     extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()],
-    htmlExtensions: [gfmStrikethroughHtml()] })
+    htmlExtensions: [gfmStrikethroughHtml(), authoredHtmlMark(authored)] })
   if (!withPrefix.startsWith(`<p>${prefix}`)) return rawAbbreviationSource(line)
   const rendered = `<p>${withPrefix.slice(prefix.length + 3)}`
   let marker = '\uE000'
   while (rendered.includes(marker)) marker += '\uE001'
   const codeTags = abbreviationRawCodeTags(rendered, expansion, prefix)
   if (codeTags === undefined) return rawAbbreviationSource(line)
-  const raw = abbreviationRawUnknownTags(abbreviationRawComments(codeTags), expansion)
+  const raw = abbreviationRawUnknownTags(abbreviationRawComments(codeTags), authored)
+  raw.html = raw.html.replaceAll(authored, '')
   raw.html = abbreviationStrikeHtml(raw.html, marker)
   const imported = importHtml(raw.html)
   if (imported.diagnostics.length > 0) return rawAbbreviationSource(line)
