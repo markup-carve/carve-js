@@ -12,4 +12,9 @@ describe('GFM import keeps an explicit empty title', () => {
     expect(source('[a](a\\\\&amp;b "")')).toBe('[a](a\\&b "")\n')
   })
 
+  it('on a reference definition', () => {
+    expect(source('[a]\n\n[a]: ab ""')).toBe('[a]\n\n[a]: ab ""\n')
+    expect(source("[a][]\n\n[a]: ab ''")).toBe('[a][]\n\n[a]: ab ""\n')
+    expect(source('[a]\n\n[a]: ab')).toBe('[a]\n\n[a]: ab\n')
+  })
 })

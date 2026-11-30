@@ -66,7 +66,7 @@ const SOURCE_ON_ENTER = new Set(['definition', 'gfmFootnoteDefinition', 'autolin
 const SOURCE_ON_EXIT = new Set(['definitionLabelString', 'definitionDestinationString', 'definitionTitleString',
   'gfmFootnoteDefinitionLabelString', 'labelText', 'referenceString', 'resourceDestinationString', 'resourceTitle'])
 const SCAN_ON_ENTER = new Set([...SOURCE_ON_ENTER, 'link', 'image', 'reference', 'resource'])
-const SCAN_ON_EXIT = new Set([...SOURCE_ON_EXIT, 'definition', 'gfmFootnoteDefinition', 'link', 'image'])
+const SCAN_ON_EXIT = new Set([...SOURCE_ON_EXIT, 'definition', 'definitionTitle', 'gfmFootnoteDefinition', 'link', 'image'])
 const CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered'])
 const CONTAINER_PREFIXES = new Set(['blockQuotePrefix', 'listItemIndent'])
 const LINE_ENDINGS = new Set(['lineEnding', 'lineEndingBlank'])
@@ -219,6 +219,7 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
     definition.href = decodedDestination(source).replaceAll(' ', '%20').replaceAll('\t', '%09')
   }
   else if (type === 'definitionTitleString') definition.tooltip = decodedDestination(source)
+  else if (type === 'definitionTitle') definition.tooltip ??= ''
   else if (type === 'definition') {
     definition.source = source
     const key = foldLabel(decodedDestination(definition.key))
