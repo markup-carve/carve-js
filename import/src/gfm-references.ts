@@ -2,7 +2,6 @@
 import type { CompileContext, Event, HtmlExtension, Token } from 'micromark-util-types'
 import { micromark } from 'micromark'
 import { gfm } from 'micromark-extension-gfm'
-import { math } from 'micromark-extension-math'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { sanitizeUri } from 'micromark-util-sanitize-uri'
 import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
@@ -12,6 +11,7 @@ import { foldLabel } from '../../src/ast-attributes.ts'
 import { isUrlAllowed } from '../../src/html-attributes.ts'
 import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
+import { dollarMath, dollarMathValue } from './gfm-dollar-math.ts'
 import { decodeReferences } from './character-references.ts'
 
 type MediaKind = 'link' | 'image' | 'autolink'
@@ -107,9 +107,13 @@ function htmlLabelText(nodes: readonly Html.ChildNode[]): string {
 }
 
 function labelMathHtml(): HtmlExtension {
-  return { enter: { mathText(this: CompileContext) { this.tag('<span>') } },
-    exit: { mathText(this: CompileContext) { this.tag('</span>') },
-      mathTextData(this: CompileContext, token: Token) { this.raw(this.encode(this.sliceSerialize(token))) } } }
+  return { enter: { mathText(this: CompileContext) { this.buffer() } },
+    exit: { mathText(this: CompileContext, token: Token) {
+      this.resume()
+      this.tag('<span>')
+      this.raw(this.encode(dollarMathValue(token)?.value ?? ''))
+      this.tag('</span>')
+    } } }
 }
 
 const SEMANTIC_LABEL_TAG = /^(?:abbr|b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)$/iu
@@ -150,7 +154,7 @@ function renderedLabel(source: string, enableMath: boolean): string {
   const label = preserveRawLabelTags(source)
   const inline = source.includes('\n')
   const html = micromark(inline ? `[${label}](#)` : label, {
-    extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail(), ...(enableMath ? [math()] : [])],
+    extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail(), ...(enableMath ? [dollarMath()] : [])],
     htmlExtensions: enableMath ? [labelMathHtml()] : [], allowDangerousHtml: true })
   const nodes = parseFragment(html).childNodes
   const wrapped = inline ? wrappedLabelText(nodes) : undefined
