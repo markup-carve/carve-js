@@ -91,7 +91,7 @@ describe('Markdown and Djot through the HTML hub', () => {
 describe('BBCode', () => {
   it('maps the tag set of the 0.1 importer', () => {
     expect(source('[b]b[/b] [i]i[/i] [u]u[/u] [s]s[/s] [sup]2[/sup] [sub]x[/sub] [color=red]r[/color] [c]c[/c]', 'bbcode'))
-      .toBe('*b* /i/ {_u_} {-s-} {^2^} {,x,} r `c`\n')
+      .toBe('*b* /i/ {_u_} {~s~} {^2^} {,x,} r `c`\n')
     expect(source('[url=https://a.b]link[/url] [email]a@b.c[/email] [img]https://i/p.png[/img]', 'bbcode'))
       .toBe('[link](https://a.b) [a@b.c](mailto:a@b.c) ![](https://i/p.png)\n')
     expect(source('[list][*]a[*]b[/list]\n\n[list=1][*]a[*]b[/list]', 'bbcode')).toBe('- a\n- b\n\n. a\n. b\n')
