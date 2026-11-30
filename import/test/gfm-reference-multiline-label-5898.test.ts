@@ -10,7 +10,8 @@ describe('carve-js#5898: a reference definition label spanning lines in a contai
   })
 
   it('drops the container prefix and line indentation from a title spanning lines', () => {
-    expect(gfm('[x][foo]\n\n> [foo]: /u "t\n>   u"\n')).toBe('[x][foo]\n\n>\n\n[foo]: /u "t\nu"\n')
-    expect(gfm('[x][foo]\n\n[foo]: /u "t\n   u"\n')).toBe('[x][foo]\n\n[foo]: /u "t\nu"\n')
+    // C2-B-083: a definition title is one line, so the reference is the inline link of carve-js#5899.
+    expect(gfm('[x][foo]\n\n> [foo]: /u "t\n>   u"\n')).toBe('[x](/u "t u")\n\n>\n')
+    expect(gfm('[x][foo]\n\n[foo]: /u "t\n   u"\n')).toBe('[x](/u "t u")\n')
   })
 })

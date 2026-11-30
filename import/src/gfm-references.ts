@@ -260,6 +260,14 @@ function exitToken(scan: Scan, token: Event[1], source: string): void {
   exitMedia(scan, token.type, source)
 }
 
+/**
+ * C2-W-056, C2-B-083: a definition needs a destination and a title on one line, so a reference to another one stays
+ * an inline link (carve#7153, carve-js#5899).
+ */
+function spellableDefinition(definition: LinkReferenceDefinitionNode): boolean {
+  return definition.href !== '' && !/[\n\r]/u.test(definition.tooltip ?? '')
+}
+
 function resolveEntry(entry: PendingMedia, scan: Scan, identifiers: Map<string, string>, input: string): Media | undefined {
   const label = entry.label
   const matchByOrder = entry.kind === 'link' && entry.rawLabel.includes('![')
@@ -269,8 +277,7 @@ function resolveEntry(entry: PendingMedia, scan: Scan, identifiers: Map<string, 
   let id = identifiers.get(key)
   if (id === undefined) { id = identifier(key); identifiers.set(key, id) }
   const definition = scan.definitions.get(id)
-  // C2-W-056: a definition needs a destination, so a reference to an empty one stays an inline link (carve#7153).
-  if (definition === undefined || definition.href === '') return
+  if (definition === undefined || !spellableDefinition(definition)) return
   const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(label)
   const form = entry.form ?? (alertLabel ? 'collapsed' : 'shortcut')
   return { kind: entry.kind, at: entry.at, label, href: definition.href, key: definition.key,
@@ -346,7 +353,7 @@ export function gfmReferences(events: readonly Event[], input: string, enableMat
     note: undefined, containers: 0, sourced: [] }
   for (const event of events) scanEvent(scan, event, input)
   return { media: [...resolvedMedia(scan, input), ...scan.autos].sort((a, b) => a.at - b.at),
-    definitions: [...scan.definitions.values()].filter(definition => definition.href !== '' && isUrlAllowed(definition.href)),
+    definitions: [...scan.definitions.values()].filter(definition => spellableDefinition(definition) && isUrlAllowed(definition.href)),
     definitionSources: scan.definitionSources, notes: scan.notes }
 }
 
