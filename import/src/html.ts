@@ -790,7 +790,8 @@ function listItem(node: Html.Element, context: HtmlContext): ListItemNode {
     nodes[0] = { ...lead, value: lead.value.slice(1) }
   }
   const kept = nodes.filter(child => !further.some(box => box === child))
-  const mapped = attrs(context, node, ['data-task-state'])
+  // C2-M-032, C2-M-053: only a task item reads `data-task-state` into its mark; any other item keeps it as a key.
+  const mapped = attrs(context, node, checkbox ? ['data-task-state'] : [])
   const own = checkbox ? withoutStyle(withoutClasses(mapped, ['task'])) : mapped
   const task = checkbox ? { task: { mark: taskMark(node, checkbox, context) } } : {}
   return { type: 'list_item', children: blocks(kept, node, context), ...task, ...own }
