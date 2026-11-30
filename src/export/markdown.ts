@@ -104,14 +104,24 @@ function pairedUnderscores(value: string): Set<number> {
   return paired
 }
 
-/** A view of literal text across flattened nodes, with each underscore mapped back to its text node. */
+/** The literal text an inline emits without a Markdown or HTML boundary. */
+function inlineLiteral(node: Inline): string | undefined {
+  if (node.type === 'text' || node.type === 'literal_inline') return clean(node.value)
+  if (node.type === 'mention') return clean(node.label ?? `@${node.target}`)
+  if (node.type === 'tag') return clean(`#${node.name}`)
+  if (node.type === 'citation_group') return clean(node.raw)
+  if (node.type === 'symbol') return `:${clean(node.name)}:`
+  return undefined
+}
+
+/** A view of literal text across flattened nodes, with each underscore mapped back to its node. */
 function inlineUnderscorePairs(list: readonly Inline[]): Map<Inline, ReadonlySet<number>> | undefined {
   const marks: { node: Inline, local: number, global: number }[] = []
   let view = ''
   const visit = (children: readonly Inline[]): void => {
     for (const node of children) {
-      if (node.type === 'text') {
-        const value = clean(node.value)
+      const value = inlineLiteral(node)
+      if (value !== undefined) {
         for (let at = value.indexOf('_'); at !== -1; at = value.indexOf('_', at + 1)) {
           marks.push({ node, local: at, global: view.length + at })
         }
@@ -425,7 +435,7 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
     return `<abbr title="${escapeAttribute(abbr)}">${inner}</abbr>`
   },
   code: (node, _m) => codeSpan(node.value),
-  literal_inline: (node, _m) => escapeText(node.value),
+  literal_inline: (node, m) => escapeText(node.value, false, m.underscorePairs?.get(node)),
   math: (node, _m) => {
     const value = escapeHtml(node.value)
     const number = node.display && node.number !== undefined ? ` ${escapeText(node.numberPrefix ?? '')} ${node.number}` : ''
@@ -476,13 +486,13 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
     loss(m.x, node, 'raw-html-escaped', 'Escaped raw HTML in Markdown')
     return escapeHtml(node.value)
   },
-  symbol: (node, _m) => `:${clean(node.name)}:`,
-  mention: (node, _m) => escapeText(node.label ?? `@${node.target}`),
-  tag: (node, _m) => escapeText(`#${node.name}`),
+  symbol: (node, m) => escapeText(`:${node.name}:`, false, m.underscorePairs?.get(node)),
+  mention: (node, m) => escapeText(node.label ?? `@${node.target}`, false, m.underscorePairs?.get(node)),
+  tag: (node, m) => escapeText(`#${node.name}`, false, m.underscorePairs?.get(node)),
   inline_extension: (node, m) => inlines(m, node.name.includes('.') && node.fallback !== undefined ? node.fallback : node.children),
   critic_comment: (node, _m) => `<span class="critic-comment">${escapeText(node.value)}</span>`,
   caption_number: (node, _m) => node.n === undefined ? '\\#' : String(node.n),
-  citation_group: (node, _m) => escapeText(node.raw),
+  citation_group: (node, m) => escapeText(node.raw, false, m.underscorePairs?.get(node)),
   smart_punctuation: (node, m) => escapeText(smartText(m.x, node)),
   non_breaking_space: (_node, _m) => ' ',
   soft_break: (_node, m) => m.singleLine > 0 ? ' ' : '\n',

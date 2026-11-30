@@ -44,6 +44,12 @@ describe('released export and rendering behavior, batch three', () => {
     const split = '_foo[bar]{}baz_\n'
     expect(md(split)).toBe('\\_foobarbaz\\_\n')
     expect(render(importDocument(md(split), { from: 'gfm' }).source)).toBe('<p>_foobarbaz_</p>')
+    const generated: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'paragraph', children: [
+        { type: 'text', value: '_foo' }, { type: 'mention', kind: 'user', target: 'user', label: 'bar_' },
+      ] },
+    ] }
+    expect(toMarkdown(generated).output).toBe('\\_foobar\\_\n')
     for (let index = 0; index < 100; index++) {
       for (let shift = 0; shift < 5; shift++) {
         const word = `word${index}x${shift}`
