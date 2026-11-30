@@ -1,4 +1,4 @@
-import { decodeString } from 'micromark-util-decode-string'
+import { decodeCommonmark } from './character-references.ts'
 import type { Event, Token } from 'micromark-util-types'
 
 interface DestinationEdit { key: string, value: string }
@@ -12,9 +12,9 @@ function destinationEdit(input: string, token: Token, context: Event[2], serial:
   const raw = context.sliceSerialize(token)
   if (tableRaw === undefined && !/[%"<>\\^`{|}\[\]\u007F-\uFFFF]/u.test(raw)) return undefined
   const consumed = tableRaw?.replace(/(\\+)\|/gu, (_whole, slashes: string) => `${'\\'.repeat(slashes.length - 1)}|`)
-  // Carve ends a destination at a space or tab, so those are the characters that stay encoded.
-  const value = (consumed === undefined ? decodeString(raw) : decodeString(consumed).replaceAll('|', '%7C'))
-    .replaceAll(' ', '%20').replaceAll('\t', '%09')
+  // Carve ends a destination at a space or tab, so those stay encoded, as do the controls 0.1 encoded (carve-js#5838).
+  const value = (consumed === undefined ? decodeCommonmark(raw) : decodeCommonmark(consumed).replaceAll('|', '%7C'))
+    .replaceAll(' ', '%20').replaceAll('\t', '%09').replace(/[\u0000-\u001f\u007f-\u009f]/gu, encodeURIComponent)
   let key = `carveauthoreddestination${serial}x`
   while (input.includes(key)) key += 'x'
   return { key, value }

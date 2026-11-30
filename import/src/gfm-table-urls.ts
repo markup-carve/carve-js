@@ -1,4 +1,5 @@
 import type { CompileContext, Handle, HtmlExtension, Token } from 'micromark-util-types'
+import { decodeReferences } from './character-references.ts'
 
 function encodeBareBrackets(value: string): string {
   return value.replace(/(\\*)([\[\]])/gu, (_whole, slashes: string, bracket: string) =>
@@ -6,12 +7,18 @@ function encodeBareBrackets(value: string): string {
 }
 
 /** The table row consumes one slash before a pipe at every run length. */
-function tableUrl(this: CompileContext, token: Token, original: ((token: Token) => string | undefined) | undefined,
-  prefix = ''): void {
-  const raw = this.getData('tableAlign') ? original?.(token) ?? this.sliceSerialize(token) : this.sliceSerialize(token)
+export function tableUrl(this: CompileContext, token: Token, original: ((token: Token) => string | undefined) | undefined,
+  prefix = '', source?: string): void {
   const table = this.getData('tableAlign')
-  const value = table ? raw.replace(/(\\+)\|/gu, (_whole, slashes: string) => `${'\\'.repeat(slashes.length - 1)}|`) : raw
+  // `original` counts the URLs of a row, so it runs even where `source` already holds the URL.
+  const recorded = table ? original?.(token) : undefined
+  const raw = source ?? recorded ?? this.sliceSerialize(token)
+  const cell = table ? raw.replace(/(\\+)\|/gu, (_whole, slashes: string) => `${'\\'.repeat(slashes.length - 1)}|`) : raw
+  // cmark decodes the character references of an angle autolink; a literal one has none of its own.
+  const value = token.type === 'autolinkProtocol' || token.type === 'autolinkEmail' ? decodeReferences(cell) : cell
+  // A non-ASCII space stays encoded, as 0.1 wrote it (carve-js#5844).
   const href = encodeBareBrackets(table ? (prefix + value).replaceAll('|', '%7C') : (prefix + value))
+    .replace(/[^\P{White_Space}\t\n\v\f\r ]/gu, encodeURIComponent)
     .replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   this.tag(`<a href="${href}">`)
   this.raw(this.encode(value))

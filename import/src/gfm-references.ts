@@ -12,6 +12,7 @@ import { foldLabel } from '../../src/ast-attributes.ts'
 import { isUrlAllowed } from '../../src/html-attributes.ts'
 import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
+import { decodeReferences } from './character-references.ts'
 
 type MediaKind = 'link' | 'image' | 'autolink'
 interface Media {
@@ -23,6 +24,10 @@ interface Media {
   matchByOrder?: boolean
   key?: string
   form?: 'full' | 'collapsed' | 'shortcut'
+  /** An angle autolink whose character references decode stays a link: `<...>` would read them literally. */
+  keepLink?: boolean
+  /** micromark writes no `title` for an explicit `""`, which the 0.1 importer kept (carve#7071). */
+  emptyTitle?: boolean
 }
 interface PendingMedia {
   kind: 'link' | 'image'
@@ -34,6 +39,7 @@ interface PendingMedia {
   reference?: string
   form?: Media['form']
   inline: boolean
+  emptyTitle?: boolean
   noteKey: string | undefined
 }
 interface PendingDefinition { key: string, href: string, source: string, tooltip?: string }
@@ -51,7 +57,7 @@ interface Scan {
 
 const SOURCE_ON_ENTER = new Set(['definition', 'gfmFootnoteDefinition', 'autolink'])
 const SOURCE_ON_EXIT = new Set(['definitionLabelString', 'definitionDestinationString', 'definitionTitleString',
-  'gfmFootnoteDefinitionLabelString', 'labelText', 'referenceString', 'resourceDestinationString'])
+  'gfmFootnoteDefinitionLabelString', 'labelText', 'referenceString', 'resourceDestinationString', 'resourceTitle'])
 const SCAN_ON_ENTER = new Set([...SOURCE_ON_ENTER, 'link', 'image', 'reference', 'resource'])
 const SCAN_ON_EXIT = new Set([...SOURCE_ON_EXIT, 'definition', 'gfmFootnoteDefinition', 'link', 'image'])
 
@@ -181,10 +187,11 @@ function enterToken(scan: Scan, token: Event[1], source: string): void {
   } else if (token.type === 'reference' && media !== undefined) media.form = 'collapsed'
   else if (token.type === 'resource' && media !== undefined) { media.inline = true; media.href = '' }
   else if (token.type === 'autolink') {
-    const value = source.slice(1, -1)
+    const raw = source.slice(1, -1)
+    const value = decodeReferences(raw)
     const href = value.includes('@') && !value.includes(':') ? `mailto:${value}` : value
     scan.autos.push({ kind: 'autolink', at: token.start.offset, label: value, href,
-      noteKey: scan.note?.key.toLowerCase() })
+      noteKey: scan.note?.key.toLowerCase(), ...(value !== raw ? { keepLink: true } : {}) })
   }
 }
 
@@ -215,6 +222,7 @@ function exitMedia(scan: Scan, type: string, source: string): void {
   if (type === 'labelText') { media.rawLabel = source; media.label = renderedLabel(source, scan.enableMath) }
   else if (type === 'resourceDestinationString') media.href = decodedDestination(source)
   else if (type === 'referenceString') { media.reference = source; media.form = 'full' }
+  else if (type === 'resourceTitle') media.emptyTitle = source.length === 2
   else if (type === media.kind) { scan.unresolved.push(media); scan.media.pop() }
 }
 
@@ -237,7 +245,7 @@ function resolveEntry(entry: PendingMedia, scan: Scan, identifiers: Map<string, 
   const label = entry.label
   const matchByOrder = entry.kind === 'link' && entry.rawLabel.includes('![')
   if (entry.inline) return { kind: entry.kind, at: entry.at, label, href: entry.href ?? '', noteKey: entry.noteKey,
-    matchByOrder }
+    matchByOrder, ...(entry.emptyTitle === true ? { emptyTitle: true } : {}) }
   const key = entry.form === 'full' ? entry.reference ?? '' : entry.rawLabel
   let id = identifiers.get(key)
   if (id === undefined) { id = identifier(key); identifiers.set(key, id) }
@@ -312,6 +320,10 @@ function matchingMedia(node: LinkNode | ImageNode, pending: Map<string, MediaQue
   return takeMedia(pending.get(source)) ?? takeMedia(ordered.get(fallback))
 }
 
+function spelledAsAutolink(media: Media): boolean {
+  return media.kind === 'autolink' && media.keepLink !== true && !/[\\`]/u.test(media.label) && !media.label.includes('](')
+}
+
 function restoreMedia(node: Node, pending: Map<string, MediaQueue>, ordered: Map<string, MediaQueue>, noteKey: string): void {
   if (node.type !== 'link' && node.type !== 'image') return
   const media = matchingMedia(node, pending, ordered, noteKey)
@@ -320,7 +332,8 @@ function restoreMedia(node: Node, pending: Map<string, MediaQueue>, ordered: Map
     node.namespace = 'link'
     node.refForm = media.form ?? 'full'
   }
-  if (media?.kind === 'autolink' && node.type === 'link' && !/[\\`]/u.test(media.label) && !media.label.includes('](')) {
+  if (media?.emptyTitle === true && node.tooltip === undefined) node.tooltip = ''
+  if (node.type === 'link' && media !== undefined && spelledAsAutolink(media)) {
     Object.assign(node, { type: 'autolink', href: media.href,
       ...(media.href.startsWith('mailto:') && media.label !== media.href ? { text: media.label } : {}) })
     Reflect.deleteProperty(node, 'children')
