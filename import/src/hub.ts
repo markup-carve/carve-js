@@ -1634,6 +1634,12 @@ function gfmReachExtensions(source: string, events: readonly Event[], sink: Sink
   return extensions
 }
 
+function gfmCompileExtensions(input: string, source: string, events: readonly Event[], sink: Sink,
+  dialect: boolean): HtmlExtension[] {
+  return [...(input.includes('\t  ') ? [tabbedTrailingBreaks(events)] : []),
+    ...gfmReachExtensions(source, events, sink, dialect)]
+}
+
 /** Markdown (CommonMark) or GFM to HTML with micromark. */
 export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean,
   highlight = false, superscript = false): string {
@@ -1653,8 +1659,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   attachTableUrls(sink, input, prepared, format)
   const htmlExtensions = [...options.htmlExtensions ?? [], ...(email.extension === undefined ? [] : [email.extension]),
     unclosedFenceLineEndings(compiled),
-    ...(format === 'gfm' && input.includes('\t  ') ? [tabbedTrailingBreaks(compiled)] : []),
-    ...(format === 'gfm' ? gfmReachExtensions(prepared.source, compiled, sink, highlight || superscript) : [])]
+    ...(format === 'gfm' ? gfmCompileExtensions(input, prepared.source, compiled, sink, highlight || superscript) : [])]
   const html = email.restore(authored.restore(compile({ ...options, htmlExtensions })(
     highlight || superscript ? joinDialectData(compiled) : compiled)))
   return format === 'gfm' ? gfmTableCodeBackslashes(input, prepared.evidence, html) : html
