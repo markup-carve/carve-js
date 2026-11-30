@@ -16,6 +16,10 @@ describe('carve#7100: a Tiptap task item reads its labeled box as the task box (
     expect(html(item(' data-checked="false"', '<input type="checkbox">', 'a'))).toEqual({ source: '- [ ] a\n', codes: [] })
   })
 
+  it.each(['CHECKBOX', 'Checkbox', 'chEckBox', 'cHECKBOx'])('reads the box type %s as the lowercase spelling', spelling => {
+    expect(html(item(' data-checked="false"', `<input type="${spelling}">`, 'a'))).toEqual({ source: '- [ ] a\n', codes: [] })
+  })
+
   it('reads the same with the generic adapter', () => {
     expect(html(item(' data-checked="false"', '<input type="checkbox">', 'a'), 'generic').source).toBe('- [ ] a\n')
   })
