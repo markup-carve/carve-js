@@ -186,21 +186,20 @@ export function startExport(
   return {
     target, profile: options?.profile ?? 'full', document: copy, resolution,
     smartTypography, quotes, urlPolicy: options?.urlPolicy ?? {},
-    social: socialOf(options), linksAllowed: profileAdmitsLinks(options?.profile),
+    ...linkSettings(options),
     losses, derivedBudget, derivedLeft: snippetBudget?.left ?? derivedBudget,
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
     restoreProfile: undefined,
   }
 }
 
-/** `checkExportOptions` admits `social` on the Markdown export only. */
-function socialOf(options: MarkdownSocialOptions | undefined): Social | null {
-  return options?.social ?? null
-}
-
-function profileAdmitsLinks(profile: Profile | undefined): boolean {
+/** `checkExportOptions` admits `social` on the Markdown export only; links follow the profile (C2-H-167). */
+function linkSettings(options: (ExportOptions & MarkdownSocialOptions) | undefined): { social: Social | null, linksAllowed: boolean } {
+  const profile = options?.profile
   const rule = profile === undefined ? undefined : PROFILES.get(profile)
-  return rule === undefined || ((rule.allowedInline?.includes('link') ?? true) && !(rule.deniedInline?.includes('link') ?? false))
+  const linksAllowed = rule === undefined ||
+    ((rule.allowedInline?.includes('link') ?? true) && !(rule.deniedInline?.includes('link') ?? false))
+  return { social: options?.social ?? null, linksAllowed }
 }
 
 /** Applies a profile after target-specific tree changes, such as the Markdown heading shift. */
