@@ -4,8 +4,10 @@ import { maxOf } from '../arrays.ts'
 import { trimSpaceTabEnd } from '../source.ts'
 import {
   type Attrs, type Block, type CaptionNode, type CodeBlockNode, type DocumentNode, type HeadingNode, type ImageNode, type Inline,
-  type LinkNode, type ListNode, type Node, type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
+  type LinkNode, type ListNode, type MentionNode, type Node, type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
+  type TagNode,
 } from '../ast.ts'
+import { socialUrl } from '../social.ts'
 import { slugify } from '../slug.ts'
 import { verseSpacing } from '../verse.ts'
 import { listTableAsTable } from './list-table.ts'
@@ -578,6 +580,13 @@ function autolinksOf(m: MarkdownState, node: Inline): ReadonlySet<number> | unde
   return m.x.linkDepth > 0 ? undefined : m.autolinks?.get(node)
 }
 
+/** C2-H-126: a mention or a tag is a link where `social` gives a URL for it, as in the HTML render. */
+function social(m: MarkdownState, node: MentionNode | TagNode, name: string, label: string): string {
+  const url = m.x.linkDepth > 0 || !m.x.linksAllowed ? null : socialUrl(m.x.social, node.type, name)
+  if (url === null) return escapeText(label, false, m.underscorePairs?.get(node), autolinksOf(m, node))
+  return `[${escapeText(label, true)}](${linkDestination(m, url, node)})`
+}
+
 function inline(m: MarkdownState, node: Inline): string {
   return dispatch(INLINES, node, m) ?? ''
 }
@@ -660,8 +669,8 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
     return escapeHtml(node.value)
   },
   symbol: (node, m) => escapeText(`:${node.name}:`, false, m.underscorePairs?.get(node), autolinksOf(m, node)),
-  mention: (node, m) => escapeText(node.label ?? `@${node.target}`, false, m.underscorePairs?.get(node), autolinksOf(m, node)),
-  tag: (node, m) => escapeText(`#${node.name}`, false, m.underscorePairs?.get(node), autolinksOf(m, node)),
+  mention: (node, m) => social(m, node, node.target, node.label ?? `@${node.target}`),
+  tag: (node, m) => social(m, node, node.name, `#${node.name}`),
   inline_extension: (node, m) => inlines(m, node.name.includes('.') && node.fallback !== undefined ? node.fallback : node.children),
   critic_comment: (node, _m) => `<span class="critic-comment">${escapeText(node.value)}</span>`,
   caption_number: (node, _m) => node.n === undefined ? '#' : String(node.n),

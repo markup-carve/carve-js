@@ -3,7 +3,8 @@
 import { type DocumentNode } from '../ast.ts'
 import { withTextQuotes } from '../ast-text.ts'
 import {
-  applyExportProfile, checkExportOptions, type ExportOptions, type ExportResult, type ExportTarget, finishExport, loss, startExport,
+  applyExportProfile, checkExportOptions, type ExportOptions, type ExportResult, type ExportTarget, finishExport, loss,
+  type MarkdownSocialOptions, startExport,
 } from './common.ts'
 import { firstAboveSix, HEADING_SHIFT_CODE, headingShiftMessage, shiftHeadings } from '../heading-shift.ts'
 import { exportMarkdown } from './markdown.ts'
@@ -11,7 +12,7 @@ import { exportText } from './text.ts'
 
 export { CarveExportError, EXPORT_LOSS_CODES, type ExportOptions, type ExportResult, type ExportTarget } from './common.ts'
 
-export interface MarkdownExportOptions extends ExportOptions {
+export interface MarkdownExportOptions extends ExportOptions, MarkdownSocialOptions {
   /** C2-H-209: levels every heading moves down, 0 to 5; a level above 6 is written as 6 and reported. */
   headingShift?: number
 }

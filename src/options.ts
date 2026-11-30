@@ -240,7 +240,7 @@ const SOCIAL_FIELDS = new Map([
 const PLACEHOLDER = /\{[A-Za-z0-9_]+\}/g
 
 /** C2-H-126: URL templates and resolvers, or null for none. */
-function socialValue(options: OptionMap): Social | null {
+export function socialValue(options: OptionMap): Social | null {
   const value = options['social']
   if (value === undefined || value === null) return null
   if (!isPlainObject(value)) throw new CarveOptionError('social', 'not an object')
