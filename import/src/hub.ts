@@ -560,18 +560,24 @@ function abbreviationRawComments(raw: { html: string, markers: [string, string][
 /** The tags the 0.1 GFM bridge read in an expansion, and only without attributes. */
 const ABBREVIATION_READ_TAG = /^<\/?(?:b|code|del|em|i|ins|mark|s|strong|sub|sup|u)>$/iu
 
-/** A closer is read only when the opener it closes was read. */
-function abbreviationTagRead(tag: string, name: string | undefined, open: { name: string, read: boolean }[]): boolean {
-  const read = ABBREVIATION_READ_TAG.test(tag)
-  if (name === undefined || tag.endsWith('/>')) return read
-  if (!tag.startsWith('</')) {
-    open.push({ name, read })
-    return read
-  }
-  for (let at = open.length - 1; at >= 0; at--) {
-    if (open[at]!.name !== name) continue
-    const opener = open.splice(at)[0]!
-    return read && opener.read
+/**
+ * Which tags are read: only properly nested pairs of attribute-less read tags. An unpaired or misnested read tag stays
+ * raw, as does every opener a misnested closer crosses.
+ */
+function abbreviationReadTags(tags: readonly { tag: string, name: string | undefined }[]): boolean[] {
+  const read = tags.map(() => false)
+  const open: { name: string, at: number }[] = []
+  for (const [at, { tag, name }] of tags.entries()) {
+    if (name === undefined || !ABBREVIATION_READ_TAG.test(tag)) continue
+    if (!tag.startsWith('</')) {
+      open.push({ name, at })
+      continue
+    }
+    let depth = open.length - 1
+    while (depth >= 0 && open[depth]!.name !== name) depth--
+    if (depth < 0) continue
+    const crossed = open.splice(depth)
+    if (crossed.length === 1) read[crossed[0]!.at] = read[at] = true
   }
   return read
 }
@@ -587,11 +593,12 @@ function abbreviationRawUnknownTags(raw: { html: string, markers: [string, strin
   let base = '\uE400'
   while (raw.html.includes(base)) base += '\uE401'
   const markers = [...raw.markers]
-  const open: { name: string, read: boolean }[] = []
   const tags = new RegExp(`(?<=${authored})(?:<\\?[\\s\\S]*?\\?>|<!\\[CDATA\\[[\\s\\S]*?\\]\\]>|<![A-Za-z][^>]*>`
     + `|<\\/?([A-Za-z][A-Za-z0-9:-]*)\\b(?:[^<>"']|"[^"]*"|'[^']*')*>)`, 'gu')
-  const inner = match[1]!.replace(tags, (tag: string, name: string | undefined) => {
-    if (abbreviationTagRead(tag, name?.toLowerCase(), open)) return tag
+  const read = abbreviationReadTags([...match[1]!.matchAll(tags)].map(found => ({ tag: found[0], name: found[1]?.toLowerCase() })))
+  let at = 0
+  const inner = match[1]!.replace(tags, (tag: string) => {
+    if (read[at++] === true) return tag
     const token = `${base}${markers.length}${base}`
     markers.push([token, abbreviationRawTag(tag)])
     return token
