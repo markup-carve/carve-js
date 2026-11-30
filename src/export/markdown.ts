@@ -29,6 +29,8 @@ interface MarkdownState {
   htmlBoundary: boolean
   /** Inside a table cell or a heading, which hold one line: a hard break is `<br>` and a soft break a space. */
   singleLine: number
+  /** Literal underscores that could pair across flattened inline nodes. */
+  underscorePairs: Map<Inline, ReadonlySet<number>> | undefined
 }
 
 function isLineSpace(code: number): boolean {
@@ -61,26 +63,109 @@ function escapeAttribute(text: string): string {
   return escapeHtml(text).replace(/"/gu, '&quot;')
 }
 
-const WORD = /[\p{L}\p{N}]/u
-
 /**
  * Backslash-escapes the characters that would read as Markdown inside a line. An underscore between two letters or
  * digits cannot open or close emphasis, so it stays as written; a `<` is escaped only where it could open HTML. An
  * escaped `]` already keeps a bracket from forming a link, so `[` is escaped only inside a link label, where an
  * unbalanced one would take the label's closing bracket.
  */
-function escapeText(text: string, label = false): string {
+function escapeText(text: string, label = false, across?: ReadonlySet<number>): string {
   let out = ''
   const value = clean(text)
-  for (let at = 0; at < value.length; at++) out += escapedCharacter(value, at, label)
+  const paired = across ?? (value.includes('_') ? pairedUnderscores(value) : new Set<number>())
+  for (let at = 0; at < value.length; at++) out += escapedCharacter(value, at, label, paired)
   return out
+}
+
+/** Literal underscores need an escape only where a later underscore can close a GFM emphasis run. */
+function underscoreRoles(value: string, at: number): number {
+  const before = value[at - 1] ?? ''
+  const after = value[at + 1] ?? ''
+  const left = flanks(before, after, true)
+  const right = flanks(before, after, false)
+  return (left && (!right || PUNCTUATION.test(before)) ? 1 : 0) |
+    (right && (!left || PUNCTUATION.test(after)) ? 2 : 0)
+}
+
+function pairedUnderscores(value: string): Set<number> {
+  const open: number[] = []
+  const close: number[] = []
+  for (let at = 0; at < value.length; at++) {
+    if (value[at] !== '_') continue
+    const roles = underscoreRoles(value, at)
+    if ((roles & 1) !== 0) open.push(at)
+    if ((roles & 2) !== 0) close.push(at)
+  }
+  const paired = new Set<number>()
+  const firstOpen = open[0] ?? Infinity
+  const lastClose = close.at(-1) ?? -Infinity
+  for (const at of open) if (at < lastClose) paired.add(at)
+  for (const at of close) if (at > firstOpen) paired.add(at)
+  return paired
+}
+
+/** The literal text an inline emits without a Markdown or HTML boundary. */
+function inlineLiteral(node: Inline): string | undefined {
+  if (node.type === 'text' || node.type === 'literal_inline') return clean(node.value)
+  if (node.type === 'mention') return clean(node.label ?? `@${node.target}`)
+  if (node.type === 'tag') return clean(`#${node.name}`)
+  if (node.type === 'citation_group') return clean(node.raw)
+  if (node.type === 'symbol') return `:${clean(node.name)}:`
+  return undefined
+}
+
+/** A view of literal text across flattened nodes, with each underscore mapped back to its node. */
+function inlineUnderscorePairs(list: readonly Inline[]): Map<Inline, ReadonlySet<number>> | undefined {
+  const marks: { node: Inline, local: number, global: number }[] = []
+  let view = ''
+  const visit = (children: readonly Inline[]): void => {
+    for (const node of children) {
+      const value = inlineLiteral(node)
+      if (value !== undefined) {
+        for (let at = value.indexOf('_'); at !== -1; at = value.indexOf('_', at + 1)) {
+          marks.push({ node, local: at, global: view.length + at })
+        }
+        view += value
+      } else if (node.type === 'soft_break' || node.type === 'hard_break') view += '\n'
+      else if (node.type === 'comment') continue
+      else if ('children' in node && Array.isArray(node.children)) visit(node.children as Inline[])
+      // A generated inline may end in punctuation. Treat its unknown edge as punctuation so literal marks cannot pair.
+      else view += '~'
+    }
+  }
+  visit(list)
+  if (marks.length < 2) return undefined
+  const paired = pairedUnderscores(view)
+  if (paired.size === 0) return undefined
+  const byNode = new Map<Inline, Set<number>>()
+  for (const mark of marks) {
+    if (!paired.has(mark.global)) continue
+    const positions = byNode.get(mark.node) ?? new Set<number>()
+    positions.add(mark.local)
+    byNode.set(mark.node, positions)
+  }
+  return byNode
+}
+
+function mergedUnderscorePairs(
+  parent: Map<Inline, ReadonlySet<number>> | undefined,
+  local: Map<Inline, ReadonlySet<number>> | undefined,
+): Map<Inline, ReadonlySet<number>> | undefined {
+  if (local === undefined) return parent
+  if (parent === undefined) return local
+  const merged = new Map(parent)
+  for (const [node, positions] of local) {
+    const inherited = merged.get(node)
+    merged.set(node, inherited === undefined ? positions : new Set([...inherited, ...positions]))
+  }
+  return merged
 }
 
 const REFERENCE_OPENER = /^&(?:#[0-9]{1,7};|#[xX][0-9a-fA-F]{1,6};|[A-Za-z][A-Za-z0-9]*;)/u
 
-function escapedCharacter(value: string, at: number, label: boolean): string {
+function escapedCharacter(value: string, at: number, label: boolean, paired: ReadonlySet<number>): string {
   const ch = value[at]!
-  if (ch === '_') return WORD.test(value[at - 1] ?? '') && WORD.test(value[at + 1] ?? '') ? ch : '\\_'
+  if (ch === '_') return paired.has(at) ? '\\_' : ch
   if ('\\`*~]'.includes(ch) || (ch === '[' && label)) return `\\${ch}`
   if (ch === '<') return /[A-Za-z/!?]/u.test(value[at + 1] ?? '') ? '\\<' : ch
   if (ch === '&') return REFERENCE_OPENER.test(value.slice(at, at + 40)) ? '\\&' : ch
@@ -144,20 +229,45 @@ function delimited(inner: string, delimiter: string, tag: string): string {
 function inlines(m: MarkdownState, list: readonly Inline[]): string {
   return nested(m.x, () => {
     const inside = m.inlineLevel > 0
+    const previousPairs = m.underscorePairs
+    if (list.length > 1) m.underscorePairs = mergedUnderscorePairs(previousPairs, inlineUnderscorePairs(list))
     let out = ''
     m.inlineLevel++
     try {
       for (let at = 0; at < list.length; at++) {
         const node = list[at]!
         if ((node.type === 'soft_break' || node.type === 'hard_break') && isSkippedBreak(list, at, inside)) continue
-        const written = inline(m, node)
-        out += flankingSafe(node, written, out.at(-1) ?? '', () => firstCharacter(m, list, at + 1))
+        const written = node.type === 'delete' && adjacentDeletion(list, at)
+          ? element(m, 'del', node, ['critic-delete']) : inline(m, node)
+        const safe = flankingSafe(node, written, out.at(-1) ?? '', () => firstCharacter(m, list, at + 1))
+        out += node.type === 'delete' || node.type === 'strike' ? adjacentTildeFallback(node, out, safe) : safe
       }
     } finally {
       m.inlineLevel--
+      m.underscorePairs = previousPairs
     }
     return out
   })
+}
+
+/** Two emitted tilde runs would join into one GFM delimiter run, even across a node that wrote nothing. */
+function adjacentTildeFallback(node: Inline, before: string, written: string): string {
+  if ((node.type !== 'delete' && node.type !== 'strike') || !before.endsWith('~~') ||
+    !written.startsWith('~~') || !written.endsWith('~~') || written.length <= 4) return written
+  return flankingFallback(node, written.slice(2, -2))
+}
+
+/** Two deletions with no emitted text between them would join their GFM tilde runs. */
+function adjacentDeletion(list: readonly Inline[], at: number): boolean {
+  for (const step of [-1, 1]) {
+    for (let next = at + step; next >= 0 && next < list.length; next += step) {
+      const node = list[next]!
+      if (node.type === 'comment' || (node.type === 'text' && node.value === '')) continue
+      if (node.type === 'delete') return true
+      break
+    }
+  }
+  return false
 }
 
 /** The first character the inlines from `from` on would write, without reporting anything twice. */
@@ -219,6 +329,21 @@ function delimitedNode(m: MarkdownState, node: Node & { children: Inline[] }, de
   }
 }
 
+/** GFM deletion delimiters cannot keep empty content or whitespace at the deleted span's edges. */
+function deletion(m: MarkdownState, node: Node & { children: Inline[] }): string {
+  if (hasAttributes(node.attrs) || m.open.includes('~~')) return element(m, 'del', node, ['critic-delete'])
+  m.open.push('~~')
+  try {
+    const body = inlines(m, node.children)
+    if (body === '' || SPACE.test(body[0] ?? '') || SPACE.test(body.at(-1) ?? '')) {
+      return `<del class="critic-delete">${body}</del>`
+    }
+    return delimited(body, '~~', 'del')
+  } finally {
+    m.open.pop()
+  }
+}
+
 const SPACE = /[\p{White_Space}]/u
 const PUNCTUATION = /[\p{P}\p{S}]/u
 
@@ -235,12 +360,17 @@ function flanks(before: string, after: string, opening: boolean): boolean {
  * such an emphasis is written with its HTML element instead.
  */
 function flankingSafe(node: Inline, written: string, before: string, next: () => string): string {
-  if (node.type !== 'emphasis' && node.type !== 'strong' && node.type !== 'strike') return written
+  if (node.type !== 'emphasis' && node.type !== 'strong' && node.type !== 'strike' && node.type !== 'delete') return written
   const delimiter = node.type === 'emphasis' ? '*' : node.type === 'strong' ? '**' : '~~'
   if (!written.startsWith(delimiter) || !written.endsWith(delimiter) || written.length <= delimiter.length * 2) return written
   const core = written.slice(delimiter.length, -delimiter.length)
   const after = next()
   if (flanks(before, core.at(0) ?? '', true) && flanks(core.at(-1) ?? '', after, false)) return written
+  return flankingFallback(node, core)
+}
+
+function flankingFallback(node: Inline, core: string): string {
+  if (node.type === 'delete') return `<del class="critic-delete">${core}</del>`
   const tag = node.type === 'emphasis' ? 'em' : node.type === 'strong' ? 'strong' : 'del'
   return `<${tag}>${core}</${tag}>`
 }
@@ -317,7 +447,7 @@ function inline(m: MarkdownState, node: Inline): string {
 }
 
 const INLINES: NodeHandlers<string, MarkdownState> = {
-  text: (node, m) => escapeText(node.value, m.x.linkDepth > 0),
+  text: (node, m) => escapeText(node.value, m.x.linkDepth > 0, m.underscorePairs?.get(node)),
   emphasis: (node, m) => delimitedNode(m, node, '*', 'em'),
   strong: (node, m) => delimitedNode(m, node, '**', 'strong'),
   strike: (node, m) => delimitedNode(m, node, '~~', 'del'),
@@ -326,7 +456,7 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
   superscript: (node, m) => element(m, 'sup', node),
   highlight: (node, m) => element(m, 'mark', node),
   insert: (node, m) => element(m, 'ins', node),
-  delete: (node, m) => element(m, 'del', node, ['critic-delete']),
+  delete: (node, m) => deletion(m, node),
   small_caps: (node, m) => element(m, 'span', node, ['smallcaps']),
   span: (node, m) => {
     const abbr = node.attrs?.keyValues?.find(([key]) => key === 'abbr')?.[1]
@@ -342,7 +472,7 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
     return `<abbr title="${escapeAttribute(abbr)}">${inner}</abbr>`
   },
   code: (node, _m) => codeSpan(node.value),
-  literal_inline: (node, _m) => escapeText(node.value),
+  literal_inline: (node, m) => escapeText(node.value, false, m.underscorePairs?.get(node)),
   math: (node, _m) => {
     const value = escapeHtml(node.value)
     const number = node.display && node.number !== undefined ? ` ${escapeText(node.numberPrefix ?? '')} ${node.number}` : ''
@@ -393,13 +523,13 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
     loss(m.x, node, 'raw-html-escaped', 'Escaped raw HTML in Markdown')
     return escapeHtml(node.value)
   },
-  symbol: (node, _m) => `:${clean(node.name)}:`,
-  mention: (node, _m) => escapeText(node.label ?? `@${node.target}`),
-  tag: (node, _m) => escapeText(`#${node.name}`),
+  symbol: (node, m) => escapeText(`:${node.name}:`, false, m.underscorePairs?.get(node)),
+  mention: (node, m) => escapeText(node.label ?? `@${node.target}`, false, m.underscorePairs?.get(node)),
+  tag: (node, m) => escapeText(`#${node.name}`, false, m.underscorePairs?.get(node)),
   inline_extension: (node, m) => inlines(m, node.name.includes('.') && node.fallback !== undefined ? node.fallback : node.children),
   critic_comment: (node, _m) => `<span class="critic-comment">${escapeText(node.value)}</span>`,
   caption_number: (node, _m) => node.n === undefined ? '\\#' : String(node.n),
-  citation_group: (node, _m) => escapeText(node.raw),
+  citation_group: (node, m) => escapeText(node.raw, false, m.underscorePairs?.get(node)),
   smart_punctuation: (node, m) => escapeText(smartText(m.x, node)),
   non_breaking_space: (_node, _m) => ' ',
   soft_break: (_node, m) => m.singleLine > 0 ? ' ' : '\n',
@@ -521,7 +651,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
     if (node.children === undefined) {
       return captioned(m, node, `${paragraphText(escapeText(unexpandedInclude(m.x, node)))}\n\n`, node.caption, '\n')
     }
-    return captioned(m, node, blocks(m, node.children), node.caption, '\n\n')
+    return blocks(m, node.children)
   },
   block_extension: (node, m) => {
     const converted = listTableAsTable(node)
@@ -681,7 +811,9 @@ function itemContent(m: MarkdownState, children: readonly Block[], tight: boolea
     let written = block(m, child)
     if (written === '') continue
     if (tight && child.type === 'thematic_break' && (above === 'paragraph' || above === 'block_quote')) written = '***\n\n'
-    if (tight && out.endsWith('\n\n') && separatorCanGo(written, above, aboveWritten)) out = out.slice(0, -1)
+    if ((tight || above === 'list') && out.endsWith('\n\n') && separatorCanGo(written, above, aboveWritten)) {
+      out = out.slice(0, -1)
+    }
     out += written
     above = child.type
     aboveWritten = written
@@ -876,7 +1008,8 @@ function collectKeys(document: DocumentNode): { footnotes: Set<string>, referenc
 export function exportMarkdown(x: Exporter): string {
   const keys = collectKeys(x.document)
   const m: MarkdownState = {
-    x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false, singleLine: 0, ...keys,
+    x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false, singleLine: 0,
+    underscorePairs: undefined, ...keys,
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
   const body = trimEndLine(written.replace(/^\n+/u, ''))

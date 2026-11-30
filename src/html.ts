@@ -244,9 +244,12 @@ function headingHtml(r: Render, node: HeadingNode, inSection: boolean): string {
 
 /** C2-H-006: a quote whose only visible child is one paragraph without a caption is written on one line. */
 function quote(r: Render, node: BlockQuoteNode, level: number): void {
-  const visible = visibleBlocks(r, node.children)
+  const visible = visibleBlocks(r, node.children).filter((child) => child.type !== 'raw_block' || child.format === 'html')
   const first = visible[0]
   if (visible.length === 1 && (isTextParagraph(first) || isIncludeParagraph(first))) {
+    for (const child of expandedBlocks(node.children)) {
+      if (child.type === 'raw_block' && child.format !== 'html') rawBlock(r, child, level + 1)
+    }
     const content = isTextParagraph(first) ? paragraphHtml(r, first) : includeParagraph(r, first, false)
     line(r, level, `<blockquote${tag(r, node)}>${content}</blockquote>`)
     return
