@@ -4,7 +4,7 @@ export interface Tag { kind: 'tag', name: string, value: string | undefined, chi
 export type Item = string | Tag
 
 export const BLOCK = new Set(['quote', 'code', 'list', 'hr', 'table', 'spoiler', 'center', 'left', 'right'])
-export const INLINE: Record<string, string> = { b: 'strong', i: 'em', u: 'u', s: 'del', strike: 'del', sup: 'sup', sub: 'sub' }
+export const INLINE: Record<string, string> = { b: 'strong', i: 'em', u: 'u', s: 's', strike: 'del', sup: 'sup', sub: 'sub' }
 
 /** A size parameter is not an image description. The 0.1 importer wrote an empty alt for it. */
 export function imageAlt(value: string | undefined): string | undefined {
