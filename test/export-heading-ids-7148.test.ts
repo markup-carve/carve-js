@@ -31,6 +31,15 @@ describe('cross-references in the exports follow the heading ids of the parse (c
     expect(toPlainText(parse(source, { headingIds: 'lower' })).output).toContain('\nSee </#Go-Big-Name> and Go Big Name.\n')
   })
 
+  it('regenerates snippet heading ids under the value of the parse when the ids fit several values', () => {
+    const source = '{$v}: Big Name\n\n# go {{ $v }}\n\nSee </#go-Big-Name> and </#go-big-name>.\n'
+    expect(render(source, { headingIds: 'lower' })).toContain('<p>See &lt;/#go-Big-Name&gt; and <a href="#go-big-name">go Big Name</a>.</p>')
+    const tree = parse(source, { headingIds: 'lower' })
+    expect(toPlainText(tree).output).toContain('\nSee </#go-Big-Name> and go Big Name.\n')
+    expect(toMarkdown(tree).output).toContain('\nSee </#go-Big-Name> and [go Big Name](#go-big-name).\n')
+    expect(toPlainText(parse(source)).output).toContain('\nSee go Big Name and </#go-big-name>.\n')
+  })
+
   it('keeps keep-case for a tree that was not resolved', () => {
     const tree = parse(source, { headingIds: 'lower' })
     delete tree.stages

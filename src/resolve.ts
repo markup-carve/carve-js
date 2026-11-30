@@ -39,6 +39,9 @@ export interface Note {
 /** A value of `headingIds`, or `parse`: keep the heading ids a resolved tree holds, as an export of it does. */
 export type IdMode = HeadingIds | 'parse'
 
+/** The `headingIds` value each tree was last resolved with, which its `generatedId` fields carry. */
+export const RESOLVED_HEADING_IDS = new WeakMap<DocumentNode, HeadingIds>()
+
 export interface Resolution {
   definitions: Map<string, LinkReferenceDefinitionNode>
   /** The definition's expansion for rendering, including uses whose parse-budget copy was omitted. */
@@ -804,6 +807,7 @@ export function resolve(
   document: DocumentNode, mode: IdMode, facts: ParseFacts | null, symbols: Readonly<Record<string, string>> = {},
   renderers: Renderers = {}, admitted: Admitted = ALL_ADMITTED,
 ): Resolution {
+  if (mode !== 'parse') RESOLVED_HEADING_IDS.set(document, mode)
   const walk = newWalk(document, facts, symbols, renderers, admitted)
   const resolution = walk.resolution
   const top = walk.scope

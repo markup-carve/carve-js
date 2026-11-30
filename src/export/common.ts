@@ -18,7 +18,7 @@ import { admitsType, applyProfile, inlinesText, liveResolution } from '../profil
 import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
-import { type IdMode, resolve, type Resolution } from '../resolve.ts'
+import { type IdMode, resolve, RESOLVED_HEADING_IDS, type Resolution } from '../resolve.ts'
 import { slugify } from '../slug.ts'
 import { plainText, quotedGlyph, type QuoteGlyphs, withTextTypography } from '../ast-text.ts'
 import { includeMessage } from '../expand.ts'
@@ -199,11 +199,14 @@ export function startExport(
 
 /**
  * C2-H-022, C2-H-131: a resolved tree keeps the heading ids of its parse, so a reference resolves where its HTML resolves
- * it. Those ids predate snippet expansion, so a tree with snippet uses regenerates them under the value they carry.
+ * it. Those ids predate snippet expansion, so a tree with snippet uses regenerates them under the value it was resolved
+ * with; a tree that crossed a process boundary has only its ids, and an id that fits several values takes the first.
  */
 function exportHeadingIds(document: DocumentNode, summary: TreeSummary): IdMode {
   if (document.stages?.includes('referenceResolution') !== true) return 'keep-case'
   if (!summary.snippetUses) return 'parse'
+  const resolved = RESOLVED_HEADING_IDS.get(document)
+  if (resolved !== undefined) return resolved
   const headings = (summary.headings ?? []).filter((heading) => heading.attrs?.id === undefined)
   if (headings.length === 0) return 'keep-case'
   if (headings.every((heading) => heading.generatedId === undefined)) return 'off'
