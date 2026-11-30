@@ -144,12 +144,14 @@ function wordBegin(text: string, end: number, escapes: ReadonlySet<number>, link
  */
 function wordStart(text: string, end: number, escapes: ReadonlySet<number>, linkText: boolean): number {
   let at = end
+  let openers: ReadonlyMap<number, number> | undefined
   while (at > 0) {
     const index = at - 1
     const char = text[index]!
     if (/\s/u.test(char)) break
     if (!escapes.has(index) && char === '}') {
-      const before = closeBraceStart(text, index, escapes)
+      openers ??= braceOpeners(text, escapes)
+      const before = closeBraceStart(text, index, openers, escapes)
       if (before === undefined) break
       at = before
       continue
@@ -168,19 +170,22 @@ function endsWord(text: string, index: number, linkText: boolean): boolean {
 }
 
 /** Where the word continues before an unescaped `}`, or undefined when the `}` ends it. */
-function closeBraceStart(text: string, close: number, escapes: ReadonlySet<number>): number | undefined {
-  const open = pairOpener(text, close, escapes)
-  if (open !== undefined) return /\s/u.test(text.slice(open, close)) ? close : open
+function closeBraceStart(text: string, close: number, openers: ReadonlyMap<number, number>, escapes: ReadonlySet<number>):
+  number | undefined {
+  const open = openers.get(close)
+  if (open !== undefined && (escapes.has(open) || literalBrace(text, open))) return /\s/u.test(text.slice(open, close)) ? close : open
   return close > 0 && '+-=~^*_'.includes(text[close - 1]!) ? close - 1 : undefined
 }
 
-function pairOpener(text: string, close: number, escapes: ReadonlySet<number>): number | undefined {
-  let depth = 0
-  for (let at = close - 1; at >= 0; at--) {
-    if (text[at] === '}' && !escapes.has(at)) depth++
-    else if (text[at] === '{' && depth-- === 0) return escapes.has(at) || literalBrace(text, at) ? at : undefined
+/** Each unescaped `}` mapped to the `{` (escaped or not) it closes, in one pass. */
+function braceOpeners(text: string, escapes: ReadonlySet<number>): ReadonlyMap<number, number> {
+  const openers = new Map<number, number>()
+  const stack: number[] = []
+  for (let at = 0; at < text.length; at++) {
+    if (text[at] === '{') stack.push(at)
+    else if (text[at] === '}' && !escapes.has(at) && stack.length > 0) openers.set(at, stack.pop()!)
   }
-  return undefined
+  return openers
 }
 
 function literalBrace(text: string, open: number): boolean {
