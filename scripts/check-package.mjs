@@ -76,6 +76,15 @@ try {
   }))
   run(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json'], consumer)
   run(process.execPath, ['out/consumer.js'], consumer)
+  // The import hub's linear-time EditMap patch (carve-js#5419) must reach the copy the installed micromark loads.
+  writeFileSync(join(consumer, 'edit-map.mjs'), [
+    "import { existsSync } from 'node:fs'",
+    "await import('@markup-carve/carve/import')",
+    "const nested = './node_modules/micromark/node_modules/micromark-util-edit-map/index.js'",
+    "const { EditMap } = await import(existsSync(nested) ? nested : 'micromark-util-edit-map')",
+    "if (EditMap.prototype.carveSplice !== true) throw new Error('micromark loads an unpatched micromark-util-edit-map')",
+  ].join('\n'))
+  run(process.execPath, ['edit-map.mjs'], consumer)
   // Hosts include browsers: the root entry bundles for the browser with no Node built-in.
   await build({
     stdin: { contents: "import { render } from '@markup-carve/carve'\nglobalThis.out = render('a')\n", resolveDir: consumer },
