@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest'
+import { importDocument } from '../src/index.ts'
+
+describe('authored HTML the 0.1 bridge kept raw in GFM abbreviation expansions (carve#7130)', () => {
+  // carve-php 0.1.18 MarkdownToCarve::convert().
+  it.each([
+    ['x <small>y</small> ~~s~~', 'x `<small>`{=html}y`</small>`{=html} ~s~'],
+    ['<div>x</div>', '`<div>`{=html}x`</div>`{=html}'],
+    ['<p>x</p>', '`<p>`{=html}x`</p>`{=html}'],
+    ['<script>x</script> ~~s~~', '`<script>`{=html}x`</script>`{=html} ~s~'],
+    ['x <span>y</span>', 'x `<span>`{=html}y`</span>`{=html}'],
+    ['x <a href="u">y</a>', 'x `<a href="u">`{=html}y`</a>`{=html}'],
+    ['<b class="c">y</b> ~~z~~', '`<b class="c">`{=html}y`</b>`{=html} ~z~'],
+    ['<strike>y</strike> ~~z~~', '`<strike>`{=html}y`</strike>`{=html} ~z~'],
+    ['x <?pi y?> <![CDATA[z]]>', 'x `<?pi y?>`{=html} `<![CDATA[z]]>`{=html}'],
+    ['<B>y</B> <del>z</del>', '*y* ~z~'],
+  ])('writes %j as the released importer did', (input, expected) => {
+    const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
+    expect(result.source).toBe(`*[A]: ${expected}\n\nA\n`)
+  })
+})

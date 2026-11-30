@@ -369,7 +369,7 @@ function recordAbbreviationStrikeTag(
   tag: RegExpMatchArray, open: { name: string, start: number, end: number, plain: boolean }[], spans: [number, number][],
 ): void {
   const name = tag[1]?.toLowerCase()
-  if (name !== 'del' && name !== 's' && name !== 'strike') return
+  if (name !== 'del' && name !== 's') return
   const start = tag.index!
   const end = start + tag[0].length
   if (tag[0].startsWith('</')) {
@@ -557,6 +557,48 @@ function abbreviationRawComments(raw: { html: string, markers: [string, string][
   return { html, markers }
 }
 
+/** The tags the 0.1 GFM bridge read in an expansion, and only without attributes. */
+const ABBREVIATION_READ_TAG = /^<\/?(?:b|code|del|em|i|ins|mark|s|strong|sub|sup|u)>$/iu
+
+/** A closer is read only when the opener it closes was read. */
+function abbreviationTagRead(tag: string, name: string | undefined, open: { name: string, read: boolean }[]): boolean {
+  const read = ABBREVIATION_READ_TAG.test(tag)
+  if (name === undefined || tag.endsWith('/>')) return read
+  if (!tag.startsWith('</')) {
+    open.push({ name, read })
+    return read
+  }
+  for (let at = open.length - 1; at >= 0; at--) {
+    if (open[at]!.name !== name) continue
+    const opener = open.splice(at)[0]!
+    return read && opener.read
+  }
+  return read
+}
+
+/**
+ * Any other authored tag stays raw inline HTML, as in 0.1; the rest of the expansion is read. Only authored tags count:
+ * raw inline HTML passes through verbatim, and Markdown images render as tags.
+ */
+function abbreviationRawUnknownTags(raw: { html: string, markers: [string, string][] }, expansion: string):
+  { html: string, markers: [string, string][] } {
+  const match = /^<p>([\s\S]*)<\/p>\n?$/u.exec(raw.html)
+  if (!expansion.includes('<') || match === null || !match[1]!.includes('<')) return raw
+  let base = '\uE400'
+  while (raw.html.includes(base)) base += '\uE401'
+  const markers = [...raw.markers]
+  const open: { name: string, read: boolean }[] = []
+  const inner = match[1]!.replace(
+    /<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<![A-Za-z][^>]*>|<\/?([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu,
+    (tag: string, name: string | undefined) => {
+      if (!expansion.includes(tag) || abbreviationTagRead(tag, name?.toLowerCase(), open)) return tag
+      const token = `${base}${markers.length}${base}`
+      markers.push([token, abbreviationRawTag(tag)])
+      return token
+    })
+  return { html: `<p>${inner}</p>`, markers }
+}
+
 function formattedAbbreviationSource(value: string, line: AbbreviationLine): string {
   const match = /^(\*\[[^\]]+\]:[ \t]*)(.*)$/u.exec(value)
   if (match === null) return value
@@ -573,7 +615,7 @@ function formattedAbbreviationSource(value: string, line: AbbreviationLine): str
   while (rendered.includes(marker)) marker += '\uE001'
   const codeTags = abbreviationRawCodeTags(rendered, expansion, prefix)
   if (codeTags === undefined) return rawAbbreviationSource(line)
-  const raw = abbreviationRawComments(codeTags)
+  const raw = abbreviationRawUnknownTags(abbreviationRawComments(codeTags), expansion)
   raw.html = abbreviationStrikeHtml(raw.html, marker)
   const imported = importHtml(raw.html)
   if (imported.diagnostics.length > 0) return rawAbbreviationSource(line)
