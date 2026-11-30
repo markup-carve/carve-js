@@ -121,6 +121,21 @@ export function probe02(src: string): string {
   return render(src)
 }
 
+/** The first line, letter style and delimiter of every ordered list the 0.2 engine reads in `src`. */
+export function orderedLists02(src: string): { line: number; style: string; delimiter: string }[] {
+  const out: { line: number; style: string; delimiter: string }[] = []
+  const stack: unknown[] = [parse02(src, { positions: true })]
+  while (stack.length > 0) {
+    const node = stack.pop() as { type?: string; marker?: { kind?: string; style?: string; delimiter?: string };
+      pos?: { startLine: number }; children?: unknown[] }
+    if (node.type === 'list' && node.marker?.kind === 'ordered' && node.pos !== undefined) {
+      out.push({ line: node.pos.startLine, style: node.marker.style ?? '', delimiter: node.marker.delimiter ?? '.' })
+    }
+    if (Array.isArray(node.children)) stack.push(...node.children)
+  }
+  return out
+}
+
 /** The first and last source line of every top-level block the 0.2 engine reads in `src`. */
 export function blocks02(src: string): [number, number][] {
   const tree = parse02(src, { positions: true }) as { children: { pos?: { startLine: number; endLine: number } }[] }

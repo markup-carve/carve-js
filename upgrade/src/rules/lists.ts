@@ -1,7 +1,7 @@
 // Contract 2.2: lists. `+` lines, tightness, marker columns, marker spellings and task boundaries.
 import { ancestor, isContainer, isInside, quotesOf } from '../blocks.ts'
-import { change, type Context, note, type Visit } from '../context.ts'
-import { type Node01 } from '../engines.ts'
+import { change, type Context, note, noteRange, type Visit } from '../context.ts'
+import { type Node01, orderedLists02 } from '../engines.ts'
 import { indentOf, isBlank, lineEnd, lineStart, lineText } from '../source.ts'
 import { quotePrefix } from './blank-lines.ts'
 import { refusedCloserRun } from './fences.ts'
@@ -448,6 +448,27 @@ export function commentShift(ctx: Context, visit: Visit): number {
   return Math.max(0, contentColumn(ctx, item.node) - indentOf(lineText(ctx.lines, child.pos!.startLine)))
 }
 
+const LETTER_STYLES: Record<string, 'alpha' | 'roman'> = { a: 'alpha', A: 'alpha', i: 'roman', I: 'roman' }
+const lists02 = new WeakMap<Context, ReturnType<typeof orderedLists02>>()
+
+/**
+ * U-397, U-398, U-403, U-404: 0.2 fixes the letter style with the first marker and splits a list at a marker of the
+ * other style (C2-B-042, C2-B-044), where 0.1 read one list. The split is reported at the 0.1 list.
+ */
+function kindSplit(ctx: Context, list: Node01): void {
+  if (typeof list.olType !== 'string' || LETTER_STYLES[list.olType] === undefined) return
+  let found = lists02.get(ctx)
+  if (found === undefined) lists02.set(ctx, found = orderedLists02(ctx.src))
+  const lines = new Set((list.items ?? []).map((item) => item.pos?.startLine))
+  const parts = found.filter((part) => lines.has(part.line)).sort((a, b) => a.line - b.line)
+  const first = LETTER_STYLES[parts[0]?.style ?? '']
+  if (first === undefined || !parts.some((part) => LETTER_STYLES[part.style] !== undefined && LETTER_STYLES[part.style] !== first)) return
+  const paren = list.delim === ')'
+  const id = first === 'alpha' ? (paren ? 'U-404' : 'U-397') : (paren ? 'U-403' : 'U-398')
+  noteRange(ctx, id, list.pos!.startLine, list.pos!.startOffset, list.pos!.endOffset,
+    'C2-B-042 fixes the letter style with the first marker; C2-B-044 splits the list where it changes. Report the boundary for review.')
+}
+
 function listNode(ctx: Context, visit: Visit, used: Set<number>): void {
   const node = visit.node
   if (node.pos === undefined) return
@@ -458,6 +479,7 @@ function listNode(ctx: Context, visit: Visit, used: Set<number>): void {
     taskBoundary(ctx, visit)
     if (node.ordered === true) {
       longNumber(ctx, node)
+      kindSplit(ctx, node)
     }
   } else if (node.type === 'list_item') {
     plusFirst(ctx, visit)
