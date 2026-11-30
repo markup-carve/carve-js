@@ -12,6 +12,12 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
     ['`foo\nbar` ~~strike~~', '`foo bar` ~strike~'],
     ['`&amp;\nfoo`', '`&amp; foo`'],
     ['`&#38;\nfoo`', '`&#38; foo`'],
+    ['` foo\nbar `', '`foo bar`'],
+    ['`  foo\nbar  `', '` foo bar `'],
+    ['`   foo\nbar   `', '`  foo bar  `'],
+    ['``  foo\nbar  ``', '` foo bar `'],
+    ['`  foo\nbar `', '` foo bar`'],
+    ['` foo\nbar  `', '`foo bar `'],
   ])('keeps an authored definition when GFM code spans a line ending in %s', (input, expected) => {
     const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
     expect(result.source).toBe(`*[A]: ${expected}\n\nA\n`)

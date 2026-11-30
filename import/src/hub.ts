@@ -793,7 +793,9 @@ interface FoldedCodeSpan { start: number, end: number, source: string }
 
 function codeSpanPart(kind: string, token: Token, input: string): string | undefined {
   if (kind !== 'enter') return undefined
-  if (token.type === 'codeTextData') return input.slice(token.start.offset, token.end.offset)
+  if (token.type === 'codeTextData' || token.type === 'codeTextPadding') {
+    return input.slice(token.start.offset, token.end.offset)
+  }
   return token.type === 'lineEnding' ? ' ' : undefined
 }
 
