@@ -38,7 +38,7 @@ import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
 import { needsSourcePositions, unresolvedReferenceOverrides, unresolvedReferences } from './djot-unresolved.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
-import { djotCommentFollows, djotSpaceMarker, followsDjotComment, restoreDjotSpaces } from './djot-space.ts'
+import { djotSpaceMarker, restoreDjotSpaces } from './djot-space.ts'
 import { orderNotesBySource, rankOf } from './note-order.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
@@ -2111,9 +2111,9 @@ function stripDjotMetadata(node: object): void {
 }
 
 function prepareDjotTree(root: object, kinds: readonly boolean[], positioned: boolean, strip = true,
-  spaces?: DjotSpaces): WeakSet<object> {
+  sentinel?: string): WeakSet<object> {
   const unmatched = new WeakSet<object>()
-  const pending: unknown[] = [root, ...(positioned || spaces !== undefined ? djotFootnotes(root) : [])]
+  const pending: unknown[] = [root, ...(positioned || sentinel !== undefined ? djotFootnotes(root) : [])]
   let code = 0
   while (pending.length > 0) {
     const node = pending.pop()
@@ -2122,21 +2122,25 @@ function prepareDjotTree(root: object, kinds: readonly boolean[], positioned: bo
       const kind = kinds[code++]
       if ('text' in node && node.text === '' && unmatchedDjotCode(node, positioned, kind)) unmatched.add(node)
     }
-    if (spaces !== undefined) markDjotCommentFollowers(node, spaces)
+    if (sentinel !== undefined) markDjotCommentFollowers(node, sentinel)
     if (strip) stripDjotMetadata(node)
     pushDjotChildren(pending, node)
   }
   return unmatched
 }
 
-function markDjotCommentFollowers(node: object, spaces: DjotSpaces): void {
+/** Inside these the bridge keeps a leading space, and an authored one is legal, so only block starts are marked. */
+const DJOT_INLINE_CONTAINERS: ReadonlySet<string> = new Set(['link', 'image', 'span', 'emph', 'strong', 'mark',
+  'superscript', 'subscript', 'insert', 'delete', 'double_quoted', 'single_quoted'])
+
+function markDjotCommentFollowers(node: object, sentinel: string): void {
   const children: unknown = Reflect.get(node, 'children')
   if (!Array.isArray(children)) return
+  const inline = DJOT_INLINE_CONTAINERS.has(Reflect.get(node, 'tag') as string)
   for (let at = 0; at < children.length; at++) {
     const child: unknown = children[at]
-    if ((at === 0 || isDjotBreak(children[at - 1])) && djotCommentFollower(child)
-      && followsDjotComment(child.text, spaces.follows)) {
-      child.text = spaces.sentinel + child.text
+    if ((at === 0 ? !inline : isDjotBreak(children[at - 1])) && djotCommentFollower(child)) {
+      child.text = sentinel + child.text
     }
   }
 }
@@ -2387,14 +2391,11 @@ function parseDjotNotes(input: string, notePositions: boolean, positioned: boole
     positions: notePositions ? djotNotePositions(parsed.value, djotNotesByLabel(djotFootnotes(parsed.value))) : [] }
 }
 
-interface DjotSpaces { sentinel: string, follows: ReadonlySet<string> }
-
-function djotSpaceSentinel(body: string, input: string, sink: Sink): DjotSpaces | undefined {
+function djotSpaceSentinel(body: string, input: string, sink: Sink): string | undefined {
   if (!body.includes('{%')) return undefined
   const sentinel = djotSpaceMarker(input)
-  if (sentinel === undefined) return undefined
-  sink.djotSentinel = sentinel
-  return { sentinel, follows: djotCommentFollows(body) }
+  if (sentinel !== undefined) sink.djotSentinel = sentinel
+  return sentinel
 }
 
 /** Djot to HTML with djot.js, the reference implementation; raw content of every format is carried as in Markdown. */
@@ -2402,7 +2403,7 @@ export function djotHtml(input: string, sink: Sink): string {
   const originalInput = input
   const envelope = siteFrontmatter(input)
   if (envelope !== undefined) { sink.format = 'yaml'; sink.value = envelope.value; input = envelope.body }
-  const spaces = djotSpaceSentinel(input, originalInput, sink)
+  const sentinel = djotSpaceSentinel(input, originalInput, sink)
   // Detached footnotes and table captions can reorder code nodes relative to the event stream.
   const hasCodeMark = input.includes('`')
   const notePositions = input.includes('[^') && !singleTerminalDjotNote(input)
@@ -2415,7 +2416,7 @@ export function djotHtml(input: string, sink: Sink): string {
   if (input.includes('\\') && input.includes('{')) repairDjotWordAttributes([doc, ...djotFootnotes(doc)], input)
   sink.djotNotePositions = positions
   const constructs = sink.constructs !== undefined
-  const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs, spaces)
+  const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs, sentinel)
   if (constructs) {
     sink.constructs = [...(envelope === undefined ? [] : [{ construct: 'yaml', node: 'frontmatter', start: 0, end: envelope.end }]),
       ...djotConstructs(doc, input.length)]
