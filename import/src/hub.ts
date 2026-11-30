@@ -157,6 +157,7 @@ interface Sink {
   constructs?: ReturnType<typeof markdownConstructs>
   alertQuotes?: { topLevel: boolean, eligible: boolean }[]
   tableFootnotes?: Map<string, string>
+  noteLabels?: Map<string, string>
   tableUrls?: Map<number, string[]>
   tableUrlUses?: Map<number, number>
   abbreviationParagraphs?: AbbreviationParagraph[]
@@ -917,6 +918,26 @@ function gfmNoteKey(tableFootnotes: Map<string, string> | undefined): (key: stri
     const decoded = tableFootnotes?.get(key) ?? key
     try { return decodeURIComponent(decoded).toLowerCase() } catch { return decoded.toLowerCase() }
   }
+}
+
+/** Micromark's note ids are lower-cased and percent-encoded; each note takes its first definition's label as written (C2-I-079). */
+function restoreNoteLabels(children: DocumentNode['children'], references: GfmReferences,
+  tableFootnotes: Map<string, string> | undefined): Map<string, string> {
+  const labels = new Map<string, string>()
+  if (references.notes.length === 0) return labels
+  // Table cell labels stay encoded: a literal `|` would split the cell.
+  const tableKeys = new Set(tableFootnotes?.values())
+  for (const note of references.notes) {
+    if (labels.has(note.key) || tableKeys.has(note.key)) continue
+    labels.set(note.key, note.sourceKey.replace(/[\t\n\r ]+/gu, ' ').replace(/^ | $/gu, ''))
+  }
+  const pending: Node[] = [...children]
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    if (node.type === 'footnote_ref' || node.type === 'footnote') node.key = labels.get(node.key) ?? node.key
+    pending.push(...childNodes(node))
+  }
+  return labels
 }
 
 /** Micromark only renders a footnote definition after it finds a call; keep unused GFM notes as well. */
@@ -2480,6 +2501,7 @@ function finishImportedChildren(
     if (restoreMissingNotes) restoreUnusedNotes(all, sink.references, enableMath, sink.tableFootnotes)
     orderNotesBySource(all, rankOf(sink.references.notes.map(note => note.key), gfmNoteKey(sink.tableFootnotes)))
     restoreGfmReferences(all, sink.references)
+    sink.noteLabels = restoreNoteLabels(all, sink.references, sink.tableFootnotes)
   }
   separateMathFromCode(all, enableMath)
   appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
@@ -2618,7 +2640,13 @@ function deniedDestinationUrls(sink: Sink, diagnostics: readonly ImportResult['d
   Map<ImportResult['diagnostics'][number], string | null> | undefined {
   if (!diagnostics.some(entry => entry.code === 'import-destination-denied')) return undefined
   if (sink.gfmEvents === undefined || sink.assessments === undefined) return undefined
-  return gfmDestinationUrls(sink.gfmEvents, sink.assessments, sink.gfmSource ?? input, sink.tableFootnotes)
+  return gfmDestinationUrls(sink.gfmEvents, sink.assessments, sink.gfmSource ?? input, noteKeys(sink))
+}
+
+/** Micromark note id to the key the document ends up with. */
+function noteKeys(sink: Sink): Map<string, string> | undefined {
+  if (sink.noteLabels === undefined || sink.noteLabels.size === 0) return sink.tableFootnotes
+  return new Map([...sink.tableFootnotes ?? [], ...sink.noteLabels])
 }
 
 function restoreTableFootnotes(result: ImportResult, keys: Map<string, string>): void {

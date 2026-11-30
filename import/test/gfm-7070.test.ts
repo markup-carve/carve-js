@@ -35,7 +35,7 @@ describe('carve#7070: authored GFM references', () => {
   })
 
   it('keeps mixed-case unused notes and references with rendered or nested labels', () => {
-    expect(fromGfm('[^X]: note\n')).toBe('[^x]: note\n')
+    expect(fromGfm('[^X]: note\n')).toBe('[^X]: note\n')
     expect(fromGfm('[a *b*][r]\n\n[r]: /u\n')).toBe('[a /b/][r]\n\n[r]: /u\n')
     expect(fromGfm('[a &amp; b][r]\n\n[r]: /u\n')).toBe('[a & b][r]\n\n[r]: /u\n')
     expect(fromGfm('[![a](/i)][r]\n\n[r]: /u\n')).toBe('[![a](/i)][r]\n\n[r]: /u\n')
@@ -118,10 +118,10 @@ describe('carve#7070: authored GFM references', () => {
     for (const prefix of ['', 'x[^a\\*b]\n\n']) {
       const input = `${prefix}[^a\\*b]: [link][r]\n\n[r]: /u\n`
       const source = fromGfm(input)
-      expect(source, input).toContain('[^a%5C*b]: [link][r]')
+      expect(source, input).toContain('[^a\\*b]: [link][r]')
       expect(source, input).toContain('[r]: /u')
       if (prefix !== '') {
-        expect(source).toContain('x[^a%5C*b]')
+        expect(source).toContain('x[^a\\*b]')
         expect(render(source), input).toContain('<a href="/u">link</a>')
       }
     }
