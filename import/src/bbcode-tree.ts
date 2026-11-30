@@ -20,8 +20,8 @@ const MAX_DIRECT_DEPTH = 64
 const LINKS = new Set(['url', 'email', 'youtube'])
 
 /**
- * The inputs whose HTML parse5 changes on the way: it drops a NUL in text and replaces it in an attribute, it splits
- * a link inside a link (the adoption agency), and a deep nesting is refused by its depth check.
+ * The inputs left to the HTML route: a NUL, which it reads as U+FFFD (C2-M-003), a link inside a link, which parse5
+ * splits (the adoption agency), and a deep nesting, which its depth check refuses.
  */
 export function needsHtmlRoute(input: string, items: Item[]): boolean {
   return input.includes('\0') || reshaped(items, 0, false)
@@ -301,8 +301,8 @@ function table(tag: Tag, context: Context, out: Blocks): void {
 }
 
 /** The import of BBCode items that `needsHtmlRoute` lets through. */
-export function importBbcodeItems(items: Item[]): ImportResult {
+export function importBbcodeItems(items: Item[], finish: (blocks: Block[]) => Block[] = commentEmptyItems): ImportResult {
   // The HTML importer reads these trees, so the source format and the finding codes stay those of HTML.
   const context: Context = { format: 'html', input: '', diagnostics: [] }
-  return complete(context, commentEmptyItems(blocksOf(items, context).blocks))
+  return complete(context, finish(blocksOf(items, context).blocks))
 }
