@@ -1493,12 +1493,15 @@ function afterSpaces(input: string, at: number): number {
   return at
 }
 
+// CommonMark escapes only ASCII punctuation; `\ ` ends a destination at its space, as in 0.1.17.
+const ESCAPABLE = /[!-/:-@[-`{-~]/u
+
 function destinationOpeners(input: string, at: number): { open: number[], end: number } {
   const open: number[] = []
   let end = afterSpaces(input, at + 2)
   for (; end < input.length; end++) {
     const char = input[end]
-    if (char === '\\') { end++; continue }
+    if (char === '\\' && ESCAPABLE.test(input[end + 1] ?? '')) { end++; continue }
     if (char === '(') open.push(end)
     else if (char === ')') {
       if (open.length === 0) break
@@ -1525,12 +1528,36 @@ function closesAfterTitle(input: string, end: number, failedUntil: Map<string, n
   return closes
 }
 
-function recoveryAt(input: string, candidate: LinkCandidate, failedUntil: Map<string, number>):
+/** An angle destination is never recovered; one whose link fails hides no later link, as in 0.1.17. */
+function angleEnd(input: string, start: number): number | undefined {
+  for (let at = start + 1; at < input.length; at++) {
+    const char = input[at]
+    if (char === '>') return at + 1
+    if (char === '<' || char === '\n' || char === '\r') return undefined
+    if (char === '\\') at++
+  }
+  return undefined
+}
+
+// Angle tails start further right than the titles of the candidates inside them, so they keep their own failed spans.
+interface FailedTitles { bare: Map<string, number>, angle: Map<string, number> }
+
+function angleCloses(input: string, angle: number, failed: Map<string, number>): boolean {
+  if (input[angle] === ')') return true
+  return recoverySpace(input[angle]) && closesAfterTitle(input, angle, failed)
+}
+
+function recoveryAt(input: string, candidate: LinkCandidate, failed: FailedTitles):
   { open: number[], end: number } {
   if (!candidate.eligible) return { open: [], end: candidate.at + 2 }
+  const start = afterSpaces(input, candidate.at + 2)
+  if (input[start] === '<') {
+    const angle = angleEnd(input, start)
+    return { open: [], end: angle !== undefined && angleCloses(input, angle, failed.angle) ? angle : candidate.at + 2 }
+  }
   const { open, end } = destinationOpeners(input, candidate.at)
   if (open.length === 0 || end === input.length || input[end] === ')') return { open: [], end }
-  return { open: closesAfterTitle(input, end, failedUntil) ? open : [], end }
+  return { open: closesAfterTitle(input, end, failed.bare) ? open : [], end }
 }
 
 function recoveredSource(input: string, insert: number[]): RecoveredDestinations {
@@ -1563,7 +1590,7 @@ function recoverNativeDestinations(input: string, events: readonly Event[]): Rec
   const insert: number[] = []
   let scannedEnd = 0
   // An unclosed title can cover many later candidates on one line. Remember failed spans by closing character.
-  const failedTitleUntil = new Map<string, number>()
+  const failedTitleUntil: FailedTitles = { bare: new Map(), angle: new Map() }
   for (const candidate of linkCandidates(input, events)) {
     if (candidate.at < scannedEnd) continue
     const result = recoveryAt(input, candidate, failedTitleUntil)
