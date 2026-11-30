@@ -538,7 +538,9 @@ function abbreviationRawComments(raw: { html: string, markers: [string, string][
   let base = '\uE200'
   while (raw.html.includes(base)) base += '\uE201'
   const markers = [...raw.markers]
-  const html = raw.html.replace(/<!--[\s\S]*?-->/gu, comment => {
+  // Tags are matched too, so comment-like text inside a quoted attribute value stays literal.
+  const html = raw.html.replace(/<!--[\s\S]*?-->|<\/?[A-Za-z][A-Za-z0-9:-]*\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu, comment => {
+    if (!comment.startsWith('<!--')) return comment
     const token = `${base}${markers.length}${base}`
     markers.push([token, abbreviationRawTag(comment)])
     return token
