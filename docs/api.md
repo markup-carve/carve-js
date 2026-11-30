@@ -214,7 +214,8 @@ if (includeDependencies(tree)[0]?.file !== 'chapter.crv') throw new Error('no de
 ```
 
 On Node, `fileSystemResolver(root, options)` from `@markup-carve/carve/node` reads files below `root`, as the
-command line does. `maxFileBytes` makes a larger file `unreadable` (it can lower the 8 MiB cap, not raise it), and
+command line does. `root` must be an absolute path: a relative, empty or blank root is refused with
+`CarveOptionError`, so expansion stays off until the host names a root (C2-N-014). `maxFileBytes` makes a larger file `unreadable` (it can lower the 8 MiB cap, not raise it), and
 `allowAbsolute: false` refuses an absolute include path with `outside_root`; by default an absolute path is read
 when it lies inside the root (C2-N-012).
 

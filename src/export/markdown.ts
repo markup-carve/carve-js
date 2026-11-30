@@ -615,7 +615,7 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
   tag: (node, m) => escapeText(`#${node.name}`, false, m.underscorePairs?.get(node)),
   inline_extension: (node, m) => inlines(m, node.name.includes('.') && node.fallback !== undefined ? node.fallback : node.children),
   critic_comment: (node, _m) => `<span class="critic-comment">${escapeText(node.value)}</span>`,
-  caption_number: (node, _m) => node.n === undefined ? '\\#' : String(node.n),
+  caption_number: (node, _m) => node.n === undefined ? '#' : String(node.n),
   citation_group: (node, m) => escapeText(node.raw, false, m.underscorePairs?.get(node)),
   smart_punctuation: (node, m) => escapeText(smartText(m.x, node)),
   non_breaking_space: (_node, _m) => ' ',
@@ -789,7 +789,8 @@ function captionText(m: MarkdownState, caption: CaptionNode): string {
 function captioned(m: MarkdownState, host: Node, written: string, caption: CaptionNode | undefined, separator: string): string {
   if (caption === undefined) return written
   loss(m.x, host, 'markdown-caption-flattened', 'Flattened a caption in Markdown')
-  return `${trimEndLine(written)}${separator}${captionText(m, caption)}\n\n`
+  // CARVE-P11-025: the flattened caption starts a line, so it is protected like a paragraph line.
+  return `${trimEndLine(written)}${separator}${protectLine(captionText(m, caption), true)}\n\n`
 }
 
 /** A panel of a figure group: the host, then its caption emphasized, subordinate to the group's bold one. */

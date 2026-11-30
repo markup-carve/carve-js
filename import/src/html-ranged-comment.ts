@@ -2,7 +2,7 @@
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { type Inline } from '../../src/index.ts'
 import {
-  attr, attrs, classList, isComment, isElement, isText, plain, renamedKeys, report, withoutClasses, withoutKeys,
+  attr, attrs, classList, isCheckbox, isComment, isElement, isText, plain, renamedKeys, report, withoutClasses, withoutKeys,
   type HtmlContext,
 } from './html-dom.ts'
 import { isBlockElement, treatment } from './html-elements.ts'
@@ -75,7 +75,7 @@ function isRaw(node: Html.Element): boolean {
 
 // C2-M-032: the first checkbox of a list item is its task box, and later ones are dropped; neither is read as an inline.
 function isTaskBox(node: Html.Element): boolean {
-  if (node.tagName !== 'input' || attr(node, 'type') !== 'checkbox') return false
+  if (!isCheckbox(node)) return false
   const item = node.parentNode as Html.Element | null
   if (item?.tagName !== 'li') return false
   return ['ul', 'ol', 'menu'].includes((item.parentNode as Html.Element | null)?.tagName ?? '')

@@ -77,7 +77,14 @@ refuses(() => decodeTree('{'), CarveTreeError, 'CarveTreeError')
 refuses(() => validateLayout({}), CarveLayoutError, 'CarveLayoutError')
 refuses(() => importDocument(1 as never, { from: 'html' }), ImportInputError, 'ImportInputError')
 check(typeof CarveWriteError === 'function', 'CarveWriteError')
-check(typeof fileSystemResolver('.') === 'function', 'fileSystemResolver')
+check(typeof fileSystemResolver('/') === 'function', 'fileSystemResolver')
+// The `/node` bundle has its own copy of the error classes, so the refusal is checked by name.
+try {
+  fileSystemResolver('')
+  throw new Error('fileSystemResolver blank root: not refused')
+} catch (error) {
+  check(error instanceof Error && error.name === 'CarveOptionError', 'fileSystemResolver blank root')
+}
 check(Object.keys(carve).length === 61, `the 0.2 entry exports ${Object.keys(carve).length} values`)
 check(carve.VERSION.length > 0 && carve.SPEC_VERSION.version === '0.2' && carve.NODE_TYPES.inline.includes('text'), 'constants')
 const before = parse('a')

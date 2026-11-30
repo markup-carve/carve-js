@@ -5,15 +5,16 @@ import {
   type SmartPunctuationNode,
 } from '../ast.ts'
 import { validateTree } from '../ast-validate.ts'
+import { type ExtensionDefinition } from '../extensions/types.ts'
 import { derivedTextBudget } from '../derived-text.ts'
 import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
 import { isUrlAllowed } from '../html-attributes.ts'
-import { CarveOptionError, checkType, readOptions, type Profile, type UrlPolicy } from '../options.ts'
+import { CarveOptionError, checkType, extensionQuotes, extensionsValue, readOptions, type Profile, type UrlPolicy } from '../options.ts'
 import { admitsType, applyProfile, inlinesText, liveResolution } from '../profile.ts'
 import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
 import { resolve, type Resolution } from '../resolve.ts'
-import { smartGlyph } from '../ast-text.ts'
+import { quotedGlyph, type QuoteGlyphs, withTextQuotes } from '../ast-text.ts'
 import { includeMessage } from '../expand.ts'
 import { includeSource } from '../include.ts'
 import { expandSnippets, SNIPPET_BUDGETS } from '../snippet-expand.ts'
@@ -28,6 +29,8 @@ export interface ExportOptions {
   urlPolicy?: UrlPolicy
   /** Degrades constructs outside this render profile before export. */
   profile?: Profile
+  /** Registered extensions; the quote glyphs of `carve.smartQuotes` apply while smart typography is on (C2-X-075). */
+  extensions?: readonly ExtensionDefinition[]
 }
 
 /** What an export returns: its text and the losses of the run. */
@@ -66,6 +69,8 @@ export interface Exporter {
   document: DocumentNode
   resolution: Resolution
   smartTypography: boolean
+  /** The quote glyphs smart typography writes, or null for those of C2-H-078. */
+  quotes: QuoteGlyphs | null
   urlPolicy: UrlPolicy
   losses: Findings
   derivedBudget: number
@@ -127,6 +132,10 @@ function checkExportOption(name: string, value: unknown, own: readonly string[],
     return
   }
   if (name === 'urlPolicy') return checkPolicy(value)
+  if (name === 'extensions') {
+    extensionsValue(value)
+    return
+  }
   if (name === 'profile') {
     if (typeof value !== 'string' || !PROFILES.has(value)) throw new CarveOptionError(name, 'unknown profile')
     return
@@ -143,11 +152,13 @@ export function startExport(target: ExportTarget, document: DocumentNode, option
   const losses: Findings = { entries: [], nodes: [] }
   if (summary.snippetUses) expandSnippets(copy, losses, { roundtrip: false, source: undefined }, document)
   const snippetBudget = SNIPPET_BUDGETS.get(copy)
-  const resolution = resolve(copy, 'keep-case', null)
+  const smartTypography = options?.smartTypography !== false
+  const quotes = smartTypography ? extensionQuotes(extensionsValue(options?.extensions)) : null
+  const resolution = withTextQuotes(quotes, () => resolve(copy, 'keep-case', null))
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
     target, profile: options?.profile ?? 'full', document: copy, resolution,
-    smartTypography: options?.smartTypography !== false, urlPolicy: options?.urlPolicy ?? {},
+    smartTypography, quotes, urlPolicy: options?.urlPolicy ?? {},
     losses, derivedBudget, derivedLeft: snippetBudget?.left ?? derivedBudget,
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
     restoreProfile: undefined,
@@ -244,7 +255,7 @@ export function rawDropped(x: Exporter, node: Node & { format: string }, block: 
 }
 
 export function smartText(x: Exporter, node: SmartPunctuationNode): string {
-  return x.smartTypography ? smartGlyph(node) : node.source
+  return x.smartTypography ? quotedGlyph(node, x.quotes) : node.source
 }
 
 /** C2-H-086: the label part of an unresolved reference, as typed. */

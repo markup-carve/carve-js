@@ -396,7 +396,15 @@ function abbreviationStrikeSpans(html: string): [number, number][] {
   return spans
 }
 
+const RAW_TEXT_TAGS = new Set(['script', 'style', 'textarea'])
+
 function updateProtectedTags(stack: string[], name: string, tag: string): void {
+  const top = stack.at(-1)
+  // Inside raw text only the element's own closer is a tag.
+  if (top !== undefined && RAW_TEXT_TAGS.has(top)) {
+    if (tag.startsWith('</') && name === top) stack.pop()
+    return
+  }
   if (tag.startsWith('</')) {
     if (stack.at(-1) === name) stack.pop()
   } else if (!tag.endsWith('/>')) stack.push(name)
@@ -503,7 +511,8 @@ function rawCodeTagsBesideSpans(html: string, expansion: string, prefix: string,
 function abbreviationRawCodeTags(html: string, expansion: string, prefix: string):
   { html: string, markers: [string, string][] } | undefined {
   const authored = expansion.replace(/(`+)[\s\S]*?\1/gu, '')
-  const rawText = /<(?:script|style|textarea)\b/iu.test(authored)
+  const rawText = [...authored.matchAll(/<!--[\s\S]*?-->|<([A-Za-z][A-Za-z0-9:-]*)\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu)]
+    .some(tag => RAW_TEXT_TAGS.has(tag[1]?.toLowerCase() ?? ''))
   const nestedCode = /<(code|pre)\b[^>]*>[\s\S]*?<[^>]+>[\s\S]*?<\/\1>/iu.test(authored)
   if (!rawText && !nestedCode) return { html, markers: [] }
   let base = '\uE100'
@@ -527,6 +536,22 @@ function abbreviationRawCodeTags(html: string, expansion: string, prefix: string
   return { html: output + html.slice(at), markers }
 }
 
+/** An HTML comment in an expansion stays raw inline HTML, as in 0.1; the HTML importer would drop it. */
+function abbreviationRawComments(raw: { html: string, markers: [string, string][] }): { html: string, markers: [string, string][] } {
+  if (!raw.html.includes('<!--')) return raw
+  let base = '\uE200'
+  while (raw.html.includes(base)) base += '\uE201'
+  const markers = [...raw.markers]
+  // Tags are matched too, so comment-like text inside a quoted attribute value stays literal.
+  const html = raw.html.replace(/<!--[\s\S]*?-->|<\/?[A-Za-z][A-Za-z0-9:-]*\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gu, comment => {
+    if (!comment.startsWith('<!--')) return comment
+    const token = `${base}${markers.length}${base}`
+    markers.push([token, abbreviationRawTag(comment)])
+    return token
+  })
+  return { html, markers }
+}
+
 function formattedAbbreviationSource(value: string, line: AbbreviationLine): string {
   const match = /^(\*\[[^\]]+\]:[ \t]*)(.*)$/u.exec(value)
   if (match === null) return value
@@ -540,8 +565,9 @@ function formattedAbbreviationSource(value: string, line: AbbreviationLine): str
   const rendered = `<p>${withPrefix.slice(prefix.length + 3)}`
   let marker = '\uE000'
   while (rendered.includes(marker)) marker += '\uE001'
-  const raw = abbreviationRawCodeTags(rendered, expansion, prefix)
-  if (raw === undefined) return rawAbbreviationSource(line)
+  const codeTags = abbreviationRawCodeTags(rendered, expansion, prefix)
+  if (codeTags === undefined) return rawAbbreviationSource(line)
+  const raw = abbreviationRawComments(codeTags)
   raw.html = abbreviationStrikeHtml(raw.html, marker)
   const imported = importHtml(raw.html)
   if (imported.diagnostics.length > 0) return rawAbbreviationSource(line)
@@ -652,7 +678,7 @@ function appendRestoredBranch(
     const children: unknown = Reflect.get(node, 'children')
     if (Array.isArray(children)) {
       const nested = restoreDefinitionChildren(children, evidence, state, false)
-      if (nested.length > 0 || Reflect.get(node, 'type') !== 'block_quote') result.push({ ...node, children: nested })
+      result.push({ ...node, children: nested })
       return
     }
   }

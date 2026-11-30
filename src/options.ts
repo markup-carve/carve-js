@@ -288,7 +288,7 @@ function allowLossesValue(value: unknown): readonly string[] {
   return list
 }
 
-function extensionsValue(value: unknown): readonly ExtensionDefinition[] {
+export function extensionsValue(value: unknown): readonly ExtensionDefinition[] {
   if (value === undefined) return []
   if (!Array.isArray(value)) throw new CarveOptionError('extensions', 'not a list')
   const names = new Set<string>()
@@ -377,6 +377,11 @@ function validSemanticKeys(keys: unknown): boolean {
 }
 
 /** The last registration of a field wins; null when no extension sets it. */
+/** C2-X-075: the quote glyphs of the last registered extension that sets them, or null. */
+export function extensionQuotes(extensions: readonly ExtensionDefinition[]): Settings['quotes'] {
+  return lastField(extensions, 'quotes')
+}
+
 function lastField<K extends 'semanticKeys' | 'quotes'>(extensions: readonly ExtensionDefinition[], field: K):
   NonNullable<ExtensionDefinition[K]> | null {
   let found: NonNullable<ExtensionDefinition[K]> | null = null
