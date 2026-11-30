@@ -9,7 +9,7 @@ import { type ExtensionDefinition } from '../extensions/types.ts'
 import { derivedTextBudget } from '../derived-text.ts'
 import { capLosses } from '../api.ts'
 import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
-import { isUrlAllowed } from '../html-attributes.ts'
+import { attributeBlockText, isUrlAllowed } from '../html-attributes.ts'
 import {
   CarveOptionError, checkType, extensionQuotes, extensionsValue, readOptions, type Profile, type Social, socialValue, type UrlPolicy,
 } from '../options.ts'
@@ -301,11 +301,10 @@ export function smartText(x: Exporter, node: SmartPunctuationNode): string {
   return x.smartTypography ? quotedGlyph(node, x.quotes) : node.source
 }
 
-/** C2-H-086: the label part of an unresolved reference, as typed. */
+/** C2-H-086, C2-H-139: the label part of an unresolved reference as typed, then its attribute block as text. */
 export function referenceLabel(node: LinkNode | ImageNode, key: string): string {
-  if (node.refForm === 'collapsed') return '[]'
-  if (node.refForm === 'shortcut') return ''
-  return `[${key}]`
+  const label = node.refForm === 'collapsed' ? '[]' : node.refForm === 'shortcut' ? '' : `[${key}]`
+  return label + attributeBlockText(node)
 }
 
 /** Whether a link or an image is a reference that found no definition. */
