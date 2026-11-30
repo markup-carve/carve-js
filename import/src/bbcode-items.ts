@@ -24,6 +24,14 @@ export function plainText(items: Item[]): string {
   return items.map(item => typeof item === 'string' ? item : plainText(item.children)).join('')
 }
 
+/** A noparse run is literal text, including the blank lines that split paragraphs. */
+export function paragraphItem(item: Item): Item {
+  if (!isTag(item, 'noparse')) return item
+  const only = item.children.length === 1 ? item.children[0] : undefined
+  if (typeof only === 'string' && !only.includes('\n')) return item
+  return plainText(item.children)
+}
+
 export function isTag(item: Item, ...names: string[]): item is Tag {
   return typeof item !== 'string' && names.includes(item.name)
 }
