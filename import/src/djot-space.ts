@@ -14,6 +14,21 @@ export function djotSpaceMarker(input: string): string | undefined {
   return marker
 }
 
+/** djot.js drops comments, so the source tells which leading spaces follow one; capped runs keep the match linear. */
+const FOLLOWER = /%\}([ \t]+[\p{L}\p{N}]{0,8})/gu
+const PROBE = /^[ \t]+[\p{L}\p{N}]{0,8}/u
+
+export function djotCommentFollows(body: string): ReadonlySet<string> {
+  const follows = new Set<string>()
+  for (const match of body.matchAll(FOLLOWER)) follows.add(match[1]!)
+  return follows
+}
+
+export function followsDjotComment(text: string, follows: ReadonlySet<string>): boolean {
+  const probe = PROBE.exec(text)
+  return probe !== null && follows.has(probe[0])
+}
+
 /** Restore the tree before the writer spells the marker as a comment. */
 export function restoreDjotSpaces(nodes: readonly Node[], sentinel: string): void {
   const pending = [...nodes]
