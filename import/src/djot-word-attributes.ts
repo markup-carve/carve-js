@@ -106,7 +106,7 @@ function takeWordPrefix(children: Record<string, unknown>[], write: number, text
     if (located !== undefined && escapedAt(context.input, located.start.offset)) escapes.add(chars.length)
     chars += piece
   }
-  let taken = chars.length - wordStart(chars + text, chars.length, escapes, context.linkText)
+  let taken = chars.length - Math.min(wordBegin(chars + text, chars.length, escapes, context.linkText), chars.length)
   let word = text
   let start: Pos['start'] | undefined
   while (taken > 0) {
@@ -131,10 +131,17 @@ function suffixStart(pos: Pos, length: number, escaped: boolean): Pos['start'] {
   return { ...pos.end, col: pos.end.col - length + 1 - shift, offset: pos.end.offset - length + 1 - shift }
 }
 
+/** 0.1.17: a word right after an unescaped `{` does not take a leading `+`, `-` or `=` (an edit-mark opener). */
+function wordBegin(text: string, end: number, escapes: ReadonlySet<number>, linkText: boolean): number {
+  const begin = wordStart(text, end, escapes, linkText)
+  return begin > 0 && text[begin - 1] === '{' && !escapes.has(begin - 1) && /[+\-=]/u.test(text[begin] ?? '') ? begin + 1 : begin
+}
+
 /**
  * 0.1.17 word walk back from `end` (carve-js#5952): whitespace, an unescaped quote, bracket, backtick, `>`, `|`,
  * unpaired `}` or a `{` before anything but a letter, `.`, `#`, `%` or space ends the word. A `}` whose pair opens
- * that way or with an escaped `{` keeps the pair, the `}` alone when the pair holds whitespace.
+ * that way or with an escaped `{` keeps the pair, the `}` alone when the pair holds whitespace; an unpaired `}`
+ * after one of `+-=~^*_` stays with that character.
  */
 function wordStart(text: string, end: number, escapes: ReadonlySet<number>, linkText: boolean): number {
   let at = end
@@ -143,9 +150,9 @@ function wordStart(text: string, end: number, escapes: ReadonlySet<number>, link
     const char = text[index]!
     if (/\s/u.test(char)) break
     if (!escapes.has(index) && char === '}') {
-      const open = pairOpener(text, index, escapes)
-      if (open === undefined) break
-      at = /\s/u.test(text.slice(open, index)) ? index : open
+      const before = closeBraceStart(text, index, escapes)
+      if (before === undefined) break
+      at = before
       continue
     }
     if (!escapes.has(index) && endsWord(text, index, linkText)) break
@@ -159,6 +166,13 @@ function endsWord(text: string, index: number, linkText: boolean): boolean {
   if (char === ']') return !linkText
   if (char === '{') return !literalBrace(text, index)
   return /["'[`>|]/u.test(char)
+}
+
+/** Where the word continues before an unescaped `}`, or undefined when the `}` ends it. */
+function closeBraceStart(text: string, close: number, escapes: ReadonlySet<number>): number | undefined {
+  const open = pairOpener(text, close, escapes)
+  if (open !== undefined) return /\s/u.test(text.slice(open, close)) ? close : open
+  return close > 0 && '+-=~^*_'.includes(text[close - 1]!) ? close - 1 : undefined
 }
 
 function pairOpener(text: string, close: number, escapes: ReadonlySet<number>): number | undefined {
