@@ -21,6 +21,14 @@ describe('export command options', () => {
       .toMatchObject({ status: 0, stdout: 'Title\n═════\n\nSee Title.\n' })
   })
 
+  it('resolves cross-references with the heading ids of --heading-ids (carve#7148)', () => {
+    const source = '# Getting Started\n\nSee </#Getting-Started>.\n'
+    expect(cli(['render', '--to', 'markdown', '--heading-ids', 'lower'], source))
+      .toMatchObject({ status: 0, stdout: '# Getting Started\n\nSee </#Getting-Started>.\n' })
+    expect(cli(['render', '--to', 'plain', '--heading-ids', 'lower'], source))
+      .toMatchObject({ status: 0, stdout: 'Getting Started\n\nSee </#Getting-Started>.\n' })
+  })
+
   it('refuses a source beyond the profile limit for an export', () => {
     const result = cli(['render', '--to', 'plain', '--profile', 'minimal'], 'x'.repeat(10_001))
     expect(result.status).toBe(2)

@@ -36,6 +36,9 @@ export interface Note {
   refIds: string[]
 }
 
+/** A value of `headingIds`, or `parse`: keep the heading ids a resolved tree holds, as an export of it does. */
+export type IdMode = HeadingIds | 'parse'
+
 export interface Resolution {
   definitions: Map<string, LinkReferenceDefinitionNode>
   /** The definition's expansion for rendering, including uses whose parse-budget copy was omitted. */
@@ -545,10 +548,10 @@ function headingId(heading: HeadingNode): string | undefined {
  * C2-I-084: the folded plain text of each heading that can be a target; the first heading wins. The tree alone gives
  * it, so a tree resolves the same with and without its source.
  */
-function headingIndex(walk: Walk, mode: HeadingIds): Map<string, HeadingNode> {
+function headingIndex(walk: Walk, mode: IdMode): Map<string, HeadingNode> {
   const index = new Map<string, HeadingNode>()
   for (const heading of walk.headings) {
-    if (mode === 'off' && heading.attrs?.id === undefined) continue
+    if (mode === 'off' ? heading.attrs?.id === undefined : mode === 'parse' && headingId(heading) === undefined) continue
     const text = foldLabel(plainText(heading.children)).normalize('NFC')
     if (text !== '' && !index.has(text)) index.set(text, heading)
   }
@@ -569,7 +572,7 @@ function headingFor(headings: Map<string, HeadingNode>, key: string): HeadingNod
 type Target = LinkReferenceDefinitionNode | HeadingNode
 
 /** C2-A-109: the definition or the heading each reference resolves to. An image never resolves to a heading (C2-I-083). */
-function findTargets(walk: Walk, mode: HeadingIds): Map<Reference, Target> {
+function findTargets(walk: Walk, mode: IdMode): Map<Reference, Target> {
   const targets = new Map<Reference, Target>()
   // The headings are indexed when the first reference finds no definition, which most documents never need.
   let headings: Map<string, HeadingNode> | null = null
@@ -609,7 +612,13 @@ function reserveIds(walk: Walk): Set<string> {
 }
 
 /** C2-H-022, C2-H-024: a slug that is taken gets the suffix `-2`, then `-3`, and so on. */
-function generateIds(walk: Walk, mode: HeadingIds, taken: Set<string>): void {
+function generateIds(walk: Walk, mode: IdMode, taken: Set<string>): void {
+  if (mode === 'parse') {
+    for (const heading of walk.headings) {
+      if (heading.attrs?.id === undefined && heading.generatedId !== undefined) taken.add(heading.generatedId)
+    }
+    return
+  }
   const suffixes = new Map<string, number>()
   for (const heading of walk.headings) {
     delete heading.generatedId
@@ -792,7 +801,7 @@ function resolveXrefs(walk: Walk): void {
  * `symbols` is the table of a render, which the key of a caption sequence reads (C2-B-208).
  */
 export function resolve(
-  document: DocumentNode, mode: HeadingIds, facts: ParseFacts | null, symbols: Readonly<Record<string, string>> = {},
+  document: DocumentNode, mode: IdMode, facts: ParseFacts | null, symbols: Readonly<Record<string, string>> = {},
   renderers: Renderers = {}, admitted: Admitted = ALL_ADMITTED,
 ): Resolution {
   const walk = newWalk(document, facts, symbols, renderers, admitted)

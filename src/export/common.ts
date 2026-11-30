@@ -4,21 +4,23 @@ import {
   type DocumentNode, type FootnoteNode, type ImageNode, type IncludeNode, type Inline, type LinkNode, type Node, type NodeHandlers,
   type SmartPunctuationNode,
 } from '../ast.ts'
-import { validateTree } from '../ast-validate.ts'
+import { type TreeSummary, validateTree } from '../ast-validate.ts'
 import { type ExtensionDefinition } from '../extensions/types.ts'
 import { derivedTextBudget } from '../derived-text.ts'
 import { capLosses } from '../api.ts'
 import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
 import { attributeBlockText, isUrlAllowed } from '../html-attributes.ts'
 import {
-  CarveOptionError, checkType, extensionQuotes, extensionsValue, readOptions, type Profile, type Social, socialValue, type UrlPolicy,
+  CarveOptionError, checkType, extensionQuotes, extensionsValue, type HeadingIds, readOptions, type Profile, type Social, socialValue,
+  type UrlPolicy,
 } from '../options.ts'
 import { admitsType, applyProfile, inlinesText, liveResolution } from '../profile.ts'
 import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
-import { resolve, type Resolution } from '../resolve.ts'
-import { quotedGlyph, type QuoteGlyphs, withTextTypography } from '../ast-text.ts'
+import { type IdMode, resolve, type Resolution } from '../resolve.ts'
+import { slugify } from '../slug.ts'
+import { plainText, quotedGlyph, type QuoteGlyphs, withTextTypography } from '../ast-text.ts'
 import { includeMessage } from '../expand.ts'
 import { includeSource } from '../include.ts'
 import { expandSnippets, SNIPPET_BUDGETS } from '../snippet-expand.ts'
@@ -173,7 +175,7 @@ function checkExportOption(name: string, value: unknown, own: readonly string[],
 export function startExport(
   target: ExportTarget, document: DocumentNode, options: (ExportOptions & MarkdownSocialOptions) | undefined,
 ): Exporter {
-  const summary = { snippetUses: false }
+  const summary: TreeSummary = { snippetUses: false }
   validateTree(document, undefined, undefined, [], undefined, summary)
   const copy = structuredClone(document)
   const losses: Findings = { entries: [], nodes: [] }
@@ -181,7 +183,7 @@ export function startExport(
   const snippetBudget = SNIPPET_BUDGETS.get(copy)
   const smartTypography = options?.smartTypography !== false
   const quotes = smartTypography ? extensionQuotes(extensionsValue(options?.extensions)) : null
-  const resolution = withTextTypography(smartTypography, quotes, () => resolve(copy, 'keep-case', null))
+  const resolution = withTextTypography(smartTypography, quotes, () => resolve(copy, exportHeadingIds(document, summary), null))
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
     target, profile: options?.profile ?? 'full', document: copy, resolution,
@@ -191,6 +193,28 @@ export function startExport(
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
     restoreProfile: undefined,
   }
+}
+
+/**
+ * C2-H-022, C2-H-131: a resolved tree keeps the heading ids of its parse, so a reference resolves where its HTML resolves
+ * it. Those ids predate snippet expansion, so a tree with snippet uses regenerates them under the value they carry.
+ */
+function exportHeadingIds(document: DocumentNode, summary: TreeSummary): IdMode {
+  if (document.stages?.includes('referenceResolution') !== true) return 'keep-case'
+  if (!summary.snippetUses) return 'parse'
+  const headings = (summary.headings ?? []).filter((heading) => heading.attrs?.id === undefined)
+  if (headings.length === 0) return 'keep-case'
+  if (headings.every((heading) => heading.generatedId === undefined)) return 'off'
+  const carries = (mode: HeadingIds): boolean => headings.every((heading) =>
+    heading.generatedId === undefined || carriesSlug(heading.generatedId, slugify(plainText(heading.children), mode)))
+  return SLUG_MODES.find(carries) ?? 'keep-case'
+}
+
+const SLUG_MODES: readonly HeadingIds[] = ['keep-case', 'lower', 'ascii', 'ascii-lower', 'ascii-strict', 'ascii-strict-lower']
+
+/** Whether `id` is `slug`, or `slug` with the suffix of C2-H-024. */
+function carriesSlug(id: string, slug: string): boolean {
+  return id === slug || (id.startsWith(`${slug}-`) && /^[1-9][0-9]*$/u.test(id.slice(slug.length + 1)))
 }
 
 /** `checkExportOptions` admits `social` on the Markdown export only; links follow the profile (C2-H-167). */
