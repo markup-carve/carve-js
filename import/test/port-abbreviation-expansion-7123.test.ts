@@ -30,6 +30,13 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
     expect(importDocument(input, { from: 'gfm' }).source).toBe(expected)
   })
 
+  it.each([
+    ['>  *[A]: `foo\n>  bar`\n>  A\n', '> A\n\n*[A]: `foo  bar`\n'],
+    ['- > *[A]: `foo\n  > bar`\n  > A\n', '- > A\n\n*[A]: `foo bar`\n'],
+  ])('keeps GFM code content when released 0.1 dropped or split it', (input, expected) => {
+    expect(importDocument(input, { from: 'gfm' }).source).toBe(expected)
+  })
+
   it('leaves a source-escaped multiline definition marker literal', () => {
     const input = '\\*[A]: `foo\nbar`\n\nA\n'
     expect(importDocument(input, { from: 'gfm' }).source).toBe('\\*[A]: `foo bar`\n\nA\n')
