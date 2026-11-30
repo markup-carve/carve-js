@@ -23,6 +23,8 @@ interface Media {
   noteKey: string | undefined
   matchByOrder?: boolean
   key?: string
+  /** The definition key without the escapes that keep its brackets spellable. */
+  plainKey?: string
   form?: 'full' | 'collapsed' | 'shortcut'
   /** An angle autolink whose character references decode stays a link: `<...>` would read them literally. */
   keepLink?: boolean
@@ -45,6 +47,7 @@ interface PendingMedia {
 interface PendingDefinition { key: string, href: string, source: string, tooltip?: string }
 interface Scan {
   definitions: Map<string, LinkReferenceDefinitionNode>
+  plainKeys: Map<string, string>
   definitionSources: string[]
   unresolved: PendingMedia[]
   autos: Media[]
@@ -210,6 +213,7 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
       scan.definitions.set(id, { type: 'link_reference_definition', namespace: 'link', key: spellableKey(key),
         href: definition.href,
         ...(definition.tooltip !== undefined ? { tooltip: definition.tooltip } : {}) })
+      scan.plainKeys.set(id, key)
       if (isUrlAllowed(definition.href)) scan.definitionSources.push(definition.source)
     }
     scan.definition = undefined
@@ -250,10 +254,12 @@ function resolveEntry(entry: PendingMedia, scan: Scan, identifiers: Map<string, 
   let id = identifiers.get(key)
   if (id === undefined) { id = identifier(key); identifiers.set(key, id) }
   const definition = scan.definitions.get(id)
-  if (definition === undefined) return
+  // C2-W-056: a definition needs a destination, so a reference to an empty one stays an inline link (carve#7153).
+  if (definition === undefined || definition.href === '') return
   const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(label)
   const form = entry.form ?? (alertLabel ? 'collapsed' : 'shortcut')
   return { kind: entry.kind, at: entry.at, label, href: definition.href, key: definition.key,
+    plainKey: scan.plainKeys.get(id) ?? definition.key,
     noteKey: entry.noteKey, matchByOrder,
     form: form === 'shortcut' && input[entry.end] === '(' ? 'collapsed' : form }
 }
@@ -287,12 +293,12 @@ function scanEvent(scan: Scan, event: Event, input: string): void {
 
 /** The first parsed definition of each GFM identifier wins, including unused definitions. */
 export function gfmReferences(events: readonly Event[], input: string, enableMath: boolean): GfmReferences {
-  const scan: Scan = { definitions: new Map(), definitionSources: [], unresolved: [], autos: [], notes: [],
+  const scan: Scan = { definitions: new Map(), plainKeys: new Map(), definitionSources: [], unresolved: [], autos: [], notes: [],
     definition: undefined, media: [], enableMath,
     note: undefined }
   for (const event of events) scanEvent(scan, event, input)
   return { media: [...resolvedMedia(scan, input), ...scan.autos].sort((a, b) => a.at - b.at),
-    definitions: [...scan.definitions.values()].filter(definition => isUrlAllowed(definition.href)),
+    definitions: [...scan.definitions.values()].filter(definition => definition.href !== '' && isUrlAllowed(definition.href)),
     definitionSources: scan.definitionSources, notes: scan.notes }
 }
 
@@ -334,9 +340,18 @@ function spelledAsAutolink(media: Media): boolean {
  * carve-js#5894: the 0.2 writer spells formatted link content in Carve, which no longer folds to the GFM key, so such a
  * collapsed or shortcut reference is written in full, as 0.1.17 wrote it.
  */
-function spelledForm(node: LinkNode | ImageNode, form: NonNullable<LinkNode['refForm']>): NonNullable<LinkNode['refForm']> {
-  if (node.type !== 'link' || node.children.length === 0) return form
-  return node.children.length === 1 && node.children[0]!.type === 'text' ? form : 'full'
+function spelledForm(node: LinkNode | ImageNode, media: Media): NonNullable<LinkNode['refForm']> {
+  const form = media.form ?? 'full'
+  if (form === 'full') return form
+  if (node.type === 'image') return keyedText(node.alt ?? '', media) ? form : 'full'
+  if (node.children.length === 0) return form
+  const text = node.children.length === 1 && node.children[0]!.type === 'text' ? node.children[0].value : undefined
+  return text !== undefined && keyedText(text, media) ? form : 'full'
+}
+
+/** carve#7150: GFM matches a shortcut or collapsed label case-folded, Carve by its folded text (C2-I-079). */
+function keyedText(text: string, media: Media): boolean {
+  return media.plainKey === undefined || foldLabel(text) === media.plainKey
 }
 
 function restoreMedia(node: Node, pending: Map<string, MediaQueue>, ordered: Map<string, MediaQueue>, noteKey: string): void {
@@ -345,7 +360,7 @@ function restoreMedia(node: Node, pending: Map<string, MediaQueue>, ordered: Map
   if (media?.key !== undefined) {
     node.key = media.key
     node.namespace = 'link'
-    node.refForm = spelledForm(node, media.form ?? 'full')
+    node.refForm = spelledForm(node, media)
   }
   if (media?.emptyTitle === true && node.tooltip === undefined) node.tooltip = ''
   if (node.type === 'link' && media !== undefined && spelledAsAutolink(media)) {
