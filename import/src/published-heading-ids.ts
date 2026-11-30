@@ -3,7 +3,7 @@
 // renderer would not generate anyway becomes the heading's authored id (C2-H-022, C2-H-024).
 import { childNodes, type DocumentNode, type Node } from '../../src/ast.ts'
 import { type HeadingNode } from '../../src/ast-nodes.ts'
-import { resolve } from '../../src/resolve.ts'
+import { resolvePublishedIds } from '../../src/resolve.ts'
 import { ImportInputError, type Format } from './kit.ts'
 
 function headingsOf(document: DocumentNode): HeadingNode[] {
@@ -26,11 +26,18 @@ export function applyPublishedHeadingIds(children: DocumentNode['children'], ids
     throw new ImportInputError(`preserveHeadingIds gives ${ids.length} ids for ${headings.length} headings`, format)
   }
   const resolved = structuredClone(document)
-  resolve(resolved, 'keep-case', null)
-  const generated = headingsOf(resolved).map((heading) => heading.generatedId)
+  const copies = headingsOf(resolved)
+  const published = new Map(copies.map((copy, index) => [copy, ids[index]!]))
+  // A heading that keeps another authored id gives it up first, as the 0.1 route did.
+  copies.forEach((copy, index) => {
+    if (copy.attrs?.id !== undefined && copy.attrs.id !== ids[index]) copy.attrs = { ...copy.attrs, id: ids[index]! }
+  })
+  resolvePublishedIds(resolved, published)
   headings.forEach((heading, index) => {
     const id = ids[index]!
-    if (heading.attrs?.id === id || (heading.attrs?.id === undefined && generated[index] === id)) return
-    heading.attrs = { ...heading.attrs, id }
+    const copy = copies[index]!
+    // A heading the resolve does not number, such as one in an unused note, takes its published id as written.
+    if (copy.attrs?.id === undefined && copy.generatedId === id) return
+    if (heading.attrs?.id !== id) heading.attrs = { ...heading.attrs, id }
   })
 }
