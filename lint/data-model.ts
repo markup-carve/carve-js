@@ -93,7 +93,12 @@ export interface ModelInline {
   readonly key_text?: string | undefined
 }
 
-export interface Container { readonly type: string, readonly content_column: number, readonly marker_column: number | undefined, readonly start_line: number }
+export interface Container {
+  readonly type: string
+  readonly content_column: number
+  readonly marker_column: number | undefined
+  readonly start_line: number
+}
 
 export interface LineModel<T> {
   /** Made on first read. */
