@@ -1,6 +1,6 @@
 import {
-  type Attrs, type Block, type BlockExtensionNode, type Inline, type ListItemNode, type TableCellNode, type TableNode,
-  type TableRowNode,
+  type Attrs, type Block, type BlockExtensionNode, type DivNode, type Inline, type ListItemNode, type Node, type TableCellNode,
+  type TableNode, type TableRowNode,
 } from '../ast.ts'
 
 function value(attrs: Attrs | undefined, key: string): string | undefined {
@@ -17,17 +17,19 @@ function alignment(written: string | undefined): 'left' | 'right' | 'center' | u
   return folded === 'left' || folded === 'right' || folded === 'center' ? folded : undefined
 }
 
-function span(item: ListItemNode): 'rowspan' | 'colspan' | undefined {
-  if (item.attrs !== undefined || item.children.length !== 1 || item.children[0]?.type !== 'paragraph') return undefined
-  const inlines = item.children[0].children
-  return inlines.length === 1 && inlines[0]?.type === 'text'
-    ? inlines[0].value === '^' ? 'rowspan' : inlines[0].value === '<' ? 'colspan' : undefined : undefined
+// A cell is a span mark only as the bare `^` or `<`; an escaped `\^` spans two source bytes and stays text.
+function span(item: ListItemNode, blocks: readonly Block[]): 'rowspan' | 'colspan' | undefined {
+  if (item.attrs !== undefined || blocks.length !== 1 || blocks[0]?.type !== 'paragraph') return undefined
+  const inlines = blocks[0].children
+  const text = inlines.length === 1 && inlines[0]?.type === 'text' ? inlines[0] : undefined
+  if (text === undefined || (text.pos !== undefined && text.pos.endOffset - text.pos.startOffset !== 1)) return undefined
+  return text.value === '^' ? 'rowspan' : text.value === '<' ? 'colspan' : undefined
 }
 
-function cell(item: ListItemNode, header: boolean): TableCellNode {
-  const mark = span(item)
+function cell(item: ListItemNode, blocks: Block[], header: boolean): TableCellNode {
+  const mark = span(item, blocks)
   if (mark !== undefined) return { type: 'table_cell', header: false, span: mark, children: [] }
-  return { type: 'table_cell', header, children: flatCell(item.children) }
+  return { type: 'table_cell', header, children: flatCell(blocks) }
 }
 
 function flatBlocks(children: readonly Block[]): Inline[] | undefined {
@@ -44,7 +46,10 @@ function flatBlocks(children: readonly Block[]): Inline[] | undefined {
 
 function flatBlock(block: Block): Inline[] | undefined {
   if (block.type === 'paragraph' || block.type === 'heading') return block.children
-  if (block.type === 'code_block') return [{ type: 'text', value: block.value.replace(/\r\n|\r|\n/gu, ' ') }]
+  if (block.type === 'code_block') {
+    // The closing line ending writes no space before the next block of the cell, as 0.1.17.
+    return [{ type: 'text', value: block.value.replace(/(?:\r\n|\r|\n)$/u, '').replace(/\r\n|\r|\n/gu, ' ') }]
+  }
   if (block.type === 'list') {
     const items = block.children.map(item => flatBlocks(item.children))
     if (items.some(item => item === undefined)) return undefined
@@ -59,38 +64,59 @@ function flatCell(children: Block[]): TableCellNode['children'] {
   return inlines !== undefined && inlines.length > 0 ? [{ type: 'cell_paragraph', children: inlines }] : children
 }
 
-function rowsOf(node: BlockExtensionNode): { rows: TableRowNode[], width: number } | undefined {
-  const outer = node.slots?.['rows']?.[0]
+/** Every list in a row gives cells; any other block joins the cell before it (0.1.17). */
+function rowEntries(row: ListItemNode): { item: ListItemNode, blocks: Block[] }[] | undefined {
+  const entries: { item: ListItemNode, blocks: Block[] }[] = []
+  for (const block of row.children) {
+    if (block.type === 'list') for (const item of block.children) entries.push({ item, blocks: [...item.children] })
+    else if (entries.length === 0) return undefined
+    else entries.at(-1)!.blocks.push(block)
+  }
+  return entries.length === 0 ? undefined : entries
+}
+
+function rowsOf(outer: Node | undefined, attrs: Attrs | undefined): { rows: TableRowNode[], width: number } | undefined {
   if (outer?.type !== 'list' || outer.children.length === 0) return undefined
-  const headRows = count(node.attrs, 'header-rows')
-  const headCols = count(node.attrs, 'header-cols')
+  const headRows = count(attrs, 'header-rows')
+  const headCols = count(attrs, 'header-cols')
   const rows: TableRowNode[] = []
   let width = 0
   for (const [index, row] of outer.children.entries()) {
-    if (row.children.length !== 1 || row.children[0]?.type !== 'list') return undefined
-    const items = row.children[0].children
-    if (items.length === 0) return undefined
-    width = Math.max(width, items.length)
-    const rowHead = index < headRows || value(items[0]?.attrs, 'header-row') !== undefined
-    rows.push({ type: 'table_row', children: items.map((item, column) =>
-      cell(item, rowHead || column < headCols || value(item.attrs, 'header') !== undefined)) })
+    const entries = rowEntries(row)
+    if (entries === undefined) return undefined
+    width = Math.max(width, entries.length)
+    const rowHead = index < headRows || value(entries[0]?.item.attrs, 'header-row') !== undefined
+    rows.push({ type: 'table_row', children: entries.map(({ item, blocks }, column) =>
+      cell(item, blocks, rowHead || column < headCols || value(item.attrs, 'header') !== undefined)) })
   }
   return { rows, width }
+}
+
+function gridTable(outer: Node | undefined, attrs: Attrs | undefined, title: readonly Inline[]): TableNode | undefined {
+  const grid = rowsOf(outer, attrs)
+  if (grid === undefined) return undefined
+  const aligns = value(attrs, 'aligns')?.split(',') ?? []
+  const columns = Array.from({ length: grid.width }, (_, index) => {
+    const align = alignment(aligns[index])
+    return { type: 'table_column' as const, ...(align === undefined ? {} : { align }) }
+  })
+  const caption = title.length === 0 ? undefined : { type: 'caption' as const,
+    children: [{ type: 'paragraph' as const, children: [...title] }] }
+  return { type: 'table', columns, children: [{ type: 'table_body', children: grid.rows }],
+    ...(caption === undefined ? {} : { caption }) }
 }
 
 /** The recognized list-table extension as the table shape the Markdown writer already handles. */
 export function listTableAsTable(node: BlockExtensionNode): TableNode | undefined {
   if (node.name !== 'carve.listTable' || node.version !== '1') return undefined
-  const grid = rowsOf(node)
-  if (grid === undefined) return undefined
-  const aligns = value(node.attrs, 'aligns')?.split(',') ?? []
-  const columns = Array.from({ length: grid.width }, (_, index) => {
-    const align = alignment(aligns[index])
-    return { type: 'table_column' as const, ...(align === undefined ? {} : { align }) }
-  })
-  const title = (node.slots?.['caption'] ?? []) as Inline[]
-  const caption = title.length === 0 ? undefined : { type: 'caption' as const,
-    children: [{ type: 'paragraph' as const, children: title }] }
-  return { type: 'table', columns, children: [{ type: 'table_body', children: grid.rows }],
-    ...(caption === undefined ? {} : { caption }) }
+  return gridTable(node.slots?.['rows']?.[0], node.attrs, (node.slots?.['caption'] ?? []) as Inline[])
+}
+
+/**
+ * A div named `list-table` (C2-W-039) that the extension did not claim, read as 0.1.17 read it: a row may hold
+ * several lists, which C2-X-078 leaves a core div.
+ */
+export function listTableDivAsTable(node: DivNode): TableNode | undefined {
+  if (node.attrs?.classes?.[0] !== 'list-table' || node.children.length !== 1) return undefined
+  return gridTable(node.children[0], node.attrs, node.title ?? [])
 }
