@@ -28,6 +28,8 @@ export const IN_FIGURE_GROUP = 32
 export const IN_NOTE = 64
 /** C2-W-125 case one: the list ends at the closing mark of the emphasis or strong around it, not at a nested closer. */
 export const AT_PAIRED_END = 128
+/** C2-B-169: a cell of a row whose quoted titles pair a backtick across a cell pipe; each such backtick is escaped. */
+export const TICKED_CELL = 256
 
 const BACKSLASH = 92
 const EXCLAMATION = 33
@@ -433,12 +435,12 @@ function labelText(key: string): string {
 }
 
 /** C2-W-073, C2-W-074: the link tail, or the label of a reference. */
-export function target(node: LinkNode | ImageNode, href: string | undefined, pipes = false): string {
+export function target(node: LinkNode | ImageNode, href: string | undefined, pipes = false, ticks = false): string {
   const key = node.key
   if (key !== undefined) return referenceLabel(node, key, pipes)
   const tooltip = node.tooltip
   // C2-I-069: a link tail occupies one line. Keep the link when only its title cannot be spelled.
-  const title = tooltip === undefined ? '' : ` ${quoted(tooltip.replace(/\r\n?|\n/gu, ' '), pipes)}`
+  const title = tooltip === undefined ? '' : ` ${quoted(tooltip.replace(/\r\n?|\n/gu, ' '), pipes, ticks)}`
   return `(${destination(href ?? '', pipes)}${title})`
 }
 
@@ -640,7 +642,8 @@ function linkNode(w: Writer, node: LinkNode, flags: number): string {
   escapeLoneLinkBrackets(w, node)
   if (node.key === undefined && /[\r\n]/u.test(node.tooltip ?? '')) lose(w, node, 'tooltip')
   const content = writeInlines(w, node.children, flags | IN_BRACKET)
-  return `[${collapsedContent(w, node, content, flags)}]${target(node, node.href, (flags & IN_CELL) !== 0)}`
+  return `[${collapsedContent(w, node, content, flags)}]${target(node, node.href, (flags & IN_CELL) !== 0,
+    (flags & TICKED_CELL) !== 0)}`
 }
 
 /**
@@ -769,7 +772,7 @@ function imageNode(w: Writer, node: ImageNode, flags: number): string {
   const pipes = (flags & IN_CELL) !== 0
   if (node.key === undefined && /[\r\n]/u.test(node.tooltip ?? '')) lose(w, node, 'tooltip')
   const alt = collapsedAlt(node, imageAlt(node, w.bareAlts))
-  return `![${pipes ? escapePipes(alt) : alt}]${target(node, node.src, pipes)}`
+  return `![${pipes ? escapePipes(alt) : alt}]${target(node, node.src, pipes, (flags & TICKED_CELL) !== 0)}`
 }
 
 /** C2-W-075: the alt text of a collapsed or shortcut reference folds to its key (C2-I-079), or a spelling of it does. */

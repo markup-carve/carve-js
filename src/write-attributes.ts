@@ -30,12 +30,13 @@ function isUnquoted(value: string): boolean {
  * `value` in double quotes (C2-I-033): a quote takes a backslash, and so does a backslash that
  * would otherwise be read as an escape, which is one before ASCII punctuation or the closing quote.
  */
-export function quoted(value: string, pipes = false): string {
+export function quoted(value: string, pipes = false, ticks = false): string {
   let out = '"'
   for (let at = 0; at < value.length; at++) {
     const char = value[at]!
     const next = at + 1 < value.length ? value.charCodeAt(at + 1) : 34
-    if (char === '"' || (char === '\\' && isAsciiPunctuation(next)) || (pipes && char === '|')) out += '\\'
+    if (char === '"' || (char === '\\' && isAsciiPunctuation(next)) || (pipes && char === '|') ||
+      (ticks && char === '`')) out += '\\'
     out += char
   }
   return `${out}"`

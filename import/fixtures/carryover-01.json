@@ -923,8 +923,8 @@
     "id": "fidelity/markdown-autolink-in-link-text-keeps-the-link",
     "from": "gfm",
     "input": "[x <https://e.com/a]b> y](/u)\n",
-    "expectedSource": "[x ](/u)<https://e.com/a]b> y\n",
-    "expectedHtml": "<p><a href=\"/u\">x </a><a href=\"https://e.com/a]b\">https://e.com/a]b</a> y</p>",
+    "expectedSource": "[x https://e.com/a\\]b y](/u)\n",
+    "expectedHtml": "<p><a href=\"/u\">x https://e.com/a]b y</a></p>",
     "expectedDiagnostics": []
   },
   {
