@@ -497,6 +497,18 @@ describe('13. code mode, attributes, captions and tables', () => {
     ].join('\n'))
   })
 
+  it('C2-N-047: a short record keeps a selected value under its own head (carve#7169)', () => {
+    const files = { 'data.csv': 'A,B,C\na,b\nx\n,,z\n' }
+    const html = (cols: string): string => render(`{table}\n{{ data.csv @code:csv @cols:"${cols}" }}`, { includes: includes(files) })
+    const table = (head: string[], rows: string[][]): string => [
+      '<table>', '  <thead>', `    <tr>${head.map((cell) => `<th scope="col">${cell}</th>`).join('')}</tr>`, '  </thead>', '  <tbody>',
+      ...rows.map((row) => `    <tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`), '  </tbody>', '</table>',
+    ].join('\n')
+    expect(html('C,A')).toBe(table(['C', 'A'], [['', 'a'], ['', 'x'], ['z', '']]))
+    expect(html('A,C')).toBe(table(['A', 'C'], [['a'], ['x'], ['', 'z']]))
+    expect(html('C,B,A')).toBe(table(['C', 'B', 'A'], [['', 'b', 'a'], ['', '', 'x'], ['z', '', '']]))
+  })
+
   it('C2-N-047: cols names match the head of the whole file under lines and region', () => {
     const file = { 'a.csv': 'Name,Price\nA,1\n%% #region r\nB,2\n%% #endregion\n' }
     const html = (selection: string): string => render(`{table}\n{{ a.csv ${selection} @cols:"Price" @code:csv }}`, { includes: includes(file) })
