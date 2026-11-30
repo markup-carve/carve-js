@@ -314,7 +314,7 @@ const EMPTY_BODIES: ReadonlySet<unknown> = new Set(['list_item', 'definition_des
 
 /**
  * C2-A-186, C2-W-057: a parsed item or description is never empty; its empty spelling is a marker plus a comment. An
- * empty item of a source format (Markdown, Djot, BBCode) gets the comment a parse of `- %%` gives. HTML keeps C2-M-074.
+ * empty item of a source format (Markdown, Djot, BBCode) gets the comment a parse of `- %%` gives; HTML does so by C2-M-116.
  */
 export function commentEmptyItems<T extends readonly object[]>(nodes: T): T {
   const pending: unknown[] = [...nodes]

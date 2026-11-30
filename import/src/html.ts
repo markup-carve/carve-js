@@ -875,7 +875,14 @@ function listItem(node: Html.Element, context: HtmlContext): ListItemNode {
   const mapped = attrs(context, node, checkbox ? ['data-task-state', ...taskMarkers(node)] : [])
   const own = checkbox ? withoutStyle(withoutClasses(mapped, ['task'])) : mapped
   const task = checkbox ? { task: { mark: taskMark(node, checkbox, context) } } : {}
-  return { type: 'list_item', children: blocks(kept, node, context), ...task, ...own }
+  return { type: 'list_item', children: bodyBlocks(kept, node, context), ...task, ...own }
+}
+
+/** C2-M-116: an item or description left with no block holds the empty line comment of `- %%`. */
+function bodyBlocks(nodes: Html.ChildNode[], host: Html.ChildNode, context: HtmlContext): Block[] {
+  const children = blocks(nodes, host, context)
+  if (children.length === 0) children.push({ type: 'comment', form: 'line', value: '' })
+  return children
 }
 
 function withoutStyle(mapped: MappedAttrs): MappedAttrs {
@@ -1285,7 +1292,7 @@ function definitionEntries(nodes: Html.ChildNode[], context: HtmlContext, inGrou
       if (term.children.length === 0 && context.commentEmptyTerms === true) term.children.push({ type: 'comment', form: 'line', value: '' })
       children.push(...withContent(term, child, context))
     } else if (isElement(child) && child.nodeName === 'dd') {
-      children.push({ type: 'definition_description', children: blockChildren(child, context), ...attrs(context, child) })
+      children.push({ type: 'definition_description', children: bodyBlocks(content(child), child, context), ...attrs(context, child) })
     } else if (isElement(child) && child.nodeName === 'div' && !inGroup) {
       // C2-M-036: the HTML Standard allows a div around a group of terms and descriptions.
       append(children, definitionEntries(content(child), context, true))
