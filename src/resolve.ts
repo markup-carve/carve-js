@@ -42,6 +42,9 @@ export type IdMode = HeadingIds | 'parse'
 /** The `headingIds` value each tree was last resolved with, which its `generatedId` fields carry. */
 export const RESOLVED_HEADING_IDS = new WeakMap<DocumentNode, HeadingIds>()
 
+/** carve#7116: the published id of each heading, which `resolvePublishedIds` makes its authored id where needed. */
+const PUBLISHED_IDS = new WeakMap<DocumentNode, ReadonlyMap<HeadingNode, string>>()
+
 export interface Resolution {
   definitions: Map<string, LinkReferenceDefinitionNode>
   /** The definition's expansion for rendering, including uses whose parse-budget copy was omitted. */
@@ -615,7 +618,7 @@ function reserveIds(walk: Walk): Set<string> {
 }
 
 /** C2-H-022, C2-H-024: a slug that is taken gets the suffix `-2`, then `-3`, and so on. */
-function generateIds(walk: Walk, mode: IdMode, taken: Set<string>): void {
+function generateIds(walk: Walk, mode: IdMode, taken: Set<string>, published?: ReadonlyMap<HeadingNode, string>): void {
   if (mode === 'parse') {
     for (const heading of walk.headings) {
       if (heading.attrs?.id === undefined && heading.generatedId !== undefined) taken.add(heading.generatedId)
@@ -630,9 +633,29 @@ function generateIds(walk: Walk, mode: IdMode, taken: Set<string>): void {
     let id = slug
     let suffix = suffixes.get(slug) ?? 1
     while (taken.has(id)) id = `${slug}-${++suffix}`
+    const kept = published?.get(heading)
+    // carve#7174: a published id the ids applied so far do not generate is authored, so it is reserved and takes no suffix.
+    if (kept !== undefined && kept !== id) {
+      heading.attrs = { ...heading.attrs, id: kept }
+      taken.add(kept)
+      continue
+    }
     suffixes.set(slug, suffix)
     taken.add(id)
     heading.generatedId = id
+  }
+}
+
+/**
+ * carve#7116, carve#7174: resolves `document` with `keep-case` ids, giving each heading of `published` its published id
+ * as authored id where the source written with the ids applied so far, in walk order, would not generate it.
+ */
+export function resolvePublishedIds(document: DocumentNode, published: ReadonlyMap<HeadingNode, string>): void {
+  PUBLISHED_IDS.set(document, published)
+  try {
+    resolve(document, 'keep-case', null)
+  } finally {
+    PUBLISHED_IDS.delete(document)
   }
 }
 
@@ -833,7 +856,7 @@ export function resolve(
   const targets = findTargets(walk, mode)
   const taken = reserveIds(walk)
   for (const id of walk.unwrittenIds) taken.add(id)
-  generateIds(walk, mode, taken)
+  generateIds(walk, mode, taken, PUBLISHED_IDS.get(document))
   generateLabelIds(walk, taken)
   generateNoteIds(walk, taken)
   setDestinations(walk, targets)

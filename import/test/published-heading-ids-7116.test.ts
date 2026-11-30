@@ -26,6 +26,14 @@ describe('preserveHeadingIds (carve#7116)', () => {
     expect(source('# A\n\n# A\n', ['A', 'A-2'])).toBe('= A\n\n= A\n')
   })
 
+  it('compares each published id with the source written with the ids applied so far (carve#7174)', () => {
+    const out = source('# A\n\n# A\n', ['custom', 'A-2'])
+    expect(out).toBe('{#custom}\n= A\n\n{#A-2}\n= A\n')
+    expect(render(out)).toBe('<section id="custom">\n  <h1>A</h1>\n</section>\n<section id="A-2">\n  <h1>A</h1>\n</section>')
+    expect(source('# A\n\n# A\n\n# A\n', ['x', 'A', 'A-2'])).toBe('{#x}\n= A\n\n= A\n\n= A\n')
+    expect(source('# A\n\n# A-2\n\n# A\n', ['A', 'A-2', 'A-3'])).toBe('= A\n\n= A-2\n\n= A\n')
+  })
+
   it('migrates the rest of the syntax and skips a hash line in a fence', () => {
     expect(source('# Hello\n\nThis is **bold**.\n', ['legacy'], 'markdown')).toBe('{#legacy}\n= Hello\n\nThis is *bold*.\n')
     expect(source('# Real Heading\n\n```\n# not a heading\n```\n', ['legacy']))
