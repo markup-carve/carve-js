@@ -130,12 +130,17 @@ function joinDialectData(events: readonly Event[]): Event[] {
     const first = enter[1]
     let end = first.end
     let next = at + 2
-    while (dataPair(events, next)?.[0][1].start.offset === end.offset) {
+    // Synthetic destination data keeps its own context and token, which its replacement text is keyed on.
+    while (dataPair(events, next)?.[0][1].start.offset === end.offset && events[next]![2] === enter[2]) {
       end = events[next + 1]![1].end
       next += 2
     }
-    const token = { ...first, end }
-    joined.push(['enter', token, enter[2]], ['exit', token, exit[2]])
+    if (next === at + 2) {
+      joined.push(enter, exit)
+    } else {
+      const token = { ...first, end }
+      joined.push(['enter', token, enter[2]], ['exit', token, exit[2]])
+    }
     at = next
   }
   return joined
