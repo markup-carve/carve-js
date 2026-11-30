@@ -342,6 +342,22 @@ function codeLineEndings(): HtmlExtension {
   return { enter: { codeFencedFence: clear, codeFlowValue: clear } }
 }
 
+/** A paragraph strips each line's initial whitespace (CommonMark 4.8); micromark keeps it inside a wrapped code span. */
+function codeTextContinuations(data: Handle | undefined): HtmlExtension {
+  let line = 0
+  return {
+    enter: { codeTextSequence(token) { line = token.start.line } },
+    exit: { codeTextData(token) {
+      const first = token.start.line !== line
+      line = token.end.line
+      const value = this.sliceSerialize(token)
+      if (first && /^[ \t]/u.test(value)) this.raw(this.encode(value.replace(/^[ \t]+/u, '')))
+      else if (data === undefined) this.raw(this.encode(value))
+      else data.call(this, token)
+    } },
+  }
+}
+
 function rawBlockPlaceholder(sink: Sink, format: string, value: string): string {
   sink.raw.push({ format, value })
   return `<!--carve-hub-raw-${sink.raw.length - 1}-->`
@@ -1090,24 +1106,25 @@ const ALERT_CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered', 
 /** Keep the source escape evidence of definition-shaped lines before micromark decodes it. */
 interface FoldedCodeSpan { start: number, end: number, source: string }
 
-function codeSpanPart(kind: string, token: Token, input: string): string | undefined {
+function codeSpanPart(kind: string, token: Token, input: string, lineStart: boolean): string | undefined {
   if (kind !== 'enter') return undefined
   if (token.type === 'codeTextData' || token.type === 'codeTextPadding') {
-    return input.slice(token.start.offset, token.end.offset)
+    const value = input.slice(token.start.offset, token.end.offset)
+    return lineStart ? value.replace(/^[ \t]+/u, '') : value
   }
   return token.type === 'lineEnding' ? ' ' : undefined
 }
 
 function codeSpanLineEndings(events: readonly Event[], input: string): FoldedCodeSpan[] {
   const spans: FoldedCodeSpan[] = []
-  let current: { start: number, end: number, fence: string, parts: string[] } | undefined
+  let current: { start: number, end: number, fence: string, parts: string[], lineEnded: boolean } | undefined
   for (const [kind, token] of events) {
     if (kind === 'enter' && token.type === 'codeText') {
       const start = token.start.offset
       const end = token.end.offset
       if (!/[\r\n]/u.test(input.slice(start, end))) continue
       const fence = /^`+/u.exec(input.slice(start, end))?.[0] ?? '`'
-      current = { start, end, fence, parts: [] }
+      current = { start, end, fence, parts: [], lineEnded: false }
       continue
     }
     if (current === undefined) continue
@@ -1117,8 +1134,10 @@ function codeSpanLineEndings(events: readonly Event[], input: string): FoldedCod
       current = undefined
       continue
     }
-    const part = codeSpanPart(kind, token, input)
-    if (part !== undefined) current.parts.push(part)
+    const part = codeSpanPart(kind, token, input, current.lineEnded)
+    if (part === undefined) continue
+    current.lineEnded = kind === 'enter' && token.type === 'lineEnding'
+    current.parts.push(part)
   }
   return spans
 }
@@ -1708,7 +1727,9 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
     htmlExtensions: [frontmatterCapture(sink, typed?.[2]), rawHtmlCarrier(sink, format),
       ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(), commonmarkReferences(),
       ...(highlight || superscript ? [dialectHtml(highlight, superscript)] : []),
-      ...(format === 'gfm' ? GFM_HTML(sink) : [])],
+      ...(format === 'gfm' ? GFM_HTML(sink) : []),
+      // Last, so gfmTableHtml's own codeTextData handler does not replace it.
+      codeTextContinuations(format === 'gfm' ? gfmTableHtml().exit?.['codeTextData'] : undefined)],
   }
 }
 
