@@ -543,6 +543,12 @@ function safeDecode(fragment: string): string {
   }
 }
 
+/** The Markdown title of a link or image: its own, its definition's, or its `title` attribute, as 0.1 wrote it. */
+function linkTitle(m: MarkdownState, node: LinkNode | ImageNode, key: string | undefined): string | undefined {
+  return node.tooltip ?? m.x.resolution.definitions.get(key ?? '')?.tooltip
+    ?? node.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
+}
+
 function link(m: MarkdownState, node: LinkNode): string {
   const key = node.key
   if (key !== undefined && isUnresolved(node)) return `[${inlines(m, node.children)}\\]${escapeText(referenceLabel(node, key))}`
@@ -553,7 +559,7 @@ function link(m: MarkdownState, node: LinkNode): string {
   if (m.x.linkDepth > 0) return inlines(m, node.children)
   const destination = linkDestination(m, node.href ?? '', node)
   const text = insideLink(m.x, () => inlines(m, node.children))
-  const title = node.tooltip ?? m.x.resolution.definitions.get(key ?? '')?.tooltip
+  const title = linkTitle(m, node, key)
   return title === undefined ? `[${text}](${destination})` : `[${text}](${destination} "${escapeTitle(title)}")`
 }
 
@@ -562,7 +568,7 @@ function image(m: MarkdownState, node: ImageNode): string {
   const alt = escapeText(node.alt ?? '', true)
   if (key !== undefined && isUnresolved(node)) return `![${alt}\\]${escapeText(referenceLabel(node, key))}`
   const src = destinationText(allowedDestination(m.x, stripBidi(clean(node.src ?? '')), node))
-  const title = node.tooltip ?? m.x.resolution.definitions.get(key ?? '')?.tooltip
+  const title = linkTitle(m, node, key)
   return title === undefined ? `![${alt}](${src})` : `![${alt}](${src} "${escapeTitle(title)}")`
 }
 
