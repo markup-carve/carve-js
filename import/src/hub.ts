@@ -2127,28 +2127,37 @@ function pushDjotChildren(pending: unknown[], node: object): void {
   if (caption !== undefined) pending.push(caption)
 }
 
-function stripDjotMetadata(node: object): void {
-  if ('autoAttributes' in node) Reflect.deleteProperty(node, 'autoAttributes')
+function stripDjotMetadata(node: object, inNote: boolean): void {
+  // carve#7053: a note heading keeps its Djot id; Carve generates note heading ids after the body's (C2-H-025).
+  if ('autoAttributes' in node && !(inNote && Reflect.get(node, 'tag') === 'heading')) {
+    Reflect.deleteProperty(node, 'autoAttributes')
+  }
   if ('pos' in node) (node as { pos: Pos | undefined }).pos = undefined
 }
 
 function prepareDjotTree(root: object, kinds: readonly boolean[], positioned: boolean, strip = true,
   sentinel?: string): WeakSet<object> {
   const unmatched = new WeakSet<object>()
-  const pending: unknown[] = [root, ...(positioned || sentinel !== undefined ? djotFootnotes(root) : [])]
+  const notes = positioned || sentinel !== undefined ? djotFootnotes(root) : []
+  const pending: unknown[] = [root, ...notes]
+  // Root is popped last, so every node before it belongs to a note.
+  let inNote = notes.length > 0
   let code = 0
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === null || typeof node !== 'object') continue
-    if ('tag' in node && node.tag === 'verbatim') {
-      const kind = kinds[code++]
-      if ('text' in node && node.text === '' && unmatchedDjotCode(node, positioned, kind)) unmatched.add(node)
-    }
+    if ('tag' in node && node.tag === 'verbatim') markUnmatchedDjotCode(node, kinds[code++], positioned, unmatched)
     if (sentinel !== undefined) markDjotCommentFollowers(node, sentinel)
-    if (strip) stripDjotMetadata(node)
+    if (node === root) inNote = false
+    if (strip) stripDjotMetadata(node, inNote)
     pushDjotChildren(pending, node)
   }
   return unmatched
+}
+
+function markUnmatchedDjotCode(node: object, kind: boolean | undefined, positioned: boolean,
+  unmatched: WeakSet<object>): void {
+  if ('text' in node && node.text === '' && unmatchedDjotCode(node, positioned, kind)) unmatched.add(node)
 }
 
 /** Inside these the bridge keeps a leading space, and an authored one is legal, so only block starts are marked. */
