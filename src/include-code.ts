@@ -178,14 +178,34 @@ function rangeColumns(node: IncludeNode, table: TableNode, value: string): numbe
   return Array.from({ length: last - first + 1 }, (_, at) => first - 1 + at)
 }
 
+/**
+ * A short record stays short: a selected column it lacks behind its last present selected cell adds no cell, as a
+ * delimited table pads no row; one it lacks before that cell keeps its place with an empty cell.
+ */
+function projectRow(row: TableRowNode, columns: readonly number[], widest: number): TableCellNode[] {
+  const cells = row.children
+  if (widest < cells.length) return columns.map((at) => cells[at] as TableCellNode)
+  const header = cells[0]?.header ?? false
+  const kept: TableCellNode[] = []
+  let filled = 0
+  for (const at of columns) {
+    const cell = cells[at]
+    kept.push(cell ?? { type: 'table_cell', header, children: [{ type: 'cell_paragraph', children: [] }] })
+    if (cell !== undefined) filled = kept.length
+  }
+  kept.length = filled
+  return kept
+}
+
 /** C2-N-047: projects the columns `cols` chooses, in its order. */
 function selectColumns(node: IncludeNode, table: TableNode, cols: string | string[]): Failure | null {
   const columns = Array.isArray(cols) ? namedColumns(table, cols) : rangeColumns(node, table, cols)
   if (!Array.isArray(columns)) return columns
+  const widest = columns.reduce((most, at) => Math.max(most, at), -1)
   for (const group of table.children) {
     if (group.type === 'comment') continue
     for (const row of group.children) {
-      if (row.type === 'table_row') row.children = columns.flatMap((at) => row.children[at] ?? [])
+      if (row.type === 'table_row') row.children = projectRow(row, columns, widest)
     }
   }
   table.columns = columns.flatMap((at) => table.columns[at] ?? [])
