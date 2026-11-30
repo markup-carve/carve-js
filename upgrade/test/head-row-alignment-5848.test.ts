@@ -22,4 +22,12 @@ describe('U-055, U-056: the alignment of a separator row stays on its column', (
     expect(upgrade('|< a |= b |\n|-- |:-- |\n| 1 | 2 |\n').output).toBe('|={<} a |={<} b |\n| 1 | 2 |\n')
     expect(upgrade('| A | < |\n|---|:--|\n| 1 | 2 |\n').output).toBe('|= A |= < |\n| 1 |{<} 2 |\n')
   })
+
+  it('moves a braced span mark onto the covered cells once', () => {
+    for (const source of ['| A |{>} < |\n|---|---|\n| 1 | 2 |\n', '| A |{<} < |\n|---|:--|\n| 1 | 2 |\n']) {
+      const result = upgrade(source)
+      expect(result.check).toBe('pass')
+      expect(result.output.match(/\{[<>]\}/g)).toHaveLength(1)
+    }
+  })
 })
