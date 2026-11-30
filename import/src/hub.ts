@@ -1874,48 +1874,12 @@ function djotFlowBlocks(root: object): object[] {
   return blocks
 }
 
-function recordDjotReference(node: object, numbers: Map<string, number>, wanted: ReadonlyMap<string, object>,
-  referenced: string[]): boolean {
-  const label = Reflect.get(node, 'text') as unknown
-  if (typeof label !== 'string' || numbers.has(label)) return false
-  numbers.set(label, numbers.size + 1)
-  referenced.push(label)
-  return wanted.has(label)
-}
-
 function djotNotesByLabel(notes: unknown[]): Map<string, object> {
   const byLabel = new Map<string, object>()
   for (const note of notes) {
     if (note !== null && typeof note === 'object') byLabel.set(Reflect.get(note, 'label') as string, note)
   }
   return byLabel
-}
-
-function pushDjotReferenceChildren(pending: unknown[], node: object): void {
-  const inner = Reflect.get(node, 'children') as unknown
-  if (Array.isArray(inner)) for (let index = inner.length - 1; index >= 0; index--) pending.push(inner[index])
-}
-
-function djotReferenceNumbers(blocks: object[], byLabel: ReadonlyMap<string, object>): Map<string, number> {
-  const numbers = new Map<string, number>()
-  const referenced: string[] = []
-  const pending: unknown[] = [...blocks].reverse()
-  let found = 0
-  let noteIndex = 0
-  while ((pending.length > 0 || noteIndex < referenced.length) && found < byLabel.size) {
-    if (pending.length === 0) {
-      const note = byLabel.get(referenced[noteIndex++]!)
-      if (note !== undefined) pending.push(note)
-      continue
-    }
-    const node = pending.pop()
-    if (node === null || typeof node !== 'object') continue
-    const tag = Reflect.get(node, 'tag') as unknown
-    if (tag === 'footnote_reference') {
-      if (recordDjotReference(node, numbers, byLabel, referenced)) found++
-    } else if (tag !== 'image') pushDjotReferenceChildren(pending, node)
-  }
-  return numbers
 }
 
 function djotStart(node: object): number | undefined {
@@ -1942,7 +1906,7 @@ function djotTopBlocks(root: object): object[] {
   return blocks
 }
 
-interface DjotOffsets { flow: object[], blocks: number[], notes: Map<object, number> }
+interface DjotOffsets { blocks: number[], notes: Map<object, number> }
 
 interface DjotPairing { located: DjotOffsets, blocks: object[], block: number, notes: Map<string, object>, note: number }
 
@@ -1957,10 +1921,7 @@ function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string)
   } else if (!DJOT_UNPLACED_EVENTS.has(base)) {
     const node = state.blocks[state.block++]
     if (node === undefined || DJOT_EVENT_TAGS[base]?.includes(Reflect.get(node, 'tag') as string) !== true) return false
-    if (djotBlockSurvives(node)) {
-      state.located.flow.push(node)
-      state.located.blocks.push(event.start)
-    }
+    if (djotBlockSurvives(node)) state.located.blocks.push(event.start)
   }
   return true
 }
@@ -1968,7 +1929,7 @@ function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string)
 /** Pairs top-level block events with the tree; any event the table does not place means the positioned parse. */
 function djotEventOffsets(root: object, byLabel: Map<string, object>, starts: readonly DjotBlockStart[], input: string):
   DjotOffsets | undefined {
-  const state: DjotPairing = { located: { flow: [], blocks: [], notes: new Map() }, blocks: djotTopBlocks(root), block: 0,
+  const state: DjotPairing = { located: { blocks: [], notes: new Map() }, blocks: djotTopBlocks(root), block: 0,
     notes: byLabel, note: -1 }
   for (const event of starts) if (!pairDjotEvent(state, event, input)) return undefined
   return state.block === state.blocks.length && state.located.notes.size === state.notes.size ? state.located : undefined
@@ -1976,13 +1937,11 @@ function djotEventOffsets(root: object, byLabel: Map<string, object>, starts: re
 
 function djotNotePositions(root: object, byLabel: Map<string, object>, located?: DjotOffsets):
   { key: string, before: number, at: number }[] {
-  const blocks = located?.flow ?? djotFlowBlocks(root)
-  const starts = located?.blocks ?? blocks.map(block => djotStart(block) ?? Infinity)
-  const numbers = djotReferenceNumbers(blocks, byLabel)
+  const starts = located?.blocks ?? djotFlowBlocks(root).map(block => djotStart(block) ?? Infinity)
   return [...byLabel.values()].flatMap(note => {
     const at = located !== undefined ? located.notes.get(note) : djotStart(note)
     const key = Reflect.get(note, 'label') as unknown
-    if (at === undefined || typeof key !== 'string' || !numbers.has(key)) return []
+    if (at === undefined || typeof key !== 'string') return []
     let low = 0
     let high = starts.length
     while (low < high) {
