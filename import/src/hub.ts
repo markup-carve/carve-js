@@ -38,6 +38,7 @@ import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
 import { needsSourcePositions, unresolvedReferenceOverrides, unresolvedReferences } from './djot-unresolved.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
+import { djotSpaceMarker, restoreDjotSpaces } from './djot-space.ts'
 import { orderNotesBySource, rankOf } from './note-order.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
@@ -181,6 +182,7 @@ function frontmatterCapture(sink: Sink, typed: string | undefined): HtmlExtensio
 interface Sink {
   format?: string
   value?: string
+  djotSentinel?: string
   raw: { format: string, value: string }[]
   /** Set when the caller asks for construct records; the routes then fill it. */
   constructs?: ReturnType<typeof markdownConstructs>
@@ -2108,9 +2110,10 @@ function stripDjotMetadata(node: object): void {
   if ('pos' in node) (node as { pos: Pos | undefined }).pos = undefined
 }
 
-function prepareDjotTree(root: object, kinds: readonly boolean[], positioned: boolean, strip = true): WeakSet<object> {
+function prepareDjotTree(root: object, kinds: readonly boolean[], positioned: boolean, strip = true,
+  sentinel?: string): WeakSet<object> {
   const unmatched = new WeakSet<object>()
-  const pending: unknown[] = [root, ...(positioned ? djotFootnotes(root) : [])]
+  const pending: unknown[] = [root, ...(positioned || sentinel !== undefined ? djotFootnotes(root) : [])]
   let code = 0
   while (pending.length > 0) {
     const node = pending.pop()
@@ -2119,10 +2122,33 @@ function prepareDjotTree(root: object, kinds: readonly boolean[], positioned: bo
       const kind = kinds[code++]
       if ('text' in node && node.text === '' && unmatchedDjotCode(node, positioned, kind)) unmatched.add(node)
     }
+    if (sentinel !== undefined) markDjotCommentFollowers(node, sentinel)
     if (strip) stripDjotMetadata(node)
     pushDjotChildren(pending, node)
   }
   return unmatched
+}
+
+function markDjotCommentFollowers(node: object, sentinel: string): void {
+  const children: unknown = Reflect.get(node, 'children')
+  if (!Array.isArray(children)) return
+  for (let at = 0; at < children.length; at++) {
+    const child: unknown = children[at]
+    if ((at === 0 || isDjotBreak(children[at - 1])) && djotCommentFollower(child)) {
+      child.text = sentinel + child.text
+    }
+  }
+}
+
+function isDjotBreak(node: unknown): boolean {
+  return node !== null && typeof node === 'object' && 'tag' in node &&
+    (node.tag === 'soft_break' || node.tag === 'hard_break')
+}
+
+function djotCommentFollower(node: unknown): node is { text: string } {
+  return node !== null && typeof node === 'object' && 'tag' in node && node.tag === 'str' &&
+    'text' in node && typeof node.text === 'string' &&
+    (node.text.startsWith(' ') || node.text.startsWith('\t'))
 }
 
 interface InlineMatch { startpos: number, endpos: number, annot: string }
@@ -2362,8 +2388,11 @@ function parseDjotNotes(input: string, notePositions: boolean, positioned: boole
 
 /** Djot to HTML with djot.js, the reference implementation; raw content of every format is carried as in Markdown. */
 export function djotHtml(input: string, sink: Sink): string {
+  const originalInput = input
   const envelope = siteFrontmatter(input)
   if (envelope !== undefined) { sink.format = 'yaml'; sink.value = envelope.value; input = envelope.body }
+  const sentinel = input.includes('{%') ? djotSpaceMarker(originalInput) : undefined
+  if (sentinel !== undefined) sink.djotSentinel = sentinel
   // Detached footnotes and table captions can reorder code nodes relative to the event stream.
   const hasCodeMark = input.includes('`')
   const notePositions = input.includes('[^') && !singleTerminalDjotNote(input)
@@ -2376,7 +2405,7 @@ export function djotHtml(input: string, sink: Sink): string {
   if (input.includes('\\') && input.includes('{')) repairDjotWordAttributes([doc, ...djotFootnotes(doc)], input)
   sink.djotNotePositions = positions
   const constructs = sink.constructs !== undefined
-  const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs)
+  const unmatched = prepareDjotTree(doc, parsed.kinds, positioned, !constructs, sentinel)
   if (constructs) {
     sink.constructs = [...(envelope === undefined ? [] : [{ construct: 'yaml', node: 'frontmatter', start: 0, end: envelope.end }]),
       ...djotConstructs(doc, input.length)]
@@ -2426,6 +2455,7 @@ function finishImportedChildren(
     ? restoreAbbreviationDefinitions(restored, sink.abbreviationParagraphs, sink.references) : restored
   if (sink.djotBreakMark !== undefined) dropBreakMarks(mapped, sink.djotBreakMark)
   commentEmptyItems(mapped)
+  if (sink.djotSentinel !== undefined) restoreDjotSpaces(mapped, sink.djotSentinel)
   const hasDjotNotes = format === 'djot' && input.includes('[^')
   if (hasDjotNotes) commentEmptyDjotNotes(mapped)
   const placed = hasDjotNotes ? restoreDjotNotes(mapped, sink.djotNotePositions ?? []) : mapped
