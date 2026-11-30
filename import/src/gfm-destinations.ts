@@ -30,8 +30,32 @@ function tableDestinationRows(events: readonly Event[]): Map<number, string[]> {
   return rows
 }
 
+const ENCODED = /[%"<>\\^`{|}\[\]\u007F-\uFFFF]/u
+
+/** A bare destination ends at whitespace or its unbalanced `)`; `]` counts as encoded, so scans never overlap. */
+function encodedResourceAt(input: string, at: number): boolean {
+  let depth = 0
+  let begin = at
+  while (begin < input.length && /[ \t\n]/u.test(input[begin]!)) begin++
+  for (let end = begin; end < input.length; end++) {
+    const char = input[end]!
+    if (ENCODED.test(char)) return true
+    if (char === ' ' || char === '\t' || char === '\n') return false
+    if (char === '(') depth++
+    if (char === ')' && depth-- === 0) return false
+  }
+  return false
+}
+
+function mayEncodeResource(input: string): boolean {
+  for (let at = input.indexOf(']('); at !== -1; at = input.indexOf('](', at + 2)) {
+    if (encodedResourceAt(input, at + 2)) return true
+  }
+  return false
+}
+
 function mayEncodeDestination(input: string): boolean {
-  return input.includes('](') && /\]\([^\n)]*[%"<>\\^`{|}\[\]\u007F-\uFFFF]/u.test(input)
+  return mayEncodeResource(input)
     || /(?:^|\n)[ \t]*\[[^\]\n]+\]:[^\n]*[%"<>\\^`{|}\[\]\u007F-\uFFFF]/u.test(input)
 }
 

@@ -65,6 +65,8 @@ describe('0.1 GFM importer compatibility ports', () => {
       ['[x](/%C3%BC)', '[x](/%C3%BC)\n'],
       ['[u]( "t")', '[u]("t")\n'],
       ['![x](/ü.png)', '![x](/ü.png)\n'],
+      ['[x](a(b)ü)', '[x](a(b)ü)\n'],
+      ['[x](a(b(c))ü) [y](/ö)', '[x](a(b(c))ü) [y](/ö)\n'],
     ] as const) expect(importDocument(input, { from: 'gfm' }).source, input).toBe(source)
     expect(render(importDocument('[x][r]\n\n[r]: /ü[x].png', { from: 'gfm' }).source))
       .toContain('href="/ü[x].png"')

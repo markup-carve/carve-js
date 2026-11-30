@@ -16,7 +16,7 @@ function depthStep(kind: string, type: string): number {
 /** Carry quote marks past the native container ceiling as text before building a foreign tree. */
 export function cappedGfmQuotes(input: string, events: readonly Event[]):
   { source: string, originalOffset: (at: number) => number } | undefined {
-  if (!/(?:^|\n)[ \t]*(?:(?:[-*+] |\d+[.)] )|>[ \t]*){3}/u.test(input)) return undefined
+  if (!input.includes('>') || !/(?:^|\n)[ \t]*(?:(?:[-*+] |\d+[.)] )|>[ \t]*){3}/u.test(input)) return undefined
   let depth = 0
   const prefixes = new Map<number, string>()
   for (const [kind, token] of events) {
