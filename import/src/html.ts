@@ -144,7 +144,8 @@ function isImageRun(nodes: Html.ChildNode[]): boolean {
 /** C2-H-020: a bare image is a block image; C2-H-102: a paragraph of one display formula has the role `math`. */
 function runParagraph(children: Inline[]): Block {
   const only = children.length === 1 ? children[0] : undefined
-  if (only?.type === 'math' && only.display) return { type: 'paragraph', role: 'math', children }
+  // C2-B-198: a math block is one display math line, so a formula with a line break stays a plain paragraph.
+  if (only?.type === 'math' && only.display && !/[\n\r]/.test(only.value)) return { type: 'paragraph', role: 'math', children }
   return paragraph(children)
 }
 
