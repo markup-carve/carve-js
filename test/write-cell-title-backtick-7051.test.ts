@@ -2,13 +2,14 @@
 import { describe, expect, it } from 'vitest'
 import { format, render } from '../src/index.ts'
 
-const cells = (source: string): number => (render(source).match(/<th /gu) ?? []).length
+const cells = (source: string): number => (render(source).match(/<t[hd][ >]/gu) ?? []).length
 
 describe('carve#7051: a backtick of a cell title', () => {
   it.each([
     '|= [a](/x "t\\`") |= `b` |\n',
     '|= ![a](/x "t\\`") |= `b` |\n',
     '|= [a](/x "t\\`") |= b |= `c` |\n',
+    '| a | b |\n+ [a](/x "t\\`") | `b` |\n',
   ])('keeps the escape that keeps the columns: %j', (source) => {
     expect(format(source)).toBe(source)
     expect(cells(format(source))).toBe(cells(source))

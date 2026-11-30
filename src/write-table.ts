@@ -320,15 +320,15 @@ function writtenCell(w: Writer, row: TableRowNode, cell: TableCellNode, flags: n
   return { prefix: cellPrefix(w, cell, bare), parts: [joined], places: [] }
 }
 
-/** C2-B-169: a backtick of a quoted title can pair with one in a later cell, so the written row splits otherwise. */
-function splitsOtherwise(cells: readonly WrittenCell[]): boolean {
-  const line = `|${cells.map((cell) => segment(cell.prefix, cell.parts[0]!)).join('|')}|`
-  return line.includes('`') && separatorPipes(line, 0, line.length).length !== cells.length + 1
+/** C2-B-169: a backtick of a quoted title can pair with one in a later cell, so a written line splits otherwise. */
+function splitsOtherwise(lines: readonly (readonly string[])[]): boolean {
+  return lines.some((cells) => {
+    const line = `|${cells.join('|')}|`
+    return line.includes('`') && separatorPipes(line, 0, line.length).length !== cells.length + 1
+  })
 }
 
-function writtenRow(w: Writer, row: TableRowNode, flags: number, head: boolean, bare = false): WrittenRow {
-  let cells = row.children.map((cell) => writtenCell(w, row, cell, flags, head, bare))
-  if (splitsOtherwise(cells)) cells = row.children.map((cell) => writtenCell(w, row, cell, flags | TICKED_CELL, head, bare))
+function rowLines(w: Writer, row: TableRowNode, cells: readonly WrittenCell[]): string[][] {
   let below = w.facts?.get(row)?.continuationLines ?? 0
   for (const cell of cells) for (const place of cell.places) below = Math.max(below, place.line)
   const lines: string[][] = []
@@ -338,6 +338,14 @@ function writtenRow(w: Writer, row: TableRowNode, flags: number, head: boolean, 
     // C2-W-067: the covered columns of a wide cell are the span cells written behind it.
     cell.places.forEach((place, at) => (lines[place.line]![column + place.col] = segment('', cell.parts[at + 1]!)))
   })
+  return lines
+}
+
+function writtenRow(w: Writer, row: TableRowNode, flags: number, head: boolean, bare = false): WrittenRow {
+  let lines = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags, head, bare)))
+  if (splitsOtherwise(lines)) {
+    lines = rowLines(w, row, row.children.map((cell) => writtenCell(w, row, cell, flags | TICKED_CELL, head, bare)))
+  }
   return { lines, attribute: braceBlock(row) }
 }
 
