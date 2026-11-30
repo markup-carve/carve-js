@@ -1,6 +1,6 @@
 import { type Node } from '../src/ast.ts'
 import { type LintContext, type Rule } from './types.ts'
-import { escaped, isWord } from '../src/pair-marks.ts'
+import { escaped } from '../src/pair-marks.ts'
 import { type AttributeMemo, emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 
 function bounds(node: Node, context: LintContext): [number, number] | null {
@@ -53,42 +53,105 @@ function bidiControl(node: Node, path: string, context: LintContext): void {
   }
 }
 
-function platformIssue(node: Node, path: string, context: LintContext): void {
-  if (node.type !== 'text') return
-  const source = raw(node, context)
-  const range = bounds(node, context)
-  if (range === null) return
-  for (let at = 0; at < source.length; at++) {
-    if (source[at] !== '#' || isWord(source[at - 1]) || !isDigit(source[at + 1])) continue
-    let end = at + 1
-    while (isDigit(source[end])) end++
-    context.report('platform-issue-reference', range[0] + at, range[0] + end, path,
-      { host: 'GitHub', text: source.slice(at, end) })
-    at = end - 1
-  }
+// C2-W-109: the platform rules read the source a host scans, so a token's boundaries and a bare URL around it are read
+// there, across the edges of the nodes the parse split it into.
+const PLATFORM_NODES: ReadonlySet<Node['type']> = new Set(['text', 'mention', 'tag', 'code'])
+const BARE_URL = /\b[a-zA-Z][a-zA-Z0-9+.-]*:\/\/\S+/g
+const bareUrls = new WeakMap<LintContext, Map<number, [number, number][]>>()
+
+function isAsciiWord(ch: string | undefined): boolean {
+  return ch !== undefined && (isDigit(ch) || ch === '_' || ((ch.charCodeAt(0) | 32) >= 97 && (ch.charCodeAt(0) | 32) <= 122))
 }
 
 function isDigit(ch: string | undefined): boolean {
   return ch !== undefined && ch >= '0' && ch <= '9'
 }
 
-function platformMention(node: Node, path: string, context: LintContext): void {
-  if (node.type === 'mention') {
-    reportNode('platform-mention-token', node, path, context,
-      { host: 'GitHub', text: raw(node, context) })
-    return
+function inBareUrl(at: number, context: LintContext): boolean {
+  const number = context.offsetLines[at] ?? 1
+  let lines = bareUrls.get(context)
+  if (lines === undefined) bareUrls.set(context, lines = new Map<number, [number, number][]>())
+  let spans = lines.get(number)
+  if (spans === undefined) {
+    const line = context.lines[number - 1]!
+    spans = [...line.text.matchAll(BARE_URL)].map((match) => [line.start + match.index, line.start + match.index + match[0].length])
+    lines.set(number, spans)
   }
-  if (node.type !== 'text') return
-  const source = raw(node, context)
+  return within(spans, at)
+}
+
+/** Whether `at` lies in one of the sorted, disjoint `spans`. */
+function within(spans: readonly [number, number][], at: number): boolean {
+  let low = 0
+  let high = spans.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (spans[middle]![1] <= at) low = middle + 1
+    else high = middle
+  }
+  return low < spans.length && spans[low]![0] <= at
+}
+
+/** The end of a mention name behind the at-sign at `at`: a word, then words and `-`, with interior dots (C2-W-109). */
+function mentionEnd(source: string, at: number): number {
+  let end = at + 1
+  if (!isAsciiWord(source[end])) return -1
+  for (;;) {
+    while (isAsciiWord(source[end]) || source[end] === '-') end++
+    if (source[end] !== '.' || !isAsciiWord(source[end + 1])) return end
+    end++
+  }
+}
+
+function issueEnd(source: string, at: number): number {
+  let end = at + 1
+  while (isDigit(source[end])) end++
+  return end === at + 1 || isAsciiWord(source[end]) || '-#/'.includes(source[end] ?? ' ') ? -1 : end
+}
+
+/** The end of the token whose sigil stands at `at`, or -1 where its left boundary or its shape rules it out. */
+function tokenEnd(source: string, at: number, sigil: '@' | '#'): number {
+  const before = source[at - 1]
+  if (isAsciiWord(before) || before === '/' || before === sigil) return -1
+  if (sigil === '#') return issueEnd(source, at)
+  return before === '.' || before === '-' ? -1 : mentionEnd(source, at)
+}
+
+/** A balanced `](...)` run inside a code span reads as a destination to a host, as 0.1 masked it. */
+function codeDestinations(text: string, offset: number): [number, number][] {
+  const out: [number, number][] = []
+  const first = text.indexOf('[')
+  if (first < 0) return out
+  const closes = new Map<number, number>()
+  const open: number[] = []
+  for (let at = 0; at < text.length; at++) {
+    if (text[at] === '\\') at++
+    else if (text[at] === '(') open.push(at)
+    else if (text[at] === ')' && open.length > 0) closes.set(open.pop()!, at)
+  }
+  for (let at = text.indexOf('](', first + 1); at >= 0; at = text.indexOf('](', at + 1)) {
+    const close = closes.get(at + 1)
+    if (close === undefined || text[at - 1] === '\\') continue
+    out.push([offset + at + 2, offset + close])
+    at = close
+  }
+  return out
+}
+
+function platformTokens(node: Node, path: string, context: LintContext, sigil: '@' | '#'): void {
+  if (!PLATFORM_NODES.has(node.type)) return
   const range = bounds(node, context)
   if (range === null) return
-  for (let at = 0; at < source.length; at++) {
-    if (source[at] !== '@' || isWord(source[at - 1]) || !isWord(source[at + 1])) continue
-    let end = at + 1
-    while (isWord(source[end]) || source[end] === '-') end++
-    context.report('platform-mention-token', range[0] + at, range[0] + end, path,
+  const source = context.source
+  const text = source.slice(range[0], range[1])
+  const masked = node.type === 'code' ? codeDestinations(text, range[0]) : []
+  for (let found = text.indexOf(sigil); found >= 0; found = text.indexOf(sigil, found + 1)) {
+    const at = range[0] + found
+    const end = tokenEnd(source, at, sigil)
+    if (end < 0 || inBareUrl(at, context) || within(masked, at)) continue
+    context.report(sigil === '@' ? 'platform-mention-token' : 'platform-issue-reference', at, end, path,
       { host: 'GitHub', text: source.slice(at, end) })
-    at = end - 1
+    found = end - range[0] - 1
   }
 }
 
@@ -438,8 +501,8 @@ function nodeRule(id: Rule['id'], nodes: readonly Node['type'][] , checkNode: No
 export const NODE_RULES: readonly Rule[] = [
                   nodeRule('deprecated-substitution-arrow', ['strike'], substitutionArrow),
   nodeRule('bidi-control-in-source', ['text', 'code', 'code_block', 'math'], bidiControl),
-  nodeRule('platform-issue-reference', ['text'], platformIssue),
-  nodeRule('platform-mention-token', ['text', 'mention'], platformMention),
+  nodeRule('platform-issue-reference', [...PLATFORM_NODES], (node, path, context) => platformTokens(node, path, context, '#')),
+  nodeRule('platform-mention-token', [...PLATFORM_NODES], (node, path, context) => platformTokens(node, path, context, '@')),
       nodeRule('comment-in-reference-label', ['comment'], commentInLabel),
     nodeRule('braced-span-opener-as-text', ['text', 'smart_punctuation', ...DELIMITED_SPANS, ...BRACKETS, ...INLINE_LEAVES] as
       Node['type'][],

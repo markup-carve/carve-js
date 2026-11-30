@@ -79,7 +79,54 @@ function separatorRow(ctx: Context, table: Node01): void {
   if (!isSeparatorLine(lineText(ctx.lines, line))) return
   const message = 'separator row removed, its header row written with header cells'
   removeLine(ctx, 'U-055', line, message)
-  for (const cell of cellsOf(head)) headerCell(ctx, 'U-055', cell, cell.align, message)
+  for (const [column, cell] of cellsOf(head).entries()) separatorColumn(ctx, rows, column, cell, message)
+}
+
+/** U-055: one head cell above a separator row, and the body cells its span mark covers. */
+function separatorColumn(ctx: Context, rows: Node01[], column: number, cell: Node01, message: string): void {
+  // A `<` in the first column joins nothing (U-259), so it keeps the alignment of its own cell.
+  const joins = cell.span === 'colspan' && column > 0
+  if (separatorHeadCell(ctx, cell, joins, message)) separated.add(cell)
+  else headerCell(ctx, 'U-055', cell, joins ? undefined : cell.align, message)
+  // `joinedMarks` moves the brace block of a span mark; a mark without one gets the separator alignment here.
+  const braced = ctx.src[cell.pos!.startOffset + (ctx.src[cell.pos!.startOffset] === '=' ? 1 : 0)] === '{'
+  if (joins && !braced) for (const below of rows.slice(1)) coveredCell(ctx, below, column, cell, message)
+}
+
+/** The head cells whose 0.1 prefix `separatorHeadCell` rewrote, which `gluedAlignment` then leaves alone. */
+const separated = new WeakSet<Node01>()
+
+/**
+ * U-055, U-056: 0.1 resolved the alignment of a head cell from its glued marks and the separator row, and its column
+ * took it; the 0.2 head cell carries it in its brace block (C2-B-182, C2-B-213). A span mark takes none (C2-B-174).
+ */
+function separatorHeadCell(ctx: Context, cell: Node01, joins: boolean, message: string): boolean {
+  const start = cell.pos!.startOffset
+  if (ctx.src[start - 1] !== '|') return false
+  const [header, glued] = headPrefix(ctx, cell, start, joins)
+  let end = start + header + glued
+  if (ctx.src[end] === '{') {
+    // A 0.1 brace block of alignment marks only is replaced by the one the cell gets.
+    const close = ctx.src.indexOf('}', end)
+    if (joins || glued > 0 || close < 0 || gluedMarks(ctx.src, end + 1) !== close - end - 1) return false
+    end = close + 1
+  }
+  const marks = joins ? '' : bracedMarks(cell.align, cell.valign)
+  if (header === 1 && glued === 0 && marks === '') return true
+  const space = ctx.src[end] === ' ' ? '' : ' '
+  change(ctx, glued > 0 && header === 1 ? 'U-056' : 'U-055', start, end, `=${marks}${space}`, message)
+  return true
+}
+
+/** The lengths of the 0.1 header mark and of the glued alignment marks behind it at `start`. */
+function headPrefix(ctx: Context, cell: Node01, start: number, joins: boolean): [number, number] {
+  // In 0.1 a `=` that the cell text starts with, as in `|=|`, is text, not the header mark.
+  const first = Array.isArray(cell.children) ? (cell.children[0] as Node01 | undefined)?.pos?.startOffset : undefined
+  const header = ctx.src[start] === '=' && first !== start ? 1 : 0
+  if (joins || (cell.align === undefined && cell.valign === undefined)) return [header, 0]
+  const glued = gluedMarks(ctx.src, start + header)
+  // Marks that the cell text starts with, as in `|<< a|`, are text too.
+  return [header, first !== undefined && first < start + header + glued ? 0 : glued]
 }
 
 /** The length of the glued 0.1 alignment marks at `at`: a horizontal mark or `?`, then an optional vertical mark. */
@@ -95,7 +142,7 @@ function gluedMarks(src: string, at: number): number {
  * 0.1 read an alignment for is rewritten, so text that only looks like a mark stays.
  */
 function gluedAlignment(ctx: Context, cell: Node01): void {
-  if (cell.align === undefined && cell.valign === undefined) return
+  if (separated.has(cell) || (cell.align === undefined && cell.valign === undefined)) return
   const header = cell.header === true && ctx.src[cell.pos!.startOffset] === '='
   const start = cell.pos!.startOffset + (header ? 1 : 0)
   const length = gluedMarks(ctx.src, start)
