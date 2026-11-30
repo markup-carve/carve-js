@@ -21,6 +21,7 @@ const { document, source, diagnostics } = importDocument('# Hello *world*\n', { 
 | `math` | boolean, default `false` | Markdown and GFM only: convert `$x$` and `$$` math. Dollar text stays literal unless this is true (carve#7026). |
 | `maxNodes` | nonnegative integer | HTML only: refuse an import whose nodes, including generated table cells, exceed this caller budget. |
 | `maxDepth` | nonnegative integer | HTML only: refuse an import whose elements nest deeper than this; an element of the body's top level stands at depth 1, and text and comments do not count. |
+| `preserveHeadingIds` | list of ids | Markdown and GFM only: the anchors of the published page, one per heading in document order. Each id the renderer would not generate becomes the heading's authored id (`{#legacy-hello}` above `= Hello World`). A list of another length throws `ImportInputError`. |
 | `strictLosses` | boolean, default `false` | Makes each loss of the import an error (C2-M-082). |
 | `constructs` | boolean, default `false` | Markdown, GFM and Djot: adds `constructs` to the result, a record of each construct of the input. |
 

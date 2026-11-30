@@ -33,6 +33,8 @@ export interface ImportOptions {
   allowLosses?: readonly string[]
   maxLosses?: number
   maxNodes?: number | null
+  /** Markdown and GFM only (carve#7116): the published id of each heading in document order, kept as its authored id. */
+  preserveHeadingIds?: readonly string[]
   /** HTML only: the deepest element nesting the input may have; a deeper element throws `ImportLimitError`. */
   maxDepth?: number
   /** The directory importer owns its link report and applies this fixup after cross-file checks. */
@@ -55,6 +57,11 @@ function checkMaxDepth(options: ImportOptions): void {
   if (options.from !== 'html') throw new CarveOptionError('maxDepth', 'HTML only')
 }
 
+function checkHeadingIds(options: ImportOptions): void {
+  if (options.preserveHeadingIds === undefined) return
+  if (options.from !== 'markdown' && options.from !== 'gfm') throw new CarveOptionError('preserveHeadingIds', 'Markdown or GFM only')
+}
+
 /** Parse a foreign document to a Carve 0.2 tree and write its canonical source. */
 export function importDocument(input: string, options: ImportOptions): ImportResult {
   const adapter = readAdapter(options.adapter)
@@ -64,6 +71,7 @@ export function importDocument(input: string, options: ImportOptions): ImportRes
   checkType('maxNodes', options.maxNodes)
   if (options.maxNodes !== undefined && options.from !== 'html') throw new CarveOptionError('maxNodes', 'HTML only')
   checkMaxDepth(options)
+  checkHeadingIds(options)
   validateDialectOptions(options)
   return runImport(options.from, options, () => importByFormat(input, options))
 }
@@ -73,7 +81,8 @@ function importByFormat(input: string, options: ImportOptions): ImportResult {
     case 'markdown':
     case 'gfm':
       return importThroughHtml(input, options.from, options.constructs === true, options.math === true,
-        options.deferFragmentCase !== true, true, options.highlight === true, options.superscript === true)
+        options.deferFragmentCase !== true, true, options.highlight === true, options.superscript === true,
+        options.preserveHeadingIds)
     case 'djot': return importThroughHtml(input, options.from, options.constructs === true)
     case 'bbcode': return importBbcode(input)
     case 'html': return importHtml(input, options.rawHtml === true, {}, true, options.labels, readAdapter(options.adapter), options)

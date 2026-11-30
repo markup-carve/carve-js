@@ -37,6 +37,11 @@ export interface ImportOptions {
   highlight?: boolean
   /** Markdown and GFM only: convert opt-in superscript pairs. */
   superscript?: boolean
+  /**
+   * Markdown and GFM only (carve#7116): the ids of the published page, one per heading in document order. Each id the
+   * renderer would not generate becomes the heading's authored id; a list of another length throws `ImportInputError`.
+   */
+  preserveHeadingIds?: readonly string[]
   /** C2-M-082: makes each loss of the import an error. */
   strictLosses?: boolean
   /** Markdown, GFM and Djot: adds `constructs`, a record of each construct of the input and whether the tree holds it. */
@@ -55,7 +60,7 @@ export interface ImportOptions {
 export function importDocument(input: string, options: ImportOptions): ImportResult {
   if (options === undefined) throw new CarveOptionError('from', 'required')
   checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', math: 'boolean', highlight: 'boolean', superscript: 'boolean', strictLosses: 'boolean',
-    constructs: 'boolean', maxNodes: 'count', maxDepth: 'count' })
+    constructs: 'boolean', maxNodes: 'count', maxDepth: 'count', preserveHeadingIds: 'ids' })
   if (!FORMATS.includes(options.from)) throw new CarveOptionError('from', `unknown value ${JSON.stringify(options.from)}`)
   if (typeof input !== 'string') throw new ImportInputError('the input is not text', options.from)
   return importAny(input, options)

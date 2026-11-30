@@ -33,6 +33,7 @@ import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
 import { installDjotUpstreamFixes, withVerbatimKinds } from './djot-upstream.ts'
 import { djotNoteAttributeLosses, hasNoteAttributes } from './djot-note-attributes.ts'
+import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
 import { authoredGfmDestinations } from './gfm-destinations.ts'
@@ -1911,7 +1912,8 @@ function hubHtml(input: string, format: HubFormat, sink: Sink, enableMath: boole
 
 /** Imports through the hub: library HTML, then the 0.2 HTML importer with raw HTML kept, then the frontmatter. */
 export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
-  fragmentCase = true, restoreMissingNotes = true, highlight = false, superscript = false): ImportResult {
+  fragmentCase = true, restoreMissingNotes = true, highlight = false, superscript = false,
+  headingIds?: readonly string[]): ImportResult {
   const sink = hubSink(format, constructs)
   const html = hubHtml(input, format, sink, enableMath, highlight, superscript)
   const lead: DocumentNode['children'] = sink.format === undefined ? []
@@ -1922,6 +1924,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     finish: children => {
       const finished = finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups, enableMath,
         restoreMissingNotes)
+      if (headingIds !== undefined) applyPublishedHeadingIds(finished, headingIds, format)
       imported = resolveImportedAbbreviations(finished, sink)
       return finished
     } })
