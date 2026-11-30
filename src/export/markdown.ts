@@ -110,12 +110,22 @@ function flattenedInlines(node: Inline): readonly Inline[] | undefined {
 
 /** Literal underscores need an escape only where a later underscore can close a GFM emphasis run. */
 function underscoreRoles(value: string, at: number): number {
-  const before = value[at - 1] ?? ''
-  const after = value[at + 1] ?? ''
-  const left = flanks(before, after, true)
-  const right = flanks(before, after, false)
-  return (left && (!right || PUNCTUATION.test(before)) ? 1 : 0) |
-    (right && (!left || PUNCTUATION.test(after)) ? 2 : 0)
+  const before = codePointBefore(value, at)
+  const after = codePointAt(value, at + 1)
+  const beforeEdge = isEdge(before)
+  const afterEdge = isEdge(after)
+  const beforePunctuation = punctuationReaders(before)
+  const afterPunctuation = punctuationReaders(after)
+  let roles = 0
+  // An underscore one reader pairs needs its escape (carve#7180); the roles of every reader are joined.
+  for (let reader = 1; reader <= EVERY_READER; reader <<= 1) {
+    const punctuationBefore = (beforePunctuation & reader) !== 0
+    const punctuationAfter = (afterPunctuation & reader) !== 0
+    const left = !afterEdge && (!punctuationAfter || beforeEdge || punctuationBefore)
+    const right = !beforeEdge && (!punctuationBefore || afterEdge || punctuationAfter)
+    roles |= (left && (!right || punctuationBefore) ? 1 : 0) | (right && (!left || punctuationAfter) ? 2 : 0)
+  }
+  return roles
 }
 
 function pairedUnderscores(value: string): Set<number> {
@@ -288,7 +298,7 @@ function inlines(m: MarkdownState, list: readonly Inline[]): string {
         const own = inlineAt(m, list, at, inside)
         const written = MARK_DELIMITERS[node.type] === undefined ? own : seamSafe(node, own, out, list, at)
         if (node.type === 'hard_break' && written === '\\\n') lastBreak = out.length
-        const safe = flankingSafe(node, written, out.at(-1) ?? '', () => firstCharacter(m, list, at + 1, node))
+        const safe = flankingSafe(node, written, out, () => firstCharacter(m, list, at + 1, node))
         out += node.type === 'delete' || node.type === 'strike' ? adjacentTildeFallback(node, out, safe) : safe
       }
     } finally {
@@ -370,7 +380,8 @@ function seamSafe(node: Inline, written: string, out: string, list: readonly Inl
   if (!written.startsWith(delimiter) || !out.endsWith(closing)) return written
   const [, lead = '', core = '', trail = ''] = EDGE_SPACE.exec(written) ?? []
   if (lead !== '' || !core.endsWith(delimiter) || core.length <= delimiter.length * 2) return written
-  if (closing !== delimiter && joinedRunFlanks(out.at(-closing.length - 1) ?? '', core[delimiter.length]!)) return written
+  const outside = codePointBefore(out, out.length - closing.length)
+  if (closing !== delimiter && joinedRunFlanks(outside, codePointAt(core, delimiter.length))) return written
   return `${flankingFallback(node, core.slice(delimiter.length, -delimiter.length))}${trail}`
 }
 
@@ -392,10 +403,10 @@ function firstCharacter(m: MarkdownState, list: readonly Inline[], from: number,
 }
 
 function leadingCharacter(m: MarkdownState, node: Inline): string {
-  if (node.type === 'text') return node.value[0]!
+  if (node.type === 'text') return codePointAt(node.value, 0)
   if (node.type === 'soft_break' || node.type === 'hard_break') return '\n'
   if (node.type === 'code') return '`'
-  if (node.type === 'smart_punctuation') return smartText(m.x, node)[0] ?? ''
+  if (node.type === 'smart_punctuation') return codePointAt(smartText(m.x, node), 0)
   if (node.type === 'link' || node.type === 'image' || node.type === 'autolink') return '['
   // Every other inline starts with markup or a letter of its own; a letter stands for both.
   return 'a'
@@ -481,26 +492,61 @@ function deletion(m: MarkdownState, node: Node & { children: Inline[] }): string
 
 const SPACE = /[\p{White_Space}]/u
 const PUNCTUATION = /[\p{P}\p{S}]/u
+const UNICODE_P = /\p{P}/u
+const EVERY_READER = 7
 
-/** CommonMark 6.2: whether a run between `before` and `after` (empty at a line edge) can open or close. */
+/**
+ * carve#7180: a bit per reader that counts the code point `ch` as punctuation. CommonMark 0.31 (1) counts Unicode P
+ * and S; cmark-gfm 0.29 (2, GitHub) only ASCII punctuation and P; micromark (4, the GFM importer) tests one UTF-16
+ * unit, so an astral character is a letter there.
+ */
+function punctuationReaders(ch: string): number {
+  if (ch === '' || !PUNCTUATION.test(ch)) return 0
+  if (ch.charCodeAt(0) < 0x80) return EVERY_READER
+  return 1 | (UNICODE_P.test(ch) ? 2 : 0) | (ch.length === 1 ? 4 : 0)
+}
+
+function isEdge(ch: string): boolean {
+  return ch === '' || SPACE.test(ch)
+}
+
+/** The code point that ends at `at` in `value`, empty at the start. */
+function codePointBefore(value: string, at: number): string {
+  const code = at >= 2 ? value.codePointAt(at - 2) : undefined
+  return code !== undefined && code > 0xffff ? value.slice(at - 2, at) : value[at - 1] ?? ''
+}
+
+/** The code point that starts at `at` in `value`, empty past the end. */
+function codePointAt(value: string, at: number): string {
+  const code = value.codePointAt(at)
+  return code === undefined ? '' : value.slice(at, code > 0xffff ? at + 2 : at + 1)
+}
+
+/**
+ * CommonMark 6.2: whether a run between `before` and `after` (empty at a line edge) can open or close for every
+ * reader; each reader that counts the inside character as punctuation needs punctuation or an edge outside.
+ */
 function flanks(before: string, after: string, opening: boolean): boolean {
   const inside = opening ? after : before
   const outside = opening ? before : after
-  if (inside === '' || SPACE.test(inside)) return false
-  return !PUNCTUATION.test(inside) || outside === '' || SPACE.test(outside) || PUNCTUATION.test(outside)
+  if (isEdge(inside)) return false
+  const insidePunctuation = punctuationReaders(inside)
+  if (insidePunctuation === 0 || isEdge(outside)) return true
+  return (insidePunctuation & ~punctuationReaders(outside)) === 0
 }
 
 /**
  * A delimiter run written next to a letter on one side and punctuation inside does not flank (CommonMark 6.2), so
  * such an emphasis is written with its HTML element instead.
  */
-function flankingSafe(node: Inline, written: string, before: string, next: () => string): string {
+function flankingSafe(node: Inline, written: string, out: string, next: () => string): string {
   if (node.type !== 'emphasis' && node.type !== 'strong' && node.type !== 'strike' && node.type !== 'delete') return written
   const delimiter = node.type === 'emphasis' ? '*' : node.type === 'strong' ? '**' : '~~'
   if (!written.startsWith(delimiter) || !written.endsWith(delimiter) || written.length <= delimiter.length * 2) return written
   const core = written.slice(delimiter.length, -delimiter.length)
   const after = next()
-  if (flanks(before, core.at(0) ?? '', true) && flanks(core.at(-1) ?? '', after, false)) return written
+  const opens = flanks(codePointBefore(out, out.length), codePointAt(core, 0), true)
+  if (opens && flanks(codePointBefore(core, core.length), after, false)) return written
   return flankingFallback(node, core)
 }
 
