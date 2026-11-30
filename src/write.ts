@@ -588,13 +588,12 @@ function settle(w: Writer, document: DocumentNode, group: readonly Node[], first
   return applyChanges(w, check)
 }
 
-/** The escape of a round that asks for nothing but the escape of one construct's `[` (write-chain.ts). */
+/** The escape of a round that asks for nothing but the escape of one construct's opener (write-chain.ts). */
 function openerOnly(check: Check): [TextNode, number] | null {
   if (check.escapes.length !== 1 || check.forms.length + check.retracted.length + check.trials.length > 0 ||
     check.losses.length > 0 || check.misaligned || check.constructs.size !== 1) return null
   const escape = check.escapes[0]!
-  const [node, at] = escape
-  return check.constructs.has(escape) && node.value[at] === '[' ? escape : null
+  return check.constructs.has(escape) ? escape : null
 }
 
 /**

@@ -6,6 +6,7 @@
 // is halved down to the round-by-round procedure. The skipped rounds are charged to the budget as they would be.
 import { type Node, type TextNode } from './ast.ts'
 import { openersBefore } from './write-bracket-chain.ts'
+import { progression, type TextOrder, textOrder } from './write-chain-progression.ts'
 import { logTrials, restore, sameBesideRound, type Snapshot, snapshot, snapshotEscapes } from './write-passes.ts'
 import { type Writer } from './write-state.ts'
 
@@ -50,29 +51,44 @@ interface Batch {
   /** The logged entries of one chain round: whether each is empty or the round's escape. */
   pattern: boolean[]
   charged: number
+  kind: ChainKind
 }
 
 export interface Chain {
-  /** The escape of the last round where it was a chain step, else null. */
+  /** The escape of the last round where it was a `[` chain step, else null. */
   last: Escape | null
+  /** The escapes of the chain steps in a row since the last round that was none (carve#7184). */
+  trail: Escape[]
+  order: TextOrder | null
   candidates: Escape[]
   next: number
   size: number
   batch: Batch | null
-  /** Parse characters of rounds a batch made and took back, and of rounds it stood in for. */
-  wasted: number
-  saved: number
+  /** Which prediction gave `candidates`. */
+  kind: ChainKind
+  /** By kind: parse characters of the rounds that tested a batch taken back, and of the rounds batches stood in for. */
+  wasted: [number, number]
+  saved: [number, number]
 }
 
+/** The unmatched brackets before a `[` (carve-js#5666), or a progression of the last steps (carve#7184). */
+const BRACKETS = 0
+const PROGRESSION = 1
+type ChainKind = typeof BRACKETS | typeof PROGRESSION
+
 const MAX_ROUNDS = 8192
+// Three periods of the longest progression write-chain-progression.ts reads.
+const TRAIL = 12
 
 export function createChain(): Chain {
-  return { last: null, candidates: [], next: 0, size: 0, batch: null, wasted: 0, saved: 0 }
+  return {
+    last: null, trail: [], order: null, candidates: [], next: 0, size: 0, batch: null, kind: BRACKETS, wasted: [0, 0], saved: [0, 0],
+  }
 }
 
 /** The state before a round, where the round may continue a chain. */
 export function watchRound(w: Writer, chain: Chain): Snapshot | null {
-  return chain.last !== null || chain.batch !== null ? snapshot(w) : null
+  return chain.last !== null || chain.batch !== null || chain.trail.length > 0 ? snapshot(w) : null
 }
 
 export function startRound(w: Writer): RoundStep {
@@ -126,7 +142,7 @@ export function advanceChain(w: Writer, chain: Chain, history: ChainHistory, gro
     const expected = chain.candidates[batch.from + batch.size]
     if (pure && expected !== undefined && step.escape![0] === expected[0] && step.escape![1] === expected[1] &&
       step.source === batch.source + batch.size) {
-      chain.saved += batch.charged
+      chain.saved[batch.kind] += batch.charged
       chain.batch = null
       chain.next = batch.from + batch.size + 1
       chain.size = batch.size * 2
@@ -145,18 +161,42 @@ export function advanceChain(w: Writer, chain: Chain, history: ChainHistory, gro
   }
   if (!pure) {
     chain.last = null
+    chain.trail = []
     return true
   }
-  if (before === null || chain.last === null) {
-    chain.last = step.escape
-    return true
+  continueChain(w, chain, history, group, before, step)
+  return true
+}
+
+/** After a chain step outside a batch: starts a batch where the steps predict the next ones. */
+function continueChain(w: Writer, chain: Chain, history: ChainHistory, group: readonly Node[], before: Snapshot | null,
+  step: RoundStep): void {
+  const escape = step.escape!
+  if (before === null) chain.trail = []
+  chain.trail.push(escape)
+  if (chain.trail.length > TRAIL) chain.trail.shift()
+  if (chain.trail.length >= 3) {
+    chain.order = textOrder(chain.order, group)
+    const next = progression(w, chain.order, chain.trail)
+    if (next !== null) {
+      chain.trail = []
+      startChain(w, chain, history, step, next, PROGRESSION)
+      return
+    }
   }
-  chain.candidates = openersBefore(w, group, step.escape!)
+  if (escape[0].value[escape[1]] !== '[') chain.last = null
+  else if (before === null || chain.last === null) chain.last = escape
+  else startChain(w, chain, history, step, openersBefore(w, group, escape), BRACKETS)
+}
+
+function startChain(w: Writer, chain: Chain, history: ChainHistory, step: RoundStep, candidates: Escape[],
+  kind: ChainKind): void {
+  chain.kind = kind
+  chain.candidates = candidates
   chain.next = 0
-  chain.size = Math.max(2, chain.candidates.length - 1)
+  chain.size = Math.max(2, candidates.length - 1)
   chain.last = step.escape
   startBatch(w, chain, history, step)
-  return true
 }
 
 /** The logged entries of the round in `step`: whether each holds its escape. */
@@ -181,7 +221,7 @@ function startBatch(w: Writer, chain: Chain, history: ChainHistory, step: RoundS
     size >>= 1
   }
   // A batch the procedure did not reach costs a round; past the work saved and the group's own size, none starts.
-  if (size <= 0 || chain.wasted > chain.saved + 4 * source) {
+  if (size <= 0 || chain.wasted[chain.kind] > chain.saved[chain.kind] + 4 * source) {
     chain.batch = null
     return
   }
@@ -193,7 +233,7 @@ function startBatch(w: Writer, chain: Chain, history: ChainHistory, step: RoundS
     trace: { logged: pass.logged.length, checks: pass.checks.length, charges: pass.charges.length, skipped: [...pass.skipped] },
     trialLog: w.trialLog === null ? null : w.trialLog.map((entry) => [entry[0], entry[1]] as Escape),
     trialsRetested: w.trialsRetested,
-    from: chain.next, size, source, margin, pattern, charged: charge(size, source),
+    from: chain.next, size, source, margin, pattern, charged: charge(size, source), kind: chain.kind,
   }
   const placed = chain.candidates.slice(chain.next, chain.next + size)
   addEscapes(w, placed)
@@ -208,7 +248,8 @@ function startBatch(w: Writer, chain: Chain, history: ChainHistory, step: RoundS
 }
 
 function takeBack(w: Writer, chain: Chain, history: ChainHistory, batch: Batch): void {
-  chain.wasted += w.work.chars - batch.work.chars
+  // The rounds a taken-back batch stood in for were never parsed: only the round that tested it was (carve#7184).
+  chain.wasted[batch.kind] += w.work.chars - batch.work.chars - batch.charged
   restore(w, batch.state)
   history.recent.splice(0, history.recent.length, ...batch.history.recent)
   history.seen.clear()
