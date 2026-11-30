@@ -12,8 +12,9 @@ function destinationEdit(input: string, token: Token, context: Event[2], serial:
   const raw = context.sliceSerialize(token)
   if (tableRaw === undefined && !/[%"<>\\^`{|}\[\]\u007F-\uFFFF]/u.test(raw)) return undefined
   const consumed = tableRaw?.replace(/(\\+)\|/gu, (_whole, slashes: string) => `${'\\'.repeat(slashes.length - 1)}|`)
-  const value = consumed === undefined ? decodeString(raw)
-    : decodeString(consumed).replaceAll('|', '%7C')
+  // Carve ends a destination at a space or tab, so those are the characters that stay encoded.
+  const value = (consumed === undefined ? decodeString(raw) : decodeString(consumed).replaceAll('|', '%7C'))
+    .replaceAll(' ', '%20').replaceAll('\t', '%09')
   let key = `carveauthoreddestination${serial}x`
   while (input.includes(key)) key += 'x'
   return { key, value }

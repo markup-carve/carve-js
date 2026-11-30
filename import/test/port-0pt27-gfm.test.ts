@@ -47,6 +47,22 @@ describe('0.1 GFM importer compatibility ports', () => {
       .toBe('<img src="/x" alt="&lt;foo+@bar.example.com&gt;">')
   })
 
+  it('carve#7113: the email literal links with every escaped plus, with or without brackets', () => {
+    for (const [input, source] of [
+      ['foo\\+@bar.example.com', '[foo+\\@bar.example.com](mailto:foo+@bar.example.com)\n'],
+      ['<x\\+y\\+z@bar.example.com>', '<[x+y+z@bar.example.com](mailto:x+y+z@bar.example.com)>\n'],
+      ['<<foo\\+@bar.example.com>', '<<[foo+\\@bar.example.com](mailto:foo+@bar.example.com)>\n'],
+      ['<foo\\+@bar>', '<foo+\\@bar>\n'],
+    ] as const) expect(importDocument(input, { from: 'gfm' }).source, input).toBe(source)
+  })
+
+  it('opt-in dialects and definitions keep authored destinations', () => {
+    expect(importDocument('[x](/ü.png) ==a==', { from: 'gfm', highlight: true }).source).toBe('[x](/ü.png) {=a=}\n')
+    expect(importDocument('[x](/ü.png)', { from: 'gfm', superscript: true }).source).toBe('[x](/ü.png)\n')
+    expect(importDocument('[l](<ü x>)', { from: 'gfm' }).source).toBe('[l](ü%20x)\n')
+    expect(render(importDocument('[l][r]\n\n[r]: <a x>', { from: 'gfm' }).source)).toBe('<p><a href="a%20x">l</a></p>')
+  })
+
   // Port of 0.1.17 test/markdown-import-quote-depth.test.ts.
   it('carve#7114: excess GFM quote marks become paragraph text at the depth cap', () => {
     const plain = importDocument(`${'>'.repeat(201)} x`, { from: 'gfm' })
