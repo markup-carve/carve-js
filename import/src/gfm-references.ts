@@ -268,15 +268,21 @@ function resolvedMedia(scan: Scan, input: string): Media[] {
   return resolved
 }
 
+/**
+ * A label or title spanning lines, without the container prefixes the input holds there and the initial whitespace
+ * a paragraph strips from each line (CommonMark 4.8).
+ */
+function lineSource(source: string): string { return source.replace(/(\r\n?|\n)[ \t]+/gu, '$1') }
+
 function scanEvent(scan: Scan, event: Event, input: string): void {
-  const [action, token] = event
+  const [action, token, context] = event
   if (action === 'enter') {
     if (!SCAN_ON_ENTER.has(token.type)) return
     enterToken(scan, token, SOURCE_ON_ENTER.has(token.type) ? input.slice(token.start.offset, token.end.offset) : '')
     return
   }
   if (!SCAN_ON_EXIT.has(token.type)) return
-  exitToken(scan, token, SOURCE_ON_EXIT.has(token.type) ? input.slice(token.start.offset, token.end.offset) : '')
+  exitToken(scan, token, SOURCE_ON_EXIT.has(token.type) ? lineSource(context.sliceSerialize(token)) : '')
 }
 
 /** The first parsed definition of each GFM identifier wins, including unused definitions. */
