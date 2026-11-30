@@ -173,7 +173,9 @@ function renderedLabel(source: string, enableMath: boolean): string {
 }
 
 function decodedDestination(source: string): string {
-  const escaped = decoded(source).replaceAll('<', '&lt;')
+  // An escaped `&` starts no character reference.
+  const escaped = decoded(source.replace(/\\([\\&])/gu, (_, char: string) => char === '&' ? '&amp;' : '\\\\'))
+    .replaceAll('<', '&lt;')
   return htmlLabelText(parseFragment(`<span>${escaped}</span>`).childNodes)
 }
 
