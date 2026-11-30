@@ -653,20 +653,38 @@ function linkNode(w: Writer, node: LinkNode, flags: number): string {
  */
 function collapsedContent(w: Writer, node: LinkNode, content: string, flags: number): string {
   const key = node.key
-  if ((node.refForm !== 'collapsed' && node.refForm !== 'shortcut') || key === undefined || (flags & IN_CELL) !== 0) {
-    return content
-  }
+  if ((node.refForm !== 'collapsed' && node.refForm !== 'shortcut') || key === undefined) return content
   // The rounds and their passes write a reference again with the contents of earlier writes; each label trial of one
   // past the depth cap parses all of it.
   let known = w.collapsedLabels.get(node)
   const cached = known?.get(content)
   if (cached !== undefined) return cached
   const children: ParagraphNode = { type: 'paragraph', children: node.children }
-  const label = foldLabel(content) === key
-    ? content : labelLike(content, key, (candidate) => readsAsCollapsed(w, candidate, key, children))
+  const label = (flags & IN_CELL) !== 0
+    ? cellLabel(w, content, key, children)
+    : foldLabel(content) === key ? content : labelLike(content, key, (candidate) => readsAsCollapsed(w, candidate, key, children))
   if (known === undefined) w.collapsedLabels.set(node, known = new Map<string, string>())
   known.set(content, label)
   return label
+}
+
+/** C2-W-075, C2-B-224: a cell reads its label with each escaped pipe a pipe, so the spellings are tried in that form. */
+function cellLabel(w: Writer, content: string, key: string, children: ParagraphNode): string {
+  const read = content.replaceAll('\\|', '|')
+  if (foldLabel(read) === key) return content
+  const label = labelLike(read, key, (candidate) => readsAsCellCollapsed(w, candidate.replaceAll('|', '\\|'), key, children))
+  return label === read ? content : label.replaceAll('|', '\\|')
+}
+
+/** `readsAsCollapsed` for a label written in a table cell. */
+function readsAsCellCollapsed(w: Writer, candidate: string, key: string, children: ParagraphNode): boolean {
+  const table = parseChunk(w, `| [${candidate}][] |`, null, false).children[0]
+  const body = table?.type === 'table' ? table.children[0] : undefined
+  const row = body?.type === 'table_body' ? body.children[0] : undefined
+  const cell = row?.type === 'table_row' ? row.children[0] : undefined
+  const read = cell?.children[0]?.type === 'cell_paragraph' ? cell.children[0].children : []
+  const link = read.length === 1 ? read[0] : undefined
+  return link?.type === 'link' && link.key === key && treesEqual({ type: 'paragraph', children: link.children }, children)
 }
 
 /** C2-W-075: the first spelling of the label `written` that folds to `key` and reads back, or `written`. */
