@@ -107,11 +107,12 @@ describe('Carve 0.2 importers', () => {
         && node.value.includes('\u00a0')) : false).toBe(true)
     })
 
-  it('C2-W-134 names the refusal for an empty checkbox item', () => {
+  it('C2-M-116 fills an empty checkbox item with an empty line comment (CC-2613)', () => {
     const result = importDocument('<ul><li><input type="checkbox"> </li></ul>', { from: 'html' })
     const item = result.document.children[0]
-    if (item?.type === 'list') expect(item.children[0]?.children).toEqual([])
-    expect(result.diagnostics.some((entry) => entry.code === 'structure-unspellable')).toBe(true)
+    if (item?.type === 'list') expect(item.children[0]?.children).toEqual([{ type: 'comment', form: 'line', value: '' }])
+    expect(result.source).toBe('- [ ] %%\n')
+    expect(result.diagnostics.some((entry) => entry.code === 'structure-unspellable')).toBe(false)
   })
 
   it('C2-W-134 names a writer refusal for an imported code syntax', () => {
