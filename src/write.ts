@@ -2007,7 +2007,7 @@ function hasFullReference(paragraph: Node): boolean {
   const pending = [paragraph]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if ((node.type === 'link' || node.type === 'image') && node.refForm === 'full') return true
-    pending.push(...childNodes(node))
+    pushAll(pending, childNodes(node))
   }
   return false
 }
