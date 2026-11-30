@@ -7,7 +7,6 @@ import {
   type LinkNode, type ListNode, type MentionNode, type Node, type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
   type TagNode,
 } from '../ast.ts'
-import { isUrlAllowed } from '../html-attributes.ts'
 import { socialUrl } from '../social.ts'
 import { slugify } from '../slug.ts'
 import { verseSpacing } from '../verse.ts'
@@ -585,10 +584,6 @@ function autolinksOf(m: MarkdownState, node: Inline): ReadonlySet<number> | unde
 function social(m: MarkdownState, node: MentionNode | TagNode, name: string, label: string): string {
   const url = m.x.linkDepth > 0 || !m.x.linksAllowed ? null : socialUrl(m.x.social, node.type, name)
   if (url === null) return escapeText(label, false, m.underscorePairs?.get(node), autolinksOf(m, node))
-  if (m.x.profile === 'comment' && !isUrlAllowed(url, m.x.urlPolicy)) {
-    allowedDestination(m.x, url, node)
-    return escapeText(label, false, m.underscorePairs?.get(node), autolinksOf(m, node))
-  }
   return `[${escapeText(label, true)}](${linkDestination(m, url, node)})`
 }
 

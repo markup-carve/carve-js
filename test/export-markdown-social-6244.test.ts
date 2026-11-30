@@ -36,6 +36,13 @@ describe('Markdown export links a mention or a tag that social resolves (carve-p
     const result = toMarkdown(parse('@alice'), { social, urlPolicy: { deny: ['javascript'] } })
     expect(result.output).toBe('[@alice]()\n')
     expect(result.diagnostics.map((entry) => entry.code)).toEqual(['destination-denied'])
+    // As the HTML render writes `<a href="">` for it under every profile that has links.
+    expect(toMarkdown(parse('@alice'), { social, urlPolicy: { deny: ['javascript'] }, profile: 'comment' }).output).toBe('[@alice]()\n')
+  })
+
+  it('keeps the text under a profile without links', () => {
+    expect(toMarkdown(parse('@alice'), { social: TEMPLATES, profile: 'minimal' }).output).toBe('@alice\n')
+    expect(toMarkdown(parse('@alice'), { social: TEMPLATES, profile: 'comment' }).output).toBe('[@alice](/people/alice)\n')
   })
 
   it('takes social on the Markdown export only', () => {
@@ -60,10 +67,10 @@ describe('Markdown export links a mention or a tag that social resolves (carve-p
       for (const kind of ['@', '#']) {
         for (const host of hosts) {
           for (const social of socials) {
-            for (const tail of ['', '.', ' z']) {
+            for (const [tail, profile] of [['', 'full'], ['.', 'comment'], [' z', 'minimal']] as const) {
               const source = `${host(`${kind}${name}${tail}`)}\n`
-              const html = render(source, { social })
-              const output = toMarkdown(parse(source), { social }).output
+              const html = render(source, { social, profile })
+              const output = toMarkdown(parse(source), { social, profile }).output
               const readBack = render(parse(importDocument(output, { from: 'gfm' }).source))
               expect(anchors(readBack), `${source}\n${output}`).toEqual(anchors(html))
               checked++
