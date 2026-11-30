@@ -533,7 +533,9 @@ function titled(node: Html.Element, context: HtmlContext): { title?: Inline[], g
   }
   const title = next('admonition-title')
   const label = next('div-label')
-  return { ...(title ? { title: inlineChildren(title, context) } : {}), ...(label ? { groupLabel: plain(label) } : {}),
+  return { ...(title ? { title: inlineChildren(title, context) } : {}),
+    ...(label ? { groupLabel: plain(label).replace(/[ \t]*(?:\r\n?|\n)[ \t]*/gu, ' ')
+      .replace(/ {2,}/gu, ' ').replace(/^ +| +$/gu, '') } : {}),
     rest: nodes.slice(index) }
 }
 

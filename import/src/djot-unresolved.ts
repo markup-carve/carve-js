@@ -40,6 +40,14 @@ function plainText(node: DjotNode): string {
   return Array.isArray(node.children) ? (node.children as DjotNode[]).map(plainText).join('') : ''
 }
 
+/** The alt text the 0.1 importer wrote: the plain text without note references. */
+function altText(node: DjotNode): string {
+  if (node.tag === 'footnote_reference') return ''
+  if (typeof node.text === 'string') return node.text
+  if (node.tag === 'soft_break' || node.tag === 'hard_break') return '\n'
+  return Array.isArray(node.children) ? (node.children as DjotNode[]).map(altText).join('') : ''
+}
+
 /** Whether the written form of `node` is unknown without source: `[x][]` and `[x][x]` parse alike. */
 function ambiguous(node: DjotNode): boolean {
   return node.reference === '' || node.reference === foldLabel(plainText(node))
@@ -87,14 +95,14 @@ function unresolvedReferenceHtml(node: object, renderer: HTMLRenderer, found: We
   const tags = renderer as unknown as Tags
   if (reference.suffix !== undefined) {
     const label = (node as DjotNode).tag === 'image'
-      ? `![${renderer.escape(plainText(node as DjotNode))}`
+      ? `![${renderer.escape(altText(node as DjotNode))}`
       : `[${renderer.renderChildren(node as Parameters<HTMLRenderer['renderChildren']>[0])}`
     return `${label}${renderer.escape(reference.suffix)}`
   }
   const extra: Record<string, string> = { 'data-carve-ref': reference.key }
   if (reference.collapsed) extra['data-carve-ref-collapsed'] = ''
   return (node as DjotNode).tag === 'image'
-    ? tags.renderTag('img', node, { alt: plainText(node as DjotNode), ...extra })
+    ? tags.renderTag('img', node, { alt: altText(node as DjotNode), ...extra })
     : tags.inTags('a', node, 0, extra)
 }
 

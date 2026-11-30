@@ -4,7 +4,8 @@ import { commentEmptyItems, ImportInputError, type ImportDiagnostic, type Import
 import { importHtml } from './html.ts'
 import { readAttribution } from './bbcode-quote.ts'
 import {
-  BLOCK, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, PARAGRAPH_BREAK, plainText, type Item, type Tag,
+  BLOCK, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, PARAGRAPH_BREAK, paragraphItem, plainText, type Item,
+  type Tag,
 } from './bbcode-items.ts'
 import { importBbcodeItems, needsHtmlRoute } from './bbcode-tree.ts'
 
@@ -183,7 +184,8 @@ function blocksHtml(items: Item[]): string {
     run = []
   }
   for (const item of items) {
-    if (typeof item === 'string' || !BLOCK.has(item.name)) { run.push(item); continue }
+    if (typeof item === 'string') { run.push(item); continue }
+    if (!BLOCK.has(item.name)) { run.push(paragraphItem(item)); continue }
     flush()
     out.push(blockTag(item))
   }

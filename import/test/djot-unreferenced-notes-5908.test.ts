@@ -20,7 +20,8 @@ describe('carve-js#5908: Djot import keeps a footnote definition no reference re
     expect(result.diagnostics).toEqual([])
   })
 
-  it('writes an unreferenced note after the referenced ones', () => {
-    expect(importDocument('t[^b]\n\n[^a]: one\n\n[^b]: two\n', { from: 'djot' }).source).toBe('t[^b]\n\n[^b]: two\n\n[^a]: one\n')
+  // markup-carve/carve#7094: an unreferenced note keeps its authored place among the definitions, as in 0.1.17.
+  it('keeps an unreferenced note in source order among the definitions', () => {
+    expect(importDocument('t[^b]\n\n[^a]: one\n\n[^b]: two\n', { from: 'djot' }).source).toBe('t[^b]\n\n[^a]: one\n\n[^b]: two\n')
   })
 })
