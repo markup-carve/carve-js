@@ -158,6 +158,8 @@ function inlineUnderscorePairs(list: readonly Inline[]): Map<Inline, ReadonlySet
         }
         view += value
       } else if (node.type === 'soft_break' || node.type === 'hard_break') view += '\n'
+      // Escaped raw HTML is written bare: its underscores pair with literal ones but cannot take an escape.
+      else if (node.type === 'raw_inline') view += node.format === 'html' ? escapeHtml(node.value) : ''
       else if (node.type === 'comment') continue
       else if ('children' in node && Array.isArray(node.children)) visit(node.children as Inline[])
       // A generated inline may end in punctuation. Treat its unknown edge as punctuation so literal marks cannot pair.
@@ -165,7 +167,7 @@ function inlineUnderscorePairs(list: readonly Inline[]): Map<Inline, ReadonlySet
     }
   }
   visit(list)
-  if (marks.length < 2) return undefined
+  if (marks.length === 0 || view.indexOf('_') === view.lastIndexOf('_')) return undefined
   const paired = pairedUnderscores(view)
   if (paired.size === 0) return undefined
   const byNode = new Map<Inline, Set<number>>()
