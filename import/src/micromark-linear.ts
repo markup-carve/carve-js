@@ -1,5 +1,6 @@
 import { compile, parse, postprocess, preprocess } from 'micromark'
 import type { Chunk, Create, Event, Options, ParseContext, TokenizeContext } from 'micromark-util-types'
+import { parenTitles } from './paren-titles.ts'
 
 /**
  * micromark 4.0.3 merges adjacent `data` events in its text resolver with one mid-list `splice` per run, so a line of
@@ -8,7 +9,7 @@ import type { Chunk, Create, Event, Options, ParseContext, TokenizeContext } fro
  * copy is loaded, which a module patch would not (carve-js#5936).
  */
 export function parseLinear(options?: Options): ParseContext {
-  const parser = parse(options)
+  const parser = parse({ ...options, extensions: [...options?.extensions ?? [], parenTitles()] })
   parser.text = linearCreate(parser.text)
   parser.string = linearCreate(parser.string)
   return parser
