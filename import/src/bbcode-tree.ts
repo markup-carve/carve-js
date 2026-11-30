@@ -35,7 +35,7 @@ function reshaped(items: Item[], depth: number, inLink: boolean): boolean {
   return false
 }
 
-type FormatType = 'strong' | 'emphasis' | 'underline' | 'delete' | 'superscript' | 'subscript'
+type FormatType = 'strong' | 'emphasis' | 'underline' | 'strike' | 'delete' | 'superscript' | 'subscript'
 
 /** The inline HTML of the items as parse5 reads it: elements, and text merged across the tags that write none. */
 type Node = string
@@ -44,8 +44,9 @@ type Node = string
   | { el: 'a', href: string, children: Node[] }
   | { el: 'img', src: string, alt: string | undefined }
 
-const FORMATS: Record<string, FormatType> = { strong: 'strong', em: 'emphasis', u: 'underline', del: 'delete', sup: 'superscript',
-  sub: 'subscript' }
+const FORMATS: Record<string, FormatType> = {
+  strong: 'strong', em: 'emphasis', u: 'underline', s: 'strike', del: 'delete', sup: 'superscript', sub: 'subscript',
+}
 
 function pushText(out: Node[], value: string): void {
   if (value === '') return
@@ -107,7 +108,7 @@ function trimmed(nodes: Node[]): Node[] {
   return nodes
 }
 
-const NEEDS_CONTENT = new Set(['strong', 'emphasis', 'delete', 'underline', 'subscript', 'superscript', 'link'])
+const NEEDS_CONTENT = new Set(['strong', 'emphasis', 'strike', 'delete', 'underline', 'subscript', 'superscript', 'link'])
 
 function isEmpty(node: Inline): boolean {
   return NEEDS_CONTENT.has(node.type) && 'children' in node && node.children.length === 0
