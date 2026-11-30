@@ -70,10 +70,13 @@ const DOES_NOT_HOLD: Record<string, { output?: string; entry?: string; check: st
   'U-010#0': { check: 'pass' }, 'U-106#0': { check: 'pass' }, 'U-106#1': { check: 'pass' }, 'U-107#0': { check: 'pass' },
   // carve#6762 (C2-H-043): 0.2 writes a leading tab of a line block as four `&nbsp;`, as 0.1 did, so nothing is reported.
   'U-130#0': { check: 'pass' },
+  // carve-js#5848 (C2-B-182, C2-B-213): the separator alignment moves into the head cell's brace block, and the `=` that
+  // 0.1 read as cell text stays text, so the 0.1 HTML holds.
+  'U-167#0': { output: '|={<} =|\n', entry: 'U-055', check: 'pass' },
 }
 
 /** U-014, U-015, and U-113#1 produce source that 0.1 reads differently on a second run. */
-const NOT_IDEMPOTENT = new Set(['U-014#0', 'U-015#0', 'U-113#1', 'U-167#0',
+const NOT_IDEMPOTENT = new Set(['U-014#0', 'U-015#0', 'U-113#1',
   'U-207#0', 'U-228#0', 'U-228#1', 'U-228#2'])
 
 function entries(input: string): string[] {

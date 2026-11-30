@@ -235,10 +235,9 @@
     "path": "resources/examples/edge-cases/0574-a-head-row-alignment-marker-sets-the-whole-column.md",
     "line": 10,
     "input": "|={>} a |= b |\n|:-- |:-- |\n| 1 | 2 |\n",
-    "check": "mismatch",
+    "check": "pass",
     "entries": [
-      "U-055",
-      "U-167"
+      "U-055"
     ]
   },
   {
@@ -247,10 +246,9 @@
     "path": "resources/examples/edge-cases/0574-a-head-row-alignment-marker-sets-the-whole-column.md",
     "line": 31,
     "input": "|={~} a |= b |\n|--: |:-- |\n| 1 |{>} 2 |\n| 3 | 4 |\n",
-    "check": "mismatch",
+    "check": "pass",
     "entries": [
-      "U-055",
-      "U-167"
+      "U-055"
     ]
   },
   {
