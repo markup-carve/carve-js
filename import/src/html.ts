@@ -698,7 +698,8 @@ function contradictsTight(node: Html.Element): boolean {
 
 /**
  * C2-H-186: `data-carve-loose` is ignored where an item holds a run that C2-M-012 reads as a paragraph, other than an
- * image run of C2-M-013, since a loose list writes every paragraph in `<p>`. A checkbox is no part of the run (C2-M-032).
+ * image run of C2-M-013, since a loose list writes every paragraph in `<p>`. A task box, also in its label, is no part of
+ * the run (C2-M-032).
  */
 function hasBareRun(node: Html.Element): boolean {
   return elements(node).some(item => {
@@ -710,8 +711,9 @@ function hasBareRun(node: Html.Element): boolean {
       return solid.length > 0 && !solid.every(isRaw)
         && !isImageRun(solid)
     }
+    const label = labeledBox(item)?.label
     for (const entry of content(item)) {
-      if (isElement(entry) && isCheckbox(entry)) continue
+      if (entry === label || (isElement(entry) && isCheckbox(entry))) continue
       if (isPhrasing(entry) || isImage(entry) || isComment(entry)) run.push(entry)
       else if (paragraph()) return true
     }
@@ -762,8 +764,9 @@ function htmlList(node: Html.Element, context: HtmlContext): ListNode[] {
     report(context, node, 'import-structure-repaired', 'HTML list with no item dropped')
     return []
   }
-  const mapped = attrs(context, node, ['start', 'type', 'data-delim'])
   const tasks = items.some(item => item.task !== undefined)
+  const editor = tasks && attr(node, 'data-type') === 'taskList' ? ['data-type'] : []
+  const mapped = attrs(context, node, ['start', 'type', 'data-delim', ...editor])
   return [{ type: 'list', children: items, marker: listMarker(node, context), spacing: listSpacing(node, items, context),
     ...(tasks ? withoutClasses(mapped, ['task-list']) : mapped) }]
 }
@@ -773,25 +776,59 @@ function taskMark(node: Html.Element, checkbox: Html.Element, context: HtmlConte
   const state = attr(node, 'data-task-state')
   if (state !== undefined && TASK_STATUS.has(state) && !TASK_NO_STATE.includes(state)) return state
   if (state !== undefined) report(context, node, 'import-attribute-dropped', `Unknown task state ${state} dropped`)
-  return attr(checkbox, 'checked') !== undefined ? 'x' : ' '
+  return attr(checkbox, 'checked') !== undefined || attr(node, 'data-checked') === 'true' ? 'x' : ' '
+}
+
+/** The box that an attribute-free `<label>` leading the item holds alone, as Tiptap writes a task item. */
+function labeledBox(node: Html.Element): { label: Html.Element, box: Html.Element } | undefined {
+  const label = content(node).find(child => !isBlank(child))
+  if (label === undefined || !isElement(label) || label.tagName !== 'label' || label.attrs.length > 0) return undefined
+  const solid = content(label).filter(child => !isBlank(child) && !isEmptySpan(child))
+  const box = solid[0]
+  return solid.length === 1 && box !== undefined && isElement(box) && isCheckbox(box) ? { label, box } : undefined
+}
+
+function isEmptySpan(node: Html.ChildNode): boolean {
+  return isElement(node) && node.tagName === 'span' && node.attrs.length === 0 && content(node).every(isBlank)
+}
+
+/** The item's nodes without its box; after a labeled box, an attribute-free `<div>` is the item body. */
+function itemNodes(node: Html.Element, checkbox: Html.Element | undefined, label: Html.Element | undefined): Html.ChildNode[] {
+  const nodes = content(node).filter(child => child !== checkbox && child !== label)
+  if (label === undefined) return nodes
+  const at = nodes.findIndex(child => !isBlank(child))
+  const body = nodes[at]
+  if (body === undefined || !isElement(body) || body.tagName !== 'div' || body.attrs.length > 0) return nodes
+  return [...nodes.slice(0, at), ...content(body), ...nodes.slice(at + 1)]
+}
+
+/** C2-M-032: the editor markers of a task item: Tiptap's `data-checked` state and `data-type`. */
+function taskMarkers(node: Html.Element): string[] {
+  const checked = attr(node, 'data-checked')
+  return [
+    ...(checked === 'true' || checked === 'false' ? ['data-checked'] : []),
+    ...(attr(node, 'data-type') === 'taskItem' ? ['data-type'] : []),
+  ]
 }
 
 /** C2-H-032, C2-H-033: the box of a task item, its state, and the class and style every render gives the item. */
 function listItem(node: Html.Element, context: HtmlContext): ListItemNode {
-  const [checkbox, ...further] = elements(node).filter(isCheckbox)
+  const labeled = labeledBox(node)
+  const direct = elements(node).filter(isCheckbox)
+  const [checkbox, ...further] = labeled === undefined ? direct : [labeled.box, ...direct]
   // C2-M-032: each box after the first is dropped, also with rawHtml on.
   for (const box of further) report(context, box, 'import-element-dropped', 'A further checkbox of a task item dropped')
   if (checkbox?.attrs.some(entry => !['type', 'checked', 'disabled', 'aria-label'].includes(entry.name)) === true) {
     report(context, checkbox, 'import-attribute-dropped', 'Checkbox attributes outside task state dropped')
   }
-  const nodes = content(node).filter(child => child !== checkbox)
+  const nodes = itemNodes(node, checkbox, labeled?.label)
   const lead = nodes[0]
   if (checkbox && lead !== undefined && isText(lead) && lead.value.startsWith(' ')) {
     nodes[0] = { ...lead, value: lead.value.slice(1) }
   }
   const kept = nodes.filter(child => !further.some(box => box === child))
   // C2-M-032, C2-M-053: only a task item reads `data-task-state` into its mark; any other item keeps it as a key.
-  const mapped = attrs(context, node, checkbox ? ['data-task-state'] : [])
+  const mapped = attrs(context, node, checkbox ? ['data-task-state', ...taskMarkers(node)] : [])
   const own = checkbox ? withoutStyle(withoutClasses(mapped, ['task'])) : mapped
   const task = checkbox ? { task: { mark: taskMark(node, checkbox, context) } } : {}
   return { type: 'list_item', children: blocks(kept, node, context), ...task, ...own }
