@@ -162,7 +162,7 @@ describe('a denied block image', () => {
     expect(source('[list][*][img]javascript:x[/img][/list]', 'bbcode')).toBe('- %%\n')
     expect(source('[list][*]a[*][/list]', 'bbcode')).toBe('- a\n- %%\n')
     expect(source('[quote][list][*][/list][/quote]', 'bbcode')).toBe('> - %%\n')
-    expect(source('[list][*]a\0[*][/list]', 'bbcode')).toBe('- a\n- %%\n')
+    expect(source('[list][*]a\0[*][/list]', 'bbcode')).toBe('- a\ufffd\n- %%\n')
   })
 })
 

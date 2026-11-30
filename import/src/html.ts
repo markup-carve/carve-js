@@ -1365,8 +1365,6 @@ function parseFragment(input: string, sourceLocations = true): Html.DocumentFrag
 export interface HubHooks {
   prepare?: (nodes: Html.ChildNode[]) => void
   finish?: (children: DocumentNode['children']) => DocumentNode['children']
-  /** BBCode keeps parse5's own NUL handling: dropped in text, U+FFFD in an attribute. */
-  parserNul?: boolean
   markdownEdges?: boolean
 }
 
@@ -1376,7 +1374,7 @@ export function importHtml(
 ): ImportResult {
   const full = isFullDocument(input)
   // C2-M-003: U+0000 in text is U+FFFD, where parse5 drops it in body text; the swap keeps every UTF-16 offset.
-  const parsed = hooks.parserNul === true ? input : input.replaceAll('\0', '\ufffd')
+  const parsed = input.replaceAll('\0', '\ufffd')
   const foreign = full ? parse(parsed, { sourceCodeLocationInfo: sourceLocations }) : parseFragment(parsed, sourceLocations)
   const maxNodes = nodeBudget(settings)
   // The caller's budgets run first, so a caller limit throws `ImportLimitError` even past the engine depth guard (0.1).
