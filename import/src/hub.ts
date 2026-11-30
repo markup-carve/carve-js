@@ -39,6 +39,7 @@ import { cappedGfmQuotes } from './gfm-quote-cap.ts'
 import { escapedGfmEmails } from './gfm-email-escapes.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
 import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
+import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
 import { gfmReferences, restoreGfmReferences, type GfmReferences } from './gfm-references.ts'
 
 export type HubFormat = 'markdown' | 'gfm' | 'djot'
@@ -453,7 +454,7 @@ interface RawCodeSourceItem { start: number, end: number, tag?: string }
 
 /** Source code spans and raw tags in order, with tags inside code spans omitted. */
 function rawCodeSourceItems(expansion: string, prefix: string): RawCodeSourceItem[] {
-  const events = postprocess(parseMarkdown({ extensions: [gfm(), gfmStrikeFlanks()] }).document().write(preprocess()(
+  const events = postprocess(parseMarkdown({ extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()] }).document().write(preprocess()(
     `${prefix}${expansion}`, undefined, true)))
   const code = events.filter(([kind, token]) => kind === 'enter' && token.type === 'codeText')
     .map(([, token]) => ({ start: token.start.offset - prefix.length, end: token.end.offset - prefix.length }))
@@ -557,7 +558,7 @@ function formattedAbbreviationSource(value: string, line: AbbreviationLine): str
   while (expansion.includes(prefix)) prefix += '\uE201'
   prefix += ' '
   const withPrefix = micromark(`${prefix}${expansion}`, { allowDangerousHtml: true,
-    extensions: [gfm(), gfmStrikeFlanks()],
+    extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()],
     htmlExtensions: [gfmStrikethroughHtml()] })
   if (!withPrefix.startsWith(`<p>${prefix}`)) return rawAbbreviationSource(line)
   const rendered = `<p>${withPrefix.slice(prefix.length + 3)}`
@@ -1566,7 +1567,7 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
     allowDangerousProtocol: true,
     extensions: [...frontmatterExtension(input, typed),
       ...(enableMath ? [math()] : []), containerDirectives(),
-      indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm(), gfmStrikeFlanks()] : [])],
+      indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()] : [])],
     htmlExtensions: [frontmatterCapture(sink, typed?.[2]), rawHtmlCarrier(sink, format, input),
       ...(enableMath ? [mathHtml()] : []), codeLineEndings(), directiveHandlers(),
       ...(highlight || superscript ? [dialectHtml(highlight, superscript)] : []),
