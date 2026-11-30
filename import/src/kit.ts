@@ -247,12 +247,17 @@ export function safeUrl(context: Context, foreignType: string, url: string, star
  * (C2-W-011): it becomes its text, and an image its alternative text, in a span where attributes remain.
  */
 export function withDestination(node: Inline): Inline[] {
-  if (node.type === 'link' && node.href === undefined && node.key === undefined) {
-    return node.attrs === undefined ? node.children : [{ type: 'span', children: node.children, attrs: node.attrs }]
-  }
+  if (node.type === 'link' && node.href === undefined && node.key === undefined) return spanOf(node, node.children)
   if (node.type !== 'image' || node.src !== undefined || node.key !== undefined) return [node]
-  const alt = node.alt === undefined || node.alt === '' ? [] : [text(node.alt)]
-  return node.attrs === undefined ? alt : [{ type: 'span', children: alt, attrs: node.attrs }]
+  return spanOf(node, node.alt === undefined || node.alt === '' ? [] : [text(node.alt)])
+}
+
+/** The span keeps the attributes, the language and the direction of the node it stands for. */
+function spanOf(node: Inline, children: Inline[]): Inline[] {
+  const { attrs, lang, dir } = node
+  if (attrs === undefined && lang === undefined && dir === undefined) return children
+  return [{ type: 'span', children, ...(attrs !== undefined ? { attrs } : {}), ...(lang !== undefined ? { lang } : {}),
+    ...(dir !== undefined ? { dir } : {}) }]
 }
 
 export function text(value: string): Inline { return { type: 'text', value: value.replaceAll('\0', '\ufffd') } }
