@@ -4,7 +4,7 @@ import { commentEmptyItems, ImportInputError, type ImportDiagnostic, type Import
 import { importHtml } from './html.ts'
 import { readAttribution } from './bbcode-quote.ts'
 import {
-  BLOCK, codeLanguage, codeValue, INLINE, isTag, itemHasBlocks, PARAGRAPH_BREAK, plainText, type Item, type Tag,
+  BLOCK, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, PARAGRAPH_BREAK, plainText, type Item, type Tag,
 } from './bbcode-items.ts'
 import { importBbcodeItems, needsHtmlRoute } from './bbcode-tree.ts'
 
@@ -150,7 +150,10 @@ function inlineTag(tag: Tag): string {
       return `<a href="mailto:${escapeHtml(address)}">${tag.value === undefined ? escapeHtml(address) : inlineHtml(tag.children)}</a>`
     }
     // C2-M-050: `[img]` states no alt text, so it writes no alt attribute and its alt text stays unknown.
-    case 'img': return `<img src="${safeHref(plainText(tag.children))}"${tag.value === undefined ? '' : ` alt="${escapeHtml(tag.value)}"`}>`
+    case 'img': {
+      const alt = imageAlt(tag.value)
+      return `<img src="${safeHref(plainText(tag.children))}"${alt === undefined ? '' : ` alt="${escapeHtml(alt)}"`}>`
+    }
     case 'youtube': {
       const url = `https://www.youtube.com/watch?v=${encodeURIComponent(plainText(tag.children).trim())}`
       return `<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>`

@@ -6,6 +6,20 @@ export type Item = string | Tag
 export const BLOCK = new Set(['quote', 'code', 'list', 'hr', 'table', 'spoiler', 'center', 'left', 'right'])
 export const INLINE: Record<string, string> = { b: 'strong', i: 'em', u: 'u', s: 'del', strike: 'del', sup: 'sup', sub: 'sub' }
 
+/** A size parameter is not an image description. The 0.1 importer wrote an empty alt for it. */
+export function imageAlt(value: string | undefined): string | undefined {
+  if (value === undefined) return value
+  let at = 0
+  while (isDigit(value.charCodeAt(at))) at++
+  if (at === 0 || (value[at] !== 'x' && value[at] !== 'X')) return value
+  at++
+  const height = at
+  while (isDigit(value.charCodeAt(at))) at++
+  return at > height && at === value.length ? '' : value
+}
+
+function isDigit(code: number): boolean { return code >= 48 && code <= 57 }
+
 export function plainText(items: Item[]): string {
   return items.map(item => typeof item === 'string' ? item : plainText(item.children)).join('')
 }

@@ -3,7 +3,7 @@
 import type { Block, Inline, ListItemNode, TableCellNode, TableNode, TableRowNode } from '../../src/index.ts'
 import { readAttribution } from './bbcode-quote.ts'
 import {
-  BLOCK, codeLanguage, codeValue, INLINE, isTag, itemHasBlocks, PARAGRAPH_BREAK, plainText, type Item, type Tag,
+  BLOCK, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, PARAGRAPH_BREAK, plainText, type Item, type Tag,
 } from './bbcode-items.ts'
 import { flattenCellBreaks } from './html.ts'
 import { collapseBreaks, trimEdges } from './html-inline.ts'
@@ -82,7 +82,7 @@ function tagNodes(tag: Tag, out: Node[]): void {
       out.push({ el: 'a', href: `mailto:${address}`, children: tag.value === undefined ? nodesOf([address]) : nodesOf(tag.children) })
       return
     }
-    case 'img': out.push({ el: 'img', src: plainText(tag.children).trim(), alt: tag.value }); return
+    case 'img': out.push({ el: 'img', src: plainText(tag.children).trim(), alt: imageAlt(tag.value) }); return
     case 'youtube': {
       const url = `https://www.youtube.com/watch?v=${encodeURIComponent(plainText(tag.children).trim())}`
       out.push({ el: 'a', href: url, children: [url] })
