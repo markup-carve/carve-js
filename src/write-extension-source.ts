@@ -14,6 +14,7 @@ export function sourceCoreEquivalent(expected: Node, actual: Node | undefined): 
   const source = expected.source
   if (source === undefined || source.form === 'inline' || !isClaimableName(source.form, source.name,
     source.title !== undefined || source.groupLabel !== undefined)) return false
+  if (source.form === 'leaf') return canonicalLabel(source.name, source.body) && sameCoreNode(source, actual)
   try { if (format(source.body) !== source.body) return false } catch { return false }
   return sameCoreNode(source, actual)
 }
@@ -67,6 +68,13 @@ function bodyInlines(body: string): Inline[] | undefined {
 
 function sameCoreNode(source: BlockExtensionNode['source'], actual: Node): boolean {
   if (source === undefined) return false
+  if (source.form === 'leaf') {
+    if (actual.type !== 'leaf_extension' || actual.name !== source.name) return false
+    try {
+      const [read] = parse(`::${source.name}[${source.body}]\n`, { positions: false }).children
+      return read?.type === 'leaf_extension' && treesEqual(read, { type: 'leaf_extension', name: actual.name, children: actual.children })
+    } catch { return false }
+  }
   if (source.form !== 'div') return actual.type === 'code_block' && actual.syntax === source.name && actual.value === source.body
   return actual.type === 'div' && actual.attrs?.classes?.includes(source.name) === true
     && divBodyEquals(source.body, actual.children)
@@ -81,9 +89,16 @@ function divBodyEquals(body: string, actual: readonly Node[]): boolean {
 
 export function canonicalExtensionBody(node: BlockExtensionNode, linkKeys: ReadonlySet<string>): boolean {
   if (node.source === undefined) return false
+  if (node.source.form === 'leaf') return canonicalLabel(node.source.name, node.source.body)
   try {
     if (linkKeys.size === 0) return format(node.source.body) === node.source.body
     const body = buildSource(node.source.body, false, null, null, false, linkKeys).document
     return writeWithLinkKeys(body, linkKeys) === node.source.body
   } catch { return false }
+}
+
+/** C2-X-026: the body of a leaf source form is the label as the writer spells it. */
+function canonicalLabel(name: string, body: string): boolean {
+  const spelling = `::${name}[${body}]\n`
+  try { return format(spelling) === spelling } catch { return false }
 }

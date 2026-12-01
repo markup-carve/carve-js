@@ -570,7 +570,19 @@ function containerElement(node: Html.Element, context: HtmlContext): Block[] | u
   if (has(node, 'data-carve-div') && node.attrs.length > 1) {
     ignoredCarrier(context, node, 'data-carve-div', 'the div carries other attributes')
   }
-  return [divElement(node, context)]
+  return leafExtension(node, context) ?? [divElement(node, context)]
+}
+
+// C2-B-238, C2-I-094: a leaf extension name, which ends with no hyphen or underscore.
+const LEAF_NAME = /^[A-Za-z_][A-Za-z0-9_-]*(?<![-_])$/u
+
+/** C2-M-035 row `ext` of `div`, C2-H-218: a div with the first class `ext-NAME` and only inline content. */
+function leafExtension(node: Html.Element, context: HtmlContext): Block[] | undefined {
+  const first = classList(node)[0]
+  const name = first?.startsWith('ext-') === true ? first.slice(4) : ''
+  if (!LEAF_NAME.test(name) || !content(node).every(child => isPhrasing(child) || isImage(child) || isComment(child))) return undefined
+  const children = trimInlineEdges(inlineChildren(node, context), node, context)
+  return [{ type: 'leaf_extension', name, children, ...withoutClasses(attrs(context, node), [first!]) }]
 }
 
 /** C2-H-186: why a `data-carve-line-block` is not read, or undefined when it is. */

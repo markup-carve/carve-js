@@ -163,6 +163,7 @@ const BLOCKS: NodeHandlers<string, TextState> = {
   section: (node, s) => blocks(s, node.children),
   heading: (node, s) => heading(s, node.level, inlines(s, node.children)),
   paragraph: (node, s) => captioned(s, `${inlines(s, node.children)}\n\n`, node.caption),
+  leaf_extension: (node, s) => node.children.length === 0 ? '' : `${inlines(s, node.children)}\n\n`,
   code_block: (node, s) => captioned(s, codeBlock(s, node.value, node.syntax, node.title, node.groupLabel), node.caption),
   block_quote: (node, s) => captioned(s, blockQuote(s, node.children), node.caption, true),
   list: (node, s) => list(s, node),

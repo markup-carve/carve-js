@@ -8,7 +8,7 @@ import {
 } from './chars.ts'
 import { readInclude } from './include.ts'
 import { isSpaceOrTab } from './source.ts'
-import { isAsciiDigit, isAsciiNameCharacter } from './unicode.ts'
+import { isAsciiDigit, isAsciiLetter, isAsciiNameCharacter } from './unicode.ts'
 
 const MAX_HEADING_LEVEL = 6
 const MAX_ORDERED_DIGITS = 9
@@ -147,6 +147,59 @@ export function attributeBlocksEnd(src: string, pos: number, end: number, cell =
 export function isAttributeLine(src: string, pos: number, end: number): boolean {
   const blocksEnd = attributeBlocksEnd(src, pos, end)
   return blocksEnd > pos && skipSpaces(src, blocksEnd, end) === end
+}
+
+/** C2-I-040: the offset behind `{}` or braces around spaces at `pos`, or -1. */
+function emptyBlockEnd(src: string, pos: number, end: number): number {
+  if (src.charCodeAt(pos) !== BRACE_OPEN) return -1
+  const close = skipSpaces(src, pos + 1, end)
+  return close < end && src.charCodeAt(close) === BRACE_CLOSE ? close + 1 : -1
+}
+
+/** C2-I-039, C2-I-040: the end of the glued blocks behind a bracket pair, where an empty block counts. */
+export function bracketBlocksEnd(src: string, pos: number, end: number): number {
+  const memo = emptyMemo()
+  let p = pos
+  for (;;) {
+    const empty = emptyBlockEnd(src, p, end)
+    if (empty > 0) {
+      p = empty
+      continue
+    }
+    const blockEnd = braceBlockEnd(src, p, end)
+    if (blockEnd < 0 || !isValidBlock(src, p, blockEnd, memo, false)) return p
+    p = blockEnd
+  }
+}
+
+/** C2-I-094: the end of an inline extension name at `pos`, or -1. */
+function extensionNameEnd(src: string, pos: number, end: number): number {
+  const first = src.charCodeAt(pos)
+  if (!(isAsciiLetter(first) || first === UNDERSCORE)) return -1
+  let p = pos + 1
+  while (p < end && isAsciiNameCharacter(src.charCodeAt(p))) p++
+  const last = src.charCodeAt(p - 1)
+  return last === HYPHEN || last === UNDERSCORE ? -1 : p
+}
+
+/**
+ * C2-B-238: the offset of the `]` that closes the label of a leaf extension line at `pos`, or -1. Brackets nest and
+ * a backslash escape does not count; only glued blocks and trailing spaces may follow.
+ */
+export function leafExtensionLabelEnd(src: string, pos: number, end: number): number {
+  if (src.charCodeAt(pos) !== COLON || src.charCodeAt(pos + 1) !== COLON) return -1
+  const nameEnd = extensionNameEnd(src, pos + 2, end)
+  if (nameEnd < 0 || src.charCodeAt(nameEnd) !== BRACKET_OPEN) return -1
+  let depth = 1
+  let p = nameEnd + 1
+  for (; p < end; p++) {
+    const code = src.charCodeAt(p)
+    if (code === BACKSLASH) p++
+    else if (code === BRACKET_OPEN) depth++
+    else if (code === BRACKET_CLOSE && --depth === 0) break
+  }
+  if (p >= end) return -1
+  return skipSpaces(src, bracketBlocksEnd(src, p + 1, end), end) === end ? p : -1
 }
 
 /** C2-B-156, C2-B-201, C2-B-206: an include directive alone on its line. */

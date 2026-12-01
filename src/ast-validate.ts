@@ -36,7 +36,7 @@ export const MAX_TREE_DEPTH = 2 * MAX_DEPTH + DEPTH_CAP + 16
 
 const BLOCKS = [
   'admonition', 'block_extension', 'block_quote', 'code_block', 'comment', 'definition_list', 'directive', 'div',
-  'figure_group', 'heading', 'include', 'line_block', 'list', 'paragraph', 'raw_block', 'section', 'snippet_use', 'table',
+  'figure_group', 'heading', 'include', 'leaf_extension', 'line_block', 'list', 'paragraph', 'raw_block', 'section', 'snippet_use', 'table',
   'thematic_break',
 ]
 const INLINES = [
@@ -104,6 +104,7 @@ const RULES = new Map<string, Rule>([
   ['inline_extension', ['inlines', ['name'], [...EXTENSION, 'version', 'fallback']]],
   ['inline_footnote', ['inlines', [], ['number']]],
   ['insert', ['inlines', [], []]],
+  ['leaf_extension', ['inlines', ['name'], []]],
   ['line', ['inlines', [], []]],
   ['line_block', [['line', 'comment'], [], []]],
   ['link', ['inlines', [], ['href', 'tooltip', 'targetKind', 'key', 'namespace', 'refForm']]],
@@ -608,7 +609,7 @@ const BLOCK_LEVELS: ReadonlySet<string> = new Set([
   'block_extension',
 ])
 const CONTENT_HOLDERS: ReadonlySet<string> = new Set([
-  'paragraph', 'heading', 'definition_term', 'cell_paragraph', 'line', 'citation_definition',
+  'paragraph', 'heading', 'definition_term', 'cell_paragraph', 'line', 'citation_definition', 'leaf_extension',
 ])
 const INLINE_LEVELS: ReadonlySet<string> = new Set(
   INLINE_PARENTS.filter((type) => !CONTENT_HOLDERS.has(type)),
@@ -908,7 +909,7 @@ function checkSource(value: Value, path: string): void {
     if (!['form', 'name', 'body', 'title', 'groupLabel'].includes(name)) fail(`${path}/${name}`, 'unknown source field')
     requireString(value[name], `${path}/${name}`)
   }
-  if (!['inline', 'div', 'fence'].includes(value['form'] as string)) fail(`${path}/form`, 'unknown source form')
+  if (!['inline', 'leaf', 'div', 'fence'].includes(value['form'] as string)) fail(`${path}/form`, 'unknown source form')
   requireString(value['name'], `${path}/name`)
   const body = requireString(value['body'], `${path}/body`)
   if (utf8Length(body) > MAX_PAYLOAD_BYTES) fail(`${path}/body`, 'source body above 8 MiB')
@@ -1123,9 +1124,13 @@ function checkExtensionSource(node: Fields, type: string, path: string): void {
   }
 }
 
+/** C2-B-238, C2-A-222: the name of a leaf extension line, an inline extension name that ends with no `-` or `_`. */
+const LEAF_EXTENSION_NAME = /^(?=[A-Za-z_])[A-Za-z0-9_-]*[A-Za-z0-9]$/u
+
 /** C2-X-025: a div name makes a plain div (C2-B-127), a fence name opens a code block, an inline name is C2-I-094's. */
 export function isClaimableName(form: unknown, name: string, titled: boolean): boolean {
   if (form === 'inline') return isClassWord(name, CLASS_EXTENSION_FIRST, CLASS_EXTENSION_REST)
+  if (form === 'leaf') return LEAF_EXTENSION_NAME.test(name)
   if (form === 'fence') return isFenceWord(name, false)
   for (let at = 0; at < name.length; at++) if (!isAsciiNameCharacter(name.charCodeAt(at))) return false
   const kind = DIV_KINDS.get(name)
@@ -1296,6 +1301,9 @@ const TYPE_CHECKS: ReadonlyMap<string, TypeCheck> = new Map([
   ['snippet_use', checkSnippet],
   ['snippet_definition', checkSnippet],
   ['heading', (value, _type, _path, _allowed, walk) => { walk.tree.headings?.push(value) }],
+  ['leaf_extension', (value, _type, path) => {
+    if (typeof value['name'] === 'string' && !LEAF_EXTENSION_NAME.test(value['name'])) fail(`${path}/name`, 'not a leaf extension name')
+  }],
 ])
 
 function checkCellReferences(value: Fields, path: string, walk: Walk): void {

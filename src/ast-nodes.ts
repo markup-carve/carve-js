@@ -287,6 +287,12 @@ export interface InsertNode extends NodeBase {
   children: Inline[]
 }
 
+export interface LeafExtensionNode extends NodeBase {
+  type: "leaf_extension"
+  children: Inline[]
+  name: string
+}
+
 export interface LineNode extends NodeBase {
   type: "line"
   children: Inline[]
@@ -556,6 +562,7 @@ export type Block =
   | FigureGroupNode
   | HeadingNode
   | IncludeNode
+  | LeafExtensionNode
   | LineBlockNode
   | ListNode
   | ParagraphNode
@@ -643,6 +650,7 @@ export type Node =
   | InlineExtensionNode
   | InlineFootnoteNode
   | InsertNode
+  | LeafExtensionNode
   | LineNode
   | LineBlockNode
   | LinkNode
@@ -721,6 +729,7 @@ export interface NodeOfType {
   inline_extension: InlineExtensionNode
   inline_footnote: InlineFootnoteNode
   insert: InsertNode
+  leaf_extension: LeafExtensionNode
   line: LineNode
   line_block: LineBlockNode
   link: LinkNode

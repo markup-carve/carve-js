@@ -9,7 +9,7 @@ import {
   FIRST_CHARACTER_SHAPES, SHAPE_ABBREVIATION_DEFINITION, SHAPE_ATTRIBUTE_LINE, SHAPE_BULLET, SHAPE_CAPTION,
   SHAPE_CODE_FENCE_OPENER, SHAPE_COMMENT_BLOCK_OPENER, SHAPE_COMMENT_ONLY, SHAPE_CONTINUATION_ROW,
   SHAPE_DESCRIPTION, SHAPE_DIV_BARE_RUN, SHAPE_DIV_OPENER, SHAPE_FOOTNOTE_DEFINITION, SHAPE_HEADING,
-  SHAPE_INCLUDE, SHAPE_LINK_DEFINITION, SHAPE_ORDERED, SHAPE_QUOTE, SHAPE_TABLE_ROW, SHAPE_TERM,
+  SHAPE_INCLUDE, SHAPE_LEAF_EXTENSION, SHAPE_LINK_DEFINITION, SHAPE_ORDERED, SHAPE_QUOTE, SHAPE_TABLE_ROW, SHAPE_TERM,
   SHAPE_THEMATIC_BREAK,
 } from './dispatch.ts'
 import { ENTER, eventTag, EXIT, SPAN } from './events.ts'
@@ -18,7 +18,7 @@ import {
   DIV, DOCUMENT, FLAG_ALPHA, FLAG_ATTRIBUTES, FLAG_AUTO, FLAG_CELL_ATTRIBUTES, FLAG_CONTINUATION, FLAG_DELIMITED,
   FLAG_FIGURE, FLAG_HARD_BREAKS, FLAG_HEADER, FLAG_IMAGE, FLAG_MARKER_ATTRIBUTES, FLAG_BLOCK_MATH, FLAG_PAREN,
   FLAG_QUOTE_FENCE, FLAG_RAW, FLAG_ROMAN, FLAG_SPAN_LEFT, FLAG_SPAN_UP, FLAG_STAR, FLAG_TIGHT,
-  FLAG_UNCLOSED, FLAG_UPPER, FOOTNOTE, FRONTMATTER, HEADING, INCLUDE, SNIPPET_DEFINITION, SNIPPET_USE,
+  FLAG_UNCLOSED, FLAG_UPPER, FOOTNOTE, FRONTMATTER, HEADING, INCLUDE, LEAF_EXTENSION, SNIPPET_DEFINITION, SNIPPET_USE,
   isIndentContainer, isLabel, isList, isOpaqueLeaf,
   isTextLeaf, ITEM, LINE_BLOCK, LINK_DEFINITION, ORDERED_LIST, PARAGRAPH, QUOTE, ROW, TABLE, TERM, THEMATIC_BREAK,
 } from './kinds.ts'
@@ -29,7 +29,7 @@ import {
   definitionTailLeft, isAbbreviation, isAttributeLine, isBareRun, isDefinition, definitionTailLineLeft, isDescriptionListMark,
   isDisplayMathOnly, isFenceLine,
   isFrontmatterCloser, isFrontmatterOpener, isLineComment, isTypedFrontmatterOpener,
-  isLinkDefinition, isListMarker, isQuoteMark, opensListInParagraph, isThematicBreak, orderedDelimiter,
+  isLinkDefinition, isListMarker, leafExtensionLabelEnd, isQuoteMark, opensListInParagraph, isThematicBreak, orderedDelimiter,
   orderedMarkerEnd, romanLetterValue, romanValue, rowAttributeStart, rowClosingPipe, separatorPipes, skipSpaces, taskBoxEnd,
   termMarkEnd, trimEnd,
 } from './lines.ts'
@@ -51,7 +51,8 @@ const DEFINITION_SHAPES = SHAPE_FOOTNOTE_DEFINITION | SHAPE_LINK_DEFINITION | SH
 const MARKER_SHAPES = SHAPE_BULLET | SHAPE_ORDERED
 const CONTAINER_SHAPES = SHAPE_QUOTE | MARKER_SHAPES | SHAPE_DESCRIPTION | SHAPE_FOOTNOTE_DEFINITION
 const LEAF_SHAPES = FENCE_SHAPES | SHAPE_COMMENT_ONLY | SHAPE_HEADING | SHAPE_THEMATIC_BREAK | SHAPE_TERM |
-  SHAPE_ATTRIBUTE_LINE | SHAPE_INCLUDE | SHAPE_LINK_DEFINITION | SHAPE_ABBREVIATION_DEFINITION | SHAPE_TABLE_ROW
+  SHAPE_ATTRIBUTE_LINE | SHAPE_INCLUDE | SHAPE_LINK_DEFINITION | SHAPE_ABBREVIATION_DEFINITION | SHAPE_TABLE_ROW |
+  SHAPE_LEAF_EXTENSION
 
 /** Writes the block events of `src` into `state`, with the line-start table. */
 export function scanBlocks(state: BlockState, src: string): void {
@@ -900,9 +901,16 @@ function openLeafOf(state: BlockState, shape: number, lineStart: number, end: nu
     case SHAPE_TERM: return openTerm(state, end)
     case SHAPE_LINK_DEFINITION: return openDefinitionLine(state, LINK_DEFINITION, lineStart, end)
     case SHAPE_CODE_FENCE_OPENER: return openFence(state, end)
+    default: return openLaterLeafOf(state, shape, lineStart, end)
+  }
+}
+
+function openLaterLeafOf(state: BlockState, shape: number, lineStart: number, end: number): boolean {
+  switch (shape) {
     case SHAPE_ATTRIBUTE_LINE: return openSnippetDefinition(state, lineStart, end) || openAttributeLine(state, end)
     case SHAPE_INCLUDE: return openInclude(state, end)
     case SHAPE_TABLE_ROW: return openTable(state, end)
+    case SHAPE_LEAF_EXTENSION: return openLeafExtension(state, end)
     default: return false
   }
 }
@@ -1165,6 +1173,20 @@ function openSnippetDefinition(state: BlockState, lineStart: number, end: number
   const above = state.above
   if (above.takeAttributes && attributeLinesHoldId(src, above.attributesStart, above.attributesEnd)) return false
   writeLeafLine(state, enterTag(state, SNIPPET_DEFINITION, 0), SNIPPET_DEFINITION, end)
+  return true
+}
+
+/** C2-B-238, C2-B-239: a leaf extension line. The aux of the enter event is the length up to `[`, the span the label. */
+function openLeafExtension(state: BlockState, end: number): boolean {
+  const src = state.src
+  const pos = state.cursor.pos
+  const close = leafExtensionLabelEnd(src, pos, end)
+  if (close < 0) return false
+  const open = src.indexOf('[', pos)
+  writeEvent(state, enterTag(state, LEAF_EXTENSION, 0), pos, open - pos)
+  writeEvent(state, SPAN_TAG, open + 1, close)
+  writeEvent(state, eventTag(EXIT, LEAF_EXTENSION, 0), end, 0)
+  state.contentEnd = end
   return true
 }
 

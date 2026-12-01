@@ -125,7 +125,7 @@ export type InlineParent = Extract<Node, { children: Inline[] }>
 export const INLINE_PARENTS: readonly InlineParent['type'][] = [
   'paragraph', 'heading', 'definition_term', 'cell_paragraph', 'line', 'citation_definition', 'emphasis', 'strong',
   'underline', 'strike', 'highlight', 'superscript', 'subscript', 'insert', 'delete', 'span', 'link', 'inline_footnote',
-  'inline_extension', 'small_caps',
+  'inline_extension', 'small_caps', 'leaf_extension',
 ]
 
 const INLINE_PARENT_TYPES: ReadonlySet<string> = new Set(INLINE_PARENTS)

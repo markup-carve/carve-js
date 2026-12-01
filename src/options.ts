@@ -319,7 +319,7 @@ export function extensionsValue(value: unknown): readonly ExtensionDefinition[] 
 function matcherKey(entry: Readonly<Record<string, unknown>>): string | null {
   const matcher = entry['matcher']
   if (matcher === undefined) return null
-  if (!isPlainObject(matcher) || !['inline', 'div', 'fence'].includes(matcher['form'] as string) ||
+  if (!isPlainObject(matcher) || !['inline', 'leaf', 'div', 'fence'].includes(matcher['form'] as string) ||
     typeof matcher['name'] !== 'string' || matcher['name'] === '' ||
     typeof entry['transform'] !== 'function') throw new CarveOptionError('extensions', 'an invalid matcher')
   return `${matcher['form']}:${matcher['name']}`

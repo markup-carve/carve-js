@@ -318,6 +318,7 @@ const STEPS = new Map<string, Step>([
   on('heading', LEAF, (node, walk) => void walk.headings.push(node)),
   on('paragraph', LEAF, null),
   on('definition_term', LEAF, null),
+  on('leaf_extension', LEAF, null),
   on('cell_paragraph', LEAF, null),
   on('line', LEAF, null),
   on('link', CHILDREN, visitReference),

@@ -881,6 +881,10 @@ const BLOCKS: BlockWriters = {
   // C2-H-142.
   section: container('section'),
   block_extension: blockExtension,
+  // C2-H-218.
+  leaf_extension: (r, node, level) => {
+    line(r, level, `<div${tag(r, node, { base: [`ext-${node.name}`] })}>${inlineHtml(r, node.children)}</div>`)
+  },
 }
 
 // ---- footnotes ----

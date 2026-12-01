@@ -2,6 +2,7 @@
 import {
   AST_VERSION, type Block, type BlockQuoteNode, type CaptionNode, type CodeBlockNode, type CommentNode, type DefinitionListNode,
   type DocumentNode, type FigureGroupNode, type FrontmatterNode, type HeadingNode, type IncludeNode, type Inline,
+  type LeafExtensionNode,
   isFieldValue, type LineBlockNode, type LineNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Marker,
   type Node, type ParagraphNode, type SnippetDefinitionNode, type SnippetUseNode, type TableNode,
 } from './ast.ts'
@@ -24,10 +25,10 @@ import {
   ABBREVIATION, BULLET_LIST, CAPTION, CODE, COMMENT, COMMENT_BLOCK, DESCRIPTION, DESCRIPTION_LIST, DIV, FLAG_ALPHA,
   FLAG_AUTO, FLAG_BLOCK_MATH, FLAG_DELIMITED, FLAG_FIGURE, FLAG_HARD_BREAKS, FLAG_IMAGE, FLAG_MARKER_ATTRIBUTES,
   FLAG_PAREN, FLAG_QUOTE_FENCE, FLAG_RAW, FLAG_ROMAN, FLAG_STAR, FLAG_TIGHT, FLAG_UNCLOSED, FLAG_UPPER, FOOTNOTE, FRONTMATTER,
-  HEADING, INCLUDE, SNIPPET_DEFINITION, SNIPPET_USE, isOpaqueLeaf,
+  HEADING, INCLUDE, LEAF_EXTENSION, SNIPPET_DEFINITION, SNIPPET_USE, isOpaqueLeaf,
   LINE_BLOCK, LINK_DEFINITION, ORDERED_LIST, PARAGRAPH, QUOTE, TABLE, TERM, THEMATIC_BREAK,
 } from './kinds.ts'
-import { attributeBlocksEnd, fenceRunLength, isBareRun, orderedDelimiter, skipSpaces, trimEnd } from './lines.ts'
+import { attributeBlocksEnd, bracketBlocksEnd, fenceRunLength, isBareRun, orderedDelimiter, skipSpaces, trimEnd } from './lines.ts'
 import { lineFeedAt } from './source.ts'
 import { definitionLabel, type OpenerInfo, readOpenerInfo } from './opener.ts'
 import { addParseFindings, ATTRIBUTE_FALLBACK, TITLE_SYNTAX, UNCLOSED } from './parse-findings.ts'
@@ -451,6 +452,25 @@ function headingNode(ctx: TreeContext, node: BlockNode, flow: number): HeadingNo
   return noteLeaf(ctx, { type: 'heading', level: node.aux, children: leafChildren(ctx, node, flow) })
 }
 
+/**
+ * C2-A-222, C2-B-239: the node of a leaf extension line. The blocks glued to its bracket merge after its attribute
+ * lines (C2-I-039); an empty block adds nothing (C2-I-040).
+ */
+function leafExtensionNode(ctx: TreeContext, node: BlockNode, flow: number, taken: Attributes | null): LeafExtensionNode {
+  const src = ctx.src
+  const name = src.slice(node.start + 2, node.start + node.aux)
+  const out: LeafExtensionNode = noteLeaf(ctx, { type: 'leaf_extension', name, children: leafChildren(ctx, node, flow) })
+  const end = bracketBlocksEnd(src, node.spans![1]! + 1, node.end)
+  let attributes = taken
+  for (let pos = node.spans![1]! + 1; pos < end;) {
+    attributes ??= emptyAttributes()
+    const next = readGluedBlocks(src, pos, end, attributes)
+    pos = next > pos ? next : src.indexOf('}', pos) + 1
+  }
+  setAttributes(out, attributes)
+  return out
+}
+
 const BUILDERS = new Map<number, BlockBuilder<Block>>([
   [QUOTE, (ctx, node, flow) => ({ type: 'block_quote', children: blockChildren(ctx, node.children!, flow) })],
   [BULLET_LIST, listNode],
@@ -467,6 +487,7 @@ const BUILDERS = new Map<number, BlockBuilder<Block>>([
   [COMMENT, commentNode],
   [INCLUDE, includeBlock],
   [SNIPPET_USE, snippetUseBlock],
+  [LEAF_EXTENSION, leafExtensionNode],
 ])
 
 // C2-A-052: the block pass opens definitions and the frontmatter at the top level only (C2-B-081, C2-B-164).
@@ -487,7 +508,8 @@ const DESCRIPTION_BUILDERS = new Map<number, BlockBuilder<DescriptionChild>>([
 
 /** The kinds that read their attribute lines themselves, because some of the keys are not attributes of the node. */
 function readsOwnAttributes(node: BlockNode): boolean {
-  return node.kind === TABLE || node.kind === DIV || (node.kind === CODE && (node.flags & FLAG_DELIMITED) !== 0)
+  const kind = node.kind
+  return kind === TABLE || kind === DIV || kind === LEAF_EXTENSION || (kind === CODE && (node.flags & FLAG_DELIMITED) !== 0)
 }
 
 /**
@@ -518,7 +540,7 @@ function placeBlock<N extends Node>(ctx: TreeContext, out: N, node: BlockNode): 
 
 function blockNode<N extends Node>(ctx: TreeContext, node: BlockNode, flow: number, build: BlockBuilder<N>): N {
   const own = readsOwnAttributes(node)
-  const attributes = own && node.kind !== DIV ? null : readAttributeLines(ctx.src, node.attributes)
+  const attributes = own && node.kind !== DIV && node.kind !== LEAF_EXTENSION ? null : readAttributeLines(ctx.src, node.attributes)
   const out = build(ctx, node, flow, attributes)
   if (!own) setAttributes(out, attributes)
   // C2-B-111, C2-B-163: a fence, a comment block, a div, a line block or frontmatter that ends without its closer.

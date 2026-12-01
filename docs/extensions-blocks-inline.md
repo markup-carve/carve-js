@@ -70,6 +70,22 @@ under every locale, so `de` writes `It’s ‚x‘`; only a `closeSingleQuote` o
 back-link names, and the exports through their `extensions` option. `smartQuoteLocales()`, `isSmartQuoteLocaleSupported(locale)` and `SMART_QUOTE_LOCALES`
 list the locales.
 
+## Leaf extension lines
+
+A line that holds only `::name[label]` with optional attribute blocks is a leaf extension (C2-B-238). Without a
+matcher it is a `leaf_extension` node and renders as a `<div class="ext-NAME">` around the label (C2-H-218):
+
+```ts
+import { render } from '@markup-carve/carve'
+
+render('::youtube[Launch *video*]{v=dQw4w9WgXcQ}\n')
+// <div class="ext-youtube" v="dQw4w9WgXcQ">Launch <strong>video</strong></div>
+```
+
+A definition claims it with `matcher: { form: 'leaf', name: 'youtube' }`. Its `transform` receives the name, the label
+as inline `children` and the `attrs`, and returns a `block_extension`, whose `source` record has the form `leaf`, so
+`write` gives the line back (C2-X-080, C2-X-027). Below paragraph text the line is a lazy line and stays text.
+
 ## Document transforms
 
 Three bundles hold only a document transform, which rewrites the render view (C2-X-053) and leaves the authored tree
