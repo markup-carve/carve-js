@@ -7,7 +7,8 @@ const DOLLAR = 36
 const BACKTICK = 96
 const BACKSLASH = 92
 
-interface Formula { display: boolean, value: string }
+interface Formula { display: boolean, value: string, rawValue?: string }
+interface MathFlow { token: Token, width: number, columns: Map<number, number> }
 
 // Beside the token, not on it: an extra property gives micromark's tokens a second shape everywhere.
 const FORMULAS = new WeakMap<Token, Formula>()
@@ -154,7 +155,7 @@ function resolveDollarMath(events: Event[], context: TokenizeContext): Event[] {
     math.type = 'data'
     return [['enter', math, context], ['exit', math, context]]
   }
-  FORMULAS.set(math, { display, value: display ? displayValue(value) : value })
+  FORMULAS.set(math, { display, value: display ? displayValue(value) : value, ...(display ? { rawValue: value } : {}) })
   return code ? events.filter(event => event[1].type !== 'codeText') : events
 }
 
@@ -166,6 +167,62 @@ export function dollarMath(): Extension {
 
 export function dollarMathValue(token: Token): Formula | undefined {
   return FORMULAS.get(token)
+}
+
+/** Remove visual columns, counting a tab from its source column and keeping the unconsumed part as spaces. */
+function stripIndentColumns(indent: string, width: number, startColumn: number): string {
+  let column = startColumn
+  let removed = 0
+  for (let at = 0; at < indent.length && removed < width; at++) {
+    const span = indent[at] === '\t' ? 4 - column % 4 : 1
+    column += span
+    removed += span
+    if (removed > width) return ' '.repeat(removed - width) + indent.slice(at + 1)
+    if (removed === width) return indent.slice(at + 1)
+  }
+  return ''
+}
+
+/** Dedent the body lines before applying display-math edge padding. */
+function stripFlowLines(value: string, width: number, openerLine: number, columns: ReadonlyMap<number, number>): string {
+  const lines = value.split(/(\r\n|\r|\n)/u)
+  for (let index = 2; index < lines.length; index += 2) {
+    const line = lines[index]!
+    const indent = /^[ \t]*/u.exec(line)![0]
+    lines[index] = stripIndentColumns(indent, width, columns.get(openerLine + index / 2) ?? 0) + line.slice(indent.length)
+  }
+  return lines.join('')
+}
+
+function beginMathFlow(token: Token, prefix: { token: Token, width: number } | undefined): MathFlow | undefined {
+  if (prefix?.token.end.line !== token.start.line || prefix.token.end.column !== token.start.column) return undefined
+  return { token, width: prefix.width, columns: new Map() }
+}
+
+function recordFlowColumn(token: Token, flow: MathFlow | undefined): void {
+  if (flow !== undefined && !flow.columns.has(token.start.line)) flow.columns.set(token.start.line, token.start.column - 1)
+}
+
+function finishMathFlow(token: Token, context: TokenizeContext, flow: MathFlow): void {
+  const math = FORMULAS.get(token)
+  if (math?.display !== true || math.rawValue === undefined ||
+    !/^\$\$[ \t]*(?:\r\n|\r|\n)[^]*?(?:\r\n|\r|\n)[ \t]*\$\$$/u.test(context.sliceSerialize(token))) return
+  const dedented = stripFlowLines(math.rawValue, flow.width, token.start.line, flow.columns)
+  FORMULAS.set(token, { display: true, value: displayValue(dedented) })
+}
+
+/** A flow fence loses up to its opening line prefix from each value line, as micromark's math-flow tokenizer does. */
+export function stripDollarMathFlowIndent(events: readonly Event[]): void {
+  let prefix: { token: Token, width: number } | undefined
+  let active: MathFlow | undefined
+  for (const [kind, token, context] of events) {
+    if (kind === 'exit' && token.type === 'linePrefix') prefix = { token, width: context.sliceSerialize(token, true).length }
+    if (kind === 'enter' && token.type === 'mathText') active = beginMathFlow(token, prefix)
+    if (kind === 'enter' && token.type === 'mathTextData') recordFlowColumn(token, active)
+    if (kind !== 'exit' || token !== active?.token) continue
+    finishMathFlow(token, context, active)
+    active = undefined
+  }
 }
 
 /** The formula as the Carve render spells it, which the HTML importer reads back as a typed formula. */
