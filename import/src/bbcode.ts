@@ -39,7 +39,7 @@ function unquote(value: string | undefined): string | undefined {
   return quoted ? value.slice(1, -1) : value
 }
 
-/** Tags pair by name on a stack; a close with no open, and an open never closed, stay literal text. */
+/** Tags pair by name on a stack; a close with no open is consumed, while an open never closed stays literal text. */
 class BbcodeReader {
   readonly root: Tag = { kind: 'tag', name: '', value: undefined, children: [], start: 0, end: 0 }
   private readonly stack: Tag[] = [this.root]
@@ -81,13 +81,13 @@ class BbcodeReader {
         foreignType: `bbcode:${name}`, message: `BBCode tag [${name}] has no counterpart; its content is kept` })
       return
     }
-    if (slash) this.close(name, whole)
+    if (slash) this.close(name)
     else this.open(name, match, whole)
   }
 
-  private close(name: string, whole: string): void {
+  private close(name: string): void {
     const open = lastIndexOf(this.stack, name)
-    if (open <= 0) { this.text(whole); return }
+    if (open <= 0) return
     while (this.stack.length > open) {
       const closed = this.stack.pop()
       if (closed !== undefined) closed.end = this.at
