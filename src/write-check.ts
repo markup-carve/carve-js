@@ -20,7 +20,7 @@ import {
 } from './write-inline.ts'
 import { type Attempt, isBracedAnyway, type KeptTrees, type ParseCache, PLACE_COLUMNS, recordedRaw, type Writer } from './write-state.ts'
 import { openersBefore } from './write-bracket-chain.ts'
-import { braceBlock, isKey, spelledValue } from './write-attributes.ts'
+import { braceBlock, isKey, spelledValue, titleQuotes } from './write-attributes.ts'
 import { isAsciiAlphanumeric, isAsciiPunctuation, isBoundarySpace, isWordCharacter } from './unicode.ts'
 import { BACKSLASH, BRACKET_CLOSE, BRACKET_OPEN, CARET } from './chars.ts'
 import { escapeKinds, escapePartnerClosers } from './write-kinds.ts'
@@ -272,6 +272,8 @@ export interface Check {
   /** Prefix of the current inline list already counted for line resynchronization. */
   breakPrefix: { nodes: readonly Node[], end: number, breaks: number, changes: number,
     escapes: number, forms: number, flags: number } | null
+  /** C2-W-040: the content under comparison is a container title, whose markup quotes take a backslash. */
+  inTitle: boolean
   /** Text scanned for note openers in this comparison; a retraction makes it eligible again. */
   noteScan: { nodes: readonly Node[], end: number, retracted: number } | null
 }
@@ -281,7 +283,7 @@ export function createCheck(w: Writer): Check {
     w, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(), misaligned: false, losses: [], flags: 0,
     spanMarks: false, owner: null, chains: [], source: null, bytes: null, lineEscapes: new Map(), ownEscapes: new Map(),
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), readOn: new Set(), earlyClosers: [], around: [],
-    reported: new Set(),
+    reported: new Set(), inTitle: false,
     constructs: new Set(), behind: new Set(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
     earlyCloser: false, notesDone: new Map(), note: null,
     parsed: [], parsedAt: 0, formsAround: false, stopNode: null, stopByte: 0, breakPrefix: null, noteScan: null,
@@ -2643,7 +2645,7 @@ function matchNode(c: Check, e: Node, es: readonly Node[], as: readonly Node[], 
 /** Whether the parse node `a` spans other bytes than the spelling of `e` it was read from, on one line. */
 function extentDiffers(c: Check, e: Node, a: Node): boolean {
   const pos = a.pos
-  const own = writeInlines(c.w, [e], c.flags)
+  const own = spelling(c, [e])
   return pos !== undefined && !own.includes('\n') && pos.endOffset - pos.startOffset !== utf8Length(own)
 }
 
@@ -2657,7 +2659,7 @@ const VERBATIM: ReadonlySet<string> = new Set(['code', 'literal_inline', 'math',
 function stepOverAbsorbed(c: Check, e: Node, es: readonly Node[], as: readonly Node[], a: Node, at: Cursor): boolean {
   let end = a.pos?.endOffset
   if (end === undefined) return true
-  const own = writeInlines(c.w, [e], c.flags)
+  const own = spelling(c, [e])
   // Container prefixes on later lines would stand between the offsets.
   if (own.includes('\n')) return true
   return loseInto(c, es, as, at, { offset: a.pos!.startOffset + utf8Length(own), start: 0, spelled: '' }, end)
@@ -2669,7 +2671,7 @@ function stepOverAbsorbed(c: Check, e: Node, es: readonly Node[], as: readonly N
  */
 function stepOverLost(c: Check, e: Node, es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
   if (!VERBATIM.has(e.type) || at.anchor !== at.i) return false
-  const own = writeInlines(c.w, [e], c.flags)
+  const own = spelling(c, [e])
   if (own.includes('\n')) return false
   // The anchor is where a parse node starts, which a sibling read on before it may have moved off `e`.
   if (!spelledAt(c, at.anchorByte, own)) return false
@@ -2734,7 +2736,7 @@ interface Taken {
 function loseBefore(c: Check, es: readonly Node[], at: Cursor, taken: Taken, end: number): void {
   while (taken.offset < end && at.i < es.length && !isBreak(es[at.i])) {
     const to = gluedEnd(es, at.i)
-    taken.spelled = writeInlines(c.w, es.slice(at.i, to), c.flags)
+    taken.spelled = spelling(c, es.slice(at.i, to))
     taken.start = taken.offset
     taken.offset += utf8Length(taken.spelled)
     loseTaken(c, es, at, to)
@@ -3119,10 +3121,25 @@ function rowHasSpanMarks(row: TableRowNode | CommentNode): boolean {
   return row.type === 'table_row' && row.children.some((cell) => cell.span !== undefined)
 }
 
+const QUOTED_TITLES: ReadonlySet<string> = new Set(['div', 'admonition', 'directive'])
+
+function compareTitle(c: Check, title: readonly Node[], parsed: readonly Node[], e: Node): void {
+  const outer = c.inTitle
+  c.inTitle = QUOTED_TITLES.has(e.type)
+  compareInlines(c, title, parsed, e)
+  c.inTitle = outer
+}
+
+/** The bytes `nodes` take in the written source. */
+function spelling(c: Check, nodes: readonly Node[]): string {
+  const spelled = writeInlines(c.w, nodes, c.flags)
+  return c.inTitle ? titleQuotes(spelled) : spelled
+}
+
 function compareSlots(c: Check, e: Node, a: Node): void {
   const title = titleOf(e)
   const parsedTitle = titleOf(a)
-  if (title !== undefined) compareInlines(c, title, parsedTitle ?? [], e)
+  if (title !== undefined) compareTitle(c, title, parsedTitle ?? [], e)
   else if (parsedTitle !== undefined) c.losses.push([e, 'title'])
   const caption = captionOf(e)
   const parsedCaption = captionOf(a)
