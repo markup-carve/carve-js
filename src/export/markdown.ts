@@ -30,6 +30,8 @@ interface MarkdownState {
   open: string[]
   /** An inline HTML mark separates the current run from its enclosing run. */
   htmlBoundary: boolean
+  /** The current emphasis contains exactly one strong child, so their stars may form one run. */
+  combinedStrong: boolean
   /** Inside a table cell or a heading, which hold one line: a hard break is `<br>` and a soft break a space. */
   singleLine: number
   /** Literal underscores that could pair across flattened inline nodes. */
@@ -380,6 +382,10 @@ function seamSafe(node: Inline, written: string, out: string, list: readonly Inl
   if (!written.startsWith(delimiter) || !out.endsWith(closing)) return written
   const [, lead = '', core = '', trail = ''] = EDGE_SPACE.exec(written) ?? []
   if (lead !== '' || !core.endsWith(delimiter) || core.length <= delimiter.length * 2) return written
+  // The left mark may itself end in a combined emphasis/strong run. Joining another star run can re-pair all of it.
+  if (closing[0] === '*' && out.charCodeAt(out.length - closing.length - 1) === 42) {
+    return `${flankingFallback(node, core.slice(delimiter.length, -delimiter.length))}${trail}`
+  }
   const outside = codePointBefore(out, out.length - closing.length)
   if (closing !== delimiter && joinedRunFlanks(outside, codePointAt(core, delimiter.length))) return written
   return `${flankingFallback(node, core.slice(delimiter.length, -delimiter.length))}${trail}`
@@ -464,13 +470,17 @@ function htmlMark(m: MarkdownState, tag: string, node: Node & { children: Inline
 function delimitedNode(m: MarkdownState, node: Node & { children: Inline[] }, delimiter: string, tag: string): string {
   const star = delimiter === '*' || delimiter === '**'
   const clashes = star
-    ? m.open.includes('*') || (m.open.includes('**') && !(delimiter === '*' && m.htmlBoundary))
+    ? (m.open.includes('*') && !(delimiter === '**' && m.combinedStrong)) ||
+      (m.open.includes('**') && !(delimiter === '*' && m.htmlBoundary))
     : m.open.includes(delimiter)
   if (hasAttributes(node.attrs) || clashes) return htmlMark(m, tag, node)
   m.open.push(delimiter)
+  const previousCombinedStrong = m.combinedStrong
+  m.combinedStrong = delimiter === '*' && node.children.length === 1 && node.children[0]?.type === 'strong'
   try {
     return delimited(inlines(m, node.children), delimiter, tag)
   } finally {
+    m.combinedStrong = previousCombinedStrong
     m.open.pop()
   }
 }
@@ -545,8 +555,11 @@ function flankingSafe(node: Inline, written: string, out: string, next: () => st
   const { lead, core, trail } = run
   const before = lead === '' ? codePointBefore(out, out.length) : codePointBefore(lead, lead.length)
   const after = trail === '' ? next() : codePointAt(trail, 0)
-  const opens = flanks(before, codePointAt(core, 0), true)
-  if (opens && flanks(codePointBefore(core, core.length), after, false)) return written
+  const nestedStrong = node.type === 'emphasis' && core.startsWith('**') && core.endsWith('**')
+  const openingInside = nestedStrong ? codePointAt(core, 2) : codePointAt(core, 0)
+  const closingInside = nestedStrong ? codePointBefore(core, core.length - 2) : codePointBefore(core, core.length)
+  const opens = flanks(before, openingInside, true)
+  if (opens && flanks(closingInside, after, false)) return written
   return `${lead}${flankingFallback(node, core)}${trail}`
 }
 
@@ -1292,7 +1305,8 @@ function mayAutolink(node: Inline): boolean {
 export function exportMarkdown(x: Exporter): string {
   const keys = collectKeys(x.document)
   const m: MarkdownState = {
-    x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false, singleLine: 0,
+    x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false,
+    combinedStrong: false, singleLine: 0,
     underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false, ...keys,
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
