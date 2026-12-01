@@ -1307,8 +1307,10 @@ function recordMarkdownEvidence(sink: Sink, format: 'markdown' | 'gfm', events: 
 
 function recordGfmReferences(sink: Sink, format: 'markdown' | 'gfm', events: readonly Event[], input: string,
   enableMath: boolean): void {
-  if (format === 'gfm' && (input.includes('[') || input.includes('<'))) {
-    sink.references = gfmReferences(events, input, enableMath)
+  // CommonMark has no notes, so only a definition, an autolink or an empty title changes what the scan restores.
+  const scan = format === 'gfm' ? input.includes('[') : input.includes(']:') || /""|''|\(\)/u.test(input)
+  if (scan || input.includes('<')) {
+    sink.references = gfmReferences(events, input, enableMath, format === 'gfm')
   }
 }
 
