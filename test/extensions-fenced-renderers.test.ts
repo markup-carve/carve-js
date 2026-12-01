@@ -83,6 +83,22 @@ describe('fencedRender', () => {
     expect(html(source, mermaid())).toBe(html(source, fencedRender({ language: 'mermaid' })))
   })
 
+  it('carries a quoted fence title on diagram wrappers, with an authored title key winning (carve#7230)', () => {
+    const source = '```mermaid "Arch"\ngraph TD; A-->B\n```'
+    expect(html(source, mermaid())).toBe(
+      '<pre class="mermaid" title="Arch" role="img" aria-label="mermaid">graph TD; A-->B</pre>')
+    expect(html('{data-n=1 TITLE="Mine & yours"}\n' + source, mermaid())).toBe(
+      '<pre class="mermaid" data-n="1" TITLE="Mine &amp; yours" role="img" aria-label="mermaid">graph TD; A-->B</pre>')
+    expect(html('```d2 "A & B"\na -> b\n```', d2())).toBe(
+      '<pre class="d2" title="A &amp; B" role="img" aria-label="d2">a -> b</pre>')
+    expect(html('```chart "Quarterly"\n{}\n```', chart())).toBe(
+      '<div class="chart" title="Quarterly" role="img" aria-label="chart"><script type="application/json">{}</script></div>')
+    expect(html('```d2 "Arch"\na -> b\n```', fencedRender({ language: 'd2', label: '' }))).toBe(
+      '<pre class="d2" title="Arch">a -> b</pre>')
+    expect(html('```mermaid "javascript:alert(1)"\na\n```', mermaid())).toBe(
+      '<pre class="mermaid" title="javascript:alert(1)" role="img" aria-label="mermaid">a</pre>')
+  })
+
   it('refuses an empty language', () => {
     expect(() => fencedRender({ language: '' })).toThrow()
     expect(() => fencedRender({ language: [] })).toThrow()
@@ -137,6 +153,14 @@ describe('fencedRender fallback and static mode (C2-X-035, C2-X-052)', () => {
     expect(html('{#m}\n```mermaid\nabc\n```', bundle, 'static')).toBe(
       '<div id="m" class="mermaid" role="img" aria-label="mermaid"><svg data-n="3"></svg></div>')
     expect(codes('```mermaid\nabc\n```', bundle, 'static')).not.toContain('extension-fallback-rendered')
+  })
+
+  it('keeps the quoted title in both static fallback and build-time output (carve#7230)', () => {
+    const source = '```mermaid "Arch"\ngraph TD; A-->B\n```'
+    expect(html(source, mermaid(), 'static')).toBe(
+      '<pre title="Arch"><code class="language-mermaid">graph TD; A--&gt;B\n</code></pre>')
+    expect(html(source, mermaid({ build: () => '<svg></svg>' }), 'static')).toBe(
+      '<div class="mermaid" title="Arch" role="img" aria-label="mermaid"><svg></svg></div>')
   })
 
   it('presets() passes each build function to its preset only', () => {

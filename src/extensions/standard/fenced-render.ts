@@ -94,8 +94,17 @@ export function fencedRender(options: FencedRenderOptions): ExtensionBundle {
 
   const figure = (html: string, host: ExtensionRenderHost): string => options.wrapInFigure === true
     ? `<figure class="${host.escapeAttribute(figureClass)}">${html}</figure>` : html
-  const attributes = (node: Node, host: ExtensionRenderHost): string =>
-    host.attributes({ ...node, attrs: namedAttrs(node.attrs, cssClass, label) } as Node, { block: true })
+  const attributes = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): string => {
+    const attrs = namedAttrs(node.attrs, cssClass, label)
+    const title = node.source?.title
+    if (title === undefined || authored(node.attrs, 'title')) {
+      return host.attributes({ ...node, attrs } as Node, { block: true })
+    }
+    // The title is plain text, not an authored key for URL filtering. Let the host place it, then fill its escaped value.
+    attrs.keyValues = [['title', ''], ...(attrs.keyValues ?? [])]
+    return host.attributes({ ...node, attrs } as Node, { block: true })
+      .replace(' title=""', ` title="${host.escapeAttribute(title)}"`)
+  }
 
   const renderer: ExtensionRenderer = {
     version: '1',
