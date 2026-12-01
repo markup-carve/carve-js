@@ -18,41 +18,39 @@ describe('ruled 0.1 GFM import carryover', () => {
     expect(render(importDocument('[a\n\nb](/x( "t")', { from: 'gfm' }).document))
       .not.toContain('href="/x("')
     expect(importDocument('`[a](/x( "t")`', { from: 'gfm' }).source).toContain('`[a](/x( "t")`')
-    expect(render(importDocument('> x\nlazy [a](<a\\\n> b>)', { from: 'gfm' }).document))
-      .toContain('href="a%5C%0Ab"')
-    expect(render(importDocument('> start\nlazy\nlazy [a](<x\\\n> y>)', { from: 'gfm' }).document))
-      .toContain('href="x%5C%0Ay"')
-    expect(render(importDocument('> start\n>\nlazy [a](<x\\\n> y>)', { from: 'gfm' }).document))
-      .not.toContain('href="x%5C%0Ay"')
-    expect(render(importDocument('[a]( <a\\\r\nb>)', { from: 'gfm' }).document))
-      .toContain('href="a%5C%0D%0Ab"')
-    expect(render(importDocument('[a](<x\\\ny>\n "t")', { from: 'gfm' }).document))
-      .toContain('href="x%5C%0Ay" title="t"')
     expect(render(importDocument('[a](/x( "hello\n  world")', { from: 'gfm' }).document))
       .toContain('href="/x(" title="hello\nworld"')
-    for (const input of ['[a](<x<y\\\nz>)', '[[b](c) a](<x\\\ny>)']) {
-      const imported = importDocument(input, { from: 'gfm' })
-      expect(imported.source).not.toContain('%5C%0A')
-      expect(render(imported.document)).not.toContain('%5C%0A')
-    }
-    const mixedAngles = importDocument('[a](<x<y\\\nz>) [b](<q\\\nr>)', { from: 'gfm' })
-    expect(render(mixedAngles.document)).toContain('href="q%5C%0Ar"')
-    expect(render(mixedAngles.document)).not.toContain('x&lt;y%5C%0A')
     const autolinkTail = importDocument('[a <http://e.com/](x(> "t")', { from: 'gfm' })
     expect(render(autolinkTail.document)).toContain('href="http://e.com/%5D(x("')
     expect(render(autolinkTail.document)).not.toContain('%5C(')
-    expect(render(importDocument('[a](<x[b](y\\\nz>)', { from: 'gfm' }).document))
-      .toContain('href="x%5Bb%5D(y%5C%0Az"')
-    expect(render(importDocument('  > [a](<x\\\n    > y>)', { from: 'gfm' }).document))
-      .toContain('href="x%5C%0Ay"')
-    expect(importDocument('[x] a](<b\\\nc>)', { from: 'gfm' }).source)
-      .toBe('[x] a](<b\\\nc>)\n')
     const frontmatter = importDocument('---\ntitle: [a](/x( "t")\n---\n', { from: 'gfm' })
     expect(frontmatter.document.children[0]).toMatchObject({ type: 'frontmatter', value: 'title: [a](/x( "t")\n' })
     const angleFrontmatter = importDocument('---\ntitle: [a](<x\\\ny>)\n---\n', { from: 'gfm' })
     expect(angleFrontmatter.document.children[0]).toMatchObject({ type: 'frontmatter', value: 'title: [a](<x\\\ny>)\n' })
     expect(importDocument('$[a](/x( "t")$', { from: 'gfm', math: true }).document.children[0])
       .toMatchObject({ type: 'paragraph', children: [{ type: 'math', value: '[a](/x( "t")' }] })
+  })
+
+  // Ruling A of carve#7194: GFM allows no line ending inside an angle destination, so 0.1's link is text.
+  it('leaves a line break inside an angle destination as text (carve#7194)', () => {
+    const exact = importDocument('[a](<a\\\nb>)', { from: 'gfm' })
+    expect(exact.source).toBe('[a](<a\\\nb>)\n')
+    expect(render(exact.document)).toBe('<p>[a](&lt;a<br>\nb&gt;)</p>')
+    for (const input of [
+      '> x\nlazy [a](<a\\\n> b>)',
+      '> start\nlazy\nlazy [a](<x\\\n> y>)',
+      '> start\n>\nlazy [a](<x\\\n> y>)',
+      '[a]( <a\\\r\nb>)',
+      '[a](<x\\\ny>\n "t")',
+      '[a](<x<y\\\nz>)',
+      '[[b](c) a](<x\\\ny>)',
+      '[a](<x[b](y\\\nz>)',
+      '  > [a](<x\\\n    > y>)',
+      '![a](<x\\\ny>)',
+    ]) expect(render(importDocument(input, { from: 'gfm' }).document)).not.toMatch(/%5C%0[AD]/)
+    const mixedAngles = render(importDocument('[a](<x<y\\\nz>) [b](<q\\\nr>)', { from: 'gfm' }).document)
+    expect(mixedAngles).not.toContain('<a ')
+    expect(importDocument('[x] a](<b\\\nc>)', { from: 'gfm' }).source).toBe('[x] a](<b\\\nc>)\n')
   })
 
   // carve-php 0.1.18: tests/MarkdownImportDestinationDivergencesTest.php, provider A2.
@@ -80,7 +78,7 @@ describe('ruled 0.1 GFM import carryover', () => {
     expect(fieldLoss.diagnostics.find(entry => entry.code === 'markdown-code-fenced'))
       .toMatchObject({ fidelity: 'degraded', severity: 'warning', confidence: 'inferred' })
     const loneCr = importDocument('first\r[a](<a\\\nb>)', { from: 'gfm' })
-    expect(loneCr.diagnostics.find(entry => entry.code === 'markdown-link')).toMatchObject({ sourceLine: 2 })
+    expect(loneCr.diagnostics.find(entry => entry.code === 'markdown-link')).toBeUndefined()
     for (const constructs of [false, true]) {
       const nested = importDocument('![a *b*](x)', { from: 'gfm', constructs })
       expect(nested.diagnostics.find(entry => entry.code === 'markdown-emphasis'))
@@ -104,7 +102,7 @@ describe('ruled 0.1 GFM import carryover', () => {
     }
     for (const [input, link, emphasis] of [
       ['[a](/x( "t") *b*', { startOffset: 0, endOffset: 12 }, { startOffset: 13, endOffset: 16 }],
-      ['first\r[a](<a\\\nb>) *c*', { startOffset: 6, endOffset: 17 }, { startOffset: 18, endOffset: 21 }],
+      ['first\r[a](<a\\\nb>) *c*', undefined, { startOffset: 18, endOffset: 21 }],
     ] as const) {
       const recovered = importDocument(input, { from: 'gfm', constructs: true })
       expect(recovered.constructs?.find(entry => entry.construct === 'link')?.range).toEqual(link)
