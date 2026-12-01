@@ -426,7 +426,28 @@ function mathSpan(node: Html.Element, display: string, context: HtmlContext): In
   const [open, close] = display === 'display' ? ['\\[', '\\]'] : ['\\(', '\\)']
   if (!value.startsWith(open) || !value.endsWith(close) || value.length < 4) return undefined
   const mapped = withoutKeys(withoutClasses(attrs(context, node), MATH_CLASSES), ['role'])
-  return [{ type: 'math', display: display === 'display', value: value.slice(2, -2), ...mapped }]
+  return [{ type: 'math', display: display === 'display', value: mathValue(value.slice(2, -2), node, context), ...mapped }]
+}
+
+/** C2-M-117: a line edge of a math value keeps only the whitespace a parse keeps there (C2-I-002). */
+function mathValue(value: string, node: Html.Element, context: HtmlContext): string {
+  const lines = value.split('\n')
+  const trimmed = lines.map((line, index) => {
+    const start = index === 0 ? line : line.replace(/^[ \t]+/, '')
+    return index === lines.length - 1 ? start : lineEnd(start)
+  }).join('\n')
+  if (trimmed !== value) report(context, node, 'import-whitespace-normalized', 'Whitespace at a line edge of a math value removed')
+  return trimmed
+}
+
+/** C2-I-002, as the parser's lineEnd: trailing spaces and tabs go, except a space behind an odd run of backslashes. */
+function lineEnd(line: string): string {
+  let end = line.length
+  while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end--
+  if (end === line.length || line[end] !== ' ') return line.slice(0, end)
+  let first = end
+  while (first > 0 && line[first - 1] === '\\') first--
+  return line.slice(0, (end - first) % 2 === 1 ? end + 1 : end)
 }
 
 /** C2-H-100: an inert mention or tag, its name behind its sigil. */
@@ -467,7 +488,7 @@ function htmlMath(node: Html.Element, context: HtmlContext): Inline[] {
   const annotation = elements(node).flatMap(child => elements(child)).find(child => child.tagName === 'annotation' &&
     ['application/x-tex', 'text/x-tex', 'LaTeX'].includes(attr(child, 'encoding') ?? ''))
   const source = annotation ? plain(annotation) : attr(node, 'alttext')
-  if (source !== undefined) return [{ type: 'math', display: attr(node, 'display') === 'block', value: source }]
+  if (source !== undefined) return [{ type: 'math', display: attr(node, 'display') === 'block', value: mathValue(source, node, context) }]
   report(context, node, 'import-element-mapped', 'MathML without a TeX source read as its text')
   const value = plain(node)
   // An empty text node has no spelling (C2-M-069).
