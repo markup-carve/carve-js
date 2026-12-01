@@ -28,8 +28,8 @@ export function textOrder(order: TextOrder | null, group: readonly Node[]): Text
 }
 
 /**
- * Where the last steps of `trail` repeat with a period of up to four, each step `period` steps after another shifted by
- * the same number of later text nodes and characters over two whole periods, the escapes that continue that shift, in order,
+ * Where the last steps of `trail` repeat with a period of up to four, each position in that period moves by the same
+ * text-node and character shift over two whole periods. Return the escapes that continue those shifts, in order,
  * up to the first that is not the same unescaped character as the step it continues. Else null.
  */
 export function progression(w: Writer, order: TextOrder, trail: readonly Escape[]): Escape[] | null {
@@ -46,24 +46,31 @@ export function progression(w: Writer, order: TextOrder, trail: readonly Escape[
   return null
 }
 
-function shiftOver(places: readonly [number, number][], period: number): [number, number] | null {
-  const last = places.length - 1
-  const texts = places[last]![0] - places[last - period]![0]
-  const chars = places[last]![1] - places[last - period]![1]
-  // Within one text node the rounds do not keep a fixed step: a run of brackets skips one near its end.
-  if (texts <= 0) return null
-  for (let k = places.length - 2 * period; k < last; k++) {
-    if (places[k]![0] - places[k - period]![0] !== texts || places[k]![1] - places[k - period]![1] !== chars) return null
+function shiftOver(places: readonly [number, number][], period: number): [number, number][] | null {
+  const start = places.length - period
+  const shifts: [number, number][] = []
+  for (let slot = 0; slot < period; slot++) {
+    const here = places[start + slot]!
+    const prior = places[start + slot - period]!
+    const shift: [number, number] = [here[0] - prior[0], here[1] - prior[1]]
+    if (shift[0] === 0 && shift[1] === 0) return null
+    shifts.push(shift)
   }
-  return [texts, chars]
+  for (let slot = 0; slot < period; slot++) {
+    const here = places[start + slot - period]!
+    const prior = places[start + slot - 2 * period]!
+    if (here[0] - prior[0] !== shifts[slot]![0] || here[1] - prior[1] !== shifts[slot]![1]) return null
+  }
+  return shifts
 }
 
 function continued(w: Writer, order: TextOrder, places: [number, number][], period: number,
-  shift: [number, number]): Escape[] | null {
+  shifts: readonly [number, number][]): Escape[] | null {
   const next: Escape[] = []
   const taken = new Set(places.map(([index, at]) => `${index}.${at}`))
   for (;;) {
     const [index, at] = places[places.length - period]!
+    const shift = shifts[next.length % period]!
     const node = order.texts[index + shift[0]]
     const offset = at + shift[1]
     if (node === undefined || offset < 0 || offset >= node.value.length ||
