@@ -214,7 +214,7 @@ function blockChildren(node: Html.Element, context: HtmlContext): Block[] {
 
 function block(node: Html.ChildNode, context: HtmlContext): Block[] {
   if (isText(node)) {
-    if (!node.value.trim()) return []
+    if (isBlank(node)) return []
     return [paragraph(trimInlineEdges(normalizeBreaks(softText(node.value), node, context), node, context))]
   }
   if (isComment(node)) return keepsRaw(node, context) ? [rawBlock(node)] : []
