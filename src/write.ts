@@ -3,7 +3,8 @@
 // on their own (C2-W-089), so one block is written again only for its own escapes.
 import { pushAll, pushReversed } from './arrays.ts'
 import {
-  childNodes, type CommentNode, type DocumentNode, forEachSlot, isBreak, isInlineParent, isRecord, type LinkNode,
+  childNodes, type CommentNode, type DocumentNode, type FootnoteNode, type InlineFootnoteNode, forEachSlot, isBreak,
+  isInlineParent, isRecord, type LinkNode,
   type Node, pointerToken, SOURCE_ORDER,
   type ParagraphNode, type TextNode,
 } from './ast.ts'
@@ -3813,20 +3814,53 @@ function prepareDocumentWriter(w: Writer, document: DocumentNode, layout: WriteO
   w.openerRuns = null
 }
 
-/** C2-I-084: the first heading with each folded plain-text label can supply a reference target. */
-function headingHrefs(document: DocumentNode): Map<string, string | undefined> {
-  const found = new Map<string, string | undefined>()
-  const pending: Node[] = [document]
+interface HeadingTargetWalk {
+  document: DocumentNode
+  found: Map<string, string | undefined>
+  definitions: Map<string, FootnoteNode>
+  notes: (FootnoteNode | InlineFootnoteNode)[]
+  seen: Set<FootnoteNode | InlineFootnoteNode>
+}
+
+function queueHeadingNote(note: FootnoteNode | InlineFootnoteNode | undefined, walk: HeadingTargetWalk): void {
+  if (note === undefined || walk.seen.has(note)) return
+  walk.seen.add(note)
+  walk.notes.push(note)
+}
+
+function recordHeadingTarget(node: Node & { type: 'heading' }, found: Map<string, string | undefined>): void {
+  const key = foldLabel(plainText(node.children)).normalize('NFC')
+  const id = node.attrs?.id ?? node.generatedId
+  if (key !== '' && !found.has(key)) found.set(key, id === undefined ? undefined : `#${id}`)
+}
+
+/** Record headings and queue notes in the same body-then-used-notes order as reference resolution. */
+function scanHeadingTargets(root: Node, walk: HeadingTargetWalk): void {
+  const pending: Node[] = [root]
   while (pending.length > 0) {
     const node = pending.pop()!
-    if (node.type === 'heading') {
-      const key = foldLabel(plainText(node.children)).normalize('NFC')
-      const id = node.attrs?.id ?? node.generatedId
-      if (key !== '' && !found.has(key)) found.set(key, id === undefined ? undefined : `#${id}`)
+    if (node.type === 'footnote' || node.type === 'snippet_definition') continue
+    if (node.type === 'footnote_ref' || node.type === 'inline_footnote') {
+      queueHeadingNote(node.type === 'footnote_ref' ? walk.definitions.get(node.key) : node, walk)
+      continue
     }
-    forEachSlot(node, (children) => { for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!) })
+    if (node.type === 'heading') recordHeadingTarget(node, walk.found)
+    forEachSlot(node, (children) => { for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!) },
+      SOURCE_ORDER, walk.document.extensions)
   }
-  return found
+}
+
+/** C2-I-084: headings in the body precede those in used notes; unused notes supply no targets. */
+function headingHrefs(document: DocumentNode): Map<string, string | undefined> {
+  const walk: HeadingTargetWalk = { document, found: new Map(), definitions: new Map(), notes: [], seen: new Set() }
+  for (const child of document.children) {
+    if (child.type === 'footnote' && !walk.definitions.has(child.key)) walk.definitions.set(child.key, child)
+  }
+  scanHeadingTargets(document, walk)
+  for (let at = 0; at < walk.notes.length; at++) {
+    for (const child of walk.notes[at]!.children ?? []) scanHeadingTargets(child, walk)
+  }
+  return walk.found
 }
 
 /** A simple source has no authored ids or nested headings, so its current heading slugs suffice. */
