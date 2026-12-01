@@ -21,6 +21,14 @@ describe('render --to', () => {
     expect(cli(['render', '--to', 'html'], '*b*\n').stdout).toBe('<p><strong>b</strong></p>\n')
   })
 
+  it('carries an admonition through opt-in Markdown roundtrip export (carve#7244)', () => {
+    const source = '::: note\nBody.\n:::\n'
+    expect(cli(['render', '--to', 'markdown', '--roundtrip'], source)).toMatchObject({
+      status: 0, stdout: '<!-- carve: ::: note -->\nBody.\n\n<!-- carve: ::: -->\n',
+    })
+    expect(cli(['render', '--to', 'markdown'], source).stdout).toBe('Body.\n')
+  })
+
   it('reports losses and fails under --strict-losses, and takes an export code in --allow-loss', () => {
     const lost = cli(['render', '--to', 'markdown', '--strict-losses'], '::: x\nz\n:::\n')
     expect(lost.status).toBe(1)
