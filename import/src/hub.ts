@@ -29,7 +29,6 @@ import { defaultTreeAdapter, parseFragment as parseHtmlFragment, type DefaultTre
 import { ADMONITION_KINDS, importHtml } from './html.ts'
 import { constructRecords, djotConstructs, finishGfmAssessments, GFM_ASSESSMENT_TYPES, gfmAssessment,
   markdownConstructs } from './hub-constructs.ts'
-import { keepParsedAngles, recoverMultilineAngles } from './gfm-angle-destinations.ts'
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
 import { installDjotUpstreamFixes, withDjotBlockStarts, withVerbatimKinds, type DjotBlockStart } from './djot-upstream.ts'
@@ -1758,18 +1757,11 @@ function markdownRecovery(input: string, format: 'markdown' | 'gfm', options: Op
   const capped = quoteCappedEvents(input, original, options)
   const cappedSource = capped.source
   const cappedEvents = capped.events
-  const candidateAngle = recoverMultilineAngles(cappedSource, cappedEvents)
-  const candidateEvents = candidateAngle === undefined ? cappedEvents : parsedEvents(candidateAngle.source, options)
-  const angle = candidateAngle === undefined ? undefined : keepParsedAngles(cappedSource, candidateAngle, candidateEvents)
-  const first = angle?.source ?? cappedSource
-  const firstEvents = first === candidateAngle?.source ? candidateEvents : angle === undefined ? cappedEvents : parsedEvents(first, options)
-  const native = recoverNativeDestinations(first, firstEvents)
-  const source = native?.source ?? first
-  const events = native === undefined ? firstEvents : parsedEvents(source, options)
-  const toCapped = (at: number): number => angle?.originalOffset(native?.originalOffset(at) ?? at) ??
-    native?.originalOffset(at) ?? at
-  return { source, events, originalOffset: at => capped.originalOffset(toCapped(at)),
-    transformed: angle !== undefined || capped.transformed }
+  const native = recoverNativeDestinations(cappedSource, cappedEvents)
+  const source = native?.source ?? cappedSource
+  const events = native === undefined ? cappedEvents : parsedEvents(source, options)
+  const toCapped = (at: number): number => native?.originalOffset(at) ?? at
+  return { source, events, originalOffset: at => capped.originalOffset(toCapped(at)), transformed: capped.transformed }
 }
 
 interface MarkdownEvents {
