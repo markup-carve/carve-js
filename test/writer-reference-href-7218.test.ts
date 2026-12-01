@@ -118,3 +118,56 @@ it('C2-I-084: an edited heading cannot keep a stale generated target silently', 
   expect(writeWithDiagnostics(tree).diagnostics.map(({ code, path }) => [code, path]))
     .toEqual([['field-unspellable', '/children/1/children/0/href']])
 })
+
+it('C2-I-084: an unused footnote heading cannot keep a supplied href', () => {
+  const tree = parse('[t][Hidden]\n\n[^n]: {#h}\n  = Hidden\n')
+  links(tree)[0]!.href = '#h'
+  const output = writeWithDiagnostics(tree)
+  expect(output.source).toBe('[t][Hidden]\n\n[^n]: {#h}\n  = Hidden\n')
+  expect(output.diagnostics.map(({ code, path }) => [code, path]))
+    .toEqual([['field-unspellable', '/children/0/children/0/href']])
+  expect(links(parse(output.source))[0]!.href).toBeUndefined()
+  expect(() => write(tree)).toThrowError(CarveWriteError)
+})
+
+it('C2-I-084: body headings precede used footnote headings, regardless of definition placement', () => {
+  const source = '[t][Hidden] [^n]\n\n[^n]: {#note}\n  = Hidden\n\n{#body}\n= Hidden\n'
+  const tree = parse(source)
+  expect(links(tree)[0]!.href).toBe('#body')
+  expect(writeWithDiagnostics(tree).diagnostics).toEqual([])
+  links(tree)[0]!.href = '#note'
+  expect(writeWithDiagnostics(tree).diagnostics.map(({ path }) => path))
+    .toEqual(['/children/0/children/0/href'])
+})
+
+it('C2-I-084: a heading in a nested used footnote is visible, but an unused outer footnote hides it', () => {
+  const active = parse('[t][Hidden] [^outer]\n\n[^outer]: [^inner]\n[^inner]: {#h}\n  = Hidden\n')
+  expect(links(active)[0]!.href).toBe('#h')
+  expect(writeWithDiagnostics(active).diagnostics).toEqual([])
+  const inactive = parse('[t][Hidden]\n\n[^outer]: [^inner]\n[^inner]: {#h}\n  = Hidden\n')
+  links(inactive)[0]!.href = '#h'
+  expect(writeWithDiagnostics(inactive).diagnostics.map(({ path }) => path))
+    .toEqual(['/children/0/children/0/href'])
+})
+
+it('C2-I-084: 1000 heading and note variants report every supplied href that differs on readback', () => {
+  const shapes = [
+    (label: string, id: string) => `[t][${label}]\n\n[^n]: {#${id}}\n  = ${label}\n`,
+    (label: string, id: string) => `[t][${label}] [^n]\n\n[^n]: {#${id}}\n  = ${label}\n`,
+    (label: string, id: string) => `[t][${label}]\n\n[^n]: {#${id}}\n  = ${label}\n\n{#body}\n= ${label}\n`,
+    (label: string, id: string) => `[t][${label}] [^n]\n\n[^n]: {#${id}}\n  = ${label}\n\n{#body}\n= ${label}\n`,
+    (label: string, id: string) => `> [t][${label}]\n\n[^n]: {#${id}}\n  = ${label}\n`,
+  ]
+  for (let variant = 0; variant < 1000; variant++) {
+    const label = `Hidden${Math.floor(variant / 10) % 20}`
+    const id = `note${variant % 10}`
+    const source = shapes[Math.floor(variant / 200)]!(label, id)
+    const tree = parse(source)
+    const link = links(tree)[0]!
+    link.href = variant % 2 === 0 ? `#${id}` : '#other'
+    const output = writeWithDiagnostics(tree)
+    const readback = links(parse(output.source))[0]!.href
+    expect(output.diagnostics.some(({ code, path }) =>
+      code === 'field-unspellable' && path?.endsWith('/href') === true)).toBe(link.href !== readback)
+  }
+})
