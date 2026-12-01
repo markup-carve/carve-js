@@ -3,7 +3,7 @@ import {
   AST_VERSION, type Block, type BlockQuoteNode, type CaptionNode, type CodeBlockNode, type CommentNode, type DefinitionListNode,
   type DocumentNode, type FigureGroupNode, type FrontmatterNode, type HeadingNode, type IncludeNode, type Inline,
   isFieldValue, type LineBlockNode, type LineNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Marker,
-  type Node, type ParagraphNode, type SnippetDefinitionNode, type SnippetUseNode, type TableNode,
+  type Node, type ParagraphNode, type LeafExtensionNode, type SnippetDefinitionNode, type SnippetUseNode, type TableNode,
 } from './ast.ts'
 import { applyAbbreviations } from './ast-abbreviations.ts'
 import {
@@ -17,17 +17,17 @@ import { includeNode, linkDefinitionFields, linkDefinitionTail, openerTitle } fr
 import { delimitedTableNode, tableNode } from './ast-table.ts'
 import { BRACE_OPEN, DIGIT_0, DIGIT_9, LF, PERCENT, SPACE, STAR } from './chars.ts'
 import { scanBlocks } from './blocks.ts'
-import { emptyMemo, readAttributeBlock } from './attributes.ts'
+import { emptyBlockEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { readSnippetMarker, snippetUseName, snippetValueStart } from './snippets.ts'
 import { acquireInlineState, releaseInlineState } from './inline-state.ts'
 import {
   ABBREVIATION, BULLET_LIST, CAPTION, CODE, COMMENT, COMMENT_BLOCK, DESCRIPTION, DESCRIPTION_LIST, DIV, FLAG_ALPHA,
   FLAG_AUTO, FLAG_BLOCK_MATH, FLAG_DELIMITED, FLAG_FIGURE, FLAG_HARD_BREAKS, FLAG_IMAGE, FLAG_MARKER_ATTRIBUTES,
   FLAG_PAREN, FLAG_QUOTE_FENCE, FLAG_RAW, FLAG_ROMAN, FLAG_STAR, FLAG_TIGHT, FLAG_UNCLOSED, FLAG_UPPER, FOOTNOTE, FRONTMATTER,
-  HEADING, INCLUDE, SNIPPET_DEFINITION, SNIPPET_USE, isOpaqueLeaf,
+  HEADING, INCLUDE, LEAF_EXTENSION, SNIPPET_DEFINITION, SNIPPET_USE, isOpaqueLeaf,
   LINE_BLOCK, LINK_DEFINITION, ORDERED_LIST, PARAGRAPH, QUOTE, TABLE, TERM, THEMATIC_BREAK,
 } from './kinds.ts'
-import { attributeBlocksEnd, fenceRunLength, isBareRun, orderedDelimiter, skipSpaces, trimEnd } from './lines.ts'
+import { attributeBlocksEnd, fenceRunLength, isBareRun, leafExtensionParts, orderedDelimiter, skipSpaces, trimEnd } from './lines.ts'
 import { lineFeedAt } from './source.ts'
 import { definitionLabel, type OpenerInfo, readOpenerInfo } from './opener.ts'
 import { addParseFindings, ATTRIBUTE_FALLBACK, TITLE_SYNTAX, UNCLOSED } from './parse-findings.ts'
@@ -295,6 +295,24 @@ function snippetUseBlock(ctx: TreeContext, node: BlockNode): Block {
   return { type: 'snippet_use', name: snippetUseName(ctx.src, node.spans![0]!), mode: 'block' } satisfies SnippetUseNode
 }
 
+function leafExtensionBlock(ctx: TreeContext, node: BlockNode, _flow: number, attributes: Attributes | null): LeafExtensionNode {
+  const end = node.spans![1]!
+  const parts = leafExtensionParts(ctx.src, node.spans![0]!, end)!
+  const children = leafChildren(ctx, { ...node, spans: [parts.labelStart, parts.labelEnd] }, FLOW_PLAIN)
+  const out: LeafExtensionNode = noteLeaf(ctx, { type: 'leaf_extension', name: parts.name, children })
+  const merged = attributes ?? emptyAttributes()
+  let at = parts.attrsStart
+  while (at < end) {
+    const empty = emptyBlockEnd(ctx.src, at, end)
+    if (empty > at) { at = empty; continue }
+    const next = readGluedBlocks(ctx.src, at, end, merged)
+    if (next === at) break
+    at = next
+  }
+  setAttributes(out, merged)
+  return out
+}
+
 function linkDefinitionNode(ctx: TreeContext, node: BlockNode, _flow: number, attributes: Attributes | null): LinkReferenceDefinitionNode {
   const [start, end] = definitionLabel(ctx.src, node.start)
   // The caller applies `attributes` after the build; a definition without attribute lines applies its own block here.
@@ -467,6 +485,7 @@ const BUILDERS = new Map<number, BlockBuilder<Block>>([
   [COMMENT, commentNode],
   [INCLUDE, includeBlock],
   [SNIPPET_USE, snippetUseBlock],
+  [LEAF_EXTENSION, leafExtensionBlock],
 ])
 
 // C2-A-052: the block pass opens definitions and the frontmatter at the top level only (C2-B-081, C2-B-164).

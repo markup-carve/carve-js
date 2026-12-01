@@ -1,6 +1,6 @@
 // Line-shape tests. Each reads character codes of the source between `pos` and `end`
 // (the end of the line) and copies nothing.
-import { type AttributeMemo, type AttributeSink, emptyMemo, readAttributeBlock } from './attributes.ts'
+import { type AttributeMemo, type AttributeSink, emptyBlockEnd, emptyMemo, isClassWord, readAttributeBlock } from './attributes.ts'
 import {
   APOSTROPHE, BACKSLASH, BACKTICK, BANG, BRACE_CLOSE, BRACE_OPEN, BRACKET_CLOSE, BRACKET_OPEN, CARET, COLON, DIGIT_0,
   DOLLAR, DOT, EQUALS, GREATER, HASH, HYPHEN, LESS, LOWER_A, LOWER_I, LOWER_V, LOWER_X, LOWER_Z, PAREN_CLOSE,
@@ -9,6 +9,7 @@ import {
 import { readInclude } from './include.ts'
 import { isSpaceOrTab } from './source.ts'
 import { isAsciiDigit, isAsciiNameCharacter } from './unicode.ts'
+import { CLASS_EXTENSION_FIRST, CLASS_EXTENSION_REST } from './inline-tables.ts'
 
 const MAX_HEADING_LEVEL = 6
 const MAX_ORDERED_DIGITS = 9
@@ -152,6 +153,46 @@ export function isAttributeLine(src: string, pos: number, end: number): boolean 
 /** C2-B-156, C2-B-201, C2-B-206: an include directive alone on its line. */
 export function isIncludeLine(src: string, pos: number, end: number): boolean {
   return readInclude(src, pos, end) !== null
+}
+
+function leafLabelEnd(src: string, open: number, end: number): number {
+  let depth = 1
+  for (let at = open + 1; at < end; at++) {
+    const code = src.charCodeAt(at)
+    if (code === BACKSLASH) { at++; continue }
+    if (code === BRACKET_OPEN) depth++
+    if (code === BRACKET_CLOSE) {
+      depth--
+      if (depth === 0) return at
+    }
+  }
+  return -1
+}
+
+function leafAttributesEnd(src: string, start: number, end: number): number {
+  let after = start
+  for (;;) {
+    const empty = emptyBlockEnd(src, after, end)
+    if (empty > after) { after = empty; continue }
+    const next = attributeBlocksEnd(src, after, end)
+    if (next === after) return after
+    after = next
+  }
+}
+
+/** C2-B-238: the label's matching bracket and the optional glued attributes fill the line. */
+export function leafExtensionParts(src: string, pos: number, end: number):
+  { name: string, labelStart: number, labelEnd: number, attrsStart: number } | null {
+  if (src.charCodeAt(pos) !== COLON || src.charCodeAt(pos + 1) !== COLON) return null
+  const open = src.indexOf('[', pos + 2)
+  if (open < 0 || open >= end) return null
+  const name = src.slice(pos + 2, open)
+  if (!isClassWord(name, CLASS_EXTENSION_FIRST, CLASS_EXTENSION_REST) || name.endsWith('-') || name.endsWith('_')) return null
+  const close = leafLabelEnd(src, open, end)
+  if (close < 0) return null
+  const after = leafAttributesEnd(src, close + 1, end)
+  if (skipSpaces(src, after, end) !== end) return null
+  return { name, labelStart: open + 1, labelEnd: close, attrsStart: close + 1 }
 }
 
 /** Offset after the space of the bullet marker at `pos`, or -1. Brace blocks may abut the marker (C2-B-034, C2-B-101). */

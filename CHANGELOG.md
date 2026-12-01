@@ -24,6 +24,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ### Added
 
+- Parse, render, write and import Carve 0.2 leaf extension lines (`::name[label]{attrs}`), with block leaf matchers.
 - Render options `softBreak` (`newline`, `space`, `br`), `allowLosses` and `maxLosses` (default 100), also read by the HTML `importDocument` of the root entry; the command line takes `--soft-break` (C2-H-203 to C2-H-205).
 - `positionOf(source, offset)`: the line and column of C2-T-041 for a UTF-8 byte offset.
 - `diffTree`, `applyPatch`, `sourceFingerprint`, `treeFingerprint` and `CarvePatchError`: a JSON Patch over the encoded tree, refused when the tree fingerprint differs or the result does not decode; `carve diff [--json]` writes it.
