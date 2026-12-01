@@ -1,6 +1,7 @@
 import { pushAll } from '../../arrays.ts'
 import { type Attrs, type Block, type BlockExtensionNode, type DirectiveNode, type DocumentNode, type HeadingNode, type Inline,
   type ListItemNode, type ListNode, type Node } from '../../ast.ts'
+import { coreFallback } from '../claims.ts'
 import { type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from '../types.ts'
 import { utf8Length } from '../../positions.ts'
 import { declare, derivedInlines, headingId, indentHtml, rewriteTree, visitTree } from './common.ts'
@@ -101,7 +102,7 @@ export function tableOfContents(options: TableOfContentsOptions = {}): Extension
       if (list === null) return view
       declare(view, TOC, ['list'])
       const toc: BlockExtensionNode = { type: 'block_extension', name: TOC, version: '1', children: [],
-        attrs: { classes: [options.cssClass ?? 'toc'] }, slots: { list: [list] }, fallback: [structuredClone(list)] }
+        attrs: { classes: [options.cssClass ?? 'toc'] }, slots: { list: [list] }, fallback: coreFallback([structuredClone(list)], true) }
       if (Object.keys(props).length > 0) toc.props = { ...props }
       if (options.position === 'bottom') view.children.push(toc)
       else view.children.unshift(toc)
@@ -147,9 +148,9 @@ function placement(directive: DirectiveNode, plan: PlacementPlan, budget: { left
   const body: Block[] = directive.children
   const fallback: Block[] = []
   if (directive.title !== undefined) {
-    fallback.push({ type: 'paragraph', children: [{ type: 'strong', children: structuredClone(directive.title) }] })
+    fallback.push({ type: 'paragraph', children: [{ type: 'strong', children: coreFallback(structuredClone(directive.title), true) }] })
   }
-  pushAll(fallback, fallbackBody)
+  pushAll(fallback, coreFallback(fallbackBody, true))
   // Both the registered renderer and the renderer-free fallback read the same bounded list slot.
   const authoredCost = directive.attrs === undefined && directive.title === undefined && directive.groupLabel === undefined
     ? 0 : 6 * utf8Length(JSON.stringify([directive.attrs, directive.title, directive.groupLabel]))
@@ -157,7 +158,7 @@ function placement(directive: DirectiveNode, plan: PlacementPlan, budget: { left
   const includeList = list !== null && cost <= budget.left
   if (includeList) {
     budget.left -= cost
-    fallback.push(list!)
+    fallback.push(...coreFallback([list!]))
   }
   const slots: Record<string, Node[]> = { body, list: includeList ? [list!] : [] }
   if (directive.title !== undefined) slots['title'] = directive.title

@@ -340,11 +340,14 @@ it('imports a directory on the command line, with the link of carve#6315 rewritt
   ] })
 })
 
-it('rewrites a reference link, which the import resolves to its destination', () => {
-  const root = tree({ 'a.md': '[Next][n]\n\n[n]: b.md#Next\n', 'b.md': '# Next\n' })
-  expect(cli(['import', '--from', 'markdown', '--directory', join(root, 'SRC'), '--output', join(root, 'DST')]).status).toBe(0)
-  expect(readFileSync(join(root, 'DST', 'a.crv'), 'utf8')).toBe('[Next](b.crv#Next)\n')
-  expect(reportOf(join(root, 'DST', 'migration-report.json')).sourceFormat).toBe('markdown')
+// carve#7258: the reference form stays, so its definition carries the rewritten destination.
+it.each(['markdown', 'gfm'])('rewrites a reference definition from %s', from => {
+  const root = tree({ 'a.md': '[Next][n] [again][n]\n\n[n]: b.md#Next\n', 'b.md': '# Next\n' })
+  expect(cli(['import', '--from', from, '--directory', join(root, 'SRC'), '--output', join(root, 'DST')]).status).toBe(0)
+  expect(readFileSync(join(root, 'DST', 'a.crv'), 'utf8')).toBe('[Next][n] [again][n]\n\n[n]: b.crv#Next\n')
+  const report = reportOf(join(root, 'DST', 'migration-report.json'))
+  expect(report.sourceFormat).toBe(from)
+  expect(report.review).toEqual([])
 })
 
 it('ends with status 1 under --strict-losses when a file needs review', () => {

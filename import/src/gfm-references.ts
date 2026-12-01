@@ -1,5 +1,5 @@
 // GFM reference syntax is absent from micromark's HTML; carry it beside the compiled events.
-import type { CompileContext, Event, HtmlExtension, Token } from 'micromark-util-types'
+import type { CompileContext, Event, Extension, HtmlExtension, Token } from 'micromark-util-types'
 import { gfm } from 'micromark-extension-gfm'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { sanitizeUri } from 'micromark-util-sanitize-uri'
@@ -54,8 +54,10 @@ interface Scan {
   notes: GfmReferences['notes']
   definition: PendingDefinition | undefined
   media: PendingMedia[]
-  note: GfmReferences['notes'][number] | undefined
+  /** Open note definitions, innermost last; GFM nests a definition inside another one. */
+  openNotes: GfmReferences['notes']
   enableMath: boolean
+  gfm: boolean
   containers: number
   sourced: SourcedBlock[]
 }
@@ -155,13 +157,17 @@ function wrappedLabelText(nodes: readonly Html.ChildNode[]): string | undefined 
   return htmlLabelText(link.childNodes).replace(/\n\n/gu, '\n')
 }
 
-/** Match the imported link by what its GFM label renders, including emphasis, entities, and image alt text. */
-function renderedLabel(source: string, enableMath: boolean): string {
+function labelExtensions(enableMath: boolean, gfmLabel: boolean): Extension[] {
+  return [...(gfmLabel ? [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()] : []), ...(enableMath ? [dollarMath()] : [])]
+}
+
+/** Match the imported link by what its label renders, including emphasis, entities, and image alt text. */
+function renderedLabel(source: string, enableMath: boolean, gfmLabel: boolean): string {
   if (!/[*_`!&\\<~\n]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
   const label = preserveRawLabelTags(source)
   const inline = source.includes('\n')
   const html = micromarkLinear(inline ? `[${label}](#)` : label, {
-    extensions: [gfm(), gfmStrikeFlanks(), gfmAutolinkTail(), ...(enableMath ? [dollarMath()] : [])],
+    extensions: labelExtensions(enableMath, gfmLabel),
     htmlExtensions: enableMath ? [labelMathHtml()] : [], allowDangerousHtml: true })
   const nodes = parseFragment(html).childNodes
   const wrapped = inline ? wrappedLabelText(nodes) : undefined
@@ -195,11 +201,15 @@ function mediaKey(kind: MediaKind, href: string, label: string, noteKey = ''): s
 function enterToken(scan: Scan, token: Event[1], source: string): void {
   const media = scan.media.at(-1)
   if (token.type === 'definition') scan.definition = { key: '', href: '', source }
-  else if (token.type === 'gfmFootnoteDefinition') scan.note = { key: '', sourceKey: '', source }
+  else if (token.type === 'gfmFootnoteDefinition') {
+    const note = { key: '', sourceKey: '', source }
+    scan.notes.push(note)
+    scan.openNotes.push(note)
+  }
   else if (token.type === 'link' || token.type === 'image') {
     scan.media.push({ kind: token.type, at: token.start.offset, end: token.end.offset,
       label: '', rawLabel: '', inline: false,
-      noteKey: scan.note?.key.toLowerCase() })
+      noteKey: scan.openNotes.at(-1)?.key.toLowerCase() })
   } else if (token.type === 'reference' && media !== undefined) media.form = 'collapsed'
   else if (token.type === 'resource' && media !== undefined) { media.inline = true; media.href = '' }
   else if (token.type === 'autolink') {
@@ -207,7 +217,7 @@ function enterToken(scan: Scan, token: Event[1], source: string): void {
     const value = decodeReferences(raw)
     const href = angleAutolinkHref(raw)
     scan.autos.push({ kind: 'autolink', at: token.start.offset, label: value, href,
-      noteKey: scan.note?.key.toLowerCase(), ...(value !== raw ? { keepLink: true } : {}) })
+      noteKey: scan.openNotes.at(-1)?.key.toLowerCase(), ...(value !== raw ? { keepLink: true } : {}) })
   }
 }
 
@@ -224,7 +234,8 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
     definition.source = source
     const key = foldLabel(decodedDestination(definition.key))
     const id = identifier(definition.key)
-    if (id !== '' && !scan.definitions.has(id)) {
+    // A CommonMark `[^x]:` definition would read back as a Carve note, so its references stay inline.
+    if (id !== '' && !scan.definitions.has(id) && (scan.gfm || !key.startsWith('^'))) {
       scan.definitions.set(id, { type: 'link_reference_definition', namespace: 'link', key: spellableKey(key),
         href: definition.href,
         ...(definition.tooltip !== undefined ? { tooltip: definition.tooltip } : {}) })
@@ -238,7 +249,7 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
 function exitMedia(scan: Scan, type: string, source: string): void {
   const media = scan.media.at(-1)
   if (media === undefined) return
-  if (type === 'labelText') { media.rawLabel = source; media.label = renderedLabel(source, scan.enableMath) }
+  if (type === 'labelText') { media.rawLabel = source; media.label = renderedLabel(source, scan.enableMath, scan.gfm) }
   else if (type === 'resourceDestinationString') media.href = decodedDestination(source)
   else if (type === 'referenceString') { media.reference = source; media.form = 'full' }
   else if (type === 'resourceTitle') media.emptyTitle = source.length === 2
@@ -247,14 +258,15 @@ function exitMedia(scan: Scan, type: string, source: string): void {
 
 function exitToken(scan: Scan, token: Event[1], source: string): void {
   exitDefinition(scan, token.type, source)
-  if (scan.note !== undefined) {
+  const note = scan.openNotes.at(-1)
+  if (note !== undefined) {
     if (token.type === 'gfmFootnoteDefinitionLabelString') {
-      scan.note.key = importedNoteKey(source)
-      scan.note.sourceKey = source
+      note.key = importedNoteKey(source)
+      note.sourceKey = source
     }
     else if (token.type === 'gfmFootnoteDefinition') {
-      scan.notes.push({ ...scan.note, source })
-      scan.note = undefined
+      note.source = source
+      scan.openNotes.pop()
     }
   }
   exitMedia(scan, token.type, source)
@@ -346,11 +358,11 @@ function scanEvent(scan: Scan, event: Event, input: string): void {
   exitToken(scan, token, SOURCE_ON_EXIT.has(token.type) ? lineSource(context.sliceSerialize(token)) : '')
 }
 
-/** The first parsed definition of each GFM identifier wins, including unused definitions. */
-export function gfmReferences(events: readonly Event[], input: string, enableMath: boolean): GfmReferences {
+/** The first parsed definition of each identifier wins, including unused definitions; `gfm` false reads CommonMark labels. */
+export function gfmReferences(events: readonly Event[], input: string, enableMath: boolean, gfm = true): GfmReferences {
   const scan: Scan = { definitions: new Map(), plainKeys: new Map(), definitionSources: [], unresolved: [], autos: [], notes: [],
-    definition: undefined, media: [], enableMath,
-    note: undefined, containers: 0, sourced: [] }
+    definition: undefined, media: [], enableMath, gfm,
+    openNotes: [], containers: 0, sourced: [] }
   for (const event of events) scanEvent(scan, event, input)
   return { media: [...resolvedMedia(scan, input), ...scan.autos].sort((a, b) => a.at - b.at),
     definitions: [...scan.definitions.values()].filter(definition => spellableDefinition(definition) && isUrlAllowed(definition.href)),
