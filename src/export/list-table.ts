@@ -26,9 +26,20 @@ function span(item: ListItemNode, blocks: readonly Block[]): 'rowspan' | 'colspa
   return text.value === '^' ? 'rowspan' : text.value === '<' ? 'colspan' : undefined
 }
 
+const spanSources = new WeakMap<TableCellNode, ListItemNode>()
+
+/** The source item of a span mark converted into a temporary table cell. */
+export function listTableSpanSource(cell: TableCellNode): ListItemNode | undefined {
+  return spanSources.get(cell)
+}
+
 function cell(item: ListItemNode, blocks: Block[], header: boolean): TableCellNode {
   const mark = span(item, blocks)
-  if (mark !== undefined) return { type: 'table_cell', header: false, span: mark, children: [] }
+  if (mark !== undefined) {
+    const converted: TableCellNode = { type: 'table_cell', header: false, span: mark, children: [] }
+    spanSources.set(converted, item)
+    return converted
+  }
   return { type: 'table_cell', header, children: flatCell(blocks) }
 }
 

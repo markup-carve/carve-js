@@ -9,7 +9,7 @@ import {
 } from '../ast.ts'
 import { socialUrl } from '../social.ts'
 import { verseSpacing } from '../verse.ts'
-import { listTableAsTable, listTableDivAsTable } from './list-table.ts'
+import { listTableAsTable, listTableDivAsTable, listTableSpanSource } from './list-table.ts'
 import { autolinkEscapes, isCandidate } from './markdown-autolinks.ts'
 import {
   allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions, insideLink,
@@ -1111,8 +1111,9 @@ function escapePipes(cell: string): string {
 
 function tableCells(m: MarkdownState, row: TableRowNode, isHeader: boolean): string[] {
   return row.children.map((cell) => {
-    if ((cell.colspan ?? 1) > 1 || (cell.rowspan ?? 1) > 1) {
-      loss(m.x, cell, 'table-span-flattened', 'Flattened a spanned table cell while rendering markdown')
+    const source = cell.span === undefined ? undefined : listTableSpanSource(cell)
+    if (source !== undefined || (cell.colspan ?? 1) > 1 || (cell.rowspan ?? 1) > 1) {
+      loss(m.x, source ?? cell, 'table-span-flattened', 'Flattened a spanned table cell while rendering markdown')
     }
     if (!isHeader && cell.header) loss(m.x, cell, 'table-header-cell-demoted', 'Wrote a header cell as an ordinary cell in Markdown')
     return cell.span === undefined ? cellText(m, cell) : ''
@@ -1137,12 +1138,12 @@ function tableRows(m: MarkdownState, node: TableNode): { header: string[] | unde
   let header: string[] | undefined
   const rows: string[][] = []
   for (const { row, isHeader } of rowsOf(node)) {
+    if (isHeader && (header !== undefined || rows.length > 0)) {
+      loss(m.x, row, 'table-header-row-demoted', 'Wrote a header row as an ordinary row in Markdown')
+    }
     const cells = tableCells(m, row, isHeader)
     if (isHeader && header === undefined && rows.length === 0) header = cells
-    else {
-      if (isHeader) loss(m.x, row, 'table-header-row-demoted', 'Wrote a header row as an ordinary row in Markdown')
-      rows.push(cells)
-    }
+    else rows.push(cells)
   }
   return { header, rows }
 }
