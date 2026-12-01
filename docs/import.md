@@ -19,6 +19,8 @@ const { document, source, diagnostics } = importDocument('# Hello *world*\n', { 
 | `adapter` | `generic` (default), `tiptap`, `prosemirror`, `ckeditor`, `tinymce`, `word`, `google-docs` | HTML only: the editor that wrote the HTML (C2-M-102). `word` and `google-docs` read a word processor's notes, a reference and a note linked to each other, as footnotes; the other values read the HTML as `generic` does, which also reads a Tiptap task item (the box in a leading `<label>`, `data-checked`, `data-type`) as a task. |
 | `listTable` | boolean, default `false` | HTML only: a table with a cell of two or more blocks, or of one block that is not a paragraph, becomes a `::: list-table` div (C2-M-112). |
 | `math` | boolean, default `false` | Markdown and GFM only: convert `$x$` and `$$` math. Dollar text stays literal unless this is true (carve#7026). |
+| `highlight` | boolean, default `false` | Markdown and GFM only: read `==x==` as a highlight (`{=x=}`). Off, the pair stays text. |
+| `superscript` | boolean, default `false` | Markdown and GFM only: read `^x^` as a superscript (`{^x^}`). Off, the pair stays text. |
 | `maxNodes` | nonnegative integer | HTML only: refuse an import whose nodes, including generated table cells, exceed this caller budget. |
 | `maxDepth` | nonnegative integer | HTML only: refuse an import whose elements nest deeper than this; an element of the body's top level stands at depth 1, and text and comments do not count. |
 | `preserveHeadingIds` | list of ids | Markdown and GFM only: the anchors of the published page, one per heading in document order. Each id the renderer would not generate becomes the heading's authored id (`{#legacy-hello}` above `= Hello World`). A list of another length throws `ImportInputError`. |
@@ -39,7 +41,8 @@ On the command line:
 ```sh
 carve import --from markdown README.md > README.crv
 carve import --from gfm --math equations.md > equations.crv
-carve import --from djot notes.dj > notes.crv
+carve import --from gfm --highlight --superscript notes.md > notes.crv
+carve import --from djot notes.djot > notes.crv
 carve import --from bbcode post.txt > post.crv
 carve import --from html --adapter word export.html > export.crv
 carve import --from html --list-table page.html > page.crv
@@ -104,9 +107,9 @@ by its own engine and compared with the suite's HTML (`import/scripts/hub-gaps.t
 
 | Suite | Same as reference, 0.1 | Same as reference, 0.2 |
 |---|---:|---:|
-| CommonMark | 574 | 569 |
-| GFM | 561 | 554 |
-| Djot | 191 | 189 |
+| CommonMark | 574 | 578 |
+| GFM | 561 | 548 |
+| Djot | 191 | 190 |
 
 The remaining differences are known losses of the 0.2 language, not of the hub:
 
@@ -115,7 +118,7 @@ The remaining differences are known losses of the 0.2 language, not of the hub:
 | A loose list with one item | tight | A list of one item is tight (C2-B-062, C2-M-033). |
 | A Djot definition list with paragraphs | the description is written bare | `definition_list` has no spacing. |
 | An empty heading or an empty link `[](url)` | dropped | They need content (C2-M-069, C2-W-116). |
-| Reference links and definitions | inline links with the same target and title | HTML holds the resolved link (C2-M-050). |
+| Djot reference links and definitions | inline links with the same target and title | HTML holds the resolved link (C2-M-050). Markdown and GFM keep the reference form. |
 | A code fence info string after the language | dropped | HTML keeps the language only (C2-M-030). |
 | Djot smart punctuation | the glyph as text | HTML holds the glyph, not the kind or the source (C2-A-098). |
 | A Djot ordered list delimiter `)` or `(1)` | `.` | HTML has no delimiter. |

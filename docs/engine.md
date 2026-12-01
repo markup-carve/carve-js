@@ -53,7 +53,7 @@ carve fmt --check article.crv
 carve diagnostics --json article.crv
 carve lint --rules '{"empty-link-destination":"off"}' article.crv
 carve import --from html page.html
-carve import --from djot notes.dj
+carve import --from djot notes.djot
 carve upgrade --check legacy.crv
 ```
 
