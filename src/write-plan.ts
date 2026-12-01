@@ -193,11 +193,11 @@ function extensionAfterColon(leaf: Leaf, at: number): boolean {
 function colon(leaf: Leaf, at: number, escaped: Uint8Array): void {
   const before = codePointBefore(leaf, at - 1)
   if (before === -2 || behindBracedComment(leaf, at)) return undecide(leaf, 'symbol')
-  if (before >= 0 && isWordCharacter(before)) return
   if (extensionAfterColon(leaf, at)) {
     escaped[at] = 1
     return
   }
+  if (before >= 0 && isWordCharacter(before)) return
   const name = colonName(leaf, at, before !== 58 || escaped[at - 1] === 1)
   if (name === UNKNOWN) undecide(leaf, 'symbol')
   else if (name === NAME) escaped[at] = 1

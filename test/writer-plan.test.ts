@@ -344,6 +344,12 @@ describe('the planned writer', () => {
     }
   })
 
+  it('C2-I-129: a literal colon behind a word keeps its escape before an extension', () => {
+    for (const source of ['a\\::a[x]\n', '@a\\::a[x]\n', 'std\\::vec[0]\n', '- a\\::a[x] b\n']) {
+      expect(format(source), source).toBe(source)
+    }
+  })
+
   it('C2-B-137, C2-B-192, C2-W-088: refused attribute lines across comments need no escape', () => {
     for (const source of ['{.a}\n%% c\n{.b}\n', '{footer-rows=1}\n%% c\n%% d\n{.b}\n']) {
       expect(formatBy(source, 'both').output.source).toBe(source)
