@@ -9,7 +9,7 @@ import {
   type LineBlockNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Node, type NodeOfType,
   type LeafExtensionNode, type ParagraphNode, type RawBlockNode, type TableNode, type BlockExtensionNode, type Inline,
   type SnippetDefinitionNode,
-  type SnippetUseNode, type TextNode, cloneTree, forEachSlot,
+  type SnippetUseNode, type TextNode, cloneTree, forEachSlot, isInlineParent,
 } from './ast.ts'
 import { isClaimableName } from './ast-validate.ts'
 import { treesEqual } from './ast-json.ts'
@@ -19,10 +19,12 @@ import { isRegionMarkerLine } from './include-source.ts'
 import { isFenceWord } from './opener.ts'
 import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
 import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
-import { BARE_BREAKS, bracedComment, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlines } from './write-inline.ts'
+import {
+  BARE_BREAKS, bracedComment, escapeOffsets, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlines,
+} from './write-inline.ts'
 import { listMarkers, sameListKind } from './write-lists.ts'
 import { isTypedFrontmatterOpener } from './lines.ts'
-import { emit, emitLines, lose, notePlace, type Writer } from './write-state.ts'
+import { emit, emitLines, lose, markLosses, notePlace, rollBackLosses, type Writer } from './write-state.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf, unplanned } from './write-plan.ts'
 import { parseChunk } from './write-check.ts'
 import { canonicalExtensionBody, sourceCoreEquivalent } from './write-extension-source.ts'
@@ -510,34 +512,59 @@ function snippetUse(w: Writer, node: SnippetUseNode, prefix: string): void {
   emit(w, prefix, snippetUseSpelling(node.name))
 }
 
+/** A bracket of the label as the line shape counts it: its text node and offset, or none where no backslash can go. */
+type LabelBracket = [TextNode | null, number]
+
 /**
- * C2-B-238: the line shape counts the brackets of the label, so a text bracket that would close the label early, or
- * stay open at its end, takes a backslash.
+ * C2-B-238: the line shape counts every bracket of the label that no backslash escapes, also one inside a code span
+ * or a destination. A text bracket that would close the label early, or stay open at its end, takes a backslash.
  */
-function escapeLabelBrackets(w: Writer, children: readonly Node[]): void {
-  const open: [TextNode, number][] = []
+function escapeLabelBrackets(w: Writer, children: readonly Node[], flags: number): void {
+  const open: LabelBracket[] = []
   const added = new Map<TextNode, number[]>()
+  const mark = markLosses(w)
+  const close = (bracket: LabelBracket): void => {
+    if (open.pop() === undefined && bracket[0] !== null) added.set(bracket[0], [...added.get(bracket[0]) ?? [], bracket[1]])
+  }
+  const spelled = (text: string): void => {
+    for (let at = 0; at < text.length; at++) {
+      const char = text[at]
+      if (char === '\\') at++
+      else if (char === '[') open.push([null, at])
+      else if (char === ']') close([null, at])
+    }
+  }
   const visit = (nodes: readonly Node[]): void => {
     for (const child of nodes) {
-      if (child.type === 'text') textBrackets(w, child, open, added)
-      else forEachSlot(child, visit)
+      if (child.type === 'text') textBrackets(w, child, flags, open, close)
+      else if (isInlineParent(child)) {
+        const [before, after] = writeInlines(w, [{ ...child, children: [{ type: 'text', value: HOLE }] } as Node], flags)
+          .split(HOLE)
+        spelled(before ?? '')
+        visit(child.children)
+        spelled(after ?? '')
+      } else spelled(writeInlines(w, [child], flags))
     }
   }
   visit(children)
-  for (const [node, at] of open) added.set(node, [...added.get(node) ?? [], at])
+  rollBackLosses(w, mark)
+  for (const [node, at] of open) if (node !== null) added.set(node, [...added.get(node) ?? [], at])
   for (const [node, offsets] of added) {
     w.escapes.set(node, [...new Set([...w.escapes.get(node) ?? [], ...offsets])].sort((a, b) => a - b))
   }
 }
 
-function textBrackets(w: Writer, node: TextNode, open: [TextNode, number][], added: Map<TextNode, number[]>): void {
+// A character no spelling holds, which marks where the children of a node stand in its spelling.
+const HOLE = '\uE000'
+
+function textBrackets(w: Writer, node: TextNode, flags: number, open: LabelBracket[], close: (bracket: LabelBracket) => void): void {
   const value = node.value
-  const escaped = w.escapes.get(node) ?? []
+  const escaped = escapeOffsets(w, node, flags)
   for (let at = 0; at < value.length; at++) {
     const char = value[at]
     if ((char !== '[' && char !== ']') || escaped.includes(at)) continue
     if (char === '[') open.push([node, at])
-    else if (open.pop() === undefined) added.set(node, [...added.get(node) ?? [], at])
+    else close([node, at])
   }
 }
 
@@ -546,7 +573,7 @@ function textBrackets(w: Writer, node: TextNode, open: [TextNode, number][], add
  * A label with a line break has no spelling on one line.
  */
 function leafExtension(w: Writer, node: LeafExtensionNode, prefix: string, flags: number): void {
-  escapeLabelBrackets(w, node.children)
+  escapeLabelBrackets(w, node.children, flags)
   const label: Node[] = [{ type: 'inline_extension', name: node.name, children: node.children }]
   // The label is planned as the content of an inline extension, at the place of the children.
   const place = w.plan?.places.get(node.children)

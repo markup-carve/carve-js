@@ -5,7 +5,7 @@
 import { charsText } from './arrays.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { isImageOnly } from './image-line.ts'
-import { isAbbreviation, isAttributeLine, isDefinition, taskBoxEnd } from './lines.ts'
+import { isAbbreviation, isAttributeLine, isDefinition, leafExtensionLabelEnd, taskBoxEnd } from './lines.ts'
 import { readSnippetMarker, snippetNameEnd } from './snippets.ts'
 import { isAsciiNameCharacter } from './unicode.ts'
 import { ATOM, CLOSE, ESCAPE, type Leaf, OPEN, TEXT } from './write-plan-model.ts'
@@ -271,9 +271,21 @@ function firstLine(leaf: Leaf, at: number, place: LeafPlace): number {
     case 45: return hyphenLine(leaf, at, place)
     case 42: return runEnd(leaf, at, 42) - at >= 3 ? anyLine(leaf, at, 42) : starLine(leaf, at, place)
     case 46: return bareDot(leaf, at)
-    case 58: return colon(leaf, at, place)
+    case 58: return isLeafExtensionLine(leaf, at, place) ? UNDECIDED : colon(leaf, at, place)
     default: return otherLine(leaf, at, value, place, true)
   }
+}
+
+/**
+ * C2-B-238, C2-W-092: a first paragraph line that reads as a leaf extension line. Its escape can free the second colon
+ * for an inline extension (C2-I-129), so it is left to the repair.
+ */
+function isLeafExtensionLine(leaf: Leaf, at: number, place: LeafPlace): boolean {
+  if (!place.paragraph || place.line || code(leaf, at + 1) !== 58) return false
+  let end = at
+  while (end < leaf.codes.length && leaf.codes[end] !== LF) end++
+  const line = charsText(leaf.codes, at, end)
+  return leafExtensionLabelEnd(line, 0, line.length) >= 0
 }
 
 /** C2-B-016, C2-W-088: a term mark opens a description list; a description mark opens below one. */

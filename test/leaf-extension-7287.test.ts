@@ -35,6 +35,16 @@ describe('writing a leaf extension (C2-W-160)', () => {
     for (const source of ['::a[x\\]]\n', '::a[\\[x]\n', '::a[[x]]\n', '::a[x\\]y\\[z]\n']) expect(format(source)).toBe(source)
   })
 
+  it('counts the brackets of a code span in the label as the line shape does', () => {
+    for (const source of ['::a[[`x]`]\n', '::a[`[`]\n']) expect(format(source)).toBe(source)
+  })
+
+  it('escapes a paragraph line that would read as a leaf line in fmt as in write', () => {
+    const source = '{.z}\n::a[`[` x\\]]\n'
+    expect(parse(format(source)).children[0]?.type).toBe('paragraph')
+    expect(format(source)).toBe(write(parse(source)))
+  })
+
   it('reports a label with a line break as field-unspellable', () => {
     const out = writeWithDiagnostics(tree([{ type: 'leaf_extension', name: 'a',
       children: [{ type: 'text', value: 'x' }, { type: 'soft_break' }, { type: 'text', value: 'y' }] }]))
