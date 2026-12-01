@@ -644,8 +644,10 @@ function safeDecode(fragment: string): string {
 
 /** The Markdown title of a link or image: its own, its definition's, or its `title` attribute, as 0.1 wrote it. */
 function linkTitle(m: MarkdownState, node: LinkNode | ImageNode, key: string | undefined): string | undefined {
-  return node.tooltip ?? m.x.resolution.definitions.get(key ?? '')?.tooltip
+  const definition = m.x.resolution.definitionOf.get(node) ?? m.x.resolution.definitions.get(key ?? '')
+  return node.tooltip ?? definition?.tooltip
     ?? node.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
+    ?? definition?.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
 }
 
 function link(m: MarkdownState, node: LinkNode): string {
@@ -675,6 +677,8 @@ function autolink(m: MarkdownState, node: Node & { type: 'autolink', href: strin
   const label = clean(node.text ?? node.href)
   if (m.x.linkDepth > 0) return escapeText(label)
   const href = allowedDestination(m.x, stripBidi(clean(node.href)), node)
+  const title = node.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
+  if (title !== undefined) return `[${escapeText(label)}](${destinationText(href)} "${escapeTitle(title)}")`
   if (href === label && /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s\\]+$/u.test(label)) return `<${label}>`
   if (href === `mailto:${label}` && /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/u.test(label)) return `<${label}>`
   return `[${escapeText(label)}](${destinationText(href)})`
