@@ -1591,7 +1591,13 @@ function authoredContent(w: Writer, leaf: Node): string | null {
     if (node.pos === undefined || node.pos.startOffset < at) return null
     const spelled = decode(node.pos.startOffset, node.pos.endOffset)
     const end = spelled.indexOf('\n')
-    if (end < 0) return null
+    if (end < 0) {
+      // A hard break at the end of the content spells only its backslash (C2-W-079).
+      if (node.pos.endOffset !== to) return null
+      text += `${withoutPrefixes(decode(at, node.pos.startOffset), prefix, quotes)}${spelled}`
+      at = to
+      continue
+    }
     text += `${withoutPrefixes(decode(at, node.pos.startOffset), prefix, quotes)}${spelled.slice(0, end).replace(/[ \t\r]+$/u, '')}\n`
     prefix = spelled.slice(end + 1)
     at = node.pos.endOffset
@@ -2065,7 +2071,7 @@ function planInstead(w: Writer, run: WriterRun, document: DocumentNode, from: nu
 function passSettled(w: Writer, group: readonly Node[], first: boolean, reported: number): boolean {
   if (w.losses.entries.length === reported) return true
   if (onlyUnspelledLost(w, group, first, reported)) return true
-  if (w.facts === null || w.verbatimRefs) return false
+  if (w.facts === null || w.verbatimRefs || !onlyKeysLost(w, reported)) return false
   const lines = w.lines
   const tree = new Set(w.treeReferences)
   w.treeReferences.clear()
@@ -2080,6 +2086,11 @@ function passSettled(w: Writer, group: readonly Node[], first: boolean, reported
     for (const node of tree) w.treeReferences.add(node)
     w.lines = lines
   }
+}
+
+/** C2-W-075: a key difference is no loss of the temporary form; a node that did not form is one (carve#7199). */
+function onlyKeysLost(w: Writer, reported: number): boolean {
+  return w.losses.entries.slice(reported).every((entry) => w.losses.steps?.get(entry) === '/key')
 }
 
 /**
