@@ -108,8 +108,8 @@ export function installDjotUpstreamFixes(): void {
 /**
  * jgm/djot.js df32bf3: block attributes apply only to a block right after them; a blank line drops them. Attribute
  * groups wait for the next event that consumes them (a container opener or a thematic break); a blank line first
- * strips their attribute events, so nothing is merged and the event order, which decides tight lists, is kept. Other
- * events held behind a group (a fence closer) always pass through.
+ * strips their attribute events, so nothing is merged and the event order, which decides tight lists, is kept. A
+ * div fence closer behind a group releases it: past `:::`, 0.3.2 keeps it for the next block (carve-js#6045).
  */
 function detachAttributesAtBlankLines(inner: Events, subject: string): Events {
   const held: Match[] = []
@@ -126,7 +126,7 @@ function detachAttributesAtBlankLines(inner: Events, subject: string): Events {
     if (held.length === 0 && annot !== '+block_attributes') return [event]
     if (annot === '+block_attributes') inGroup = true
     else if (annot === '-block_attributes') inGroup = false
-    else if (!inGroup && (blankLine || (annot !== 'blankline' && decides(annot)))) {
+    else if (!inGroup && (blankLine || (annot !== 'blankline' && (decides(annot) || closesFence(event))))) {
       const out = blankLine ? withoutAttributes(held) : held.slice()
       held.length = 0
       out.push(event)
@@ -157,6 +157,11 @@ function startsLine(subject: string, lastEnd: number, at: number): boolean {
 /** A container opener or a thematic break takes held attributes. */
 function decides(annot: string): boolean {
   return annot === 'thematic_break' || annot.startsWith('+')
+}
+
+/** An explicit closer spans its fence; a container a blank line or a parent ends closes with an empty span. */
+function closesFence(event: Match): boolean {
+  return event.annot.startsWith('-') && event.endpos > event.startpos
 }
 
 /** The held events with each attribute group emptied to its boundaries. */
