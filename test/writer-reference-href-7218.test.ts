@@ -150,6 +150,40 @@ it('C2-I-084: a heading in a nested used footnote is visible, but an unused oute
     .toEqual(['/children/0/children/0/href'])
 })
 
+it('C2-I-084: a quote body note precedes its caption note for a heading reference', () => {
+  const source = '[t][Hidden]\n\n> x [^b]\n^ cap [^a]\n\n[^a]: {#a}\n  = Hidden\n\n[^b]: {#b}\n  = Hidden\n'
+  const tree = parse(source)
+  expect(links(tree)[0]!.href).toBe('#b')
+  const output = writeWithDiagnostics(tree)
+  expect(output.source).toBe(source)
+  expect(output.diagnostics).toEqual([])
+  links(tree)[0]!.href = '#a'
+  expect(writeWithDiagnostics(tree).diagnostics.map(({ code, path }) => [code, path]))
+    .toEqual([['field-unspellable', '/children/0/children/0/href']])
+})
+
+it('C2-I-084: 1000 body and caption note mixes match the parsed heading target', () => {
+  const hosts = [
+    (body: string, caption: string) => `> x [^${body}]\n^ cap [^${caption}]`,
+    (body: string, caption: string) => `> x [^${body}]\n> y [^${body}]\n^ cap [^${caption}]`,
+    (body: string, caption: string) => `| x [^${body}] |\n^ cap [^${caption}]`,
+    (body: string, caption: string) => `| x [^${body}] |\n| y [^${body}] |\n^ cap [^${caption}]`,
+  ]
+  for (let variant = 0; variant < 1000; variant++) {
+    const label = `Hidden${variant}`
+    const body = Math.floor(variant / hosts.length) % 2 === 0 ? 'b' : 'a'
+    const caption = body === 'b' ? 'a' : 'b'
+    const host = hosts[variant % hosts.length]!(body, caption)
+    const source = `[t][${label}]\n\n${host}\n\n[^a]: {#a}\n  = ${label}\n[^b]: {#b}\n  = ${label}\n`
+    const tree = parse(source)
+    const link = links(tree)[0]!
+    expect(link.href).toBe(`#${body}`)
+    const output = writeWithDiagnostics(tree)
+    expect(output.diagnostics).toEqual([])
+    expect(links(parse(output.source))[0]!.href).toBe(link.href)
+  }
+})
+
 it('C2-I-084: 1000 heading and note variants report every supplied href that differs on readback', () => {
   const shapes = [
     (label: string, id: string) => `[t][${label}]\n\n[^n]: {#${id}}\n  = ${label}\n`,
