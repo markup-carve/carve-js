@@ -1,4 +1,5 @@
 import { importThroughHtml } from './hub.ts'
+import { simpleGfm } from './simple-gfm.ts'
 import { importBbcode } from './bbcode.ts'
 import { importHtml } from './html.ts'
 import { readAdapter, type Adapter } from './html-adapter.ts'
@@ -88,6 +89,11 @@ function importByFormat(input: string, options: ImportOptions): ImportResult {
   switch (options.from) {
     case 'markdown':
     case 'gfm':
+      if (options.from === 'gfm' && typeof input === 'string'
+        && Object.getPrototypeOf(options) === Object.prototype && Object.keys(options).every(key => key === 'from')) {
+        const simple = simpleGfm(input)
+        if (simple !== undefined) return simple
+      }
       return importThroughHtml(input, options.from, options.constructs === true, options.math === true,
         options.deferFragmentCase !== true, true, options.highlight === true, options.superscript === true,
         options.preserveHeadingIds, options)
