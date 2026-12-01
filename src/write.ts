@@ -3845,8 +3845,13 @@ function scanHeadingTargets(root: Node, walk: HeadingTargetWalk): void {
       continue
     }
     if (node.type === 'heading') recordHeadingTarget(node, walk.found)
-    forEachSlot(node, (children) => { for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!) },
-      SOURCE_ORDER, walk.document.extensions)
+    const first = pending.length
+    forEachSlot(node, (children) => { for (const child of children) pending.push(child) }, SOURCE_ORDER, walk.document.extensions)
+    for (let left = first, right = pending.length - 1; left < right; left++, right--) {
+      const child = pending[left]!
+      pending[left] = pending[right]!
+      pending[right] = child
+    }
   }
 }
 
