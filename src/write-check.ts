@@ -269,6 +269,11 @@ export interface Check {
   stopNode: Node | null
   /** No construct of the parse that opens behind `stopNode` starts before this byte. */
   stopByte: number
+  /** Prefix of the current inline list already counted for line resynchronization. */
+  breakPrefix: { nodes: readonly Node[], end: number, breaks: number, changes: number,
+    escapes: number, forms: number, flags: number } | null
+  /** Text scanned for note openers in this comparison; a retraction makes it eligible again. */
+  noteScan: { nodes: readonly Node[], end: number, retracted: number } | null
 }
 
 export function createCheck(w: Writer): Check {
@@ -279,7 +284,7 @@ export function createCheck(w: Writer): Check {
     reported: new Set(),
     constructs: new Set(), behind: new Set(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
     earlyCloser: false, notesDone: new Map(), note: null,
-    parsed: [], parsedAt: 0, formsAround: false, stopNode: null, stopByte: 0,
+    parsed: [], parsedAt: 0, formsAround: false, stopNode: null, stopByte: 0, breakPrefix: null, noteScan: null,
   }
 }
 
@@ -846,10 +851,11 @@ const RESPELL_STEPS: readonly RespellStep[] = [
 function escapeAttributeKey(c: Check, es: readonly Node[], i: number): boolean {
   const first = childNodes(es[i]!)[0]
   if (first?.type !== 'text') return false
+  const equals = classRunEnd(first.value, 0, first.value.length, CLASS_KEY_REST)
+  if (first.value[equals] !== '=') return false
   const text = writeInlines(c.w, es.slice(i), c.flags)
   if (text[0] !== '{' || readAttributeBlock(text, 0, text.length, emptyMemo(), null) < 0) return false
-  const equals = classRunEnd(first.value, 0, first.value.length, CLASS_KEY_REST)
-  return first.value[equals] === '=' && escapeAt(c, first, equals)
+  return escapeAt(c, first, equals)
 }
 
 /**
@@ -898,14 +904,17 @@ function escapeNoteCaret(c: Check, e: Node): boolean {
  */
 function escapeTextNote(c: Check, es: readonly Node[], i: number): boolean {
   // Escaping one opener can make the next `^[` such a note, so each `^[` of text before the node takes one.
+  const prior = c.noteScan
+  const from = prior?.nodes === es && prior.end <= i && prior.retracted === c.retracted.length ? prior.end : 0
   let asked = false
-  for (let j = 0; j < i; j++) {
+  for (let j = from; j < i; j++) {
     const text = es[j]!
     if (text.type !== 'text') continue
     for (let at = text.value.indexOf('^['); at >= 0; at = text.value.indexOf('^[', at + 1)) {
       if (!isEscaped(c, text, at) && !isEscaped(c, text, at + 1)) asked = escapeAt(c, text, at + 1) || asked
     }
   }
+  c.noteScan = { nodes: es, end: i, retracted: c.retracted.length }
   return asked
 }
 
@@ -2883,11 +2892,21 @@ function nextBreak(nodes: readonly Node[], from: number): number {
 
 /** The line ends in the spelling of `es` before `es[end]`. */
 function writtenBreaks(c: Check, es: readonly Node[], end: number): number {
+  const prior = c.breakPrefix
+  const changed = changes(c)
+  const current = prior?.nodes === es && prior.end <= end && prior.changes === changed &&
+    prior.escapes === c.w.escapes.size && prior.forms === c.w.forms.size && prior.flags === c.flags ? prior : null
+  let breaks = current?.breaks ?? 0
+  for (let k = current?.end ?? 0; k < end; k++) breaks += nodeBreaks(c, es[k]!)
+  c.breakPrefix = { nodes: es, end, breaks, changes: changed, escapes: c.w.escapes.size, forms: c.w.forms.size, flags: c.flags }
+  return breaks
+}
+
+/** Count the line endings of the node's actual spelling, including attributes and continuation wraps. */
+function nodeBreaks(c: Check, node: Node): number {
+  const spelled = writeInline(c.w, node, c.flags)
   let breaks = 0
-  for (let k = 0; k < end; k++) {
-    const spelled = writeInline(c.w, es[k]!, c.flags)
-    for (let at = spelled.indexOf('\n'); at >= 0; at = spelled.indexOf('\n', at + 1)) breaks++
-  }
+  for (let at = spelled.indexOf('\n'); at >= 0; at = spelled.indexOf('\n', at + 1)) breaks++
   return breaks
 }
 
