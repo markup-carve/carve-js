@@ -1,4 +1,5 @@
 import { type Attrs, type BlockExtensionNode, type CodeBlockNode, type DivNode, type DocumentNode, forEachSlot,
+  type LeafExtensionNode,
   type InlineExtensionNode,
   type Node, type SpanNode } from '../ast.ts'
 import { plainText } from '../ast-text.ts'
@@ -59,8 +60,14 @@ function claim(node: Node, definition: ExtensionDefinition, sourceNames: Readonl
       ? divClaim(node, matcher.name, sourceNames) : null
     case 'fence': return node.type === 'code_block' && sourceNames?.get(node) === matcher.name
       ? fenceClaim(node, matcher.name) : null
-    case 'inline': return node.type === 'inline_extension' && node.name === matcher.name ? inlineClaim(node, matcher.name) : null
+    case 'inline':
+    case 'leaf': return claimBracketed(node, matcher.form, matcher.name)
   }
+}
+
+function claimBracketed(node: Node, form: 'inline' | 'leaf', name: string): ExtensionClaim | null {
+  if (form === 'inline') return node.type === 'inline_extension' && node.name === name ? inlineClaim(node, name) : null
+  return node.type === 'leaf_extension' && node.name === name ? leafClaim(node, name) : null
 }
 
 function divClaim(node: DivNode, name: string, sourceNames: ReadonlyMap<Node, string>): ExtensionClaim {
@@ -86,6 +93,14 @@ function inlineClaim(node: InlineExtensionNode, name: string): ExtensionClaim {
   const written = write(document)
   const source: ExtensionSource = { form: 'inline', name, body: written.slice(name.length + 2, -2) }
   return { form: 'inline', name, node, children: node.children,
+    ...(node.attrs === undefined ? {} : { attrs: node.attrs }), source }
+}
+
+function leafClaim(node: LeafExtensionNode, name: string): ExtensionClaim {
+  const core: LeafExtensionNode = { type: 'leaf_extension', name, children: node.children }
+  const written = write({ type: 'document', astVersion: '2.0', children: [core] })
+  const source: ExtensionSource = { form: 'leaf', name, body: written.slice(name.length + 3, -2) }
+  return { form: 'leaf', name, node, children: node.children,
     ...(node.attrs === undefined ? {} : { attrs: node.attrs }), source }
 }
 
@@ -125,6 +140,7 @@ function claimantsOf(node: Node, pass: Pass): readonly ExtensionDefinition[] {
   if (pass.claimants.size === 0) return NO_CLAIMANTS
   let key: string | undefined
   if (node.type === 'inline_extension') key = `inline:${node.name}`
+  else if (node.type === 'leaf_extension') key = `leaf:${node.name}`
   else if (node.type === 'div' || node.type === 'code_block') {
     const name = pass.sourceNames?.get(node)
     if (name !== undefined) key = `${node.type === 'div' ? 'div' : 'fence'}:${name}`

@@ -9,7 +9,7 @@ import {
   FIRST_CHARACTER_SHAPES, SHAPE_ABBREVIATION_DEFINITION, SHAPE_ATTRIBUTE_LINE, SHAPE_BULLET, SHAPE_CAPTION,
   SHAPE_CODE_FENCE_OPENER, SHAPE_COMMENT_BLOCK_OPENER, SHAPE_COMMENT_ONLY, SHAPE_CONTINUATION_ROW,
   SHAPE_DESCRIPTION, SHAPE_DIV_BARE_RUN, SHAPE_DIV_OPENER, SHAPE_FOOTNOTE_DEFINITION, SHAPE_HEADING,
-  SHAPE_INCLUDE, SHAPE_LINK_DEFINITION, SHAPE_ORDERED, SHAPE_QUOTE, SHAPE_TABLE_ROW, SHAPE_TERM,
+  SHAPE_INCLUDE, SHAPE_LEAF_EXTENSION, SHAPE_LINK_DEFINITION, SHAPE_ORDERED, SHAPE_QUOTE, SHAPE_TABLE_ROW, SHAPE_TERM,
   SHAPE_THEMATIC_BREAK,
 } from './dispatch.ts'
 import { ENTER, eventTag, EXIT, SPAN } from './events.ts'
@@ -18,7 +18,7 @@ import {
   DIV, DOCUMENT, FLAG_ALPHA, FLAG_ATTRIBUTES, FLAG_AUTO, FLAG_CELL_ATTRIBUTES, FLAG_CONTINUATION, FLAG_DELIMITED,
   FLAG_FIGURE, FLAG_HARD_BREAKS, FLAG_HEADER, FLAG_IMAGE, FLAG_MARKER_ATTRIBUTES, FLAG_BLOCK_MATH, FLAG_PAREN,
   FLAG_QUOTE_FENCE, FLAG_RAW, FLAG_ROMAN, FLAG_SPAN_LEFT, FLAG_SPAN_UP, FLAG_STAR, FLAG_TIGHT,
-  FLAG_UNCLOSED, FLAG_UPPER, FOOTNOTE, FRONTMATTER, HEADING, INCLUDE, SNIPPET_DEFINITION, SNIPPET_USE,
+  FLAG_UNCLOSED, FLAG_UPPER, FOOTNOTE, FRONTMATTER, HEADING, INCLUDE, LEAF_EXTENSION, SNIPPET_DEFINITION, SNIPPET_USE,
   isIndentContainer, isLabel, isList, isOpaqueLeaf,
   isTextLeaf, ITEM, LINE_BLOCK, LINK_DEFINITION, ORDERED_LIST, PARAGRAPH, QUOTE, ROW, TABLE, TERM, THEMATIC_BREAK,
 } from './kinds.ts'
@@ -29,7 +29,7 @@ import {
   definitionTailLeft, isAbbreviation, isAttributeLine, isBareRun, isDefinition, definitionTailLineLeft, isDescriptionListMark,
   isDisplayMathOnly, isFenceLine,
   isFrontmatterCloser, isFrontmatterOpener, isLineComment, isTypedFrontmatterOpener,
-  isLinkDefinition, isListMarker, isQuoteMark, opensListInParagraph, isThematicBreak, orderedDelimiter,
+  isLinkDefinition, isListMarker, isQuoteMark, leafExtensionParts, opensListInParagraph, isThematicBreak, orderedDelimiter,
   orderedMarkerEnd, romanLetterValue, romanValue, rowAttributeStart, rowClosingPipe, separatorPipes, skipSpaces, taskBoxEnd,
   termMarkEnd, trimEnd,
 } from './lines.ts'
@@ -51,7 +51,7 @@ const DEFINITION_SHAPES = SHAPE_FOOTNOTE_DEFINITION | SHAPE_LINK_DEFINITION | SH
 const MARKER_SHAPES = SHAPE_BULLET | SHAPE_ORDERED
 const CONTAINER_SHAPES = SHAPE_QUOTE | MARKER_SHAPES | SHAPE_DESCRIPTION | SHAPE_FOOTNOTE_DEFINITION
 const LEAF_SHAPES = FENCE_SHAPES | SHAPE_COMMENT_ONLY | SHAPE_HEADING | SHAPE_THEMATIC_BREAK | SHAPE_TERM |
-  SHAPE_ATTRIBUTE_LINE | SHAPE_INCLUDE | SHAPE_LINK_DEFINITION | SHAPE_ABBREVIATION_DEFINITION | SHAPE_TABLE_ROW
+  SHAPE_ATTRIBUTE_LINE | SHAPE_INCLUDE | SHAPE_LEAF_EXTENSION | SHAPE_LINK_DEFINITION | SHAPE_ABBREVIATION_DEFINITION | SHAPE_TABLE_ROW
 
 /** Writes the block events of `src` into `state`, with the line-start table. */
 export function scanBlocks(state: BlockState, src: string): void {
@@ -881,6 +881,7 @@ function openLeaf(state: BlockState, lineStart: number, end: number): void {
   let shapes = shapesAt(state) & LEAF_SHAPES
   while (shapes !== 0) {
     const shape = shapes & -shapes
+    if (shape === SHAPE_LEAF_EXTENSION && openLeafExtension(state, end)) return
     if (openLeafOf(state, shape, lineStart, end)) return
     shapes ^= shape
   }
@@ -1165,6 +1166,12 @@ function openSnippetDefinition(state: BlockState, lineStart: number, end: number
   const above = state.above
   if (above.takeAttributes && attributeLinesHoldId(src, above.attributesStart, above.attributesEnd)) return false
   writeLeafLine(state, enterTag(state, SNIPPET_DEFINITION, 0), SNIPPET_DEFINITION, end)
+  return true
+}
+
+function openLeafExtension(state: BlockState, end: number): boolean {
+  if (leafExtensionParts(state.src, state.cursor.pos, end) === null) return false
+  writeLeafLine(state, enterTag(state, LEAF_EXTENSION, 0), LEAF_EXTENSION, end)
   return true
 }
 

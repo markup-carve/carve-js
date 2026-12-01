@@ -1,9 +1,10 @@
 import { type Attrs, type Block, type BlockExtensionNode, type CodeBlockNode, type DivNode, type DocumentNode,
+  type LeafExtensionNode,
   type Inline, type InlineExtensionNode, type Node } from '../ast.ts'
 import { type Mode, type Profile, type UrlPolicy } from '../options.ts'
 
 export interface ExtensionSource {
-  form: 'inline' | 'div' | 'fence'
+  form: 'inline' | 'leaf' | 'div' | 'fence'
   name: string
   body: string
   title?: string
@@ -23,6 +24,8 @@ export type ExtensionClaim =
   | { form: 'fence', name: string, title?: string, label?: string, attrs?: Attrs, value: string, node: CodeBlockNode,
     source: ExtensionSource }
   | { form: 'inline', name: string, attrs?: Attrs, children: Inline[], node: InlineExtensionNode,
+    source: ExtensionSource }
+  | { form: 'leaf', name: string, attrs?: Attrs, children: Inline[], node: LeafExtensionNode,
     source: ExtensionSource }
 
 export interface ExtensionDefinition {

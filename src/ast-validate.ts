@@ -36,7 +36,7 @@ export const MAX_TREE_DEPTH = 2 * MAX_DEPTH + DEPTH_CAP + 16
 
 const BLOCKS = [
   'admonition', 'block_extension', 'block_quote', 'code_block', 'comment', 'definition_list', 'directive', 'div',
-  'figure_group', 'heading', 'include', 'line_block', 'list', 'paragraph', 'raw_block', 'section', 'snippet_use', 'table',
+  'figure_group', 'heading', 'include', 'leaf_extension', 'line_block', 'list', 'paragraph', 'raw_block', 'section', 'snippet_use', 'table',
   'thematic_break',
 ]
 const INLINES = [
@@ -102,6 +102,7 @@ const RULES = new Map<string, Rule>([
   ]]],
   ['include', ['none', ['path'], ['section', 'options', 'invalid', 'file', 'caption']]],
   ['inline_extension', ['inlines', ['name'], [...EXTENSION, 'version', 'fallback']]],
+  ['leaf_extension', ['inlines', ['name'], []]],
   ['inline_footnote', ['inlines', [], ['number']]],
   ['insert', ['inlines', [], []]],
   ['line', ['inlines', [], []]],
@@ -908,7 +909,7 @@ function checkSource(value: Value, path: string): void {
     if (!['form', 'name', 'body', 'title', 'groupLabel'].includes(name)) fail(`${path}/${name}`, 'unknown source field')
     requireString(value[name], `${path}/${name}`)
   }
-  if (!['inline', 'div', 'fence'].includes(value['form'] as string)) fail(`${path}/form`, 'unknown source form')
+  if (!['inline', 'leaf', 'div', 'fence'].includes(value['form'] as string)) fail(`${path}/form`, 'unknown source form')
   requireString(value['name'], `${path}/name`)
   const body = requireString(value['body'], `${path}/body`)
   if (utf8Length(body) > MAX_PAYLOAD_BYTES) fail(`${path}/body`, 'source body above 8 MiB')
@@ -988,7 +989,9 @@ function checkRole(node: Fields, path: string): void {
 /** C2-A-105, C2-A-120 and the other rules that tie two fields of one node together. */
 function checkDependencies(node: Fields, type: string, path: string, walk: Walk): void {
   if (type === 'link' || type === 'image') checkLinkFields(node, type, path)
-  else if (type === 'inline_extension' || type === 'block_extension') checkExtensionName(node, type, path, walk)
+  else if (type === 'inline_extension' || type === 'block_extension' || type === 'leaf_extension') {
+    checkExtensionName(node, type, path, walk)
+  }
   else DEPENDENCIES.get(type)?.(node, path)
 }
 
@@ -1073,14 +1076,16 @@ function checkLinkFields(node: Fields, type: string, path: string): void {
 function checkExtensionName(node: Fields, type: string, path: string, walk: Walk): void {
   const name = node['name']
   if (typeof name !== 'string') fail(`${path}/name`, 'not an extension name')
+  if (type === 'leaf_extension' && !isClaimableName('leaf', name, false)) fail(`${path}/name`, 'not a leaf extension name')
   checkExtensionIdentity(node, type, path, walk, name)
+  if (type === 'leaf_extension') return
   checkExtensionSource(node, type, path)
   checkExtensionDefinition(node, path, walk, name)
 }
 
 function checkExtensionIdentity(node: Fields, type: string, path: string, walk: Walk, name: string): void {
   const qualified = name.includes('.')
-  const unqualifiedSource = type === 'inline_extension' && name.startsWith('_') && validSegment(`a${name.slice(1)}`)
+  const unqualifiedSource = type !== 'block_extension' && name.startsWith('_') && validSegment(`a${name.slice(1)}`)
   if (!validName(name, type === 'block_extension') && !unqualifiedSource) fail(`${path}/name`, 'not an extension name')
   if (qualified && !walk.tree.declarations.has(name)) fail(`${path}/name`, 'an undeclared extension name')
   if (qualified && node['fallback'] === undefined) fail(`${path}/fallback`, 'a required field is missing')
@@ -1094,7 +1099,7 @@ function checkExtensionIdentity(node: Fields, type: string, path: string, walk: 
 /** C2-A-124: an unqualified inline extension carries its name, its children and the common fields only. */
 function checkUnqualifiedFields(node: Fields, type: string, path: string): void {
   if (node['version'] !== undefined) fail(`${path}/version`, 'an unqualified extension has no version')
-  if (type !== 'inline_extension') return
+  if (type !== 'inline_extension' && type !== 'leaf_extension') return
   for (const name of Object.keys(node)) {
     if (name !== 'name' && name !== 'children' && !COMMON.includes(name)) fail(`${path}/${name}`, 'not a field of an unqualified extension')
   }
@@ -1115,6 +1120,9 @@ function checkExtensionSource(node: Fields, type: string, path: string): void {
     const form = source['form']
     if (form === 'inline' && type !== 'inline_extension') fail(`${path}/source/form`, 'inline source on a block extension')
     if (form !== 'inline' && type !== 'block_extension') fail(`${path}/source/form`, 'block source on an inline extension')
+    if (form === 'leaf' && (source['title'] !== undefined || source['groupLabel'] !== undefined)) {
+      fail(`${path}/source`, 'a leaf source has no title or group label')
+    }
     const name = source['name']
     const titled = source['title'] !== undefined || source['groupLabel'] !== undefined
     if (typeof name === 'string' && !isClaimableName(form, name, titled)) {
@@ -1125,7 +1133,8 @@ function checkExtensionSource(node: Fields, type: string, path: string): void {
 
 /** C2-X-025: a div name makes a plain div (C2-B-127), a fence name opens a code block, an inline name is C2-I-094's. */
 export function isClaimableName(form: unknown, name: string, titled: boolean): boolean {
-  if (form === 'inline') return isClassWord(name, CLASS_EXTENSION_FIRST, CLASS_EXTENSION_REST)
+  if (form === 'inline' || form === 'leaf') return isClassWord(name, CLASS_EXTENSION_FIRST, CLASS_EXTENSION_REST) &&
+    !name.endsWith('-') && !name.endsWith('_')
   if (form === 'fence') return isFenceWord(name, false)
   for (let at = 0; at < name.length; at++) if (!isAsciiNameCharacter(name.charCodeAt(at))) return false
   const kind = DIV_KINDS.get(name)

@@ -24,6 +24,7 @@ import {
 } from './kit.ts'
 import { append } from '../../src/append.ts'
 import { DEFAULT_LABELS } from '../../src/option-tables.ts'
+import { isClaimableName } from '../../src/ast-validate.ts'
 
 function htmlInteger(value: string | undefined): number | undefined {
   if (value === undefined) return undefined
@@ -567,10 +568,21 @@ function containerElement(node: Html.Element, context: HtmlContext): Block[] | u
   const fault = lineBlockFault(node)
   if (has(node, 'data-carve-line-block') && fault === undefined) return [lineBlock(node, context)]
   if (fault !== undefined && has(node, 'data-carve-line-block')) ignoredCarrier(context, node, 'data-carve-line-block', fault)
+  const firstClass = classList(node)[0]
+  if (firstClass?.startsWith('ext-') && isClaimableName('leaf', firstClass.slice(4), false) &&
+    onlyInlineContent(node)) {
+    return [{ type: 'leaf_extension', name: firstClass.slice(4), children: inlineChildren(node, context),
+      ...withoutClasses(attrs(context, node), [firstClass]) }]
+  }
   if (has(node, 'data-carve-div') && node.attrs.length > 1) {
     ignoredCarrier(context, node, 'data-carve-div', 'the div carries other attributes')
   }
   return [divElement(node, context)]
+}
+
+function onlyInlineContent(node: Html.Element): boolean {
+  return content(node).every(child => !isElement(child) ||
+    (!isBlockElement(child) && treatment(child) !== 'div' && onlyInlineContent(child)))
 }
 
 /** C2-H-186: why a `data-carve-line-block` is not read, or undefined when it is. */

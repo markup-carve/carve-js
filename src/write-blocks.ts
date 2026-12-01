@@ -8,7 +8,7 @@ import {
   type FigureGroupNode, type FootnoteNode, type FrontmatterNode, type HeadingNode, type IncludeNode,
   type LineBlockNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Node, type NodeOfType,
   type ParagraphNode, type RawBlockNode, type TableNode, type BlockExtensionNode, type Inline, type SnippetDefinitionNode,
-  type SnippetUseNode, type TextNode, cloneTree, forEachSlot,
+  type SnippetUseNode, type LeafExtensionNode, type TextNode, cloneTree, forEachSlot,
 } from './ast.ts'
 import { isClaimableName } from './ast-validate.ts'
 import { treesEqual } from './ast-json.ts'
@@ -20,7 +20,7 @@ import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
 import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
 import { BARE_BREAKS, bracedComment, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlines } from './write-inline.ts'
 import { listMarkers, sameListKind } from './write-lists.ts'
-import { isTypedFrontmatterOpener } from './lines.ts'
+import { isTypedFrontmatterOpener, leafExtensionParts } from './lines.ts'
 import { emit, emitLines, lose, notePlace, type Writer } from './write-state.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf, unplanned } from './write-plan.ts'
 import { parseChunk } from './write-check.ts'
@@ -509,6 +509,58 @@ function snippetUse(w: Writer, node: SnippetUseNode, prefix: string): void {
   emit(w, prefix, snippetUseSpelling(node.name))
 }
 
+function leafExtension(w: Writer, node: LeafExtensionNode, prefix: string, flags: number): void {
+  escapeUnpairedBrackets(w, node.children)
+  let label = writeInlines(w, node.children, flags)
+  // Another escape rule can take one bracket of a pair, as in `[a](b)`; then every text bracket takes one.
+  if (!closesLeafLabel(node.name, label)) {
+    escapeTextBrackets(w, node.children)
+    label = writeInlines(w, node.children, flags)
+  }
+  if (label.includes('\n')) lose(w, node, 'field-unspellable')
+  emit(w, prefix, `::${node.name}[${label}]${braceBlock(node)}`)
+}
+
+function closesLeafLabel(name: string, label: string): boolean {
+  const line = `::${name}[${label}]`
+  return leafExtensionParts(line, 0, line.length)?.labelEnd === line.length - 1
+}
+
+function escapeTextBrackets(w: Writer, nodes: readonly Node[]): void {
+  for (const node of nodes) {
+    if (node.type === 'text') {
+      for (let at = 0; at < node.value.length; at++) {
+        if (node.value[at] === '[' || node.value[at] === ']') addEscape(w, node, at)
+      }
+    } else if ('children' in node) escapeTextBrackets(w, node.children)
+  }
+}
+
+function addEscape(w: Writer, node: TextNode, at: number): void {
+  w.escapes.set(node, [...new Set([...(w.escapes.get(node) ?? []), at])].sort((x, y) => x - y))
+}
+
+/**
+ * C2-B-238: the line's label is found by raw bracket counting, so text brackets pair across the whole label and
+ * an unpaired one takes a backslash. A bracket inside a code span cannot, and the reparse reports the loss.
+ */
+function escapeUnpairedBrackets(w: Writer, nodes: readonly Node[]): void {
+  const open: [TextNode, number][] = []
+  const unpaired: [TextNode, number][] = []
+  const visit = (list: readonly Node[]): void => {
+    for (const node of list) {
+      if (node.type === 'text') {
+        for (let at = 0; at < node.value.length; at++) {
+          if (node.value[at] === '[') open.push([node, at])
+          else if (node.value[at] === ']' && open.pop() === undefined) unpaired.push([node, at])
+        }
+      } else if ('children' in node) visit(node.children)
+    }
+  }
+  visit(nodes)
+  for (const [node, at] of [...unpaired, ...open]) addEscape(w, node, at)
+}
+
 /** C2-W-159: a paragraph whose only child is an inline use reads as a block use, so it is written as one and reported. */
 function paragraph(w: Writer, node: ParagraphNode, prefix: string, flags: number): void {
   const only = node.children.length === 1 ? node.children[0]! : undefined
@@ -835,6 +887,7 @@ function extensionSpelling(node: BlockExtensionNode): string | null {
   if (source === undefined || source.form === 'inline') return null
   // C2-X-023: a name no matcher claims reads back as another core node, so only the fallback is written.
   if (!isClaimableName(source.form, source.name, source.title !== undefined || source.groupLabel !== undefined)) return null
+  if (source.form === 'leaf') return `::${source.name}[${source.body}]${braceBlock(node)}\n`
   const lines = sourceLines(source.body)
   const mark = source.form === 'div' ? ':' : '`'
   const run = mark.repeat(Math.max(MIN_RUN, longestBareRun(lines, mark.charCodeAt(0)) + 1))
@@ -854,7 +907,7 @@ function blockExtension(w: Writer, node: BlockExtensionNode, prefix: string, fla
     }
     if (source.canonical && (source.readsBack ??= sourceFormReadsBack(w, node, spelling))) {
       w.plan?.opaqueBlocks.add(node)
-      attributeLine(w, node, prefix)
+      if (node.source?.form !== 'leaf') attributeLine(w, node, prefix)
       for (const line of spelling.trimEnd().split('\n')) emit(w, prefix, line)
       return
     }
@@ -866,7 +919,7 @@ function blockExtension(w: Writer, node: BlockExtensionNode, prefix: string, fla
 function sourceFormReadsBack(w: Writer, node: BlockExtensionNode, spelling: string): boolean {
   if (matchesVerifiedSource(w, node, spelling)) return true
   try {
-    const attrs = braceBlock(node)
+    const attrs = node.source?.form === 'leaf' ? '' : braceBlock(node)
     const probe = attrs === '' ? spelling : `${attrs}\n${spelling}`
     const parsed = parseChunk(w, probe, w.extensions.length === 0 ? null : w.linkKeys).children[0]
     // C2-W-050: a value with a line feed reads back with the spaces it is written with.
@@ -911,6 +964,7 @@ const WRITERS: BlockWriters = {
   abbreviation_def: abbreviationDefinition,
   snippet_definition: snippetDefinition,
   snippet_use: snippetUse,
+  leaf_extension: leafExtension,
   footnote,
   list,
   definition_term: (w, node, prefix, flags) => textLeaf(w, node, prefix, flags, ':: ', '   '),

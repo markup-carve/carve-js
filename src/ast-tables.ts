@@ -90,6 +90,8 @@ export const AST_RESULTS: ReadonlyMap<string, readonly ResultField[]> = new Map(
   ]],
   ["insert", [
   ]],
+  ["leaf_extension", [
+  ]],
   ["line", [
   ]],
   ["line_block", [
@@ -433,6 +435,13 @@ export const NODE_SLOTS: ReadonlyMap<string, readonly string[]> = new Map([
     "metadata.bibliography.containerTitle",
   ]],
   ["insert", [
+    "children",
+    "metadata.title",
+    "metadata.subtitle",
+    "metadata.bibliography.title",
+    "metadata.bibliography.containerTitle",
+  ]],
+  ["leaf_extension", [
     "children",
     "metadata.title",
     "metadata.subtitle",

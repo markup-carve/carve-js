@@ -5,7 +5,7 @@
 import { charsText } from './arrays.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { isImageOnly } from './image-line.ts'
-import { isAbbreviation, isAttributeLine, isDefinition, taskBoxEnd } from './lines.ts'
+import { isAbbreviation, isAttributeLine, isDefinition, leafExtensionParts, taskBoxEnd } from './lines.ts'
 import { readSnippetMarker, snippetNameEnd } from './snippets.ts'
 import { isAsciiNameCharacter } from './unicode.ts'
 import { ATOM, CLOSE, ESCAPE, type Leaf, OPEN, TEXT } from './write-plan-model.ts'
@@ -280,7 +280,13 @@ function firstLine(leaf: Leaf, at: number, place: LeafPlace): number {
 function colon(leaf: Leaf, at: number, place: LeafPlace): number {
   const end = runEnd(leaf, at, 58)
   if (end - at >= 3) return divLine(leaf, at, end)
-  if (end - at === 2) return code(leaf, end) === SPACE ? at : decidedIf(code(leaf, end) === TAB)
+  if (end - at === 2) {
+    if (code(leaf, end) === SPACE) return at
+    if (code(leaf, end) === TAB) return UNDECIDED
+    const last = lastOfLine(leaf, at) + 1
+    const line = charsText(leaf.codes, at, last)
+    return leafExtensionParts(line, 0, line.length) === null ? NO_ESCAPE : at
+  }
   if (!isBlank(code(leaf, end)) && !isLineEnd(code(leaf, end))) return NO_ESCAPE
   return place.before === 'definition_list' || place.inDescriptionList ? UNDECIDED : NO_ESCAPE
 }

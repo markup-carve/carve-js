@@ -5,6 +5,7 @@ import {
   type CodeBlockNode, DEFINITION_TYPES, type DefinitionDescriptionNode, type DirectiveNode, type DivNode, type DocumentNode,
   cloneTree, forEachSlot, isBreak,
   type FigureGroupNode, type HeadingNode, type IncludeNode, type Inline, type LineBlockNode, type LineNode,
+  type LeafExtensionNode,
   type ListItemNode,
   type ImageNode, type ListNode, type Marker, type Node, type NodeOfType, type ParagraphNode, type RawBlockNode, type TableBodyNode,
   type TableCellNode, type TableColumnNode, type TableFootNode, type TableHeadNode, type TableNode, type TableRowNode,
@@ -859,6 +860,10 @@ function table(r: Render, node: TableNode, level: number): void {
   line(r, level, '</table>')
 }
 
+function leafExtension(r: Render, node: LeafExtensionNode, level: number): void {
+  line(r, level, `<div${tag(r, node, { base: [`ext-${node.name}`] })}>${inlineHtml(r, node.children)}</div>`)
+}
+
 const BLOCKS: BlockWriters = {
   paragraph,
   heading: (r, node, level) => line(r, level, headingHtml(r, node, false)),
@@ -881,6 +886,7 @@ const BLOCKS: BlockWriters = {
   // C2-H-142.
   section: container('section'),
   block_extension: blockExtension,
+  leaf_extension: leafExtension,
 }
 
 // ---- footnotes ----

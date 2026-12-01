@@ -14,7 +14,9 @@ export function sourceCoreEquivalent(expected: Node, actual: Node | undefined): 
   const source = expected.source
   if (source === undefined || source.form === 'inline' || !isClaimableName(source.form, source.name,
     source.title !== undefined || source.groupLabel !== undefined)) return false
-  try { if (format(source.body) !== source.body) return false } catch { return false }
+  if (source.form !== 'leaf') {
+    try { if (format(source.body) !== source.body) return false } catch { return false }
+  }
   return sameCoreNode(source, actual)
 }
 
@@ -65,8 +67,21 @@ function bodyInlines(body: string): Inline[] | undefined {
   return content
 }
 
+/** C2-B-238: a leaf body is parsed as the label of its own line, where `# hi` or `- a` opens no block. */
+function leafLabelInlines(name: string, body: string): readonly Inline[] | undefined {
+  try {
+    const [first, ...rest] = parse(`::${name}[${body}]\n`, { positions: false }).children
+    return rest.length === 0 && first?.type === 'leaf_extension' ? first.children : undefined
+  } catch { return undefined }
+}
+
 function sameCoreNode(source: BlockExtensionNode['source'], actual: Node): boolean {
   if (source === undefined) return false
+  if (source.form === 'leaf') {
+    const children = leafLabelInlines(source.name, source.body)
+    return actual.type === 'leaf_extension' && actual.name === source.name && children !== undefined &&
+      children.length === actual.children.length && children.every((child, at) => treesEqual(child, actual.children[at]!))
+  }
   if (source.form !== 'div') return actual.type === 'code_block' && actual.syntax === source.name && actual.value === source.body
   return actual.type === 'div' && actual.attrs?.classes?.includes(source.name) === true
     && divBodyEquals(source.body, actual.children)
@@ -81,6 +96,10 @@ function divBodyEquals(body: string, actual: readonly Node[]): boolean {
 
 export function canonicalExtensionBody(node: BlockExtensionNode, linkKeys: ReadonlySet<string>): boolean {
   if (node.source === undefined) return false
+  if (node.source.form === 'leaf') {
+    const { name, body } = node.source
+    try { return format(`::${name}[${body}]\n`) === `::${name}[${body}]\n` } catch { return false }
+  }
   try {
     if (linkKeys.size === 0) return format(node.source.body) === node.source.body
     const body = buildSource(node.source.body, false, null, null, false, linkKeys).document
