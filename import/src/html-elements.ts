@@ -1,6 +1,6 @@
 // The table "Elements" of spec/0.2/import-html.md (C2-M-056, C2-M-057), `elements` of data/import-html.json.
 import { defaultTreeAdapter, serializeOuter, type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { CARRIERS, isElement, report, type HtmlContext } from './html-dom.ts'
+import { CARRIERS, content, isComment, isElement, isRawSpan, isText, plain, report, type HtmlContext } from './html-dom.ts'
 
 export type Treatment = 'map' | 'div' | 'span' | 'unwrap' | 'raw' | 'drop'
 
@@ -64,6 +64,17 @@ export function keepsRaw(node: Html.ChildNode, context: HtmlContext): boolean {
   if (context.rawHtml === true) return true
   report(context, node, 'import-element-dropped', 'Raw content dropped with rawHtml off')
   return false
+}
+
+/** C2-M-030, C2-M-066: code keeps ordinary descendant text, but raw descendants follow the normal HTML treatment. */
+export function codeValue(node: Html.ChildNode, context: HtmlContext): string {
+  if (isText(node)) return node.value
+  if (isComment(node)) { keepsRaw(node, context); return '' }
+  if (!isElement(node)) return ''
+  if (node.tagName === 'input' || node.tagName === 'span' && isRawSpan(node) || treatment(node) === 'raw') {
+    return keepsRaw(node, context) ? plain(node) : ''
+  }
+  return content(node).map(child => codeValue(child, context)).join('')
 }
 
 /** C2-M-057: an element of the treatment `drop` is reported unless its row says otherwise. */

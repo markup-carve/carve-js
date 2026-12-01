@@ -8,7 +8,7 @@ import {
 } from './html-dom.ts'
 import { isRangeEnd, rangedComment } from './html-ranged-comment.ts'
 import { isBacklink } from './html-notes.ts'
-import { dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
+import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
 import { coalesce, isKey, paragraph, safeUrl, softText, text, withDestination } from './kit.ts'
 import { append } from '../../src/append.ts'
 
@@ -208,7 +208,7 @@ function leafInline(node: Html.Element, context: HtmlContext): Inline[] | undefi
     case 'img': return htmlImage(node, context)
     case 'math': return htmlMath(node, context)
     case 'ruby': return htmlRuby(node, context)
-    case 'code': return [{ type: 'code', value: plain(node), ...attrs(context, node) }]
+    case 'code': return [{ type: 'code', value: codeValue(node, context), ...attrs(context, node) }]
     default: return undefined
   }
 }
