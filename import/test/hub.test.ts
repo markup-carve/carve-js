@@ -54,15 +54,17 @@ describe('Markdown and Djot through the HTML hub', () => {
     expect(source('`<a>`{=html} and\n\n``` =latex\n\\x\n```\n', 'djot')).toBe('`<a>`{=html} and\n\n```=latex\n\\x\n```\n')
   })
 
-  it('links a Djot autolink where djot.js 0.3.2 does, `mailto:` before any address with an at sign (carve-js#5438)', () => {
-    expect(source('a <mailto:a@b> b\n', 'djot')).toBe('a [mailto:a@b](mailto:mailto:a@b) b\n')
+  it('keeps Djot email autolinks while correcting djot.js#162 for an explicit scheme (carve#7213)', () => {
+    expect(source('a <mailto:a@b> b\n', 'djot')).toBe('a <mailto:a@b> b\n')
     const hrefs = (html: string): string[] => [...html.matchAll(/href="([^"]*)"/g)].map(m => m[1] ?? '').filter(h => !h.startsWith('#'))
     const contexts = [(s: string) => `a ${s} b\n`, (s: string) => `[x ${s} y](https://z.example)\n`, (s: string) => `| ${s} |\n`, (s: string) => `t[^n]\n\n[^n]: ${s}\n`]
-    for (const scheme of ['mailto:', 'MAILTO:', 'tel:', 'https://', 'foo:', ''])
+    for (const scheme of ['mailto:', 'MAILTO:', 'tel:', 'https://', 'foo:'])
       for (const rest of ['a@b', 'a@b.c', 'u:p@h', 'a.b/c'])
         for (const context of contexts) {
           const input = context(`<${scheme}${rest}>`)
-          expect(hrefs(render(source(input, 'djot'))), input).toEqual(hrefs(renderDjot(parseDjot(input))))
+          const expected = hrefs(renderDjot(parseDjot(input))).map(href =>
+            scheme === '' ? href : href.replace(/^mailto:(?=[A-Za-z][A-Za-z0-9+.-]*:)/u, ''))
+          expect(hrefs(render(source(input, 'djot'))), input).toEqual(expected)
         }
   })
 

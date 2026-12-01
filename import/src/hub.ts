@@ -15,8 +15,9 @@ import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { frontmatter } from 'micromark-extension-frontmatter'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
 import { HTMLRenderer, parse as parseDjot, parseEvents as parseDjotEvents } from '@djot/djot'
-import type { Definition, Doc, Image, Link, Para, Pos } from '@djot/djot'
+import type { Definition, Doc, Email, Image, Link, Para, Pos } from '@djot/djot'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
+import { urlEnd } from '../../src/inline-atoms.ts'
 import { childNodes, isInlineParent, type AbbreviationNode, type Node } from '../../src/ast.ts'
 import { applyAbbreviations } from '../../src/ast-abbreviations.ts'
 import type { TreeContext } from '../../src/ast-inline.ts'
@@ -2359,6 +2360,14 @@ function djotParagraph(node: Para, renderer: HTMLRenderer): string {
     ? renderer.inTags('p', node, 1) : renderer.renderAstNodeDefault(node)
 }
 
+/** Correct djot.js#162, and carry the autolink kind only where Carve reads the same URL. */
+function djotEmail(node: Email, renderer: HTMLRenderer): string {
+  if (!/^[A-Za-z][A-Za-z0-9+.-]*:/u.test(node.text)) return renderer.renderAstNodeDefault(node)
+  const href = node.text
+  const carrier = urlEnd(`${href}>`, 0, href.length + 1) === href.length ? { 'data-carve-autolink': '' } : {}
+  return `${renderer.renderTag('a', node, { href, ...carrier })}${renderer.escape(node.text)}</a>`
+}
+
 const INDEX_KEY = /^(?:0|[1-9]\d*)$/u
 
 /** Unreferenced note labels in source order; object keys put integer-like labels first, so those take positions. */
@@ -2577,6 +2586,7 @@ export function djotHtml(input: string, sink: Sink): string {
     raw_block: node => `${rawBlockPlaceholder(sink, node.format, node.text)}\n`,
     definition: djotDefinition,
     ...djotReferenceOverrides(unresolved, altCarrier),
+    email: djotEmail,
     hard_break: (node, renderer) => {
       if (marks?.breaks.has(node) !== true) return renderer.renderAstNodeDefault(node)
       sink.djotBreakMark = marks.mark
@@ -2588,6 +2598,7 @@ export function djotHtml(input: string, sink: Sink): string {
     ordered_list: (node, renderer) => (renderer as unknown as InTags).inTags('ol', node, 2, {
       ...(node.start !== undefined && node.start !== 1 ? { start: String(node.start) } : {}),
       ...(node.style && !/1/u.test(node.style) ? { type: node.style.replace(/[().]/gu, '') } : {}),
+      ...(node.style?.endsWith(')') && !node.style.startsWith('(') ? { 'data-delim': ')' } : {}),
     }),
   } })
   carryDjotNoteKeys(renderer, input)
