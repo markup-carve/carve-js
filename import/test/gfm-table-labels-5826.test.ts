@@ -21,6 +21,37 @@ describe('GFM table reference keys (carve-js#5826)', () => {
     expect(result.diagnostics.filter(entry => entry.channel === 'render-loss')).toEqual([])
   })
 
+  it('resolves an escaped-pipe footnote definition in a table cell (carve-js#6031)', () => {
+    const source = '| [^a\\|b] |\n|---|\n\n[^a\\|b]: Note.\n'
+    const result = importDocument(source, { from: 'gfm' })
+    expect(result.source).toBe('|= [^a\\|b] |\n\n[^a\\|b]: Note.\n')
+    expect(render(result.source)).toContain('role="doc-noteref"')
+    expect(render(result.source)).toContain('<p>Note.<a')
+  })
+
+  it('resolves 1000 escaped-pipe table footnotes with distinct labels (carve-js#6031)', () => {
+    for (let at = 0; at < 1000; at++) {
+      const key = `a${at}\\|b`
+      const source = `| T[^${key}] |\n|---|\n\n[^${key}]: Note.\n`
+      expect(importDocument(source, { from: 'gfm' }).source).toBe(`|= T[^${key}] |\n\n[^${key}]: Note.\n`)
+    }
+  })
+
+  it('resolves the escaped definition in body cells, quotes, lists and repeated calls', () => {
+    const sources = [
+      '| H |\n|---|\n| [^a\\|b] |\n\n[^a\\|b]: Note.\n',
+      '> | [^a\\|b] |\n> |---|\n>\n> [^a\\|b]: Note.\n',
+      '- | [^a\\|b] |\n  |---|\n\n[^a\\|b]: Note.\n',
+      '| [^a\\|b] | [^a\\|b] |\n|---|---|\n\n[^a\\|b]: Note.\n',
+    ]
+    for (const source of sources) {
+      const result = importDocument(source, { from: 'gfm' })
+      expect(result.source).toContain('[^a\\|b]')
+      expect(render(result.source)).toContain('role="doc-noteref"')
+      expect(result.document.children.at(-1)).toMatchObject({ type: 'footnote', key: 'a\\|b' })
+    }
+  })
+
   it('keeps an outside reference to the escaped definition active', () => {
     const source = '| [t][a\\|b] |\n|---|\n\n[x][a\\|b]\n\n[a\\|b]: /u\n'
     const result = importDocument(source, { from: 'gfm' })

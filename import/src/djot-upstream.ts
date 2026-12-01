@@ -16,6 +16,7 @@ interface Inline {
   attributeSlices: unknown[] | null
   verbatimType: string
   addMatch: (startpos: number, endpos: number, annot: string, matchIndex?: number) => void
+  addOpener: (key: string, startpos: number, endpos: number, annot: string) => void
   reparseAttributes: () => void
   carvePendingSpan?: PendingSpan | undefined
 }
@@ -202,6 +203,7 @@ function separateTaskBullets(parser: Block): void {
 function patchInline(parser: Inline): void {
   const prototype = Object.getPrototypeOf(parser) as Inline
   const matchers = parser.matchers
+  nestedNoteLabelIsText(matchers)
   escapedDollarIsText(matchers)
   escapedBackslashKeepsDisplayMath(matchers)
   spanNeedsAttributes(matchers, prototype)
@@ -216,6 +218,32 @@ function patchInline(parser: Inline): void {
       return closesAcrossLink(self, pos, endpos, c, fallback) ?? delimiter(self, pos, endpos)
     }
   }
+}
+
+/** A nested bracket invalidates a Djot note label, leaving its opener available to the link parser. */
+function nestedNoteLabelIsText(matchers: Record<number, Matcher>): void {
+  const bracket = matchers[0x5b]
+  if (bracket === undefined) return
+  matchers[0x5b] = (self, pos, endpos) => {
+    if (self.subject[pos + 1] === '^' && hasNestedNoteBracket(self.subject, pos + 2, endpos)) {
+      self.addOpener('[', pos, pos, 'str')
+      return pos + 1
+    }
+    return bracket(self, pos, endpos)
+  }
+}
+
+/** Only an unescaped `[` before the first note closer makes the label nested. */
+function hasNestedNoteBracket(subject: string, start: number, end: number): boolean {
+  let nested = false
+  let slashes = 0
+  for (let at = start; at <= end; at++) {
+    if (subject[at] === '\\') { slashes++; continue }
+    if (subject[at] === ']') return nested
+    if (subject[at] === '[' && slashes % 2 === 0) nested = true
+    slashes = 0
+  }
+  return false
 }
 
 const QUOTE_DEFAULTS = new Set(['left_single_quote', 'right_single_quote', 'left_double_quote', 'right_double_quote'])
