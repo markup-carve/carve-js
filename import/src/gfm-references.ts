@@ -54,7 +54,8 @@ interface Scan {
   notes: GfmReferences['notes']
   definition: PendingDefinition | undefined
   media: PendingMedia[]
-  note: GfmReferences['notes'][number] | undefined
+  /** Open note definitions, innermost last; GFM nests a definition inside another one. */
+  openNotes: GfmReferences['notes']
   enableMath: boolean
   gfm: boolean
   containers: number
@@ -200,11 +201,15 @@ function mediaKey(kind: MediaKind, href: string, label: string, noteKey = ''): s
 function enterToken(scan: Scan, token: Event[1], source: string): void {
   const media = scan.media.at(-1)
   if (token.type === 'definition') scan.definition = { key: '', href: '', source }
-  else if (token.type === 'gfmFootnoteDefinition') scan.note = { key: '', sourceKey: '', source }
+  else if (token.type === 'gfmFootnoteDefinition') {
+    const note = { key: '', sourceKey: '', source }
+    scan.notes.push(note)
+    scan.openNotes.push(note)
+  }
   else if (token.type === 'link' || token.type === 'image') {
     scan.media.push({ kind: token.type, at: token.start.offset, end: token.end.offset,
       label: '', rawLabel: '', inline: false,
-      noteKey: scan.note?.key.toLowerCase() })
+      noteKey: scan.openNotes.at(-1)?.key.toLowerCase() })
   } else if (token.type === 'reference' && media !== undefined) media.form = 'collapsed'
   else if (token.type === 'resource' && media !== undefined) { media.inline = true; media.href = '' }
   else if (token.type === 'autolink') {
@@ -212,7 +217,7 @@ function enterToken(scan: Scan, token: Event[1], source: string): void {
     const value = decodeReferences(raw)
     const href = angleAutolinkHref(raw)
     scan.autos.push({ kind: 'autolink', at: token.start.offset, label: value, href,
-      noteKey: scan.note?.key.toLowerCase(), ...(value !== raw ? { keepLink: true } : {}) })
+      noteKey: scan.openNotes.at(-1)?.key.toLowerCase(), ...(value !== raw ? { keepLink: true } : {}) })
   }
 }
 
@@ -253,14 +258,15 @@ function exitMedia(scan: Scan, type: string, source: string): void {
 
 function exitToken(scan: Scan, token: Event[1], source: string): void {
   exitDefinition(scan, token.type, source)
-  if (scan.note !== undefined) {
+  const note = scan.openNotes.at(-1)
+  if (note !== undefined) {
     if (token.type === 'gfmFootnoteDefinitionLabelString') {
-      scan.note.key = importedNoteKey(source)
-      scan.note.sourceKey = source
+      note.key = importedNoteKey(source)
+      note.sourceKey = source
     }
     else if (token.type === 'gfmFootnoteDefinition') {
-      scan.notes.push({ ...scan.note, source })
-      scan.note = undefined
+      note.source = source
+      scan.openNotes.pop()
     }
   }
   exitMedia(scan, token.type, source)
@@ -356,7 +362,7 @@ function scanEvent(scan: Scan, event: Event, input: string): void {
 export function gfmReferences(events: readonly Event[], input: string, enableMath: boolean, gfm = true): GfmReferences {
   const scan: Scan = { definitions: new Map(), plainKeys: new Map(), definitionSources: [], unresolved: [], autos: [], notes: [],
     definition: undefined, media: [], enableMath, gfm,
-    note: undefined, containers: 0, sourced: [] }
+    openNotes: [], containers: 0, sourced: [] }
   for (const event of events) scanEvent(scan, event, input)
   return { media: [...resolvedMedia(scan, input), ...scan.autos].sort((a, b) => a.at - b.at),
     definitions: [...scan.definitions.values()].filter(definition => spellableDefinition(definition) && isUrlAllowed(definition.href)),
