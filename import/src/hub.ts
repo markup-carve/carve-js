@@ -45,6 +45,7 @@ import { djotSpaceMarker, restoreDjotSpaces } from './djot-space.ts'
 import { mayLoseDjotWhitespace, reportDjotWhitespaceLosses } from './djot-whitespace-loss.ts'
 import { separateMathFromCode } from './gfm-math-code.ts'
 import { restoreGfmAdmonitionCarriers, restoreGfmAdmonitionFields } from './gfm-admonition-carriers.ts'
+import { restoreGfmDefinitionAttrs, restoreGfmDefinitionCarriers } from './gfm-definition-carriers.ts'
 import { orderNotesBySource, rankOf } from './note-order.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
@@ -166,6 +167,7 @@ interface Sink {
   djotHeadingRefs?: DjotHeadingRefs | undefined
   raw: { format: string, value: string }[]
   carrierAdmonitions?: ReturnType<typeof restoreGfmAdmonitionCarriers>
+  carrierListAttrs?: ReturnType<typeof restoreGfmDefinitionCarriers>
   /** Set when the caller asks for construct records; the routes then fill it. */
   constructs?: ReturnType<typeof markdownConstructs>
   alertQuotes?: { topLevel: boolean, eligible: boolean }[]
@@ -1307,8 +1309,10 @@ function recordMarkdownEvidence(sink: Sink, format: 'markdown' | 'gfm', events: 
 
 function recordGfmReferences(sink: Sink, format: 'markdown' | 'gfm', events: readonly Event[], input: string,
   enableMath: boolean): void {
-  if (format === 'gfm' && (input.includes('[') || input.includes('<'))) {
-    sink.references = gfmReferences(events, input, enableMath)
+  // CommonMark has no notes, so only a definition, an autolink or an empty title changes what the scan restores.
+  const scan = format === 'gfm' ? input.includes('[') : input.includes(']:') || /""|''|\(\)/u.test(input)
+  if (scan || input.includes('<')) {
+    sink.references = gfmReferences(events, input, enableMath, format === 'gfm')
   }
 }
 
@@ -2694,6 +2698,7 @@ function finishImportedChildren(
   const placed = hasDjotNotes ? restoreDjotNotes(mapped, sink.djotNotePositions ?? []) : mapped
   const all = [...lead, ...placed]
   restoreGfmAdmonitionFields(all, sink.carrierAdmonitions)
+  restoreGfmDefinitionAttrs(all, sink.carrierListAttrs)
   if (hasGfmComment) {
     splitLineComments(all)
     attachListComments(all)
@@ -2714,7 +2719,10 @@ function prepareGfmNodeMarkers(nodes: Html.ChildNode[], input: string, html: str
   if (/data-carve-import-task/iu.test(html)) liftLooseTaskBoxes(nodes)
   if (/<\/?abbr(?:\s|>)/iu.test(input)) restoreGfmAbbrPairs(nodes, input, sink.constructs)
   if (/data-footnote-ref/iu.test(html)) dropNoteLabelPointers(nodes)
-  if (input.includes('<!-- carve:')) sink.carrierAdmonitions = restoreGfmAdmonitionCarriers(nodes, sink.raw, input)
+  if (input.includes('<!-- carve:')) {
+    sink.carrierListAttrs = restoreGfmDefinitionCarriers(nodes, sink.raw, input)
+    sink.carrierAdmonitions = restoreGfmAdmonitionCarriers(nodes, sink.raw, input)
+  }
 }
 
 function markGfmQuotes(nodes: Html.ChildNode[], sink: Sink): void {

@@ -252,7 +252,9 @@ class LinkPass {
     }
     const node = value as Record<string, unknown>
     if ((node.type === 'raw_inline' || node.type === 'raw_block') && node.format === 'html' && typeof node.value === 'string') this.rawHtml(node.value)
-    if (node.type === 'link' || node.type === 'image') this.destination(node, node.type === 'link' ? 'href' : 'src', path)
+    if (node.type === 'link' || node.type === 'image' || node.type === 'link_reference_definition') {
+      this.destination(node, node.type === 'image' ? 'src' : 'href', path)
+    }
     for (const [name, child] of Object.entries(node)) if (!SKIPPED_FIELDS.has(name)) this.visit(child, `${path}${pointerStep(name)}`)
   }
 
@@ -274,13 +276,10 @@ class LinkPass {
     if (typeof destination !== 'string' || destination === '' || (node.targetKind !== undefined && node.targetKind !== 'url')) return
     const result = inspectDestination(destination, this.file.source, this.targets)
     if (result === null) return
-    // A reference form keeps its destination in the definition, which the link does not own.
-    if (result.check.status === 'rewritten' && typeof node.key === 'string') {
-      this.links.push({ target: destination, status: 'unresolved', reason: 'reference link needs manual rewrite' })
-      return
-    }
-    this.links.push(result.check)
-    if (result.recased) {
+    // A reference use writes its definition's destination, which the definition reports and rewrites.
+    const use = node.type !== 'link_reference_definition' && typeof node.key === 'string'
+    if (!use) this.links.push(result.check)
+    if (result.recased && !use) {
       const { from, to } = result.recased
       this.file.diagnostics.push({ code: 'link-fragment-case-rewritten', severity: 'hint', channel: 'parse', path,
         message: `Rewrote link fragment #${from} to #${to}, the one heading id it matches without regard to case.` })
