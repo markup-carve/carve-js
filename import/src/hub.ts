@@ -55,6 +55,7 @@ import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
 import { flattenMediaText } from './gfm-media-text.ts'
 import { gfmReferences, restoreGfmReferences, type GfmReferences } from './gfm-references.ts'
 import { dollarMath, dollarMathHtml, stripDollarMathFlowIndent } from './gfm-dollar-math.ts'
+import { applyPassThrough, passThroughHtml, passThroughTree, passThroughSyntax, type PassThroughDialect } from './md-dialect.ts'
 
 export type HubFormat = 'markdown' | 'gfm' | 'djot'
 
@@ -162,6 +163,10 @@ interface Sink {
   tableUrls?: Map<number, string[]>
   tableUrlUses?: Map<number, number>
   abbreviationParagraphs?: AbbreviationParagraph[]
+  /** carve#7193: the 0.1 dialect flags that read a Carve spelling as Carve. */
+  passThrough?: PassThroughDialect
+  /** carve#7193: whether a definition line is read; GFM reads it unless false, Markdown only when true. */
+  abbreviations?: boolean
   assessments?: ImportResult['diagnostics']
   paragraphParents?: Map<ImportResult['diagnostics'][number], ImportResult['diagnostics'][number]>
   gfmEvents?: readonly Event[]
@@ -1272,8 +1277,8 @@ function recordMarkdownEvidence(sink: Sink, format: 'markdown' | 'gfm', events: 
       sink.alertQuotes = []
       if (collectAssessments) collectGfmAssessments(events, format, sink, input)
     }
-    if (input.includes('*[')) sink.abbreviationParagraphs = abbreviationParagraphs(events, input)
   }
+  if (input.includes('*[') && (sink.abbreviations ?? format === 'gfm')) sink.abbreviationParagraphs = abbreviationParagraphs(events, input)
   if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, input)
 }
 
@@ -1855,9 +1860,10 @@ function gfmSyntax(input: string, table: boolean): Extension[] {
 }
 
 function markdownSyntax(input: string, format: 'markdown' | 'gfm', enableMath: boolean,
-  typed: RegExpExecArray | null, table: boolean): Extension[] {
+  typed: RegExpExecArray | null, table: boolean, sink: Sink): Extension[] {
   return [...frontmatterExtension(input, typed),
-    ...(enableMath ? [dollarMath()] : []), ...(input.includes(':::') ? [containerDirectives()] : []),
+    ...(enableMath ? [dollarMath()] : []), ...(sink.passThrough ? passThroughSyntax(sink.passThrough) : []),
+    ...(input.includes(':::') ? [containerDirectives()] : []),
     ...(/(?: {4}|\t)/u.test(input) ? [indentedCodeDoesNotInterrupt()] : []),
     ...(format === 'gfm' ? gfmSyntax(input, table) : [])]
 }
@@ -1871,6 +1877,7 @@ function markdownHtmlHandlers(input: string, format: 'markdown' | 'gfm', sink: S
     ...(input.includes(':::') ? [directiveHandlers()] : []),
     ...(input.includes('&') ? [commonmarkReferences()] : []),
     ...(highlight || superscript ? [dialectHtml(highlight, superscript)] : []),
+    ...(sink.passThrough ? [passThroughHtml()] : []),
     ...(format === 'gfm' ? gfmHtml(sink, input, table) : []),
     // Last, so gfmTableHtml's own codeTextData handler does not replace it.
     codeTextContinuations(table ? gfmTableHtml().exit?.['codeTextData'] : undefined)]
@@ -1884,7 +1891,7 @@ function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, 
   return {
     allowDangerousHtml: true,
     allowDangerousProtocol: true,
-    extensions: markdownSyntax(input, format, enableMath, typed, table),
+    extensions: markdownSyntax(input, format, enableMath, typed, table, sink),
     htmlExtensions: markdownHtmlHandlers(input, format, sink, enableMath, highlight, superscript, typed, table),
   }
 }
@@ -2625,6 +2632,7 @@ function prepareGfmNodeMarkers(nodes: Html.ChildNode[], input: string, html: str
 function prepareHubNodes(nodes: Html.ChildNode[], format: HubFormat, input: string, html: string, sink: Sink): void {
   if (format === 'gfm') prepareGfmNodeMarkers(nodes, input, html, sink)
   if (/<(?:ul|ol)(?:\s|\/|>)/iu.test(html)) markTightLists(nodes)
+  if (sink.passThrough) applyPassThrough(nodes, sink.passThrough)
   if (format !== 'gfm') return
   const eligible = (sink.alertQuotes ?? []).filter(quote => quote.topLevel).map(quote => quote.eligible)
   const converted = eligible.some(Boolean) ? githubAlerts(nodes, eligible) : []
@@ -2697,6 +2705,18 @@ function reconcileImportedAbbreviations(result: ImportResult, imported: Map<Abbr
   ] }
 }
 
+/** carve#7193: the 0.1 `MarkdownDialect` flags beside `math`, `highlight` and `superscript`. */
+export interface MarkdownDialectFlags extends Partial<PassThroughDialect> {
+  abbreviations?: boolean
+}
+
+function applyDialectFlags(sink: Sink, dialect: MarkdownDialectFlags): void {
+  const passThrough = { fencedDivs: dialect.fencedDivs === true, attributes: dialect.attributes === true,
+    inlineFootnotes: dialect.inlineFootnotes === true }
+  if (passThrough.fencedDivs || passThrough.attributes || passThrough.inlineFootnotes) sink.passThrough = passThrough
+  if (dialect.abbreviations !== undefined) sink.abbreviations = dialect.abbreviations
+}
+
 function hubSink(format: HubFormat, constructs: boolean): Sink {
   return { raw: [], ...(constructs ? { constructs: [] } : {}),
     ...(format === 'gfm' ? { assessments: [], paragraphParents: new Map() } : {}) }
@@ -2715,8 +2735,9 @@ function hubHtml(input: string, format: HubFormat, sink: Sink, enableMath: boole
 /** Imports through the hub: library HTML, then the 0.2 HTML importer with raw HTML kept, then the frontmatter. */
 export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
   fragmentCase = true, restoreMissingNotes = true, highlight = false, superscript = false,
-  headingIds?: readonly string[]): ImportResult {
+  headingIds?: readonly string[], dialect?: MarkdownDialectFlags): ImportResult {
   const sink = hubSink(format, constructs)
+  if (dialect !== undefined) applyDialectFlags(sink, dialect)
   const html = hubHtml(input, format, sink, enableMath, highlight, superscript)
   const lead: DocumentNode['children'] = sink.format === undefined ? []
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
@@ -2733,6 +2754,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
       const finished = finishImportedChildren(children, sink, lead, format, fragments, input, fixups, enableMath,
         restoreMissingNotes)
       if (headingIds !== undefined) applyPublishedHeadingIds(finished, headingIds, format)
+      if (sink.passThrough !== undefined) passThroughTree(finished)
       imported = resolveImportedAbbreviations(finished, sink)
       return finished
     } }, headLocation)

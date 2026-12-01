@@ -21,6 +21,10 @@ const { document, source, diagnostics } = importDocument('# Hello *world*\n', { 
 | `math` | boolean, default `false` | Markdown and GFM only: convert `$x$` and `$$` math. Dollar text stays literal unless this is true (carve#7026). |
 | `highlight` | boolean, default `false` | Markdown and GFM only: read `==x==` as a highlight (`{=x=}`). Off, the pair stays text. |
 | `superscript` | boolean, default `false` | Markdown and GFM only: read `^x^` as a superscript (`{^x^}`). Off, the pair stays text. |
+| `fencedDivs` | boolean, default `false` | Markdown and GFM only: a line of three or more colons followed by a space or the line end is a div fence, read as Carve reads it (`::: note` opens an admonition, a bare run closes the innermost div it is long enough for). Off, the line stays text. |
+| `attributes` | boolean, default `false` | Markdown and GFM only: a `{...}` list Carve reads as attributes, alone on a line directly above a block or glued behind an inline element, and `[text]{...}` as a span. Off, the list stays text. |
+| `inlineFootnotes` | boolean, default `false` | Markdown and GFM only: read `^[body]` as an inline footnote. Off, it stays text. |
+| `abbreviations` | boolean, default `true` for `gfm` and `false` for `markdown` | Markdown and GFM only: read `*[ABBR]: expansion` as an abbreviation definition. Off, the line stays text. |
 | `maxNodes` | nonnegative integer | HTML only: refuse an import whose nodes, including generated table cells, exceed this caller budget. |
 | `maxDepth` | nonnegative integer | HTML only: refuse an import whose elements nest deeper than this; an element of the body's top level stands at depth 1, and text and comments do not count. |
 | `preserveHeadingIds` | list of ids | Markdown and GFM only: the anchors of the published page, one per heading in document order. Each id the renderer would not generate becomes the heading's authored id (`{#legacy-hello}` above `= Hello World`). A list of another length throws `ImportInputError`. |
