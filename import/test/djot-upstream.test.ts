@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../src/index.ts'
+import { render } from '../../src/api.ts'
 
 const source = (input: string): string => importDocument(input, { from: 'djot' }).source
 
@@ -9,6 +10,18 @@ describe('Djot import reads with the upstream djot.js fixes that 0.3.2 lacks', (
     expect(source('> {#id}\n>\n> para\n')).toBe('> para\n')
     expect(source('{.a}\n\n{.b}\npara\n')).toBe('{.b}\npara\n')
     expect(source('{#id}\npara\n')).toBe('{#id}\npara\n')
+  })
+
+  it('keeps a block attribute a closed container carries past a blank line (carve-js#6045)', () => {
+    const result = importDocument('::: box\n{.a}\n:::\n\nnext\n', { from: 'djot' })
+    expect(result.source).toBe('::: box\n\n:::\n\n{.a}\nnext\n')
+    expect(render(result.source)).toBe('<div class="box">\n\n</div>\n<p class="a">next</p>')
+    expect(source('::: box\n{.a}\n:::\n\n> q\n')).toBe('::: box\n\n:::\n\n{.a}\n> q\n')
+    expect(source('::: box\npara\n\n{.a}\n:::\n\nnext\n')).toBe('::: box\npara\n:::\n\n{.a}\nnext\n')
+    expect(source('::: box\n{.a}\n:::\n\n{% c %}\n\nnext\n')).toBe('::: box\n\n:::\n\n{.a}\nnext\n')
+    expect(source('> ::: box\n> {.a}\n> :::\n\nnext\n')).toBe('> ::: box\n>\n> :::\n\n{.a}\nnext\n')
+    expect(source('::: box\n{.a}\n\n:::\nnext\n')).toBe('::: box\n\n:::\n\nnext\n')
+    expect(source('> {.a}\n\n\nnext\n')).toBe('>\n\nnext\n')
   })
 
   it('keeps an escaped dollar before a code span as text (carve#6642, djot.js 1d4843b)', () => {
