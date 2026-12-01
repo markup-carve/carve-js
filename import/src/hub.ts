@@ -1644,8 +1644,8 @@ function nativeCandidate(input: string): boolean {
 const CLOSED_FRONTMATTER = /^\uFEFF?(---|\+\+\+)[ \t]*(?:\r\n?|\n)(?:[^\n\r]*(?:\r\n?|\n))*?\1[ \t]*(?:\r\n?|\n|$)/u
 const YAML_MAPPING_KEY = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s\-[{"'#][^:\r\n]*):(?:[ \t]|$)/u
 
-/** C2-B-164's typed opener, one ASCII word glued or after one space; 0.1 imported it with a bare `---` closer. */
-const TYPED_FRONTMATTER = /^\uFEFF?(--- ?([A-Za-z0-9]+))[ \t]*(?:\r\n?|\n)(?:[^\n\r]*(?:\r\n?|\n))*?---[ \t]*(?:\r\n?|\n|$)/u
+/** The three typed openers supported by 0.1 Markdown import, closed by a bare `---`. */
+const TYPED_FRONTMATTER = /^\uFEFF?(--- ?(yaml|toml|json))[ \t]*(?:\r\n?|\n)(?:[^\n\r]*(?:\r\n?|\n))*?---[ \t]*(?:\r\n?|\n|$)/u
 
 function frontmatterExtension(input: string, typed: RegExpExecArray | null): Extension[] {
   if (typed !== null) return [frontmatter([{ type: 'yaml', fence: { open: typed[1]!, close: '---' } }])]
