@@ -1285,6 +1285,20 @@ function table(node: Html.Element, context: HtmlContext): Block {
   return result
 }
 
+/** C2-M-036, C2-M-082: a direct div group has no attribute-bearing node in the imported list. */
+function reportDefinitionGroupAttributes(node: Html.Element, context: HtmlContext): void {
+  for (const attribute of node.attrs) {
+    if (!CARRIERS.has(attribute.name) && droppedAttribute(attribute.name, attribute.value) === undefined) {
+      report(context, node, 'import-attribute-dropped', `Attribute ${attribute.name} of a description list group dropped`)
+    }
+  }
+}
+
+function appendDefinitionGroup(children: DefinitionEntry[], group: Html.Element, context: HtmlContext): void {
+  if (group.attrs.length > 0) reportDefinitionGroupAttributes(group, context)
+  append(children, definitionEntries(content(group), context, true))
+}
+
 function definitionEntries(nodes: Html.ChildNode[], context: HtmlContext, inGroup: boolean): DefinitionEntry[] {
   const children: DefinitionEntry[] = []
   for (const child of nodes) {
@@ -1296,7 +1310,7 @@ function definitionEntries(nodes: Html.ChildNode[], context: HtmlContext, inGrou
       children.push({ type: 'definition_description', children: bodyBlocks(content(child), child, context), ...attrs(context, child) })
     } else if (isElement(child) && child.nodeName === 'div' && !inGroup) {
       // C2-M-036: the HTML Standard allows a div around a group of terms and descriptions.
-      append(children, definitionEntries(content(child), context, true))
+      appendDefinitionGroup(children, child, context)
     } else if (!isBlank(child) && !isComment(child)) {
       report(context, child, 'import-structure-repaired', 'Non-entry child of a description list dropped')
     }
