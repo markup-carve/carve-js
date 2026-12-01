@@ -209,11 +209,29 @@ function patchInline(parser: Inline): void {
     const code = c.codePointAt(0)!
     const matcher = matchers[code]
     if (matcher === undefined) continue
+    const delimiter: Matcher = QUOTE_DEFAULTS.has(fallback) ? keepQuoteDefault(matcher, fallback) : matcher
     matchers[code] = (self, pos, endpos) => {
       // C_HYPHEN builds its delete matcher only for a brace-adjacent `-`; any other `-` is a dash.
       if (c === '-' && self.subject[pos - 1] !== '{' && self.subject[pos + 1] !== '}') return matcher(self, pos, endpos)
-      return closesAcrossLink(self, pos, endpos, c, fallback) ?? matcher(self, pos, endpos)
+      return closesAcrossLink(self, pos, endpos, c, fallback) ?? delimiter(self, pos, endpos)
     }
+  }
+}
+
+const QUOTE_DEFAULTS = new Set(['left_single_quote', 'right_single_quote', 'left_double_quote', 'right_double_quote'])
+
+/**
+ * jgm/djot.js 6208947: 0.3.2 rewrites the quote default it captured once per module on an explicit `{"` or `"}`
+ * marker, so the flip outlives the call. The default match this call adds is set from its own markers again.
+ */
+function keepQuoteDefault(matcher: Matcher, fallback: string): Matcher {
+  return (self, pos, endpos) => {
+    const expected = closerShape(self, pos, endpos, fallback).defaultMatch
+    const before = self.matches.length
+    const result = matcher(self, pos, endpos)
+    const added = self.matches.at(-1)
+    if (self.matches.length === before + 1 && added !== undefined && QUOTE_DEFAULTS.has(added.annot)) added.annot = expected
+    return result
   }
 }
 
