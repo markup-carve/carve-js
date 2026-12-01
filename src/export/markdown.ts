@@ -1295,7 +1295,7 @@ function table(m: MarkdownState, node: TableNode): string {
   const fallback = header === undefined ? bodyAligns(node) : []
   const align = (at: number): string => {
     const column = node.columns[at]
-    return ALIGN_ROW[column?.align ?? column?.resolvedAlign ?? fallback[at] ?? ''] ?? '---'
+    return ALIGN_ROW[column?.resolvedAlign ?? column?.align ?? fallback[at] ?? ''] ?? '---'
   }
   let out = `${line(header ?? [])}\n| ${Array.from({ length: width }, (_, at) => align(at)).join(' | ')} |\n`
   for (const row of rows) out += `${line(row)}\n`
