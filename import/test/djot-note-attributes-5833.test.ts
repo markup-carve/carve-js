@@ -7,7 +7,9 @@ import { importDocument } from '../src/index.ts'
 const project = (input: string): unknown[] => importDocument(input, { from: 'djot' }).diagnostics
   .map((entry) => ({ code: entry.code, sourceLine: entry.sourceLine, range: entry.range, fidelity: entry.fidelity }))
 
-const lines = (input: string): unknown[] => project(input).map((entry) => (entry as { sourceLine: number }).sourceLine)
+const lines = (input: string): unknown[] => project(input)
+  .filter((entry) => (entry as { code: string }).code === 'import-attribute-dropped')
+  .map((entry) => (entry as { sourceLine: number }).sourceLine)
 
 describe('Djot footnote definition attributes (carve-js#5833)', () => {
   it('reports the dropped attribute of the reproduction at its line and keeps the source', () => {
@@ -45,7 +47,11 @@ describe('Djot footnote definition attributes (carve-js#5833)', () => {
     expect(lines('x[^n]\n\n{%c%}\n{#i}\n[^n]: y\n')).toEqual([4])
     expect(lines('{%c%}\n[^n]: y\n\nx[^n]\n')).toEqual([])
     expect(lines('{.a %c%}\n[^n]: y\n\nx[^n]\n')).toEqual([1])
-    expect(lines('x[^n]\n\n# h\n{%x%}{.y}\n{.a %c%}\n[^n]: y\n')).toEqual([5])
+    const headingBreak = 'x[^n]\n\n# h\n{%x%}{.y}\n{.a %c%}\n[^n]: y\n'
+    expect(lines(headingBreak)).toEqual([5])
+    // carve#2595: the attribute-only line also leaves a terminal heading soft break that native source drops.
+    expect(project(headingBreak)).toContainEqual({ code: 'import-whitespace-normalized', sourceLine: undefined,
+      range: undefined, fidelity: undefined })
     expect(lines('{.b}\n{.a %c}\n[^n]: y\n\nx[^n]\n')).toEqual([1, 2])
     expect(lines('{.a}\n{%c}\n[^n]: y\n\nx[^n]\n')).toEqual([1])
     expect(lines('{title="a\n {b}\n " .a}\n[^n]: y\n\nx[^n]\n')).toEqual([1])
