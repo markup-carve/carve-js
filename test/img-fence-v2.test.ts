@@ -22,7 +22,29 @@ describe('public imgFence extension', () => {
     const source = fence('<script>alert(1)</script>')
     expect(render(source, imgFence())).toBe('<pre><code class="language-img">&lt;script&gt;alert(1)&lt;/script&gt;\n</code></pre>')
     expect(renderWithDiagnostics(source, imgFence()).diagnostics.map((entry) => entry.code))
-      .toContain('extension-renderer-failed')
+      .toEqual(['extension-renderer-failed'])
+  })
+
+  it('reports one failure diagnostic across 1000 invalid image payloads (carve-js#6027)', () => {
+    for (let index = 0; index < 1000; index++) {
+      const source = fence(`<svg><script>x${index}</script>`)
+      const result = renderWithDiagnostics(source, imgFence())
+      expect(result.html, source).toBe(`<pre><code class="language-img">&lt;svg&gt;&lt;script&gt;x${index}&lt;/script&gt;\n</code></pre>`)
+      expect(result.diagnostics.map((entry) => entry.code), source).toEqual(['extension-renderer-failed'])
+    }
+  })
+
+  it('distinguishes a failed renderer from an absent renderer beside it', () => {
+    const source = `${fence('<svg><script>x</script>')}\n${fence('<svg/>', 'image')}`
+    const result = renderWithDiagnostics(source, {
+      extensions: imgFenceExtensions,
+      renderers: { 'carve.imgFence.img': imgFenceRenderers['carve.imgFence.img']! },
+    })
+    expect(result.html).toContain('<pre><code class="language-img">&lt;svg&gt;&lt;script&gt;x&lt;/script&gt;')
+    expect(result.html).toContain('<pre><code class="language-image">&lt;svg/&gt;')
+    expect(result.diagnostics.map((entry) => entry.code)).toEqual([
+      'extension-renderer-failed', 'extension-fallback-rendered',
+    ])
   })
 
   it('implements C2-X-059 and C2-X-060 by removing active content before encoding', () => {

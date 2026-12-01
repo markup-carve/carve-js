@@ -600,7 +600,9 @@ function include(r: Render, node: IncludeNode, level: number): void {
 function blockExtension(r: Render, node: BlockExtensionNode, level: number): void {
   const rendered = r.renderExtension(node, level)
   if (rendered !== null) { line(r, level, rendered); return }
-  loss(r, node, 'extension-fallback-rendered', `Rendered the fallback of the extension "${node.name}", which has no matching renderer`)
+  if (r.failedExtension !== node) {
+    loss(r, node, 'extension-fallback-rendered', `Rendered the fallback of the extension "${node.name}", which has no matching renderer`)
+  }
   // C2-X-035: the attributes of the node go on a div around its fallback.
   const tag = attributes(r, node, {})
   if (tag === '') return writeBlocks(r, node.fallback, level)
@@ -1119,7 +1121,7 @@ export function renderDocument(
     document, source, snippets: false, derivedBudget: -1, derivedLeft: 0, derivedReported: false, xrefTextCache: new Map(),
     silenced: new Set(),
     usedIds: Object.keys(settings.renderers).length === 0 ? { ids: new Set(), prefixes: new Set(), log: [] } : authoredIds(document),
-    renderExtension: () => null,
+    renderExtension: () => null, failedExtension: null,
   }
   // C2-N-094: the snippet copies drew on the budget first; the renderer goes on from what they left.
   const snippets = SNIPPET_BUDGETS.get(document)
@@ -1160,6 +1162,7 @@ export function renderDocument(
       // C2-X-050: resolution visited the slots, so the fallback is written unresolved.
       const message = `the extension ${node.name} renderer failed: ${detail}; its fallback is written unresolved`
       loss(r, node, 'extension-renderer-failed', message)
+      r.failedExtension = node
       return null
     }
   }
