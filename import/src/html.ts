@@ -9,7 +9,7 @@ import {
   isCheckbox, isComment, isElement, isRawSpan, readsCarrier, SOURCE_LEVEL,
   isText, plain, report, withoutClasses, withoutKeys, type HtmlContext, type MappedAttrs,
 } from './html-dom.ts'
-import { dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
+import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
 import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
 import { htmlImage, inline, inlineChildren, normalizeBreaks, trimInlineEdges } from './html-inline.ts'
 import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
@@ -291,7 +291,11 @@ function htmlPre(node: Html.Element, context: HtmlContext): Block[] {
   if (code && (code.attrs.some(entry => entry.name !== 'class') || classes.some(name => !name.startsWith('language-')))) {
     report(context, code, 'import-attribute-dropped', 'Code element attributes other than language dropped')
   }
-  const value = code ? plain(code) : plain(node)
+  let value = ''
+  for (const child of content(node)) {
+    const text = codeValue(child, context)
+    if (!code || child === code) value += text
+  }
   const title = attr(node, 'title')
   const label = codeLabel(node, code, context)
   return [{ type: 'code_block', value: value && !value.endsWith('\n') ? `${value}\n` : value,
