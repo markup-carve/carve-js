@@ -18,6 +18,10 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - `dist/carve.iife.min.js` (the `carve` global, `unpkg` and `jsdelivr`) exposes the 0.2 root entry.
 - The GitHub Action drops the `from-djot` and `portable` inputs, and the pre-commit hooks `carve-lint-from-djot` and `carve-lint-portable` are removed: 0.2 has no Djot divergence lint. Turn the `djot-` lint rules on with `carve lint --rules` instead.
 
+### Changed
+
+- Read glued div names, reject inline extension names ending in `-` or `_` and extensions behind an unescaped colon, and accept empty attribute blocks after inline extensions (markup-carve/carve#7271).
+
 ### Added
 
 - Render options `softBreak` (`newline`, `space`, `br`), `allowLosses` and `maxLosses` (default 100), also read by the HTML `importDocument` of the root entry; the command line takes `--soft-break` (C2-H-203 to C2-H-205).

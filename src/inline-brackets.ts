@@ -348,7 +348,7 @@ export function scanBracketClose(state: InlineState, pos: number): number {
   if (form >= OPEN_FOOTNOTE) {
     closePair(state, open, pos, form === OPEN_FOOTNOTE ? INLINE_FOOTNOTE : INLINE_EXTENSION)
     leaveBracket(state, true)
-    return pos + 1
+    return form === OPEN_FOOTNOTE ? pos + 1 : attributeRun(state, pos + 1)
   }
   const end = closeConstruct(state, open, pos)
   const formed = end !== NONE || (state.definitions !== null && closeShortcut(state, open, pos) !== NONE)

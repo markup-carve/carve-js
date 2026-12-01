@@ -337,6 +337,19 @@ function atSigilBoundary(state: InlineState, pos: number): boolean {
   return !isWordCharacter(characterBefore(state, pos))
 }
 
+/** C2-I-129: a backslash-escaped colon frees the following colon, also across braced comments. */
+function escapedColonBefore(state: InlineState, pos: number): boolean {
+  const tokens = state.tokens
+  let at = state.tokenLength - TOKEN_WIDTH
+  while (at >= 0 && tokens[at] === INLINE_COMMENT && tokens[at + TOKEN_END] === pos &&
+    (tokens[at + TOKEN_C]! & FLAG_BRACED) !== 0) {
+    pos = tokens[at + TOKEN_START]!
+    at -= TOKEN_WIDTH
+  }
+  return at >= 0 && tokens[at] === ESCAPE && tokens[at + TOKEN_END] === pos &&
+    state.text.charCodeAt(pos - 1) === COLON
+}
+
 /** C2-I-092: the end of the name of a mention or a tag that starts at `pos`, or NONE. */
 /** A dot inside a name: not its first character, not behind another dot, and before a character of the name. */
 function isInnerDot(text: string, p: number, pos: number, end: number): boolean {
@@ -404,9 +417,13 @@ type BracketOpener = (state: InlineState, start: number, end: number, form: numb
 /** C2-I-093, C2-I-094: a symbol, or the opener of an inline extension, which `open` pushes. */
 export function scanColon(state: InlineState, pos: number, open: BracketOpener): number {
   if (!atSigilBoundary(state, pos)) return pos + 1
-  if (inClass(codeAt(state, pos + 1), CLASS_EXTENSION_FIRST)) {
+  if ((characterBefore(state, pos) !== COLON || escapedColonBefore(state, pos)) &&
+    inClass(codeAt(state, pos + 1), CLASS_EXTENSION_FIRST)) {
     const nameEnd = classRunEnd(state.text, pos + 2, state.end, CLASS_EXTENSION_REST)
-    if (codeAt(state, nameEnd) === BRACKET_OPEN) return open(state, pos, nameEnd + 1, OPEN_EXTENSION)
+    const last = state.text.charCodeAt(nameEnd - 1)
+    if (codeAt(state, nameEnd) === BRACKET_OPEN && last !== HYPHEN && last !== 95) {
+      return open(state, pos, nameEnd + 1, OPEN_EXTENSION)
+    }
   }
   const after = symbol(state, pos)
   return after === NONE ? pos + 1 : after

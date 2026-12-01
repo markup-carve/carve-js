@@ -646,18 +646,33 @@ function escapeOwnerBrackets(c: Check, es: readonly Node[], i: number): boolean 
 /** Asks for the escape that keeps the text before `es[i]` from reading on into its opening markup. */
 function escapeBefore(c: Check, es: readonly Node[], i: number): boolean {
   const before = i > 0 ? lastText(es[i - 1]) : null
-  return escapeEnd(c, before, true) || escapeNameSigil(c, before, es[i]!)
+  return escapeEnd(c, before, true) || escapeNameSigil(c, before, es[i]!) || escapeBeforeExtension(c, es, i)
+}
+
+/** C2-I-129: the literal colon before an extension must be escaped so that the extension still forms. */
+function escapeBeforeExtension(c: Check, es: readonly Node[], i: number): boolean {
+  const e = es[i]!
+  if (e.type !== 'inline_extension' || !writeInlines(c.w, [e], c.flags).startsWith(':')) return false
+  let at = i - 1
+  while (at >= 0) {
+    const node = es[at]!
+    if (node.type !== 'comment' || node.form !== 'braced') break
+    at--
+  }
+  const text = at >= 0 ? lastText(es[at]) : null
+  return text?.value.endsWith(':') === true && escapeAt(c, text, text.value.length - 1)
 }
 
 /** C2-W-125, case three: the sigil `:name` glued before the bracket of `e` reads it as an extension, so its colon takes the backslash. */
 function escapeNameSigil(c: Check, text: TextNode | null, e: Node): boolean {
   if (text === null || !writeInlines(c.w, [e], c.flags).startsWith('[')) return false
   const value = text.value
+  if (value.endsWith('-') || value.endsWith('_')) return false
   let start = value.length
   while (start > 0 && isExtensionNameChar(value.charCodeAt(start - 1))) start--
   // C2-I-094: the name starts with a letter or `_`.
   while (start < value.length && (value[start] === '-' || (value.charCodeAt(start) >= 48 && value.charCodeAt(start) <= 57))) start++
-  return start < value.length && value[start - 1] === ':' && escapeAt(c, text, start - 1)
+  return start < value.length && value[start - 1] === ':' && value[start - 2] !== ':' && escapeAt(c, text, start - 1)
 }
 
 /** C2-I-094: a character of the name of an inline extension after its first. */

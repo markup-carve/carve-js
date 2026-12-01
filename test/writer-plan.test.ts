@@ -310,20 +310,30 @@ describe('the planned writer', () => {
     expect(formatBy('`a`\\{b}\n', 'both').stats.differences).toEqual([])
   })
 
-  it('C2-B-119, C2-B-196: a colon run glued to a name is text, and the plan writes it bare', () => {
+  it('C2-B-119, C2-B-196: a colon run glued to a name opens a div, but a glued sigil stays text', () => {
     // C2-B-033: a tab before further text leaves the line text too.
-    for (const source of ['a\n\\:::x\n', '\\:::x\n', 'a\n\\::::x\n', '- a\n  \\:::x\n', 'a\n\\:::>\n', 'a\n\\:::\tx\n']) {
+    for (const source of ['a\n\\:::>\n', 'a\n\\:::\tx\n', 'a\n\\:::[x]\n', 'a\n\\:::\"T\"\n']) {
       const result = formatBy(source, 'both')
       expect(result.output.source, source).toBe(source.replace('\\:', ':'))
       expect(result.stats.repaired, source).toBe(0)
       expect(result.stats.differences, source).toEqual([])
     }
-    // A space or the line end behind the run makes a div line, so the colon keeps its backslash.
-    for (const source of ['a\n\\::: x\n', 'a\n\\:::\n']) {
+    // A name, a space or the line end behind the run makes a div line, so the colon keeps its backslash.
+    for (const source of ['a\n\\:::x\n', '\\:::x\n', 'a\n\\::::x\n', 'a\n\\::: x\n', 'a\n\\:::\n']) {
       const result = formatBy(source, 'both')
       expect(result.output.source, source).toBe(source)
       expect(result.stats.repaired, source).toBe(0)
     }
+  })
+
+  it('C2-I-094, C2-I-129: text around extension sigils keeps only the escapes it needs', () => {
+    for (const source of ['::name[x]\n', 'std::vec[0]\n', ':a-[x]\n', ':a_[x]\n']) {
+      expect(formatBy(source, 'both').output.source).toBe(source)
+    }
+    expect(formatBy('\\::name[x]\n', 'both').output.source).toBe('\\::name[x]\n')
+    expect(formatBy('\\:::note\n', 'both').output.source).toBe('\\:::note\n')
+    expect(format('\\:{%c%}:name[x]\n')).toBe('\\:{% c %}:name[x]\n')
+    expect(format(':::note\nx\n:::\n')).toBe('::: note\nx\n:::\n')
   })
 
   it('C2-B-137, C2-B-192, C2-W-088: refused attribute lines across comments need no escape', () => {

@@ -8,7 +8,7 @@ import {
 } from './chars.ts'
 import { readInclude } from './include.ts'
 import { isSpaceOrTab } from './source.ts'
-import { isAsciiDigit } from './unicode.ts'
+import { isAsciiDigit, isAsciiNameCharacter } from './unicode.ts'
 
 const MAX_HEADING_LEVEL = 6
 const MAX_ORDERED_DIGITS = 9
@@ -349,8 +349,7 @@ export function isFenceLine(src: string, pos: number, end: number): boolean {
 }
 
 /**
- * Length of the colon run at `pos` when it is a div line, or 0. The run is bare, or a space stands
- * behind it: a name or a sigil glued to the run makes the line text (C2-B-119, C2-B-196).
+ * Length of the colon run at `pos` when it is a div line, or 0 (C2-B-119, C2-B-196).
  */
 export function divRunLength(src: string, pos: number, end: number): number {
   const length = fenceRunLength(src, pos, end, COLON)
@@ -359,7 +358,7 @@ export function divRunLength(src: string, pos: number, end: number): number {
   // C2-B-119: behind a space the line opens a div whatever follows; a tab there starts further words (C2-B-122).
   if (after === end || after > pos + length) return length
   // A tab glued to the run leaves it bare or makes the line text.
-  if (src.charCodeAt(after) !== TAB) return 0
+  if (src.charCodeAt(after) !== TAB) return isAsciiNameCharacter(src.charCodeAt(after)) ? length : 0
   return skipSpaces(src, after, end) === end ? length : 0
 }
 
