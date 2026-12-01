@@ -43,6 +43,8 @@ interface MarkdownState {
   autolinkLine: boolean
   /** Inside a line of a line block, whose spaces keep their columns (C2-H-043). */
   verse: boolean
+  /** A block quote keeps its authored empty lines after raw HTML, as the 0.1 exporter did. */
+  quoteDepth: number
 }
 
 function isLineSpace(code: number): boolean {
@@ -458,6 +460,15 @@ function singleLine<T>(m: MarkdownState, run: () => T): T {
     return run()
   } finally {
     m.singleLine--
+  }
+}
+
+function quoted<T>(m: MarkdownState, run: () => T): T {
+  m.quoteDepth++
+  try {
+    return run()
+  } finally {
+    m.quoteDepth--
   }
 }
 
@@ -922,7 +933,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
     return text === '' && node.caption === undefined ? '' : captioned(m, node, `${text}\n\n`, node.caption, '\n')
   },
   code_block: (node, m) => captioned(m, node, codeBlock(m, node), node.caption, '\n'),
-  block_quote: (node, m) => captioned(m, node, quote(blocks(m, node.children)), node.caption, '\n\n'),
+  block_quote: (node, m) => captioned(m, node, quoted(m, () => quote(blocks(m, node.children))), node.caption, '\n\n'),
   list: (node, m) => list(m, node, listMark(node)),
   thematic_break: (_node, _m) => '---\n\n',
   table: (node, m) => table(m, node),
@@ -946,7 +957,8 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
       return ''
     }
     loss(m.x, node, 'raw-html-escaped', 'Escaped raw HTML in Markdown')
-    return `${escapeHtml(node.value)}\n\n`
+    const text = escapeHtml(node.value)
+    return `${m.quoteDepth > 0 ? text.replace(/\n$/u, '') : trimEndLine(text)}\n\n`
   },
   abbreviation_def: (node, m) => profileAdmitsBlock(m.x, node.type)
     ? `*[${escapeHtml(node.key)}]: ${escapeHtml(node.expansion)}\n\n` : '',
@@ -1312,7 +1324,7 @@ export function exportMarkdown(x: Exporter): string {
   const keys = collectKeys(x.document)
   const m: MarkdownState = {
     x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false,
-    combinedStrong: false, singleLine: 0,
+    combinedStrong: false, singleLine: 0, quoteDepth: 0,
     underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false, ...keys,
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
