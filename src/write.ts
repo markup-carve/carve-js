@@ -3467,6 +3467,86 @@ function suppressLineFeedWrappers(document: DocumentNode, diagnostics: Diagnosti
   }
 }
 
+/** Whether the writer emits a node at this place, including only a lost extension's fallback. */
+function writtenAt(w: Writer, frame: Frame): boolean {
+  for (let at = frame; at.above !== null; at = at.above) {
+    if (!keepsLineFeedLosses(w, at.above.node, at.step)) return false
+  }
+  return true
+}
+
+/** A blank line ends an inline verbatim node in the readback, at each occurrence in the tree. */
+function blankLineVerbatimLeaves(document: DocumentNode, w: Writer, order: FindingOrder): Diagnostic[] {
+  const leaves: Diagnostic[] = []
+  walkPlaces(document, (frame, ordinal) => {
+    const node = frame.node
+    if (!['code', 'literal_inline', 'math'].includes(node.type) || !('value' in node) ||
+      !/\r?\n[ \t]*\r?\n/u.test(node.value) || !writtenAt(w, frame)) return
+    const entry: Diagnostic = { code: 'structure-unspellable', severity: 'warning', channel: 'render-loss',
+      message: `Carve source cannot spell a ${node.type} node here` }
+    const place = placeAt(entry, node, placeOf(frame, ordinal), '')
+    order.set(entry, place)
+    leaves.push(entry)
+  })
+  return leaves
+}
+
+function ancestorPaths(entries: readonly Diagnostic[]): Set<string> {
+  const ancestors = new Set<string>()
+  for (const entry of entries) {
+    let path = entry.path ?? ''
+    while (path !== '') {
+      path = path.slice(0, path.lastIndexOf('/'))
+      ancestors.add(path)
+    }
+  }
+  return ancestors
+}
+
+/** Plain ASCII words cannot open markup; their edges alone decide the shape of the probe's neighbors. */
+function shortenProbeText(document: DocumentNode): void {
+  const pending: Node[] = [document]
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    if (node.type === 'text' && node.value.length > 256 && /^[A-Za-z0-9 ]+$/u.test(node.value) &&
+      Object.keys(node).every(key => ['type', 'value', 'pos'].includes(key))) {
+      node.value = node.value.slice(0, 32) + node.value.slice(-32)
+    }
+    if (node.type === 'include') continue
+    for (const child of childNodes(node)) pending.push(child)
+  }
+}
+
+/** C2-W-124: a wrapper's mismatch is due to the unspellable leaf if it vanishes when that leaf reads back. */
+function reattributeBlankLineLeaves(document: DocumentNode, w: Writer, diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
+  if (diagnostics.length === 0) return diagnostics
+  const located = blankLineVerbatimLeaves(document, w, order)
+  if (located.length === 0) return diagnostics
+  const control = structuredClone(document)
+  for (const entry of located) {
+    const leaf = nodeAt(control, entry.path ?? '')
+    if (leaf !== null && 'value' in leaf) (leaf as { value: string }).value = 'x'
+  }
+  shortenProbeText(control)
+  const controlLosses = writeWithDiagnostics(control, { extensions: w.extensions, alignTables: w.alignTables }).diagnostics
+  const leafPaths = new Set(located.map(entry => entry.path ?? ''))
+  const ancestors = ancestorPaths(located)
+  const controlStructural = new Set(controlLosses.filter(entry => entry.code === 'structure-unspellable')
+    .map(entry => entry.path ?? ''))
+  const kept = diagnostics.filter(entry => {
+    if (entry.code === 'field-unspellable' && entry.path?.endsWith('/value') === true &&
+      leafPaths.has(entry.path.slice(0, -6))) return false
+    return entry.code !== 'structure-unspellable' || controlStructural.has(entry.path ?? '') ||
+      !ancestors.has(entry.path ?? '')
+  })
+  const keptStructural = new Set(kept.filter(entry => entry.code === 'structure-unspellable').map(entry => entry.path ?? ''))
+  for (const entry of located) if (!keptStructural.has(entry.path ?? '')) {
+    kept.push(entry)
+    keptStructural.add(entry.path ?? '')
+  }
+  return kept
+}
+
 function relocateCommentLosses(diagnostics: Diagnostic[], comments: string[]): void {
   for (const path of comments) {
     const entry = diagnostics.find(row => row.path === `${path}/value` && row.code === 'field-unspellable')
@@ -3516,7 +3596,7 @@ function keyValueStep(index: number): string {
   return KEY_VALUE_STEPS[index] ??= `/attrs/keyValues/${index}/1`
 }
 
-/** Whether `attributeValueLosses` walks the slot `step` of `parent`, a node it walks. */
+/** Whether a loss from a descendant written through `step` belongs in the writer result. */
 function keepsLineFeedLosses(w: Writer, parent: Node, step: string): boolean {
   if (parent.type === 'include' || step.startsWith('metadata/')) return false
   const fallbackOnly = (parent.type === 'block_extension' || parent.type === 'inline_extension') && w.lost.has(parent)
@@ -3687,7 +3767,8 @@ function suppressSurvivingCaptionParagraphs(w: Writer): void {
 }
 
 /** Locate writer losses, moving a line-feed mismatch from a wrapper to its written leaf. */
-function writerDiagnostics(document: DocumentNode, w: Writer, stats: WriterStats, budget?: LossBudget): Diagnostic[] {
+function writerDiagnostics(document: DocumentNode, w: Writer, stats: WriterStats, budget?: LossBudget,
+  check = true): Diagnostic[] {
   suppressSurvivingCaptionParagraphs(w)
   if (w.lineFeedValues) {
     const placed = placedLineFeedLosses(document, w, stats, budget)
@@ -3695,7 +3776,8 @@ function writerDiagnostics(document: DocumentNode, w: Writer, stats: WriterStats
     attributeValueLosses(document, w)
   }
   const order: FindingOrder = new Map()
-  return inDocumentOrder(document, locatedLosses(document, w, order), order)
+  const diagnostics = locatedLosses(document, w, order)
+  return inDocumentOrder(document, check ? reattributeBlankLineLeaves(document, w, diagnostics, order) : diagnostics, order)
 }
 
 function locatedLosses(document: DocumentNode, w: Writer, order: FindingOrder): Diagnostic[] {
@@ -3801,7 +3883,7 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   if (linkKeys !== undefined) w.linkKeys = linkKeys
   w.work.source = original?.length ?? 0
   const source = writeTrimmed(w, run, document, original)
-  const diagnostics = writerDiagnostics(document, w, stats, budget)
+  const diagnostics = writerDiagnostics(document, w, stats, budget, check)
   stats.parses = w.parses
   return { output: { source, diagnostics }, stats }
 }
