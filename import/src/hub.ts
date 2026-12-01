@@ -54,6 +54,8 @@ import { gfmLiteralUrlSpaces } from './gfm-literal-url-spaces.ts'
 import { commonmarkReferences } from './character-references.ts'
 import { linkedTextEmails } from './gfm-text-emails.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
+import { djotHeadingRefs, markDjotHeadings, renderDjotHeadingLink, restoreDjotHeadingRefs,
+  type DjotHeadingRefs } from './djot-heading-refs.ts'
 import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
 import { gfmControlUrl } from './gfm-control-url.ts'
@@ -159,6 +161,7 @@ interface Sink {
   value?: string
   djotSentinel?: string
   djotAltCarrier?: string
+  djotHeadingRefs?: DjotHeadingRefs | undefined
   raw: { format: string, value: string }[]
   carrierAdmonitions?: ReturnType<typeof restoreGfmAdmonitionCarriers>
   /** Set when the caller asks for construct records; the routes then fill it. */
@@ -2581,6 +2584,8 @@ export function djotHtml(input: string, sink: Sink): string {
     (input.includes('[^') || input.includes('|') || input.includes('^'))))
   const doc = parsed.value
   ensureForeignDepth(doc, 'djot')
+  const headingRefs = djotHeadingRefs(doc, input)
+  sink.djotHeadingRefs = headingRefs
   const unresolved = input.includes('][') ? unresolvedReferences(doc, input) : undefined
   if (hasNoteAttributes(doc)) sink.noteAttributeLosses = djotNoteAttributeLosses(input, positioned ? doc : undefined)
   if (input.includes('{')) repairDjotWords(doc, input, positioned)
@@ -2592,15 +2597,20 @@ export function djotHtml(input: string, sink: Sink): string {
       ...djotConstructs(doc, input.length)]
     prepareDjotTree(doc, [], true)
   }
+  markDjotHeadings(headingRefs)
   encodeDjotDestinations(doc)
   const marks = djotBreakMarkTargets(input, doc)
   sink.djotBreakMark = undefined
+  const references = djotReferenceOverrides(unresolved, altCarrier)
   const renderer = new HTMLRenderer({ overrides: {
     para: djotParagraph,
     raw_inline: node => `<span data-carve-raw="${escapeHtml(node.format)}">${escapeHtml(node.text)}</span>`,
     raw_block: node => `${rawBlockPlaceholder(sink, node.format, node.text)}\n`,
     definition: djotDefinition,
-    ...djotReferenceOverrides(unresolved, altCarrier),
+    ...references,
+    ...(headingRefs === undefined ? {} : { link: (node: Link, htmlRenderer: HTMLRenderer) =>
+      renderDjotHeadingLink(node, htmlRenderer, headingRefs,
+        () => references.link?.(node, htmlRenderer) ?? htmlRenderer.renderAstNodeDefault(node)) }),
     email: djotEmail,
     hard_break: (node, renderer) => {
       if (marks?.breaks.has(node) !== true) return renderer.renderAstNodeDefault(node)
@@ -2656,6 +2666,7 @@ function finishImportedChildren(
     sink.noteLabels = restoreNoteLabels(all, sink.references, sink.tableFootnotes)
   }
   separateMathFromCode(all, enableMath)
+  restoreDjotHeadingRefs(all, sink.djotHeadingRefs)
   appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
   return all
 }

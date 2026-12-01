@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest'
+import { render } from '../../src/index.ts'
+import { importDocument } from '../src/index.ts'
+
+describe('Djot auto heading references use native ids (carve#7221)', () => {
+  it('uses the second native collision suffix after NUL replacement', () => {
+    const source = importDocument('# A b\0\n\n# A-b\0\n\n[A-b\0][]', { from: 'djot' }).source
+    expect(source).toBe('= A b�\n\n= A-b�\n\n[A-b�](#A-b�-2)\n')
+    expect(render(source)).toContain('<a href="#A-b�-2">A-b�</a>')
+  })
+
+  it('keeps the selected heading when NUL replacement makes its text equal to an earlier heading', () => {
+    const source = importDocument('# a�b\n\n# a\0b\n\n[a\0b][]', { from: 'djot' }).source
+    expect(source).toBe('= a�b\n\n= a�b\n\n[a�b](#a�b-2)\n')
+    expect(render(source)).toContain('<a href="#a�b-2">a�b</a>')
+  })
+
+  it('remaps a nested heading without changing an explicit link or an image reference', () => {
+    const input = '# A b\0\n\n> # A-b\0\n>\n> [A-b\0][]\n\n[x](#A-b\0-1)\n\n![A-b\0][]'
+    const source = importDocument(input, { from: 'djot' }).source
+    expect(source).toContain('[A-b�](#A-b�-2)')
+    expect(source).toContain('[x](#A-b�-1)')
+    expect(source).not.toContain('![A-b�](#A-b�-2)')
+  })
+
+  it('uses the final id after an authored id reserves a generated slug', () => {
+    const input = '{#A-b�}\npara\n\n# A b\0\n\n[A b\0][]'
+    const source = importDocument(input, { from: 'djot' }).source
+    expect(source).toContain('[A b�](#A-b�-2)')
+  })
+
+  it('restores a reference in a table caption', () => {
+    const input = '# A b\0\n\n| x |\n|---|\n| y |\n^ [A b\0][]'
+    const source = importDocument(input, { from: 'djot' }).source
+    expect(source).toContain('^ [A b�](#A-b�)')
+    expect(source).not.toContain('carve-djot-heading-ref')
+  })
+
+  it('keeps the existing source when the native id already agrees', () => {
+    expect(importDocument('# A\n\n[A][]', { from: 'djot' }).source).toBe('= A\n\n[A](#A)\n')
+  })
+})
