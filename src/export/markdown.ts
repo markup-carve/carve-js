@@ -237,7 +237,10 @@ function escapedCharacter(value: string, at: number, label: boolean, paired: Rea
 }
 
 function escapeTitle(title: string): string {
-  return clean(title).replace(/[\\"]/gu, '\\$&')
+  const value = clean(title)
+  const entities = value.includes('&')
+    ? value.replace(/&(?=#[0-9]{1,8};|#[xX][0-9a-fA-F]{1,8};|[a-zA-Z][a-zA-Z0-9]{0,31};)/gu, '&amp;') : value
+  return entities.replace(/[\\"]/gu, '\\$&')
 }
 
 /**
