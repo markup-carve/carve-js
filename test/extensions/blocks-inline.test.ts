@@ -289,3 +289,19 @@ describe('authored keys on extension elements (carve-js#5647, C2-H-161)', () => 
     expect(render('{title="JavaScript:x" lang="en"}\n::: details\nx\n:::\n', options)).toMatch(/^<details title="" lang="en">/)
   })
 })
+
+// C2-H-012: a class that occurs more than once is written once, at its first place.
+describe('extension classes', () => {
+  const options = use(details(), spoiler(), wikilinks(), colorSwatch(), listTable())
+
+  it.each([
+    ['{.c1 .c2 .c1}\n::: details "T"\nb\n:::\n', '<details class="c1 c2">'],
+    ['{.spoiler .x .x}\n::: spoiler\nb\n:::\n', '<details class="spoiler x">'],
+    [':spoiler[a]{.x .spoiler .x}\n', '<span class="spoiler x">'],
+    [':wiki[P]{.a .wikilink .a}\n', '<a href="p" class="wikilink a"'],
+    [':color[#f00]{.a .a}\n', '<span class="swatch a">'],
+    ['{.a .a}\n::: list-table\n- - a\n  - b\n:::\n', '<table class="a">'],
+  ])('writes a repeated class once: %j', (source, element) => {
+    expect(render(source, options)).toContain(element)
+  })
+})
