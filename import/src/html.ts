@@ -1393,6 +1393,9 @@ function auditElement(node: Html.ChildNode, context: HtmlContext): void {
   for (const attribute of node.attrs) {
     const reason = droppedAttribute(attribute.name, attribute.value)
     if (reason !== undefined) report(context, node, 'import-attribute-dropped', `Attribute ${attribute.name} dropped: ${reason}`)
+    else if (node.tagName === 'br' && !CARRIERS.has(attribute.name)) {
+      report(context, node, 'import-attribute-dropped', `Attribute ${attribute.name} of br dropped`)
+    }
   }
   if (['math', 'pre', 'code'].includes(node.tagName)) return
   for (const child of content(node)) auditElement(child, context)

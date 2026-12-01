@@ -237,7 +237,10 @@ function escapedCharacter(value: string, at: number, label: boolean, paired: Rea
 }
 
 function escapeTitle(title: string): string {
-  return clean(title).replace(/[\\"]/gu, '\\$&')
+  const value = clean(title)
+  const entities = value.includes('&')
+    ? value.replace(/&(?=#[0-9]{1,8};|#[xX][0-9a-fA-F]{1,8};|[a-zA-Z][a-zA-Z0-9]{0,31};)/gu, '&amp;') : value
+  return entities.replace(/[\\"]/gu, '\\$&')
 }
 
 /**
@@ -644,8 +647,10 @@ function safeDecode(fragment: string): string {
 
 /** The Markdown title of a link or image: its own, its definition's, or its `title` attribute, as 0.1 wrote it. */
 function linkTitle(m: MarkdownState, node: LinkNode | ImageNode, key: string | undefined): string | undefined {
-  return node.tooltip ?? m.x.resolution.definitions.get(key ?? '')?.tooltip
+  const definition = m.x.resolution.definitionOf.get(node) ?? m.x.resolution.definitions.get(key ?? '')
+  return node.tooltip ?? definition?.tooltip
     ?? node.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
+    ?? definition?.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
 }
 
 function link(m: MarkdownState, node: LinkNode): string {
@@ -675,6 +680,8 @@ function autolink(m: MarkdownState, node: Node & { type: 'autolink', href: strin
   const label = clean(node.text ?? node.href)
   if (m.x.linkDepth > 0) return escapeText(label)
   const href = allowedDestination(m.x, stripBidi(clean(node.href)), node)
+  const title = node.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
+  if (title !== undefined) return `[${escapeText(label)}](${destinationText(href)} "${escapeTitle(title)}")`
   if (href === label && /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s\\]+$/u.test(label)) return `<${label}>`
   if (href === `mailto:${label}` && /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/u.test(label)) return `<${label}>`
   return `[${escapeText(label)}](${destinationText(href)})`
@@ -809,7 +816,8 @@ function protectLine(line: string, first: boolean): string {
 }
 
 function paragraphText(text: string): string {
-  return text.split('\n').map((line, at) => protectLine(line, at === 0)).filter((line, at, lines) =>
+  const content = text.endsWith('\n') ? text.replace(/\n+$/u, '') : text
+  return content.split('\n').map((line, at) => protectLine(line, at === 0)).filter((line, at, lines) =>
     line !== '' || at === 0 || at === lines.length - 1).join('\n')
 }
 
@@ -1288,7 +1296,7 @@ function table(m: MarkdownState, node: TableNode): string {
   const fallback = header === undefined ? bodyAligns(node) : []
   const align = (at: number): string => {
     const column = node.columns[at]
-    return ALIGN_ROW[column?.align ?? column?.resolvedAlign ?? fallback[at] ?? ''] ?? '---'
+    return ALIGN_ROW[column?.resolvedAlign ?? column?.align ?? fallback[at] ?? ''] ?? '---'
   }
   let out = `${line(header ?? [])}\n| ${Array.from({ length: width }, (_, at) => align(at)).join(' | ')} |\n`
   for (const row of rows) out += `${line(row)}\n`

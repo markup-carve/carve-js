@@ -15,10 +15,9 @@ import { treesEqual } from './ast-json.ts'
 import { plainText } from './ast-text.ts'
 import { includeSource, unreadField } from './include.ts'
 import { isRegionMarkerLine } from './include-source.ts'
-import { BACKSLASH, QUOTE_MARK } from './chars.ts'
 import { isFenceWord } from './opener.ts'
 import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
-import { type BlockParts, braceBlock, isName, quoted, withSpelledValues } from './write-attributes.ts'
+import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
 import { BARE_BREAKS, bracedComment, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlines } from './write-inline.ts'
 import { listMarkers, sameListKind } from './write-lists.ts'
 import { isTypedFrontmatterOpener } from './lines.ts'
@@ -658,25 +657,6 @@ function titleTail(w: Writer, node: DivNode | AdmonitionNode | DirectiveNode, fl
   if (inlines !== undefined) escapeBacktickKind(w, inlines)
   const title = inlines === undefined ? null : planLeaf(w, inlines, flags, writeInlines(w, inlines, flags), AS_INLINES, IN_TITLE)
   return openerTail(w, node, title, title === null ? '' : titleQuotes(title))
-}
-
-/**
- * C2-W-040: a double quote the title reader would take as the closing one takes a backslash. Markup such as a link
- * title or an attribute value writes it bare; the inline writer already escapes one of text.
- */
-function titleQuotes(spelled: string): string {
-  if (!spelled.includes('"')) return spelled
-  let out = ''
-  let from = 0
-  for (let at = 0; at < spelled.length; at++) {
-    const code = spelled.charCodeAt(at)
-    if (code === BACKSLASH) at++
-    else if (code === QUOTE_MARK) {
-      out += `${spelled.slice(from, at)}\\`
-      from = at
-    }
-  }
-  return out + spelled.slice(from)
 }
 
 /** C2-W-039: the name of a plain div is its first class, where that class can be a name with no other meaning. */
