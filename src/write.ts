@@ -3,7 +3,8 @@
 // on their own (C2-W-089), so one block is written again only for its own escapes.
 import { pushAll, pushReversed } from './arrays.ts'
 import {
-  childNodes, type CommentNode, type DocumentNode, forEachSlot, isBreak, isInlineParent, isRecord, type Node, pointerToken, SOURCE_ORDER,
+  childNodes, type CommentNode, type DocumentNode, forEachSlot, isBreak, isInlineParent, isRecord, type LinkNode,
+  type Node, pointerToken, SOURCE_ORDER,
   type ParagraphNode, type TextNode,
 } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
@@ -30,6 +31,11 @@ import {
   hasNoSpelling, parseChunk, parseWritten, readbackParse, withLostContentRead,
 } from './write-check.ts'
 import { type Wrap } from './layout.ts'
+import { foldLabel } from './ast-attributes.ts'
+import { plainText } from './ast-text.ts'
+import { parse } from './api.ts'
+import { referenceHeadingKey } from './resolve.ts'
+import { slugify } from './slug.ts'
 import { isSecondHalf, unitBytes, utf8Length } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import {
@@ -3807,6 +3813,114 @@ function prepareDocumentWriter(w: Writer, document: DocumentNode, layout: WriteO
   w.openerRuns = null
 }
 
+/** C2-I-084: the first heading with each folded plain-text label can supply a reference target. */
+function headingHrefs(document: DocumentNode): Map<string, string | undefined> {
+  const found = new Map<string, string | undefined>()
+  const pending: Node[] = [document]
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    if (node.type === 'heading') {
+      const key = foldLabel(plainText(node.children)).normalize('NFC')
+      const id = node.attrs?.id ?? node.generatedId
+      if (key !== '' && !found.has(key)) found.set(key, id === undefined ? undefined : `#${id}`)
+    }
+    forEachSlot(node, (children) => { for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!) })
+  }
+  return found
+}
+
+/** A simple source has no authored ids or nested headings, so its current heading slugs suffice. */
+function simpleHeadingHrefs(document: DocumentNode, source: string, w: Writer): Map<string, string | undefined> | null {
+  if (source.includes('{') || w.losses.entries.length > 0) return null
+  const found = new Map<string, string | undefined>()
+  const seen = new Set<string>()
+  for (const node of document.children) {
+    if (node.type === 'paragraph' || node.type === 'link_reference_definition') continue
+    if (node.type !== 'heading') return null
+    const plain = plainText(node.children)
+    const id = node.generatedId
+    if (node.attrs?.id !== undefined || id === undefined || id !== slugify(plain, 'keep-case') || seen.has(id)) return null
+    seen.add(id)
+    const key = foldLabel(plain).normalize('NFC')
+    if (key !== '' && !found.has(key)) found.set(key, `#${id}`)
+  }
+  return found
+}
+
+interface ReferenceHrefTargets {
+  document: DocumentNode
+  source: string
+  w: Writer
+  first: Map<string, string>
+  externalKeys: ReadonlySet<string> | undefined
+  written: DocumentNode | null
+  headings: Map<string, string | undefined> | null
+  simpleHeadings: boolean
+  writtenHeadings: Map<string, string | undefined> | null
+  cache: Map<string, string | undefined>
+}
+
+/** The target that the nearest source gives this keyed link. */
+function referenceHref(link: LinkNode, targets: ReferenceHrefTargets): string | undefined {
+  const first = targets.first.get(foldLabel(link.key!))
+  return first === undefined && link.refForm !== 'shortcut' ? headingHref(targets, link.key!) : first
+}
+
+/** An external definition is known only by key here; its destination belongs to the caller's source context. */
+function referenceHrefLost(link: LinkNode, targets: ReferenceHrefTargets): boolean {
+  const key = foldLabel(link.key!)
+  if (!targets.first.has(key) && targets.externalKeys?.has(key) === true) return false
+  return link.href !== referenceHref(link, targets)
+}
+
+/** The heading target read from source, unless the supplied IDs are provably current. */
+function headingHref(targets: ReferenceHrefTargets, key: string): string | undefined {
+  if (targets.cache.has(key)) return targets.cache.get(key)
+  if (targets.headings === null) {
+    const simple = simpleHeadingHrefs(targets.document, targets.source, targets.w)
+    targets.simpleHeadings = simple !== null
+    targets.headings = simple ?? headingHrefs(targets.document)
+  }
+  const headingKey = referenceHeadingKey(key)
+  if (!targets.headings.has(headingKey)) {
+    targets.cache.set(key, undefined)
+    return undefined
+  }
+  if (!targets.simpleHeadings) {
+    targets.written ??= parse(targets.source)
+    targets.writtenHeadings ??= headingHrefs(targets.written)
+  }
+  const href = (targets.writtenHeadings ?? targets.headings).get(headingKey)
+  targets.cache.set(key, href)
+  return href
+}
+
+/** C2-B-085, C2-I-084, C2-W-117: report a supplied href that a keyed link cannot read back. */
+function referenceHrefLosses(w: Writer, document: DocumentNode, source: string, externalKeys?: ReadonlySet<string>): void {
+  if (w.keyedLinkHrefs.size === 0) return
+  const lostDefinition = document.children.some((child) => child.type === 'link_reference_definition' && w.lost.has(child))
+  const written = lostDefinition ? parse(source) : null
+  const first = new Map<string, string>()
+  for (const child of (written ?? document).children) {
+    if (child.type === 'link_reference_definition') {
+      const key = foldLabel(child.key)
+      if (!first.has(key)) first.set(key, child.href)
+    }
+  }
+  const targets: ReferenceHrefTargets = { document, source, w, first, externalKeys, written, headings: null, simpleHeadings: false,
+    writtenHeadings: null, cache: new Map() }
+  const mismatched = [...w.keyedLinkHrefs].some((link) => referenceHrefLost(link, targets))
+  if (!mismatched) return
+  const pending: Node[] = [document]
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    if (node.type === 'link' && node.key !== undefined && node.href !== undefined && referenceHrefLost(node, targets)) {
+      lose(w, node, 'href')
+    }
+    forEachSlot(node, (children) => { for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!) })
+  }
+}
+
 /**
  * C2-W-011: `document` with each image without `alt` given the empty alt that `![](URL)` reads back as, and each
  * image with neither `src` nor `key` the empty `src` that `![alt]()` reads back as. A decorative image is no loss; an
@@ -3883,6 +3997,7 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   if (linkKeys !== undefined) w.linkKeys = linkKeys
   w.work.source = original?.length ?? 0
   const source = writeTrimmed(w, run, document, original)
+  referenceHrefLosses(w, document, source, linkKeys)
   const diagnostics = writerDiagnostics(document, w, stats, budget, check)
   stats.parses = w.parses
   return { output: { source, diagnostics }, stats }

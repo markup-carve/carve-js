@@ -565,13 +565,13 @@ function headingIndex(walk: Walk, mode: IdMode): Map<string, HeadingNode> {
 }
 
 /** C2-I-084: the stored key read as inline content of its own, then its plain text, folded and in NFC. Empty matches nothing. */
-function keyText(key: string): string {
+export function referenceHeadingKey(key: string): string {
   return foldLabel(plainText(inlineContent(key))).normalize('NFC')
 }
 
 /** The heading `key` names; a document without headings reads no key text. */
 function headingFor(headings: Map<string, HeadingNode>, key: string): HeadingNode | undefined {
-  return headings.size === 0 ? undefined : headings.get(keyText(key))
+  return headings.size === 0 ? undefined : headings.get(referenceHeadingKey(key))
 }
 
 /** What a reference resolves to: a definition, or a heading (C2-I-084). */

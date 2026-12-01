@@ -17,8 +17,10 @@ import { directive, directiveHtml, type Directive } from 'micromark-extension-di
 import { HTMLRenderer, parse as parseDjot, parseEvents as parseDjotEvents } from '@djot/djot'
 import type { Definition, Doc, Email, Image, Link, Para, Pos } from '@djot/djot'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
+import { writeTreeWithStats, writerHasLoss } from '../../src/write.ts'
 import { urlEnd } from '../../src/inline-atoms.ts'
 import { childNodes, isInlineParent, type AbbreviationNode, type Node } from '../../src/ast.ts'
+import { foldLabel } from '../../src/ast-attributes.ts'
 import { applyAbbreviations } from '../../src/ast-abbreviations.ts'
 import type { TreeContext } from '../../src/ast-inline.ts'
 import { derivedTextBudget } from '../../src/derived-text.ts'
@@ -723,6 +725,16 @@ function expansionReferences(
   return { source: withDefinitions, references: { ...found, media, definitions: [] } }
 }
 
+/** A temporary expansion has its document definitions in the caller, outside this fragment. */
+function contextualAbbreviationSource(imported: ImportResult, references: GfmReferences | undefined): string | undefined {
+  if (imported.diagnostics.length === 0) return imported.source
+  if (imported.diagnostics.some(entry => entry.code !== 'field-unspellable')) return undefined
+  const keys = new Set(references?.media.flatMap(entry => entry.key === undefined ? [] : [foldLabel(entry.key)]) ?? [])
+  if (keys.size === 0) return undefined
+  const contextual = writeTreeWithStats(imported.document, undefined, 'plan', true, keys).output
+  return writerHasLoss(contextual.diagnostics) ? undefined : contextual.source
+}
+
 function formattedAbbreviationSource(value: string, line: AbbreviationLine, definitions: ReadonlyMap<string, string[]>): string {
   const match = /^(\*\[[^\]]+\]:[ \t]*)(.*)$/u.exec(value)
   if (match === null) return value
@@ -741,8 +753,9 @@ function formattedAbbreviationSource(value: string, line: AbbreviationLine, defi
   raw.html = abbreviationStrikeHtml(raw.html, marker)
   const imported = importHtml(raw.html, false, references === undefined ? {}
     : { finish: children => { restoreGfmReferences(children, references); return children } })
-  if (imported.diagnostics.length > 0) return rawAbbreviationSource(line)
-  const inline = abbreviationInlineBreaks(imported.source.trimEnd(), raw.html)
+  const contextual = contextualAbbreviationSource(imported, references)
+  if (contextual === undefined) return rawAbbreviationSource(line)
+  const inline = abbreviationInlineBreaks(contextual.trimEnd(), raw.html)
   if (inline === undefined) return rawAbbreviationSource(line)
   let normalized = inline.replaceAll(marker, '~')
   for (const [token, tag] of raw.markers) normalized = normalized.replaceAll(token, tag)

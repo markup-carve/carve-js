@@ -1,6 +1,6 @@
 // What one run of the writer holds (spec/0.2/writer.md): the lines written so far, the escapes
 // and spellings the reparse asked for (C2-W-089), the facts of the sidecar and the losses.
-import { type DocumentNode, type Inline, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { type DocumentNode, type Inline, type LinkNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
 import { type Plan } from './write-plan.ts'
@@ -127,6 +127,10 @@ export interface Writer {
    */
   verbatimRefs: boolean
   treeReferences: Set<Node>
+  /** Keyed links with a supplied href, whose target must match the first definition on reread. */
+  keyedLinkHrefs: Set<LinkNode>
+  /** One link per recent key, href and reference form for a cheap successful readback check. */
+  referenceHrefSample: Map<string, LinkNode>
   /** C2-L-020: the offsets in the value of a text node at which the fragment of a continuation row starts. */
   wrapPoints: Map<TextNode, number[]> | null
   /** C2-L-021: the nodes of a cell whose start is the start of the fragment of a continuation row. */
@@ -261,7 +265,8 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     forms: new Map(), glued: new Set(),
     bracedAnyway: new Set(), caseEightLinks: new Set(),
     openColons: new Set(), starts: new Map(),
-    attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), wrapPoints: null,
+    attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), keyedLinkHrefs: new Set(),
+    referenceHrefSample: new Map(), wrapPoints: null,
     wrapStarts: null,    alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new Set(),
     captionParts: new Map(), readComments: new Set(),
     lostKeys: new Map(), lineFeedValues: false,
