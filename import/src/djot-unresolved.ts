@@ -2,9 +2,11 @@
 // 0.1 importer kept; the C2-H-114 reference carriers give it back as a Carve reference with no definition.
 import type { HTMLRenderer, Image, Link } from '@djot/djot'
 import { foldLabel } from '../../src/ast-attributes.ts'
+import { referenceHeadingKey } from '../../src/resolve.ts'
+import type { ImportDiagnostic } from './kit.ts'
 
 // `suffix` is set when the key is blank: Carve reads `[x][ ]` as text, so the brackets stay text around the label.
-interface Reference { key: string, collapsed: boolean, suffix?: string }
+interface Reference { key: string, collapsed: boolean, suffix?: string, literal?: string, trailer?: string }
 interface DjotNode {
   tag?: string, text?: string, reference?: string, children?: unknown, caption?: unknown
   attributes?: Record<string, string>
@@ -15,23 +17,60 @@ interface Tags {
   inTags: (tag: string, node: unknown, newlines: number, extra: Record<string, string>) => string
 }
 
+function pushChildren(children: DjotNode[], pending: unknown[], nextStarts: WeakMap<object, number>): void {
+  for (let index = children.length - 1; index >= 0; index--) {
+    const child = children[index]
+    if (child?.tag === 'link' || child?.tag === 'image') {
+      const next = children[index + 1]
+      if (next?.pos !== undefined) nextStarts.set(child, next.pos.start.offset)
+    }
+    pending.push(child)
+  }
+}
+
 function defined(root: object): (key: string) => boolean {
   const references = (Reflect.get(root, 'references') ?? {}) as Record<string, unknown>
   const auto = (Reflect.get(root, 'autoReferences') ?? {}) as Record<string, unknown>
   return key => Object.hasOwn(references, key) || Object.hasOwn(auto, key)
 }
 
-function* references(root: object): Generator<DjotNode> {
+function* references(root: object): Generator<{ node: DjotNode, nextStart: number | undefined }> {
   const footnotes: unknown = Reflect.get(root, 'footnotes')
   const notes = footnotes !== null && typeof footnotes === 'object' ? Object.values(footnotes as Record<string, unknown>) : []
   const pending: unknown[] = [root, ...notes]
+  const nextStarts = new WeakMap<object, number>()
   while (pending.length > 0) {
     const node = pending.pop() as DjotNode | null | undefined
     if (node === null || typeof node !== 'object') continue
-    if ((node.tag === 'link' || node.tag === 'image') && typeof node.reference === 'string') yield node
-    if (Array.isArray(node.children)) for (let index = node.children.length - 1; index >= 0; index--) pending.push(node.children[index])
+    if ((node.tag === 'link' || node.tag === 'image') && typeof node.reference === 'string') {
+      yield { node, nextStart: nextStarts.get(node) }
+    }
+    if (Array.isArray(node.children)) pushChildren(node.children as DjotNode[], pending, nextStarts)
     if (node.caption !== undefined) pending.push(node.caption)
   }
+}
+
+/** Index headings only until a requested text is found; later requests resume the same walk. */
+function nativeHeadingTexts(root: object): (key: string) => boolean {
+  const found = new Set<string>()
+  const pending: unknown[] = [root]
+  return key => {
+    if (found.has(key)) return true
+    while (pending.length > 0) {
+      const node = pending.pop() as DjotNode | null | undefined
+      if (node === null || typeof node !== 'object') continue
+      if (Array.isArray(node.children)) for (let at = node.children.length - 1; at >= 0; at--) pending.push(node.children[at])
+      if (node.tag !== 'heading') continue
+      const text = foldLabel(plainText(node).replaceAll('\0', '�')).normalize('NFC')
+      found.add(text)
+      if (text === key) return true
+    }
+    return false
+  }
+}
+
+function shadowed(key: string, headings: (key: string) => boolean): boolean {
+  return headings(referenceHeadingKey(key.replaceAll('\0', '�')))
 }
 
 /** The alt text djot.js gives an image: its plain text, a line break as a newline. */
@@ -65,7 +104,13 @@ function ambiguous(node: DjotNode): boolean {
 /** Whether an unresolved reference needs source positions to be spelled as written. */
 export function needsSourcePositions(root: object): boolean {
   const known = defined(root)
-  for (const node of references(root)) if (!known(node.reference!) && ambiguous(node)) return true
+  let headings: ((key: string) => boolean) | undefined
+  for (const { node } of references(root)) {
+    if (known(node.reference!)) continue
+    if (ambiguous(node)) return true
+    headings ??= nativeHeadingTexts(root)
+    if (node.tag === 'link' && shadowed(node.reference!, headings)) return true
+  }
   return false
 }
 
@@ -83,14 +128,55 @@ function spelling(node: DjotNode, input: string): Reference | undefined {
   return { key, collapsed, suffix: input.slice(input.lastIndexOf('[', end.offset) - 1, end.offset + 1) }
 }
 
+/** Djot attaches attributes after a link's source position; as lost link text they stay literal. */
+function attachedAttributes(node: DjotNode, input: string, nextStart?: number): string {
+  if (node.attributes === undefined || node.pos === undefined) return ''
+  let at = node.pos.end.offset + 1
+  const start = at
+  while (at < (nextStart ?? input.length) && input[at] === '{') {
+    const end = attributeEnd(input, at, nextStart ?? input.length)
+    if (end === undefined) break
+    at = end + 1
+  }
+  return input.slice(start, at)
+}
+
+function attributeEnd(input: string, open: number, limit: number): number | undefined {
+  let quoted = false
+  let comment = false
+  for (let at = open + 1; at < limit; at++) {
+    const ch = input[at]
+    if (quoted && ch === '\\') at++
+    else if (comment && ch === '}') return at
+    else if (comment) comment = ch !== '%'
+    else if (ch === '"') quoted = !quoted
+    else if (!quoted && ch === '%') comment = true
+    else if (!quoted && ch === '{') return undefined
+    else if (!quoted && ch === '}') return at
+  }
+  return undefined
+}
+
+function markShadowedSpelling(node: DjotNode, reference: Reference, input: string,
+  headings: (key: string) => boolean, nextStart?: number): void {
+  if (!shadowed(reference.key, headings) || node.pos === undefined) return
+  reference.literal = input.slice(node.pos.start.offset, node.pos.end.offset + 1)
+  reference.trailer = attachedAttributes(node, input, nextStart)
+}
+
 /** The key and form of every unresolved reference that Carve can spell. */
-export function unresolvedReferences(root: object, input: string): WeakMap<object, Reference> {
+export function unresolvedReferences(root: object, input: string, losses: ImportDiagnostic[] = []): WeakMap<object, Reference> {
   const known = defined(root)
   const found = new WeakMap<object, Reference>()
-  for (const node of references(root)) {
+  let headings: ((key: string) => boolean) | undefined
+  for (const { node, nextStart } of references(root)) {
     if (known(node.reference!)) continue
     const reference = spelling(node, input)
     if (reference !== undefined && (reference.suffix !== undefined || foldLabel(reference.key) === reference.key)) {
+      if (node.tag === 'link') {
+        headings ??= nativeHeadingTexts(root)
+        markShadowedSpelling(node, reference, input, headings, nextStart)
+      }
       found.set(node, reference)
     }
   }
@@ -104,6 +190,11 @@ function unresolvedReferenceHtml(
   const reference = found.get(node)
   if (reference === undefined) return undefined
   const tags = renderer as unknown as Tags
+  if (reference.literal !== undefined) {
+    const suffix = reference.literal.slice(reference.literal.lastIndexOf(']['))
+    const label = renderer.renderChildren(node as Parameters<HTMLRenderer['renderChildren']>[0])
+    return `[${label}${renderer.escape(suffix + (reference.trailer ?? ''))}`
+  }
   if (reference.suffix !== undefined) {
     const label = (node as DjotNode).tag === 'image'
       ? `![${renderer.escape(altText(node as DjotNode))}`
