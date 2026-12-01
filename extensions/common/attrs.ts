@@ -14,11 +14,16 @@ export function authorAttrs(attrs: Attrs | undefined, host: ExtensionRenderHost,
   if (attrs === undefined) return ''
   let result = ''
   if (attrs.id !== undefined) result += ` id="${host.escapeAttribute(attrs.id)}"`
-  if (attrs.classes?.length) result += ` class="${host.escapeAttribute(attrs.classes.join(' '))}"`
+  // C2-H-012: a repeated class is written once, at its first place.
+  if (attrs.classes?.length) result += ` class="${host.escapeAttribute(uniqueClasses(attrs.classes).join(' '))}"`
   for (const [name, value] of attrs.keyValues ?? []) {
     result += safePair(name, value, host, consumed)
   }
   return result
+}
+
+function uniqueClasses(classes: readonly string[]): readonly string[] {
+  return classes.length === 1 ? classes : [...new Set(classes)]
 }
 
 function safePair(name: string, value: string, host: ExtensionRenderHost, consumed: readonly string[]): string {
