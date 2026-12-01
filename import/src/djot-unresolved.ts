@@ -164,15 +164,24 @@ function markShadowedSpelling(node: DjotNode, reference: Reference, input: strin
   reference.trailer = attachedAttributes(node, input, nextStart)
 }
 
+function reportUnresolvedLoss(node: DjotNode, carried: boolean, losses: ImportDiagnostic[]): void {
+  if (node.tag === 'image' && !carried) return
+  losses.push({ code: 'structure-unspellable', severity: 'warning', channel: 'render-loss', foreignType: 'djot',
+    message: node.tag === 'image' ? 'An unresolved Djot image reference loses its image element.'
+      : 'An unresolved Djot reference loses its link element.' })
+}
+
 /** The key and form of every unresolved reference that Carve can spell. */
-export function unresolvedReferences(root: object, input: string, losses: ImportDiagnostic[] = []): WeakMap<object, Reference> {
+export function unresolvedReferences(root: object, input: string, losses: ImportDiagnostic[]): WeakMap<object, Reference> {
   const known = defined(root)
   const found = new WeakMap<object, Reference>()
   let headings: ((key: string) => boolean) | undefined
   for (const { node, nextStart } of references(root)) {
     if (known(node.reference!)) continue
     const reference = spelling(node, input)
-    if (reference !== undefined && (reference.suffix !== undefined || foldLabel(reference.key) === reference.key)) {
+    const carried = reference !== undefined && (reference.suffix !== undefined || foldLabel(reference.key) === reference.key)
+    reportUnresolvedLoss(node, carried, losses)
+    if (carried && reference !== undefined) {
       if (node.tag === 'link') {
         headings ??= nativeHeadingTexts(root)
         markShadowedSpelling(node, reference, input, headings, nextStart)

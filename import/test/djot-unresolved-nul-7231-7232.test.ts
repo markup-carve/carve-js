@@ -30,3 +30,18 @@ it.each([
   expect(render(result.source)).toContain(`<p>${plain}</p>`)
 })
 
+it.each([
+  ['[a�][]', '= a�\n\n\\[a�]\\[]\n', 'An unresolved Djot reference loses its link element.'],
+  ['![a�][]', '= a�\n\n![a�][]\n', 'An unresolved Djot image reference loses its image element.'],
+])('reports the foreign element lost by %s (carve#7232)', (reference, source, message) => {
+  const result = importDocument(`# a\0\n\n${reference}`, { from: 'djot' })
+  expect(result.source).toBe(source)
+  expect(result.diagnostics).toMatchObject([{ code: 'structure-unspellable', severity: 'warning',
+    channel: 'render-loss', message }])
+})
+
+it('does not report image element loss when the unresolved image remains an image (carve#7232)', () => {
+  const result = importDocument('![x][ ]{.c}', { from: 'djot' })
+  expect(result.source).toBe('![x](){.c}\n')
+  expect(result.diagnostics.map(entry => entry.code)).toEqual(['image-src-unknown'])
+})

@@ -2591,6 +2591,14 @@ function finishDjotWhitespaceLosses(doc: DjotDoc, sink: Sink, losses: ImportDiag
   if (losses.length > 0) (sink.losses ??= []).push(...losses)
 }
 
+function djotUnresolved(doc: DjotDoc, input: string, sink: Sink): ReturnType<typeof unresolvedReferences> | undefined {
+  if (!input.includes('][')) return undefined
+  const losses: ImportDiagnostic[] = []
+  const references = unresolvedReferences(doc, input, losses)
+  if (losses.length > 0) (sink.losses ??= []).push(...losses)
+  return references
+}
+
 /** Djot to HTML with djot.js, the reference implementation; raw content of every format is carried as in Markdown. */
 export function djotHtml(input: string, sink: Sink): string {
   const originalInput = input
@@ -2608,7 +2616,7 @@ export function djotHtml(input: string, sink: Sink): string {
   ensureForeignDepth(doc, 'djot')
   const headingRefs = djotHeadingRefs(doc, input)
   sink.djotHeadingRefs = headingRefs
-  const unresolved = input.includes('][') ? unresolvedReferences(doc, input) : undefined
+  const unresolved = djotUnresolved(doc, input, sink)
   if (hasNoteAttributes(doc)) sink.noteAttributeLosses = djotNoteAttributeLosses(input, positioned ? doc : undefined)
   if (input.includes('{')) repairDjotWords(doc, input, positioned)
   sink.djotNotePositions = positions

@@ -21,7 +21,9 @@ describe('carve#7205: a Djot image keeps an authored alt attribute apart from it
   it.each(cases)('imports %j', (input, expected) => {
     const result = importDocument(input, { from: 'djot' })
     expect(result.source).toBe(expected)
-    expect(result.diagnostics).toEqual([])
+    expect(result.diagnostics.map(entry => entry.code)).toEqual(
+      input.includes('![x](') || input.includes('[known]:') ? [] : ['structure-unspellable'],
+    )
   })
 
   it('keeps the label and authored alt as distinct image fields', () => {
