@@ -635,6 +635,13 @@ function notePlaced(w: Writer, node: TextNode, current: readonly number[], posit
 }
 
 function linkNode(w: Writer, node: LinkNode, flags: number): string {
+  if (node.key !== undefined && node.href !== undefined) {
+    const sample = w.referenceHrefSample.get(node.key)
+    if (sample?.href !== node.href || sample?.refForm !== node.refForm) {
+      w.keyedLinkHrefs.add(node)
+      w.referenceHrefSample.set(node.key, node)
+    }
+  }
   const raw = rawReference(w, node, flags)
   if (raw !== null) return raw
   // A backslash before the caret would change the key; the check places it only where the link needs it.
