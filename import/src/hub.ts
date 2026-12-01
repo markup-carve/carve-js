@@ -1878,6 +1878,19 @@ function gfmCompileExtensions(input: string, source: string, events: readonly Ev
     ...gfmReachExtensions(source, events, sink, dialect)]
 }
 
+/** A blank line after a list's last content does not make that list loose, even when quote prefixes keep it inside. */
+function terminalListBlanks(events: Event[]): void {
+  const suffix = new Set(['lineEnding', 'lineEndingBlank', 'linePrefix', 'blockQuotePrefix',
+    'blockQuoteMarker', 'blockQuotePrefixWhitespace'])
+  for (let index = 0; index < events.length; index++) {
+    const [kind, token] = events[index]!
+    if (kind !== 'exit' || token.type !== 'listOrdered' && token.type !== 'listUnordered') continue
+    for (let at = index - 1; at >= 0 && suffix.has(events[at]![1].type); at--) {
+      if (events[at]![1].type === 'lineEndingBlank') events[at]![1].type = 'lineEnding'
+    }
+  }
+}
+
 /** Markdown (CommonMark) or GFM to HTML with micromark. */
 export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean,
   highlight = false, superscript = false): string {
@@ -1894,6 +1907,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const authored = format === 'gfm' ? authoredGfmDestinations(prepared.source, prepared.events, authoredText(input, prepared), preserve)
     : { events: prepared.events, restore: (html: string) => html }
   const compiled = format === 'gfm' ? linkedTextEmails(prepared.source, flattenMediaText(authored.events)) : authored.events
+  terminalListBlanks(compiled)
   attachTableUrls(sink, input, prepared, format)
   const htmlExtensions = [...options.htmlExtensions ?? [], ...(email.extension === undefined ? [] : [email.extension]),
     unclosedFenceLineEndings(compiled),
