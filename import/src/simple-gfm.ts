@@ -3,18 +3,22 @@ import { documentOf, type ImportDiagnostic, type ImportResult } from './kit.ts'
 
 /** A direct conversion for the unambiguous plain-text subset of GFM. Other syntax uses the full hub. */
 export function simpleGfm(input: string): ImportResult | undefined {
-  if (!input.startsWith('|') || !input.endsWith('\n') || input.includes('\r')) return undefined
+  if ((!input.startsWith('|') && !input.startsWith('- ')) || !input.endsWith('\n') || input.includes('\r')) return undefined
   const lines = input.slice(0, -1).split('\n')
   if (lines.length === 0 || lines.some(line => line === '')) return undefined
   const diagnostics: ImportDiagnostic[] = []
-  const source = tableSource(lines, diagnostics) ?? pipeParagraphSource(lines, diagnostics)
+  const source = input.startsWith('|') ? tableSource(lines, diagnostics) ?? pipeParagraphSource(lines, diagnostics)
+    : listSource(lines, diagnostics)
   if (source === undefined) return undefined
   const parsed = parse(source, { positions: false })
   return { source, document: documentOf({ format: 'html', input, diagnostics: [] }, parsed.children), diagnostics }
 }
 
-function assessment(type: 'table' | 'paragraph' | 'emphasis' | 'codeText', sourceLine: number): ImportDiagnostic {
-  return { code: `markdown-${type === 'codeText' ? 'code-text' : type}`, channel: 'import-assessment',
+const ASSESSMENT_CODES = { table: 'markdown-table', paragraph: 'markdown-paragraph', emphasis: 'markdown-emphasis',
+  codeText: 'markdown-code-text', listUnordered: 'markdown-list-unordered' } as const
+
+function assessment(type: keyof typeof ASSESSMENT_CODES, sourceLine: number): ImportDiagnostic {
+  return { code: ASSESSMENT_CODES[type], channel: 'import-assessment',
     severity: 'info', message: `${type} assessed during GFM import`, foreignType: type,
     sourceLine, fidelity: 'preserved', confidence: 'exact' }
 }
@@ -116,4 +120,29 @@ function safePipeMarks(line: string): boolean {
     if (line[at - 1] !== '|' || line[at + 1] !== ' ') return false
   }
   return true
+}
+
+/** Contiguous unordered items with one ordinary inline paragraph each. */
+function listSource(lines: string[], diagnostics: ImportDiagnostic[]): string | undefined {
+  const output: string[] = []
+  let nested = false
+  for (let at = 0; at < lines.length; at++) {
+    const item = listItemLine(lines[at]!, at === 0)
+    if (item === undefined) return undefined
+    const { inner, content } = item
+    if (at === 0 || inner && !nested) diagnostics.push(assessment('listUnordered', at + 1))
+    diagnostics.push(assessment('paragraph', at + 1))
+    const value = inlineSource(content, at + 1, diagnostics, false)
+    if (value === undefined) return undefined
+    output.push(`${inner ? '  ' : ''}- ${value}`)
+    nested = inner
+  }
+  return `${output.join('\n')}\n`
+}
+
+function listItemLine(line: string, first: boolean): { inner: boolean, content: string } | undefined {
+  const inner = line.startsWith('  - ')
+  if (!inner && !line.startsWith('- ') || first && inner) return undefined
+  const content = line.slice(inner ? 4 : 2)
+  return content === '' || content.startsWith(' ') || content.endsWith(' ') ? undefined : { inner, content }
 }
