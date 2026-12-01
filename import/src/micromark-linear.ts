@@ -8,10 +8,12 @@ import { parenTitles } from './paren-titles.ts'
  * pass, exactly as that resolver would; it then finds nothing to splice. Wrapping the parser reaches whichever micromark
  * copy is loaded, which a module patch would not (carve-js#5936).
  */
-export function parseLinear(options?: Options): ParseContext {
+export function parseLinear(options?: Options, compactData = true): ParseContext {
   const parser = parse({ ...options, extensions: [...options?.extensions ?? [], parenTitles()] })
-  parser.text = linearCreate(parser.text)
-  parser.string = linearCreate(parser.string)
+  if (compactData) {
+    parser.text = linearCreate(parser.text)
+    parser.string = linearCreate(parser.string)
+  }
   return parser
 }
 

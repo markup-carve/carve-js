@@ -5,11 +5,11 @@ import type { CompileContext, Construct, Event, Extension, Handle, HtmlExtension
 import { EditMap } from 'micromark-util-edit-map'
 import { micromarkLinear, parseLinear } from './micromark-linear.ts'
 import { gfm } from 'micromark-extension-gfm'
-import { gfmAutolinkLiteralHtml } from 'micromark-extension-gfm-autolink-literal'
-import { gfmFootnoteHtml } from 'micromark-extension-gfm-footnote'
-import { gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough'
-import { gfmTableHtml } from 'micromark-extension-gfm-table'
-import { gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item'
+import { gfmAutolinkLiteral, gfmAutolinkLiteralHtml } from 'micromark-extension-gfm-autolink-literal'
+import { gfmFootnote, gfmFootnoteHtml } from 'micromark-extension-gfm-footnote'
+import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough'
+import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table'
+import { gfmTaskListItem, gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item'
 import { decodeString } from 'micromark-util-decode-string'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { frontmatter } from 'micromark-extension-frontmatter'
@@ -1267,7 +1267,11 @@ function authoredAlertMarker(source: string): boolean {
 function recordMarkdownEvidence(sink: Sink, format: 'markdown' | 'gfm', events: readonly Event[], input: string,
   collectAssessments = false): void {
   if (format === 'gfm') {
-    sink.alertQuotes = alertQuotes(events, input, collectAssessments ? sink : undefined)
+    if (input.includes('>')) sink.alertQuotes = alertQuotes(events, input, collectAssessments ? sink : undefined)
+    else {
+      sink.alertQuotes = []
+      if (collectAssessments) collectGfmAssessments(events, format, sink, input)
+    }
     if (input.includes('*[')) sink.abbreviationParagraphs = abbreviationParagraphs(events, input)
   }
   if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, input)
@@ -1501,8 +1505,14 @@ function tableUrlOriginal(sink: Sink): (token: Token) => string | undefined {
   }
 }
 
-const GFM_HTML = (sink: Sink): HtmlExtension[] => [gfmAutolinkLiteralHtml(), gfmFootnoteHtml(), gfmStrikethroughHtml(), gfmTableHtml(),
-  markedGfmTasks(), gfmTableUrls(tableUrlOriginal(sink))]
+function gfmHtml(sink: Sink, input: string, table: boolean): HtmlExtension[] {
+  return [...(hasGfmLiteralUrlStart(input) ? [gfmAutolinkLiteralHtml()] : []),
+    ...(input.includes('[^') ? [gfmFootnoteHtml()] : []),
+    ...(input.includes('~') ? [gfmStrikethroughHtml()] : []),
+    ...(table ? [gfmTableHtml()] : []),
+    ...(input.includes('[') ? [markedGfmTasks()] : []),
+    ...(input.includes('<') || hasGfmLiteralUrlStart(input) ? [gfmTableUrls(tableUrlOriginal(sink))] : [])]
+}
 
 interface RecoveredDestinations { source: string, originalOffset: (at: number) => number }
 
@@ -1720,7 +1730,7 @@ function collectGfmAssessments(events: readonly Event[], format: 'markdown' | 'g
 }
 
 function parsedEvents(input: string, options: Options): Event[] {
-  return postprocess(parseLinear(options).document().write(preprocess()(input, undefined, true)))
+  return postprocess(parseLinear(options, input.includes('[')).document().write(preprocess()(input, undefined, true)))
 }
 
 function lineAtSourceOffset(input: string): (offset: number) => number {
@@ -1811,22 +1821,71 @@ function recordPreparedMarkdownEvidence(input: string, format: 'markdown' | 'gfm
   if (sink.constructs !== undefined) sink.constructs = markdownConstructs(events, source, originalOffset)
 }
 
+/** A construct cannot tokenize if its required source marker is absent. */
+function hasGfmLiteralUrlStart(input: string): boolean {
+  return /https?:\/\/|www\.|@/iu.test(input)
+}
+
+function hasGfmMediaStart(input: string): boolean {
+  return input.includes('[') || input.includes('<') || hasGfmLiteralUrlStart(input)
+}
+
+/** A fragment fixup can only change a link whose HTML href starts with a hash or a character reference for one. */
+function hasFragmentHref(html: string): boolean {
+  if (!html.includes('#') && !html.includes('&')) return false
+  return /(?:^|[^A-Za-z0-9_-])href\s*=\s*['"]?[#&]/iu.test(html)
+}
+
+function hasGfmTableMarker(input: string): boolean {
+  // Without a pipe, an alignment colon distinguishes a table delimiter from a setext heading, even in a container.
+  return input.includes('|') || /:-+|-+:/u.test(input)
+}
+
+function gfmSyntax(input: string, table: boolean): Extension[] {
+  const extensions: Extension[] = []
+  const literalUrl = hasGfmLiteralUrlStart(input)
+  if (literalUrl) extensions.push(gfmAutolinkLiteral())
+  if (input.includes('[^')) extensions.push(gfmFootnote())
+  if (input.includes('~')) extensions.push(gfmStrikethrough())
+  if (table) extensions.push(gfmTable())
+  if (input.includes('[')) extensions.push(gfmTaskListItem())
+  if (input.includes('~')) extensions.push(gfmStrikeFlanks())
+  if (literalUrl) extensions.push(gfmAutolinkTail())
+  return extensions
+}
+
+function markdownSyntax(input: string, format: 'markdown' | 'gfm', enableMath: boolean,
+  typed: RegExpExecArray | null, table: boolean): Extension[] {
+  return [...frontmatterExtension(input, typed),
+    ...(enableMath ? [dollarMath()] : []), ...(input.includes(':::') ? [containerDirectives()] : []),
+    ...(/(?: {4}|\t)/u.test(input) ? [indentedCodeDoesNotInterrupt()] : []),
+    ...(format === 'gfm' ? gfmSyntax(input, table) : [])]
+}
+
+function markdownHtmlHandlers(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean,
+  highlight: boolean, superscript: boolean, typed: RegExpExecArray | null, table: boolean): HtmlExtension[] {
+  return [frontmatterCapture(sink, typed?.[2]),
+    ...(input.includes('<') ? [rawHtmlCarrier(sink, format)] : []),
+    ...(enableMath ? [dollarMathHtml(escapeHtml)] : []),
+    ...(/(?:`{3}|~{3}| {4}|\t)/u.test(input) ? [codeLineEndings()] : []),
+    ...(input.includes(':::') ? [directiveHandlers()] : []),
+    ...(input.includes('&') ? [commonmarkReferences()] : []),
+    ...(highlight || superscript ? [dialectHtml(highlight, superscript)] : []),
+    ...(format === 'gfm' ? gfmHtml(sink, input, table) : []),
+    // Last, so gfmTableHtml's own codeTextData handler does not replace it.
+    codeTextContinuations(table ? gfmTableHtml().exit?.['codeTextData'] : undefined)]
+}
+
 /** Install only the dialect extensions the caller selected. */
 function markdownOptions(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean,
   highlight: boolean, superscript: boolean): Options {
   const typed = TYPED_FRONTMATTER.exec(input)
+  const table = format === 'gfm' && hasGfmTableMarker(input)
   return {
     allowDangerousHtml: true,
     allowDangerousProtocol: true,
-    extensions: [...frontmatterExtension(input, typed),
-      ...(enableMath ? [dollarMath()] : []), containerDirectives(),
-      indentedCodeDoesNotInterrupt(), ...(format === 'gfm' ? [gfm(), gfmStrikeFlanks(), gfmAutolinkTail()] : [])],
-    htmlExtensions: [frontmatterCapture(sink, typed?.[2]), rawHtmlCarrier(sink, format),
-      ...(enableMath ? [dollarMathHtml(escapeHtml)] : []), codeLineEndings(), directiveHandlers(), commonmarkReferences(),
-      ...(highlight || superscript ? [dialectHtml(highlight, superscript)] : []),
-      ...(format === 'gfm' ? GFM_HTML(sink) : []),
-      // Last, so gfmTableHtml's own codeTextData handler does not replace it.
-      codeTextContinuations(format === 'gfm' ? gfmTableHtml().exit?.['codeTextData'] : undefined)],
+    extensions: markdownSyntax(input, format, enableMath, typed, table),
+    htmlExtensions: markdownHtmlHandlers(input, format, sink, enableMath, highlight, superscript, typed, table),
   }
 }
 
@@ -1859,7 +1918,7 @@ function gfmReachExtensions(source: string, events: readonly Event[], sink: Sink
   const extensions: HtmlExtension[] = []
   if (source.includes('[')) extensions.push(scopedGfmTasks(source))
   // The opt-in dialects join and render data tokens themselves, so bare URLs keep micromark's end there.
-  const urls = !dialect && /[^\P{White_Space}\t\n\v\f\r ]/u.test(source)
+  const urls = !dialect && hasGfmLiteralUrlStart(source) && /[^\P{White_Space}\t\n\v\f\r ]/u.test(source)
     ? gfmLiteralUrlSpaces(events, tableUrlOriginal(sink)) : undefined
   if (urls !== undefined) extensions.push(urls)
   return extensions
@@ -1884,6 +1943,14 @@ function terminalListBlanks(events: Event[]): void {
   }
 }
 
+function compiledGfmEvents(source: string, events: Event[]): Event[] {
+  return linkedTextEmails(source, hasGfmMediaStart(source) ? flattenMediaText(events) : events)
+}
+
+function finalizedMarkdownHtml(input: string, format: 'markdown' | 'gfm', prepared: MarkdownEvents, html: string): string {
+  return format === 'gfm' ? gfmTableCodeBackslashes(input, prepared.events, authoredText(input, prepared), html) : html
+}
+
 /** Markdown (CommonMark) or GFM to HTML with micromark. */
 export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean,
   highlight = false, superscript = false): string {
@@ -1899,16 +1966,16 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
     === input.slice(prepared.originalOffset(token.start.offset), prepared.originalOffset(token.end.offset))
   const authored = format === 'gfm' ? authoredGfmDestinations(prepared.source, prepared.events, authoredText(input, prepared), preserve)
     : { events: prepared.events, restore: (html: string) => html }
-  const compiled = format === 'gfm' ? linkedTextEmails(prepared.source, flattenMediaText(authored.events)) : authored.events
+  const compiled = format === 'gfm' ? compiledGfmEvents(prepared.source, authored.events) : authored.events
   terminalListBlanks(compiled)
   if (enableMath) stripDollarMathFlowIndent(compiled)
   attachTableUrls(sink, input, prepared, format)
   const htmlExtensions = [...options.htmlExtensions ?? [], ...(email.extension === undefined ? [] : [email.extension]),
-    unclosedFenceLineEndings(compiled),
+    ...(/`{3}|~{3}/u.test(input) ? [unclosedFenceLineEndings(compiled)] : []),
     ...(format === 'gfm' ? gfmCompileExtensions(input, prepared.source, compiled, sink, highlight || superscript) : [])]
   const html = email.restore(authored.restore(compile({ ...options, htmlExtensions })(
     highlight || superscript ? joinDialectData(compiled) : compiled)))
-  return format === 'gfm' ? gfmTableCodeBackslashes(input, prepared.events, authoredText(input, prepared), html) : html
+  return finalizedMarkdownHtml(input, format, prepared, html)
 }
 
 /** The characters the 0.1 importer percent-encoded in a Djot destination; Carve cannot spell whitespace there (C2-I-067). */
@@ -2549,15 +2616,18 @@ function finishImportedChildren(
   return all
 }
 
-function prepareHubNodes(nodes: Html.ChildNode[], format: HubFormat, input: string, sink: Sink): void {
-  if (format === 'gfm') {
-    liftLooseTaskBoxes(nodes)
-    restoreGfmAbbrPairs(nodes, input, sink.constructs)
-  }
-  markTightLists(nodes)
+function prepareGfmNodeMarkers(nodes: Html.ChildNode[], input: string, html: string, sink: Sink): void {
+  if (/data-carve-import-task/iu.test(html)) liftLooseTaskBoxes(nodes)
+  if (/<\/?abbr(?:\s|>)/iu.test(input)) restoreGfmAbbrPairs(nodes, input, sink.constructs)
+  if (/data-footnote-ref/iu.test(html)) dropNoteLabelPointers(nodes)
+}
+
+function prepareHubNodes(nodes: Html.ChildNode[], format: HubFormat, input: string, html: string, sink: Sink): void {
+  if (format === 'gfm') prepareGfmNodeMarkers(nodes, input, html, sink)
+  if (/<(?:ul|ol)(?:\s|\/|>)/iu.test(html)) markTightLists(nodes)
   if (format !== 'gfm') return
-  dropNoteLabelPointers(nodes)
-  const converted = githubAlerts(nodes, (sink.alertQuotes ?? []).filter(quote => quote.topLevel).map(quote => quote.eligible))
+  const eligible = (sink.alertQuotes ?? []).filter(quote => quote.topLevel).map(quote => quote.eligible)
+  const converted = eligible.some(Boolean) ? githubAlerts(nodes, eligible) : []
   let quote = 0
   let topLevel = 0
   for (const entry of sink.constructs ?? []) {
@@ -2652,16 +2722,20 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     : [{ type: 'frontmatter', format: sink.format, value: sink.value ?? '' }]
   const fixups: ImportDiagnostic[] = []
   let imported = new Map<AbbreviationNode, string>()
+  // The bridge discards generated-HTML ranges; only an authored empty head needs its location to distinguish it
+  // from parse5's implied empty head.
+  const headLocation = /<head(?:\s|>)/iu.test(html)
   let result = importHtml(html, true, { markdownEdges: format !== 'djot', commentEmptyTerms: true,
     djotImageAlt: sink.djotAltCarrier,
-    prepare: nodes => prepareHubNodes(nodes, format, input, sink),
+    prepare: nodes => prepareHubNodes(nodes, format, input, html, sink),
     finish: children => {
-      const finished = finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups, enableMath,
+      const fragments = fragmentCase && (format !== 'gfm' || hasFragmentHref(html))
+      const finished = finishImportedChildren(children, sink, lead, format, fragments, input, fixups, enableMath,
         restoreMissingNotes)
       if (headingIds !== undefined) applyPublishedHeadingIds(finished, headingIds, format)
       imported = resolveImportedAbbreviations(finished, sink)
       return finished
-    } })
+    } }, headLocation)
   result = reconcileImportedAbbreviations(result, imported)
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
   if (sink.noteAttributeLosses !== undefined) fixups.push(...sink.noteAttributeLosses)
