@@ -2881,6 +2881,8 @@ function hubHtml(input: string, format: HubFormat, sink: Sink, enableMath: boole
 export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
   fragmentCase = true, restoreMissingNotes = true, highlight = false, superscript = false,
   headingIds?: readonly string[], dialect?: MarkdownDialectFlags): ImportResult {
+  // djot.js breaks lines at LF and CRLF only; a lone CR becomes LF as in 0.1, keeping every offset and line number.
+  if (format === 'djot' && input.includes('\r')) input = input.replace(/\r(?!\n)/gu, '\n')
   const sink = hubSink(format, constructs)
   if (dialect !== undefined) applyDialectFlags(sink, dialect)
   const html = hubHtml(input, format, sink, enableMath, highlight, superscript)
