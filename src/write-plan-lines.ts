@@ -7,6 +7,7 @@ import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { isImageOnly } from './image-line.ts'
 import { isAbbreviation, isAttributeLine, isDefinition, taskBoxEnd } from './lines.ts'
 import { readSnippetMarker, snippetNameEnd } from './snippets.ts'
+import { isAsciiNameCharacter } from './unicode.ts'
 import { ATOM, CLOSE, ESCAPE, type Leaf, OPEN, TEXT } from './write-plan-model.ts'
 
 /** Where the leaf stands, as far as its line starts depend on it. */
@@ -145,13 +146,13 @@ function tickBehind(leaf: Leaf, from: number): boolean {
   return false
 }
 
-/** C2-B-119, C2-B-196: a colon run is a div line where spaces or the line end follow it, or only blanks; glued to a name, it is text. */
+/** C2-B-119, C2-B-196: a colon run also opens a div when a name is glued to it. */
 function divLine(leaf: Leaf, at: number, end: number): number {
   let after = end
   while (code(leaf, after) === SPACE) after++
   if (isLineEnd(code(leaf, after)) || after > end) return at
   // A tab glued to the run before further text leaves the line text.
-  if (code(leaf, after) !== TAB) return NO_ESCAPE
+  if (code(leaf, after) !== TAB) return isAsciiNameCharacter(code(leaf, after)) ? at : NO_ESCAPE
   while (isBlank(code(leaf, after))) after++
   return isLineEnd(code(leaf, after)) ? at : NO_ESCAPE
 }

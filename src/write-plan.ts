@@ -180,10 +180,25 @@ function sigil(leaf: Leaf, at: number, escaped: Uint8Array): void {
 }
 
 /** C2-I-093, C2-I-094: a symbol or an inline extension. */
+function extensionAfterColon(leaf: Leaf, at: number): boolean {
+  let next = at + 1
+  for (;;) {
+    const comment = leaf.owners[next]
+    if (leaf.kinds[next] !== ATOM || comment?.type !== 'comment' || comment.form !== 'braced') break
+    while (leaf.owners[next] === comment) next++
+  }
+  return leaf.kinds[next] === OPEN && leaf.owners[next]?.type === 'inline_extension'
+}
+
 function colon(leaf: Leaf, at: number, escaped: Uint8Array): void {
   const before = codePointBefore(leaf, at - 1)
   if (before === -2 || behindBracedComment(leaf, at)) return undecide(leaf, 'symbol')
   if (before >= 0 && isWordCharacter(before)) return
+  if (extensionAfterColon(leaf, at)) {
+    escaped[at] = 1
+    return
+  }
+  if (before === 58 && escaped[at - 1] !== 1) return
   const name = colonName(leaf, at)
   if (name === UNKNOWN) undecide(leaf, 'symbol')
   else if (name === NAME) escaped[at] = 1

@@ -304,9 +304,10 @@ describe('attribute blocks', () => {
     expect(inline('[x]{k=1 K=2 j=3}')).toBe('span["x"]{k=2 j=3}')
   })
 
-  it('C2-I-040: the block with no part is valid only in the glued run after a bracket pair', () => {
+  it('C2-I-040: the block with no part is valid after a span or inline extension pair', () => {
     expect(inline('[a]{} [a]{ } [a]{}{.b} [a]{.b}{}')).toBe('span["a"]{} " " span["a"]{} " " span["a"]{.b} " " span["a"]{.b}')
     expect(inline('*a*{} `a`{} a {} [a](/u){} [a] {}')).toBe('strong["a"] "{} " code"a" "{} a {} " a(/u)["a"] "{} [a] {}"')
+    expect(inline(':x[a]{} :x[a]{ }{.c} [a](/u){} ^[a]{}')).toBe('ext(x)["a"]{} " " ext(x)["a"]{.c} " " a(/u)["a"] "{} " fn["a"] "{}"')
   })
 
   it('C2-B-098: the order inside a block is fixed in the tree', () => {
@@ -654,6 +655,13 @@ describe('mention, tag, symbol and inline extension', () => {
   it('C2-I-094: an inline extension is a colon, a name, a bracket, content and the matching bracket', () => {
     expect(inline(':n[a *b* [c] d] :_n-1[x] :1n[x] :n [x] :n[a')).toBe('ext(n)["a " strong["b"] " [c] d"] " " ext(_n-1)["x"] " :1n[x] :n [x] :n[a"')
     expect(inline(':n[a](/u)')).toBe('ext(n)["a"] "(/u)"')
+    expect(inline(':a-[x] :a_[x] :a_b[x]')).toBe('":a-[x] :a_[x] " ext(a_b)["x"]')
+  })
+
+  it('C2-I-129: an extension does not start directly behind an unescaped colon', () => {
+    expect(inline('std::vec[0] ::name[x] \\::name[x]')).toBe('"std::vec[0] ::name[x] :" ext(name)["x"]')
+    expect(inline(':{%c%}:name[x]')).toBe('":" {%}"c" ":name[x]"')
+    expect(inline('\\:{%c%}:name[x]')).toBe('":" {%}"c" ext(name)["x"]')
   })
 
   it('C2-I-095: a mention, a tag and a symbol are atoms, and an inline extension is a bracket construct', () => {

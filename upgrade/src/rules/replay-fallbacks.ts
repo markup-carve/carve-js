@@ -209,7 +209,8 @@ function colonFences(ctx: Context): ColonFence[] {
   const fences: ColonFence[] = []
   for (const visit of ctx.visits) {
     const { node } = visit
-    if (node.pos === undefined) continue
+    // A paragraph starting with a colon run is text in 0.1 (U-104 escapes it), not a fence.
+    if (node.pos === undefined || node.type === 'paragraph') continue
     const opener = /^(:{3,})(.*)$/u.exec(ctx.src.slice(node.pos.startOffset, lineEnd(ctx.lines, node.pos.startLine)))
     if (opener === null || lineStart(ctx.lines, node.pos.startLine) > node.pos.startOffset) continue
     let above = visit.parent

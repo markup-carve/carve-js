@@ -8,6 +8,7 @@ import { type Leaf, TEXT } from './write-plan-model.ts'
 
 const DOT = 46
 const HYPHEN = 45
+const UNDERSCORE = 95
 export const NO_NAME = 0
 export const NAME = 1
 export const UNKNOWN = 2
@@ -82,7 +83,7 @@ export function colonName(leaf: Leaf, at: number): number {
     const end = textRunEnd(leaf, at + 2, CLASS_EXTENSION_REST)
     if (end < 0 || (leaf.codes[end] === 91 && leaf.kinds[end] !== TEXT)) return UNKNOWN
     // The bracket pairs in write-plan-brackets.ts, which escapes the colon where the extension forms.
-    if (leaf.codes[end] === 91) {
+    if (leaf.codes[end] === 91 && leaf.codes[end - 1] !== HYPHEN && leaf.codes[end - 1] !== UNDERSCORE) {
       leaf.extensions.set(end, at)
       return NO_NAME
     }

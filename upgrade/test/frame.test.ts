@@ -214,11 +214,11 @@ describe('the report', () => {
       'explained',
       ['U-021', 'upgrade-difference']
     ])
-    // The same list, and after it a block of U-219 that 0.1 and 0.2 read differently.
-    const other = upgrade('- item\n\n  ***\n\n:::\n:::e\n::::\nq\n:::\nafter\n')
+    // The same list, and after it a link title of U-221 that 0.1 and 0.2 read differently.
+    const other = upgrade('- item\n\n  ***\n\n[a](/u "t\nu")\n')
     expect([other.check, other.records.map((record) => record.entry)]).toEqual([
       'mismatch',
-      ['U-021', 'U-219', 'upgrade-mismatch']
+      ['U-021', 'U-221', 'upgrade-mismatch']
     ])
   })
 

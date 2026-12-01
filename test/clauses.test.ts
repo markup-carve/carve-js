@@ -771,12 +771,14 @@ describe('divs, sigil divs and comment blocks', () => {
     expect(blocks(':::>x', 'y')).toBe('p":::>x|y"')
   })
 
-  it('C2-B-119: a div name stands after a space behind the colon run', () => {
-    expect(blocks(':::e', 'x')).toBe('p":::e|x"')
-    expect(blocks(':::warning', 'x', ':::')).toBe('p":::warning|x" div[]')
+  it('C2-B-119: a div name may be glued to the colon run', () => {
+    expect(blocks(':::e', 'x')).toBe('div[p"x"]')
+    expect(blocks(':::warning', 'x', ':::')).toBe('div[p"x"]')
     expect(blocks('::: warning', 'x', ':::')).toBe('div[p"x"]')
     expect(blocks(':::  ', 'x', ':::')).toBe('div[p"x"]')
-    expect(blocks('- m', '   :::e', '   :::', 'l')).toBe('ul(-)[li[p"m|:::e" div[]]] p"l"')
+    expect(blocks('- m', '   :::e', '   :::', 'l')).toBe('ul(-)[li[p"m" div[]]] p"l"')
+    expect(blocks('a', ':::note', 'b', ':::')).toBe('p"a" div[p"b"]')
+    expect(blocks(':::[x]', ':::\"T\"', ':::>', ':::tip "T" [l]')).toContain('p":::[x]|:::')
   })
 
   it('C2-B-125: a bare colon run closes the innermost div it is long enough for, or opens an anonymous div', () => {
