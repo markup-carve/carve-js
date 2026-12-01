@@ -240,6 +240,18 @@ function edgeMark(node: InlineParent, mark: number): boolean {
   return last.value.charCodeAt(end) === mark && last.value.charCodeAt(end - 1) !== BRACE_OPEN
 }
 
+// C2-I-036: the atoms that are no host of an attribute block.
+export const NO_HOSTS: ReadonlySet<string> = new Set([
+  'mention', 'tag', 'xref', 'comment', 'raw_inline', 'smart_punctuation', 'soft_break', 'hard_break',
+])
+
+/** C2-W-117: reports the attributes of an atom in NO_HOSTS, which every path that writes the atom leaves out. */
+export function loseAtomAttributes(w: Writer, node: Node): void {
+  const field = node.attrs !== undefined ? 'attrs' : 'lang' in node && node.lang !== undefined ? 'lang'
+    : 'dir' in node && node.dir !== undefined ? 'dir' : null
+  if (field !== null) lose(w, node, field)
+}
+
 const SPACE_NODES = new Set(['soft_break', 'hard_break', 'non_breaking_space'])
 
 /**
@@ -1113,7 +1125,12 @@ function writeOwn<T extends keyof NodeOfType>(w: Writer, type: T, node: NodeOfTy
 export function writeInline(w: Writer, node: Node, flags: number): string {
   const out = writeOwn(w, node.type, node, flags & ~AT_PAIRED_END)
   if (out === null) return childrenOnly(w, node, flags)
+  // C2-I-036, C2-W-117: an atom that hosts no attribute block leaves its attributes out.
   if (node.type === 'small_caps' || node.type === 'ruby') return out
+  if (NO_HOSTS.has(node.type)) {
+    loseAtomAttributes(w, node)
+    return out
+  }
   // C2-W-076: the attribute block is glued to its host. C2-I-040: a span takes the block with no part.
   const block = braceBlock(node, (flags & IN_CELL) !== 0 ? { pipes: true } : undefined)
   return node.type === 'span' && block === '' ? `${out}{}` : out + block
@@ -1252,8 +1269,12 @@ function placeEscapes(w: Writer, nodes: readonly Node[], at: number, end: number
 function inlinePart(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number,
   last: number, lineStart: boolean): string {
   const first = lineStartBreak(nodes[at]!, lineStart)
-  if (first !== null) return first
-  if (nodes[at]?.type === 'hard_break' && (flags & BARE_BREAKS) !== 0 && (last === SPACE || last === TAB)) return '\\\n'
+  const spaced = nodes[at]?.type === 'hard_break' && (flags & BARE_BREAKS) !== 0 && (last === SPACE || last === TAB)
+  const backslash = first ?? (spaced ? '\\\n' : null)
+  if (backslash !== null) {
+    loseAtomAttributes(w, nodes[at]!)
+    return backslash
+  }
   return gluedPart(w, nodes, at, end, flags, last)
 }
 

@@ -5,7 +5,7 @@
 import { charsText, pushAll } from './arrays.ts'
 import { forEachSlot, type Node, type TextNode } from './ast.ts'
 import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
-import { IN_CELL } from './write-inline.ts'
+import { IN_CELL, NO_HOSTS } from './write-inline.ts'
 import {
   ATOM, CLOSE, createLeaf, ESCAPE, inNote, type Leaf, leafText, modelContent, modelInlines, OPEN, TEXT, trimLast, undecide,
 } from './write-plan-model.ts'
@@ -257,11 +257,6 @@ function bracket(leaf: Leaf, at: number, escaped: Uint8Array): void {
   if (reading === UNREAD) undecide(leaf, 'footnote bracket')
   else if (reading === REFERENCE) escaped[at] = 1
 }
-
-// C2-I-036: the atoms that are no host of an attribute block.
-const NO_HOSTS: ReadonlySet<string> = new Set([
-  'mention', 'tag', 'xref', 'comment', 'raw_inline', 'smart_punctuation', 'soft_break', 'hard_break',
-])
 
 // C2-I-036: the hosts of an attribute block; a node of any other type behind a block is left to the repair.
 const HOSTS: ReadonlySet<string> = new Set([

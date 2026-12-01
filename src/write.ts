@@ -43,6 +43,7 @@ import {
   createWriter, isBracedAnyway, type LossMark, lose, markLosses, recordedRaw, rollBackLosses, type Writer, type WriterFacts,
 } from './write-state.ts'
 import { createPlan, notePlaces, type Plan } from './write-plan.ts'
+import { NO_HOSTS } from './write-inline.ts'
 import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from './write-counter-model.ts'
 import { plainParagraph } from './write-plain.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
@@ -1086,10 +1087,22 @@ function countCrEnds(lines: readonly string[]): number {
   return count
 }
 
+/** C2-I-036, C2-W-117: losses after `from` are only attributes of atoms that host none, which spell no different source. */
+function onlyAtomAttributeLosses(w: Writer, from: number): boolean {
+  for (let at = from; at < w.losses.entries.length; at++) {
+    const entry = w.losses.entries[at]!
+    const node = w.losses.nodes[at]
+    const step = w.losses.steps?.get(entry)
+    if (entry.code !== 'field-unspellable' || node == null || !NO_HOSTS.has(node.type)) return false
+    if (step !== '/attrs' && step !== '/lang' && step !== '/dir') return false
+  }
+  return true
+}
+
 /** The reason the plan of a group has no decision, or null. */
 function planReason(w: Writer, group: readonly Node[], plan: Plan, reported: number): string | null {
   if (plan.undecided !== null) return plan.undecided
-  if (w.losses.entries.length !== reported) return 'loss'
+  if (!onlyAtomAttributeLosses(w, reported)) return 'loss'
   // C2-W-016, C2-B-010: a CR that only spaces and tabs follow on its line, in a block value as in an inline, joins the line end.
   if (plan.lost.length < w.lines.length && countCrEnds(w.lines) > plan.lost.length) return 'control'
   return uncovered(group, plan) ? 'coverage' : null
@@ -1135,6 +1148,8 @@ function scanRewrites(tree: Node): boolean {
 /** C2-W-002, C2-A-193: the writer disregards standard data namespaces in its readback check. */
 function writerEqual(w: Writer, expected: Node, actual: Node): boolean {
   if (treesEqual(expected, actual) || sourceCoreEquivalent(expected, actual)) return true
+  const bare = withoutAtomAttributes(expected)
+  if (bare !== expected) return writerEqual(w, bare, actual)
   const spelled = w.lineFeedValues ? withSpelledValues(expected) : undefined
   if (spelled !== undefined) return writerEqual(w, spelled, actual)
   if (!holdsRewrites(expected)) return false
@@ -1142,6 +1157,37 @@ function writerEqual(w: Writer, expected: Node, actual: Node): boolean {
   if (treesEqual(plain, actual)) return true
   const cores = withCoreInlines(plain)
   return cores !== undefined && treesEqual(cores, actual)
+}
+
+const ATOM_ATTRIBUTE_FIELDS = ['attrs', 'lang', 'dir'] as const
+
+/** C2-I-036, C2-W-117: `node` without the attributes of atoms that host none; the writer leaves them out and reports them. */
+function withoutAtomAttributes<T>(node: T): T {
+  if (Array.isArray(node)) {
+    let copy: unknown[] | undefined
+    node.forEach((item: unknown, at) => {
+      const bare = withoutAtomAttributes(item)
+      if (bare !== item) (copy ??= [...node])[at] = bare
+    })
+    return (copy ?? node) as T
+  }
+  return node === null || typeof node !== 'object' ? node : recordWithoutAtomAttributes(node as Record<string, unknown>) as T
+}
+
+function recordWithoutAtomAttributes(record: Record<string, unknown>): Record<string, unknown> {
+  let copy: Record<string, unknown> | undefined
+  if (typeof record['type'] === 'string' && NO_HOSTS.has(record['type'])) {
+    for (const field of ATOM_ATTRIBUTE_FIELDS) {
+      if (record[field] !== undefined) delete (copy ??= { ...record })[field]
+    }
+  }
+  for (const key in record) {
+    const value = record[key]
+    if (value === null || typeof value !== 'object') continue
+    const bare = withoutAtomAttributes(value)
+    if (bare !== value) (copy ??= { ...record })[key] = bare
+  }
+  return copy ?? record
 }
 
 /** The source each round parsed (`compareGroup`), kept with its tree so a restored `w.parsed` keeps its own. */
