@@ -1,6 +1,6 @@
 // The brace block of a node (C2-W-047 to C2-W-050): the id, the classes, the language, the keys.
 import { forEachSlot, type Node } from './ast.ts'
-import { UNDERSCORE } from './chars.ts'
+import { BACKSLASH, QUOTE_MARK, UNDERSCORE } from './chars.ts'
 import { isAsciiLetter, isAsciiNameCharacter, isAsciiPunctuation } from './unicode.ts'
 
 /** C2-I-030: a name is one or more ASCII letters, digits, `_` and `-`. */
@@ -148,4 +148,23 @@ export function withSpelledValues(tree: Node): Node | undefined {
   }
   visit(copy)
   return copy
+}
+
+/**
+ * C2-W-040: a double quote the title reader would take as the closing one takes a backslash. Markup such as a link
+ * title or an attribute value writes it bare; the inline writer already escapes one of text.
+ */
+export function titleQuotes(spelled: string): string {
+  if (!spelled.includes('"')) return spelled
+  let out = ''
+  let from = 0
+  for (let at = 0; at < spelled.length; at++) {
+    const code = spelled.charCodeAt(at)
+    if (code === BACKSLASH) at++
+    else if (code === QUOTE_MARK) {
+      out += `${spelled.slice(from, at)}\\`
+      from = at
+    }
+  }
+  return out + spelled.slice(from)
 }
