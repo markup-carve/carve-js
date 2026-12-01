@@ -243,6 +243,7 @@ export function help(command: Command): string {
     if (shown.has(flag.name)) continue
     shown.add(flag.name)
     lines.push(`  --${flag.name}${usageOf(flag)}`)
+    if (flag.kind === 'switch') lines.push(`  --no-${flag.name}`)
   }
   lines.push('  --help', '  --version', '', `Commands: ${[...COMMANDS, ...ENGINE_COMMANDS].join(', ')}`)
   return `${lines.join('\n')}\n`
