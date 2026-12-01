@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CarveInputError, CarveLayoutError, CarveOptionError, CarveRenderError, CarveTreeError,
   CarveWriteError, render } from '../../src/index.ts'
-import { FLAGS } from '../flags.ts'
+import { FLAGS, help, parseArgs, type Command, type Flag } from '../flags.ts'
 import { classifyCliError } from '../run.ts'
 
 const root = join(import.meta.dirname, '../..')
@@ -21,6 +21,19 @@ function temp(): string {
 function cli(args: string[], input = ''): { status: number | null, stdout: string, stderr: string } {
   const result = spawnSync(process.execPath, [main, ...args], { cwd: root, input, encoding: 'utf8' })
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
+}
+
+function helpNames(flag: Flag): string[] {
+  return flag.kind === 'switch' ? [flag.name, `no-${flag.name}`] : [flag.name]
+}
+
+function parserVariants(command: Command, flag: Flag): string[][] {
+  const values: Record<string, string> = { path: 'x', code: 'x', count: '1', json: '{}' }
+  const value = flag.kind === 'enum' ? flag.values?.[0] : values[flag.kind]
+  const spellings = flag.kind === 'switch' ? [`--${flag.name}`, `--no-${flag.name}`] : [`--${flag.name}=${value}`]
+  return spellings.flatMap((spelling) => [
+    [command, spelling, '--help'], [command, '--help', spelling], [command, spelling, '--version'],
+  ])
 }
 
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
@@ -60,6 +73,23 @@ describe('carve process', () => {
       const names = [...result.stdout.matchAll(/^  --([\w-]+)/gm)].map((match) => match[1])
       expect(names.length, command).toBe(new Set(names).size)
     }
+  })
+
+  it('C2-T-007: help lists exactly the long flags accepted by the parser', () => {
+    let variants = 0
+    for (const command of ['render', 'ast', 'fmt', 'diagnostics', 'upgrade', 'migrate-ast', 'import', 'lint', 'flatten', 'diff'] as const) {
+      const expected = FLAGS.filter((flag) => flag.commands.includes(command))
+        .flatMap(helpNames)
+      const listed = [...help(command).matchAll(/^  --([\w-]+)/gm)].map((match) => match[1])
+      expect(listed, command).toEqual([...new Set([...expected, 'help', 'version'])])
+      for (const flag of FLAGS.filter((entry) => entry.commands.includes(command))) {
+        for (const args of parserVariants(command, flag)) {
+          expect(() => parseArgs(args), args.join(' ')).not.toThrow()
+          variants++
+        }
+      }
+    }
+    expect(variants).toBeGreaterThanOrEqual(300)
   })
 
   it('C2-W-101: unknown options, bad values, missing files and invalid AST JSON exit 2 with categories', () => {
