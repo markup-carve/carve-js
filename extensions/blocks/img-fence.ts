@@ -19,6 +19,10 @@ function definition(name: 'img' | 'image'): ExtensionDefinition {
     slots: {}, children: 'none', transform }
 }
 
+type ExtensionNode = Parameters<NonNullable<ExtensionRenderer['render']>>[0]
+type ExtensionHost = Parameters<NonNullable<ExtensionRenderer['render']>>[1]
+const STRUCTURAL = new Set(['src', 'alt'])
+
 export const imgFenceExtensions: readonly ExtensionDefinition[] = [definition('img'), definition('image')]
 
 function mergeRoot(svg: string, attrs: string): string {
@@ -34,8 +38,15 @@ function mergeRoot(svg: string, attrs: string): string {
   })
 }
 
-function failure(node: Parameters<NonNullable<ExtensionRenderer['render']>>[0],
-  host: Parameters<NonNullable<ExtensionRenderer['render']>>[1], reportFailure: boolean, message: string): string {
+// C2-X-059: the other authored attributes pass the core writer; the structural `src` and `alt` replace authored keys (C2-H-013).
+function imageAttrs(node: ExtensionNode, host: ExtensionHost): string {
+  const keyValues = node.attrs?.keyValues
+  if (keyValues === undefined) return host.attributes(node)
+  const kept = keyValues.filter(([key]) => !STRUCTURAL.has(key.toLowerCase()))
+  return host.attributes(kept.length === keyValues.length ? node : { ...node, attrs: { ...node.attrs, keyValues: kept } })
+}
+
+function failure(node: ExtensionNode, host: ExtensionHost, reportFailure: boolean, message: string): string {
   if (reportFailure) throw new Error(message)
   return host.blocks(node.fallback ?? [])
 }
@@ -48,9 +59,8 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
     const source = typeof value === 'string' ? value : ''
     const sanitized = sanitizeSvg(source, { ...options, urlPolicy: host.urlPolicy })
     if (!sanitized.ok) return failure(node, host, reportFailure, 'the SVG is not a single well-formed safe image')
-    const inline = options.allowInline === true && attrValue(node.attrs, 'inline') !== undefined
-    const attrs = authorAttrs(node.attrs, host, ['inline', 'alt', 'sandbox', 'src', 'srcset'])
-    if (inline) {
+    if (options.allowInline === true && attrValue(node.attrs, 'inline') !== undefined) {
+      const attrs = authorAttrs(node.attrs, host, ['inline', 'alt', 'sandbox', 'src', 'srcset'])
       const merged = sanitizeSvg(mergeRoot(sanitized.svg, attrs), { ...options, urlPolicy: host.urlPolicy })
       if (!merged.ok) return failure(node, host, reportFailure, 'the SVG attributes cannot be sanitized')
       return merged.svg
@@ -59,7 +69,7 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
     if (src.length > 8 * 1024 * 1024) return failure(node, host, reportFailure, 'the sanitized SVG URL is above 8 MiB')
     // C2-X-060: this sink alone admits its own sanitized SVG URL; authored data URLs stay under C2-H-159.
     const alt = attrValue(node.attrs, 'alt') ?? ''
-    return `<img src="${host.escapeAttribute(src)}" alt="${host.escapeAttribute(alt)}"${attrs}>`
+    return `<img src="${host.escapeAttribute(src)}" alt="${host.escapeAttribute(alt)}"${imageAttrs(node, host)}>`
   }
   const renderer: ExtensionRenderer = { version: '1', render: renderImage, buildTime: renderImage }
   return { extensions: imgFenceExtensions,

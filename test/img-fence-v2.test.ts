@@ -98,4 +98,18 @@ describe('public imgFence extension', () => {
     expect(result.html).toMatch(/^<pre><code class="language-img">/)
     expect(result.diagnostics.map((entry) => entry.code)).toContain('extension-renderer-failed')
   })
+
+  it('writes the other authored keys on the image under C2-X-059 (carve-js#6026)', () => {
+    const src = 'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Crect%2F%3E%3C%2Fsvg%3E'
+    const svg = '<svg><rect/></svg>'
+    expect(render(fence(svg, 'img', '{srcset="https://example.test/i.svg 1x"}'), imgFence()))
+      .toBe(`<img src="${src}" alt="" srcset="https://example.test/i.svg 1x">`)
+    expect(render(fence(svg, 'image', '{sandbox inline nonce=n integrity=i action=a}'), imgFence()))
+      .toBe(`<img src="${src}" alt="" sandbox="" inline="" nonce="n" integrity="i" action="a">`)
+    // C2-H-010, C2-H-013: the structural `src` and `alt` replace authored keys of the same name in any case.
+    expect(render(fence(svg, 'img', '{#i .c SRC="https://e/x" Alt=Z title=t onclick=x srcdoc=s}'), imgFence()))
+      .toBe(`<img src="${src}" alt="Z" id="i" class="c" title="t">`)
+    expect(render(fence(svg, 'img', '{srcset="https://e/a 1x, javascript:x 2x"}'), imgFence()))
+      .toBe(`<img src="${src}" alt="" srcset="">`)
+  })
 })

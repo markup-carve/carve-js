@@ -19,6 +19,14 @@ function transforms(...bundles: ExtensionBundle[]) {
 describe('details', () => {
   const options = use(details())
 
+  // C2-H-161: only `on*`, `srcdoc` and `formaction` are dropped; URL list keys pass the URL policy (carve-js#6026).
+  it('writes authored keys the core writes, and blanks a URL list the policy denies', () => {
+    expect(render('{nonce=n integrity=i action=a srcset="https://x/a 1x" formaction=f}\n::: details "T"\nb\n:::\n', options))
+      .toBe('<details nonce="n" integrity="i" action="a" srcset="https://x/a 1x">\n  <summary>T</summary>\n  <p>b</p>\n</details>')
+    expect(render('{ping="https://p" srcset="/a 1x"}\n::: details "T"\nb\n:::\n', { ...options, urlPolicy: { allow: ['data'] } }))
+      .toBe('<details ping="" srcset="/a 1x">\n  <summary>T</summary>\n  <p>b</p>\n</details>')
+  })
+
   it('renders a disclosure with the quoted title as summary', () => {
     expect(render('::: details "More info"\nHidden until expanded.\n:::\n', options)).toBe(
       '<details>\n  <summary>More info</summary>\n  <p>Hidden until expanded.</p>\n</details>')

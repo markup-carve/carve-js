@@ -1,10 +1,10 @@
 import { isUrlAllowed, keyValue } from '../../src/html-attributes.ts'
+import { DROPPED_NAMES, URL_LIST_ATTRIBUTES } from '../../src/render-tables.ts'
 import type { Attrs, ExtensionRenderHost } from '../../src/index.ts'
 import { styleIsDangerous } from '../blocks/svg-sanitize.ts'
 
 const SAFE_NAME = /^[a-z_:][\w:.-]*$/i
-const URL_NAMES = new Set(['href', 'src', 'poster', 'action', 'formaction', 'xlink:href'])
-const BLOCKED_NAMES = new Set(['srcdoc', 'srcset', 'nonce', 'integrity', 'formaction', 'action'])
+const URL_NAMES = new Set(['href', 'src', 'poster', 'xlink:href'])
 
 export function attrValue(attrs: Attrs | undefined, name: string): string | undefined {
   return attrs?.keyValues?.find(([key]) => key.toLowerCase() === name)?.[1]
@@ -23,11 +23,17 @@ export function authorAttrs(attrs: Attrs | undefined, host: ExtensionRenderHost,
 
 function safePair(name: string, value: string, host: ExtensionRenderHost, consumed: readonly string[]): string {
   const lower = name.toLowerCase()
-  if (!SAFE_NAME.test(name) || lower.startsWith('on') || BLOCKED_NAMES.has(lower) || consumed.includes(lower)) return ''
+  if (!SAFE_NAME.test(name) || lower.startsWith('on') || DROPPED_NAMES.includes(lower) || consumed.includes(lower)) return ''
   if (URL_NAMES.has(lower) && !isUrlAllowed(value, host.urlPolicy)) return ` ${name}=""`
+  if (URL_LIST_ATTRIBUTES.has(lower) && !urlListAllowed(value, URL_LIST_ATTRIBUTES.get(lower) === true, host)) return ` ${name}=""`
   if (lower === 'style' && styleIsDangerous(value)) return ` ${name}=""`
   // C2-H-161: an authored value passes the filter of the core renderer, whatever the key.
   return ` ${name}="${host.escapeAttribute(keyValue(lower, value))}"`
+}
+
+// C2-H-161: every token of a URL list attribute passes the URL policy, or the whole value is written empty.
+function urlListAllowed(value: string, commas: boolean, host: ExtensionRenderHost): boolean {
+  return value.split(commas ? /[\s,]+/ : /\s+/).every((token) => token === '' || isUrlAllowed(token, host.urlPolicy))
 }
 
 /** C2-H-009: generated declarations join the authored `style` at its place, or follow the authored keys as a new one. */

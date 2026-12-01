@@ -75,22 +75,24 @@ describe('imgFence — sandbox mode (default)', () => {
     expect(out).toContain('alt=""')
   })
 
-  it('strips src/srcset overrides (no external fetch)', () => {
+  // C2-X-059 (carve#6238): srcset is an ordinary authored key; an allow list without https writes it empty (C2-H-161).
+  it('blanks a srcset the URL policy denies (no external fetch)', () => {
     const out = carveToHtml(fence(' {srcset="https://attacker.example/x.svg 1x"}', '<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>'), {
       extensions: ext,
     })
     expect(out).toContain('src="data:image/svg+xml,')
-    expect(out).not.toContain('srcset')
+    expect(out).toContain(' srcset=""')
     expect(out).not.toContain('attacker')
     expect(/<img[^>]*>/.exec(out)![0].match(/\bsrc=/g)!.length).toBe(1)
   })
 
-  it('swallows a redundant {sandbox} marker (no leaked attribute)', () => {
+  // C2-X-059 (carve#6238): only `alt` is a special authored key, so `sandbox` is written like any other key.
+  it('writes an authored {sandbox} key on the image', () => {
     const out = carveToHtml(fence(' {sandbox}', '<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>'), {
       extensions: ext,
     })
     expect(out).toContain('src="data:image/svg+xml,')
-    expect(out).not.toContain('sandbox')
+    expect(out).toContain(' sandbox=""')
   })
 
   it('claims the image alias too', () => {
