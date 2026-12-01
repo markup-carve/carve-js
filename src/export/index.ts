@@ -15,6 +15,8 @@ export { CarveExportError, EXPORT_LOSS_CODES, type ExportOptions, type ExportRes
 export interface MarkdownExportOptions extends ExportOptions, MarkdownSocialOptions {
   /** C2-H-209: levels every heading moves down, 0 to 5; a level above 6 is written as 6 and reported. */
   headingShift?: number
+  /** Carries flattened Carve containers in Markdown comments for GFM reimport. */
+  roundtrip?: boolean
 }
 export type PlainTextExportOptions = ExportOptions
 export interface AnsiExportOptions extends ExportOptions {
@@ -26,7 +28,7 @@ export interface AnsiExportOptions extends ExportOptions {
 export const EXPORT_TARGETS: readonly ExportTarget[] = ['markdown', 'plain', 'ansi']
 
 function run(target: ExportTarget, document: DocumentNode, options: (MarkdownExportOptions & AnsiExportOptions) | undefined): ExportResult {
-  checkExportOptions(options, target === 'ansi' ? ['useColors'] : [], target)
+  checkExportOptions(options, target === 'ansi' ? ['useColors'] : target === 'markdown' ? ['roundtrip'] : [], target)
   const x = startExport(target, document, options)
   const headingShift = options?.headingShift
   // C2-H-209: the shift runs on the resolved copy, and the Markdown writer spells a level above 6 as 6.
@@ -37,7 +39,8 @@ function run(target: ExportTarget, document: DocumentNode, options: (MarkdownExp
   }
   const output = withTextTypography(x.smartTypography, x.quotes, () => {
     applyExportProfile(x, options)
-    return target === 'markdown' ? exportMarkdown(x) : exportText(x, target === 'ansi', options?.useColors !== false)
+    return target === 'markdown' ? exportMarkdown(x, options?.roundtrip === true)
+      : exportText(x, target === 'ansi', options?.useColors !== false)
   })
   return finishExport(x, output, options)
 }

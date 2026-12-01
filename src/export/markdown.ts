@@ -8,6 +8,7 @@ import {
   type TagNode,
 } from '../ast.ts'
 import { socialUrl } from '../social.ts'
+import { write } from '../write.ts'
 import { verseSpacing } from '../verse.ts'
 import { listTableAsTable, listTableDivAsTable, listTableSpanSource } from './list-table.ts'
 import { autolinkEscapes, isCandidate } from './markdown-autolinks.ts'
@@ -45,6 +46,12 @@ interface MarkdownState {
   verse: boolean
   /** A block quote keeps its authored empty lines after raw HTML, as the 0.1 exporter did. */
   quoteDepth: number
+  /** The opt-in 0.1 Markdown carrier mode. */
+  roundtrip: boolean
+  /** Number of carried colon fences around the current block. */
+  carrierDepth: number
+  /** Admonition carrier pairs the current GFM importer can restore around this block. */
+  admonitionDepth: number
 }
 
 function isLineSpace(code: number): boolean {
@@ -834,8 +841,7 @@ function writeBlocks(run: BlockRun, list: readonly Node[]): void {
 function writeBlock(run: BlockRun, node: Node): void {
   const flat = FLATTENED[node.type] as ((node: Node, run: BlockRun) => void) | undefined
   if (flat !== undefined) {
-    attributesLoss(run.m, node)
-    flat(node, run)
+    writeFlat(run, node, flat)
   } else if (node.type === 'list') {
     const mark = listMark(node)
     const used = run.previous === mark ? alternateMark(mark) : mark
@@ -843,6 +849,24 @@ function writeBlock(run: BlockRun, node: Node): void {
     run.previous = used
   } else {
     writeText(run, block(run.m, node))
+  }
+}
+
+/** A flattened container keeps its sibling run, with optional source comments around that run. */
+function writeFlat(run: BlockRun, node: Node, flat: (node: Node, run: BlockRun) => void): void {
+  const markers = carrierMarkers(run.m, node)
+  const protectedAdmonition = markers !== undefined && node.type === 'admonition'
+  if (markers === undefined || node.type !== 'admonition') attributesLoss(run.m, node)
+  if (markers !== undefined) run.out += markers.head
+  if (markers !== undefined) run.m.carrierDepth++
+  if (protectedAdmonition) run.m.admonitionDepth++
+  try { flat(node, run) } finally {
+    if (markers !== undefined) run.m.carrierDepth--
+    if (protectedAdmonition) run.m.admonitionDepth--
+  }
+  if (markers !== undefined) {
+    run.out += markers.tail
+    run.previous = undefined
   }
 }
 
@@ -873,17 +897,85 @@ function attributesLoss(m: MarkdownState, node: Node): void {
 }
 
 function block(m: MarkdownState, node: Node, mark?: string): string {
-  attributesLoss(m, node)
-  if (node.type === 'list' && mark !== undefined) return list(m, node, mark)
+  if (m.roundtrip && node.type === 'figure_group') {
+    attributesLoss(m, node)
+    return carriedFigure(m, node)
+  }
+  if (m.roundtrip && node.type === 'line_block') {
+    attributesLoss(m, node)
+    return carriedLineBlock(m, node)
+  }
+  if (node.type === 'list' && mark !== undefined) {
+    attributesLoss(m, node)
+    return list(m, node, mark)
+  }
   if (FLATTENED[node.type] !== undefined) return flattened(m, node)
+  attributesLoss(m, node)
   return dispatch(BLOCKS, node, m) ?? ''
 }
 
 /** A flattened container written on its own, outside a run of its siblings. */
 function flattened(m: MarkdownState, node: Node): string {
   const run: BlockRun = { m, out: '', previous: undefined }
-  ;(FLATTENED[node.type] as (node: Node, run: BlockRun) => void)(node, run)
+  writeBlock(run, node)
   return run.out
+}
+
+/** The canonical writer supplies source fences, so the carrier follows every container spelling. */
+function carriesSourceFence(node: Node): node is Extract<Block, { children: Block[] }> {
+  if (node.type === 'div') return listTableDivAsTable(node) === undefined
+  return node.type === 'admonition' || node.type === 'directive' || node.type === 'line_block' || node.type === 'figure_group'
+}
+
+/** Escapes the only sequence that could close a carrier comment early. */
+function carrierComment(line: string): string {
+  const escaped = line.replace(/--(\\*)>/gu, (_match, slashes: string) => `--${slashes}\\>`)
+  return `<!-- carve: ${escaped} -->\n`
+}
+
+function carrierMarkers(m: MarkdownState, node: Node): { head: string, tail: string } | undefined {
+  if (!m.roundtrip || !carriesSourceFence(node)) return undefined
+  // The GFM importer pairs admonitions only; an inner unsupported pair would invalidate its outer pair.
+  if (m.admonitionDepth > 0 && node.type !== 'admonition') return undefined
+  const bodyless = { ...node, children: [] }
+  let source: string
+  try { source = write({ type: 'document', astVersion: '2.0', children: [bodyless] }) } catch { return undefined }
+  const lines = source.trimEnd().split('\n')
+  const open = lines.findIndex((line) => /^:{3,}(?: |$)/u.test(line))
+  let close = -1
+  for (let at = open + 1; at < lines.length; at++) if (/^:{3,}$/u.test(lines[at]!)) close = at
+  if (open < 0 || close <= open) return undefined
+  const width = ':'.repeat(3 + m.carrierDepth)
+  const widen = (line: string): string => line.replace(/^:{3,}/u, width)
+  return {
+    head: lines.slice(0, open).map(carrierComment).join('') + carrierComment(widen(lines[open]!)),
+    tail: carrierComment(widen(lines[close]!)) + lines.slice(close + 1).filter(Boolean).map(carrierComment).join(''),
+  }
+}
+
+/** A figure group is written as panels, but its source fence still brackets those panels. */
+function carriedFigure(m: MarkdownState, node: Node & { type: 'figure_group' }): string {
+  const markers = carrierMarkers(m, node)
+  if (markers === undefined) {
+    if (m.admonitionDepth > 0) loss(m.x, node, 'markdown-container-flattened', 'Flattened a container in Markdown')
+    return dispatch(BLOCKS, node, m) ?? ''
+  }
+  m.carrierDepth++
+  let body = ''
+  try { for (const child of node.children) body += panel(m, child) } finally { m.carrierDepth-- }
+  if (node.caption !== undefined) loss(m.x, node, 'markdown-caption-flattened', 'Flattened a caption in Markdown')
+  const caption = node.caption === undefined ? '' : strongLine(captionText(m, node.caption))
+  return `${markers.head}${body}${markers.tail}${caption}`
+}
+
+/** A line block is not flattened by the writer, but its Markdown lines still lose the container. */
+function carriedLineBlock(m: MarkdownState, node: Node & { type: 'line_block' }): string {
+  const body = dispatch(BLOCKS, node, m) ?? ''
+  const markers = carrierMarkers(m, node)
+  if (markers === undefined && m.admonitionDepth > 0) {
+    loss(m.x, node, 'markdown-container-flattened', 'Flattened a container in Markdown')
+  }
+  return markers === undefined ? body : `${markers.head}${body}${markers.tail}`
 }
 
 /** The containers Markdown has no form for: their title lines and blocks join the blocks around them. */
@@ -1320,11 +1412,11 @@ function mayAutolink(node: Inline): boolean {
 }
 
 /** The Markdown of a resolved tree. */
-export function exportMarkdown(x: Exporter): string {
+export function exportMarkdown(x: Exporter, roundtrip = false): string {
   const keys = collectKeys(x.document)
   const m: MarkdownState = {
     x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false,
-    combinedStrong: false, singleLine: 0, quoteDepth: 0,
+    combinedStrong: false, singleLine: 0, quoteDepth: 0, roundtrip, carrierDepth: 0, admonitionDepth: 0,
     underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false, ...keys,
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`

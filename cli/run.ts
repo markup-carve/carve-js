@@ -382,6 +382,7 @@ function exportSettings(args: ParsedArgs, target: ExportTarget): MarkdownExportO
   if (args.values['url-policy'] !== undefined) settings.urlPolicy = args.values['url-policy'] as NonNullable<ExportOptions['urlPolicy']>
   if (args.values['profile'] !== undefined) settings.profile = args.values['profile'] as NonNullable<ExportOptions['profile']>
   if (target === 'markdown' && args.values['social'] !== undefined) settings.social = args.values['social'] as NonNullable<MarkdownExportOptions['social']>
+  if (target === 'markdown' && args.values['roundtrip'] !== undefined) settings.roundtrip = args.values['roundtrip'] as boolean
   if (target === 'ansi' && args.values['color'] !== undefined) settings.useColors = args.values['color'] as boolean
   const { extensions } = registered()
   if (extensions !== undefined) settings.extensions = extensions

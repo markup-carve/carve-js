@@ -105,4 +105,4 @@ intended:
 | `list_item` (Markdown) | an empty item writes its bare marker | 0.1 kept a trailing space |
 | `strong`, `emphasis`, `strike`, `delete` (Markdown) | the HTML element where a run beside a symbol or emoji does not flank for cmark-gfm, CommonMark 0.31 and micromark alike | 0.1 wrote `a😀**!b**`, which GitHub reads as literal asterisks |
 
-The `roundtrip` option of the 0.1 Markdown writer is gone: 0.2 has no Markdown carrier format.
+The opt-in `roundtrip` option carries flattened colon-fence containers in HTML comments containing their canonical Carve opener and closer. GFM import restores admonition carriers. Other container carriers remain comments when imported by the current 0.2 GFM importer. Inside an admonition, the exporter leaves out unsupported inner carriers and reports their loss so that GFM import can still restore the admonition.
