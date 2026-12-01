@@ -1432,6 +1432,50 @@ function indentedCodeDoesNotInterrupt(): Extension {
   return { flowInitial: { [-2]: codeIndented, [-1]: codeIndented, 32: codeIndented } }
 }
 
+/**
+ * micromark 4.0.3 lets an ordered list interrupt a paragraph only when its number is the single digit `1`; CommonMark
+ * asks for start number 1, so `01.` and `001)` interrupt too. This construct runs before the core list on `0`: it
+ * checks the run is zeros then `1`, then lets the core list read the number as if not interrupting, and restores the
+ * interrupt flag at the marker so an empty item still cannot interrupt.
+ */
+function zeroPaddedListStart(): Extension {
+  const entry = parseMarkdown().constructs.document?.[48]
+  const list = Array.isArray(entry) ? entry[0] : entry
+  if (list?.tokenize === undefined) return {}
+  const paddedOne: Construct = { partial: true, tokenize(effects, ok, nok) {
+    const zeros: State = (code) => code === 48 ? (effects.consume(code), zeros) : code === 49 ? (effects.consume(code), marker) : nok(code)
+    const marker: State = (code) => {
+      if (code !== 41 && code !== 46) return nok(code)
+      effects.exit('listItemValue')
+      return ok(code)
+    }
+    return (code) => {
+      effects.enter('listItemValue')
+      return zeros(code)
+    }
+  } }
+  const padded: Construct = { ...list, tokenize(effects, ok, nok) {
+    const interrupt = this.interrupt
+    if (!interrupt) return nok
+    const restore = (next: State): State => (code) => {
+      this.interrupt = interrupt
+      return next(code)
+    }
+    const exit = effects.exit
+    const wrapped = { ...effects, exit: (type: Parameters<typeof exit>[0]) => {
+      const token = exit(type)
+      if (type === 'listItemMarker') this.interrupt = interrupt
+      return token
+    } }
+    const start = (code: Parameters<State>[0]) => {
+      this.interrupt = false
+      return list.tokenize.call(this, wrapped, restore(ok), restore(nok))(code)
+    }
+    return effects.check(paddedOne, start, nok)
+  } }
+  return { document: { 48: padded } }
+}
+
 const CONTINUED_OVER_BLANKS = new Set(['listOrdered', 'listUnordered', 'gfmFootnoteDefinition'])
 const CONTAINERS = new Set([...CONTINUED_OVER_BLANKS, 'blockQuote'])
 
@@ -1894,6 +1938,7 @@ function markdownSyntax(input: string, format: 'markdown' | 'gfm', enableMath: b
     ...(enableMath ? [dollarMath()] : []), ...(sink.passThrough ? passThroughSyntax(sink.passThrough) : []),
     ...(input.includes(':::') ? [containerDirectives()] : []),
     ...(/(?: {4}|\t)/u.test(input) ? [indentedCodeDoesNotInterrupt()] : []),
+    ...(/0+1[.)]/u.test(input) ? [zeroPaddedListStart()] : []),
     ...(format === 'gfm' ? gfmSyntax(input, table) : [])]
 }
 
