@@ -40,7 +40,9 @@ function rewriteList(list: unknown[], rewrite: Rewrite, fallbacks: boolean, into
       rewriteTree(item, rewrite, fallbacks, intoReplacements, ancestors)
       continue
     }
-    spliceAll(list, at, 1, replaced)
+    // A one-for-one transform must not copy the whole sibling tail at every node.
+    if (replaced.length === 1) list[at] = replaced[0]
+    else spliceAll(list, at, 1, replaced)
     if (intoReplacements) for (const node of replaced) rewriteTree(node, rewrite, fallbacks, intoReplacements, ancestors)
     at += replaced.length - 1
   }

@@ -2,6 +2,7 @@ import { pushAll } from '../../arrays.ts'
 import { type Attrs, type Block, type BlockExtensionNode, type DirectiveNode, type DocumentNode, type HeadingNode, type Inline,
   type ListItemNode, type ListNode, type Node } from '../../ast.ts'
 import { type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from '../types.ts'
+import { utf8Length } from '../../positions.ts'
 import { declare, derivedInlines, headingId, indentHtml, rewriteTree, visitTree } from './common.ts'
 
 /** Options of {@link tableOfContents}. */
@@ -111,6 +112,11 @@ export function tableOfContents(options: TableOfContentsOptions = {}): Extension
 
 const PLACEMENT = 'carve.tocPlacement'
 const WINDOW_KEYS = new Set(['depth', 'from', 'to'])
+const PLACEMENT_BUDGET_BYTES = 1_000_000
+const PLACEMENT_BUDGET_FACTOR = 8
+interface PlacementPlan { list: ListNode | null; cost: number; entries: number }
+const SAFE_TOC_TEXT = /^[A-Za-z0-9 _]*$/u
+const SAFE_TOC_ID = /^[A-Za-z0-9_-]*$/u
 
 function windowOf(attrs: Attrs | undefined): { minLevel: number, maxLevel: number } {
   const value = (name: string): number | undefined => {
@@ -135,23 +141,60 @@ function placementAttrs(attrs: Attrs | undefined): Attrs {
   return result
 }
 
-function placement(directive: DirectiveNode, entries: readonly Entry[]): BlockExtensionNode {
-  const { minLevel, maxLevel } = windowOf(directive.attrs)
-  const list = entryList(entries.filter((item) => item.level >= minLevel && item.level <= maxLevel), false)
+function placement(directive: DirectiveNode, plan: PlacementPlan, budget: { left: number }, depth: number,
+  fallbackBody: Block[]): BlockExtensionNode {
+  const list = plan.list
   const body: Block[] = directive.children
   const fallback: Block[] = []
   if (directive.title !== undefined) {
     fallback.push({ type: 'paragraph', children: [{ type: 'strong', children: structuredClone(directive.title) }] })
   }
-  pushAll(fallback, structuredClone(body))
-  if (list !== null) fallback.push(structuredClone(list))
-  const slots: Record<string, Node[]> = { body, list: list === null ? [] : [list] }
+  pushAll(fallback, fallbackBody)
+  // Both the registered renderer and the renderer-free fallback read the same bounded list slot.
+  const authoredCost = directive.attrs === undefined && directive.title === undefined && directive.groupLabel === undefined
+    ? 0 : 6 * utf8Length(JSON.stringify([directive.attrs, directive.title, directive.groupLabel]))
+  const cost = plan.cost + 2 * depth * plan.entries + authoredCost
+  const includeList = list !== null && cost <= budget.left
+  if (includeList) {
+    budget.left -= cost
+    fallback.push(list!)
+  }
+  const slots: Record<string, Node[]> = { body, list: includeList ? [list!] : [] }
   if (directive.title !== undefined) slots['title'] = directive.title
   const node: BlockExtensionNode = { type: 'block_extension', name: PLACEMENT, version: '1', children: [],
     attrs: placementAttrs(directive.attrs), slots, fallback }
   if (directive.groupLabel !== undefined) node.props = { label: directive.groupLabel }
   if (directive.pos !== undefined) node.pos = directive.pos
   return node
+}
+
+function simpleListCost(entries: readonly Entry[], minLevel: number): number | undefined {
+  let cost = 64
+  let previous = 0
+  for (const item of entries) {
+    if (!SAFE_TOC_ID.test(item.id)) return undefined
+    let text = ''
+    for (const inline of item.text) {
+      if (inline.type !== 'text' || !SAFE_TOC_TEXT.test(inline.value) ||
+        Object.keys(inline).some((key) => !['type', 'value', 'pos', 'segments'].includes(key))) return undefined
+      text += inline.value
+    }
+    // Link and item tags, one line break, and indentation at this heading's list level.
+    cost += utf8Length(item.id) + utf8Length(text) + 42 + 2 * (item.level - minLevel)
+    if (previous !== 0 && item.level > previous) cost += 30 // a nested list opens and closes
+    previous = item.level
+  }
+  return cost
+}
+
+function placementPlan(entries: readonly Entry[], minLevel: number, maxLevel: number, repeated: boolean): PlacementPlan {
+  const selected = entries.filter((item) => item.level >= minLevel && item.level <= maxLevel)
+  const list = entryList(selected, false)
+  // Positions do not render in the generated list; callers may have requested them only for diagnostics.
+  // The remaining JSON includes every authored byte; six times its length covers HTML entity expansion.
+  const cost = list === null || !repeated ? 0 : simpleListCost(selected, minLevel) ?? 6 * utf8Length(JSON.stringify(list,
+    (key: string, value: unknown) => key === 'pos' || key === 'segments' ? undefined : value)) + 512
+  return { list, cost, entries: selected.length }
 }
 
 /**
@@ -174,8 +217,32 @@ export function tocPlacement(): ExtensionDefinition {
       }, false)
       if (directives === 0) return view
       declare(view, PLACEMENT, ['title', 'body', 'list'])
-      rewriteTree(view, (node) => node.type === 'directive' && node.kind === 'toc' ? [placement(node, entries)] : undefined,
-        false)
+      const plans = new Map<number, PlacementPlan>()
+      // One placement cannot amplify its headings across the document. Repeated placements need an independent
+      // upper bound because a supplied tree may claim any srcByteLength.
+      const sourceBytes = directives === 1 ? view.srcByteLength ?? 0 :
+        Math.min(view.srcByteLength ?? 0, utf8Length(JSON.stringify(view)))
+      const budget = { left: Math.max(PLACEMENT_BUDGET_BYTES, PLACEMENT_BUDGET_FACTOR * sourceBytes) }
+      const openLevels: number[] = []
+      const rewritePlacement = (node: Node, ancestors: readonly Node[]): Node[] | undefined => {
+        if (node.type === 'heading' && ancestors.length === 1) {
+          while (openLevels.length > 0 && openLevels[openLevels.length - 1]! >= node.level) openLevels.pop()
+          openLevels.push(node.level)
+        }
+        if (node.type !== 'directive' || node.kind !== 'toc') return undefined
+        // The authored body renders before this nav. Transform nested placements first, then charge this one.
+        const fallbackBody = structuredClone(node.children)
+        rewriteTree(node, rewritePlacement, false, false, [...ancestors])
+        const { minLevel, maxLevel } = windowOf(node.attrs)
+        const key = minLevel * 10 + maxLevel
+        let plan = plans.get(key)
+        if (plan === undefined) {
+          plan = placementPlan(entries, minLevel, maxLevel, directives > 1)
+          plans.set(key, plan)
+        }
+        return [placement(node, plan, budget, openLevels.length + ancestors.length - 1, fallbackBody)]
+      }
+      rewriteTree(view, rewritePlacement, false, false)
       return view
     },
   }
