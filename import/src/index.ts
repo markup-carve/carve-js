@@ -27,6 +27,14 @@ export interface ImportOptions {
   highlight?: boolean
   /** Markdown and GFM only: convert opt-in superscript pairs. */
   superscript?: boolean
+  /** Markdown and GFM only: `::: name` fences open divs, as Carve reads them (0.1 `fencedDivs`). */
+  fencedDivs?: boolean
+  /** Markdown and GFM only: `{...}` lists Carve reads as attributes, and `[text]{...}` spans (0.1 `attributes`). */
+  attributes?: boolean
+  /** Markdown and GFM only: `^[body]` is an inline footnote (0.1 `inlineFootnotes`). */
+  inlineFootnotes?: boolean
+  /** Markdown and GFM only: read `*[ABBR]: expansion` as a definition; default true for GFM, false for Markdown (0.1 `abbreviations`). */
+  abbreviations?: boolean
   strictLosses?: boolean
   /** Markdown, GFM and Djot: adds `constructs`, a record of each construct of the input. */
   constructs?: boolean
@@ -42,7 +50,7 @@ export interface ImportOptions {
 }
 
 function validateDialectOptions(options: ImportOptions): void {
-  for (const key of ['math', 'highlight', 'superscript'] as const) {
+  for (const key of ['math', 'highlight', 'superscript', 'fencedDivs', 'attributes', 'inlineFootnotes', 'abbreviations'] as const) {
     if (options[key] !== undefined && typeof options[key] !== 'boolean') throw new CarveOptionError(key, 'not a boolean')
     if (options[key] !== undefined && options.from !== 'markdown' && options.from !== 'gfm') {
       throw new CarveOptionError(key, 'Markdown or GFM only')
@@ -82,7 +90,7 @@ function importByFormat(input: string, options: ImportOptions): ImportResult {
     case 'gfm':
       return importThroughHtml(input, options.from, options.constructs === true, options.math === true,
         options.deferFragmentCase !== true, true, options.highlight === true, options.superscript === true,
-        options.preserveHeadingIds)
+        options.preserveHeadingIds, options)
     case 'djot': return importThroughHtml(input, options.from, options.constructs === true)
     case 'bbcode': return importBbcode(input)
     case 'html': return importHtml(input, options.rawHtml === true, {}, true, options.labels, readAdapter(options.adapter), options)

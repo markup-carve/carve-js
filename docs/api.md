@@ -116,7 +116,7 @@ if (update.source !== 'first\n\nrevised') throw new Error('edit failed')
 break (`br`), for output such as chat that shows no source line break (C2-H-203). `allowLosses` lists render-loss
 codes the host accepts: they are left out of the diagnostics and never fail a `strictLosses` render (C2-H-204).
 `maxLosses` keeps the first losses, 100 by default, and counts the rest in `suppressedDiagnostics` (C2-H-205).
-The HTML `importDocument` of the root entry reads `allowLosses`, `maxLosses` and `labels` too; the `importDocument` of `@markup-carve/carve/import` does not take `allowLosses` or `maxLosses`. Supply the same `labels` map used to render HTML so generated accessible names are recognized during import. `lint` reads `headingIds` so fragment checks use the ids the renderer generates; the CLI flag is `carve lint --heading-ids lower`.
+The HTML `importDocument` of the root entry and the `importDocument` of `@markup-carve/carve/import` read `allowLosses`, `maxLosses` and `labels` too. Supply the same `labels` map used to render HTML so generated accessible names are recognized during import. `lint` reads `headingIds` so fragment checks use the ids the renderer generates; the CLI flag is `carve lint --heading-ids lower`.
 
 ### Migration notices
 
@@ -533,7 +533,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `carveToCarvePatch`, `applySourcePatch`, `createSourcePatch` | gone | source patches are not part of 0.2; `upgrade` gives source edits for the upgrade |
 | `carveToPreservationReport`, `assessTablePreservation`, `PreservationError` | gone | not part of 0.2 |
 | `checkPortability`, `normalizeHtml` | gone | Djot portability checks are not part of 0.2 |
-| `markdownToCarve`, `migrateMarkdown` | `importDocument(markdown, { from: 'gfm' })` of `@markup-carve/carve/import` | `from: 'markdown'` reads CommonMark without the GFM extensions; the dialect flags `math`, `highlight` and `superscript` are options of the call, while `inlineFootnotes`, `fencedDivs` and `attributes` have no 0.2 option and their syntax is written as escaped text; see [import.md](import.md) |
+| `markdownToCarve`, `migrateMarkdown` | `importDocument(markdown, { from: 'gfm' })` of `@markup-carve/carve/import` | `from: 'markdown'` reads CommonMark without the GFM extensions; the 0.1 dialect flags `math`, `highlight`, `superscript`, `fencedDivs`, `attributes`, `inlineFootnotes` and `abbreviations` are options of the call; see [import.md](import.md) |
 | `djotToCarve`, `migrateDjot` | `importDocument(djot, { from: 'djot' })` of `@markup-carve/carve/import` | through djot.js and the HTML importer |
 | `bbcodeToCarve`, `migrateBbcode` | `importDocument(bbcode, { from: 'bbcode' })` of `@markup-carve/carve/import` | JavaScript only |
 | `BbcodeInputTooLargeError`, `BBCODE_MAX_INPUT_LENGTH` | the same names of `@markup-carve/carve/import` | the error is an `ImportInputError` |
