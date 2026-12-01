@@ -1032,6 +1032,11 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
     // A paragraph that writes nothing, such as one holding only a comment, adds no blank lines.
     return text === '' && node.caption === undefined ? '' : captioned(m, node, `${text}\n\n`, node.caption, '\n')
   },
+  // C2-A-222: a leaf extension with no handler is its label, as an inline extension is its content.
+  leaf_extension: (node, m) => {
+    const text = paragraphText(inlines(m, node.children))
+    return text === '' ? '' : `${text}\n\n`
+  },
   code_block: (node, m) => captioned(m, node, codeBlock(m, node), node.caption, '\n'),
   block_quote: (node, m) => captioned(m, node, quoted(m, () => quote(blocks(m, node.children))), node.caption, '\n\n'),
   list: (node, m) => list(m, node, listMark(node)),

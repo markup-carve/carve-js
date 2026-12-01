@@ -109,7 +109,7 @@ export interface LineModel<T> {
 }
 
 const INLINE_HOLDERS: ReadonlySet<string> = new Set(['paragraph', 'caption', 'definition_term', 'heading', 'line',
-  'cell_paragraph', 'code_block', 'raw_block', 'frontmatter', 'comment', 'include', 'snippet_definition'])
+  'leaf_extension', 'cell_paragraph', 'code_block', 'raw_block', 'frontmatter', 'comment', 'include', 'snippet_definition'])
 
 const VERBATIM_LEAVES: ReadonlySet<string> = new Set(['code_block', 'comment_block', 'frontmatter', 'raw_block'])
 
@@ -603,7 +603,7 @@ class BlockRecord {
 
 // C2-B-236: a snippet definition holds the inline content of its one line.
 const INLINE_LEAVES: ReadonlySet<string> = new Set(['paragraph', 'caption', 'definition_term', 'heading', 'line', 'cell_paragraph',
-  'snippet_definition'])
+  'snippet_definition', 'leaf_extension'])
 
 const INLINE_PARENT_TYPES: ReadonlySet<string> = new Set([...INLINE_PARENTS, 'snippet_definition'])
 
