@@ -609,7 +609,7 @@ const BLOCK_LEVELS: ReadonlySet<string> = new Set([
   'block_extension',
 ])
 const CONTENT_HOLDERS: ReadonlySet<string> = new Set([
-  'paragraph', 'heading', 'definition_term', 'cell_paragraph', 'line', 'citation_definition',
+  'paragraph', 'heading', 'definition_term', 'cell_paragraph', 'line', 'citation_definition', 'leaf_extension',
 ])
 const INLINE_LEVELS: ReadonlySet<string> = new Set(
   INLINE_PARENTS.filter((type) => !CONTENT_HOLDERS.has(type)),

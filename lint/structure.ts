@@ -223,7 +223,7 @@ function pairClosesBefore(before: string, open: number): boolean {
 // C2-I-043: the marks of a braced opener.
 const BRACED_MARKS = '*/_~=+-^,'
 const INLINE_LEAVES: ReadonlySet<string> = new Set(['paragraph', 'heading', 'definition_term', 'cell_paragraph', 'line',
-  'citation_definition'])
+  'citation_definition', 'leaf_extension'])
 const DELIMITED_SPANS: ReadonlySet<string> = new Set(['emphasis', 'strong', 'underline', 'strike', 'highlight',
   'superscript', 'subscript', 'insert', 'delete'])
 // C2-I-007: a delimiter pairs only inside its bracket.
