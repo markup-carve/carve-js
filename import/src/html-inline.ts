@@ -113,10 +113,10 @@ function trimLeading(children: Inline[], formFeed = true): boolean {
 }
 
 /** C2-M-018, C2-M-019: the same at the end, where a `<br>` renders no line either. */
-function trimTrailing(children: Inline[], formFeed = true): boolean {
+function trimTrailing(children: Inline[], formFeed = true, dropped: Inline[] = []): boolean {
   let trimmed = false
   for (let last = children.at(-1); last !== undefined; last = children.at(-1)) {
-    if (last.type === 'soft_break' || last.type === 'hard_break') children.pop()
+    if (last.type === 'soft_break' || last.type === 'hard_break') dropped.push(children.pop()!)
     else if (last.type !== 'text' || stripEnd(last.value, formFeed) === last.value) break
     else if (stripEnd(last.value, formFeed) === '') children.pop()
     else last.value = stripEnd(last.value, formFeed)
@@ -136,13 +136,34 @@ export function trimInlineEdges(children: Inline[], node: Html.ChildNode, contex
   // CommonMark strips spaces and tabs at a block's edges, not U+000C; a GFM table cell strips it (carve#7076).
   const formFeed = context.markdownEdges !== true || (isElement(node) && (node.tagName === 'td' || node.tagName === 'th'))
   const leading = trimLeading(children, formFeed)
-  const trailing = trimTrailing(children, formFeed)
+  const dropped: Inline[] = []
+  const trailing = trimTrailing(children, formFeed, dropped)
   if (leading || trailing) {
     const raw = isElement(node) ? content(node) : [node]
     report(context, leading ? raw[0] ?? node : raw.at(-1) ?? node,
       'import-whitespace-normalized', 'Whitespace at the edge of a block removed')
+    for (const br of dropped) reportDroppedBreak(context, br, raw.at(-1) ?? node)
   }
   return children
+}
+
+/** carve#7250: the `<br>` each hard break was read from, so a removed break is reported at its element. */
+const BREAK_SOURCES = new WeakMap<Inline, Html.Element>()
+
+/** carve#7250: reports what C2-M-052 kept on a break the import then removes. */
+export function reportDroppedBreak(context: HtmlContext, node: Inline, fallback: Html.ChildNode): void {
+  for (const name of breakAttributeNames(node)) {
+    report(context, BREAK_SOURCES.get(node) ?? fallback, 'import-attribute-dropped', `Attribute ${name} of br dropped`)
+  }
+}
+
+function breakAttributeNames(node: Inline): string[] {
+  if (node.type !== 'hard_break') return []
+  const names = node.lang === undefined ? [] : ['lang']
+  if (node.dir !== undefined) names.push('dir')
+  if (node.attrs?.id !== undefined) names.push('id')
+  if (node.attrs?.classes !== undefined) names.push('class')
+  return [...names, ...(node.attrs?.keyValues ?? []).map(([key]) => key)]
 }
 
 /** C2-H-002, C2-H-195 row 3: a no-break space is the character in text, in every document. */
@@ -201,10 +222,16 @@ function elementInline(node: Html.Element, context: HtmlContext): Inline[] {
   }
 }
 
+function htmlBreak(node: Html.Element, context: HtmlContext): Inline {
+  const hardBreak: Inline = { type: 'hard_break', ...attrs(context, node) }
+  BREAK_SOURCES.set(hardBreak, node)
+  return hardBreak
+}
+
 /** The elements whose children are not read as inline content (C2-M-048, C2-M-049). */
 function leafInline(node: Html.Element, context: HtmlContext): Inline[] | undefined {
   switch (node.tagName) {
-    case 'br': return [{ type: 'hard_break' }]
+    case 'br': return [htmlBreak(node, context)]
     case 'img': return htmlImage(node, context)
     case 'math': return htmlMath(node, context)
     case 'ruby': return htmlRuby(node, context)

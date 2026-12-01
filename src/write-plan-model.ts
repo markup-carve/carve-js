@@ -5,7 +5,8 @@ import { charsText } from './arrays.ts'
 import { type CommentNode, forEachSlot, type LinkNode, type Node, type NodeOfType, type TextNode } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import {
-  BARE_BREAKS, edgeComment, edgeSpace, escapeOffsets, IN_BRACKET, lineStartBreak, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, joinsNextCode,
+  BARE_BREAKS, edgeComment, edgeSpace, escapeOffsets, IN_BRACKET, lineStartBreak, loseAtomAttributes,
+  IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, joinsNextCode,
   kindsBelow, leadingCaret, pairingMark, rawReference, target, TICKED_CELL, writeInline,
 } from './write-inline.ts'
 import { type Writer } from './write-state.ts'
@@ -262,14 +263,17 @@ function containerUnits<T extends keyof NodeOfType>(w: Writer, leaf: Leaf, type:
   return model !== undefined && model(w, leaf, node, flags)
 }
 
+function breakUnits(w: Writer, leaf: Leaf, node: Node, flags: number, lineStart: boolean): void {
+  loseAtomAttributes(w, node)
+  if (node.type === 'soft_break') return push(leaf, LF, ATOM, node, -1)
+  const previous = leaf.codes[leaf.codes.length - 1]
+  const bare = (flags & BARE_BREAKS) !== 0 && previous !== SPACE && previous !== TAB
+  pushString(leaf, lineStartBreak(node, lineStart) ?? (bare ? '\n' : '\\\n'), ATOM, node)
+}
+
 function nodeUnits(w: Writer, leaf: Leaf, node: Node, flags: number, lineStart: boolean): void {
   if (node.type === 'text') return textUnits(w, leaf, node, flags)
-  if (node.type === 'soft_break') return push(leaf, LF, ATOM, node, -1)
-  if (node.type === 'hard_break') {
-    const previous = leaf.codes[leaf.codes.length - 1]
-    const bare = (flags & BARE_BREAKS) !== 0 && previous !== SPACE && previous !== TAB
-    return pushString(leaf, lineStartBreak(node, lineStart) ?? (bare ? '\n' : '\\\n'), ATOM, node)
-  }
+  if (node.type === 'soft_break' || node.type === 'hard_break') return breakUnits(w, leaf, node, flags, lineStart)
   if (node.type === 'inline_extension' && node.name.includes('.')) return undecide(leaf, 'extension')
   if (!containerUnits(w, leaf, node.type, node, flags)) return pushString(leaf, writeInline(w, node, flags), ATOM, node)
   // C2-W-076: the attribute block is glued to its host. C2-I-040: a span takes the block with no part.

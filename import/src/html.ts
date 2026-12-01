@@ -11,7 +11,7 @@ import {
 } from './html-dom.ts'
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
 import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
-import { htmlImage, inline, inlineChildren, normalizeBreaks, trimInlineEdges } from './html-inline.ts'
+import { htmlImage, inline, inlineChildren, normalizeBreaks, reportDroppedBreak, trimInlineEdges } from './html-inline.ts'
 import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
 import { applyAdapter, type Adapter } from './html-adapter.ts'
 import { abbreviationTemplate, collectTemplates } from './html-template.ts'
@@ -627,7 +627,8 @@ function stanzaLines(stanza: Html.Element, context: HtmlContext): LineNode[] {
     // carve#6785: a `<br>` with only whitespace after it is the hard break of the stanza's last line.
     const last = index === end
     // carve#6786, C2-H-195 row 17: keep the break where the line cannot be written without it.
-    if (last || needsBreak(children)) children.push({ type: 'hard_break' })
+    if (last || needsBreak(children)) children.push({ type: 'hard_break', ...attrs(context, child) })
+    else reportBreakAttributes(context, child)
     lines.push({ type: 'line', children })
     if (last) return lines
   }
@@ -1066,11 +1067,15 @@ function declaration<T extends string>(text: string, property: string, set: read
   return isKind(set, value) ? value : undefined
 }
 
-function flattenCellGroup(group: Inline[], pending: Inline[][]): boolean {
+function flattenCellGroup(group: Inline[], pending: Inline[][], dropped: Inline[]): boolean {
   let changed = false
   for (let index = 0; index < group.length; index++) {
     const child = group[index]
-    if (child?.type === 'soft_break' || child?.type === 'hard_break') { group[index] = { type: 'text', value: ' ' }; changed = true }
+    if (child?.type === 'soft_break' || child?.type === 'hard_break') {
+      dropped.push(child)
+      group[index] = { type: 'text', value: ' ' }
+      changed = true
+    }
     else if (child?.type === 'ruby') for (const pair of child.pairs) pending.push(pair.base, pair.annotation)
     else if (child !== undefined && 'children' in child && child.type !== 'citation_group') pending.push(child.children)
   }
@@ -1079,17 +1084,30 @@ function flattenCellGroup(group: Inline[], pending: Inline[][]): boolean {
 
 function cellInline(node: Html.Element, context: HtmlContext): Inline[] {
   const children = inlineChildren(node, context)
-  if (flattenCellBreaks(children)) report(context, node, 'import-whitespace-normalized', 'HTML table cell line break read as a space')
+  const dropped: Inline[] = []
+  if (flattenCellBreaks(children, dropped)) {
+    report(context, node, 'import-whitespace-normalized', 'HTML table cell line break read as a space')
+    for (const br of dropped) reportDroppedBreak(context, br, node)
+  }
   return coalesce(children)
 }
 
+/** carve#7250: a `<br>` the import leaves no hard break for drops what C2-M-052 would have kept on it. */
+function reportBreakAttributes(context: HtmlContext, node: Html.Element): void {
+  for (const item of node.attrs) {
+    if (!CARRIERS.has(item.name) && droppedAttribute(item.name, item.value) === undefined) {
+      report(context, node, 'import-attribute-dropped', `Attribute ${item.name} of br dropped`)
+    }
+  }
+}
+
 /** A line break at any depth of a cell reads as a space; returns whether there was one. */
-export function flattenCellBreaks(children: Inline[]): boolean {
+export function flattenCellBreaks(children: Inline[], dropped: Inline[] = []): boolean {
   const pending: Inline[][] = [children]
   let changed = false
   while (pending.length > 0) {
     const group = pending.pop()
-    if (group !== undefined) changed = flattenCellGroup(group, pending) || changed
+    if (group !== undefined) changed = flattenCellGroup(group, pending, dropped) || changed
   }
   return changed
 }
@@ -1393,9 +1411,6 @@ function auditElement(node: Html.ChildNode, context: HtmlContext): void {
   for (const attribute of node.attrs) {
     const reason = droppedAttribute(attribute.name, attribute.value)
     if (reason !== undefined) report(context, node, 'import-attribute-dropped', `Attribute ${attribute.name} dropped: ${reason}`)
-    else if (node.tagName === 'br' && !CARRIERS.has(attribute.name)) {
-      report(context, node, 'import-attribute-dropped', `Attribute ${attribute.name} of br dropped`)
-    }
   }
   if (['math', 'pre', 'code'].includes(node.tagName)) return
   for (const child of content(node)) auditElement(child, context)
