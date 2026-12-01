@@ -35,7 +35,7 @@ import { constructRecords, djotConstructs, finishGfmAssessments, GFM_ASSESSMENT_
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
 import { installDjotUpstreamFixes, withDjotBlockStarts, withVerbatimKinds, type DjotBlockStart } from './djot-upstream.ts'
-import { djotNoteAttributeLosses, hasNoteAttributes } from './djot-note-attributes.ts'
+import { djotNoteAttributeLosses, mayHaveNoteAttributeLoss } from './djot-note-attributes.ts'
 import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
 import { imageForHtml, needsSourcePositions, unresolvedReferenceOverrides, unresolvedReferences } from './djot-unresolved.ts'
@@ -2619,7 +2619,9 @@ export function djotHtml(input: string, sink: Sink): string {
   const headingRefs = djotHeadingRefs(doc, input)
   sink.djotHeadingRefs = headingRefs
   const unresolved = djotUnresolved(doc, input, sink)
-  if (hasNoteAttributes(doc)) sink.noteAttributeLosses = djotNoteAttributeLosses(input, positioned ? doc : undefined)
+  if (input.includes('{') && input.includes('[^') && mayHaveNoteAttributeLoss(doc, input)) {
+    sink.noteAttributeLosses = djotNoteAttributeLosses(input)
+  }
   if (input.includes('{')) repairDjotWords(doc, input, positioned)
   sink.djotNotePositions = positions
   const constructs = sink.constructs !== undefined
