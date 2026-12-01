@@ -76,6 +76,8 @@ The Markdown target is CommonMark with the GFM tables, task lists, strikethrough
 The exports register on the writer registry under the reserved targets `markdown`, `plain` and `ansi`. No other
 writer may take those names. `exportDocument` writes by target name, which is what the command line uses
 (`carve render --to markdown|plain|ansi`), and refuses an unknown target with a message that lists the known ones.
+`EXPORT_TARGETS` lists the three export targets, `exportWriters` holds their writers, and `exportTargets()`
+returns every target `exportDocument` accepts.
 
 ```ts
 import { createWriterRegistry, parse } from '@markup-carve/carve'

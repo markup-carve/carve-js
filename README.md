@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 carve-js parses, renders, formats and lints Carve in TypeScript and JavaScript. It is the reference engine
-of Carve 0.2. Read the [Carve documentation](https://markup-carve.github.io/carve/) for the language.
+of Carve 0.2. Read the [Carve 0.2 documentation](https://markup-carve.github.io/carve/0.2/) for the language.
 
 ## Install
 
@@ -32,7 +32,7 @@ The root entry runs in browsers, Node, Deno and bundlers. `@markup-carve/carve/n
 Djot, BBCode and HTML ([guide](docs/import.md)); the core entry imports HTML. `@markup-carve/carve/upgrade` is the
 0.1 to 0.2 source upgrade as a call, and `@markup-carve/carve/prettier` is a Prettier plugin that formats `.crv`
 files as `carve fmt` does. A classic-script build is published as
-`dist/carve.iife.min.js` (the `unpkg` and `jsdelivr` target) and exposes the same API as a `carve` global.
+`dist/carve.iife.min.js` (the `unpkg` and `jsdelivr` target) and exposes the root entry as a `carve` global.
 
 `@markup-carve/carve/extensions` holds the provisional standard extensions, registered by the host:
 
@@ -77,11 +77,13 @@ the trees of two files.
 - [Importing Markdown, Djot, BBCode and HTML](docs/import.md)
 - [Engine commands and flags: flatten, fix, upgrade --migrate, --output, --strict, --ignore, and the 0.1 command line](docs/cli.md)
 - [Development](docs/development.md)
-- [Carve documentation](https://markup-carve.github.io/carve/)
-- [Playground](https://markup-carve.github.io/carve/playground)
+- [Carve 0.2 documentation](https://markup-carve.github.io/carve/0.2/)
+- [Playground](https://markup-carve.github.io/carve/0.2/playground)
 
 ## CI and pre-commit
 
 The repository is a GitHub Action (`markup-carve/carve-js@<tag>`, inputs `files`, `fmt`, `lint`, `version`)
 and a pre-commit hook source (hooks `carve-fmt`, `carve-fmt-write`, `carve-lint`). Both run the `carve` bin
-of the pinned version.
+of the pinned version. Tags carry no `v` prefix (`markup-carve/carve-js@0.2.0`, `rev: 0.2.0`). The 0.1 action
+inputs `from-djot` and `portable` and the hooks `carve-lint-from-djot` and `carve-lint-portable` are gone; turn
+the `djot-` lint rules on with `carve lint --rules` instead.

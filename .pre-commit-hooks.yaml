@@ -2,7 +2,7 @@
 #
 #   repos:
 #     - repo: https://github.com/markup-carve/carve-js
-#       rev: v0.2.0
+#       rev: 0.2.0
 #       hooks:
 #         - id: carve-fmt
 #         - id: carve-lint

@@ -11,15 +11,16 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ### Breaking
 
-- The package is the Carve 0.2 engine. The 0.2 API moves from the `./v2` entry to the package root and `./v2/node` to `./node`; the 0.1 root API and its `./node` entry are removed, and `./prettier` is a 0.2 plugin now. [docs/api.md](docs/api.md) maps each 0.1 call to its replacement; the Markdown, plain-text and ANSI writers are #5057.
-- The `carve` bin is the 0.2 command line (formerly `carve2`); `carve2` is removed. `carve upgrade` rewrites 0.1 documents.
-- `dist/carve.iife.min.js` (the `carve` global, `unpkg` and `jsdelivr`) exposes the 0.2 API.
-- The GitHub Action drops the `from-djot` and `portable` inputs, and the pre-commit hooks `carve-lint-from-djot` and `carve-lint-portable` are removed: 0.2 has no Djot divergence lint.
-- A `codeBlockRenderer` result that is neither text nor nothing throws `CarveOptionError` instead of `TypeError` (C2-H-207).
+- The package is the Carve 0.2 engine and reads Carve 0.2. The 0.1 root API (`renderHtml`, `carveToHtml`, `carveToCarve`, `lintCarve`, `markdownToCarve` and the rest) is replaced by the 0.2 calls (`render`, `format`, `lint`, `importDocument`, ...). [docs/api.md](docs/api.md) maps each 0.1 value and type to its replacement or says it is gone.
+- `./node` exports the 0.2 `fileSystemResolver`; `DEFAULT_MAX_FILE_BYTES` is gone (the `maxFileBytes` option lowers the cap), and `allowAbsolute` now defaults to `true`: an absolute include path inside the root is read unless `allowAbsolute: false` is passed.
+- `./prettier` formats with the 0.2 `format`. New entries: `./extensions` (the standard extensions, formerly root exports), `./import` (Markdown, GFM, Djot and BBCode import), `./export` (Markdown, plain text and ANSI) and `./upgrade`.
+- The `carve` bin is the 0.2 command line. `render --markdown`, `--plain` and `--ansi` become `render --to markdown|plain|ansi`, `migrate` becomes `import`, and `merge`, `portability` and `trace` are removed; [docs/cli.md](docs/cli.md) maps every 0.1 command and flag. `carve upgrade` rewrites 0.1 documents into 0.2.
+- `dist/carve.iife.min.js` (the `carve` global, `unpkg` and `jsdelivr`) exposes the 0.2 root entry.
+- The GitHub Action drops the `from-djot` and `portable` inputs, and the pre-commit hooks `carve-lint-from-djot` and `carve-lint-portable` are removed: 0.2 has no Djot divergence lint. Turn the `djot-` lint rules on with `carve lint --rules` instead.
 
 ### Added
 
-- Render options `softBreak` (`newline`, `space`, `br`), `allowLosses` and `maxLosses` (default 100), also read by `importDocument`; the command line takes `--soft-break` (C2-H-203 to C2-H-205).
+- Render options `softBreak` (`newline`, `space`, `br`), `allowLosses` and `maxLosses` (default 100), also read by the HTML `importDocument` of the root entry; the command line takes `--soft-break` (C2-H-203 to C2-H-205).
 - `positionOf(source, offset)`: the line and column of C2-T-041 for a UTF-8 byte offset.
 - `diffTree`, `applyPatch`, `sourceFingerprint`, `treeFingerprint` and `CarvePatchError`: a JSON Patch over the encoded tree, refused when the tree fingerprint differs or the result does not decode; `carve diff [--json]` writes it.
 - `@markup-carve/carve/upgrade`: `upgrade(source, { edits })`, the 0.1 to 0.2 upgrade with its report and, on request, the edits as byte ranges with their upgrade rows (#5054).
@@ -27,10 +28,11 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - `VERSION`, `SPEC_VERSION`, `NODE_TYPES`, `headingId(text, options)` and `includeRegion(text, name, { code })` (#5059); `includeDependencies(tree, { ranges: true })` gives each directive's byte range.
 - `fileSystemResolver(root, { maxFileBytes, allowAbsolute })` from `./node`.
 - A resolved reference link or image carries its definition's `tooltip` in the tree, next to `href` or `src` (C2-A-115, markup-carve/carve#6973, #5785). HTML output is unchanged.
-
-### Added
-
-- The 0.2 `carve` program brings back 0.1 commands: `carve flatten` writes a document with its includes expanded, `carve fix` (also `carve lint --fix`, with `--write`) rewrites Markdown and Djot habits to the replacement their lint rule names, and `carve upgrade --migrate` respells references that miss their target only by case. `-o/--output` on `render`, `fmt` and `import`, `--strict` on `render` and `lint`, and `lint --ignore FILE-ID` are back too. See [docs/cli.md](docs/cli.md).
+- `codeBlockRenderer(node, defaultHtml)` render option for a host syntax highlighter; a result that is neither a string nor `undefined` throws `CarveOptionError` (C2-H-207).
+- `prepareLint(source, options)` parses once for lint and exposes the resolved `document`; `lint(prepared)` reuses that parse (#5766).
+- `importDocument` from `./import` takes `math`, `highlight` and `superscript` for Markdown and GFM (all off by default, as the 0.1 dialect flags were) and `preserveHeadingIds` to keep the anchors of a published page; the command line takes `--math`, `--highlight` and `--superscript` (#5861, #5878, #5893).
+- The exports take `maxLosses` (#5891), `toAnsi` takes `useColors: false` and the command line `render --to ansi --no-color` (#5863), and the Markdown export links a mention or tag that the `social` option resolves (#5901).
+- The 0.2 `carve` program brings back 0.1 commands: `carve flatten` writes a document with its includes expanded, `carve fix` (also `carve lint --fix`, with `--write`) rewrites Markdown and Djot habits to the replacement their lint rule names, and `carve upgrade --migrate` respells references that miss their target only by case. `-o/--output` on `render`, `fmt`, `import` and `flatten`, `--strict` on `render` and `lint`, and `lint --ignore FILE-ID` are back too. See [docs/cli.md](docs/cli.md).
 
 ## [0.1.17] - 2026-11-12
 
