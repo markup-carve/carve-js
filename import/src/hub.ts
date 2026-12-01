@@ -52,6 +52,7 @@ import { linkedTextEmails } from './gfm-text-emails.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
 import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
+import { gfmControlUrl } from './gfm-control-url.ts'
 import { flattenMediaText } from './gfm-media-text.ts'
 import { gfmReferences, restoreGfmReferences, type GfmReferences } from './gfm-references.ts'
 import { dollarMath, dollarMathHtml, stripDollarMathFlowIndent } from './gfm-dollar-math.ts'
@@ -1849,6 +1850,8 @@ function hasGfmTableMarker(input: string): boolean {
 function gfmSyntax(input: string, table: boolean): Extension[] {
   const extensions: Extension[] = []
   const literalUrl = hasGfmLiteralUrlStart(input)
+  const controlUrl = gfmControlUrl(input)
+  if (controlUrl !== undefined) extensions.push(controlUrl)
   if (literalUrl) extensions.push(gfmAutolinkLiteral())
   if (input.includes('[^')) extensions.push(gfmFootnote())
   if (input.includes('~')) extensions.push(gfmStrikethrough())

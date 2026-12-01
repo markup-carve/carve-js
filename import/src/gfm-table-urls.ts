@@ -18,7 +18,7 @@ export function tableUrl(this: CompileContext, token: Token, original: ((token: 
   const value = token.type === 'autolinkProtocol' || token.type === 'autolinkEmail' ? decodeReferences(cell) : cell
   // A non-ASCII space stays encoded, as 0.1 wrote it (carve-js#5844).
   const href = encodeBareBrackets(table ? (prefix + value).replaceAll('|', '%7C') : (prefix + value))
-    .replace(/[^\P{White_Space}\t\n\v\f\r ]/gu, encodeURIComponent)
+    .replace(/[\x00-\x1f\x7f]|[^\P{White_Space}\t\n\v\f\r ]/gu, encodeURIComponent)
     .replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   this.tag(`<a href="${href}">`)
   this.raw(this.encode(value))
