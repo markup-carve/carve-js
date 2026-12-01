@@ -1,6 +1,6 @@
 // The editor adapters of the importer (C2-M-102 to C2-M-106).
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { attr, classList, content, elements, has, isBlank, isComment, isElement } from './html-dom.ts'
+import { attr, classList, content, elements, has, isBlank, isComment, isElement, isText } from './html-dom.ts'
 import { isBacklink, isFootnoteSection } from './html-notes.ts'
 import { CarveOptionError } from '../../src/options.ts'
 
@@ -414,9 +414,39 @@ function dropBacklinks(note: Note, walk: Walk, edits: Edits): void {
       || classList(node).includes('footnote-back') || isBacklink(node)))
   for (const backlink of backlinks) {
     const parent = edits.parentOf(backlink) as Html.ChildNode | null
-    edits.detach(backlink)
+    detachNavigation(backlink, edits)
     if (parent !== null && isElement(parent) && (parent.tagName === 'sup' || parent.tagName === 'span')
-      && edits.children(parent).every(isBlank)) edits.detach(parent)
+      && edits.children(parent).every(isBlank)) detachNavigation(parent, edits)
+  }
+}
+
+/**
+ * C2-M-106, C2-M-110: a backlink and the whitespace it leaves at the start of its block are export layout, removed
+ * here so the mapper reports no whitespace normalization for them.
+ */
+function detachNavigation(node: Html.ChildNode, edits: Edits): void {
+  const parent = edits.parentOf(node)
+  if (parent === null) return
+  const leading = atLeadingBlockEdge(node, edits)
+  edits.detach(node)
+  if (!leading) return
+  for (const child of edits.children(parent)) {
+    if (!isText(child)) break
+    child.value = child.value.replace(/^[ \t\n\f\r]+/, '')
+    if (child.value !== '') break
+    edits.detach(child)
+  }
+}
+
+/** Only a block edge makes the following space layout; inside a kept span it can separate the span from prose before it. */
+function atLeadingBlockEdge(start: Html.ChildNode, edits: Edits): boolean {
+  let node = start
+  for (;;) {
+    const parent = edits.parentOf(node)
+    if (parent === null || !isElement(parent as Html.ChildNode)) return false
+    for (let before = edits.before(node); before !== undefined; before = edits.before(before)) if (!isBlank(before)) return false
+    if (BLOCKS.has((parent as Html.Element).tagName)) return true
+    node = parent as Html.ChildNode
   }
 }
 
