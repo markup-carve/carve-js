@@ -73,20 +73,28 @@ function textRunEnd(leaf: Leaf, at: number, mask: number): number {
   return end
 }
 
+/** C2-I-094: NO_NAME for an inline extension of text, UNKNOWN for a name that runs into a node, else -1. */
+function extensionName(leaf: Leaf, at: number): number {
+  const end = textRunEnd(leaf, at + 2, CLASS_EXTENSION_REST)
+  if (end < 0 || (leaf.codes[end] === 91 && leaf.kinds[end] !== TEXT)) return UNKNOWN
+  // The bracket pairs in write-plan-brackets.ts, which escapes the colon where the extension forms.
+  if (leaf.codes[end] === 91 && leaf.codes[end - 1] !== HYPHEN && leaf.codes[end - 1] !== UNDERSCORE) {
+    leaf.extensions.set(end, at)
+    return NO_NAME
+  }
+  return -1
+}
+
 /**
  * C2-I-093, C2-I-094: what a colon of text after a boundary starts: NAME for a symbol, NO_NAME for nothing or
  * an inline extension of text, whose bracket is paired later, UNKNOWN for a name that runs into a node.
+ * C2-I-129: behind an unescaped colon no extension forms, so `extensions` is false there; a symbol still does.
  */
-export function colonName(leaf: Leaf, at: number): number {
+export function colonName(leaf: Leaf, at: number, extensions = true): number {
   const first = leaf.codes[at + 1] ?? -1
-  if (inClass(first, CLASS_EXTENSION_FIRST)) {
-    const end = textRunEnd(leaf, at + 2, CLASS_EXTENSION_REST)
-    if (end < 0 || (leaf.codes[end] === 91 && leaf.kinds[end] !== TEXT)) return UNKNOWN
-    // The bracket pairs in write-plan-brackets.ts, which escapes the colon where the extension forms.
-    if (leaf.codes[end] === 91 && leaf.codes[end - 1] !== HYPHEN && leaf.codes[end - 1] !== UNDERSCORE) {
-      leaf.extensions.set(end, at)
-      return NO_NAME
-    }
+  if (extensions && inClass(first, CLASS_EXTENSION_FIRST)) {
+    const extension = extensionName(leaf, at)
+    if (extension >= 0) return extension
   }
   if (!inClass(first, CLASS_SYMBOL_FIRST)) return NO_NAME
   if (leaf.kinds[at + 1] !== TEXT) return UNKNOWN

@@ -8,7 +8,7 @@ import { WRITER_PLAN_HELD } from '../scripts/corpus-held.ts'
 import { judgeHolds } from '../scripts/holds.ts'
 import { generateWriterTables } from '../scripts/generate-writer-tables.ts'
 import { parseWithLayout } from '../src/api.ts'
-import { format, formatWithDiagnostics } from '../src/index.ts'
+import { format, formatWithDiagnostics, parse } from '../src/index.ts'
 import { writeTreeWithStats, type WriterPath } from '../src/write.ts'
 import { growthRatio } from './support/growth.ts'
 
@@ -334,6 +334,14 @@ describe('the planned writer', () => {
     expect(formatBy('\\:::note\n', 'both').output.source).toBe('\\:::note\n')
     expect(format('\\:{%c%}:name[x]\n')).toBe('\\:{% c %}:name[x]\n')
     expect(format(':::note\nx\n:::\n')).toBe('::: note\nx\n:::\n')
+  })
+
+  it('C2-I-093, C2-I-129: a symbol behind an unescaped colon still forms, so its colon is escaped', () => {
+    const tree = (source: string): string => JSON.stringify(parse(source).children, (key, value: unknown) => key === 'pos' ? undefined : value)
+    for (const source of [':\\:foo:\n', '::foo: and :\\:bar:\n', ':{%c%}\\:foo:\n']) {
+      const output = format(source)
+      expect(tree(output), `${source} -> ${output}`).toBe(tree(source))
+    }
   })
 
   it('C2-B-137, C2-B-192, C2-W-088: refused attribute lines across comments need no escape', () => {

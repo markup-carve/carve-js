@@ -198,8 +198,7 @@ function colon(leaf: Leaf, at: number, escaped: Uint8Array): void {
     escaped[at] = 1
     return
   }
-  if (before === 58 && escaped[at - 1] !== 1) return
-  const name = colonName(leaf, at)
+  const name = colonName(leaf, at, before !== 58 || escaped[at - 1] === 1)
   if (name === UNKNOWN) undecide(leaf, 'symbol')
   else if (name === NAME) escaped[at] = 1
 }
