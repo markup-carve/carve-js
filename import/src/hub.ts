@@ -2598,6 +2598,7 @@ export function djotHtml(input: string, sink: Sink): string {
     ordered_list: (node, renderer) => (renderer as unknown as InTags).inTags('ol', node, 2, {
       ...(node.start !== undefined && node.start !== 1 ? { start: String(node.start) } : {}),
       ...(node.style && !/1/u.test(node.style) ? { type: node.style.replace(/[().]/gu, '') } : {}),
+      ...(node.style?.endsWith(')') && !node.style.startsWith('(') ? { 'data-delim': ')' } : {}),
     }),
   } })
   carryDjotNoteKeys(renderer, input)
