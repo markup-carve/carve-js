@@ -104,7 +104,12 @@ export function content(node: Html.Element): Html.ChildNode[] { return node.chil
 export function elements(node: Html.Element): Html.Element[] { return content(node).filter(isElement) }
 
 export function isBlank(node: Html.ChildNode): boolean {
-  return isText(node) && node.value.trim() === ''
+  if (!isText(node)) return false
+  for (let index = 0; index < node.value.length; index++) {
+    const code = node.value.charCodeAt(index)
+    if (code !== 32 && code !== 9 && code !== 10 && code !== 12 && code !== 13) return false
+  }
+  return true
 }
 
 export function plain(node: Html.ChildNode): string {
