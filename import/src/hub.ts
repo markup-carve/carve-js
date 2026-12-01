@@ -15,7 +15,7 @@ import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { frontmatter } from 'micromark-extension-frontmatter'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
 import { HTMLRenderer, parse as parseDjot, parseEvents as parseDjotEvents } from '@djot/djot'
-import type { Definition, Doc, Image, Link, Pos } from '@djot/djot'
+import type { Definition, Doc, Image, Link, Para, Pos } from '@djot/djot'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
 import { childNodes, isInlineParent, type AbbreviationNode, type Node } from '../../src/ast.ts'
 import { applyAbbreviations } from '../../src/ast-abbreviations.ts'
@@ -2353,6 +2353,12 @@ function djotDefinition(node: Definition, renderer: HTMLRenderer): string {
   return renderer.inTags('dd', expanded, 2)
 }
 
+/** Tight-list paragraphs still need an element when their attributes must cross the HTML bridge. */
+function djotParagraph(node: Para, renderer: HTMLRenderer): string {
+  return node.attributes !== undefined || node.autoAttributes !== undefined
+    ? renderer.inTags('p', node, 1) : renderer.renderAstNodeDefault(node)
+}
+
 const INDEX_KEY = /^(?:0|[1-9]\d*)$/u
 
 /** Unreferenced note labels in source order; object keys put integer-like labels first, so those take positions. */
@@ -2566,6 +2572,7 @@ export function djotHtml(input: string, sink: Sink): string {
   const marks = djotBreakMarkTargets(input, doc)
   sink.djotBreakMark = undefined
   const renderer = new HTMLRenderer({ overrides: {
+    para: djotParagraph,
     raw_inline: node => `<span data-carve-raw="${escapeHtml(node.format)}">${escapeHtml(node.text)}</span>`,
     raw_block: node => `${rawBlockPlaceholder(sink, node.format, node.text)}\n`,
     definition: djotDefinition,

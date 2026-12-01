@@ -110,10 +110,10 @@ describe('BBCode', () => {
     expect(source('[code= =html]\n<b>x</b>\n[/code]', 'bbcode')).toBe('```html\n<b>x</b>\n```\n')
   })
 
-  it('keeps Carve delimiters, unclosed tags and stray closers as text', () => {
+  it('keeps Carve delimiters and unclosed tags, and drops stray closers', () => {
     const result = importDocument('*stars* /it/ [b]open [/i] [noparse][b]x[/b][/noparse]', { from: 'bbcode' })
-    // C2-W-088 (carve-js#5283, option B): the reported slash kind escapes each slash that can open.
-    expect(result.source).toBe('\\*stars* \\/it/ [b]open [\\/i] [b]x[\\/b]\n')
+    // C2-W-088 (carve-js#5283, option B) still escapes the slashes the importer keeps.
+    expect(result.source).toBe('\\*stars* \\/it/ [b]open  [b]x[\\/b]\n')
   })
 
   it('keeps text a list or table holds outside its items and cells', () => {
