@@ -39,6 +39,7 @@ import { djotNoteAttributeLosses, hasNoteAttributes } from './djot-note-attribut
 import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
 import { imageForHtml, needsSourcePositions, unresolvedReferenceOverrides, unresolvedReferences } from './djot-unresolved.ts'
+import { djotNestedLinks, type NestedLinks } from './djot-nested-links.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
 import { djotSpaceMarker, restoreDjotSpaces } from './djot-space.ts'
 import { mayLoseDjotWhitespace, reportDjotWhitespaceLosses } from './djot-whitespace-loss.ts'
@@ -188,6 +189,7 @@ interface Sink {
   losses?: ImportDiagnostic[]
   djotNotePositions?: { key: string, before: number, at: number }[]
   djotBreakMark?: string | undefined
+  djotNestedLinks?: NestedLinks
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -2634,15 +2636,18 @@ export function djotHtml(input: string, sink: Sink): string {
   const marks = djotBreakMarkTargets(input, doc)
   sink.djotBreakMark = undefined
   const references = djotReferenceOverrides(unresolved, altCarrier)
+  const nestedLinks = djotNestedLinks(input, node => unresolved?.has(node) === true)
+  sink.djotNestedLinks = nestedLinks
+  const link = (node: Link, htmlRenderer: HTMLRenderer): string => nestedLinks.render(node, htmlRenderer,
+    () => renderDjotHeadingLink(node, htmlRenderer, headingRefs,
+      () => references.link?.(node, htmlRenderer) ?? htmlRenderer.renderAstNodeDefault(node)))
   const renderer = new HTMLRenderer({ overrides: {
     para: djotParagraph,
     raw_inline: node => `<span data-carve-raw="${escapeHtml(node.format)}">${escapeHtml(node.text)}</span>`,
     raw_block: node => `${rawBlockPlaceholder(sink, node.format, node.text)}\n`,
     definition: djotDefinition,
     ...references,
-    ...(headingRefs === undefined ? {} : { link: (node: Link, htmlRenderer: HTMLRenderer) =>
-      renderDjotHeadingLink(node, htmlRenderer, headingRefs,
-        () => references.link?.(node, htmlRenderer) ?? htmlRenderer.renderAstNodeDefault(node)) }),
+    link,
     email: djotEmail,
     hard_break: (node, renderer) => {
       if (marks?.breaks.has(node) !== true) return renderer.renderAstNodeDefault(node)
@@ -2707,16 +2712,10 @@ function prepareGfmNodeMarkers(nodes: Html.ChildNode[], input: string, html: str
   if (/data-carve-import-task/iu.test(html)) liftLooseTaskBoxes(nodes)
   if (/<\/?abbr(?:\s|>)/iu.test(input)) restoreGfmAbbrPairs(nodes, input, sink.constructs)
   if (/data-footnote-ref/iu.test(html)) dropNoteLabelPointers(nodes)
+  if (input.includes('<!-- carve:')) sink.carrierAdmonitions = restoreGfmAdmonitionCarriers(nodes, sink.raw, input)
 }
 
-function prepareHubNodes(nodes: Html.ChildNode[], format: HubFormat, input: string, html: string, sink: Sink): void {
-  if (format === 'gfm') {
-    prepareGfmNodeMarkers(nodes, input, html, sink)
-    if (input.includes('<!-- carve:')) sink.carrierAdmonitions = restoreGfmAdmonitionCarriers(nodes, sink.raw, input)
-  }
-  if (/<(?:ul|ol)(?:\s|\/|>)/iu.test(html)) markTightLists(nodes)
-  if (sink.passThrough) applyPassThrough(nodes, sink.passThrough)
-  if (format !== 'gfm') return
+function markGfmQuotes(nodes: Html.ChildNode[], sink: Sink): void {
   const eligible = (sink.alertQuotes ?? []).filter(quote => quote.topLevel).map(quote => quote.eligible)
   const converted = eligible.some(Boolean) ? githubAlerts(nodes, eligible) : []
   let quote = 0
@@ -2726,6 +2725,14 @@ function prepareHubNodes(nodes: Html.ChildNode[], format: HubFormat, input: stri
     const info = sink.alertQuotes?.[quote++]
     if (info?.topLevel) entry.node = converted[topLevel++] === true ? 'admonition' : 'block_quote'
   }
+}
+
+function prepareHubNodes(nodes: Html.ChildNode[], format: HubFormat, input: string, html: string, sink: Sink): void {
+  if (format === 'djot') sink.djotNestedLinks?.restore(nodes)
+  if (format === 'gfm') prepareGfmNodeMarkers(nodes, input, html, sink)
+  if (/<(?:ul|ol)(?:\s|\/|>)/iu.test(html)) markTightLists(nodes)
+  if (sink.passThrough) applyPassThrough(nodes, sink.passThrough)
+  if (format === 'gfm') markGfmQuotes(nodes, sink)
 }
 
 function abbreviationScope(children: readonly Node[], inherited: Map<string, string>): Map<string, string> {
