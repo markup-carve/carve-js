@@ -816,7 +816,8 @@ function protectLine(line: string, first: boolean): string {
 }
 
 function paragraphText(text: string): string {
-  return text.split('\n').map((line, at) => protectLine(line, at === 0)).filter((line, at, lines) =>
+  const content = text.endsWith('\n') ? text.replace(/\n+$/u, '') : text
+  return content.split('\n').map((line, at) => protectLine(line, at === 0)).filter((line, at, lines) =>
     line !== '' || at === 0 || at === lines.length - 1).join('\n')
 }
 
