@@ -55,7 +55,7 @@ import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
 import { flattenMediaText } from './gfm-media-text.ts'
 import { gfmReferences, restoreGfmReferences, type GfmReferences } from './gfm-references.ts'
-import { dollarMath, dollarMathHtml } from './gfm-dollar-math.ts'
+import { dollarMath, dollarMathHtml, stripDollarMathFlowIndent } from './gfm-dollar-math.ts'
 
 export type HubFormat = 'markdown' | 'gfm' | 'djot'
 
@@ -1908,6 +1908,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
     : { events: prepared.events, restore: (html: string) => html }
   const compiled = format === 'gfm' ? linkedTextEmails(prepared.source, flattenMediaText(authored.events)) : authored.events
   terminalListBlanks(compiled)
+  if (enableMath) stripDollarMathFlowIndent(compiled)
   attachTableUrls(sink, input, prepared, format)
   const htmlExtensions = [...options.htmlExtensions ?? [], ...(email.extension === undefined ? [] : [email.extension]),
     unclosedFenceLineEndings(compiled),
