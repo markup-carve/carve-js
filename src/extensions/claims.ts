@@ -194,6 +194,38 @@ function lowerCoreExtensions(nodes: readonly Node[]): void {
 }
 
 /**
+ * C2-X-022: content for a fallback, each extension node in its core form. A copy is made only when one is found, and
+ * never when the caller passes its own copy as `owned`.
+ */
+export function coreFallback<T extends Node>(nodes: readonly T[], owned = false): T[] {
+  if (!holdsExtension(nodes)) return [...nodes]
+  const copy: Node[] = owned ? [...nodes] : structuredClone([...nodes])
+  replaceQualified(copy)
+  lowerCoreExtensions(copy)
+  return copy as T[]
+}
+
+function holdsExtension(nodes: readonly Node[]): boolean {
+  return nodes.some((node) => {
+    if (node.type === 'inline_extension' || node.type === 'block_extension') return true
+    let found = false
+    forEachSlot(node, (children) => { found ||= holdsExtension(children) })
+    return found
+  })
+}
+
+function replaceQualified(nodes: Node[]): void {
+  for (let at = nodes.length - 1; at >= 0; at--) {
+    const node = nodes[at]!
+    if ((node.type === 'inline_extension' || node.type === 'block_extension') && node.name.includes('.')) {
+      nodes.splice(at, 1, ...(node.fallback ?? []) as Node[])
+      continue
+    }
+    forEachSlot(node, (children) => { replaceQualified(children as Node[]) })
+  }
+}
+
+/**
  * C2-X-022: a fallback holds no extension node, so a claimed body copied into one gives each of its core inline
  * extensions as core content. The nodes a transform creates in its slots, as the tabs of a group, are checked too.
  */
