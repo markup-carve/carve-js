@@ -44,6 +44,10 @@ export interface ImportOptions {
   preserveHeadingIds?: readonly string[]
   /** C2-M-082: makes each loss of the import an error. */
   strictLosses?: boolean
+  /** C2-H-204: render-loss codes left out of the result. */
+  allowLosses?: readonly string[]
+  /** C2-H-205: the cap on the losses the result keeps; default 100. */
+  maxLosses?: number
   /** Markdown, GFM and Djot: adds `constructs`, a record of each construct of the input and whether the tree holds it. */
   constructs?: boolean
   /** Maximum HTML nodes, including cells produced by column spans. HTML only. */
@@ -59,7 +63,7 @@ export interface ImportOptions {
  */
 export function importDocument(input: string, options: ImportOptions): ImportResult {
   if (options === undefined) throw new CarveOptionError('from', 'required')
-  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', math: 'boolean', highlight: 'boolean', superscript: 'boolean', strictLosses: 'boolean',
+  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', math: 'boolean', highlight: 'boolean', superscript: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses',
     constructs: 'boolean', maxNodes: 'count', maxDepth: 'count', preserveHeadingIds: 'ids' })
   if (!FORMATS.includes(options.from)) throw new CarveOptionError('from', `unknown value ${JSON.stringify(options.from)}`)
   if (typeof input !== 'string') throw new ImportInputError('the input is not text', options.from)

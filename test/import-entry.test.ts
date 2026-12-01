@@ -28,6 +28,26 @@ describe('@markup-carve/carve/import', () => {
     expect(() => importDocument('a', { from: 'markdown', constructs: 'yes' } as never)).toThrow(CarveOptionError)
   })
 
+  it('accepts and applies the loss options on every format entry (carve-js#5985)', () => {
+    for (const [from, input] of [
+      ['markdown', 'a <wbr> b'], ['gfm', 'a <wbr> b'], ['djot', 'a <wbr> b'],
+      ['bbcode', '[b]a[/b]'], ['html', 'a<wbr>b'],
+    ] as const) {
+      const ordinary = importDocument(input, { from })
+      const capped = importDocument(input, { from, maxLosses: 0 })
+      const allowed = importDocument(input, { from, allowLosses: ['import-element-dropped'] })
+      expect(capped.source).toBe(ordinary.source)
+      expect(allowed.source).toBe(ordinary.source)
+      expect(capped.diagnostics.filter(entry => entry.channel === 'render-loss')).toEqual([])
+      expect(allowed.diagnostics.some(entry => entry.code === 'import-element-dropped')).toBe(false)
+    }
+    const lossy = importDocument('a<wbr>b', { from: 'html' })
+    expect(lossy.diagnostics.some(entry => entry.code === 'import-element-dropped')).toBe(true)
+    expect(importDocument('a<wbr>b', { from: 'html', maxLosses: 0 }).suppressedDiagnostics).toBeGreaterThan(0)
+    expect(() => importDocument('a', { from: 'gfm', maxLosses: -1 })).toThrow(CarveOptionError)
+    expect(() => importDocument('a', { from: 'gfm', allowLosses: ['not-a-code'] })).toThrow(CarveOptionError)
+  })
+
   it('refuses BBCode past its limit with a typed input error', () => {
     expect(() => importDocument('x'.repeat(BBCODE_MAX_INPUT_LENGTH + 1), { from: 'bbcode' })).toThrow(BbcodeInputTooLargeError)
     expect(() => importDocument('x'.repeat(BBCODE_MAX_INPUT_LENGTH + 1), { from: 'bbcode' })).toThrow(ImportInputError)
