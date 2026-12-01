@@ -164,19 +164,29 @@ function inlineUnderscorePairs(list: readonly Inline[]): Map<Inline, ReadonlySet
   const visit = (children: readonly Inline[]): void => {
     for (const node of children) {
       const value = inlineLiteral(node)
-      if (value !== undefined) {
-        for (let at = value.indexOf('_'); at !== -1; at = value.indexOf('_', at + 1)) {
-          marks.push({ node, local: at, global: view.length + at })
-        }
-        view += value
-      } else if (node.type === 'soft_break' || node.type === 'hard_break') view += '\n'
-      // Escaped raw HTML is written bare: its underscores pair with literal ones but cannot take an escape.
-      else if (node.type === 'raw_inline') view += node.format === 'html' ? escapeHtml(node.value) : ''
-      else if (node.type === 'comment') continue
-      else if ('children' in node && Array.isArray(node.children)) visit(node.children as Inline[])
-      // A generated inline may end in punctuation. Treat its unknown edge as punctuation so literal marks cannot pair.
-      else view += '~'
+      if (value === undefined) {
+        nonliteral(node)
+        continue
+      }
+      for (let at = value.indexOf('_'); at !== -1; at = value.indexOf('_', at + 1)) {
+        marks.push({ node, local: at, global: view.length + at })
+      }
+      view += value
     }
+  }
+  const nonliteral = (node: Inline): void => {
+    if (node.type === 'soft_break' || node.type === 'hard_break') view += '\n'
+    // Escaped raw HTML is written bare: its underscores pair with literal ones but cannot take an escape.
+    else if (node.type === 'raw_inline') view += node.format === 'html' ? escapeHtml(node.value) : ''
+    else if (node.type === 'comment') return
+    else if ('children' in node && Array.isArray(node.children)) {
+      const flattened = flattenedInlines(node) !== undefined
+      if (!flattened) view += '~'
+      visit(node.children as Inline[])
+      if (!flattened) view += '~'
+    }
+    // A generated inline may end in punctuation. Treat its unknown edge as punctuation so literal marks cannot pair.
+    else view += '~'
   }
   visit(list)
   if (marks.length === 0 || view.indexOf('_') === view.lastIndexOf('_')) return undefined
@@ -1113,10 +1123,6 @@ function escapePipes(cell: string): string {
   let out = ''
   for (let at = 0; at < cell.length; at++) {
     const ch = cell[at]!
-    if (ch === '\\' && at + 1 < cell.length) {
-      out += ch + cell[++at]!
-      continue
-    }
     out += ch === '|' ? '\\|' : ch
   }
   return out
