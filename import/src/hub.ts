@@ -40,6 +40,7 @@ import { imageForHtml, needsSourcePositions, unresolvedReferenceOverrides, unres
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
 import { djotSpaceMarker, restoreDjotSpaces } from './djot-space.ts'
 import { separateMathFromCode } from './gfm-math-code.ts'
+import { restoreGfmAdmonitionCarriers, restoreGfmAdmonitionFields } from './gfm-admonition-carriers.ts'
 import { orderNotesBySource, rankOf } from './note-order.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
@@ -157,6 +158,7 @@ interface Sink {
   djotSentinel?: string
   djotAltCarrier?: string
   raw: { format: string, value: string }[]
+  carrierAdmonitions?: ReturnType<typeof restoreGfmAdmonitionCarriers>
   /** Set when the caller asks for construct records; the routes then fill it. */
   constructs?: ReturnType<typeof markdownConstructs>
   alertQuotes?: { topLevel: boolean, eligible: boolean }[]
@@ -2629,6 +2631,7 @@ function finishImportedChildren(
   if (hasDjotNotes) commentEmptyDjotNotes(mapped)
   const placed = hasDjotNotes ? restoreDjotNotes(mapped, sink.djotNotePositions ?? []) : mapped
   const all = [...lead, ...placed]
+  restoreGfmAdmonitionFields(all, sink.carrierAdmonitions)
   if (hasGfmComment) {
     splitLineComments(all)
     attachListComments(all)
@@ -2651,7 +2654,10 @@ function prepareGfmNodeMarkers(nodes: Html.ChildNode[], input: string, html: str
 }
 
 function prepareHubNodes(nodes: Html.ChildNode[], format: HubFormat, input: string, html: string, sink: Sink): void {
-  if (format === 'gfm') prepareGfmNodeMarkers(nodes, input, html, sink)
+  if (format === 'gfm') {
+    prepareGfmNodeMarkers(nodes, input, html, sink)
+    if (input.includes('<!-- carve:')) sink.carrierAdmonitions = restoreGfmAdmonitionCarriers(nodes, sink.raw, input)
+  }
   if (/<(?:ul|ol)(?:\s|\/|>)/iu.test(html)) markTightLists(nodes)
   if (sink.passThrough) applyPassThrough(nodes, sink.passThrough)
   if (format !== 'gfm') return
