@@ -7,6 +7,7 @@ import { foldLabel } from '../../src/ast-attributes.ts'
 interface Reference { key: string, collapsed: boolean, suffix?: string }
 interface DjotNode {
   tag?: string, text?: string, reference?: string, children?: unknown, caption?: unknown
+  attributes?: Record<string, string>
   pos?: { start: { offset: number }, end: { offset: number } }
 }
 interface Tags {
@@ -46,6 +47,14 @@ function altText(node: DjotNode): string {
   if (typeof node.text === 'string') return node.text
   if (node.tag === 'soft_break' || node.tag === 'hard_break') return '\n'
   return Array.isArray(node.children) ? (node.children as DjotNode[]).map(altText).join('') : ''
+}
+
+/** Keep an authored Djot `alt` distinct from the label that becomes HTML's `alt`. */
+export function imageForHtml<T extends DjotNode>(node: T, carrier: string): T {
+  if (node.attributes?.alt === undefined) return node
+  const attributes = Object.fromEntries(Object.entries(node.attributes).map(([key, value]) =>
+    [key === 'alt' ? carrier : key, value]))
+  return { ...node, attributes }
 }
 
 /** Whether the written form of `node` is unknown without source: `[x][]` and `[x][x]` parse alike. */
@@ -89,7 +98,9 @@ export function unresolvedReferences(root: object, input: string): WeakMap<objec
 }
 
 /** The carrier markup of an unresolved reference, or undefined to render `node` as djot.js does. */
-function unresolvedReferenceHtml(node: object, renderer: HTMLRenderer, found: WeakMap<object, Reference>): string | undefined {
+function unresolvedReferenceHtml(
+  node: object, renderer: HTMLRenderer, found: WeakMap<object, Reference>, altCarrier: string,
+): string | undefined {
   const reference = found.get(node)
   if (reference === undefined) return undefined
   const tags = renderer as unknown as Tags
@@ -102,16 +113,16 @@ function unresolvedReferenceHtml(node: object, renderer: HTMLRenderer, found: We
   const extra: Record<string, string> = { 'data-carve-ref': reference.key }
   if (reference.collapsed) extra['data-carve-ref-collapsed'] = ''
   return (node as DjotNode).tag === 'image'
-    ? tags.renderTag('img', node, { alt: altText(node as DjotNode), ...extra })
+    ? tags.renderTag('img', imageForHtml(node as DjotNode, altCarrier), { alt: altText(node as DjotNode), ...extra })
     : tags.inTags('a', node, 0, extra)
 }
 
 /** Renderer overrides that write the unresolved references in `found` as carriers. */
-export function unresolvedReferenceOverrides(found: WeakMap<object, Reference> | undefined): {
+export function unresolvedReferenceOverrides(found: WeakMap<object, Reference> | undefined, altCarrier: string): {
   link?: (node: Link, renderer: HTMLRenderer) => string, image?: (node: Image, renderer: HTMLRenderer) => string
 } {
   if (found === undefined) return {}
   const render = (node: Link | Image, renderer: HTMLRenderer): string =>
-    unresolvedReferenceHtml(node, renderer, found) ?? renderer.renderAstNodeDefault(node)
+    unresolvedReferenceHtml(node, renderer, found, altCarrier) ?? renderer.renderAstNodeDefault(node)
   return { link: render, image: render }
 }

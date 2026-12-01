@@ -35,7 +35,7 @@ import { installDjotUpstreamFixes, withDjotBlockStarts, withVerbatimKinds, type 
 import { djotNoteAttributeLosses, hasNoteAttributes } from './djot-note-attributes.ts'
 import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
-import { needsSourcePositions, unresolvedReferenceOverrides, unresolvedReferences } from './djot-unresolved.ts'
+import { imageForHtml, needsSourcePositions, unresolvedReferenceOverrides, unresolvedReferences } from './djot-unresolved.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
 import { djotSpaceMarker, restoreDjotSpaces } from './djot-space.ts'
 import { separateMathFromCode } from './gfm-math-code.ts'
@@ -152,6 +152,7 @@ interface Sink {
   format?: string
   value?: string
   djotSentinel?: string
+  djotAltCarrier?: string
   raw: { format: string, value: string }[]
   /** Set when the caller asks for construct records; the routes then fill it. */
   constructs?: ReturnType<typeof markdownConstructs>
@@ -2326,18 +2327,31 @@ function renderDjot(renderer: HTMLRenderer, doc: Doc): string {
 type DjotInline = Image['children'][number]
 
 /** Unresolved references take the carrier spelling; other images drop note references from their alt text. */
-function djotReferenceOverrides(unresolved: ReturnType<typeof unresolvedReferences> | undefined):
+function djotReferenceOverrides(unresolved: ReturnType<typeof unresolvedReferences> | undefined, altCarrier: string):
   { link?: (node: Link, renderer: HTMLRenderer) => string, image: (node: Image, renderer: HTMLRenderer) => string } {
-  const carriers = unresolvedReferenceOverrides(unresolved)
+  const carriers = unresolvedReferenceOverrides(unresolved, altCarrier)
   const image = carriers.image
-  if (image === undefined) return { ...carriers, image: djotImageAlt }
-  return { ...carriers, image: (node, renderer) => unresolved?.has(node) === true ? image(node, renderer) : djotImageAlt(node, renderer) }
+  if (image === undefined) return { ...carriers, image: (node, renderer) => djotImageAlt(node, renderer, altCarrier) }
+  return { ...carriers, image: (node, renderer) => unresolved?.has(node) === true
+    ? image(node, renderer) : djotImageAlt(node, renderer, altCarrier) }
 }
 
 /** The 0.1 importer read image alt text without note references; djot.js writes their labels into it. */
-function djotImageAlt(node: Image, renderer: HTMLRenderer): string {
-  if (!hasDjotNoteReference(node.children)) return renderer.renderAstNodeDefault(node)
-  return renderer.renderAstNodeDefault({ ...node, children: withoutDjotNoteReferences(node.children) })
+function djotImageAlt(node: Image, renderer: HTMLRenderer, altCarrier: string): string {
+  const image = imageForHtml(node, altCarrier)
+  if (!hasDjotNoteReference(image.children)) return renderer.renderAstNodeDefault(image)
+  return renderer.renderAstNodeDefault({ ...image, children: withoutDjotNoteReferences(image.children) })
+}
+
+/** Use a carrier name absent from the source, so an authored attribute with that name keeps its own meaning. */
+function djotAltCarrier(input: string): string {
+  const base = 'data-carve-djot-alt'
+  if (!input.toLowerCase().includes(base)) return base
+  const used = new Set((input.match(/data-carve-djot-alt(?:-[0-9]+)?/giu) ?? []).map(name => name.toLowerCase()))
+  for (let index = 0; ; index++) {
+    const candidate = `${base}-${index}`
+    if (!used.has(candidate)) return candidate
+  }
 }
 
 function hasDjotNoteReference(children: readonly DjotInline[]): boolean {
@@ -2448,6 +2462,8 @@ function repairDjotWords(doc: DjotDoc, input: string, positioned: boolean): void
 /** Djot to HTML with djot.js, the reference implementation; raw content of every format is carried as in Markdown. */
 export function djotHtml(input: string, sink: Sink): string {
   const originalInput = input
+  const altCarrier = djotAltCarrier(input)
+  sink.djotAltCarrier = altCarrier
   const envelope = siteFrontmatter(input)
   if (envelope !== undefined) { sink.format = 'yaml'; sink.value = envelope.value; input = envelope.body }
   const sentinel = djotSpaceSentinel(input, originalInput, sink)
@@ -2476,7 +2492,7 @@ export function djotHtml(input: string, sink: Sink): string {
     raw_inline: node => `<span data-carve-raw="${escapeHtml(node.format)}">${escapeHtml(node.text)}</span>`,
     raw_block: node => `${rawBlockPlaceholder(sink, node.format, node.text)}\n`,
     definition: djotDefinition,
-    ...djotReferenceOverrides(unresolved),
+    ...djotReferenceOverrides(unresolved, altCarrier),
     hard_break: (node, renderer) => {
       if (marks?.breaks.has(node) !== true) return renderer.renderAstNodeDefault(node)
       sink.djotBreakMark = marks.mark
@@ -2637,6 +2653,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   const fixups: ImportDiagnostic[] = []
   let imported = new Map<AbbreviationNode, string>()
   let result = importHtml(html, true, { markdownEdges: format !== 'djot', commentEmptyTerms: true,
+    djotImageAlt: sink.djotAltCarrier,
     prepare: nodes => prepareHubNodes(nodes, format, input, sink),
     finish: children => {
       const finished = finishImportedChildren(children, sink, lead, format, fragmentCase, input, fixups, enableMath,

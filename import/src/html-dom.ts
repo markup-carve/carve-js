@@ -80,6 +80,8 @@ export interface HtmlContext extends Context {
   markdownEdges?: boolean
   /** A source format through the hub: an empty term keeps an empty line comment, as an empty item does (C2-A-186). */
   commentEmptyTerms?: boolean
+  /** The Djot hub carries an authored image `alt` separately from the image label. */
+  djotImageAlt?: string | undefined
 }
 
 export function attr(node: Html.Element, name: string): string | undefined {
@@ -196,6 +198,20 @@ function reportUnreadCarrier(context: HtmlContext, node: Html.Element, name: str
   ignoredCarrier(context, node, name, name === SOURCE_LEVEL ? 'the element is no heading' : 'the element does not read this carrier')
 }
 
+function authoredEntry(
+  context: HtmlContext, node: Html.Element, item: { name: string, value: string }, omit: readonly string[],
+  styled: boolean, alignStyled: boolean,
+): [string, string] | undefined {
+  if (node.tagName === 'img' && item.name === context.djotImageAlt) return ['alt', item.value]
+  if (!isAuthored(item, omit)) return undefined
+  if (styled && item.name === 'align') {
+    report(context, node, 'import-attribute-dropped', 'An align attribute beside a text-align declaration dropped')
+    return undefined
+  }
+  const align = item.name === 'style' && alignStyled ? alignStyle(item.value) : undefined
+  return align === undefined ? [item.name, item.value] : ['align', align]
+}
+
 export function attrs(
   context: HtmlContext, node: Html.Element, omit: readonly string[] = [], alignStyled = false, heading = false,
 ): MappedAttrs {
@@ -203,13 +219,8 @@ export function attrs(
   const entries: [string, string][] = []
   for (const item of node.attrs) {
     reportUnreadCarrier(context, node, item.name, heading)
-    if (!isAuthored(item, omit)) continue
-    if (styled && item.name === 'align') {
-      report(context, node, 'import-attribute-dropped', 'An align attribute beside a text-align declaration dropped')
-      continue
-    }
-    const align = item.name === 'style' && alignStyled ? alignStyle(item.value) : undefined
-    entries.push(align === undefined ? [item.name, item.value] : ['align', align])
+    const entry = authoredEntry(context, node, item, omit, styled, alignStyled)
+    if (entry !== undefined) entries.push(entry)
   }
   const result: MappedAttrs = languageOf(node)
   const mapped = attrsOf(entries)

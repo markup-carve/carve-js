@@ -1376,6 +1376,7 @@ export interface HubHooks {
   finish?: (children: DocumentNode['children']) => DocumentNode['children']
   markdownEdges?: boolean
   commentEmptyTerms?: boolean
+  djotImageAlt?: string | undefined
 }
 
 export function importHtml(
@@ -1399,6 +1400,7 @@ export function importHtml(
   if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true })
   context.markdownEdges = hooks.markdownEdges === true
   context.commentEmptyTerms = hooks.commentEmptyTerms === true
+  context.djotImageAlt = hooks.djotImageAlt
   if (!full) fragmentBody(parsed, context)
   collectNotes(foreign.childNodes, context)
   rootLanguage(foreign.childNodes, context)
