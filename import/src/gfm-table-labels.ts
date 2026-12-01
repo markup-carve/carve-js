@@ -259,11 +259,12 @@ function editFootnotes(content: Label, defs: Label[], state: State, input: strin
     const raw = match[1]!
     const decoded = raw.replaceAll('\\|', '|')
     const matching = defs.find(def => labelKey(def.raw) === labelKey(decoded))
+      ?? defs.find(def => labelKey(def.raw) === labelKey(raw))
     const start = content.start + match.index!
     if (matching !== undefined) {
       const key = mapped(matching, state, input)
       state.edits.push({ start: start + 2, end: start + 2 + raw.length, text: key })
-      state.footnotes.set(key, encodeURIComponent(decoded))
+      state.footnotes.set(key, matching.raw.includes('\\|') ? matching.raw : encodeURIComponent(decoded))
     } else if (defs.some(def => labelKey(def.raw) === labelKey(raw))) {
       state.edits.push({ start, end: start, text: '\\' })
     }
