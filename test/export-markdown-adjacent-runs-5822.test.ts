@@ -1,5 +1,5 @@
 // Port of carve-js 0.1.17 test/adjacent-markdown-runs-merge.test.ts to the 0.2 export (carve-js#5822).
-// Two rows keep the 0.2 spelling where carve#7048 writes a strong nested in an emphasis as HTML; both read back.
+// The combined-mark rows use the 0.1 spelling restored by carve#7215; both read back.
 import { micromark } from 'micromark'
 import { gfm, gfmHtml } from 'micromark-extension-gfm'
 import { describe, expect, it } from 'vitest'
@@ -94,11 +94,11 @@ describe('a merged run the rule of 3 allows stays a delimiter run', () => {
   })
 
   it('keeps three against three, where both lengths are multiples of three', () => {
-    expect(carveToMarkdown('{/{*x*}/}{/{*y*}/}\n')).toBe('*<strong>x</strong>*<em><strong>y</strong></em>\n')
+    expect(carveToMarkdown('{/{*x*}/}{/{*y*}/}\n')).toBe('***x***<em>**y**</em>\n')
   })
 
   it('measures the run a nested delimiter lengthens, not the node\'s own width', () => {
-    expect(carveToMarkdown('a {/{*x*}/}{/y/}\n')).toBe('a *<strong>x</strong>*<em>y</em>\n')
+    expect(carveToMarkdown('a {/{*x*}/}{/y/}\n')).toBe('a ***x***<em>y</em>\n')
   })
 
   it('re-spells the right-hand strike, whose four tildes the readers split differently', () => {
