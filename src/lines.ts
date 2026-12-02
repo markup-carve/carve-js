@@ -159,13 +159,8 @@ export function isIncludeLine(src: string, pos: number, end: number): boolean {
 function nearbyCodeRun(src: string, at: number, run: number, end: number): number {
   const next = src.indexOf('`', at + run)
   if (next < 0 || next >= end) return -1
+  if (run === 1) return src.charCodeAt(next + 1) === BACKTICK && next + 1 < end ? -2 : next
   return runLength(src, next, end, BACKTICK) === run ? next : -2
-}
-
-function leafBracketDepth(code: number, depth: number): number {
-  if (code === BRACKET_OPEN) return depth + 1
-  if (code === BRACKET_CLOSE) return depth - 1
-  return depth
 }
 
 function leafLabelEnd(src: string, open: number, end: number): number {
@@ -173,19 +168,27 @@ function leafLabelEnd(src: string, open: number, end: number): number {
   let runs: BacktickRuns | null = null
   for (let at = open + 1; at < end; at++) {
     const code = src.charCodeAt(at)
-    if (code === BACKSLASH) { at++; continue }
-    if (code === BACKTICK) {
-      const run = runLength(src, at, end, BACKTICK)
-      let close = nearbyCodeRun(src, at, run, end)
-      if (close === -2) {
-        runs ??= new BacktickRuns(src, at + run, end)
-        close = runs.closer(at + run, run)
+    switch (code) {
+      case BACKSLASH:
+        at++
+        break
+      case BACKTICK: {
+        const run = src.charCodeAt(at + 1) === BACKTICK ? runLength(src, at, end, BACKTICK) : 1
+        let close = nearbyCodeRun(src, at, run, end)
+        if (close === -2) {
+          runs ??= new BacktickRuns(src, at + run, end)
+          close = runs.closer(at + run, run)
+        }
+        at = close < 0 ? at + run - 1 : close + run - 1
+        break
       }
-      at = close < 0 ? at + run - 1 : close + run - 1
-      continue
+      case BRACKET_OPEN:
+        depth++
+        break
+      case BRACKET_CLOSE:
+        if (--depth === 0) return at
+        break
     }
-    depth = leafBracketDepth(code, depth)
-    if (depth === 0) return at
   }
   return -1
 }
