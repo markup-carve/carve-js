@@ -725,7 +725,8 @@ function exactLabel(children: Inline[]): string | undefined {
 function plainSpelling(node: Reference, defined: ReadonlySet<string>): boolean {
   if (node.refForm === 'shortcut' && !defined.has(node.key ?? '')) return false
   const label = node.type === 'image' ? node.alt : exactLabel(node.children)
-  return label !== undefined && (node.type !== 'image' || PLAIN_LABEL.test(label)) && foldLabel(label) === node.key
+  return label !== undefined && (node.type !== 'image' || PLAIN_LABEL.test(label)) &&
+    (label === node.key || foldLabel(label) === node.key)
 }
 
 function probeOf(node: Reference): Inline {
