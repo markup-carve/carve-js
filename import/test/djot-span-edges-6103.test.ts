@@ -22,6 +22,12 @@ describe('carve-js#6103: a Djot span keeps its edge whitespace at a block edge',
     expect(result.diagnostics.map(entry => entry.code)).toEqual(['import-destination-denied'])
   })
 
+  it('trims a denied image fallback that an authored span wraps at the block edge', () => {
+    expect(djot('[![\na](javascript:x){title=t}]{.c}\n').source).toBe('[[a]{title=t}]{.c}\n')
+    expect(djot('[![a\n](javascript:x){title=t}]{.c}\n').source).toBe('[[a]{title=t}]{.c}\n')
+    expect(djot('[ ![a](javascript:x){title=t} ]{.c}\n').source).toBe('[ [a]{title=t} ]{.c}\n')
+  })
+
   it('still trims an HTML span at a block edge (C2-M-018)', () => {
     const result = importDocument('<p><span class="c"> a </span> b</p>', { from: 'html' })
     expect(result.source).toBe('[a ]{.c} b\n')
