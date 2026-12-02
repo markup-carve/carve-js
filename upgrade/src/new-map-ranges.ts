@@ -20,6 +20,7 @@ function addedReportRange(input: string, id: string): { startOffset: number; end
 }
 
 export function newMapRange(input: string, id: string): { startOffset: number; endOffset: number } | undefined {
+  if (id === 'U-447') return codeSpanDivOpener(input)?.range
   if (id === 'U-393' || id === 'U-426' || id === 'U-428') return addedReportRange(input, id)
   const marks = MARKS[id]
   if (marks === undefined) return undefined
@@ -32,6 +33,38 @@ export function newMapRange(input: string, id: string): { startOffset: number; e
 
 interface ReplayChoice { id: string; when: (input: string, old: string, next: string) => boolean; pattern: RegExp }
 interface ReplayRange { id: string; range: { startOffset: number; endOffset: number } }
+
+/** The old reader counts CR and CRLF as line endings as well as LF. */
+function oldLineStarts(input: string): number[] {
+  const starts = [0]
+  for (let at = 0; at < input.length; at++) {
+    if (input[at] === '\r') {
+      if (input[at + 1] === '\n') at++
+      starts.push(at + 1)
+    } else if (input[at] === '\n') starts.push(at + 1)
+  }
+  return starts
+}
+
+/** A line 0.1 kept in code, but C2-B-119 opens as a div before inline parsing. */
+function codeSpanDivOpener(input: string): ReplayRange | null {
+  const starts = oldLineStarts(input)
+  for (const { node } of makeContext(input).visits) {
+    if (node.type !== 'code' || node.pos === undefined || typeof node.value !== 'string') continue
+    const values = node.value.split('\n')
+    for (let index = 1; index < values.length; index++) {
+      const marker = /^:{3,}[A-Za-z][A-Za-z0-9_-]*/u.exec(values[index]!)?.[0]
+      if (marker === undefined) continue
+      const line = node.pos.startLine + index
+      const start = starts[line - 1] ?? input.length
+      const text = input.slice(start, starts[line] ?? input.length)
+      const column = text.indexOf(marker)
+      if (column < 0) continue
+      return { id: 'U-447', range: { startOffset: start + column, endOffset: start + column + marker.length } }
+    }
+  }
+  return null
+}
 
 const CHOICES: readonly ReplayChoice[] = [
     { id: 'U-378', when: (input, old, next) => old.includes('<dd></dd>') && next.includes('<dd') && input.includes('[^'),
@@ -102,6 +135,8 @@ function commentFrameRange(input: string): ReplayRange | null {
 
 /** Finds a source construct when a longer document reaches one of the replay causes. */
 export function replayMapRange(input: string, old: string, next: string): ReplayRange | null {
+  const codeSpan = codeSpanDivOpener(input)
+  if (codeSpan !== null) return codeSpan
   for (const choice of CHOICES) {
     if (!choice.when(input, old, next)) continue
     const match = choice.pattern.exec(input)

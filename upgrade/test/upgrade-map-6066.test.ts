@@ -42,8 +42,9 @@ describe('the pinned replay map rows', () => {
     expect(record!.range!.endOffset).toBeGreaterThan(record!.range!.startOffset)
     expect(row.from.slice(record!.range!.startOffset, record!.range!.endOffset)).not.toBe('')
     // carve#6508: `more` below the comment ends the term in 0.2 too, so U-379 keeps the 0.1 HTML.
+    // U-447 records a C2-B-119 code-span line with no preserving 0.2 spelling (carve#7361).
     expect(canWriteUpgrade(result)).toBe(row.id === 'U-396' || row.id === 'U-379' ||
-      (Number(row.id.slice(2)) >= 408 && !['U-426', 'U-428'].includes(row.id)))
+      (Number(row.id.slice(2)) >= 408 && !['U-426', 'U-428', 'U-447'].includes(row.id)))
   })
 
   it('U-429 respells a case-only reference only under migration', () => {
