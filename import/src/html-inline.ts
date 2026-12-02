@@ -91,8 +91,9 @@ function appendText(result: Inline[], child: Extract<Inline, { type: 'text' }>):
 
 export function normalizeBreaks(children: Inline[], node: Html.ChildNode, context: HtmlContext): Inline[] {
   let changedSource: Html.ChildNode | undefined
-  const [result, changed] = collapseBreaks(children, source => {
-    changedSource ??= INLINE_SOURCES.get(source)?.trailing ?? BREAK_SOURCES.get(source)
+  const [result, changed] = collapseBreaks(children, (source, edge) => {
+    const sources = INLINE_SOURCES.get(source)
+    changedSource ??= (edge === 'leading' ? sources?.leading : sources?.trailing) ?? BREAK_SOURCES.get(source)
   })
   if (changed) report(context, changedSource ?? node, 'import-whitespace-normalized', 'HTML whitespace around a line ending removed')
   return result
@@ -105,7 +106,7 @@ function breakChangeSource(child: Inline, previous: Inline | undefined, previous
 }
 
 /** `normalizeBreaks` without the report: the children, and whether whitespace was removed. */
-export function collapseBreaks(children: Inline[], onChange?: (source: Inline) => void): [Inline[], boolean] {
+export function collapseBreaks(children: Inline[], onChange?: (source: Inline, edge: 'leading' | 'trailing') => void): [Inline[], boolean] {
   const result: Inline[] = []
   let changed = false
   for (const child of children) {
@@ -118,7 +119,7 @@ export function collapseBreaks(children: Inline[], onChange?: (source: Inline) =
     else result.push(child)
     if (removed) {
       changed = true
-      onChange?.(breakChangeSource(child, previous, previousText))
+      onChange?.(breakChangeSource(child, previous, previousText), child.type === 'text' ? 'leading' : 'trailing')
     }
   }
   return [result, changed]

@@ -15,6 +15,14 @@ it('carve#7347: attributes a line-ending loss to the changed text node', () => {
   }])
 })
 
+it('uses the leading text source after an unwrapped element joins the next text node', () => {
+  const input = '<p>x<br><picture> a</picture>b</p>'
+  const startOffset = input.indexOf(' a')
+  expect(normalized(input)).toMatchObject([{
+    foreignType: '#text', range: { startOffset, endOffset: startOffset + 2 },
+  }])
+})
+
 it('keeps the changed text range across 1000 inline, container, and column variants', () => {
   const formats = ['em', 'strong', 's', 'mark', 'span']
   const containers = [['', ''], ['<p>', '</p>'], ['<div>', '</div>'], ['<blockquote><p>', '</p></blockquote>']]
