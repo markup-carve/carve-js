@@ -676,9 +676,8 @@ function listItem(w: Writer, node: ListItemNode, prefix: string, flags: number, 
   const box = task === undefined ? '' : `[${task.mark}] `
   w.bareDotLead = marker === '.' && box === '' ? head + gap : null
   const mark = head + gap + box
-  // C2-B-067: a description list opened on the marker line takes its descriptions at its own column, behind the box.
-  const width = node.children[0]?.type === 'definition_list' ? mark.length : marker.length + gap.length
-  body(w, node, prefix, flags, mark, width, tight)
+  // C2-W-128: the task box and the attributes widen no continuation line; definitionList() indents its descriptions.
+  body(w, node, prefix, flags, mark, marker.length + gap.length, tight)
 }
 
 /** The brace block above a list: its attributes, and the start value that no marker carries (C2-W-044). */
@@ -706,7 +705,8 @@ function definitionList(w: Writer, node: DefinitionListNode, prefix: string, fla
   const entries = node.children
   if (entries.length === 0) return lose(w, node, null)
   attributeLine(w, node, prefix)
-  writeSiblings(w, entries, prefix, flags, ENTRIES)
+  // C2-B-067: a description list opened on the marker line takes its descriptions at its own column, behind the box.
+  writeSiblings(w, entries, prefix + ' '.repeat(leadIndent(w, prefix)), flags, ENTRIES)
 }
 
 /** A block between an opener and a closer of one colon run. C2-W-032: an empty body is one blank line. */
