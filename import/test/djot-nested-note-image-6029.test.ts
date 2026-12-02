@@ -31,7 +31,7 @@ describe('carve-js#6029: malformed nested Djot note labels stay text', () => {
 
   it('still accepts an escaped nested bracket in a note label', () => {
     const result = importDocument('![T[^a\\[b]c]](/i)', { from: 'djot' })
-    expect(render(result.source)).toBe('<img src="/i" alt="Tc]">')
+    expect(render(result.source)).toBe('<img src="/i" alt="Ta\\[bc]">')
   })
 
   it('uses the pinned parser first closing bracket even after a backslash', () => {

@@ -3,6 +3,7 @@
 import type { HTMLRenderer, Image, Link } from '@djot/djot'
 import { foldLabel } from '../../src/ast-attributes.ts'
 import { referenceHeadingKey } from '../../src/resolve.ts'
+import { isAsciiPunctuation } from '../../src/unicode.ts'
 import type { ImportDiagnostic } from './kit.ts'
 
 // `suffix` is set when the key is blank: Carve reads `[x][ ]` as text, so the brackets stay text around the label.
@@ -93,9 +94,19 @@ function plainText(node: DjotNode): string {
   return Array.isArray(node.children) ? (node.children as DjotNode[]).map(plainText).join('') : ''
 }
 
-/** The alt text the 0.1 importer wrote: the plain text without note references. */
+/** Escaped punctuation in a Djot note label remains visible in image alt text; plain note calls are omitted. */
+export function djotNoteAltText(text: string): string {
+  // Djot can put an escaped closing bracket outside the note node, leaving its backslash as the last text character.
+  if (text.endsWith('\\')) return text
+  for (let at = 0; at + 1 < text.length; at++) {
+    if (text.charCodeAt(at) === 92 && isAsciiPunctuation(text.charCodeAt(at + 1))) return text
+  }
+  return ''
+}
+
+/** The alt text the importer writes for unresolved image references. */
 function altText(node: DjotNode): string {
-  if (node.tag === 'footnote_reference') return ''
+  if (node.tag === 'footnote_reference') return djotNoteAltText(node.text ?? '')
   if (typeof node.text === 'string') return node.text
   if (node.tag === 'soft_break' || node.tag === 'hard_break') return '\n'
   return Array.isArray(node.children) ? (node.children as DjotNode[]).map(altText).join('') : ''
