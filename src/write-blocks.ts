@@ -526,15 +526,18 @@ function leafExtension(w: Writer, node: LeafExtensionNode, prefix: string, flags
 
 /** A text run touching a code opener must remain text when the label is scanned for its closing bracket. */
 function escapeLabelBackticks(w: Writer, nodes: readonly Node[]): void {
-  for (let at = 0; at + 1 < nodes.length; at++) {
+  for (let at = 0; at < nodes.length; at++) {
     const text = nodes[at]!
-    const next = nodes[at + 1]!
-    if (text.type !== 'text' || (next.type !== 'code' && next.type !== 'raw_inline')) continue
+    if ('children' in text) escapeLabelBackticks(w, text.children)
+    const next = nodes[at + 1]
+    if (text.type !== 'text' || (next?.type !== 'code' && next?.type !== 'raw_inline')) continue
     const end = text.value.length
     if (end === 0 || text.value[end - 1] !== '`') continue
     let start = end - 1
     while (start > 0 && text.value[start - 1] === '`') start--
-    addEscape(w, text, start)
+    const escapes = new Set(w.escapes.get(text) ?? [])
+    for (let offset = start; offset < end; offset++) escapes.add(offset)
+    w.escapes.set(text, [...escapes].sort((a, b) => a - b))
   }
 }
 

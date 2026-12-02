@@ -18,6 +18,14 @@ describe('leaf-label text backticks beside code spans (#6076)', () => {
     checkReadback(source)
   })
 
+  it('keeps every trailing text backtick distinct from the code opener', () => {
+    checkReadback('::a[\\`\\``]`]\n')
+    checkReadback('::a[\\`\\`\\``[ ]`]\n')
+    checkReadback('::a[*x\\``]`*]\n')
+    checkReadback('::a[[x\\``]`]{}]\n')
+    checkReadback('::a[\\`\\``]`{=html}]\n')
+  })
+
   it('reads back 1,000 labels across code runs, brackets, siblings, and hosts', () => {
     const prefixes = ['', 'x', '*strong* ', '\\[', 'q\\]']
     const values = [']', '[', 'x]y', '[x]']
@@ -34,8 +42,9 @@ describe('leaf-label text backticks beside code spans (#6076)', () => {
       const value = values[Math.floor(index / 5) % values.length]!
       const suffix = suffixes[Math.floor(index / 20) % suffixes.length]!
       const host = hosts[Math.floor(index / 80) % hosts.length]!
-      const ticks = '`'.repeat(1 + Math.floor(index / 400) % 3)
-      checkReadback(host(`::a[${prefix}\\\`${ticks}${value}${ticks}${suffix}]\n`))
+      const textTicks = '\\`'.repeat(1 + Math.floor(index / 400) % 3)
+      const ticks = '`'.repeat(1 + Math.floor(index / 80) % 3)
+      checkReadback(host(`::a[${prefix}${textTicks}${ticks}${value}${ticks}${suffix}]\n`))
     }
   })
 })
