@@ -146,6 +146,7 @@ function stripEnd(value: string, formFeed = true): string {
 function trimLeading(children: Inline[], formFeed = true): boolean {
   let trimmed = false
   for (let first = children[0]; first !== undefined; first = children[0]) {
+    if (first.type === 'span') return trimLeading(first.children, formFeed) || trimmed
     if (first.type === 'soft_break') children.shift()
     else if (first.type !== 'text' || stripStart(first.value, formFeed) === first.value) break
     else if (stripStart(first.value, formFeed) === '') children.shift()
@@ -159,6 +160,7 @@ function trimLeading(children: Inline[], formFeed = true): boolean {
 function trimTrailing(children: Inline[], formFeed = true, dropped: Inline[] = []): boolean {
   let trimmed = false
   for (let last = children.at(-1); last !== undefined; last = children.at(-1)) {
+    if (last.type === 'span') return trimTrailing(last.children, formFeed, dropped) || trimmed
     if (last.type === 'soft_break' || last.type === 'hard_break') dropped.push(children.pop()!)
     else if (last.type !== 'text' || stripEnd(last.value, formFeed) === last.value) break
     else if (stripEnd(last.value, formFeed) === '') children.pop()
@@ -839,7 +841,9 @@ function imageAlt(node: Html.Element): { decorative: true } | { alt: string } | 
 /** C2-M-051: the span of a denied image keeps its `title` and an allowed `longdesc` as attributes. */
 function deniedImage(node: Html.Element, context: HtmlContext, longAllowed: boolean): Inline[] {
   const dropped = longAllowed ? ['src', 'alt'] : ['src', 'alt', 'longdesc']
-  return withDestination({ type: 'image', ...imageAlt(node), ...attrs(context, node, dropped) })
+  const fallback = withDestination({ type: 'image', ...imageAlt(node), ...attrs(context, node, dropped) })
+  for (const child of fallback) if (child.type === 'span') child.children = normalizeBreaks(child.children, node, context)
+  return fallback
 }
 
 function formatInline(node: Html.Element, children: Inline[], context: HtmlContext): Inline[] | undefined {
