@@ -649,14 +649,18 @@ function stanzaLines(stanza: Html.Element, context: HtmlContext): LineNode[] {
   const lines: LineNode[] = []
   const nodes = content(stanza)
   let end = nodes.length - 1
-  while (end >= 0 && leavesNothing(nodes[end])) end--
+  while (end >= 0 && leavesNothing(nodes[end], context)) end--
   let current: Html.ChildNode[] = []
   for (const [index, child] of nodes.entries()) {
     if (!isElement(child) || child.tagName !== 'br') { current.push(child); continue }
-    // carve#6785: a `<br>` with only whitespace after it is the hard break of the stanza's last line.
+    // carve#6785, carve#7412: a `<br>` followed only by what imports to nothing is the hard break of the stanza's last line.
     lines.push(...breakLines(current, child, index === end, lines.length === 0, stanza, context))
     current = []
-    if (index === end) return lines
+    if (index === end) {
+      // What follows still reports its drop (C2-M-066).
+      for (const rest of nodes.slice(index + 1)) inline(rest, context)
+      return lines
+    }
   }
   return [...lines, ...asLines(lineInline(current, stanza, context, lines.length === 0 ? 'stanza' : 'break', 'stanza'))]
 }
@@ -675,8 +679,12 @@ function asLines(parts: Inline[][]): LineNode[] {
   return parts.map((children): LineNode => ({ type: 'line', children }))
 }
 
-function leavesNothing(node: Html.ChildNode | undefined): boolean {
-  return node !== undefined && isText(node) && /^[ \t\r\n]*$/.test(node.value)
+/** Whitespace, and a comment or raw or dropped element that the import drops (C2-M-066). */
+function leavesNothing(node: Html.ChildNode | undefined, context: HtmlContext): boolean {
+  if (node === undefined) return false
+  if (isText(node)) return /^[ \t\r\n]*$/.test(node.value)
+  if (isElement(node) && treatment(node) === 'drop') return true
+  return context.rawHtml !== true && isRaw(node)
 }
 
 function needsBreak(children: Inline[]): boolean {

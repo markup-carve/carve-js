@@ -40,9 +40,24 @@ it('removes a line feed before a <br> and the indentation after one, as in a par
   expect(entries(`${OPEN}<p>a<br>\n<br>\nb</p></div>`)).toEqual([])
 })
 
+it('carve#7412: keeps the hard break of a <br> followed only by a dropped comment', () => {
+  const input = `${OPEN}<p>z<br><!--c--></p></div>`
+  expect(importDocument(input, { from: 'html' }).source).toBe('::: |\nz\\\n:::\n')
+  expect(entries(input)).toEqual([
+    { code: 'import-element-dropped', foreignType: '#comment', range: { startOffset: 57, endOffset: 65 } },
+  ])
+  expect(importDocument(`${OPEN}<p>z<br><!--c--> </p></div>`, { from: 'html' }).source).toBe('::: |\nz\\\n:::\n')
+  expect(importDocument(`${OPEN}<p>z<br><wbr></p></div>`, { from: 'html' }).source).toBe('::: |\nz\\\n:::\n')
+})
+
+it('keeps a comment kept with rawHtml as the next line', () => {
+  const input = `${OPEN}<p>z<br><!--c--></p></div>`
+  expect(importDocument(input, { from: 'html', rawHtml: true }).source).toBe('::: |\nz\n`<!--c-->`{=html}\n:::\n')
+})
+
 it('imports 1500 line-feed, break and comment variants of a stanza without a writer loss', () => {
   const leads = ['', 'z', 'a b', '&nbsp;z', '<em>e</em>']
-  const seps = ['\n', ' \n', '\n ', '\n\n', '\r\n', '<br>', '<br>\n', '\n<br>', ' <br>', '<!--c-->', '<wbr>']
+  const seps = ['\n', ' \n', '\n ', '\n\n', '\r\n', '<br>', '<br>\n', '\n<br>', ' <br>', '<br><!--c-->', '<!--c-->', '<wbr>']
   const mids = ['', 'y', 'q r']
   const frames: [string, string][] = [['', ''], ['<p>s</p>', ''], ['', '\n<p>s</p>']]
   let count = 0
