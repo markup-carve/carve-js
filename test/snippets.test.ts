@@ -337,4 +337,14 @@ describe('named snippets', () => {
     expect(lint(src, { upgrade: true }).map((d) => d.code)).toEqual(['deprecated-bare-underline', 'deprecated-bare-strike'])
     expect(format(src)).toBe('{$v}: \\_e_ \\~s~\n\n{{ $v }}\n')
   })
+
+  it('C2-H-016, C2-H-214: the paragraph of a block use carries the line the use starts on, its copy none', () => {
+    const src = '{$v .c}: 1\n\nA {{ $v }}.\n\n{{ $v }}\n\n{{ $nope }}\n'
+    expect(render(src, { sourceLines: true })).toBe(
+      '<p data-source-line="3">A <span class="c">1</span>.</p>\n<p class="c" data-source-line="5">1</p>\n<p data-source-line="7">{{ $nope }}</p>')
+    expect(render('{$v}: 1\n\n> {{ $v }}\n\n- a\n\n  {{ $v }}\n', { sourceLines: true })).toBe(
+      '<blockquote data-source-line="3"><p data-source-line="3">1</p></blockquote>\n<ul data-source-line="5">\n' +
+      '  <li data-source-line="5">a\n    <p data-source-line="7">1</p>\n  </li>\n</ul>')
+    expect(render('{$b}: {{ $v }}\n{$v}: 1\n\n{{ $b }}\n', { sourceLines: true })).toBe('<p data-source-line="4">1</p>')
+  })
 })
