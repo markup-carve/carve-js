@@ -40,6 +40,12 @@ with a `CarveOptionError` that names this entry.
 Attributes on a Djot footnote definition have no Carve spelling. djot.js drops them, and each one is reported as
 `import-attribute-dropped` with the `sourceLine` and range of the attribute line.
 
+A Djot block attribute applies only to the next block in its own container (carve#7402). djot.js 0.3.2 carries a
+pending attribute past the close of a div, quote, list item, definition or footnote onto the next block outside; the
+importer drops it at the close instead. A group that a container close, a blank line or the end of the document leaves
+without a block is reported as `import-attribute-dropped` with `foreignType` `block_attributes`, ranging from its `{`
+to the end of its line. A group of comments only is not reported.
+
 On the command line:
 
 ```sh

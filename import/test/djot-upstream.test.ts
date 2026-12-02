@@ -12,14 +12,14 @@ describe('Djot import reads with the upstream djot.js fixes that 0.3.2 lacks', (
     expect(source('{#id}\npara\n')).toBe('{#id}\npara\n')
   })
 
-  it('keeps a block attribute a closed container carries past a blank line (carve-js#6045)', () => {
+  it('drops a block attribute at its container close instead of carrying it out (carve#7402)', () => {
     const result = importDocument('::: box\n{.a}\n:::\n\nnext\n', { from: 'djot' })
-    expect(result.source).toBe('::: box\n\n:::\n\n{.a}\nnext\n')
-    expect(render(result.source)).toBe('<div class="box">\n\n</div>\n<p class="a">next</p>')
-    expect(source('::: box\n{.a}\n:::\n\n> q\n')).toBe('::: box\n\n:::\n\n{.a}\n> q\n')
-    expect(source('::: box\npara\n\n{.a}\n:::\n\nnext\n')).toBe('::: box\npara\n:::\n\n{.a}\nnext\n')
-    expect(source('::: box\n{.a}\n:::\n\n{% c %}\n\nnext\n')).toBe('::: box\n\n:::\n\n{.a}\nnext\n')
-    expect(source('> ::: box\n> {.a}\n> :::\n\nnext\n')).toBe('> ::: box\n>\n> :::\n\n{.a}\nnext\n')
+    expect(result.source).toBe('::: box\n\n:::\n\nnext\n')
+    expect(render(result.source)).toBe('<div class="box">\n\n</div>\n<p>next</p>')
+    expect(source('::: box\n{.a}\n:::\n\n> q\n')).toBe('::: box\n\n:::\n\n> q\n')
+    expect(source('::: box\npara\n\n{.a}\n:::\n\nnext\n')).toBe('::: box\npara\n:::\n\nnext\n')
+    expect(source('::: box\n{.a}\n:::\n\n{% c %}\n\nnext\n')).toBe('::: box\n\n:::\n\nnext\n')
+    expect(source('> ::: box\n> {.a}\n> :::\n\nnext\n')).toBe('> ::: box\n>\n> :::\n\nnext\n')
     expect(source('::: box\n{.a}\n\n:::\nnext\n')).toBe('::: box\n\n:::\n\nnext\n')
     expect(source('> {.a}\n\n\nnext\n')).toBe('>\n\nnext\n')
   })

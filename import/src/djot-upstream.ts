@@ -142,8 +142,9 @@ function closeDivAfterEndedCodeHost(parser: Block): void {
 /**
  * jgm/djot.js df32bf3: block attributes apply only to a block right after them; a blank line drops them. Attribute
  * groups wait for the next event that consumes them (a container opener or a thematic break); a blank line first
- * strips their attribute events, so nothing is merged and the event order, which decides tight lists, is kept. A
- * div fence closer behind a group releases it: past `:::`, 0.3.2 keeps it for the next block (carve-js#6045).
+ * strips their attribute events, so nothing is merged and the event order, which decides tight lists, is kept.
+ * carve#7402, not upstream: a container close or the end of the input strips them too, so a group never reaches a
+ * block outside its container. Each stripped group is recorded for the loss report.
  */
 function detachAttributesAtBlankLines(inner: Events, subject: string): Events {
   const held: Match[] = []
@@ -160,8 +161,10 @@ function detachAttributesAtBlankLines(inner: Events, subject: string): Events {
     if (held.length === 0 && annot !== '+block_attributes') return [event]
     if (annot === '+block_attributes') inGroup = true
     else if (annot === '-block_attributes') inGroup = false
-    else if (!inGroup && (blankLine || (annot !== 'blankline' && (decides(annot) || closesFence(event))))) {
-      const out = blankLine ? withoutAttributes(held) : held.slice()
+    else if (!inGroup && (blankLine || (annot !== 'blankline' && (decides(annot) || annot.startsWith('-'))))) {
+      const drop = blankLine || !decides(annot)
+      const out = drop ? withoutAttributes(held) : held.slice()
+      if (drop) recordDropped(held)
       held.length = 0
       out.push(event)
       return out
@@ -176,6 +179,7 @@ function detachAttributesAtBlankLines(inner: Events, subject: string): Events {
         if (finished) return { value: undefined, done: true }
         const step = inner.next()
         finished = step.done === true
+        if (step.done === true) recordDropped(held)
         ready = step.done === true ? held.splice(0) : settle(step.value)
         next = 0
       }
@@ -193,9 +197,28 @@ function decides(annot: string): boolean {
   return annot === 'thematic_break' || annot.startsWith('+')
 }
 
-/** An explicit closer spans its fence; a container a blank line or a parent ends closes with an empty span. */
-function closesFence(event: Match): boolean {
-  return event.annot.startsWith('-') && event.endpos > event.startpos
+let droppedGroups: Set<number> | undefined
+
+/** The source offsets of the `{` of each attribute group the parses inside `run` dropped. */
+export function withDroppedBlockAttributes<T>(run: () => T): { value: T, dropped: number[] } {
+  const previous = droppedGroups
+  const dropped = new Set<number>()
+  droppedGroups = dropped
+  try { return { value: run(), dropped: [...dropped].sort((a, b) => a - b) } } finally { droppedGroups = previous }
+}
+
+/** A group of comments only sets nothing, so dropping it loses nothing. */
+function recordDropped(held: readonly Match[]): void {
+  if (droppedGroups === undefined) return
+  let open = -1
+  for (const event of held) {
+    if (event.annot === '+block_attributes') open = event.startpos
+    else if (event.annot === '-block_attributes') open = -1
+    else if (open >= 0 && event.annot !== 'comment') {
+      droppedGroups.add(open)
+      open = -1
+    }
+  }
 }
 
 /** The held events with each attribute group emptied to its boundaries. */
