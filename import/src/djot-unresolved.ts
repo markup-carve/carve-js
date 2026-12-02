@@ -159,7 +159,9 @@ function attributeEnd(input: string, open: number, limit: number): number | unde
 
 function markShadowedSpelling(node: DjotNode, reference: Reference, input: string,
   headings: (key: string) => boolean, nextStart?: number): void {
-  if (!shadowed(reference.key, headings) || node.pos === undefined) return
+  // The writer respells a collapsed label's formatting, so its lookup text follows the label's Djot children.
+  const key = reference.collapsed ? plainText(node) : reference.key
+  if (!shadowed(key, headings) || node.pos === undefined) return
   reference.literal = input.slice(node.pos.start.offset, node.pos.end.offset + 1)
   reference.trailer = attachedAttributes(node, input, nextStart)
 }
