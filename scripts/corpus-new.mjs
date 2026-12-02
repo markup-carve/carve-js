@@ -97,11 +97,27 @@ function templateMatches(template, message) {
   return new RegExp(`^${expression}$`, 's').test(message)
 }
 
+/** C2-T-020: each frame names the file it stands in, absent for the input, and the start of its range there. */
+function includedByMatches(chain, expected, source, files) {
+  if (chain.length !== expected.length) return false
+  return expected.every((want, index) => {
+    const frame = chain[index]
+    if (frame.file !== want.file) return false
+    const text = frame.file === undefined ? source : files?.[frame.file]?.text
+    if (text === undefined) return false
+    const start = point(text, frame.range.startOffset)
+    return start.line === want.line && start.column === want.column
+  })
+}
+
 function diagnosticMatches(actual, expected, source, files) {
   if (actual.code !== expected.code) return false
-  for (const name of ['severity', 'channel', 'path', 'file']) {
+  for (const name of ['severity', 'channel', 'path', 'file', 'foreignType']) {
     if (expected[name] !== undefined && actual[name] !== expected[name]) return false
   }
+  if (expected.range !== undefined && (actual.range?.startOffset !== expected.range.startOffset
+    || actual.range?.endOffset !== expected.range.endOffset)) return false
+  if (expected.includedBy !== undefined && !includedByMatches(actual.includedBy ?? [], expected.includedBy, source, files)) return false
   const counted = actual.file === undefined ? source : files?.[actual.file]?.text
   if (actual.range !== undefined && counted !== undefined) {
     const start = point(counted, actual.range.startOffset)
