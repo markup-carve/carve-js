@@ -1358,8 +1358,8 @@
     "id": "fidelity/markdown-quoted-ordered-marker",
     "from": "gfm",
     "input": "> 1. [x] done\n",
-    "expectedSource": "> . \\[x] done\n",
-    "expectedHtml": "<blockquote>\n  <ol>\n    <li>[x] done</li>\n  </ol>\n</blockquote>",
+    "expectedSource": "> . [x] done\n",
+    "expectedHtml": "<blockquote>\n  <ol class=\"task-list\">\n    <li data-task-state=\"x\" class=\"task\"><input type=\"checkbox\" checked disabled aria-label=\"done\"> done</li>\n  </ol>\n</blockquote>",
     "expectedDiagnostics": []
   },
   {
