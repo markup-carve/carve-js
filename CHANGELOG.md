@@ -40,8 +40,8 @@ This release makes the package the Carve 0.2 engine: the 0.2 API moves to the pa
 
 ### Improvements
 
-- Read glued div names, reject inline extension names ending in `-` or `_` and extensions behind an unescaped colon, and accept empty attribute blocks after inline extensions (markup-carve/carve#7271).
-- Parse, render, write and import Carve 0.2 leaf extension lines (`::name[label]{attrs}`), with block leaf matchers.
+- Read glued div names, reject inline extension names ending in `-` or `_` and extensions behind an unescaped colon, and accept empty attribute blocks after inline extensions (#6055, markup-carve/carve#7271).
+- Parse, render, write and import Carve 0.2 leaf extension lines (`::name[label]{attrs}`), with block leaf matchers (#6060, #6061, markup-carve/carve#7274).
 - Render options `softBreak` (`newline`, `space`, `br`), `allowLosses` and `maxLosses` (default 100), also read by the HTML `importDocument` of the root entry; the command line takes `--soft-break` (C2-H-203 to C2-H-205).
 - `positionOf(source, offset)`: the line and column of C2-T-041 for a UTF-8 byte offset.
 - `diffTree`, `applyPatch`, `sourceFingerprint`, `treeFingerprint` and `CarvePatchError`: a JSON Patch over the encoded tree, refused when the tree fingerprint differs or the result does not decode; `carve diff [--json]` writes it.

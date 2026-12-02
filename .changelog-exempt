@@ -95,3 +95,8 @@
 4989: fixes an unreleased regression; carve-js 0.1.15 renders the fixed output.
 5004: fixes an unreleased regression from the ownership walk; 0.1.15 renders it correctly.
 5006: fixes an unreleased regression; 0.1.15 renders it correctly.
+5030: speeds up the 0.1 inline parser, which 0.2.0 no longer ships.
+5065: merges next2 into main; its user-facing changes are the 0.2.0 entries themselves.
+5788: spec pin move only, no engine behavior change.
+5790: pins shared conformance cases; no engine behavior change.
+5810: splits functions over the complexity cap with identical output.
