@@ -38,7 +38,7 @@ import { installDjotUpstreamFixes, withDjotBlockStarts, withVerbatimKinds, type 
 import { djotNoteAttributeLosses, mayHaveNoteAttributeLoss } from './djot-note-attributes.ts'
 import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
-import { imageForHtml, needsSourcePositions, repairFullReferenceKeys, unresolvedReferenceOverrides,
+import { djotNoteAltText, imageForHtml, needsSourcePositions, repairFullReferenceKeys, unresolvedReferenceOverrides,
   unresolvedReferences } from './djot-unresolved.ts'
 import { djotNestedLinks, type NestedLinks } from './djot-nested-links.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
@@ -2533,7 +2533,12 @@ function hasDjotNoteReference(children: readonly DjotInline[]): boolean {
 
 function withoutDjotNoteReferences(children: readonly DjotInline[]): DjotInline[] {
   return children.flatMap(child => {
-    if (child.tag === 'footnote_reference') return []
+    // Djot keeps an escaped punctuation mark in a note label's text. In an image alt it is visible text, even though
+    // ordinary note references are omitted by the 0.1 import convention.
+    if (child.tag === 'footnote_reference') {
+      const text = djotNoteAltText(child.text)
+      return text === '' ? [] : [{ tag: 'str', text }]
+    }
     return 'children' in child ? [{ ...child, children: withoutDjotNoteReferences(child.children as DjotInline[]) } as DjotInline] : [child]
   })
 }

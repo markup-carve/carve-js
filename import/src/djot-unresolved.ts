@@ -93,9 +93,14 @@ function plainText(node: DjotNode): string {
   return Array.isArray(node.children) ? (node.children as DjotNode[]).map(plainText).join('') : ''
 }
 
-/** The alt text the 0.1 importer wrote: the plain text without note references. */
+/** Escaped punctuation in a Djot note label remains visible in image alt text; plain note calls are omitted. */
+export function djotNoteAltText(text: string): string {
+  return text.includes('\\') ? text : ''
+}
+
+/** The alt text the importer writes for unresolved image references. */
 function altText(node: DjotNode): string {
-  if (node.tag === 'footnote_reference') return ''
+  if (node.tag === 'footnote_reference') return djotNoteAltText(node.text ?? '')
   if (typeof node.text === 'string') return node.text
   if (node.tag === 'soft_break' || node.tag === 'hard_break') return '\n'
   return Array.isArray(node.children) ? (node.children as DjotNode[]).map(altText).join('') : ''
