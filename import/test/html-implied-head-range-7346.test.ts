@@ -54,4 +54,12 @@ describe('carve#7346: a bare run reports its own trimmed text', () => {
       foreignType: '#text', range: { startOffset: 32, endOffset: 40 },
     })
   })
+
+  it('attributes text from an unwrapped picture rather than the next text sibling', () => {
+    const input = '<p><picture> leading </picture>tail</p>'
+    const startOffset = input.indexOf(' leading ')
+    expect(whitespaceLoss(input)).toMatchObject({
+      foreignType: '#text', range: { startOffset, endOffset: startOffset + ' leading '.length },
+    })
+  })
 })

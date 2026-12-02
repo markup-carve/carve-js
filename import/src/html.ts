@@ -11,7 +11,9 @@ import {
 } from './html-dom.ts'
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
 import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
-import { htmlImage, inline, inlineChildren, normalizeBreaks, reportDroppedBreak, trimInlineEdges } from './html-inline.ts'
+import {
+  coalesceWithSources, htmlImage, inline, inlineChildren, normalizeBreaks, reportDroppedBreak, trimInlineEdges,
+} from './html-inline.ts'
 import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
 import { applyAdapter, type Adapter } from './html-adapter.ts'
 import { abbreviationTemplate, collectTemplates } from './html-template.ts'
@@ -168,7 +170,7 @@ function flow<T extends DocumentChild = Block>(nodes: Html.ChildNode[], host: Ht
     if (solid.length > 0 && (solid.every(isRaw) || isImageRun(solid))) {
       for (const node of solid) append(result, reader(node, context))
     } else if (solid.length > 0) {
-      const children = trimInlineEdges(normalizeBreaks(coalesce(run.flatMap(node => inline(node, context))), host, context),
+      const children = trimInlineEdges(normalizeBreaks(coalesceWithSources(run.flatMap(node => inline(node, context))), host, context),
         host, context, run)
       if (children.length > 0) result.push(runParagraph(children))
     }
