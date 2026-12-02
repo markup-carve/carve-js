@@ -1,7 +1,7 @@
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import type {
-  Attrs, Block, CaptionNode, DocumentNode, Inline, LinkReferenceDefinitionNode, ListItemNode, ListNode, TableCellNode, TableColumnNode,
-  TableNode, TableRowNode,
+  Attrs, Block, CaptionNode, DocumentNode, FigureGroupNode, Inline, LinkReferenceDefinitionNode, ListItemNode, ListNode, TableCellNode,
+  TableColumnNode, TableNode, TableRowNode,
 } from '../../src/index.ts'
 import { resolveTree } from '../../src/index.ts'
 import {
@@ -19,6 +19,7 @@ import { blockSnippet } from './html-snippets.ts'
 import { htmlFragmentParser, parseHtmlDocument } from './html-parser.ts'
 import { gridWidth, resolveAlignments } from './html-table-align.ts'
 import { listTable, wantsListTable } from './html-list-table.ts'
+import { repairNestedGroups } from './html-figure-repair.ts'
 import {
   cell, coalesce, complete, documentOf, ensureForeignDepth, imageParagraph, ImportLimitError, paragraph, row, softText,
   type ImportResult, type LossSettings,
@@ -931,13 +932,21 @@ function figure(node: Html.Element, context: HtmlContext, drop: readonly string[
   const children = group ? nodes.flatMap(child => isElement(child) && child.tagName === 'figure' ? [panel(child, context)]
     : block(child, context)) : flow(nodes, node, context)
   const captionPart = caption ? { caption: figureCaption(caption, context) } : {}
-  if (group) return { type: 'figure_group', children, ...captionPart, ...withoutClasses(attrs(context, node), ['carve-figure-group']) }
+  if (group) return figureGroup(context, node, { type: 'figure_group', children, ...captionPart,
+    ...withoutClasses(attrs(context, node), ['carve-figure-group']) })
   const own = withoutClasses(attrs(context, node), drop)
   const only = children.length === 1 ? children[0] : undefined
   if (only !== undefined && takesCaption(only, caption !== undefined)) {
-    return { ...only, ...captionPart, ...merged(context, node, own, only) }
+    const collapsed = { ...only, ...captionPart, ...merged(context, node, own, only) }
+    return collapsed.type === 'figure_group' ? figureGroup(context, node, collapsed) : collapsed
   }
-  return { type: 'figure_group', children, ...captionPart, ...own }
+  return figureGroup(context, node, { type: 'figure_group', children, ...captionPart, ...own })
+}
+
+function figureGroup(context: HtmlContext, node: Html.Element, group: FigureGroupNode): FigureGroupNode {
+  context.figureGroups ??= new Map()
+  context.figureGroups.set(group, node)
+  return group
 }
 
 /**
@@ -983,10 +992,10 @@ function mergedAttrs(outer: Attrs, own: Attrs): Attrs | undefined {
   return Object.keys(result).length > 0 ? result : undefined
 }
 
-/** C2-M-043, C2-A-082: the blocks with a caption slot, which the figure's caption may fill. */
+/** C2-M-043, C2-A-082: the blocks with a caption slot, which the figure's caption may fill; a figure group is one. */
 function takesCaption(block: Block, captioned: boolean): boolean {
   const slot = block.type === 'code_block' || block.type === 'block_quote' || block.type === 'table'
-    || (block.type === 'paragraph' && block.role !== undefined)
+    || block.type === 'figure_group' || (block.type === 'paragraph' && block.role !== undefined)
   return slot && (!captioned || !('caption' in block) || block.caption === undefined)
 }
 
@@ -1502,6 +1511,7 @@ export function importHtml(
   const children = first === undefined ? [] : flow(foreign.childNodes, first, context, documentChild)
   const all: DocumentNode['children'] = [...children, ...rebuiltDefinitions(context, children), ...context.footnotes,
     ...(context.deferred ?? [])]
+  if (context.figureGroups !== undefined) repairNestedGroups(all, context, context.figureGroups)
   return complete(context, hooks.finish ? hooks.finish(all) : all)
 }
 
