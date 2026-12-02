@@ -96,6 +96,8 @@ function plainText(node: DjotNode): string {
 
 /** Escaped punctuation in a Djot note label remains visible in image alt text; plain note calls are omitted. */
 export function djotNoteAltText(text: string): string {
+  // Djot can put an escaped closing bracket outside the note node, leaving its backslash as the last text character.
+  if (text.endsWith('\\')) return text
   for (let at = 0; at + 1 < text.length; at++) {
     if (text.charCodeAt(at) === 92 && isAsciiPunctuation(text.charCodeAt(at + 1))) return text
   }

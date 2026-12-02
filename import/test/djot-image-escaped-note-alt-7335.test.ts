@@ -28,4 +28,9 @@ describe('carve#7335: escaped punctuation in a Djot image note label', () => {
     expect(importDocument('![x[^a\\b]](/i)', { from: 'djot' }).source).toBe('![x](/i)\n')
     expect(importDocument('![x[^a\\b]][missing]', { from: 'djot' }).source).toBe('![x][missing]\n')
   })
+
+  it('keeps a note label ending at an escaped closing bracket', () => {
+    const result = importDocument('![x[^a\\]b]](/i)', { from: 'djot' })
+    expect(render(result.source)).toBe('<img src="/i" alt="xa\\b]">')
+  })
 })
