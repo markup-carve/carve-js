@@ -113,13 +113,15 @@ export function markerAttributeBeforeHeading(ctx: Context): void {
   }
 }
 
+export const QUOTED_COLON_TAG = /^([ \t]*(?:>[ \t]*)+):::[ \t]+(\{)(#[\w-]+)\}[ \t]*$/u
+
 /** A colon opener that 0.1 kept as quoted paragraph text stays literal beside its inline tag. */
 export function quotedColonOpenerText(ctx: Context): void {
   for (const { node } of ctx.visits) {
     if (node.type !== 'paragraph' || node.pos === undefined) continue
     for (let line = node.pos.startLine; line <= node.pos.endLine; line++) {
       const source = lineText(ctx.lines, line)
-      const match = /^([ \t]*(?:>[ \t]*)+):::[ \t]+(\{)(#[\w-]+)\}[ \t]*$/u.exec(source)
+      const match = QUOTED_COLON_TAG.exec(source)
       if (match === null) continue
       const colon = lineStart(ctx.lines, line) + match[1]!.length
       const brace = lineStart(ctx.lines, line) + source.indexOf('{', match[1]!.length + 3)
@@ -209,8 +211,9 @@ function colonFences(ctx: Context): ColonFence[] {
   const fences: ColonFence[] = []
   for (const visit of ctx.visits) {
     const { node } = visit
-    // A paragraph starting with a colon run is text in 0.1 (U-104 escapes it), not a fence.
-    if (node.pos === undefined || node.type === 'paragraph') continue
+    // A paragraph starting with a colon run is text in 0.1 (U-104 escapes it), not a fence. A line
+    // block keeps a backslash literal in 0.2 (C2-B-123), so there the run is relengthened instead.
+    if (node.pos === undefined || (node.type === 'paragraph' && visit.parent?.node.type !== 'line_block')) continue
     const opener = /^(:{3,})(.*)$/u.exec(ctx.src.slice(node.pos.startOffset, lineEnd(ctx.lines, node.pos.startLine)))
     if (opener === null || lineStart(ctx.lines, node.pos.startLine) > node.pos.startOffset) continue
     let above = visit.parent

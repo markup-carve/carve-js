@@ -5,6 +5,7 @@ import { change, type Context, type Visit } from '../context.ts'
 import { type Node01, probe02 } from '../engines.ts'
 import { indentOf, isBlank, lineEnd, lineStart, lineText } from '../source.ts'
 import { quotePrefix } from './blank-lines.ts'
+import { QUOTED_COLON_TAG } from './replay-fallbacks.ts'
 import { insideQuotes, isGap, trimmedEnd } from './lines.ts'
 import { headingTexts, plainText } from './references.ts'
 
@@ -250,12 +251,35 @@ function reference(ctx: Context, index: number, headings: Set<string>): void {
  * braced comment, because a backslash would leave a code span open on a shorter run.
  */
 function fenceOpenerAsText(ctx: Context, paragraph: Node01): void {
-  const start = paragraph.pos!.startOffset
+  const { startOffset, startLine, endLine } = paragraph.pos!
+  keepOpenerText(ctx, startOffset, startLine, '')
+  // carve#7354: a continuation line interrupts the paragraph in 0.2 (C2-B-119).
+  for (let line = startLine + 1; line <= endLine; line++) {
+    const text = lineText(ctx.lines, line)
+    // quotedColonOpenerText escapes this line together with its brace.
+    if (QUOTED_COLON_TAG.test(text)) continue
+    const start = lineStart(ctx.lines, line) + /^[ \t>]*/u.exec(text)![0].length
+    if (isOpener(ctx, start) && inText(ctx, paragraph, start)) keepOpenerText(ctx, start, line, 'p\n')
+  }
+}
+
+/** Whether `offset` starts a 0.1 text node of `paragraph`; a code span's text takes no escape. */
+function inText(ctx: Context, paragraph: Node01, offset: number): boolean {
+  const { startOffset, endOffset } = paragraph.pos!
+  return ctx.visits.some(({ node }) => node.type === 'text' && node.pos !== undefined
+    && node.pos.startOffset === offset && node.pos.startOffset >= startOffset && node.pos.endOffset <= endOffset)
+}
+
+function isOpener(ctx: Context, start: number): boolean {
+  return ctx.src.startsWith(':::', start) || ctx.src.startsWith('```', start)
+}
+
+function keepOpenerText(ctx: Context, start: number, line: number, before: string): void {
+  if (!isOpener(ctx, start)) return
   const colon = ctx.src.startsWith(':::', start)
-  if (!colon && !ctx.src.startsWith('```', start)) return
-  const line = ctx.src.slice(start, lineEnd(ctx.lines, paragraph.pos!.startLine))
+  const text = ctx.src.slice(start, lineEnd(ctx.lines, line))
   // The 0.2 engine says whether the line opens a block there.
-  if (probe02(line + '\nx\n').startsWith('<p>')) return
+  if (probe02(before + text + '\nx\n').startsWith(`<p>${before}`)) return
   if (colon) change(ctx, 'U-104', start, start, '\\', 'fence opener that 0.1 read as text escaped')
   else
     change(
