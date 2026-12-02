@@ -817,8 +817,9 @@ function checkAtomEnd(leaf: Leaf, end: number, node: Node, escaped: Uint8Array):
   }
 }
 
-function isLineEndAfterCr(codes: readonly number[], at: number): boolean {
-  return at === codes.length || codes[at] === LF
+function isLineEndAfterCr(leaf: Leaf, at: number): boolean {
+  // A pipe cell's closing space and pipe follow its last content unit on the same line.
+  return (at === leaf.codes.length && !leaf.inCell) || leaf.codes[at] === LF
 }
 
 /**
@@ -830,7 +831,7 @@ function isLineEndAfterCr(codes: readonly number[], at: number): boolean {
 function dropLineEndCrs(leaf: Leaf): number[] {
   const doubled: number[] = []
   const ends: number[] = []
-  for (let at = 0; at < leaf.codes.length; at++) if (leaf.codes[at] === CR && isLineEndAfterCr(leaf.codes, at + 1)) ends.push(at)
+  for (let at = 0; at < leaf.codes.length; at++) if (leaf.codes[at] === CR && isLineEndAfterCr(leaf, at + 1)) ends.push(at)
   for (const at of ends.reverse()) {
     leaf.lostValues.push(leaf.owners[at]!)
     for (const list of [leaf.codes, leaf.kinds, leaf.owners, leaf.offsets] as unknown[][]) list.splice(at, 1)
@@ -1180,10 +1181,10 @@ function innerPlace(node: Node, place: LeafPlace, before: string | null, followe
 }
 
 function analyze(w: Writer, leaf: Leaf, start: number, flags: number, place: LeafPlace | undefined): Uint8Array {
+  leaf.inCell = (flags & IN_CELL) !== 0
   const doubled = dropLineEndCrs(leaf)
   const escaped = new Uint8Array(leaf.codes.length)
   for (const at of doubled) escaped[at] = 1
-  leaf.inCell = (flags & IN_CELL) !== 0
   leaf.inTitle = start === IN_TITLE
   leaf.inLine = place?.line === true
   if (w.abbreviations.size > 0) undecide(leaf, 'abbreviations')
