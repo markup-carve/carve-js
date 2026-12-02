@@ -155,6 +155,19 @@ export function isIncludeLine(src: string, pos: number, end: number): boolean {
   return readInclude(src, pos, end) !== null
 }
 
+/** A nearby run covers the usual one-span label without building the index; -2 means another run length intervenes. */
+function nearbyCodeRun(src: string, at: number, run: number, end: number): number {
+  const next = src.indexOf('`', at + run)
+  if (next < 0 || next >= end) return -1
+  return runLength(src, next, end, BACKTICK) === run ? next : -2
+}
+
+function leafBracketDepth(code: number, depth: number): number {
+  if (code === BRACKET_OPEN) return depth + 1
+  if (code === BRACKET_CLOSE) return depth - 1
+  return depth
+}
+
 function leafLabelEnd(src: string, open: number, end: number): number {
   let depth = 1
   let runs: BacktickRuns | null = null
@@ -163,16 +176,16 @@ function leafLabelEnd(src: string, open: number, end: number): number {
     if (code === BACKSLASH) { at++; continue }
     if (code === BACKTICK) {
       const run = runLength(src, at, end, BACKTICK)
-      runs ??= new BacktickRuns(src, at + run, end)
-      const close = runs.closer(at + run, run)
+      let close = nearbyCodeRun(src, at, run, end)
+      if (close === -2) {
+        runs ??= new BacktickRuns(src, at + run, end)
+        close = runs.closer(at + run, run)
+      }
       at = close < 0 ? at + run - 1 : close + run - 1
       continue
     }
-    if (code === BRACKET_OPEN) depth++
-    if (code === BRACKET_CLOSE) {
-      depth--
-      if (depth === 0) return at
-    }
+    depth = leafBracketDepth(code, depth)
+    if (depth === 0) return at
   }
   return -1
 }
