@@ -1,8 +1,20 @@
 // The spacing of a line-block line (C2-H-043), shared by the HTML renderer and the Markdown export.
+import { type Inline } from './ast.ts'
+
 const TAB_STOP = 4
 
 const VERSE_RUN = /[ \t]+/g
 const HIGH_SURROGATE = /[\uD800-\uDBFF]/g
+
+/** The first text that can lead a rendered line, past nodes that write no content. */
+export function verseLeadTextIndex(nodes: readonly Inline[]): number {
+  for (let at = 0; at < nodes.length; at++) {
+    const node = nodes[at]!
+    if (node.type === 'comment' || (node.type === 'text' && node.value === '')) continue
+    return node.type === 'text' ? at : -1
+  }
+  return -1
+}
 
 /** The columns of `text` with no space or tab in it: one per code point. */
 function verseColumns(text: string): number {

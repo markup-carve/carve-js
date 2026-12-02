@@ -9,7 +9,7 @@ import {
 } from '../ast.ts'
 import { socialUrl } from '../social.ts'
 import { write } from '../write.ts'
-import { verseSpacing } from '../verse.ts'
+import { verseLeadTextIndex, verseSpacing } from '../verse.ts'
 import { listTableAsTable, listTableDivAsTable, listTableSpanSource } from './list-table.ts'
 import { autolinkEscapes, isCandidate } from './markdown-autolinks.ts'
 import {
@@ -309,6 +309,7 @@ function leaveAutolinkLine(m: MarkdownState): void {
 function inlines(m: MarkdownState, list: readonly Inline[]): string {
   return nested(m.x, () => {
     const inside = m.inlineLevel > 0
+    const leadText = lineLeadText(m, list, inside)
     const previousPairs = m.underscorePairs
     if (list.length > 1) m.underscorePairs = mergedUnderscorePairs(previousPairs, inlineUnderscorePairs(list))
     const autolinkRoot = enterAutolinkLine(m, list)
@@ -319,7 +320,7 @@ function inlines(m: MarkdownState, list: readonly Inline[]): string {
       for (let at = 0; at < list.length; at++) {
         const node = list[at]!
         if ((node.type === 'soft_break' || node.type === 'hard_break') && isSkippedBreak(list, at, inside)) continue
-        const own = inlineAt(m, list, at, inside)
+        const own = inlineAt(m, list, at, inside, leadText)
         const written = MARK_DELIMITERS[node.type] === undefined ? own : seamSafe(node, own, out, list, at)
         if (node.type === 'hard_break' && written === '\\\n') lastBreak = out.length
         const safe = flankingSafe(node, written, out, () => firstCharacter(m, list, at + 1, node))
@@ -334,10 +335,14 @@ function inlines(m: MarkdownState, list: readonly Inline[]): string {
   })
 }
 
+function lineLeadText(m: MarkdownState, list: readonly Inline[], inside: boolean): number {
+  return m.verse && !inside ? verseLeadTextIndex(list) : -1
+}
+
 /** The Markdown of the inline at `at` of `list`, before the checks against its neighbors' delimiter runs. */
-function inlineAt(m: MarkdownState, list: readonly Inline[], at: number, inside: boolean): string {
+function inlineAt(m: MarkdownState, list: readonly Inline[], at: number, inside: boolean, leadText: number): string {
   const node = list[at]!
-  if (node.type === 'text' && m.verse) return verseText(m, node, !inside && at === 0)
+  if (node.type === 'text' && m.verse) return verseText(m, node, !inside && at === leadText)
   if (node.type === 'delete' && adjacentDeletion(list, at)) return element(m, 'del', node, ['critic-delete'])
   return inline(m, node)
 }
