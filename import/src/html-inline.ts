@@ -589,9 +589,13 @@ function htmlMath(node: Html.Element, context: HtmlContext): Inline[] {
   const source = annotation ? plain(annotation) : attr(node, 'alttext')
   if (source !== undefined) return [{ type: 'math', display: attr(node, 'display') === 'block', value: mathValue(source, node, context) }]
   report(context, node, 'import-element-mapped', 'MathML without a TeX source read as its text')
-  const value = plain(node)
-  // An empty text node has no spelling (C2-M-069).
-  return value === '' ? [] : [text(value)]
+  return normalizeBreaks(coalesceWithSources(mathText(node)), node, context)
+}
+
+/** Read MathML's fallback text with the same break and source rules as ordinary inline HTML text. */
+function mathText(node: Html.ChildNode): Inline[] {
+  if (isText(node)) return sourced(textNodes(node.value), node)
+  return isElement(node) ? content(node).flatMap(mathText) : []
 }
 
 function rubyBase(node: Html.ChildNode, context: HtmlContext): Inline[] {
