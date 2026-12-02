@@ -169,7 +169,7 @@ function flow<T extends DocumentChild = Block>(nodes: Html.ChildNode[], host: Ht
       for (const node of solid) append(result, reader(node, context))
     } else if (solid.length > 0) {
       const children = trimInlineEdges(normalizeBreaks(coalesce(run.flatMap(node => inline(node, context))), host, context),
-        host, context)
+        host, context, run)
       if (children.length > 0) result.push(runParagraph(children))
     }
     run = []

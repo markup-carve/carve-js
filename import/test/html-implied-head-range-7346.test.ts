@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest'
+import { importDocument } from '../src/index.ts'
+
+function whitespaceLoss(input: string): { foreignType?: string, range?: unknown } {
+  const losses = importDocument(input, { from: 'html' }).diagnostics
+    .filter(entry => entry.code === 'import-whitespace-normalized')
+  expect(losses).toHaveLength(1)
+  return losses[0]!
+}
+
+describe('carve#7346: a bare run reports its own trimmed text', () => {
+  it('attributes the implied-head example to the text before the paragraph', () => {
+    const input = '<!doctype html><title>x</title> leading <p>x</p>'
+    const result = importDocument(input, { from: 'html' })
+    expect(result.source).toBe('leading\n\nx\n')
+    expect(whitespaceLoss(input)).toMatchObject({
+      foreignType: '#text', range: { startOffset: 32, endOffset: 40 },
+    })
+  })
+
+  it('keeps the source range across 1000 head, text, whitespace and sibling variants', () => {
+    const siblings = ['<p>x</p>', '<div>x</div>', '<h2>x</h2>', '<ul><li>x</li></ul>', '<section><p>x</p></section>']
+    for (let index = 0; index < 1000; index++) {
+      const title = `title${index % 10}`
+      const label = `leading${Math.floor(index / 10) % 10}`
+      const trailing = Math.floor(index / 100) % 2 === 0 ? ' ' : '\t'
+      const sibling = siblings[Math.floor(index / 200)]!
+      const input = `<!doctype html><title>${title}</title> ${label}${trailing}${sibling}`
+      const startOffset = input.indexOf(label)
+      expect(whitespaceLoss(input)).toMatchObject({
+        foreignType: '#text', range: { startOffset, endOffset: startOffset + label.length + trailing.length },
+      })
+    }
+  })
+})

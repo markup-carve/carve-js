@@ -132,14 +132,15 @@ export function trimEdges(children: Inline[]): Inline[] {
   return children
 }
 
-export function trimInlineEdges(children: Inline[], node: Html.ChildNode, context: HtmlContext): Inline[] {
+export function trimInlineEdges(children: Inline[], node: Html.ChildNode, context: HtmlContext,
+  sources?: Html.ChildNode[]): Inline[] {
   // CommonMark strips spaces and tabs at a block's edges, not U+000C; a GFM table cell strips it (carve#7076).
   const formFeed = context.markdownEdges !== true || (isElement(node) && (node.tagName === 'td' || node.tagName === 'th'))
   const leading = trimLeading(children, formFeed)
   const dropped: Inline[] = []
   const trailing = trimTrailing(children, formFeed, dropped)
   if (leading || trailing) {
-    const raw = isElement(node) ? content(node) : [node]
+    const raw = sources ?? (isElement(node) ? content(node) : [node])
     report(context, leading ? raw[0] ?? node : raw.at(-1) ?? node,
       'import-whitespace-normalized', 'Whitespace at the edge of a block removed')
     for (const br of dropped) reportDroppedBreak(context, br, raw.at(-1) ?? node)
