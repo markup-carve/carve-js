@@ -559,8 +559,25 @@ function referenceForm(node: Html.Element, collapsed: boolean, shortcut: boolean
   return 'full'
 }
 
+const BLANK_LABEL = /^[ \t\n]*$/
+
+/** C2-I-072, C2-I-079: a text that folds to an empty key spells no collapsed or shortcut label. */
+function blankLabel(label: Inline[] | string | undefined): boolean {
+  if (label === undefined || typeof label === 'string') return BLANK_LABEL.test(label ?? '')
+  return label.every(child => child.type === 'soft_break' || (child.type === 'text' && BLANK_LABEL.test(child.value)))
+}
+
+/** C2-H-186: the form carrier of a reference whose text has no spelling as its label is ignored. */
+function spelledForm(node: Html.Element, form: 'full' | 'collapsed' | 'shortcut', label: Inline[] | string | undefined,
+  context: HtmlContext): 'full' | 'collapsed' | 'shortcut' {
+  if (form === 'full' || !blankLabel(label)) return form
+  ignoredCarrier(context, node, `data-carve-ref-${form}`, `an empty text spells no ${form} reference`)
+  return 'full'
+}
+
 /** C2-H-114, C2-H-117: the key and form of a reference. A malformed or contradicted carrier is not read. */
-function reference(node: Html.Element, context: HtmlContext): { key: string, refForm: 'full' | 'collapsed' | 'shortcut' } | undefined {
+function reference(node: Html.Element, context: HtmlContext, label: Inline[] | string | undefined):
+  { key: string, refForm: 'full' | 'collapsed' | 'shortcut' } | undefined {
   const key = attr(node, 'data-carve-ref')
   const collapsed = has(node, 'data-carve-ref-collapsed')
   const shortcut = has(node, 'data-carve-ref-shortcut')
@@ -570,7 +587,7 @@ function reference(node: Html.Element, context: HtmlContext): { key: string, ref
     if (fault !== undefined) ignoredCarrier(context, node, fault[0], fault[1])
     return undefined
   }
-  return { key, refForm: referenceForm(node, collapsed, shortcut, context) }
+  return { key, refForm: spelledForm(node, referenceForm(node, collapsed, shortcut, context), label, context) }
 }
 
 /**
@@ -588,7 +605,7 @@ function define(context: HtmlContext, key: string, href: string | undefined, nod
 function htmlLink(node: Html.Element, children: Inline[], context: HtmlContext): Inline[] {
   const href = attr(node, 'href')
   const safe = href === undefined ? undefined : safeUrl(context, node.tagName, href, ...at(node))
-  const ref = reference(node, context)
+  const ref = reference(node, context, children)
   if (ref !== undefined) define(context, ref.key, safe, node)
   // C2-M-051: a link that falls back to a span keeps its `title` as an attribute of the span.
   const span = safe === undefined && ref === undefined
@@ -604,7 +621,7 @@ export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
   const safe = src === undefined ? undefined : safeUrl(context, node.tagName, src, ...at(node))
   const long = attr(node, 'longdesc')
   const longSafe = long === undefined ? undefined : safeUrl(context, node.tagName, long, ...at(node))
-  const ref = reference(node, context)
+  const ref = reference(node, context, attr(node, 'alt'))
   if (ref !== undefined) define(context, ref.key, safe, node)
   // C2-M-050: an absent `src` keeps the image; only a denied one falls back to its alt text (C2-M-051).
   if (src !== undefined && safe === undefined && ref === undefined) return deniedImage(node, context, longSafe !== undefined)
