@@ -62,4 +62,18 @@ describe('carve#7346: a bare run reports its own trimmed text', () => {
       foreignType: '#text', range: { startOffset, endOffset: startOffset + ' leading '.length },
     })
   })
+
+  it('keeps the leading text source when a trailing break is also removed', () => {
+    const input = '<p> lead<br></p>'
+    expect(whitespaceLoss(input)).toMatchObject({
+      foreignType: '#text', range: { startOffset: 3, endOffset: 8 },
+    })
+  })
+
+  it('uses the removed break source before an invisible comment', () => {
+    const input = '<p>lead<br><!--note--></p>'
+    expect(whitespaceLoss(input)).toMatchObject({
+      foreignType: 'br', range: { startOffset: 7, endOffset: 11 },
+    })
+  })
 })

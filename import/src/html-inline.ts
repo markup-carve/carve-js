@@ -182,12 +182,20 @@ export function trimInlineEdges(children: Inline[], node: Html.ChildNode, contex
 function reportEdgeLoss(node: Html.ChildNode, context: HtmlContext, sources: Html.ChildNode[] | undefined,
   leading: boolean, first: Inline | undefined, last: Inline | undefined, dropped: Inline[]): void {
   const raw = sources ?? (isElement(node) ? content(node) : [node])
-  const edgeNode = leading ? first : last
-  const edge = edgeNode === undefined ? undefined : INLINE_SOURCES.get(edgeNode)
-  const source = dropped.length > 0 ? raw.at(-1) : (leading ? edge?.leading : edge?.trailing) ?? edgeTextSource(raw, leading)
+  const source = trimmedSource(raw, leading, first, last, dropped)
   report(context, source ?? (leading ? raw[0] : raw.at(-1)) ?? node,
     'import-whitespace-normalized', 'Whitespace at the edge of a block removed')
   for (const br of dropped) reportDroppedBreak(context, br, raw.at(-1) ?? node)
+}
+
+function trimmedSource(raw: Html.ChildNode[], leading: boolean, first: Inline | undefined,
+  last: Inline | undefined, dropped: Inline[]): Html.ChildNode | undefined {
+  const edgeNode = leading ? first : last
+  const edge = edgeNode === undefined ? undefined : INLINE_SOURCES.get(edgeNode)
+  const removed = dropped[0]
+  const breakSource = removed === undefined ? undefined : BREAK_SOURCES.get(removed) ?? INLINE_SOURCES.get(removed)?.trailing
+  return leading ? edge?.leading ?? edgeTextSource(raw, true)
+    : breakSource ?? edge?.trailing ?? edgeTextSource(raw, false)
 }
 
 /** carve#7250: the `<br>` each hard break was read from, so a removed break is reported at its element. */
