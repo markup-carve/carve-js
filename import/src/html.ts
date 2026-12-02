@@ -937,7 +937,8 @@ function figure(node: Html.Element, context: HtmlContext, drop: readonly string[
   const own = withoutClasses(attrs(context, node), drop)
   const only = children.length === 1 ? children[0] : undefined
   if (only !== undefined && takesCaption(only, caption !== undefined)) {
-    return { ...only, ...captionPart, ...merged(context, node, own, only) }
+    const collapsed = { ...only, ...captionPart, ...merged(context, node, own, only) }
+    return collapsed.type === 'figure_group' ? figureGroup(context, node, collapsed) : collapsed
   }
   return figureGroup(context, node, { type: 'figure_group', children, ...captionPart, ...own })
 }

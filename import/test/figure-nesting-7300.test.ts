@@ -82,6 +82,11 @@ describe('C2-M-118: a figure group inside a figure group is the div source reads
       { type: 'div', attrs: { id: 'n', classes: ['figure', 'k'] }, lang: 'de' }, { type: 'paragraph' }] })
   })
 
+  it('a group that a wrapper collapses into is still reported when it is repaired', () => {
+    expect(imported('<figure class="carve-figure-group"><figure><figure><p>x</p></figure></figure></figure>'))
+      .toEqual({ source: ':::: figure\n{.figure}\n:::\nx\n:::\n::::\n', codes: ['import-structure-repaired'] })
+  })
+
   it('a group inside no group is unchanged', () => {
     expect(imported(`<figure class="carve-figure-group">${panel('a.png', 'a')}${panel('b.png', 'b')}<figcaption>G</figcaption></figure>`))
       .toEqual({ source: '::: figure\n![a](a.png)\n^ a\n\n![b](b.png)\n^ b\n:::\n^ G\n', codes: [] })
