@@ -140,7 +140,8 @@ export function mappedRemainderReport(input: string, old: string, next: string, 
   const row = map.source.find((item) => item.id === found.id)
   if (row === undefined) return null
   const line = lineOf(readLines(input), found.range.startOffset)
-  if (found.id !== 'U-445' && differenceLine > 0 && Math.abs(line - differenceLine) > 5) return null
+  if (found.id !== 'U-445' && found.id !== 'U-447'
+    && differenceLine > 0 && Math.abs(line - differenceLine) > 5) return null
   return { ...recordOf(found.id, line, row.meaning02), range: found.range }
 }
 

@@ -7,15 +7,25 @@ function affected(visit: Visit): boolean {
     && (node.name.endsWith('-') || node.name.endsWith('_')) && node.pos !== undefined
 }
 
+function closeBracket(raw: string, after: number): number {
+  let depth = 1
+  for (let at = after; at < raw.length; at++) {
+    if (raw[at] === '\\') { at++; continue }
+    if (raw[at] === '[') depth++
+    else if (raw[at] === ']' && --depth === 0) return at
+  }
+  return -1
+}
+
 function convert(raw: string, name: string, hasAttrs: boolean): string | null {
   const opener = `:${name}[`
   if (!raw.startsWith(opener)) return null
-  const close = hasAttrs && raw.endsWith('}') ? raw.lastIndexOf(']{') : raw.lastIndexOf(']')
-  if (close < opener.length - 1) return null
+  const close = closeBracket(raw, opener.length)
+  if (close < 0) return null
   const suffix = raw.slice(close + 1)
-  if (suffix !== '' && !/^\{[^{}]*\}$/u.test(suffix)) return null
-  const attrs = suffix === '' ? '' : ` ${suffix.slice(1, -1).trim()}`
-  return `[${raw.slice(opener.length, close)}]{.ext-${name}${attrs}}`
+  if (hasAttrs && !suffix.startsWith('{') || !hasAttrs && suffix !== '') return null
+  const attrs = suffix === '' ? `{.ext-${name}}` : `{.ext-${name}${suffix[1] === '}' ? '' : ' '}${suffix.slice(1)}`
+  return `[${raw.slice(opener.length, close)}]${attrs}`
 }
 
 function converted(ctx: Context, visit: Visit, children: Map<Visit, Visit[]>): string | null {
