@@ -761,8 +761,8 @@ function formattedAbbreviationSource(value: string, line: AbbreviationLine, defi
   const raw = abbreviationRawComments(abbreviationRawUnknownTags({ html: rendered, markers: [] }, authored))
   raw.html = raw.html.replaceAll(authored, '')
   raw.html = abbreviationStrikeHtml(raw.html, marker)
-  const imported = importHtml(raw.html, false, references === undefined ? {}
-    : { finish: children => { restoreGfmReferences(children, references); return children } })
+  const imported = importHtml(raw.html, false, references === undefined ? { sourceForms: true }
+    : { sourceForms: true, finish: children => { restoreGfmReferences(children, references); return children } })
   const contextual = contextualAbbreviationSource(imported, references)
   if (contextual === undefined) return rawAbbreviationSource(line)
   const inline = abbreviationInlineBreaks(contextual.trimEnd(), raw.html)
@@ -2902,7 +2902,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   // The bridge discards generated-HTML ranges; only an authored empty head needs its location to distinguish it
   // from parse5's implied empty head.
   const headLocation = /<head(?:\s|>)/iu.test(html)
-  let result = importHtml(html, true, { markdownEdges: format !== 'djot', commentEmptyTerms: true,
+  let result = importHtml(html, true, { markdownEdges: format !== 'djot', commentEmptyTerms: true, sourceForms: true,
     djotImageAlt: sink.djotAltCarrier,
     prepare: nodes => prepareHubNodes(nodes, format, input, html, sink),
     finish: children => {

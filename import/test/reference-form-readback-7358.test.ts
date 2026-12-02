@@ -67,6 +67,12 @@ describe('C2-H-186: a collapsed or shortcut form that does not spell its key imp
     expect(result.codes).toEqual([])
   })
 
+  it('leaves a reference form of a source format to that format (carve readiness CC-2776)', () => {
+    const result = importDocument('> [[b][k2] y][] and [z](u)', { from: 'djot' })
+    expect(result.source).toBe('> [[b][k2] y][] and [z](u)\n')
+    expect(result.diagnostics.map(entry => entry.code)).toEqual(['structure-unspellable', 'structure-unspellable', 'field-unspellable'])
+  })
+
   it('keeps the form whose written text reads back as its key, though the HTML text differs', () => {
     const result = run('<p><a href="/u" data-carve-ref="*x*" data-carve-ref-collapsed><strong>x</strong></a></p>')
     expect(result.source).toBe('[*x*][]\n\n[*x*]: /u\n')
