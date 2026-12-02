@@ -33,8 +33,13 @@ it('keeps the changed text range across 1000 line-block join, lead, tail, line, 
     const startOffset = Buffer.byteLength(before)
     // After a comment the line feed and the next line sit in the same text node.
     const changed = close === '' ? tail + after : tail
-    expect(normalized(input), input).toMatchObject([{
-      foreignType: '#text', range: { startOffset, endOffset: startOffset + Buffer.byteLength(changed) },
-    }])
+    const entries = [{ foreignType: '#text', range: { startOffset, endOffset: startOffset + Buffer.byteLength(changed) } }]
+    // carve#7411: a line feed that ends the stanza is removed at the text node that holds it (C2-M-018).
+    if (after === '\n') {
+      // After a comment the line feed shares the tail's text node; after `</picture>` it is a text node of its own.
+      const lineFeed = Buffer.byteLength(before + tail + close)
+      entries.push(close === '' ? entries[0]! : { foreignType: '#text', range: { startOffset: lineFeed, endOffset: lineFeed + 1 } })
+    }
+    expect(normalized(input), input).toMatchObject(entries)
   }
 })
