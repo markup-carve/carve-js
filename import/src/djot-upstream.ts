@@ -161,13 +161,9 @@ function detachAttributesAtBlankLines(inner: Events, subject: string): Events {
     if (held.length === 0 && annot !== '+block_attributes') return [event]
     if (annot === '+block_attributes') inGroup = true
     else if (annot === '-block_attributes') inGroup = false
-    else if (!inGroup && (blankLine || (annot !== 'blankline' && (decides(annot) || annot.startsWith('-'))))) {
-      const drop = blankLine || !decides(annot)
-      const out = drop ? withoutAttributes(held) : held.slice()
-      if (drop) recordDropped(held)
-      held.length = 0
-      out.push(event)
-      return out
+    else if (!inGroup) {
+      const outcome = heldOutcome(annot, blankLine)
+      if (outcome !== 'hold') return release(held, event, outcome === 'drop')
     }
     held.push(event)
     return []
@@ -185,6 +181,23 @@ function detachAttributesAtBlankLines(inner: Events, subject: string): Events {
       }
     },
   }
+}
+
+/** A container opener or a thematic break takes held groups; a blank line, a close or the end drops them. */
+function heldOutcome(annot: string, blankLine: boolean): 'hold' | 'take' | 'drop' {
+  if (blankLine) return 'drop'
+  if (annot === 'blankline') return 'hold'
+  if (decides(annot)) return 'take'
+  return annot.startsWith('-') ? 'drop' : 'hold'
+}
+
+/** Empties `held` into the events to pass on before `event`. */
+function release(held: Match[], event: Match, drop: boolean): Match[] {
+  const out = drop ? withoutAttributes(held) : held.slice()
+  if (drop) recordDropped(held)
+  held.length = 0
+  out.push(event)
+  return out
 }
 
 /** djot.js also reports the line end after a closing fence as `blankline`; only a line no other event touches is blank. */
