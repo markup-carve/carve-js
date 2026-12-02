@@ -7,7 +7,7 @@ import {
   isBlockParent, isInlineParent, type ListItemNode, type Node, type NodeHandlers, type NodeOfType, type ParagraphNode, type TableCellNode,
   type TableNode, type TableRowNode, titleOf,
 } from './ast.ts'
-import { blockText as taskBlockText, plainText, sourcePlainText } from './ast-text.ts'
+import { blockText as taskBlockText, isIndexEntry, plainText, sourcePlainText } from './ast-text.ts'
 import { NODE_TABLE } from './ast-validate.ts'
 import { addFinding, type Findings } from './diagnostics.ts'
 import { passesPolicy } from './html-attributes.ts'
@@ -74,7 +74,10 @@ function leafText<T extends keyof NodeOfType>(type: T, node: NodeOfType[T]): str
 function inlineText(node: Inline): string {
   const leaf = leafText(node.type, node)
   if (leaf !== undefined) return leaf
-  return isInlineParent(node) && node.type !== 'inline_footnote' ? inlinesText(viewOf(node)) : profilePlainText([node])
+  // C2-H-143: a footnote and an index entry give nothing, which their plain text already is.
+  return isInlineParent(node) && node.type !== 'inline_footnote' && !isIndexEntry(node)
+    ? inlinesText(viewOf(node))
+    : profilePlainText([node])
 }
 
 /** C2-X-032, C2-H-165: a qualified inline extension degrades to the text of its fallback. */

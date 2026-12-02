@@ -80,7 +80,12 @@ const TEXT_OF: NodeHandlers<string> = {
   caption_number: (node) => (node.n === undefined ? '' : String(node.n)),
   ruby: rubyText,
   // An index entry is no part of the text it stands in.
-  inline_extension: (node) => (node.name === 'index' ? '' : plainText(node.children)),
+  inline_extension: (node) => (isIndexEntry(node) ? '' : plainText(node.children)),
+}
+
+/** C2-H-143: an inline extension named `index` gives no text. */
+export function isIndexEntry(node: Inline): boolean {
+  return node.type === 'inline_extension' && node.name === 'index'
 }
 
 /** C2-H-143: the text of a node type that gives text of its own, or undefined for one that does not. */
@@ -138,7 +143,7 @@ export function sourcePlainText(nodes: readonly Inline[]): string {
     else if (node.type === 'ruby') {
       for (const pair of node.pairs) out += `${sourcePlainText(pair.base)}(${sourcePlainText(pair.annotation)})`
     } else if (node.type === 'inline_extension') {
-      if (node.name !== 'index') out += sourcePlainText(node.children)
+      if (!isIndexEntry(node)) out += sourcePlainText(node.children)
     } else if (isInlineParent(node) && !SILENT.includes(node.type)) out += sourcePlainText(node.children)
     else out += ownText(node) ?? ''
   }
