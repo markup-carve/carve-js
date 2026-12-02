@@ -25,11 +25,19 @@ describe('carve#7346: a bare run reports its own trimmed text', () => {
       const label = `leading${Math.floor(index / 10) % 10}`
       const trailing = Math.floor(index / 100) % 2 === 0 ? ' ' : '\t'
       const sibling = siblings[Math.floor(index / 200)]!
-      const input = `<!doctype html><title>${title}</title> ${label}${trailing}${sibling}`
+      const invisible = index % 2 === 0 ? '' : '<!--note-->'
+      const input = `<!doctype html><title>${title}</title> ${label}${trailing}${invisible}${sibling}`
       const startOffset = input.indexOf(label)
       expect(whitespaceLoss(input)).toMatchObject({
         foreignType: '#text', range: { startOffset, endOffset: startOffset + label.length + trailing.length },
       })
     }
+  })
+
+  it('skips an empty inline element after the trimmed text', () => {
+    const input = '<!doctype html><title>x</title> leading <em></em><p>x</p>'
+    expect(whitespaceLoss(input)).toMatchObject({
+      foreignType: '#text', range: { startOffset: 32, endOffset: 40 },
+    })
   })
 })
