@@ -142,11 +142,19 @@ function stripEnd(value: string, formFeed = true): string {
   return value.slice(0, index)
 }
 
+/** Spans a denied image falls back to: their alt text edges are trimmed even where authored spans keep theirs. */
+const FALLBACK_SPANS = new WeakSet<Inline>()
+
+/** A Djot or Markdown span spells its edge whitespace, so the hub trims only into a fallback span (carve-js#6103). */
+function descends(span: Inline, authored: boolean): boolean {
+  return !authored || FALLBACK_SPANS.has(span)
+}
+
 /** C2-M-018: whitespace of every kind and a soft break at the start of the inline content of a block. */
-function trimLeading(children: Inline[], formFeed = true): boolean {
+function trimLeading(children: Inline[], formFeed = true, authored = false): boolean {
   let trimmed = false
   for (let first = children[0]; first !== undefined; first = children[0]) {
-    if (first.type === 'span') return trimLeading(first.children, formFeed) || trimmed
+    if (first.type === 'span') return (descends(first, authored) && trimLeading(first.children, formFeed, authored)) || trimmed
     if (first.type === 'soft_break') children.shift()
     else if (first.type !== 'text' || stripStart(first.value, formFeed) === first.value) break
     else if (stripStart(first.value, formFeed) === '') children.shift()
@@ -157,10 +165,12 @@ function trimLeading(children: Inline[], formFeed = true): boolean {
 }
 
 /** C2-M-018, C2-M-019: the same at the end, where a `<br>` renders no line either. */
-function trimTrailing(children: Inline[], formFeed = true, dropped: Inline[] = []): boolean {
+function trimTrailing(children: Inline[], formFeed = true, dropped: Inline[] = [], authored = false): boolean {
   let trimmed = false
   for (let last = children.at(-1); last !== undefined; last = children.at(-1)) {
-    if (last.type === 'span') return trimTrailing(last.children, formFeed, dropped) || trimmed
+    if (last.type === 'span') {
+      return (descends(last, authored) && trimTrailing(last.children, formFeed, dropped, authored)) || trimmed
+    }
     if (last.type === 'soft_break' || last.type === 'hard_break') dropped.push(children.pop()!)
     else if (last.type !== 'text' || stripEnd(last.value, formFeed) === last.value) break
     else if (stripEnd(last.value, formFeed) === '') children.pop()
@@ -192,9 +202,10 @@ export function trimInlineEdges(children: Inline[], node: Html.ChildNode, contex
   const formFeed = context.markdownEdges !== true || (isElement(node) && (node.tagName === 'td' || node.tagName === 'th'))
   const first = children[0]
   const last = children.at(-1)
-  const leading = trimLeading(children, formFeed)
+  const authored = context.keepSpanEdges === true
+  const leading = trimLeading(children, formFeed, authored)
   const dropped: Inline[] = []
-  const trailing = trimTrailing(children, formFeed, dropped)
+  const trailing = trimTrailing(children, formFeed, dropped, authored)
   if (leading || trailing) reportEdgeLoss(node, context, sources, leading, first, last, dropped)
   return children
 }
@@ -842,7 +853,11 @@ function imageAlt(node: Html.Element): { decorative: true } | { alt: string } | 
 function deniedImage(node: Html.Element, context: HtmlContext, longAllowed: boolean): Inline[] {
   const dropped = longAllowed ? ['src', 'alt'] : ['src', 'alt', 'longdesc']
   const fallback = withDestination({ type: 'image', ...imageAlt(node), ...attrs(context, node, dropped) })
-  for (const child of fallback) if (child.type === 'span') child.children = normalizeBreaks(child.children, node, context)
+  for (const child of fallback) {
+    if (child.type !== 'span') continue
+    child.children = normalizeBreaks(child.children, node, context)
+    FALLBACK_SPANS.add(child)
+  }
   return fallback
 }
 
