@@ -38,6 +38,12 @@ describe('C2-B-238: code span brackets in a leaf label', () => {
     expect(parse(source, { positions: false }).children[0]?.type).toBe(type)
   })
 
+  it('keeps unmatched runs line-local across many leaf lines', () => {
+    const tree = parse('::a[`x]\n'.repeat(1000), { positions: false })
+    expect(tree.children).toHaveLength(1000)
+    expect(tree.children.every((node) => node.type === 'leaf_extension')).toBe(true)
+  })
+
   it('checks 1,000 sibling labels with matched and unmatched runs, nesting, escapes, and containers', () => {
     for (let index = 0; index < 1000; index++) {
       const { source, shouldOpen, roundtrip } = variant(index)

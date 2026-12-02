@@ -157,9 +157,10 @@ export function isIncludeLine(src: string, pos: number, end: number): boolean {
 
 /** A nearby run covers the usual one-span label without building the index; -2 means another run length intervenes. */
 function nearbyCodeRun(src: string, at: number, run: number, end: number): number {
-  const next = src.indexOf('`', at + run)
-  if (next < 0 || next >= end) return -1
-  if (run === 1) return src.charCodeAt(next + 1) === BACKTICK && next + 1 < end ? -2 : next
+  let next = at + run
+  while (next < end && src.charCodeAt(next) !== BACKTICK) next++
+  if (next >= end) return -1
+  if (run === 1) return next + 1 < end && src.charCodeAt(next + 1) === BACKTICK ? -2 : next
   return runLength(src, next, end, BACKTICK) === run ? next : -2
 }
 
