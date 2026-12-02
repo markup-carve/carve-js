@@ -30,4 +30,10 @@ describe('HTML endnotes separator position', () => {
       source: 'Ref[^1]\n\n[^1]: Note\n', codes: [],
     })
   })
+
+  it('keeps an attributed break next to the list because the generated separator has no attributes', () => {
+    expect(imported(`<h2>Notes</h2><hr class="rule">${list}`)).toEqual({
+      source: 'Ref[^1]\n\n{.rule}\n***\n\n[^1]: Note\n', codes: [],
+    })
+  })
 })

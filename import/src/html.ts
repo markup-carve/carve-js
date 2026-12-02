@@ -485,7 +485,9 @@ function footnoteSection(node: Html.Element, context: HtmlContext): Block[] {
   let separator = before.length - 1
   while (separator >= 0 && isBlank(before[separator]!)) separator--
   const adjacent = before[separator]
-  if (adjacent !== undefined && isElement(adjacent) && adjacent.tagName === 'hr') before.splice(separator, 1)
+  if (adjacent !== undefined && isElement(adjacent) && adjacent.tagName === 'hr' && adjacent.attrs.length === 0) {
+    before.splice(separator, 1)
+  }
   const visible = before.filter(child => !isElement(child) || headingLevel(child) === undefined)
   return [...flow(visible, node, context), ...notesDirective(node, context, parts),
     ...flow(parts.rest.slice(index + 1), node, context)]
