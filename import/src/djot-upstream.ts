@@ -21,14 +21,16 @@ interface Inline {
   carvePendingSpan?: PendingSpan | undefined
 }
 interface PendingSpan { open: number, close: number, brace: number }
-interface ListContainer { extra: { indent: number, styles?: string[], carveBullet?: string } }
+interface ListContainer { name: string, extra: { indent: number, styles?: string[], carveBullet?: string } }
 interface BlockSpec { name: string, open: (spec: BlockSpec) => boolean, continue: (container: ListContainer) => boolean }
 interface Block {
   subject: string
   pos: number
   indent: number
+  startline: number
   starteol: number
   specs: BlockSpec[]
+  containers: ListContainer[]
   tip: () => ListContainer | undefined
   carveBullets?: true
 }
@@ -95,6 +97,7 @@ export function installDjotUpstreamFixes(): void {
   const iterate = block[Symbol.iterator]
   block[Symbol.iterator] = function (this: Block) {
     separateTaskBullets(this)
+    closeDivAfterEndedCodeHost(this)
     const events = detachAttributesAtBlankLines(iterate.call(this), this.subject)
     const recorded = blockStarts === undefined ? events : recordBlockStarts(events, blockStarts)
     return verbatimKinds === undefined ? recorded : recordVerbatimEvents(recorded, verbatimKinds)
@@ -103,6 +106,37 @@ export function installDjotUpstreamFixes(): void {
   const containers: unknown = Reflect.get(events, 'containers')
   const inline: unknown = Array.isArray(containers) ? Reflect.get(containers.at(-1) as object, 'inlineParser') : undefined
   if (inline !== null && typeof inline === 'object') patchInline(inline as Inline)
+}
+
+/** A code fence shields a div closer only while the quote, list item or footnote around that code still owns the line. */
+function codeHostContinues(parser: Block, div: ListContainer): boolean {
+  let at = parser.pos
+  let indent = parser.indent
+  const from = parser.containers.indexOf(div)
+  for (const host of parser.containers.slice(from + 1, -1)) {
+    if (host.name === 'block_quote') {
+      if (parser.subject[at] !== '>' || !/[ \t\r\n]/u.test(parser.subject[at + 1] ?? '')) return false
+      at++
+      while (parser.subject[at] === ' ' || parser.subject[at] === '\t') at++
+      indent = at - parser.startline
+    } else if (host.name === 'list' || host.name === 'list_item' || host.name === 'footnote') {
+      if (indent <= host.extra.indent && at !== parser.starteol) return false
+    }
+  }
+  return true
+}
+
+/** djot.js 0.3.2 checks only the innermost code block, ignoring a quote or list that ends before it. */
+function closeDivAfterEndedCodeHost(parser: Block): void {
+  const div = parser.specs.find(spec => spec.name === 'fenced_div')
+  if (div === undefined) return
+  const proceed = div.continue
+  div.continue = container => {
+    if (parser.tip()?.name !== 'code_block' || codeHostContinues(parser, container)) return proceed(container)
+    const tip = parser.tip
+    parser.tip = () => undefined
+    try { return proceed(container) } finally { parser.tip = tip }
+  }
 }
 
 /**

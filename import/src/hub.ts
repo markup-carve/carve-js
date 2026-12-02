@@ -19,7 +19,7 @@ import type { Definition, Doc, Email, Image, Link, Para, Pos } from '@djot/djot'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
 import { writeTreeWithStats, writerHasLoss } from '../../src/write.ts'
 import { urlEnd } from '../../src/inline-atoms.ts'
-import { childNodes, isInlineParent, type AbbreviationNode, type Node } from '../../src/ast.ts'
+import { childNodes, isBlockParent, isInlineParent, type AbbreviationNode, type Node } from '../../src/ast.ts'
 import { foldLabel } from '../../src/ast-attributes.ts'
 import { applyAbbreviations } from '../../src/ast-abbreviations.ts'
 import type { TreeContext } from '../../src/ast-inline.ts'
@@ -439,7 +439,8 @@ function splitBlockPlaceholders(children: unknown[], raw: Sink['raw'], format: H
 
 function restoredChildren(record: Record<string, unknown>, raw: Sink['raw'], format: HubFormat): unknown {
   const own = record['children'] as unknown[]
-  const children = restoreRaw(record['type'] === 'list_item' ? splitBlockPlaceholders(own, raw, format) : own, raw, format)
+  const hasBlocks = record['type'] === 'document' || isBlockParent(record as unknown as Node)
+  const children = restoreRaw(hasBlocks ? splitBlockPlaceholders(own, raw, format) : own, raw, format)
   const first = children[0] as Record<string, unknown> | undefined
   if (format === 'gfm' && record['type'] === 'paragraph' && children.length === 1 && first?.['type'] === 'comment') {
     return { ...first, form: 'line' }
