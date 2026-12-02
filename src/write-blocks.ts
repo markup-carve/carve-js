@@ -3,7 +3,7 @@
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import { snippetUseSpelling } from './snippets.ts'
 import {
-  type AbbreviationDefNode, type AdmonitionNode, type BlockQuoteNode, captionOf, type CaptionNode, childNodes, type CodeBlockNode,
+  type AbbreviationDefNode, type AdmonitionNode, type BlockQuoteNode, type CaptionNode, childNodes, type CodeBlockNode,
   type CommentNode, type DefinitionDescriptionNode, type DefinitionListNode, type DefinitionTermNode, type DirectiveNode, type DivNode,
   type FigureGroupNode, type FootnoteNode, type FrontmatterNode, type HeadingNode, type IncludeNode,
   type LineBlockNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Node, type NodeOfType,
@@ -804,6 +804,10 @@ function namedDiv(w: Writer, node: AdmonitionNode | DirectiveNode, prefix: strin
 /** C2-W-053: `^`, one space and the content, directly below the block. */
 function caption(w: Writer, node: CaptionNode | undefined, prefix: string, flags: number): void {
   if (node === undefined) return
+  if (node.children.length === 0) {
+    lose(w, node, null)
+    return
+  }
   if (node.short !== undefined) lose(w, node, 'short')
   const blocks = node.children
   // C2-W-012: the content of two former blocks is kept apart by a space.
@@ -843,7 +847,7 @@ function figureGroup(w: Writer, node: FigureGroupNode, prefix: string, flags: nu
   attributeLine(w, node, prefix)
   const children = node.children
   const captionNode = node.caption
-  const after = captionNode === undefined ? 0 : trailingComments(children)
+  const after = hasCaption(node) ? trailingComments(children) : 0
   const inside = children.slice(0, children.length - after)
   fenced(w, node, prefix, ' figure', true, () => writeBlocks(w, inside, prefix, flags | IN_FIGURE_GROUP, false))
   for (const late of children.slice(children.length - after)) if (late.type === 'comment') comment(w, late, prefix)
@@ -1059,7 +1063,7 @@ const OPAQUE: readonly string[] = ['code_block', 'raw_block']
 function takesLineBelow(w: Writer, node: Node): boolean {
   const type = node.type
   // C2-B-137, C2-B-138: a comment-only line below a heading is a child of the heading, whatever its indent.
-  if (type === 'paragraph' || type === 'heading' || type === 'definition_term' || type === 'table' || captionOf(node) !== undefined) {
+  if (type === 'paragraph' || type === 'heading' || type === 'definition_term' || type === 'table' || hasCaption(node)) {
     return true
   }
   if (!LAZY_CONTAINERS.includes(type) || isFenced(w, node)) return false
@@ -1096,7 +1100,7 @@ function lastFence(w: Writer, node: Node, colons: Node[] = []): Node | null {
 }
 
 function hasCaption(node: Node): boolean {
-  return 'caption' in node && node.caption !== undefined
+  return 'caption' in node && node.caption !== undefined && node.caption.children.length > 0
 }
 
 function isOpenColon(w: Writer, node: Node): boolean {
@@ -1118,7 +1122,7 @@ export function commentLinesEnd(nodes: readonly Node[], at: number): number {
 /** C2-W-059: the blank lines before the comment `node`, which follows `before`. */
 function blankLinesBeforeComment(w: Writer, before: Node, node: Node): number {
   // C2-W-059: a line comment after a code block with a caption stands between its closer and the caption line.
-  if (before.type === 'code_block' && before.caption !== undefined && node.type === 'comment' && node.form === 'line') return 0
+  if (before.type === 'code_block' && hasCaption(before) && node.type === 'comment' && node.form === 'line') return 0
   // C2-W-034, C2-W-123: a region marker is read into no container, so it ends the one above with the usual blank line,
   // also where the container ends with a fence that keeps its closer.
   if (isRegionMarker(node) && isOpenContainer(w, before)) return 1
@@ -1271,7 +1275,7 @@ function writeSiblings(w: Writer, nodes: readonly Node[], prefix: string, flags:
     beforeSibling(w, nodes, at, before, list, prefix, layout, nodes[after])
     markFenceBeforeComment(w, node, next)
     const written = w.lines.length
-    if (node.type === 'code_block' && node.caption !== undefined) at = captionedCode(w, nodes, at, prefix, flags)
+    if (node.type === 'code_block' && hasCaption(node)) at = captionedCode(w, nodes, at, prefix, flags)
     else if (departures === null) writeBlock(w, node, prefix, flags)
     else writeTopBlock(w, node, prefix, flags, departures)
     if (w.lines.length === written) {
