@@ -155,15 +155,40 @@ export function isIncludeLine(src: string, pos: number, end: number): boolean {
   return readInclude(src, pos, end) !== null
 }
 
+/** A nearby run covers the usual one-span label without building the index; -2 means another run length intervenes. */
+function nearbyCodeRun(src: string, at: number, run: number, end: number): number {
+  let next = at + run
+  while (next < end && src.charCodeAt(next) !== BACKTICK) next++
+  if (next >= end) return -1
+  if (run === 1) return next + 1 < end && src.charCodeAt(next + 1) === BACKTICK ? -2 : next
+  return runLength(src, next, end, BACKTICK) === run ? next : -2
+}
+
 function leafLabelEnd(src: string, open: number, end: number): number {
   let depth = 1
+  let runs: BacktickRuns | null = null
   for (let at = open + 1; at < end; at++) {
     const code = src.charCodeAt(at)
-    if (code === BACKSLASH) { at++; continue }
-    if (code === BRACKET_OPEN) depth++
-    if (code === BRACKET_CLOSE) {
-      depth--
-      if (depth === 0) return at
+    switch (code) {
+      case BACKSLASH:
+        at++
+        break
+      case BACKTICK: {
+        const run = src.charCodeAt(at + 1) === BACKTICK ? runLength(src, at, end, BACKTICK) : 1
+        let close = nearbyCodeRun(src, at, run, end)
+        if (close === -2) {
+          runs ??= new BacktickRuns(src, at + run, end)
+          close = runs.closer(at + run, run)
+        }
+        at = close < 0 ? at + run - 1 : close + run - 1
+        break
+      }
+      case BRACKET_OPEN:
+        depth++
+        break
+      case BRACKET_CLOSE:
+        if (--depth === 0) return at
+        break
     }
   }
   return -1
