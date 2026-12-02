@@ -15,8 +15,33 @@ import { append } from '../../src/append.ts'
 const EDGE_ELEMENTS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'td', 'th', 'dt', 'caption', 'figcaption']
 
 export function inlineChildren(node: Html.Element, context: HtmlContext, nodes: Html.ChildNode[] = content(node)): Inline[] {
-  const children = normalizeBreaks(coalesce(nodes.flatMap(child => inline(child, context))), node, context)
+  const children = normalizeBreaks(coalesceWithSources(nodes.flatMap(child => inline(child, context))), node, context)
   return EDGE_ELEMENTS.includes(node.tagName) ? trimInlineEdges(children, node, context) : children
+}
+
+const INLINE_SOURCES = new WeakMap<Inline, { leading: Html.ChildNode, trailing: Html.ChildNode }>()
+
+function sourced(children: Inline[], node: Html.ChildNode): Inline[] {
+  for (const child of children) {
+    if ((child.type === 'text' || child.type === 'soft_break') && !INLINE_SOURCES.has(child)) {
+      INLINE_SOURCES.set(child, { leading: node, trailing: node })
+    }
+  }
+  return children
+}
+
+/** Preserve both source edges when adjacent HTML text nodes become one inline node. */
+export function coalesceWithSources(children: Inline[]): Inline[] {
+  const result: Inline[] = []
+  for (const child of children) {
+    const previous = result.at(-1)
+    if (previous?.type !== 'text' || child.type !== 'text') { result.push(child); continue }
+    previous.value += child.value
+    const first = INLINE_SOURCES.get(previous)
+    const last = INLINE_SOURCES.get(child)
+    if (first !== undefined && last !== undefined) INLINE_SOURCES.set(previous, { leading: first.leading, trailing: last.trailing })
+  }
+  return result
 }
 
 function horizontal(code: number): boolean { return code === 32 || code === 9 }
@@ -132,19 +157,49 @@ export function trimEdges(children: Inline[]): Inline[] {
   return children
 }
 
-export function trimInlineEdges(children: Inline[], node: Html.ChildNode, context: HtmlContext): Inline[] {
+/** A trimmed top-level text edge belongs to its text node, not an inline sibling with its own content. */
+function edgeTextSource(nodes: Html.ChildNode[], leading: boolean): Html.ChildNode | undefined {
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[leading ? index : nodes.length - 1 - index]!
+    if (isText(node)) return node
+  }
+  return undefined
+}
+
+export function trimInlineEdges(children: Inline[], node: Html.ChildNode, context: HtmlContext,
+  sources?: Html.ChildNode[]): Inline[] {
   // CommonMark strips spaces and tabs at a block's edges, not U+000C; a GFM table cell strips it (carve#7076).
   const formFeed = context.markdownEdges !== true || (isElement(node) && (node.tagName === 'td' || node.tagName === 'th'))
+  const first = children[0]
+  const last = children.at(-1)
   const leading = trimLeading(children, formFeed)
   const dropped: Inline[] = []
   const trailing = trimTrailing(children, formFeed, dropped)
-  if (leading || trailing) {
-    const raw = isElement(node) ? content(node) : [node]
-    report(context, leading ? raw[0] ?? node : raw.at(-1) ?? node,
-      'import-whitespace-normalized', 'Whitespace at the edge of a block removed')
-    for (const br of dropped) reportDroppedBreak(context, br, raw.at(-1) ?? node)
-  }
+  if (leading || trailing) reportEdgeLoss(node, context, sources, leading, first, last, dropped)
   return children
+}
+
+function reportEdgeLoss(node: Html.ChildNode, context: HtmlContext, sources: Html.ChildNode[] | undefined,
+  leading: boolean, first: Inline | undefined, last: Inline | undefined, dropped: Inline[]): void {
+  const raw = sources ?? (isElement(node) ? content(node) : [node])
+  const source = trimmedSource(raw, leading, first, last, dropped)
+  report(context, source ?? (leading ? raw[0] : raw.at(-1)) ?? node,
+    'import-whitespace-normalized', 'Whitespace at the edge of a block removed')
+  for (const br of dropped) reportDroppedBreak(context, br, raw.at(-1) ?? node)
+}
+
+function trimmedSource(raw: Html.ChildNode[], leading: boolean, first: Inline | undefined,
+  last: Inline | undefined, dropped: Inline[]): Html.ChildNode | undefined {
+  const edgeNode = leading ? first : last
+  const edge = edgeNode === undefined ? undefined : INLINE_SOURCES.get(edgeNode)
+  if (leading) return edge?.leading ?? edgeTextSource(raw, true)
+  if (last?.type === 'text') return edge?.trailing ?? edgeTextSource(raw, false)
+  return removedBreakSource(dropped) ?? edge?.trailing ?? edgeTextSource(raw, false)
+}
+
+function removedBreakSource(dropped: Inline[]): Html.ChildNode | undefined {
+  const removed = dropped[0]
+  return removed === undefined ? undefined : BREAK_SOURCES.get(removed) ?? INLINE_SOURCES.get(removed)?.trailing
 }
 
 /** carve#7250: the `<br>` each hard break was read from, so a removed break is reported at its element. */
@@ -172,9 +227,9 @@ function textNodes(value: string): Inline[] {
 }
 
 export function inline(node: Html.ChildNode, context: HtmlContext): Inline[] {
-  if (isText(node)) return textNodes(node.value)
-  if (isComment(node)) return rawInline(node, context)
-  if (isElement(node)) return context.dropped?.has(node) === true ? [] : inlineElement(node, context)
+  if (isText(node)) return sourced(textNodes(node.value), node)
+  if (isComment(node)) return sourced(rawInline(node, context), node)
+  if (isElement(node)) return context.dropped?.has(node) === true ? [] : sourced(inlineElement(node, context), node)
   report(context, node, 'import-element-dropped', 'Doctype dropped')
   return []
 }
