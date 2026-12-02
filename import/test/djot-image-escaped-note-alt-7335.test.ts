@@ -23,4 +23,9 @@ describe('carve#7335: escaped punctuation in a Djot image note label', () => {
     const result = importDocument('![T[^a\\[b]c]][missing]', { from: 'djot' })
     expect(result.source).toBe('![Ta\\\\[bc]][missing]\n')
   })
+
+  it('omits note labels whose backslash does not escape punctuation', () => {
+    expect(importDocument('![x[^a\\b]](/i)', { from: 'djot' }).source).toBe('![x](/i)\n')
+    expect(importDocument('![x[^a\\b]][missing]', { from: 'djot' }).source).toBe('![x][missing]\n')
+  })
 })

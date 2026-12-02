@@ -3,6 +3,7 @@
 import type { HTMLRenderer, Image, Link } from '@djot/djot'
 import { foldLabel } from '../../src/ast-attributes.ts'
 import { referenceHeadingKey } from '../../src/resolve.ts'
+import { isAsciiPunctuation } from '../../src/unicode.ts'
 import type { ImportDiagnostic } from './kit.ts'
 
 // `suffix` is set when the key is blank: Carve reads `[x][ ]` as text, so the brackets stay text around the label.
@@ -95,7 +96,10 @@ function plainText(node: DjotNode): string {
 
 /** Escaped punctuation in a Djot note label remains visible in image alt text; plain note calls are omitted. */
 export function djotNoteAltText(text: string): string {
-  return text.includes('\\') ? text : ''
+  for (let at = 0; at + 1 < text.length; at++) {
+    if (text.charCodeAt(at) === 92 && isAsciiPunctuation(text.charCodeAt(at + 1))) return text
+  }
+  return ''
 }
 
 /** The alt text the importer writes for unresolved image references. */
