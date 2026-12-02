@@ -106307,6 +106307,126 @@
    "diagnosticsComplete": true
   },
   "from": []
+ },
+  {
+   "id": "CC-2778",
+   "clauses": [
+    "C2-M-017",
+    "C2-M-020",
+    "C2-M-081"
+   ],
+   "why": "C2-M-017: In inline content, spaces and tabs directly before or after a line feed are removed C2-M-020: Each application is reported with `import-whitespace-normalized`, whose severity is `hint`. C2-M-081: The position of an importer entry is a range in UTF-8 bytes of the HTML input: the start and the end of the element, attribute owner or text node the entry is about, as the HTML parser locates them.",
+   "summary": "line-ending whitespace after emphasis is reported at its text node (carve#7347)",
+   "kind": "import",
+   "html": "<em>a\nb</em> c \nd",
+   "options": {},
+   "expected": {
+    "carve": "/a\nb/ c\nd\n",
+    "diagnostics": [
+     {
+      "code": "import-whitespace-normalized",
+      "channel": "render-loss",
+      "severity": "hint",
+      "foreignType": "#text",
+      "range": {
+       "startOffset": 12,
+       "endOffset": 17
+      }
+     }
+    ],
+    "diagnosticsComplete": true
+   },
+   "from": []
+  },
+  {
+  "id": "CC-2779",
+  "clauses": [
+   "C2-B-218",
+   "C2-W-067"
+  ],
+  "why": "C2-B-218: A U+0000 in the source is read as U+FFFD, in text, in code and in every other value, so a tree from a parse never holds U+0000 (C2-A-044). Offsets count the bytes of the source as it stands. C2-W-067: Continuation rows are written at the places the sidecar records (C2-L-019, C2-L-020).",
+  "summary": "fmt keeps a continuation split after a NUL in its first table cell (carve#6677)",
+  "kind": "format",
+  "input": "|\u0000x|\n+b|\n",
+  "options": {},
+  "expected": {
+   "carve": "| �x |\n+ b |\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+ {
+  "id": "CC-2780",
+  "clauses": [
+   "C2-B-137",
+   "C2-W-155"
+  ],
+  "why": "C2-B-137: Such a line is not seen by block structure: no rule that opens, continues, interrupts or closes a block sees it, and it counts neither as a content line nor as a blank line. C2-W-155: Where such a paragraph follows a list whose last block takes a lazy line, every line of the list is written indented by one space, and the paragraph follows it below a blank line with its first line indented by one space, which leaves it outside the item",
+  "summary": "fmt indents a list whose last substantive block takes a lazy line despite a trailing comment (carve#6673)",
+  "kind": "format",
+  "input": " . q\n\n%% x\n ---toml\n",
+  "options": {},
+  "expected": {
+   "carve": " . q\n\n   %% x\n\n ---toml\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+ {
+  "id": "CC-2781",
+  "clauses": [
+   "C2-M-017",
+   "C2-M-020",
+   "C2-M-049",
+   "C2-M-081"
+  ],
+  "why": "C2-M-049: A `<math>` with no TeX source is its text, reported with `import-element-mapped`. C2-M-017: In inline content, spaces and tabs directly before or after a line feed are removed, and a run of line feeds with only spaces and tabs between them is one `soft_break`. C2-M-020: Each application is reported with `import-whitespace-normalized`, whose severity is `hint`. C2-M-081: The entry names that node in the field `foreignType` (C2-A-173): its lower-case tag name, or `#comment`, `#text` or `#doctype`.",
+  "summary": "import: MathML fallback text removes space before line feed and reports its text node (carve#7368)",
+  "kind": "import",
+  "html": "<math><mi>c \nd</mi></math>",
+  "options": {},
+  "expected": {
+   "children": [
+    {
+     "type": "paragraph",
+     "children": [
+      {
+       "type": "text",
+       "value": "c"
+      },
+      {
+       "type": "soft_break"
+      },
+      {
+       "type": "text",
+       "value": "d"
+      }
+     ]
+    }
+   ],
+   "carve": "c\nd\n",
+   "diagnostics": [
+    {
+     "code": "import-element-mapped",
+     "channel": "render-loss",
+     "severity": "warning"
+    },
+    {
+     "code": "import-whitespace-normalized",
+     "channel": "render-loss",
+     "severity": "hint",
+     "foreignType": "#text",
+     "range": {
+      "startOffset": 10,
+      "endOffset": 14
+     }
+    }
+   ],
+   "diagnosticsComplete": true
+  },
+  "from": []
  }
  ]
 }

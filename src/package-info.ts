@@ -6,20 +6,20 @@ export const VERSION = "0.1.17"
 /** The specification this engine implements, and the commit of markup-carve/carve it pins. */
 export const SPEC_VERSION: { readonly version: string, readonly commit: string } = Object.freeze({
   version: '0.2',
-  commit: "151f6ec466decbab5e4ac40ebe965eea93635117",
+  commit: "c7697ab6ab953d94a34ed8cd6edbc08ca895df2d",
 })
 
 /** The node types of the pinned tree schema: those a document holds as blocks, and those a paragraph holds. */
 export const NODE_TYPES: { readonly block: readonly string[], readonly inline: readonly string[] } = Object.freeze({
   block: Object.freeze([
     "frontmatter", "admonition", "block_extension", "block_quote", "code_block", "comment", "definition_list", "directive", "div",
-    "figure_group", "heading", "include", "leaf_extension", "line_block", "list", "paragraph", "raw_block", "section", "snippet_use",
+    "figure_group", "heading", "include", "leaf_extension", "line_block", "list", "paragraph", "raw_block", "section", "blockSnippetUse",
     "table", "thematic_break", "footnote", "link_reference_definition", "abbreviation_def", "snippet_definition", "citation_definition",
   ]),
   inline: Object.freeze([
     "abbreviation", "autolink", "caption_number", "citation_group", "code", "comment", "critic_comment", "delete", "emphasis",
     "footnote_ref", "hard_break", "highlight", "image", "inline_extension", "inline_footnote", "insert", "link", "literal_inline", "math",
-    "mention", "non_breaking_space", "raw_inline", "ruby", "small_caps", "smart_punctuation", "snippet_use", "soft_break", "span", "strike",
-    "strong", "subscript", "superscript", "symbol", "tag", "text", "underline", "xref",
+    "mention", "non_breaking_space", "raw_inline", "ruby", "small_caps", "smart_punctuation", "inlineSnippetUse", "soft_break", "span",
+    "strike", "strong", "subscript", "superscript", "symbol", "tag", "text", "underline", "xref",
   ]),
 })
