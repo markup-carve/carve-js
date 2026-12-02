@@ -175,7 +175,7 @@ function flowOf(nodes: Node[], context: Context): Block[] {
   const solid = nodes.filter(node => typeof node !== 'string' || node.trim() !== '')
   if (solid.length === 0) return []
   if (solid.every(node => typeof node !== 'string' && node.el === 'img')) {
-    return solid.flatMap(node => imageParagraph(trimEdges(image(node as Extract<Node, { el: 'img' }>, context))))
+    return solid.flatMap(node => imageParagraph(trimEdges(collapseBreaks(image(node as Extract<Node, { el: 'img' }>, context))[0])))
   }
   const children = edgeInline(nodes, context)
   return imageParagraph(children)

@@ -49,6 +49,9 @@ describe('carve#7363: denied image alt text follows inline whitespace rules', ()
     const interior = importDocument('[img=a\nb]javascript:x[/img]', { from: 'bbcode' })
     expect(interior.source).toBe('a\nb\n')
     expect(interior.diagnostics.map(entry => entry.code)).toEqual(['import-destination-denied'])
+    const repeated = importDocument('[list][*][img=a\n\nb]javascript:x[/img][/list]', { from: 'bbcode' })
+    expect(repeated.source).toBe('- a\n  b\n')
+    expect(repeated.diagnostics.map(entry => entry.code)).toEqual(['import-destination-denied'])
   })
 
   it('uses the same fallback text across 1000 alt, container, and sibling variants', () => {
