@@ -38,7 +38,8 @@ import { installDjotUpstreamFixes, withDjotBlockStarts, withVerbatimKinds, type 
 import { djotNoteAttributeLosses, mayHaveNoteAttributeLoss } from './djot-note-attributes.ts'
 import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
-import { imageForHtml, needsSourcePositions, unresolvedReferenceOverrides, unresolvedReferences } from './djot-unresolved.ts'
+import { imageForHtml, needsSourcePositions, repairFullReferenceKeys, unresolvedReferenceOverrides,
+  unresolvedReferences } from './djot-unresolved.ts'
 import { djotNestedLinks, type NestedLinks } from './djot-nested-links.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
 import { djotSpaceMarker, restoreDjotSpaces } from './djot-space.ts'
@@ -2480,10 +2481,11 @@ function carryDjotNoteKeys(renderer: HTMLRenderer, input: string): void {
 function parseDjotInput(input: string, positioned: boolean, hasCodeMark: boolean): {
   parsed: { value: Doc, kinds: readonly boolean[] }, positioned: boolean
 } {
+  positioned ||= /\]\[[^\]\n]*\{/u.test(input)
   const parsed = !positioned && hasCodeMark
     ? withVerbatimKinds(() => parseDjot(input))
     : { value: parseDjot(input, { sourcePositions: positioned }), kinds: [] }
-  if (positioned || !input.includes('][') || !needsSourcePositions(parsed.value)) return { parsed, positioned }
+  if (positioned || !input.includes('][') || !needsSourcePositions(parsed.value, input)) return { parsed, positioned }
   return { parsed: { value: parseDjot(input, { sourcePositions: true }), kinds: [] }, positioned: true }
 }
 
@@ -2604,7 +2606,7 @@ function parseDjotNotes(input: string, notePositions: boolean, positioned: boole
   if (notePositions && !positioned) {
     const { value, starts } = withDjotBlockStarts(() => parseDjot(input))
     const byLabel = djotNotesByLabel(djotFootnotes(value))
-    const offsets = input.includes('][') && needsSourcePositions(value) ? undefined : djotEventOffsets(value, byLabel, starts, input)
+    const offsets = input.includes('][') && needsSourcePositions(value, input) ? undefined : djotEventOffsets(value, byLabel, starts, input)
     if (offsets !== undefined) {
       return { parsed: { value, kinds: [] }, positioned, positions: djotNotePositions(value, byLabel, offsets) }
     }
@@ -2666,6 +2668,7 @@ export function djotHtml(input: string, sink: Sink): string {
     (input.includes('[^') || input.includes('|') || input.includes('^'))))
   const doc = parsed.value
   ensureForeignDepth(doc, 'djot')
+  repairFullReferenceKeys(doc, input)
   const headingRefs = djotHeadingRefs(doc, input)
   sink.djotHeadingRefs = headingRefs
   const unresolved = djotUnresolved(doc, input, sink)
