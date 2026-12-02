@@ -804,6 +804,10 @@ function namedDiv(w: Writer, node: AdmonitionNode | DirectiveNode, prefix: strin
 /** C2-W-053: `^`, one space and the content, directly below the block. */
 function caption(w: Writer, node: CaptionNode | undefined, prefix: string, flags: number): void {
   if (node === undefined) return
+  if (node.children.length === 0) {
+    lose(w, node, null)
+    return
+  }
   if (node.short !== undefined) lose(w, node, 'short')
   const blocks = node.children
   // C2-W-012: the content of two former blocks is kept apart by a space.
