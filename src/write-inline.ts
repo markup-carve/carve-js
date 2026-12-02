@@ -463,6 +463,8 @@ export function rawReference(w: Writer, node: LinkNode | ImageNode, flags: numbe
   const raw = recordedRaw(w, node)
   if (raw === undefined) return null
   if (!raw.includes('\n')) return raw
+  // C2-W-016, C2-L-049: the pieces join with a line feed, so a CR before one is a lone CR, which has no spelling there.
+  if (/\r[ \t]*\n/u.test(raw)) return null
   // C2-W-067: a break inside a label of a cell is not kept; the label folds it to a space (C2-I-079).
   if ((flags & IN_CELL) !== 0) return raw.replaceAll(/[ \t]*\n[ \t]*/g, ' ')
   return trimLineEnds(raw)
