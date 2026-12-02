@@ -48,6 +48,18 @@ describe('C2-H-186: a collapsed or shortcut form that does not spell its key imp
     expect(result.codes).toEqual(['import-carrier-ignored'])
   })
 
+  it('a lone image that becomes a full reference is a block image', () => {
+    const result = run('<blockquote><p><img data-carve-ref="u" data-carve-ref-shortcut src="/u" alt="x"></p></blockquote>')
+    expect(result.source).toBe('> ![x][u]\n\n[u]: /u\n')
+    expect(result.codes).toEqual(['import-carrier-ignored'])
+  })
+
+  it('a lone shortcut image in a list item stays an inline image (C2-B-197)', () => {
+    const result = run('<ul><li><img data-carve-ref="u" data-carve-ref-shortcut src="/u" alt="u"></li></ul>')
+    expect(result.source).toBe('- ![u]\n\n[u]: /u\n')
+    expect(result.codes).toEqual([])
+  })
+
   it('keeps the form whose written text reads back as its key, though the HTML text differs', () => {
     const result = run('<p><a href="/u" data-carve-ref="*x*" data-carve-ref-collapsed><strong>x</strong></a></p>')
     expect(result.source).toBe('[*x*][]\n\n[*x*]: /u\n')

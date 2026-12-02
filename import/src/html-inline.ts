@@ -687,6 +687,12 @@ function formed<T extends Inline>(nodes: T[], element: Html.Element): T[] {
   return nodes
 }
 
+function isLoneParagraph(parent: object | undefined): parent is { role?: string } {
+  if (parent === undefined || Reflect.get(parent, 'type') !== 'paragraph' || Reflect.get(parent, 'role') !== undefined) return false
+  const children: unknown = Reflect.get(parent, 'children')
+  return Array.isArray(children) && children.length === 1
+}
+
 const PLAIN_LABEL = /^[\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*$/u
 
 /** Whether the writer's spelling of `node` in its form parses back to a reference of that form with its key. */
@@ -714,9 +720,9 @@ function readsBack(node: Extract<Inline, { type: 'link' | 'image' }>, defined: R
   }
 }
 
-function visitReferences(value: unknown, context: HtmlContext, defined: ReadonlySet<string>): void {
+function visitReferences(value: unknown, context: HtmlContext, defined: ReadonlySet<string>, parent?: object): void {
   if (Array.isArray(value)) {
-    for (const item of value) visitReferences(item, context, defined)
+    for (const item of value) visitReferences(item, context, defined, parent)
     return
   }
   if (typeof value !== 'object' || value === null) return
@@ -725,10 +731,12 @@ function visitReferences(value: unknown, context: HtmlContext, defined: Readonly
     const node = value as Extract<Inline, { type: 'link' | 'image' }>
     if (!readsBack(node, defined)) {
       ignoredCarrier(context, element, `data-carve-ref-${node.refForm}`, `the text does not spell the key as a ${node.refForm} reference`)
+      // C2-H-020: a full image alone in a paragraph is a block image, which a shortcut could not spell (C2-B-197).
+      if (node.type === 'image' && node.refForm === 'shortcut' && isLoneParagraph(parent)) parent.role = 'image'
       node.refForm = 'full'
     }
   }
-  for (const field of Object.values(value)) if (typeof field === 'object') visitReferences(field, context, defined)
+  for (const field of Object.values(value)) if (typeof field === 'object') visitReferences(field, context, defined, value)
 }
 
 /**
