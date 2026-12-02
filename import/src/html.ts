@@ -1,4 +1,4 @@
-import { defaultTreeAdapter, html, parse, Parser, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html } from 'parse5'
+import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import type {
   Attrs, Block, CaptionNode, DocumentNode, Inline, LinkReferenceDefinitionNode, ListItemNode, ListNode, TableCellNode, TableColumnNode,
   TableNode, TableRowNode,
@@ -16,6 +16,7 @@ import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes
 import { applyAdapter, type Adapter } from './html-adapter.ts'
 import { abbreviationTemplate, collectTemplates } from './html-template.ts'
 import { blockSnippet } from './html-snippets.ts'
+import { htmlFragmentParser, parseHtmlDocument } from './html-parser.ts'
 import { gridWidth, resolveAlignments } from './html-table-align.ts'
 import { listTable, wantsListTable } from './html-list-table.ts'
 import {
@@ -1450,7 +1451,7 @@ export function isFullDocument(input: string): boolean {
  */
 function parseFragment(input: string, sourceLocations = true): Html.DocumentFragment {
   const body = defaultTreeAdapter.createElement('body', html.NS.HTML, [])
-  const parser = Parser.getFragmentParser<DefaultTreeAdapterMap>(body, { sourceCodeLocationInfo: sourceLocations })
+  const parser = htmlFragmentParser(body, sourceLocations)
   parser.tokenizer.write(input, true)
   const fragment = defaultTreeAdapter.createDocumentFragment()
   const root = defaultTreeAdapter.getFirstChild(parser.document)
@@ -1477,7 +1478,7 @@ export function importHtml(
   const full = isFullDocument(input)
   // C2-M-003: U+0000 in text is U+FFFD, where parse5 drops it in body text; the swap keeps every UTF-16 offset.
   const parsed = input.replaceAll('\0', '\ufffd')
-  const foreign = full ? parse(parsed, { sourceCodeLocationInfo: sourceLocations }) : parseFragment(parsed, sourceLocations)
+  const foreign = full ? parseHtmlDocument(parsed, sourceLocations) : parseFragment(parsed, sourceLocations)
   const maxNodes = nodeBudget(settings)
   // The caller's budgets run first, so a caller limit throws `ImportLimitError` even past the engine depth guard (0.1).
   const parsedNodes = preflightNodes(foreign, maxNodes, depthBudget(settings))
@@ -1506,7 +1507,7 @@ export function importHtml(
 
 function fragmentBody(input: string, context: HtmlContext): void {
   if (!/<body(?:\s|>)/iu.test(input)) return
-  const document = parse(input, { sourceCodeLocationInfo: true })
+  const document = parseHtmlDocument(input, true)
   const html = document.childNodes.find(node => isElement(node) && node.tagName === 'html')
   if (!html || !isElement(html)) return
   const body = elements(html).find(node => node.tagName === 'body')
