@@ -20,16 +20,20 @@ describe('carve#7346: a bare run reports its own trimmed text', () => {
 
   it('keeps the source range across 1000 head, text, whitespace and sibling variants', () => {
     const siblings = ['<p>x</p>', '<div>x</div>', '<h2>x</h2>', '<ul><li>x</li></ul>', '<section><p>x</p></section>']
+    const wrappers = [['', ''], ['<div>', '</div>'], ['<section>', '</section>'],
+      ['<div><section>', '</section></div>']]
     for (let index = 0; index < 1000; index++) {
       const title = `title${index % 10}`
       const label = `leading${Math.floor(index / 10) % 10}`
       const trailing = Math.floor(index / 100) % 2 === 0 ? ' ' : '\t'
       const sibling = siblings[Math.floor(index / 200)]!
+      const [open, close] = wrappers[Math.floor(index / 20) % wrappers.length]!
       const invisible = index % 2 === 0 ? '' : '<!--note-->'
-      const input = `<!doctype html><title>${title}</title> ${label}${trailing}${invisible}${sibling}`
-      const startOffset = input.indexOf(label)
+      const input = `<!doctype html><title>${title}</title>${open} ${label}${trailing}${invisible}${sibling}${close}`
+      const startOffset = input.indexOf(label) - (open === '' ? 0 : 1)
+      const endOffset = input.indexOf(label) + label.length + trailing.length
       expect(whitespaceLoss(input)).toMatchObject({
-        foreignType: '#text', range: { startOffset, endOffset: startOffset + label.length + trailing.length },
+        foreignType: '#text', range: { startOffset, endOffset },
       })
     }
   })
