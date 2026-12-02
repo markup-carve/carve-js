@@ -95,6 +95,20 @@ describe('C2-W-117: an empty caption has no spelling', () => {
       .toEqual(['structure-unspellable /children/0/caption'])
   })
 
+  it.each([
+    '```\nx\n```\n%% c',
+    '::: figure\n![a](b)\n:::\n%% c',
+    '> q\n%% c',
+  ])('keeps the host placement of a following comment: %s', source => {
+    const document = parse(source)
+    const baseline = writeWithDiagnostics(document)
+    Object.assign(document.children[0]!, { caption: { type: 'caption', children: [] } })
+    const result = writeWithDiagnostics(document)
+    expect(result.source).toBe(baseline.source)
+    expect(result.diagnostics.map(({ code, path }) => `${code} ${path}`))
+      .toEqual(['structure-unspellable /children/0/caption'])
+  })
+
   it('keeps 1000 caption host variants spellable except for the empty caption', () => {
     let count = 0
     for (const { source, type } of captionVariants()) {
