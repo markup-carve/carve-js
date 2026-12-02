@@ -109,7 +109,7 @@ function trimmed(nodes: Node[]): Node[] {
   return nodes
 }
 
-const NEEDS_CONTENT = new Set(['strong', 'emphasis', 'strike', 'delete', 'underline', 'subscript', 'superscript', 'link'])
+const NEEDS_CONTENT = new Set(['strong', 'emphasis', 'strike', 'delete', 'underline', 'subscript', 'superscript'])
 
 function isEmpty(node: Inline): boolean {
   return NEEDS_CONTENT.has(node.type) && 'children' in node && node.children.length === 0

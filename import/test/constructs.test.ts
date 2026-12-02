@@ -21,10 +21,10 @@ describe('preserved-construct records of a hub import (carve-js#5133)', () => {
     expect(constructs('[x](javascript:a) [y](z) *e*\n', 'markdown')?.map(entry => [entry.node, entry.status])).toEqual([
       ['link', 'unverified'], ['link', 'unverified'], ['emphasis', 'preserved'],
     ])
-    // Emphasis in alternative text and an empty link have no node in the tree.
+    // Emphasis in alternative text has no node; a spellable empty link does (carve#7316).
     expect(constructs('![*a*](i.png)\n', 'markdown')?.map(entry => [entry.node, entry.status]))
       .toEqual([['image', 'preserved'], ['emphasis', 'unverified']])
-    expect(constructs('[](u)\n', 'markdown')?.map(entry => entry.status)).toEqual(['unverified'])
+    expect(constructs('[](u)\n', 'markdown')?.map(entry => entry.status)).toEqual(['preserved'])
   })
 
   it('records block constructs of all three formats', () => {
