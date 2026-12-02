@@ -17,30 +17,37 @@ function nestedGroupDiv(group: FigureGroupNode): DivNode {
 
 /**
  * C2-M-118: every `figure_group` anywhere inside another one becomes the div of C2-B-127, reported at its figure.
- * One walk over the finished tree, so a deep nesting costs linear time.
+ * One pre-order walk over the finished tree, so the reports follow the source and a deep nesting costs linear time.
  */
 export function repairNestedGroups(children: unknown[], context: HtmlContext,
   origins: ReadonlyMap<FigureGroupNode, Html.Element>): void {
-  const stack: [unknown[], boolean][] = [[children, false]]
-  for (let entry = stack.pop(); entry !== undefined; entry = stack.pop()) {
-    const [list, inside] = entry
-    for (let index = 0; index < list.length; index += 1) {
-      const item = list[index]
-      if (!isNode(item)) continue
-      const group = item['type'] === 'figure_group'
-      if (group && inside) {
-        const origin = origins.get(item as unknown as FigureGroupNode)
-        if (origin !== undefined) report(context, origin, 'import-structure-repaired', 'A figure group inside a figure group read as a div')
-        list[index] = nestedGroupDiv(item as unknown as FigureGroupNode)
-      }
-      pushFields(list[index] as Node, inside || group, stack)
+  const stack: Frame[] = [{ list: children, index: 0, inside: false }]
+  for (let frame = stack.at(-1); frame !== undefined; frame = stack.at(-1)) {
+    if (frame.index >= frame.list.length) {
+      stack.pop()
+      continue
     }
+    const index = frame.index
+    frame.index += 1
+    const item = frame.list[index]
+    if (!isNode(item)) continue
+    const group = item['type'] === 'figure_group'
+    if (group && frame.inside) {
+      const origin = origins.get(item as unknown as FigureGroupNode)
+      if (origin !== undefined) report(context, origin, 'import-structure-repaired', 'A figure group inside a figure group read as a div')
+      frame.list[index] = nestedGroupDiv(item as unknown as FigureGroupNode)
+    }
+    pushFields(frame.list[index] as Node, frame.inside || group, stack)
   }
 }
 
-function pushFields(node: Node, inside: boolean, stack: [unknown[], boolean][]): void {
+interface Frame { list: unknown[], index: number, inside: boolean }
+
+function pushFields(node: Node, inside: boolean, stack: Frame[]): void {
+  const lists: unknown[][] = []
   for (const value of Object.values(node)) {
-    if (Array.isArray(value)) stack.push([value, inside])
-    else if (isNode(value) && 'type' in value) stack.push([[value], inside])
+    if (Array.isArray(value)) lists.push(value)
+    else if (isNode(value) && 'type' in value) lists.push([value])
   }
+  for (const list of lists.reverse()) stack.push({ list, index: 0, inside })
 }

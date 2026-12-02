@@ -65,6 +65,13 @@ describe('C2-M-118: a figure group inside a figure group is the div source reads
       codes: ['import-structure-repaired'] })
   })
 
+  it('reports the repairs in source order', () => {
+    const html = '<figure><figure><figure><p>a</p><figcaption>b</figcaption></figure><p>c</p></figure>'
+      + '<figure><p>d</p><figcaption>e</figcaption></figure><figcaption>f</figcaption></figure>'
+    const offsets = importDocument(html, { from: 'html' }).diagnostics.map(entry => entry.range?.startOffset)
+    expect(offsets).toEqual([8, 16, 84])
+  })
+
   it('groups at every depth, each reported once', () => {
     const html = '<figure><figure><p>x</p><figcaption>y</figcaption></figure><figure><figure><p>u</p><figcaption>v</figcaption></figure>'
       + '<p>w</p></figure><figcaption>z</figcaption></figure>'
