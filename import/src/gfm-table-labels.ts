@@ -87,17 +87,30 @@ function definitions(lines: Line[], rows: Set<number>): { links: Label[], footno
     quote = depth
     if (line.code || line.raw || rows.has(line.start) || content === '') { paragraph = false; continue }
     const match = /^ {0,3}\[([^\]\n]+)\]:/u.exec(content)
-    if (match !== null && !paragraph) {
-      const raw = match[1]!
-      const start = line.start + line.text.indexOf(content) + match[0].indexOf(raw)
-      const label = { raw, start, end: start + raw.length }
-      if (raw.startsWith('^')) found.footnotes.push({ ...label, raw: raw.slice(1), start: start + 1 })
-      else found.links.push(label)
+    // A footnote definition interrupts a paragraph; a link reference definition does not.
+    if (match !== null && (!paragraph || match[1]!.startsWith('^'))) {
+      paragraph = addDefinition(found, line, content, match)
       continue
     }
-    paragraph = !/^(?:#{1,6}(?:[ \t]|$)|[-+*][ \t]|[0-9]+[.)][ \t])/u.test(content)
+    paragraph = !closesParagraph(content, paragraph)
   }
   return found
+}
+
+function addDefinition(found: { links: Label[], footnotes: Label[] }, line: Line, content: string,
+  match: RegExpExecArray): boolean {
+  const raw = match[1]!
+  const start = line.start + line.text.indexOf(content) + match[0].indexOf(raw)
+  const label = { raw, start, end: start + raw.length }
+  if (!raw.startsWith('^')) { found.links.push(label); return false }
+  found.footnotes.push({ ...label, raw: raw.slice(1), start: start + 1 })
+  return content.slice(match[0].length).trim() !== ''
+}
+
+function closesParagraph(content: string, paragraph: boolean): boolean {
+  return /^(?:#{1,6}(?:[ \t]|$)|[-+*][ \t]|[0-9]+[.)][ \t])/u.test(content)
+    || /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/u.test(content)
+    || paragraph && /^=+$/u.test(content)
 }
 
 function tableLine(text: string): string {
