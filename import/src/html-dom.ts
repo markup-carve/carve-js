@@ -66,6 +66,8 @@ export interface HtmlContext extends Context {
   definitions: Map<string, LinkReferenceDefinitionNode>
   /** C2-H-198: the keys whose first element is an `<a>` with an `href` of the form `#ID`. */
   anchorKeys: Set<string>
+  /** Whether a collapsed or shortcut form carrier was read, so the form read-back has work (C2-H-186). */
+  referenceForms?: boolean
   /** The templates that stand where a render writes them, and the definitions each holds. */
   templates: Map<Html.Element, (AbbreviationDefNode | SnippetDefinitionNode)[]>
   /** C2-H-217: the ordinals of the accepted snippet carriers. */

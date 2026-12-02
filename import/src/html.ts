@@ -12,7 +12,7 @@ import {
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
 import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
 import {
-  coalesceWithSources, htmlImage, inline, inlineChildren, normalizeBreaks, reportDroppedBreak, trimInlineEdges,
+  coalesceWithSources, htmlImage, inline, inlineChildren, normalizeBreaks, reportDroppedBreak, spellReferenceForms, trimInlineEdges,
 } from './html-inline.ts'
 import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
 import { applyAdapter, type Adapter } from './html-adapter.ts'
@@ -1494,6 +1494,8 @@ export interface HubHooks {
   markdownEdges?: boolean
   commentEmptyTerms?: boolean
   djotImageAlt?: string | undefined
+  /** The reference forms come from the source format, which spells them its own way, not from HTML carriers. */
+  sourceForms?: boolean
 }
 
 export function importHtml(
@@ -1528,6 +1530,7 @@ export function importHtml(
   const all: DocumentNode['children'] = [...children, ...rebuiltDefinitions(context, children), ...context.footnotes,
     ...(context.deferred ?? [])]
   if (context.figureGroups !== undefined) repairNestedGroups(all, context, context.figureGroups)
+  spelledForms(all, context, hooks)
   return complete(context, fillEmptyNotes(hooks.finish ? hooks.finish(all) : all))
 }
 
@@ -1542,6 +1545,17 @@ function fillEmptyNotes(children: DocumentNode['children']): DocumentNode['child
     }
   }
   return children
+}
+
+/**
+ * C2-H-186: the keys of the definitions the document writes, which the form read-back of a shortcut needs. A heading
+ * lookup resolves no shortcut (C2-I-072), so a key whose definition C2-H-198 leaves out does not count.
+ */
+function spelledForms(all: DocumentNode['children'], context: HtmlContext, hooks: HubHooks): void {
+  if (hooks.sourceForms === true) return
+  const defined = new Set<string>()
+  for (const child of all) if (child.type === 'link_reference_definition') defined.add(child.key)
+  spellReferenceForms(all, context, defined)
 }
 
 function fragmentBody(input: string, context: HtmlContext): void {

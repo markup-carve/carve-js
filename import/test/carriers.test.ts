@@ -43,6 +43,9 @@ const HELD_SOURCES: ReadonlyMap<string, readonly string[]> = new Map([
     + '| milk | 1 |\n| Total | 3 |', ['table_body.rowHeadColumns: lost', 'table_cell.header']],
   // C2-H-195 row 12: HTML lowers KBD and ABBR, and KBD then selects the semantic span key of C2-H-075.
   ['[x]{KBD} and [y]{abbr="a" ABBR="b"}', ['span.attrs.keyValues: lost object', 'span.attrs.keyValues: value']],
+  // carve#7358: the render writes the apostrophe as a glyph (C2-M-091), so `[It’s a\*b][]` no longer spells the key and the
+  // collapsed carrier is ignored (C2-H-186).
+  ["# It's a\\*b\n\n[It's a\\*b][] and [go][It’s a*b] and [go][It\\'s a\\*b]", ['link.refForm']],
 ])
 
 /** Every example whose `roundtrip` render holds `marker` imports back to its tree, after the specified losses and gaps. */
