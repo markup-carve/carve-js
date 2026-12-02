@@ -51,4 +51,11 @@ describe('carve#7361 upgrade rows', () => {
       range: { startOffset: 5, endOffset: 12 } }))
     expect(result.records.some((record) => record.status === 'no mapped row')).toBe(false)
   })
+
+  it('places the report at the opening marker when its name repeats on the line', () => {
+    const source = 'a `x\n:::note :::note\ny`\n'
+    const result = upgrade(source)
+    expect(result.records).toContainEqual(expect.objectContaining({ entry: 'U-447', class: 'report', line: 2,
+      range: { startOffset: 5, endOffset: 12 } }))
+  })
 })

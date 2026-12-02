@@ -58,7 +58,7 @@ function codeSpanDivOpener(input: string): ReplayRange | null {
       const line = node.pos.startLine + index
       const start = starts[line - 1] ?? input.length
       const text = input.slice(start, starts[line] ?? input.length)
-      const column = text.lastIndexOf(marker)
+      const column = text.indexOf(marker)
       if (column < 0) continue
       return { id: 'U-447', range: { startOffset: start + column, endOffset: start + column + marker.length } }
     }
