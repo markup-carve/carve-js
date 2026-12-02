@@ -185,6 +185,28 @@ function trimTrailing(children: Inline[], formFeed = true, dropped: Inline[] = [
   return trimmed
 }
 
+function stripLineEnd(value: string): string {
+  let index = value.length
+  while (index > 0 && edgeSpace(value.charCodeAt(index - 1), false)) index--
+  return value.slice(0, index)
+}
+
+/**
+ * C2-M-018, C2-M-020: spaces and tabs at the end of a line-block stanza (carve#7384). A line block keeps U+000C and
+ * span edges, and the caller runs this before C2-M-111 turns no-break runs into spaces.
+ */
+export function trimStanzaEnd(children: Inline[], fallback: Html.ChildNode, context: HtmlContext): Inline[] {
+  const end = children.at(-1)
+  if (end?.type !== 'text') return children
+  const value = stripLineEnd(end.value)
+  if (value === end.value) return children
+  if (value === '') children.pop()
+  else end.value = value
+  report(context, INLINE_SOURCES.get(end)?.trailing ?? fallback, 'import-whitespace-normalized',
+    'Whitespace at the edge of a block removed')
+  return children
+}
+
 /** `trimInlineEdges` without the report. */
 export function trimEdges(children: Inline[]): Inline[] {
   trimLeading(children)

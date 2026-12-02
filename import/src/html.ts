@@ -13,6 +13,7 @@ import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, t
 import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
 import {
   coalesceWithSources, htmlImage, inline, inlineChildren, normalizeBreaks, reportDroppedBreak, spellReferenceForms, trimInlineEdges,
+  trimStanzaEnd,
 } from './html-inline.ts'
 import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
 import { applyAdapter, type Adapter } from './html-adapter.ts'
@@ -662,7 +663,7 @@ function stanzaLines(stanza: Html.Element, context: HtmlContext): LineNode[] {
     lines.push({ type: 'line', children })
     if (last) return lines
   }
-  lines.push({ type: 'line', children: lineInline(current, stanza, context) })
+  lines.push({ type: 'line', children: lineInline(current, stanza, context, true) })
   return lines
 }
 
@@ -675,10 +676,16 @@ function needsBreak(children: Inline[]): boolean {
   return end === undefined || (end.type === 'text' && /[ \t]$/.test(end.value))
 }
 
-function lineInline(nodes: Html.ChildNode[], host: Html.Element, context: HtmlContext): Inline[] {
+function lineInline(nodes: Html.ChildNode[], host: Html.Element, context: HtmlContext, stanzaEnd = false): Inline[] {
   const children = coalesceWithSources(nodes.flatMap(node => inline(node, context)))
-  const first = children[0]
-  if (first?.type === 'soft_break') children.shift()
+  if (children[0]?.type === 'soft_break') children.shift()
+  leadingSpaces(children)
+  const line = normalizeBreaks(coalesceWithSources(children), host, context)
+  return restoreRuns(stanzaEnd ? trimStanzaEnd(line, nodes.at(-1) ?? host, context) : line)
+}
+
+/** C2-M-111: the no-break spaces that lead a line read as spaces. */
+function leadingSpaces(children: Inline[]): void {
   let spaces = ''
   while (children[0]?.type === 'non_breaking_space') { children.shift(); spaces += ' ' }
   const lead = children[0]
@@ -695,7 +702,6 @@ function lineInline(nodes: Html.ChildNode[], host: Html.Element, context: HtmlCo
     if (lead?.type === 'text') lead.value = spaces + lead.value
     else children.unshift({ type: 'text', value: spaces })
   }
-  return restoreRuns(normalizeBreaks(coalesceWithSources(children), host, context))
 }
 
 /** C2-H-043: a run of two or more no-break spaces inside a line is what a run of two or more columns writes. */
