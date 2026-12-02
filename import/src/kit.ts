@@ -253,7 +253,7 @@ export function safeUrl(context: Context, foreignType: string, url: string, star
 export function withDestination(node: Inline): Inline[] {
   if (node.type === 'link' && node.href === undefined && node.key === undefined) return spanOf(node, node.children)
   if (node.type !== 'image' || node.src !== undefined || node.key !== undefined) return [node]
-  return spanOf(node, node.alt === undefined || node.alt === '' ? [] : [text(node.alt)])
+  return spanOf(node, node.alt === undefined || node.alt === '' ? [] : softText(node.alt))
 }
 
 /** The span keeps the attributes, the language and the direction of the node it stands for. */

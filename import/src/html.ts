@@ -1432,7 +1432,11 @@ function definitionList(node: Html.Element, context: HtmlContext): Block[] {
 }
 
 function fallbackBlock(node: Html.Element, context: HtmlContext): Block[] {
-  if (node.tagName === 'img') return imageParagraph(htmlImage(node, context))
+  if (node.tagName === 'img') {
+    const children = htmlImage(node, context)
+    if (children.length === 1 && children[0]?.type === 'image') return imageParagraph(children)
+    return imageParagraph(trimInlineEdges(normalizeBreaks(coalesceWithSources(children), node, context), node, context))
+  }
   const children = trimInlineEdges(inline(node, context), node, context)
   return children.length > 0 ? [paragraph(children)] : []
 }
