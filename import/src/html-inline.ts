@@ -211,6 +211,28 @@ export function trimStanzaEnd(children: Inline[], tail: number, fallback: Html.C
   return children
 }
 
+/** C2-M-018, C2-M-020: a soft break at the start or the end of a line-block stanza, reported at the text node of its line feed. */
+export function dropEdgeBreak(children: Inline[], end: boolean, fallback: Html.ChildNode, context: HtmlContext): void {
+  const edge = end ? children.at(-1) : children[0]
+  if (edge?.type !== 'soft_break') return
+  if (end) children.pop()
+  else children.shift()
+  report(context, INLINE_SOURCES.get(edge)?.trailing ?? fallback, 'import-whitespace-normalized',
+    'Whitespace at the edge of a block removed')
+}
+
+/** C2-M-017, C2-M-020: the spaces and tabs after the line feed that starts a line-block line. */
+export function trimLineStart(children: Inline[], fallback: Html.ChildNode, context: HtmlContext): void {
+  const first = children[0]
+  if (first?.type !== 'text') return
+  const value = trimStart(first.value)
+  if (value === first.value) return
+  if (value === '') children.shift()
+  else first.value = value
+  report(context, INLINE_SOURCES.get(first)?.leading ?? fallback, 'import-whitespace-normalized',
+    'HTML whitespace around a line ending removed')
+}
+
 /** `trimInlineEdges` without the report. */
 export function trimEdges(children: Inline[]): Inline[] {
   trimLeading(children)

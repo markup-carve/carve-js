@@ -13,7 +13,7 @@ import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, t
 import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
 import {
   coalesceWithSources, htmlImage, inline, inlineChildren, normalizeBreaks, reportDroppedBreak, spellReferenceForms, trimInlineEdges,
-  stanzaTail, trimStanzaEnd,
+  dropEdgeBreak, stanzaTail, trimLineStart, trimStanzaEnd,
 } from './html-inline.ts'
 import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
 import { applyAdapter, type Adapter } from './html-adapter.ts'
@@ -649,25 +649,33 @@ function stanzaLines(stanza: Html.Element, context: HtmlContext): LineNode[] {
   const lines: LineNode[] = []
   const nodes = content(stanza)
   let end = nodes.length - 1
-  while (end >= 0 && trailingSpace(nodes[end])) end--
+  while (end >= 0 && leavesNothing(nodes[end])) end--
   let current: Html.ChildNode[] = []
   for (const [index, child] of nodes.entries()) {
     if (!isElement(child) || child.tagName !== 'br') { current.push(child); continue }
-    const children = lineInline(current, stanza, context)
-    current = []
     // carve#6785: a `<br>` with only whitespace after it is the hard break of the stanza's last line.
-    const last = index === end
-    // carve#6786, C2-H-195 row 17: keep the break where the line cannot be written without it.
-    if (last || needsBreak(children)) children.push({ type: 'hard_break', ...attrs(context, child) })
-    else reportBreakAttributes(context, child)
-    lines.push({ type: 'line', children })
-    if (last) return lines
+    lines.push(...breakLines(current, child, index === end, lines.length === 0, stanza, context))
+    current = []
+    if (index === end) return lines
   }
-  lines.push({ type: 'line', children: lineInline(current, stanza, context, true) })
-  return lines
+  return [...lines, ...asLines(lineInline(current, stanza, context, lines.length === 0 ? 'stanza' : 'break', 'stanza'))]
 }
 
-function trailingSpace(node: Html.ChildNode | undefined): boolean {
+function breakLines(nodes: Html.ChildNode[], br: Html.Element, last: boolean, first: boolean, stanza: Html.Element,
+  context: HtmlContext): LineNode[] {
+  const parts = lineInline(nodes, stanza, context, first ? 'stanza' : 'break', 'break')
+  const children = parts.at(-1)!
+  // carve#6786, C2-H-195 row 17: keep the break where the line cannot be written without it.
+  if (last || needsBreak(children)) children.push({ type: 'hard_break', ...attrs(context, br) })
+  else reportBreakAttributes(context, br)
+  return asLines(parts)
+}
+
+function asLines(parts: Inline[][]): LineNode[] {
+  return parts.map((children): LineNode => ({ type: 'line', children }))
+}
+
+function leavesNothing(node: Html.ChildNode | undefined): boolean {
   return node !== undefined && isText(node) && /^[ \t\r\n]*$/.test(node.value)
 }
 
@@ -676,13 +684,44 @@ function needsBreak(children: Inline[]): boolean {
   return end === undefined || (end.type === 'text' && /[ \t]$/.test(end.value))
 }
 
-function lineInline(nodes: Html.ChildNode[], host: Html.Element, context: HtmlContext, stanzaEnd = false): Inline[] {
+type Edge = 'stanza' | 'break'
+
+/**
+ * The lines of the content between two edges of a stanza. A line feed is read by C2-M-015 and C2-M-017 first: at the
+ * stanza's edges it is C2-M-018, after a `<br>` it is the layout of a render, and inside the content it ends a line,
+ * as the canonical source spells it (CC-2797, carve#7411).
+ */
+function lineInline(nodes: Html.ChildNode[], host: Html.Element, context: HtmlContext, before: Edge, after: Edge): Inline[][] {
   const children = coalesceWithSources(nodes.flatMap(node => inline(node, context)))
-  const tail = stanzaEnd ? stanzaTail(children) : 0
-  if (children[0]?.type === 'soft_break') children.shift()
-  leadingSpaces(children)
-  const line = restoreRuns(normalizeBreaks(coalesceWithSources(children), host, context))
-  return tail === 0 ? line : trimStanzaEnd(line, tail, nodes.at(-1) ?? host, context)
+  const tail = after === 'stanza' ? stanzaTail(children) : 0
+  // C2-H-043: a render writes `<br>` and a line feed, and C2-M-017 removes the spaces and tabs after it.
+  if (before === 'break' && children[0]?.type === 'soft_break') {
+    children.shift()
+    trimLineStart(children, host, context)
+  }
+  // C2-M-017: a line feed directly before a `<br>` is removed with the break, in the same report.
+  if (after === 'break') children.push({ type: 'hard_break' })
+  const content = normalizeBreaks(children, host, context)
+  if (after === 'break') content.pop()
+  if (before === 'stanza') dropEdgeBreak(content, false, host, context)
+  if (after === 'stanza') dropEdgeBreak(content, true, host, context)
+  const lines = splitLines(content).map(line => {
+    leadingSpaces(line)
+    return restoreRuns(coalesceWithSources(line))
+  })
+  const last = lines.length - 1
+  if (tail !== 0) lines[last] = trimStanzaEnd(lines[last]!, tail, nodes.at(-1) ?? host, context)
+  return lines
+}
+
+function splitLines(children: Inline[]): Inline[][] {
+  if (!children.some(child => child.type === 'soft_break')) return [children]
+  const lines: Inline[][] = [[]]
+  for (const child of children) {
+    if (child.type === 'soft_break') lines.push([])
+    else lines.at(-1)!.push(child)
+  }
+  return lines
 }
 
 /** C2-M-111: the no-break spaces that lead a line read as spaces. */
