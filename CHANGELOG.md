@@ -39,6 +39,16 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - The exports take `maxLosses` (#5891), `toAnsi` takes `useColors: false` and the command line `render --to ansi --no-color` (#5863), and the Markdown export links a mention or tag that the `social` option resolves (#5901).
 - The 0.2 `carve` program brings back 0.1 commands: `carve flatten` writes a document with its includes expanded, `carve fix` (also `carve lint --fix`, with `--write`) rewrites Markdown and Djot habits to the replacement their lint rule names, and `carve upgrade --migrate` respells references that miss their target only by case. `-o/--output` on `render`, `fmt`, `import` and `flatten`, `--strict` on `render` and `lint`, and `lint --ignore FILE-ID` are back too. See [docs/cli.md](docs/cli.md).
 
+### Fixed
+
+- Import keeps 0.1-compatible Markdown and GFM forms, including abbreviations, link destinations, alerts, table cells and reference carriers; HTML import keeps empty items and source-owned losses (#6060, #6056, #6016, #5999, #5997, #5971, #5969, #5942, #5895, #5896, #5885, #5872, #5847, #5849, #5706, #5704).
+- Markdown and text exports preserve headings, list structure, titles, alignment, inline marks, footnotes and roundtrip carriers; loss reports name unsupported spans (#6061, #6042, #6032, #6022, #6012, #5990, #5973, #5972, #5968, #5943, #5929, #5928, #5884, #5883, #5877, #5876, #5874, #5873, #5869, #5866, #5841, #5752).
+- The canonical writer keeps escaped delimiters, references, block ownership and complete loss reports through repair and read-back; repeated work is bounded on large documents (#6078, #6077, #6068, #6058, #6044, #6038, #5998, #5976, #5970, #5963, #5964, #5954, #5922, #5914, #5748, #5806, #5805, #5804, #5803, #5798, #5797, #5796, #5784, #5772, #5769, #5746, #5743, #5740, #5733, #5731, #5730, #5727, #5724, #5718, #5714, #5710, #5707, #5705, #5703, #5699).
+- Lint and diagnostics report source-owned positions, profile exclusions, reference losses and fence or attribute findings accurately (#6086, #6018, #6017, #5871, #5857, #5793, #5783, #5756, #5745, #5744, #5742, #5736, #5725, #5702).
+- Parsing and rendering preserve leaf extensions, table cell line endings, invisible comments, captions, headings, TOC entries and smart punctuation (#6080, #6073, #6070, #6067, #6050, #6033, #6023, #5933, #5859, #5800, #5791, #5778, #5768, #5728).
+- Tree and tooling APIs accept declared annotation data and envelope declarations, keep schema fields within their modes, and count byte-order marks in source positions (#5764, #5726, #5720, #5717).
+- Diagram fence titles, CSV include columns and rendering of ordinary text remain correct while complexity and shared limits are enforced (#6024, #5955, #5792, #5780, #5763).
+
 ## [0.1.17] - 2026-11-12
 
 This patch release restores the 0.1.15 speed of `carveToHtml` on nested lists after a blank line and fixes the position-free writer around comments in list items.
