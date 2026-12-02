@@ -250,7 +250,7 @@ function indentTypedOpener(w: Writer, node: ParagraphNode, first: number, attrib
   const before = w.topBlocks.get(node)
   const keep = attributed || !INDENT_TAKERS.has(before?.type ?? '') || keptByDeparture(w, node)
   // C2-B-026: directly below a container that ends in a block without lazy lines, the opener closes it and stays text.
-  if (!keep && first > 0 && w.lines[first - 1] !== '' && !takesLazyLine(w, before!)) return
+  if (!keep && first > 0 && w.lines[first - 1] !== '' && !leavesNoDirectLine(w, before!)) return
   w.lines[first] = ` ${line}`
   // C2-W-155, C2-W-117: where no departure keeps the tree, the indented line is still the nearest form (a paragraph,
   // not a metadata block), and the paragraph is reported.
@@ -264,7 +264,7 @@ function keptByDeparture(w: Writer, node: Node): boolean {
 
 /** C2-W-154: whether the paragraph `node` is written on the line directly below the list, footnote or description list `before`. */
 export function followsContainerDirectly(w: Writer, before: Node, node: Node): boolean {
-  return opensTypedBelow(w, before, node) && !takesLazyLine(w, before)
+  return opensTypedBelow(w, before, node) && !leavesNoDirectLine(w, before)
 }
 
 /**
@@ -273,7 +273,7 @@ export function followsContainerDirectly(w: Writer, before: Node, node: Node): b
  */
 export function indentsContainer(w: Writer, before: Node, node: Node | undefined): boolean {
   if (before.type !== 'list' && before.type !== 'definition_list') return false
-  return node !== undefined && opensTypedBelow(w, before, node) && takesLazyLine(w, before)
+  return node !== undefined && opensTypedBelow(w, before, node) && leavesNoDirectLine(w, before)
 }
 
 /**
@@ -412,6 +412,30 @@ const INDENT_TAKERS: ReadonlySet<string> = new Set(['list', 'footnote', 'definit
 const LAZY_ENDS: ReadonlySet<string> = new Set([
   'list', 'list_item', 'footnote', 'block_quote', 'definition_list', 'definition_description',
 ])
+
+/**
+ * C2-W-154, C2-W-005: whether a column-0 line written directly below `node` fails to stand there as text: it is a lazy
+ * line of the block `node` ends in, or a blank line before the comment lines `node` ends with still separates it.
+ */
+function leavesNoDirectLine(w: Writer, node: Node): boolean {
+  return takesLazyLine(w, node) || blankAmongEndComments(w, node)
+}
+
+/** C2-B-137: whether a blank line stands before or among the comment lines `node` ends with, at any depth. */
+function blankAmongEndComments(w: Writer, node: Node): boolean {
+  let at = node
+  while (LAZY_ENDS.has(at.type) && !hasColonRun(w, at)) {
+    const children = childNodes(at)
+    let last = children.length - 1
+    while (last >= 0 && isCommentLine(children[last])) last--
+    if (last < 0) return false
+    for (let next = last + 1; next < children.length; next++) {
+      if (commentBlankLines(w, children[next - 1]!, children[next]!) > 0) return true
+    }
+    at = children[last]!
+  }
+  return false
+}
 
 /** Whether a column-0 line directly below `node` would be a lazy line of the block it ends in (C2-B-024). */
 function takesLazyLine(w: Writer, node: Node): boolean {
@@ -1121,18 +1145,27 @@ export function commentLinesEnd(nodes: readonly Node[], at: number): number {
 
 /** C2-W-059: the blank lines before the comment `node`, which follows `before`. */
 function blankLinesBeforeComment(w: Writer, before: Node, node: Node): number {
+  if (isReadIntoContainer(w, before, node)) loseReadComment(w, node)
+  return commentBlankLines(w, before, node)
+}
+
+/** C2-B-138: whether the comment `node` below `before` is read into the container above, so it is lost. */
+function isReadIntoContainer(w: Writer, before: Node, node: Node): boolean {
+  if (before.type === 'code_block' && hasCaption(before) && node.type === 'comment' && node.form === 'line') return false
+  if (isRegionMarker(node) && isOpenContainer(w, before)) return false
+  if (isCommentLine(node) && isOpenContainer(w, before)) return lastFence(w, before) === null
+  return followsReadComment(w, before, node)
+}
+
+/** C2-W-059: the blank lines before the comment `node`, which follows `before`, without reporting anything. */
+function commentBlankLines(w: Writer, before: Node, node: Node): number {
   // C2-W-059: a line comment after a code block with a caption stands between its closer and the caption line.
   if (before.type === 'code_block' && hasCaption(before) && node.type === 'comment' && node.form === 'line') return 0
   // C2-W-034, C2-W-123: a region marker is read into no container, so it ends the one above with the usual blank line,
   // also where the container ends with a fence that keeps its closer.
   if (isRegionMarker(node) && isOpenContainer(w, before)) return 1
-  if (isCommentLine(node) && isOpenContainer(w, before)) {
-    // C2-B-138: the line stays in the container, unless it ends a fence that the container ends with.
-    if (lastFence(w, before) !== null) return 0
-    loseReadComment(w, node)
-    return 1
-  }
-  if (followsReadComment(w, before, node)) loseReadComment(w, node)
+  // C2-B-138: the line stays in the container, unless it ends a fence that the container ends with.
+  if (isCommentLine(node) && isOpenContainer(w, before)) return lastFence(w, before) !== null ? 0 : 1
   return takesLineBelow(w, before) || (w.forms.get(node) ?? 0) > 0 ? 1 : 0
 }
 
