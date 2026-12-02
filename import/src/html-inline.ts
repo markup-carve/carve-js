@@ -241,7 +241,7 @@ function leafInline(node: Html.Element, context: HtmlContext): Inline[] | undefi
 }
 
 const NEEDS_CONTENT: ReadonlySet<string> = new Set(['emphasis', 'strong', 'strike', 'delete', 'insert', 'highlight', 'underline',
-  'subscript', 'superscript', 'span', 'link'])
+  'subscript', 'superscript', 'span'])
 
 /** The nodes whose content is their value, which Carve cannot spell empty (C2-W-077, C2-W-116). */
 const NEEDS_VALUE: ReadonlySet<string> = new Set(['code', 'math', 'raw_inline', 'critic_comment'])
@@ -252,8 +252,8 @@ function isEmpty(item: Inline): boolean {
 }
 
 /**
- * C2-M-069: an inline node that needs content and has none is dropped, except a span with attributes; a drop that loses
- * an attribute is reported.
+ * C2-M-069: an inline node that needs content and has none is dropped. An attributed span and a link with a destination
+ * have empty source spellings, so neither needs content. A drop that loses an attribute is reported.
  */
 function nonEmpty(nodes: Inline[], node: Html.Element, context: HtmlContext): Inline[] {
   return nodes.filter(item => {

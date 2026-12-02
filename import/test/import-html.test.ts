@@ -325,9 +325,10 @@ describe('normalization', () => {
     expect(source('<p>a<code class="x"></code>b</p>')).toBe('ab\n')
     expect(codes('<p>a<code class="x"></code>b</p>')).toEqual(['import-structure-repaired'])
     for (const empty of ['<span class="math inline">\\(\\)</span>', '<math alttext=""></math>', '<span class="critic-comment"></span>',
-      '<em><code></code></em>', '<a href="x"><code></code></a>']) {
+      '<em><code></code></em>']) {
       expect(source(`<p>a${empty}b</p>`, true)).toBe('ab\n')
     }
+    expect(source('<p>a<a href="x"><code></code></a>b</p>', true)).toBe('a[](x)b\n')
     expect(source('<p>a<span data-carve-raw="html"></span>b</p>', true)).toBe('ab\n')
     expect(source('<p>a<span class="y"><code></code></span>b</p>')).toBe('a[]{.y}b\n')
   })
