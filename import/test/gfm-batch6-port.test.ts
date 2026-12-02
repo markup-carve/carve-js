@@ -45,36 +45,45 @@ describe('0.1 GFM import carryover, batch 6', () => {
     }
   })
 
-  // Port of tests/a_task_box_is_read_only_where_the_extension_reaches.rs in Rust 0.1.14 (carve#7080, carve-js#5843).
-  it('reads a task box only where the tasklist extension reaches', () => {
+  // Port of tests/a_task_box_is_read_only_where_the_extension_reaches.rs in Rust 0.1.14 (carve#7080, carve-js#5843),
+  // with the container scope ruled out by carve-js#6112: a box is read on a list item in any container.
+  it('reads a task box on a list item in any container', () => {
     const text = (input: string, source: string, item: string) => {
       expect(gfm(input)).toBe(source)
       expect(html(input)).not.toContain(BOX)
       expect(html(input)).toContain(item)
     }
-    text('> - [ ] foo\n', '> - \\[ ] foo\n', '<li>[ ] foo</li>')
-    text('> - [x] foo\n', '> - \\[x] foo\n', '<li>[x] foo</li>')
-    text('- - [ ] foo\n', '- - \\[ ] foo\n', '<li>[ ] foo</li>')
-    text('- - [x] foo\n', '- - \\[x] foo\n', '<li>[x] foo</li>')
-    text('> - a\n>   - [ ] foo\n', '> - a\n>   - \\[ ] foo\n', '<li>[ ] foo</li>')
-    text('1. - [ ] foo\n', '. - \\[ ] foo\n', '<li>[ ] foo</li>')
+    const box = (input: string, source: string) => {
+      expect(gfm(input)).toBe(source)
+      expect(html(input)).toContain(`${BOX}`)
+    }
+    box('> - [ ] foo\n', '> - [ ] foo\n')
+    box('> - [x] foo\n', '> - [x] foo\n')
+    box('- - [ ] foo\n', '- - [ ] foo\n')
+    box('- - [x] foo\n', '- - [x] foo\n')
+    box('> - a\n>   - [ ] foo\n', '> - a\n>   - [ ] foo\n')
+    box('1. - [ ] foo\n', '. - [ ] foo\n')
+    box('> 1. [x] foo\n', '> . [x] foo\n')
+    box('- > - [x] foo\n', '- > - [x] foo\n')
+    box('-\n  [x] foo\n', '- [x] foo\n')
     text('- [ ]\n', '- [ ]\n', '<li>[ ]</li>')
     text('- [ ]\n  foo\n', '- [ ]\n  foo\n', '<li>[ ]\nfoo</li>')
+    text('> - [ ]\n>   foo\n', '> - [ ]\n>   foo\n', '<li>[ ]\nfoo</li>')
     text('- [\t] foo\n', '- [\t] foo\n', '<li>[\t] foo</li>')
+    text('> - [\t] foo\n', '> - [\t] foo\n', '<li>[\t] foo</li>')
     text('> - foo\n', '> - foo\n', '<li>foo</li>')
     text('> - a [ ] b\n', '> - a [ ] b\n', '<li>a [ ] b</li>')
     expect(html('- [\t] foo\n')).toBe('<ul>\n  <li>[\t] foo</li>\n</ul>')
-    expect(html('> - [ ] foo\n')).toBe('<blockquote>\n  <ul>\n    <li>[ ] foo</li>\n  </ul>\n</blockquote>')
-    for (const input of ['- [ ] foo\n', '   - [ ] foo\n', '- a\n  - [ ] foo\n', '- a\n  - b\n    - [ ] foo\n',
-      '- - a\n    - [ ] foo\n', '1. a\n   - [ ] foo\n']) {
-      expect(html(input)).toContain(`${BOX} disabled aria-label="foo">`)
-    }
-    const leads = ['> - ', '> > - ', '- - ', '1. - ', '- - - ', '- > - ', '* + ', '>  - ']
-    for (let i = 0; i < 500; i++) {
+    expect(html('> - [x] foo\n')).toBe('<blockquote>\n  <ul class="task-list">\n    <li data-task-state="x" class="task" ' +
+      'style="list-style: none"><input type="checkbox" checked disabled aria-label="foo"> foo</li>\n  </ul>\n</blockquote>')
+    const leads = ['> - ', '> > - ', '- - ', '1. - ', '- - - ', '- > - ', '* + ', '>  - ', '> 1. ', '- > 1) ', '- ']
+    for (let i = 0; i < 550; i++) {
       const lead = leads[i % leads.length]!
       const state = [' ', 'x', 'X'][i % 3]!
-      expect(html(`${lead}[${state}] w${i}\n`)).not.toContain(BOX)
-      expect(html(`${' '.repeat(i % 4)}- [${state}] w${i}\n`)).toContain(BOX)
+      expect(html(`${lead}[${state}] w${i}\n`)).toContain(`${BOX}${state === ' ' ? '' : ' checked'} disabled aria-label="w${i}">`)
+      expect(html(`${lead}[${state}]\tw${i}\n`)).toContain(BOX)
+      expect(html(`${lead}[${state}]w${i}\n`)).not.toContain(BOX)
+      expect(html(`${lead}[\t] w${i}\n`)).not.toContain(BOX)
     }
   })
 
