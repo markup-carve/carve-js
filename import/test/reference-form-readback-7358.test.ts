@@ -42,6 +42,13 @@ describe('C2-H-186: a collapsed or shortcut form that does not spell its key imp
     expect(result.codes).toEqual(['import-carrier-ignored'])
   })
 
+  it('a shortcut whose key only a heading resolves has no definition and imports as a full reference', () => {
+    const result = run('<section id="Foo"><h1>Foo</h1><p><a href="#Foo" data-carve-ref="Foo" data-carve-ref-collapsed>Foo</a> '
+      + 'and <a href="#Foo" data-carve-ref="Foo" data-carve-ref-shortcut>Foo</a></p></section>')
+    expect(result.source).toBe('{#Foo}\n= Foo\n\n[Foo][] and [Foo][Foo]\n')
+    expect(result.codes).toEqual(['import-carrier-ignored'])
+  })
+
   it('a smart punctuation glyph spells another key', () => {
     const result = run('<p><a href="/u" data-carve-ref="a -- b" data-carve-ref-shortcut>a – b</a></p>')
     expect(result.source).toBe('[a – b][a -- b]\n\n[a -- b]: /u\n')

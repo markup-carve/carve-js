@@ -1532,9 +1532,12 @@ export function importHtml(
   return complete(context, hooks.finish ? hooks.finish(all) : all)
 }
 
-/** C2-H-186: the keys a definition or a heading lookup resolves, which the form read-back of a shortcut needs. */
+/**
+ * C2-H-186: the keys of the definitions the document writes, which the form read-back of a shortcut needs. A heading
+ * lookup resolves no shortcut (C2-I-072), so a key whose definition C2-H-198 leaves out does not count.
+ */
 function spelledForms(all: DocumentNode['children'], context: HtmlContext): void {
-  const defined = new Set(context.anchorKeys)
+  const defined = new Set<string>()
   for (const child of all) if (child.type === 'link_reference_definition') defined.add(child.key)
   spellReferenceForms(all, context, defined)
 }

@@ -762,7 +762,7 @@ function collectReferences(value: unknown, found: FormCandidate[], parent?: obje
 /**
  * C2-H-186: a collapsed or shortcut form carrier is ignored when the writer's spelling of that form, read back,
  * gives another key or no reference; the reference stays as a full one. Run on the finished tree, so the test sees what
- * is written; `defined` holds the keys a definition or a heading lookup resolves.
+ * is written; `defined` holds the keys of the definitions the document writes.
  */
 export function spellReferenceForms(children: readonly unknown[], context: HtmlContext, defined: ReadonlySet<string>): void {
   if (context.referenceForms !== true) return
