@@ -13,7 +13,7 @@ import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, t
 import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
 import {
   coalesceWithSources, htmlImage, inline, inlineChildren, normalizeBreaks, reportDroppedBreak, spellReferenceForms, trimInlineEdges,
-  trimStanzaEnd,
+  stanzaTail, trimStanzaEnd,
 } from './html-inline.ts'
 import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
 import { applyAdapter, type Adapter } from './html-adapter.ts'
@@ -678,10 +678,11 @@ function needsBreak(children: Inline[]): boolean {
 
 function lineInline(nodes: Html.ChildNode[], host: Html.Element, context: HtmlContext, stanzaEnd = false): Inline[] {
   const children = coalesceWithSources(nodes.flatMap(node => inline(node, context)))
+  const tail = stanzaEnd ? stanzaTail(children) : 0
   if (children[0]?.type === 'soft_break') children.shift()
   leadingSpaces(children)
-  const line = normalizeBreaks(coalesceWithSources(children), host, context)
-  return restoreRuns(stanzaEnd ? trimStanzaEnd(line, nodes.at(-1) ?? host, context) : line)
+  const line = restoreRuns(normalizeBreaks(coalesceWithSources(children), host, context))
+  return tail === 0 ? line : trimStanzaEnd(line, tail, nodes.at(-1) ?? host, context)
 }
 
 /** C2-M-111: the no-break spaces that lead a line read as spaces. */
