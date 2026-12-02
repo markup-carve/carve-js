@@ -1,7 +1,8 @@
 // Inline HTML to Carve inline nodes: foreign markup, and the elements and carriers of a 0.2 render (C2-H-072 to C2-H-101).
 import { droppedMark, inlineSnippet } from './html-snippets.ts'
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { foldLabel, type Inline, type RubyPairNode } from '../../src/index.ts'
+import { foldLabel, type Block, type Inline, parse, type RubyPairNode, writeWithDiagnostics } from '../../src/index.ts'
+import { writerHasLoss } from '../../src/write.ts'
 import {
   at, attr, attrs, classList, content, elements, has, ignoredCarrier, isComment, isElement, isText, plain, report,
   renamedKeys, withoutClasses, withoutKeys, isRawFormat, isRawSpan, type HtmlContext, type NoteEntry,
@@ -678,6 +679,67 @@ function define(context: HtmlContext, key: string, href: string | undefined, nod
     ...(tooltip !== undefined ? { tooltip } : {}) })
 }
 
+/** The element of each link or image whose collapsed or shortcut form `readsBack` still has to test. */
+const REFERENCE_FORMS = new WeakMap<object, Html.Element>()
+
+function formed<T extends Inline>(nodes: T[], element: Html.Element): T[] {
+  for (const node of nodes) if ('refForm' in node && node.refForm !== 'full') REFERENCE_FORMS.set(node, element)
+  return nodes
+}
+
+const PLAIN_LABEL = /^[\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*$/u
+
+/** Whether the writer's spelling of `node` in its form parses back to a reference of that form with its key. */
+function readsBack(node: Extract<Inline, { type: 'link' | 'image' }>, defined: ReadonlySet<string>): boolean {
+  const label = node.type === 'image' ? node.alt
+    : node.children.length === 1 && node.children[0]?.type === 'text' ? node.children[0].value : undefined
+  const key = node.key ?? ''
+  if (label !== undefined && label === key && PLAIN_LABEL.test(label) && (node.refForm !== 'shortcut' || defined.has(key))) return true
+  const probe = node.type === 'image'
+    ? { type: 'image' as const, ...(node.alt !== undefined ? { alt: node.alt } : {}), key: node.key, namespace: 'link' as const,
+      refForm: node.refForm }
+    : { type: 'link' as const, children: node.children, key: node.key, namespace: 'link' as const, refForm: node.refForm }
+  // A shortcut reads as a reference only beside a definition of its key (C2-I-072).
+  const definition = defined.has(key) ? [{ type: 'link_reference_definition' as const, key, namespace: 'link' as const, href: '/' }] : []
+  try {
+    const written = writeWithDiagnostics({ type: 'document', astVersion: '2.0',
+      children: [{ type: 'paragraph', children: [{ type: 'text', value: 'a ' }, probe] }, ...definition] })
+    if (writerHasLoss(written.diagnostics)) return false
+    // The text before it keeps a lone image from reading as a block image.
+    const first = parse(written.source).children[0]
+    const read = first?.type === 'paragraph' && first.children.length === 2 ? first.children[1] : undefined
+    return read?.type === node.type && read.key === key && read.refForm === node.refForm
+  } catch {
+    return false
+  }
+}
+
+function visitReferences(value: unknown, context: HtmlContext, defined: ReadonlySet<string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) visitReferences(item, context, defined)
+    return
+  }
+  if (typeof value !== 'object' || value === null) return
+  const element = REFERENCE_FORMS.get(value)
+  if (element !== undefined) {
+    const node = value as Extract<Inline, { type: 'link' | 'image' }>
+    if (!readsBack(node, defined)) {
+      ignoredCarrier(context, element, `data-carve-ref-${node.refForm}`, `the text does not spell the key as a ${node.refForm} reference`)
+      node.refForm = 'full'
+    }
+  }
+  for (const field of Object.values(value)) if (typeof field === 'object') visitReferences(field, context, defined)
+}
+
+/**
+ * C2-H-186: a collapsed or shortcut form carrier is ignored when the writer's spelling of that form, read back,
+ * gives another key or no reference; the reference stays as a full one. Run on the finished tree, so the test sees what
+ * is written; `defined` holds the keys a definition or a heading lookup resolves.
+ */
+export function spellReferenceForms(children: Block[], context: HtmlContext, defined: ReadonlySet<string>): void {
+  visitReferences(children, context, defined)
+}
+
 function htmlLink(node: Html.Element, children: Inline[], context: HtmlContext): Inline[] {
   const href = attr(node, 'href')
   const safe = href === undefined ? undefined : safeUrl(context, node.tagName, href, ...at(node))
@@ -687,9 +749,9 @@ function htmlLink(node: Html.Element, children: Inline[], context: HtmlContext):
   const span = safe === undefined && ref === undefined
   // C2-H-141: the title of a reference is that of its definition, which HTML does not keep apart.
   const tooltip = ref === undefined && !span ? attr(node, 'title') : undefined
-  return withDestination({ type: 'link', children, ...(safe !== undefined ? { href: safe } : {}),
+  return formed(withDestination({ type: 'link', children, ...(safe !== undefined ? { href: safe } : {}),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
-    ...attrs(context, node, span ? ['href'] : ['href', 'title']) })
+    ...attrs(context, node, span ? ['href'] : ['href', 'title']) }), node)
 }
 
 export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
@@ -704,9 +766,9 @@ export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
   const longDescription = longSafe !== undefined ? [paragraph([{ type: 'link' as const, href: longSafe,
     children: [text(longSafe)] }])] : undefined
   const tooltip = ref === undefined ? attr(node, 'title') : undefined
-  return [{ type: 'image', ...(safe !== undefined ? { src: safe } : {}), ...imageAlt(node),
+  return formed([{ type: 'image', ...(safe !== undefined ? { src: safe } : {}), ...imageAlt(node),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
-    ...(longDescription ? { longDescription } : {}), ...attrs(context, node, ['src', 'alt', 'title', 'longdesc']) }]
+    ...(longDescription ? { longDescription } : {}), ...attrs(context, node, ['src', 'alt', 'title', 'longdesc']) }], node)
 }
 
 /** C2-M-050, C2-A-115: an empty alt is decorative, a missing one leaves the alt text unknown. */

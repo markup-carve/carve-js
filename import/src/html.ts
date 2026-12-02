@@ -12,7 +12,7 @@ import {
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
 import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
 import {
-  coalesceWithSources, htmlImage, inline, inlineChildren, normalizeBreaks, reportDroppedBreak, trimInlineEdges,
+  coalesceWithSources, htmlImage, inline, inlineChildren, normalizeBreaks, reportDroppedBreak, spellReferenceForms, trimInlineEdges,
 } from './html-inline.ts'
 import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
 import { applyAdapter, type Adapter } from './html-adapter.ts'
@@ -1528,6 +1528,9 @@ export function importHtml(
   const all: DocumentNode['children'] = [...children, ...rebuiltDefinitions(context, children), ...context.footnotes,
     ...(context.deferred ?? [])]
   if (context.figureGroups !== undefined) repairNestedGroups(all, context, context.figureGroups)
+  const defined = new Set(context.anchorKeys)
+  for (const child of all) if (child.type === 'link_reference_definition') defined.add(child.key)
+  spellReferenceForms(all, context, defined)
   return complete(context, hooks.finish ? hooks.finish(all) : all)
 }
 
