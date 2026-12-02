@@ -56,6 +56,11 @@ This release makes the package the Carve 0.2 engine: the 0.2 API moves to the pa
 - The exports take `maxLosses` (#5891), `toAnsi` takes `useColors: false` and the command line `render --to ansi --no-color` (#5863), and the Markdown export links a mention or tag that the `social` option resolves (#5901).
 - The 0.2 `carve` program brings back 0.1 commands: `carve flatten` writes a document with its includes expanded, `carve fix` (also `carve lint --fix`, with `--write`) rewrites Markdown and Djot habits to the replacement their lint rule names, and `carve upgrade --migrate` respells references that miss their target only by case. `-o/--output` on `render`, `fmt`, `import` and `flatten`, `--strict` on `render` and `lint`, and `lint --ignore FILE-ID` are back too. See [docs/cli.md](docs/cli.md).
 
+### Known issues
+
+- `carve fmt` output, including where escapes go, can differ between engines and may change in any 0.2.x release; pin the exact version where CI runs `carve fmt --check` (markup-carve/carve#6579).
+- A task item without text gets an unnamed checkbox (markup-carve/carve#6928).
+
 ## [0.1.17] - 2026-11-12
 
 This patch release restores the 0.1.15 speed of `carveToHtml` on nested lists after a blank line and fixes the position-free writer around comments in list items.
