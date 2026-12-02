@@ -1181,7 +1181,7 @@ function list(m: MarkdownState, node: ListNode, mark: string): string {
     if (ordered) prefix = `${counter++}${delimiter} `
     else prefix = `${bullet} `
     const pad = prefix.length
-    if (!ordered && item.task !== undefined) prefix += item.task.mark === 'x' || item.task.mark === 'X' ? '[x] ' : '[ ] '
+    if (item.task !== undefined) prefix += item.task.mark === 'x' || item.task.mark === 'X' ? '[x] ' : '[ ] '
     out += withMarker(prefix, itemContent(m, item.children, tight), pad)
   }
   return `${out}\n`
