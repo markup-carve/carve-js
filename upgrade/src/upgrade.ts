@@ -459,6 +459,10 @@ function markUnusedReports(records: ReportRecord[], applied: Set<string>): void 
   }
 }
 
+function mismatchSourceLine(mapped: ReportRecord | null, differenceLine: number): number {
+  return mapped?.entry === 'U-447' ? mapped.line : differenceLine
+}
+
 function classifyDifference(input: string, done: Rewritten, old: string, next: string,
   compared: ReturnType<typeof compareHtmlExact>): UpgradeResult['check'] {
   const { records } = done
@@ -479,9 +483,10 @@ function classifyDifference(input: string, done: Rewritten, old: string, next: s
   markUnusedReports(records, new Set(transformed.applied))
   const remainder = compareHtmlExact(transformed.html, next).difference ?? difference
   const { line, expected, actual } = remainder
-  const sourceLine = placeOf(input, done, line)
-  const mappedRemainder = mappedRemainderReport(input, old, next, sourceLine)
+  const differenceLine = placeOf(input, done, line)
+  const mappedRemainder = mappedRemainderReport(input, old, next, differenceLine)
   if (mappedRemainder !== null && !hasEntry(records, mappedRemainder.entry)) records.push(mappedRemainder)
+  const sourceLine = mismatchSourceLine(mappedRemainder, differenceLine)
   const source = readLines(input)
   const citedRange = records.find((record) => record.entry === 'U-130' && record.range !== undefined)?.range
   const range = citedRange ?? (sourceLine === 0 ? { startOffset: 0, endOffset: input.length }

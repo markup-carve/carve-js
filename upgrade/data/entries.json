@@ -2202,6 +2202,18 @@
       "name": "attributed bracket pair left literal at the 0.1 shared inline cap",
       "class": "rewrite",
       "lint": []
+    },
+    {
+      "id": "U-446",
+      "name": "inline extension name ending in hyphen or underscore",
+      "class": "rewrite",
+      "lint": []
+    },
+    {
+      "id": "U-447",
+      "name": "div opener within an old multiline code span",
+      "class": "report",
+      "lint": []
     }
   ],
   "extensions": [
