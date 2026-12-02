@@ -80,6 +80,8 @@ export interface HtmlContext extends Context {
   dropped?: WeakSet<Html.Element>
   /** Markdown and GFM through the hub: a block's edges keep U+000C. */
   markdownEdges?: boolean
+  /** A source format through the hub: an authored span keeps its edge whitespace (carve-js#6103). */
+  keepSpanEdges?: boolean
   /** A source format through the hub: an empty term keeps an empty line comment, as an empty item does (C2-A-186). */
   commentEmptyTerms?: boolean
   /** The Djot hub carries an authored image `alt` separately from the image label. */
