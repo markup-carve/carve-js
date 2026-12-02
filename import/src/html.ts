@@ -475,15 +475,23 @@ function footnoteSection(node: Html.Element, context: HtmlContext): Block[] {
     notes.push({ type: 'footnote', key, namespace: 'footnote', children: blockChildren(item, context) })
   }
   append(context.footnotes, notes.filter(note => note.type === 'footnote'))
-  return notesDirective(node, context)
+  const parts = titled(node, context)
+  const index = parts.rest.indexOf(ordered)
+  const before = parts.rest.slice(0, index).filter(child => !isElement(child) || headingLevel(child) === undefined)
+  // The renderer's rule immediately before the list is structural; any earlier rule is ordinary content.
+  let separator = before.length - 1
+  while (separator >= 0 && isBlank(before[separator]!)) separator--
+  const adjacent = before[separator]
+  if (adjacent !== undefined && isElement(adjacent) && adjacent.tagName === 'hr') before.splice(separator, 1)
+  return [...flow(before, node, context), ...notesDirective(node, context, parts),
+    ...flow(parts.rest.slice(index + 1), node, context)]
 }
 
 /**
  * C2-H-093, C2-H-158: a top-level `::: footnotes` directive places the section and gives it its title and label.
  * A section with either, or with blocks behind it, stood at a directive; its blocks were written before it.
  */
-function notesDirective(node: Html.Element, context: HtmlContext): Block[] {
-  const parts = titled(node, context)
+function notesDirective(node: Html.Element, context: HtmlContext, parts: ReturnType<typeof titled>): Block[] {
   const place = placement(node)
   // C2-H-158, C2-M-082: only a top-level directive places the section, so a nested one moves to the end, reported.
   if (place === undefined) {
