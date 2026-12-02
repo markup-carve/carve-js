@@ -13,7 +13,7 @@ function variant(index: number): { source: string, shouldOpen: boolean, roundtri
   const span = `${ticks}${inner}${ticks}`
   const bodies = [`${nested}${span}${closing}`, `${nested}$${span}${closing}`,
     `${nested}x\\]${span}${closing}`, `${nested}${ticks}x${closing}`, `${nested}${span}${closing}[`]
-  const source = hosts[index % hosts.length]!(`::a[${bodies[form]}]\n`)
+  const source = hosts[Math.floor(index / 7) % hosts.length]!(`::a[v${index} ${bodies[form]}]\n`)
   return { source, shouldOpen: form !== 4, roundtrip: form < 3 && index % 11 === 0 }
 }
 
@@ -42,6 +42,14 @@ describe('C2-B-238: code span brackets in a leaf label', () => {
     const tree = parse('::a[`x]\n'.repeat(1000), { positions: false })
     expect(tree.children).toHaveLength(1000)
     expect(tree.children.every((node) => node.type === 'leaf_extension')).toBe(true)
+  })
+
+  it.each([
+    '[^n]: ::a[`]`]\n',
+    ':: term\n: ::a[`]`]\n',
+    '{.wide}\n::a[`]`]\n',
+  ])('recognizes the same code span in other leaf hosts: %s', (source) => {
+    expect(JSON.stringify(parse(source, { positions: false }).children)).toContain('"type":"leaf_extension"')
   })
 
   it('checks 1,000 sibling labels with matched and unmatched runs, nesting, escapes, and containers', () => {
