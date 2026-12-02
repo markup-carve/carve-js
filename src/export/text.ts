@@ -262,11 +262,18 @@ function isChecked(mark: string): boolean {
   return mark === 'x' || mark === 'X'
 }
 
-function itemMarker(s: TextState, ordered: boolean, counter: number, task: string | undefined): string {
-  if (ordered) return s.ansi ? style(s, `${counter}.`, FG_YELLOW) : `${counter}.`
-  if (!s.ansi) return '-'
-  if (task === undefined) return style(s, '•', FG_CYAN)
+function taskBox(s: TextState, task: string): string {
   return isChecked(task) ? style(s, '☑', FG_GREEN) : style(s, '☐', FG_BRIGHT_BLACK)
+}
+
+function itemMarker(s: TextState, ordered: boolean, counter: number, task: string | undefined): string {
+  if (ordered) {
+    if (!s.ansi) return `${counter}.`
+    const number = style(s, `${counter}.`, FG_YELLOW)
+    return task === undefined ? number : `${number} ${taskBox(s, task)}`
+  }
+  if (!s.ansi) return '-'
+  return task === undefined ? style(s, '•', FG_CYAN) : taskBox(s, task)
 }
 
 /** The blocks of an item after its first: a sublist under the line above, any other block at the content column. */
