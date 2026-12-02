@@ -15,7 +15,7 @@ import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
 import { drawDerivedText } from './derived-text.ts'
 import { utf8Length } from './positions.ts'
-import { verseSpacing } from './verse.ts'
+import { verseLeadTextIndex, verseSpacing } from './verse.ts'
 import { SNIPPET_CARRIERS, SNIPPET_MARKS } from './snippet-marks.ts'
 
 type InlineWriter = (node: InlineParent, r: Render) => string
@@ -63,10 +63,11 @@ function writeOwn<T extends keyof NodeOfType>(r: Render, type: T, node: NodeOfTy
 /** The HTML of `nodes`, the children of an inline node when `nested`, or else the inline content of a leaf. */
 function inlineList(r: Render, nodes: readonly Inline[], nested: boolean): string {
   let out = ''
+  const leadText = r.verse && !nested ? verseLeadTextIndex(nodes) : -1
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]!
     // Most nodes are text, which needs no writer.
-    if (node.type === 'text') out += r.verse ? verseText(r, node.value, !nested && at === 0) : escapeTextNode(r, node.value)
+    if (node.type === 'text') out += r.verse ? verseText(r, node.value, at === leadText) : escapeTextNode(r, node.value)
     else if (!isBreak(node) || !isSkippedBreak(nodes, at, nested)) out += writeOwn(r, node.type, node) ?? ''
   }
   return out
