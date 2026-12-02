@@ -2212,7 +2212,11 @@ function afterTextNode(c: Check, es: readonly Node[], as: readonly Node[], at: C
   else {
     c.parsed = as
     c.parsedAt = at.j
-    return respell(c, es, at.i) && stepOver(c, es, as, at)
+    const node = es[at.i]!
+    if (c.w.lost.has(node)) return stepOver(c, es, as, at)
+    const losses = c.losses.length
+    if (respell(c, es, at.i)) return stepOver(c, es, as, at)
+    return c.losses.length > losses && stepOver(c, es, as, at)
   }
   return false
 }
@@ -2620,6 +2624,19 @@ function isLostCode(c: Check, node: Node | undefined): boolean {
 }
 
 /** Compares an expected node that is no text with the parse. Returns false where the lists cannot be compared further. */
+function compareMismatchedNode(c: Check, e: Node, es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
+  // C2-W-125: behind a content that ended early the parse reads its neighbors otherwise.
+  if (c.cut) return false
+  c.parsed = as
+  c.parsedAt = at.j
+  if (c.w.lost.has(e)) return stepOver(c, es, as, at) || stepOverLost(c, e, es, as, at)
+  const losses = c.losses.length
+  if (respell(c, es, at.i)) return stepOver(c, es, as, at)
+  // A confirmed loss may still be followed by another node in the same parsed text.
+  if (c.losses.length > losses && stepOver(c, es, as, at)) return true
+  return stepOverLost(c, e, es, as, at)
+}
+
 function matchNode(c: Check, e: Node, es: readonly Node[], as: readonly Node[], at: Cursor, owner: Node): boolean {
   const a = as[at.j]
   if (a === undefined) {
@@ -2627,12 +2644,7 @@ function matchNode(c: Check, e: Node, es: readonly Node[], as: readonly Node[], 
     return false
   }
   if (a.type !== e.type || at.aj > 0) {
-    // C2-W-125: behind a content that ended early the parse reads its neighbors otherwise, which no respelling repairs.
-    if (c.cut) return false
-    c.parsed = as
-    c.parsedAt = at.j
-    if (respell(c, es, at.i)) return stepOver(c, es, as, at)
-    return stepOverLost(c, e, es, as, at)
+    return compareMismatchedNode(c, e, es, as, at)
   }
   if (isLostCode(c, es[at.i + 1])) {
     // C2-W-112: the code spans behind this one were written into it and reported.
