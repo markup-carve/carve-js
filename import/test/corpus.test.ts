@@ -40,8 +40,8 @@ function mismatches(example: ImportExample): string[] {
 }
 
 describe('the HTML import examples of the specification', () => {
-  it('holds the 65 examples of import-html.md', () => {
-    expect(examples).toHaveLength(65)
+  it('holds the 69 examples of import-html.md', () => {
+    expect(examples).toHaveLength(69)
   })
 
   for (const example of examples) {
