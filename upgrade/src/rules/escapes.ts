@@ -259,15 +259,20 @@ function fenceOpenerAsText(ctx: Context, paragraph: Node01): void {
     // quotedColonOpenerText escapes this line together with its brace.
     if (QUOTED_COLON_TAG.test(text)) continue
     const start = lineStart(ctx.lines, line) + /^[ \t>]*/u.exec(text)![0].length
-    if (isOpener(ctx, start) && inText(ctx, paragraph, start)) keepOpenerText(ctx, start, line, 'p\n')
+    if (isOpener(ctx, start) && textStarts(ctx).has(start)) keepOpenerText(ctx, start, line, 'p\n')
   }
 }
 
-/** Whether `offset` starts a 0.1 text node of `paragraph`; a code span's text takes no escape. */
-function inText(ctx: Context, paragraph: Node01, offset: number): boolean {
-  const { startOffset, endOffset } = paragraph.pos!
-  return ctx.visits.some(({ node }) => node.type === 'text' && node.pos !== undefined
-    && node.pos.startOffset === offset && node.pos.startOffset >= startOffset && node.pos.endOffset <= endOffset)
+const TEXT_STARTS = new WeakMap<Context, Set<number>>()
+
+/** The offsets where a 0.1 text node starts; a code span's text is not one, so it takes no escape. */
+function textStarts(ctx: Context): Set<number> {
+  let starts = TEXT_STARTS.get(ctx)
+  if (starts === undefined) {
+    starts = new Set(ctx.visits.flatMap(({ node }) => node.type === 'text' && node.pos !== undefined ? [node.pos.startOffset] : []))
+    TEXT_STARTS.set(ctx, starts)
+  }
+  return starts
 }
 
 function isOpener(ctx: Context, start: number): boolean {
