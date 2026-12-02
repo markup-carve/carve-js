@@ -132,16 +132,11 @@ export function trimEdges(children: Inline[]): Inline[] {
   return children
 }
 
-/** A trimmed edge belongs to the text node, even if an invisible inline sibling follows it. */
-function edgeTextSource(nodes: Html.ChildNode[], leading: boolean, context: HtmlContext): Html.ChildNode | undefined {
+/** A trimmed top-level text edge belongs to its text node, not an inline sibling with its own content. */
+function edgeTextSource(nodes: Html.ChildNode[], leading: boolean): Html.ChildNode | undefined {
   for (let index = 0; index < nodes.length; index++) {
     const node = nodes[leading ? index : nodes.length - 1 - index]!
     if (isText(node)) return node
-    if (isElement(node) && treatment(node) !== 'drop' && treatment(node) !== 'raw'
-      && !isRawSpan(node) && context.dropped?.has(node) !== true) {
-      const source = edgeTextSource(content(node), leading, context)
-      if (source !== undefined) return source
-    }
   }
   return undefined
 }
@@ -155,7 +150,7 @@ export function trimInlineEdges(children: Inline[], node: Html.ChildNode, contex
   const trailing = trimTrailing(children, formFeed, dropped)
   if (leading || trailing) {
     const raw = sources ?? (isElement(node) ? content(node) : [node])
-    const source = dropped.length > 0 ? raw.at(-1) : edgeTextSource(raw, leading, context)
+    const source = dropped.length > 0 ? raw.at(-1) : edgeTextSource(raw, leading)
     report(context, source ?? (leading ? raw[0] : raw.at(-1)) ?? node,
       'import-whitespace-normalized', 'Whitespace at the edge of a block removed')
     for (const br of dropped) reportDroppedBreak(context, br, raw.at(-1) ?? node)

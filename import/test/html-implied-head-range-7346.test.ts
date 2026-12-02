@@ -47,4 +47,11 @@ describe('carve#7346: a bare run reports its own trimmed text', () => {
       foreignType: '#text', range: { startOffset: 32, endOffset: 40 },
     })
   })
+
+  it('skips source text inside a dropped footnote backlink', () => {
+    const input = '<!doctype html><title>x</title> leading <a role="doc-backlink" href="#fn1">Back</a><p>x</p>'
+    expect(whitespaceLoss(input)).toMatchObject({
+      foreignType: '#text', range: { startOffset: 32, endOffset: 40 },
+    })
+  })
 })
