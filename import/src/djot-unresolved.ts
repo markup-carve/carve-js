@@ -31,7 +31,7 @@ function pushChildren(children: DjotNode[], pending: unknown[], nextStarts: Weak
 function defined(root: object): (key: string) => boolean {
   const references = (Reflect.get(root, 'references') ?? {}) as Record<string, unknown>
   const auto = (Reflect.get(root, 'autoReferences') ?? {}) as Record<string, unknown>
-  return key => Object.hasOwn(references, key) || Object.hasOwn(auto, key)
+  return key => Object.hasOwn(references, key) || (key !== '' && Object.hasOwn(auto, key))
 }
 
 function* references(root: object): Generator<{ node: DjotNode, nextStart: number | undefined }> {
