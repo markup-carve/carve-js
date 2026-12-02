@@ -32,6 +32,25 @@ describe('carve#7363: denied image alt text follows inline whitespace rules', ()
       .toEqual(['import-destination-denied', 'import-whitespace-normalized'])
   })
 
+  it('keeps the fallback line in a caption, footnote, and figure body', () => {
+    expect(read('<table><caption><img src="javascript:x" alt="a\nb"></caption><tr><td>c</td></tr></table>').source)
+      .toBe('| c |\n^ a\n  b\n')
+    expect(read('<figure><img src="javascript:x" alt="a\nb"><figcaption>cap</figcaption></figure>').source)
+      .toBe('::: figure\na\nb\n:::\n^ cap\n')
+    const note = '<section role="doc-endnotes"><ol><li id="fn1"><p><img src="javascript:x" alt="a\nb"></p></li></ol></section>' +
+      '<p><a role="doc-noteref" href="#fn1">1</a></p>'
+    expect(read(note).source).toContain('[^1]: a\n  b\n')
+  })
+
+  it('also trims an image-only BBCode fallback at the paragraph edge', () => {
+    const empty = importDocument('[list][*][img=\n]javascript:x[/img][/list]', { from: 'bbcode' })
+    expect(empty.source).toBe('- %%\n')
+    expect(empty.diagnostics.map(entry => entry.code)).toEqual(['import-destination-denied'])
+    const interior = importDocument('[img=a\nb]javascript:x[/img]', { from: 'bbcode' })
+    expect(interior.source).toBe('a\nb\n')
+    expect(interior.diagnostics.map(entry => entry.code)).toEqual(['import-destination-denied'])
+  })
+
   it('uses the same fallback text across 1000 alt, container, and sibling variants', () => {
     const wraps: [string, string][] = [
       ['<p>', '</p>'], ['<ul><li>', '</li></ul>'], ['<ol><li>', '</li></ol>'],
