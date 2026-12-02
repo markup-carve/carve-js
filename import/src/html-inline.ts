@@ -185,6 +185,32 @@ function trimTrailing(children: Inline[], formFeed = true, dropped: Inline[] = [
   return trimmed
 }
 
+function trailingHorizontal(value: string): number {
+  return value.length - trimEnd(value).length
+}
+
+/** The spaces and tabs that end the inline content, before any no-break space reads as a space (C2-M-111). */
+export function stanzaTail(children: Inline[]): number {
+  const end = children.at(-1)
+  return end?.type === 'text' ? trailingHorizontal(end.value) : 0
+}
+
+/**
+ * C2-M-018, C2-M-020: the `tail` spaces and tabs at the end of a line-block stanza (carve#7384). A line block keeps
+ * U+000C and span edges, and spaces read from no-break spaces are content (C2-M-111).
+ */
+export function trimStanzaEnd(children: Inline[], tail: number, fallback: Html.ChildNode, context: HtmlContext): Inline[] {
+  const end = children.at(-1)
+  if (end?.type !== 'text') return children
+  const count = Math.min(tail, trailingHorizontal(end.value))
+  if (count === 0) return children
+  if (count === end.value.length) children.pop()
+  else end.value = end.value.slice(0, -count)
+  report(context, INLINE_SOURCES.get(end)?.trailing ?? fallback, 'import-whitespace-normalized',
+    'Whitespace at the edge of a block removed')
+  return children
+}
+
 /** `trimInlineEdges` without the report. */
 export function trimEdges(children: Inline[]): Inline[] {
   trimLeading(children)
