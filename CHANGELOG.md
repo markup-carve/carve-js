@@ -49,6 +49,13 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - Tree and tooling APIs accept declared annotation data and envelope declarations, keep schema fields within their modes, and count byte-order marks in source positions (#5764, #5726, #5720, #5717).
 - Diagram fence titles, CSV include columns and rendering of ordinary text remain correct while complexity and shared limits are enforced (#6024, #5955, #5792, #5780, #5763).
 
+- HTML import preserves endnotes, figures, links, images, comments, source-owned whitespace and diagnostics, including content inside sections and node-budget limits (#6085, #6081, #6079, #6066, #6064, #6040, #6037, #6028, #6025, #6020, #5868, #5912, #5918, #5911, #5886, #5880, #5862, #5842, #5831, #5765).
+- GFM import restores reference, footnote, table, list, math and autolink behavior from 0.1, and bounds work on long spans and common tables (#6051, #6036, #6013, #6009, #6008, #6005, #6004, #6003, #6001, #5992, #5965, #5958, #5956, #5951, #5949, #5948, #5941, #5940, #5937, #5934, #5932, #5927, #5925, #5924, #5923, #5919, #5897, #5888, #5870, #5867, #5865).
+- Djot import keeps authored labels, attributes, nested links, notes, descriptions, fences and source boundaries (#6074, #6075, #6069, #6065, #6063, #6057, #6052, #6043, #6034, #6021, #6019, #6011, #6010, #6002, #5993, #5978, #5967, #5966, #5957, #5959, #5881, #5930, #5916, #5915, #5882, #5875, #5858).
+- BBCode import retains tight lists, strike text and catalog diagnostics (#5926, #5892, #5762).
+- Upgrade repairs refused fence closers and line-block comments, and explains changes to paragraph continuations, images and sigil spans (#6084, #5864, #5770, #5741, #5722).
+- Import and lint retain spellable reference forms, endnote content, line endings, math and 0.1 dialect options while reporting source losses at the changed node (#6090, #6091, #6088, #6089, #6087, #6082, #6083, #6072, #6071, #6047, #6046, #6000, #5995, #5991, #5977, #5975, #5974, #5913, #5900, #5860, #5856, #5851, #5802, #5786, #5767, #5757, #5713, #5711, #5709).
+
 ## [0.1.17] - 2026-11-12
 
 This patch release restores the 0.1.15 speed of `carveToHtml` on nested lists after a blank line and fixes the position-free writer around comments in list items.
