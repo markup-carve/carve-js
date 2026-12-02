@@ -1,7 +1,7 @@
 // The parse5 reading shared by the HTML import modules, and the import state of one document.
 import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import type {
-  AbbreviationDefNode, Attrs, Block, FootnoteNode, LinkReferenceDefinitionNode, SnippetDefinitionNode,
+  AbbreviationDefNode, Attrs, Block, FigureGroupNode, FootnoteNode, LinkReferenceDefinitionNode, SnippetDefinitionNode,
 } from '../../src/index.ts'
 import { attrsOf, classNames, finding, isKey, type Context, type HtmlImportCode } from './kit.ts'
 
@@ -82,6 +82,8 @@ export interface HtmlContext extends Context {
   commentEmptyTerms?: boolean
   /** The Djot hub carries an authored image `alt` separately from the image label. */
   djotImageAlt?: string | undefined
+  /** C2-M-118: each figure group the reader made, with its `<figure>`, for the nested-group repair. */
+  figureGroups?: Map<FigureGroupNode, Html.Element>
 }
 
 export function attr(node: Html.Element, name: string): string | undefined {
