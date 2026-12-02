@@ -52,8 +52,9 @@ describe('Djot block attributes stay in their container (carve#7402)', () => {
     }
   })
 
-  it('reports nothing for a group of comments only', () => {
-    expect(losses('::: box\n{% c %}\n:::\n\nnext\n')).toEqual([])
+  it('reports nothing for a group that sets no attribute', () => {
+    for (const group of ['{% c %}', '{   }', '{.}', '{#}']) expect(losses(`::: box\n${group}\n:::\n\nnext\n`)).toEqual([])
+    expect(losses('::: box\n{k=""}\n:::\n')).toEqual([['block_attributes', 2, 8, 14]])
     expect(losses('::: box\n{.a}\n{% c %}\n:::\n\nnext\n')).toEqual([['block_attributes', 2, 8, 12]])
   })
 

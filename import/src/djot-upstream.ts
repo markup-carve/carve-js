@@ -220,14 +220,14 @@ export function withDroppedBlockAttributes<T>(run: () => T): { value: T, dropped
   try { return { value: run(), dropped: [...dropped].sort((a, b) => a - b) } } finally { droppedGroups = previous }
 }
 
-/** A group of comments only sets nothing, so dropping it loses nothing. */
+/** Only a class, an id or a key sets an attribute; spaces, comments and empty markers lose nothing. */
 function recordDropped(held: readonly Match[]): void {
   if (droppedGroups === undefined) return
   let open = -1
   for (const event of held) {
     if (event.annot === '+block_attributes') open = event.startpos
     else if (event.annot === '-block_attributes') open = -1
-    else if (open >= 0 && event.annot !== 'comment') {
+    else if (open >= 0 && (event.annot === 'class' || event.annot === 'id' || event.annot === 'key')) {
       droppedGroups.add(open)
       open = -1
     }
