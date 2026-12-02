@@ -1531,7 +1531,20 @@ export function importHtml(
     ...(context.deferred ?? [])]
   if (context.figureGroups !== undefined) repairNestedGroups(all, context, context.figureGroups)
   spelledForms(all, context, hooks)
-  return complete(context, hooks.finish ? hooks.finish(all) : all)
+  return complete(context, fillEmptyNotes(hooks.finish ? hooks.finish(all) : all))
+}
+
+/**
+ * C2-M-063: a note left with no block, as one whose only content was its backlink, holds the paragraph of
+ * `[^1]: {%%}`. It runs after the hub, whose source formats spell an empty note their own way.
+ */
+function fillEmptyNotes(children: DocumentNode['children']): DocumentNode['children'] {
+  for (const node of children) {
+    if (node.type === 'footnote' && node.children.length === 0) {
+      node.children.push({ type: 'paragraph', children: [{ type: 'comment', form: 'braced', value: '' }] })
+    }
+  }
+  return children
 }
 
 /**
