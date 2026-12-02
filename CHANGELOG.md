@@ -9,6 +9,10 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
+This release makes the package the Carve 0.2 engine: the 0.2 API moves to the package root, the `carve` command is the 0.2 command line, and `carve upgrade` rewrites 0.1 documents.
+
 ### Breaking
 
 - The package is the Carve 0.2 engine and reads Carve 0.2. The 0.1 root API (`renderHtml`, `carveToHtml`, `carveToCarve`, `lintCarve`, `markdownToCarve` and the rest) is replaced by the 0.2 calls (`render`, `format`, `lint`, `importDocument`, ...). [docs/api.md](docs/api.md) maps each 0.1 value and type to its replacement or says it is gone.
@@ -18,12 +22,25 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - `dist/carve.iife.min.js` (the `carve` global, `unpkg` and `jsdelivr`) exposes the 0.2 root entry.
 - The GitHub Action drops the `from-djot` and `portable` inputs, and the pre-commit hooks `carve-lint-from-djot` and `carve-lint-portable` are removed: 0.2 has no Djot divergence lint. Turn the `djot-` lint rules on with `carve lint --rules` instead.
 
-### Changed
+### Fixes
+
+- Import keeps 0.1-compatible Markdown and GFM forms, including abbreviations, link destinations, alerts, table cells and reference carriers; HTML import keeps empty items and source-owned losses (#6060, #6056, #6016, #5999, #5997, #5971, #5969, #5942, #5895, #5896, #5885, #5872, #5847, #5849, #5706, #5704).
+- Markdown and text exports preserve headings, list structure, titles, alignment, inline marks, footnotes and roundtrip carriers; loss reports name unsupported spans (#6061, #6042, #6032, #6022, #6012, #5990, #5973, #5972, #5968, #5943, #5929, #5928, #5884, #5883, #5877, #5876, #5874, #5873, #5869, #5866, #5841, #5752).
+- The canonical writer keeps escaped delimiters, references, block ownership and complete loss reports through repair and read-back; repeated work is bounded on large documents (#6078, #6077, #6068, #6058, #6044, #6038, #5998, #5976, #5970, #5963, #5964, #5954, #5922, #5914, #5748, #5806, #5805, #5804, #5803, #5798, #5797, #5796, #5784, #5772, #5769, #5746, #5743, #5740, #5733, #5731, #5730, #5727, #5724, #5718, #5714, #5710, #5707, #5705, #5703, #5699).
+- Lint and diagnostics report source-owned positions, profile exclusions, reference losses and fence or attribute findings accurately (#6086, #6018, #6017, #5871, #5857, #5793, #5783, #5756, #5745, #5744, #5742, #5736, #5725, #5702).
+- Parsing and rendering preserve leaf extensions, table cell line endings, invisible comments, captions, headings, TOC entries and smart punctuation (#6080, #6073, #6070, #6067, #6050, #6033, #6023, #5933, #5859, #5800, #5791, #5778, #5768, #5728).
+- Tree and tooling APIs accept declared annotation data and envelope declarations, keep schema fields within their modes, and count byte-order marks in source positions (#5764, #5726, #5720, #5717).
+- Diagram fence titles, CSV include columns and rendering of ordinary text remain correct while complexity and shared limits are enforced (#6024, #5955, #5792, #5780, #5763).
+- HTML import preserves endnotes, figures, links, images, comments, source-owned whitespace and diagnostics, including content inside sections and node-budget limits (#6085, #6081, #6079, #6066, #6064, #6040, #6037, #6028, #6025, #6020, #5868, #5912, #5918, #5911, #5886, #5880, #5862, #5842, #5831, #5765).
+- GFM import restores reference, footnote, table, list, math and autolink behavior from 0.1, and bounds work on long spans and common tables (#6051, #6036, #6013, #6009, #6008, #6005, #6004, #6003, #6001, #5992, #5965, #5958, #5956, #5951, #5949, #5948, #5941, #5940, #5937, #5934, #5932, #5927, #5925, #5924, #5923, #5919, #5897, #5888, #5870, #5867, #5865).
+- Djot import keeps authored labels, attributes, nested links, notes, descriptions, fences and source boundaries (#6074, #6075, #6069, #6065, #6063, #6057, #6052, #6043, #6034, #6021, #6019, #6011, #6010, #6002, #5993, #5978, #5967, #5966, #5957, #5959, #5881, #5930, #5916, #5915, #5882, #5875, #5858).
+- BBCode import retains tight lists, strike text and catalog diagnostics (#5926, #5892, #5762).
+- Upgrade repairs refused fence closers and line-block comments, and explains changes to paragraph continuations, images and sigil spans (#6084, #5864, #5770, #5741, #5722).
+- Import and lint retain spellable reference forms, endnote content, line endings, math and 0.1 dialect options while reporting source losses at the changed node (#6090, #6091, #6088, #6089, #6087, #6082, #6083, #6072, #6071, #6047, #6046, #6000, #5995, #5991, #5977, #5975, #5974, #5913, #5900, #5860, #5856, #5851, #5802, #5786, #5767, #5757, #5713, #5711, #5709).
+
+### Improvements
 
 - Read glued div names, reject inline extension names ending in `-` or `_` and extensions behind an unescaped colon, and accept empty attribute blocks after inline extensions (markup-carve/carve#7271).
-
-### Added
-
 - Parse, render, write and import Carve 0.2 leaf extension lines (`::name[label]{attrs}`), with block leaf matchers.
 - Render options `softBreak` (`newline`, `space`, `br`), `allowLosses` and `maxLosses` (default 100), also read by the HTML `importDocument` of the root entry; the command line takes `--soft-break` (C2-H-203 to C2-H-205).
 - `positionOf(source, offset)`: the line and column of C2-T-041 for a UTF-8 byte offset.
@@ -38,23 +55,6 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - `importDocument` from `./import` takes `math`, `highlight` and `superscript` for Markdown and GFM (all off by default, as the 0.1 dialect flags were) and `preserveHeadingIds` to keep the anchors of a published page; the command line takes `--math`, `--highlight` and `--superscript` (#5861, #5878, #5893).
 - The exports take `maxLosses` (#5891), `toAnsi` takes `useColors: false` and the command line `render --to ansi --no-color` (#5863), and the Markdown export links a mention or tag that the `social` option resolves (#5901).
 - The 0.2 `carve` program brings back 0.1 commands: `carve flatten` writes a document with its includes expanded, `carve fix` (also `carve lint --fix`, with `--write`) rewrites Markdown and Djot habits to the replacement their lint rule names, and `carve upgrade --migrate` respells references that miss their target only by case. `-o/--output` on `render`, `fmt`, `import` and `flatten`, `--strict` on `render` and `lint`, and `lint --ignore FILE-ID` are back too. See [docs/cli.md](docs/cli.md).
-
-### Fixed
-
-- Import keeps 0.1-compatible Markdown and GFM forms, including abbreviations, link destinations, alerts, table cells and reference carriers; HTML import keeps empty items and source-owned losses (#6060, #6056, #6016, #5999, #5997, #5971, #5969, #5942, #5895, #5896, #5885, #5872, #5847, #5849, #5706, #5704).
-- Markdown and text exports preserve headings, list structure, titles, alignment, inline marks, footnotes and roundtrip carriers; loss reports name unsupported spans (#6061, #6042, #6032, #6022, #6012, #5990, #5973, #5972, #5968, #5943, #5929, #5928, #5884, #5883, #5877, #5876, #5874, #5873, #5869, #5866, #5841, #5752).
-- The canonical writer keeps escaped delimiters, references, block ownership and complete loss reports through repair and read-back; repeated work is bounded on large documents (#6078, #6077, #6068, #6058, #6044, #6038, #5998, #5976, #5970, #5963, #5964, #5954, #5922, #5914, #5748, #5806, #5805, #5804, #5803, #5798, #5797, #5796, #5784, #5772, #5769, #5746, #5743, #5740, #5733, #5731, #5730, #5727, #5724, #5718, #5714, #5710, #5707, #5705, #5703, #5699).
-- Lint and diagnostics report source-owned positions, profile exclusions, reference losses and fence or attribute findings accurately (#6086, #6018, #6017, #5871, #5857, #5793, #5783, #5756, #5745, #5744, #5742, #5736, #5725, #5702).
-- Parsing and rendering preserve leaf extensions, table cell line endings, invisible comments, captions, headings, TOC entries and smart punctuation (#6080, #6073, #6070, #6067, #6050, #6033, #6023, #5933, #5859, #5800, #5791, #5778, #5768, #5728).
-- Tree and tooling APIs accept declared annotation data and envelope declarations, keep schema fields within their modes, and count byte-order marks in source positions (#5764, #5726, #5720, #5717).
-- Diagram fence titles, CSV include columns and rendering of ordinary text remain correct while complexity and shared limits are enforced (#6024, #5955, #5792, #5780, #5763).
-
-- HTML import preserves endnotes, figures, links, images, comments, source-owned whitespace and diagnostics, including content inside sections and node-budget limits (#6085, #6081, #6079, #6066, #6064, #6040, #6037, #6028, #6025, #6020, #5868, #5912, #5918, #5911, #5886, #5880, #5862, #5842, #5831, #5765).
-- GFM import restores reference, footnote, table, list, math and autolink behavior from 0.1, and bounds work on long spans and common tables (#6051, #6036, #6013, #6009, #6008, #6005, #6004, #6003, #6001, #5992, #5965, #5958, #5956, #5951, #5949, #5948, #5941, #5940, #5937, #5934, #5932, #5927, #5925, #5924, #5923, #5919, #5897, #5888, #5870, #5867, #5865).
-- Djot import keeps authored labels, attributes, nested links, notes, descriptions, fences and source boundaries (#6074, #6075, #6069, #6065, #6063, #6057, #6052, #6043, #6034, #6021, #6019, #6011, #6010, #6002, #5993, #5978, #5967, #5966, #5957, #5959, #5881, #5930, #5916, #5915, #5882, #5875, #5858).
-- BBCode import retains tight lists, strike text and catalog diagnostics (#5926, #5892, #5762).
-- Upgrade repairs refused fence closers and line-block comments, and explains changes to paragraph continuations, images and sigil spans (#6084, #5864, #5770, #5741, #5722).
-- Import and lint retain spellable reference forms, endnote content, line endings, math and 0.1 dialect options while reporting source losses at the changed node (#6090, #6091, #6088, #6089, #6087, #6082, #6083, #6072, #6071, #6047, #6046, #6000, #5995, #5991, #5977, #5975, #5974, #5913, #5900, #5860, #5856, #5851, #5802, #5786, #5767, #5757, #5713, #5711, #5709).
 
 ## [0.1.17] - 2026-11-12
 
@@ -816,7 +816,8 @@ references and external fragment links need manual review. See the
 - Two touching backtick runs, such as adjacent code spans, are separated by an empty comment `{%  %}` (#1818, #1833) in the Carve writer and the HTML importer, instead of merging into one span.
 - The Markdown importer ends a fence in a list item where the item ends (#1823), measures a fence's indent from its item's content column (#1825), and writes a fence on an item's first line as code without converting its body (#1836).
 
-[Unreleased]: https://github.com/markup-carve/carve-js/compare/0.1.17...HEAD
+[Unreleased]: https://github.com/markup-carve/carve-js/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/markup-carve/carve-js/compare/0.1.17...0.2.0
 [0.1.17]: https://github.com/markup-carve/carve-js/compare/0.1.16...0.1.17
 [0.1.16]: https://github.com/markup-carve/carve-js/compare/0.1.15...0.1.16
 [0.1.15]: https://github.com/markup-carve/carve-js/compare/0.1.14...0.1.15
