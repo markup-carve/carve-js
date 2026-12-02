@@ -90,20 +90,37 @@ function appendText(result: Inline[], child: Extract<Inline, { type: 'text' }>):
 }
 
 export function normalizeBreaks(children: Inline[], node: Html.ChildNode, context: HtmlContext): Inline[] {
-  const [result, changed] = collapseBreaks(children)
-  if (changed) report(context, node, 'import-whitespace-normalized', 'HTML whitespace around a line ending removed')
+  let changedSource: Html.ChildNode | undefined
+  const [result, changed] = collapseBreaks(children, (source, leading) => {
+    const sources = INLINE_SOURCES.get(source)
+    changedSource ??= (leading ? sources?.leading : sources?.trailing) ?? BREAK_SOURCES.get(source)
+  })
+  if (changed) report(context, changedSource ?? node, 'import-whitespace-normalized', 'HTML whitespace around a line ending removed')
   return result
 }
 
+function breakChangeSource(child: Inline, previous: Inline | undefined, previousText: string | undefined): Inline {
+  if (child.type === 'soft_break' && previous?.type === 'text' && previous.value !== previousText) return previous
+  if (child.type === 'hard_break' && previous?.type === 'soft_break') return previous
+  return child
+}
+
 /** `normalizeBreaks` without the report: the children, and whether whitespace was removed. */
-export function collapseBreaks(children: Inline[]): [Inline[], boolean] {
+export function collapseBreaks(children: Inline[], onChange?: (source: Inline, leading: boolean) => void): [Inline[], boolean] {
   const result: Inline[] = []
   let changed = false
   for (const child of children) {
-    if (child.type === 'soft_break') changed = appendSoft(result, child) || changed
-    else if (child.type === 'hard_break') changed = appendHard(result, child) || changed
-    else if (child.type === 'text') changed = appendText(result, child) || changed
+    const previous = result.at(-1)
+    const previousText = previous?.type === 'text' ? previous.value : undefined
+    let removed = false
+    if (child.type === 'soft_break') removed = appendSoft(result, child)
+    else if (child.type === 'hard_break') removed = appendHard(result, child)
+    else if (child.type === 'text') removed = appendText(result, child)
     else result.push(child)
+    if (removed) {
+      changed = true
+      onChange?.(breakChangeSource(child, previous, previousText), child.type === 'text')
+    }
   }
   return [result, changed]
 }
