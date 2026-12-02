@@ -512,6 +512,7 @@ function snippetUse(w: Writer, node: SnippetUseNode, prefix: string): void {
 }
 
 function leafExtension(w: Writer, node: LeafExtensionNode, prefix: string, flags: number): void {
+  escapeLabelBackticks(w, node.children)
   escapeUnpairedBrackets(w, node.children, flags)
   let label = writeInlines(w, node.children, flags)
   // Another escape rule can take one bracket of a pair, as in `[a](b)`; then every text bracket takes one.
@@ -521,6 +522,23 @@ function leafExtension(w: Writer, node: LeafExtensionNode, prefix: string, flags
   }
   if (label.includes('\n')) lose(w, node, 'field-unspellable')
   emit(w, prefix, `::${node.name}[${label}]${braceBlock(node)}`)
+}
+
+/** A text run touching a code opener must remain text when the label is scanned for its closing bracket. */
+function escapeLabelBackticks(w: Writer, nodes: readonly Node[]): void {
+  for (let at = 0; at < nodes.length; at++) {
+    const text = nodes[at]!
+    if ('children' in text) escapeLabelBackticks(w, text.children)
+    const next = nodes[at + 1]
+    if (text.type !== 'text' || (next?.type !== 'code' && next?.type !== 'raw_inline')) continue
+    const end = text.value.length
+    if (end === 0 || text.value[end - 1] !== '`') continue
+    let start = end - 1
+    while (start > 0 && text.value[start - 1] === '`') start--
+    const escapes = new Set(w.escapes.get(text) ?? [])
+    for (let offset = start; offset < end; offset++) escapes.add(offset)
+    w.escapes.set(text, [...escapes].sort((a, b) => a - b))
+  }
 }
 
 function closesLeafLabel(name: string, label: string): boolean {
