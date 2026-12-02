@@ -1528,10 +1528,15 @@ export function importHtml(
   const all: DocumentNode['children'] = [...children, ...rebuiltDefinitions(context, children), ...context.footnotes,
     ...(context.deferred ?? [])]
   if (context.figureGroups !== undefined) repairNestedGroups(all, context, context.figureGroups)
+  spelledForms(all, context)
+  return complete(context, hooks.finish ? hooks.finish(all) : all)
+}
+
+/** C2-H-186: the keys a definition or a heading lookup resolves, which the form read-back of a shortcut needs. */
+function spelledForms(all: DocumentNode['children'], context: HtmlContext): void {
   const defined = new Set(context.anchorKeys)
   for (const child of all) if (child.type === 'link_reference_definition') defined.add(child.key)
   spellReferenceForms(all, context, defined)
-  return complete(context, hooks.finish ? hooks.finish(all) : all)
 }
 
 function fragmentBody(input: string, context: HtmlContext): void {

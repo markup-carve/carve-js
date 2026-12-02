@@ -1,7 +1,7 @@
 // Inline HTML to Carve inline nodes: foreign markup, and the elements and carriers of a 0.2 render (C2-H-072 to C2-H-101).
 import { droppedMark, inlineSnippet } from './html-snippets.ts'
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { foldLabel, type Block, type Inline, parse, type RubyPairNode, writeWithDiagnostics } from '../../src/index.ts'
+import { type Block, type DocumentNode, foldLabel, type Inline, parse, type RubyPairNode, writeWithDiagnostics } from '../../src/index.ts'
 import { writerHasLoss } from '../../src/write.ts'
 import {
   at, attr, attrs, classList, content, elements, has, ignoredCarrier, isComment, isElement, isText, plain, report,
@@ -682,8 +682,12 @@ function define(context: HtmlContext, key: string, href: string | undefined, nod
 /** The element of each link or image whose collapsed or shortcut form `readsBack` still has to test. */
 const REFERENCE_FORMS = new WeakMap<object, Html.Element>()
 
-function formed<T extends Inline>(nodes: T[], element: Html.Element): T[] {
-  for (const node of nodes) if ('refForm' in node && node.refForm !== 'full') REFERENCE_FORMS.set(node, element)
+function formed<T extends Inline>(nodes: T[], element: Html.Element, context: HtmlContext): T[] {
+  for (const node of nodes) {
+    if (!('refForm' in node) || node.refForm === 'full') continue
+    REFERENCE_FORMS.set(node, element)
+    context.referenceForms = true
+  }
   return nodes
 }
 
@@ -695,48 +699,64 @@ function isLoneParagraph(parent: object | undefined): parent is { role?: string 
 
 const PLAIN_LABEL = /^[\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*$/u
 
-/** Whether the writer's spelling of `node` in its form parses back to a reference of that form with its key. */
-function readsBack(node: Extract<Inline, { type: 'link' | 'image' }>, defined: ReadonlySet<string>): boolean {
+type Reference = Extract<Inline, { type: 'link' | 'image' }>
+interface FormCandidate { node: Reference, element: Html.Element, parent: object | undefined }
+
+/** A label of letters and digits that is its key spells it in every form; a shortcut needs a definition too. */
+function plainSpelling(node: Reference, defined: ReadonlySet<string>): boolean {
   const label = node.type === 'image' ? node.alt
     : node.children.length === 1 && node.children[0]?.type === 'text' ? node.children[0].value : undefined
   const key = node.key ?? ''
-  if (label !== undefined && label === key && PLAIN_LABEL.test(label) && (node.refForm !== 'shortcut' || defined.has(key))) return true
-  const probe = node.type === 'image'
-    ? { type: 'image' as const, ...(node.alt !== undefined ? { alt: node.alt } : {}), key: node.key, namespace: 'link' as const,
-      refForm: node.refForm }
-    : { type: 'link' as const, children: node.children, key: node.key, namespace: 'link' as const, refForm: node.refForm }
-  // A shortcut reads as a reference only beside a definition of its key (C2-I-072).
-  const definition = defined.has(key) ? [{ type: 'link_reference_definition' as const, key, namespace: 'link' as const, href: '/' }] : []
+  return label !== undefined && label === key && PLAIN_LABEL.test(label) && (node.refForm !== 'shortcut' || defined.has(key))
+}
+
+function probeOf(node: Reference): Inline {
+  const { key = '', refForm = 'full' } = node
+  return node.type === 'image'
+    ? { type: 'image', ...(node.alt !== undefined ? { alt: node.alt } : {}), key, namespace: 'link', refForm }
+    : { type: 'link', children: node.children, key, namespace: 'link', refForm }
+}
+
+function readAs(block: DocumentNode['children'][number] | undefined, node: Reference): boolean {
+  // The text before it keeps a lone image from reading as a block image.
+  const read = block?.type === 'paragraph' && block.children.length === 2 ? block.children[1] : undefined
+  return read?.type === node.type && read.key === node.key && read.refForm === node.refForm
+}
+
+/**
+ * Whether the writer's spelling of each reference in its form parses back to a reference of that form with its key.
+ * One probe document holds a paragraph per reference and a definition for every key the document resolves, since a
+ * shortcut reads as a reference only beside one (C2-I-072); writing and parsing it once keeps the test linear.
+ */
+function readBack(nodes: Reference[], defined: ReadonlySet<string>): boolean[] {
+  const definitions = [...defined].map(key => ({ type: 'link_reference_definition' as const, key, namespace: 'link' as const, href: '/' }))
   try {
-    const written = writeWithDiagnostics({ type: 'document', astVersion: '2.0',
-      children: [{ type: 'paragraph', children: [{ type: 'text', value: 'a ' }, probe] }, ...definition] })
-    if (writerHasLoss(written.diagnostics)) return false
-    // The text before it keeps a lone image from reading as a block image.
-    const first = parse(written.source).children[0]
-    const read = first?.type === 'paragraph' && first.children.length === 2 ? first.children[1] : undefined
-    return read?.type === node.type && read.key === key && read.refForm === node.refForm
+    const written = writeWithDiagnostics({ type: 'document', astVersion: '2.0', children: [
+      ...nodes.map((node): Block => ({ type: 'paragraph', children: [{ type: 'text', value: 'a ' }, probeOf(node)] })), ...definitions] })
+    const lost = new Set<number>()
+    for (const entry of written.diagnostics) {
+      if (!writerHasLoss([entry])) continue
+      const index = Number(entry.path?.split('/')[2])
+      if (!Number.isInteger(index)) throw new Error('loss outside a probe')
+      lost.add(index)
+    }
+    const blocks = parse(written.source).children
+    if (blocks.length !== nodes.length + definitions.length) throw new Error('probe blocks merged')
+    return nodes.map((node, index) => !lost.has(index) && readAs(blocks[index], node))
   } catch {
-    return false
+    return nodes.length === 1 ? [false] : nodes.flatMap(node => readBack([node], defined))
   }
 }
 
-function visitReferences(value: unknown, context: HtmlContext, defined: ReadonlySet<string>, parent?: object): void {
+function collectReferences(value: unknown, found: FormCandidate[], parent?: object): void {
   if (Array.isArray(value)) {
-    for (const item of value) visitReferences(item, context, defined, parent)
+    for (const item of value) collectReferences(item, found, parent)
     return
   }
   if (typeof value !== 'object' || value === null) return
   const element = REFERENCE_FORMS.get(value)
-  if (element !== undefined) {
-    const node = value as Extract<Inline, { type: 'link' | 'image' }>
-    if (!readsBack(node, defined)) {
-      ignoredCarrier(context, element, `data-carve-ref-${node.refForm}`, `the text does not spell the key as a ${node.refForm} reference`)
-      // C2-H-020: a full image alone in a paragraph is a block image, which a shortcut could not spell (C2-B-197).
-      if (node.type === 'image' && node.refForm === 'shortcut' && isLoneParagraph(parent)) parent.role = 'image'
-      node.refForm = 'full'
-    }
-  }
-  for (const field of Object.values(value)) if (typeof field === 'object') visitReferences(field, context, defined, value)
+  if (element !== undefined) found.push({ node: value as Reference, element, parent })
+  for (const field of Object.values(value)) if (typeof field === 'object') collectReferences(field, found, value)
 }
 
 /**
@@ -744,8 +764,20 @@ function visitReferences(value: unknown, context: HtmlContext, defined: Readonly
  * gives another key or no reference; the reference stays as a full one. Run on the finished tree, so the test sees what
  * is written; `defined` holds the keys a definition or a heading lookup resolves.
  */
-export function spellReferenceForms(children: Block[], context: HtmlContext, defined: ReadonlySet<string>): void {
-  visitReferences(children, context, defined)
+export function spellReferenceForms(children: readonly unknown[], context: HtmlContext, defined: ReadonlySet<string>): void {
+  if (context.referenceForms !== true) return
+  const found: FormCandidate[] = []
+  collectReferences(children, found)
+  const tested = found.filter(candidate => !plainSpelling(candidate.node, defined))
+  if (tested.length === 0) return
+  const spelled = readBack(tested.map(candidate => candidate.node), defined)
+  tested.forEach(({ node, element, parent }, index) => {
+    if (spelled[index] === true) return
+    ignoredCarrier(context, element, `data-carve-ref-${node.refForm}`, `the text does not spell the key as a ${node.refForm} reference`)
+    // C2-H-020: a full image alone in a paragraph is a block image, which a shortcut could not spell (C2-B-197).
+    if (node.type === 'image' && node.refForm === 'shortcut' && isLoneParagraph(parent)) parent.role = 'image'
+    node.refForm = 'full'
+  })
 }
 
 function htmlLink(node: Html.Element, children: Inline[], context: HtmlContext): Inline[] {
@@ -759,7 +791,7 @@ function htmlLink(node: Html.Element, children: Inline[], context: HtmlContext):
   const tooltip = ref === undefined && !span ? attr(node, 'title') : undefined
   return formed(withDestination({ type: 'link', children, ...(safe !== undefined ? { href: safe } : {}),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
-    ...attrs(context, node, span ? ['href'] : ['href', 'title']) }), node)
+    ...attrs(context, node, span ? ['href'] : ['href', 'title']) }), node, context)
 }
 
 export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
@@ -776,7 +808,7 @@ export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
   const tooltip = ref === undefined ? attr(node, 'title') : undefined
   return formed([{ type: 'image', ...(safe !== undefined ? { src: safe } : {}), ...imageAlt(node),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
-    ...(longDescription ? { longDescription } : {}), ...attrs(context, node, ['src', 'alt', 'title', 'longdesc']) }], node)
+    ...(longDescription ? { longDescription } : {}), ...attrs(context, node, ['src', 'alt', 'title', 'longdesc']) }], node, context)
 }
 
 /** C2-M-050, C2-A-115: an empty alt is decorative, a missing one leaves the alt text unknown. */
