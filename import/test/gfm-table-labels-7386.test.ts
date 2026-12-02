@@ -27,4 +27,9 @@ describe('GFM table labels after paragraph-ending lines (carve#7386)', () => {
     expect(gfm('P\n[a|b]: /u\n\n| [t][a\\|b] |\n|---|\n')).toBe('P\n[a|b]: /u\n\n|= \\[t]\\[a\\|b] |\n')
     expect(gfm('[^x]: N\n[a|b]: /u\n\n| [t][a\\|b] |\n|---|\n')).toBe('|= \\[t]\\[a\\|b] |\n\n[^x]: N\n  [a|b]: /u\n')
   })
+
+  it('sees a link definition after a note body that is a heading or a break', () => {
+    expect(gfm('[^x]: # H\n[a|b]: /u\n\n| [t][a\\|b] |\n|---|\n')).toBe('|= [t](/u) |\n\n[^x]: = H\n\n[a|b]: /u\n')
+    expect(gfm('[^x]: ***\n[a|b]: /u\n\n| [t][a\\|b] |\n|---|\n')).toBe('|= [t](/u) |\n\n[^x]: ***\n\n[a|b]: /u\n')
+  })
 })

@@ -104,7 +104,8 @@ function addDefinition(found: { links: Label[], footnotes: Label[] }, line: Line
   const label = { raw, start, end: start + raw.length }
   if (!raw.startsWith('^')) { found.links.push(label); return false }
   found.footnotes.push({ ...label, raw: raw.slice(1), start: start + 1 })
-  return content.slice(match[0].length).trim() !== ''
+  const body = content.slice(match[0].length).trim()
+  return body !== '' && !closesParagraph(body, false)
 }
 
 function closesParagraph(content: string, paragraph: boolean): boolean {
