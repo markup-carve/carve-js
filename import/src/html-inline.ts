@@ -702,12 +702,31 @@ const PLAIN_LABEL = /^[\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*$/u
 type Reference = Extract<Inline, { type: 'link' | 'image' }>
 interface FormCandidate { node: Reference, element: Html.Element, parent: object | undefined }
 
-/** A label of letters and digits that is its key spells it in every form; a shortcut needs a definition too. */
+/** Safe bare text has no punctuation that needs escaping inside a reference label. */
+function exactText(children: Inline[]): string | undefined {
+  const child = children.length === 1 ? children[0] : undefined
+  return child?.type === 'text' && PLAIN_LABEL.test(child.value) ? child.value : undefined
+}
+
+/** A single simple inline has an exact spelling inside a reference label without writer repair. */
+function exactLabel(children: Inline[]): string | undefined {
+  const bare = exactText(children)
+  if (bare !== undefined) return bare
+  const child = children.length === 1 ? children[0] : undefined
+  if (child?.type !== 'strong' && child?.type !== 'emphasis') return undefined
+  if (child.attrs !== undefined || child.lang !== undefined || child.dir !== undefined) return undefined
+  const inner = exactText(child.children)
+  if (inner === undefined) return undefined
+  const mark = child.type === 'strong' ? '*' : '/'
+  return `${mark}${inner}${mark}`
+}
+
+/** Exact safe spellings fold to their key; a shortcut also needs a written definition. */
 function plainSpelling(node: Reference, defined: ReadonlySet<string>): boolean {
-  const label = node.type === 'image' ? node.alt
-    : node.children.length === 1 && node.children[0]?.type === 'text' ? node.children[0].value : undefined
-  const key = node.key ?? ''
-  return label !== undefined && label === key && PLAIN_LABEL.test(label) && (node.refForm !== 'shortcut' || defined.has(key))
+  if (node.refForm === 'shortcut' && !defined.has(node.key ?? '')) return false
+  const label = node.type === 'image' ? node.alt : exactLabel(node.children)
+  return label !== undefined && (node.type !== 'image' || PLAIN_LABEL.test(label)) &&
+    (label === node.key || foldLabel(label) === node.key)
 }
 
 function probeOf(node: Reference): Inline {

@@ -81,4 +81,21 @@ describe('C2-H-186: a collapsed or shortcut form that does not spell its key imp
     expect(run('<p>a <img data-carve-ref="u" data-carve-ref-collapsed src="/u" alt="u"> b</p>').source)
       .toBe('a ![u][] b\n\n[u]: /u\n')
   })
+
+  for (const [tag, mark] of [['strong', '*'], ['em', '/']] as const) {
+    for (const form of ['collapsed', 'shortcut']) {
+      it(`keeps a simple ${tag} label with the ${form} carrier`, () => {
+        const html = `<p><a href="/u" data-carve-ref="${mark}r 1${mark}" data-carve-ref-${form}><${tag}>r 1</${tag}></a></p>`
+        const result = run(html)
+        expect(result.source).toBe(`[${mark}r 1${mark}]${form === 'collapsed' ? '[]' : ''}\n\n[${mark}r 1${mark}]: /u\n`)
+        expect(result.codes).toEqual([])
+      })
+    }
+  }
+
+  it('still probes a simple wrapper when its source spelling does not match the key', () => {
+    const result = run('<p><a href="/u" data-carve-ref="other" data-carve-ref-collapsed><strong>r 1</strong></a></p>')
+    expect(result.source).toBe('[*r 1*][other]\n\n[other]: /u\n')
+    expect(result.codes).toEqual(['import-carrier-ignored'])
+  })
 })
