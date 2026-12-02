@@ -676,7 +676,7 @@ function needsBreak(children: Inline[]): boolean {
 }
 
 function lineInline(nodes: Html.ChildNode[], host: Html.Element, context: HtmlContext): Inline[] {
-  const children = coalesce(nodes.flatMap(node => inline(node, context)))
+  const children = coalesceWithSources(nodes.flatMap(node => inline(node, context)))
   const first = children[0]
   if (first?.type === 'soft_break') children.shift()
   let spaces = ''
@@ -695,7 +695,7 @@ function lineInline(nodes: Html.ChildNode[], host: Html.Element, context: HtmlCo
     if (lead?.type === 'text') lead.value = spaces + lead.value
     else children.unshift({ type: 'text', value: spaces })
   }
-  return restoreRuns(normalizeBreaks(coalesce(children), host, context))
+  return restoreRuns(normalizeBreaks(coalesceWithSources(children), host, context))
 }
 
 /** C2-H-043: a run of two or more no-break spaces inside a line is what a run of two or more columns writes. */
