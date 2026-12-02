@@ -17,6 +17,19 @@ interface Tags {
   inTags: (tag: string, node: unknown, newlines: number, extra: Record<string, string>) => string
 }
 
+/** Recover a full reference's authored key when djot.js doubled each brace-format opener in its parsed key. */
+export function repairFullReferenceKeys(root: object, input: string): void {
+  if (!/\]\[[^\]\n]*\{/u.test(input)) return
+  for (const { node } of references(root)) {
+    if (node.pos === undefined) continue
+    const literal = input.slice(node.pos.start.offset, node.pos.end.offset + 1)
+    const separator = literal.lastIndexOf('][')
+    if (separator < 0 || literal.endsWith('][]')) continue
+    const written = foldLabel(literal.slice(separator + 2, -1))
+    if (node.reference?.replaceAll('{{', '{') === written) node.reference = written
+  }
+}
+
 function pushChildren(children: DjotNode[], pending: unknown[], nextStarts: WeakMap<object, number>): void {
   for (let index = children.length - 1; index >= 0; index--) {
     const child = children[index]
@@ -102,12 +115,15 @@ function ambiguous(node: DjotNode): boolean {
 }
 
 /** Whether an unresolved reference needs source positions to be spelled as written. */
-export function needsSourcePositions(root: object): boolean {
+export function needsSourcePositions(root: object, input: string): boolean {
   const known = defined(root)
+  const bracedSuffix = /\]\[[^\]\n]*\{/u.test(input)
   let headings: ((key: string) => boolean) | undefined
   for (const { node } of references(root)) {
     if (known(node.reference!)) continue
     if (ambiguous(node)) return true
+    // djot.js 0.3.2 can add an opening brace to a brace-formatted full-reference key.
+    if (bracedSuffix) return true
     headings ??= nativeHeadingTexts(root)
     if (node.tag === 'link' && shadowed(node.reference!, headings)) return true
   }
