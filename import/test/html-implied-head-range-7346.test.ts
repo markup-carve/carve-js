@@ -76,4 +76,11 @@ describe('carve#7346: a bare run reports its own trimmed text', () => {
       foreignType: 'br', range: { startOffset: 7, endOffset: 11 },
     })
   })
+
+  it('uses trailing whitespace text before a removed break', () => {
+    const input = '<p>x<br>\f</p>'
+    expect(whitespaceLoss(input)).toMatchObject({
+      foreignType: '#text', range: { startOffset: 8, endOffset: 9 },
+    })
+  })
 })

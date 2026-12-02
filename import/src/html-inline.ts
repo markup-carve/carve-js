@@ -192,10 +192,14 @@ function trimmedSource(raw: Html.ChildNode[], leading: boolean, first: Inline | 
   last: Inline | undefined, dropped: Inline[]): Html.ChildNode | undefined {
   const edgeNode = leading ? first : last
   const edge = edgeNode === undefined ? undefined : INLINE_SOURCES.get(edgeNode)
+  if (leading) return edge?.leading ?? edgeTextSource(raw, true)
+  if (last?.type === 'text') return edge?.trailing ?? edgeTextSource(raw, false)
+  return removedBreakSource(dropped) ?? edge?.trailing ?? edgeTextSource(raw, false)
+}
+
+function removedBreakSource(dropped: Inline[]): Html.ChildNode | undefined {
   const removed = dropped[0]
-  const breakSource = removed === undefined ? undefined : BREAK_SOURCES.get(removed) ?? INLINE_SOURCES.get(removed)?.trailing
-  return leading ? edge?.leading ?? edgeTextSource(raw, true)
-    : breakSource ?? edge?.trailing ?? edgeTextSource(raw, false)
+  return removed === undefined ? undefined : BREAK_SOURCES.get(removed) ?? INLINE_SOURCES.get(removed)?.trailing
 }
 
 /** carve#7250: the `<br>` each hard break was read from, so a removed break is reported at its element. */
