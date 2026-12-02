@@ -178,7 +178,7 @@ function flowOf(nodes: Node[], context: Context): Block[] {
     return solid.flatMap(node => imageParagraph(image(node as Extract<Node, { el: 'img' }>, context)))
   }
   const children = edgeInline(nodes, context)
-  return children.length > 0 ? [paragraph(children)] : []
+  return imageParagraph(children)
 }
 
 /** The blocks of a container, and whether its first element is a `<p>`, which makes a list loose (C2-H-034). */
