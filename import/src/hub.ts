@@ -34,7 +34,10 @@ import { constructRecords, djotConstructs, finishGfmAssessments, GFM_ASSESSMENT_
   markdownConstructs } from './hub-constructs.ts'
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
-import { installDjotUpstreamFixes, withDjotBlockStarts, withVerbatimKinds, type DjotBlockStart } from './djot-upstream.ts'
+import {
+  installDjotUpstreamFixes, withDjotBlockStarts, withDroppedBlockAttributes, withVerbatimKinds, type DjotBlockStart,
+} from './djot-upstream.ts'
+import { djotBlockAttributeLosses } from './djot-block-attributes.ts'
 import { djotNoteAttributeLosses, mayHaveNoteAttributeLoss } from './djot-note-attributes.ts'
 import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
@@ -187,8 +190,11 @@ interface Sink {
   gfmSource?: string
   references?: GfmReferences
   semanticTags?: Set<number>
-  /** carve-js#5833: the footnote definition attributes djot.js drops, located in the input. */
-  noteAttributeLosses?: ImportDiagnostic[]
+  /**
+   * carve-js#5833: the footnote definition attributes djot.js drops; carve#7402: the block attribute groups with no
+   * following block in their container. Both located in the input.
+   */
+  attributeLosses?: ImportDiagnostic[]
   losses?: ImportDiagnostic[]
   djotNotePositions?: { key: string, before: number, at: number }[]
   djotBreakMark?: string | undefined
@@ -2669,17 +2675,18 @@ export function djotHtml(input: string, sink: Sink): string {
   // Detached footnotes and table captions can reorder code nodes relative to the event stream.
   const hasCodeMark = input.includes('`')
   const notePositions = input.includes('[^') && !singleTerminalDjotNote(input)
-  const { parsed, positioned, positions } = parseDjotNotes(input, notePositions, sink.constructs !== undefined || (hasCodeMark &&
-    (input.includes('[^') || input.includes('|') || input.includes('^'))))
+  const { value: { parsed, positioned, positions }, dropped } = withDroppedBlockAttributes(() => parseDjotNotes(input, notePositions,
+    sink.constructs !== undefined || (hasCodeMark && (input.includes('[^') || input.includes('|') || input.includes('^')))))
   const doc = parsed.value
   ensureForeignDepth(doc, 'djot')
   repairFullReferenceKeys(doc, input)
   const headingRefs = djotHeadingRefs(doc, input)
   sink.djotHeadingRefs = headingRefs
   const unresolved = djotUnresolved(doc, input, sink)
-  if (input.includes('{') && input.includes('[^') && mayHaveNoteAttributeLoss(doc, input)) {
-    sink.noteAttributeLosses = djotNoteAttributeLosses(input)
-  }
+  const noteLosses = input.includes('{') && input.includes('[^') && mayHaveNoteAttributeLoss(doc, input)
+    ? djotNoteAttributeLosses(input) : []
+  const attributeLosses = [...noteLosses, ...djotBlockAttributeLosses(input, dropped, noteLosses)]
+  if (attributeLosses.length > 0) sink.attributeLosses = attributeLosses
   if (input.includes('{')) repairDjotWords(doc, input, positioned)
   sink.djotNotePositions = positions
   const constructs = sink.constructs !== undefined
@@ -2916,7 +2923,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     } }, headLocation)
   result = reconcileImportedAbbreviations(result, imported)
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
-  if (sink.noteAttributeLosses !== undefined) fixups.push(...sink.noteAttributeLosses)
+  if (sink.attributeLosses !== undefined) fixups.push(...sink.attributeLosses)
   return finishHubImport(result, sink, input, fixups)
 }
 
