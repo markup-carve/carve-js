@@ -157,9 +157,17 @@ export function isIncludeLine(src: string, pos: number, end: number): boolean {
 
 function leafLabelEnd(src: string, open: number, end: number): number {
   let depth = 1
+  let runs: BacktickRuns | null = null
   for (let at = open + 1; at < end; at++) {
     const code = src.charCodeAt(at)
     if (code === BACKSLASH) { at++; continue }
+    if (code === BACKTICK) {
+      const run = runLength(src, at, end, BACKTICK)
+      runs ??= new BacktickRuns(src, at + run, end)
+      const close = runs.closer(at + run, run)
+      at = close < 0 ? at + run - 1 : close + run - 1
+      continue
+    }
     if (code === BRACKET_OPEN) depth++
     if (code === BRACKET_CLOSE) {
       depth--

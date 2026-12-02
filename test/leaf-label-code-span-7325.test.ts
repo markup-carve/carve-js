@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest'
+import { parse, render, writeWithDiagnostics } from '../src/index.ts'
+
+function variant(index: number): { source: string, shouldOpen: boolean, roundtrip: boolean } {
+  const contents = [']', '[', 'x]y', 'x[y', 'x\\]y', '[x]', 'a]b[c', 'x']
+  const hosts = [(line: string) => line, (line: string) => `- ${line}`, (line: string) => `> ${line}`,
+    (line: string) => `::: box\n${line}:::\n`]
+  const ticks = '`'.repeat(1 + index % 4)
+  const inner = contents[Math.floor(index / 4) % contents.length]!
+  const nested = '['.repeat(Math.floor(index / 32) % 4)
+  const closing = ']'.repeat(nested.length)
+  const form = Math.floor(index / 128) % 5
+  const span = `${ticks}${inner}${ticks}`
+  const bodies = [`${nested}${span}${closing}`, `${nested}$${span}${closing}`,
+    `${nested}x\\]${span}${closing}`, `${nested}${ticks}x${closing}`, `${nested}${span}${closing}[`]
+  const source = hosts[index % hosts.length]!(`::a[${bodies[form]}]\n`)
+  return { source, shouldOpen: form !== 4, roundtrip: form < 3 && index % 11 === 0 }
+}
+
+describe('C2-B-238: code span brackets in a leaf label', () => {
+  it.each([
+    ['CC-2727', '::kbd[`]`]\n', '<div class="ext-kbd"><code>]</code></div>'],
+    ['CC-2728', '::a[`x[`]\n', '<div class="ext-a"><code>x[</code></div>'],
+    ['CC-2729', '::m[$`a]`]\n', '<div class="ext-m"><span class="math inline" role="math">\\(a]\\)</span></div>'],
+  ])('%s', (_case, source, html) => {
+    expect(render(source)).toBe(html)
+    const tree = parse(source, { positions: false })
+    expect(tree.children[0]?.type).toBe('leaf_extension')
+    expect(writeWithDiagnostics(tree)).toEqual({ source, diagnostics: [] })
+  })
+
+  it('checks 1,000 sibling labels with matched and unmatched runs, nesting, escapes, and containers', () => {
+    for (let index = 0; index < 1000; index++) {
+      const { source, shouldOpen, roundtrip } = variant(index)
+      const tree = parse(source, { positions: false })
+      const hasLeaf = JSON.stringify(tree.children).includes('"type":"leaf_extension"')
+      expect(hasLeaf, source).toBe(shouldOpen)
+      if (roundtrip) {
+        const output = writeWithDiagnostics(tree)
+        expect(output.diagnostics, source).toEqual([])
+        expect(parse(output.source, { positions: false }).children).toEqual(tree.children)
+      }
+    }
+  })
+})
