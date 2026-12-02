@@ -463,6 +463,15 @@ function mismatchSourceLine(mapped: ReportRecord | null, differenceLine: number)
   return mapped?.entry === 'U-447' ? mapped.line : differenceLine
 }
 
+function mismatchRange(input: string, line: number, mapped: ReportRecord | null,
+  cited: ReportRecord['range']): { startOffset: number; endOffset: number } {
+  if (mapped?.entry === 'U-447' && mapped.range !== undefined) return mapped.range
+  if (cited !== undefined) return cited
+  if (line === 0) return { startOffset: 0, endOffset: input.length }
+  const source = readLines(input)
+  return { startOffset: lineStart(source, line), endOffset: lineEnd(source, line) }
+}
+
 function classifyDifference(input: string, done: Rewritten, old: string, next: string,
   compared: ReturnType<typeof compareHtmlExact>): UpgradeResult['check'] {
   const { records } = done
@@ -487,10 +496,8 @@ function classifyDifference(input: string, done: Rewritten, old: string, next: s
   const mappedRemainder = mappedRemainderReport(input, old, next, differenceLine)
   if (mappedRemainder !== null && !hasEntry(records, mappedRemainder.entry)) records.push(mappedRemainder)
   const sourceLine = mismatchSourceLine(mappedRemainder, differenceLine)
-  const source = readLines(input)
   const citedRange = records.find((record) => record.entry === 'U-130' && record.range !== undefined)?.range
-  const range = citedRange ?? (sourceLine === 0 ? { startOffset: 0, endOffset: input.length }
-    : { startOffset: lineStart(source, sourceLine), endOffset: lineEnd(source, sourceLine) })
+  const range = mismatchRange(input, sourceLine, mappedRemainder, citedRange)
   const rows = [...new Set(records.filter((record) => /^U-\d+$/u.test(record.entry)).map((record) => record.entry))]
   const owner = rows.length === 0 ? 'no mapped row' : `mapped row ${rows.join(', ')}`
   const message = `${owner}: the HTML still differs after cited transformations: `
