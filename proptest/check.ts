@@ -507,7 +507,8 @@ function checkExtensions(source: string, rng: Random): Finding | null {
   } }
   try {
     const result = renderWithDiagnostics(`::: random\n${source}\n:::`, {
-      extensions: [random], renderers: { [name]: renderer },
+      // C2-H-205: the default cap keeps the first 100 losses, so earlier losses in the source can hide the failure.
+      extensions: [random], renderers: { [name]: renderer }, maxLosses: Number.MAX_SAFE_INTEGER,
     })
     if (behavior < 2 && !result.diagnostics.some((entry) => entry.message.includes(name))) {
       return finding('extension-failure-unreported', `the ${name} renderer failure has no named diagnostic`)
