@@ -40,4 +40,11 @@ describe('carve#7346: a bare run reports its own trimmed text', () => {
       foreignType: '#text', range: { startOffset: 32, endOffset: 40 },
     })
   })
+
+  it('skips source text inside a dropped raw span', () => {
+    const input = '<!doctype html><title>x</title> leading <span data-carve-raw="html">hidden</span><p>x</p>'
+    expect(whitespaceLoss(input)).toMatchObject({
+      foreignType: '#text', range: { startOffset: 32, endOffset: 40 },
+    })
+  })
 })
