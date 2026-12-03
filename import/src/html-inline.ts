@@ -12,6 +12,7 @@ import { isBacklink } from './html-notes.ts'
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
 import { coalesce, ImportLimitError, isKey, paragraph, safeUrl, softText, text, withDestination } from './kit.ts'
 import { append } from '../../src/append.ts'
+import { copyCost } from '../../src/snippet-expand.ts'
 
 const EDGE_ELEMENTS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'td', 'th', 'dt', 'caption', 'figcaption']
 
@@ -378,16 +379,35 @@ export function partsAtBreaks(children: Inline[]): Part[] {
 function splitAtBreaks(item: Inline, node: Html.Element, context: HtmlContext): Inline[] {
   if (!isLineParent(item) || !item.children.some(isBreak)) return [item]
   const parts = partsAtBreaks(item.children)
-  const held = parts.filter(part => part.children.length > 0).length
-  chargeCopies(held - 1, context)
-  const result: Inline[] = held === 0 ? nonEmpty([{ ...item, children: [] }], node, context) : []
-  let first = true
+  const empty = { ...item, children: [] }
+  const result: Inline[] = parts.every(part => part.children.length === 0) ? nonEmpty([empty], node, context) : []
+  let cost: number | undefined
   for (const { children, end } of parts) {
-    if (children.length > 0) result.push(lineCopy(item, children, first))
-    first &&= children.length === 0
+    if (children.length > 0) {
+      const first = cost === undefined
+      cost ??= copyCost(empty)
+      if (first || drawCopy(cost, node, context)) result.push(lineCopy(item, children, first))
+      else append(result, children)
+    }
     if (end !== undefined) result.push(end)
   }
   return result
+}
+
+/** C2-M-119: draws one copy on the budget of the import; the first copy that does not fit is reported. */
+function drawCopy(cost: number, node: Html.Element, context: HtmlContext): boolean {
+  const budget = context.copyBudget
+  if (cost <= budget.left) {
+    budget.left -= cost
+    chargeNode(context)
+    return true
+  }
+  if (!budget.reported) {
+    budget.reported = true
+    report(context, node, 'import-structure-repaired',
+      `A line of a stanza keeps its content without <${node.tagName}>: the copies of elements for the lines reached their budget`)
+  }
+  return false
 }
 
 /** The copy of `item` on one line; an id stays on the first one (C2-M-072). */
@@ -403,11 +423,9 @@ function lineCopy(item: Parent, children: Inline[], first: boolean): Inline {
   return copy
 }
 
-function chargeCopies(count: number, context: HtmlContext): void {
+function chargeNode(context: HtmlContext): void {
   const budget = context.nodeBudget
-  if (budget === undefined || count <= 0) return
-  budget.count += count
-  if (budget.count > budget.limit) throw new ImportLimitError()
+  if (budget !== undefined && ++budget.count > budget.limit) throw new ImportLimitError()
 }
 
 function elementInline(node: Html.Element, context: HtmlContext): Inline[] {
