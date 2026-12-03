@@ -40,8 +40,10 @@ function transform(claim: ExtensionClaim): BlockExtensionNode | null {
 
 /** C2-X-035: the attributes live on the extension node, so the fallback does not repeat them. */
 export function bareFallback(node: CodeBlockNode): CodeBlockNode {
-  const copy = structuredClone(node)
+  // The extension node replaces `node`, so the copy may hold its children; positions are mapped in place.
+  const copy = { ...node }
   delete copy.attrs
+  if (node.pos !== undefined) copy.pos = { ...node.pos }
   return copy
 }
 
