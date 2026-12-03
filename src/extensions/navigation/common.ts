@@ -1,6 +1,7 @@
 import { spliceAll } from '../../arrays.ts'
 import { type DocumentNode, type HeadingNode, type Inline, type LinkNode, type Node, type XrefNode } from '../../ast.ts'
 import { plainText } from '../../ast-text.ts'
+import { COPY_SCOPE } from '../../snippet-marks.ts'
 
 const NOT_CHILDREN = new Set(['pos', 'segments', 'attrs', 'data', 'metadata', 'source', 'payload', 'props'])
 
@@ -131,20 +132,37 @@ export function removePair(node: Node, name: string): void {
   else node.attrs = attrs
 }
 
-function referenceKey(key: string): string {
-  return key.trim().replace(/\s+/gu, ' ').toLowerCase()
+/** The document or include whose definitions a node sees first (C2-N-054); a snippet copy keeps that of its origin (C2-N-092). */
+function fileOf(node: Node, ancestors: readonly Node[]): Node {
+  for (let at = ancestors.length; at > 0; at--) {
+    const origin = COPY_SCOPE.get(at === ancestors.length ? node : ancestors[at]!)
+    if (origin !== undefined) return origin ?? ancestors[0]!
+    if (ancestors[at - 1]!.type === 'include') return ancestors[at - 1]!
+  }
+  return ancestors[0]!
 }
 
 /** Whether a link is a reference that a heading resolved (C2-H-083), before or after `freezeReferences`. */
 export function headingReferences(view: DocumentNode): LinkNode[] {
-  const definitions = new Set<string>()
-  const links: LinkNode[] = []
-  visitTree(view, (node) => {
-    if (node.type === 'link_reference_definition') definitions.add(referenceKey(node.key))
-    if (node.type === 'link' && node.href?.startsWith('#') === true &&
-      (node.key !== undefined || Object.values(node.data ?? {}).includes(HEADING_REFERENCE))) links.push(node)
+  const definitions = new Map<string, Set<Node>>()
+  const outer = new Map<Node, Node>()
+  const links: { link: LinkNode, file: Node }[] = []
+  visitTree(view, (node, ancestors) => {
+    if (node.type === 'include') outer.set(node, fileOf(node, ancestors))
+    else if (node.type === 'link_reference_definition') {
+      const files = definitions.get(node.key) ?? new Set()
+      definitions.set(node.key, files.add(fileOf(node, ancestors)))
+    } else if (node.type === 'link' && node.href?.startsWith('#') === true &&
+      (node.key !== undefined || Object.values(node.data ?? {}).includes(HEADING_REFERENCE))) {
+      links.push({ link: node, file: fileOf(node, ancestors) })
+    }
   }, true)
-  return links.filter((link) => link.key === undefined || !definitions.has(referenceKey(link.key)))
+  return links.filter(({ link, file }) => {
+    const defining = link.key === undefined ? undefined : definitions.get(link.key)
+    if (defining === undefined) return true
+    for (let at: Node | undefined = file; at !== undefined; at = outer.get(at)) if (defining.has(at)) return false
+    return true
+  }).map(({ link }) => link)
 }
 
 const HEADING_REFERENCE = 'heading-reference'
