@@ -45,4 +45,32 @@ describe('direct core HTML path', () => {
       expect(render(source)).toBe(renderWithDiagnostics(source).html)
     }
   })
+
+  it('renders top-level thematic breaks like the tree route', () => {
+    for (const source of [
+      'before\n\n***\n\nafter',
+      '# First\n\n***\n\n## Second',
+      'paragraph\n***\n',
+      '***\n\nparagraph',
+      'paragraph\n\n***',
+      '****',
+      '- item\n\n***',
+      '***\n\n- item',
+      '***\n***',
+      '- item\n***',
+      '> quote\n***',
+      '```\ncode\n```\n***',
+    ]) {
+      const direct = fastCoreHtml(source, settings)
+      expect(direct, source).toBeDefined()
+      expect(direct, source).toBe(renderWithDiagnostics(source).html)
+      expect(render(source), source).toBe(direct)
+    }
+  })
+
+  it('declines thematic breaks inside quotes and list items, and lazy lines after a block', () => {
+    for (const source of ['> ***', '- item\n  ***', '- item\ntext', '> quote\ntext', '***\ntext']) {
+      expect(fastCoreHtml(source, settings), source).toBeUndefined()
+    }
+  })
 })

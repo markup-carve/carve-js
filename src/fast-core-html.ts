@@ -10,6 +10,7 @@ interface Result { html: string, next: number }
 
 const MARK = /[*/`\[]/g
 const COMPLEX = /[{}^\\<>_~!@$=#:"']|--|\.\.\.|\/\*|\*\/|``|\+-|\((?:c|r|tm)\)/
+const THEMATIC_BREAK = /^\*{3,}$/
 const BLOCK = /^(?:\s|#|\* |\+ |- |> |\||\{|:::|```|~~~|\.{1,9} |[A-Za-z0-9]+[.)] )/
 
 function plain(text: string): boolean {
@@ -237,6 +238,7 @@ function paragraph(state: CoreState): boolean {
   const rendered: string[] = []
   while (lines[state.at] !== undefined && lines[state.at] !== '') {
     const body = lines[state.at]!
+    if (rendered.length > 0 && THEMATIC_BREAK.test(body)) break
     if (body !== '---' && (BLOCK.test(body) || body.startsWith(': '))) return false
     if (body.endsWith(' ')) return false
     const html = body === '---' ? '—' : inline(body, definitions, settings)
@@ -250,6 +252,11 @@ function paragraph(state: CoreState): boolean {
 
 function block(state: CoreState): boolean {
   const current = state.lines[state.at]!
+  if (THEMATIC_BREAK.test(current)) {
+    state.parts.push(`${indent(state.sections.length)}<hr>`)
+    state.at++
+    return true
+  }
   const match = /^(#{1,6}) ([^#].*)$/.exec(current)
   if (match !== null) return heading(state, match)
   if (/^```[A-Za-z0-9-]*$/.test(current)) return fence(state, current)
@@ -282,7 +289,9 @@ export function fastCoreHtml(source: string, settings: Settings): string | undef
   while (state.at < lines.length) {
     const current = lines[state.at]!
     if (current === '' || /^\[[^\]]+\]: /.test(current)) { state.at++; continue }
-    if (state.previousEnd === state.at || !block(state)) return undefined
+    // A line right after a block may continue it lazily; only a star run interrupts (C2-B-200).
+    if (state.previousEnd === state.at && !THEMATIC_BREAK.test(current)) return undefined
+    if (!block(state)) return undefined
     state.previousEnd = state.at
   }
   while (state.sections.length > 0) {
