@@ -86,6 +86,8 @@ export interface HtmlContext extends Context {
   commentEmptyTerms?: boolean
   /** The Djot hub carries an authored image `alt` separately from the image label. */
   djotImageAlt?: string | undefined
+  /** A stanza of a line block is read: a line end inside an inline element splits the element (carve#7425). */
+  splitLines?: boolean
   /** C2-M-118: each figure group the reader made, with its `<figure>`, for the nested-group repair. */
   figureGroups?: Map<FigureGroupNode, Html.Element>
 }
