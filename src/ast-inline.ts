@@ -62,7 +62,7 @@ export interface TreeContext {
   /** The state the inline pass of each content runs in. */
   inline: InlineState
   /** C2-I-098: the expansion of each defined term. The first definition of a term wins (C2-B-085). */
-  abbreviations: Map<string, string>
+  abbreviations: ReadonlyMap<string, string>
   /** C2-I-098: bytes left for copied expansions in this parse. */
   abbreviationBytesLeft: number
   /** The UTF-8 cost of each term's expansion, computed once even when it has many uses. */

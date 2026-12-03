@@ -1,108 +1,155 @@
-import { type BlockExtensionNode, type Inline, type InlineExtensionNode, type Node } from './ast.ts'
+import { type BlockExtensionNode, childNodes, type DocumentNode, type Inline, type InlineExtensionNode, type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { isClaimableName } from './ast-validate.ts'
 import { parse } from './api.ts'
 import { format } from './format.ts'
 import { buildSource } from './ast-blocks.ts'
+import { NO_SCOPE, scopeOfText, type SourceScope } from './source-scope.ts'
+import { quoted } from './write-attributes.ts'
+import { longestBareRun } from './write-fences.ts'
 import { writeWithLinkKeys } from './write.ts'
+import { type ExtensionSource } from './extensions/types.ts'
 
-/** C2-X-023: a core readback of the source form is allowed only for its canonical content. */
-export function sourceCoreEquivalent(expected: Node, actual: Node | undefined): boolean {
-  if (actual === undefined) return false
-  if (expected.type === 'inline_extension') return inlineSourceEquivalent(expected, actual)
-  if (expected.type !== 'block_extension') return false
-  const source = expected.source
-  if (source === undefined || source.form === 'inline' || !isClaimableName(source.form, source.name,
-    source.title !== undefined || source.groupLabel !== undefined)) return false
-  if (source.form !== 'leaf') {
-    try { if (format(source.body) !== source.body) return false } catch { return false }
-  }
-  return sameCoreNode(source, actual)
+const MIN_RUN = 3
+
+function sourceLines(body: string): string[] {
+  const lines = body.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  return lines
 }
 
-function inlineSourceEquivalent(expected: InlineExtensionNode, actual: Node): boolean {
-  const core = coreInline(expected)
+/** C2-X-027: the block source form of `source` without attributes, or null where it has none. */
+export function sourceSpelling(source: ExtensionSource): string | null {
+  // C2-X-023: a name no matcher claims reads back as another core node, so only the fallback is written.
+  if (source.form === 'inline' || !isClaimableName(source.form, source.name,
+    source.title !== undefined || source.groupLabel !== undefined)) return null
+  if (source.form === 'leaf') return `::${source.name}[${source.body}]\n`
+  const lines = sourceLines(source.body)
+  const mark = source.form === 'div' ? ':' : '`'
+  const run = mark.repeat(Math.max(MIN_RUN, longestBareRun(lines, mark.charCodeAt(0)) + 1))
+  const title = source.title === undefined ? '' : ` ${quoted(source.title)}`
+  const label = source.groupLabel === undefined ? '' : ` [${source.groupLabel}]`
+  const opener = source.form === 'div' ? `${run} ${source.name}${title}${label}` : `${run}${source.name}${title}${label}`
+  return [opener, ...lines, run].join('\n') + '\n'
+}
+
+/** The tree of `text`, a part of a document that defines `scope`. */
+function readInScope(text: string, scope: SourceScope): DocumentNode {
+  const read = scopeOfText(text, scope)
+  return read === NO_SCOPE ? parse(text, { positions: false })
+    : buildSource(text, false, read.abbreviations, null, false, read.linkKeys).document
+}
+
+function isCanonicalText(text: string, scope: SourceScope): boolean {
+  const read = scopeOfText(text, scope)
+  try {
+    return read === NO_SCOPE ? format(text) === text
+      : writeWithLinkKeys(readInScope(text, read), read.linkKeys, read.abbreviations) === text
+  } catch { return false }
+}
+
+/** C2-X-026: whether the writer gives the content of `source` back unchanged. The content of a fence is its text. */
+function isCanonical(source: ExtensionSource, scope: SourceScope): boolean {
+  if (source.form === 'fence') return true
+  if (source.form !== 'leaf' && isCanonicalText(source.body, scope)) return true
+  // A line that is a definition in a document is text in a div.
+  const spelling = sourceSpelling(source)
+  return spelling !== null && isCanonicalText(spelling, scope)
+}
+
+/** C2-X-023: a core readback of the source form is allowed only for its canonical content. */
+export function sourceCoreEquivalent(expected: Node, actual: Node | undefined, scope: SourceScope = NO_SCOPE): boolean {
+  if (actual === undefined) return false
+  if (expected.type === 'inline_extension') return inlineSourceEquivalent(expected, actual, scope)
+  if (expected.type !== 'block_extension') return false
+  const core = coreBlock(expected, scope)
+  return core !== undefined && sameCoreNode(core, actual, expected.source!.name)
+}
+
+/** The last values read from source texts: a readback asks for one text many times. */
+class Recent<T> {
+  private readonly known = new Map<string, { scope: SourceScope, value: T }>()
+
+  read(text: string, scope: SourceScope, make: (read: SourceScope) => T): T {
+    const read = scopeOfText(text, scope)
+    const entry = this.known.get(text)
+    if (entry?.scope.abbreviations === read.abbreviations && entry.scope.linkKeys === read.linkKeys) return entry.value
+    const value = make(read)
+    if (this.known.size === 64) this.known.delete(this.known.keys().next().value!)
+    this.known.set(text, { scope: read, value })
+    return value
+  }
+}
+
+const BLOCKS = new Recent<Node | undefined>()
+
+/** The core node that the block source form of `node` reads back as, with its attributes, if its content is canonical. */
+function coreBlock(node: BlockExtensionNode, scope: SourceScope): Node | undefined {
+  const source = node.source
+  const spelling = source === undefined ? null : sourceSpelling(source)
+  if (source === undefined || spelling === null) return undefined
+  const core = BLOCKS.read(spelling, scope, (read) => {
+    if (!isCanonical(source, read)) return undefined
+    const [first, ...rest] = readInScope(spelling, read).children
+    return rest.length === 0 ? first : undefined
+  })
+  if (core === undefined) return undefined
+  const attrs = core.type === 'div' ? { ...node.attrs, classes: [source.name, ...node.attrs?.classes ?? []] } : node.attrs
+  return attrs === undefined ? core : { ...core, attrs }
+}
+
+function inlineSourceEquivalent(expected: InlineExtensionNode, actual: Node, scope: SourceScope): boolean {
+  const core = coreInline(expected, scope)
   return core !== undefined && treesEqual(core, actual)
 }
 
 /** The inline source form reads back as the core inline extension of that name, with the attributes and the body. */
-function coreInline(node: InlineExtensionNode): InlineExtensionNode | undefined {
+function coreInline(node: InlineExtensionNode, scope: SourceScope): InlineExtensionNode | undefined {
   const source = node.source
   if (source?.form !== 'inline') return undefined
-  const children = bodyInlines(source.body)
+  const children = bodyInlines(source.body, scope)
   if (children === undefined) return undefined
   return { type: 'inline_extension', name: source.name, children, ...(node.attrs === undefined ? {} : { attrs: node.attrs }) }
 }
 
-/** `tree` with each inline extension that has an inline source form replaced by its core readback, if there is one. */
-export function withCoreInlines(tree: Node): Node | undefined {
+/** `tree` with each extension that has a source form replaced by its core readback, if there is one. */
+export function withCoreSources(tree: Node, scope: SourceScope): Node | undefined {
   let changed = false
   const walk = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(walk)
     if (value === null || typeof value !== 'object') return value
-    const node = value as Record<string, unknown>
-    if (node['type'] === 'inline_extension') {
-      const core = coreInline(node as unknown as InlineExtensionNode)
-      if (core !== undefined) { changed = true; return core }
-    }
-    return Object.fromEntries(Object.entries(node).map(([key, field]) => [key, walk(field)]))
+    const node = value as Node
+    const core = node.type === 'inline_extension' ? coreInline(node, scope)
+      : node.type === 'block_extension' ? coreBlock(node, scope) : undefined
+    if (core !== undefined) { changed = true; return core }
+    return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, walk(field)]))
   }
   const result = walk(tree) as Node
   return changed ? result : undefined
 }
 
-const BODIES = new Map<string, Inline[] | undefined>()
+const BODIES = new Recent<Inline[] | undefined>()
 
-/** The readback asks for one body many times, so the last few are kept. */
-function bodyInlines(body: string): Inline[] | undefined {
-  if (BODIES.has(body)) return BODIES.get(body)
-  let content: Inline[] | undefined
-  try {
-    const blocks = parse(body, { positions: false }).children
-    const [first] = blocks
-    content = blocks.length === 0 ? [] : blocks.length === 1 && first?.type === 'paragraph' ? first.children : undefined
-  } catch { content = undefined }
-  if (BODIES.size === 64) BODIES.delete(BODIES.keys().next().value!)
-  BODIES.set(body, content)
-  return content
+function bodyInlines(body: string, scope: SourceScope): Inline[] | undefined {
+  return BODIES.read(body, scope, (read) => {
+    try {
+      const blocks = readInScope(body, read).children
+      const [first] = blocks
+      return blocks.length === 0 ? [] : blocks.length === 1 && first?.type === 'paragraph' ? first.children : undefined
+    } catch { return undefined }
+  })
 }
 
-/** C2-B-238: a leaf body is parsed as the label of its own line, where `# hi` or `- a` opens no block. */
-function leafLabelInlines(name: string, body: string): readonly Inline[] | undefined {
-  try {
-    const [first, ...rest] = parse(`::${name}[${body}]\n`, { positions: false }).children
-    return rest.length === 0 && first?.type === 'leaf_extension' ? first.children : undefined
-  } catch { return undefined }
+function sameCoreNode(core: Node, actual: Node, name: string): boolean {
+  if (core.type !== actual.type) return false
+  if (core.type === 'code_block') return actual.type === 'code_block' && actual.syntax === name && actual.value === core.value
+  if (actual.type === 'leaf_extension' ? actual.name !== name
+    : actual.type !== 'div' || actual.attrs?.classes?.includes(name) !== true) return false
+  const children = childNodes(core)
+  const others = childNodes(actual)
+  return children.length === others.length && children.every((child, at) => treesEqual(child, others[at]!))
 }
 
-function sameCoreNode(source: BlockExtensionNode['source'], actual: Node): boolean {
-  if (source === undefined) return false
-  if (source.form === 'leaf') {
-    const children = leafLabelInlines(source.name, source.body)
-    return actual.type === 'leaf_extension' && actual.name === source.name && children !== undefined &&
-      children.length === actual.children.length && children.every((child, at) => treesEqual(child, actual.children[at]!))
-  }
-  if (source.form !== 'div') return actual.type === 'code_block' && actual.syntax === source.name && actual.value === source.body
-  return actual.type === 'div' && actual.attrs?.classes?.includes(source.name) === true
-    && divBodyEquals(source.body, actual.children)
-}
-
-function divBodyEquals(body: string, actual: readonly Node[]): boolean {
-  try {
-    const children = parse(body, { positions: false }).children
-    return children.length === actual.length && children.every((child, at) => treesEqual(child, actual[at]!))
-  } catch { return false }
-}
-
-export function canonicalExtensionBody(node: BlockExtensionNode, linkKeys: ReadonlySet<string>): boolean {
-  if (node.source === undefined) return false
-  if (node.source.form === 'leaf') {
-    const { name, body } = node.source
-    try { return format(`::${name}[${body}]\n`) === `::${name}[${body}]\n` } catch { return false }
-  }
-  try {
-    if (linkKeys.size === 0) return format(node.source.body) === node.source.body
-    const body = buildSource(node.source.body, false, null, null, false, linkKeys).document
-    return writeWithLinkKeys(body, linkKeys) === node.source.body
-  } catch { return false }
+export function canonicalExtensionBody(node: BlockExtensionNode, scope: SourceScope): boolean {
+  return node.source !== undefined && isCanonical(node.source, scope)
 }

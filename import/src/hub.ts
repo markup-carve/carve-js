@@ -2925,7 +2925,7 @@ function resolveImportedAbbreviations(children: DocumentNode['children'], sink: 
   if (sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) !== true) return imported
   const document: DocumentNode = { type: 'document', astVersion: '2.0', children }
   const ctx = {
-    src: '', positions: false, abbreviations: new Map<string, string>(),
+    src: '', positions: false, abbreviations: new Map() as ReadonlyMap<string, string>,
     abbreviationBytesLeft: derivedTextBudget(document, undefined),
     abbreviationCosts: new Map<string, number>(), importedAbbreviations: imported, atoms: new Map(), resolvable: false,
   } as TreeContext

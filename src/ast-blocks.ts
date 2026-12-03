@@ -821,7 +821,7 @@ function sourceBytes(src: string, byteLength: number | null | undefined): number
  * `byteLength` is the length of a byte input the text was decoded from.
  */
 export function buildSource(
-  src: string, positions: boolean, abbreviations: Map<string, string> | null = null, trace: LayoutTrace | null = null,
+  src: string, positions: boolean, abbreviations: ReadonlyMap<string, string> | null = null, trace: LayoutTrace | null = null,
   collectSourceNames = false, linkKeys: ReadonlySet<string> | null = null, outer: OuterScope | null = null,
   frontmatterOpens = true, byteLength?: number | null,
 ): ParsedTree {
@@ -835,10 +835,10 @@ export function buildSource(
   try {
     scanBlocks(blocks, text)
     const root = buildTree(blocks.events, blocks.eventLength, text, compactTrace(trace))
-    const own = linkKeys ?? collectLinkKeys(text, root)
-    inline.definitions = outer === null ? own : withOuterKeys(own, outer.linkKeys)
-    const terms = abbreviations ?? collectAbbreviations(text, root)
-    if (outer !== null) for (const [term, expansion] of outer.abbreviations) if (!terms.has(term)) terms.set(term, expansion)
+    const keys = linkKeys ?? collectLinkKeys(text, root)
+    inline.definitions = outer === null ? keys : withOuterKeys(keys, outer.linkKeys)
+    const own = abbreviations ?? collectAbbreviations(text, root)
+    const terms = outer === null ? own : new Map([...outer.abbreviations, ...own])
     const ctx: TreeContext = {
       src: text, positions, inline, abbreviations: terms,
       abbreviationBytesLeft: Math.max(DERIVED_TEXT_BYTES, DERIVED_TEXT_FACTOR * sourceByteLength),

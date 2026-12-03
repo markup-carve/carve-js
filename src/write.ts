@@ -48,7 +48,7 @@ import { NO_HOSTS } from './write-inline.ts'
 import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from './write-counter-model.ts'
 import { plainParagraph } from './write-plain.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
-import { sourceCoreEquivalent, withCoreInlines } from './write-extension-source.ts'
+import { sourceCoreEquivalent, withCoreSources } from './write-extension-source.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import {
   logTrials, MAX_RETESTED_TRIALS, memoPass, type Snapshot, noteRead, noteWholeTest, type PassMemo, type PassRun,
@@ -251,10 +251,12 @@ function readLayout(w: Writer, facts: Map<Node, WriterFacts>, document: Document
 }
 
 /** C2-B-085: the first definition of a term wins. */
-function readAbbreviations(w: Writer, document: DocumentNode): void {
+function readAbbreviations(document: DocumentNode): ReadonlyMap<string, string> {
+  const terms = new Map<string, string>()
   for (const child of document.children) {
-    if (child.type === 'abbreviation_def' && !w.abbreviations.has(child.key)) w.abbreviations.set(child.key, child.expansion)
+    if (child.type === 'abbreviation_def' && !terms.has(child.key)) terms.set(child.key, child.expansion)
   }
+  return terms
 }
 
 /** Adds the escapes `added` to the ascending lists of their text nodes, one merge per node. */
@@ -1127,7 +1129,7 @@ function withoutStandardData(node: Node): Node {
 // `writerEqual` asks this of the same blocks once per readback. Kept for one write, as the trim before it changes the tree.
 let rewritesKnown = new WeakMap<Node, boolean>()
 
-/** Whether `withoutStandardData` or `withCoreInlines` can change `tree`: a data record or an inline extension in it. */
+/** Whether `withoutStandardData` or `withCoreSources` can change `tree`: a data record or an extension in it. */
 function holdsRewrites(tree: Node): boolean {
   let known = rewritesKnown.get(tree)
   if (known === undefined) rewritesKnown.set(tree, known = scanRewrites(tree))
@@ -1139,7 +1141,7 @@ function scanRewrites(tree: Node): boolean {
   for (let value = pending.pop(); value !== undefined; value = pending.pop()) {
     if (!Array.isArray(value)) {
       const record = value as Record<string, unknown>
-      if (record['type'] === 'inline_extension' || isRecord(record['data'])) return true
+      if (record['type'] === 'inline_extension' || record['type'] === 'block_extension' || isRecord(record['data'])) return true
     }
     for (const item of Object.values(value) as unknown[]) if (typeof item === 'object' && item !== null) pending.push(item)
   }
@@ -1148,7 +1150,7 @@ function scanRewrites(tree: Node): boolean {
 
 /** C2-W-002, C2-A-193: the writer disregards standard data namespaces in its readback check. */
 function writerEqual(w: Writer, expected: Node, actual: Node): boolean {
-  if (treesEqual(expected, actual) || sourceCoreEquivalent(expected, actual)) return true
+  if (treesEqual(expected, actual) || sourceCoreEquivalent(expected, actual, w)) return true
   const bare = withoutAtomAttributes(expected)
   if (bare !== expected) return writerEqual(w, bare, actual)
   const spelled = w.lineFeedValues ? withSpelledValues(expected) : undefined
@@ -1156,7 +1158,7 @@ function writerEqual(w: Writer, expected: Node, actual: Node): boolean {
   if (!holdsRewrites(expected)) return false
   const plain = withoutStandardData(expected)
   if (treesEqual(plain, actual)) return true
-  const cores = withCoreInlines(plain)
+  const cores = withCoreSources(plain, w)
   return cores !== undefined && treesEqual(cores, actual)
 }
 
@@ -3858,11 +3860,13 @@ function locatedLosses(document: DocumentNode, w: Writer, order: FindingOrder): 
 }
 
 /** Writes a tree that is known to be valid, by the path `path`, and reports how it wrote it. */
-function prepareDocumentWriter(w: Writer, document: DocumentNode, layout: WriteOptions['layout']): void {
-  w.linkKeys = new Set(document.children.filter((node) => node.type === 'link_reference_definition').map((node) => node.key))
+function prepareDocumentWriter(w: Writer, document: DocumentNode, layout: WriteOptions['layout'],
+  linkKeys?: ReadonlySet<string>, abbreviations?: ReadonlyMap<string, string>): void {
+  w.linkKeys = linkKeys ??
+    new Set(document.children.filter((node) => node.type === 'link_reference_definition').map((node) => node.key))
   w.lineFeedValues = holdsLineFeedValue(document)
   if (layout !== undefined && w.facts !== null) readLayout(w, w.facts, document, layout.nodes)
-  readAbbreviations(w, document)
+  w.abbreviations = abbreviations ?? readAbbreviations(document)
   const lead = document.children[0]
   w.leadingFrontmatter = lead?.type === 'frontmatter' && lead.attrs === undefined ? lead : null
   w.topBlocks = topPredecessors(w, document.children)
@@ -4075,7 +4079,7 @@ function sourceImage(w: Writer, fields: Record<string, unknown>): Record<string,
 /** Writes a tree that is known to be valid, by the path `path`, and reports how it wrote it. */
 export function writeTreeWithStats(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath = 'plan',
   check = options?.check !== false, linkKeys?: ReadonlySet<string>, original: string | null = layoutSource(options?.layout),
-  verifiedSourceBytes?: Uint8Array, budget?: LossBudget):
+  verifiedSourceBytes?: Uint8Array, budget?: LossBudget, abbreviations?: ReadonlyMap<string, string>):
   { output: WriteOutput, stats: WriterStats } {
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
   const run: WriterRun = { path, check, stats }
@@ -4087,8 +4091,7 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   const authored = layout === undefined ? original : layoutSource(layout)
   if (authored !== null) w.authored = new TextEncoder().encode(authored)
   document = withSourceAlts(w, document)
-  prepareDocumentWriter(w, document, layout)
-  if (linkKeys !== undefined) w.linkKeys = linkKeys
+  prepareDocumentWriter(w, document, layout, linkKeys, abbreviations)
   w.work.source = original?.length ?? 0
   const source = writeTrimmed(w, run, document, original)
   referenceHrefLosses(w, document, source, linkKeys)
@@ -4123,11 +4126,13 @@ export function writeWithLossBudget(document: DocumentNode, budget: LossBudget):
 
 /**
  * `write` of a tree as if the link reference definitions with the keys `linkKeys` followed it, without writing them:
- * the tree is written with those keys defined.
+ * the tree is written with those keys, and the terms of `abbreviations`, defined.
  */
-export function writeWithLinkKeys(document: DocumentNode, linkKeys: ReadonlySet<string>): string {
+export function writeWithLinkKeys(document: DocumentNode, linkKeys: ReadonlySet<string>,
+  abbreviations?: ReadonlyMap<string, string>): string {
   validateTree(document)
-  const result = writeTreeWithStats(document, undefined, 'plan', true, linkKeys).output
+  const result = writeTreeWithStats(document, undefined, 'plan', true, linkKeys, undefined, undefined, undefined,
+    abbreviations).output
   if (writerHasLoss(result.diagnostics)) throw new CarveWriteError(result.diagnostics)
   return result.source
 }
