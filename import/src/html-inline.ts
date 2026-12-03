@@ -881,11 +881,19 @@ function inCell(node: Html.Element): boolean {
 }
 
 /** Why the reference carriers of `node` are not read, or undefined when they are well formed. */
-function referenceFault(node: Html.Element, key: string | undefined, collapsed: boolean): [string, string] | undefined {
+function referenceFault(node: Html.Element, key: string | undefined, collapsed: boolean,
+  context: HtmlContext): [string, string] | undefined {
   if (key === undefined) return [collapsed ? 'data-carve-ref-collapsed' : 'data-carve-ref-shortcut', 'there is no reference key']
   if (key === '' || foldLabel(key) !== key) return ['data-carve-ref', 'the key is not folded']
   if (linkForms(node).length > 1) return ['data-carve-ref', 'the link has one form']
-  return unspelledLabel(node, key) ? ['data-carve-ref', UNSPELLABLE_KEY] : undefined
+  if (unspelledLabel(node, key)) return ['data-carve-ref', UNSPELLABLE_KEY]
+  return definesNothing(node, key, context) ? ['data-carve-ref', 'a definition needs a destination'] : undefined
+}
+
+/** C2-B-083: the first element of a key gives its definition (C2-H-191), and no definition has an empty destination. */
+function definesNothing(node: Html.Element, key: string, context: HtmlContext): boolean {
+  const url = attr(node, node.tagName === 'img' ? 'src' : 'href')
+  return url !== undefined && !context.definitions.has(key) && spelledUrl(url) === ''
 }
 
 /** C2-H-185: the collapsed and the shortcut form contradict each other, so both are ignored. */
@@ -920,7 +928,7 @@ function reference(node: Html.Element, context: HtmlContext, label: Inline[] | s
   const collapsed = has(node, 'data-carve-ref-collapsed')
   const shortcut = has(node, 'data-carve-ref-shortcut')
   if (key === undefined && !collapsed && !shortcut) return undefined
-  const fault = referenceFault(node, key, collapsed)
+  const fault = referenceFault(node, key, collapsed, context)
   if (fault !== undefined || key === undefined) {
     if (fault !== undefined) ignoredCarrier(context, node, fault[0], fault[1])
     return undefined
@@ -949,6 +957,11 @@ function define(context: HtmlContext, key: string, href: string | undefined, nod
   const tooltip = linkTitle(node, context)
   context.definitions.set(key, { type: 'link_reference_definition', key, namespace: 'link', href,
     ...(tooltip !== undefined ? { tooltip } : {}) })
+}
+
+/** C2-H-192: a later element of a key resolves through the definition, so its own destination is not read. */
+function resolvedUrl(context: HtmlContext, key: string | undefined, url: string | undefined): string | undefined {
+  return key === undefined || url === undefined ? url : context.definitions.get(key)?.href ?? url
 }
 
 /** The element of each link or image whose collapsed or shortcut form `readsBack` still has to test. */
@@ -1076,7 +1089,8 @@ function makeInline({ node, element, parent }: FormCandidate, reported: Set<Html
   delete node.key
   delete node.namespace
   delete node.refForm
-  if (node.type === 'link' && node.href !== undefined) node.href = spelledUrl(node.href)
+  if (node.type === 'link' && node.href !== undefined) node.href = spelledUrl(attr(element, 'href') ?? node.href)
+  if (node.type === 'image' && node.src !== undefined) node.src = spelledUrl(attr(element, 'src') ?? node.src)
   const title = attr(element, 'title')
   if (title === undefined) return
   if (node.type === 'image' || node.href !== undefined) node.tooltip = linkTitle(element, context)!
@@ -1168,8 +1182,9 @@ function htmlLink(node: Html.Element, children: Inline[], context: HtmlContext):
   const url = href === undefined ? undefined : safeUrl(context, node.tagName, href, ...at(node))
   const ref = reference(node, context, children)
   // C2-H-198: a heading id can hold whitespace, so `#ID` stays as written until `rebuiltDefinitions` has looked it up.
-  const safe = ref !== undefined && href?.startsWith('#') === true ? href : url
-  if (ref !== undefined) define(context, ref.key, safe, node)
+  const own = ref !== undefined && href?.startsWith('#') === true ? href : url
+  if (ref !== undefined) define(context, ref.key, own, node)
+  const safe = resolvedUrl(context, ref?.key, own)
   // C2-M-051: a link that falls back to a span keeps its `title` as an attribute of the span.
   const span = safe === undefined && ref === undefined
   // C2-H-141: the title of a reference is that of its definition, which HTML does not keep apart.
@@ -1181,11 +1196,12 @@ function htmlLink(node: Html.Element, children: Inline[], context: HtmlContext):
 
 export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
   const src = attr(node, 'src')
-  const safe = src === undefined ? undefined : safeUrl(context, node.tagName, src, ...at(node))
+  const own = src === undefined ? undefined : safeUrl(context, node.tagName, src, ...at(node))
   const long = attr(node, 'longdesc')
   const longSafe = long === undefined ? undefined : safeUrl(context, node.tagName, long, ...at(node))
   const ref = reference(node, context, attr(node, 'alt'))
-  if (ref !== undefined) define(context, ref.key, safe, node)
+  if (ref !== undefined) define(context, ref.key, own, node)
+  const safe = resolvedUrl(context, ref?.key, own)
   // C2-M-050: an absent `src` keeps the image; only a denied one falls back to its alt text (C2-M-051).
   if (src !== undefined && safe === undefined && ref === undefined) return deniedImage(node, context, longSafe !== undefined)
   const longDescription = longSafe !== undefined ? [paragraph([{ type: 'link' as const, href: longSafe,
