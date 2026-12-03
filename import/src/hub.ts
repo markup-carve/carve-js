@@ -33,6 +33,7 @@ import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, ty
   withoutHtmlRanges } from './kit.ts'
 import { defaultTreeAdapter, parseFragment as parseHtmlFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { ADMONITION_KINDS, importHtml } from './html.ts'
+import { CARRIERS, droppedAttribute } from './html-dom.ts'
 import { settleDjotNotes } from './html-notes.ts'
 import { constructRecords, djotConstructs, finishGfmAssessments, GFM_ASSESSMENT_TYPES, gfmAssessment,
   markdownConstructs } from './hub-constructs.ts'
@@ -2188,6 +2189,14 @@ function singleTerminalDjotNote(input: string): boolean {
 const DJOT_KEPT_EMPTY: ReadonlySet<unknown> = new Set(['link', 'image', 'footnote_reference', 'verbatim', 'hard_break',
   'double_quoted', 'single_quoted'])
 
+/** Attributes the HTML importer maps keep an empty span; the classes of a comment make it an empty comment, which is dropped. */
+function emptyDjotSpanSurvives(attributes: Record<string, string> = {}): boolean {
+  const classes = attributes['class']?.trim() ?? ''
+  if (/^(?:critic-comment|comment-start)(?!\S)/u.test(classes)) return false
+  return Object.entries(attributes).some(([name, value]) =>
+    name === 'class' ? classes !== '' : !CARRIERS.has(name) && droppedAttribute(name, value) === undefined)
+}
+
 function djotInlineSurvives(node: unknown, nested: boolean): boolean {
   if (node === null || typeof node !== 'object') return false
   const tag = Reflect.get(node, 'tag') as unknown
@@ -2196,8 +2205,7 @@ function djotInlineSurvives(node: unknown, nested: boolean): boolean {
   const text = Reflect.get(node, 'text') as unknown
   if (tag === 'str') return nested || /[^ \t\r\n]/u.test(String(text ?? ''))
   if (tag === 'inline_math' || tag === 'display_math') return text !== ''
-  const attributes = Reflect.get(node, 'attributes') as object | undefined
-  if (tag === 'span' && attributes !== undefined && Object.keys(attributes).length > 0) return true
+  if (tag === 'span' && emptyDjotSpanSurvives(Reflect.get(node, 'attributes') as Record<string, string> | undefined)) return true
   const children = Reflect.get(node, 'children') as unknown
   return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true))
 }

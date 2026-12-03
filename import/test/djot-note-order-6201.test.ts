@@ -15,6 +15,7 @@ it.each(['[]{.x}', '[](u)', '[ ](u)', '*[]{.x}*'])('counts the Djot paragraph %j
   expect(importDocument(around(`${block}\n\n`), { from: 'djot' }).source).toBe(around(`${block}\n\n`))
 })
 
-it.each(['{% c %}', '[]{}', '*{% c %}*', '$``'])('does not count the empty Djot paragraph %j before a note', block => {
+it.each(['{% c %}', '[]{}', '*{% c %}*', '$``', '[]{.critic-comment}', '[]{onclick=x}',
+  '[]{data-carve-ref=x}'])('does not count the empty Djot paragraph %j before a note', block => {
   expect(importDocument(around(`${block}\n\n`), { from: 'djot' }).source).toBe(around(''))
 })
