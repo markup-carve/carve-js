@@ -289,11 +289,41 @@ export function softText(value: string): Inline[] {
   return result
 }
 export function paragraph(children: Inline[]): Block { return { type: 'paragraph', children: coalesce(children) } }
+/** C2-B-197: a block image is one line, so neither a shortcut reference nor an image whose alt text wraps is one. */
+export function isBlockImage(children: readonly Inline[]): boolean {
+  const only = children.length === 1 ? children[0] : undefined
+  return only?.type === 'image' && only.refForm !== 'shortcut' && only.alt?.includes('\n') !== true
+}
+
+/** C2-I-002, as the parser's lineEnd: trailing spaces and tabs go, except a space behind an odd run of backslashes. */
+function lineEnd(line: string): string {
+  let end = line.length
+  while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end--
+  if (end === line.length || line[end] !== ' ') return line.slice(0, end)
+  let first = end
+  while (first > 0 && line[first - 1] === '\\') first--
+  return line.slice(0, (end - first) % 2 === 1 ? end + 1 : end)
+}
+
+/** The lines of `value` without the spaces and tabs that a parse removes at their edges (C2-I-002). */
+export function lineEdges(value: string): string {
+  const lines = value.split('\n')
+  return lines.map((line, index) => {
+    const start = index === 0 ? line : line.replace(/^[ \t]+/, '')
+    return index === lines.length - 1 ? start : lineEnd(start)
+  }).join('\n')
+}
+
+/** C2-M-050: an alt text is inline content of its paragraph, so it holds no blank line and no space at a line edge. */
+export function altLines(value: string): string {
+  if (!value.includes('\n')) return value
+  const lines = lineEdges(value.replaceAll('\r\n', '\n')).split('\n')
+  return lines.filter((line, index) => line !== '' || index === 0 || index === lines.length - 1).join('\n')
+}
+
 /** A block image (C2-H-020); a denied destination leaves its alt text as a plain paragraph, or nothing. */
 export function imageParagraph(children: Inline[]): Block[] {
-  // A shortcut reference cannot spell the image role (C2-B-197).
-  const only = children.length === 1 ? children[0] : undefined
-  if (only?.type === 'image' && only.refForm !== 'shortcut') return [{ type: 'paragraph', role: 'image', children }]
+  if (isBlockImage(children)) return [{ type: 'paragraph', role: 'image', children }]
   return children.length > 0 ? [paragraph(children)] : []
 }
 export function coalesce(children: Inline[]): Inline[] {

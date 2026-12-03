@@ -1,7 +1,7 @@
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import type {
-  Attrs, Block, CaptionNode, DocumentNode, FigureGroupNode, Inline, LinkReferenceDefinitionNode, ListItemNode, ListNode, TableCellNode,
-  TableColumnNode, TableNode, TableRowNode,
+  Attrs, Block, CaptionNode, DocumentNode, FigureGroupNode, ImageNode, Inline, LinkReferenceDefinitionNode, ListItemNode, ListNode,
+  TableCellNode, TableColumnNode, TableNode, TableRowNode,
 } from '../../src/index.ts'
 import { resolveTree } from '../../src/index.ts'
 import {
@@ -24,8 +24,8 @@ import { gridWidth, resolveAlignments } from './html-table-align.ts'
 import { listTable, wantsListTable } from './html-list-table.ts'
 import { repairNestedGroups } from './html-figure-repair.ts'
 import {
-  cell, coalesce, complete, documentOf, ensureForeignDepth, imageParagraph, ImportLimitError, paragraph, row, softText, spelledUrl,
-  type ImportResult, type LossSettings,
+  cell, coalesce, complete, documentOf, ensureForeignDepth, imageParagraph, ImportLimitError, isBlockImage, paragraph, row, softText,
+  spelledUrl, type ImportResult, type LossSettings,
 } from './kit.ts'
 import { append } from '../../src/append.ts'
 import { derivedTextLimit } from '../../src/derived-text.ts'
@@ -156,9 +156,9 @@ function isImageRun(nodes: Html.ChildNode[]): boolean {
 
 /** C2-H-020: a bare image is a block image; C2-H-102: a paragraph of one display formula has the role `math`. */
 function runParagraph(children: Inline[]): Block {
+  // An inline carrier can disappear under C2-M-050.
+  if (isBlockImage(children)) return { type: 'paragraph', role: 'image', children }
   const only = children.length === 1 ? children[0] : undefined
-  // An inline carrier can disappear under C2-M-050. A shortcut reference cannot spell the image role (C2-B-197).
-  if (only?.type === 'image' && only.refForm !== 'shortcut') return { type: 'paragraph', role: 'image', children }
   // C2-B-198: a math block is one display math line, so a formula with a line break stays a plain paragraph.
   if (only?.type === 'math' && only.display && !/[\n\r]/.test(only.value)) return { type: 'paragraph', role: 'math', children }
   return paragraph(children)
@@ -356,11 +356,7 @@ type DefinitionEntry = Extract<Block, { type: 'definition_list' }>['children'][n
 
 function paragraphElement(node: Html.Element, context: HtmlContext): Block {
   const children = inlineChildren(node, context)
-  // C2-H-020: a block image keeps its `<p>` where the paragraph carries attributes or a `lang`. C2-B-197: a shortcut never is one.
-  const only = children.length === 1 ? children[0] : undefined
-  const image: Block = { type: 'paragraph', role: 'image', children }
-  const base = only?.type === 'image' && only.refForm !== 'shortcut' ? image : runParagraph(children)
-  return { ...base, ...attrs(context, node, [], true) }
+  return { ...runParagraph(children), ...attrs(context, node, [], true) }
 }
 
 /** C2-H-021, C2-A-134: a heading, its true level above six, and whether its id was authored (C2-H-114). */
@@ -1032,11 +1028,34 @@ function figure(node: Html.Element, context: HtmlContext, drop: readonly string[
     ...withoutClasses(attrs(context, node), ['carve-figure-group']) })
   const own = withoutClasses(attrs(context, node), drop)
   const only = children.length === 1 ? children[0] : undefined
+  if (caption !== undefined) joinCaptionedAlt(only, node, context)
   if (only !== undefined && takesCaption(only, caption !== undefined)) {
     const collapsed = { ...only, ...captionPart, ...merged(context, node, own, only) }
     return collapsed.type === 'figure_group' ? figureGroup(context, node, collapsed) : collapsed
   }
   return figureGroup(context, node, { type: 'figure_group', children, ...captionPart, ...own })
+}
+
+/** The image of a paragraph that only its wrapped alt text keeps from being a block image (C2-B-197). */
+function wrappedImage(block: Block | undefined): ImageNode | undefined {
+  if (block?.type !== 'paragraph' || block.children.length !== 1) return undefined
+  const only = block.children[0]
+  return only?.type === 'image' && only.refForm !== 'shortcut' && only.alt?.includes('\n') === true ? only : undefined
+}
+
+/** C2-M-043: only a block image takes a caption, so the alt text of a captioned image stands on one line. */
+function joinCaptionedAlt(block: Block | undefined, node: Html.Element, context: HtmlContext): void {
+  const image = wrappedImage(block)
+  if (image === undefined || block?.type !== 'paragraph') return
+  joinAltLines(image)
+  block.role = 'image'
+  report(context, node, 'import-whitespace-normalized', 'Line break in the alt text of a captioned image read as a space')
+}
+
+function joinAltLines(image: ImageNode): boolean {
+  if (image.alt?.includes('\n') !== true) return false
+  image.alt = image.alt.replaceAll('\n', ' ')
+  return true
 }
 
 function figureGroup(context: HtmlContext, node: Html.Element, group: FigureGroupNode): FigureGroupNode {
@@ -1090,6 +1109,7 @@ function mergedAttrs(outer: Attrs, own: Attrs): Attrs | undefined {
 
 /** C2-M-043, C2-A-082: the blocks with a caption slot, which the figure's caption may fill; a figure group is one. */
 function takesCaption(block: Block, captioned: boolean): boolean {
+  if (!captioned && wrappedImage(block) !== undefined) return true
   const slot = block.type === 'code_block' || block.type === 'block_quote' || block.type === 'table'
     || block.type === 'figure_group' || (block.type === 'paragraph' && block.role !== undefined)
   return slot && (!captioned || !('caption' in block) || block.caption === undefined)
@@ -1195,6 +1215,7 @@ function flattenCellGroup(group: Inline[], pending: Inline[][], dropped: Inline[
       group[index] = { type: 'text', value: ' ' }
       changed = true
     }
+    else if (child?.type === 'image') changed = joinAltLines(child) || changed
     else if (child?.type === 'ruby') for (const pair of child.pairs) pending.push(pair.base, pair.annotation)
     else if (child !== undefined && 'children' in child && child.type !== 'citation_group') pending.push(child.children)
   }
