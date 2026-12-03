@@ -12,6 +12,7 @@ import { inlineContent } from './ast-blocks.ts'
 import { parseChunk } from './write-check.ts'
 import { unitBytes } from './positions.ts'
 import { emailEnd, urlEnd } from './inline-atoms.ts'
+import { isListMarker, orderedDelimiter } from './lines.ts'
 import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isAsciiPunctuation, isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import { braceBlock, quoted } from './write-attributes.ts'
@@ -940,6 +941,7 @@ function altSource(alt: string, bare = false, swap = true, every = false): strin
   const raw = rawAtoms(alt, lone)
   if (every) everyBracket(alt, raw, lone)
   else if (!bare) unpartnered(alt, raw, lone, swap)
+  altListMarkers(alt, lone)
   let out = ''
   for (let at = 0; at < alt.length; at++) {
     const char = alt[at]!
@@ -948,6 +950,21 @@ function altSource(alt: string, bare = false, swap = true, every = false): strin
     out += char
   }
   return out
+}
+
+/** C2-W-097: a continued alt line must not become a list item in its enclosing block. */
+function altListMarkers(alt: string, lone: Set<number>): void {
+  for (let start = alt.indexOf('\n') + 1; start > 0 && start < alt.length; start = alt.indexOf('\n', start) + 1) {
+    const end = alt.indexOf('\n', start)
+    const lineEnd = end < 0 ? alt.length : end
+    if (!isListMarker(alt, start, lineEnd)) {
+      if (end < 0) break
+      continue
+    }
+    const delimiter = orderedDelimiter(alt, start, lineEnd)
+    lone.add(delimiter < 0 ? start : delimiter)
+    if (end < 0) break
+  }
 }
 
 /** Every bracket of `alt` outside raw content, which then pairs with nothing. */
