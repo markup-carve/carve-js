@@ -14,6 +14,13 @@ describe('emphasis behind an escaped task-shaped pair', () => {
     }
   })
 
+  it('keeps them behind more than one space', () => {
+    for (const gap of ['  ', '    ', '     ', '      ']) {
+      const source = `- \\[x]${gap}/b/ w \\[c]\n`
+      expect(write(parse(source, { positions: false }))).toBe(source)
+    }
+  })
+
   it('escapes the bracket and not the mark of the box', () => {
     for (const mark of ['>', '-', '/']) {
       const source = `- \\[${mark}] [c] /b/\n`

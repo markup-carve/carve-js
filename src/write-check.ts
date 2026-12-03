@@ -3051,13 +3051,15 @@ function pairMark(c: Check, pair: Node, mark: string): TextNode {
 }
 
 
-/** The parse holds no text for the task box and its space at the start of `lead`. */
+/** The parse holds no text for the task box and the blanks behind it at the start of `lead`. */
 function stepOverBox(lead: TextNode, at: Cursor): void {
-  if (lead.value.length > BOX_LENGTH) at.vi = BOX_LENGTH
+  let end = BOX_LENGTH
+  while (isBlank(lead.value.charCodeAt(end))) end++
+  if (end < lead.value.length) at.vi = end
   else at.i = 1
 }
 
-const BOX_LENGTH = 4
+const BOX_LENGTH = 3
 
 function compareWritten(c: Check, es: readonly Node[], as: readonly Node[], owner: Node): void {
   const at: Cursor = { i: 0, vi: 0, j: 0, aj: 0, anchor: -1, anchorByte: 0 }
