@@ -196,7 +196,7 @@ function markShadowedSpelling(node: DjotNode, reference: Reference, input: strin
 
 /** C2-I-077: where no Carve label holds the key, the brackets stay text. */
 function keepBrackets(node: DjotNode, reference: Reference, input: string, nextStart?: number): void {
-  if (reference.collapsed ? !holdsComment(reference.key) : !unspellableKey(reference.key)) return
+  if (reference.collapsed ? node.tag === 'image' || !holdsComment(reference.key) : !unspellableKey(reference.key)) return
   reference.suffix = `][${reference.collapsed ? '' : reference.key}]${attachedAttributes(node, input, nextStart)}`
 }
 

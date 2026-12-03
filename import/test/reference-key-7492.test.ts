@@ -53,6 +53,16 @@ describe('C2-H-185: a data-carve-ref whose key no label can hold is ignored (car
     expect(read(`<p>${link} <a title="T" data-carve-ref="a[b">y</a></p>`).source).toBe('[x](/o) [y]{title=T}\n')
     expect(read(`<p>${link} <a data-carve-ref="a[b"><b>y <img src="javascript:x" alt="q" data-carve-ref="a[b"></b></a></p>`).source)
       .toBe('[x](/o) *y q*\n')
+    expect(read(`<p>${link} <img src="javascript:x" alt="q" title="T" longdesc="/d" data-carve-ref="a[b"></p>`).source)
+      .toBe(read('<p><a href="/o">x</a> <img src="javascript:x" alt="q" title="T" longdesc="/d"></p>').source)
+  })
+
+  it('keeps a collapsed or shortcut image whose alt text is a key with a comment', () => {
+    for (const [form, label] of [['collapsed', '[]'], ['shortcut', '']]) {
+      const image = `<p>x <img src="/o" alt="a %% b" data-carve-ref="a %% b" data-carve-ref-${form}></p>`
+      expect(read(image)).toMatchObject({ source: `x ![a %% b]${label}\n\n[a %% b]: /o\n`, codes: [] })
+      expect(read(image.replace('alt="a %% b"', 'alt="t"'))).toMatchObject({ source: 'x ![t](/o)\n', codes: [IGNORED] })
+    }
   })
 
   it('keeps the title, the attributes and the destination of each element', () => {
@@ -90,6 +100,7 @@ describe('C2-I-077: an unresolved Djot reference whose key no label can hold sta
     ['[t][a %% b]', '\\[t]\\[a \\%% b]\n'],
     ['![t][a %% b]', '!\\[t]\\[a \\%% b]\n'],
     ['[a %% b][] x', '\\[a \\%% b]\\[] x\n'],
+    ['![a %% b][] x', '![a %% b][] x\n'],
   ])('%s', (input, source) => {
     expect(importDocument(`${input}\n`, { from: 'djot' }).source).toBe(source)
   })

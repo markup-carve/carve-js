@@ -847,10 +847,18 @@ export function unspellableKey(key: string): boolean { return holdsBracket(key, 
 /** C2-B-083: no definition label holds an unescaped bracket. */
 function undefinableKey(key: string | undefined): boolean { return key !== undefined && holdsBracket(key, /[[\]]/u) }
 
-/** C2-I-072: the text of a collapsed reference spells its key, with the brackets in it; a heading may resolve it (C2-H-198). */
+/**
+ * C2-I-072: the text of a collapsed reference spells its key, with the brackets in it; a heading may resolve it (C2-H-198).
+ * C2-I-074: alt text is not parsed, so no comment starts in it.
+ */
 function spelledByText(node: Html.Element, key: string, context: HtmlContext): boolean {
+  if (node.tagName === 'img' && !holdsBracket(key, /\]/u)) return altSpells(node, key)
   return has(node, 'data-carve-ref-collapsed') && !has(node, 'data-carve-ref-shortcut') && !holdsComment(key) &&
     (context.sourceForms === true || attr(node, 'href')?.startsWith('#') === true)
+}
+
+function altSpells(node: Html.Element, key: string): boolean {
+  return has(node, 'data-carve-ref-collapsed') !== has(node, 'data-carve-ref-shortcut') && foldLabel(attr(node, 'alt') ?? '') === key
 }
 
 /** Whether no label spells `key` where `node` stands. */
@@ -1061,21 +1069,32 @@ function makeInline({ node, element, parent }: FormCandidate, reported: Set<Html
   else node.attrs = { ...node.attrs, keyValues: [...node.attrs?.keyValues ?? [], ['title', title]] }
 }
 
+/** C2-M-051: the fallback of a denied image; its first reading reported the losses. */
+function deniedAgain(node: Html.Element, context: HtmlContext): Inline[] {
+  const reported = context.diagnostics.length
+  const long = attr(node, 'longdesc')
+  const fallback = deniedImage(node, context, long !== undefined && safeUrl(context, node.tagName, long) !== undefined)
+  context.diagnostics.length = reported
+  return fallback
+}
+
 /** C2-M-050, C2-M-051: without its carrier, a link with no destination is its content and a denied image is its alt text. */
-function unwrapDestinationless(inlined: FormCandidate[]): void {
-  const unwrapped = new Set<unknown>()
+function unwrapDestinationless(inlined: FormCandidate[], context: HtmlContext): void {
+  const unwrapped = new Map<unknown, Html.Element>()
   const parents = new Set<object>()
   for (const { node, element, parent } of inlined) {
     if (parent === undefined || (node.type === 'link' ? node.href !== undefined : node.src !== undefined || !has(element, 'src'))) continue
-    unwrapped.add(node)
+    unwrapped.set(node, element)
     parents.add(parent)
   }
   // A nested link unwraps before the one around it.
   for (const parent of [...parents].reverse()) {
     for (const [field, value] of Object.entries(parent) as [string, unknown][]) {
       if (!Array.isArray(value) || !value.some(item => unwrapped.has(item))) continue
-      const items = value as Inline[]
-      Reflect.set(parent, field, coalesce(items.flatMap(item => unwrapped.has(item) ? withDestination(item) : [item])))
+      Reflect.set(parent, field, coalesce((value as Inline[]).flatMap((item) => {
+        const element = unwrapped.get(item)
+        return element === undefined ? [item] : item.type === 'image' ? deniedAgain(element, context) : withDestination(item)
+      })))
     }
   }
 }
@@ -1093,7 +1112,7 @@ export function inlineBracketKeys(children: readonly unknown[], definitions: Lin
   const reported = new Set<Html.Element>()
   const inlined = found.filter(({ node }) => keys.has(node.key ?? ''))
   for (const candidate of inlined) makeInline(candidate, reported, context)
-  unwrapDestinationless(inlined)
+  unwrapDestinationless(inlined, context)
   return definitions.filter(definition => !keys.has(definition.key))
 }
 
