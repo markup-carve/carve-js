@@ -1366,6 +1366,8 @@ function withoutCaption<T>(node: Block & { caption?: CaptionNode }, write: () =>
 function unwrapStrong(nodes: readonly Inline[]): Inline[] {
   return nodes.flatMap((node): Inline[] => {
     if (node.type === 'strong' && !hasAttributes(node.attrs)) return unwrapStrong(node.children)
+    // Its text goes to the footnote section, outside the strong line; footnoteSection looks the node up by identity.
+    if (node.type === 'inline_footnote') return [node]
     if ('children' in node && Array.isArray(node.children)) {
       return [{ ...node, children: unwrapStrong(node.children as Inline[]) } as Inline]
     }
