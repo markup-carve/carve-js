@@ -11,6 +11,7 @@ import { foldLabel } from '../../src/ast-attributes.ts'
 import { isUrlAllowed } from '../../src/html-attributes.ts'
 import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
+import { within } from './gfm-table-links.ts'
 import { dollarMath, dollarMathValue } from './gfm-dollar-math.ts'
 import { angleAutolinkHref, decodeReferences } from './character-references.ts'
 
@@ -367,6 +368,22 @@ export function gfmReferences(events: readonly Event[], input: string, enableMat
   return { media: [...resolvedMedia(scan, input), ...scan.autos].sort((a, b) => a.at - b.at),
     definitions: [...scan.definitions.values()].filter(definition => spellableDefinition(definition) && isUrlAllowed(definition.href)),
     definitionSources: scan.definitionSources, notes: scan.notes }
+}
+
+/** Take the references in table rows from the parse that matched their decoded labels; one with a pipe stays inline. */
+export function withTableMedia(references: GfmReferences, cells: GfmReferences, rows: readonly [number, number][],
+  originalOffset: (at: number) => number): GfmReferences {
+  const authored = within(rows)
+  const resolved = within(rows)
+  // Code in a cell label still holds the backslash that the cell consumes.
+  const media = cells.media.map(entry => ({ ...entry, at: originalOffset(entry.at), label: entry.label.replaceAll('\\|', '|') }))
+    .filter(({ at }) => resolved(at))
+    .map((entry): Media => {
+      if (entry.key?.includes('|') !== true) return entry
+      const { key: _, ...inline } = entry
+      return inline
+    })
+  return { ...references, media: [...references.media.filter(({ at }) => !authored(at)), ...media].sort((a, b) => a.at - b.at) }
 }
 
 interface MediaQueue { entries: Media[], next: number }

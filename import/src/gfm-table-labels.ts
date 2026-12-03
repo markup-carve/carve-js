@@ -1,7 +1,7 @@
 import type { Event, Token } from 'micromark-util-types'
 
 interface Label { raw: string, start: number, end: number }
-interface Edit { start: number, end: number, text: string }
+export interface Edit { start: number, end: number, text: string }
 export interface TableLabels { input: string, footnotes: Map<string, string>, originalOffset: (at: number) => number }
 interface State { serial: number, edits: Edit[], footnotes: Map<string, string>,
   assigned: Map<number, string> }
@@ -69,42 +69,14 @@ function markRawBlocks(lines: Line[]): void {
   }
 }
 
-function definitions(lines: Line[], rows: Set<number>): { links: Label[], footnotes: Label[] } {
-  const found: { links: Label[], footnotes: Label[] } = { links: [], footnotes: [] }
-  let paragraph = false
-  let quote = 0
-  for (const line of lines) {
-    const content = tableLine(line.text)
-    const depth = quoteDepth(line.text)
-    if (depth !== quote) paragraph = false
-    quote = depth
-    if (line.code || line.raw || rows.has(line.start) || content === '') { paragraph = false; continue }
-    const match = /^ {0,3}\[([^\]\n]+)\]:/u.exec(content)
-    // A footnote definition interrupts a paragraph; a link reference definition does not.
-    if (match !== null && (!paragraph || match[1]!.startsWith('^'))) {
-      paragraph = addDefinition(found, line, content, match)
-      continue
-    }
-    paragraph = !closesParagraph(content, paragraph)
-  }
-  return found
-}
-
-function addDefinition(found: { links: Label[], footnotes: Label[] }, line: Line, content: string,
-  match: RegExpExecArray): boolean {
-  const raw = match[1]!
-  const start = line.start + line.text.indexOf(content) + match[0].indexOf(raw)
-  const label = { raw, start, end: start + raw.length }
-  if (!raw.startsWith('^')) { found.links.push(label); return false }
-  found.footnotes.push({ ...label, raw: raw.slice(1), start: start + 1 })
-  const body = content.slice(match[0].length).trim()
-  return body !== '' && !closesParagraph(body, false)
-}
-
-function closesParagraph(content: string, paragraph: boolean): boolean {
-  return /^(?:#{1,6}(?:[ \t]|$)|[-+*][ \t]|[0-9]+[.)][ \t])/u.test(content)
-    || /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/u.test(content)
-    || paragraph && /^=+$/u.test(content)
+function footnoteDefinitions(lines: Line[], rows: Set<number>): Label[] {
+  return lines.filter(line => !line.code && !line.raw && !rows.has(line.start)).flatMap(line => {
+    const content = cellLine(line.text)
+    const raw = /^\[\^([^\]\n]+)\]:/u.exec(content)?.[1]
+    if (raw === undefined) return []
+    const start = line.start + line.text.indexOf(content) + 2
+    return [{ raw, start, end: start + raw.length }]
+  })
 }
 
 function tableLine(text: string): string {
@@ -153,7 +125,7 @@ function startsBlock(text: string): boolean {
   return /^(?:[-+*][ \t]|[0-9]+[.)][ \t]|#{1,6}(?:[ \t]|$)|\[\^?[^\]\n]+\]:|`{3}|~{3}|:{3})/u.test(content)
 }
 
-function isEscaped(text: string, at: number): boolean {
+export function isEscaped(text: string, at: number): boolean {
   let slashes = 0
   for (let previous = at - 1; text[previous] === '\\'; previous--) slashes++
   return slashes % 2 !== 0
@@ -185,6 +157,11 @@ function tableRows(lines: Line[], consumeSlash = false): Line[] {
   return rows
 }
 
+/** The character ranges of the table rows. */
+export function gfmTableRows(input: string, codeLines: ReadonlySet<number>): [number, number][] {
+  return tableRows(linesOf(input, codeLines), true).map(({ start, text }) => [start, start + text.length])
+}
+
 /** A GFM table consumes one slash before a pipe at every run length (the released cmark-gfm reading). */
 export function gfmTablePipeEscapes(input: string, codeLines: ReadonlySet<number>):
   { input: string, originalOffset: (at: number) => number } {
@@ -200,7 +177,7 @@ export function gfmTablePipeEscapes(input: string, codeLines: ReadonlySet<number
         text: '\\'.repeat(slashes - 1) })
     }
   }
-  return apply(input, edits)
+  return applyEdits(input, edits)
 }
 
 /** A table consumes one slash inside code too; Micromark otherwise consumes the replacement escape twice. */
@@ -242,22 +219,6 @@ function mapped(def: Label, state: State, input: string): string {
   state.assigned.set(def.start, key)
   state.edits.push({ start: def.start, end: def.end, text: key })
   return key
-}
-
-function editReferences(content: Label, defs: Label[], state: State, input: string, spans: [number, number][]): void {
-  if (!content.raw.includes('][')) return
-  for (const match of content.raw.matchAll(/\]\[([^\]\n]*\\\|[^\]\n]*)\]/gu)) {
-    if (inSpan(spans, content.start + match.index!)) continue
-    const raw = match[1]!
-    const decoded = raw.replaceAll('\\|', '|')
-    const matching = defs.find(def => labelKey(def.raw) === labelKey(decoded))
-    const start = content.start + match.index! + 1
-    if (matching !== undefined) {
-      state.edits.push({ start: start + 1, end: start + 1 + raw.length, text: mapped(matching, state, input) })
-    } else if (defs.some(def => labelKey(def.raw) === labelKey(raw))) {
-      state.edits.push({ start, end: start, text: '\\' })
-    }
-  }
 }
 
 function editFootnotes(content: Label, defs: Label[], state: State, input: string, spans: [number, number][]): void {
@@ -413,24 +374,6 @@ function inSpan(spans: [number, number][], at: number): boolean {
   return spans.some(([start, end]) => start <= at && at < end)
 }
 
-function linkEdits(line: Line, keys: Map<string, string>, spans: [number, number][], state: State): void {
-  if (keys.size === 0 || !line.text.includes('[')) return
-  for (const match of line.text.matchAll(/\[([^\]\n]+)\]/gu)) {
-    if (isEscaped(line.text, match.index!)) continue
-    const key = keys.get(labelKey(match[1]!))
-    if (key === undefined || inSpan(spans, line.start + match.index!)) continue
-    const close = line.start + match.index! + match[0].length
-    const next = line.text[match.index! + match[0].length]
-    if (next === '(') continue
-    if (next === '[' && line.text[match.index! + match[0].length + 1] !== ']') continue
-    if (next === '[') state.edits.push({ start: close + 1, end: close + 1, text: key })
-    else if (line.text[match.index! - 1] === ']') {
-      const start = line.start + match.index! + 1
-      state.edits.push({ start, end: start + match[1]!.length, text: key })
-    } else state.edits.push({ start: close, end: close, text: `[${key}]` })
-  }
-}
-
 function noteEdits(line: Line, keys: Map<string, string>, spans: [number, number][], state: State): void {
   if (keys.size === 0 || !line.text.includes('[^')) return
   for (const match of line.text.matchAll(/\[\^([^\]\n]+)\]/gu)) {
@@ -444,21 +387,20 @@ function noteEdits(line: Line, keys: Map<string, string>, spans: [number, number
 }
 
 function footnoteBody(line: Line): Line | null {
-  const content = tableLine(line.text)
+  const content = cellLine(line.text)
   const prefix = /^ {0,3}\[\^[^\]\n]+\]:[ \t]*/u.exec(content)?.[0]
   if (prefix === undefined) return null
   const offset = line.text.indexOf(content) + prefix.length
   return { ...line, text: line.text.slice(offset), start: line.start + offset }
 }
 
-function outsideReferences(lines: Line[], rows: Set<number>, links: Map<string, string>, notes: Map<string, string>,
+function outsideReferences(lines: Line[], rows: Set<number>, notes: Map<string, string>,
   spans: [number, number][], state: State): void {
-  if (links.size + notes.size === 0) return
+  if (notes.size === 0) return
   for (const line of lines) {
     if (line.code || line.raw || rows.has(line.start)) continue
     const body = footnoteBody(line)
     if (body === null && /^ {0,3}\[[^\]\n]+\]:/u.test(tableLine(line.text))) continue
-    linkEdits(body ?? line, links, spans, state)
     noteEdits(body ?? line, notes, spans, state)
   }
 }
@@ -472,7 +414,7 @@ function appendEditOffsets(offsets: number[], edit: Edit): void {
     offsets.push(edit.start + Math.floor((at + 1) * (edit.end - edit.start) / edit.text.length))
 }
 
-function apply(input: string, edits: Edit[]): { input: string, originalOffset: (at: number) => number } {
+export function applyEdits(input: string, edits: Edit[]): { input: string, originalOffset: (at: number) => number } {
   if (edits.length === 0) return { input, originalOffset: at => at }
   const parts: string[] = []
   const offsets = [0]
@@ -489,22 +431,21 @@ function apply(input: string, edits: Edit[]): { input: string, originalOffset: (
   return { input: parts.join(''), originalOffset: at => offsets[Math.min(Math.max(at, 0), offsets.length - 1)] ?? input.length }
 }
 
-/** Match labels after the table cell has decoded its escaped pipes, before micromark resolves definitions. */
+/** Match footnote labels after the table cell has decoded its escaped pipes, before micromark resolves definitions. */
 export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>): TableLabels {
   const lines = linesOf(input, codeLines)
   const allRows = tableRows(lines)
   const rowStarts = new Set(allRows.map(line => line.start))
-  const { links: linkDefs, footnotes: footDefs } = definitions(lines, rowStarts)
-  if (linkDefs.length + footDefs.length === 0) return { input, footnotes: new Map(), originalOffset: at => at }
+  const footDefs = footnoteDefinitions(lines, rowStarts)
+  if (footDefs.length === 0) return { input, footnotes: new Map(), originalOffset: at => at }
   const rows = allRows.filter(line => line.text.includes('\\|'))
   if (rows.length === 0) return { input, footnotes: new Map(), originalOffset: at => at }
   const state: State = { serial: 0, edits: [], footnotes: new Map(), assigned: new Map() }
   const spans = maskedSpans(input, lines, rowStarts)
   for (const line of rows) {
     const content = { raw: line.text, start: line.start, end: line.start + line.text.length }
-    editReferences(content, linkDefs, state, input, spans)
     editFootnotes(content, footDefs, state, input, spans)
   }
-  outsideReferences(lines, rowStarts, renamed(linkDefs, state), renamed(footDefs, state), spans, state)
-  return { ...apply(input, state.edits), footnotes: state.footnotes }
+  outsideReferences(lines, rowStarts, renamed(footDefs, state), spans, state)
+  return { ...applyEdits(input, state.edits), footnotes: state.footnotes }
 }

@@ -53,6 +53,7 @@ import { restoreGfmDefinitionAttrs, restoreGfmDefinitionCarriers } from './gfm-d
 import { orderNotesBySource, rankOf } from './note-order.ts'
 import { codeBlockLines } from './gfm-code-lines.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
+import { gfmTableLinks, type TableLinks } from './gfm-table-links.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
 import { authoredGfmDestinations } from './gfm-destinations.ts'
 import { cappedGfmQuotes } from './gfm-quote-cap.ts'
@@ -68,7 +69,7 @@ import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
 import { gfmControlUrl } from './gfm-control-url.ts'
 import { flattenMediaText } from './gfm-media-text.ts'
-import { gfmReferences, restoreGfmReferences, type GfmReferences } from './gfm-references.ts'
+import { gfmReferences, withTableMedia, restoreGfmReferences, type GfmReferences } from './gfm-references.ts'
 import { dollarMath, dollarMathHtml, stripDollarMathFlowIndent } from './gfm-dollar-math.ts'
 import { applyPassThrough, passThroughHtml, passThroughTree, passThroughSyntax, type PassThroughDialect } from './md-dialect.ts'
 
@@ -1325,6 +1326,12 @@ function recordGfmReferences(sink: Sink, format: 'markdown' | 'gfm', events: rea
   }
 }
 
+function recordTableReferences(sink: Sink, prepared: MarkdownEvents, enableMath: boolean): void {
+  if (prepared.linkRows.length === 0 || sink.references === undefined) return
+  const cells = gfmReferences(prepared.events, prepared.source, enableMath)
+  sink.references = withTableMedia(sink.references, cells, prepared.linkRows, prepared.originalOffset)
+}
+
 function recordSemanticTags(sink: Sink, format: 'markdown' | 'gfm', source: string, events: readonly Event[]): void {
   if (format === 'gfm' && source.includes('<')) sink.semanticTags = pairedSemanticTags(events, source)
 }
@@ -1864,46 +1871,55 @@ interface MarkdownEvents {
   source: string
   events: Event[]
   evidence: Event[]
-  changedLabels: boolean
+  /** The parse of the unchanged input, if there is one beside `events`. */
+  original: Event[] | undefined
+  /** The table rows whose references only `events` resolves. */
+  linkRows: TableLinks['rows']
   originalOffset: (at: number) => number
   transformed: boolean
   recovered: boolean
 }
 
 interface TablePrepared {
-  split: ReturnType<typeof gfmTablePipeEscapes>
-  labels: ReturnType<typeof gfmTableLabels> | undefined
-  /** The parse of the input, where the code lines needed one. */
+  source: string
+  originalOffset: (at: number) => number
+  links: TableLinks
+  split: boolean
+  footnotes: Map<string, string> | undefined
+  /** The parse of the input, where a table pass needed one. */
   parsed: Event[] | undefined
 }
 
 function tablePrepared(input: string, format: 'markdown' | 'gfm', options: Options): TablePrepared {
+  const unchanged = { input, originalOffset: (at: number): number => at }
   if (format !== 'gfm' || !input.includes('\\|')) {
-    return { split: { input, originalOffset: at => at }, labels: undefined, parsed: undefined }
+    return { ...unchanged, source: input, links: { ...unchanged, rows: [] }, split: false, footnotes: undefined, parsed: undefined }
   }
-  const parsed = /`{3}|~{3}| {4}|\t/u.test(input) ? parsedEvents(input, options) : undefined
-  // The split keeps every line, so both passes read the same code lines.
+  let parsed = /`{3}|~{3}| {4}|\t/u.test(input) ? parsedEvents(input, options) : undefined
+  // Every pass keeps the lines, so all read the same code lines.
   const codeLines = codeBlockLines(parsed ?? [])
-  const split = gfmTablePipeEscapes(input, codeLines)
-  const labels = split.input.includes('\\|') && split.input.includes(']:') ? gfmTableLabels(split.input, codeLines) : undefined
-  return { split, labels, parsed }
+  const definitions = input.includes(']:')
+  const links = definitions ? gfmTableLinks(input, codeLines, () => parsed ??= parsedEvents(input, options))
+    : { ...unchanged, rows: [] }
+  const split = gfmTablePipeEscapes(links.input, codeLines)
+  const labels = definitions && split.input.includes('\\|') ? gfmTableLabels(split.input, codeLines) : undefined
+  return { source: labels?.input ?? split.input, links, split: split.input !== links.input, footnotes: labels?.footnotes, parsed,
+    originalOffset: at => links.originalOffset(split.originalOffset(labels?.originalOffset(at) ?? at)) }
 }
 
 function prepareMarkdownEvents(input: string, format: 'markdown' | 'gfm', options: Options, sink: Sink): MarkdownEvents {
-  const { split, labels, parsed } = tablePrepared(input, format, options)
-  const prepared = labels?.input ?? split.input
-  const changedLabels = prepared !== split.input
-  const recovered = markdownRecovery(prepared, format, options, prepared === input ? parsed : undefined)
+  const table = tablePrepared(input, format, options)
+  const original = table.source === input ? undefined : table.parsed
+  const recovered = markdownRecovery(table.source, format, options, table.source === input ? table.parsed : undefined)
   const { source, events, transformed } = recovered
-  const originalOffset = (at: number): number => split.originalOffset(
-    labels?.originalOffset(recovered.originalOffset(at)) ?? recovered.originalOffset(at))
+  const originalOffset = (at: number): number => table.originalOffset(recovered.originalOffset(at))
   if (format === 'gfm') { sink.gfmEvents = events; sink.gfmSource = source }
   const evidence = source !== input && (sink.constructs !== undefined || input.includes('>') || input.includes('*[')
     || input.includes('`') || input.includes('http'))
-    ? (prepared === input ? undefined : parsed) ?? parsedEvents(input, options) : events
-  if (labels !== undefined) sink.tableFootnotes = labels.footnotes
-  return { source, events, evidence, changedLabels, originalOffset,
-    transformed: transformed || split.input !== input, recovered: transformed }
+    ? original ?? parsedEvents(input, options) : events
+  if (table.footnotes !== undefined) sink.tableFootnotes = table.footnotes
+  return { source, events, evidence, original, linkRows: table.links.rows, originalOffset,
+    transformed: transformed || table.split, recovered: transformed }
 }
 
 function recordPreparedMarkdownEvidence(input: string, format: 'markdown' | 'gfm', sink: Sink, prepared: MarkdownEvents): void {
@@ -2051,15 +2067,19 @@ function finalizedMarkdownHtml(input: string, format: 'markdown' | 'gfm', prepar
   return format === 'gfm' ? gfmTableCodeBackslashes(input, prepared.events, authoredText(input, prepared), html) : html
 }
 
+function referenceEvents(input: string, prepared: MarkdownEvents, options: Options): Event[] {
+  return prepared.source === input ? prepared.evidence : prepared.original ?? parsedEvents(input, options)
+}
+
 /** Markdown (CommonMark) or GFM to HTML with micromark. */
 export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean,
   highlight = false, superscript = false): string {
   const options = markdownOptions(input, format, sink, enableMath, highlight, superscript)
   const prepared = prepareMarkdownEvents(input, format, options, sink)
   recordPreparedMarkdownEvidence(input, format, sink, prepared)
-  const referenceEvents = prepared.source === input ? prepared.evidence : parsedEvents(input, options)
   recordSemanticTags(sink, format, prepared.source, prepared.events)
-  recordGfmReferences(sink, format, referenceEvents, input, enableMath)
+  recordGfmReferences(sink, format, referenceEvents(input, prepared, options), input, enableMath)
+  recordTableReferences(sink, prepared, enableMath)
   const email = format === 'gfm' ? escapedGfmEmails(prepared.source, prepared.events)
     : { extension: undefined, restore: (html: string) => html }
   const preserve = (token: Token): boolean => !prepared.recovered || prepared.source.slice(token.start.offset, token.end.offset)
