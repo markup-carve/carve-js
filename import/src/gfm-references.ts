@@ -270,12 +270,15 @@ function exitToken(scan: Scan, token: Event[1], source: string): void {
   exitMedia(scan, token.type, source)
 }
 
+/** C2-I-078, C2-I-077: a reference label starts with neither `^` nor `@` and holds no line comment, also not in code. */
+const UNSPELLABLE_LABEL = /^[@^]|[ \u00A0]%%/u
+
 /**
- * C2-W-056, C2-B-083, C2-I-078: a definition needs a destination, a title on one line and a label that starts with
- * neither `^` nor `@`. A reference to another one stays an inline link (carve#7153, carve-js#5899, carve#7445).
+ * C2-W-056, C2-B-083: a definition needs a destination, a title on one line and a label that a reference can hold.
+ * A reference to another one stays an inline link (carve#7153, carve-js#5899, carve#7445, carve#7479).
  */
 function spellableDefinition(definition: LinkReferenceDefinitionNode): boolean {
-  return definition.href !== '' && !/^[@^]/u.test(definition.key) && !/[\n\r]/u.test(definition.tooltip ?? '')
+  return definition.href !== '' && !UNSPELLABLE_LABEL.test(definition.key) && !/[\n\r]/u.test(definition.tooltip ?? '')
 }
 
 function matchesByOrder(entry: PendingMedia): boolean { return entry.kind === 'link' && entry.rawLabel.includes('![') }
