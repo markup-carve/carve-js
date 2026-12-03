@@ -851,10 +851,9 @@ function undefinableKey(key: string | undefined): boolean { return key !== undef
  * C2-I-072: the text of a collapsed reference spells its key, with the brackets in it; a heading may resolve it (C2-H-198).
  * C2-I-074: alt text is not parsed, so no comment starts in it.
  */
-function spelledByText(node: Html.Element, key: string, context: HtmlContext): boolean {
+function spelledByText(node: Html.Element, key: string): boolean {
   if (node.tagName === 'img' && !holdsBracket(key, /\]/u)) return altSpells(node, key)
-  return has(node, 'data-carve-ref-collapsed') && !has(node, 'data-carve-ref-shortcut') && !holdsComment(key) &&
-    (context.sourceForms === true || attr(node, 'href')?.startsWith('#') === true)
+  return has(node, 'data-carve-ref-collapsed') && !has(node, 'data-carve-ref-shortcut') && !holdsComment(key)
 }
 
 function altSpells(node: Html.Element, key: string): boolean {
@@ -862,8 +861,8 @@ function altSpells(node: Html.Element, key: string): boolean {
 }
 
 /** Whether no label spells `key` where `node` stands. */
-function unspelledLabel(node: Html.Element, key: string, context: HtmlContext): boolean {
-  return (unspellableKey(key) && !spelledByText(node, key, context)) || splitsCell(node, key)
+function unspelledLabel(node: Html.Element, key: string): boolean {
+  return (unspellableKey(key) && !spelledByText(node, key)) || splitsCell(node, key)
 }
 
 /** C2-B-169: in a table cell a backslash before `|` escapes the pipe, so none can stay in the key there. */
@@ -878,12 +877,11 @@ function inCell(node: Html.Element): boolean {
 }
 
 /** Why the reference carriers of `node` are not read, or undefined when they are well formed. */
-function referenceFault(node: Html.Element, key: string | undefined, collapsed: boolean, context: HtmlContext):
-  [string, string] | undefined {
+function referenceFault(node: Html.Element, key: string | undefined, collapsed: boolean): [string, string] | undefined {
   if (key === undefined) return [collapsed ? 'data-carve-ref-collapsed' : 'data-carve-ref-shortcut', 'there is no reference key']
   if (key === '' || foldLabel(key) !== key) return ['data-carve-ref', 'the key is not folded']
   if (linkForms(node).length > 1) return ['data-carve-ref', 'the link has one form']
-  return unspelledLabel(node, key, context) ? ['data-carve-ref', UNSPELLABLE_KEY] : undefined
+  return unspelledLabel(node, key) ? ['data-carve-ref', UNSPELLABLE_KEY] : undefined
 }
 
 /** C2-H-185: the collapsed and the shortcut form contradict each other, so both are ignored. */
@@ -918,7 +916,7 @@ function reference(node: Html.Element, context: HtmlContext, label: Inline[] | s
   const collapsed = has(node, 'data-carve-ref-collapsed')
   const shortcut = has(node, 'data-carve-ref-shortcut')
   if (key === undefined && !collapsed && !shortcut) return undefined
-  const fault = referenceFault(node, key, collapsed, context)
+  const fault = referenceFault(node, key, collapsed)
   if (fault !== undefined || key === undefined) {
     if (fault !== undefined) ignoredCarrier(context, node, fault[0], fault[1])
     return undefined
@@ -1130,11 +1128,13 @@ export function spellReferenceForms(children: readonly unknown[], context: HtmlC
   const spelled = readBack(tested.map(candidate => candidate.node), defined)
   // A reference split at the line ends of a stanza is one element.
   const reported = new Set<Html.Element>()
+  const inlined: FormCandidate[] = []
   tested.forEach((candidate, index) => {
     const { node, element, parent } = candidate
     if (spelled[index] === true) return
     if (unspellableKey(node.key ?? '')) {
       makeInline(candidate, reported, context)
+      inlined.push(candidate)
       return
     }
     if (!reported.has(element)) {
@@ -1144,6 +1144,7 @@ export function spellReferenceForms(children: readonly unknown[], context: HtmlC
     promoteImage(node, parent)
     node.refForm = 'full'
   })
+  unwrapDestinationless(inlined, context)
 }
 
 function htmlLink(node: Html.Element, children: Inline[], context: HtmlContext): Inline[] {

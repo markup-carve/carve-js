@@ -64,8 +64,6 @@ export interface HtmlContext extends Context {
   abbreviations: Map<string, AbbreviationDefNode>
   /** C2-H-114: a definition for each reference key, from the destination and title of its first resolved reference. */
   definitions: Map<string, LinkReferenceDefinitionNode>
-  /** A source format through the hub spells its references itself, so no carrier form is tested. */
-  sourceForms?: boolean
   /** C2-H-198: the keys whose first element is an `<a>` with an `href` of the form `#ID`. */
   anchorKeys: Set<string>
   /** Whether a collapsed or shortcut form carrier was read, so the form read-back has work (C2-H-186). */

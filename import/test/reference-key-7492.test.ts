@@ -41,6 +41,12 @@ describe('C2-H-185: a data-carve-ref whose key no label can hold is ignored (car
     }
   })
 
+  it('reads a collapsed reference without a destination by its text', () => {
+    const html = (text: string) => `<h1 id="h">a[b]c</h1><p>x <a data-carve-ref="a[b]c" data-carve-ref-collapsed>${text}</a></p>`
+    expect(read(html('a[b]c'))).toMatchObject({ source: '{#h}\n= a[b]c\n\nx [a[b]c][]\n', codes: [] })
+    expect(read(html('y'))).toMatchObject({ source: '{#h}\n= a[b]c\n\nx y\n', codes: [IGNORED] })
+  })
+
   it('imports a key with an escaped pipe inline in a cell, where no label holds it', () => {
     const link = '<a href="/o" data-carve-ref="a\\|b">t</a>'
     expect(read(`<table><tr><td>${link}</td></tr></table>`)).toMatchObject({ source: '| [t](/o) |\n', codes: [IGNORED] })

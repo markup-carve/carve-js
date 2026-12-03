@@ -1606,7 +1606,6 @@ export function importHtml(
     anchorKeys: new Set(), copyBudget: copyBudget(hooks, input) }
   setNodeBudget(context, parsedNodes, maxNodes)
   if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true })
-  context.sourceForms = hooks.sourceForms === true
   context.markdownEdges = hooks.markdownEdges === true
   context.commentEmptyTerms = hooks.commentEmptyTerms === true
   context.djotImageAlt = hooks.djotImageAlt
