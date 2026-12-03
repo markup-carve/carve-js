@@ -13,7 +13,8 @@ describe('carve-js#5899: a definition whose title spans lines', () => {
     expect(source).toBe(fromGfm('[l](/u "t\nu")\n').source)
     expect(render(source)).toBe('<p><a href="/u" title="t u">l</a></p>')
     expect(codes(input)).not.toContain('structure-unspellable')
-    expect(codes(input)).toContain('field-unspellable')
+    expect(codes(input)).toContain('import-whitespace-normalized')
+    expect(codes(input)).not.toContain('field-unspellable')
   })
 
   it('covers every reference form, title delimiter and container', () => {

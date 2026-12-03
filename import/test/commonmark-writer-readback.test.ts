@@ -7,9 +7,7 @@ describe('CommonMark imports whose written source has a different inline reading
     const input = "[foo]: /url '\ntitle\nline1\nline2\n'\n\n[foo]\n"
     const result = importDocument(input, { from: 'markdown' })
     expect(result.source).toBe('[foo](/url " title line1 line2 ")\n')
-    expect(result.diagnostics).toContainEqual(expect.objectContaining({
-      code: 'field-unspellable', path: '/children/0/children/0/tooltip',
-    }))
+    expect(result.diagnostics).toEqual([expect.objectContaining({ code: 'import-whitespace-normalized', severity: 'hint' })])
     const paragraph = parse(result.source).children[0]
     expect(paragraph?.type).toBe('paragraph')
     if (paragraph?.type !== 'paragraph') return

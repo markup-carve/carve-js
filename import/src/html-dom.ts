@@ -3,7 +3,9 @@ import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5
 import type {
   AbbreviationDefNode, Attrs, Block, FigureGroupNode, FootnoteNode, LinkReferenceDefinitionNode, SnippetDefinitionNode,
 } from '../../src/index.ts'
-import { attrsOf, classNames, finding, isKey, type Context, type HtmlImportCode } from './kit.ts'
+import {
+  attrsOf, classNames, finding, isKey, VALUE_REPORTS, type Context, type HtmlImportCode, type ImportDiagnostic,
+} from './kit.ts'
 
 /** C2-H-115: the reserved names that a render with `roundtrip` writes; `data-carve-src` is reserved and never written. */
 export const CARRIERS: ReadonlySet<string> = new Set([
@@ -80,8 +82,6 @@ export interface HtmlContext extends Context {
   dropped?: WeakSet<Html.Element>
   /** Markdown and GFM through the hub: a block's edges keep U+000C. */
   markdownEdges?: boolean
-  /** A Markdown or Djot title keeps its line breaks in the tree. */
-  titleLines?: boolean
   /** A source format through the hub: an empty term keeps an empty line comment, as an empty item does (C2-A-186). */
   commentEmptyTerms?: boolean
   /** The Djot hub carries an authored image `alt` separately from the image label. */
@@ -153,9 +153,26 @@ export function foreignType(node: Html.ChildNode): string {
   return isComment(node) ? '#comment' : '#doctype'
 }
 
-export function report(context: Context, node: Html.ChildNode, code: HtmlImportCode, message: string): void {
+export function report(context: Context, node: Html.ChildNode, code: HtmlImportCode, message: string): ImportDiagnostic {
   const [start, end] = location(node)
-  finding(context, code, foreignType(node), message, start, end)
+  return finding(context, code, foreignType(node), message, start, end)
+}
+
+/** The values each list of reports names, since an element can be read twice and a scratch reading reports elsewhere. */
+const JOINED = new WeakMap<ImportDiagnostic[], WeakMap<Html.Element, Set<string>>>()
+
+/** C2-M-052: an attribute block and a link tail stand on one line, so each line break in a value is read as a space. */
+export function oneLine(context: Context, node: Html.Element, name: string, value: string): string {
+  if (!/[\n\r]/u.test(value)) return value
+  const elements = JOINED.get(context.diagnostics) ?? new WeakMap<Html.Element, Set<string>>()
+  JOINED.set(context.diagnostics, elements)
+  const names = elements.get(node) ?? new Set<string>()
+  elements.set(node, names)
+  if (!names.has(name)) {
+    VALUE_REPORTS.add(report(context, node, 'import-whitespace-normalized', `Line break in the attribute ${name} read as a space`))
+  }
+  names.add(name)
+  return value.replace(/\r\n?|\n/gu, ' ')
 }
 
 /** C2-H-114: a carrier the HTML around it contradicts, or one with a malformed value, is not read (C2-M-009). */
@@ -224,7 +241,8 @@ function authoredEntry(
     return undefined
   }
   const align = item.name === 'style' && alignStyled ? alignStyle(item.value) : undefined
-  return align === undefined ? [item.name, item.value] : ['align', align]
+  if (align !== undefined) return ['align', align]
+  return [item.name, item.name === 'class' ? item.value : oneLine(context, node, item.name, item.value)]
 }
 
 export function attrs(
