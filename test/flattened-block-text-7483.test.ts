@@ -9,11 +9,10 @@ const source = (html: string): string => importDocument(html, { from: 'html' }).
 const figure = (caption: string): string => source(`<figure><img src=i alt=x><figcaption>${caption}</figcaption></figure>`)
 const cell = (content: string): string => source(`<table><tr><td>${content}</td></tr></table>`)
 
-// The last column is the text in a cell, where it differs.
-const LITERAL: [string, string, string, string?][] = [
+const LITERAL: [string, string, string][] = [
   ['a pair in one block', '<ul><li>*a*</li></ul>', '\\*a*'],
   ['a pair across two paragraphs', '<p>*a</p><p>b*</p>', '\\*a b*'],
-  ['a code span across two items', '<ul><li>`a</li><li>b`</li></ul>', '\\`a b`', '\\`a b\\`'],
+  ['a code span across two items', '<ul><li>`a</li><li>b`</li></ul>', '\\`a b\\`'],
   ['a link across two items', '<ul><li>[a</li><li>b](u)</li></ul>', '\\[a b](u)'],
   ['text beside real markup', '<ul><li><b>a</b></li><li>*b*</li></ul>', '*a* \\*b*'],
   ['text of a code block', '<pre>*a*</pre>', '\\*a*'],
@@ -30,9 +29,9 @@ const PARTS: [string, string, string][] = [
 ]
 
 describe('carve#7483: literal text of a flattened block', () => {
-  it.each(LITERAL)('%s', (_name, html, text, inCell = text) => {
+  it.each(LITERAL)('%s', (_name, html, text) => {
     expect(figure(html)).toBe(`![x](i)\n^ ${text}\n`)
-    expect(cell(html)).toBe(`| ${inCell} |\n`)
+    expect(cell(html)).toBe(`| ${text} |\n`)
   })
 
   it('writes a break in a cell as a space', () => {

@@ -1,6 +1,6 @@
 // C2-W-088: a round escapes every potential opener of each kind its parse reports in a leaf block.
 import { pushAll, pushReversed } from './arrays.ts'
-import { childNodes, isBreak, isInlineParent } from './ast.ts'
+import { captionOf, childNodes, inlineTitleOf, isBreak, isInlineParent } from './ast.ts'
 import type { DivNode, Node, TextNode } from './ast-nodes.ts'
 import { usesHardBreakOpener } from './write-blocks.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
@@ -20,22 +20,38 @@ interface KindBlock {
   places?: Map<TextNode, number>
 }
 
+/** The title, the children and the caption of `node`, in the order of the source. */
+function writtenNodes(node: Node): readonly Node[] {
+  const title = inlineTitleOf(node)
+  const caption = captionOf(node)
+  if (title === undefined && caption === undefined) return childNodes(node)
+  return [...title ?? [], ...childNodes(node), ...caption === undefined ? [] : [caption]]
+}
+
+/** Puts the text nodes of the inline content `nodes` into `owners` with their block. */
+function addKindBlock(owners: Map<TextNode, KindBlock>, nodes: readonly Node[], bareBreaks: boolean): void {
+  const block: KindBlock = { leaves: [], reference: hasReference(nodes) }
+  flatten(nodes, block.leaves, bareBreaks)
+  block.places = new Map()
+  block.leaves.forEach((leaf, index) => {
+    if (leaf.text === null) return
+    owners.set(leaf.text, block)
+    block.places!.set(leaf.text, index)
+  })
+}
+
 /** C2-W-088: the text nodes of each block of `group`, in order, with the block that holds them. */
 function kindBlocks(w: Check['w'], group: readonly Node[]): Map<TextNode, KindBlock> {
   const owners = new Map<TextNode, KindBlock>()
   const pending: [Node, boolean][] = group.map((node) => [node, false])
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
     const [node, bareBreaks] = item
+    const title = inlineTitleOf(node)
+    if (title !== undefined) addKindBlock(owners, title, bareBreaks)
+    const caption = captionOf(node)
+    if (caption !== undefined) pending.push([caption, bareBreaks])
     if (isInlineParent(node)) {
-      const children = childNodes(node)
-      const block: KindBlock = { leaves: [], reference: hasReference(children) }
-      flatten(children, block.leaves, bareBreaks)
-      block.places = new Map()
-      block.leaves.forEach((leaf, index) => {
-        if (leaf.text === null) return
-        owners.set(leaf.text, block)
-        block.places!.set(leaf.text, index)
-      })
+      addKindBlock(owners, childNodes(node), bareBreaks)
       continue
     }
     // C2-W-080: below a hard-break opener and in a line block a hard break is the bare line ending.
@@ -353,7 +369,7 @@ export function locateTexts(check: Check, group: readonly Node[], source: string
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
     const { node } = entry
     if (node.type !== 'text') {
-      pushReversed(pending, childNodes(node).map(child => ({ node: child, inCell: entry.inCell || node.type === 'table_cell' })))
+      pushReversed(pending, writtenNodes(node).map(child => ({ node: child, inCell: entry.inCell || node.type === 'table_cell' })))
       continue
     }
     const escapes = escapeOffsets(check.w, node, entry.inCell ? IN_CELL : 0)
@@ -383,7 +399,7 @@ function inertRanges(nodes: readonly Node[]): [number, number][] {
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if ((node.type === 'code' || node.type === 'literal_inline' || node.type === 'math') && node.pos !== undefined) {
       ranges.push([node.pos.startOffset, node.pos.endOffset])
-    } else pushAll(pending, childNodes(node))
+    } else pushAll(pending, writtenNodes(node))
   }
   ranges.sort((a, b) => a[0] - b[0])
   return ranges
@@ -413,7 +429,7 @@ function parsedTextRanges(nodes: readonly Node[], comments: Set<number>): [numbe
     if ((node.type === 'critic_comment' || (node.type === 'comment' && node.form === 'braced')) && node.pos !== undefined) {
       comments.add(node.pos.startOffset)
     }
-    pushAll(parsedNodes, childNodes(node))
+    pushAll(parsedNodes, writtenNodes(node))
   }
   ranges.sort((a, b) => a[0] - b[0])
   return ranges
@@ -474,7 +490,7 @@ export function escapePartnerClosers(check: Check, group: readonly Node[]): void
   const pending = [...group]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (!BRACKETED.has(node.type)) {
-      for (const child of childNodes(node)) pending.push(child)
+      for (const child of writtenNodes(node)) pending.push(child)
       continue
     }
     for (const [text, at, partner] of contentClosers(childNodes(node), () => true, pending)) {

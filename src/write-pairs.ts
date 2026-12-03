@@ -1,6 +1,6 @@
 // C2-W-146: the text the escaping procedure wrote is tested with the pair rules of lint, and each
 // mark of a reported opening run takes a backslash, so canonical output does not fail them.
-import { forEachSlot, INLINE_PARENTS, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { forEachSlot, INLINE_PARENTS, inlineTitleOf, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 
@@ -302,6 +302,8 @@ export function pairEscapes(group: readonly Node[], escapes: ReadonlyMap<TextNod
   const stack: Node[] = [...group]
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
     if (PARENTS.has(node.type) && 'children' in node) testChildren(node.children as readonly Node[], escapes, found)
+    const title = inlineTitleOf(node)
+    if (title !== undefined) testChildren(title, escapes, found)
     forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
   }
   dropEscaped(found, escapes)
