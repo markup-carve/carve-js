@@ -1,6 +1,6 @@
 // C2-W-088: a round escapes every potential opener of each kind its parse reports in a leaf block.
 import { pushAll, pushReversed } from './arrays.ts'
-import { captionOf, childNodes, inlineTitleOf, isBreak, isInlineParent } from './ast.ts'
+import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption } from './ast.ts'
 import type { DivNode, Node, TextNode } from './ast-nodes.ts'
 import { usesHardBreakOpener } from './write-blocks.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
@@ -23,7 +23,7 @@ interface KindBlock {
 /** The title, the children and the caption of `node`, in the order of the source. */
 function writtenNodes(node: Node): readonly Node[] {
   const title = inlineTitleOf(node)
-  const caption = captionOf(node)
+  const caption = writtenCaption(node)
   if (title === undefined && caption === undefined) return childNodes(node)
   return [...title ?? [], ...childNodes(node), ...caption === undefined ? [] : [caption]]
 }
@@ -48,7 +48,7 @@ function kindBlocks(w: Check['w'], group: readonly Node[]): Map<TextNode, KindBl
     const [node, bareBreaks] = item
     const title = inlineTitleOf(node)
     if (title !== undefined) addKindBlock(owners, title, bareBreaks)
-    const caption = captionOf(node)
+    const caption = writtenCaption(node)
     if (caption !== undefined) pending.push([caption, bareBreaks])
     if (isInlineParent(node)) {
       addKindBlock(owners, childNodes(node), bareBreaks)

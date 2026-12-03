@@ -17,7 +17,7 @@ export interface Render {
   extensionIds: number
   /** The ids in use, each hyphen-led prefix of them, and the order of additions, so a failed renderer can undo its own. */
   usedIds: { ids: Set<string>, prefixes: Set<string>, log: [Set<string>, string][] }
-  renderExtension: (node: BlockExtensionNode | InlineExtensionNode, level?: number) => string | null
+  renderExtension: (node: BlockExtensionNode | InlineExtensionNode, level?: number, captioned?: boolean) => string | null
   failedExtension: BlockExtensionNode | InlineExtensionNode | null
   settings: Settings
   resolution: Resolution

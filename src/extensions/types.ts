@@ -67,6 +67,8 @@ export interface ExtensionRenderHost {
   sourceLines: boolean
   /** C2-H-042: indentation level of the current block, in two-space units. */
   blockDepth: number
+  /** C2-X-082: the host writes the output inside the `<figure>` of the caption of the claimed fence. */
+  captioned: boolean
 }
 
 export interface ExtensionRenderer {

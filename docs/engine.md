@@ -38,7 +38,7 @@ A resolver receives the decoded `path`, the `section`, the valid `options` and `
 
 ## Extension render host
 
-A registered `ExtensionRenderer` receives a trusted `ExtensionRenderHost`. Its `blocks` and `inlines` helpers render resolved children, `escapeText` and `escapeAttribute` escape values, and `nextId` reserves a document-scoped id. `attributes(node, { block: true })` writes a node's authored attributes in core order and adds `data-source-line` last when `sourceLines` is on. Use `{ bare: true }` for an element that takes only the generated source line from a node. The host exposes `sourceLines` and `blockDepth`; an HTML fragment returned for a block is inserted with its first line indented by the core renderer, so a renderer indents each later line by two spaces per `blockDepth`. The host also exposes the rendering profile, URL policy and labels.
+A registered `ExtensionRenderer` receives a trusted `ExtensionRenderHost`. Its `blocks` and `inlines` helpers render resolved children, `escapeText` and `escapeAttribute` escape values, and `nextId` reserves a document-scoped id. `attributes(node, { block: true })` writes a node's authored attributes in core order and adds `data-source-line` last when `sourceLines` is on. Use `{ bare: true }` for an element that takes only the generated source line from a node. The host exposes `sourceLines` and `blockDepth`; an HTML fragment returned for a block is inserted with its first line indented by the core renderer, so a renderer indents each later line by two spaces per `blockDepth`. `captioned` is true where the host writes the output inside the `<figure>` of a captioned fence. The host also exposes the rendering profile, URL policy and labels.
 
 ## Command line
 

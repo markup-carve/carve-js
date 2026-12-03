@@ -1,4 +1,5 @@
-import { type BlockExtensionNode, childNodes, type DocumentNode, type Inline, type InlineExtensionNode, type Node } from './ast.ts'
+import { type BlockExtensionNode, captionedFence, captionOf, childNodes,
+  type DocumentNode, type Inline, type InlineExtensionNode, type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { isClaimableName } from './ast-validate.ts'
 import { parse } from './api.ts'
@@ -81,7 +82,7 @@ export function sourceCoreEquivalent(expected: Node, actual: Node | undefined, s
   if (expected.type === 'inline_extension') return inlineSourceEquivalent(expected, actual, scope)
   if (expected.type !== 'block_extension') return false
   const core = coreBlock(expected, scope)
-  return core !== undefined && sameCoreNode(core, actual, expected.source!.name)
+  return core !== undefined && sameCoreNode(core, actual, expected.source!.name) && sameCaption(core, actual)
 }
 
 /** The last values read from source texts: a readback asks for one text many times. */
@@ -113,7 +114,8 @@ function coreBlock(node: BlockExtensionNode, scope: SourceScope): Node | undefin
   })
   if (core === undefined) return undefined
   const attrs = core.type === 'div' ? { ...node.attrs, classes: [source.name, ...node.attrs?.classes ?? []] } : node.attrs
-  return attrs === undefined ? core : { ...core, attrs }
+  const caption = captionedFence(node)?.caption
+  return { ...core, ...(attrs === undefined ? {} : { attrs }), ...(caption === undefined ? {} : { caption }) } as Node
 }
 
 function inlineSourceEquivalent(expected: InlineExtensionNode, actual: Node, scope: SourceScope): boolean {
@@ -166,6 +168,12 @@ function sameCoreNode(core: Node, actual: Node, name: string): boolean {
   const children = childNodes(core)
   const others = childNodes(actual)
   return children.length === others.length && children.every((child, at) => treesEqual(child, others[at]!))
+}
+
+function sameCaption(core: Node, actual: Node): boolean {
+  const caption = captionOf(core)
+  const read = captionOf(actual)
+  return caption === undefined || read === undefined ? caption === read : treesEqual(caption, read)
 }
 
 export function canonicalExtensionBody(node: BlockExtensionNode, scope: SourceScope): boolean {

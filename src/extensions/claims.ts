@@ -101,6 +101,8 @@ interface Pass {
   slotRegistries: Map<ExtensionDefinition, readonly ExtensionDefinition[]>
   sourceNames: ReadonlyMap<Node, string> | null
   findings: Findings
+  /** The captioned fence behind each extension node: the parse knows the line of its markup (C2-H-062). */
+  captioned: Map<Node, Node>
 }
 
 function createPass(definitions: readonly ExtensionDefinition[], sourceNames: ReadonlyMap<Node, string> | null,
@@ -114,7 +116,8 @@ function createPass(definitions: readonly ExtensionDefinition[], sourceNames: Re
   const declarations = definitions.map((entry) => ({ name: entry.name, version: entry.version,
     required: false, slots: Object.keys(entry.slots) }))
   const validate = fragmentValidator(declarations)
-  return { definitions, claimants, validate, slotRegistries: new Map(), sourceNames, findings }
+  return { definitions, claimants, validate, slotRegistries: new Map(), sourceNames, findings,
+    captioned: new Map() }
 }
 
 const NO_CLAIMANTS: readonly ExtensionDefinition[] = []
@@ -265,6 +268,7 @@ function replace(node: Node, pass: Pass, parent?: ParentSlot): Node {
         message: `Invalid transform of ${definition.name}; the core source node was retained` })
       break
     }
+    if (node.type === 'code_block' && node.caption !== undefined) pass.captioned.set(transformed, node)
     replaceChildren(transformed, pass)
     return transformed
   }
@@ -341,9 +345,10 @@ export function applyExtensions(parsed: ParsedTree, definitions: readonly Extens
     scope = previous
   }
   declareExtensions(document, definitions)
-  if (findings.entries.length === 0 || parsed.facts === null) return parsed
-  const original = parsed.facts.addFindings
-  return { document, facts: { ...parsed.facts, addFindings(target) {
+  if (parsed.facts === null || (findings.entries.length === 0 && pass.captioned.size === 0)) return parsed
+  const { addFindings: original, markupLine } = parsed.facts
+  return { document, facts: { ...parsed.facts, markupLine: (node) => markupLine(pass.captioned.get(node) ?? node),
+    addFindings(target) {
     original(target)
     for (let at = 0; at < findings.entries.length; at++) {
       const entry = findings.entries[at]

@@ -4,7 +4,8 @@
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import { pushAll } from './arrays.ts'
 import {
-  captionOf, childNodes, writtenInlines, type CommentNode, type DocumentNode, type EmphasisNode, isBreak, isInlineParent, isRecord,
+  captionedFence, captionOf, childNodes, withoutCaption, writtenCaption,
+  writtenInlines, type CommentNode, type DocumentNode, type EmphasisNode, isBreak, isInlineParent, isRecord,
   type LinkNode, type Node, type ParagraphNode, type StrongNode, type TableNode, type TableRowNode, type TextNode, titleOf,
 } from './ast.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -3281,8 +3282,21 @@ function compareChildren(c: Check, e: Node, a: Node, absorbed: boolean): void {
   compareBlocks(c, childNodes(e), childNodes(a), e, absorbed)
 }
 
+/** C2-X-082: the caption of a claimed fence is compared as that of a code block. Returns false where the fences differ. */
+function compareClaimedFence(c: Check, e: Node, a: Node): boolean {
+  const caption = captionedFence(e)?.caption
+  if (caption === undefined) return false
+  const fence = withoutCaption(e)
+  const read = withoutCaption(a)
+  if (!treesEqual(fence, read) && !sourceCoreEquivalent(fence, read, c.w)) return false
+  const parsed = writtenCaption(a)
+  if (parsed === undefined) c.losses.push([caption, null])
+  else compareBlock(c, caption, parsed)
+  return true
+}
+
 function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
-  if (c.w.lost.has(e)) return true
+  if (c.w.lost.has(e) || compareClaimedFence(c, e, a)) return true
   if (sourceCoreEquivalent(e, a, c.w)) return true
   if (e.type !== a.type) {
     // A line-block line can be read as a comment fence instead of as text.

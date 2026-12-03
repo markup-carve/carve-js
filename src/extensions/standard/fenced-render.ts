@@ -16,7 +16,7 @@ export interface FencedRenderOptions {
   /** Wrapper element. Default `div` in json mode, else `pre`. */
   tag?: 'pre' | 'div'
   contentMode?: FencedRenderContentMode
-  /** Wraps the output in `<figure class="{figureClass}">`. */
+  /** Wraps the output in `<figure class="{figureClass}">`; a captioned fence has its own figure. */
   wrapInFigure?: boolean
   /** Default `{cssClass}-figure`. */
   figureClass?: string
@@ -92,7 +92,7 @@ export function fencedRender(options: FencedRenderOptions): ExtensionBundle {
   const label = options.label ?? cssClass
   const build = options.build
 
-  const figure = (html: string, host: ExtensionRenderHost): string => options.wrapInFigure === true
+  const figure = (html: string, host: ExtensionRenderHost): string => options.wrapInFigure === true && !host.captioned
     ? `<figure class="${host.escapeAttribute(figureClass)}">${html}</figure>` : html
   const attributes = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): string => {
     const attrs = namedAttrs(node.attrs, cssClass, label)
