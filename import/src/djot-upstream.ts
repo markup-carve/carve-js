@@ -23,6 +23,7 @@ interface Inline {
 interface PendingSpan { open: number, close: number, brace: number }
 interface ListContainer { name: string, extra: { indent: number, styles?: string[], carveBullet?: string } }
 interface BlockSpec { name: string, open: (spec: BlockSpec) => boolean, continue: (container: ListContainer) => boolean }
+interface Found { startpos: number, endpos: number, captures: string[] }
 interface Block {
   subject: string
   pos: number
@@ -32,6 +33,7 @@ interface Block {
   specs: BlockSpec[]
   containers: ListContainer[]
   tip: () => ListContainer | undefined
+  find: (pattern: RegExp) => Found | null
   carveBullets?: true
 }
 type Events = Iterator<Match, undefined>
@@ -98,6 +100,7 @@ export function installDjotUpstreamFixes(): void {
   block[Symbol.iterator] = function (this: Block) {
     separateTaskBullets(this)
     closeDivAfterEndedCodeHost(this)
+    definitionsMayEndInSpaces(this)
     const events = detachAttributesAtBlankLines(iterate.call(this), this.subject)
     const recorded = blockStarts === undefined ? events : recordBlockStarts(events, blockStarts)
     return verbatimKinds === undefined ? recorded : recordVerbatimEvents(recorded, verbatimKinds)
@@ -137,6 +140,36 @@ function closeDivAfterEndedCodeHost(parser: Block): void {
     parser.tip = () => undefined
     try { return proceed(container) } finally { parser.tip = tip }
   }
+}
+
+const SPACED_DEFINITION = /\[([^\]\r\n]*)\]:[ \t]*([^ \t\r\n]+)[ \t]+(?=[\r\n])/y
+
+/** carve#7495, not upstream: spaces and tabs after a link definition's destination, on any of its lines, are dropped. */
+function definitionsMayEndInSpaces(parser: Block): void {
+  const definition = parser.specs.find(spec => spec.name === 'reference_definition')
+  if (definition === undefined) return
+  const open = definition.open
+  const proceed = definition.continue
+  definition.open = spec => {
+    if (open(spec)) return true
+    SPACED_DEFINITION.lastIndex = parser.pos
+    const match = SPACED_DEFINITION.exec(parser.subject)
+    if (match === null) return false
+    const found = { startpos: match.index, endpos: parser.starteol, captures: [match[1]!, match[2]!] }
+    const find = parser.find
+    parser.find = () => found
+    try { return beforeTrailingSpaces(parser, () => open(spec)) } finally { parser.find = find }
+  }
+  definition.continue = container => beforeTrailingSpaces(parser, () => proceed(container))
+}
+
+/** Runs `run` with the line ending at its last character that is not a space or a tab. */
+function beforeTrailingSpaces(parser: Block, run: () => boolean): boolean {
+  const { starteol } = parser
+  let end = starteol
+  while (end > parser.pos && (parser.subject[end - 1] === ' ' || parser.subject[end - 1] === '\t')) end--
+  parser.starteol = end
+  try { return run() } finally { parser.starteol = starteol }
 }
 
 /**
