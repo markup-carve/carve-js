@@ -4,9 +4,10 @@ import { compile, parse as parseMarkdown, postprocess, preprocess } from 'microm
 import type { CompileContext, Construct, Event, Extension, Handle, HtmlExtension, Options, State, Token } from 'micromark-util-types'
 import { EditMap } from 'micromark-util-edit-map'
 import { micromarkLinear, parseLinear } from './micromark-linear.ts'
+import { gfmNotes, noteBoundaryHtml, TIGHT_PARAGRAPH } from './gfm-note-blocks.ts'
 import { gfm } from 'micromark-extension-gfm'
 import { gfmAutolinkLiteral, gfmAutolinkLiteralHtml } from 'micromark-extension-gfm-autolink-literal'
-import { gfmFootnote, gfmFootnoteHtml } from 'micromark-extension-gfm-footnote'
+import { gfmFootnoteHtml } from 'micromark-extension-gfm-footnote'
 import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough'
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table'
 import { gfmTaskListItem, gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item'
@@ -1006,6 +1007,10 @@ function directiveHandlers(): HtmlExtension {
   return directiveHtml({ '*': any })
 }
 
+function isLooseParagraph(node: Html.ChildNode): boolean {
+  return defaultTreeAdapter.isElementNode(node) && node.tagName === 'p' && !node.attrs.some(entry => entry.name === TIGHT_PARAGRAPH)
+}
+
 /**
  * Both libraries write a tight list's paragraphs bare and a loose list's in `<p>`; the HTML alone reads an item of
  * several blocks as loose (C2-M-033), so the hub marks each list without an item paragraph with `data-carve-tight`.
@@ -1017,11 +1022,11 @@ function markTightLists(nodes: Html.ChildNode[]): void {
     const node = pending.pop()
     if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
     pending.push(...defaultTreeAdapter.getChildNodes(node))
+    if (node.tagName === 'p' && node.attrs.length > 0) node.attrs = node.attrs.filter(entry => entry.name !== TIGHT_PARAGRAPH)
     if (node.tagName !== 'ul' && node.tagName !== 'ol') continue
     if (node.attrs.some(entry => entry.name === 'data-carve-tight')) continue
     const items = node.childNodes.filter(child => defaultTreeAdapter.isElementNode(child) && child.tagName === 'li')
-    const loose = items.some(item => defaultTreeAdapter.getChildNodes(item as Html.Element)
-      .some(child => defaultTreeAdapter.isElementNode(child) && child.tagName === 'p'))
+    const loose = items.some(item => defaultTreeAdapter.getChildNodes(item as Html.Element).some(isLooseParagraph))
     if (!loose) node.attrs.push({ name: 'data-carve-tight', value: '' })
   }
 }
@@ -1958,7 +1963,7 @@ function gfmSyntax(input: string, table: boolean): Extension[] {
   const controlUrl = gfmControlUrl(input)
   if (controlUrl !== undefined) extensions.push(controlUrl)
   if (literalUrl) extensions.push(gfmAutolinkLiteral())
-  if (input.includes('[^')) extensions.push(gfmFootnote())
+  if (input.includes('[^')) extensions.push(gfmNotes())
   if (input.includes('~')) extensions.push(gfmStrikethrough())
   if (table) extensions.push(gfmTable())
   if (input.includes('[')) extensions.push(gfmTaskListItem())
@@ -2037,6 +2042,7 @@ function attachTableUrls(sink: Sink, input: string, prepared: MarkdownEvents, fo
 /** Task boxes and bare URLs end where cmark-gfm ends them. */
 function gfmReachExtensions(source: string, events: readonly Event[], sink: Sink, dialect: boolean): HtmlExtension[] {
   const extensions: HtmlExtension[] = []
+  if (source.includes('[^')) extensions.push(noteBoundaryHtml(events))
   if (source.includes('[')) extensions.push(scopedGfmTasks(source))
   // The opt-in dialects join and render data tokens themselves, so bare URLs keep micromark's end there.
   const urls = !dialect && hasGfmLiteralUrlStart(source) && /[^\P{White_Space}\t\n\v\f\r ]/u.test(source)
