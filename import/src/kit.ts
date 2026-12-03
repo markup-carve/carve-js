@@ -56,7 +56,7 @@ function applyLossSettings(result: ImportResult, settings: LossSettings): Import
   // The line-feed losses the writer only counted, as `complete` kept fewer than all (`writeWithLossBudget`).
   let suppressed = DROPPED.get(result) ?? 0
   const writerRefused = (suppressed > 0 && !allowed.has('field-unspellable')) ||
-    writerHasLoss(result.diagnostics.filter((entry) => !allowed.has(entry.code)))
+    writerHasLoss(result.diagnostics.filter((entry) => !allowed.has(entry.code) && !isDocumentLanguageLoss(entry)))
   for (const entry of result.diagnostics) {
     if (entry.channel !== 'render-loss') kept.push(entry)
     else if (allowed.has(entry.code)) continue
@@ -69,6 +69,11 @@ function applyLossSettings(result: ImportResult, settings: LossSettings): Import
 }
 
 const WRITER_REFUSALS = new WeakMap<ImportResult, boolean>()
+
+/** C2-T-034: the `lang` or `dir` of the document node is reported, but never refuses an import. */
+function isDocumentLanguageLoss(entry: Diagnostic): boolean {
+  return entry.code === 'field-unspellable' && (entry.path === '/lang' || entry.path === '/dir')
+}
 
 /** C2-W-134: the loss cap can hide a writer refusal, but the source-only CLI still needs to know it occurred. */
 export function hasUnallowedWriterLoss(result: ImportResult): boolean {

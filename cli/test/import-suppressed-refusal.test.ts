@@ -12,7 +12,8 @@ function cli(args: string[], input: string): { status: number | null, stdout: st
 }
 
 it('C2-H-205, C2-W-134, C2-T-034: suppressed writer losses still refuse a source-only import', () => {
-  const html = '<!--x-->'.repeat(101) + '<!doctype html><html lang="en" dir="ltr"><body><p>x</p></body></html>'
+  const html = '<!--x-->'.repeat(101) + '<!doctype html><html lang="en" dir="ltr"><body>' +
+    '<table><tr><th>A</th><th scope="row">B</th></tr><tr><td>1</td><td>2</td></tr></table></body></html>'
   const dir = mkdtempSync(join(tmpdir(), 'carve-import-loss-'))
   try {
     const path = join(dir, 'report.json')
@@ -24,7 +25,7 @@ it('C2-H-205, C2-W-134, C2-T-034: suppressed writer losses still refuse a source
     }
     expect(report.files[0]?.diagnostics).toHaveLength(100)
     expect(report.files[0]?.diagnostics.every((entry) => entry.code === 'import-element-dropped')).toBe(true)
-    expect(report.files[0]?.suppressed).toBe(4)
+    expect(report.files[0]?.suppressed).toBe(5)
 
     const strict = cli(['--strict-losses', '--max-render-losses', '0'], html)
     expect([strict.status, strict.stdout]).toEqual([1, ''])

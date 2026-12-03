@@ -131,7 +131,8 @@ describe('carve process', () => {
         '| a | r |\n| w | < |\n| b | ^ |\n'],
       ['<table><tr><td>a</td><td>b</td><td rowspan="2">r</td></tr><tr><td>c</td><td colspan="2">w</td></tr></table>',
         '| a | b | r |\n| c | w | < |\n'],
-      ['<html lang="en"><body><p>a</p></body></html>', 'a\n'],
+      ['<html lang="en"><body><table><tr><td>a</td><td rowspan="2">r</td></tr><tr><td colspan="2">w</td></tr></table></body></html>',
+        '| a | r |\n| w | < |\n'],
     ]
     for (const [html, source] of cases) {
       const refused = cli(['import', '--from=html'], html)
