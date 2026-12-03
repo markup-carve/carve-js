@@ -90,6 +90,7 @@ function mergeAttributes(target: Attributes, from: Attributes): void {
 
 class Tree {
   readonly input: string
+  readonly importMode: boolean
   context: Context = 'normal'
   accumulated = ''
   listDepth = 0
@@ -107,6 +108,7 @@ class Tree {
   constructor(input: string, positioned: boolean, inherits: boolean) {
     this.input = input
     this.inherits = inherits
+    this.importMode = !inherits
     this.references = this.record()
     this.autoReferences = this.record()
     this.footnotes = this.record()
@@ -394,7 +396,7 @@ on('class', (tree, start, end) => {
   const top = tree.top()
   const attributes = top.attributes ??= tree.record()
   const name = tree.slice(start, end)
-  attributes['class'] = top.data.isDiv && attributes['class'] ? `${name} ${attributes['class']}`
+  attributes['class'] = tree.importMode && top.data.isDiv && attributes['class'] ? `${name} ${attributes['class']}`
     : attributes['class'] ? `${attributes['class']} ${name}` : name
 })
 on('id', (tree, start, end) => { (tree.top().attributes ??= tree.record())['id'] = tree.slice(start, end) })

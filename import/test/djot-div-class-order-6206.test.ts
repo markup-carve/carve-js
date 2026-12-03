@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { parse } from '@djot/djot'
 import { importDocument } from '../src/index.ts'
+import { parseDjot } from '../src/djot-tree.ts'
 
 const imported = (input: string) => importDocument(input, { from: 'djot' }).source
 
@@ -24,5 +26,10 @@ describe('Djot named div class order (carve-js#6206)', () => {
 
   it('keeps class order on other blocks', () => {
     expect(imported('{.foo .bar}\nx\n')).toBe('{.foo .bar}\nx\n')
+  })
+
+  it('keeps the public Djot tree equal to the upstream tree', () => {
+    const input = '{.foo}\n::: sidebar\nx\n:::\n'
+    expect(parseDjot(input)).toStrictEqual(parse(input))
   })
 })
