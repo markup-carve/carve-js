@@ -1,6 +1,9 @@
 // carve#7502: a caption whose blocks hold no text is left out; a bare `^` line would read back as text (C2-B-146).
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../public/import.ts'
+import { parse } from '../src/api.ts'
+import type { Inline } from '../src/ast.ts'
+import { writeWithDiagnostics } from '../src/write.ts'
 
 const HOSTS: [string, (caption: string) => string, string][] = [
   ['an image', (caption) => `<figure><img src="i.png" alt="x"><figcaption>${caption}</figcaption></figure>`, '![x](i.png)\n'],
@@ -24,5 +27,31 @@ describe('carve#7502: a caption without text', () => {
 
   it.each(HOSTS)('keeps an image as the caption of %s', (_name, html, source) => {
     expect(importDocument(html('<img src="j.png" alt="y">'), { from: 'html' }).source).toBe(`${source}^ ![y](j.png)\n`)
+  })
+})
+
+const text = (value: string): Inline => ({ type: 'text', value })
+
+describe('carve#7502: a caption of a supplied tree that is written as nothing', () => {
+  it.each<[string, Inline[], string[]]>([
+    ['a space', [text(' ')], []],
+    ['an empty text', [text('')], []],
+    ['a soft break', [text(' '), { type: 'soft_break' }, text('\t')], []],
+    ['empty strong text', [{ type: 'strong', children: [] }], ['/children/0']],
+    ['blank small caps', [text(' '), { type: 'small_caps', children: [text(' ')] }], ['/children/1']],
+  ])('%s', (_name, children, lost) => {
+    for (const source of ['![x](i.png)\n', '| x |\n', '```\nx\n```\n%% c\n', '> x\n']) {
+      const document = parse(source)
+      const caption = { type: 'caption', children: [{ type: 'paragraph', children }] }
+      Object.assign(document.children[0]!, { caption })
+      const before = structuredClone(document)
+      const written = writeWithDiagnostics(document)
+      expect(document).toEqual(before)
+      expect(written.source).toBe(source)
+      expect(written.diagnostics.map((entry) => `${entry.code} ${entry.path}`)).toEqual([
+        'structure-unspellable /children/0/caption',
+        ...lost.map((path) => `structure-unspellable /children/0/caption/children/0${path}`),
+      ])
+    }
   })
 })
