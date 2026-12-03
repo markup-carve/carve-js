@@ -657,43 +657,55 @@ type LineNode = Extract<Block, { type: 'line_block' }>['children'][number]
 function stanzaLines(stanza: Html.Element, context: HtmlContext): LineNode[] {
   const lines: LineNode[] = []
   const nodes = content(stanza)
-  let end = nodes.length - 1
-  while (end >= 0 && leavesNothing(nodes[end], context)) end--
+  let last = nodes.length - 1
+  while (last >= 0 && !isLineBreak(nodes[last]!)) last--
   let current: Html.ChildNode[] = []
+  let rest: StanzaRest | undefined
   for (const [index, child] of nodes.entries()) {
-    if (!isElement(child) || child.tagName !== 'br') { current.push(child); continue }
-    // carve#6785, carve#7412: a `<br>` followed only by what imports to nothing is the hard break of the stanza's last line.
-    lines.push(...breakLines(current, child, index === end, lines.length === 0, stanza, context))
+    if (!isLineBreak(child)) { current.push(child); continue }
+    const parts = lineInline(readNodes(current, context), stanza, context, lines.length === 0 ? 'stanza' : 'break', 'break')
     current = []
-    if (index === end) {
-      // What follows still reports its drop (C2-M-066).
-      for (const rest of nodes.slice(index + 1)) inline(rest, context)
-      return lines
-    }
+    if (index === last) rest = stanzaRest(nodes.slice(index + 1), context)
+    endAtBreak(parts.at(-1)!, child, rest?.empty === true, context)
+    lines.push(...asLines(parts))
+    if (rest !== undefined) break
   }
-  return [...lines, ...asLines(lineInline(current, stanza, context, lines.length === 0 ? 'stanza' : 'break', 'stanza'))]
+  if (rest !== undefined) append(context.diagnostics, rest.reports)
+  if (rest?.empty === true) return lines
+  const children = rest?.children ?? readNodes(current, context)
+  return [...lines, ...asLines(lineInline(children, stanza, context, lines.length === 0 ? 'stanza' : 'break', 'stanza'))]
 }
 
-function breakLines(nodes: Html.ChildNode[], br: Html.Element, last: boolean, first: boolean, stanza: Html.Element,
-  context: HtmlContext): LineNode[] {
-  const parts = lineInline(nodes, stanza, context, first ? 'stanza' : 'break', 'break')
-  const children = parts.at(-1)!
+function isLineBreak(node: Html.ChildNode): node is Html.Element { return isElement(node) && node.tagName === 'br' }
+
+function readNodes(nodes: Html.ChildNode[], context: HtmlContext): Inline[] {
+  return nodes.flatMap(node => inline(node, context))
+}
+
+/** The import of what follows a stanza's last `<br>`, with its reports, which come after those of the `<br>`. */
+interface StanzaRest { children: Inline[], empty: boolean, reports: HtmlContext['diagnostics'] }
+
+function stanzaRest(nodes: Html.ChildNode[], context: HtmlContext): StanzaRest {
+  const mark = context.diagnostics.length
+  const children: Inline[] = []
+  let empty = true
+  for (const node of nodes) {
+    const part = inline(node, context)
+    empty &&= part.length === 0 || (isText(node) && /^[ \t\r\n]*$/.test(node.value))
+    append(children, part)
+  }
+  return { children, empty, reports: context.diagnostics.splice(mark) }
+}
+
+/** carve#6785, carve#7412: a `<br>` followed only by what imports to nothing is the hard break of the stanza's last line. */
+function endAtBreak(line: Inline[], br: Html.Element, last: boolean, context: HtmlContext): void {
   // carve#6786, C2-H-195 row 17: keep the break where the line cannot be written without it.
-  if (last || needsBreak(children)) children.push({ type: 'hard_break', ...attrs(context, br) })
+  if (last || needsBreak(line)) line.push({ type: 'hard_break', ...attrs(context, br) })
   else reportBreakAttributes(context, br)
-  return asLines(parts)
 }
 
 function asLines(parts: Inline[][]): LineNode[] {
   return parts.map((children): LineNode => ({ type: 'line', children }))
-}
-
-/** Whitespace, and a comment or raw or dropped element that the import drops (C2-M-066). */
-function leavesNothing(node: Html.ChildNode | undefined, context: HtmlContext): boolean {
-  if (node === undefined) return false
-  if (isText(node)) return /^[ \t\r\n]*$/.test(node.value)
-  if (isElement(node) && treatment(node) === 'drop') return true
-  return context.rawHtml !== true && isRaw(node)
 }
 
 function needsBreak(children: Inline[]): boolean {
@@ -708,8 +720,8 @@ type Edge = 'stanza' | 'break'
  * stanza's edges it is C2-M-018, after a `<br>` it is the layout of a render, and inside the content it ends a line,
  * as the canonical source spells it (CC-2797, carve#7411).
  */
-function lineInline(nodes: Html.ChildNode[], host: Html.Element, context: HtmlContext, before: Edge, after: Edge): Inline[][] {
-  const children = coalesceWithSources(nodes.flatMap(node => inline(node, context)))
+function lineInline(read: Inline[], host: Html.Element, context: HtmlContext, before: Edge, after: Edge): Inline[][] {
+  const children = coalesceWithSources(read)
   const tail = after === 'stanza' ? stanzaTail(children) : 0
   // C2-H-043: a render writes `<br>` and a line feed, and C2-M-017 removes the spaces and tabs after it.
   if (before === 'break' && children[0]?.type === 'soft_break') {
@@ -733,7 +745,7 @@ function lineInline(nodes: Html.ChildNode[], host: Html.Element, context: HtmlCo
     return line
   })
   const last = lines.length - 1
-  if (tail !== 0) lines[last] = trimStanzaEnd(lines[last]!, tail, nodes.at(-1) ?? host, context)
+  if (tail !== 0) lines[last] = trimStanzaEnd(lines[last]!, tail, host.childNodes.at(-1) ?? host, context)
   return lines
 }
 
