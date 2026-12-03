@@ -1,7 +1,9 @@
-import { type Node } from '../src/ast.ts'
+import { isInlineParent, type Inline, type Node } from '../src/ast.ts'
 import { type LintContext, type Rule } from './types.ts'
 import { escaped } from '../src/pair-marks.ts'
 import { type AttributeMemo, emptyMemo, readAttributeBlock } from '../src/attributes.ts'
+import { plainText } from '../src/ast-text.ts'
+import { foldLabel } from '../src/ast-attributes.ts'
 
 function bounds(node: Node, context: LintContext): [number, number] | null {
   if (node.pos === undefined) return null
@@ -468,12 +470,33 @@ function finishBracedOpeners(context: LintContext): void {
   }
 }
 
+const NON_DESCRIPTIVE_TEXT = new Set(['here', 'click here', 'read more'])
+
+function foldedLinkText(value: string): string {
+  return foldLabel(value).toLowerCase()
+}
+
+function holdsImage(nodes: readonly Inline[]): boolean {
+  for (const node of nodes) {
+    if (node.type === 'image') return true
+    if (node.type === 'ruby') {
+      if (node.pairs.some((pair) => holdsImage(pair.base) || holdsImage(pair.annotation))) return true
+    } else if (isInlineParent(node) && holdsImage(node.children)) return true
+  }
+  return false
+}
+
+function hasDescriptiveLabel(node: Extract<Node, { type: 'link' }>): boolean {
+  return node.attrs?.keyValues?.some(([key, value]) => {
+    if (key.toLowerCase() !== 'aria-label') return false
+    const folded = foldedLinkText(value)
+    return folded !== '' && !NON_DESCRIPTIVE_TEXT.has(folded)
+  }) ?? false
+}
+
 function nonDescriptiveLink(node: Node, path: string, context: LintContext): void {
-  if (node.type !== 'link' || node.children.length !== 1) return
-  const child = node.children[0]
-  if (child?.type !== 'text') return
-  const value = child.value.toLowerCase().trim().replace(/\s+/g, ' ')
-  if (value === 'here' || value === 'click here' || value === 'read more') {
+  if (node.type !== 'link' || node.href === undefined || holdsImage(node.children) || hasDescriptiveLabel(node)) return
+  if (NON_DESCRIPTIVE_TEXT.has(foldedLinkText(plainText(node.children)))) {
     reportNode('non-descriptive-link-text', node, path, context)
   }
 }
