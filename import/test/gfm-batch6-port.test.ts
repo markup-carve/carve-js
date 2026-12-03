@@ -133,7 +133,7 @@ describe('0.1 GFM import carryover, batch 6', () => {
   // Port of test/a-markdown-destination-keeps-non-ascii.test.ts in JS 0.1.17 (carve-js#5838).
   it('decodes a numeric reference to a control character as that character', () => {
     expect(gfm('[x](/ö&#127;ü)\n')).toBe('[x](/ö%7Fü)\n')
-    expect(gfm('[x](/&#0;)\n')).toBe('[x](/%EF%BF%BD)\n')
+    expect(gfm('[x](/&#0;)\n')).toBe('[x](/\ufffd)\n')
     for (let code = 0x7f; code <= 0x9f; code++) {
       expect(gfm(`[x](/a&#${code};b)\n`)).toBe(`[x](/a${encodeURIComponent(String.fromCodePoint(code))}b)\n`)
       expect(gfm(`[x](/a&#x${code.toString(16)};b)\n`)).toBe(`[x](/a${encodeURIComponent(String.fromCodePoint(code))}b)\n`)

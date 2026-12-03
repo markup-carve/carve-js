@@ -55,7 +55,7 @@ import { codeBlockLines } from './gfm-code-lines.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableLinks, type TableLinks } from './gfm-table-links.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
-import { authoredGfmDestinations } from './gfm-destinations.ts'
+import { authoredDestinations } from './authored-destinations.ts'
 import { cappedGfmQuotes } from './gfm-quote-cap.ts'
 import { escapedGfmEmails } from './gfm-email-escapes.ts'
 import { scopedGfmTasks } from './gfm-task-scope.ts'
@@ -1596,13 +1596,12 @@ function tableUrlOriginal(sink: Sink): (token: Token) => string | undefined {
   }
 }
 
-function gfmHtml(sink: Sink, input: string, table: boolean): HtmlExtension[] {
+function gfmHtml(input: string, table: boolean): HtmlExtension[] {
   return [...(hasGfmLiteralUrlStart(input) ? [gfmAutolinkLiteralHtml()] : []),
     ...(input.includes('[^') ? [allFootnotesHtml()] : []),
     ...(input.includes('~') ? [gfmStrikethroughHtml()] : []),
     ...(table ? [gfmTableHtml()] : []),
-    ...(input.includes('[') ? [markedGfmTasks()] : []),
-    ...(input.includes('<') || hasGfmLiteralUrlStart(input) ? [gfmTableUrls(tableUrlOriginal(sink))] : [])]
+    ...(input.includes('[') ? [markedGfmTasks()] : [])]
 }
 
 interface RecoveredDestinations { source: string, originalOffset: (at: number) => number }
@@ -1976,6 +1975,10 @@ function markdownSyntax(input: string, format: 'markdown' | 'gfm', enableMath: b
     ...(format === 'gfm' ? gfmSyntax(input, table) : [])]
 }
 
+function urlHandlers(input: string, format: 'markdown' | 'gfm', sink: Sink): HtmlExtension[] {
+  return input.includes('<') || format === 'gfm' && hasGfmLiteralUrlStart(input) ? [gfmTableUrls(tableUrlOriginal(sink))] : []
+}
+
 function markdownHtmlHandlers(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean,
   highlight: boolean, superscript: boolean, typed: RegExpExecArray | null, table: boolean): HtmlExtension[] {
   return [frontmatterCapture(sink, typed?.[2]),
@@ -1986,7 +1989,8 @@ function markdownHtmlHandlers(input: string, format: 'markdown' | 'gfm', sink: S
     ...(input.includes('&') ? [commonmarkReferences()] : []),
     ...(highlight || superscript ? [dialectHtml(highlight, superscript)] : []),
     ...(sink.passThrough ? [passThroughHtml()] : []),
-    ...(format === 'gfm' ? gfmHtml(sink, input, table) : []),
+    ...(format === 'gfm' ? gfmHtml(input, table) : []),
+    ...urlHandlers(input, format, sink),
     // Last, so gfmTableHtml's own codeTextData handler does not replace it.
     codeTextContinuations(table ? gfmTableHtml().exit?.['codeTextData'] : undefined)]
 }
@@ -2083,8 +2087,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
     : { extension: undefined, restore: (html: string) => html }
   const preserve = (token: Token): boolean => !prepared.recovered || prepared.source.slice(token.start.offset, token.end.offset)
     === input.slice(prepared.originalOffset(token.start.offset), prepared.originalOffset(token.end.offset))
-  const authored = format === 'gfm' ? authoredGfmDestinations(prepared.source, prepared.events, authoredText(input, prepared), preserve)
-    : { events: prepared.events, restore: (html: string) => html }
+  const authored = authoredDestinations(prepared.source, prepared.events, authoredText(input, prepared), preserve)
   const compiled = format === 'gfm' ? compiledGfmEvents(prepared.source, authored.events) : authored.events
   terminalListBlanks(compiled)
   if (enableMath) stripDollarMathFlowIndent(compiled)

@@ -8,13 +8,15 @@ import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes as Html
 import { childNodes, type DocumentNode, type ImageNode, type Inline, type LinkNode, type LinkReferenceDefinitionNode,
   type Node } from '../../src/ast.ts'
 import { foldLabel } from '../../src/ast-attributes.ts'
+import { emailEnd, urlEnd } from '../../src/inline-atoms.ts'
 import { isUrlAllowed } from '../../src/html-attributes.ts'
 import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
 import { within } from './gfm-table-links.ts'
 import { dollarMath, dollarMathValue } from './gfm-dollar-math.ts'
 import { unspelledReferences } from './html-inline.ts'
-import { angleAutolinkHref, decodeReferences } from './character-references.ts'
+import { authoredDestination } from './authored-destinations.ts'
+import { angleAutolinkHref, decodeCommonmark, decodeReferences } from './character-references.ts'
 
 type MediaKind = 'link' | 'image' | 'autolink'
 interface Media {
@@ -86,7 +88,7 @@ function decoded(source: string): string {
   return source.replace(/\\([!"#$%&'()*+,./:;<=>?@[\\\]^_`{|}~-])/gu, '$1')
 }
 
-function identifier(key: string): string { return normalizeIdentifier(decodedDestination(key)).toLowerCase() }
+function identifier(key: string): string { return normalizeIdentifier(decodeCommonmark(key)).toLowerCase() }
 
 function normalizedUrl(href: string): string {
   if (!href.includes('%')) return href
@@ -180,13 +182,6 @@ function renderedLabel(source: string, enableMath: boolean, gfmLabel: boolean): 
   return `${/^[ \t]*/u.exec(source)?.[0] ?? ''}${content}${/[ \t]*$/u.exec(source)?.[0] ?? ''}`
 }
 
-function decodedDestination(source: string): string {
-  // An escaped `&` starts no character reference.
-  const escaped = decoded(source.replace(/\\([\\&])/gu, (_, char: string) => char === '&' ? '&amp;' : '\\\\'))
-    .replaceAll('<', '&lt;')
-  return htmlLabelText(parseFragment(`<span>${escaped}</span>`).childNodes)
-}
-
 function spellableKey(key: string): string {
   return key.replace(/[\\[\]]/gu, '\\$&')
 }
@@ -225,7 +220,7 @@ function enterToken(scan: Scan, token: Event[1], source: string): void {
 
 /** The first definition of an identifier wins. */
 function recordDefinition(scan: Scan, definition: PendingDefinition): void {
-  const key = foldLabel(decodedDestination(definition.key))
+  const key = foldLabel(decodeCommonmark(definition.key))
   const id = identifier(definition.key)
   if (id === '' || scan.definitions.has(id)) return
   scan.definitions.set(id, { type: 'link_reference_definition', namespace: 'link', key: spellableKey(key),
@@ -241,9 +236,9 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
   if (definition === undefined) return
   if (type === 'definitionLabelString') definition.key = source
   else if (type === 'definitionDestinationString') {
-    definition.href = decodedDestination(source).replaceAll(' ', '%20').replaceAll('\t', '%09')
+    definition.href = authoredDestination(source)
   }
-  else if (type === 'definitionTitleString') definition.tooltip = decodedDestination(source)
+  else if (type === 'definitionTitleString') definition.tooltip = decodeCommonmark(source)
   else if (type === 'definitionTitle') definition.tooltip ??= ''
   else if (type === 'definition') {
     definition.source = source
@@ -256,7 +251,7 @@ function exitMedia(scan: Scan, type: string, source: string): void {
   const media = scan.media.at(-1)
   if (media === undefined) return
   if (type === 'labelText') { media.rawLabel = source; media.label = renderedLabel(source, scan.enableMath, scan.gfm) }
-  else if (type === 'resourceDestinationString') media.href = decodedDestination(source)
+  else if (type === 'resourceDestinationString') media.href = authoredDestination(source)
   else if (type === 'referenceString') { media.reference = source; media.form = 'full' }
   else if (type === 'resourceTitle') media.emptyTitle = source.length === 2
   else if (type === media.kind) { scan.unresolved.push(media); scan.media.pop() }
@@ -425,8 +420,11 @@ function matchingMedia(node: LinkNode | ImageNode, pending: Map<string, MediaQue
   return takeMedia(pending.get(source)) ?? takeMedia(ordered.get(fallback))
 }
 
+/** C2-I-124: an autolink whose body Carve does not read as one stays a link. */
 function spelledAsAutolink(media: Media): boolean {
-  return media.kind === 'autolink' && media.keepLink !== true && !/[\\`]/u.test(media.label) && !media.label.includes('](')
+  if (media.kind !== 'autolink' || media.keepLink === true || media.label.includes('](')) return false
+  const body = `${media.label}>`
+  return urlEnd(body, 0, body.length) === media.label.length || emailEnd(body, 0, body.length) === media.label.length
 }
 
 /**
