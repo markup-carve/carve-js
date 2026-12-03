@@ -47,6 +47,14 @@ describe('C2-H-185: a data-carve-ref whose key no label can hold is ignored (car
     expect(read(`<p>${link}</p>`)).toMatchObject({ source: '[t][a\\|b]\n\n[a\\|b]: /o\n', codes: [] })
   })
 
+  it('reads an element without a destination as its content when another one takes the definition', () => {
+    const link = '<a href="/o" data-carve-ref="a[b">x</a>'
+    expect(read(`<p>${link} <a data-carve-ref="a[b">y</a> z</p>`)).toMatchObject({ source: '[x](/o) y z\n', codes: [IGNORED, IGNORED] })
+    expect(read(`<p>${link} <a title="T" data-carve-ref="a[b">y</a></p>`).source).toBe('[x](/o) [y]{title=T}\n')
+    expect(read(`<p>${link} <a data-carve-ref="a[b"><b>y <img src="javascript:x" alt="q" data-carve-ref="a[b"></b></a></p>`).source)
+      .toBe('[x](/o) *y q*\n')
+  })
+
   it('keeps the title, the attributes and the destination of each element', () => {
     expect(read('<p><a href="/o" title="T" class="c" data-carve-ref="a[b" data-carve-ref-collapsed>t</a> ' +
       '<a href="/p" data-carve-ref="a[b" data-carve-ref-shortcut>u</a></p>')).toMatchObject({
@@ -55,7 +63,8 @@ describe('C2-H-185: a data-carve-ref whose key no label can hold is ignored (car
   })
 
   it.each(['a[b', 'a]b'])('reports one element once when a stanza splits it: %j', (key) => {
-    expect(read(`<div class="line-block" data-carve-line-block><p>x <a href="/o" data-carve-ref="${key}">t<br>u</a></p></div>`)).toMatchObject({
+    const html = `<p>x <a href="/o" data-carve-ref="${key}">t<br>u</a></p>`
+    expect(read(`<div class="line-block" data-carve-line-block>${html}</div>`)).toMatchObject({
       source: '::: |\nx [t](/o)\n[u](/o)\n:::\n', codes: [IGNORED],
     })
   })

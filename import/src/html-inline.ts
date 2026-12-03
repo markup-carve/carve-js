@@ -1055,8 +1055,29 @@ function makeInline({ node, element, parent }: FormCandidate, reported: Set<Html
   delete node.key
   delete node.namespace
   delete node.refForm
-  const tooltip = attr(element, 'title')
-  if (tooltip !== undefined) node.tooltip = tooltip
+  const title = attr(element, 'title')
+  if (title === undefined) return
+  if (node.type === 'image' || node.href !== undefined) node.tooltip = title
+  else node.attrs = { ...node.attrs, keyValues: [...node.attrs?.keyValues ?? [], ['title', title]] }
+}
+
+/** C2-M-050, C2-M-051: without its carrier, a link with no destination is its content and a denied image is its alt text. */
+function unwrapDestinationless(inlined: FormCandidate[]): void {
+  const unwrapped = new Set<unknown>()
+  const parents = new Set<object>()
+  for (const { node, element, parent } of inlined) {
+    if (parent === undefined || (node.type === 'link' ? node.href !== undefined : node.src !== undefined || !has(element, 'src'))) continue
+    unwrapped.add(node)
+    parents.add(parent)
+  }
+  // A nested link unwraps before the one around it.
+  for (const parent of [...parents].reverse()) {
+    for (const [field, value] of Object.entries(parent) as [string, unknown][]) {
+      if (!Array.isArray(value) || !value.some(item => unwrapped.has(item))) continue
+      const items = value as Inline[]
+      Reflect.set(parent, field, coalesce(items.flatMap(item => unwrapped.has(item) ? withDestination(item) : [item])))
+    }
+  }
 }
 
 /**
@@ -1070,11 +1091,9 @@ export function inlineBracketKeys(children: readonly unknown[], definitions: Lin
   const found: FormCandidate[] = []
   collectReferences(children, BRACKET_KEYS, found)
   const reported = new Set<Html.Element>()
-  for (const candidate of found) {
-    const { node } = candidate
-    const destination = node.type === 'link' ? node.href : node.src
-    if (keys.has(node.key ?? '') && destination !== undefined) makeInline(candidate, reported, context)
-  }
+  const inlined = found.filter(({ node }) => keys.has(node.key ?? ''))
+  for (const candidate of inlined) makeInline(candidate, reported, context)
+  unwrapDestinationless(inlined)
   return definitions.filter(definition => !keys.has(definition.key))
 }
 
