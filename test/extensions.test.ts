@@ -39,7 +39,7 @@ function outer(document: DocumentNode): BlockExtensionNode {
 }
 
 describe('the extension interface', () => {
-  it('does not trust a claimed source whose rewritten title loses structure', () => {
+  it('C2-X-026: keeps the markup in the title of a claimed source', () => {
     const extension: ExtensionDefinition = {
       name: 'test.box', version: '1', matcher: { form: 'div', name: 'box' }, props: {},
       slots: { title: { kind: 'inline' } },
@@ -50,8 +50,8 @@ describe('the extension interface', () => {
     }
     const input = '::: box "/A/ b"\nx\n:::\n'
     const result = formatWithDiagnostics(input, { extensions: [extension] })
-    expect(result.source).toBe('x\n')
-    expect(result.diagnostics.map((entry) => entry.code)).toContain('structure-unspellable')
+    expect(result.source).toBe(input)
+    expect(result.diagnostics).toEqual([])
   })
 
   it('reuses source readback across writer passes for repeated extension blocks', () => {

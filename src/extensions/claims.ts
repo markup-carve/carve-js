@@ -6,6 +6,7 @@ import { plainText } from '../ast-text.ts'
 import { type ParsedTree } from '../ast-blocks.ts'
 import { CarveTreeError, fragmentValidator } from '../ast-validate.ts'
 import { addFinding, type Findings } from '../diagnostics.ts'
+import { readOpenerInfo } from '../opener.ts'
 import { NO_SCOPE, scopeOfTree, type SourceScope } from '../source-scope.ts'
 import { write, writeWithLinkKeys } from '../write.ts'
 import { type ExtensionClaim, type ExtensionDefinition, type ExtensionSource } from './types.ts'
@@ -20,18 +21,18 @@ function writeClaimed(node: DocumentNode['children'][number]): string {
   return read === NO_SCOPE ? write(document) : writeWithLinkKeys(document, read.linkKeys, read.abbreviations)
 }
 
-function sourceBody(node: DivNode): string {
-  const text = writeClaimed(node)
-  const lines = text.split('\n')
-  const opener = lines.findIndex((line) => line.startsWith(':::'))
-  const run = /^:+/.exec(lines[opener] ?? '')?.[0] ?? ':::'
-  const body = lines.slice(opener + 1, lines.lastIndexOf(run)).join('\n')
-  return body === '' ? '' : `${body}\n`
-}
-
+/** C2-X-024, C2-X-026: the title and the body of a claimed div are recorded as the writer spells them. */
 export function divSource(node: DivNode, name: string): ExtensionSource {
-  const source: ExtensionSource = { form: 'div', name, body: sourceBody(node) }
-  if (node.title !== undefined) source.title = plainText(node.title)
+  const lines = writeClaimed(node).split('\n')
+  const at = lines.findIndex((line) => line.startsWith(':::'))
+  const opener = lines[at] ?? ''
+  const run = /^:+/.exec(opener)?.[0] ?? ':::'
+  const body = lines.slice(at + 1, lines.lastIndexOf(run)).join('\n')
+  const source: ExtensionSource = { form: 'div', name, body: body === '' ? '' : `${body}\n` }
+  if (node.title !== undefined) {
+    const { titleStart, titleEnd } = readOpenerInfo(opener, run.length)
+    source.title = opener.slice(titleStart, titleEnd)
+  }
   if (node.groupLabel !== undefined) source.groupLabel = node.groupLabel
   return source
 }
