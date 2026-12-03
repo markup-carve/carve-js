@@ -3051,19 +3051,25 @@ function pairMark(c: Check, pair: Node, mark: string): TextNode {
 }
 
 
-/** The parse holds no text for the task box and the blanks behind it at the start of `lead`. */
-function stepOverBox(lead: TextNode, at: Cursor): void {
-  let end = BOX_LENGTH
-  while (isBlank(lead.value.charCodeAt(end))) end++
-  if (end < lead.value.length) at.vi = end
-  else at.i = 1
+/** The parse holds no text for the task box and the blanks behind it, which start the texts of `es`. */
+function stepOverBox(es: readonly Node[], at: Cursor): void {
+  let left = BOX_LENGTH
+  for (let node = es[at.i]; node?.type === 'text'; node = es[++at.i]) {
+    const value = node.value
+    let end = Math.min(left, value.length)
+    left -= end
+    if (left === 0) while (isBlank(value.charCodeAt(end))) end++
+    if (end === value.length) continue
+    at.vi = end
+    return
+  }
 }
 
 const BOX_LENGTH = 3
 
 function compareWritten(c: Check, es: readonly Node[], as: readonly Node[], owner: Node): void {
   const at: Cursor = { i: 0, vi: 0, j: 0, aj: 0, anchor: -1, anchorByte: 0 }
-  if (c.boxed !== null && es[0] === c.boxed) stepOverBox(c.boxed, at)
+  if (c.boxed !== null && es[0] === c.boxed) stepOverBox(es, at)
   while (at.i < es.length) {
     setAnchor(es, as, at)
     const e = es[at.i]!

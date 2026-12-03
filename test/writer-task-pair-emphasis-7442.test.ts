@@ -21,6 +21,19 @@ describe('emphasis behind an escaped task-shaped pair', () => {
     }
   })
 
+  it('reads a pair that stands in several text nodes', () => {
+    const source = '- \\[x] w /b/ \\[c]\n\n[y]: /u\n'
+    for (const parts of [['[', 'x] w '], ['[x', '] w '], ['[x]', ' w '], ['[x] ', 'w '], ['[', 'x', ']', ' ', 'w ']]) {
+      const tree = parse(source, { positions: false })
+      const list = tree.children[0]
+      const leaf = list?.type === 'list' ? list.children[0] : undefined
+      const paragraph = leaf?.type === 'list_item' ? leaf.children[0] : undefined
+      if (paragraph?.type !== 'paragraph') throw new Error('no paragraph')
+      paragraph.children.splice(0, 1, ...parts.map((value) => ({ type: 'text' as const, value })))
+      expect(write(tree)).toBe(source)
+    }
+  })
+
   it('escapes the bracket and not the mark of the box', () => {
     for (const mark of ['>', '-', '/']) {
       const source = `- \\[${mark}] [c] /b/\n`
