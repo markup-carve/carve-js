@@ -72,3 +72,21 @@ it.each(HOSTS)('imports each wrapped alt text in %s%s without a loss', (open, cl
     expect(render(source), html).toBe(render(document))
   }
 })
+
+it.each(['gfm', 'markdown', 'djot'] as const)('%s imports each wrapped image without a loss', from => {
+  // djot.js does not resolve a collapsed reference with a formatted or escaped label.
+  const labels = ['a b\nc', ...from === 'djot' ? [] : ['*a\nb*']]
+  const forms: [string, string][] = [['(/o)', ''], ['(/o "t")', ''], ['[r]', '\n[r]: /o\n'], ['[]', '\n[LABEL]: /o\n'], ['', '\n[LABEL]: /o\n']]
+  const links: [string, string][] = [['', ''], ['[', '](/l)'], ['[x ', ' y](/l)'], ['*', '*']]
+  const places: [string, string][] = [['', ''], ['x ', ' y'], ['x\n', ''], ['', '\n![c](/d)']]
+  const hosts: [string, string][] = [['', ''], ['- ', '  '], ['> ', '> ']]
+  for (const label of labels) for (const [tail, after] of forms) for (const [open, close] of links) {
+    for (const [left, right] of places) for (const [first, rest] of hosts) {
+      const line = `${left}${open}![${label}]${tail}${close}${right}`
+      const input = `${first}${line.replaceAll('\n', `\n${rest}`)}\n${after.replace('LABEL', label.replaceAll('\n', ' '))}`
+      const { document, source, diagnostics } = importDocument(input, { from })
+      expect(diagnostics.filter(({ channel, severity }) => channel !== 'import-assessment' && severity !== 'hint'), input).toEqual([])
+      expect(render(source), input).toBe(render(document))
+    }
+  }
+})
