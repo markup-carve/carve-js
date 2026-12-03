@@ -1022,7 +1022,7 @@ function markTightLists(nodes: Html.ChildNode[]): void {
     const node = pending.pop()
     if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
     pending.push(...defaultTreeAdapter.getChildNodes(node))
-    if (node.tagName === 'p') node.attrs = node.attrs.filter(entry => entry.name !== TIGHT_PARAGRAPH)
+    if (node.tagName === 'p' && node.attrs.length > 0) node.attrs = node.attrs.filter(entry => entry.name !== TIGHT_PARAGRAPH)
     if (node.tagName !== 'ul' && node.tagName !== 'ol') continue
     if (node.attrs.some(entry => entry.name === 'data-carve-tight')) continue
     const items = node.childNodes.filter(child => defaultTreeAdapter.isElementNode(child) && child.tagName === 'li')
