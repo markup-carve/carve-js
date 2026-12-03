@@ -52,6 +52,7 @@ import { mayLoseDjotWhitespace, reportDjotWhitespaceLosses } from './djot-whites
 import { separateMathFromCode } from './gfm-math-code.ts'
 import { restoreGfmAdmonitionCarriers, restoreGfmAdmonitionFields } from './gfm-admonition-carriers.ts'
 import { restoreGfmDefinitionAttrs, restoreGfmDefinitionCarriers } from './gfm-definition-carriers.ts'
+import { respellNoteKeys } from './note-keys.ts'
 import { orderNotesBySource, rankOf } from './note-order.ts'
 import { codeBlockLines } from './gfm-code-lines.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
@@ -2268,7 +2269,7 @@ function djotNotePositions(root: object, byLabel: Map<string, object>, located?:
       if (starts[middle]! < at) low = middle + 1
       else high = middle
     }
-    return [{ key, before: low, at }]
+    return [{ key: djotNoteKey(key), before: low, at }]
   })
 }
 
@@ -2500,6 +2501,9 @@ function djotEmail(node: Email, renderer: HTMLRenderer): string {
   return `${renderer.renderTag('a', node, { href, ...carrier })}${renderer.escape(node.text)}</a>`
 }
 
+/** A blank label has no carrier; no Djot label holds `]`, and `respellNoteKeys` replaces it. */
+function djotNoteKey(label: string): string { return label === '' ? ']' : label }
+
 const INDEX_KEY = /^(?:0|[1-9]\d*)$/u
 
 /** Unreferenced note labels in source order; object keys put integer-like labels first, so those take positions. */
@@ -2516,6 +2520,8 @@ function unreferencedDjotNotes(keys: string[], index: Record<string, number>, in
  * a note no reference reaches, which 0.1 kept (carve-js#5908), so such notes are numbered after the referenced ones.
  */
 function carryDjotNoteKeys(renderer: HTMLRenderer, input: string): void {
+  // djot.js looks labels up on a plain object, where `constructor` is taken.
+  renderer.footnoteIndex = Object.create(null) as Record<string, number>
   const renderNotes = renderer.renderNotes.bind(renderer)
   renderer.renderNotes = notes => {
     for (const key of unreferencedDjotNotes(Object.keys(notes), renderer.footnoteIndex, input)) {
@@ -2525,7 +2531,7 @@ function carryDjotNoteKeys(renderer: HTMLRenderer, input: string): void {
     const keys = new Map(Object.entries(renderer.footnoteIndex).map(([key, number]) => [number, key]))
     return html.replace(/^<li id="fn(\d+)">/gmu, (item, digits: string) => {
       const key = keys.get(Number(digits))
-      return key === undefined ? item : `<li id="fn${digits}" data-carve-footnote-label="${escapeHtml(key)}">`
+      return key === undefined ? item : `<li id="fn${digits}" data-carve-footnote-label="${escapeHtml(djotNoteKey(key))}">`
     })
   }
 }
@@ -2793,6 +2799,12 @@ function appendHeadingFragmentFixups(
   }
 }
 
+function respellNotes(children: DocumentNode['children'], labels: Map<string, string> | undefined): void {
+  const respelled = respellNoteKeys(children)
+  if (respelled.size === 0 || labels === undefined) return
+  for (const [id, label] of labels) labels.set(id, respelled.get(label) ?? label)
+}
+
 function finishImportedChildren(
   children: DocumentNode['children'], sink: Sink, lead: DocumentNode['children'], format: HubFormat,
   fragmentCase: boolean, input: string, fixups: ImportDiagnostic[], enableMath: boolean,
@@ -2821,6 +2833,7 @@ function finishImportedChildren(
   }
   separateMathFromCode(all, enableMath)
   restoreDjotHeadingRefs(all, sink.djotHeadingRefs)
+  respellNotes(all, sink.noteLabels)
   appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
   return all
 }
