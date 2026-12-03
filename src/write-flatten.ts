@@ -6,9 +6,14 @@ import {
   type TableCellNode, type TextNode,
 } from './ast.ts'
 import { lose, type Writer } from './write-state.ts'
+import { braceBlock } from './write-attributes.ts'
 import { isInlineNode } from './write-inline.ts'
 
 const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
+
+const NEEDS_CONTENT: ReadonlySet<string> = new Set([
+  'emphasis', 'strong', 'underline', 'strike', 'highlight', 'superscript', 'subscript', 'insert', 'delete',
+])
 
 type Slot = CaptionNode | TableCellNode
 
@@ -82,11 +87,20 @@ function nested(run: Run, node: Node): Inline[] {
   return node.type === 'comment' ? [] : join(run, parts(run, node))
 }
 
-/** Whether source can hold the blocks of the slot as they are. */
+/** Whether the writer writes nothing for `node` but a blank. C2-W-116: formatting needs content. */
+function isBlank(node: Inline): boolean {
+  if (node.type === 'text') return node.attrs === undefined && /^[ \t\r\n]*$/u.test(node.value)
+  if (node.type === 'soft_break') return node.attrs === undefined
+  if (node.type === 'small_caps') return node.children.every(isBlank)
+  return NEEDS_CONTENT.has(node.type) && childNodes(node).length === 0 && braceBlock(node) === ''
+}
+
+/** Whether source can hold the blocks of the slot as they are. C2-B-146: a caption line needs content. */
 function isSpelled(slot: Slot): boolean {
   if (slot.children.length !== 1) return slot.children.length === 0
   const block = slot.children[0]!
-  return slot.type === 'caption' ? block.type === 'paragraph' && block.caption === undefined : block.type === 'cell_paragraph'
+  if (slot.type === 'table_cell') return block.type === 'cell_paragraph'
+  return block.type === 'paragraph' && block.caption === undefined && !block.children.every(isBlank)
 }
 
 function flatten(run: Run, slot: Slot): Inline[] {
@@ -135,8 +149,18 @@ function trimEdges(run: Run, content: Inline[]): Inline[] {
   return content.filter((node) => node.type !== 'text' || node.value !== '')
 }
 
+/** The content of a caption, or nothing where all of it is blank, which reports the nodes it had. */
+function captionContent(run: Run, content: Inline[]): Inline[] {
+  if (!content.every(isBlank)) return content
+  for (const node of content) {
+    if (node.type !== 'text' && node.type !== 'soft_break') run.lost.push([run.origins.get(node) ?? node, null])
+  }
+  return []
+}
+
 function replaceBlocks(w: Writer, run: Run, slot: Slot): void {
-  const content = trimEdges(run, asParsed(run, flatten(run, slot), slot.type === 'table_cell'))
+  const inline = trimEdges(run, asParsed(run, flatten(run, slot), slot.type === 'table_cell'))
+  const content = slot.type === 'caption' ? captionContent(run, inline) : inline
   const { children } = slot
   run.undo.push(() => { (slot as { children: typeof children }).children = children })
   if (content.length === 0) slot.children = []
