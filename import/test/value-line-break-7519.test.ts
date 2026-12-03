@@ -32,6 +32,9 @@ describe('C2-M-052: a line break in an HTML attribute value is a space (carve#75
   it('reports each value once, and no value that reads without its line break', () => {
     expect(read('<p>x <span data-a="a\nb" data-b="c\n\nd">t</span></p>'))
       .toEqual({ source: 'x [t]{data-a="a b" data-b="c  d"}\n', codes: [HINT, HINT] })
+    expect(read('<h1 id="a\nb" data-carve-generated-id>H</h1>')).toEqual({ source: '= H\n', codes: [] })
+    expect(read('<p><span class="comment-start" data-comment-id="a\nb">c</span>x'
+      + '<span class="comment-end" data-comment-id="a\nb"></span></p>').codes).not.toContain(HINT)
     expect(read('<p class="a\nb">x</p>')).toEqual({ source: '{.a .b}\nx\n', codes: [] })
     expect(read('<p>x <img src="/o" alt="a\nb"></p>')).toEqual({ source: 'x ![a\nb](/o)\n', codes: [] })
   })

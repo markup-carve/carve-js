@@ -2,7 +2,7 @@
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { type Inline } from '../../src/index.ts'
 import {
-  attr, attrs, classList, isCheckbox, isComment, isElement, isText, plain, renamedKeys, report, withoutClasses, withoutKeys,
+  attr, attrs, classList, isCheckbox, isComment, isElement, isText, plain, renamedKeys, report, withoutClasses,
   type HtmlContext,
 } from './html-dom.ts'
 import { isBlockElement, treatment } from './html-elements.ts'
@@ -219,7 +219,7 @@ export function rangedComment(node: Html.Element, context: HtmlContext): Inline[
   if (end !== undefined && index.holding[index.order.get(end)![0]]! > index.holding[last + 1]!) {
     report(context, node, 'import-structure-repaired', 'Ranged comment read as a point: its range is lost')
   }
-  const mapped = withoutKeys(withoutClasses(attrs(context, node), ['comment-start']), ['data-comment-id'])
+  const mapped = withoutClasses(attrs(context, node, ['data-comment-id']), ['comment-start'])
   return [{ type: 'critic_comment', value, ...renamedKeys(mapped, RANGED_KEYS) }]
 }
 

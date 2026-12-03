@@ -386,20 +386,23 @@ function sourceLevel(node: Html.Element, level: number, context: HtmlContext): n
 interface HeadingId { authored?: string }
 
 function headingId(node: Html.Element, context: HtmlContext): HeadingId {
-  const value = attr(node, 'id')
-  const id = value === undefined ? undefined : oneLine(context, node, 'id', value)
+  const id = attr(node, 'id')
   const explicit = has(node, 'data-carve-explicit-id')
   const generated = has(node, 'data-carve-generated-id')
   if (explicit && generated) {
     ignoredCarrier(context, node, 'data-carve-explicit-id', 'an id is authored or generated, not both')
-    return id === undefined ? {} : { authored: id }
+    return authoredId(node, id, context)
   }
   if ((explicit || generated) && (id === undefined || id === '')) {
     ignoredCarrier(context, node, explicit ? 'data-carve-explicit-id' : 'data-carve-generated-id', 'the element has no id')
     return {}
   }
   if (generated) return {}
-  return id === undefined ? {} : { authored: id }
+  return authoredId(node, id, context)
+}
+
+function authoredId(node: Html.Element, id: string | undefined, context: HtmlContext): HeadingId {
+  return id === undefined ? {} : { authored: oneLine(context, node, 'id', id) }
 }
 
 function headingLevel(node: Html.Element): number | undefined {
