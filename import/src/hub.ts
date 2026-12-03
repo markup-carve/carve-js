@@ -15,7 +15,7 @@ import { decodeString } from 'micromark-util-decode-string'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { frontmatter } from 'micromark-extension-frontmatter'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
-import { HTMLRenderer, parse as parseDjot, parseEvents as parseDjotEvents } from '@djot/djot'
+import { HTMLRenderer, parseEvents as parseDjotEvents } from '@djot/djot'
 import type { Definition, Doc, Email, Image, Link, Para, Pos } from '@djot/djot'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
 import { writeTreeWithStats, writerHasLoss } from '../../src/write.ts'
@@ -38,6 +38,7 @@ import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts
 import {
   installDjotUpstreamFixes, withDjotBlockStarts, withDroppedBlockAttributes, withVerbatimKinds, type DjotBlockStart,
 } from './djot-upstream.ts'
+import { parseDjot } from './djot-tree.ts'
 import { djotBlockAttributeLosses } from './djot-block-attributes.ts'
 import { djotNoteAttributeLosses, mayHaveNoteAttributeLoss } from './djot-note-attributes.ts'
 import { applyPublishedHeadingIds } from './published-heading-ids.ts'
