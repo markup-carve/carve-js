@@ -1,6 +1,7 @@
 import { compile, parse, postprocess, preprocess } from 'micromark'
 import type { Chunk, Create, Event, Options, ParseContext, Token, TokenizeContext } from 'micromark-util-types'
 import { parenTitles } from './paren-titles.ts'
+import { lazyHtml } from './lazy-html.ts'
 
 /**
  * micromark 4.0.3 merges adjacent `data` events in its text resolver with one mid-list `splice` per run, so a line of
@@ -9,7 +10,7 @@ import { parenTitles } from './paren-titles.ts'
  * copy is loaded, which a module patch would not (carve-js#5936).
  */
 export function parseLinear(options?: Options, compactData = true): ParseContext {
-  const parser = parse({ ...options, extensions: [...options?.extensions ?? [], parenTitles()] })
+  const parser = parse({ ...options, extensions: [...options?.extensions ?? [], parenTitles(), lazyHtml()] })
   boundAttentionResolution(parser)
   if (compactData) {
     parser.text = linearCreate(parser.text)
