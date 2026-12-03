@@ -6,8 +6,26 @@ import {
 } from './html-dom.ts'
 import { append } from '../../src/append.ts'
 
-export function hasFootnoteMarker(node: Html.Element): boolean {
+/** Djot sections whose marker is an attribute the author gave the heading (carve#7549). */
+const authored = new WeakSet<Html.Element>()
+
+function marked(node: Html.Element): boolean {
   return attr(node, 'role') === 'doc-endnotes' || attr(node, 'class')?.split(' ').includes('footnotes') === true
+}
+
+export function hasFootnoteMarker(node: Html.Element): boolean {
+  return marked(node) && !authored.has(node)
+}
+
+/** djot.js opens its note section with a rule, and every other section with the heading whose attributes it carries. */
+export function keepDjotHeadingSections(nodes: Html.ChildNode[]): void {
+  const pending = [...nodes]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === undefined || !isElement(node) || node.tagName !== 'section') continue
+    if (marked(node) && elements(node)[0]?.tagName !== 'hr') authored.add(node)
+    append(pending, content(node))
+  }
 }
 
 export function isFootnoteSection(node: Html.Element): boolean {

@@ -33,6 +33,7 @@ import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, ty
   withoutHtmlRanges } from './kit.ts'
 import { defaultTreeAdapter, parseFragment as parseHtmlFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { ADMONITION_KINDS, importHtml } from './html.ts'
+import { keepDjotHeadingSections } from './html-notes.ts'
 import { constructRecords, djotConstructs, finishGfmAssessments, GFM_ASSESSMENT_TYPES, gfmAssessment,
   markdownConstructs } from './hub-constructs.ts'
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
@@ -2888,7 +2889,10 @@ function markGfmQuotes(nodes: Html.ChildNode[], sink: Sink): void {
 }
 
 function prepareHubNodes(nodes: Html.ChildNode[], format: HubFormat, input: string, html: string, sink: Sink): void {
-  if (format === 'djot') sink.djotNestedLinks?.restore(nodes)
+  if (format === 'djot') {
+    sink.djotNestedLinks?.restore(nodes)
+    if (input.includes('{')) keepDjotHeadingSections(nodes)
+  }
   if (format === 'gfm') prepareGfmNodeMarkers(nodes, input, html, sink)
   if (/<(?:ul|ol)(?:\s|\/|>)/iu.test(html)) markTightLists(nodes)
   if (sink.passThrough) applyPassThrough(nodes, sink.passThrough)
