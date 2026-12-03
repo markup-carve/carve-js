@@ -19,7 +19,7 @@ import { isFenceWord } from './opener.ts'
 import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
 import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
 import {
-  BARE_BREAKS, bracedComment, escapeOffsets, holdsBlocks, IN_FIGURE_GROUP, joinBlocks, lineCommentText, writeBlockContent,
+  BARE_BREAKS, bracedComment, escapeOffsets, holdsBlocks, IN_FIGURE_GROUP, joinBlocks, labelText, lineCommentText, writeBlockContent,
   writeContent, writeInlines,
 } from './write-inline.ts'
 import { listMarkers, sameListKind } from './write-lists.ts'
@@ -676,7 +676,9 @@ function linkDefinition(w: Writer, node: LinkReferenceDefinitionNode, prefix: st
   const authored = node.tooltip
   const title = authored === undefined ? '' : ` ${quoted(authored)}`
   // C2-W-022: a definition with no destination ends at its colon.
-  emit(w, prefix, `[${node.key}]:${href === '' && title === '' ? '' : ' '}${href}${title}`)
+  // C2-I-078: a label that starts with a caret opens a footnote definition; the space folds away.
+  const label = `${node.key.startsWith('^') ? ' ' : ''}${labelText(node.key)}`
+  emit(w, prefix, `[${label}]:${href === '' && title === '' ? '' : ' '}${href}${title}`)
 }
 
 /** C2-W-024, C2-W-027: the blocks of a body behind its marker, the first on the marker line. */
@@ -698,7 +700,7 @@ function body(
 function footnote(w: Writer, node: FootnoteNode, prefix: string, flags: number): void {
   attributeLine(w, node, prefix)
   loseBlankKey(w, node)
-  const mark = `[^${node.key}]: `
+  const mark = `[^${labelText(node.key)}]: `
   // C2-B-067: a description list opened on the marker line takes its descriptions at its own column.
   const width = node.children[0]?.type === 'definition_list' ? mark.length : 2
   body(w, node, prefix, flags, mark, width, false)

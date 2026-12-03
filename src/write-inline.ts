@@ -13,6 +13,7 @@ import { inlineContent } from './ast-blocks.ts'
 import { parseChunk } from './write-check.ts'
 import { unitBytes } from './positions.ts'
 import { emailEnd, urlEnd } from './inline-atoms.ts'
+import { escaped as isEscapedAt } from './pair-marks.ts'
 import { isAsciiPunctuation, isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import { braceBlock, quoted } from './write-attributes.ts'
 import { lose, recordedRaw, trimEnd, type Writer } from './write-state.ts'
@@ -444,8 +445,8 @@ function escapePipes(value: string): string {
 }
 
 /** C2-I-076, C2-I-079: a backslash at the end of a label would take its closing bracket; a space behind it folds away. */
-function labelText(key: string): string {
-  return key.endsWith('\\') ? `${key} ` : key
+export function labelText(key: string): string {
+  return isEscapedAt(key, key.length) ? `${key} ` : key
 }
 
 /** C2-W-073, C2-W-074: the link tail, or the label of a reference. */
