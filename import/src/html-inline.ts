@@ -1,7 +1,9 @@
 // Inline HTML to Carve inline nodes: foreign markup, and the elements and carriers of a 0.2 render (C2-H-072 to C2-H-101).
 import { droppedMark, inlineSnippet } from './html-snippets.ts'
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { type Block, type DocumentNode, foldLabel, type Inline, parse, type RubyPairNode, writeWithDiagnostics } from '../../src/index.ts'
+import {
+  type Block, type DocumentNode, foldLabel, type Inline, type LinkReferenceDefinitionNode, parse, type RubyPairNode, writeWithDiagnostics,
+} from '../../src/index.ts'
 import { writerHasLoss } from '../../src/write.ts'
 import {
   at, attr, attrs, classList, content, elements, has, ignoredCarrier, isComment, isElement, isText, plain, report,
@@ -470,8 +472,10 @@ function lineCopy(item: Parent, children: Inline[], first: boolean): Inline {
     if (Object.keys(attrs).length > 0) copy.attrs = attrs
     else delete copy.attrs
   }
-  const element = REFERENCE_FORMS.get(item)
-  if (element !== undefined) REFERENCE_FORMS.set(copy, element)
+  for (const map of [REFERENCE_FORMS, BRACKET_KEYS]) {
+    const element = map.get(item)
+    if (element !== undefined) map.set(copy, element)
+  }
   return copy
 }
 
@@ -827,11 +831,51 @@ function htmlRuby(node: Html.Element, context: HtmlContext): Inline[] {
   return pairs.length ? [ruby, ...base] : base
 }
 
+const UNSPELLABLE_KEY = 'no label spells the key'
+
+/** Whether a bracket of `key` has no backslash before it; a backslash stays in the key (C2-I-079). */
+function holdsBracket(key: string, bracket: RegExp): boolean {
+  return bracket.test(key) && bracket.test(key.replace(/\\[^]/gu, ''))
+}
+
+/** C2-I-077: `%%` after a space starts a comment, also in a label. */
+export function holdsComment(key: string): boolean { return /[ \u00A0]%%/u.test(key) }
+
+/** C2-I-076: an unescaped `]` ends the label of a full reference. */
+export function unspellableKey(key: string): boolean { return holdsBracket(key, /\]/u) || holdsComment(key) }
+
+/** C2-B-083: no definition label holds an unescaped bracket. */
+function undefinableKey(key: string | undefined): boolean { return key !== undefined && holdsBracket(key, /[[\]]/u) }
+
+/** C2-I-072: the text of a collapsed reference spells its key, with the brackets in it; a heading may resolve it (C2-H-198). */
+function spelledByText(node: Html.Element, key: string, context: HtmlContext): boolean {
+  return has(node, 'data-carve-ref-collapsed') && !has(node, 'data-carve-ref-shortcut') && !holdsComment(key) &&
+    (context.sourceForms === true || attr(node, 'href')?.startsWith('#') === true)
+}
+
+/** Whether no label spells `key` where `node` stands. */
+function unspelledLabel(node: Html.Element, key: string, context: HtmlContext): boolean {
+  return (unspellableKey(key) && !spelledByText(node, key, context)) || splitsCell(node, key)
+}
+
+/** C2-B-169: in a table cell a backslash before `|` escapes the pipe, so none can stay in the key there. */
+function splitsCell(node: Html.Element, key: string): boolean {
+  return /(?<!\\)(?:\\\\)*\\\|/u.test(key) && inCell(node)
+}
+
+function inCell(node: Html.Element): boolean {
+  let parent = node.parentNode
+  while (parent !== null && 'tagName' in parent && parent.tagName !== 'td' && parent.tagName !== 'th') parent = parent.parentNode
+  return parent !== null && 'tagName' in parent
+}
+
 /** Why the reference carriers of `node` are not read, or undefined when they are well formed. */
-function referenceFault(node: Html.Element, key: string | undefined, collapsed: boolean): [string, string] | undefined {
+function referenceFault(node: Html.Element, key: string | undefined, collapsed: boolean, context: HtmlContext):
+  [string, string] | undefined {
   if (key === undefined) return [collapsed ? 'data-carve-ref-collapsed' : 'data-carve-ref-shortcut', 'there is no reference key']
   if (key === '' || foldLabel(key) !== key) return ['data-carve-ref', 'the key is not folded']
-  return linkForms(node).length > 1 ? ['data-carve-ref', 'the link has one form'] : undefined
+  if (linkForms(node).length > 1) return ['data-carve-ref', 'the link has one form']
+  return unspelledLabel(node, key, context) ? ['data-carve-ref', UNSPELLABLE_KEY] : undefined
 }
 
 /** C2-H-185: the collapsed and the shortcut form contradict each other, so both are ignored. */
@@ -866,7 +910,7 @@ function reference(node: Html.Element, context: HtmlContext, label: Inline[] | s
   const collapsed = has(node, 'data-carve-ref-collapsed')
   const shortcut = has(node, 'data-carve-ref-shortcut')
   if (key === undefined && !collapsed && !shortcut) return undefined
-  const fault = referenceFault(node, key, collapsed)
+  const fault = referenceFault(node, key, collapsed, context)
   if (fault !== undefined || key === undefined) {
     if (fault !== undefined) ignoredCarrier(context, node, fault[0], fault[1])
     return undefined
@@ -889,8 +933,12 @@ function define(context: HtmlContext, key: string, href: string | undefined, nod
 /** The element of each link or image whose collapsed or shortcut form `readsBack` still has to test. */
 const REFERENCE_FORMS = new WeakMap<object, Html.Element>()
 
+/** The element of each link or image whose key fits no definition label. */
+const BRACKET_KEYS = new WeakMap<object, Html.Element>()
+
 function formed<T extends Inline>(nodes: T[], element: Html.Element, context: HtmlContext): T[] {
   for (const node of nodes) {
+    if ((node.type === 'link' || node.type === 'image') && undefinableKey(node.key)) BRACKET_KEYS.set(node, element)
     if (!('refForm' in node) || node.refForm === 'full') continue
     REFERENCE_FORMS.set(node, element)
     context.referenceForms = true
@@ -982,15 +1030,52 @@ export function unspelledReferences(nodes: readonly Reference[], defined: Readon
   return tested.filter((_, index) => spelled[index] !== true)
 }
 
-function collectReferences(value: unknown, found: FormCandidate[], parent?: object): void {
+function collectReferences(value: unknown, elements: WeakMap<object, Html.Element>, found: FormCandidate[], parent?: object): void {
   if (Array.isArray(value)) {
-    for (const item of value) collectReferences(item, found, parent)
+    for (const item of value) collectReferences(item, elements, found, parent)
     return
   }
   if (typeof value !== 'object' || value === null) return
-  const element = REFERENCE_FORMS.get(value)
+  const element = elements.get(value)
   if (element !== undefined) found.push({ node: value as Reference, element, parent })
-  for (const field of Object.values(value)) if (typeof field === 'object') collectReferences(field, found, value)
+  for (const field of Object.values(value)) if (typeof field === 'object') collectReferences(field, elements, found, value)
+}
+
+/** C2-H-020: a shortcut image alone in a paragraph cannot spell a block image (C2-B-197), another form is one. */
+function promoteImage(node: Reference, parent: object | undefined): void {
+  if (node.type === 'image' && node.refForm === 'shortcut' && isLoneParagraph(parent)) parent.role = 'image'
+}
+
+/** C2-H-185: the carrier of `node` is ignored after all, so it is an inline link or image with its own destination. */
+function makeInline({ node, element, parent }: FormCandidate, reported: Set<Html.Element>, context: HtmlContext): void {
+  if (!reported.has(element)) ignoredCarrier(context, element, 'data-carve-ref', UNSPELLABLE_KEY)
+  reported.add(element)
+  promoteImage(node, parent)
+  REFERENCE_FORMS.delete(node)
+  delete node.key
+  delete node.namespace
+  delete node.refForm
+  const tooltip = attr(element, 'title')
+  if (tooltip !== undefined) node.tooltip = tooltip
+}
+
+/**
+ * C2-H-185: a reference whose key needs a definition that no label spells is inline. Run on the finished tree, since a
+ * key that finds a heading needs none (C2-H-198). Returns the definitions that stay.
+ */
+export function inlineBracketKeys(children: readonly unknown[], definitions: LinkReferenceDefinitionNode[],
+  context: HtmlContext): LinkReferenceDefinitionNode[] {
+  const keys = new Set(definitions.map(definition => definition.key).filter(undefinableKey))
+  if (keys.size === 0) return definitions
+  const found: FormCandidate[] = []
+  collectReferences(children, BRACKET_KEYS, found)
+  const reported = new Set<Html.Element>()
+  for (const candidate of found) {
+    const { node } = candidate
+    const destination = node.type === 'link' ? node.href : node.src
+    if (keys.has(node.key ?? '') && destination !== undefined) makeInline(candidate, reported, context)
+  }
+  return definitions.filter(definition => !keys.has(definition.key))
 }
 
 /**
@@ -1001,20 +1086,24 @@ function collectReferences(value: unknown, found: FormCandidate[], parent?: obje
 export function spellReferenceForms(children: readonly unknown[], context: HtmlContext, defined: ReadonlySet<string>): void {
   if (context.referenceForms !== true) return
   const found: FormCandidate[] = []
-  collectReferences(children, found)
+  collectReferences(children, REFERENCE_FORMS, found)
   const tested = found.filter(candidate => !plainSpelling(candidate.node, defined))
   if (tested.length === 0) return
   const spelled = readBack(tested.map(candidate => candidate.node), defined)
   // A reference split at the line ends of a stanza is one element.
   const reported = new Set<Html.Element>()
-  tested.forEach(({ node, element, parent }, index) => {
+  tested.forEach((candidate, index) => {
+    const { node, element, parent } = candidate
     if (spelled[index] === true) return
+    if (unspellableKey(node.key ?? '')) {
+      makeInline(candidate, reported, context)
+      return
+    }
     if (!reported.has(element)) {
       ignoredCarrier(context, element, `data-carve-ref-${node.refForm}`, `the text does not spell the key as a ${node.refForm} reference`)
     }
     reported.add(element)
-    // C2-H-020: a full image alone in a paragraph is a block image, which a shortcut could not spell (C2-B-197).
-    if (node.type === 'image' && node.refForm === 'shortcut' && isLoneParagraph(parent)) parent.role = 'image'
+    promoteImage(node, parent)
     node.refForm = 'full'
   })
 }

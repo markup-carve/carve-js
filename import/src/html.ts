@@ -12,8 +12,8 @@ import {
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
 import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
 import {
-  coalesceWithSources, htmlImage, inline, inlineChildren, normalizeBreaks, reportDroppedBreak, spellReferenceForms, trimInlineEdges,
-  dropEdgeBreak, dropRenderBreak, partsAtBreaks, stanzaTail, trimStanzaEnd,
+  coalesceWithSources, htmlImage, inline, inlineBracketKeys, inlineChildren, normalizeBreaks, reportDroppedBreak, spellReferenceForms,
+  trimInlineEdges, dropEdgeBreak, dropRenderBreak, partsAtBreaks, stanzaTail, trimStanzaEnd,
 } from './html-inline.ts'
 import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
 import { applyAdapter, type Adapter } from './html-adapter.ts'
@@ -1606,6 +1606,7 @@ export function importHtml(
     anchorKeys: new Set(), copyBudget: copyBudget(hooks, input) }
   setNodeBudget(context, parsedNodes, maxNodes)
   if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true })
+  context.sourceForms = hooks.sourceForms === true
   context.markdownEdges = hooks.markdownEdges === true
   context.commentEmptyTerms = hooks.commentEmptyTerms === true
   context.djotImageAlt = hooks.djotImageAlt
@@ -1616,8 +1617,9 @@ export function importHtml(
   collectTemplates(foreign.childNodes, context)
   const first = foreign.childNodes[0]
   const children = first === undefined ? [] : flow(foreign.childNodes, first, context, documentChild)
-  const all: DocumentNode['children'] = [...children, ...rebuiltDefinitions(context, children), ...context.footnotes,
-    ...(context.deferred ?? [])]
+  const tail = [...context.footnotes, ...(context.deferred ?? [])]
+  const definitions = inlineBracketKeys([children, tail], rebuiltDefinitions(context, children), context)
+  const all: DocumentNode['children'] = [...children, ...definitions, ...tail]
   if (context.figureGroups !== undefined) repairNestedGroups(all, context, context.figureGroups)
   spelledForms(all, context, hooks)
   return complete(context, fillEmptyNotes(hooks.finish ? hooks.finish(all) : all))
