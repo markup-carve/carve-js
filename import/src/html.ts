@@ -24,7 +24,7 @@ import { gridWidth, resolveAlignments } from './html-table-align.ts'
 import { listTable, wantsListTable } from './html-list-table.ts'
 import { repairNestedGroups } from './html-figure-repair.ts'
 import {
-  cell, coalesce, complete, documentOf, ensureForeignDepth, imageParagraph, ImportLimitError, paragraph, row, softText,
+  cell, coalesce, complete, documentOf, ensureForeignDepth, imageParagraph, ImportLimitError, paragraph, row, softText, spelledUrl,
   type ImportResult, type LossSettings,
 } from './kit.ts'
 import { append } from '../../src/append.ts'
@@ -1607,6 +1607,7 @@ export function importHtml(
   setNodeBudget(context, parsedNodes, maxNodes)
   if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true })
   context.markdownEdges = hooks.markdownEdges === true
+  context.titleLines = hooks.sourceForms === true
   context.commentEmptyTerms = hooks.commentEmptyTerms === true
   context.djotImageAlt = hooks.djotImageAlt
   if (!full) fragmentBody(parsed, context)
@@ -1688,7 +1689,29 @@ function rebuiltDefinitions(context: HtmlContext, children: DocumentNode['childr
   const probe = documentOf(context, structuredClone([...children, ...others, ...context.footnotes]))
   const found = new Map<string, string | undefined>()
   resolvedHrefs(resolveTree(probe).document.children, context.anchorKeys, found)
-  return all.filter(definition => !context.anchorKeys.has(definition.key) || found.get(definition.key) !== definition.href)
+  const kept = all.filter(definition => !context.anchorKeys.has(definition.key) || found.get(definition.key) !== definition.href)
+  spellAnchors([children, context.footnotes, context.deferred], kept)
+  return kept
+}
+
+/** C2-M-050: the `#ID` of a definition that stays is a destination, so it is spelled as one in each of its references. */
+function spellAnchors(nodes: unknown, definitions: LinkReferenceDefinitionNode[]): void {
+  const spelled = new Map<string, string>()
+  for (const definition of definitions) {
+    const href = spelledUrl(definition.href)
+    if (href !== definition.href) spelled.set(definition.key, href)
+    definition.href = href
+  }
+  if (spelled.size > 0) spellReferences(nodes, spelled)
+}
+
+function spellReferences(node: unknown, spelled: ReadonlyMap<string, string>): void {
+  if (typeof node !== 'object' || node === null) return
+  const fields = node as Record<string, unknown>
+  const field = fields['type'] === 'link' ? 'href' : fields['type'] === 'image' ? 'src' : undefined
+  const url = field !== undefined && typeof fields['key'] === 'string' ? spelled.get(fields['key']) : undefined
+  if (field !== undefined && url !== undefined && fields[field] !== undefined) fields[field] = url
+  for (const value of Object.values(fields)) if (typeof value === 'object') spellReferences(value, spelled)
 }
 
 function rootLanguage(nodes: Html.ChildNode[], context: HtmlContext): void {
