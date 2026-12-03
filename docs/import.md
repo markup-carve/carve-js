@@ -46,6 +46,9 @@ importer drops it at the close instead. A group that a container close, a blank 
 without a block is reported as `import-attribute-dropped` with `foreignType` `block_attributes`, ranging from its `{`
 to the end of its line. A group that sets no class, id or key, such as comments only, is not reported.
 
+Spaces and tabs after the destination of a Djot link definition are dropped (carve#7495). djot.js 0.3.2 reads such a
+line as text. `[r]: /u ` and an indented `/v` on the next line define `/u/v`.
+
 On the command line:
 
 ```sh
