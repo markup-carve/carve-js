@@ -215,8 +215,19 @@ export function droppedAttribute(name: string, value: string): string | undefine
   return isKey(name) || CARRIERS.has(name) ? undefined : 'a name that is no key'
 }
 
+/** C2-I-030: the values `{:tag}` spells. Any other `lang` is an ordinary key (C2-M-052). */
+function isLanguageTag(value: string): boolean {
+  return /^(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?$/.test(value)
+}
+
+/** Whether `mapped` carries a `lang`, as the field or as a key. */
+export function hasLanguage(mapped: MappedAttrs): boolean {
+  return mapped.lang !== undefined || mapped.attrs?.keyValues?.some(([key]) => key === 'lang') === true
+}
+
 function isAuthored(item: { name: string, value: string }, omit: readonly string[]): boolean {
-  if (omit.includes(item.name) || item.name === 'lang' || item.name === 'dir') return false
+  if (omit.includes(item.name) || item.name === 'dir') return false
+  if (item.name === 'lang') return !isLanguageTag(item.value)
   return !CARRIERS.has(item.name) && droppedAttribute(item.name, item.value) === undefined
 }
 
@@ -265,7 +276,7 @@ function languageOf(node: Html.Element): MappedAttrs {
   const result: MappedAttrs = {}
   let hasDirection = false
   for (const item of node.attrs) {
-    if (item.name === 'lang' && result.lang === undefined) result.lang = item.value
+    if (item.name === 'lang' && result.lang === undefined && isLanguageTag(item.value)) result.lang = item.value
     if (item.name === 'dir' && !hasDirection) {
       const dir = directionOf(item.value)
       if (dir !== undefined) result.dir = dir
