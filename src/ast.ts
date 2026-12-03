@@ -185,8 +185,10 @@ export type CaptionedFence = CodeBlockNode & { caption: CaptionNode }
 export function captionedFence(node: Node): CaptionedFence | undefined {
   if (node.type !== 'block_extension' || node.fallback.length !== 1) return undefined
   const fence = node.fallback[0]!
-  if (fence.type !== 'code_block' || fence.caption === undefined || node.children.length > 0 || node.slots !== undefined) return undefined
-  return node.source === undefined || node.source.form === 'fence' ? fence as CaptionedFence : undefined
+  if (fence.type !== 'code_block' || fence.caption === undefined) return undefined
+  // Without a source record, content of its own means that the node stands for more than the code block.
+  const claimed = node.source === undefined ? node.children.length === 0 && node.slots === undefined : node.source.form === 'fence'
+  return claimed ? fence as CaptionedFence : undefined
 }
 
 /** The caption that stands below `node` in the source: its own, or that of the fence it claimed. */

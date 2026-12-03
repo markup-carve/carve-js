@@ -453,10 +453,10 @@ function isCaptionedBlock(node: Node): node is CaptionedBlock {
  * language, the direction and the first line of the block; the block inside carries only what it generates and the
  * line of its own markup.
  */
-function captioned(r: Render, node: CaptionedBlock, level: number, base: readonly string[]): void {
+function captioned(r: Render, node: CaptionedBlock, level: number, base: readonly string[], origin: Node = node): void {
   const [outer, kept] = node.type === 'code_block' ? splitAttrs(node.attrs, LINE_KEYS) : [node.attrs, undefined]
   const figure = outer === node.attrs ? node : withAttrs(node, outer)
-  line(r, level, `<figure${tag(r, figure, { base, origin: node })}>`)
+  line(r, level, `<figure${tag(r, figure, { base, origin })}>`)
   const inner: ParagraphNode | CodeBlockNode | BlockQuoteNode = { ...node }
   delete inner.caption
   delete inner.attrs
@@ -615,15 +615,15 @@ function captionedExtension(r: Render, node: BlockExtensionNode, fence: Captione
   delete inner.dir
   const markup = r.resolution.markupLines.get(node)
   if (node.pos !== undefined && markup !== undefined) inner.pos = { ...node.pos, startLine: markup }
-  const rendered = r.renderExtension(inner, level + 1, true)
+  const rendered = r.renderExtension(inner, level + 1, node)
   if (rendered === null) {
-    reportFallback(r, inner)
+    reportFallback(r, node)
     const block = withAttrs({ ...fence }, node.attrs)
     if (node.lang !== undefined) block.lang = node.lang
     if (node.dir !== undefined) block.dir = node.dir
     if (node.pos !== undefined) block.pos = node.pos
     if (markup !== undefined) r.resolution.markupLines.set(block, markup)
-    return captioned(r, block, level, base)
+    return captioned(r, block, level, base, node)
   }
   line(r, level, `<figure${tag(r, withAttrs(node, outer), { base, origin: node })}>`)
   line(r, level + 1, rendered)
@@ -1172,7 +1172,7 @@ export function renderDocument(
     r.derivedLeft = snippets.left
     r.derivedReported = snippets.reported
   }
-  r.renderExtension = (node, level = 0, inFigure = false) => {
+  r.renderExtension = (node, level = 0, claimed) => {
     const renderer = settings.renderers[node.name]
     if (renderer === undefined || renderer.version !== node.version) return null
     const channel = settings.mode === 'static' ? renderer.buildTime : renderer.render
@@ -1182,7 +1182,7 @@ export function renderDocument(
       linkDepth: r.linkDepth, linkNotes: r.linkNotes.slice(), abbrDepth: r.abbrDepth,
       backlinkHost: r.backlinkHost, backlinks: r.backlinks, longDescriptions: r.longDescriptions.slice() }
     try {
-      const result: unknown = channel(node, rendererHost(r, level, inFigure))
+      const result: unknown = channel(node, rendererHost(r, level, claimed !== undefined))
       if (typeof result !== 'string') throw new TypeError('renderer returned a value that is not a string')
       return result
     } catch (error) {
@@ -1202,8 +1202,8 @@ export function renderDocument(
       const detail = error instanceof Error ? error.message : String(error)
       // C2-X-050: resolution visited the slots, so the fallback is written unresolved.
       const message = `the extension ${node.name} renderer failed: ${detail}; its fallback is written unresolved`
-      loss(r, node, 'extension-renderer-failed', message)
-      r.failedExtension = node
+      loss(r, claimed ?? node, 'extension-renderer-failed', message)
+      r.failedExtension = claimed ?? node
       return null
     }
   }

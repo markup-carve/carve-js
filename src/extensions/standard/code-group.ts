@@ -88,10 +88,12 @@ export function codeGroup(options: CodeGroupOptions = {}): ExtensionBundle {
   const code = (panel: Panel, host: ExtensionRenderHost): string => {
     if (options.highlighter !== undefined) {
       const html = options.highlighter(panel.block.value.replace(/\n+$/, ''), panel.block.syntax)
-      const caption = panel.block.caption?.children[0]
-      if (caption?.type !== 'paragraph') return html
+      const caption = panel.block.caption?.children
+      if (caption === undefined) return html
+      const [only] = caption
+      const text = caption.length === 1 && only?.type === 'paragraph' ? host.inlines(only.children) : host.blocks(caption)
       return `<figure${host.attributes(withoutSelected(panel.node), { block: true })}>${html}` +
-        `<figcaption>${host.inlines(caption.children)}</figcaption></figure>`
+        `<figcaption>${text}</figcaption></figure>`
     }
     return host.blocks([withoutSelected(panel.node)])
   }

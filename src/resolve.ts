@@ -337,13 +337,11 @@ const STEPS = new Map<string, Step>([
 ])
 
 /** C2-X-082: the extension node hosts the caption of the fence it claimed, rendered or not. */
-function visitClaimedCaption(node: BlockExtensionNode, caption: CaptionNode, walk: Walk): void {
-  walk.captions.push({ caption, host: node, panel: walk.parent?.type === 'figure_group' })
+function visitClaimedCaption(node: BlockExtensionNode, caption: CaptionNode, panel: boolean, walk: Walk): void {
+  walk.captions.push({ caption, host: node, panel })
   const line = walk.markupLine?.(node)
   if (line !== undefined) walk.resolution.markupLines.set(node, line)
-  walk.extensionDepth++
   visit(walk, caption, node)
-  walk.extensionDepth--
 }
 
 type Renderers = Readonly<Record<string, { version: string }>>
@@ -356,7 +354,7 @@ const ALL_ADMITTED: Admitted = { block: true, inline: true }
  */
 function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Walk): void {
   const fence = captionedFence(node)
-  if (fence !== undefined) return visitClaimedCaption(node as BlockExtensionNode, fence.caption, walk)
+  const panel = walk.parent?.type === 'figure_group'
   const renderer = walk.renderers[node.name]
   const admitted = node.type === 'block_extension' ? walk.admitted.block : walk.admitted.inline
   const rendered = walk.rendered || (renderer !== undefined && renderer.version === node.version && admitted)
@@ -365,11 +363,12 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
   forEachSlot(node, (nodes, step) => {
     if (node.type === 'inline_extension' && !node.name.includes('.')) {
       if (step !== 'children') return
-    } else if ((step === 'fallback') === rendered) return
+    } else if ((step === 'fallback') === rendered || (step === 'fallback' && fence !== undefined)) return
     walk.rendered = rendered
     for (const child of nodes) if (child.type !== 'text') visit(walk, child, node)
     walk.rendered = outer
   }, SOURCE_ORDER, walk.declarations)
+  if (fence !== undefined) visitClaimedCaption(node as BlockExtensionNode, fence.caption, panel, walk)
   walk.extensionDepth--
 }
 

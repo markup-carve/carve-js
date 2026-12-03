@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { format, parse, render, renderWithDocumentTransforms, write } from '../public/index.ts'
+import { format, parse, render, renderWithDiagnostics, renderWithDocumentTransforms, write } from '../public/index.ts'
 import { codeCallouts, codeGroup, imgFence, mathBlock, mermaid, presets, withExtensions } from '../public/extensions.ts'
 
 const F = '```'
@@ -51,6 +51,26 @@ describe('the caption of a claimed fence (carve-js#6204)', () => {
     expect(html(MERMAID, standard, { mode: 'static' })).toBe(render(MERMAID, { mode: 'static' }))
     const bad = MERMAID.replace('mermaid', 'img')
     expect(html(bad, imgFence())).toBe(render(bad))
+  })
+
+  it('reports a failed or missing renderer at the fence', () => {
+    const name = 'carve.fencedRender.mermaid'
+    const failing = { [name]: { version: '1', render: () => { throw new Error('boom') } } }
+    for (const renderers of [failing, {}]) {
+      const { diagnostics } = renderWithDiagnostics(MERMAID, { extensions: standard.extensions, renderers })
+      expect(diagnostics.map((entry) => entry.path)).toEqual(['/children/0'])
+    }
+  })
+
+  it('keeps the caption of a claimed fence with a slot of its own', () => {
+    const out = render(`${F}demo\nx\n${F}\n^ Figure #: cap\n`, {
+      extensions: [{ name: 'acme.demo', version: '1', matcher: { form: 'fence', name: 'demo' }, props: {},
+        slots: { note: { kind: 'inline' } }, transform: (claim) => claim.form !== 'fence' ? null : {
+          type: 'block_extension', name: 'acme.demo', version: '1', children: [], fallback: [claim.node],
+          slots: { note: [{ type: 'text', value: 'n' }] } } }],
+      renderers: { 'acme.demo': { version: '1', render: (node, host) => `<b>${host.inlines(node.slots?.['note'] ?? [])}</b>` } },
+    })
+    expect(out).toBe('<figure>\n  <b>n</b>\n  <figcaption>Figure 1: cap</figcaption>\n</figure>')
   })
 
   it('keeps the caption of a code block with callouts', () => {
