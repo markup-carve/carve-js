@@ -155,10 +155,17 @@ function replaceBlocks(w: Writer, run: Run, slot: Slot): void {
 export function flattenSlots(w: Writer, document: Node): (() => void) | null {
   const run: Run = { origins: new Map(), lost: [], undo: [] }
   const stack: Node[] = [document]
+  const push = (nodes: readonly Node[]): void => {
+    for (const node of nodes) {
+      // A slot that source can hold has one leaf of inline content, so nothing below it is a slot.
+      if (node.type === 'caption' || node.type === 'table_cell') {
+        if (!isSpelled(node)) replaceBlocks(w, run, node)
+      } else if (!INLINE_ONLY.has(node.type) || (node.type === 'paragraph' && node.caption !== undefined)) stack.push(node)
+    }
+  }
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-    if ((node.type === 'caption' || node.type === 'table_cell') && !isSpelled(node)) replaceBlocks(w, run, node)
-    else if (!INLINE_ONLY.has(node.type)) forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
-    else if (node.type === 'paragraph' && node.caption !== undefined) stack.push(node.caption)
+    if (node.type === 'paragraph') push([node.caption!])
+    else forEachSlot(node, push)
   }
   if (run.undo.length === 0) return null
   return () => {
