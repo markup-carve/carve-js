@@ -718,6 +718,8 @@ function lineInline(nodes: Html.ChildNode[], host: Html.Element, context: HtmlCo
     return restoreRuns(coalesceWithSources(line))
   })
   const last = lines.length - 1
+  // carve#7424, C2-H-195 row 17: a line feed ends the line as a `<br>` does, so a line ending in spaces keeps the break.
+  for (const line of lines.slice(0, last)) if (line.length > 0 && needsBreak(line)) line.push({ type: 'hard_break' })
   if (tail !== 0) lines[last] = trimStanzaEnd(lines[last]!, tail, nodes.at(-1) ?? host, context)
   return lines
 }
