@@ -511,6 +511,8 @@ function starLine(leaf: Leaf, at: number, place: LeafPlace): number {
   if (code(leaf, at + 1) !== 91 || place.nested) return bullet(leaf, at)
   // The opener of a strong is written as the `*`, so its bracket takes the backslash (C2-W-005).
   const mark = leaf.kinds[at] !== TEXT
+  // The bracket of a shortcut reference is no text and takes none.
+  if (mark && leaf.kinds[at + 1] !== TEXT) return decidedIf(isDefinitionLine(leaf, at, isAbbreviation))
   const shape = mark ? `*${lineShape(leaf, at + 1)}` : lineShape(leaf, at)
   if (!isAbbreviation(shape, 0, shape.length)) return NO_ESCAPE
   return mark ? at + 1 : at
@@ -524,11 +526,11 @@ function taskBoxLine(leaf: Leaf, at: number, item: 'plain' | 'task'): number {
   return taskBoxEnd(shape, 0, shape.length) >= 0 ? at : NO_ESCAPE
 }
 
-function isDefinitionLine(leaf: Leaf, at: number): boolean {
+function isDefinitionLine(leaf: Leaf, at: number, test = isDefinition): boolean {
   let end = at
   while (end < leaf.codes.length && leaf.codes[end] !== LF) end++
   const line = charsText(leaf.codes, at, end)
-  return isDefinition(line, 0, line.length)
+  return test(line, 0, line.length)
 }
 
 /** The text of the line from `at` up to its end or its first unit that is not text, and whether that is the end. */

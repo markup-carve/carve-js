@@ -523,6 +523,18 @@ function percentBehindText(leaf: Leaf, at: number, before: number, escaped: Uint
   return before === 37 || isLiteral(leaf, at - 1, escaped) || lastClose(leaf, 37) < at + 2
 }
 
+/** C2-I-069, C2-I-072: a `(` glued to a shortcut reference takes its brackets for a link tail, closed or not. */
+function parenthesis(leaf: Leaf, at: number, escaped: Uint8Array): void {
+  if (behindShortcut(leaf, at)) escaped[at] = 1
+  else undecidedIf(nextIs(leaf, at, 't') && code(leaf, at + 2) === 109, leaf, 'trademark')
+}
+
+function behindShortcut(leaf: Leaf, at: number): boolean {
+  const owner = leaf.owners[at - 1]
+  return code(leaf, at - 1) === 93 && leaf.kinds[at - 1] !== TEXT &&
+    (owner?.type === 'link' || owner?.type === 'image') && owner.refForm === 'shortcut'
+}
+
 const RESOLVERS: Readonly<Record<string, Resolver>> = {
   '!': (leaf, at, escaped) => {
     if (nextIs(leaf, at, '=') && leaf.kinds[at - 1] !== TEXT && at > 0) undecide(leaf, 'sigil !')
@@ -535,7 +547,7 @@ const RESOLVERS: Readonly<Record<string, Resolver>> = {
   '$': (leaf, at, escaped) => gluedSigil(leaf, at, escaped, opensCode, '$'),
   '%': percent,
   '\'': quote,
-  '(': (leaf, at) => undecidedIf(nextIs(leaf, at, 't') && code(leaf, at + 2) === 109, leaf, 'trademark'),
+  '(': parenthesis,
   '*': () => undefined,
   '+': signRun('-', ''),
   ',': () => undefined,

@@ -2610,9 +2610,13 @@ function moveSigilEscape(c: Check, next: TextNode): boolean {
   return escapeAt(c, next, bracket)
 }
 
-/** Whether the text `next` can read on into the end of the spelling of `node`: a closing backtick run, or a name. */
+/**
+ * Whether the text `next` can read on into the end of the spelling of `node`: a closing backtick run, a name, or a
+ * link tail or label behind a shortcut reference (C2-I-069, C2-I-072).
+ */
 function readsOn(node: Node, next: TextNode): boolean {
   if (node.attrs !== undefined) return false
+  if (node.type === 'link' || node.type === 'image') return node.refForm === 'shortcut' && /^[([]/u.test(next.value)
   if (node.type === 'mention' || node.type === 'tag') return true
   return (node.type === 'code' || node.type === 'literal_inline' || node.type === 'math') && next.value.startsWith('`')
 }
