@@ -2940,7 +2940,8 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   // The bridge discards generated-HTML ranges; only an authored empty head needs its location to distinguish it
   // from parse5's implied empty head.
   const headLocation = /<head(?:\s|>)/iu.test(html)
-  let result = importHtml(html, true, { markdownEdges: format !== 'djot', commentEmptyTerms: true, keepSpanEdges: true, sourceForms: true,
+  let result = importHtml(html, true, { source: input, sourceForms: true,
+    markdownEdges: format !== 'djot', commentEmptyTerms: true, keepSpanEdges: true,
     djotImageAlt: sink.djotAltCarrier,
     prepare: nodes => prepareHubNodes(nodes, format, input, html, sink),
     finish: children => {

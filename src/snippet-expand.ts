@@ -206,6 +206,12 @@ function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>): Copy {
   return copy
 }
 
+/** C2-N-094: what a copy of `node` costs. */
+export function copyCost(node: Node): number {
+  const { count, bytes } = copyNodes([node], new Map())
+  return NODE_COST * count + bytes
+}
+
 /** The settings the pass reads. */
 export interface ExpandSettings {
   roundtrip: boolean

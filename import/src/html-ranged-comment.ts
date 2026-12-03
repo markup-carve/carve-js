@@ -169,6 +169,7 @@ function documentIndex(node: Html.Element, context: HtmlContext): DocumentIndex 
   const ordinals = new Set<string>()
   const scratch: HtmlContext = {
     ...context, diagnostics: [], definitions: new Map(), anchorKeys: new Set(), snippetOrdinals: ordinals, dropped: new WeakSet(),
+    copyBudget: { ...context.copyBudget },
   }
   const walk: Walk = { pending: new Set(), ordinals, uses: new Set(), scratch, cellBlocks: new WeakMap() }
   let count = 0

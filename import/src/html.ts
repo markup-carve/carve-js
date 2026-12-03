@@ -28,6 +28,8 @@ import {
   type ImportResult, type LossSettings,
 } from './kit.ts'
 import { append } from '../../src/append.ts'
+import { derivedTextLimit } from '../../src/derived-text.ts'
+import { utf8Length } from '../../src/positions.ts'
 import { DEFAULT_LABELS } from '../../src/option-tables.ts'
 import { isClaimableName } from '../../src/ast-validate.ts'
 
@@ -1568,6 +1570,13 @@ export interface HubHooks {
   djotImageAlt?: string | undefined
   /** The reference forms come from the source format, which spells them its own way, not from HTML carriers. */
   sourceForms?: boolean
+  /** The text the caller imports, whose length gives the copy budget (C2-M-119). */
+  source?: string
+}
+
+/** C2-M-119: the budget of the copies made at the line ends of stanzas. */
+function copyBudget(hooks: HubHooks, input: string): HtmlContext['copyBudget'] {
+  return { left: derivedTextLimit(utf8Length(hooks.source ?? input)), reported: false }
 }
 
 export function importHtml(
@@ -1586,7 +1595,7 @@ export function importHtml(
   applyAdapter(foreign, adapter)
   const context: HtmlContext = { format: 'html', input, rawHtml, labels: { ...DEFAULT_LABELS, ...labels }, diagnostics: [], deferred: [],
     notes: new Map(), footnotes: [], abbreviations: new Map(), templates: new Map(), definitions: new Map(),
-    anchorKeys: new Set() }
+    anchorKeys: new Set(), copyBudget: copyBudget(hooks, input) }
   setNodeBudget(context, parsedNodes, maxNodes)
   if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true })
   context.markdownEdges = hooks.markdownEdges === true

@@ -10,13 +10,16 @@ export const DERIVED_TEXT_FACTOR = 8
 
 /** The budget of one render; a supplied tree without `srcByteLength` has the fixed one. */
 export function derivedTextBudget(document: DocumentNode, source: string | number | undefined): number {
-  const lowered = testDerivedTextBytes()
-  if (lowered !== undefined) return lowered
   const supplied = document.srcByteLength ?? 0
   const jsonLength = (document as DocumentNode & { [JSON_SOURCE_LENGTH]?: number })[JSON_SOURCE_LENGTH]
   const bounded = jsonLength === undefined ? supplied : Math.min(supplied, jsonLength)
   const bytes = typeof source === 'string' ? utf8Length(source) : source ?? bounded
-  return Math.max(DERIVED_TEXT_BYTES, DERIVED_TEXT_FACTOR * bytes)
+  return derivedTextLimit(bytes)
+}
+
+/** The budget for a source of `bytes` UTF-8 bytes. */
+export function derivedTextLimit(bytes: number): number {
+  return testDerivedTextBytes() ?? Math.max(DERIVED_TEXT_BYTES, DERIVED_TEXT_FACTOR * bytes)
 }
 
 /**
