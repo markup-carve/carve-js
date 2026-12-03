@@ -1,0 +1,176 @@
+// C2-W-012, C2-W-117: blocks in a caption or a table cell have no spelling, so the writer writes their text. The slot
+// holds that text as one paragraph while the writer runs, so it gets the escapes of any other content, and its own
+// blocks after it.
+import {
+  type CaptionNode, childNodes, forEachSlot, type Inline, INLINE_PARENTS, isBreak, isInlineParent, type Node, type ParagraphNode,
+  type TableCellNode, type TextNode,
+} from './ast.ts'
+import { lose, type Writer } from './write-state.ts'
+import { isInlineNode } from './write-inline.ts'
+
+const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
+
+type Slot = CaptionNode | TableCellNode
+
+interface Run {
+  /**
+   * The node of the tree for each node that stands in a slot in its place, which a loss is reported at. Null for text,
+   * whose loss is that of the block around it, which has its own report.
+   */
+  origins: Map<Node, Node | null>
+  lost: [Node, string | null][]
+  undo: (() => void)[]
+}
+
+function made<T extends Node>(run: Run, node: T, origin: Node | null): T {
+  run.origins.set(node, origin)
+  return node
+}
+
+/** The text of a verbatim block on one line. */
+function oneLine(value: string): string {
+  return value.replace(/[ \t\r\n]+/gu, ' ').replace(/^ | $/gu, '')
+}
+
+/** A line comment ends its line, so what follows it starts the next one. */
+function endsLine(node: Node): boolean {
+  return isBreak(node) || (node.type === 'comment' && node.form !== 'braced')
+}
+
+/** C2-W-012: the contents of former blocks with a space between them. */
+function join(run: Run, parts: readonly (readonly Inline[])[]): Inline[] {
+  const out: Inline[] = []
+  for (const part of parts) {
+    if (part.every((node) => node.type === 'text' && node.value === '')) continue
+    const last = out.at(-1)
+    if (last !== undefined && !isBreak(last)) {
+      out.push(endsLine(last) ? made(run, { type: 'soft_break' }, null) : { type: 'text', value: ' ' })
+    }
+    for (const node of part) out.push(node)
+  }
+  return out
+}
+
+function verbatim(run: Run, node: Node): Inline[] {
+  if (node.type === 'code_block') return [{ type: 'text', value: oneLine(node.value) }]
+  if (node.type === 'raw_block') return [made(run, { type: 'raw_inline', format: node.format, value: oneLine(node.value) }, node)]
+  return []
+}
+
+/** The parts of `node` in the order a page shows them: its label and title, the caption of a table, its content, its caption. */
+function parts(run: Run, node: Node): Inline[][] {
+  const out: Inline[][] = []
+  if ('groupLabel' in node && node.groupLabel !== undefined) out.push([{ type: 'text', value: node.groupLabel }])
+  if ('title' in node && node.title !== undefined) out.push(node.title)
+  const caption = 'caption' in node ? node.caption : undefined
+  if (caption !== undefined && node.type === 'table') out.push(nested(run, caption))
+  if (INLINE_ONLY.has(node.type)) out.push(childNodes(node) as Inline[])
+  else out.push(verbatim(run, node), join(run, blocksOf(node).map((child) => nested(run, child))))
+  if (caption !== undefined && node.type !== 'table') out.push(nested(run, caption))
+  return out
+}
+
+/** C2-A-175: an extension is its fallback. */
+function blocksOf(node: Node): readonly Node[] {
+  return node.type === 'block_extension' ? node.fallback : childNodes(node)
+}
+
+/** The content of a block below the slot. A line comment would take the block behind it, so it is left out. */
+function nested(run: Run, node: Node): Inline[] {
+  if (isInlineNode(node) && (node.type !== 'comment' || node.form === 'braced')) return [node as Inline]
+  run.lost.push([node, null])
+  return node.type === 'comment' ? [] : join(run, parts(run, node))
+}
+
+/** Whether source can hold the blocks of the slot as they are. */
+function isSpelled(slot: Slot): boolean {
+  if (slot.children.length !== 1) return slot.children.length === 0
+  const block = slot.children[0]!
+  return slot.type === 'caption' ? block.type === 'paragraph' && block.caption === undefined : block.type === 'cell_paragraph'
+}
+
+function flatten(run: Run, slot: Slot): Inline[] {
+  const blocks: readonly Node[] = slot.children
+  const sole = blocks.length === 1
+  if (slot.type === 'table_cell' || !sole) run.lost.push([slot, null])
+  if (slot.type === 'caption') {
+    for (const block of blocks) {
+      if (block.type !== 'paragraph') run.lost.push([block, null])
+      else if (sole && block.role !== undefined) run.lost.push([block, 'role'])
+    }
+  }
+  return join(run, blocks.map((block) => join(run, parts(run, block))))
+}
+
+/** The plain text of `node`, or null. C2-I-102: the content of a cell stands on one line, so a break is a space there. */
+function plainValue(node: Inline, inCell: boolean): string | null {
+  if (node.type === 'text') return node.attrs === undefined ? node.value : null
+  return inCell && isBreak(node) ? ' ' : null
+}
+
+/** The content as a parse gives it: one node for each run of text. A line comment would end the line of a cell. */
+function asParsed(run: Run, nodes: readonly Inline[], inCell: boolean): Inline[] {
+  const out: Inline[] = []
+  let text: TextNode | null = null
+  for (const node of nodes) {
+    const value = plainValue(node, inCell)
+    if (value !== null && text !== null) text.value += value
+    else if (value !== null) out.push(text = made<TextNode>(run, { type: 'text', value }, null))
+    else if (inCell && endsLine(node)) run.lost.push([node, null])
+    else {
+      text = null
+      out.push(isInlineParent(node) ? made(run, { ...node, children: asParsed(run, node.children, inCell) } as Inline, node) : node)
+    }
+  }
+  return out
+}
+
+/** Takes the spaces off both ends of `content`, whose texts are the pass's own. */
+function trimEdges(run: Run, content: Inline[]): Inline[] {
+  const first = content[0]
+  if (first?.type === 'text' && run.origins.has(first)) first.value = first.value.replace(/^[ \t]+/u, '')
+  const last = content.at(-1)
+  if (last?.type === 'text' && run.origins.has(last)) last.value = last.value.replace(/[ \t]+$/u, '')
+  return content.filter((node) => node.type !== 'text' || node.value !== '')
+}
+
+function replaceBlocks(w: Writer, run: Run, slot: Slot): void {
+  const content = trimEdges(run, asParsed(run, flatten(run, slot), slot.type === 'table_cell'))
+  const { children } = slot
+  run.undo.push(() => { (slot as { children: typeof children }).children = children })
+  if (content.length === 0) slot.children = []
+  else if (slot.type === 'table_cell') slot.children = [made(run, { type: 'cell_paragraph', children: content }, slot)]
+  else {
+    const paragraph = made<ParagraphNode>(run, { type: 'paragraph', children: content }, children[0]!)
+    slot.children = [paragraph]
+    // C2-W-124: a wrapper of one paragraph is the only loss where the paragraph reads back.
+    if (children.length === 1 && children[0]!.type !== 'paragraph') w.captionParts.set(paragraph, { block: children[0]!, part: '' })
+  }
+}
+
+/**
+ * Puts the text of the blocks of every caption and cell that source cannot hold in their place. Returns the function that
+ * restores the tree and reports those blocks, or null where nothing changed.
+ */
+export function flattenSlots(w: Writer, document: Node): (() => void) | null {
+  const run: Run = { origins: new Map(), lost: [], undo: [] }
+  const stack: Node[] = [document]
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+    if ((node.type === 'caption' || node.type === 'table_cell') && !isSpelled(node)) replaceBlocks(w, run, node)
+    else if (!INLINE_ONLY.has(node.type)) forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
+    else if (node.type === 'paragraph' && node.caption !== undefined) stack.push(node.caption)
+  }
+  if (run.undo.length === 0) return null
+  return () => {
+    for (const put of run.undo) put()
+    relocateLosses(w, run.origins)
+    for (const [node, field] of run.lost) lose(w, node, field)
+  }
+}
+
+function relocateLosses(w: Writer, origins: ReadonlyMap<Node, Node | null>): void {
+  const { losses } = w
+  const nodes = losses.nodes.map((node) => (node === null ? null : origins.get(node) ?? (origins.has(node) ? undefined : node)))
+  losses.entries = losses.entries.filter((_, at) => nodes[at] !== undefined)
+  losses.nodes = nodes.filter((node) => node !== undefined)
+}

@@ -141,8 +141,8 @@ export interface Writer {
   /** C2-W-011: what could not be written, one entry per node. */
   losses: Findings
   lost: Set<Node>
-  /** Source content last written for a non-paragraph block flattened into a caption. */
-  captionParts: Map<Node, { part: string; sole: boolean }>
+  /** The only block of a caption written as its text (write-flatten.ts), and the source last written for that text. */
+  captionParts: Map<Node, { block: Node, part: string }>
   /** C2-B-137: the line comments reported because the open container above reads them in. */
   readComments: Set<Node>
   /** C2-W-136: the keys of `attrs` of a node that were reported and not written; the reparse check does not ask for them. */

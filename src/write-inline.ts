@@ -3,7 +3,6 @@
 import { snippetUseSpelling } from './snippets.ts'
 import {
   type AutolinkNode, childNodes, type CitationGroupNode, type CommentNode, type ImageNode, type Inline, type InlineParent, isBreak,
-  isInlineParent,
   type LinkNode, type MentionNode, type Node, type NodeOfType, type ParagraphNode, type RubyNode, type TextNode, type InlineExtensionNode,
   writtenInlines,
 } from './ast.ts'
@@ -1049,32 +1048,12 @@ function childrenOnly(w: Writer, node: Node, flags: number): string {
   lose(w, node, null)
   if (node.type === 'small_caps') markLostContent(w, node)
   const fallback = 'fallback' in node ? node.fallback : undefined
-  if (fallback !== undefined) return writeInlines(w, fallback, flags)
-  return holdsBlocks(node) ? writeBlockContent(w, childNodes(node), flags) : writeInlines(w, childNodes(node), flags)
+  return writeInlines(w, fallback ?? childNodes(node), flags)
 }
 
-/** Whether `node` is a block whose children are blocks, rows or items. */
-export function holdsBlocks(node: Node): boolean {
-  return WRITERS[node.type] === undefined && !isInlineParent(node)
-}
-
-/** C2-W-012: the contents of former blocks with a space between them. A part that ends a line needs none. */
-export function joinBlocks(parts: readonly string[]): string {
-  let out = ''
-  for (const part of parts) {
-    if (part !== '') out += out === '' || out.endsWith('\n') ? part : ` ${part}`
-  }
-  return out
-}
-
-/** The blocks `nodes` in a slot of inline content. A line comment would take the block behind it, so it is left out. */
-export function writeBlockContent(w: Writer, nodes: readonly Node[], flags: number): string {
-  const parts: string[] = []
-  for (const node of nodes) {
-    if (node.type === 'comment' && node.form !== 'braced') lose(w, node, null)
-    else parts.push(writeInline(w, node, flags))
-  }
-  return joinBlocks(parts)
+/** Whether `node` has a spelling in inline content. */
+export function isInlineNode(node: Node): boolean {
+  return WRITERS[node.type] !== undefined
 }
 
 function hardBreak(_w: Writer, _node: Node, flags: number): string {
