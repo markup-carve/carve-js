@@ -79,6 +79,9 @@ function stringContent(node: Container): string {
 const normalizeLabel = (label: string): string => label.trim().replace(/[ \t\r\n]+/gu, ' ')
 const trimVerbatim = (text: string): string => text.replace(/^ `/u, '`').replace(/` $/u, '`')
 
+/** The attribute `__proto__`, which djot.js's renderer loses on its plain objects; no Djot key or escaped value holds `<`. */
+export const PROTO_ATTRIBUTE = '<__proto__'
+
 /** Later attributes replace earlier ones; classes add up. */
 function mergeAttributes(target: Attributes, from: Attributes): void {
   for (const key in from) target[key] = key === 'class' && target[key] ? `${target[key]} ${from[key]!}` : from[key]!
@@ -91,21 +94,34 @@ class Tree {
   listDepth = 0
   readonly containers: Container[] = [{ children: [], data: { headinglevel: 0 }, attributes: undefined,
     pos: { start: { line: 0, col: 0, offset: 0 }, end: { line: 0, col: 0, offset: 0 } } }]
-  // Plain objects, as in djot.js: the names an object inherits count as taken ids and labels there.
-  readonly references: Record<string, Node> = {}
-  readonly autoReferences: Record<string, Node> = {}
-  readonly footnotes: Record<string, Node> = {}
-  readonly identifiers: Record<string, boolean> = {}
-  readonly blockAttributes: Attributes = {}
+  readonly references: Record<string, Node>
+  readonly autoReferences: Record<string, Node>
+  readonly footnotes: Record<string, Node>
+  readonly identifiers: Record<string, boolean>
+  readonly blockAttributes: Attributes
   private readonly suffixes = new Map<string, number>()
   private readonly lineStarts: number[] | undefined
+  private readonly inherits: boolean
 
-  constructor(input: string, positioned: boolean) {
+  constructor(input: string, positioned: boolean, inherits: boolean) {
     this.input = input
+    this.inherits = inherits
+    this.references = this.record()
+    this.autoReferences = this.record()
+    this.footnotes = this.record()
+    this.identifiers = this.record()
+    this.blockAttributes = this.record()
     if (!positioned) return
     this.lineStarts = [-1]
     for (let at = input.indexOf('\n'); at >= 0; at = input.indexOf('\n', at + 1)) this.lineStarts.push(at)
   }
+
+  /** A map keyed by document text. */
+  record<T>(): Record<string, T> {
+    return this.inherits ? {} : Object.create(null) as Record<string, T>
+  }
+
+  attributeKey(key: string): string { return key === '__proto__' && !this.inherits ? PROTO_ATTRIBUTE : key }
 
   location(offset: number): SourceLoc {
     const starts = this.lineStarts!
@@ -130,7 +146,7 @@ class Tree {
 
   takeBlockAttributes(holder: { attributes?: Attributes | undefined }): void {
     for (const key in this.blockAttributes) {
-      holder.attributes ??= {}
+      holder.attributes ??= this.record()
       holder.attributes[key] = this.blockAttributes[key]!
       delete this.blockAttributes[key]
     }
@@ -362,7 +378,7 @@ on('-attributes', (tree, _start, _end, pos) => {
   if (attributes['id']) tree.identifiers[attributes['id']] = true
   const tip = tree.top().children.at(-1)
   if (tip === undefined || (tip.tag === 'str' && !splitLastWord(tree, tip))) return
-  mergeAttributes(tree.top().children.at(-1)!.attributes ??= {}, attributes)
+  mergeAttributes(tree.top().children.at(-1)!.attributes ??= tree.record(), attributes)
 })
 
 on('-block_attributes', (tree, _start, _end, pos) => {
@@ -372,12 +388,12 @@ on('-block_attributes', (tree, _start, _end, pos) => {
   mergeAttributes(tree.blockAttributes, attributes)
 })
 
-on('class', (tree, start, end) => { mergeAttributes(tree.top().attributes ??= {}, { class: tree.slice(start, end) }) })
-on('id', (tree, start, end) => { (tree.top().attributes ??= {})['id'] = tree.slice(start, end) })
+on('class', (tree, start, end) => { mergeAttributes(tree.top().attributes ??= tree.record(), { class: tree.slice(start, end) }) })
+on('id', (tree, start, end) => { (tree.top().attributes ??= tree.record())['id'] = tree.slice(start, end) })
 on('key', (tree, start, end) => {
   const top = tree.top()
-  top.data.key = tree.slice(start, end)
-  ;(top.attributes ??= {})[top.data.key] = ''
+  top.data.key = tree.attributeKey(tree.slice(start, end))
+  ;(top.attributes ??= tree.record())[top.data.key] = ''
 })
 on('value', (tree, start, end) => {
   const { data, attributes } = tree.top()
@@ -550,9 +566,20 @@ on('thematic_break', (tree, _start, _end, pos) => {
   tree.add(node)
 })
 
+interface DjotOptions { sourcePositions?: boolean }
+
 /** The tree `parse` of djot.js returns, in linear time for headings with the same text. */
-export function parseDjot(input: string, options: { sourcePositions?: boolean } = {}): Doc {
-  const tree = new Tree(input, options.sourcePositions === true)
+export function parseDjot(input: string, options: DjotOptions = {}): Doc {
+  return build(input, options, true)
+}
+
+/** `parseDjot` for the import: a name every object inherits, as `constructor` or `__proto__`, is a label or key like any other. */
+export function readDjot(input: string, options: DjotOptions = {}): Doc {
+  return build(input, options, false)
+}
+
+function build(input: string, options: DjotOptions, inherits: boolean): Doc {
+  const tree = new Tree(input, options.sourcePositions === true, inherits)
   let last = 0
   for (const event of parseEvents(input)) {
     tree.handle(event)
