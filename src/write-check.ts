@@ -219,6 +219,8 @@ export interface Check {
   lineEscapes: Map<TextNode, Set<number>>
   /** C2-W-088: block openers inside a line, which take their own escape and no kind. */
   ownEscapes: Map<TextNode, Set<number>>
+  /** The text whose start the parse read as a task box (`escapeTaskBox`). */
+  boxed: TextNode | null
   /** A delimiter inside the content under comparison took a backslash because it closed the content early. */
   cut: boolean
   /**
@@ -282,6 +284,7 @@ export function createCheck(w: Writer): Check {
   return {
     w, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(), misaligned: false, losses: [], flags: 0,
     spanMarks: false, owner: null, chains: [], source: null, bytes: null, lineEscapes: new Map(), ownEscapes: new Map(),
+    boxed: null,
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), readOn: new Set(), earlyClosers: [], around: [],
     reported: new Set(), inTitle: false,
     constructs: new Set(), behind: new Set(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
@@ -3048,8 +3051,25 @@ function pairMark(c: Check, pair: Node, mark: string): TextNode {
 }
 
 
+/** The parse holds no text for the task box and the blanks behind it, which start the texts of `es`. */
+function stepOverBox(es: readonly Node[], at: Cursor): void {
+  let left = BOX_LENGTH
+  for (let node = es[at.i]; node?.type === 'text'; node = es[++at.i]) {
+    const value = node.value
+    let end = Math.min(left, value.length)
+    left -= end
+    if (left === 0) while (isBlank(value.charCodeAt(end))) end++
+    if (end === value.length) continue
+    at.vi = end
+    return
+  }
+}
+
+const BOX_LENGTH = 3
+
 function compareWritten(c: Check, es: readonly Node[], as: readonly Node[], owner: Node): void {
   const at: Cursor = { i: 0, vi: 0, j: 0, aj: 0, anchor: -1, anchorByte: 0 }
+  if (c.boxed !== null && es[0] === c.boxed) stepOverBox(es, at)
   while (at.i < es.length) {
     setAnchor(es, as, at)
     const e = es[at.i]!
@@ -3229,20 +3249,25 @@ function reportConsumedAttributeLine(c: Check, e: Node, a: Node): number {
   return consumedAttributePrefix(e.children)
 }
 
-/**
- * C2-B-046: the parse read a task box at the start of the item `e`, which has none. Where its content asked for no
- * change since `before`, the opening bracket of its text takes the backslash; behind a marker it gives no kind (C2-W-088).
- */
-function escapeTaskBox(c: Check, e: Node, a: Node, before: [number, number]): void {
-  if (e.type !== 'list_item' || a.type !== 'list_item' || e.task !== undefined || a.task === undefined) return
-  const [asked, lost] = before
-  if (changes(c) !== asked || c.losses.length <= lost) return
-  const first = e.children[0]
+/** The text that starts the first leaf of the item `item`. */
+function itemText(item: Node): TextNode | undefined {
+  const first = childNodes(item)[0]
   const lead = first === undefined ? undefined : childNodes(first)[0]
-  if (lead?.type !== 'text' || !lead.value.startsWith('[') || !escapeAt(c, lead, 0)) return
-  c.ownEscapes.set(lead, (c.ownEscapes.get(lead) ?? new Set<number>()).add(0))
-  c.losses.length = lost
+  return lead?.type === 'text' ? lead : undefined
+}
+
+/**
+ * C2-B-046: the parse read a task box at the start of the item `e`, which has none. The opening bracket of its text
+ * takes the backslash and gives the kind `[` (C2-W-088), and the comparison of that text starts behind the box. Returns
+ * false where there is no such box.
+ */
+function escapeTaskBox(c: Check, e: Node, a: Node): boolean {
+  if (e.type !== 'list_item' || a.type !== 'list_item' || e.task !== undefined || a.task === undefined) return false
+  const lead = itemText(e)
+  if (lead === undefined || !lead.value.startsWith('[') || !escapeAt(c, lead, 0)) return false
+  c.boxed = lead
   c.misaligned = true
+  return true
 }
 
 function compareChildren(c: Check, e: Node, a: Node, absorbed: boolean): void {
@@ -3266,14 +3291,12 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
   const flags = c.flags
   if (e.type === 'table' && a.type === 'table') c.spanMarks = hasSpanMarks(e) || hasSpanMarks(a)
   if (e.type === 'table_cell') c.flags |= IN_CELL
-  const before: [number, number] = [changes(c), c.losses.length]
   const consumed = reportConsumedAttributeLine(c, e, a)
-  compareFields(c, e, a)
+  if (!escapeTaskBox(c, e, a)) compareFields(c, e, a)
   // A content that ended early in another block keeps nothing of this one from being compared.
   c.cut = false
   if (isInlineParent(e)) compareContent(c, e, a, consumed)
   else compareChildren(c, e, a, absorbed)
-  escapeTaskBox(c, e, a, before)
   compareSlots(c, e, a)
   c.spanMarks = marks
   c.flags = flags
