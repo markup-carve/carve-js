@@ -20,7 +20,9 @@ import type { Definition, Doc, Email, Image, Link, Para, Pos } from '@djot/djot'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
 import { writeTreeWithStats, writerHasLoss } from '../../src/write.ts'
 import { urlEnd } from '../../src/inline-atoms.ts'
-import { childNodes, isBlockParent, isInlineParent, type AbbreviationNode, type Node } from '../../src/ast.ts'
+import {
+  childNodes, isBlockParent, isInlineParent, type AbbreviationNode, type CommentNode, type ListNode, type Node,
+} from '../../src/ast.ts'
 import { foldLabel } from '../../src/ast-attributes.ts'
 import { applyAbbreviations } from '../../src/ast-abbreviations.ts'
 import type { TreeContext } from '../../src/ast-inline.ts'
@@ -926,6 +928,16 @@ function restoreAbbreviationDefinitions(
   return restored
 }
 
+/** C2-B-138: a line comment below an item that ends with a list is read into the last item of that list. */
+function commentItem(list: ListNode, comment: CommentNode): ListNode['children'][number] | undefined {
+  let item = list.children.at(-1)
+  if (comment.form !== 'line') return item
+  for (let last = item?.children.at(-1); last?.type === 'list' && last.children.length > 0; last = item?.children.at(-1)) {
+    item = last.children.at(-1)
+  }
+  return item
+}
+
 /** A comment following a GFM list belongs to its last item, including within a quote or list item. */
 function attachListComments(children: Node[]): void {
   for (const child of children) {
@@ -935,7 +947,7 @@ function attachListComments(children: Node[]): void {
     const before = children[at - 1]
     const comment = children[at]
     if (before?.type !== 'list' || comment?.type !== 'comment') continue
-    const item = before.children.at(-1)
+    const item = commentItem(before, comment)
     if (item === undefined) continue
     item.children.push(comment)
     children.splice(at, 1)
@@ -2055,17 +2067,33 @@ function gfmCompileExtensions(input: string, source: string, events: readonly Ev
     ...gfmReachExtensions(source, events, sink, dialect)]
 }
 
-/** A blank line after a list's last content does not make that list loose, even when quote prefixes keep it inside. */
+/**
+ * A blank line after a list's last content does not make that list loose. Where a quote prefix keeps it inside, the list
+ * ends before it, as outside a quote, so the blank line still counts for the list around it.
+ */
 function terminalListBlanks(events: Event[]): void {
   const suffix = new Set(['lineEnding', 'lineEndingBlank', 'linePrefix', 'blockQuotePrefix',
     'blockQuoteMarker', 'blockQuotePrefixWhitespace'])
   for (let index = 0; index < events.length; index++) {
-    const [kind, token] = events[index]!
-    if (kind !== 'exit' || token.type !== 'listOrdered' && token.type !== 'listUnordered') continue
+    const exit = events[index]!
+    if (exit[0] !== 'exit' || exit[1].type !== 'listOrdered' && exit[1].type !== 'listUnordered') continue
+    let end = index
     for (let at = index - 1; at >= 0 && suffix.has(events[at]![1].type); at--) {
-      if (events[at]![1].type === 'lineEndingBlank') events[at]![1].type = 'lineEnding'
+      if (events[at]![0] === 'enter' && events[at]![1].type === 'lineEndingBlank') end = at
+    }
+    if (end !== index) {
+      events.copyWithin(end + 1, end, index)
+      events[end] = exit
+    } else if (events[index + 1]?.[1].type === 'lineEnding' && endsQuotePrefix(events, index)) {
+      events[index + 1]![1].type = 'lineEndingBlank'
     }
   }
+}
+
+/** Whether the list exits up to `at` stand on a line that holds only quote prefixes; micromark takes its line ending for a filled one. */
+function endsQuotePrefix(events: readonly Event[], at: number): boolean {
+  while (events[at]?.[0] === 'exit' && /^list(?:Ordered|Unordered)$/u.test(events[at]![1].type)) at--
+  return events[at]?.[0] === 'exit' && events[at]![1].type === 'blockQuotePrefix'
 }
 
 function compiledGfmEvents(source: string, events: Event[]): Event[] {
