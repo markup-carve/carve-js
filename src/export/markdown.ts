@@ -80,6 +80,10 @@ function escapeHtml(text: string): string {
   return clean(text).replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;')
 }
 
+function escapeRawHtml(text: string): string {
+  return escapeText(escapeHtml(text)).replace(/\\&/gu, '&')
+}
+
 function escapeAttribute(text: string): string {
   return escapeHtml(text).replace(/"/gu, '&quot;')
 }
@@ -185,8 +189,7 @@ function inlineUnderscorePairs(list: readonly Inline[]): Map<Inline, ReadonlySet
   }
   const nonliteral = (node: Inline): void => {
     if (node.type === 'soft_break' || node.type === 'hard_break') view += '\n'
-    // Escaped raw HTML is written bare: its underscores pair with literal ones but cannot take an escape.
-    else if (node.type === 'raw_inline') view += node.format === 'html' ? escapeHtml(node.value) : ''
+    else if (node.type === 'raw_inline') view += node.format === 'html' ? escapeRawHtml(node.value).replace(/\\_/gu, '~') : ''
     else if (node.type === 'comment') return
     else if ('children' in node && Array.isArray(node.children)) {
       const flattened = flattenedInlines(node) !== undefined
@@ -782,7 +785,7 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
       return ''
     }
     loss(m.x, node, 'raw-html-escaped', 'Escaped raw HTML in Markdown')
-    return escapeHtml(node.value)
+    return escapeRawHtml(node.value)
   },
   symbol: (node, m) => escapeText(`:${node.name}:`, false, m.underscorePairs?.get(node), autolinksOf(m, node)),
   mention: (node, m) => social(m, node, node.target, node.label ?? `@${node.target}`),
@@ -811,6 +814,7 @@ function protectLine(line: string, first: boolean): string {
   if (backslashes % 2 === 1) text = `${trimSpaceTabEnd(text.slice(0, -1))}\\`
   if (text === '') return text
   text = text
+    .replace(/^\|/u, '\\|')
     .replace(first ? /^([-+])(?=[ \t]|$)/u : /^([-+])(?=[ \t]+\S)/u, '\\$1')
     .replace(/^(\d{1,9})([.)])(?=[ \t]|$)/u, '$1\\$2')
     .replace(/^>/u, '\\>')
@@ -820,9 +824,19 @@ function protectLine(line: string, first: boolean): string {
   return text
 }
 
+function protectLines(text: string): string[] {
+  const lines = text.split('\n')
+  return lines.map((line, at) => {
+    const written = protectLine(line, at === 0)
+    return at > 0 && lines[at - 1]!.includes('|')
+      && /^(?:\|?[ \t]*:?-+:?[ \t]*\|)+[ \t]*:?-+:?[ \t]*\|?[ \t]*$/u.test(line)
+      && !written.startsWith('\\|') ? written.replace(/\|/u, '\\|') : written
+  })
+}
+
 function paragraphText(text: string): string {
   const content = text.endsWith('\n') ? text.replace(/\n+$/u, '') : text
-  return content.split('\n').map((line, at) => protectLine(line, at === 0)).filter((line, at, lines) =>
+  return protectLines(content).filter((line, at, lines) =>
     line !== '' || at === 0 || at === lines.length - 1).join('\n')
 }
 
@@ -1067,7 +1081,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
       return ''
     }
     loss(m.x, node, 'raw-html-escaped', 'Escaped raw HTML in Markdown')
-    const text = escapeHtml(node.value)
+    const text = protectLines(escapeRawHtml(node.value)).join('\n')
     return `${m.quoteDepth > 0 ? text.replace(/\n$/u, '') : trimEndLine(text)}\n\n`
   },
   abbreviation_def: (node, m) => profileAdmitsBlock(m.x, node.type)
