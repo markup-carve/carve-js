@@ -15,10 +15,12 @@ export function tableUrl(this: CompileContext, token: Token, original: ((token: 
   const raw = source ?? recorded ?? this.sliceSerialize(token)
   const cell = table ? raw.replace(/(\\+)\|/gu, (_whole, slashes: string) => `${'\\'.repeat(slashes.length - 1)}|`) : raw
   // cmark decodes the character references of an angle autolink; a literal one has none of its own.
-  const value = token.type === 'autolinkProtocol' || token.type === 'autolinkEmail' ? decodeReferences(cell) : cell
-  // A non-ASCII space stays encoded, as 0.1 wrote it (carve-js#5844).
-  const href = encodeBareBrackets(table ? (prefix + value).replaceAll('|', '%7C') : (prefix + value))
-    .replace(/[\x00-\x1f\x7f]|[^\P{White_Space}\t\n\v\f\r ]/gu, encodeURIComponent)
+  const angle = token.type === 'autolinkProtocol' || token.type === 'autolinkEmail'
+  const value = angle ? decodeReferences(cell) : cell
+  const url = table ? (prefix + value).replaceAll('|', '%7C') : prefix + value
+  // 0.1 encoded a non-ASCII space (carve-js#5844); a decoded ASCII one would end the destination.
+  const href = (angle ? url : encodeBareBrackets(url))
+    .replace(/[\x00-\x1f\x7f-\x9f\p{White_Space}]/gu, encodeURIComponent)
     .replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   this.tag(`<a href="${href}">`)
   this.raw(this.encode(value))

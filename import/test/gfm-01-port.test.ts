@@ -21,7 +21,7 @@ describe('ruled 0.1 GFM import carryover', () => {
     expect(render(importDocument('[a](/x( "hello\n  world")', { from: 'gfm' }).document))
       .toContain('href="/x(" title="hello\nworld"')
     const autolinkTail = importDocument('[a <http://e.com/](x(> "t")', { from: 'gfm' })
-    expect(render(autolinkTail.document)).toContain('href="http://e.com/%5D(x("')
+    expect(render(autolinkTail.document)).toContain('href="http://e.com/](x("')
     expect(render(autolinkTail.document)).not.toContain('%5C(')
     const frontmatter = importDocument('---\ntitle: [a](/x( "t")\n---\n', { from: 'gfm' })
     expect(frontmatter.document.children[0]).toMatchObject({ type: 'frontmatter', value: 'title: [a](/x( "t")\n' })

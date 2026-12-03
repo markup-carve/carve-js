@@ -1,10 +1,9 @@
 import type { Event, Token } from 'micromark-util-types'
-import { decodeString } from 'micromark-util-decode-string'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { normalizeUri, sanitizeUri } from 'micromark-util-sanitize-uri'
 import { isUrlAllowed } from '../../src/html-attributes.ts'
 import type { ImportDiagnostic } from './kit.ts'
-import { AUTHORED_URL_CHAR } from './gfm-destinations.ts'
+import { authoredDestination } from './authored-destinations.ts'
 import { angleAutolinkHref } from './character-references.ts'
 
 interface LinkFrame {
@@ -17,19 +16,13 @@ interface LinkFrame {
 
 interface DefinitionState { label?: string, url?: string | null }
 
-function tokenText(source: string, token: Token): string {
-  return decodeString(source.slice(token.start.offset, token.end.offset))
-}
-
 function tokenRaw(source: string, token: Token): string {
   return source.slice(token.start.offset, token.end.offset)
 }
 
 function safeUrl(source: string, token: Token): string | null {
-  const raw = tokenRaw(source, token)
-  const url = tokenText(source, token)
-  if (!isUrlAllowed(url)) return null
-  return AUTHORED_URL_CHAR.test(raw) ? url.replaceAll(' ', '%20') : normalizeUri(url)
+  const url = authoredDestination(tokenRaw(source, token))
+  return isUrlAllowed(url) ? url : null
 }
 
 function definitionEnter(state: DefinitionState, source: string, token: Token): void {

@@ -30,7 +30,7 @@ describe('C2-W-125: a case-five backslash does not cancel a reported kind (carve
 
   it.each([
     ['[foo<https://example.com/?search=](uri)>\n',
-      '\\[foo[https://example.com/?search=\\](uri)](https://example.com/?search=%5D(uri))\n'],
+      '\\[foo[https://example.com/?search=\\](uri)](https://example.com/?search=](uri))\n'],
     // carve#7258: the angle autolink and the unused definition keep their CommonMark form.
     ['[foo<https://example.com/?search=][ref]>\n\n[ref]: /uri\n',
       '[foo<https://example.com/?search=][ref]>\n\n[ref]: /uri\n'],
