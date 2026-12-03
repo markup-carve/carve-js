@@ -49,4 +49,14 @@ describe.each(['markdown', 'gfm'] as const)('carve#7461: %s import keeps authore
     expect(imported('<a@b.c>\n')).toBe('<a@b.c>\n')
     expect(imported('<a@b>\n')).toBe('[a@b](mailto:a@b)\n')
   })
+
+  it('encodes a C1 control in an angle autolink', () => {
+    expect(render(imported('<https://x/\u0085>\n'))).toContain('href="https://x/%C2%85"')
+  })
+
+  it('mistakes no text or destination for its own mark', () => {
+    expect(imported('[a](/ü) [b](&#99;arveauthoreddestination0) &#99;arveauthoreddestination0\n'))
+      .toBe('[a](/ü) [b](carveauthoreddestination0) carveauthoreddestination0\n')
+    expect(imported('[a](/ü) [b](carveauthoreddestination0)\n')).toBe('[a](/ü) [b](carveauthoreddestination0)\n')
+  })
 })

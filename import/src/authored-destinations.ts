@@ -1,28 +1,26 @@
 import { decodeCommonmark } from './character-references.ts'
 import type { Event, Token } from 'micromark-util-types'
 
-interface DestinationEdit { key: string, value: string }
+const MARK = 'carveauthoreddestination'
 
 /** The characters micromark percent-encodes in a destination and Carve reads literally, astral code points included. */
 const AUTHORED_URL_CHAR = /[%"<>\\^`{|}\[\]\u007F-\u{10FFFF}]/u
 
 /** A destination as Carve spells it: a space or tab would end it, and 0.1 encoded the controls (carve-js#5838). */
 export function authoredDestination(source: string): string {
-  return decodeCommonmark(source).replace(/[\u0000- \u007f-\u009f]/gu, encodeURIComponent)
+  return decodeCommonmark(source).replace(/[\u0000-\x20\u007f-\u009f]/gu, encodeURIComponent)
 }
 
 function htmlAttribute(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 }
 
-function destinationEdit(input: string, raw: string, serial: number, tableRaw?: string): DestinationEdit | undefined {
+function destinationEdit(raw: string, tableRaw?: string): string | undefined {
   const value = tableRaw === undefined ? authoredDestination(raw)
     : authoredDestination(tableRaw.replace(/(\\+)\|/gu, (_whole, slashes: string) => `${'\\'.repeat(slashes.length - 1)}|`))
       .replaceAll('|', '%7C')
-  if (tableRaw === undefined && !AUTHORED_URL_CHAR.test(value)) return undefined
-  let key = `carveauthoreddestination${serial}x`
-  while (input.includes(key)) key += 'x'
-  return { key, value }
+  // A destination that decodes to the mark is carried too, so the restore cannot take it for another one.
+  return tableRaw !== undefined || AUTHORED_URL_CHAR.test(value) || value.includes(MARK) ? value : undefined
 }
 
 function syntheticData(token: Token, context: Event[2], key: string): [Event, Event] {
@@ -35,7 +33,8 @@ interface DestinationState {
   compiled: Event[]
   /** The first event not copied to `compiled` yet. */
   copied: number
-  edits: DestinationEdit[]
+  values: string[]
+  mark: string
   authored: (token: Token) => string
   tableDepth: number
 }
@@ -46,32 +45,34 @@ function tableDestination(state: DestinationState, token: Token): string | undef
   return raw.includes('\\|') ? raw : undefined
 }
 
-function replaceDestination(input: string, events: readonly Event[], at: number, state: DestinationState): void {
+function replaceDestination(events: readonly Event[], at: number, state: DestinationState): void {
   const [, token, context] = events[at]!
-  const edit = destinationEdit(input, context.sliceSerialize(token), state.edits.length, tableDestination(state, token))
-  if (edit === undefined) return
+  const value = destinationEdit(context.sliceSerialize(token), tableDestination(state, token))
+  if (value === undefined) return
   let end = at + 1
   while (end < events.length && events[end]![1] !== token) end++
   if (end === events.length) return
   for (let index = state.copied; index <= at; index++) state.compiled.push(events[index]!)
-  state.compiled.push(...syntheticData(token, context, edit.key))
+  state.compiled.push(...syntheticData(token, context, `${state.mark}${state.values.length}`))
   state.copied = end
-  state.edits.push(edit)
+  state.values.push(value)
 }
 
 /** Keep decoded destination values through micromark's URI encoder without parsing the document again. */
 export function authoredDestinations(input: string, events: Event[], authored: (token: Token) => string,
   preserve: (token: Token) => boolean): { events: Event[], restore: (html: string) => string } {
-  const state: DestinationState = { compiled: [], copied: 0, edits: [], authored, tableDepth: 0 }
+  let mark = MARK
+  while (input.includes(mark)) mark += 'x'
+  const state: DestinationState = { compiled: [], copied: 0, values: [], mark, authored, tableDepth: 0 }
   for (let at = 0; at < events.length; at++) {
     const [kind, token] = events[at]!
     if (token.type === 'table') state.tableDepth += kind === 'enter' ? 1 : -1
     if (kind === 'enter' && (token.type === 'resourceDestinationString' || token.type === 'definitionDestinationString')
-      && preserve(token)) replaceDestination(input, events, at, state)
+      && preserve(token)) replaceDestination(events, at, state)
   }
-  if (state.edits.length === 0) return { events, restore: html => html }
+  if (state.values.length === 0) return { events, restore: html => html }
   for (let index = state.copied; index < events.length; index++) state.compiled.push(events[index]!)
-  const values = new Map(state.edits.map(edit => [edit.key, htmlAttribute(edit.value)]))
+  const marked = new RegExp(`="${mark}(\\d+)"`, 'gu')
   return { events: state.compiled,
-    restore: html => html.replace(/carveauthoreddestination\d+x+/gu, key => values.get(key) ?? key) }
+    restore: html => html.replace(marked, (_whole, serial: string) => `="${htmlAttribute(state.values[Number(serial)]!)}"`) }
 }
