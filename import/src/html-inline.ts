@@ -10,7 +10,7 @@ import {
 import { isRangeEnd, rangedComment } from './html-ranged-comment.ts'
 import { isBacklink } from './html-notes.ts'
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
-import { coalesce, isKey, paragraph, safeUrl, softText, text, withDestination } from './kit.ts'
+import { coalesce, ImportLimitError, isKey, paragraph, safeUrl, softText, text, withDestination } from './kit.ts'
 import { append } from '../../src/append.ts'
 
 const EDGE_ELEMENTS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'td', 'th', 'dt', 'caption', 'figcaption']
@@ -342,7 +342,72 @@ function treated(node: Html.Element, context: HtmlContext): Inline[] | undefined
 function inlineElement(node: Html.Element, context: HtmlContext): Inline[] {
   const use = inlineSnippet(node, context)
   if (use !== undefined) return use
-  return nonEmpty(elementInline(node, context), node, context)
+  const nodes = nonEmpty(elementInline(node, context), node, context)
+  return context.splitLines === true ? nodes.flatMap(item => splitAtBreaks(item, node, context)) : nodes
+}
+
+type Parent = Exclude<Extract<Inline, { children: Inline[] }>, { type: 'inline_footnote' | 'citation_group' }>
+
+/** The inline nodes whose content stands in their line; a note has lines of its own. */
+function isLineParent(item: Inline): item is Parent {
+  return 'children' in item && item.type !== 'inline_footnote' && item.type !== 'citation_group'
+}
+
+function isBreak(child: Inline): boolean { return child.type === 'soft_break' || child.type === 'hard_break' }
+
+/** The children between two breaks, and the break that ends them. */
+interface Part { children: Inline[], end?: Inline }
+
+/** The inline content of a stanza as its lines (carve#7425). */
+export function partsAtBreaks(children: Inline[]): Part[] {
+  let part: Part = { children: [] }
+  const parts = [part]
+  for (const child of children) {
+    if (isBreak(child)) {
+      part.end = child
+      parts.push(part = { children: [] })
+    } else part.children.push(child)
+  }
+  return parts
+}
+
+/**
+ * carve#7425, C2-H-186: an inline element around a line end of a stanza is one copy per line with the breaks between
+ * them. A copy that holds nothing is not written; when none holds anything, C2-M-069 reads the empty element.
+ */
+function splitAtBreaks(item: Inline, node: Html.Element, context: HtmlContext): Inline[] {
+  if (!isLineParent(item) || !item.children.some(isBreak)) return [item]
+  const parts = partsAtBreaks(item.children)
+  const held = parts.filter(part => part.children.length > 0).length
+  chargeCopies(held - 1, context)
+  const result: Inline[] = held === 0 ? nonEmpty([{ ...item, children: [] }], node, context) : []
+  let first = true
+  for (const { children, end } of parts) {
+    if (children.length > 0) result.push(lineCopy(item, children, first))
+    first &&= children.length === 0
+    if (end !== undefined) result.push(end)
+  }
+  return result
+}
+
+/** The copy of `item` on one line; an id stays on the first one (C2-M-072). */
+function lineCopy(item: Parent, children: Inline[], first: boolean): Inline {
+  const copy = { ...item, children }
+  if (!first && item.attrs !== undefined) {
+    const { id: _, ...attrs } = item.attrs
+    if (Object.keys(attrs).length > 0) copy.attrs = attrs
+    else delete copy.attrs
+  }
+  const element = REFERENCE_FORMS.get(item)
+  if (element !== undefined) REFERENCE_FORMS.set(copy, element)
+  return copy
+}
+
+function chargeCopies(count: number, context: HtmlContext): void {
+  const budget = context.nodeBudget
+  if (budget === undefined || count <= 0) return
+  budget.count += count
+  if (budget.count > budget.limit) throw new ImportLimitError()
 }
 
 function elementInline(node: Html.Element, context: HtmlContext): Inline[] {
@@ -487,7 +552,13 @@ function suffixed(id: string, stem: string): boolean {
 /** C2-H-090: the body of an inline footnote is one paragraph. */
 function noteInline(item: Html.Element, context: HtmlContext): Inline[] {
   const first = elements(item).find(child => child.tagName === 'p')
-  return first === undefined ? [] : inlineChildren(first, context)
+  if (first === undefined) return []
+  // The note has lines of its own, also in a line block.
+  const splitLines = context.splitLines === true
+  context.splitLines = false
+  const children = inlineChildren(first, context)
+  context.splitLines = splitLines
+  return children
 }
 
 const LINK_FORMS = ['data-carve-ref', 'data-carve-autolink', 'data-carve-xref']
@@ -856,9 +927,14 @@ export function spellReferenceForms(children: readonly unknown[], context: HtmlC
   const tested = found.filter(candidate => !plainSpelling(candidate.node, defined))
   if (tested.length === 0) return
   const spelled = readBack(tested.map(candidate => candidate.node), defined)
+  // A reference split at the line ends of a stanza is one element.
+  const reported = new Set<Html.Element>()
   tested.forEach(({ node, element, parent }, index) => {
     if (spelled[index] === true) return
-    ignoredCarrier(context, element, `data-carve-ref-${node.refForm}`, `the text does not spell the key as a ${node.refForm} reference`)
+    if (!reported.has(element)) {
+      ignoredCarrier(context, element, `data-carve-ref-${node.refForm}`, `the text does not spell the key as a ${node.refForm} reference`)
+    }
+    reported.add(element)
     // C2-H-020: a full image alone in a paragraph is a block image, which a shortcut could not spell (C2-B-197).
     if (node.type === 'image' && node.refForm === 'shortcut' && isLoneParagraph(parent)) parent.role = 'image'
     node.refForm = 'full'

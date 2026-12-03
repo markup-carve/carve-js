@@ -13,7 +13,7 @@ import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, t
 import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
 import {
   coalesceWithSources, htmlImage, inline, inlineChildren, normalizeBreaks, reportDroppedBreak, spellReferenceForms, trimInlineEdges,
-  dropEdgeBreak, stanzaTail, trimLineStart, trimStanzaEnd,
+  dropEdgeBreak, partsAtBreaks, stanzaTail, trimLineStart, trimStanzaEnd,
 } from './html-inline.ts'
 import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
 import { applyAdapter, type Adapter } from './html-adapter.ts'
@@ -636,10 +636,12 @@ const NBSP_RUN = /(?<![ \t\u00a0])\u00a0{2,}(?![ \t\u00a0])/g
 /** C2-H-043: one paragraph per stanza, a line per `<br>`, and the no-break spaces of whitespace runs as spaces. */
 function lineBlock(node: Html.Element, context: HtmlContext): Block {
   const lines: LineNode[] = []
+  context.splitLines = true
   for (const stanza of elements(node).filter(child => child.tagName === 'p')) {
     if (lines.length > 0) lines.push({ type: 'line', children: [] })
     lines.push(...stanzaLines(stanza, context))
   }
+  context.splitLines = false
   return { type: 'line_block', children: lines, ...withoutClasses(attrs(context, node), ['line-block']) }
 }
 
@@ -713,25 +715,27 @@ function lineInline(nodes: Html.ChildNode[], host: Html.Element, context: HtmlCo
   if (after === 'break') content.pop()
   if (before === 'stanza') dropEdgeBreak(content, false, host, context)
   if (after === 'stanza') dropEdgeBreak(content, true, host, context)
-  const lines = splitLines(content).map(line => {
-    leadingSpaces(line)
-    return restoreRuns(coalesceWithSources(line))
+  const parts = partsAtBreaks(content)
+  // carve#6785: a `<br>` at the end of an inline element that ends the stanza is the hard break of the last line.
+  const atEnd = after === 'stanza' && content.at(-1)?.type === 'hard_break'
+  if (atEnd) parts.pop()
+  const lines = parts.map(({ children: part, end }, index) => {
+    leadingSpaces(part)
+    const line = restoreRuns(coalesceWithSources(part))
+    if (end !== undefined) endLine(line, end, atEnd && index === parts.length - 1, host, context)
+    return line
   })
   const last = lines.length - 1
-  // carve#7424, C2-H-195 row 17: a line feed ends the line as a `<br>` does, so a line ending in spaces keeps the break.
-  for (const line of lines.slice(0, last)) if (line.length > 0 && needsBreak(line)) line.push({ type: 'hard_break' })
   if (tail !== 0) lines[last] = trimStanzaEnd(lines[last]!, tail, nodes.at(-1) ?? host, context)
   return lines
 }
 
-function splitLines(children: Inline[]): Inline[][] {
-  if (!children.some(child => child.type === 'soft_break')) return [children]
-  const lines: Inline[][] = [[]]
-  for (const child of children) {
-    if (child.type === 'soft_break') lines.push([])
-    else lines.at(-1)!.push(child)
-  }
-  return lines
+/** carve#7424, C2-H-195 row 17: a line that ends in spaces keeps the break of its line feed or `<br>`, and so does an empty one. */
+function endLine(line: Inline[], end: Inline, last: boolean, host: Html.Element, context: HtmlContext): void {
+  if (end.type === 'hard_break') {
+    if (last || needsBreak(line)) line.push(end)
+    else reportDroppedBreak(context, end, host)
+  } else if (line.length > 0 && needsBreak(line)) line.push({ type: 'hard_break' })
 }
 
 /** C2-M-111: the no-break spaces that lead a line read as spaces. */
