@@ -33,7 +33,7 @@ import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, ty
   withoutHtmlRanges } from './kit.ts'
 import { defaultTreeAdapter, parseFragment as parseHtmlFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { ADMONITION_KINDS, importHtml } from './html.ts'
-import { keepDjotHeadingSections } from './html-notes.ts'
+import { settleDjotNotes } from './html-notes.ts'
 import { constructRecords, djotConstructs, finishGfmAssessments, GFM_ASSESSMENT_TYPES, gfmAssessment,
   markdownConstructs } from './hub-constructs.ts'
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
@@ -207,6 +207,8 @@ interface Sink {
   djotNotePositions?: { key: string, before: number, at: number }[]
   djotBreakMark?: string | undefined
   djotNestedLinks?: NestedLinks
+  /** The Djot render holds authored markup that the HTML importer could take for note markup. */
+  djotNoteLikeMarkup?: boolean
 }
 
 const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
@@ -2545,6 +2547,8 @@ function unreferencedDjotNotes(keys: string[], index: Record<string, number>, in
  * a note no reference reaches, which 0.1 kept (carve-js#5908), so such notes are numbered after the referenced ones.
  */
 function carryDjotNoteKeys(renderer: HTMLRenderer, input: string): void {
+  // The importer drops backlinks, and one it never sees cannot be mistaken for a link the author wrote.
+  renderer.addBacklink = note => note
   // djot.js looks labels up on plain objects, where `constructor` is taken and `__proto__` is lost.
   renderer.footnoteIndex = Object.create(null) as Record<string, number>
   renderer.renderNotes = notes => {
@@ -2559,9 +2563,18 @@ function carryDjotNoteKeys(renderer: HTMLRenderer, input: string): void {
   }
 }
 
-function keepProtoAttribute(renderer: HTMLRenderer): void {
+function watchDjotAttributes(renderer: HTMLRenderer, sink: Sink): void {
   const renderAttributes = renderer.renderAttributes.bind(renderer)
-  renderer.renderAttributes = (node, extra) => renderAttributes(node, extra).replaceAll(` ${PROTO_ATTRIBUTE}="`, ' __proto__="')
+  renderer.renderAttributes = (node, extra) => {
+    const reference = 'tag' in node && node.tag === 'footnote_reference'
+    // An authored id replaces the generated one, which would otherwise win as the first of two.
+    const id = reference ? node.attributes?.id : undefined
+    const rendered = renderAttributes(node, id === undefined ? extra : { ...extra, id })
+    if ((!reference || node.attributes !== undefined) && /footnote|doc-/iu.test(rendered)) {
+      sink.djotNoteLikeMarkup = true
+    }
+    return rendered.replaceAll(` ${PROTO_ATTRIBUTE}="`, ' __proto__="')
+  }
 }
 
 /** Parse Djot, with source positions when asked or when an unresolved reference needs them for its spelling. */
@@ -2797,6 +2810,10 @@ export function djotHtml(input: string, sink: Sink): string {
     ...references,
     link,
     email: djotEmail,
+    superscript: (node, renderer) => {
+      if (hasDjotNoteReference(node.children)) sink.djotNoteLikeMarkup = true
+      return renderer.renderAstNodeDefault(node)
+    },
     hard_break: (node, renderer) => {
       if (marks?.breaks.has(node) !== true) return renderer.renderAstNodeDefault(node)
       sink.djotBreakMark = marks.mark
@@ -2815,7 +2832,7 @@ export function djotHtml(input: string, sink: Sink): string {
     }),
   } })
   carryDjotNoteKeys(renderer, input)
-  keepProtoAttribute(renderer)
+  watchDjotAttributes(renderer, sink)
   return renderDjot(renderer, doc)
 }
 
@@ -2891,7 +2908,7 @@ function markGfmQuotes(nodes: Html.ChildNode[], sink: Sink): void {
 function prepareHubNodes(nodes: Html.ChildNode[], format: HubFormat, input: string, html: string, sink: Sink): void {
   if (format === 'djot') {
     sink.djotNestedLinks?.restore(nodes)
-    if (input.includes('{')) keepDjotHeadingSections(nodes)
+    if (sink.djotNoteLikeMarkup === true) settleDjotNotes(nodes)
   }
   if (format === 'gfm') prepareGfmNodeMarkers(nodes, input, html, sink)
   if (/<(?:ul|ol)(?:\s|\/|>)/iu.test(html)) markTightLists(nodes)
