@@ -25,7 +25,8 @@ function fixtureInputs(text: string): string[] {
 }
 
 const UNITS = ['# h\n\n', '# h\n', '## h\n\n', '# h!\n\n', '# h-1\n\n', '#\n\n', '# s\n\n', '# s-1\n\n', '# constructor\n\n',
-  '# __proto__\n\n', '{#h-2}\n# h\n\n', '{#h .c}\n## x _h_ `h`\n\n', '{.c k="a  b"}\n{.d}\n# h\n\n', '{#h-1 .c}\np\n\n', 'a [b]{#h-3 .x}\n\n',
+  '# __proto__\n\n', '{#h-2}\n# h\n\n', '{#h .c}\n## x _h_ `h`\n\n', '{.c k="a  b"}\n{.d}\n# h\n\n', '{#h-1 .c}\np\n\n',
+  'a [b]{#h-3 .x}\n\n',
   '> # h\n> t\n\n', '> {#q .c}\n> # h\n\n', '- # h\n\n  t\n- u\n\n', '[^n]: # h\n\n  t\n\n',
   'see[^n] and [h][] and [x][h]\n\n',
   '[h]: /url\n\n', '{.r}\n[r]: /a\n  b\n\n', 'w{.a} x y{.b #h} {.z}\n\n', '{.e}a *b*{.c}{.d} _c_{k=v}\n\n', ': term\n\n  text\n\n: b\n\n',
