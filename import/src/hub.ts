@@ -2941,7 +2941,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   // from parse5's implied empty head.
   const headLocation = /<head(?:\s|>)/iu.test(html)
   let result = importHtml(html, true, { source: input, sourceForms: true,
-    markdownEdges: format !== 'djot', commentEmptyTerms: true, keepSpanEdges: true,
+    markdownEdges: format !== 'djot', commentEmptyTerms: true,
     djotImageAlt: sink.djotAltCarrier,
     prepare: nodes => prepareHubNodes(nodes, format, input, html, sink),
     finish: children => {
