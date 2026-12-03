@@ -199,6 +199,7 @@ class Tree {
   trackTight(annot: string): void {
     const list = this.list()
     if (list === undefined) return
+    if (annot === '+list_item' && list.data.blanklines === true) list.data.tight = false
     if (!/^[+-]list/u.test(annot) && list.data.blanklines === true) list.data.tight = false
     if (!/^[-+]list_item$/u.test(annot)) list.data.blanklines = false
   }
