@@ -240,8 +240,13 @@ export function classNames(value: string): string[] {
   return names
 }
 
+/** C2-M-050: a destination holds no whitespace (C2-I-067), so it is removed at the edges and percent-encoded elsewhere. */
+export function spelledUrl(url: string): string {
+  return url.replace(/[\t\n\r ]+/gu, (run, at: number) => at === 0 || at + run.length === url.length ? '' : encodeURIComponent(run))
+}
+
 export function safeUrl(context: Context, foreignType: string, url: string, start?: number, end?: number): string | undefined {
-  if (isUrlAllowed(url)) return url
+  if (isUrlAllowed(url)) return spelledUrl(url)
   finding(context, 'import-destination-denied', foreignType, `Denied URL scheme in ${foreignType}`, start, end)
   return undefined
 }

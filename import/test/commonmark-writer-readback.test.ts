@@ -28,9 +28,7 @@ describe('CommonMark imports whose written source has a different inline reading
   it('keeps an image when only its multiline title cannot be spelled', () => {
     const result = importDocument('<img src="/a" title="a&#10;b" alt="x">', { from: 'html' })
     expect(result.source).toBe('![x](/a "a b")\n')
-    expect(result.diagnostics).toContainEqual(expect.objectContaining({
-      code: 'field-unspellable', path: '/children/0/children/0/tooltip',
-    }))
+    expect(result.diagnostics).toEqual([expect.objectContaining({ code: 'import-whitespace-normalized', severity: 'hint' })])
     expect(parse(result.source).children[0]).toMatchObject({
       type: 'paragraph', children: [{ type: 'image', src: '/a', alt: 'x', tooltip: 'a b' }],
     })

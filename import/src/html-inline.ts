@@ -12,7 +12,7 @@ import {
 import { isRangeEnd, rangedComment } from './html-ranged-comment.ts'
 import { isBacklink } from './html-notes.ts'
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
-import { coalesce, ImportLimitError, isKey, paragraph, safeUrl, softText, text, withDestination } from './kit.ts'
+import { coalesce, ImportLimitError, isKey, paragraph, safeUrl, softText, spelledUrl, text, withDestination } from './kit.ts'
 import { append } from '../../src/append.ts'
 import { copyCost } from '../../src/snippet-expand.ts'
 
@@ -659,6 +659,10 @@ function autolink(node: Html.Element, context: HtmlContext): Inline[] | undefine
     ignoredCarrier(context, node, 'data-carve-autolink', 'an autolink is a destination and its text')
     return undefined
   }
+  if (/[\t\n\r ]/u.test(href)) {
+    ignoredCarrier(context, node, 'data-carve-autolink', 'an autolink holds no whitespace')
+    return undefined
+  }
   const label = plain(node)
   return [{ type: 'autolink', href, ...(label !== href ? { text: label } : {}), ...attrs(context, node, ['href']) }]
 }
@@ -924,6 +928,17 @@ function reference(node: Html.Element, context: HtmlContext, label: Inline[] | s
   return { key, refForm: spelledForm(node, referenceForm(node, collapsed, shortcut, context), label, context) }
 }
 
+const JOINED_TITLES = new WeakSet<Html.Element>()
+
+/** C2-M-050: a link tail stands on one line (C2-I-069), so each line break in a title is read as a space. */
+function linkTitle(node: Html.Element, context: HtmlContext): string | undefined {
+  const title = attr(node, 'title')
+  if (title === undefined || context.titleLines === true || !/[\n\r]/u.test(title)) return title
+  if (!JOINED_TITLES.has(node)) report(context, node, 'import-whitespace-normalized', 'Line break in a title read as a space')
+  JOINED_TITLES.add(node)
+  return title.replace(/\r\n?|\n/gu, ' ')
+}
+
 /**
  * C2-H-019, C2-H-191: a definition renders nothing, so the first reference of each key gives it back. Whether a key
  * that links `#ID` needs one is decided on the imported tree (C2-H-198, `rebuiltDefinitions`).
@@ -931,7 +946,7 @@ function reference(node: Html.Element, context: HtmlContext, label: Inline[] | s
 function define(context: HtmlContext, key: string, href: string | undefined, node: Html.Element): void {
   if (href === undefined || context.definitions.has(key)) return
   if (node.tagName === 'a' && href.startsWith('#')) context.anchorKeys.add(key)
-  const tooltip = attr(node, 'title')
+  const tooltip = linkTitle(node, context)
   context.definitions.set(key, { type: 'link_reference_definition', key, namespace: 'link', href,
     ...(tooltip !== undefined ? { tooltip } : {}) })
 }
@@ -1061,9 +1076,10 @@ function makeInline({ node, element, parent }: FormCandidate, reported: Set<Html
   delete node.key
   delete node.namespace
   delete node.refForm
+  if (node.type === 'link' && node.href !== undefined) node.href = spelledUrl(node.href)
   const title = attr(element, 'title')
   if (title === undefined) return
-  if (node.type === 'image' || node.href !== undefined) node.tooltip = title
+  if (node.type === 'image' || node.href !== undefined) node.tooltip = linkTitle(element, context)!
   else node.attrs = { ...node.attrs, keyValues: [...node.attrs?.keyValues ?? [], ['title', title]] }
 }
 
@@ -1149,13 +1165,15 @@ export function spellReferenceForms(children: readonly unknown[], context: HtmlC
 
 function htmlLink(node: Html.Element, children: Inline[], context: HtmlContext): Inline[] {
   const href = attr(node, 'href')
-  const safe = href === undefined ? undefined : safeUrl(context, node.tagName, href, ...at(node))
+  const url = href === undefined ? undefined : safeUrl(context, node.tagName, href, ...at(node))
   const ref = reference(node, context, children)
+  // C2-H-198: a heading id can hold whitespace, so `#ID` stays as written until `rebuiltDefinitions` has looked it up.
+  const safe = ref !== undefined && href?.startsWith('#') === true ? href : url
   if (ref !== undefined) define(context, ref.key, safe, node)
   // C2-M-051: a link that falls back to a span keeps its `title` as an attribute of the span.
   const span = safe === undefined && ref === undefined
   // C2-H-141: the title of a reference is that of its definition, which HTML does not keep apart.
-  const tooltip = ref === undefined && !span ? attr(node, 'title') : undefined
+  const tooltip = ref === undefined && !span ? linkTitle(node, context) : undefined
   return formed(withDestination({ type: 'link', children, ...(safe !== undefined ? { href: safe } : {}),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
     ...attrs(context, node, span ? ['href'] : ['href', 'title']) }), node, context)
@@ -1172,7 +1190,7 @@ export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
   if (src !== undefined && safe === undefined && ref === undefined) return deniedImage(node, context, longSafe !== undefined)
   const longDescription = longSafe !== undefined ? [paragraph([{ type: 'link' as const, href: longSafe,
     children: [text(longSafe)] }])] : undefined
-  const tooltip = ref === undefined ? attr(node, 'title') : undefined
+  const tooltip = ref === undefined ? linkTitle(node, context) : undefined
   return formed([{ type: 'image', ...(safe !== undefined ? { src: safe } : {}), ...imageAlt(node),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
     ...(longDescription ? { longDescription } : {}), ...attrs(context, node, ['src', 'alt', 'title', 'longdesc']) }], node, context)
