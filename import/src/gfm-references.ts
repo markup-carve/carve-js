@@ -222,6 +222,19 @@ function enterToken(scan: Scan, token: Event[1], source: string): void {
   }
 }
 
+/** The first definition of an identifier wins. */
+function recordDefinition(scan: Scan, definition: PendingDefinition): void {
+  const key = foldLabel(decodedDestination(definition.key))
+  const id = identifier(definition.key)
+  if (id === '' || scan.definitions.has(id)) return
+  scan.definitions.set(id, { type: 'link_reference_definition', namespace: 'link', key: spellableKey(key),
+    href: definition.href,
+    ...(definition.tooltip !== undefined ? { tooltip: definition.tooltip } : {}) })
+  scan.plainKeys.set(id, key)
+  // These sources are parsed as GFM, which reads a CommonMark `[^x]:` definition as a note.
+  if (isUrlAllowed(definition.href) && (scan.gfm || !key.startsWith('^'))) scan.definitionSources.push(definition.source)
+}
+
 function exitDefinition(scan: Scan, type: string, source: string): void {
   const definition = scan.definition
   if (definition === undefined) return
@@ -233,16 +246,7 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
   else if (type === 'definitionTitle') definition.tooltip ??= ''
   else if (type === 'definition') {
     definition.source = source
-    const key = foldLabel(decodedDestination(definition.key))
-    const id = identifier(definition.key)
-    // A CommonMark `[^x]:` definition would read back as a Carve note, so its references stay inline.
-    if (id !== '' && !scan.definitions.has(id) && (scan.gfm || !key.startsWith('^'))) {
-      scan.definitions.set(id, { type: 'link_reference_definition', namespace: 'link', key: spellableKey(key),
-        href: definition.href,
-        ...(definition.tooltip !== undefined ? { tooltip: definition.tooltip } : {}) })
-      scan.plainKeys.set(id, key)
-      if (isUrlAllowed(definition.href)) scan.definitionSources.push(definition.source)
-    }
+    recordDefinition(scan, definition)
     scan.definition = undefined
   }
 }
@@ -274,11 +278,11 @@ function exitToken(scan: Scan, token: Event[1], source: string): void {
 }
 
 /**
- * C2-W-056, C2-B-083: a definition needs a destination and a title on one line, so a reference to another one stays
- * an inline link (carve#7153, carve-js#5899).
+ * C2-W-056, C2-B-083, C2-I-078: a definition needs a destination, a title on one line and a label that starts with
+ * neither `^` nor `@`. A reference to another one stays an inline link (carve#7153, carve-js#5899, carve#7445).
  */
 function spellableDefinition(definition: LinkReferenceDefinitionNode): boolean {
-  return definition.href !== '' && !/[\n\r]/u.test(definition.tooltip ?? '')
+  return definition.href !== '' && !/^[@^]/u.test(definition.key) && !/[\n\r]/u.test(definition.tooltip ?? '')
 }
 
 function resolveEntry(entry: PendingMedia, scan: Scan, identifiers: Map<string, string>, input: string): Media | undefined {
@@ -290,7 +294,11 @@ function resolveEntry(entry: PendingMedia, scan: Scan, identifiers: Map<string, 
   let id = identifiers.get(key)
   if (id === undefined) { id = identifier(key); identifiers.set(key, id) }
   const definition = scan.definitions.get(id)
-  if (definition === undefined || !spellableDefinition(definition)) return
+  if (definition === undefined) return
+  // The inline link keeps its place among the links with the same text and destination.
+  if (!spellableDefinition(definition)) {
+    return { kind: entry.kind, at: entry.at, label, href: definition.href, noteKey: entry.noteKey, matchByOrder }
+  }
   const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(label)
   const form = entry.form ?? (alertLabel ? 'collapsed' : 'shortcut')
   return { kind: entry.kind, at: entry.at, label, href: definition.href, key: definition.key,
