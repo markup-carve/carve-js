@@ -37,4 +37,12 @@ describe('Markdown inline footnotes (carve-js#6129)', () => {
     expect(markdown('[^n]: reference\n\na^[inline] b[^n]')).toBe(
       'a[^1] b[^n]\n\n[^n]: reference\n[^1]: inline\n')
   })
+
+  it('escapes a colon after a note at a line start, which GFM reads as a definition', () => {
+    expect(markdown('^[d]: u')).toBe('[^1]\\: u\n\n[^1]: d\n')
+    expect(markdown('a\n^[d]: u')).toBe('a\n[^1]\\: u\n\n[^1]: d\n')
+    expect(markdown('a ^[d]: u')).toBe('a [^1]: u\n\n[^1]: d\n')
+    expect(markdown('b\n[^a]: u\n\n[^a]: x')).toBe('b\n[^a]\\: u\n\n[^a]: x\n')
+    expect(markdown('a[^a]\n\n[^a]: ^[q]: u')).toBe('a[^a]\n\n[^a]: [^1]\\: u\n[^1]: q\n')
+  })
 })

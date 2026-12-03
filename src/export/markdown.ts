@@ -814,7 +814,8 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
 
 /**
  * Keeps a paragraph line from reading as a block of its own: a list marker, a quote, a heading, a thematic break, a
- * setext underline, or code by its indentation. Spaces and tabs at the edges of a line are layout and go.
+ * setext underline, a footnote definition, or code by its indentation. Spaces and tabs at the edges of a line are
+ * layout and go.
  */
 function protectLine(line: string, first: boolean): string {
   let text = line.replace(/^[ \t]+/u, '')
@@ -830,6 +831,7 @@ function protectLine(line: string, first: boolean): string {
     .replace(/^(\d{1,9})([.)])(?=[ \t]|$)/u, '$1\\$2')
     .replace(/^>/u, '\\>')
     .replace(/^(#{1,6})(?=[ \t]|$)/u, '\\$1')
+    .replace(/^(\[\^(?:[^\]\\]|\\.)+\]):/u, '$1\\:')
   if (/^([-_*])(?:[ \t]*\1){2,}[ \t]*$/u.test(text)) text = `\\${text}`
   else if (!first && /^(?:=+|-+)[ \t]*$/u.test(text)) text = `\\${text}`
   return text
