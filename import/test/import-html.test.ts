@@ -161,6 +161,14 @@ describe('figures', () => {
     }
   })
 
+  it('C2-A-082: a nested captioned image keeps the role needed by its own caption', () => {
+    const html = '<figure><img src="outer" alt="o"><figcaption>'
+      + '<figure><img src="inner" alt="i"><figcaption>inner cap</figcaption></figure>'
+      + '</figcaption></figure>'
+    expect(children(html)).toMatchObject([{ caption: { children: [{ type: 'paragraph', role: 'image',
+      caption: { type: 'caption' } }] } }])
+  })
+
   it('C2-M-043: a figure that holds a table and a figcaption is the table with its caption', () => {
     expect(source('<figure><table><tr><td>a</td></tr></table><figcaption>T</figcaption></figure>')).toBe('| a |\n^ T\n')
   })
