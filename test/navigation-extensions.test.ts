@@ -263,6 +263,39 @@ describe('headingReference', () => {
   })
 })
 
+describe('references to headings beside link definitions', () => {
+  const each = [
+    { name: 'headingNumbers', extension: headingNumbers(), attrs: '' },
+    { name: 'headingPermalinks', extension: headingPermalinks(), attrs: '' },
+    { name: 'headingReference', extension: headingReference(), attrs: ' class="heading-ref"' },
+  ]
+
+  it.each(each)('$name compares the keys as written (carve#7556)', ({ extension, attrs }) => {
+    const html = render('= Foo\n\nSee [Foo][] and [foo][].\n\n[foo]: https://e.com\n', { extensions: [extension] })
+    expect(html).toContain(`<p>See <a href="#Foo"${attrs}>Foo</a> and <a href="https://e.com">foo</a>.</p>`)
+  })
+
+  it.each(each)('$name looks a key up in the file of the reference, then outward (carve#7571)', ({ extension, attrs }) => {
+    const files: Record<string, string> = {
+      own: 'In [Foo][].\n\n[Foo]: #own\n',
+      bare: 'Out [Foo][] [Bar][].\n',
+    }
+    const includes = ({ path }: { path: string }) => ({ id: path, text: files[path]! })
+    const html = render('= Foo\n\nSee [Foo][].\n\n{{ own }}\n\n{{ bare }}\n\n[Bar]: #bar\n', { includes, extensions: [extension] })
+    const link = `<a href="#Foo"${attrs}>Foo</a>`
+    expect(html).toContain(`<p>See ${link}.</p>`)
+    expect(html).toContain('<p>In <a href="#own">Foo</a>.</p>')
+    expect(html).toContain(`<p>Out ${link} <a href="#bar">Bar</a>.</p>`)
+  })
+
+  it('reads a snippet copy in the file of its snippet', () => {
+    const includes = () => ({ id: 'a', text: '{$s}: In [x][Foo].\n\n[Foo]: #Foo\n' })
+    const html = render('= Foo\n\n{{ a }}\n\n{{ $s }}\n\n[Foo][]\n', { includes, extensions: [headingReference()] })
+    expect(html).toContain('<p>In <a href="#Foo">x</a>.</p>')
+    expect(html).toContain('<p><a href="#Foo" class="heading-ref">Foo</a></p>')
+  })
+})
+
 describe('externalLinks', () => {
   it('sets target and rel on links and autolinks to http and https', () => {
     const html = render('[a](https://x.org) <http://y.org> [b](/local) [c](#top)\n', { extensions: [externalLinks()] })
