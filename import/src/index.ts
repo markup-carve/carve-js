@@ -95,7 +95,7 @@ function importByFormat(input: string, options: ImportOptions): ImportResult {
         if (simple !== undefined) return simple
       }
       return importThroughHtml(input, options.from, options.constructs === true, options.math === true,
-        options.deferFragmentCase !== true, true, options.highlight === true, options.superscript === true,
+        options.deferFragmentCase !== true, options.highlight === true, options.superscript === true,
         options.preserveHeadingIds, options)
     case 'djot': return importThroughHtml(input, options.from, options.constructs === true)
     case 'bbcode': return importBbcode(input)

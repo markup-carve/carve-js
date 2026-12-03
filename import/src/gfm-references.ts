@@ -63,13 +63,13 @@ interface Scan {
   containers: number
   sourced: SourcedBlock[]
 }
-/** A definition or note inside a quote or list: its source without the outer containers' line prefixes. */
+/** A definition inside a quote or list: its source without the outer containers' line prefixes. */
 interface SourcedBlock { start: number, outer: number, pending: number, cuts: [number, number][] }
 
-const SOURCE_ON_ENTER = new Set(['definition', 'gfmFootnoteDefinition', 'autolink'])
+const SOURCE_ON_ENTER = new Set(['definition', 'autolink'])
 const SOURCE_ON_EXIT = new Set(['definitionLabelString', 'definitionDestinationString', 'definitionTitleString',
   'gfmFootnoteDefinitionLabelString', 'labelText', 'referenceString', 'resourceDestinationString', 'resourceTitle'])
-const SCAN_ON_ENTER = new Set([...SOURCE_ON_ENTER, 'link', 'image', 'reference', 'resource'])
+const SCAN_ON_ENTER = new Set([...SOURCE_ON_ENTER, 'gfmFootnoteDefinition', 'link', 'image', 'reference', 'resource'])
 const SCAN_ON_EXIT = new Set([...SOURCE_ON_EXIT, 'definition', 'definitionTitle', 'gfmFootnoteDefinition', 'link', 'image'])
 const CONTAINERS = new Set(['blockQuote', 'listOrdered', 'listUnordered'])
 const CONTAINER_PREFIXES = new Set(['blockQuotePrefix', 'listItemIndent'])
@@ -79,7 +79,7 @@ export interface GfmReferences {
   media: Media[]
   definitions: LinkReferenceDefinitionNode[]
   definitionSources: string[]
-  notes: { key: string, sourceKey: string, source: string }[]
+  notes: { key: string, sourceKey: string }[]
 }
 
 function decoded(source: string): string {
@@ -204,7 +204,7 @@ function enterToken(scan: Scan, token: Event[1], source: string): void {
   const media = scan.media.at(-1)
   if (token.type === 'definition') scan.definition = { key: '', href: '', source }
   else if (token.type === 'gfmFootnoteDefinition') {
-    const note = { key: '', sourceKey: '', source }
+    const note = { key: '', sourceKey: '' }
     scan.notes.push(note)
     scan.openNotes.push(note)
   }
@@ -270,10 +270,7 @@ function exitToken(scan: Scan, token: Event[1], source: string): void {
       note.key = importedNoteKey(source)
       note.sourceKey = source
     }
-    else if (token.type === 'gfmFootnoteDefinition') {
-      note.source = source
-      scan.openNotes.pop()
-    }
+    else if (token.type === 'gfmFootnoteDefinition') scan.openNotes.pop()
   }
   exitMedia(scan, token.type, source)
 }
@@ -363,7 +360,7 @@ function scanEvent(scan: Scan, event: Event, input: string): void {
     enterScanned(scan, token, input)
     return
   }
-  if (token.type === 'definition' || token.type === 'gfmFootnoteDefinition') {
+  if (token.type === 'definition') {
     exitToken(scan, token, blockSource(scan, token, input))
     return
   }
