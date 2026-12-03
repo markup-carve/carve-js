@@ -26,9 +26,9 @@ describe('carve#7119: flattened caption wrappers', () => {
     expect(imported.paths).toEqual(['/children/0/caption/children/0', '/children/0/caption/children/0/children/0'])
   })
 
-  it('keeps both paragraph losses when their boundaries merge', () => {
+  it('keeps both paragraph losses when they share the caption line', () => {
     const imported = result(figure('<div><p>x</p><p>y</p></div>'))
-    expect(imported.source).toBe('![x](i)\n^ xy\n')
+    expect(imported.source).toBe('![x](i)\n^ x y\n')
     expect(imported.paths).toEqual(['/children/0/caption/children/0', '/children/0/caption/children/0/children/0',
       '/children/0/caption/children/0/children/1'])
   })
@@ -42,7 +42,7 @@ describe('carve#7119: flattened caption wrappers', () => {
 
   it('keeps the paragraph loss when other text joins it', () => {
     const imported = result(figure('<div><p>x!</p><h1>y</h1></div>'))
-    expect(imported.source).toBe('![x](i)\n^ x!y\n')
+    expect(imported.source).toBe('![x](i)\n^ x! y\n')
     expect(imported.paths).toEqual(['/children/0/caption/children/0', '/children/0/caption/children/0/children/0',
       '/children/0/caption/children/0/children/1'])
   })

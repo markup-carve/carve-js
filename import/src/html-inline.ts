@@ -17,8 +17,44 @@ import { copyCost } from '../../src/snippet-expand.ts'
 const EDGE_ELEMENTS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'td', 'th', 'dt', 'caption', 'figcaption']
 
 export function inlineChildren(node: Html.Element, context: HtmlContext, nodes: Html.ChildNode[] = content(node)): Inline[] {
-  const children = normalizeBreaks(coalesceWithSources(nodes.flatMap(child => inline(child, context))), node, context)
+  const children = normalizeBreaks(coalesceWithSources(separatedContent(nodes, context)), node, context)
   return EDGE_ELEMENTS.includes(node.tagName) ? trimInlineEdges(children, node, context) : children
+}
+
+/** Whether `item` starts or ends with whitespace or a break, its own or that of the content at its edge. */
+function isSpacing(item: Inline, end: boolean): boolean {
+  let edge: Inline | undefined = item
+  while (edge !== undefined && isLineParent(edge)) edge = edge.children.at(end ? -1 : 0)
+  if (edge === undefined) return false
+  if (edge.type === 'text') return (end ? /\s$/u : /^\s/u).test(edge.value)
+  return isBreak(edge)
+}
+
+const TABLE_PARTS: ReadonlySet<string> = new Set(['thead', 'tbody', 'tfoot', 'tr', 'td', 'th'])
+
+/** Whether `node` starts and ends lines of its own; a dropped element such as `<meta>` shows nothing. */
+function separates(node: Html.ChildNode): boolean {
+  return isElement(node) && (TABLE_PARTS.has(node.tagName) || (isBlockElement(node) && treatment(node) !== 'drop'))
+}
+
+/** C2-M-014: the inline content of `nodes`, where a space keeps a block element apart from the content beside it. */
+function separatedContent(nodes: Html.ChildNode[], context: HtmlContext): Inline[] {
+  const result: Inline[] = []
+  let boundary = false
+  for (const node of nodes) {
+    const items = inline(node, context)
+    const block = separates(node)
+    boundary ||= block
+    const first = items[0]
+    if (first === undefined) continue
+    const last = result.at(-1)
+    if (boundary && last !== undefined && !isSpacing(last, true) && !isSpacing(first, false)) {
+      result.push({ type: 'text', value: ' ' })
+    }
+    append(result, items)
+    boundary = block
+  }
+  return result
 }
 
 const INLINE_SOURCES = new WeakMap<Inline, { leading: Html.ChildNode, trailing: Html.ChildNode }>()
