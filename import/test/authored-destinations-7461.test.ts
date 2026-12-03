@@ -50,7 +50,8 @@ describe.each(['markdown', 'gfm'] as const)('carve#7461: %s import keeps authore
     expect(imported('<a@b>\n')).toBe('[a@b](mailto:a@b)\n')
   })
 
-  it('encodes a C1 control in an angle autolink', () => {
+  it('encodes a C1 control and a decoded space in an angle autolink', () => {
+    expect(imported('<https://x/a&#32;b>\n')).toBe('[https://x/a b](https://x/a%20b)\n')
     expect(render(imported('<https://x/\u0085>\n'))).toContain('href="https://x/%C2%85"')
   })
 
