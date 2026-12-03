@@ -668,7 +668,7 @@ function checkSlot(name: string, slot: Value, path: string, walk: Walk, node: Fi
   definition: ExtensionDefinition | undefined): void {
   const at = `${path}/${pointerKey(name)}`
   if (!validSlotName(name)) fail(at, 'not a lowercase slot name')
-  const rule = definition?.slots[name]
+  const rule = definition !== undefined && Object.hasOwn(definition.slots, name) ? definition.slots[name] : undefined
   if (definition !== undefined && rule === undefined) fail(at, 'unknown extension slot')
   const content = rule === undefined ? unknownSlotContent(node) : slotContent(rule)
   checkList(slot, at, content, walk, { name: String(node['name']), slot: name })

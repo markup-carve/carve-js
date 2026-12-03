@@ -34,10 +34,10 @@ export function isBlockElement(node: Html.Element): boolean {
 }
 
 /** C2-M-058: the elements whose counterpart needs a parent element; outside it they are read as their children. */
-const NEEDS_PARENT: Readonly<Record<string, readonly string[]>> = {
-  li: ['ul', 'ol', 'menu'], dt: ['dl', 'div'], dd: ['dl', 'div'], caption: ['table'], figcaption: ['figure'], summary: ['details'],
-  legend: ['fieldset'],
-}
+const NEEDS_PARENT: ReadonlyMap<string, readonly string[]> = new Map([
+  ['li', ['ul', 'ol', 'menu']], ['dt', ['dl', 'div']], ['dd', ['dl', 'div']], ['caption', ['table']], ['figcaption', ['figure']],
+  ['summary', ['details']], ['legend', ['fieldset']],
+])
 
 function parentElement(node: Html.Element): Html.Element | undefined {
   const parent = node.parentNode
@@ -45,7 +45,7 @@ function parentElement(node: Html.Element): Html.Element | undefined {
 }
 
 export function isOrphan(node: Html.Element): boolean {
-  const parents = NEEDS_PARENT[node.tagName]
+  const parents = NEEDS_PARENT.get(node.tagName)
   if (parents === undefined) return false
   const parent = parentElement(node)
   if (parent === undefined || !parents.includes(parent.tagName)) return true

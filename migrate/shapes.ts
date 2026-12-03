@@ -325,16 +325,16 @@ function typedOption(name: string, value: string): unknown {
 
 function includeOptions(node: Fields, old: Fields, state: MigrationState): void {
   if (!Array.isArray(old['options'])) return
-  const options: Fields = {}
-  const spelling: Record<string, string> = {}
+  const options = Object.create(null) as Fields
+  const spelling = Object.create(null) as Record<string, string>
   for (const value of old['options']) {
     const pair = optionPair(value)
-    if (pair === undefined || options[pair[0]] !== undefined) continue
+    if (pair === undefined || Object.hasOwn(options, pair[0])) continue
     options[pair[0]] = typedOption(pair[0], decodeOption(pair[1]))
     spelling[pair[0]] = pair[1]
   }
-  node['options'] = options
-  fact(state, node, 'optionSpelling', spelling)
+  node['options'] = { ...options }
+  fact(state, node, 'optionSpelling', { ...spelling })
 }
 
 function blockShape(node: Fields, old: Fields, state: MigrationState, path: string): void {

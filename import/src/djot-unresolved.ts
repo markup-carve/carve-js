@@ -116,8 +116,8 @@ function altText(node: DjotNode): string {
 /** Keep an authored Djot `alt` distinct from the label that becomes HTML's `alt`. */
 export function imageForHtml<T extends DjotNode>(node: T, carrier: string): T {
   if (node.attributes?.alt === undefined) return node
-  const attributes = Object.fromEntries(Object.entries(node.attributes).map(([key, value]) =>
-    [key === 'alt' ? carrier : key, value]))
+  const attributes = Object.create(null) as Record<string, string>
+  for (const [key, value] of Object.entries(node.attributes)) attributes[key === 'alt' ? carrier : key] = value
   return { ...node, attributes }
 }
 

@@ -38,7 +38,7 @@ import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts
 import {
   installDjotUpstreamFixes, withDjotBlockStarts, withDroppedBlockAttributes, withVerbatimKinds, type DjotBlockStart,
 } from './djot-upstream.ts'
-import { parseDjot } from './djot-tree.ts'
+import { PROTO_ATTRIBUTE, readDjot } from './djot-tree.ts'
 import { djotBlockAttributeLosses } from './djot-block-attributes.ts'
 import { djotNoteAttributeLosses, mayHaveNoteAttributeLoss } from './djot-note-attributes.ts'
 import { applyPublishedHeadingIds } from './published-heading-ids.ts'
@@ -2505,7 +2505,7 @@ const INDEX_KEY = /^(?:0|[1-9]\d*)$/u
 function unreferencedDjotNotes(keys: string[], index: Record<string, number>, input: string): string[] {
   const unreferenced = keys.filter(key => !Object.hasOwn(index, key))
   if (unreferenced.length < 2 || !unreferenced.some(key => INDEX_KEY.test(key))) return unreferenced
-  const footnotes = parseDjot(input, { sourcePositions: true }).footnotes ?? {}
+  const footnotes = readDjot(input, { sourcePositions: true }).footnotes ?? {}
   const start = (key: string): number => Object.hasOwn(footnotes, key) ? footnotes[key]!.pos?.start.offset ?? Infinity : Infinity
   return unreferenced.sort((left, right) => start(left) - start(right))
 }
@@ -2515,20 +2515,23 @@ function unreferencedDjotNotes(keys: string[], index: Record<string, number>, in
  * a note no reference reaches, which 0.1 kept (carve-js#5908), so such notes are numbered after the referenced ones.
  */
 function carryDjotNoteKeys(renderer: HTMLRenderer, input: string): void {
-  // djot.js looks labels up on a plain object, where `constructor` is taken.
+  // djot.js looks labels up on plain objects, where `constructor` is taken and `__proto__` is lost.
   renderer.footnoteIndex = Object.create(null) as Record<string, number>
-  const renderNotes = renderer.renderNotes.bind(renderer)
   renderer.renderNotes = notes => {
     for (const key of unreferencedDjotNotes(Object.keys(notes), renderer.footnoteIndex, input)) {
       renderer.footnoteIndex[key] = renderer.nextFootnoteIndex++
     }
-    const html = renderNotes(notes)
-    const keys = new Map(Object.entries(renderer.footnoteIndex).map(([key, number]) => [number, key]))
-    return html.replace(/^<li id="fn(\d+)">/gmu, (item, digits: string) => {
-      const key = keys.get(Number(digits))
-      return key === undefined ? item : `<li id="fn${digits}" data-carve-footnote-label="${escapeHtml(djotNoteKey(key))}">`
-    })
+    const rendered = new Map(Object.entries(notes).map(([key, note]) => [key, renderer.renderChildren(note)]))
+    const items = Object.entries(renderer.footnoteIndex).sort(([, left], [, right]) => left - right).map(([key, number]) =>
+      `<li id="fn${number}" data-carve-footnote-label="${escapeHtml(djotNoteKey(key))}">\n` +
+      `${renderer.addBacklink(rendered.get(key) ?? '', number)}</li>\n`)
+    return `<section role="doc-endnotes">\n<hr>\n<ol>\n${items.join('')}</ol>\n</section>\n`
   }
+}
+
+function keepProtoAttribute(renderer: HTMLRenderer): void {
+  const renderAttributes = renderer.renderAttributes.bind(renderer)
+  renderer.renderAttributes = (node, extra) => renderAttributes(node, extra).replaceAll(` ${PROTO_ATTRIBUTE}="`, ' __proto__="')
 }
 
 /** Parse Djot, with source positions when asked or when an unresolved reference needs them for its spelling. */
@@ -2537,10 +2540,10 @@ function parseDjotInput(input: string, positioned: boolean, hasCodeMark: boolean
 } {
   positioned ||= /\]\[[^\]\n]*\{/u.test(input)
   const parsed = !positioned && hasCodeMark
-    ? withVerbatimKinds(() => parseDjot(input))
-    : { value: parseDjot(input, { sourcePositions: positioned }), kinds: [] }
+    ? withVerbatimKinds(() => readDjot(input))
+    : { value: readDjot(input, { sourcePositions: positioned }), kinds: [] }
   if (positioned || !input.includes('][') || !needsSourcePositions(parsed.value, input)) return { parsed, positioned }
-  return { parsed: { value: parseDjot(input, { sourcePositions: true }), kinds: [] }, positioned: true }
+  return { parsed: { value: readDjot(input, { sourcePositions: true }), kinds: [] }, positioned: true }
 }
 
 /** djot.js writes the note section only after a reference; a document whose notes are all unreferenced adds it. */
@@ -2656,14 +2659,14 @@ function dropLastBreakMark(block: object, mark: string): void {
   }
 }
 
-type DjotDoc = ReturnType<typeof parseDjot>
+type DjotDoc = ReturnType<typeof readDjot>
 interface DjotParse { parsed: { value: DjotDoc, kinds: readonly boolean[] }, positioned: boolean,
   positions: { key: string, before: number, at: number }[] }
 
 /** Note placement reads top-level offsets from the event stream; the positioned parse is the fallback. */
 function parseDjotNotes(input: string, notePositions: boolean, positioned: boolean): DjotParse {
   if (notePositions && !positioned) {
-    const { value, starts } = withDjotBlockStarts(() => parseDjot(input))
+    const { value, starts } = withDjotBlockStarts(() => readDjot(input))
     const byLabel = djotNotesByLabel(djotFootnotes(value))
     const offsets = input.includes('][') && needsSourcePositions(value, input) ? undefined : djotEventOffsets(value, byLabel, starts, input)
     if (offsets !== undefined) {
@@ -2685,7 +2688,7 @@ function djotSpaceSentinel(body: string, input: string, sink: Sink): string | un
 /** Word attributes as 0.1.17 reads them; an unpositioned tree gets a positioned parse only when the repair needs it. */
 function repairDjotWords(doc: DjotDoc, input: string, positioned: boolean): void {
   repairDjotWordAttributes([doc, ...djotFootnotes(doc)], input, positioned ? undefined : () => {
-    const twin = parseDjot(input, { sourcePositions: true })
+    const twin = readDjot(input, { sourcePositions: true })
     return [twin, ...djotFootnotes(twin)]
   })
 }
@@ -2782,6 +2785,7 @@ export function djotHtml(input: string, sink: Sink): string {
     }),
   } })
   carryDjotNoteKeys(renderer, input)
+  keepProtoAttribute(renderer)
   return renderDjot(renderer, doc)
 }
 

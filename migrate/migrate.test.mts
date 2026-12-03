@@ -170,4 +170,11 @@ describe('stored tree migration', () => {
     const citation = group?.type === 'citation_group' ? group.children[0] : undefined
     assert.deepEqual(citation?.type === 'citation' ? citation.locator : undefined, { label: 'page', children: [{ type: 'text', value: '*' }] })
   })
+
+  it('refuses an include option named like an inherited name as any other unknown option', () => {
+    for (const name of ['other', 'constructor', 'toString', '__proto__']) {
+      const old = { type: 'document', children: [{ type: 'include', path: 'a.crv', options: [[name, 'x'], ['shift', '1']] }] }
+      assert.throws(() => migrateTree(old), new RegExp(`/options/${name}: not an include option`, 'u'))
+    }
+  })
 })
