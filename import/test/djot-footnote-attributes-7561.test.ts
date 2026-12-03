@@ -62,5 +62,7 @@ describe('carve#7561: Djot attributes that look like footnote markup', () => {
     }
     const note = 'a[^1]{.footnote-backref}\n\n[^1]: one [z](#y){.footnote-backref}\n'
     expect(importDocument(note, { from: 'gfm', attributes: true }).source).toBe(note)
+    // A list after the notes attaches to the section that holds them.
+    expect(importDocument('a[^1]\n\n[^1]: one\n\n{.x}\n', { from: 'gfm', attributes: true }).source).toBe('a[^1]\n\n[^1]: one\n')
   })
 })

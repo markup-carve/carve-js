@@ -576,8 +576,8 @@ function mergeAttributes(element: Html.Element, attrs: Html.Element['attrs']): v
   const listed = FROM_LISTS.get(element) ?? new Set<string>()
   FROM_LISTS.set(element, listed)
   const call = isFootnoteCall(element)
-  // carve#7561: the attributes of a list never make an element a footnote call or backlink.
-  if (listed.size === 0) settleNoteMarkup(element, call)
+  // carve#7561: the attributes of a list never make an element note markup. micromark writes no other section than the notes.
+  if (listed.size === 0) settleNoteMarkup(element, call || element.tagName === 'section')
   for (const { name, value } of attrs) {
     const entry = { name: call && name === 'id' ? ID_ATTRIBUTE : name, value }
     const existing = element.attrs.find(attribute => attribute.name === entry.name)
