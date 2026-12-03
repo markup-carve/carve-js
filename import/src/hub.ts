@@ -981,24 +981,6 @@ function restoreNoteLabels(children: DocumentNode['children'], references: GfmRe
   return labels
 }
 
-/** Micromark only renders a footnote definition after it finds a call; keep unused GFM notes as well. */
-function restoreUnusedNotes(children: DocumentNode['children'], references: GfmReferences, enableMath: boolean,
-  tableFootnotes: Map<string, string> | undefined): void {
-  const keyOf = gfmNoteKey(tableFootnotes)
-  const used = new Set(children.filter(node => node.type === 'footnote').map(node => keyOf(node.key)))
-  const missing = references.notes.filter(note => !used.has(keyOf(note.key)))
-  if (missing.length === 0) return
-  const calls = missing.map(note => `[^${note.sourceKey}]`).join(' ')
-  const definitions = [...references.notes.map(note => note.source), ...references.definitionSources].join('\n\n')
-  const synthetic = importThroughHtml(`${calls}\n\n${definitions}\n`, 'gfm', false, enableMath, true, false)
-  for (const node of synthetic.document.children) {
-    if (node.type === 'footnote' && !used.has(keyOf(node.key))) {
-      children.push(node)
-      used.add(keyOf(node.key))
-    }
-  }
-}
-
 function directiveAttributes(node: Directive, extraClass?: string): string {
   const entries = Object.entries(node.attributes ?? {})
   const classes = [extraClass, entries.find(([key]) => key === 'class')?.[1]].filter(Boolean).join(' ')
@@ -1581,6 +1563,23 @@ function tabbedTrailingBreaks(events: readonly Event[]): HtmlExtension {
   } } }
 }
 
+/** micromark renders only the notes that have a call; the import keeps the others too. */
+function allFootnotesHtml(): HtmlExtension {
+  const html = gfmFootnoteHtml()
+  return { ...html, exit: { ...html.exit, null() {
+    const calls = this.getData('gfmFootnoteCallOrder') ?? []
+    const counts = this.getData('gfmFootnoteCallCounts') ?? {}
+    for (const id of Object.keys(this.getData('gfmFootnoteDefinitions') ?? {})) {
+      if (Object.hasOwn(counts, id)) continue
+      calls.push(id)
+      counts[id] = 1
+    }
+    this.setData('gfmFootnoteCallOrder', calls)
+    this.setData('gfmFootnoteCallCounts', counts)
+    html.exit?.null?.call(this)
+  } } }
+}
+
 function markedGfmTasks(): HtmlExtension {
   return {
     enter: { taskListCheck(this: CompileContext) { this.tag('<input data-carve-import-task="" type="checkbox" disabled="" ') } },
@@ -1599,7 +1598,7 @@ function tableUrlOriginal(sink: Sink): (token: Token) => string | undefined {
 
 function gfmHtml(sink: Sink, input: string, table: boolean): HtmlExtension[] {
   return [...(hasGfmLiteralUrlStart(input) ? [gfmAutolinkLiteralHtml()] : []),
-    ...(input.includes('[^') ? [gfmFootnoteHtml()] : []),
+    ...(input.includes('[^') ? [allFootnotesHtml()] : []),
     ...(input.includes('~') ? [gfmStrikethroughHtml()] : []),
     ...(table ? [gfmTableHtml()] : []),
     ...(input.includes('[') ? [markedGfmTasks()] : []),
@@ -2776,7 +2775,7 @@ function appendHeadingFragmentFixups(
 
 function finishImportedChildren(
   children: DocumentNode['children'], sink: Sink, lead: DocumentNode['children'], format: HubFormat,
-  fragmentCase: boolean, input: string, fixups: ImportDiagnostic[], enableMath: boolean, restoreMissingNotes: boolean,
+  fragmentCase: boolean, input: string, fixups: ImportDiagnostic[], enableMath: boolean,
 ): DocumentNode['children'] {
   const hasGfmComment = format === 'gfm' && input.includes('<!--')
   const restored = sink.raw.length > 0 || hasGfmComment ? restoreRaw(children, sink.raw, format) : children
@@ -2796,7 +2795,6 @@ function finishImportedChildren(
     attachListComments(all)
   }
   if (sink.references !== undefined) {
-    if (restoreMissingNotes) restoreUnusedNotes(all, sink.references, enableMath, sink.tableFootnotes)
     orderNotesBySource(all, rankOf(sink.references.notes.map(note => note.key), gfmNoteKey(sink.tableFootnotes)))
     restoreGfmReferences(all, sink.references)
     sink.noteLabels = restoreNoteLabels(all, sink.references, sink.tableFootnotes)
@@ -2926,7 +2924,7 @@ function hubHtml(input: string, format: HubFormat, sink: Sink, enableMath: boole
 
 /** Imports through the hub: library HTML, then the 0.2 HTML importer with raw HTML kept, then the frontmatter. */
 export function importThroughHtml(input: string, format: HubFormat, constructs = false, enableMath = false,
-  fragmentCase = true, restoreMissingNotes = true, highlight = false, superscript = false,
+  fragmentCase = true, highlight = false, superscript = false,
   headingIds?: readonly string[], dialect?: MarkdownDialectFlags): ImportResult {
   // djot.js breaks lines at LF and CRLF only; a lone CR becomes LF as in 0.1, keeping every offset and line number.
   if (format === 'djot' && input.includes('\r')) input = input.replace(/\r(?!\n)/gu, '\n')
@@ -2946,8 +2944,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     prepare: nodes => prepareHubNodes(nodes, format, input, html, sink),
     finish: children => {
       const fragments = fragmentCase && (format !== 'gfm' || hasFragmentHref(html))
-      const finished = finishImportedChildren(children, sink, lead, format, fragments, input, fixups, enableMath,
-        restoreMissingNotes)
+      const finished = finishImportedChildren(children, sink, lead, format, fragments, input, fixups, enableMath)
       if (headingIds !== undefined) applyPublishedHeadingIds(finished, headingIds, format)
       if (sink.passThrough !== undefined) passThroughTree(finished)
       imported = resolveImportedAbbreviations(finished, sink)
