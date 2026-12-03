@@ -3256,25 +3256,15 @@ function itemText(item: Node): TextNode | undefined {
   return lead?.type === 'text' ? lead : undefined
 }
 
-/** Whether a bracket is the first character of `value` that `parsed` does not hold in its place. */
-function bracketDiffers(value: string, parsed: string): boolean {
-  let at = 0
-  while (at < parsed.length && value[at] === parsed[at]) at++
-  return value[at] === '['
-}
-
 /**
  * C2-B-046: the parse read a task box at the start of the item `e`, which has none. The opening bracket of its text
- * takes the backslash, and the comparison of that text starts behind the box. Returns false where there is no such box.
+ * takes the backslash and gives the kind `[` (C2-W-088), and the comparison of that text starts behind the box. Returns
+ * false where there is no such box.
  */
 function escapeTaskBox(c: Check, e: Node, a: Node): boolean {
   if (e.type !== 'list_item' || a.type !== 'list_item' || e.task !== undefined || a.task === undefined) return false
   const lead = itemText(e)
   if (lead === undefined || !lead.value.startsWith('[') || !escapeAt(c, lead, 0)) return false
-  // Behind a marker the box gives no kind (C2-W-088), but a text that differs from its parse at a bracket reports one.
-  if (!bracketDiffers(lead.value, itemText(a)?.value ?? '')) {
-    c.ownEscapes.set(lead, (c.ownEscapes.get(lead) ?? new Set<number>()).add(0))
-  }
   c.boxed = lead
   c.misaligned = true
   return true

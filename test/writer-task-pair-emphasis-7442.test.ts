@@ -36,7 +36,7 @@ describe('emphasis behind an escaped task-shaped pair', () => {
 
   it('escapes the bracket and not the mark of the box', () => {
     for (const mark of ['>', '-', '/']) {
-      const source = `- \\[${mark}] [c] /b/\n`
+      const source = `- \\[${mark}] \\[c] /b/\n`
       expect(write(parse(source, { positions: false }))).toBe(source)
     }
   })

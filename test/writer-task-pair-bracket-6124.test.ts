@@ -6,7 +6,7 @@ import { parse, write } from '../src/index.ts'
 // when another bracket followed it (C2-B-046).
 const LEADS = ['- ', '. ', '> - ', '- - ', '- > - ', '- a\n- ']
 const PAIRS = ['\\[x]', '\\[X]']
-const TAILS = [' [ ] w', ' [z] w', ' [ ]', ' [] w', ' [w', ' [y] w', ' [ ][ ] w', ' w']
+const TAILS = [' \\[ ] w', ' \\[z] w', ' \\[ ]', ' \\[] w', ' \\[w', ' [y] w', ' \\[ ]\\[ ] w', ' w']
 
 describe('a task-shaped pair of item text before another bracket', () => {
   it('keeps its backslash under a link definition', () => {
@@ -17,7 +17,7 @@ describe('a task-shaped pair of item text before another bracket', () => {
   })
 
   it('imports from GFM as text without a loss', () => {
-    for (const source of ['- \\[x] [ ] w\n\n[y]: /u\n', '> - \\[x] [ ] w\n\n[y]: /u\n', '- - \\[x] [y] w\n\n[y]: /u\n']) {
+    for (const source of ['- \\[x] \\[ ] w\n\n[y]: /u\n', '> - \\[x] \\[ ] w\n\n[y]: /u\n', '- - \\[x] [y] w\n\n[y]: /u\n']) {
       const result = importDocument(source, { from: 'gfm' })
       expect(result.source).toBe(source)
       expect(result.diagnostics.filter((entry) => entry.code === 'field-unspellable')).toEqual([])
