@@ -4,9 +4,10 @@ import type { HTMLRenderer, Image, Link } from '@djot/djot'
 import { foldLabel } from '../../src/ast-attributes.ts'
 import { referenceHeadingKey } from '../../src/resolve.ts'
 import { isAsciiPunctuation } from '../../src/unicode.ts'
+import { holdsComment, unspellableKey } from './html-inline.ts'
 import type { ImportDiagnostic } from './kit.ts'
 
-// `suffix` is set when the key is blank: Carve reads `[x][ ]` as text, so the brackets stay text around the label.
+// `suffix` is set when no label spells the key: Carve reads `[x][ ]` as text, so the brackets stay text around the label.
 interface Reference { key: string, collapsed: boolean, suffix?: string, literal?: string, trailer?: string }
 interface DjotNode {
   tag?: string, text?: string, reference?: string, children?: unknown, caption?: unknown
@@ -132,7 +133,7 @@ export function needsSourcePositions(root: object, input: string): boolean {
   let headings: ((key: string) => boolean) | undefined
   for (const { node } of references(root)) {
     if (known(node.reference!)) continue
-    if (ambiguous(node)) return true
+    if (ambiguous(node) || unspellableKey(node.reference!)) return true
     // djot.js 0.3.2 can add an opening brace to a brace-formatted full-reference key.
     if (bracedSuffix) return true
     headings ??= nativeHeadingTexts(root)
@@ -193,6 +194,12 @@ function markShadowedSpelling(node: DjotNode, reference: Reference, input: strin
   reference.trailer = attachedAttributes(node, input, nextStart)
 }
 
+/** C2-I-077: where no Carve label holds the key, the brackets stay text. */
+function keepBrackets(node: DjotNode, reference: Reference, input: string, nextStart?: number): void {
+  if (reference.collapsed ? node.tag === 'image' || !holdsComment(reference.key) : !unspellableKey(reference.key)) return
+  reference.suffix = `][${reference.collapsed ? '' : reference.key}]${attachedAttributes(node, input, nextStart)}`
+}
+
 function reportUnresolvedLoss(node: DjotNode, carried: boolean, losses: ImportDiagnostic[]): void {
   if (node.tag === 'image' && !carried) return
   losses.push({ code: 'structure-unspellable', severity: 'warning', channel: 'render-loss', foreignType: 'djot',
@@ -208,6 +215,7 @@ export function unresolvedReferences(root: object, input: string, losses: Import
   for (const { node, nextStart } of references(root)) {
     if (known(node.reference!)) continue
     const reference = spelling(node, input)
+    if (reference !== undefined) keepBrackets(node, reference, input, nextStart)
     const carried = reference !== undefined && (reference.suffix !== undefined || foldLabel(reference.key) === reference.key)
     reportUnresolvedLoss(node, carried, losses)
     if (carried && reference !== undefined) {
