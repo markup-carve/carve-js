@@ -16,6 +16,7 @@ const CASES: [name: string, input: string, source: string][] = [
   ['an escaped caret', '[\\^x]\n\n[\\^x]: /u\n', '[\\^x](/u)\n'],
   ['the same text and destination under another label', '[^a b] and [^a b][ok]\n\n[^a b]: /u\n[ok]: /u\n',
     '[\\^a b](/u) and [\\^a b][ok]\n\n[ok]: /u\n'],
+  ['an explicit empty title', '[^a b]\n\n[^a b]: /u ""\n', '[\\^a b](/u "")\n'],
   ['a mention label', 'Thanks [@bob] and [Al][@al].\n\n[@bob]: /bob\n[@al]: /al\n', 'Thanks [\\@bob](/bob) and [Al](/al).\n'],
 ]
 

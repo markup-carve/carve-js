@@ -297,7 +297,8 @@ function resolveEntry(entry: PendingMedia, scan: Scan, identifiers: Map<string, 
   if (definition === undefined) return
   // The inline link keeps its place among the links with the same text and destination.
   if (!spellableDefinition(definition)) {
-    return { kind: entry.kind, at: entry.at, label, href: definition.href, noteKey: entry.noteKey, matchByOrder }
+    return { kind: entry.kind, at: entry.at, label, href: definition.href, noteKey: entry.noteKey, matchByOrder,
+      ...(definition.tooltip === '' ? { emptyTitle: true } : {}) }
   }
   const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(label)
   const form = entry.form ?? (alertLabel ? 'collapsed' : 'shortcut')
