@@ -169,6 +169,11 @@ export function titleOf(node: NodeSlots): Inline[] | undefined {
   return node.title
 }
 
+/** The title of `node`, where it is written as inline content: the title of a code block is text (C2-B-120). */
+export function inlineTitleOf(node: NodeSlots): Inline[] | undefined {
+  return node.type === 'code_block' ? undefined : node.title
+}
+
 /** The caption of `node`, where it has one (C2-A-024). */
 export function captionOf(node: NodeSlots): CaptionNode | undefined {
   return node.caption
