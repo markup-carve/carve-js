@@ -27,10 +27,13 @@ describe('a note label without a Carve spelling', () => {
     expect(result.diagnostics).toEqual([])
   })
 
-  it.each([
+  it.each<[name: string, input: string, source: string, options?: { inlineFootnotes: boolean }]>([
     ['a no-break space before the marker', 'n[^a\u00A0%%]\n\n[^a\u00A0%%]: x\n', 'n[^1]\n\n[^1]: x\n'],
     ['the number as text', 'n[^a\u00A0%%] and [^1]\n\n[^a\u00A0%%]: x\n', 'n[^1] and \\[^1]\n\n[^1]: x\n'],
-  ])('gfm: %s', (_name, input, source) => {
-    expect(importDocument(input, { from: 'gfm' }).source).toBe(source)
+    ['a label in an admonition title', ':::note[Head[^Note]]\nBody[^a\u00A0%%]\n:::\n\n[^Note]: x\n\n[^a\u00A0%%]: y\n',
+      '::: note "Head[^Note]"\nBody[^2]\n:::\n\n[^Note]: x\n\n[^2]: y\n'],
+    ['an inline note before it', '^[inline] n[^a\u00A0%%]\n\n[^a\u00A0%%]: x\n', '^[inline] n[^2]\n\n[^2]: x\n', { inlineFootnotes: true }],
+  ])('gfm: %s', (_name, input, source, options) => {
+    expect(importDocument(input, { from: 'gfm', ...options }).source).toBe(source)
   })
 })

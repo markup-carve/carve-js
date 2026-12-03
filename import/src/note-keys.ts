@@ -1,4 +1,4 @@
-import { forEachSlot, type Node } from '../../src/ast.ts'
+import { forEachSlot, SOURCE_ORDER, type Node } from '../../src/ast.ts'
 import type { DocumentNode } from '../../src/index.ts'
 import { footnoteMarkerEnd } from '../../src/lines.ts'
 
@@ -10,37 +10,44 @@ function isSpellable(key: string): boolean {
   return footnoteMarkerEnd(`${marker}x`, 0, marker.length + 1) === marker.length && !/[  ]%%/u.test(key)
 }
 
-function visitReferences(nodes: readonly Node[], visit: (node: Extract<Node, { type: 'footnote_ref' }>) => void): void {
+type NoteNode = Extract<Node, { type: 'footnote' | 'footnote_ref' | 'inline_footnote' }>
+
+/** Visits the notes and note references in document order, also those in titles and captions. */
+function visitNotes(nodes: readonly Node[], visit: (node: NoteNode) => void): void {
   const pending = [...nodes].reverse()
   while (pending.length > 0) {
     const node = pending.pop()!
-    if (node.type === 'footnote_ref') visit(node)
+    if (node.type === 'footnote_ref' || node.type === 'footnote' || node.type === 'inline_footnote') visit(node)
     const inner: Node[] = []
-    forEachSlot(node, children => { for (const child of children) inner.push(child) })
+    forEachSlot(node, children => { for (const child of children) inner.push(child) }, SOURCE_ORDER)
     for (let at = inner.length - 1; at >= 0; at--) pending.push(inner[at]!)
   }
 }
 
-/** The note keys in the order of their numbers; a note without a call comes after the called ones. */
-function keysByNumber(children: DocumentNode['children'], notes: ReadonlyMap<string, FootnoteNode>): string[] {
-  const keys = new Set<string>()
-  const order: string[] = []
+/** The number of each note key; a note without a call comes after the called ones. */
+function noteNumbers(children: DocumentNode['children'], notes: ReadonlyMap<string, FootnoteNode>): Map<string, number> {
+  const numbers = new Map<string, number>()
+  const called: FootnoteNode[] = []
+  let last = 0
   const call = (key: string): void => {
-    if (keys.has(key) || !notes.has(key)) return
-    keys.add(key)
-    order.push(key)
+    const note = notes.get(key)
+    if (note === undefined || numbers.has(key)) return
+    numbers.set(key, ++last)
+    called.push(note)
   }
-  let read = 0
-  const readNotes = (): void => {
-    while (read < order.length) visitReferences(notes.get(order[read++]!)!.children, node => { call(node.key) })
+  const read = (nodes: readonly Node[]): void => {
+    visitNotes(nodes, node => {
+      if (node.type === 'inline_footnote') last++
+      else if (node.type === 'footnote_ref') call(node.key)
+    })
   }
-  visitReferences(children.filter(node => node.type !== 'footnote'), node => { call(node.key) })
-  readNotes()
-  for (const key of notes.keys()) {
+  let at = 0
+  read(children.filter(node => node.type !== 'footnote'))
+  for (const key of ['', ...notes.keys()]) {
     call(key)
-    readNotes()
+    while (at < called.length) read(called[at++]!.children)
   }
-  return order
+  return numbers
 }
 
 /**
@@ -52,14 +59,19 @@ export function respellNoteKeys(children: DocumentNode['children']): Map<string,
   const footnotes = children.filter(node => node.type === 'footnote')
   if (footnotes.every(node => isSpellable(node.key))) return respelled
   const notes = new Map(footnotes.map(node => [node.key, node]))
-  let number = 0
-  for (const [index, key] of keysByNumber(children, notes).entries()) {
+  let last = 0
+  for (const [key, number] of noteNumbers(children, notes)) {
     if (isSpellable(key)) continue
-    number = Math.max(number, index) + 1
-    while (notes.has(String(number))) number++
-    respelled.set(key, String(number))
+    last = Math.max(last + 1, number)
+    while (notes.has(String(last))) last++
+    respelled.set(key, String(last))
   }
-  for (const node of footnotes) node.key = respelled.get(node.key) ?? node.key
-  visitReferences(children, node => { node.key = respelled.get(node.key) ?? node.key })
+  renameNotes(children, respelled)
   return respelled
+}
+
+export function renameNotes(children: DocumentNode['children'], keys: ReadonlyMap<string, string>): void {
+  visitNotes(children, node => {
+    if (node.type !== 'inline_footnote') node.key = keys.get(node.key) ?? node.key
+  })
 }

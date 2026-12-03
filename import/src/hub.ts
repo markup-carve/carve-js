@@ -52,7 +52,7 @@ import { mayLoseDjotWhitespace, reportDjotWhitespaceLosses } from './djot-whites
 import { separateMathFromCode } from './gfm-math-code.ts'
 import { restoreGfmAdmonitionCarriers, restoreGfmAdmonitionFields } from './gfm-admonition-carriers.ts'
 import { restoreGfmDefinitionAttrs, restoreGfmDefinitionCarriers } from './gfm-definition-carriers.ts'
-import { respellNoteKeys } from './note-keys.ts'
+import { renameNotes, respellNoteKeys } from './note-keys.ts'
 import { orderNotesBySource, rankOf } from './note-order.ts'
 import { codeBlockLines } from './gfm-code-lines.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
@@ -975,12 +975,7 @@ function restoreNoteLabels(children: DocumentNode['children'], references: GfmRe
     if (labels.has(note.key) || tableKeys.has(note.key)) continue
     labels.set(note.key, note.sourceKey.replace(/[\t\n\r ]+/gu, ' ').replace(/^ | $/gu, ''))
   }
-  const pending: Node[] = [...children]
-  while (pending.length > 0) {
-    const node = pending.pop()!
-    if (node.type === 'footnote_ref' || node.type === 'footnote') node.key = labels.get(node.key) ?? node.key
-    pending.push(...childNodes(node))
-  }
+  renameNotes(children, labels)
   return labels
 }
 
@@ -2833,7 +2828,6 @@ function finishImportedChildren(
   }
   separateMathFromCode(all, enableMath)
   restoreDjotHeadingRefs(all, sink.djotHeadingRefs)
-  respellNotes(all, sink.noteLabels)
   appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
   return all
 }
@@ -2980,6 +2974,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
       const finished = finishImportedChildren(children, sink, lead, format, fragments, input, fixups, enableMath)
       if (headingIds !== undefined) applyPublishedHeadingIds(finished, headingIds, format)
       if (sink.passThrough !== undefined) passThroughTree(finished)
+      respellNotes(finished, sink.noteLabels)
       imported = resolveImportedAbbreviations(finished, sink)
       return finished
     } }, headLocation)
