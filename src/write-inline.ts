@@ -1070,7 +1070,7 @@ export function joinBlocks(parts: readonly string[]): string {
 export function writeBlockContent(w: Writer, nodes: readonly Node[], flags: number): string {
   const parts: string[] = []
   for (const node of nodes) {
-    if (node.type === 'comment') lose(w, node, null)
+    if (node.type === 'comment' && node.form !== 'braced') lose(w, node, null)
     else parts.push(writeInline(w, node, flags))
   }
   return joinBlocks(parts)

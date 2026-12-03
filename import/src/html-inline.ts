@@ -21,9 +21,13 @@ export function inlineChildren(node: Html.Element, context: HtmlContext, nodes: 
   return EDGE_ELEMENTS.includes(node.tagName) ? trimInlineEdges(children, node, context) : children
 }
 
+/** Whether `item` starts or ends with whitespace or a break, its own or that of the content at its edge. */
 function isSpacing(item: Inline, end: boolean): boolean {
-  if (item.type === 'text') return (end ? /\s$/u : /^\s/u).test(item.value)
-  return isBreak(item)
+  let edge: Inline | undefined = item
+  while (edge !== undefined && isLineParent(edge)) edge = edge.children.at(end ? -1 : 0)
+  if (edge === undefined) return false
+  if (edge.type === 'text') return (end ? /\s$/u : /^\s/u).test(edge.value)
+  return isBreak(edge)
 }
 
 const TABLE_PARTS: ReadonlySet<string> = new Set(['thead', 'tbody', 'tfoot', 'tr', 'td', 'th'])
