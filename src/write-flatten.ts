@@ -102,21 +102,22 @@ function flatten(run: Run, slot: Slot): Inline[] {
   return join(run, blocks.map((block) => join(run, parts(run, block))))
 }
 
-/** The plain text of `node`, or null. C2-I-102: the content of a cell stands on one line, so a break is a space there. */
-function plainValue(node: Inline, inCell: boolean): string | null {
-  if (node.type === 'text') return node.attrs === undefined ? node.value : null
-  return inCell && isBreak(node) ? ' ' : null
+/** C2-I-102: the content of a cell stands on one line, so what ends a line there is a space after `text`. */
+function lineEndValue(run: Run, node: Inline, text: TextNode | null): string {
+  if (!isBreak(node)) run.lost.push([node, null])
+  else if (node.attrs !== undefined) run.lost.push([node, 'attrs'])
+  return text?.value.endsWith(' ') === true ? '' : ' '
 }
 
-/** The content as a parse gives it: one node for each run of text. A line comment would end the line of a cell. */
+/** The content as a parse gives it: one node for each run of text. */
 function asParsed(run: Run, nodes: readonly Inline[], inCell: boolean): Inline[] {
   const out: Inline[] = []
   let text: TextNode | null = null
   for (const node of nodes) {
-    const value = plainValue(node, inCell)
+    const plain: string | null = node.type === 'text' && node.attrs === undefined ? node.value : null
+    const value: string | null = inCell && endsLine(node) ? lineEndValue(run, node, text) : plain
     if (value !== null && text !== null) text.value += value
     else if (value !== null) out.push(text = made<TextNode>(run, { type: 'text', value }, null))
-    else if (inCell && endsLine(node)) run.lost.push([node, null])
     else {
       text = null
       out.push(isInlineParent(node) ? made(run, { ...node, children: asParsed(run, node.children, inCell) } as Inline, node) : node)

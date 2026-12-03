@@ -40,6 +40,21 @@ describe('carve#7483: literal text of a flattened block', () => {
   })
 })
 
+describe('carve#7483: what ends a line in a flattened cell', () => {
+  it.each<[string, Node, string]>([
+    ['a line comment', { type: 'comment', form: 'line', value: 'k' }, ''],
+    ['a hard break with attributes', { type: 'hard_break', attrs: { id: 'x' } }, '/attrs'],
+  ])('%s is a space and is reported', (_name, node, field) => {
+    const paragraph = { type: 'paragraph', children: [{ type: 'text', value: 'a' }, node, { type: 'text', value: 'b' }] }
+    const row = { type: 'table_row', children: [{ type: 'table_cell', header: false, children: [paragraph] }] }
+    const table = { type: 'table', columns: [{ type: 'table_column' }], children: [{ type: 'table_body', children: [row] }] }
+    const written = writeWithDiagnostics({ type: 'document', astVersion: '2.0', children: [table] } as DocumentNode)
+    expect(written.source).toBe('| a b |\n')
+    const path = '/children/0/children/0/children/0/children/0'
+    expect(written.diagnostics.map((entry) => entry.path)).toEqual([path, `${path}/children/0/children/1${field}`])
+  })
+})
+
 describe('carve#7484: the parts of a flattened block', () => {
   it.each(PARTS)('%s', (_name, html, text) => {
     expect(figure(html)).toBe(`![x](i)\n^ ${text}\n`)
