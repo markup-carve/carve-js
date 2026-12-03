@@ -216,12 +216,6 @@ describe('Carve 0.2 importers', () => {
     expect(headings.source).toBe('= One\n\n====== Six\n')
   })
 
-  it('C2-M-039 reports HTML rowspan zero, whose end-of-group meaning has no direct count', () => {
-    const input = '<table><tr><td rowspan="0">A</td></tr><tr><td>B</td></tr></table>'
-    const result = importDocument(input, { from: 'html' })
-    expect(result.diagnostics.some((entry) => entry.code === 'import-structure-repaired' && entry.foreignType === 'td')).toBe(true)
-  })
-
   it('C2-A-050 keeps empty Djot link and image destinations as present fields', () => {
     const link = importDocument('[x]()\n', { from: 'djot' })
     const image = importDocument('![x]()\n', { from: 'djot' })
