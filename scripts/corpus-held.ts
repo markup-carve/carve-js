@@ -5,6 +5,8 @@ import type { Holds } from './holds.ts'
 
 const DJOT_BLOCK_ATTRIBUTES = 'carve#7402: the ruling drops the attribute at the container close; the spec rows follow'
 
+const URL_WHITESPACE = 'carve#7509: the ruling spells the destination; the spec case has another input after the pin'
+
 /**
  * The fields of the examples and clause cases that this engine does not pass yet: a stated result that departs from its own
  * clause, or a ruling of the pin not yet implemented here, each with its ticket. The field must keep failing until it is
@@ -15,6 +17,9 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   ['CC-2696', { fields: ['stdout'], fix: DJOT_BLOCK_ATTRIBUTES }],
   ['CC-2697', { fields: ['stdout'], fix: DJOT_BLOCK_ATTRIBUTES }],
   ['CC-2698', { fields: ['stdout'], fix: DJOT_BLOCK_ATTRIBUTES }],
+  ['CC-2764', {
+    fields: ['children', 'carve', 'diagnostics:structure-unspellable', 'diagnosticsComplete', 'diagnosticsOrdered'], fix: URL_WHITESPACE,
+  }],
 ])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
