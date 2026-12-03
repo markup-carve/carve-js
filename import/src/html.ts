@@ -5,8 +5,8 @@ import type {
 } from '../../src/index.ts'
 import { resolveTree } from '../../src/index.ts'
 import {
-  asciiLower, attr, attrs, CARRIERS, classList, content, directionOf, droppedAttribute, elements, has, ignoredCarrier, isBlank,
-  isCheckbox, isComment, isElement, isRawSpan, readsCarrier, SOURCE_LEVEL,
+  asciiLower, attr, attrs, CARRIERS, classList, content, directionOf, droppedAttribute, elements, has, hasLanguage,
+  ignoredCarrier, isBlank, isCheckbox, isComment, isElement, isRawSpan, readsCarrier, SOURCE_LEVEL,
   isText, oneLine, plain, report, withoutClasses, withoutKeys, type HtmlContext, type MappedAttrs,
 } from './html-dom.ts'
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
@@ -1078,9 +1078,11 @@ function merged(context: HtmlContext, node: Html.Element, figure: MappedAttrs, b
     report(context, node, 'import-attribute-dropped', 'A figure attribute that the captioned block replaces dropped')
   }
   const result: MappedAttrs = {}
-  const attrsOut = mergedAttrs(figure.attrs ?? {}, inner.attrs ?? {})
+  const replaced = hasLanguage(inner)
+  const outer = replaced ? withoutKeys(figure, ['lang']) : figure
+  const attrsOut = mergedAttrs(outer.attrs ?? {}, inner.attrs ?? {})
   if (attrsOut !== undefined) result.attrs = attrsOut
-  const lang = inner.lang ?? figure.lang
+  const lang = replaced ? inner.lang : figure.lang
   const dir = inner.dir ?? figure.dir
   if (lang !== undefined) result.lang = lang
   if (dir !== undefined) result.dir = dir
@@ -1088,7 +1090,7 @@ function merged(context: HtmlContext, node: Html.Element, figure: MappedAttrs, b
 }
 
 function replacesFigure(figure: MappedAttrs, inner: MappedAttrs): boolean {
-  if (figure.lang !== undefined && inner.lang !== undefined) return true
+  if (hasLanguage(figure) && hasLanguage(inner)) return true
   if (figure.dir !== undefined && inner.dir !== undefined) return true
   const outer = figure.attrs ?? {}
   const own = inner.attrs ?? {}
