@@ -13,14 +13,21 @@ interface Definition { token: Token, raw: string }
 interface Reference { start: number, end: number, label: string, inline: boolean, collapsed?: Token, full?: Definition }
 interface Scan { definitions: Definition[], references: Reference[], opaque: [number, number][] }
 
-/** Renders as a pipe; seven digits, so no authored label holds it. */
-const PIPE = '&#0000124;'
+/** References that render as a pipe; the first one the input does not hold is free. */
+const PIPES = ['&#124;', '&#x7c;', '&#0124;', '&#x07c;', '&#00124;', '&#x007c;', '&#000124;', '&#0000124;']
 const LABEL = /\[((?:\\.|[^\\[\]]){1,999})\]/gu
 /** Text that decodes no character reference. */
 const VERBATIM = /[`$<@]|:\/\/|www\./iu
 const OPAQUE = new Set(['codeText', 'htmlText', 'resource', 'autolink', 'literalAutolink', 'codeFenced', 'codeIndented', 'htmlFlow'])
 
-function pipe(raw: string): string { return VERBATIM.test(raw) ? '\\|' : PIPE }
+/** The spelling of the pipes in a label. */
+type Pipe = (raw: string) => string
+
+function freePipe(input: string): Pipe {
+  const folded = input.includes('&#') ? input.toLowerCase() : ''
+  const free = PIPES.find(text => !folded.includes(text)) ?? PIPES[0]!
+  return raw => (VERBATIM.test(raw) ? '\\|' : free)
+}
 
 function pipeEdits(source: string, start: number, end: number, text: string): Edit[] {
   const edits: Edit[] = []
@@ -31,7 +38,7 @@ function pipeEdits(source: string, start: number, end: number, text: string): Ed
 }
 
 /** A label outside tables, spelled as the cells spell it. */
-function spelled(raw: string): string {
+function spelled(raw: string, pipe: Pipe): string {
   return pipeEdits(raw, 0, raw.length, pipe(raw)).reduceRight((text, edit) =>
     text.slice(0, edit.start) + edit.text + text.slice(edit.end), raw).replace(/\s+/gu, ' ')
 }
@@ -84,13 +91,15 @@ function cellLabels(input: string, rows: readonly [number, number][]): CellLabel
     .map(({ 1: raw = '', index }) => ({ start: start + index + 1, end: start + index + 1 + raw.length, raw, key: cellKey(raw) })))
 }
 
-function cellEdits(input: string, labels: readonly CellLabel[], scan: Scan, defined: ReadonlySet<string>): Edit[] {
+function cellEdits(input: string, labels: readonly CellLabel[], scan: Scan, defined: ReadonlySet<string>,
+  pipe: Pipe): Edit[] {
   const opaque = within(scan.opaque)
   return labels.flatMap(({ start, end, raw, key }) => {
-    if (opaque(start) || !defined.has(key) && !defined.has(normalizeIdentifier(raw)) || pipe(raw) !== PIPE) return []
+    if (opaque(start) || !defined.has(key) && !defined.has(normalizeIdentifier(raw)) || VERBATIM.test(raw)) return []
+    const text = pipe(raw)
     const edits: Edit[] = []
     for (let at = input.indexOf('\\|', start); at >= 0 && at < end; at = input.indexOf('\\|', at + 2)) {
-      if (isEscaped(input, at + 1)) edits.push({ start: at, end: at + 2, text: PIPE })
+      if (isEscaped(input, at + 1)) edits.push({ start: at, end: at + 2, text })
     }
     return edits
   })
@@ -101,13 +110,13 @@ function definitionShaped(input: string, { start, end }: Reference): boolean {
   return input[end] === ':' && /^[ \t>]*$/u.test(input.slice(input.lastIndexOf('\n', start) + 1, start))
 }
 
-function referenceEdit(input: string, reference: Reference): Edit[] {
+function referenceEdit(input: string, reference: Reference, pipe: Pipe): Edit[] {
   if (reference.full !== undefined) {
     const { token, raw } = reference.full
     return pipeEdits(input, token.start.offset, token.end.offset, pipe(raw))
   }
   if (definitionShaped(input, reference)) return []
-  const key = spelled(reference.label)
+  const key = spelled(reference.label, pipe)
   if (reference.collapsed === undefined) return [{ start: reference.end, end: reference.end, text: `[${key}]` }]
   const at = reference.collapsed.start.offset + 1
   return [{ start: at, end: at, text: key }]
@@ -123,6 +132,7 @@ export function gfmTableLinks(input: string, codeLines: ReadonlySet<number>, par
   const labels = cellLabels(input, rows)
   if (labels.length === 0) return unchanged
   const scan = scanEvents(parse())
+  const pipe = freePipe(input)
   const keys = new Set(labels.map(({ key }) => key))
   const used = scan.definitions.filter(({ token, raw }) => keys.has(normalizeIdentifier(raw))
     && pipeEdits(input, token.start.offset, token.end.offset, '').length > 0)
@@ -131,8 +141,8 @@ export function gfmTableLinks(input: string, codeLines: ReadonlySet<number>, par
   const inRow = within(rows)
   const outside = scan.references.sort((a, b) => a.end - b.end).filter(({ end, inline, full, label }) =>
     !inRow(end - 1) && !inline && moved.has(normalizeIdentifier(full?.raw ?? label)))
-  const edits = [...cellEdits(input, labels, scan, defined),
+  const edits = [...cellEdits(input, labels, scan, defined, pipe),
     ...used.flatMap(({ token, raw }) => pipeEdits(input, token.start.offset, token.end.offset, pipe(raw))),
-    ...outside.flatMap(reference => referenceEdit(input, reference))]
+    ...outside.flatMap(reference => referenceEdit(input, reference, pipe))]
   return edits.length === 0 ? unchanged : { ...applyEdits(input, edits), rows }
 }

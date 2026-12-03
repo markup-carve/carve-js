@@ -27,6 +27,10 @@ describe('GFM table references with an escaped pipe (carve-js#6121)', () => {
       .toBe('|= \\[c\\|d] |= [c\\|d](/e) |= [x](/e) |\n\n[c|d]: /e\n')
   })
 
+  it('keeps a label that spells its pipe as a character reference apart', () => {
+    expect(gfm('[a&#124;b]: /v\n\n[a|b]: /u\n\n| [t][a\\|b] | [t][a&#124;b] |\n|---|---|\n')).toContain('|= [t](/u) |= [t](/v) |')
+  })
+
   it('reads a code span and an escaped bracket in the label', () => {
     expect(gfm('[`a|b`]: /u\n\n| [`a\\|b`] |\n|---|\n')).toContain('|= [`a|b`](/u) |')
     expect(gfm('[g\\]|h]: /u\n\n| [g\\]\\|h] |\n|---|\n')).toContain('|= [g\\]\\|h](/u) |')
