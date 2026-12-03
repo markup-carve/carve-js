@@ -657,14 +657,15 @@ type LineNode = Extract<Block, { type: 'line_block' }>['children'][number]
 function stanzaLines(stanza: Html.Element, context: HtmlContext): LineNode[] {
   const lines: LineNode[] = []
   const nodes = content(stanza)
-  const breaks = nodes.filter(isLineBreak)
+  let last = nodes.length - 1
+  while (last >= 0 && !isLineBreak(nodes[last]!)) last--
   let current: Html.ChildNode[] = []
   let rest: StanzaRest | undefined
   for (const [index, child] of nodes.entries()) {
     if (!isLineBreak(child)) { current.push(child); continue }
     const parts = lineInline(readNodes(current, context), stanza, context, lines.length === 0 ? 'stanza' : 'break', 'break')
     current = []
-    if (child === breaks.at(-1)) rest = stanzaRest(nodes.slice(index + 1), context)
+    if (index === last) rest = stanzaRest(nodes.slice(index + 1), context)
     endAtBreak(parts.at(-1)!, child, rest?.empty === true, context)
     lines.push(...asLines(parts))
     if (rest !== undefined) break
