@@ -2184,23 +2184,29 @@ function singleTerminalDjotNote(input: string): boolean {
   return !/\[\^[^\]\r\n]+\]:/u.test(input.slice(0, final.index))
 }
 
-/** Detached Djot notes render at the end; record their place among authored top-level blocks. */
-function djotInlineSurvives(node: unknown): boolean {
+/** These stay in the tree without content; an element for any other inline container is dropped when it is empty. */
+const DJOT_KEPT_EMPTY: ReadonlySet<unknown> = new Set(['link', 'image', 'footnote_reference', 'verbatim', 'hard_break',
+  'double_quoted', 'single_quoted'])
+
+function djotInlineSurvives(node: unknown, nested: boolean): boolean {
   if (node === null || typeof node !== 'object') return false
   const tag = Reflect.get(node, 'tag') as unknown
-  if (tag === 'soft_break') return false
-  if (tag === 'hard_break') return true
-  if (tag === 'str') return /[^ \t\r\n]/u.test(String(Reflect.get(node, 'text') ?? ''))
-  if (tag === 'image' || tag === 'footnote_reference' || tag === 'verbatim') return true
+  if (tag === 'soft_break') return nested
+  if (DJOT_KEPT_EMPTY.has(tag)) return true
+  const text = Reflect.get(node, 'text') as unknown
+  if (tag === 'str') return nested || /[^ \t\r\n]/u.test(String(text ?? ''))
+  if (tag === 'inline_math' || tag === 'display_math') return text !== ''
+  const attributes = Reflect.get(node, 'attributes') as object | undefined
+  if (tag === 'span' && attributes !== undefined && Object.keys(attributes).length > 0) return true
   const children = Reflect.get(node, 'children') as unknown
-  return !Array.isArray(children) || children.some(djotInlineSurvives)
+  return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true))
 }
 
+/** The HTML importer drops an empty paragraph, but keeps the heading that opens a section, as each top-level one does. */
 function djotBlockSurvives(node: object): boolean {
-  const tag = Reflect.get(node, 'tag') as unknown
-  if (tag !== 'para' && tag !== 'heading') return true
+  if (Reflect.get(node, 'tag') !== 'para') return true
   const children = Reflect.get(node, 'children') as unknown
-  return Array.isArray(children) && children.some(djotInlineSurvives)
+  return Array.isArray(children) && children.some(child => djotInlineSurvives(child, false))
 }
 
 function pushDjotSectionChildren(pending: unknown[], node: object): void {
@@ -2286,6 +2292,7 @@ function djotEventOffsets(root: object, byLabel: Map<string, object>, starts: re
   return state.block === state.blocks.length && state.located.notes.size === state.notes.size ? state.located : undefined
 }
 
+/** Detached Djot notes render at the end; record their place among authored top-level blocks. */
 function djotNotePositions(root: object, byLabel: Map<string, object>, located?: DjotOffsets):
   { key: string, before: number, at: number }[] {
   const starts = located?.blocks ?? djotFlowBlocks(root).map(block => djotStart(block) ?? Infinity)
