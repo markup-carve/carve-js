@@ -12,7 +12,9 @@ import {
 import { isRangeEnd, rangedComment } from './html-ranged-comment.ts'
 import { isBacklink } from './html-notes.ts'
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
-import { coalesce, ImportLimitError, isKey, paragraph, safeUrl, softText, spelledUrl, text, withDestination } from './kit.ts'
+import {
+  altLines, coalesce, ImportLimitError, isKey, lineEdges, paragraph, safeUrl, softText, spelledUrl, text, withDestination,
+} from './kit.ts'
 import { append } from '../../src/append.ts'
 import { copyCost } from '../../src/snippet-expand.ts'
 
@@ -746,23 +748,9 @@ function mathSpan(node: Html.Element, display: string, context: HtmlContext): In
 
 /** C2-M-117: a line edge of a math value keeps only the whitespace a parse keeps there (C2-I-002). */
 function mathValue(value: string, node: Html.Element, context: HtmlContext): string {
-  const lines = value.split('\n')
-  const trimmed = lines.map((line, index) => {
-    const start = index === 0 ? line : line.replace(/^[ \t]+/, '')
-    return index === lines.length - 1 ? start : lineEnd(start)
-  }).join('\n')
+  const trimmed = lineEdges(value)
   if (trimmed !== value) report(context, node, 'import-whitespace-normalized', 'Whitespace at a line edge of a math value removed')
   return trimmed
-}
-
-/** C2-I-002, as the parser's lineEnd: trailing spaces and tabs go, except a space behind an odd run of backslashes. */
-function lineEnd(line: string): string {
-  let end = line.length
-  while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end--
-  if (end === line.length || line[end] !== ' ') return line.slice(0, end)
-  let first = end
-  while (first > 0 && line[first - 1] === '\\') first--
-  return line.slice(0, (end - first) % 2 === 1 ? end + 1 : end)
 }
 
 /** C2-H-100: an inert mention or tag, its name behind its sigil. */
@@ -1202,7 +1190,7 @@ export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
   const longDescription = longSafe !== undefined ? [paragraph([{ type: 'link' as const, href: longSafe,
     children: [text(longSafe)] }])] : undefined
   const tooltip = ref === undefined ? linkTitle(node, context) : undefined
-  return formed([{ type: 'image', ...(safe !== undefined ? { src: safe } : {}), ...imageAlt(node),
+  return formed([{ type: 'image', ...(safe !== undefined ? { src: safe } : {}), ...spelledAlt(node, context),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
     ...(longDescription ? { longDescription } : {}), ...attrs(context, node, ['src', 'alt', 'title', 'longdesc']) }], node, context)
 }
@@ -1211,6 +1199,15 @@ export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
 function imageAlt(node: Html.Element): { decorative: true } | { alt: string } | Record<string, never> {
   const alt = attr(node, 'alt')
   return alt === '' ? { decorative: true } : alt !== undefined ? { alt } : {}
+}
+
+/** C2-M-050: the alt text as a parse reads its lines. */
+function spelledAlt(node: Html.Element, context: HtmlContext): ReturnType<typeof imageAlt> {
+  const read = imageAlt(node)
+  if (!('alt' in read)) return read
+  const alt = altLines(read.alt)
+  if (alt !== read.alt) report(context, node, 'import-whitespace-normalized', 'Whitespace around a line ending of an alt text removed')
+  return { alt }
 }
 
 /** C2-M-051: the span of a denied image keeps its `title` and an allowed `longdesc` as attributes. */

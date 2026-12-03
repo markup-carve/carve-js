@@ -10,8 +10,8 @@ import { flattenCellBreaks } from './html.ts'
 import { collapseBreaks, trimEdges } from './html-inline.ts'
 import { resolveAlignments } from './html-table-align.ts'
 import {
-  classNames, coalesce, commentEmptyItems, complete, finding, imageParagraph, paragraph, safeUrl, softText, withDestination, type Context,
-  type ImportResult,
+  altLines, classNames, coalesce, commentEmptyItems, complete, finding, imageParagraph, safeUrl, softText, withDestination,
+  type Context, type ImportResult,
 } from './kit.ts'
 
 /** Below this nesting the HTML of the items stays well inside the depth limit parse5 trees are checked against. */
@@ -154,7 +154,7 @@ function inline(node: Node, context: Context, out: Inline[]): void {
 function image(node: Extract<Node, { el: 'img' }>, context: Context): Inline[] {
   const src = safeUrl(context, 'img', node.src)
   // C2-M-050: as the HTML route reads the `<img>` it writes: an empty alt is decorative, none leaves it unknown.
-  const alt = node.alt === '' ? { decorative: true } : node.alt === undefined ? {} : { alt: node.alt }
+  const alt = node.alt === '' ? { decorative: true } : node.alt === undefined ? {} : { alt: altLines(node.alt) }
   return withDestination({ type: 'image', ...(src !== undefined ? { src } : {}), ...alt })
 }
 
@@ -166,8 +166,7 @@ function edgeInline(nodes: Node[], context: Context): Inline[] {
 function paragraphOf(nodes: Node[], context: Context): Block[] {
   const children = edgeInline(nodes, context)
   if (children.length === 0) return []
-  const only = children.length === 1 ? children[0] : undefined
-  return [only?.type === 'image' ? { type: 'paragraph', role: 'image', children } : paragraph(children)]
+  return imageParagraph(children)
 }
 
 /** Inline content where blocks stand: one paragraph, or one image paragraph per image when it holds only images. */
