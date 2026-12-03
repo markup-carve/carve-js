@@ -1009,6 +1009,7 @@ function directiveHandlers(): HtmlExtension {
 /**
  * Both libraries write a tight list's paragraphs bare and a loose list's in `<p>`; the HTML alone reads an item of
  * several blocks as loose (C2-M-033), so the hub marks each list without an item paragraph with `data-carve-tight`.
+ * A tight Djot list has the mark already (djotTight), since its attributed paragraphs are written in `<p>`.
  */
 function markTightLists(nodes: Html.ChildNode[]): void {
   const pending = [...nodes]
@@ -1017,6 +1018,7 @@ function markTightLists(nodes: Html.ChildNode[]): void {
     if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
     pending.push(...defaultTreeAdapter.getChildNodes(node))
     if (node.tagName !== 'ul' && node.tagName !== 'ol') continue
+    if (node.attrs.some(entry => entry.name === 'data-carve-tight')) continue
     const items = node.childNodes.filter(child => defaultTreeAdapter.isElementNode(child) && child.tagName === 'li')
     const loose = items.some(item => defaultTreeAdapter.getChildNodes(item as Html.Element)
       .some(child => defaultTreeAdapter.isElementNode(child) && child.tagName === 'p'))
@@ -2472,6 +2474,11 @@ function djotDefinition(node: Definition, renderer: HTMLRenderer): string {
   return renderer.inTags('dd', expanded, 2)
 }
 
+/** The spacing carrier of a tight Djot list. */
+function djotTight(node: { tight: boolean }): Record<string, string> {
+  return node.tight ? { 'data-carve-tight': '' } : {}
+}
+
 /** Tight-list paragraphs still need an element when their attributes must cross the HTML bridge. */
 function djotParagraph(node: Para, renderer: HTMLRenderer): string {
   return node.attributes !== undefined || node.autoAttributes !== undefined
@@ -2756,8 +2763,11 @@ export function djotHtml(input: string, sink: Sink): string {
     },
     // Empty Djot code has no 0.2 code spelling; keep its unmatched marker as text.
     verbatim: (node, renderer) => unmatched.has(node) ? '&#96;' : renderer.renderAstNodeDefault(node),
+    bullet_list: (node, renderer) => (renderer as unknown as InTags).inTags('ul', node, 2, djotTight(node)),
+    task_list: (node, renderer) => (renderer as unknown as InTags).inTags('ul', node, 2, { class: 'task-list', ...djotTight(node) }),
     // djot.js leaves out `start="0"`, which C2-B-041 keeps.
     ordered_list: (node, renderer) => (renderer as unknown as InTags).inTags('ol', node, 2, {
+      ...djotTight(node),
       ...(node.start !== undefined && node.start !== 1 ? { start: String(node.start) } : {}),
       ...(node.style && !/1/u.test(node.style) ? { type: node.style.replace(/[().]/gu, '') } : {}),
       ...(node.style?.endsWith(')') && !node.style.startsWith('(') ? { 'data-delim': ')' } : {}),
