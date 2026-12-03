@@ -23,6 +23,15 @@ describe('carve#7454: an HTML span keeps its edge whitespace at a block edge', (
       .toBe('[[a]{title=t}]{.c}\n')
   })
 
+  it('keeps a break at the edge of a span as at the edge of `<em>`', () => {
+    for (const text of ['a<br>', '\na', 'a\n']) {
+      const span = html(`<p><span class="c">${text}</span></p>`)
+      const em = html(`<p><em>${text}</em></p>`)
+      expect(span.source.replace(/^\[|\]\{\.c\}$/gmu, ''), text).toBe(em.source.replace(/^\{\/|\/\}$/gmu, ''))
+      expect(span.diagnostics, text).toEqual(em.diagnostics)
+    }
+  })
+
   it('reads back 1,000 rendered span sources', () => {
     const inner = [' a', 'a ', ' a ', '  a  ', ' a b ', ' 1 ', ' `c` ', ' [ d ]{.e} ', ' /e/ ', '[a ](/u)']
     const attrs = ['{.c}', '{#i}', '{k=v}', '{.c .d}']
