@@ -13,6 +13,7 @@ import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
 import { within } from './gfm-table-links.ts'
 import { dollarMath, dollarMathValue } from './gfm-dollar-math.ts'
+import { unspelledReferences } from './html-inline.ts'
 import { angleAutolinkHref, decodeReferences } from './character-references.ts'
 
 type MediaKind = 'link' | 'image' | 'autolink'
@@ -222,6 +223,19 @@ function enterToken(scan: Scan, token: Event[1], source: string): void {
   }
 }
 
+/** The first definition of an identifier wins. */
+function recordDefinition(scan: Scan, definition: PendingDefinition): void {
+  const key = foldLabel(decodedDestination(definition.key))
+  const id = identifier(definition.key)
+  if (id === '' || scan.definitions.has(id)) return
+  scan.definitions.set(id, { type: 'link_reference_definition', namespace: 'link', key: spellableKey(key),
+    href: definition.href,
+    ...(definition.tooltip !== undefined ? { tooltip: definition.tooltip } : {}) })
+  scan.plainKeys.set(id, key)
+  // These sources are parsed as GFM, which reads a CommonMark `[^x]:` definition as a note.
+  if (isUrlAllowed(definition.href) && (scan.gfm || !key.startsWith('^'))) scan.definitionSources.push(definition.source)
+}
+
 function exitDefinition(scan: Scan, type: string, source: string): void {
   const definition = scan.definition
   if (definition === undefined) return
@@ -233,16 +247,7 @@ function exitDefinition(scan: Scan, type: string, source: string): void {
   else if (type === 'definitionTitle') definition.tooltip ??= ''
   else if (type === 'definition') {
     definition.source = source
-    const key = foldLabel(decodedDestination(definition.key))
-    const id = identifier(definition.key)
-    // A CommonMark `[^x]:` definition would read back as a Carve note, so its references stay inline.
-    if (id !== '' && !scan.definitions.has(id) && (scan.gfm || !key.startsWith('^'))) {
-      scan.definitions.set(id, { type: 'link_reference_definition', namespace: 'link', key: spellableKey(key),
-        href: definition.href,
-        ...(definition.tooltip !== undefined ? { tooltip: definition.tooltip } : {}) })
-      scan.plainKeys.set(id, key)
-      if (isUrlAllowed(definition.href)) scan.definitionSources.push(definition.source)
-    }
+    recordDefinition(scan, definition)
     scan.definition = undefined
   }
 }
@@ -274,28 +279,35 @@ function exitToken(scan: Scan, token: Event[1], source: string): void {
 }
 
 /**
- * C2-W-056, C2-B-083: a definition needs a destination and a title on one line, so a reference to another one stays
- * an inline link (carve#7153, carve-js#5899).
+ * C2-W-056, C2-B-083, C2-I-078: a definition needs a destination, a title on one line and a label that starts with
+ * neither `^` nor `@`. A reference to another one stays an inline link (carve#7153, carve-js#5899, carve#7445).
  */
 function spellableDefinition(definition: LinkReferenceDefinitionNode): boolean {
-  return definition.href !== '' && !/[\n\r]/u.test(definition.tooltip ?? '')
+  return definition.href !== '' && !/^[@^]/u.test(definition.key) && !/[\n\r]/u.test(definition.tooltip ?? '')
+}
+
+function matchesByOrder(entry: PendingMedia): boolean { return entry.kind === 'link' && entry.rawLabel.includes('![') }
+
+/** A link with no definition to keep still holds its place among the links with the same text and destination. */
+function inlineMedia(entry: PendingMedia, href: string, emptyTitle: boolean): Media {
+  return { kind: entry.kind, at: entry.at, label: entry.label, href, noteKey: entry.noteKey,
+    matchByOrder: matchesByOrder(entry), ...(emptyTitle ? { emptyTitle: true } : {}) }
 }
 
 function resolveEntry(entry: PendingMedia, scan: Scan, identifiers: Map<string, string>, input: string): Media | undefined {
-  const label = entry.label
-  const matchByOrder = entry.kind === 'link' && entry.rawLabel.includes('![')
-  if (entry.inline) return { kind: entry.kind, at: entry.at, label, href: entry.href ?? '', noteKey: entry.noteKey,
-    matchByOrder, ...(entry.emptyTitle === true ? { emptyTitle: true } : {}) }
+  if (entry.inline) return inlineMedia(entry, entry.href ?? '', entry.emptyTitle === true)
   const key = entry.form === 'full' ? entry.reference ?? '' : entry.rawLabel
   let id = identifiers.get(key)
   if (id === undefined) { id = identifier(key); identifiers.set(key, id) }
   const definition = scan.definitions.get(id)
-  if (definition === undefined || !spellableDefinition(definition)) return
+  if (definition === undefined) return
+  if (!spellableDefinition(definition)) return inlineMedia(entry, definition.href, definition.tooltip === '')
+  const label = entry.label
   const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(label)
   const form = entry.form ?? (alertLabel ? 'collapsed' : 'shortcut')
   return { kind: entry.kind, at: entry.at, label, href: definition.href, key: definition.key,
     plainKey: scan.plainKeys.get(id) ?? definition.key,
-    noteKey: entry.noteKey, matchByOrder,
+    noteKey: entry.noteKey, matchByOrder: matchesByOrder(entry),
     form: form === 'shortcut' && input[entry.end] === '(' ? 'collapsed' : form }
 }
 
@@ -454,6 +466,30 @@ function restoreMedia(node: Node, pending: Map<string, MediaQueue>, ordered: Map
   }
 }
 
+/** C2-B-197: a shortcut alone in a paragraph is no block image. */
+function shortcutParagraph(node: Node): void {
+  if (node.type !== 'paragraph' || node.role !== 'image') return
+  const image = node.children[0]
+  if (image?.type === 'image' && image.refForm === 'shortcut') delete node.role
+}
+
+/** Text of these characters is written without an escape, as `PR #12` and `v1.0.0`, so it needs no read-back. */
+const BARE_TEXT = /^(?:[\p{L}\p{N}_]|[ .-](?![ .-])|#\d+(?![\p{L}\p{N}_.-]))+$/u
+
+function bareReference(node: LinkNode | ImageNode): boolean {
+  const child = node.type === 'link' && node.children.length === 1 ? node.children[0] : undefined
+  const text = node.type === 'image' ? node.alt : child?.type === 'text' ? child.value : undefined
+  return text !== undefined && BARE_TEXT.test(text) && foldLabel(text) === node.key
+}
+
+/** C2-I-079: an escape in the written text, as in `What\'s new`, changes the key, so that reference is written in full. */
+function spellReferences(references: readonly (LinkNode | ImageNode)[]): void {
+  const tested = references.filter(node => node.refForm !== 'full' && !bareReference(node))
+  if (tested.length === 0) return
+  const keys = new Set(references.flatMap(node => node.key ?? []))
+  for (const node of unspelledReferences(tested, keys)) node.refForm = 'full'
+}
+
 /** Attach source forms to the imported nodes before the 0.2 writer runs. */
 export function restoreGfmReferences(children: DocumentNode['children'], references: GfmReferences): void {
   if (references.media.length === 0 && references.definitions.length === 0) return
@@ -466,11 +502,15 @@ export function restoreGfmReferences(children: DocumentNode['children'], referen
     if (queue === undefined) { queue = { entries: [], next: 0 }; target.set(key, queue) }
     queue.entries.push(media)
   }
+  const restored: (LinkNode | ImageNode)[] = []
   const visit = (node: Node, noteKey = ''): void => {
     const owner = node.type === 'footnote' ? node.key.toLowerCase() : noteKey
     restoreMedia(node, pending, ordered, owner)
+    if ((node.type === 'link' || node.type === 'image') && node.key !== undefined) restored.push(node)
     for (const child of childNodes(node)) visit(child, owner)
+    shortcutParagraph(node)
   }
   for (const child of children) visit(child)
+  spellReferences(restored)
   children.push(...references.definitions)
 }
