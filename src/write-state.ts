@@ -158,7 +158,7 @@ export interface Writer {
   /** The content key of each node `extendClosers` compared, kept for the rounds of one group. */
   contentKeys: Map<Node, string>
   /** C2-I-098: the expansion of each term the document defines. */
-  abbreviations: Map<string, string>
+  abbreviations: ReadonlyMap<string, string>
   /** Definition keys of the whole document, used while reparsing one written block. */
   linkKeys: ReadonlySet<string>
   /** The parse of the group of blocks as it was last written (C2-W-089). */

@@ -6,38 +6,22 @@ import { plainText } from '../ast-text.ts'
 import { type ParsedTree } from '../ast-blocks.ts'
 import { CarveTreeError, fragmentValidator } from '../ast-validate.ts'
 import { addFinding, type Findings } from '../diagnostics.ts'
+import { NO_SCOPE, scopeOfTree, type SourceScope } from '../source-scope.ts'
 import { write, writeWithLinkKeys } from '../write.ts'
 import { type ExtensionClaim, type ExtensionDefinition, type ExtensionSource } from './types.ts'
 
-/** The link reference definitions of the document whose claims are being read. */
-let contextDefinitions: DocumentNode['children'] = []
-/**
- * The keys of those definitions, where writing them adds nothing to a body written before them: they write without
- * a loss, and no line of theirs is a colon run that could close a div. Null where that is not known yet.
- */
-let contextKeys: ReadonlySet<string> | false | null = null
+/** What the document whose claims are being read defines for a content: its terms and its link keys. */
+let scope: SourceScope = NO_SCOPE
 
-function definitionKeys(): ReadonlySet<string> | false {
-  if (contextKeys !== null) return contextKeys
-  try {
-    const text = write({ type: 'document', astVersion: '2.0', children: contextDefinitions })
-    contextKeys = text.split('\n').some((line) => /^:+$/u.test(line)) ? false
-      : new Set(contextDefinitions.flatMap((node) => node.type === 'link_reference_definition' ? [node.key] : []))
-  } catch {
-    contextKeys = false
-  }
-  return contextKeys
+/** C2-X-026, C2-W-089: a claimed node is written in its context, so what its document defines for it keeps its form. */
+function writeClaimed(node: DocumentNode['children'][number]): string {
+  const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [node] }
+  const read = scopeOfTree(node, scope)
+  return read === NO_SCOPE ? write(document) : writeWithLinkKeys(document, read.linkKeys, read.abbreviations)
 }
 
-/**
- * C2-X-026, C2-W-089: the body is written in its context, so a reference to a definition outside it keeps its form.
- * The div is the first group of that write and nothing behind it changes it, so the definitions are written once.
- */
 function sourceBody(node: DivNode): string {
-  const keys = contextKeys ?? (contextDefinitions.length === 0 ? null : definitionKeys())
-  const text = keys === false ? write({ type: 'document', astVersion: '2.0', children: [node, ...contextDefinitions] })
-    : keys === null ? write({ type: 'document', astVersion: '2.0', children: [node] })
-      : writeWithLinkKeys({ type: 'document', astVersion: '2.0', children: [node] }, keys)
+  const text = writeClaimed(node)
   const lines = text.split('\n')
   const opener = lines.findIndex((line) => line.startsWith(':::'))
   const run = /^:+/.exec(lines[opener] ?? '')?.[0] ?? ':::'
@@ -89,8 +73,7 @@ function fenceClaim(node: CodeBlockNode, name: string): ExtensionClaim {
 
 function inlineClaim(node: InlineExtensionNode, name: string): ExtensionClaim {
   const core: InlineExtensionNode = { type: 'inline_extension', name, children: node.children }
-  const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [core] }] }
-  const written = write(document)
+  const written = writeClaimed({ type: 'paragraph', children: [core] })
   const source: ExtensionSource = { form: 'inline', name, body: written.slice(name.length + 2, -2) }
   return { form: 'inline', name, node, children: node.children,
     ...(node.attrs === undefined ? {} : { attrs: node.attrs }), source }
@@ -98,7 +81,7 @@ function inlineClaim(node: InlineExtensionNode, name: string): ExtensionClaim {
 
 function leafClaim(node: LeafExtensionNode, name: string): ExtensionClaim {
   const core: LeafExtensionNode = { type: 'leaf_extension', name, children: node.children }
-  const written = write({ type: 'document', astVersion: '2.0', children: [core] })
+  const written = writeClaimed(core)
   const source: ExtensionSource = { form: 'leaf', name, body: written.slice(name.length + 3, -2) }
   return { form: 'leaf', name, node, children: node.children,
     ...(node.attrs === undefined ? {} : { attrs: node.attrs }), source }
@@ -340,24 +323,21 @@ export function declareExtensions(document: DocumentNode, definitions: readonly 
 }
 
 /** C2-X-005: a separate pass claims core nodes after the core parse. */
-export function applyExtensions(parsed: ParsedTree, definitions: readonly ExtensionDefinition[],
-  outerKeys: ReadonlySet<string> | null = null): ParsedTree {
+export function applyExtensions(parsed: ParsedTree, definitions: readonly ExtensionDefinition[]): ParsedTree {
   if (definitions.length === 0) return parsed
   const document = parsed.document
   const sourceNames = parsed.facts?.sourceNames ?? null
   const findings: Findings = { entries: [], nodes: [] }
   const pass = createPass(definitions, sourceNames, findings)
-  const previousDefinitions = contextDefinitions
-  const previousKeys = contextKeys
-  contextDefinitions = document.children.filter((node) => node.type === 'link_reference_definition')
-  contextKeys = outerKeys
+  const previous = scope
+  scope = parsed.facts === null ? NO_SCOPE
+    : { abbreviations: parsed.facts.scope.abbreviations, linkKeys: parsed.facts.scope.linkKeys ?? NO_SCOPE.linkKeys }
   try {
     for (const [at, child] of document.children.entries()) {
       Reflect.set(document.children, at, replace(child, pass))
     }
   } finally {
-    contextDefinitions = previousDefinitions
-    contextKeys = previousKeys
+    scope = previous
   }
   declareExtensions(document, definitions)
   if (findings.entries.length === 0 || parsed.facts === null) return parsed

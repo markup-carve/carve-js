@@ -138,7 +138,7 @@ function parsedTree(w: Writer, src: string, linkKeys: ReadonlySet<string> | null
   if (known !== undefined) return known
   const extensions = w.extensions
   const source = buildSource(src, positions, w.abbreviations, null, extensions.length > 0, linkKeys)
-  const parsed = applyExtensions(source, extensions, linkKeys).document
+  const parsed = applyExtensions(source, extensions).document
   if (trees !== null) keepTree(store, trees, src, parsed)
   return parsed
 }
@@ -179,7 +179,7 @@ function remember(cache: ParseCache, src: string, parsed: DocumentNode, repeated
 /** The tree of the whole written document, for the check of C2-W-144; it is no repair parse of a group. */
 export function parseWritten(w: Writer, src: string): DocumentNode {
   const extensions = w.extensions
-  return applyExtensions(buildSource(src, true, w.abbreviations, null, extensions.length > 0, w.linkKeys), extensions, w.linkKeys).document
+  return applyExtensions(buildSource(src, true, w.abbreviations, null, extensions.length > 0, w.linkKeys), extensions).document
 }
 
 /** C2-W-133: whether the repair of the group has parsed more than its limit. */
@@ -3129,7 +3129,7 @@ function compareFields(c: Check, e: Node, a: Node): void {
 }
 
 function compareInline(c: Check, e: Node, a: Node): void {
-  if (sourceCoreEquivalent(e, a)) return
+  if (sourceCoreEquivalent(e, a, c.w)) return
   if ('key' in e && e.key !== undefined && hasOtherForm(c, e)) return compareRaw(c, e, a)
   compareFields(c, e, a)
   if (!('children' in e)) return
@@ -3283,7 +3283,7 @@ function compareChildren(c: Check, e: Node, a: Node, absorbed: boolean): void {
 
 function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
   if (c.w.lost.has(e)) return true
-  if (sourceCoreEquivalent(e, a)) return true
+  if (sourceCoreEquivalent(e, a, c.w)) return true
   if (e.type !== a.type) {
     // A line-block line can be read as a comment fence instead of as text.
     // Its text opener, rather than the line node, takes the repair escape.

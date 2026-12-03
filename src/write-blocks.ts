@@ -10,7 +10,6 @@ import {
   type ParagraphNode, type RawBlockNode, type TableNode, type BlockExtensionNode, type Inline, type SnippetDefinitionNode,
   type SnippetUseNode, type LeafExtensionNode, type TextNode, cloneTree, forEachSlot, isInlineParent,
 } from './ast.ts'
-import { isClaimableName } from './ast-validate.ts'
 import { treesEqual } from './ast-json.ts'
 import { plainText } from './ast-text.ts'
 import { includeSource, unreadField } from './include.ts'
@@ -26,7 +25,7 @@ import { isTypedFrontmatterOpener, leafExtensionParts } from './lines.ts'
 import { emit, emitLines, lose, markLosses, notePlace, rollBackLosses, type Writer } from './write-state.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf, unplanned } from './write-plan.ts'
 import { parseChunk } from './write-check.ts'
-import { canonicalExtensionBody, sourceCoreEquivalent } from './write-extension-source.ts'
+import { canonicalExtensionBody, sourceCoreEquivalent, sourceSpelling } from './write-extension-source.ts'
 import { longestBareRun } from './write-fences.ts'
 import { tableAttribute, writeTable } from './write-table.ts'
 
@@ -57,13 +56,20 @@ function hasColonRun(w: Writer, node: Node): boolean {
   return type === 'div' || type === 'admonition' || type === 'directive' || type === 'figure_group' || type === 'line_block'
 }
 
+/** The colon run of the source form of `node`, or 0 where that form has none. */
+function extensionRun(node: BlockExtensionNode): number {
+  const spelling = node.source?.form === 'div' ? sourceSpelling(node.source) : null
+  return spelling === null ? 0 : /^:*/.exec(spelling)![0].length
+}
+
 /** The longest colon run among the blocks below `node`, or 0. */
 function runsBelow(w: Writer, node: Node): number {
   const known = w.colonRuns.get(node)
   if (known !== undefined) return known
   let longest = 0
   for (const child of childNodes(node)) {
-    longest = Math.max(longest, hasColonRun(w, child) ? runsBelow(w, child) + 1 : runsBelow(w, child))
+    longest = Math.max(longest, child.type === 'block_extension' ? extensionRun(child)
+      : hasColonRun(w, child) ? runsBelow(w, child) + 1 : runsBelow(w, child))
   }
   // A run has at least three colons, so the first level counts three.
   if (longest > 0 && longest < MIN_RUN) longest = MIN_RUN
@@ -955,25 +961,9 @@ function childrenOnly(w: Writer, node: Node, prefix: string, flags: number): voi
   writeBlocks(w, fallback ?? childNodes(node), prefix, flags, false)
 }
 
-function sourceLines(body: string): string[] {
-  const lines = body.split('\n')
-  if (lines.at(-1) === '') lines.pop()
-  return lines
-}
-
 function extensionSpelling(node: BlockExtensionNode): string | null {
-  const source = node.source
-  if (source === undefined || source.form === 'inline') return null
-  // C2-X-023: a name no matcher claims reads back as another core node, so only the fallback is written.
-  if (!isClaimableName(source.form, source.name, source.title !== undefined || source.groupLabel !== undefined)) return null
-  if (source.form === 'leaf') return `::${source.name}[${source.body}]${braceBlock(node)}\n`
-  const lines = sourceLines(source.body)
-  const mark = source.form === 'div' ? ':' : '`'
-  const run = mark.repeat(Math.max(MIN_RUN, longestBareRun(lines, mark.charCodeAt(0)) + 1))
-  const title = source.title === undefined ? '' : ` ${quoted(source.title)}`
-  const label = source.groupLabel === undefined ? '' : ` [${source.groupLabel}]`
-  const opener = source.form === 'div' ? `${run} ${source.name}${title}${label}` : `${run}${source.name}${title}${label}`
-  return [opener, ...lines, run].join('\n') + '\n'
+  const spelling = node.source === undefined ? null : sourceSpelling(node.source)
+  return spelling === null || node.source?.form !== 'leaf' ? spelling : `${spelling.trimEnd()}${braceBlock(node)}\n`
 }
 
 function blockExtension(w: Writer, node: BlockExtensionNode, prefix: string, flags: number): void {
@@ -981,7 +971,7 @@ function blockExtension(w: Writer, node: BlockExtensionNode, prefix: string, fla
   if (spelling !== null) {
     let source = w.extensionSources.get(node)
     if (source === undefined) {
-      source = { canonical: canonicalExtensionBody(node, w.linkKeys) }
+      source = { canonical: canonicalExtensionBody(node, w) }
       w.extensionSources.set(node, source)
     }
     if (source.canonical && (source.readsBack ??= sourceFormReadsBack(w, node, spelling))) {
@@ -1000,10 +990,10 @@ function sourceFormReadsBack(w: Writer, node: BlockExtensionNode, spelling: stri
   try {
     const attrs = node.source?.form === 'leaf' ? '' : braceBlock(node)
     const probe = attrs === '' ? spelling : `${attrs}\n${spelling}`
-    const parsed = parseChunk(w, probe, w.extensions.length === 0 ? null : w.linkKeys).children[0]
+    const parsed = parseChunk(w, probe).children[0]
     // C2-W-050: a value with a line feed reads back with the spaces it is written with.
     const expected = (w.lineFeedValues ? withSpelledValues(node) : undefined) ?? node
-    return w.extensions.length === 0 ? sourceCoreEquivalent(expected, parsed) : parsed !== undefined && treesEqual(expected, parsed)
+    return w.extensions.length === 0 ? sourceCoreEquivalent(expected, parsed, w) : parsed !== undefined && treesEqual(expected, parsed)
   } catch { return false }
 }
 
