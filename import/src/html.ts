@@ -51,7 +51,7 @@ function htmlSpan(value: string | undefined, maximum: number): number | undefine
 
 function extraCellCount(node: Html.Element, rows: number): number {
   const columns = htmlSpan(attr(node, 'colspan'), 1_000) ?? 1
-  const down = Math.min(htmlSpan(attr(node, 'rowspan'), 65_534) ?? 1, rows)
+  const down = htmlInteger(attr(node, 'rowspan')) === 0 ? rows : Math.min(htmlSpan(attr(node, 'rowspan'), 65_534) ?? 1, rows)
   return columns * down - 1
 }
 
@@ -100,9 +100,14 @@ function depthBudget(settings?: { maxDepth?: number }): number | undefined {
   return settings?.maxDepth
 }
 
-function htmlRowspan(node: Html.Element, context: HtmlContext): number | undefined {
+function htmlRowspan(node: Html.Element, context: HtmlContext, rowsLeft: number, htmlRowsLeft: number): number | undefined {
   const raw = attr(node, 'rowspan')
-  if (htmlInteger(raw) === 0) report(context, node, 'import-structure-repaired', 'HTML rowspan=0 gives no span')
+  if (htmlInteger(raw) === 0) {
+    if (htmlRowsLeft > rowsLeft) {
+      report(context, node, 'import-structure-repaired', 'HTML rowspan=0 clamped at the inferred head')
+    }
+    return rowsLeft > 1 ? rowsLeft : undefined
+  }
   return htmlSpan(raw, 65_534)
 }
 
@@ -1082,7 +1087,8 @@ function panel(node: Html.Element, context: HtmlContext): Block {
   return figure(node, context, classList(node)[0] === 'carve-figure-panel' ? ['carve-figure-panel'] : [])
 }
 
-function tableCell(node: Html.Element, context: HtmlContext, inHead: boolean, rowsLeft: number): TableCellNode {
+function tableCell(node: Html.Element, context: HtmlContext, inHead: boolean, rowsLeft: number,
+  htmlRowsLeft: number): TableCellNode {
   const budget = context.nodeBudget
   if (budget !== undefined) {
     budget.count += extraCellCount(node, rowsLeft)
@@ -1097,7 +1103,7 @@ function tableCell(node: Html.Element, context: HtmlContext, inHead: boolean, ro
     report(context, node, 'import-structure-repaired', 'A table cell whose blocks were all dropped holds an empty paragraph')
   }
   const colspan = htmlSpan(attr(node, 'colspan'), 1_000)
-  const rowspan = htmlRowspan(node, context)
+  const rowspan = htmlRowspan(node, context, rowsLeft, htmlRowsLeft)
   if (colspan !== undefined) result.colspan = colspan
   if (rowspan !== undefined) result.rowspan = rowspan
   const styled = cellMarks(node, result, inHead, context)
@@ -1223,7 +1229,8 @@ function rows(node: Html.Element, context: HtmlContext, inHead: boolean): TableR
   return rowsOf(groupRows(node, context), context, inHead)
 }
 
-function rowsOf(groupRows: Html.Element[], context: HtmlContext, inHead: boolean): TableRowNode[] {
+function rowsOf(groupRows: Html.Element[], context: HtmlContext, inHead: boolean,
+  htmlRowsLeft = groupRows.length): TableRowNode[] {
   const result: TableRowNode[] = groupRows.map((child, index) => {
     for (const entry of elements(child)) {
       if (entry.nodeName !== 'th' && entry.nodeName !== 'td') {
@@ -1231,7 +1238,7 @@ function rowsOf(groupRows: Html.Element[], context: HtmlContext, inHead: boolean
       }
     }
     return { ...row(elements(child).filter(entry => entry.nodeName === 'th' || entry.nodeName === 'td')
-      .map(entry => tableCell(entry, context, inHead, groupRows.length - index))), ...attrs(context, child) }
+      .map(entry => tableCell(entry, context, inHead, groupRows.length - index, htmlRowsLeft - index))), ...attrs(context, child) }
   })
   clampRowspans(result, groupRows, context)
   return result
@@ -1301,7 +1308,7 @@ function tableGroups(node: Html.Element, context: HtmlContext): TableChildren {
     if (head !== undefined || group !== firstBody) return rowsOf(all, context, false)
     let lead = 0
     while (lead < all.length && headsColumns(all[lead] as Html.Element)) lead++
-    headRows = rowsOf(all.slice(0, lead), context, true)
+    headRows = rowsOf(all.slice(0, lead), context, true, all.length)
     const result = rowsOf(all.slice(lead), context, false)
     scopeLeadingHeaderRows(all, lead, result)
     return result
