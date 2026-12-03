@@ -152,6 +152,7 @@ function definitionsMayEndInSpaces(parser: Block): void {
   const proceed = definition.continue
   definition.open = spec => {
     if (open(spec)) return true
+    if (!endsInSpace(parser)) return false
     SPACED_DEFINITION.lastIndex = parser.pos
     const match = SPACED_DEFINITION.exec(parser.subject)
     if (match === null) return false
@@ -160,7 +161,13 @@ function definitionsMayEndInSpaces(parser: Block): void {
     parser.find = () => found
     try { return beforeTrailingSpaces(parser, () => open(spec)) } finally { parser.find = find }
   }
-  definition.continue = container => beforeTrailingSpaces(parser, () => proceed(container))
+  definition.continue = container => endsInSpace(parser)
+    ? beforeTrailingSpaces(parser, () => proceed(container)) : proceed(container)
+}
+
+function endsInSpace(parser: Block): boolean {
+  const last = parser.subject[parser.starteol - 1]
+  return last === ' ' || last === '\t'
 }
 
 /** Runs `run` with the line ending at its last character that is not a space or a tab. */
