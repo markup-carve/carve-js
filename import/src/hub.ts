@@ -51,6 +51,7 @@ import { separateMathFromCode } from './gfm-math-code.ts'
 import { restoreGfmAdmonitionCarriers, restoreGfmAdmonitionFields } from './gfm-admonition-carriers.ts'
 import { restoreGfmDefinitionAttrs, restoreGfmDefinitionCarriers } from './gfm-definition-carriers.ts'
 import { orderNotesBySource, rankOf } from './note-order.ts'
+import { codeBlockLines } from './gfm-code-lines.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
 import { authoredGfmDestinations } from './gfm-destinations.ts'
@@ -1869,17 +1870,23 @@ interface MarkdownEvents {
   recovered: boolean
 }
 
-function tablePrepared(input: string, format: 'markdown' | 'gfm'):
+function codeLinesOf(input: string, options: Options): ReadonlySet<number> {
+  if (!/`{3}|~{3}| {4}|\t/u.test(input)) return new Set()
+  return codeBlockLines(parseLinear(options, input.includes('[')).document().write(preprocess()(input, undefined, true)))
+}
+
+function tablePrepared(input: string, format: 'markdown' | 'gfm', options: Options):
   { split: ReturnType<typeof gfmTablePipeEscapes>, labels: ReturnType<typeof gfmTableLabels> | undefined } {
-  const split = format === 'gfm' && input.includes('\\|') ? gfmTablePipeEscapes(input)
-    : { input, originalOffset: (at: number) => at }
-  const labels = format === 'gfm' && split.input.includes('\\|') && split.input.includes(']:')
-    ? gfmTableLabels(split.input) : undefined
+  if (format !== 'gfm' || !input.includes('\\|')) return { split: { input, originalOffset: at => at }, labels: undefined }
+  // The split keeps every line, so both passes read the same code lines.
+  const codeLines = codeLinesOf(input, options)
+  const split = gfmTablePipeEscapes(input, codeLines)
+  const labels = split.input.includes('\\|') && split.input.includes(']:') ? gfmTableLabels(split.input, codeLines) : undefined
   return { split, labels }
 }
 
 function prepareMarkdownEvents(input: string, format: 'markdown' | 'gfm', options: Options, sink: Sink): MarkdownEvents {
-  const { split, labels } = tablePrepared(input, format)
+  const { split, labels } = tablePrepared(input, format, options)
   const prepared = labels?.input ?? split.input
   const changedLabels = prepared !== split.input
   const recovered = markdownRecovery(prepared, format, options)
