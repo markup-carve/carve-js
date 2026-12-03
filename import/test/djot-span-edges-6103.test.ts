@@ -28,10 +28,10 @@ describe('carve-js#6103: a Djot span keeps its edge whitespace at a block edge',
     expect(djot('[ ![a](javascript:x){title=t} ]{.c}\n').source).toBe('[ [a]{title=t} ]{.c}\n')
   })
 
-  it('still trims an HTML span at a block edge (C2-M-018)', () => {
+  it('keeps the spaces of an HTML span at a block edge (carve#7454)', () => {
     const result = importDocument('<p><span class="c"> a </span> b</p>', { from: 'html' })
-    expect(result.source).toBe('[a ]{.c} b\n')
-    expect(result.diagnostics.map(entry => entry.code)).toEqual(['import-whitespace-normalized'])
+    expect(result.source).toBe('[ a ]{.c} b\n')
+    expect(result.diagnostics).toEqual([])
   })
 
   it('keeps the span text of 1000 Djot span variants', () => {
