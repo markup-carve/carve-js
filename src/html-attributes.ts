@@ -617,8 +617,9 @@ export function attributes(r: Render, node: Node | null, parts: TagParts): strin
   if (id !== undefined) list.add('id', id)
   addAuthored(r, list, node, parts)
   for (const [name, value] of parts.generated ?? []) list.add(name, value)
-  if (line !== null) list.text += ` data-source-line="${line}"`
-  return list.text + renderCarriers(r, node, parts.origin)
+  // C2-H-016: the source line stands after the snippet carriers too.
+  const text = list.text + renderCarriers(r, node, parts.origin)
+  return line === null ? text : `${text} data-source-line="${line}"`
 }
 
 // The carriers sit on the authored node; `node` may be a copy with keys taken out.

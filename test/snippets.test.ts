@@ -346,5 +346,7 @@ describe('named snippets', () => {
       '<blockquote data-source-line="3"><p data-source-line="3">1</p></blockquote>\n<ul data-source-line="5">\n' +
       '  <li data-source-line="5">a\n    <p data-source-line="7">1</p>\n  </li>\n</ul>')
     expect(render('{$b}: {{ $v }}\n{$v}: 1\n\n{{ $b }}\n', { sourceLines: true })).toBe('<p data-source-line="4">1</p>')
+    expect(render('{$v}: 1\n\n{{ $v }}\n', { sourceLines: true, roundtrip: true })).toBe(
+      '<template data-carve-snippets>{$v}: 1</template>\n<p data-carve-snippet="1:block:$v" data-source-line="3">1</p>')
   })
 })
