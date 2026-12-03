@@ -4,6 +4,7 @@ import { isClaimableName } from './ast-validate.ts'
 import { parse } from './api.ts'
 import { format } from './format.ts'
 import { buildSource } from './ast-blocks.ts'
+import { readOpenerInfo } from './opener.ts'
 import { NO_SCOPE, scopeOfText, type SourceScope } from './source-scope.ts'
 import { quoted } from './write-attributes.ts'
 import { longestBareRun } from './write-fences.ts'
@@ -18,16 +19,26 @@ function sourceLines(body: string): string[] {
   return lines
 }
 
+/** Whether an opener reads the whole of `title` between its quotes. */
+function standsInQuotes(title: string): boolean {
+  const opener = `::: "${title}"`
+  return readOpenerInfo(opener, MIN_RUN).titleEnd === opener.length - 1
+}
+
 /** C2-X-027: the block source form of `source` without attributes, or null where it has none. */
 export function sourceSpelling(source: ExtensionSource): string | null {
   // C2-X-023: a name no matcher claims reads back as another core node, so only the fallback is written.
   if (source.form === 'inline' || !isClaimableName(source.form, source.name,
     source.title !== undefined || source.groupLabel !== undefined)) return null
   if (source.form === 'leaf') return `::${source.name}[${source.body}]\n`
+  if (source.form === 'div' && source.title !== undefined && !standsInQuotes(source.title)) return null
   const lines = sourceLines(source.body)
   const mark = source.form === 'div' ? ':' : '`'
+  // The writer gives an empty div a blank line.
+  if (source.form === 'div' && lines.length === 0) lines.push('')
   const run = mark.repeat(Math.max(MIN_RUN, longestBareRun(lines, mark.charCodeAt(0)) + 1))
-  const title = source.title === undefined ? '' : ` ${quoted(source.title)}`
+  // C2-B-120: the title of a div is inline content, recorded as it stands between the quotes; a fence title is text.
+  const title = source.title === undefined ? '' : ` ${source.form === 'div' ? `"${source.title}"` : quoted(source.title)}`
   const label = source.groupLabel === undefined ? '' : ` [${source.groupLabel}]`
   const opener = source.form === 'div' ? `${run} ${source.name}${title}${label}` : `${run}${source.name}${title}${label}`
   return [opener, ...lines, run].join('\n') + '\n'
@@ -48,13 +59,20 @@ function isCanonicalText(text: string, scope: SourceScope): boolean {
   } catch { return false }
 }
 
-/** C2-X-026: whether the writer gives the content of `source` back unchanged. The content of a fence is its text. */
+/** Words that no inline construct reads, so their spelling is canonical. */
+const PLAIN_TITLE = /^[\p{L}\p{N}]+[,.:?!]?(?: [\p{L}\p{N}]+[,.:?!]?)*$/u
+
+/** C2-X-026: whether the writer gives the title and the content of `source` back unchanged. The content of a fence is its text. */
 function isCanonical(source: ExtensionSource, scope: SourceScope): boolean {
   if (source.form === 'fence') return true
-  if (source.form !== 'leaf' && isCanonicalText(source.body, scope)) return true
+  const plainTitle = source.title === undefined || PLAIN_TITLE.test(source.title)
+  if (plainTitle && source.form === 'div' && isCanonicalText(source.body, scope)) return true
   // A line that is a definition in a document is text in a div.
   const spelling = sourceSpelling(source)
-  return spelling !== null && isCanonicalText(spelling, scope)
+  if (spelling !== null && isCanonicalText(spelling, scope)) return true
+  // The run of a source form can be longer than the one the writer gives, so a title is checked on its own.
+  return !plainTitle && isCanonicalText(source.body, scope) &&
+    isCanonicalText(`::: ${source.name} "${source.title}"\n\n:::\n`, scope)
 }
 
 /** C2-X-023: a core readback of the source form is allowed only for its canonical content. */
