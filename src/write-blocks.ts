@@ -19,7 +19,8 @@ import { isFenceWord } from './opener.ts'
 import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
 import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
 import {
-  BARE_BREAKS, bracedComment, escapeOffsets, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlines,
+  BARE_BREAKS, bracedComment, escapeOffsets, holdsBlocks, IN_FIGURE_GROUP, joinBlocks, lineCommentText, writeBlockContent,
+  writeContent, writeInlines,
 } from './write-inline.ts'
 import { listMarkers, sameListKind } from './write-lists.ts'
 import { isTypedFrontmatterOpener, leafExtensionParts } from './lines.ts'
@@ -840,12 +841,14 @@ function caption(w: Writer, node: CaptionNode | undefined, prefix: string, flags
   for (const block of blocks) {
     if (holdsMarkBeforeNumber(childNodes(block))) unplanned(w, 'caption number')
     escapeBacktickKind(w, childNodes(block))
-    const part = planLeaf(w, childNodes(block), flags, writeContent(w, childNodes(block), flags), AS_CONTENT, AFTER_MARK)
+    const children = childNodes(block)
+    const content = holdsBlocks(block) ? writeBlockContent(w, children, flags) : writeContent(w, children, flags)
+    const part = planLeaf(w, children, flags, content, AS_CONTENT, AFTER_MARK)
     if (block.type !== 'paragraph') w.captionParts.set(block, { part, sole: blocks.length === 1 })
     parts.push(part)
   }
   w.lead = `${w.lead ?? prefix}^ `
-  emitLines(w, prefix, '  ', parts.join(' '))
+  emitLines(w, prefix, '  ', joinBlocks(parts))
 }
 
 /** C2-B-207: a `#` of top-level text before the number mark, which the reader would take as the mark. */

@@ -6,7 +6,7 @@ import {
   childNodes, type CommentNode, type TableBodyNode, type TableCellNode, type TableColumnNode, type TableNode, type TableRowNode,
 } from './ast.ts'
 import { type BlockParts, braceBlock } from './write-attributes.ts'
-import { IN_CELL, lineCommentText, TICKED_CELL, writeInlines } from './write-inline.ts'
+import { holdsBlocks, IN_CELL, joinBlocks, lineCommentText, TICKED_CELL, writeBlockContent, writeInlines } from './write-inline.ts'
 import { AFTER_MARK, AS_INLINES, planLeaf, unplanned } from './write-plan.ts'
 import { emit, lose, loseKey, type Writer } from './write-state.ts'
 import { type Wrap } from './layout.ts'
@@ -227,8 +227,12 @@ function cellContent(w: Writer, cell: TableCellNode, flags: number): string {
   // C2-W-012: the content of two former blocks is kept apart by a space.
   if (blocks.length > 1) unplanned(w, 'cell blocks')
   for (const block of blocks) escapeBacktickKind(w, childNodes(block))
-  const content = blocks.map((block) => planLeaf(w, childNodes(block), flags | IN_CELL,
-    writeInlines(w, childNodes(block), flags | IN_CELL), AS_INLINES, AFTER_MARK)).join(' ')
+  const inCell = flags | IN_CELL
+  const content = joinBlocks(blocks.map((block) => {
+    const children = childNodes(block)
+    const written = holdsBlocks(block) ? writeBlockContent(w, children, inCell) : writeInlines(w, children, inCell)
+    return planLeaf(w, children, inCell, written, AS_INLINES, AFTER_MARK)
+  }))
   // C2-W-063: a cell whose content is only a span mark and that is no span takes an escape.
   return content === '^' || content === '<' ? `\\${content}` : content
 }
