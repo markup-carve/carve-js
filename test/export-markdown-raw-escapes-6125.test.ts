@@ -9,6 +9,8 @@ describe('Markdown export escapes paragraph and raw HTML markers (carve#6125)', 
   it.each([
     ['\\| a \\|\n\\| \\-\\-\\- \\|', '\\| a |\n\\| --- |\n'],
     ['a \\| b\n\\-\\-\\-\\|\\-\\-\\-', 'a | b\n---\\|---\n'],
+    ['a\n\\:-:', 'a\n\\:-:\n'],
+    ['a\n\\-\\-\\-\\|', 'a\n---\\|\n'],
     ['\\| a \\| b\n\\| \\-\\-\\- \\| \\-\\-\\- \\|', '\\| a | b\n\\| --- | --- |\n'],
   ])('keeps table-shaped paragraph text as paragraphs: %j', (source, expected) => {
     const output = markdown(source)
@@ -23,6 +25,11 @@ describe('Markdown export escapes paragraph and raw HTML markers (carve#6125)', 
   it('escapes raw rules, pipes, and emphasis', () => {
     expect(markdown('```=html\n***\n| a |\n*x*\n```')).toBe('\\*\\*\\*\n\\| a |\n\\*x\\*\n')
     expect(markdown('```=html\na | b\n---|---\n```')).toBe('a | b\n---\\|---\n')
+  })
+
+  it('escapes a lone marker after a blank raw line', () => {
+    expect(markdown('```=html\na\n\n+\nb\n```')).toBe('a\n\n\\+\nb\n')
+    expect(markdown('```=html\na\n \t\n+\n```')).toBe('a\n\n\\+\n')
   })
 
   it('escapes Markdown in inline raw HTML', () => {

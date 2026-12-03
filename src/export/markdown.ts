@@ -824,14 +824,25 @@ function protectLine(line: string, first: boolean): string {
   return text
 }
 
+/** A GFM table delimiter row: one cell makes a table of any line above it, more cells need a pipe in that line. */
+function isDelimiterRow(line: string, above: string): boolean {
+  if (!/^[ \t|:-]+$/u.test(line)) return false
+  const cells = line.trim().replace(/^\||\|$/gu, '').split('|')
+  return (cells.length === 1 || above.includes('|')) && cells.every(cell => /^:?-+:?$/u.test(cell.trim()))
+}
+
 function protectLines(text: string): string[] {
   const lines = text.split('\n')
   return lines.map((line, at) => {
     const written = protectLine(line, at === 0)
-    return at > 0 && lines[at - 1]!.includes('|')
-      && /^(?:\|?[ \t]*:?-+:?[ \t]*\|)+[ \t]*:?-+:?[ \t]*\|?[ \t]*$/u.test(line)
-      && !written.startsWith('\\|') ? written.replace(/\|/u, '\\|') : written
+    if (at === 0 || written.startsWith('\\') || !isDelimiterRow(line, lines[at - 1]!)) return written
+    return written.includes('|') ? written.replace('|', '\\|') : `\\${written}`
   })
+}
+
+/** A blank line in escaped raw HTML starts a new paragraph, so each part is protected on its own. */
+function rawParagraphs(text: string): string {
+  return text.split(/(\n(?:[ \t]*\n)+)/u).map(part => protectLines(part).join('\n')).join('')
 }
 
 function paragraphText(text: string): string {
@@ -1081,7 +1092,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
       return ''
     }
     loss(m.x, node, 'raw-html-escaped', 'Escaped raw HTML in Markdown')
-    const text = protectLines(escapeRawHtml(node.value)).join('\n')
+    const text = rawParagraphs(escapeRawHtml(node.value))
     return `${m.quoteDepth > 0 ? text.replace(/\n$/u, '') : trimEndLine(text)}\n\n`
   },
   abbreviation_def: (node, m) => profileAdmitsBlock(m.x, node.type)
