@@ -51,6 +51,7 @@ import { separateMathFromCode } from './gfm-math-code.ts'
 import { restoreGfmAdmonitionCarriers, restoreGfmAdmonitionFields } from './gfm-admonition-carriers.ts'
 import { restoreGfmDefinitionAttrs, restoreGfmDefinitionCarriers } from './gfm-definition-carriers.ts'
 import { orderNotesBySource, rankOf } from './note-order.ts'
+import { codeBlockLines } from './gfm-code-lines.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
 import { authoredGfmDestinations } from './gfm-destinations.ts'
@@ -1845,9 +1846,9 @@ function quoteCappedEvents(input: string, events: Event[], options: Options): {
       originalOffset: capped.originalOffset, transformed: true }
 }
 
-function markdownRecovery(input: string, format: 'markdown' | 'gfm', options: Options):
+function markdownRecovery(input: string, format: 'markdown' | 'gfm', options: Options, parsed?: Event[]):
   { source: string, events: Event[], originalOffset: (at: number) => number, transformed: boolean } {
-  const original = parsedEvents(input, options)
+  const original = parsed ?? parsedEvents(input, options)
   if (format !== 'gfm') return { source: input, events: original, originalOffset: at => at, transformed: false }
   const capped = quoteCappedEvents(input, original, options)
   const cappedSource = capped.source
@@ -1869,27 +1870,37 @@ interface MarkdownEvents {
   recovered: boolean
 }
 
-function tablePrepared(input: string, format: 'markdown' | 'gfm'):
-  { split: ReturnType<typeof gfmTablePipeEscapes>, labels: ReturnType<typeof gfmTableLabels> | undefined } {
-  const split = format === 'gfm' && input.includes('\\|') ? gfmTablePipeEscapes(input)
-    : { input, originalOffset: (at: number) => at }
-  const labels = format === 'gfm' && split.input.includes('\\|') && split.input.includes(']:')
-    ? gfmTableLabels(split.input) : undefined
-  return { split, labels }
+interface TablePrepared {
+  split: ReturnType<typeof gfmTablePipeEscapes>
+  labels: ReturnType<typeof gfmTableLabels> | undefined
+  /** The parse of the input, where the code lines needed one. */
+  parsed: Event[] | undefined
+}
+
+function tablePrepared(input: string, format: 'markdown' | 'gfm', options: Options): TablePrepared {
+  if (format !== 'gfm' || !input.includes('\\|')) {
+    return { split: { input, originalOffset: at => at }, labels: undefined, parsed: undefined }
+  }
+  const parsed = /`{3}|~{3}| {4}|\t/u.test(input) ? parsedEvents(input, options) : undefined
+  // The split keeps every line, so both passes read the same code lines.
+  const codeLines = codeBlockLines(parsed ?? [])
+  const split = gfmTablePipeEscapes(input, codeLines)
+  const labels = split.input.includes('\\|') && split.input.includes(']:') ? gfmTableLabels(split.input, codeLines) : undefined
+  return { split, labels, parsed }
 }
 
 function prepareMarkdownEvents(input: string, format: 'markdown' | 'gfm', options: Options, sink: Sink): MarkdownEvents {
-  const { split, labels } = tablePrepared(input, format)
+  const { split, labels, parsed } = tablePrepared(input, format, options)
   const prepared = labels?.input ?? split.input
   const changedLabels = prepared !== split.input
-  const recovered = markdownRecovery(prepared, format, options)
+  const recovered = markdownRecovery(prepared, format, options, prepared === input ? parsed : undefined)
   const { source, events, transformed } = recovered
   const originalOffset = (at: number): number => split.originalOffset(
     labels?.originalOffset(recovered.originalOffset(at)) ?? recovered.originalOffset(at))
   if (format === 'gfm') { sink.gfmEvents = events; sink.gfmSource = source }
   const evidence = source !== input && (sink.constructs !== undefined || input.includes('>') || input.includes('*[')
     || input.includes('`') || input.includes('http'))
-    ? parsedEvents(input, options) : events
+    ? (prepared === input ? undefined : parsed) ?? parsedEvents(input, options) : events
   if (labels !== undefined) sink.tableFootnotes = labels.footnotes
   return { source, events, evidence, changedLabels, originalOffset,
     transformed: transformed || split.input !== input, recovered: transformed }

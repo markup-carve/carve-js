@@ -8,26 +8,19 @@ interface State { serial: number, edits: Edit[], footnotes: Map<string, string>,
 
 interface Line { text: string, start: number, code: boolean, raw: boolean }
 
-function linesOf(input: string): Line[] {
+function linesOf(input: string, codeLines: ReadonlySet<number>): Line[] {
   const lines: Line[] = []
   let start = 0
+  // Micromark also counts a lone carriage return as a line ending.
+  let number = 1
   for (let at = 0; at <= input.length; at++) {
     if (at !== input.length && input.charCodeAt(at) !== 10) continue
-    lines.push({ text: input.slice(start, at).replace(/\r$/u, ''), start, code: false, raw: false })
+    const text = input.slice(start, at).replace(/\r$/u, '')
+    lines.push({ text, start, code: codeLines.has(number), raw: false })
+    number += text.includes('\r') ? text.split('\r').length : 1
     start = at + 1
   }
-  if (!/[<`~]/u.test(input) && !input.includes('    ')) return lines
-  let marker = ''
-  let length = 0
-  for (const line of lines) {
-    const text = tableLine(line.text)
-    const run = /^(`{3,}|~{3,})/u.exec(text)?.[1]
-    line.code = marker !== '' || run !== undefined || /^ {4}/u.test(quoteContent(line.text))
-    if (run === undefined) continue
-    if (marker === '') { marker = run[0]!; length = run.length }
-    else if (run[0] === marker && run.length >= length && text.slice(run.length).trim() === '') marker = ''
-  }
-  markRawBlocks(lines)
+  if (input.includes('<')) markRawBlocks(lines)
   return lines
 }
 
@@ -193,9 +186,10 @@ function tableRows(lines: Line[], consumeSlash = false): Line[] {
 }
 
 /** A GFM table consumes one slash before a pipe at every run length (the released cmark-gfm reading). */
-export function gfmTablePipeEscapes(input: string): { input: string, originalOffset: (at: number) => number } {
+export function gfmTablePipeEscapes(input: string, codeLines: ReadonlySet<number>):
+  { input: string, originalOffset: (at: number) => number } {
   if (!input.includes('\\|')) return { input, originalOffset: at => at }
-  const rows = tableRows(linesOf(input), true)
+  const rows = tableRows(linesOf(input, codeLines), true)
   if (rows.length === 0) return { input, originalOffset: at => at }
   const edits: Edit[] = []
   for (const row of rows) {
@@ -298,7 +292,7 @@ function renamed(defs: Label[], state: State): Map<string, string> {
 function codeSpans(text: string): [number, number][] {
   const spans: [number, number][] = []
   for (let at = 0; at < text.length;) {
-    if (text[at] !== '`') { at++; continue }
+    if (text[at] !== '`' || isEscaped(text, at)) { at++; continue }
     let end = at + 1
     while (text[end] === '`') end++
     const run = text.slice(at, end)
@@ -311,6 +305,32 @@ function codeSpans(text: string): [number, number][] {
     at = close + run.length
   }
   return spans
+}
+
+/** Where a code span can stand: one cell of a row, or the lines between two blank, code, raw or row lines. */
+function codeSegments(lines: Line[], rows: ReadonlySet<number>): [number, number][] {
+  const segments: [number, number][] = []
+  let start = 0
+  for (const line of lines) {
+    const row = rows.has(line.start)
+    if (!row && !line.code && !line.raw && tableLine(line.text) !== '') continue
+    segments.push([start, line.start])
+    start = line.start
+    for (let at = 0; row && at < line.text.length; at++) {
+      if (line.text[at] !== '|' || isEscaped(line.text, at)) continue
+      segments.push([start, line.start + at])
+      start = line.start + at + 1
+    }
+    segments.push([start, line.start + line.text.length])
+    start = line.start + line.text.length
+  }
+  segments.push([start, Number.MAX_SAFE_INTEGER])
+  return segments
+}
+
+function blockCodeSpans(text: string, lines: Line[], rows: ReadonlySet<number>): [number, number][] {
+  return codeSegments(lines, rows).flatMap(([start, end]) =>
+    codeSpans(text.slice(start, end)).map(([from, to]): [number, number] => [start + from, start + to]))
 }
 
 function htmlEnd(text: string, at: number): number {
@@ -365,13 +385,13 @@ function linkDestinationSpans(text: string): [number, number][] {
   return spans
 }
 
-function maskedSpans(input: string, lines: Line[]): [number, number][] {
+function maskedSpans(input: string, lines: Line[], rows: ReadonlySet<number>): [number, number][] {
   if (!input.includes('<') && !input.includes('`') && !input.includes('](')) return []
   const masked = maskedCodeSource(input, lines)
   const html = masked.includes('<') ? htmlSpans(masked) : []
   const chars = masked.split('')
   for (const [start, end] of html) chars.fill(' ', start, end)
-  const code = input.includes('`') ? codeSpans(chars.join('')) : []
+  const code = input.includes('`') ? blockCodeSpans(chars.join(''), lines, rows) : []
   for (const [start, end] of code) chars.fill(' ', start, end)
   const destinations = input.includes('](') ? linkDestinationSpans(chars.join('')) : []
   return [...html, ...code, ...destinations]
@@ -470,20 +490,21 @@ function apply(input: string, edits: Edit[]): { input: string, originalOffset: (
 }
 
 /** Match labels after the table cell has decoded its escaped pipes, before micromark resolves definitions. */
-export function gfmTableLabels(input: string): TableLabels {
-  const lines = linesOf(input)
+export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>): TableLabels {
+  const lines = linesOf(input, codeLines)
   const allRows = tableRows(lines)
-  const { links: linkDefs, footnotes: footDefs } = definitions(lines, new Set(allRows.map(line => line.start)))
+  const rowStarts = new Set(allRows.map(line => line.start))
+  const { links: linkDefs, footnotes: footDefs } = definitions(lines, rowStarts)
   if (linkDefs.length + footDefs.length === 0) return { input, footnotes: new Map(), originalOffset: at => at }
   const rows = allRows.filter(line => line.text.includes('\\|'))
   if (rows.length === 0) return { input, footnotes: new Map(), originalOffset: at => at }
   const state: State = { serial: 0, edits: [], footnotes: new Map(), assigned: new Map() }
-  const spans = maskedSpans(input, lines)
+  const spans = maskedSpans(input, lines, rowStarts)
   for (const line of rows) {
     const content = { raw: line.text, start: line.start, end: line.start + line.text.length }
     editReferences(content, linkDefs, state, input, spans)
     editFootnotes(content, footDefs, state, input, spans)
   }
-  outsideReferences(lines, new Set(allRows.map(line => line.start)), renamed(linkDefs, state), renamed(footDefs, state), spans, state)
+  outsideReferences(lines, rowStarts, renamed(linkDefs, state), renamed(footDefs, state), spans, state)
   return { ...apply(input, state.edits), footnotes: state.footnotes }
 }
