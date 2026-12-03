@@ -4,7 +4,8 @@ import { maxOf } from '../arrays.ts'
 import { trimSpaceTabEnd } from '../source.ts'
 import {
   type Attrs, type Block, type CaptionNode, type CodeBlockNode, type DocumentNode, type HeadingNode, type ImageNode, type Inline,
-  type LinkNode, type ListNode, type MentionNode, type Node, type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
+  type InlineFootnoteNode, type LinkNode, type ListNode, type MentionNode, type Node, type NodeHandlers, SOURCE_ORDER,
+  type TableCellNode, type TableNode, type TableRowNode, forEachSlot,
   type TagNode,
 } from '../ast.ts'
 import { socialUrl } from '../social.ts'
@@ -23,6 +24,9 @@ interface MarkdownState {
   /** Heading slugs by the id the document gave each heading: GFM has no id syntax, so a link uses the GFM slug. */
   slugs: Map<string, string>
   footnotes: Set<string>
+  reservedFootnoteKeys: Set<string>
+  inlineNotes: Map<InlineFootnoteNode, { key: string, definition: string }>
+  nextInlineNote: number
   referenced: Set<string>
   abbrDepth: number
   /** Above 0 while the children of an inline node are written. */
@@ -761,10 +765,17 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
     return `[^${key}]`
   },
   inline_footnote: (node, m) => {
+    const written = m.inlineNotes.get(node)
+    if (written !== undefined) return `[^${written.key}]`
+    while (m.reservedFootnoteKeys.has(String(m.nextInlineNote))) m.nextInlineNote++
+    const key = String(m.nextInlineNote++)
+    m.reservedFootnoteKeys.add(key)
     const depth = m.x.linkDepth
     m.x.linkDepth = 0
     try {
-      return `^[${inlines(m, node.children)}]`
+      const definition = withMarker(`[^${key}]: `, `${paragraphText(inlines(m, node.children))}\n\n`, 4)
+      m.inlineNotes.set(node, { key, definition })
+      return `[^${key}]`
     } finally {
       m.x.linkDepth = depth
     }
@@ -803,7 +814,8 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
 
 /**
  * Keeps a paragraph line from reading as a block of its own: a list marker, a quote, a heading, a thematic break, a
- * setext underline, or code by its indentation. Spaces and tabs at the edges of a line are layout and go.
+ * setext underline, a footnote definition, or code by its indentation. Spaces and tabs at the edges of a line are
+ * layout and go.
  */
 function protectLine(line: string, first: boolean): string {
   let text = line.replace(/^[ \t]+/u, '')
@@ -819,6 +831,7 @@ function protectLine(line: string, first: boolean): string {
     .replace(/^(\d{1,9})([.)])(?=[ \t]|$)/u, '$1\\$2')
     .replace(/^>/u, '\\>')
     .replace(/^(#{1,6})(?=[ \t]|$)/u, '\\$1')
+    .replace(/^(\[\^(?:[^\]\\]|\\.)+\]):/u, '$1\\:')
   if (/^([-_*])(?:[ \t]*\1){2,}[ \t]*$/u.test(text)) text = `\\${text}`
   else if (!first && /^(?:=+|-+)[ \t]*$/u.test(text)) text = `\\${text}`
   return text
@@ -1353,6 +1366,8 @@ function withoutCaption<T>(node: Block & { caption?: CaptionNode }, write: () =>
 function unwrapStrong(nodes: readonly Inline[]): Inline[] {
   return nodes.flatMap((node): Inline[] => {
     if (node.type === 'strong' && !hasAttributes(node.attrs)) return unwrapStrong(node.children)
+    // Its text goes to the footnote section, outside the strong line; footnoteSection looks the node up by identity.
+    if (node.type === 'inline_footnote') return [node]
     if ('children' in node && Array.isArray(node.children)) {
       return [{ ...node, children: unwrapStrong(node.children as Inline[]) } as Inline]
     }
@@ -1361,15 +1376,24 @@ function unwrapStrong(nodes: readonly Inline[]): Inline[] {
 }
 
 function footnoteSection(m: MarkdownState): string {
-  let out = ''
+  const definitions = new Map<Node, string>()
   for (const child of footnoteDefinitions(m.x)) {
     const depth = m.x.linkDepth
     m.x.linkDepth = 0
     try {
-      out += withMarker(`[^${escapeHtml(child.key)}]: `, blocks(m, child.children), 4)
+      definitions.set(child, withMarker(`[^${escapeHtml(child.key)}]: `, blocks(m, child.children), 4))
     } finally {
       m.x.linkDepth = depth
     }
+  }
+  if (definitions.size === 0 && m.inlineNotes.size === 0) return ''
+  let out = ''
+  const pending: Node[] = [m.x.document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    out += definitions.get(node) ?? (node.type === 'inline_footnote' ? m.inlineNotes.get(node)?.definition ?? '' : '')
+    const children: Node[] = []
+    forEachSlot(node, (slot) => { for (const child of slot) children.push(child) }, SOURCE_ORDER)
+    for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!)
   }
   return out
 }
@@ -1434,16 +1458,22 @@ function headingSlugs(x: Exporter, document: DocumentNode): Map<string, string> 
   return slugs
 }
 
-function collectKeys(document: DocumentNode): { footnotes: Set<string>, referenced: Set<string>, autolinkCandidates: boolean } {
+function collectKeys(document: DocumentNode): {
+  footnotes: Set<string>, reservedFootnoteKeys: Set<string>, referenced: Set<string>, autolinkCandidates: boolean
+} {
   const footnotes = new Set<string>()
+  const reservedFootnoteKeys = new Set<string>()
   const referenced = new Set<string>()
   let autolinkCandidates = false
   eachNode(document, (node) => {
-    if (node.type === 'footnote') footnotes.add(node.key)
+    if (node.type === 'footnote') {
+      footnotes.add(node.key)
+      reservedFootnoteKeys.add(node.key)
+    } else if (node.type === 'footnote_ref') reservedFootnoteKeys.add(node.key)
     else if ((node.type === 'link' || node.type === 'image') && node.key !== undefined && !isUnresolved(node)) referenced.add(node.key)
     else if (!autolinkCandidates) autolinkCandidates = mayAutolink(node as Inline)
   })
-  return { footnotes, referenced, autolinkCandidates }
+  return { footnotes, reservedFootnoteKeys, referenced, autolinkCandidates }
 }
 
 /** Whether a node's text could take part in a bare autolink; an inline extension's fallback is no child of the walk. */
@@ -1460,7 +1490,8 @@ export function exportMarkdown(x: Exporter, roundtrip = false): string {
   const m: MarkdownState = {
     x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false,
     combinedStrong: false, singleLine: 0, quoteDepth: 0, roundtrip, carrierDepth: 0, admonitionDepth: 0,
-    underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false, ...keys,
+    underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false,
+    inlineNotes: new Map(), nextInlineNote: 1, ...keys,
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
   const body = trimEndLine(written.replace(/^\n+/u, ''))
