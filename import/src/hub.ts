@@ -366,8 +366,9 @@ function codeTextContinuations(data: Handle | undefined): HtmlExtension {
   }
 }
 
+/** C2-B-010: the value holds line feeds, whatever line endings the input has. */
 function rawBlockPlaceholder(sink: Sink, format: string, value: string): string {
-  sink.raw.push({ format, value })
+  sink.raw.push({ format, value: value.replace(/\r\n?/gu, '\n') })
   return `<!--carve-hub-raw-${sink.raw.length - 1}-->`
 }
 
