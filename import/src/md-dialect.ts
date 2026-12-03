@@ -4,6 +4,7 @@ import type { Code, CompileContext, Construct, Effects, Extension, HtmlExtension
   TokenizeContext } from 'micromark-util-types'
 import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { render, type DocumentNode } from '../../src/index.ts'
+import { settleNoteMarkup } from './html-notes.ts'
 
 declare module 'micromark-util-types' {
   interface TokenTypeMap {
@@ -575,6 +576,8 @@ function mergeAttributes(element: Html.Element, attrs: Html.Element['attrs']): v
   const listed = FROM_LISTS.get(element) ?? new Set<string>()
   FROM_LISTS.set(element, listed)
   const call = isFootnoteCall(element)
+  // carve#7561: the attributes of a list never make an element note markup. micromark writes no other section than the notes.
+  if (listed.size === 0) settleNoteMarkup(element, call || element.tagName === 'section')
   for (const { name, value } of attrs) {
     const entry = { name: call && name === 'id' ? ID_ATTRIBUTE : name, value }
     const existing = element.attrs.find(attribute => attribute.name === entry.name)

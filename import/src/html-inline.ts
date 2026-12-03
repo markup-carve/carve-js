@@ -10,7 +10,7 @@ import {
   renamedKeys, report, withoutClasses, withoutKeys, isRawFormat, isRawSpan, type HtmlContext, type NoteEntry,
 } from './html-dom.ts'
 import { isRangeEnd, rangedComment } from './html-ranged-comment.ts'
-import { isBacklink } from './html-notes.ts'
+import { isAuthoredMarkup, isBacklink, isNoteRef } from './html-notes.ts'
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
 import {
   altLines, coalesce, ImportLimitError, isKey, lineEdges, paragraph, safeUrl, softText, spelledUrl, text, withDestination,
@@ -553,12 +553,9 @@ function carveInline(node: Html.Element, context: HtmlContext): Inline[] | undef
   return undefined
 }
 
-function isNoteRef(node: Html.ChildNode): node is Html.Element {
-  return isElement(node) && node.tagName === 'a' && (attr(node, 'role') === 'doc-noteref' || has(node, 'data-footnote-ref'))
-}
-
 /** C2-M-062: a `<sup>` that only holds a note reference, or whose first class is `footnote-ref`, is that reference alone. */
 function noteSup(node: Html.Element, context: HtmlContext): Inline[] | undefined {
+  if (isAuthoredMarkup(node)) return undefined
   const nodes = content(node)
   const only = nodes.length === 1 ? nodes[0] : undefined
   if (only !== undefined && isNoteRef(only)) return footnoteInline(only, context)
@@ -579,7 +576,7 @@ export function footnoteKey(fragment: string): string {
 function footnoteInline(node: Html.Element, context: HtmlContext): Inline[] | undefined {
   // C2-M-063: a backlink is dropped without a report.
   if (isBacklink(node)) return []
-  if (attr(node, 'role') !== 'doc-noteref' && !has(node, 'data-footnote-ref')) return undefined
+  if (!isNoteRef(node)) return undefined
   if (droppedMark(node, context)) return []
   const href = attr(node, 'href') ?? ''
   const note = context.notes.get(href.startsWith('#') ? href.slice(1) : href)

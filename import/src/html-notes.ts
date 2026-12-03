@@ -6,24 +6,43 @@ import {
 } from './html-dom.ts'
 import { append } from '../../src/append.ts'
 
-/** Djot sections whose marker is an attribute the author gave the heading (carve#7549). */
-const authored = new WeakSet<Html.Element>()
+/**
+ * Elements of a bridged format, by whether its renderer wrote them as note markup. The footnote roles, classes and data
+ * attributes of any other element are the author's (carve#7549, carve#7561).
+ */
+const generated = new WeakMap<Html.Element, boolean>()
 
-function marked(node: Html.Element): boolean {
+export function settleNoteMarkup(node: Html.Element, note: boolean): void { generated.set(node, note) }
+
+export function isAuthoredMarkup(node: Html.Element): boolean { return generated.get(node) === false }
+
+export function hasFootnoteMarker(node: Html.Element): boolean {
+  if (isAuthoredMarkup(node)) return false
   return attr(node, 'role') === 'doc-endnotes' || attr(node, 'class')?.split(' ').includes('footnotes') === true
 }
 
-export function hasFootnoteMarker(node: Html.Element): boolean {
-  return marked(node) && !authored.has(node)
+/** C2-M-062: a note reference, as a render and as GitHub write it. */
+export function isNoteRef(node: Html.ChildNode): node is Html.Element {
+  if (!isElement(node) || node.tagName !== 'a' || isAuthoredMarkup(node)) return false
+  return attr(node, 'role') === 'doc-noteref' || has(node, 'data-footnote-ref')
 }
 
-/** djot.js opens its note section with a rule, and every other section with the heading whose attributes it carries. */
-export function keepDjotHeadingSections(nodes: Html.ChildNode[]): void {
+/**
+ * djot.js opens a note reference with its generated id, where a link opens with its destination, and the note section
+ * with a rule, where every other section opens with its heading.
+ */
+function isDjotNoteMarkup(node: Html.Element): boolean {
+  if (node.tagName === 'section') return elements(node)[0]?.tagName === 'hr'
+  const [id, href, role] = node.attrs
+  return node.tagName === 'a' && id?.name === 'id' && href?.name === 'href' && role?.value === 'doc-noteref'
+}
+
+export function settleDjotNotes(nodes: Html.ChildNode[]): void {
   const pending = [...nodes]
   while (pending.length > 0) {
     const node = pending.pop()
-    if (node === undefined || !isElement(node) || node.tagName !== 'section') continue
-    if (marked(node) && elements(node)[0]?.tagName !== 'hr') authored.add(node)
+    if (node === undefined || !isElement(node)) continue
+    settleNoteMarkup(node, isDjotNoteMarkup(node))
     append(pending, content(node))
   }
 }
@@ -34,7 +53,8 @@ export function isFootnoteSection(node: Html.Element): boolean {
 
 /** C2-M-063: the backlink of a note, as a render and as GitHub write it. */
 export function isBacklink(node: Html.ChildNode): boolean {
-  if (!isElement(node) || node.tagName !== 'a') return false
+  // The bridges settle no generated backlink.
+  if (!isElement(node) || node.tagName !== 'a' || generated.has(node)) return false
   return attr(node, 'role') === 'doc-backlink' || has(node, 'data-footnote-backref') || classList(node).includes('footnote-backref')
 }
 
@@ -110,7 +130,7 @@ export function collectNotes(nodes: Html.ChildNode[], context: HtmlContext): voi
 
 function recordReference(node: Html.Element, referenced: Map<string, Set<string | undefined>>): void {
   const href = attr(node, 'href')
-  if (node.tagName !== 'a' || href?.startsWith('#') !== true || attr(node, 'role') !== 'doc-noteref') return
+  if (node.tagName !== 'a' || href?.startsWith('#') !== true || attr(node, 'role') !== 'doc-noteref' || isAuthoredMarkup(node)) return
   const keys = referenced.get(href.slice(1)) ?? new Set<string | undefined>()
   keys.add(attr(node, 'data-carve-footnote-label'))
   referenced.set(href.slice(1), keys)
