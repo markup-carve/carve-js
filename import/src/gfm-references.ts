@@ -285,26 +285,28 @@ function spellableDefinition(definition: LinkReferenceDefinitionNode): boolean {
   return definition.href !== '' && !/^[@^]/u.test(definition.key) && !/[\n\r]/u.test(definition.tooltip ?? '')
 }
 
+function matchesByOrder(entry: PendingMedia): boolean { return entry.kind === 'link' && entry.rawLabel.includes('![') }
+
+/** A link with no definition to keep still holds its place among the links with the same text and destination. */
+function inlineMedia(entry: PendingMedia, href: string, emptyTitle: boolean): Media {
+  return { kind: entry.kind, at: entry.at, label: entry.label, href, noteKey: entry.noteKey,
+    matchByOrder: matchesByOrder(entry), ...(emptyTitle ? { emptyTitle: true } : {}) }
+}
+
 function resolveEntry(entry: PendingMedia, scan: Scan, identifiers: Map<string, string>, input: string): Media | undefined {
-  const label = entry.label
-  const matchByOrder = entry.kind === 'link' && entry.rawLabel.includes('![')
-  if (entry.inline) return { kind: entry.kind, at: entry.at, label, href: entry.href ?? '', noteKey: entry.noteKey,
-    matchByOrder, ...(entry.emptyTitle === true ? { emptyTitle: true } : {}) }
+  if (entry.inline) return inlineMedia(entry, entry.href ?? '', entry.emptyTitle === true)
   const key = entry.form === 'full' ? entry.reference ?? '' : entry.rawLabel
   let id = identifiers.get(key)
   if (id === undefined) { id = identifier(key); identifiers.set(key, id) }
   const definition = scan.definitions.get(id)
   if (definition === undefined) return
-  // The inline link keeps its place among the links with the same text and destination.
-  if (!spellableDefinition(definition)) {
-    return { kind: entry.kind, at: entry.at, label, href: definition.href, noteKey: entry.noteKey, matchByOrder,
-      ...(definition.tooltip === '' ? { emptyTitle: true } : {}) }
-  }
+  if (!spellableDefinition(definition)) return inlineMedia(entry, definition.href, definition.tooltip === '')
+  const label = entry.label
   const alertLabel = /^!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)$/u.test(label)
   const form = entry.form ?? (alertLabel ? 'collapsed' : 'shortcut')
   return { kind: entry.kind, at: entry.at, label, href: definition.href, key: definition.key,
     plainKey: scan.plainKeys.get(id) ?? definition.key,
-    noteKey: entry.noteKey, matchByOrder,
+    noteKey: entry.noteKey, matchByOrder: matchesByOrder(entry),
     form: form === 'shortcut' && input[entry.end] === '(' ? 'collapsed' : form }
 }
 
