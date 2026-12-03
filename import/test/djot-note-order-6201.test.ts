@@ -19,3 +19,7 @@ it.each(['{% c %}', '[]{}', '*{% c %}*', '$``', '[]{.critic-comment}', '[]{oncli
   '[]{data-carve-ref=x}'])('does not count the empty Djot paragraph %j before a note', block => {
   expect(importDocument(around(`${block}\n\n`), { from: 'djot' }).source).toBe(around(''))
 })
+
+it('counts a Djot paragraph of two comments, which keeps its space', () => {
+  expect(importDocument(around('{% c %} {% d %}\n\n'), { from: 'djot' }).source).toBe(around('{%%}\n\n'))
+})

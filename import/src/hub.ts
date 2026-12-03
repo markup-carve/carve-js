@@ -2211,10 +2211,12 @@ function djotInlineSurvives(node: unknown, nested: boolean): boolean {
 }
 
 /** The HTML importer drops an empty paragraph, but keeps the heading that opens a section, as each top-level one does. */
-function djotBlockSurvives(node: object): boolean {
+function djotBlockSurvives(node: object, comments: boolean): boolean {
   if (Reflect.get(node, 'tag') !== 'para') return true
   const children = Reflect.get(node, 'children') as unknown
-  return Array.isArray(children) && children.some(child => djotInlineSurvives(child, false))
+  // The importer keeps a space that starts a line behind a comment (markDjotCommentFollowers).
+  return Array.isArray(children) && children.some((child, at) => djotInlineSurvives(child, false) ||
+    (comments && (at === 0 || isDjotBreak(children[at - 1])) && djotCommentFollower(child)))
 }
 
 function pushDjotSectionChildren(pending: unknown[], node: object): void {
@@ -2222,7 +2224,7 @@ function pushDjotSectionChildren(pending: unknown[], node: object): void {
   if (Array.isArray(inner)) for (let index = inner.length - 1; index >= 0; index--) pending.push(inner[index])
 }
 
-function djotFlowBlocks(root: object): object[] {
+function djotFlowBlocks(root: object, comments: boolean): object[] {
   const children: unknown = Reflect.get(root, 'children')
   const pending: unknown[] = []
   if (Array.isArray(children)) for (let index = children.length - 1; index >= 0; index--) pending.push(children[index] as unknown)
@@ -2231,7 +2233,7 @@ function djotFlowBlocks(root: object): object[] {
     const node = pending.pop()
     if (node === null || typeof node !== 'object') continue
     if (Reflect.get(node, 'tag') !== 'section') {
-      if (djotBlockSurvives(node)) blocks.push(node)
+      if (djotBlockSurvives(node, comments)) blocks.push(node)
       continue
     }
     pushDjotSectionChildren(pending, node)
@@ -2273,7 +2275,7 @@ function djotTopBlocks(root: object): object[] {
 
 interface DjotOffsets { blocks: number[], notes: Map<object, number> }
 
-interface DjotPairing { located: DjotOffsets, blocks: object[], block: number, notes: Map<string, object>, note: number }
+interface DjotPairing { located: DjotOffsets, blocks: object[], block: number, notes: Map<string, object>, note: number, comments: boolean }
 
 function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string): boolean {
   const bar = event.annot.indexOf('|')
@@ -2286,7 +2288,7 @@ function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string)
   } else if (!DJOT_UNPLACED_EVENTS.has(base)) {
     const node = state.blocks[state.block++]
     if (node === undefined || DJOT_EVENT_TAGS[base]?.includes(Reflect.get(node, 'tag') as string) !== true) return false
-    if (djotBlockSurvives(node)) state.located.blocks.push(event.start)
+    if (djotBlockSurvives(node, state.comments)) state.located.blocks.push(event.start)
   }
   return true
 }
@@ -2295,15 +2297,15 @@ function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string)
 function djotEventOffsets(root: object, byLabel: Map<string, object>, starts: readonly DjotBlockStart[], input: string):
   DjotOffsets | undefined {
   const state: DjotPairing = { located: { blocks: [], notes: new Map() }, blocks: djotTopBlocks(root), block: 0,
-    notes: byLabel, note: -1 }
+    notes: byLabel, note: -1, comments: input.includes('{%') }
   for (const event of starts) if (!pairDjotEvent(state, event, input)) return undefined
   return state.block === state.blocks.length && state.located.notes.size === state.notes.size ? state.located : undefined
 }
 
 /** Detached Djot notes render at the end; record their place among authored top-level blocks. */
-function djotNotePositions(root: object, byLabel: Map<string, object>, located?: DjotOffsets):
+function djotNotePositions(root: object, byLabel: Map<string, object>, comments: boolean, located?: DjotOffsets):
   { key: string, before: number, at: number }[] {
-  const starts = located?.blocks ?? djotFlowBlocks(root).map(block => djotStart(block) ?? Infinity)
+  const starts = located?.blocks ?? djotFlowBlocks(root, comments).map(block => djotStart(block) ?? Infinity)
   return [...byLabel.values()].flatMap(note => {
     const at = located !== undefined ? located.notes.get(note) : djotStart(note)
     const key = Reflect.get(note, 'label') as unknown
@@ -2727,17 +2729,18 @@ interface DjotParse { parsed: { value: DjotDoc, kinds: readonly boolean[] }, pos
 
 /** Note placement reads top-level offsets from the event stream; the positioned parse is the fallback. */
 function parseDjotNotes(input: string, notePositions: boolean, positioned: boolean): DjotParse {
+  const comments = input.includes('{%')
   if (notePositions && !positioned) {
     const { value, starts } = withDjotBlockStarts(() => readDjot(input))
     const byLabel = djotNotesByLabel(djotFootnotes(value))
     const offsets = input.includes('][') && needsSourcePositions(value, input) ? undefined : djotEventOffsets(value, byLabel, starts, input)
     if (offsets !== undefined) {
-      return { parsed: { value, kinds: [] }, positioned, positions: djotNotePositions(value, byLabel, offsets) }
+      return { parsed: { value, kinds: [] }, positioned, positions: djotNotePositions(value, byLabel, comments, offsets) }
     }
   }
   const { parsed, positioned: located } = parseDjotInput(input, positioned || notePositions, input.includes('`'))
   return { parsed, positioned: located,
-    positions: notePositions ? djotNotePositions(parsed.value, djotNotesByLabel(djotFootnotes(parsed.value))) : [] }
+    positions: notePositions ? djotNotePositions(parsed.value, djotNotesByLabel(djotFootnotes(parsed.value)), comments) : [] }
 }
 
 function djotSpaceSentinel(body: string, input: string, sink: Sink): string | undefined {
