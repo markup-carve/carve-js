@@ -914,6 +914,14 @@ function readBack(nodes: Reference[], defined: ReadonlySet<string>): boolean[] {
   }
 }
 
+/** The collapsed and shortcut references among `nodes` whose written form does not read back with its key. */
+export function unspelledReferences(nodes: readonly Reference[], defined: ReadonlySet<string>): Reference[] {
+  const tested = nodes.filter(node => !plainSpelling(node, defined))
+  if (tested.length === 0) return []
+  const spelled = readBack(tested, defined)
+  return tested.filter((_, index) => spelled[index] !== true)
+}
+
 function collectReferences(value: unknown, found: FormCandidate[], parent?: object): void {
   if (Array.isArray(value)) {
     for (const item of value) collectReferences(item, found, parent)

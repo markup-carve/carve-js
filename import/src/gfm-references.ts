@@ -13,6 +13,7 @@ import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
 import { within } from './gfm-table-links.ts'
 import { dollarMath, dollarMathValue } from './gfm-dollar-math.ts'
+import { unspelledReferences } from './html-inline.ts'
 import { angleAutolinkHref, decodeReferences } from './character-references.ts'
 
 type MediaKind = 'link' | 'image' | 'autolink'
@@ -465,6 +466,30 @@ function restoreMedia(node: Node, pending: Map<string, MediaQueue>, ordered: Map
   }
 }
 
+/** C2-B-197: a shortcut alone in a paragraph is no block image. */
+function shortcutParagraph(node: Node): void {
+  if (node.type !== 'paragraph' || node.role !== 'image') return
+  const image = node.children[0]
+  if (image?.type === 'image' && image.refForm === 'shortcut') delete node.role
+}
+
+/** Text of these characters is written without an escape, as `PR #12` and `v1.0.0`, so it needs no read-back. */
+const BARE_TEXT = /^(?:[\p{L}\p{N}_]|[ .-](?![ .-])|#\d+(?![\p{L}\p{N}_.-]))+$/u
+
+function bareReference(node: LinkNode | ImageNode): boolean {
+  const child = node.type === 'link' && node.children.length === 1 ? node.children[0] : undefined
+  const text = node.type === 'image' ? node.alt : child?.type === 'text' ? child.value : undefined
+  return text !== undefined && BARE_TEXT.test(text) && foldLabel(text) === node.key
+}
+
+/** C2-I-079: an escape in the written text, as in `What\'s new`, changes the key, so that reference is written in full. */
+function spellReferences(references: readonly (LinkNode | ImageNode)[]): void {
+  const tested = references.filter(node => node.refForm !== 'full' && !bareReference(node))
+  if (tested.length === 0) return
+  const keys = new Set(references.flatMap(node => node.key ?? []))
+  for (const node of unspelledReferences(tested, keys)) node.refForm = 'full'
+}
+
 /** Attach source forms to the imported nodes before the 0.2 writer runs. */
 export function restoreGfmReferences(children: DocumentNode['children'], references: GfmReferences): void {
   if (references.media.length === 0 && references.definitions.length === 0) return
@@ -477,11 +502,15 @@ export function restoreGfmReferences(children: DocumentNode['children'], referen
     if (queue === undefined) { queue = { entries: [], next: 0 }; target.set(key, queue) }
     queue.entries.push(media)
   }
+  const restored: (LinkNode | ImageNode)[] = []
   const visit = (node: Node, noteKey = ''): void => {
     const owner = node.type === 'footnote' ? node.key.toLowerCase() : noteKey
     restoreMedia(node, pending, ordered, owner)
+    if ((node.type === 'link' || node.type === 'image') && node.key !== undefined) restored.push(node)
     for (const child of childNodes(node)) visit(child, owner)
+    shortcutParagraph(node)
   }
   for (const child of children) visit(child)
+  spellReferences(restored)
   children.push(...references.definitions)
 }
