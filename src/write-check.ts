@@ -3200,6 +3200,22 @@ function reportConsumedAttributeLine(c: Check, e: Node, a: Node): number {
   return consumedAttributePrefix(e.children)
 }
 
+/**
+ * C2-B-046: the parse read a task box at the start of the item `e`, which has none. Where its content asked for no
+ * change since `before`, the opening bracket of its text takes the backslash; behind a marker it gives no kind (C2-W-088).
+ */
+function escapeTaskBox(c: Check, e: Node, a: Node, before: [number, number]): void {
+  if (e.type !== 'list_item' || a.type !== 'list_item' || e.task !== undefined || a.task === undefined) return
+  const [asked, lost] = before
+  if (changes(c) !== asked || c.losses.length <= lost) return
+  const first = e.children[0]
+  const lead = first === undefined ? undefined : childNodes(first)[0]
+  if (lead?.type !== 'text' || !lead.value.startsWith('[') || !escapeAt(c, lead, 0)) return
+  c.ownEscapes.set(lead, (c.ownEscapes.get(lead) ?? new Set<number>()).add(0))
+  c.losses.length = lost
+  c.misaligned = true
+}
+
 function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
   if (c.w.lost.has(e)) return true
   if (sourceCoreEquivalent(e, a)) return true
@@ -3214,6 +3230,7 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
   const flags = c.flags
   if (e.type === 'table' && a.type === 'table') c.spanMarks = hasSpanMarks(e) || hasSpanMarks(a)
   if (e.type === 'table_cell') c.flags |= IN_CELL
+  const before: [number, number] = [changes(c), c.losses.length]
   const consumed = reportConsumedAttributeLine(c, e, a)
   compareFields(c, e, a)
   // A content that ended early in another block keeps nothing of this one from being compared.
@@ -3221,6 +3238,7 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
   if (isInlineParent(e)) compareContent(c, e, a, consumed)
   // C2-N-081: the children of an include are a result of its expansion, which the source does not hold.
   else if (e.type !== 'include') compareBlocks(c, childNodes(e), childNodes(a), e, absorbed)
+  escapeTaskBox(c, e, a, before)
   compareSlots(c, e, a)
   c.spanMarks = marks
   c.flags = flags
