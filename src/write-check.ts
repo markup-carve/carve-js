@@ -3148,6 +3148,35 @@ function rowHasSpanMarks(row: TableRowNode | CommentNode): boolean {
   return row.type === 'table_row' && row.children.some((cell) => cell.span !== undefined)
 }
 
+function tableRows(table: TableNode): TableRowNode[] {
+  return table.children.flatMap((group) => (group.type === 'comment' ? [] :
+    group.children.filter((row): row is TableRowNode => row.type === 'table_row')))
+}
+
+function sameGroups(e: TableNode, a: TableNode): boolean {
+  return e.children.length === a.children.length && e.children.every((group, at) => {
+    const other = a.children[at]!
+    return group.type === other.type && childNodes(group).length === childNodes(other).length
+  })
+}
+
+/**
+ * C2-B-169, C2-B-178: a text backtick can split a header row at a pipe of a code span, which takes the row out of the
+ * head. Its cells then ask for the escape. False, with nothing asked for, where they ask for none.
+ */
+function compareRegrouped(c: Check, e: TableNode, a: TableNode): boolean {
+  if (sameGroups(e, a)) return false
+  const before = changes(c)
+  const losses = c.losses.length
+  const misaligned = c.misaligned
+  const parsed = tableRows(a)
+  tableRows(e).slice(0, parsed.length).forEach((row, at) => compareBlock(c, row, parsed[at]!))
+  if (changes(c) > before) return true
+  c.losses.length = losses
+  c.misaligned = misaligned
+  return false
+}
+
 const QUOTED_TITLES: ReadonlySet<string> = new Set(['div', 'admonition', 'directive'])
 
 function compareTitle(c: Check, title: readonly Node[], parsed: readonly Node[], e: Node): void {
@@ -3216,6 +3245,13 @@ function escapeTaskBox(c: Check, e: Node, a: Node, before: [number, number]): vo
   c.misaligned = true
 }
 
+function compareChildren(c: Check, e: Node, a: Node, absorbed: boolean): void {
+  // C2-N-081: the children of an include are a result of its expansion, which the source does not hold.
+  if (e.type === 'include') return
+  if (e.type === 'table' && a.type === 'table' && compareRegrouped(c, e, a)) return
+  compareBlocks(c, childNodes(e), childNodes(a), e, absorbed)
+}
+
 function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
   if (c.w.lost.has(e)) return true
   if (sourceCoreEquivalent(e, a)) return true
@@ -3236,8 +3272,7 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
   // A content that ended early in another block keeps nothing of this one from being compared.
   c.cut = false
   if (isInlineParent(e)) compareContent(c, e, a, consumed)
-  // C2-N-081: the children of an include are a result of its expansion, which the source does not hold.
-  else if (e.type !== 'include') compareBlocks(c, childNodes(e), childNodes(a), e, absorbed)
+  else compareChildren(c, e, a, absorbed)
   escapeTaskBox(c, e, a, before)
   compareSlots(c, e, a)
   c.spanMarks = marks
