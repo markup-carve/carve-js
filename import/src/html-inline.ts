@@ -6,8 +6,8 @@ import {
 } from '../../src/index.ts'
 import { writerHasLoss } from '../../src/write.ts'
 import {
-  at, attr, attrs, classList, content, elements, has, ignoredCarrier, isComment, isElement, isText, plain, report,
-  renamedKeys, withoutClasses, withoutKeys, isRawFormat, isRawSpan, type HtmlContext, type NoteEntry,
+  at, attr, attrs, classList, content, elements, has, ignoredCarrier, isComment, isElement, isText, oneLine, plain,
+  renamedKeys, report, withoutClasses, withoutKeys, isRawFormat, isRawSpan, type HtmlContext, type NoteEntry,
 } from './html-dom.ts'
 import { isRangeEnd, rangedComment } from './html-ranged-comment.ts'
 import { isBacklink } from './html-notes.ts'
@@ -792,7 +792,7 @@ const SEMANTIC_TARGETS: Readonly<Record<string, string | undefined>> = { abbr: '
 /** C2-H-075: the span whose key named the element; the key takes the value of the attribute the element derived from it. */
 function semanticSpan(node: Html.Element, children: Inline[], context: HtmlContext): Inline {
   const target = SEMANTIC_TARGETS[node.tagName]
-  const value = target === undefined ? '' : attr(node, target) ?? ''
+  const value = target === undefined ? '' : oneLine(context, node, target, attr(node, target) ?? '')
   // C2-M-047: an authored attribute named like the key stays, in upper case, apart from the key (C2-A-035).
   const mapped = renamedKeys(attrs(context, node, target === undefined ? [] : [target]), { [node.tagName]: node.tagName.toUpperCase() })
   const keyValues: [string, string][] = [[node.tagName, value], ...mapped.attrs?.keyValues ?? []]
@@ -936,15 +936,10 @@ function reference(node: Html.Element, context: HtmlContext, label: Inline[] | s
   return { key, refForm: spelledForm(node, referenceForm(node, collapsed, shortcut, context), label, context) }
 }
 
-const JOINED_TITLES = new WeakSet<Html.Element>()
-
-/** C2-M-050: a link tail stands on one line (C2-I-069), so each line break in a title is read as a space. */
+/** C2-M-050: the title of a link or an image, which stands on one line (C2-I-069). */
 function linkTitle(node: Html.Element, context: HtmlContext): string | undefined {
   const title = attr(node, 'title')
-  if (title === undefined || context.titleLines === true || !/[\n\r]/u.test(title)) return title
-  if (!JOINED_TITLES.has(node)) report(context, node, 'import-whitespace-normalized', 'Line break in a title read as a space')
-  JOINED_TITLES.add(node)
-  return title.replace(/\r\n?|\n/gu, ' ')
+  return title === undefined ? undefined : oneLine(context, node, 'title', title)
 }
 
 /**
@@ -1091,9 +1086,9 @@ function makeInline({ node, element, parent }: FormCandidate, reported: Set<Html
   delete node.refForm
   if (node.type === 'link' && node.href !== undefined) node.href = spelledUrl(attr(element, 'href') ?? node.href)
   if (node.type === 'image' && node.src !== undefined) node.src = spelledUrl(attr(element, 'src') ?? node.src)
-  const title = attr(element, 'title')
+  const title = linkTitle(element, context)
   if (title === undefined) return
-  if (node.type === 'image' || node.href !== undefined) node.tooltip = linkTitle(element, context)!
+  if (node.type === 'image' || node.href !== undefined) node.tooltip = title
   else node.attrs = { ...node.attrs, keyValues: [...node.attrs?.keyValues ?? [], ['title', title]] }
 }
 

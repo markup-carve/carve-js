@@ -93,8 +93,11 @@ export function runImport(format: Format, settings: LossSettings, run: () => Imp
 
 /** C2-A-026: foreign parsers can produce deeper trees than the engine can accept. */
 /** A hub import reads library HTML, so its findings name no range of the caller's input. */
+/** The whitespace reports on an attribute value, which a source format authors as a title. */
+export const VALUE_REPORTS = new WeakSet<ImportDiagnostic>()
+
 export function withoutHtmlRanges(diagnostics: ImportDiagnostic[]): ImportDiagnostic[] {
-  return diagnostics.filter(entry => entry.code !== 'import-whitespace-normalized').map(entry => {
+  return diagnostics.filter(entry => entry.code !== 'import-whitespace-normalized' || VALUE_REPORTS.has(entry)).map(entry => {
     if (entry.range === undefined || !entry.code.startsWith('import-')) return entry
     const { range: _range, ...rest } = entry
     return rest
@@ -167,15 +170,16 @@ export type HtmlImportCode = 'import-attribute-dropped' | 'import-carrier-ignore
 export type ImportCode = HtmlImportCode
 
 export function finding(context: Context, code: ImportCode, foreignType: string,
-  message: string, start?: number, end?: number): void {
+  message: string, start?: number, end?: number): ImportDiagnostic {
   const range = start === undefined || end === undefined ? undefined : {
     startOffset: byteOffset(context, start),
     endOffset: byteOffset(context, end),
   }
   // C2-M-020: whitespace normalization changes no visible text.
   const severity = code === 'import-whitespace-normalized' ? 'hint' : 'warning'
-  context.diagnostics.push({ code, severity, channel: 'render-loss', message, foreignType,
-    ...(range ? { range } : {}) })
+  const entry: ImportDiagnostic = { code, severity, channel: 'render-loss', message, foreignType, ...(range ? { range } : {}) }
+  context.diagnostics.push(entry)
+  return entry
 }
 
 export function documentOf(context: Context, children: DocumentNode['children']): DocumentNode {

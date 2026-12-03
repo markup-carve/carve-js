@@ -7,7 +7,7 @@ import { resolveTree } from '../../src/index.ts'
 import {
   asciiLower, attr, attrs, CARRIERS, classList, content, directionOf, droppedAttribute, elements, has, ignoredCarrier, isBlank,
   isCheckbox, isComment, isElement, isRawSpan, readsCarrier, SOURCE_LEVEL,
-  isText, plain, report, withoutClasses, withoutKeys, type HtmlContext, type MappedAttrs,
+  isText, oneLine, plain, report, withoutClasses, withoutKeys, type HtmlContext, type MappedAttrs,
 } from './html-dom.ts'
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
 import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
@@ -315,7 +315,7 @@ function htmlPre(node: Html.Element, context: HtmlContext): Block[] {
   const label = codeLabel(node, code, context)
   return [{ type: 'code_block', value: value && !value.endsWith('\n') ? `${value}\n` : value,
     ...(language ? { syntax: language } : {}),
-    ...(title !== undefined ? { title: [{ type: 'text' as const, value: title }] } : {}),
+    ...(title !== undefined ? { title: [{ type: 'text' as const, value: oneLine(context, node, 'title', title) }] } : {}),
     ...(label !== undefined ? { groupLabel: label } : {}),
     ...attrs(context, node, title !== undefined ? ['title'] : []) }]
 }
@@ -386,7 +386,8 @@ function sourceLevel(node: Html.Element, level: number, context: HtmlContext): n
 interface HeadingId { authored?: string }
 
 function headingId(node: Html.Element, context: HtmlContext): HeadingId {
-  const id = attr(node, 'id')
+  const value = attr(node, 'id')
+  const id = value === undefined ? undefined : oneLine(context, node, 'id', value)
   const explicit = has(node, 'data-carve-explicit-id')
   const generated = has(node, 'data-carve-generated-id')
   if (explicit && generated) {
@@ -1607,7 +1608,6 @@ export function importHtml(
   setNodeBudget(context, parsedNodes, maxNodes)
   if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true })
   context.markdownEdges = hooks.markdownEdges === true
-  context.titleLines = hooks.sourceForms === true
   context.commentEmptyTerms = hooks.commentEmptyTerms === true
   context.djotImageAlt = hooks.djotImageAlt
   if (!full) fragmentBody(parsed, context)

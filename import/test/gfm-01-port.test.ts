@@ -19,7 +19,7 @@ describe('ruled 0.1 GFM import carryover', () => {
       .not.toContain('href="/x("')
     expect(importDocument('`[a](/x( "t")`', { from: 'gfm' }).source).toContain('`[a](/x( "t")`')
     expect(render(importDocument('[a](/x( "hello\n  world")', { from: 'gfm' }).document))
-      .toContain('href="/x(" title="hello\nworld"')
+      .toContain('href="/x(" title="hello world"')
     const autolinkTail = importDocument('[a <http://e.com/](x(> "t")', { from: 'gfm' })
     expect(render(autolinkTail.document)).toContain('href="http://e.com/](x("')
     expect(render(autolinkTail.document)).not.toContain('%5C(')

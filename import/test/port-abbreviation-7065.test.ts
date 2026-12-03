@@ -143,9 +143,9 @@ describe('0.1 import carryover', () => {
     if (paragraph?.type !== 'paragraph') return
     expect(paragraph.children[0]?.type).toBe('abbreviation')
     const link = paragraph.children.find(node => node.type === 'link')
-    expect(link?.type === 'link' ? link.tooltip : undefined).toBe('\ntitle\nline1\n')
+    expect(link?.type === 'link' ? link.tooltip : undefined).toBe(' title line1 ')
     // C2-B-083, carve-js#5899: the definition title spans lines, so the reference is an inline link with a folded title.
-    expect(result.diagnostics.map(entry => entry.code)).toContain('field-unspellable')
+    expect(result.diagnostics.map(entry => entry.code)).toContain('import-whitespace-normalized')
     expect(result.diagnostics.map(entry => entry.code)).not.toContain('structure-unspellable')
   })
 
