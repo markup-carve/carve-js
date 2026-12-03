@@ -78,8 +78,8 @@ function* wrappedImages(labels: string[]): Generator<string> {
   const forms = [['(/o)', ''], ['(/o "t")', ''], ['[r]', '\n[r]: /o\n'], ['[]', '\n[LABEL]: /o\n'], ['', '\n[LABEL]: /o\n']]
   const around = [['', ''], ['[', '](/l)'], ['[x ', ' y](/l)'], ['*', '*']]
   const beside = [['', ''], ['x ', ' y'], ['x\n', ''], ['', '\ny'], ['', '\n![c](/d)']]
-  const texts = labels.flatMap(label => forms.flatMap(([tail, after]) => around.flatMap(([open, close]) =>
-    beside.map(([left, right]) => [`${left}${open}![${label}]${tail}${close}${right}`, after!.replace('LABEL', label.replace('\n', ' '))]))))
+  const texts = labels.flatMap(label => forms.flatMap(([tail, after]) => around.flatMap(([open, close]) => beside.map(([left, right]) =>
+    [`${left}${open}![${label}]${tail}${close}${right}`, after!.replace('LABEL', label.replace('\n', ' '))]))))
   for (const [text, after] of texts) for (const [first, rest] of [['', ''], ['- ', '  '], ['> ', '> ']]) {
     yield `${first}${text!.replaceAll('\n', `\n${rest}`)}\n${after}`
   }
