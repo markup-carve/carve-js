@@ -47,10 +47,11 @@ describe('carve#7119: flattened caption wrappers', () => {
       '/children/0/caption/children/0/children/1'])
   })
 
-  it('drops the paragraph loss when other content disappears', () => {
+  it('keeps the paragraph loss when the text of a code block joins it', () => {
     const imported = result(figure('<div><p>x!</p><pre>y</pre></div>'))
-    expect(imported.source).toBe('![x](i)\n^ x!\n')
-    expect(imported.paths).toEqual(['/children/0/caption/children/0', '/children/0/caption/children/0/children/1'])
+    expect(imported.source).toBe('![x](i)\n^ x! y\n')
+    expect(imported.paths).toEqual(['/children/0/caption/children/0', '/children/0/caption/children/0/children/0',
+      '/children/0/caption/children/0/children/1'])
   })
 
   it('keeps paragraph fields that source cannot spell', () => {

@@ -21,6 +21,7 @@ import {
 } from './write-blocks.ts'
 import { addSpanMarks } from './write-spans.ts'
 import { contentOrder, tableFormat } from './write-table.ts'
+import { flattenSlots } from './write-flatten.ts'
 import { trimLineEnds } from './write-trim.ts'
 import { type Asked, EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairEscapes, pairReach } from './write-pairs.ts'
 import { escapeKindsBeside, escapePartnerClosers, leavesKindBare, locateTexts, type TextStarts } from './write-kinds.ts'
@@ -3455,6 +3456,16 @@ function writeTrimmed(w: Writer, run: WriterRun, document: DocumentNode, origina
   rewritesKnown = new WeakMap()
   const restore = trimLineEnds(document, (table) => tableFormat(w, table) !== 'pipe')
   try {
+    return writeFlattened(w, run, document, original)
+  } finally {
+    restore?.()
+  }
+}
+
+/** C2-W-012: the document written with the text of the blocks in captions and cells in their place, then restored. */
+function writeFlattened(w: Writer, run: WriterRun, document: DocumentNode, original: string | null): string {
+  const restore = flattenSlots(w, document)
+  try {
     return writeWithSpanMarks(w, run, document, original)
   } finally {
     restore?.()
@@ -3791,8 +3802,8 @@ function survivingCaptionParagraphs(w: Writer): Set<Node> {
   const lost = new Set(w.losses.nodes.flatMap((node, at) =>
     node !== null && w.losses.entries[at]?.code === 'structure-unspellable' ? [node] : []))
   const surviving = new Set<Node>()
-  for (const [block, { part, sole }] of w.captionParts) {
-    if (!sole || part.trim() === '' || !lost.has(block)) continue
+  for (const { block, part } of w.captionParts.values()) {
+    if (part.trim() === '' || !lost.has(block)) continue
     const paragraph = soleCaptionParagraph(block)
     if (paragraph !== null && lost.has(paragraph) && captionParagraphReadsBack(w, paragraph, part)) surviving.add(paragraph)
   }
@@ -3802,8 +3813,6 @@ function survivingCaptionParagraphs(w: Writer): Set<Node> {
 /** C2-W-117, C2-W-124: a wrapper is lost, but its unchanged paragraph survives caption flattening. */
 function suppressSurvivingCaptionParagraphs(w: Writer): void {
   if (w.captionParts.size === 0) return
-  // Each direct caption block is flattened into inline text, even when multiple blocks share the line.
-  for (const block of w.captionParts.keys()) if (!w.lost.has(block)) lose(w, block, null)
   const surviving = survivingCaptionParagraphs(w)
   if (surviving.size === 0) return
   const entries: Diagnostic[] = []

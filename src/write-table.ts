@@ -6,8 +6,8 @@ import {
   childNodes, type CommentNode, type TableBodyNode, type TableCellNode, type TableColumnNode, type TableNode, type TableRowNode,
 } from './ast.ts'
 import { type BlockParts, braceBlock } from './write-attributes.ts'
-import { holdsBlocks, IN_CELL, joinBlocks, lineCommentText, TICKED_CELL, writeBlockContent, writeInlines } from './write-inline.ts'
-import { AFTER_MARK, AS_INLINES, planLeaf, unplanned } from './write-plan.ts'
+import { IN_CELL, lineCommentText, TICKED_CELL, writeInlines } from './write-inline.ts'
+import { AFTER_MARK, AS_INLINES, planLeaf } from './write-plan.ts'
 import { emit, lose, loseKey, type Writer } from './write-state.ts'
 import { type Wrap } from './layout.ts'
 import { longestBareRun } from './write-fences.ts'
@@ -221,18 +221,12 @@ function bodyKeys(table: TableNode, bodies: readonly TableBodyNode[]): (readonly
 
 /** The content of a cell on its lines: a line feed stands where a continuation row breaks it (C2-W-067). */
 function cellContent(w: Writer, cell: TableCellNode, flags: number): string {
-  const blocks = cell.children
-  // C2-A-175: blocks in a cell have no spelling.
-  if (blocks.length > 1 || (blocks.length === 1 && blocks[0]!.type !== 'cell_paragraph')) lose(w, cell, null)
-  // C2-W-012: the content of two former blocks is kept apart by a space.
-  if (blocks.length > 1) unplanned(w, 'cell blocks')
-  for (const block of blocks) escapeBacktickKind(w, childNodes(block))
+  const block = cell.children[0]
+  if (block === undefined) return ''
+  const children = childNodes(block)
+  escapeBacktickKind(w, children)
   const inCell = flags | IN_CELL
-  const content = joinBlocks(blocks.map((block) => {
-    const children = childNodes(block)
-    const written = holdsBlocks(block) ? writeBlockContent(w, children, inCell) : writeInlines(w, children, inCell)
-    return planLeaf(w, children, inCell, written, AS_INLINES, AFTER_MARK)
-  }))
+  const content = planLeaf(w, children, inCell, writeInlines(w, children, inCell), AS_INLINES, AFTER_MARK)
   // C2-W-063: a cell whose content is only a span mark and that is no span takes an escape.
   return content === '^' || content === '<' ? `\\${content}` : content
 }
