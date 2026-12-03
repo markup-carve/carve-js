@@ -215,16 +215,40 @@ export function dropEdgeBreak(children: Inline[], end: boolean, fallback: Html.C
     'Whitespace at the edge of a block removed')
 }
 
-/** C2-M-017, C2-M-020: the spaces and tabs after the line feed that starts a line-block line. */
-export function trimLineStart(children: Inline[], fallback: Html.ChildNode, context: HtmlContext): void {
+/**
+ * C2-H-043: a render writes `<br>` and one line feed, which is removed silently. Further line feeds and the spaces and
+ * tabs around them are removed by C2-M-017 and reported once (carve#7431).
+ */
+export function dropRenderBreak(children: Inline[], fallback: Html.ChildNode, context: HtmlContext): void {
+  const last = lastLeadingBreak(children)
+  if (last === -1) return
+  const run = children.splice(0, last + 1)
+  const trimmed = trimLineStart(children)
+  const changed = run.length > 1 ? run[0] : trimmed
+  if (changed === undefined) return
+  report(context, INLINE_SOURCES.get(changed)?.leading ?? fallback, 'import-whitespace-normalized',
+    'HTML whitespace around a line ending removed')
+}
+
+/** The last soft break of the soft breaks, spaces and tabs that start the children, or -1. */
+function lastLeadingBreak(children: Inline[]): number {
+  let last = -1
+  for (const [index, child] of children.entries()) {
+    if (child.type === 'soft_break') last = index
+    else if (child.type !== 'text' || trimStart(child.value) !== '') break
+  }
+  return last
+}
+
+/** The text at the start of the children, when it loses spaces or tabs. */
+function trimLineStart(children: Inline[]): Inline | undefined {
   const first = children[0]
-  if (first?.type !== 'text') return
+  if (first?.type !== 'text') return undefined
   const value = trimStart(first.value)
-  if (value === first.value) return
+  if (value === first.value) return undefined
   if (value === '') children.shift()
   else first.value = value
-  report(context, INLINE_SOURCES.get(first)?.leading ?? fallback, 'import-whitespace-normalized',
-    'HTML whitespace around a line ending removed')
+  return first
 }
 
 /** `trimInlineEdges` without the report. */

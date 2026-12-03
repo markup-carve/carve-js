@@ -13,7 +13,7 @@ import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, t
 import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
 import {
   coalesceWithSources, htmlImage, inline, inlineChildren, normalizeBreaks, reportDroppedBreak, spellReferenceForms, trimInlineEdges,
-  dropEdgeBreak, partsAtBreaks, stanzaTail, trimLineStart, trimStanzaEnd,
+  dropEdgeBreak, dropRenderBreak, partsAtBreaks, stanzaTail, trimStanzaEnd,
 } from './html-inline.ts'
 import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
 import { applyAdapter, type Adapter } from './html-adapter.ts'
@@ -722,18 +722,15 @@ type Edge = 'stanza' | 'break'
  */
 function lineInline(read: Inline[], host: Html.Element, context: HtmlContext, before: Edge, after: Edge): Inline[][] {
   const children = coalesceWithSources(read)
-  const tail = after === 'stanza' ? stanzaTail(children) : 0
-  // C2-H-043: a render writes `<br>` and a line feed, and C2-M-017 removes the spaces and tabs after it.
-  if (before === 'break' && children[0]?.type === 'soft_break') {
-    children.shift()
-    trimLineStart(children, host, context)
-  }
+  if (before === 'break') dropRenderBreak(children, host, context)
   // C2-M-017: a line feed directly before a `<br>` is removed with the break, in the same report.
   if (after === 'break') children.push({ type: 'hard_break' })
   const content = normalizeBreaks(children, host, context)
   if (after === 'break') content.pop()
   if (before === 'stanza') dropEdgeBreak(content, false, host, context)
   if (after === 'stanza') dropEdgeBreak(content, true, host, context)
+  // Counted after the line endings, which own the spaces around them (carve#7423).
+  const tail = after === 'stanza' ? stanzaTail(content) : 0
   const parts = partsAtBreaks(content)
   // carve#6785: a `<br>` at the end of an inline element that ends the stanza is the hard break of the last line.
   const atEnd = after === 'stanza' && content.at(-1)?.type === 'hard_break'
