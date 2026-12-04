@@ -6,9 +6,11 @@ import { spawnSync } from 'node:child_process'
 import { isDeepStrictEqual } from 'node:util'
 import * as engine from '../src/index.ts'
 import { imgFence, imgFenceExtensions } from '../extensions/blocks/img-fence.ts'
-import { mermaid } from '../src/extensions/standard/fenced-render.ts'
+import { chart, mermaid } from '../src/extensions/standard/fenced-render.ts'
+import { mathBlock } from '../src/extensions/standard/math-block.ts'
 import { codeGroup } from '../src/extensions/standard/code-group.ts'
 import { listTable } from '../extensions/blocks/list-table.ts'
+import { spoiler } from '../extensions/blocks/spoiler.ts'
 import { citations } from '../src/extensions/citations.ts'
 import { termExtension, termRenderer } from '../src/extensions/glossary.ts'
 import { importDocument } from '../import/src/index.ts'
@@ -22,8 +24,9 @@ import { withSnippetLimits } from '../src/harness-limits.ts'
 const same = (a, b) => isDeepStrictEqual(a, b)
 // C2-X-059: the standard img renderer reports a failed SVG under C2-X-050.
 const citationStandard = citations()
-const standardRenderers = { ...imgFence().renderers, ...mermaid().renderers, ...codeGroup().renderers,
-  ...listTable().renderers, 'carve.term': termRenderer, ...citationStandard.renderers }
+const standardBundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler()]
+const standardRenderers = { ...Object.assign({}, ...standardBundles.map(bundle => bundle.renderers)),
+  'carve.term': termRenderer, ...citationStandard.renderers }
 const catalogRows = Object.freeze(JSON.parse(readFileSync(new URL('../data/lint-rules.json', import.meta.url), 'utf8')).rules)
 const parseRows = Object.freeze(Object.fromEntries(catalogRows.filter(row => row.channel !== 'lint').map(row => [row.id, row])))
 const plain = value => JSON.parse(JSON.stringify(value))
@@ -42,6 +45,8 @@ function optionsOf(entry) {
     ...(extensions.includes('carve.fencedRender.mermaid') ? mermaid().extensions : []),
     ...(extensions.includes('carve.codeGroup') ? codeGroup().extensions : []),
     ...(extensions.includes('carve.listTable') ? listTable().extensions : []),
+    ...(extensions.includes('carve.mathBlock') ? mathBlock().extensions : []),
+    ...(extensions.includes('carve.fencedRender.chart') ? chart().extensions : []),
     ...(extensions.includes('carve.details') ? [engine.detailsExtension] : []),
     ...(extensions.includes('carve.spoiler') ? [engine.spoilerExtension] : []),
     ...(extensions.includes('carve.spoilerBlock') ? [engine.spoilerBlockExtension] : []),
