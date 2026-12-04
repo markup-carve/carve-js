@@ -302,9 +302,9 @@ function closeShortcut(state: InlineState, open: number, pos: number): number {
   if (next === PAREN_OPEN || (next === BRACKET_OPEN &&
     (state.text.charCodeAt(pos + 2) === CARET || state.text.charCodeAt(pos + 2) === AT_SIGN))) return NONE
   const start = state.tokens[open + TOKEN_END]!
-  const image = state.tokens[open + TOKEN_A] === OPEN_IMAGE
   // C2-I-101: a citation-shaped pair keeps its core reading as text and a mention.
-  if (!image && state.text.charCodeAt(start) === AT_SIGN) return NONE
+  if (state.text.charCodeAt(start) === AT_SIGN) return NONE
+  const image = state.tokens[open + TOKEN_A] === OPEN_IMAGE
   const source = state.text.slice(start, pos)
   const cellKey = state.cell && source.includes('\\|')
   const key = foldLabel(cellKey ? cellKeySource(state.text, start, pos, image ? null : codeRanges(state, open)) : source)
