@@ -2125,7 +2125,8 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const preserve = (token: Token): boolean => !prepared.recovered || prepared.source.slice(token.start.offset, token.end.offset)
     === input.slice(prepared.originalOffset(token.start.offset), prepared.originalOffset(token.end.offset))
   const authored = authoredDestinations(prepared.source, prepared.events, authoredText(input, prepared), preserve)
-  const compiled = format === 'gfm' ? compiledGfmEvents(prepared.source, authored.events) : authored.events
+  const compiled = format === 'gfm' ? compiledGfmEvents(prepared.source, authored.events)
+    : input.includes('<') ? flattenMediaText(authored.events) : authored.events
   terminalListBlanks(compiled)
   if (enableMath) stripDollarMathFlowIndent(compiled)
   attachTableUrls(sink, input, prepared, format)
