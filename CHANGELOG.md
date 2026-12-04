@@ -44,6 +44,7 @@ This release makes the package the Carve 0.2 engine: the 0.2 API moves to the pa
 - Extensions keep claimed captions, marked titles, heading references, and document scope (#6195, #6200, #6202, #6210).
 - The canonical writer preserves escapes, captions, inline text, and block boundaries through read-back (#6119, #6134, #6138, #6144, #6149, #6155, #6156, #6162, #6171).
 - Parsing, rendering, and source metadata retain typed openers, index text, and ordinary labels (#6107, #6110, #6175).
+- Djot import preserves caret paragraphs outside tables (#6220).
 
 ### Improvements
 
