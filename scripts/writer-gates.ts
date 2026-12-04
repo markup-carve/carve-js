@@ -96,26 +96,33 @@ function runExtensionExamples(): boolean {
   return failures === 0
 }
 
+function enumerateShard(kind: string, size: number, shard: number, shards: number): WriterEnumerationResult {
+  const alphabet = kind === 'tokens' ? WRITER_TOKENS : LINE_SHAPES
+  const firstChoices = Array.from({ length: alphabet.length }, (_, at) => at).filter((at) => at % shards === shard)
+  const results = firstChoices.map((at) => enumerateWriter(alphabet, size - 1, kind === 'tokens' ? '' : '\n',
+    kind === 'tokens' ? `x${alphabet[at]}` : `${alphabet[at]}${size > 1 ? '\n' : ''}`))
+  const result: WriterEnumerationResult = {
+    documents: results.reduce((sum, item) => sum + item.documents, 0),
+    refused: results.reduce((sum, item) => sum + item.refused, 0),
+    failureCount: results.reduce((sum, item) => sum + item.failureCount, 0),
+    lossCount: results.reduce((sum, item) => sum + item.lossCount, 0),
+    undecided: results.reduce((sum, item) => sum + item.undecided, 0),
+    failures: results.flatMap((item) => item.failures).slice(0, 20),
+    losses: results.flatMap((item) => item.losses).slice(0, 20),
+    undecidedSamples: results.flatMap((item) => item.undecidedSamples).slice(0, 20),
+  }
+  const expected = firstChoices.length * alphabet.length ** (size - 1)
+  if (result.documents !== expected) {
+    throw new Error(`writer shard ${shard + 1}/${shards}: expected ${expected} inputs, got ${result.documents}`)
+  }
+  return result
+}
+
 function runEnumeration(kind: string, max: number, shard: number, shards: number): boolean {
   let passed = true
   for (let size = 1; size <= max; size++) {
     const started = Date.now()
-    const alphabet = kind === 'tokens' ? WRITER_TOKENS : LINE_SHAPES
-    const firstChoices = Array.from({ length: alphabet.length }, (_, at) => at).filter((at) => at % shards === shard)
-    const results = firstChoices.map((at) => enumerateWriter(alphabet, size - 1, kind === 'tokens' ? '' : '\n',
-      kind === 'tokens' ? `x${alphabet[at]}` : `${alphabet[at]}${size > 1 ? '\n' : ''}`))
-    const result: WriterEnumerationResult = {
-      documents: results.reduce((sum, item) => sum + item.documents, 0),
-      refused: results.reduce((sum, item) => sum + item.refused, 0),
-      failureCount: results.reduce((sum, item) => sum + item.failureCount, 0),
-      lossCount: results.reduce((sum, item) => sum + item.lossCount, 0),
-      undecided: results.reduce((sum, item) => sum + item.undecided, 0),
-      failures: results.flatMap((item) => item.failures).slice(0, 20),
-      losses: results.flatMap((item) => item.losses).slice(0, 20),
-      undecidedSamples: results.flatMap((item) => item.undecidedSamples).slice(0, 20),
-    }
-    const expected = firstChoices.length * alphabet.length ** (size - 1)
-    if (result.documents !== expected) throw new Error(`writer shard ${shard + 1}/${shards}: expected ${expected} inputs, got ${result.documents}`)
+    const result = enumerateShard(kind, size, shard, shards)
     const counts: Counts = {
       inputs: result.documents, refused: result.refused, losses: result.lossCount, failures: result.failureCount - result.lossCount,
       undecided: result.undecided,
