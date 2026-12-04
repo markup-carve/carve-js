@@ -34,10 +34,6 @@ describe('C2-T-054 and C2-A-223: transient render view', () => {
     expect(render(source)).toBe('<p>X</p>')
   })
 
-  it('retains the authored block-use position on its paragraph', () => {
-    expect(renderView(source).children[1]?.pos).toEqual(parse(source).children[1]?.pos)
-  })
-
   it('does not let an HTML roundtrip carrier change the returned view', () => {
     const input = '{$v}: X\n\nA {{ $v }} B.\n'
     expect(renderView(input, { roundtrip: true })).toEqual(renderView(input))

@@ -337,7 +337,7 @@ function placedNodes(pass: Pass, use: SnippetUseNode, entry: SnippetEntry, copy:
   }
   const wrapper = { type: use.mode === 'block' ? 'paragraph' : 'span', children: copy.nodes } as unknown as Node
   // C2-H-214: the paragraph of a block use is the use's own element and carries its line; the copy has no position.
-  if (use.mode === 'block' && use.pos !== undefined) wrapper.pos = use.pos
+  if (use.mode === 'block' && use.pos !== undefined && pass.settings.origins !== true) wrapper.pos = use.pos
   if (shape.attrs !== undefined) wrapper.attrs = shape.attrs
   if (pass.settings.roundtrip) SNIPPET_CARRIERS.set(wrapper, carrier)
   return [wrapper]
