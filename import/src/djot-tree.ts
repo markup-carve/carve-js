@@ -23,6 +23,7 @@ interface Data {
   firstMarker?: string
   definitionList?: boolean
   checkbox?: string
+  isDiv?: boolean
   aligns?: string[]
   format?: string
   lang?: string
@@ -89,6 +90,7 @@ function mergeAttributes(target: Attributes, from: Attributes): void {
 
 class Tree {
   readonly input: string
+  readonly importMode: boolean
   context: Context = 'normal'
   accumulated = ''
   listDepth = 0
@@ -106,6 +108,7 @@ class Tree {
   constructor(input: string, positioned: boolean, inherits: boolean) {
     this.input = input
     this.inherits = inherits
+    this.importMode = !inherits
     this.references = this.record()
     this.autoReferences = this.record()
     this.footnotes = this.record()
@@ -237,7 +240,7 @@ for (const tag of ['emph', 'strong', 'span', 'mark', 'superscript', 'subscript',
 }
 
 for (const tag of ['block_quote', 'div']) {
-  on(`+${tag}`, open)
+  on(`+${tag}`, tag === 'div' ? (tree, _start, _end, pos) => { tree.push(pos).data.isDiv = true } : open)
   on(`-${tag}`, (tree, _start, _end, pos) => {
     const { children, attributes, autoAttributes, pos: range } = tree.pop(pos)
     tree.add({ tag, children, attributes, autoAttributes, pos: range })
@@ -389,7 +392,13 @@ on('-block_attributes', (tree, _start, _end, pos) => {
   mergeAttributes(tree.blockAttributes, attributes)
 })
 
-on('class', (tree, start, end) => { mergeAttributes(tree.top().attributes ??= tree.record(), { class: tree.slice(start, end) }) })
+on('class', (tree, start, end) => {
+  const top = tree.top()
+  const attributes = top.attributes ??= tree.record()
+  const name = tree.slice(start, end)
+  attributes['class'] = tree.importMode && top.data.isDiv && attributes['class'] ? `${name} ${attributes['class']}`
+    : attributes['class'] ? `${attributes['class']} ${name}` : name
+})
 on('id', (tree, start, end) => { (tree.top().attributes ??= tree.record())['id'] = tree.slice(start, end) })
 on('key', (tree, start, end) => {
   const top = tree.top()
