@@ -2186,21 +2186,29 @@ function singleTerminalDjotNote(input: string): boolean {
 }
 
 /** These stay in the tree without content; an element for any other inline container is dropped when it is empty. */
-const DJOT_KEPT_EMPTY: ReadonlySet<unknown> = new Set(['link', 'image', 'footnote_reference', 'verbatim', 'hard_break',
+const DJOT_KEPT_EMPTY: ReadonlySet<unknown> = new Set(['image', 'footnote_reference', 'verbatim', 'hard_break',
   'double_quoted', 'single_quoted'])
 
 /** Attributes the HTML importer maps keep an empty span; the classes of a comment make it an empty comment, which is dropped. */
 function emptyDjotSpanSurvives(attributes: Record<string, string> = {}): boolean {
-  const classes = attributes['class']?.trim() ?? ''
+  const classes = Object.entries(attributes).find(([name]) => name.toLowerCase() === 'class')?.[1].trim() ?? ''
   if (/^(?:critic-comment|comment-start)(?!\S)/u.test(classes)) return false
-  return Object.entries(attributes).some(([name, value]) =>
-    name === 'class' ? classes !== '' : !CARRIERS.has(name) && droppedAttribute(name, value) === undefined)
+  return Object.entries(attributes).some(([original, value]) => {
+    const name = original.toLowerCase()
+    return name === 'class' ? classes !== '' : !CARRIERS.has(name) && droppedAttribute(name, value) === undefined
+  })
+}
+
+function djotLinkHasAllowedDestination(node: object): boolean {
+  const destination: unknown = Reflect.get(node, 'destination')
+  return typeof destination === 'string' && isUrlAllowed(destination)
 }
 
 function djotInlineSurvives(node: unknown, nested: boolean): boolean {
   if (node === null || typeof node !== 'object') return false
   const tag = Reflect.get(node, 'tag') as unknown
   if (tag === 'soft_break') return nested
+  if (tag === 'link' && djotLinkHasAllowedDestination(node)) return true
   if (DJOT_KEPT_EMPTY.has(tag)) return true
   const text = Reflect.get(node, 'text') as unknown
   if (tag === 'str') return nested || /[^ \t\r\n]/u.test(String(text ?? ''))
@@ -2210,12 +2218,27 @@ function djotInlineSurvives(node: unknown, nested: boolean): boolean {
   return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true))
 }
 
+/** A paired range end is claimed by the HTML comment reader; an unmatched end remains an ordinary span. */
+function claimedDjotCommentEnd(children: unknown[], at: number): boolean {
+  const node = children[at]
+  if (node === null || typeof node !== 'object' || Reflect.get(node, 'tag') !== 'span') return false
+  const attributes = Reflect.get(node, 'attributes') as Record<string, string> | undefined
+  if (attributes?.['class']?.split(/\s+/u)[0] !== 'comment-end') return false
+  const id = attributes['data-comment-id']
+  return id !== undefined && children.slice(0, at).some(prior => {
+    if (prior === null || typeof prior !== 'object' || Reflect.get(prior, 'tag') !== 'span') return false
+    const earlier = Reflect.get(prior, 'attributes') as Record<string, string> | undefined
+    return earlier?.['class']?.split(/\s+/u)[0] === 'comment-start' && earlier['data-comment-id'] === id
+  })
+}
+
 /** The HTML importer drops an empty paragraph, but keeps the heading that opens a section, as each top-level one does. */
 function djotBlockSurvives(node: object, comments: boolean): boolean {
   if (Reflect.get(node, 'tag') !== 'para') return true
   const children = Reflect.get(node, 'children') as unknown
   // The importer keeps a space that starts a line behind a comment (markDjotCommentFollowers).
-  return Array.isArray(children) && children.some((child, at) => djotInlineSurvives(child, false) ||
+  return Array.isArray(children) && children.some((child, at) => (!claimedDjotCommentEnd(children, at) &&
+    djotInlineSurvives(child, false)) ||
     (comments && (at === 0 || isDjotBreak(children[at - 1])) && djotCommentFollower(child)))
 }
 
