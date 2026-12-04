@@ -25,7 +25,8 @@ import { generate, loadCorpus, random as propertyRandom } from '../proptest/gene
 import { LINE_SHAPES } from '../test/support/enumerate.ts'
 import { WRITER_TOKENS } from '../test/support/inline-enumerate.ts'
 import {
-  checkWriter, enumerateWriter, isReportedLoss, type RandomRunResult, randomWriter, seededRandom, WRITER_GATE_HELD,
+  checkWriter, enumerateWriter, isReportedLoss, type RandomRunResult, randomWriter, seededRandom,
+  type WriterEnumerationResult, WRITER_GATE_HELD,
 } from '../test/support/writer-checks.ts'
 
 const silentOnly = process.argv.includes('--silent')
@@ -95,16 +96,38 @@ function runExtensionExamples(): boolean {
   return failures === 0
 }
 
-function runEnumeration(kind: string, max: number): boolean {
+function enumerateShard(kind: string, size: number, shard: number, shards: number): WriterEnumerationResult {
+  const alphabet = kind === 'tokens' ? WRITER_TOKENS : LINE_SHAPES
+  const firstChoices = Array.from({ length: alphabet.length }, (_, at) => at).filter((at) => at % shards === shard)
+  const results = firstChoices.map((at) => enumerateWriter(alphabet, size - 1, kind === 'tokens' ? '' : '\n',
+    kind === 'tokens' ? `x${alphabet[at]}` : `${alphabet[at]}${size > 1 ? '\n' : ''}`))
+  const result: WriterEnumerationResult = {
+    documents: results.reduce((sum, item) => sum + item.documents, 0),
+    refused: results.reduce((sum, item) => sum + item.refused, 0),
+    failureCount: results.reduce((sum, item) => sum + item.failureCount, 0),
+    lossCount: results.reduce((sum, item) => sum + item.lossCount, 0),
+    undecided: results.reduce((sum, item) => sum + item.undecided, 0),
+    failures: results.flatMap((item) => item.failures).slice(0, 20),
+    losses: results.flatMap((item) => item.losses).slice(0, 20),
+    undecidedSamples: results.flatMap((item) => item.undecidedSamples).slice(0, 20),
+  }
+  const expected = firstChoices.length * alphabet.length ** (size - 1)
+  if (result.documents !== expected) {
+    throw new Error(`writer shard ${shard + 1}/${shards}: expected ${expected} inputs, got ${result.documents}`)
+  }
+  return result
+}
+
+function runEnumeration(kind: string, max: number, shard: number, shards: number): boolean {
   let passed = true
   for (let size = 1; size <= max; size++) {
     const started = Date.now()
-    const result = kind === 'tokens' ? enumerateWriter(WRITER_TOKENS, size, '', 'x') : enumerateWriter(LINE_SHAPES, size, '\n', '')
+    const result = enumerateShard(kind, size, shard, shards)
     const counts: Counts = {
       inputs: result.documents, refused: result.refused, losses: result.lossCount, failures: result.failureCount - result.lossCount,
       undecided: result.undecided,
     }
-    if (!summary(`${size} ${kind}, ${Date.now() - started} ms`, counts)) passed = false
+    if (!summary(`${size} ${kind}, shard ${shard + 1}/${shards}, ${Date.now() - started} ms`, counts)) passed = false
     for (const failure of result.failures) if (!isReportedLoss(failure)) console.log(`  ${failure}`)
     for (const loss of result.losses) console.log(`  loss: ${loss}`)
     for (const entry of result.undecidedSamples) console.log(`  undecided: ${entry}`)
@@ -195,9 +218,15 @@ function runPlanCheck(contents: number, documents: number, seed: number, propert
 const kind = process.argv[2] ?? 'examples'
 const numbers = process.argv.filter((value) => value !== '--silent')
 const argument = (at: number, fallback: number): number => Number(numbers[at] ?? fallback)
+const shardArg = process.argv.find((value) => value.startsWith('--shard='))?.slice('--shard='.length)
+const match = shardArg === undefined ? null : /^(\d+)\/(\d+)$/.exec(shardArg)
+if (shardArg !== undefined && match === null) throw new Error(`invalid shard: ${shardArg}`)
+const shard = match === null ? 0 : Number(match[1]) - 1
+const shards = match === null ? 1 : Number(match[2])
+if (shards < 1 || shard < 0 || shard >= shards) throw new Error(`invalid shard: ${shardArg}`)
 let passed: boolean
 if (kind === 'examples') passed = runExamples()
 else if (kind === 'plan-check') passed = runPlanCheck(argument(3, 500_000), argument(4, 500_000), argument(5, 1), argument(6, 20_000))
 else if (kind === 'random') passed = runRandom(argument(3, 5_000_000), argument(4, 500_000), argument(5, 1))
-else passed = runEnumeration(kind, argument(3, 2))
+else passed = runEnumeration(kind, argument(3, 2), shard, shards)
 process.exitCode = passed ? 0 : 1
