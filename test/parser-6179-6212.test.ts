@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type BlockExtensionNode, parse, render, renderWithDiagnostics, tabsExtensions } from '../src/index.ts'
+import { type BlockExtensionNode, parse, parseWithDiagnostics, render, renderWithDiagnostics, tabsExtensions } from '../src/index.ts'
 import { detailsExtension, spoilerBlockExtension } from '../src/extensions/standard/details.ts'
 import { parseTree, resolveTree } from '../src/api.ts'
 import { resolve } from '../src/resolve.ts'
@@ -73,5 +73,12 @@ describe('carve-js#6212: references in extension views', () => {
     expect(extension.fallback?.[0]).toMatchObject({ type: 'paragraph', children: [
       { type: 'link', href: '/inner' },
     ] })
+  })
+
+  it('does not report duplicate definitions in an inactive included slot', () => {
+    const output = parseWithDiagnostics('::: details\n{{ a }}\n:::', { extensions,
+      includes: ({ path }: { path: string }) => ({ id: path, text: '[r]: /one\n[r]: /two\n\n[x][r]\n' }),
+      positions: false })
+    expect(output.diagnostics.map((entry) => entry.code)).toEqual([])
   })
 })
