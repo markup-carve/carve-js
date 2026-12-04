@@ -38,6 +38,16 @@ it('reports a reference form that the split text no longer spells once', () => {
   expect(codes(html)).toEqual(['import-carrier-ignored'])
 })
 
+it.each([
+  '<a href="/u" data-carve-ref="a b" data-carve-ref-collapsed=""><br></a>',
+  '<a href="/u" data-carve-ref="a b" data-carve-ref-shortcut=""><br></a>',
+])('carve-js#6133: checks the form on a reference containing only line ends in %j', (link) => {
+  const html = `x ${link} y`
+  const result = read(html)
+  expect(result.source).toBe('::: |\nx [][a b]\ny\n:::\n\n[a b]: /u\n')
+  expect(result.diagnostics.map(entry => entry.code)).toEqual(['import-whitespace-normalized', 'import-carrier-ignored'])
+})
+
 it('leaves elements outside a stanza and inline notes whole', () => {
   const after = importDocument(`${stanza('<em>a\nb</em>')}<p><em>a\nb</em></p>`, { from: 'html' })
   expect(after.source).toBe('::: |\n/a/\n/b/\n:::\n\n/a\nb/\n')
