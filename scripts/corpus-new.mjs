@@ -9,6 +9,8 @@ import { imgFence, imgFenceExtensions } from '../extensions/blocks/img-fence.ts'
 import { mermaid } from '../src/extensions/standard/fenced-render.ts'
 import { codeGroup } from '../src/extensions/standard/code-group.ts'
 import { listTable } from '../extensions/blocks/list-table.ts'
+import { citations } from '../src/extensions/citations.ts'
+import { termExtension, termRenderer } from '../src/extensions/glossary.ts'
 import { importDocument } from '../import/src/index.ts'
 import { CATALOG } from '../lint/catalog.ts'
 import { corpusResolver, hexBytes } from './corpus.ts'
@@ -19,7 +21,9 @@ import { withSnippetLimits } from '../src/harness-limits.ts'
 
 const same = (a, b) => isDeepStrictEqual(a, b)
 // C2-X-059: the standard img renderer reports a failed SVG under C2-X-050.
-const standardRenderers = { ...imgFence().renderers, ...mermaid().renderers, ...codeGroup().renderers, ...listTable().renderers }
+const citationStandard = citations()
+const standardRenderers = { ...imgFence().renderers, ...mermaid().renderers, ...codeGroup().renderers,
+  ...listTable().renderers, 'carve.term': termRenderer, ...citationStandard.renderers }
 const catalogRows = Object.freeze(JSON.parse(readFileSync(new URL('../data/lint-rules.json', import.meta.url), 'utf8')).rules)
 const parseRows = Object.freeze(Object.fromEntries(catalogRows.filter(row => row.channel !== 'lint').map(row => [row.id, row])))
 const plain = value => JSON.parse(JSON.stringify(value))
@@ -32,7 +36,8 @@ function optionsOf(entry) {
   if (extensions.length > 0) options.extensions = [
     ...(extensions.includes('carve.tabs') ? engine.tabsExtensions : []),
     ...(extensions.includes('carve.wiki') ? [engine.wikiExtension] : []),
-    ...(extensions.includes('carve.cite') ? [engine.citeExtension] : []),
+    ...(extensions.includes('carve.cite') ? citationStandard.extensions : []),
+    ...(extensions.includes('carve.term') ? [termExtension] : []),
     ...(extensions.includes('carve.imgFence.img') ? imgFenceExtensions : []),
     ...(extensions.includes('carve.fencedRender.mermaid') ? mermaid().extensions : []),
     ...(extensions.includes('carve.codeGroup') ? codeGroup().extensions : []),
@@ -45,6 +50,9 @@ function optionsOf(entry) {
     [name, name === 'carve.tabs' && typeof value === 'object' && value?.standard
       ? engine.standardTabsRenderer(value.standard)
       : value === 'standard' ? name === 'carve.tabs' ? engine.tabsRenderer : standardRenderers[name] : value]))
+  if (entry.options?.renderers?.['carve.cite'] === 'standard') options.renderers = {
+    ...citationStandard.renderers, ...options.renderers,
+  }
   if (entry.files !== undefined) options.includes = { resolver: corpusResolver(entry.files), ...options.includes }
   if (options.codeBlockRenderer !== undefined) options.codeBlockRenderer = codeBlockFunction(options.codeBlockRenderer)
   return options
@@ -273,7 +281,7 @@ function run(entry) {
     return childrenFields(result, expected)
   }
   if (kind === 'import') {
-    const result = importDocument(entry.html, { from: 'html', ...options })
+    const result = withSnippetLimits(entry.host?.limits, () => importDocument(entry.html, { from: 'html', ...options }))
     const carve = expected.carve !== undefined && result.source !== expected.carve ? ['carve'] : []
     const suppressed = expected.suppressed !== undefined && result.suppressedDiagnostics !== expected.suppressed ? ['suppressed'] : []
     return [...childrenFields(result.document, expected), ...carve, ...suppressed,
@@ -291,9 +299,11 @@ function run(entry) {
   }
   if (kind === 'render') {
     // conformance/README.md: `host.limits` lowers the snippet limits and the derived-text budget for this case only.
-    const result = withSnippetLimits(entry.host?.limits, () => entry.host?.documentTransforms === undefined
+    const transforms = [...(entry.options?.renderers?.['carve.cite'] === 'standard' ? citationStandard.transforms ?? [] : []),
+      ...documentTransforms(entry)]
+    const result = withSnippetLimits(entry.host?.limits, () => transforms.length === 0
       ? engine.renderWithDiagnostics(entry.tree ?? input, options)
-      : engine.renderWithDocumentTransforms(entry.tree ?? input, documentTransforms(entry), options))
+      : engine.renderWithDocumentTransforms(entry.tree ?? input, transforms, options))
     const children = expected.children === undefined ? [] : childrenFields(engine.parse(input, parseOptions(options)), expected)
     if (expected.refusal !== undefined) engine.render(entry.tree ?? input, options)
     return [...children, ...(expected.html !== undefined && result.html !== expected.html ? ['html'] : []),
