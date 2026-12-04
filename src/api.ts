@@ -597,8 +597,9 @@ function expandStage(input: string | Uint8Array | DocumentNode, parsed: ParsedTr
 export function renderView(input: string | Uint8Array | DocumentNode, options?: RenderOptions): DocumentNode {
   const settings = readOptions(options, 'render')
   // A supplied tree belongs to the caller. Source input is parsed with positions even when HTML does not need them.
+  if (isSupplied(input)) validateTree(input, undefined, undefined, settings.extensions)
   const own = isSupplied(input) ? cloneTree(input) : input
-  const expanded = expandStage(own, inputStage(own, settings, true), settings, false, true)
+  const expanded = expandStage(own, inputStage(own, settings, true, isSupplied(own)), settings, false, true)
   return shiftedResolve(expanded.parsed, settings, false, settings.headingShift).document
 }
 

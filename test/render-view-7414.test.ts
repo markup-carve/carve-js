@@ -62,6 +62,12 @@ describe('C2-T-054 and C2-A-223: transient render view', () => {
     expect(() => write(view)).toThrow()
   })
 
+  it('reports invalid supplied trees before cloning them', () => {
+    const invalid = parse(source) as unknown as Record<string, unknown>
+    invalid.metadata = { bad: () => true }
+    expect(() => renderView(invalid as unknown as ReturnType<typeof parse>)).toThrow('/metadata/bad')
+  })
+
   it('leaves refused uses without origin and leaves a later fitting use eligible', () => {
     const refused = withSnippetLimits({ snippetNodes: 0 }, () => renderView(source))
     expect(refused.children[1]?.origin).toBeUndefined()
