@@ -9,6 +9,10 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Heading extensions preserve unresolved reference and cross-reference text when a render profile omits the target heading (markup-carve/carve#7562).
+
 ## [0.2.0] - 2026-12-04
 
 This release makes the package the Carve 0.2 engine: the 0.2 API moves to the package root, the `carve` command is the 0.2 command line, and `carve upgrade` rewrites 0.1 documents.

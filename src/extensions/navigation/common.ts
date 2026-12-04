@@ -153,7 +153,7 @@ export function headingReferences(view: DocumentNode): LinkNode[] {
       const files = definitions.get(node.key) ?? new Set()
       definitions.set(node.key, files.add(fileOf(node, ancestors)))
     } else if (node.type === 'link' && node.href?.startsWith('#') === true &&
-      (node.key !== undefined || Object.values(node.data ?? {}).includes(HEADING_REFERENCE))) {
+      (node.key !== undefined || Object.values(node.data ?? {}).some((value) => frozenHeadingUse(value)?.kind === 'reference'))) {
       links.push({ link: node, file: fileOf(node, ancestors) })
     }
   }, true)
@@ -165,7 +165,17 @@ export function headingReferences(view: DocumentNode): LinkNode[] {
   }).map(({ link }) => link)
 }
 
-const HEADING_REFERENCE = 'heading-reference'
+interface FrozenHeadingUse { kind: 'reference' | 'xref'; key: string; form?: LinkNode['refForm'] }
+
+/** Source spelling carried through the copy between document transforms and the profile render. */
+export function frozenHeadingUse(value: unknown): FrozenHeadingUse | undefined {
+  if (typeof value !== 'string') return undefined
+  if (value.startsWith('heading-xref\0')) return { kind: 'xref', key: value.slice(13) }
+  if (!value.startsWith('heading-reference\0')) return undefined
+  const form = value.charAt(18)
+  return { kind: 'reference', key: value.slice(19),
+    ...(form === 'c' ? { form: 'collapsed' as const } : form === 's' ? { form: 'shortcut' as const } : {}) }
+}
 
 /**
  * The render resolves a reference against the heading text again, so a transform that edits that text first turns each
@@ -174,10 +184,12 @@ const HEADING_REFERENCE = 'heading-reference'
 export function freezeReferences(view: DocumentNode, owner: string): void {
   for (const link of headingReferences(view)) {
     if (link.key === undefined) continue
+    const key = link.key
+    const form = link.refForm
     delete link.key
     delete link.namespace
     delete link.refForm
-    link.data = { ...link.data, [owner]: HEADING_REFERENCE }
+    link.data = { ...link.data, [owner]: `heading-reference\0${form === 'collapsed' ? 'c' : form === 'shortcut' ? 's' : 'f'}${key}` }
   }
 }
 
@@ -208,11 +220,11 @@ export function headingTexts(view: DocumentNode): Map<string, Inline[]> {
  * A cross-reference writes the text of its heading (C2-I-096), which the render reads from the edited heading. Each one
  * to a heading in `texts` becomes a direct link with the text from before the edit.
  */
-export function freezeCrossReferences(view: DocumentNode, texts: ReadonlyMap<string, Inline[]>): void {
+export function freezeCrossReferences(view: DocumentNode, texts: ReadonlyMap<string, Inline[]>, owner: string): void {
   rewriteTree(view, (node) => {
     const text = titleReferenced(node, texts)
     if (text === undefined) return undefined
-    return [crossReferenceLink(node as XrefNode, copiedTitle(text, texts))]
+    return [crossReferenceLink(node as XrefNode, copiedTitle(text, texts, owner), owner)]
   }, true, false)
 }
 
@@ -222,9 +234,10 @@ function titleReferenced(node: Node, texts: ReadonlyMap<string, Inline[]>): Inli
   return texts.get(node.key)
 }
 
-export function crossReferenceLink(xref: XrefNode, children: Inline[]): LinkNode {
+export function crossReferenceLink(xref: XrefNode, children: Inline[], owner: string): LinkNode {
   const link: LinkNode = { type: 'link', href: `#${xref.key}`, children }
   if (xref.attrs !== undefined) link.attrs = xref.attrs
+  link.data = { ...xref.data, [owner]: `heading-xref\0${xref.key}` }
   return link
 }
 
@@ -232,11 +245,11 @@ export function crossReferenceLink(xref: XrefNode, children: Inline[]): LinkNode
  * carve#6540: a copy of a heading title, in which a cross-reference stays a link to its target with the target's plain
  * title. It copies no title again, so the copies stay linear in the input and a title that cites itself ends.
  */
-export function copiedTitle(title: readonly Inline[], texts: ReadonlyMap<string, Inline[]>): Inline[] {
+export function copiedTitle(title: readonly Inline[], texts: ReadonlyMap<string, Inline[]>, owner: string): Inline[] {
   const holder = { type: 'span', children: structuredClone(title) } as Node & { children: Inline[] }
   rewriteTree(holder, (node) => {
     const text = titleReferenced(node, texts)
-    return text === undefined ? undefined : [crossReferenceLink(node as XrefNode, [{ type: 'text', value: plainText(text) }])]
+    return text === undefined ? undefined : [crossReferenceLink(node as XrefNode, [{ type: 'text', value: plainText(text) }], owner)]
   }, true, false)
   return holder.children
 }
