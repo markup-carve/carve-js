@@ -46,7 +46,7 @@ describe('carve process', () => {
       ['lint', '--caption-hints', 'caption-looking-paragraph'],
       ['fmt', '--stdout', 'standard output'],
       ['fix', '--stdout', 'standard output'],
-    ]) {
+    ] as const) {
       expect(() => parseArgs([command, flag]), flag).toThrow(UsageError)
       expect(() => parseArgs([command, flag]), flag).toThrow(hint)
     }
