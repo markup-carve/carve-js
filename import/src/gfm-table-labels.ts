@@ -1,6 +1,7 @@
 import type { Event, Token } from 'micromark-util-types'
 
 interface Label { raw: string, start: number, end: number }
+type LabelIndex = Map<string, Label>
 export interface Edit { start: number, end: number, text: string }
 export interface TableLabels { input: string, footnotes: Map<string, string>, originalOffset: (at: number) => number }
 interface State { serial: number, edits: Edit[], footnotes: Map<string, string>,
@@ -221,20 +222,45 @@ function mapped(def: Label, state: State, input: string): string {
   return key
 }
 
-function editFootnotes(content: Label, defs: Label[], state: State, input: string, spans: [number, number][]): void {
+function indexLabels(defs: Label[]): LabelIndex {
+  const byKey = new Map<string, Label>()
+  for (const def of defs) {
+    const key = labelKey(def.raw)
+    if (!byKey.has(key)) byKey.set(key, def)
+  }
+  return byKey
+}
+
+/** A literal `|` would split the cell, so the label is percent-encoded, or escaped when another note has it. */
+function cellNoteLabel(raw: string, defs: LabelIndex): string {
+  if (raw.includes('\\|')) return raw
+  const encoded = encodeURIComponent(raw)
+  const free = [encoded, raw.replaceAll('|', '\\|')].find(label => !defs.has(labelKey(label)))
+  if (free !== undefined) return free
+  let suffix = 2
+  while (defs.has(labelKey(`${encoded}-${suffix}`))) suffix++
+  return `${encoded}-${suffix}`
+}
+
+function editFootnotes(content: Label, defs: LabelIndex, state: State, input: string, spans: [number, number][]): void {
   if (!content.raw.includes('[^')) return
   for (const match of content.raw.matchAll(/\[\^([^\]\n]*\\\|[^\]\n]*)\]/gu)) {
     if (inSpan(spans, content.start + match.index!)) continue
     const raw = match[1]!
     const decoded = raw.replaceAll('\\|', '|')
-    const matching = defs.find(def => labelKey(def.raw) === labelKey(decoded))
-      ?? defs.find(def => labelKey(def.raw) === labelKey(raw))
+    const matching = defs.get(labelKey(decoded))
+      ?? defs.get(labelKey(raw))
     const start = content.start + match.index!
     if (matching !== undefined) {
       const key = mapped(matching, state, input)
       state.edits.push({ start: start + 2, end: start + 2 + raw.length, text: key })
-      state.footnotes.set(key, matching.raw.includes('\\|') ? matching.raw : encodeURIComponent(decoded))
-    } else if (defs.some(def => labelKey(def.raw) === labelKey(raw))) {
+      if (!state.footnotes.has(key)) {
+        const label = cellNoteLabel(matching.raw, defs)
+        state.footnotes.set(key, label)
+        // Reserved, so no later note takes it.
+        if (!defs.has(labelKey(label))) defs.set(labelKey(label), matching)
+      }
+    } else if (defs.has(labelKey(raw))) {
       state.edits.push({ start, end: start, text: '\\' })
     }
   }
@@ -442,10 +468,17 @@ export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>): T
   if (rows.length === 0) return { input, footnotes: new Map(), originalOffset: at => at }
   const state: State = { serial: 0, edits: [], footnotes: new Map(), assigned: new Map() }
   const spans = maskedSpans(input, lines, rowStarts)
+  const notes = indexLabels(footDefs)
   for (const line of rows) {
     const content = { raw: line.text, start: line.start, end: line.start + line.text.length }
-    editFootnotes(content, footDefs, state, input, spans)
+    editFootnotes(content, notes, state, input, spans)
   }
-  outsideReferences(lines, rowStarts, renamed(footDefs, state), spans, state)
+  const keys = renamed(footDefs, state)
+  // A repeated definition takes the new key too, so it stays a duplicate that GFM drops.
+  for (const def of footDefs) {
+    const key = keys.get(labelKey(def.raw))
+    if (key !== undefined && !state.assigned.has(def.start)) state.edits.push({ start: def.start, end: def.end, text: key })
+  }
+  outsideReferences(lines, rowStarts, keys, spans, state)
   return { ...applyEdits(input, state.edits), footnotes: state.footnotes }
 }
