@@ -89,8 +89,8 @@ jobs:
           SPEC_DEFAULT_BRANCH: main
         run: ./scripts/check-spec-pin-ancestry.sh spec
 
-  typecheck:
-    name: typecheck
+  static-checks:
+    name: static checks and package archive
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -114,10 +114,43 @@ jobs:
       - name: Public declarations with both TypeScript versions
         if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
         run: npm run check-public-types
-      - run: npm run test:cli
-
       - name: Git dependency archive builds
         run: npm run test:archive
+
+  cli-tests:
+    name: CLI tests (shard ${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: CLI tests
+        env:
+          CARVE_CLI_TEST_ENTRY: ${{ github.workspace }}/dist/cli.js
+        run: npm run test:cli -- --shard=${{ matrix.shard }}/3 --maxWorkers=4 --minWorkers=4
+
+  typecheck:
+    name: typecheck
+    if: always()
+    needs: [static-checks, cli-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require static checks and every CLI shard
+        env:
+          STATIC_RESULT: ${{ needs.static-checks.result }}
+          CLI_RESULT: ${{ needs.cli-tests.result }}
+        run: test "$STATIC_RESULT" = success && test "$CLI_RESULT" = success
 
   test:
     name: tests (${{ matrix.node-version }}, shard ${{ matrix.shard }}/2)

@@ -63,7 +63,7 @@ switch (gate) {
     npm('writer-gates', 'lines', String(bounds.writerLines))
     npm('writer-gates', 'random', String(bounds.writerContents), String(bounds.writerDocuments), '1', '--silent')
     break
-  case 'writer-gates-tokens': npm('writer-gates', 'tokens', String(bounds.writerTokens)); break
+  case 'writer-gates-tokens': npm('writer-gates', 'tokens', String(bounds.writerTokens), ...(process.argv[4] ? [process.argv[4]] : [])); break
   case 'stress-tree':
     node('scripts/stress-tree.ts', '--sizes', bounds.stressSizes, ...(smoke ? ['--only', 'paragraphs'] : []))
     node('scripts/stress-format.ts', '--sizes', bounds.stressSizes, ...(smoke ? ['--only', 'escaped stars'] : []))

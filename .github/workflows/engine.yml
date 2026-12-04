@@ -183,9 +183,13 @@ jobs:
       - run: npm ci
       - run: node scripts/engine-gate.mjs full writer-gates
   writer-gates-tokens:
-    name: writer gates, four tokens
+    name: writer gates, four tokens (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
 
     steps:
       - uses: actions/checkout@v7
@@ -197,7 +201,7 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: node scripts/engine-gate.mjs full writer-gates-tokens
+      - run: node scripts/engine-gate.mjs full writer-gates-tokens --shard=${{ matrix.shard }}/4
   stress-tree:
     name: tree and HTML stress shapes
     runs-on: ubuntu-latest
