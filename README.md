@@ -83,7 +83,12 @@ the trees of two files.
 ## CI and pre-commit
 
 The repository is a GitHub Action (`markup-carve/carve-js@<tag>`, inputs `files`, `fmt`, `lint`, `version`)
-and a pre-commit hook source (hooks `carve-fmt`, `carve-fmt-write`, `carve-lint`). Both run the `carve` bin
-of the pinned version. Tags carry no `v` prefix (`markup-carve/carve-js@0.2.0`, `rev: 0.2.0`). The 0.1 action
-inputs `from-djot` and `portable` and the hooks `carve-lint-from-djot` and `carve-lint-portable` are gone; turn
-the `djot-` lint rules on with `carve lint --rules` instead.
+and a pre-commit hook source (hooks `carve-fmt`, `carve-fmt-write`, `carve-lint`). From Action tag 0.2.1 onward,
+the Action defaults to its own engine version; `version` overrides it. Earlier Action tags default to npm `latest`.
+If you still use `markup-carve/carve-js@0.1.17`, set `version: 0.1.17` explicitly so a new npm release cannot
+change the engine under that workflow. A 0.1 document may fail 0.2 `fmt --check` because canonical spelling
+changed: pin the 0.1 engine or run `carve upgrade` on the documents. Tags carry no `v` prefix.
+
+The 0.1 Action inputs `from-djot` and `portable` and the hooks `carve-lint-from-djot` and
+`carve-lint-portable` were removed in 0.2. The CLI accepts `lint --from-djot` and `lint --portable` with a
+deprecation warning. To check Djot habits, enable the `djot-` lint rules explicitly with `carve lint --rules`.

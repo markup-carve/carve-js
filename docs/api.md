@@ -467,6 +467,9 @@ The types of the calls:
 | `DirectiveSite` | `IncludeDependency` | `includeDependencies(tree, { ranges: true })` |
 | `FileSystemResolverOptions` (`./node`) | `FileResolverOptions` (`./node`) | the same `maxFileBytes` and `allowAbsolute`; `allowAbsolute` now defaults to `true` |
 | `LintWarning`, `AccessibilityDiagnostic`, `LintPlatform` | `Diagnostic`, `LintOptions` | the platforms are a `platforms` list of names |
+| `SoftBreak` | `SoftBreakNode` for an AST node; `SoftBreak` for a render option | the reused name now means `'newline'`, `'space'` or `'br'`, not `{ type: 'soft_break' }` |
+| `IncludeOptions` | `IncludeConfig` for expansion; `IncludeOptions` for an include node | the reused name now holds selector fields, not `sourcePath` |
+| `MigrationResult` | `ImportResult` for imported text; `MigrationResult` for tree migration | the reused name no longer has the old `value` field |
 | `MigrationCategory`, `MigrationConfidence`, `MigrationDiagnostic`, `MigrationFidelity`, `MigrationWarning`, `MigrationFixResult` | `Diagnostic`, `FixResult` | migration notices are lint diagnostics |
 | `HtmlImportOptions`, `HtmlImportResult`, `HtmlImportDiagnostic`, `HtmlImportDiagnosticCode`, `HtmlImportAdapter` | `ImportOptions`, `ImportResult`, `ImportDiagnostic` | the adapter is the `adapter` option |
 | `SourceFormat`, `MarkdownDialect` | `ImportFormat` (`./import`) | `'markdown'`, `'gfm'`, `'djot'`, `'bbcode'` or `'html'` |
@@ -475,6 +478,11 @@ The types of the calls:
 | `PortabilityReport`, `Divergence`, `NormalizedHtml`, `PreservationDiagnostic`, `PreservationOptions`, `PreservationTarget`, `TablePreservationReport`, `ColonFenceMismatch`, `ColonFenceSite`, `TraceRecord`, `Stamp`, `StampForm` | none | the calls are gone (see the table above) |
 
 ## Migrating from 0.1
+
+`lintCarve` options also change: `enabledRules` becomes the `rules` map, and `captionLookingParagraph` needs no
+option because `caption-looking-paragraph` is on by default. Filter library diagnostics yourself for
+`ignoredFiles` and label them in your host for `fileId`; the CLI offers `--ignore` for files. Neither legacy
+file option has an equivalent in the new library `lint` call.
 
 Each value the 0.1 package root exports, and what replaces it in 0.2. A row marked gone has no 0.2 call; the note
 says what to use instead. Of the 172 values, 118 map to a 0.2 call and 54 are gone. [Types from 0.1](#types-from-01)

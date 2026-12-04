@@ -37,6 +37,10 @@ the importer cannot read throws `ImportInputError`; exceeding `maxNodes` or `max
 keeps its own `importDocument`, which reads HTML only (C2-T-005): it refuses `markdown`, `gfm`, `djot` and `bbcode`
 with a `CarveOptionError` that names this entry.
 
+Strict Markdown import may escape text that GFM import leaves bare. For example, the strict Markdown rendering
+of strike-like text can yield `\\~\\~gone~~ https://example.com` in Carve source; GFM recognizes the strike
+construct and has different output. Compare the returned `source` bytes when updating old import snapshots.
+
 Attributes on a Djot footnote definition have no Carve spelling. djot.js drops them, and each one is reported as
 `import-attribute-dropped` with the `sourceLine` and range of the attribute line.
 

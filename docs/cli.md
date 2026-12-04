@@ -93,17 +93,36 @@ The `carve` program of 0.1.x took the commands and flags below, which 0.2 remove
 | `render --profile-base-host HOST` | no flag; a library host registers `linkPolicy({ baseHost })` from `@markup-carve/carve/extensions` ([navigation](extensions-navigation.md)) |
 | `render --stamp-info`, `render --stamp-check` | none; 0.2 source carries no stamp. The `carve` key of line-1 frontmatter declares the version, and `carve upgrade --check FILE` exits with 1 when the upgrade would change the file |
 | `fmt --stamp`, `fmt --stamp-block` | none; no stamp is written |
-| `fmt --stdout`, `fix --stdout` | the default: without `--write`, `fmt` and `fix` write the result to standard output |
+| `fmt --stdout`, `fix --stdout` | accepted as a compatibility no-op; without `--write`, `fmt` and `fix` write the result to standard output |
 | `fmt --migrate` | `carve upgrade --migrate`, described above |
 | `fix --check` | no flag; `carve lint` reports the findings that `fix` rewrites, and `carve fix FILE \| cmp -s - FILE` tells whether a fix would change the file |
 | `lint --rule ID`, `lint --platform NAME` | `carve lint --rules '{"ID":"on"}'`, `--platforms '["NAME"]'` |
-| `lint --from-djot` | turn the `djot-` rules on by id in `--rules`; `--upgrade` does not turn them on |
-| `lint --caption-hints` | none needed: `caption-looking-paragraph` is on by default |
+| `lint --from-djot` | accepted as a deprecated no-op; turn the `djot-` rules on by id in `--rules`; `--upgrade` does not turn them on |
+| `lint --caption-hints` | accepted as a compatibility no-op: `caption-looking-paragraph` is on by default |
 | `lint --extension citations` | `--extensions '["carve.cite"]'` registers the citations extension |
-| `lint --portable` | none; it did nothing in 0.1.x either |
+| `lint --portable` | accepted as a deprecated no-op; it did nothing in 0.1.x either |
 | `migrate --from html\|markdown\|djot\|bbcode` | `carve import --from html\|gfm\|djot\|bbcode`; `--from markdown` reads strict CommonMark |
 | `migrate --adapter`, `--list-table`, `--output`, `--directory` | the same flags on `carve import` |
 | `migrate --check-loss`, `migrate --report FILE` | `carve import --strict-losses`, `--report-losses FILE` |
 | `migrate --mode roundtrip` | `carve import --raw-html` keeps comments and raw elements |
 | `merge`, `portability`, `trace` | none; three-way merge, Djot portability checks and the decision trace are not part of 0.2 |
-| `-h`, `-V` | `--help`, `--version` |
+| `-h`, `-V` | accepted aliases for `--help`, `--version` |
+
+Both deprecated lint switches write a warning to standard error and leave the lint result and exit status unchanged.
+An old Action tag still defaults to npm `latest`: set its `version` input to the matching 0.1 release. From Action
+tag 0.2.1 onward, the default engine version matches the Action tag. For 0.1 source, use `carve upgrade` before
+running 0.2 `fmt --check`, or keep the Action's `version` on 0.1.17.
+
+### JSON report migration
+
+The report flags still exist, but their JSON shapes changed. Update consumers by reading `files[]` first:
+
+| 0.1 report | 0.2 report | Migration |
+|---|---|---|
+| `lint --json`: array of `{file,line,column,start,end,rule,message}` | `{files:[{file,diagnostics:[{code,severity,channel,path,range,line,column,message}],suppressed}]}` | For each file, iterate `diagnostics`; use `code` for `rule` and `range` for offsets. Read `suppressed` separately. |
+| `--report-includes`: `{dependencies:[{id,resolved}]}` | `{files:[{file,dependencies:[{path,read,file}]}]}` | Iterate each file's dependencies; `path` is the authored directive, `file` is the resolved file and `read` records the result. |
+| `--report-losses`: `{file,losses,totalLosses,truncated}` | `{files:[{file,diagnostics,suppressed}]}` | Filter diagnostics by the loss channel; count them per file. The old summary fields are absent. |
+| `migrate --report`: `{schemaVersion,sourceFormat,mode,adapter,...}` | `import --report-losses`: the diagnostics report above | Keep source format, mode and adapter in the caller's configuration; the loss report no longer carries them. |
+
+For example, replace `oldReport.map(row => row.rule)` with
+`report.files.flatMap(file => file.diagnostics.map(row => row.code))` when consuming `lint --json`.

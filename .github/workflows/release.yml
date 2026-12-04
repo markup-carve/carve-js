@@ -182,6 +182,9 @@ jobs:
             exit 1
           fi
 
+      - name: Verify Action engine version matches the package
+        run: node scripts/check-action-version.mjs
+
       # ...and the section describes ALL of it. The step above passes on a
       # section covering 3 of 24 merges, which is how three engines came to
       # carry a changelog written on cut day and never reopened. Runs before

@@ -45,6 +45,10 @@ const ENGINE_FLAGS: readonly Flag[] = [
   { name: 'math', commands: ['import'], kind: 'switch' },
   { name: 'highlight', commands: ['import'], kind: 'switch' },
   { name: 'superscript', commands: ['import'], kind: 'switch' },
+  { name: 'from-djot', commands: ['lint'], kind: 'switch' },
+  { name: 'portable', commands: ['lint'], kind: 'switch' },
+  { name: 'caption-hints', commands: ['lint'], kind: 'switch' },
+  { name: 'stdout', commands: ['fmt', 'lint'], kind: 'switch' },
 ]
 
 function specified(row: (typeof cli.flags)[number]): Flag {
@@ -74,6 +78,26 @@ export interface ParsedArgs {
 
 /** A command line the specification refuses: the category `usage` (C2-T-040). */
 export class UsageError extends Error {}
+
+const REMOVED_COMMANDS: Readonly<Record<string, string>> = {
+  migrate: 'use import --from FORMAT',
+  merge: 'three-way merge was removed in Carve 0.2',
+  portability: 'the Djot portability command was removed in Carve 0.2',
+  trace: 'the parser trace command was removed in Carve 0.2',
+}
+
+const REMOVED_FLAGS: Readonly<Record<string, string>> = {
+  markdown: 'use --to markdown', md: 'use --to markdown', plain: 'use --to plain',
+  'plain-text': 'use --to plain', ansi: 'use --to ansi', carve: 'use fmt',
+  ast: 'use the ast command', 'from-json': 'use --from-ast',
+  safe: 'raw HTML is off by default', 'no-raw-html': 'raw HTML is off by default',
+  stamp: 'source stamps were removed in Carve 0.2', 'stamp-block': 'source stamps were removed in Carve 0.2',
+}
+
+function unknownFlag(name: string, command: Command): UsageError {
+  const replacement = Object.hasOwn(REMOVED_FLAGS, name) ? REMOVED_FLAGS[name] : undefined
+  return new UsageError(`unknown flag --${name} for ${command}${replacement ? `; ${replacement}` : ''}`)
+}
 
 function flagFor(command: Command, spelling: string): Flag | undefined {
   return FLAGS.find((flag) => flag.name === spelling && flag.commands.includes(command))
@@ -117,7 +141,7 @@ function option(args: readonly string[], index: number, parsed: ParsedArgs): num
   const name = arg.slice(2, equals < 0 ? undefined : equals)
   const negated = name.startsWith('no-')
   const flag = flagFor(parsed.command, negated ? name.slice(3) : name) ?? flagFor(parsed.command, name)
-  if (flag === undefined) throw new UsageError(`unknown flag --${name} for ${parsed.command}`)
+  if (flag === undefined) throw unknownFlag(name, parsed.command)
   const turnedOff = negated && flag.name !== name
   if (switchOption(flag, turnedOff, equals, parsed)) return index
   if (turnedOff) throw new UsageError(`unknown flag --${name} for ${parsed.command}`)
@@ -148,6 +172,10 @@ function commandAt(arg: string | undefined): Command | undefined {
 /** C2-T-016, C2-T-030, C2-T-033: the combinations a command refuses. */
 function checkFormatCombinations(parsed: ParsedArgs): void {
   const values = parsed.values
+  if (parsed.command === 'fmt' && values['stdout'] === true &&
+    (values['write'] === true || values['check'] === true || values['diff'] === true)) {
+    throw new UsageError('--stdout cannot be combined with --write, --check or --diff')
+  }
   if (parsed.command === 'fmt' && values['check'] === true && values['diff'] === true) {
     throw new UsageError('--check cannot be combined with --diff')
   }
@@ -160,6 +188,8 @@ function checkFormatCombinations(parsed: ParsedArgs): void {
 function checkFixCombinations(parsed: ParsedArgs): void {
   const values = parsed.values
   if (parsed.command !== 'lint') return
+  if (values['stdout'] === true && values['fix'] !== true) throw new UsageError('--stdout needs --fix')
+  if (values['stdout'] === true && values['write'] === true) throw new UsageError('--stdout cannot be combined with --write')
   if (values['write'] === true && values['fix'] !== true) throw new UsageError('--write needs --fix')
   if (values['fix'] === true && values['json'] === true && values['write'] !== true) {
     throw new UsageError('--fix writes the source on standard output; --json needs --write')
@@ -192,10 +222,15 @@ function checkDirectoryCombinations(parsed: ParsedArgs): void {
   }
 }
 
+function checkStdoutCombinations(parsed: ParsedArgs, files: readonly string[]): void {
+  if (parsed.values['stdout'] === true && files.length > 1) throw new UsageError('--stdout takes one file')
+}
+
 function checkCombinations(parsed: ParsedArgs, files: readonly string[]): void {
   checkFormatCombinations(parsed)
   checkEngineCombinations(parsed)
   checkDirectoryCombinations(parsed)
+  checkStdoutCombinations(parsed, files)
   const values = parsed.values
   if (values['color'] !== undefined && values['to'] !== 'ansi') throw new UsageError('--color needs --to ansi')
   if (values['from-ast'] === true && values['normalize'] === true) throw new UsageError('--normalize needs source input')
@@ -210,6 +245,9 @@ function checkCombinations(parsed: ParsedArgs, files: readonly string[]): void {
 /** C2-T-007, C2-T-008: `carve [COMMAND] [FLAG...] [FILE...]`, `render` without a command, `--` before files only. */
 /** The command of the first argument; `carve fix` is `carve lint --fix` (C2-T-003). */
 function commandOf(args: readonly string[]): ParsedArgs {
+  const name = args[0] ?? ''
+  const replacement = Object.hasOwn(REMOVED_COMMANDS, name) ? REMOVED_COMMANDS[name] : undefined
+  if (replacement !== undefined) throw new UsageError(`command ${args[0]} was removed; ${replacement}`)
   if (args[0] === 'fix') return { command: 'lint', files: [], values: { fix: true }, help: false, version: false }
   return { command: commandAt(args[0]) ?? 'render', files: [], values: {}, help: false, version: false }
 }
@@ -219,8 +257,8 @@ export function parseArgs(args: readonly string[]): ParsedArgs {
   const start = args[0] === 'fix' || commandAt(args[0]) !== undefined ? 1 : 0
   for (let index = start; index < args.length; index++) {
     const arg = args[index] ?? ''
-    if (arg === '--help') parsed.help = true
-    else if (arg === '--version') parsed.version = true
+    if (arg === '--help' || arg === '-h') parsed.help = true
+    else if (arg === '--version' || arg === '-V') parsed.version = true
     else if (arg === '--') {
       parsed.files.push(...args.slice(index + 1))
       break
@@ -245,6 +283,8 @@ export function help(command: Command): string {
     lines.push(`  --${flag.name}${usageOf(flag)}`)
     if (flag.kind === 'switch') lines.push(`  --no-${flag.name}`)
   }
+  if (command === 'lint') lines.push('', 'Deprecated: --from-djot (use --rules to enable djot- rules); --portable (no replacement needed).')
+  lines.push('', 'Compatibility aliases: -h for --help; -V for --version.')
   lines.push('  --help', '  --version', '', `Commands: ${[...COMMANDS, ...ENGINE_COMMANDS].join(', ')}`)
   return `${lines.join('\n')}\n`
 }

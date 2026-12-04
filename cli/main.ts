@@ -27,6 +27,12 @@ function main(): number {
       process.stdout.write(`${CARVE_VERSION}\n`)
       return 0
     }
+    for (const name of ['from-djot', 'portable']) {
+      if (args.values[name] === true) {
+        const replacement = name === 'from-djot' ? 'use --rules to enable djot- rules' : 'no replacement is needed'
+        process.stderr.write(`carve[deprecated]: --${name} is deprecated; ${replacement}\n`)
+      }
+    }
     return run(args)
   } catch (error) {
     const { category, status } = classifyCliError(error)
