@@ -9,32 +9,42 @@ function schemeStart(source: string, events: readonly Event[], at: number): numb
     || email[0] !== 'enter' || email[1].type !== 'literalAutolinkEmail') return undefined
   const end = data[1].end.offset
   const start = end - 7
-  if (start < data[1].start.offset || source.slice(start, end).toLowerCase() !== 'mailto:') return undefined
+  if (start < data[1].start.offset || source.slice(start, end) !== 'mailto:') return undefined
   const preceding = source[start - 1]
   return preceding !== undefined && /[A-Za-z0-9+.-]/u.test(preceding) ? undefined : start
 }
 
-function replaceScheme(events: readonly Event[], at: number, start: number, replacements: Map<Token, Token>): void {
+interface Replacement { token: Token, context?: Event[2] }
+
+function replaceScheme(events: readonly Event[], at: number, start: number,
+  replacements: Map<Token, Replacement>): void {
   const data = events[at]![1]
   const wrapper = events[at + 2]![1]
-  const email = events[at + 3]![1]
+  const emailEvent = events[at + 3]!
+  const email = emailEvent[1]
   const shortData: Token = { ...data, end: { ...data.end, _bufferIndex: (data.end._bufferIndex ?? 0) - 7,
     column: data.end.column - 7, offset: start } }
   const startPoint = { ...email.start, _bufferIndex: (email.start._bufferIndex ?? 0) - 7,
     column: email.start.column - 7, offset: start }
-  replacements.set(data, shortData)
-  replacements.set(wrapper, { ...wrapper, start: startPoint })
-  replacements.set(email, { ...email, start: startPoint })
+  const expandedEmail = { ...email, start: startPoint }
+  const original = emailEvent[2]
+  const context = { ...original, sliceSerialize: (token: Token) => token === expandedEmail
+    ? `mailto:${original.sliceSerialize(email)}` : original.sliceSerialize(token) }
+  replacements.set(data, { token: shortData })
+  replacements.set(wrapper, { token: { ...wrapper, start: startPoint } })
+  replacements.set(email, { token: expandedEmail, context })
 }
 
 /** Keep an authored mailto scheme with the email literal that follows it. */
 export function gfmMailtoSchemes(source: string, events: Event[]): Event[] {
-  if (!/mailto:/iu.test(source)) return events
-  const replacements = new Map<Token, Token>()
+  if (!source.includes('mailto:')) return events
+  const replacements = new Map<Token, Replacement>()
   for (let at = 0; at + 5 < events.length; at++) {
     const start = schemeStart(source, events, at)
     if (start !== undefined) replaceScheme(events, at, start, replacements)
   }
-  return replacements.size === 0 ? events : events.map(([kind, token, context]) =>
-    [kind, replacements.get(token) ?? token, context])
+  return replacements.size === 0 ? events : events.map(([kind, token, context]) => {
+    const replacement = replacements.get(token)
+    return [kind, replacement?.token ?? token, replacement?.context ?? context]
+  })
 }

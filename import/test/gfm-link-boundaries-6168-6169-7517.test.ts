@@ -23,5 +23,8 @@ describe('authored link boundaries on Markdown import', () => {
     expect(imported('see mailto:a@b.c now', 'gfm')).toBe('see [mailto:a@b.c](mailto:a@b.c) now\n')
     expect(imported('mailto:a@b.c', 'gfm')).toBe('[mailto:a@b.c](mailto:a@b.c)\n')
     expect(imported('see a@b.c now', 'gfm')).toBe('see [a@b.c](mailto:a@b.c) now\n')
+    expect(imported('mailto:a\\.b@c.d', 'gfm')).toBe('[mailto:a.b@c.d](mailto:a.b@c.d)\n')
+    expect(imported('mailto:a\\+b@c.d', 'gfm')).toBe('[mailto:a+b@c.d](mailto:a+b@c.d)\n')
+    expect(imported('MAILTO:a@b.c', 'gfm')).toBe('MAILTO:[a@b.c](mailto:a@b.c)\n')
   })
 })
