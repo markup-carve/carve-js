@@ -26,7 +26,7 @@ it('counts a Djot paragraph of two comments, which keeps its space', () => {
 
 it.each([
   '[]{.comment-start data-comment-id=x}[]{.comment-end data-comment-id=x}',
-  '[]{ONCLICK=x}', '[]{Data-carve-ref=x}', '[](javascript:alert(1))',
+  '[]{ONCLICK=x}', '[]{Data-carve-ref=x}', '[](javascript:alert(1))', '[ ](javascript:foo)',
 ])('does not count the dropped Djot paragraph %j before its note', block => {
   const input = `b[^q]\n\n${block}\n\n[^q]: two\n\np\n`
   expect(importDocument(input, { from: 'djot' }).source).toBe('b[^q]\n\n[^q]: two\n\np\n')
@@ -35,4 +35,9 @@ it.each([
 it('counts an unmatched comment-end span before its note', () => {
   const input = 'b[^q]\n\n[]{.comment-end data-comment-id=x}\n\n[^q]: two\n\np\n'
   expect(importDocument(input, { from: 'djot' }).source).toBe(input)
+})
+
+it('does not count a comment-end claimed from an earlier paragraph', () => {
+  const input = 'b[^q]\n\n[]{.comment-start data-comment-id=x}\n\n[]{.comment-end data-comment-id=x}\n\n[^q]: two\n\np\n'
+  expect(importDocument(input, { from: 'djot' }).source).toBe('b[^q]\n\n[^q]: two\n\np\n')
 })

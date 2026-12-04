@@ -2204,11 +2204,16 @@ function djotLinkHasAllowedDestination(node: object): boolean {
   return typeof destination === 'string' && isUrlAllowed(destination)
 }
 
+function deniedDjotLinkContentSurvives(node: object): boolean {
+  const label = Reflect.get(node, 'children') as unknown
+  return Array.isArray(label) && label.some(child => djotInlineSurvives(child, false))
+}
+
 function djotInlineSurvives(node: unknown, nested: boolean): boolean {
   if (node === null || typeof node !== 'object') return false
   const tag = Reflect.get(node, 'tag') as unknown
   if (tag === 'soft_break') return nested
-  if (tag === 'link' && djotLinkHasAllowedDestination(node)) return true
+  if (tag === 'link') return djotLinkHasAllowedDestination(node) || deniedDjotLinkContentSurvives(node)
   if (DJOT_KEPT_EMPTY.has(tag)) return true
   const text = Reflect.get(node, 'text') as unknown
   if (tag === 'str') return nested || /[^ \t\r\n]/u.test(String(text ?? ''))
@@ -2218,26 +2223,34 @@ function djotInlineSurvives(node: unknown, nested: boolean): boolean {
   return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true))
 }
 
-/** A paired range end is claimed by the HTML comment reader; an unmatched end remains an ordinary span. */
-function claimedDjotCommentEnd(children: unknown[], at: number): boolean {
-  const node = children[at]
-  if (node === null || typeof node !== 'object' || Reflect.get(node, 'tag') !== 'span') return false
-  const attributes = Reflect.get(node, 'attributes') as Record<string, string> | undefined
-  if (attributes?.['class']?.split(/\s+/u)[0] !== 'comment-end') return false
-  const id = attributes['data-comment-id']
-  return id !== undefined && children.slice(0, at).some(prior => {
-    if (prior === null || typeof prior !== 'object' || Reflect.get(prior, 'tag') !== 'span') return false
-    const earlier = Reflect.get(prior, 'attributes') as Record<string, string> | undefined
-    return earlier?.['class']?.split(/\s+/u)[0] === 'comment-start' && earlier['data-comment-id'] === id
-  })
+function claimDjotCommentEnd(child: unknown, starts: Set<string>, claimed: WeakSet<object>): void {
+  if (child === null || typeof child !== 'object' || Reflect.get(child, 'tag') !== 'span') return
+  const attributes = Reflect.get(child, 'attributes') as Record<string, string> | undefined
+  const id = attributes?.['data-comment-id']
+  if (id === undefined) return
+  const kind = attributes?.['class']?.split(/\s+/u)[0]
+  if (kind === 'comment-start') starts.add(id)
+  else if (kind === 'comment-end' && starts.delete(id)) claimed.add(child as object)
+}
+
+/** Range ends claimed by the HTML reader can be in a later paragraph. */
+function claimedDjotCommentEnds(blocks: readonly object[]): WeakSet<object> {
+  const starts = new Set<string>()
+  const claimed = new WeakSet<object>()
+  for (const block of blocks) {
+    const children = Reflect.get(block, 'children') as unknown
+    if (Array.isArray(children)) for (const child of children) claimDjotCommentEnd(child, starts, claimed)
+  }
+  return claimed
 }
 
 /** The HTML importer drops an empty paragraph, but keeps the heading that opens a section, as each top-level one does. */
-function djotBlockSurvives(node: object, comments: boolean): boolean {
+function djotBlockSurvives(node: object, comments: boolean, claimed: WeakSet<object>): boolean {
   if (Reflect.get(node, 'tag') !== 'para') return true
   const children = Reflect.get(node, 'children') as unknown
   // The importer keeps a space that starts a line behind a comment (markDjotCommentFollowers).
-  return Array.isArray(children) && children.some((child, at) => (!claimedDjotCommentEnd(children, at) &&
+  return Array.isArray(children) && children.some((child, at) =>
+    (!(child !== null && typeof child === 'object' && claimed.has(child as object)) &&
     djotInlineSurvives(child, false)) ||
     (comments && (at === 0 || isDjotBreak(children[at - 1])) && djotCommentFollower(child)))
 }
@@ -2248,20 +2261,9 @@ function pushDjotSectionChildren(pending: unknown[], node: object): void {
 }
 
 function djotFlowBlocks(root: object, comments: boolean): object[] {
-  const children: unknown = Reflect.get(root, 'children')
-  const pending: unknown[] = []
-  if (Array.isArray(children)) for (let index = children.length - 1; index >= 0; index--) pending.push(children[index] as unknown)
-  const blocks: object[] = []
-  while (pending.length > 0) {
-    const node = pending.pop()
-    if (node === null || typeof node !== 'object') continue
-    if (Reflect.get(node, 'tag') !== 'section') {
-      if (djotBlockSurvives(node, comments)) blocks.push(node)
-      continue
-    }
-    pushDjotSectionChildren(pending, node)
-  }
-  return blocks
+  const blocks = djotTopBlocks(root)
+  const claimed = claimedDjotCommentEnds(blocks)
+  return blocks.filter(block => djotBlockSurvives(block, comments, claimed))
 }
 
 function djotNotesByLabel(notes: unknown[]): Map<string, object> {
@@ -2298,7 +2300,8 @@ function djotTopBlocks(root: object): object[] {
 
 interface DjotOffsets { blocks: number[], notes: Map<object, number> }
 
-interface DjotPairing { located: DjotOffsets, blocks: object[], block: number, notes: Map<string, object>, note: number, comments: boolean }
+interface DjotPairing { located: DjotOffsets, blocks: object[], block: number, notes: Map<string, object>, note: number,
+  comments: boolean, claimed: WeakSet<object> }
 
 function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string): boolean {
   const bar = event.annot.indexOf('|')
@@ -2311,7 +2314,7 @@ function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string)
   } else if (!DJOT_UNPLACED_EVENTS.has(base)) {
     const node = state.blocks[state.block++]
     if (node === undefined || DJOT_EVENT_TAGS[base]?.includes(Reflect.get(node, 'tag') as string) !== true) return false
-    if (djotBlockSurvives(node, state.comments)) state.located.blocks.push(event.start)
+    if (djotBlockSurvives(node, state.comments, state.claimed)) state.located.blocks.push(event.start)
   }
   return true
 }
@@ -2319,8 +2322,9 @@ function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string)
 /** Pairs top-level block events with the tree; any event the table does not place means the positioned parse. */
 function djotEventOffsets(root: object, byLabel: Map<string, object>, starts: readonly DjotBlockStart[], input: string):
   DjotOffsets | undefined {
-  const state: DjotPairing = { located: { blocks: [], notes: new Map() }, blocks: djotTopBlocks(root), block: 0,
-    notes: byLabel, note: -1, comments: input.includes('{%') }
+  const blocks = djotTopBlocks(root)
+  const state: DjotPairing = { located: { blocks: [], notes: new Map() }, blocks, block: 0,
+    notes: byLabel, note: -1, comments: input.includes('{%'), claimed: claimedDjotCommentEnds(blocks) }
   for (const event of starts) if (!pairDjotEvent(state, event, input)) return undefined
   return state.block === state.blocks.length && state.located.notes.size === state.notes.size ? state.located : undefined
 }
