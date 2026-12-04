@@ -342,7 +342,6 @@ function placedNodes(pass: Pass, use: SnippetUseNode, entry: SnippetEntry, copy:
 /** Adds C2-A-223 provenance after the budget has admitted the copy. */
 function markCopyOrigins(pass: Pass, use: SnippetUseNode, copy: Copy, placed: Node[]): SnippetOrigin | undefined {
   const outer = pass.origin
-  if (pass.settings.origins !== true) return outer
   const origin: SnippetOrigin = { kind: 'snippet', name: use.name, use: (pass.authored.get(use) ?? use).pos ?? null }
   if (outer !== undefined) origin.parent = outer
   for (const node of placed) node.origin = origin
@@ -366,7 +365,7 @@ function expandUse(pass: Pass, list: Node[], at: number, use: SnippetUseNode): n
   if (!admits(pass, list, at, use, shape)) return 1
   const n = ++pass.admitted
   const placed = placedNodes(pass, use, entry!, copy, shape, n)
-  const outerOrigin = markCopyOrigins(pass, use, copy, placed)
+  const outerOrigin = pass.settings.origins === true ? markCopyOrigins(pass, use, copy, placed) : undefined
   for (const node of placed) COPY_SCOPE.set(node, entry!.include)
   for (const node of pass.ancestors) pass.touched.add(node)
   for (const node of placed) pass.touched.add(node)
