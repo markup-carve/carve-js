@@ -9,7 +9,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-02
+## [0.2.0] - 2026-12-04
 
 This release makes the package the Carve 0.2 engine: the 0.2 API moves to the package root, the `carve` command is the 0.2 command line, and `carve upgrade` rewrites 0.1 documents.
 
@@ -37,6 +37,13 @@ This release makes the package the Carve 0.2 engine: the 0.2 API moves to the pa
 - BBCode import retains tight lists, strike text and catalog diagnostics (#5926, #5892, #5762).
 - Upgrade repairs refused fence closers and line-block comments, and explains changes to paragraph continuations, images and sigil spans (#6084, #5864, #5770, #5741, #5722).
 - Import and lint retain spellable reference forms, endnote content, line endings, math and 0.1 dialect options while reporting source losses at the changed node (#6090, #6091, #6088, #6089, #6087, #6082, #6083, #6072, #6071, #6047, #6046, #6000, #5995, #5991, #5977, #5975, #5974, #5913, #5900, #5860, #5856, #5851, #5802, #5786, #5767, #5757, #5713, #5711, #5709).
+
+- Imported line blocks bound repeated copies of inline elements (#6137).
+- GFM and Markdown export preserve ordered task boxes, inline footnotes, pipes, and escaped raw HTML (#6111, #6132, #6142, #6186).
+- HTML import escapes continued image alt text and keeps its spellable content (#6118, #6215).
+- Extensions keep claimed captions, marked titles, heading references, and document scope (#6195, #6200, #6202, #6210).
+- The canonical writer preserves escapes, captions, inline text, and block boundaries through read-back (#6119, #6134, #6138, #6144, #6149, #6155, #6156, #6162, #6171).
+- Parsing, rendering, and source metadata retain typed openers, index text, and snippet source lines (#6107, #6110, #6175).
 
 ### Improvements
 
