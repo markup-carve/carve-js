@@ -9,6 +9,15 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-04
+
+This patch release keeps existing command line and Action workflows usable while correcting two parser and extension reference cases.
+
+### Fixes
+
+- The CLI accepts the old `lint --from-djot` and `lint --portable` switches with deprecation warnings, restores harmless 0.1 aliases, and explains replacements for removed commands and flags. Action tags now default to their matching engine version; the Action and package versions are checked together. The migration guides cover old JSON reports, lint options, reused TypeScript type names, and 0.1 Action pins (#6224).
+- Mention-shaped brackets remain literal even when a matching reference definition exists. References in extension title slots and fallback views resolve in their own definition scope (#6225).
+
 ## [0.2.0] - 2026-12-04
 
 This release makes the package the Carve 0.2 engine: the 0.2 API moves to the package root, the `carve` command is the 0.2 command line, and `carve upgrade` rewrites 0.1 documents.
