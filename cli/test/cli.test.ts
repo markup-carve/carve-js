@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CarveInputError, CarveLayoutError, CarveOptionError, CarveRenderError, CarveTreeError,
   CarveWriteError, render } from '../../src/index.ts'
-import { FLAGS, help, parseArgs, type Command, type Flag } from '../flags.ts'
+import { FLAGS, help, parseArgs, UsageError, type Command, type Flag } from '../flags.ts'
 import { classifyCliError } from '../run.ts'
 
 const root = join(import.meta.dirname, '../..')
@@ -61,6 +61,14 @@ describe('carve process', () => {
     expect(parseArgs(['fix', '--stdout']).values['stdout']).toBe(true)
     expect(parseArgs(['-h']).help).toBe(true)
     expect(parseArgs(['-V']).version).toBe(true)
+  })
+  it('refuses stdout conflicts and renders inherited-property filenames normally', () => {
+    for (const args of [['fmt', '--stdout', '--write', 'a.crv'], ['fmt', '--stdout', '--check', 'a.crv'],
+      ['fix', '--stdout', '--write', 'a.crv'], ['fmt', '--stdout', 'a.crv', 'b.crv']]) {
+      expect(() => parseArgs(args), args.join(' ')).toThrow(UsageError)
+    }
+    expect(parseArgs(['constructor']).files).toEqual(['constructor'])
+    expect(parseArgs(['toString']).files).toEqual(['toString'])
   })
   it('C2-W-101 and C2-W-134 classify every public engine error type', () => {
     const cases = [

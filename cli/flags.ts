@@ -95,7 +95,7 @@ const REMOVED_FLAGS: Readonly<Record<string, string>> = {
 }
 
 function unknownFlag(name: string, command: Command): UsageError {
-  const replacement = REMOVED_FLAGS[name]
+  const replacement = Object.hasOwn(REMOVED_FLAGS, name) ? REMOVED_FLAGS[name] : undefined
   return new UsageError(`unknown flag --${name} for ${command}${replacement ? `; ${replacement}` : ''}`)
 }
 
@@ -172,6 +172,10 @@ function commandAt(arg: string | undefined): Command | undefined {
 /** C2-T-016, C2-T-030, C2-T-033: the combinations a command refuses. */
 function checkFormatCombinations(parsed: ParsedArgs): void {
   const values = parsed.values
+  if (parsed.command === 'fmt' && values['stdout'] === true &&
+    (values['write'] === true || values['check'] === true || values['diff'] === true)) {
+    throw new UsageError('--stdout cannot be combined with --write, --check or --diff')
+  }
   if (parsed.command === 'fmt' && values['check'] === true && values['diff'] === true) {
     throw new UsageError('--check cannot be combined with --diff')
   }
@@ -184,6 +188,8 @@ function checkFormatCombinations(parsed: ParsedArgs): void {
 function checkFixCombinations(parsed: ParsedArgs): void {
   const values = parsed.values
   if (parsed.command !== 'lint') return
+  if (values['stdout'] === true && values['fix'] !== true) throw new UsageError('--stdout needs --fix')
+  if (values['stdout'] === true && values['write'] === true) throw new UsageError('--stdout cannot be combined with --write')
   if (values['write'] === true && values['fix'] !== true) throw new UsageError('--write needs --fix')
   if (values['fix'] === true && values['json'] === true && values['write'] !== true) {
     throw new UsageError('--fix writes the source on standard output; --json needs --write')
@@ -216,10 +222,15 @@ function checkDirectoryCombinations(parsed: ParsedArgs): void {
   }
 }
 
+function checkStdoutCombinations(parsed: ParsedArgs, files: readonly string[]): void {
+  if (parsed.values['stdout'] === true && files.length > 1) throw new UsageError('--stdout takes one file')
+}
+
 function checkCombinations(parsed: ParsedArgs, files: readonly string[]): void {
   checkFormatCombinations(parsed)
   checkEngineCombinations(parsed)
   checkDirectoryCombinations(parsed)
+  checkStdoutCombinations(parsed, files)
   const values = parsed.values
   if (values['color'] !== undefined && values['to'] !== 'ansi') throw new UsageError('--color needs --to ansi')
   if (values['from-ast'] === true && values['normalize'] === true) throw new UsageError('--normalize needs source input')
@@ -234,7 +245,8 @@ function checkCombinations(parsed: ParsedArgs, files: readonly string[]): void {
 /** C2-T-007, C2-T-008: `carve [COMMAND] [FLAG...] [FILE...]`, `render` without a command, `--` before files only. */
 /** The command of the first argument; `carve fix` is `carve lint --fix` (C2-T-003). */
 function commandOf(args: readonly string[]): ParsedArgs {
-  const replacement = REMOVED_COMMANDS[args[0] ?? '']
+  const name = args[0] ?? ''
+  const replacement = Object.hasOwn(REMOVED_COMMANDS, name) ? REMOVED_COMMANDS[name] : undefined
   if (replacement !== undefined) throw new UsageError(`command ${args[0]} was removed; ${replacement}`)
   if (args[0] === 'fix') return { command: 'lint', files: [], values: { fix: true }, help: false, version: false }
   return { command: commandAt(args[0]) ?? 'render', files: [], values: {}, help: false, version: false }
