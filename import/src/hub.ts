@@ -33,6 +33,7 @@ import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, ty
   withoutHtmlRanges } from './kit.ts'
 import { defaultTreeAdapter, parseFragment as parseHtmlFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { ADMONITION_KINDS, importHtml } from './html.ts'
+import { CARRIERS, droppedAttribute } from './html-dom.ts'
 import { settleDjotNotes } from './html-notes.ts'
 import { constructRecords, djotConstructs, finishGfmAssessments, GFM_ASSESSMENT_TYPES, gfmAssessment,
   markdownConstructs } from './hub-constructs.ts'
@@ -2184,23 +2185,111 @@ function singleTerminalDjotNote(input: string): boolean {
   return !/\[\^[^\]\r\n]+\]:/u.test(input.slice(0, final.index))
 }
 
-/** Detached Djot notes render at the end; record their place among authored top-level blocks. */
-function djotInlineSurvives(node: unknown): boolean {
-  if (node === null || typeof node !== 'object') return false
-  const tag = Reflect.get(node, 'tag') as unknown
-  if (tag === 'soft_break') return false
-  if (tag === 'hard_break') return true
-  if (tag === 'str') return /[^ \t\r\n]/u.test(String(Reflect.get(node, 'text') ?? ''))
-  if (tag === 'image' || tag === 'footnote_reference' || tag === 'verbatim') return true
-  const children = Reflect.get(node, 'children') as unknown
-  return !Array.isArray(children) || children.some(djotInlineSurvives)
+/** These stay in the tree without content; an element for any other inline container is dropped when it is empty. */
+const DJOT_KEPT_EMPTY: ReadonlySet<unknown> = new Set(['footnote_reference', 'verbatim', 'hard_break',
+  'double_quoted', 'single_quoted'])
+const DJOT_MATH: ReadonlySet<unknown> = new Set(['inline_math', 'display_math'])
+const DJOT_MEDIA: ReadonlySet<unknown> = new Set(['link', 'image'])
+
+/** Attributes the HTML importer maps keep an empty span; the classes of a comment make it an empty comment, which is dropped. */
+function emptyDjotSpanSurvives(attributes: Record<string, string> = {}): boolean {
+  const classes = Object.entries(attributes).find(([name]) => name.toLowerCase() === 'class')?.[1].trim() ?? ''
+  if (/^(?:critic-comment|comment-start)(?!\S)/u.test(classes)) return false
+  return Object.entries(attributes).some(([original, value]) => {
+    const name = original.toLowerCase()
+    return name === 'class' ? classes !== '' : !CARRIERS.has(name) && droppedAttribute(name, value) === undefined
+  })
 }
 
-function djotBlockSurvives(node: object): boolean {
+function djotLinkHasAllowedDestination(node: object): boolean {
+  const destination: unknown = Reflect.get(node, 'destination')
+  return typeof destination === 'string' && isUrlAllowed(destination)
+}
+
+interface DjotSurvival { claimed: WeakSet<object> | undefined, deniedReferences: ReadonlySet<string> }
+
+function djotMediaSurvives(node: object, survival: DjotSurvival): boolean {
+  if (djotLinkHasAllowedDestination(node)) return true
+  const reference = Reflect.get(node, 'reference') as unknown
+  if (typeof reference === 'string' && !survival.deniedReferences.has(reference)) return true
+  if (emptyDjotSpanSurvives(Reflect.get(node, 'attributes') as Record<string, string> | undefined)) return true
+  const label = Reflect.get(node, 'children') as unknown
+  return Array.isArray(label) && label.some(child => djotInlineSurvives(child, false, survival))
+}
+
+function djotInlineSurvives(node: unknown, nested: boolean, survival: DjotSurvival): boolean {
+  if (node === null || typeof node !== 'object') return false
+  if (survival.claimed?.has(node as object)) return false
   const tag = Reflect.get(node, 'tag') as unknown
-  if (tag !== 'para' && tag !== 'heading') return true
+  if (tag === 'soft_break') return nested
+  if (DJOT_MEDIA.has(tag)) return djotMediaSurvives(node, survival)
+  if (DJOT_KEPT_EMPTY.has(tag)) return true
+  const text = Reflect.get(node, 'text') as unknown
+  if (tag === 'str') return nested || /[^ \t\r\n]/u.test(String(text ?? ''))
+  if (DJOT_MATH.has(tag)) return text !== ''
+  if (tag === 'span' && emptyDjotSpanSurvives(Reflect.get(node, 'attributes') as Record<string, string> | undefined)) return true
   const children = Reflect.get(node, 'children') as unknown
-  return Array.isArray(children) && children.some(djotInlineSurvives)
+  return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true, survival))
+}
+
+function djotAttribute(attributes: Record<string, string> | undefined, name: string): string | undefined {
+  return Object.entries(attributes ?? {}).find(([key]) => key.toLowerCase() === name)?.[1]
+}
+
+function claimDjotCommentEnd(child: unknown, starts: Set<string>, claimed: WeakSet<object>): void {
+  if (child === null || typeof child !== 'object' || Reflect.get(child, 'tag') !== 'span') return
+  const attributes = Reflect.get(child, 'attributes') as Record<string, string> | undefined
+  const id = djotAttribute(attributes, 'data-comment-id') ?? '\0'
+  const kind = djotAttribute(attributes, 'class')?.trim().split(/\s+/u)[0]
+  if (kind === 'comment-start') starts.add(id)
+  else if (kind === 'comment-end' && starts.delete(id)) claimed.add(child as object)
+}
+
+function scanDjotCommentBlock(block: object, starts: Set<string>, claimed: WeakSet<object>): void {
+  const pending: unknown[] = [block]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === null || typeof node !== 'object') continue
+    claimDjotCommentEnd(node, starts, claimed)
+    const children = Reflect.get(node, 'children') as unknown
+    if (Array.isArray(children)) for (let at = children.length - 1; at >= 0; at--) pending.push(children[at])
+  }
+}
+
+/** Range ends claimed by the HTML reader can be in a later paragraph. */
+function claimedDjotCommentEnds(blocks: readonly object[]): WeakSet<object> {
+  const starts = new Set<string>()
+  const claimed = new WeakSet<object>()
+  for (const block of blocks) scanDjotCommentBlock(block, starts, claimed)
+  return claimed
+}
+
+function deniedDjotReferences(root: object): ReadonlySet<string> {
+  const denied = new Set<string>()
+  for (const name of ['references', 'autoReferences']) {
+    const table = Reflect.get(root, name) as unknown
+    if (table === null || typeof table !== 'object') continue
+    for (const [key, definition] of Object.entries(table)) {
+      if (definition === null || typeof definition !== 'object') continue
+      const destination = Reflect.get(definition, 'destination') as unknown
+      if (typeof destination === 'string' && !isUrlAllowed(destination)) denied.add(key)
+    }
+  }
+  return denied
+}
+
+function djotSurvival(root: object, blocks: readonly object[], ranges: boolean): DjotSurvival {
+  return { claimed: ranges ? claimedDjotCommentEnds(blocks) : undefined, deniedReferences: deniedDjotReferences(root) }
+}
+
+/** The HTML importer drops an empty paragraph, but keeps the heading that opens a section, as each top-level one does. */
+function djotBlockSurvives(node: object, comments: boolean, survival: DjotSurvival): boolean {
+  if (Reflect.get(node, 'tag') !== 'para') return true
+  const children = Reflect.get(node, 'children') as unknown
+  // The importer keeps a space that starts a line behind a comment (markDjotCommentFollowers).
+  return Array.isArray(children) && children.some((child, at) =>
+    djotInlineSurvives(child, false, survival) ||
+    (comments && (at === 0 || isDjotBreak(children[at - 1])) && djotCommentFollower(child)))
 }
 
 function pushDjotSectionChildren(pending: unknown[], node: object): void {
@@ -2208,21 +2297,10 @@ function pushDjotSectionChildren(pending: unknown[], node: object): void {
   if (Array.isArray(inner)) for (let index = inner.length - 1; index >= 0; index--) pending.push(inner[index])
 }
 
-function djotFlowBlocks(root: object): object[] {
-  const children: unknown = Reflect.get(root, 'children')
-  const pending: unknown[] = []
-  if (Array.isArray(children)) for (let index = children.length - 1; index >= 0; index--) pending.push(children[index] as unknown)
-  const blocks: object[] = []
-  while (pending.length > 0) {
-    const node = pending.pop()
-    if (node === null || typeof node !== 'object') continue
-    if (Reflect.get(node, 'tag') !== 'section') {
-      if (djotBlockSurvives(node)) blocks.push(node)
-      continue
-    }
-    pushDjotSectionChildren(pending, node)
-  }
-  return blocks
+function djotFlowBlocks(root: object, comments: boolean, ranges: boolean): object[] {
+  const blocks = djotTopBlocks(root)
+  const survival = djotSurvival(root, blocks, ranges)
+  return blocks.filter(block => djotBlockSurvives(block, comments, survival))
 }
 
 function djotNotesByLabel(notes: unknown[]): Map<string, object> {
@@ -2259,7 +2337,8 @@ function djotTopBlocks(root: object): object[] {
 
 interface DjotOffsets { blocks: number[], notes: Map<object, number> }
 
-interface DjotPairing { located: DjotOffsets, blocks: object[], block: number, notes: Map<string, object>, note: number }
+interface DjotPairing { located: DjotOffsets, blocks: object[], block: number, notes: Map<string, object>, note: number,
+  comments: boolean, survival: DjotSurvival }
 
 function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string): boolean {
   const bar = event.annot.indexOf('|')
@@ -2272,7 +2351,7 @@ function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string)
   } else if (!DJOT_UNPLACED_EVENTS.has(base)) {
     const node = state.blocks[state.block++]
     if (node === undefined || DJOT_EVENT_TAGS[base]?.includes(Reflect.get(node, 'tag') as string) !== true) return false
-    if (djotBlockSurvives(node)) state.located.blocks.push(event.start)
+    if (djotBlockSurvives(node, state.comments, state.survival)) state.located.blocks.push(event.start)
   }
   return true
 }
@@ -2280,15 +2359,18 @@ function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string)
 /** Pairs top-level block events with the tree; any event the table does not place means the positioned parse. */
 function djotEventOffsets(root: object, byLabel: Map<string, object>, starts: readonly DjotBlockStart[], input: string):
   DjotOffsets | undefined {
-  const state: DjotPairing = { located: { blocks: [], notes: new Map() }, blocks: djotTopBlocks(root), block: 0,
-    notes: byLabel, note: -1 }
+  const blocks = djotTopBlocks(root)
+  const state: DjotPairing = { located: { blocks: [], notes: new Map() }, blocks, block: 0,
+    notes: byLabel, note: -1, comments: input.includes('{%'),
+    survival: djotSurvival(root, blocks, input.includes('comment-start') && input.includes('comment-end')) }
   for (const event of starts) if (!pairDjotEvent(state, event, input)) return undefined
   return state.block === state.blocks.length && state.located.notes.size === state.notes.size ? state.located : undefined
 }
 
-function djotNotePositions(root: object, byLabel: Map<string, object>, located?: DjotOffsets):
+/** Detached Djot notes render at the end; record their place among authored top-level blocks. */
+function djotNotePositions(root: object, byLabel: Map<string, object>, comments: boolean, ranges: boolean, located?: DjotOffsets):
   { key: string, before: number, at: number }[] {
-  const starts = located?.blocks ?? djotFlowBlocks(root).map(block => djotStart(block) ?? Infinity)
+  const starts = located?.blocks ?? djotFlowBlocks(root, comments, ranges).map(block => djotStart(block) ?? Infinity)
   return [...byLabel.values()].flatMap(note => {
     const at = located !== undefined ? located.notes.get(note) : djotStart(note)
     const key = Reflect.get(note, 'label') as unknown
@@ -2712,17 +2794,19 @@ interface DjotParse { parsed: { value: DjotDoc, kinds: readonly boolean[] }, pos
 
 /** Note placement reads top-level offsets from the event stream; the positioned parse is the fallback. */
 function parseDjotNotes(input: string, notePositions: boolean, positioned: boolean): DjotParse {
+  const comments = input.includes('{%')
+  const ranges = input.includes('comment-start') && input.includes('comment-end')
   if (notePositions && !positioned) {
     const { value, starts } = withDjotBlockStarts(() => readDjot(input))
     const byLabel = djotNotesByLabel(djotFootnotes(value))
     const offsets = input.includes('][') && needsSourcePositions(value, input) ? undefined : djotEventOffsets(value, byLabel, starts, input)
     if (offsets !== undefined) {
-      return { parsed: { value, kinds: [] }, positioned, positions: djotNotePositions(value, byLabel, offsets) }
+      return { parsed: { value, kinds: [] }, positioned, positions: djotNotePositions(value, byLabel, comments, ranges, offsets) }
     }
   }
   const { parsed, positioned: located } = parseDjotInput(input, positioned || notePositions, input.includes('`'))
   return { parsed, positioned: located,
-    positions: notePositions ? djotNotePositions(parsed.value, djotNotesByLabel(djotFootnotes(parsed.value))) : [] }
+    positions: notePositions ? djotNotePositions(parsed.value, djotNotesByLabel(djotFootnotes(parsed.value)), comments, ranges) : [] }
 }
 
 function djotSpaceSentinel(body: string, input: string, sink: Sink): string | undefined {
