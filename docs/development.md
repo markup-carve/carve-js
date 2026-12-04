@@ -42,6 +42,7 @@ carve-js/
 `npm run build:browser` writes `dist/carve.iife.min.js`. `npm pack` and `npm publish` run it
 through `prepack`, so every tarball carries the bundle. A git-dependency install runs only `prepare`
 and skips it.
+The bundle is the `unpkg` and `jsdelivr` target and exposes the root entry as a `carve` global for classic scripts.
 
 ---
 
