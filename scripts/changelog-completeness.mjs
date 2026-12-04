@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * Every pull request that moved shipped source in this release is cited in the
+ * Every pull request that moved a published package path in this release is cited in the
  * release's changelog section.
  *
  * WHY THIS EXISTS. A `chore: cut X.Y.Z` commit writes the `## [X.Y.Z]` section
@@ -14,7 +14,7 @@
  * that passes happily on a section covering 3 of 24 changes. Existence is not
  * completeness, so this asks the other question.
  *
- * WHY THE FILTER IS SHIPPED SOURCE, NOT THE COMMIT PREFIX. A `fix:` prefix is
+ * WHY THE FILTER IS PACKAGE CONTENT, NOT THE COMMIT PREFIX. A `fix:` prefix is
  * a convention people drift from, and a `chore:`-prefixed merge can still move
  * the parser. Whether the diff touched SHIPPED is a fact about the commit
  * rather than a claim in its subject, so that is what decides.
@@ -41,17 +41,13 @@
  * Needs `gh` authenticated (the release workflow passes GITHUB_TOKEN). It
  * refuses to run without it rather than degrading to an answer it cannot back.
  *
- * Exit 0  every shipped-source pull request in range is cited or exempt.
+ * Exit 0  every published-package pull request in range is cited or exempt.
  * Exit 1  at least one is not, and every one of them is named below.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { resolve, dirname, posix } from 'node:path';
 
-// Shipped source for this package: the TypeScript the tarball is built from.
-// A change anywhere under it can reach a consumer, so it owes the reader a
-// changelog line.
-const SHIPPED = [/^src\//];
 // `src/version.ts` carries LIB_VERSION, which the release cut bumps and a test
 // pins to package.json. Every release moves it and no release owes it a line,
 // so counting it would put the cut's own pull request on this list every time.
@@ -75,7 +71,8 @@ const positional = (() => {
 
 const root = resolve(flag('--root', process.cwd()));
 const run = (cmd, rest, input) =>
-    execFileSync(cmd, rest, { cwd: root, encoding: 'utf8', input, maxBuffer: 256 * 1024 * 1024 }).trim();
+    execFileSync(cmd, rest, { cwd: root, encoding: 'utf8', input,
+        stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 }).trim();
 const git = (...rest) => run('git', rest);
 
 const version = (positional[0] ?? JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version)
@@ -86,6 +83,59 @@ const revExists = (rev) => {
     try { git('rev-parse', '--verify', '--quiet', `${rev}^{commit}`); return true; } catch { return false; }
 };
 const at = flag('--at', revExists(version) ? version : 'HEAD');
+
+const show = (path) => git('show', `${at}:${path}`);
+const packageManifest = JSON.parse(show('package.json'));
+
+// Match the files npm publishes directly, and the source of the built dist
+// entries. Both sets come from the package manifest and its build command;
+// another package entry or files entry therefore needs no edit to this gate.
+const filePatterns = packageManifest.files ?? [];
+const matchesPattern = (path, pattern) => {
+    const literal = pattern.replace(/^\//, '').replace(/\/$/, '');
+    if (!literal.includes('*')) return path === literal || path.startsWith(`${literal}/`);
+    const escaped = literal.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*\*/g, '\\u0000').replace(/\*/g, '[^/]*').replace(/\u0000/g, '.*');
+    return new RegExp(`^${escaped}$`).test(path);
+};
+const directlyPublished = (path) => filePatterns.reduce((included, pattern) =>
+    matchesPattern(path, pattern.replace(/^!/, '')) ? !pattern.startsWith('!') : included, false);
+
+const sourceFiles = new Set();
+const visited = new Set();
+const visit = (path) => {
+    if (visited.has(path)) return;
+    visited.add(path);
+    let source;
+    try { source = show(path); } catch { return; }
+    sourceFiles.add(path);
+    for (const match of source.matchAll(/\bfrom\s*['"](\.[^'"]+)['"]|\bimport\s*\(\s*['"](\.[^'"]+)['"]|\bimport\s*['"](\.[^'"]+)['"]/g)) {
+        const target = match[1] ?? match[2] ?? match[3];
+        if (!target) continue;
+        const resolved = posix.normalize(posix.join(dirname(path), target));
+        if (resolved.endsWith('.ts') || resolved.endsWith('.json')) visit(resolved);
+        else if (resolved.endsWith('.js')) visit(`${resolved.slice(0, -3)}.ts`);
+        else visit(`${resolved}.ts`);
+    }
+};
+
+const build = packageManifest.scripts?.build ?? '';
+for (const [, config] of build.matchAll(/\btsc\s+-p\s+(\S+\.json)/g)) {
+    try {
+        const tsconfig = JSON.parse(show(config));
+        sourceFiles.add(config);
+        for (const file of tsconfig.files ?? []) visit(posix.normalize(posix.join(dirname(config), file)));
+    } catch { /* The other build entries can still supply source roots. */ }
+}
+for (const [, script] of build.matchAll(/\bnode\s+(\S+\/build\.mjs)/g)) {
+    let builder;
+    try { builder = show(script); } catch { continue; }
+    sourceFiles.add(script);
+    for (const [, entry] of builder.matchAll(/['"]([\w./-]+\.ts)['"]/g)) visit(entry);
+}
+const touchesPackage = (path) =>
+    path === 'package.json' || directlyPublished(path) ||
+    (sourceFiles.has(path) && !NOT_SHIPPED.some((re) => re.test(path)));
 
 const slug = (() => {
     const given = flag('--repo', process.env.GITHUB_REPOSITORY);
@@ -129,7 +179,7 @@ const commits = git('log', '--first-parent', `--format=%H${RECORD}%s`, range).sp
 const touchesShipped = (sha) =>
     git('diff-tree', '--no-commit-id', '--name-only', '-r', '-m', '--first-parent', '--root', sha)
         .split('\n').filter(Boolean)
-        .some((f) => SHIPPED.some((re) => re.test(f)) && !NOT_SHIPPED.some((re) => re.test(f)));
+        .some(touchesPackage);
 
 // A squash merge carries its pull request as a trailing `(#N)`, a merge commit
 // as `Merge pull request #N from ...`.

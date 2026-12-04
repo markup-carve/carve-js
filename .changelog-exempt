@@ -102,3 +102,32 @@
 5810: splits functions over the complexity cap with identical output.
 6218: spec pin and conformance data only; no engine behavior change.
 5723: the release pull request itself; it only sets the version and the package metadata.
+
+# 0.2.0 retrospective: these changes reached the published package before this
+# broader gate existed. The published 0.2.0 changelog section stays unchanged.
+5735: the 0.2.0 entry, type, and CLI migration guide already shipped; retrospective documentation exemption.
+5737: the CLI version and browser bundle packaging already shipped in 0.2.0; retrospective package exemption.
+5738: the upgrade report entry lint alignment already shipped in 0.2.0; retrospective upgrade exemption.
+5747: the corrected runnable documentation examples already shipped in 0.2.0; retrospective documentation exemption.
+5749: the empty table cell alignment lint already shipped in 0.2.0; retrospective lint exemption.
+5751: the README link to package documentation already shipped in 0.2.0; retrospective documentation exemption.
+5761: the deduplicated CLI help flags already shipped in 0.2.0; retrospective CLI exemption.
+5774: the attached attribute lint correction already shipped in 0.2.0; retrospective lint exemption.
+5779: the parse-channel lint result correction already shipped in 0.2.0; retrospective lint exemption.
+5781: the required extension loading on AST input already shipped in 0.2.0; retrospective CLI exemption.
+5782: the colorSwatch fallback already shipped in 0.2.0; retrospective extension exemption.
+5789: the Markdown and Djot import carryover already shipped in 0.2.0; retrospective importer exemption.
+5799: the foreign SVG namespace sanitization already shipped in 0.2.0; retrospective renderer exemption.
+5801: the reference-label opener lint correction already shipped in 0.2.0; retrospective lint exemption.
+5809: the node-type lint dispatch already shipped in 0.2.0; retrospective lint exemption.
+5879: the opener owner and footnote lint wording already shipped in 0.2.0; retrospective lint exemption.
+5890: the absolute root validation already shipped in 0.2.0; retrospective resolver exemption.
+5905: the shared package module build already shipped in 0.2.0; retrospective packaging exemption.
+5910: the overwide continuation row lint already shipped in 0.2.0; retrospective lint exemption.
+5917: the footnote start-line lint correction already shipped in 0.2.0; retrospective lint exemption.
+5979: the refreshed 0.2.0 documentation already shipped; retrospective documentation exemption.
+5988: the documented foreign import suite differences already shipped in 0.2.0; retrospective documentation exemption.
+5989: the import entry loss options already shipped in 0.2.0; retrospective importer exemption.
+5994: the negated CLI switch help already shipped in 0.2.0; retrospective CLI exemption.
+6049: the authored image fence key and extension key writer corrections already shipped in 0.2.0; retrospective writer exemption.
+6054: the extension class deduplication already shipped in 0.2.0; retrospective renderer exemption.
