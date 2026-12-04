@@ -101,3 +101,4 @@
 5790: pins shared conformance cases; no engine behavior change.
 5810: splits functions over the complexity cap with identical output.
 6218: spec pin and conformance data only; no engine behavior change.
+5723: the release pull request itself; it only sets the version and the package metadata.
