@@ -261,9 +261,13 @@ function refuse(pass: Pass, list: Node[], at: number, use: SnippetUseNode, code:
 function spelled(use: SnippetUseNode): Node {
   const text: Node = { type: 'text', value: snippetUseSpelling(use.name) } as Node
   if (use.pos !== undefined) text.pos = use.pos
-  if (use.mode === 'inline') return text
+  if (use.mode === 'inline') {
+    if (use.origin !== undefined) text.origin = use.origin
+    return text
+  }
   const paragraph = { type: 'paragraph', children: [text] } as unknown as Node
   if (use.pos !== undefined) paragraph.pos = use.pos
+  if (use.origin !== undefined) paragraph.origin = use.origin
   return paragraph
 }
 

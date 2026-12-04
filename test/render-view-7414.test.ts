@@ -59,6 +59,36 @@ describe('C2-T-054 and C2-A-223: transient render view', () => {
     }
   })
 
+  it('retains the admitted outer origin when a copied nested use is refused', () => {
+    const unresolved = renderView('{$outer}: {{ $missing }}\n\nA {{ $outer }} B\n')
+    const paragraph = unresolved.children[1]
+    expect(paragraph?.type).toBe('paragraph')
+    if (paragraph?.type === 'paragraph') expect(paragraph.children[1]?.origin?.name).toBe('outer')
+
+    const cycle = renderView('{$outer}: {{ $outer }}\n\nA {{ $outer }} B\n')
+    const cycleParagraph = cycle.children[1]
+    expect(cycleParagraph?.type).toBe('paragraph')
+    if (cycleParagraph?.type === 'paragraph') expect(cycleParagraph.children[1]?.origin?.name).toBe('outer')
+  })
+
+  it('retains the admitted outer origin when a copied nested use exceeds the node budget', () => {
+    const budget = withSnippetLimits({ snippetNodes: 1 }, () => renderView(
+      '{$inner}: B\n{$outer}: {{ $inner }}\n\nA {{ $outer }} B\n'))
+    const budgetParagraph = budget.children[2]
+    expect(budgetParagraph?.type).toBe('paragraph')
+    if (budgetParagraph?.type === 'paragraph') expect(budgetParagraph.children[1]?.origin?.name).toBe('outer')
+  })
+
+  it('retains the admitted outer origin when a copied nested use exceeds the text budget', () => {
+    const budget = withSnippetLimits({ derivedTextBytes: 55 }, () => renderView(
+      '{$inner}: B\n{$outer}: {{ $inner }}\n\nA {{ $outer }} B\n'))
+    const paragraph = budget.children[2]
+    expect(paragraph?.type).toBe('paragraph')
+    if (paragraph?.type === 'paragraph') expect(paragraph.children[1]).toMatchObject({
+      type: 'text', value: '{{ $inner }}', origin: { name: 'outer' },
+    })
+  })
+
   it('keeps supplied trees unchanged and uses null where the authored use has no position', () => {
     const tree = parse(source, { positions: false })
     const before = JSON.stringify(tree)
