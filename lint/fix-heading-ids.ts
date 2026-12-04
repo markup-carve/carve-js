@@ -37,7 +37,8 @@ function decoded(fragment: string): string {
 function referenceId(node: Node): string | undefined {
   if (node.type === 'xref') return node.namespace === 'heading' ? node.key : undefined
   if (node.type === 'link' || node.type === 'link_reference_definition') {
-    return node.href?.startsWith('#') ? decoded(node.href.slice(1)) : undefined
+    // The id of a text fragment link such as `#id:~:text=x` ends at `:~:`, so `referenceEdit` refuses it.
+    return node.href?.startsWith('#') ? decoded(node.href.slice(1).split(':~:')[0]!) : undefined
   }
   return undefined
 }
@@ -54,11 +55,12 @@ function referencesById(all: readonly Node[]): Map<string, Reference[]> {
   return found
 }
 
-/** The fragments that raw content names, which no edit moves. */
-function rawFragments(all: readonly Node[]): Set<string> {
+/** The fragments that raw content names, which no edit moves; null where a character reference may hide one. */
+function rawFragments(all: readonly Node[]): Set<string> | null {
   const found = new Set<string>()
   for (const node of all) {
     if (node.type !== 'raw_block' && node.type !== 'raw_inline') continue
+    if (/=\s*["']?\s*&|#[^\s"'<>]*&/.test(node.value)) return null
     for (const match of node.value.matchAll(/#([^\s"'<>]+)/g)) found.add(decoded(match[1]!))
   }
   return found
@@ -180,7 +182,10 @@ export function planHeadingIds(bytes: Uint8Array, lintSettings: LintOptions | un
   const options = { headingIds: mode, ...settings.extensions === undefined ? {} : { extensions: settings.extensions } }
   const { document } = parseWithLayoutForLint(decoder.decode(bytes), options)
   const authored = nodes(document)
-  const context: Context = { bytes, mode, references: referencesById(authored), raw: rawFragments(authored),
+  const raw = rawFragments(authored)
+  // The headings of an included file take ids too, and this pass does not read them.
+  if (raw === null || authored.some((node) => node.type === 'include')) return plans
+  const context: Context = { bytes, mode, references: referencesById(authored), raw,
     ids: resolvedIds(nodes(resolveTree(document, options).document)) }
   if (lintSettings === undefined && [...context.references.keys()].some((id) => !context.ids.taken.has(id))) return plans
   for (const node of authored) {

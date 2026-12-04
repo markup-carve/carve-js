@@ -71,6 +71,14 @@ describe('fix', () => {
     expect(fixEdits(source, found)).toBeNull()
     expect(fix(source, { headingIds: 'lower' }).output).toContain('{#upgrade}\n= Upgrade {{ $v }}\n\n[x](#upgrade)')
   })
+  it.each([
+    ['a text fragment link', '[go](#H-2-4:~:text=foo)\n'],
+    ['a raw link with a character reference', '```=html\n<a href="&#35;H-2-4">x</a>\n```\n'],
+    ['an include', '{{ other.crv }}\n'],
+  ])('leaves a heading in a document with %s', (_name, tail) => {
+    const source = '{$v}: 2.4\n\n= H {{ $v }}\n\n' + tail
+    expect(fix(source).output).toBe(source)
+  })
   it('leaves a heading that raw HTML links to', () => {
     const source = '{$v}: 2.4\n\n= H {{ $v }}\n\n```=html\n<a href="#H-2-4">x</a>\n```\n'
     expect(fix(source).output).toBe(source)
