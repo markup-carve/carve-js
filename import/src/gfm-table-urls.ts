@@ -32,7 +32,9 @@ export function gfmTableUrls(original?: (token: Token) => string | undefined): H
   const http: Handle = function (token) { tableUrl.call(this, token, original) }
   const www: Handle = function (token) { tableUrl.call(this, token, original, 'http://') }
   const email: Handle = function (token) {
-    tableUrl.call(this, token, original, this.sliceSerialize(token).toLowerCase().startsWith('mailto:') ? '' : 'mailto:')
+    const value = this.sliceSerialize(token)
+    const withScheme = value.startsWith('mailto:')
+    tableUrl.call(this, token, original, withScheme ? '' : 'mailto:', withScheme ? value : undefined)
   }
   return { exit: { literalAutolinkHttp: http, literalAutolinkWww: www, literalAutolinkEmail: email,
     autolinkProtocol: http, autolinkEmail: email } }

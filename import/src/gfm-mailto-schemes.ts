@@ -11,7 +11,7 @@ function schemeStart(source: string, events: readonly Event[], at: number): numb
   const start = end - 7
   if (start < data[1].start.offset || source.slice(start, end) !== 'mailto:') return undefined
   const preceding = source[start - 1]
-  return preceding !== undefined && /[A-Za-z0-9+.-]/u.test(preceding) ? undefined : start
+  return preceding !== undefined && /[A-Za-z0-9_+.-]/u.test(preceding) ? undefined : start
 }
 
 interface Replacement { token: Token, context?: Event[2] }
