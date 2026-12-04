@@ -11,6 +11,9 @@ describe('carve#7600: unmatched Djot captions retain their text', () => {
     ['> q\n^ cap\n', '> q\n\n\\^ cap\n'],
     ['![i](u)\n\n^ cap\n', '![i](u)\n\n\\^ cap\n'],
     ['- x\n  ^ cap\n', '- x\n  \\^ cap\n'],
+    ['> ^ cap\n', '> \\^ cap\n'],
+    ['- ^ cap\n', '- \\^ cap\n'],
+    ['> > ^ cap\n', '> > \\^ cap\n'],
   ])('keeps %j', (input, expected) => { expect(source(input)).toBe(expected) })
 
   it('keeps a table caption attached and a later detached caret paragraph', () => {

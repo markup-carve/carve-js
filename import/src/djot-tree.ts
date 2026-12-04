@@ -555,7 +555,8 @@ on('-caption', (tree, _start, _end, pos) => {
   // ordinary paragraph then; the marker was outside the caption's inline events.
   const content = data.captionStart!
   const lineStart = tree.input.lastIndexOf('\n', content - 1) + 1
-  tree.add({ tag: 'para', children: [{ tag: 'str', text: tree.input.slice(lineStart, content) }, ...children],
+  const marker = /\^[ \t]*$/u.exec(tree.input.slice(lineStart, content))?.[0] ?? '^ '
+  tree.add({ tag: 'para', children: [{ tag: 'str', text: marker }, ...children],
     attributes, autoAttributes, pos: range })
 })
 
