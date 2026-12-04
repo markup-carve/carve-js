@@ -570,6 +570,12 @@ function hasExpandableUse(parsed: ParsedTree): boolean {
   return parsed.facts === null ? holdsSnippetUse(parsed.document) : parsed.facts.snippetUses
 }
 
+/** HTML-only roundtrip carriers are absent from the returned render view. */
+function expansionSettings(settings: Settings, source: string | number | undefined, origins: boolean):
+  Parameters<typeof expandSnippets>[2] {
+  return { roundtrip: origins ? false : settings.roundtrip, source, origins }
+}
+
 function expandStage(input: string | Uint8Array | DocumentNode, parsed: ParsedTree, settings: Settings,
   transformed = false, origins = false): { parsed: ParsedTree, findings: Findings } {
   const findings: Findings = { entries: [], nodes: [] }
@@ -580,7 +586,7 @@ function expandStage(input: string | Uint8Array | DocumentNode, parsed: ParsedTr
   }
   if (!hasExpandableUse(parsed)) return { parsed, findings }
   const own = isSupplied(input) ? { ...parsed, document: cloneTree(parsed.document) } : parsed
-  const touched = expandSnippets(own.document, findings, { roundtrip: settings.roundtrip, source: parsed.source, origins },
+  const touched = expandSnippets(own.document, findings, expansionSettings(settings, parsed.source, origins),
     parsed.document)
   const leaves = own.facts?.resolvableLeaves as Set<Node> | undefined
   if (leaves !== undefined) for (const node of touched) leaves.add(node)

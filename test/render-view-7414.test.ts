@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decodeTree, parse, render, renderView, renderWithDocumentTransforms, validateTree, write } from '../src/index.ts'
+import { decodeTree, encodeEnvelope, encodeTree, parse, render, renderView, renderWithDocumentTransforms, validateTree, write } from '../src/index.ts'
 import { withSnippetLimits } from '../src/harness-limits.ts'
 import { parseArgs, UsageError } from '../cli/flags.ts'
 
@@ -34,6 +34,11 @@ describe('C2-T-054 and C2-A-223: transient render view', () => {
     expect(render(source)).toBe('<p>X</p>')
   })
 
+  it('does not let an HTML roundtrip carrier change the returned view', () => {
+    const input = '{$v}: X\n\nA {{ $v }} B.\n'
+    expect(renderView(input, { roundtrip: true })).toEqual(renderView(input))
+  })
+
   it('chains nested origins, including an outer copy with only a nested use', () => {
     const view = renderView('{$inner}: B\n{$outer}: {{ $inner }}\n\n{{ $outer }}\n')
     const outer = view.children[2]
@@ -52,6 +57,8 @@ describe('C2-T-054 and C2-A-223: transient render view', () => {
     expect(JSON.stringify(tree)).toBe(before)
     expect(() => validateTree(view)).toThrow('/children/1/origin')
     expect(() => decodeTree(JSON.stringify(view))).toThrow('/children/1/origin')
+    expect(() => encodeTree(view)).toThrow('/children/1/origin')
+    expect(() => encodeEnvelope(view)).toThrow('/children/1/origin')
     expect(() => write(view)).toThrow()
   })
 

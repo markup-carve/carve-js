@@ -1,5 +1,5 @@
 // The JSON form of a tree (C2-A-012, C2-A-165) and tree equality (C2-A-161, C2-A-162).
-import { type DocumentNode, type Envelope, type ExtensionDeclaration, isRecord, type Node, pointerKey } from './ast.ts'
+import { type DocumentNode, type Envelope, type ExtensionDeclaration, forEachSlot, isRecord, type Node, pointerKey } from './ast.ts'
 import { AST_RESULTS, type ResultField } from './ast-tables.ts'
 import { type AnnotationRangeSidecar, CarveTreeError, validateEnvelope, validateTree, validateTreeWithAnnotations } from './ast-validate.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
@@ -7,8 +7,25 @@ import { utf8Length } from './positions.ts'
 
 export const JSON_SOURCE_LENGTH = Symbol('jsonSourceLength')
 
+/** A render view is not an interchange tree, even when the caller passes it directly to the encoder. */
+function rejectViewOrigins(root: Node): void {
+  const pending: { node: Node, path: string }[] = [{ node: root, path: '' }]
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    if (entry.node.origin !== undefined) throw new CarveTreeError(`${entry.path}/origin`, 'render-view origin is not an interchange field')
+    forEachSlot(entry.node, (nodes, step) => {
+      nodes.forEach((node, index) => pending.push({ node, path: `${entry.path}/${step}/${index}` }))
+    }, undefined, root.type === 'document' ? root.extensions : [])
+  }
+}
+
 /** The bare tree as JSON, every field included (C2-A-165). */
 export function encodeTree(document: Node): string {
+  rejectViewOrigins(document)
+  return canonicalJson(document)
+}
+
+/** C2-T-054: internal CLI encoding for a transient render view. */
+export function encodeRenderView(document: DocumentNode): string {
   return canonicalJson(document)
 }
 
@@ -23,6 +40,7 @@ function canonicalJson(value: unknown): string {
 
 /** C2-A-012, C2-A-013: the tree inside its envelope, for a storage or process boundary. */
 export function encodeEnvelope(document: DocumentNode): string {
+  rejectViewOrigins(document)
   const envelope: Envelope = { astVersion: document.astVersion, document }
   if (document.extensions !== undefined) envelope.extensions = document.extensions
   return JSON.stringify(envelope)
