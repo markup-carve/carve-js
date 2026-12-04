@@ -145,6 +145,30 @@ describe('lists', () => {
 })
 
 describe('figures', () => {
+  it('C2-M-068: an image-only caption has a spellable paragraph in a figure or table', () => {
+    const figure = '<figure><img src="/i" alt="i"><figcaption><img src="/u" alt="r"></figcaption></figure>'
+    const table = '<table><caption><img src="p.png" alt="t"></caption><tr><td>x</td></tr></table>'
+    expect(source(figure)).toBe('![i](/i)\n^ ![r](/u)\n')
+    expect(source(table)).toBe('| x |\n^ ![t](p.png)\n')
+    expect(codes(figure)).toEqual([])
+    expect(codes(table)).toEqual([])
+    expect(render(parse(source(figure)))).toContain('<img src="/u" alt="r">')
+    expect(render(parse(source(table)))).toContain('<img src="p.png" alt="t">')
+    for (const html of [figure, table]) {
+      const parsed = JSON.parse(encodeTree(parse(source(html))),
+        (key, value: unknown) => key === 'pos' ? undefined : value) as { children: unknown }
+      expect(children(html)).toEqual(parsed.children)
+    }
+  })
+
+  it('C2-A-082: a nested captioned image keeps the role needed by its own caption', () => {
+    const html = '<figure><img src="outer" alt="o"><figcaption>'
+      + '<figure><img src="inner" alt="i"><figcaption>inner cap</figcaption></figure>'
+      + '</figcaption></figure>'
+    expect(children(html)).toMatchObject([{ caption: { children: [{ type: 'paragraph', role: 'image',
+      caption: { type: 'caption' } }] } }])
+  })
+
   it('C2-M-043: a figure that holds a table and a figcaption is the table with its caption', () => {
     expect(source('<figure><table><tr><td>a</td></tr></table><figcaption>T</figcaption></figure>')).toBe('| a |\n^ T\n')
   })

@@ -1008,7 +1008,11 @@ function withoutStyle(mapped: MappedAttrs): MappedAttrs {
 }
 
 function figureCaption(node: Html.Element, context: HtmlContext): CaptionNode {
-  return { type: 'caption', children: blockChildren(node, context), ...attrs(context, node) }
+  const children = blockChildren(node, context)
+  // A caption line reads its direct paragraph without a block presentation role. A paragraph with its own caption
+  // still needs that role to keep the nested caption valid.
+  for (const child of children) if (child.type === 'paragraph' && child.caption === undefined) delete child.role
+  return { type: 'caption', children, ...attrs(context, node) }
 }
 
 /**
