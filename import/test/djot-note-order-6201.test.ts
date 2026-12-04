@@ -46,3 +46,12 @@ it('does not count a comment-end claimed by a nested start', () => {
   const input = 'b[^q]\n\n*[]{.comment-start data-comment-id=x}*\n\n[]{.comment-end data-comment-id=x}\n\n[^q]: two\n\np\n'
   expect(importDocument(input, { from: 'djot' }).source).toBe('b[^q]\n\n[^q]: two\n\np\n')
 })
+
+it.each([
+  ['[]{.comment-start data-comment-id=x}', '*[]{.comment-end data-comment-id=x}*'],
+  ['[]{.comment-start Data-Comment-Id=x}', '[]{.comment-end data-comment-id=x}'],
+  ['[]{.comment-start}', '[]{.comment-end}'],
+])('does not count a claimed comment end %j then %j', (start, end) => {
+  const input = `b[^q]\n\n${start}\n\n${end}\n\n[^q]: two\n\np\n`
+  expect(importDocument(input, { from: 'djot' }).source).toBe('b[^q]\n\n[^q]: two\n\np\n')
+})

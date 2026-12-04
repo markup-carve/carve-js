@@ -2188,6 +2188,7 @@ function singleTerminalDjotNote(input: string): boolean {
 /** These stay in the tree without content; an element for any other inline container is dropped when it is empty. */
 const DJOT_KEPT_EMPTY: ReadonlySet<unknown> = new Set(['image', 'footnote_reference', 'verbatim', 'hard_break',
   'double_quoted', 'single_quoted'])
+const DJOT_MATH: ReadonlySet<unknown> = new Set(['inline_math', 'display_math'])
 
 /** Attributes the HTML importer maps keep an empty span; the classes of a comment make it an empty comment, which is dropped. */
 function emptyDjotSpanSurvives(attributes: Record<string, string> = {}): boolean {
@@ -2204,31 +2205,35 @@ function djotLinkHasAllowedDestination(node: object): boolean {
   return typeof destination === 'string' && isUrlAllowed(destination)
 }
 
-function deniedDjotLinkContentSurvives(node: object): boolean {
+function deniedDjotLinkContentSurvives(node: object, claimed: WeakSet<object>): boolean {
   const label = Reflect.get(node, 'children') as unknown
-  return Array.isArray(label) && label.some(child => djotInlineSurvives(child, false))
+  return Array.isArray(label) && label.some(child => djotInlineSurvives(child, false, claimed))
 }
 
-function djotInlineSurvives(node: unknown, nested: boolean): boolean {
+function djotInlineSurvives(node: unknown, nested: boolean, claimed: WeakSet<object>): boolean {
   if (node === null || typeof node !== 'object') return false
+  if (claimed.has(node as object)) return false
   const tag = Reflect.get(node, 'tag') as unknown
   if (tag === 'soft_break') return nested
-  if (tag === 'link') return djotLinkHasAllowedDestination(node) || deniedDjotLinkContentSurvives(node)
+  if (tag === 'link') return djotLinkHasAllowedDestination(node) || deniedDjotLinkContentSurvives(node, claimed)
   if (DJOT_KEPT_EMPTY.has(tag)) return true
   const text = Reflect.get(node, 'text') as unknown
   if (tag === 'str') return nested || /[^ \t\r\n]/u.test(String(text ?? ''))
-  if (tag === 'inline_math' || tag === 'display_math') return text !== ''
+  if (DJOT_MATH.has(tag)) return text !== ''
   if (tag === 'span' && emptyDjotSpanSurvives(Reflect.get(node, 'attributes') as Record<string, string> | undefined)) return true
   const children = Reflect.get(node, 'children') as unknown
-  return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true))
+  return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true, claimed))
+}
+
+function djotAttribute(attributes: Record<string, string> | undefined, name: string): string | undefined {
+  return Object.entries(attributes ?? {}).find(([key]) => key.toLowerCase() === name)?.[1]
 }
 
 function claimDjotCommentEnd(child: unknown, starts: Set<string>, claimed: WeakSet<object>): void {
   if (child === null || typeof child !== 'object' || Reflect.get(child, 'tag') !== 'span') return
   const attributes = Reflect.get(child, 'attributes') as Record<string, string> | undefined
-  const id = attributes?.['data-comment-id']
-  if (id === undefined) return
-  const kind = attributes?.['class']?.split(/\s+/u)[0]
+  const id = djotAttribute(attributes, 'data-comment-id') ?? '\0'
+  const kind = djotAttribute(attributes, 'class')?.split(/\s+/u)[0]
   if (kind === 'comment-start') starts.add(id)
   else if (kind === 'comment-end' && starts.delete(id)) claimed.add(child as object)
 }
@@ -2258,8 +2263,7 @@ function djotBlockSurvives(node: object, comments: boolean, claimed: WeakSet<obj
   const children = Reflect.get(node, 'children') as unknown
   // The importer keeps a space that starts a line behind a comment (markDjotCommentFollowers).
   return Array.isArray(children) && children.some((child, at) =>
-    (!(child !== null && typeof child === 'object' && claimed.has(child as object)) &&
-    djotInlineSurvives(child, false)) ||
+    djotInlineSurvives(child, false, claimed) ||
     (comments && (at === 0 || isDjotBreak(children[at - 1])) && djotCommentFollower(child)))
 }
 
