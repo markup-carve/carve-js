@@ -66,6 +66,7 @@ import { cappedGfmQuotes } from './gfm-quote-cap.ts'
 import { escapedGfmEmails } from './gfm-email-escapes.ts'
 import { scopedGfmTasks } from './gfm-task-scope.ts'
 import { gfmLiteralUrlSpaces } from './gfm-literal-url-spaces.ts'
+import { gfmMailtoSchemes } from './gfm-mailto-schemes.ts'
 import { commonmarkReferences } from './character-references.ts'
 import { linkedTextEmails } from './gfm-text-emails.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
@@ -2101,7 +2102,8 @@ function endsQuotePrefix(events: readonly Event[], at: number): boolean {
 }
 
 function compiledGfmEvents(source: string, events: Event[]): Event[] {
-  return linkedTextEmails(source, hasGfmMediaStart(source) ? flattenMediaText(events) : events)
+  const flattened = hasGfmMediaStart(source) ? flattenMediaText(events) : events
+  return gfmMailtoSchemes(source, linkedTextEmails(source, flattened))
 }
 
 function finalizedMarkdownHtml(input: string, format: 'markdown' | 'gfm', prepared: MarkdownEvents, html: string): string {

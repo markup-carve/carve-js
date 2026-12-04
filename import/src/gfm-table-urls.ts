@@ -31,7 +31,9 @@ export function tableUrl(this: CompileContext, token: Token, original: ((token: 
 export function gfmTableUrls(original?: (token: Token) => string | undefined): HtmlExtension {
   const http: Handle = function (token) { tableUrl.call(this, token, original) }
   const www: Handle = function (token) { tableUrl.call(this, token, original, 'http://') }
-  const email: Handle = function (token) { tableUrl.call(this, token, original, 'mailto:') }
+  const email: Handle = function (token) {
+    tableUrl.call(this, token, original, this.sliceSerialize(token).toLowerCase().startsWith('mailto:') ? '' : 'mailto:')
+  }
   return { exit: { literalAutolinkHttp: http, literalAutolinkWww: www, literalAutolinkEmail: email,
     autolinkProtocol: http, autolinkEmail: email } }
 }
