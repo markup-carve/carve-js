@@ -108,6 +108,15 @@ describe('C2-T-054 and C2-A-223: transient render view', () => {
     expect(() => renderView(invalid as unknown as ReturnType<typeof parse>)).toThrow('/metadata/bad')
   })
 
+  it('reports the nested path of a view origin to the interchange encoder', () => {
+    const view = renderView('{$v}: X\n\nA {{ $v }} B.\n')
+    expect(() => encodeTree(view)).toThrow('/children/1/children/1/origin')
+  })
+
+  it('retains the authored block-use position on its paragraph', () => {
+    expect(renderView(source).children[1]?.pos).toEqual(parse(source).children[1]?.pos)
+  })
+
   it('leaves refused uses without origin and leaves a later fitting use eligible', () => {
     const refused = withSnippetLimits({ snippetNodes: 0 }, () => renderView(source))
     expect(refused.children[1]?.origin).toBeUndefined()

@@ -4,24 +4,34 @@ import { AST_RESULTS, type ResultField } from './ast-tables.ts'
 import { type AnnotationRangeSidecar, CarveTreeError, validateEnvelope, validateTree, validateTreeWithAnnotations } from './ast-validate.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
 import { utf8Length } from './positions.ts'
+import { pushAll } from './arrays.ts'
 
 export const JSON_SOURCE_LENGTH = Symbol('jsonSourceLength')
 
-/** A render view is not an interchange tree, even when the caller passes it directly to the encoder. */
-function rejectViewOrigins(root: Node): void {
+/** Finds the path of a view-only origin only on the exceptional encoding path. */
+function originPath(root: Node, target: Node): string {
   const pending: { node: Node, path: string }[] = [{ node: root, path: '' }]
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
-    if (entry.node.origin !== undefined) throw new CarveTreeError(`${entry.path}/origin`, 'render-view origin is not an interchange field')
+    if (entry.node === target) return `${entry.path}/origin`
     forEachSlot(entry.node, (nodes, step) => {
       nodes.forEach((node, index) => pending.push({ node, path: `${entry.path}/${step}/${index}` }))
     }, undefined, root.type === 'document' ? root.extensions : [])
+  }
+  return '/origin'
+}
+
+/** A render view is not an interchange tree, even when the caller passes it directly to the encoder. */
+function rejectViewOrigins(root: Node): void {
+  const pending: Node[] = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.origin !== undefined) throw new CarveTreeError(originPath(root, node), 'render-view origin is not an interchange field')
+    forEachSlot(node, (nodes) => { pushAll(pending, nodes) }, undefined, root.type === 'document' ? root.extensions : [])
   }
 }
 
 /** The bare tree as JSON, every field included (C2-A-165). */
 export function encodeTree(document: Node): string {
-  rejectViewOrigins(document)
-  return canonicalJson(document)
+  return canonicalJson(document, document)
 }
 
 /** C2-T-054: internal CLI encoding for a transient render view. */
@@ -30,12 +40,15 @@ export function encodeRenderView(document: DocumentNode): string {
 }
 
 /** C2-A-217: RFC 8785 orders object keys by UTF-16 code units at every depth. */
-function canonicalJson(value: unknown): string {
+function canonicalJson(value: unknown, originRoot?: Node): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item, originRoot)).join(',')}]`
   const record = value as Record<string, unknown>
+  if (originRoot !== undefined && record.origin !== undefined && typeof record.type === 'string' && AST_RESULTS.has(record.type)) {
+    throw new CarveTreeError(originPath(originRoot, value as Node), 'render-view origin is not an interchange field')
+  }
   const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort()
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key], originRoot)}`).join(',')}}`
 }
 
 /** C2-A-012, C2-A-013: the tree inside its envelope, for a storage or process boundary. */
