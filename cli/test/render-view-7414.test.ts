@@ -12,6 +12,10 @@ function cli(args: readonly string[]): { status: number | null, stdout: string, 
 
 describe('C2-T-054: ast render view', () => {
   it('keeps origin.use under --no-positions while removing node positions', () => {
+    const positioned = cli(['ast', '--view', 'render'])
+    expect(positioned.status).toBe(0)
+    const positionedView = JSON.parse(positioned.stdout) as { children: { pos?: { startLine: number } }[] }
+    expect(positionedView.children[1]?.pos?.startLine).toBe(3)
     const result = cli(['ast', '--view', 'render', '--no-positions'])
     expect(result.status).toBe(0)
     expect(result.stderr).toBe('')
