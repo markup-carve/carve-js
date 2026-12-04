@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 carve-js parses, renders, formats and lints Carve in TypeScript and JavaScript. It is the reference engine
-of Carve 0.2. Read the [Carve 0.2 documentation](https://markup-carve.github.io/carve/0.2/) for the language.
+of Carve 0.2. Read the [Carve 0.2 documentation](https://markup-carve.github.io/carve/) for the language.
 
 ## Install
 
@@ -77,8 +77,8 @@ the trees of two files.
 - [Importing Markdown, Djot, BBCode and HTML](docs/import.md)
 - [Engine commands and flags: flatten, fix, upgrade --migrate, --output, --strict, --ignore, and the 0.1 command line](docs/cli.md)
 - [Development](docs/development.md)
-- [Carve 0.2 documentation](https://markup-carve.github.io/carve/0.2/)
-- [Playground](https://markup-carve.github.io/carve/0.2/playground)
+- [Carve 0.2 documentation](https://markup-carve.github.io/carve/)
+- [Playground](https://markup-carve.github.io/carve/playground)
 
 ## CI and pre-commit
 
