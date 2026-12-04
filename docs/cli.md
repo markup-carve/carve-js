@@ -2,6 +2,25 @@
 
 `spec/0.2/tooling.md` specifies the commands every engine offers ([engine notes](engine.md#command-line)). The `carve` program of this package adds the commands and flags below, which the 0.1 command line had. They are engine features: the specification leaves them to each engine (C2-T-003), and no other engine has to offer them.
 
+## Common commands
+
+```sh
+npx carve README.crv > README.html
+npx carve fmt --check README.crv
+npx carve lint README.crv
+npx carve lint --heading-ids lower README.crv
+npx carve lint --upgrade legacy.crv
+npx carve import --from html page.html
+npx carve import --from markdown README.md
+npx carve upgrade --check legacy.crv
+npx carve upgrade --registered-extension wikilinks legacy-wiki.crv
+npx carve fix --write notes.crv
+npx carve flatten book.crv > book-all.crv
+npx carve diff old.crv new.crv
+```
+
+`carve upgrade` rewrites a Carve 0.1 document into 0.2 so it renders the same. `carve fix` rewrites Markdown and Djot habits such as `**b**` to their Carve spelling. `carve flatten` writes a document with its includes expanded in place. `carve diff` writes the JSON Patch between the trees of two files.
+
 ```sh
 carve flatten book.crv > book-all.crv
 carve fix notes.md.crv > notes.crv
