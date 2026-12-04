@@ -133,3 +133,5 @@
 5994: the negated CLI switch help already shipped in 0.2.0; retrospective CLI exemption.
 6049: the authored image fence key and extension key writer corrections already shipped in 0.2.0; retrospective writer exemption.
 6054: the extension class deduplication already shipped in 0.2.0; retrospective renderer exemption.
+
+6231: documentation links only; points readers to the published Carve 0.2 site.
