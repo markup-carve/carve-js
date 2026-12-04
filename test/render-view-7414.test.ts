@@ -49,6 +49,16 @@ describe('C2-T-054 and C2-A-223: transient render view', () => {
     expect(view.children[1]?.type).toBe('snippet_definition')
   })
 
+  it('keeps a block origin on its paragraph rather than ordinary copied children', () => {
+    const view = renderView('{$v}: X *Y*\n\n{{ $v }}\n')
+    const paragraph = view.children[1]
+    expect(paragraph?.origin?.name).toBe('v')
+    if (paragraph?.type === 'paragraph') {
+      expect(paragraph.children).toHaveLength(2)
+      expect(paragraph.children.every((child) => child.origin === undefined)).toBe(true)
+    }
+  })
+
   it('keeps supplied trees unchanged and uses null where the authored use has no position', () => {
     const tree = parse(source, { positions: false })
     const before = JSON.stringify(tree)
