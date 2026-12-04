@@ -17,6 +17,7 @@ import { drawDerivedText } from './derived-text.ts'
 import { utf8Length } from './positions.ts'
 import { verseLeadTextIndex, verseSpacing } from './verse.ts'
 import { SNIPPET_CARRIERS, SNIPPET_MARKS } from './snippet-marks.ts'
+import { frozenHeadingUse } from './extensions/navigation/common.ts'
 
 type InlineWriter = (node: InlineParent, r: Render) => string
 
@@ -231,7 +232,25 @@ function link(node: LinkNode, r: Render): string {
   return `<span${snippetCarriers(node)}>${html}</span>`
 }
 
+/** The original spelling of a heading use frozen by a document transform, if this render omitted its heading. */
+function frozenUnresolvedLink(node: LinkNode, r: Render): string | undefined {
+  const href = node.href
+  if (href !== undefined && r.resolution.goneTargets?.has(href) === true) {
+    const frozen = Object.values(node.data ?? {}).map(frozenHeadingUse).find((use) => use !== undefined)
+    if (frozen?.kind === 'xref') return escapeText(`</#${frozen.key}>`)
+    if (frozen?.kind === 'reference') {
+      const source = { ...node, ...(frozen.form === undefined ? {} : { refForm: frozen.form }) }
+      return `[${children(r, node)}]${unresolvedLabel(source, frozen.key)}`
+    }
+  }
+  return undefined
+}
+
 function linkHtml(node: LinkNode, r: Render): string {
+  if (r.resolution.goneTargets !== undefined && node.data !== undefined) {
+    const frozen = frozenUnresolvedLink(node, r)
+    if (frozen !== undefined) return frozen
+  }
   const key = node.key
   const href = node.href
   const definition = definitionFor(r, node, key)

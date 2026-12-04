@@ -49,7 +49,7 @@ export function headingPermalinks(options: HeadingPermalinksOptions = {}): Exten
         if (options.prepend === true) node.children.unshift(anchor, space)
         else node.children.push(space, anchor)
       }, true)
-      freezeCrossReferences(view, texts)
+      freezeCrossReferences(view, texts, PERMALINKS)
       return view
     },
   }
@@ -122,10 +122,10 @@ export function headingNumbers(options: HeadingNumbersOptions = {}): ExtensionDe
         if (target === undefined) return undefined
         const children: Inline[] = crossref === 'number'
           ? [{ type: 'text', value: `${label} ${target.number}` }]
-          : [{ type: 'text', value: `${label} ${target.number} - ` }, ...copiedTitle(target.title, texts)]
-        return [crossReferenceLink(node, children)]
+          : [{ type: 'text', value: `${label} ${target.number} - ` }, ...copiedTitle(target.title, texts, NUMBERS)]
+        return [crossReferenceLink(node, children, NUMBERS)]
       }, true, false)
-      freezeCrossReferences(view, texts)
+      freezeCrossReferences(view, texts, NUMBERS)
       return view
     },
   }

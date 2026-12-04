@@ -163,6 +163,35 @@ describe('headingPermalinks', () => {
   })
 })
 
+describe('heading uses after a profile removes their target (carve#7562)', () => {
+  const source = '= Foo\n\nSee [Foo][] and [other][Foo] and </#Foo>.\n'
+  const unresolved = '<p>See [Foo][] and [other][Foo] and &lt;/#Foo&gt;.</p>'
+
+  it.each([
+    ['headingNumbers', headingNumbers()],
+    ['headingPermalinks', headingPermalinks()],
+  ])('%s writes the original reference forms under comment', (_name, extension) => {
+    const html = render(source, { profile: 'comment', extensions: [extension] })
+    expect(html).toContain(unresolved)
+    expect(html).not.toContain('href="#Foo"')
+  })
+
+  it('keeps reference forms through both transforms and nested containers', () => {
+    const html = render('= Foo\n\n> In [Foo][] and </#Foo>.\n', {
+      profile: 'comment', extensions: [headingNumbers(), headingPermalinks()],
+    })
+    expect(html).toContain('In [Foo][] and &lt;/#Foo&gt;.')
+  })
+
+  it('keeps full and article output linked', () => {
+    for (const profile of ['full', 'article'] as const) {
+      const html = render(source, { profile, extensions: [headingNumbers(), headingPermalinks()] })
+      expect(html).toContain('<a href="#Foo">Foo</a>')
+      expect(html).toContain('<a href="#Foo">Section 1 - Foo</a>')
+    }
+  })
+})
+
 describe('headingNumbers', () => {
   it('numbers the sections and writes cross-references with the number', () => {
     const html = render(`${DOC}\nSee </#Deep>.\n`, { extensions: [headingNumbers()] })
