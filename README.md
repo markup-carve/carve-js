@@ -90,5 +90,4 @@ change the engine under that workflow. A 0.1 document may fail 0.2 `fmt --check`
 changed: pin the 0.1 engine or run `carve upgrade` on the documents. Tags carry no `v` prefix.
 
 The 0.1 Action inputs `from-djot` and `portable` and the hooks `carve-lint-from-djot` and
-`carve-lint-portable` were removed in 0.2. The CLI accepts `lint --from-djot` and `lint --portable` with a
-deprecation warning. To check Djot habits, enable the `djot-` lint rules explicitly with `carve lint --rules`.
+`carve-lint-portable` were removed in 0.2. The CLI also removes `lint --from-djot` and `lint --portable`. To check Djot habits, enable the `djot-` lint rules explicitly with `carve lint --rules`.
