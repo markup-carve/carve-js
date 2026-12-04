@@ -1,7 +1,7 @@
 // The public tree of contract 2.0 (spec/0.2/ast.md). `Node` (ast-nodes.ts) has one interface per
 // node type, told apart by `type`.
-import { type Block, type BlockExtensionNode, type CaptionNode, type DocumentNode, type Inline, type InlineExtensionNode,
-  type Node, type NodeOfType } from './ast-nodes.ts'
+import { type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type DocumentNode, type Inline,
+  type InlineExtensionNode, type Node, type NodeOfType } from './ast-nodes.ts'
 import { NODE_SLOTS } from './ast-tables.ts'
 
 export type * from './ast-nodes.ts'
@@ -177,6 +177,32 @@ export function inlineTitleOf(node: NodeSlots): Inline[] | undefined {
 /** The caption of `node`, where it has one (C2-A-024). */
 export function captionOf(node: NodeSlots): CaptionNode | undefined {
   return node.caption
+}
+
+export type CaptionedFence = CodeBlockNode & { caption: CaptionNode }
+
+/** C2-X-082: the captioned code block that the extension node `node` stands for, where its fallback is one. */
+export function captionedFence(node: Node): CaptionedFence | undefined {
+  if (node.type !== 'block_extension' || node.fallback.length !== 1) return undefined
+  const fence = node.fallback[0]!
+  if (fence.type !== 'code_block' || fence.caption === undefined) return undefined
+  // Without a source record, content of its own means that the node stands for more than the code block.
+  const claimed = node.source === undefined ? node.children.length === 0 && node.slots === undefined : node.source.form === 'fence'
+  return claimed ? fence as CaptionedFence : undefined
+}
+
+/** The caption that stands below `node` in the source: its own, or that of the fence it claimed. */
+export function writtenCaption(node: Node): CaptionNode | undefined {
+  return captionOf(node) ?? captionedFence(node)?.caption
+}
+
+/** A code block, or the extension node that claimed one, without its caption. */
+export function withoutCaption<T extends Node>(node: T): T {
+  const fence = captionedFence(node)
+  const copy = { ...node }
+  if (fence !== undefined) Object.assign(copy, { fallback: [withoutCaption(fence)] })
+  else if ('caption' in copy) delete copy.caption
+  return copy
 }
 
 /** RFC 6901: `~` and `/` in a key are written as `~0` and `~1` (C2-L-010). */

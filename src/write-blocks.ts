@@ -8,7 +8,8 @@ import {
   type FigureGroupNode, type FootnoteNode, type FrontmatterNode, type HeadingNode, type IncludeNode,
   type LineBlockNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Node, type NodeOfType,
   type ParagraphNode, type RawBlockNode, type TableNode, type BlockExtensionNode, type Inline, type SnippetDefinitionNode,
-  type SnippetUseNode, type LeafExtensionNode, type TextNode, cloneTree, forEachSlot, isInlineParent,
+  type SnippetUseNode, type LeafExtensionNode, type TextNode, cloneTree, forEachSlot, isInlineParent, withoutCaption,
+  writtenCaption,
 } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { plainText } from './ast-text.ts'
@@ -888,14 +889,18 @@ function figureGroup(w: Writer, node: FigureGroupNode, prefix: string, flags: nu
  */
 function captionedCode(w: Writer, nodes: readonly Node[], at: number, prefix: string, flags: number): number {
   const node = nodes[at]!
-  if (node.type !== 'code_block') return at
-  codeBlock(w, node, prefix)
+  if (node.type === 'code_block') codeBlock(w, node, prefix)
+  else if (node.type !== 'block_extension') return at
+  else if (!extensionSource(w, node, prefix)) {
+    blockExtension(w, node, prefix, flags)
+    return at
+  }
   let last = at
   for (let next = nodes[last + 1]; next?.type === 'comment' && next.form === 'line'; next = nodes[last + 1]) {
     comment(w, next, prefix)
     last++
   }
-  caption(w, node.caption, prefix, flags)
+  caption(w, writtenCaption(node), prefix, flags)
   return last
 }
 
@@ -967,6 +972,13 @@ function extensionSpelling(node: BlockExtensionNode): string | null {
 }
 
 function blockExtension(w: Writer, node: BlockExtensionNode, prefix: string, flags: number): void {
+  if (extensionSource(w, node, prefix)) return caption(w, writtenCaption(node), prefix, flags)
+  lose(w, node, null)
+  writeBlocks(w, node.fallback, prefix, flags, false)
+}
+
+/** Writes the source form of `node` without its caption, or returns false where it has none that reads back. */
+function extensionSource(w: Writer, node: BlockExtensionNode, prefix: string): boolean {
   const spelling = extensionSpelling(node)
   if (spelling !== null) {
     let source = w.extensionSources.get(node)
@@ -978,12 +990,12 @@ function blockExtension(w: Writer, node: BlockExtensionNode, prefix: string, fla
       w.plan?.opaqueBlocks.add(node)
       if (node.source?.form !== 'leaf') attributeLine(w, node, prefix)
       for (const line of spelling.trimEnd().split('\n')) emit(w, prefix, line)
-      return
+      return true
     }
   }
-  lose(w, node, null)
-  writeBlocks(w, node.fallback, prefix, flags, false)
+  return false
 }
+
 
 function sourceFormReadsBack(w: Writer, node: BlockExtensionNode, spelling: string): boolean {
   if (matchesVerifiedSource(w, node, spelling)) return true
@@ -992,7 +1004,7 @@ function sourceFormReadsBack(w: Writer, node: BlockExtensionNode, spelling: stri
     const probe = attrs === '' ? spelling : `${attrs}\n${spelling}`
     const parsed = parseChunk(w, probe).children[0]
     // C2-W-050: a value with a line feed reads back with the spaces it is written with.
-    const expected = (w.lineFeedValues ? withSpelledValues(node) : undefined) ?? node
+    const expected = withoutCaption((w.lineFeedValues ? withSpelledValues(node) : undefined) ?? node)
     return w.extensions.length === 0 ? sourceCoreEquivalent(expected, parsed, w) : parsed !== undefined && treesEqual(expected, parsed)
   } catch { return false }
 }
@@ -1112,7 +1124,13 @@ function lastFence(w: Writer, node: Node, colons: Node[] = []): Node | null {
 }
 
 function hasCaption(node: Node): boolean {
-  return 'caption' in node && node.caption !== undefined && node.caption.children.length > 0
+  const own = writtenCaption(node)
+  return own !== undefined && own.children.length > 0
+}
+
+/** A code block with a caption, or the extension node that claimed one. */
+function isCaptionedFence(node: Node): node is CodeBlockNode | BlockExtensionNode {
+  return (node.type === 'code_block' || node.type === 'block_extension') && hasCaption(node)
 }
 
 function isOpenColon(w: Writer, node: Node): boolean {
@@ -1139,7 +1157,7 @@ function blankLinesBeforeComment(w: Writer, before: Node, node: Node): number {
 
 /** C2-B-138: whether the comment `node` below `before` is read into the container above, so it is lost. */
 function isReadIntoContainer(w: Writer, before: Node, node: Node): boolean {
-  if (before.type === 'code_block' && hasCaption(before) && node.type === 'comment' && node.form === 'line') return false
+  if (isCaptionedFence(before) && node.type === 'comment' && node.form === 'line') return false
   if (isRegionMarker(node) && isOpenContainer(w, before)) return false
   if (isCommentLine(node) && isOpenContainer(w, before)) return lastFence(w, before) === null
   return followsReadComment(w, before, node)
@@ -1148,7 +1166,7 @@ function isReadIntoContainer(w: Writer, before: Node, node: Node): boolean {
 /** C2-W-059: the blank lines before the comment `node`, which follows `before`, without reporting anything. */
 function commentBlankLines(w: Writer, before: Node, node: Node): number {
   // C2-W-059: a line comment after a code block with a caption stands between its closer and the caption line.
-  if (before.type === 'code_block' && hasCaption(before) && node.type === 'comment' && node.form === 'line') return 0
+  if (isCaptionedFence(before) && node.type === 'comment' && node.form === 'line') return 0
   // C2-W-034, C2-W-123: a region marker is read into no container, so it ends the one above with the usual blank line,
   // also where the container ends with a fence that keeps its closer.
   if (isRegionMarker(node) && isOpenContainer(w, before)) return 1
@@ -1296,7 +1314,7 @@ function writeSiblings(w: Writer, nodes: readonly Node[], prefix: string, flags:
     beforeSibling(w, nodes, at, before, list, prefix, layout, nodes[after])
     markFenceBeforeComment(w, node, next)
     const written = w.lines.length
-    if (node.type === 'code_block' && hasCaption(node)) at = captionedCode(w, nodes, at, prefix, flags)
+    if (isCaptionedFence(node)) at = captionedCode(w, nodes, at, prefix, flags)
     else if (departures === null) writeBlock(w, node, prefix, flags)
     else writeTopBlock(w, node, prefix, flags, departures)
     if (w.lines.length === written) {

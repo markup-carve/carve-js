@@ -10,7 +10,8 @@ import {
   type DirectiveNode, type DivNode, type InlineExtensionNode,
   type DocumentNode, type ExtensionDeclaration, type FigureGroupNode, type FootnoteNode, type FootnoteRefNode,
   type HeadingNode, type ImageNode, type IncludeNode, type Inline, type InlineFootnoteNode, type LinkNode, type LinkReferenceDefinitionNode,
-  captionOf, CHILDREN_ONLY, childNodes, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, type MathNode, type Node, isNodeOfType,
+  captionedFence, captionOf,
+  CHILDREN_ONLY, childNodes, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, type MathNode, type Node, isNodeOfType,
   type NodeOfType, type ParagraphNode,
   type TableCellNode, type TableNode,
   type TableRowNode, type XrefNode,
@@ -74,7 +75,7 @@ type CaptionHost = FigureGroupNode | TableNode | ParagraphNode | CodeBlockNode |
 
 /** One taker of a sequence number: a caption with its host, or a numbered equation of a supplied tree (C2-H-151). */
 type CaptionUse =
-  | { caption: CaptionNode, host: CaptionHost, panel: boolean }
+  | { caption: CaptionNode, host: CaptionHost | BlockExtensionNode, panel: boolean }
   | { caption: null, host: MathNode, prefix: string }
 
 /** A link or an image written as a reference (C2-A-105). */
@@ -335,6 +336,14 @@ const STEPS = new Map<string, Step>([
   on('inline_extension', NOTHING, visitExtension),
 ])
 
+/** C2-X-082: the extension node hosts the caption of the fence it claimed, rendered or not. */
+function visitClaimedCaption(node: BlockExtensionNode, caption: CaptionNode, panel: boolean, walk: Walk): void {
+  walk.captions.push({ caption, host: node, panel })
+  const line = walk.markupLine?.(node)
+  if (line !== undefined) walk.resolution.markupLines.set(node, line)
+  visit(walk, caption, node)
+}
+
 type Renderers = Readonly<Record<string, { version: string }>>
 export interface Admitted { block: boolean, inline: boolean }
 const ALL_ADMITTED: Admitted = { block: true, inline: true }
@@ -344,6 +353,8 @@ const ALL_ADMITTED: Admitted = { block: true, inline: true }
  * extension node whose slots hold it, and its fallback otherwise.
  */
 function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Walk): void {
+  const fence = captionedFence(node)
+  const panel = walk.parent?.type === 'figure_group'
   const renderer = walk.renderers[node.name]
   const admitted = node.type === 'block_extension' ? walk.admitted.block : walk.admitted.inline
   const rendered = walk.rendered || (renderer !== undefined && renderer.version === node.version && admitted)
@@ -352,11 +363,12 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
   forEachSlot(node, (nodes, step) => {
     if (node.type === 'inline_extension' && !node.name.includes('.')) {
       if (step !== 'children') return
-    } else if ((step === 'fallback') === rendered) return
+    } else if ((step === 'fallback') === rendered || (step === 'fallback' && fence !== undefined)) return
     walk.rendered = rendered
     for (const child of nodes) if (child.type !== 'text') visit(walk, child, node)
     walk.rendered = outer
   }, SOURCE_ORDER, walk.declarations)
+  if (fence !== undefined) visitClaimedCaption(node as BlockExtensionNode, fence.caption, panel, walk)
   walk.extensionDepth--
 }
 
@@ -764,7 +776,7 @@ function numberCaptions(walk: Walk, anchors: Map<string, string>): void {
 }
 
 /** C2-H-095: the id of a numbered caption's host is a target, and so is each panel of a group. */
-function captionAnchors(host: CaptionHost, text: string, anchors: Map<string, string>): void {
+function captionAnchors(host: CaptionHost | BlockExtensionNode, text: string, anchors: Map<string, string>): void {
   const id = attributesAct(host) ? host.attrs?.id : undefined
   if (id !== undefined && !anchors.has(id)) anchors.set(id, text)
   if (host.type === 'figure_group') panelAnchors(host, text, anchors)
@@ -781,7 +793,7 @@ function panelLetter(index: number): string {
 function panelAnchors(group: FigureGroupNode, text: string, anchors: Map<string, string>): void {
   let index = 0
   for (const child of group.children) {
-    if (child.type === 'figure_group' || (child.type !== 'table' && captionOf(child) === undefined)) continue
+    if (child.type === 'figure_group' || (child.type !== 'table' && (captionOf(child) ?? captionedFence(child)) === undefined)) continue
     const id = attributesAct(child) ? child.attrs?.id : undefined
     if (id !== undefined && !anchors.has(id)) anchors.set(id, `${text}${panelLetter(index)}`)
     index++

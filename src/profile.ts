@@ -118,7 +118,8 @@ function withoutLineEnd(value: string): string {
 function containerText(node: Node): string {
   const title = titleOf(node)
   const caption = captionOf(node)
-  const rest = ['children' in node ? joined(node.children, '') : '', caption === undefined ? '' : blockText(caption)]
+  const rest = [node.type === 'block_extension' ? joined(node.fallback, '') : 'children' in node ? joined(node.children, '') : '',
+    caption === undefined ? '' : blockText(caption)]
   return [title === undefined ? '' : inlinesText(title), ...rest].filter((part) => part !== '').join(' ')
 }
 

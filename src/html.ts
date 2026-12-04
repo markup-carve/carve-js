@@ -3,7 +3,7 @@ import { SNIPPET_BUDGETS } from './snippet-marks.ts'
 import {
   type AdmonitionNode, type Attrs, type Block, type BlockExtensionNode, type BlockQuoteNode, type CaptionNode, type CellParagraphNode,
   type CodeBlockNode, DEFINITION_TYPES, type DefinitionDescriptionNode, type DirectiveNode, type DivNode, type DocumentNode,
-  cloneTree, forEachSlot, isBreak,
+  captionedFence, type CaptionedFence, cloneTree, forEachSlot, isBreak,
   type FigureGroupNode, type HeadingNode, type IncludeNode, type Inline, type LineBlockNode, type LineNode,
   type LeafExtensionNode,
   type ListItemNode,
@@ -44,6 +44,8 @@ const GROUP_CLASSES: readonly string[] = ['carve-figure-group']
 const PANEL_CLASSES: readonly string[] = ['carve-figure-panel']
 const LINE_NUMBERS = 'line-numbers'
 const LINE_KEYS: ReadonlySet<string> = new Set(['data-line-start', 'data-highlight'])
+/** C2-X-082: the keys of a captioned fence that its renderer reads (C2-X-059), which stay with its output. */
+const RENDERER_KEYS: ReadonlySet<string> = new Set([...LINE_KEYS, 'alt', 'inline'])
 
 const CACHED_LEVELS = 64
 // C2-H-005: a line break and two spaces per level, for the levels a document usually has.
@@ -429,6 +431,7 @@ function figureGroup(r: Render, node: FigureGroupNode, level: number): void {
   for (const child of node.children) {
     // C2-H-064, C2-A-084: each panel of a group, a captioned block or a table; a table keeps its caption and attributes (C2-H-061).
     if (isCaptionedBlock(child)) captioned(r, child, level + 1, PANEL_CLASSES)
+    else if (child.type === 'block_extension') blockExtension(r, child, level + 1, PANEL_CLASSES)
     else if (child.type === 'table') tablePanel(r, child, level + 1)
     else writeBlock(r, child.type, child, level + 1)
   }
@@ -450,10 +453,10 @@ function isCaptionedBlock(node: Node): node is CaptionedBlock {
  * language, the direction and the first line of the block; the block inside carries only what it generates and the
  * line of its own markup.
  */
-function captioned(r: Render, node: CaptionedBlock, level: number, base: readonly string[]): void {
-  const [outer, kept] = node.type === 'code_block' ? splitLineOptions(node.attrs) : [node.attrs, undefined]
+function captioned(r: Render, node: CaptionedBlock, level: number, base: readonly string[], origin: Node = node): void {
+  const [outer, kept] = node.type === 'code_block' ? splitAttrs(node.attrs, LINE_KEYS) : [node.attrs, undefined]
   const figure = outer === node.attrs ? node : withAttrs(node, outer)
-  line(r, level, `<figure${tag(r, figure, { base, origin: node })}>`)
+  line(r, level, `<figure${tag(r, figure, { base, origin })}>`)
   const inner: ParagraphNode | CodeBlockNode | BlockQuoteNode = { ...node }
   delete inner.caption
   delete inner.attrs
@@ -469,12 +472,12 @@ function captioned(r: Render, node: CaptionedBlock, level: number, base: readonl
 }
 
 /** C2-H-063: the line options of a captioned code block (C2-H-211) stay on its `<pre>`; the rest go on the figure. */
-function splitLineOptions(attrs: Attrs | undefined): [Attrs | undefined, Attrs | undefined] {
+function splitAttrs(attrs: Attrs | undefined, keys: ReadonlySet<string>): [Attrs | undefined, Attrs | undefined] {
   if (attrs === undefined) return [undefined, undefined]
   const classes = attrs.classes ?? []
   const keyValues = attrs.keyValues ?? []
   // C2-H-013: attribute names compare without regard to ASCII letter case.
-  const isLineKey = ([key]: readonly [string, string]): boolean => LINE_KEYS.has(key.replace(/[A-Z]/g, (c) => c.toLowerCase()))
+  const isLineKey = ([key]: readonly [string, string]): boolean => keys.has(key.replace(/[A-Z]/g, (c) => c.toLowerCase()))
   if (!classes.includes(LINE_NUMBERS) && !keyValues.some(isLineKey)) return [attrs, undefined]
   const outer: Attrs = {}
   const kept: Attrs = {}
@@ -597,13 +600,44 @@ function include(r: Render, node: IncludeNode, level: number): void {
   if (text !== '') line(r, level, `<p>${escapeText(text)}</p>`)
 }
 
+function reportFallback(r: Render, node: BlockExtensionNode): void {
+  if (r.failedExtension === node) return
+  loss(r, node, 'extension-fallback-rendered', `Rendered the fallback of the extension "${node.name}", which has no matching renderer`)
+}
+
+/** C2-X-082: the figure of the captioned fence that `node` claimed, around what its renderer returns or the code block. */
+function captionedExtension(r: Render, node: BlockExtensionNode, fence: CaptionedFence, level: number,
+  base: readonly string[]): void {
+  const [outer, kept] = splitAttrs(node.attrs, RENDERER_KEYS)
+  const { caption, ...code } = fence
+  const inner = withAttrs({ ...node, fallback: [code] }, kept)
+  delete inner.lang
+  delete inner.dir
+  const markup = r.resolution.markupLines.get(node)
+  if (node.pos !== undefined && markup !== undefined) inner.pos = { ...node.pos, startLine: markup }
+  const rendered = r.renderExtension(inner, level + 1, node)
+  if (rendered === null) {
+    reportFallback(r, node)
+    const block = withAttrs({ ...fence }, node.attrs)
+    if (node.lang !== undefined) block.lang = node.lang
+    if (node.dir !== undefined) block.dir = node.dir
+    if (node.pos !== undefined) block.pos = node.pos
+    if (markup !== undefined) r.resolution.markupLines.set(block, markup)
+    return captioned(r, block, level, base, node)
+  }
+  line(r, level, `<figure${tag(r, withAttrs(node, outer), { base, origin: node })}>`)
+  line(r, level + 1, rendered)
+  captionLine(r, caption, 'figcaption', level + 1)
+  line(r, level, '</figure>')
+}
+
 /** C2-X-004: an extension this engine does not know renders through its fallback. */
-function blockExtension(r: Render, node: BlockExtensionNode, level: number): void {
+function blockExtension(r: Render, node: BlockExtensionNode, level: number, base: readonly string[] = NO_CLASSES): void {
+  const fence = captionedFence(node)
+  if (fence !== undefined) return captionedExtension(r, node, fence, level, base)
   const rendered = r.renderExtension(node, level)
   if (rendered !== null) { line(r, level, rendered); return }
-  if (r.failedExtension !== node) {
-    loss(r, node, 'extension-fallback-rendered', `Rendered the fallback of the extension "${node.name}", which has no matching renderer`)
-  }
+  reportFallback(r, node)
   // C2-X-035: the attributes of the node go on a div around its fallback.
   const tag = attributes(r, node, {})
   if (tag === '') return writeBlocks(r, node.fallback, level)
@@ -620,7 +654,7 @@ function isInlineNode(node: Node): node is Inline {
   return NODE_TABLE.INLINES.includes(node.type)
 }
 
-function rendererHost(r: Render, blockDepth: number): ExtensionRenderHost {
+function rendererHost(r: Render, blockDepth: number, captioned: boolean): ExtensionRenderHost {
   return {
     blocks: (nodes, depth = 0) => {
       const previous = r.out
@@ -660,6 +694,7 @@ function rendererHost(r: Render, blockDepth: number): ExtensionRenderHost {
     urlPolicy: r.settings.urlPolicy,
     sourceLines: r.settings.sourceLines,
     blockDepth,
+    captioned,
   }
 }
 
@@ -1137,7 +1172,7 @@ export function renderDocument(
     r.derivedLeft = snippets.left
     r.derivedReported = snippets.reported
   }
-  r.renderExtension = (node, level = 0) => {
+  r.renderExtension = (node, level = 0, claimed) => {
     const renderer = settings.renderers[node.name]
     if (renderer === undefined || renderer.version !== node.version) return null
     const channel = settings.mode === 'static' ? renderer.buildTime : renderer.render
@@ -1147,7 +1182,7 @@ export function renderDocument(
       linkDepth: r.linkDepth, linkNotes: r.linkNotes.slice(), abbrDepth: r.abbrDepth,
       backlinkHost: r.backlinkHost, backlinks: r.backlinks, longDescriptions: r.longDescriptions.slice() }
     try {
-      const result: unknown = channel(node, rendererHost(r, level))
+      const result: unknown = channel(node, rendererHost(r, level, claimed !== undefined))
       if (typeof result !== 'string') throw new TypeError('renderer returned a value that is not a string')
       return result
     } catch (error) {
@@ -1167,8 +1202,8 @@ export function renderDocument(
       const detail = error instanceof Error ? error.message : String(error)
       // C2-X-050: resolution visited the slots, so the fallback is written unresolved.
       const message = `the extension ${node.name} renderer failed: ${detail}; its fallback is written unresolved`
-      loss(r, node, 'extension-renderer-failed', message)
-      r.failedExtension = node
+      loss(r, claimed ?? node, 'extension-renderer-failed', message)
+      r.failedExtension = claimed ?? node
       return null
     }
   }

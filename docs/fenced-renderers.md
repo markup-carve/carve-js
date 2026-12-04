@@ -31,7 +31,7 @@ on the page. The body is not parsed as Carve.
 | `cssClass` | the first word | class of the element, ahead of the author's classes |
 | `tag` | `div` in json mode, else `pre` | the element |
 | `contentMode` | `text` | `text` escapes `&` and `<` and keeps `>`; `json` puts the body in `<script type="application/json">` |
-| `wrapInFigure`, `figureClass` | off, `{cssClass}-figure` | wraps the element in a `<figure>` |
+| `wrapInFigure`, `figureClass` | off, `{cssClass}-figure` | wraps the element in a `<figure>`; a fence with a caption already has one |
 | `label` | the css class | accessible name written with `role="img"`; `''` writes neither |
 | `build` | none | a host function from source to self-contained HTML for static mode |
 
@@ -49,6 +49,11 @@ if (html !== '<pre class="graphviz" role="img" aria-label="graphviz">digraph { a
 ```
 
 An author's `role`, `aria-label` or `aria-labelledby` on the fence wins over the generated ones.
+
+A caption below the fence is written by the core: the element stands in a `<figure>` with the caption in its
+`<figcaption>`. The figure takes the attributes of the fence, as for a code block without an extension. The line
+options and the keys `alt` and `inline` stay on the element. This holds for every extension that claims a fence, so a
+renderer writes no caption itself.
 
 In static mode (`mode: 'static'`) a preset writes the `build` output inside a `<div>` with the fence's attributes.
 Without a `build` function no build-time renderer is registered, so static mode writes the fallback code block
