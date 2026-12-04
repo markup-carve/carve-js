@@ -11,11 +11,11 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [0.2.1] - 2026-12-04
 
-This patch release keeps existing command line and Action workflows usable while correcting two parser and extension reference cases.
+This patch release keeps Action engine versions consistent and corrects two parser and extension reference cases.
 
 ### Fixes
 
-- The CLI accepts the old `lint --from-djot` and `lint --portable` switches with deprecation warnings, restores harmless 0.1 aliases, and explains replacements for removed commands and flags. Action tags now default to their matching engine version; the Action and package versions are checked together. The migration guides cover old JSON reports, lint options, reused TypeScript type names, and 0.1 Action pins (#6224).
+- The CLI explains replacements for removed 0.1 commands and flags, while keeping the ordinary `-h` and `-V` short forms. Action tags now default to their matching engine version; the Action and package versions are checked together. The migration guides cover old JSON reports, lint options, reused TypeScript type names, and 0.1 Action pins (#6224).
 - Mention-shaped brackets remain literal even when a matching reference definition exists. References in extension title slots and fallback views resolve in their own definition scope (#6225).
 
 ## [0.2.0] - 2026-12-04
