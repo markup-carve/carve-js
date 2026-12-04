@@ -543,21 +543,35 @@ on('-cell', (tree, _start, _end, pos) => {
   const { children, attributes, autoAttributes, pos: range } = tree.pop(pos)
   tree.add({ tag: 'cell', children, head: false, align: 'default', attributes, autoAttributes, pos: range })
 })
-on('-caption', (tree, _start, _end, pos) => {
-  const { children, data, attributes, autoAttributes, pos: range } = tree.pop(pos)
+function upstreamCaption(tree: Tree, node: Container): void {
+  const tip = tree.tip()
+  if ('tag' in tip && tip.tag === 'table' && tip.children?.[0]?.tag === 'caption') {
+    tip.children[0] = { tag: 'caption', children: node.children, attributes: node.attributes,
+      autoAttributes: node.autoAttributes, pos: node.pos }
+  }
+}
+
+function importCaption(tree: Tree, node: Container): void {
   const tip = tree.tip()
   if ('tag' in tip && tip.tag === 'table' && tip.children?.[0]?.tag === 'caption' &&
       tip.children[0].children?.length === 0) {
-    tip.children[0] = { tag: 'caption', children, attributes, autoAttributes, pos: range }
+    tip.children[0] = { tag: 'caption', children: node.children, attributes: node.attributes,
+      autoAttributes: node.autoAttributes, pos: node.pos }
     return
   }
   // Djot calls every `^ ` line a caption, even without a table. Its text is an
   // ordinary paragraph then; the marker was outside the caption's inline events.
-  const content = data.captionStart!
+  const content = node.data.captionStart!
   const lineStart = tree.input.lastIndexOf('\n', content - 1) + 1
   const marker = /\^[ \t]*$/u.exec(tree.input.slice(lineStart, content))?.[0] ?? '^ '
-  tree.add({ tag: 'para', children: [{ tag: 'str', text: marker }, ...children],
-    attributes, autoAttributes, pos: range })
+  tree.add({ tag: 'para', children: [{ tag: 'str', text: marker }, ...node.children],
+    attributes: node.attributes, autoAttributes: node.autoAttributes, pos: node.pos })
+}
+
+on('-caption', (tree, _start, _end, pos) => {
+  const node = tree.pop(pos)
+  if (tree.importMode) importCaption(tree, node)
+  else upstreamCaption(tree, node)
 })
 
 // Notes and code blocks
