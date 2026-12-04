@@ -24,6 +24,10 @@ This release makes the package the Carve 0.2 engine: the 0.2 API moves to the pa
 
 ### Fixes
 
+- HTML import keeps stanza line breaks, references, image captions and alt text, link whitespace and document languages, and reads `rowspan="0"` to the end of the row group (#6217, #6214, #6197, #6188, #6180, #6176, #6174, #6170, #6159, #6140, #6139, #6135, #6130, #6123, #6120, #6114, #6108, #6095, #6093).
+- Markdown and GFM import keeps task boxes, authored link destinations, table note calls, footnote blocks and comments, and no longer refuses a file for references or note labels that Carve cannot spell (#6216, #6185, #6184, #6160, #6158, #6157, #6152, #6150, #6148, #6141, #6126, #6122, #6115, #6109).
+- Djot import keeps block attributes, div names, link definitions, span edge whitespace and list spacing, and reads repeated headings in linear time (#6213, #6211, #6198, #6196, #6163, #6161, #6154, #6105, #6104).
+- The `non-descriptive-link-text` lint also checks formatted text and `aria-label` (#6136).
 - Import keeps 0.1-compatible Markdown and GFM forms, including abbreviations, link destinations, alerts, table cells and reference carriers; HTML import keeps empty items and source-owned losses (#6060, #6056, #6016, #5999, #5997, #5971, #5969, #5942, #5895, #5896, #5885, #5872, #5847, #5849, #5706, #5704).
 - Markdown and text exports preserve headings, list structure, titles, alignment, inline marks, footnotes and roundtrip carriers; loss reports name unsupported spans (#6061, #6042, #6032, #6022, #6012, #5990, #5973, #5972, #5968, #5943, #5929, #5928, #5884, #5883, #5877, #5876, #5874, #5873, #5869, #5866, #5841, #5752).
 - The canonical writer keeps escaped delimiters, references, block ownership and complete loss reports through repair and read-back; repeated work is bounded on large documents (#6078, #6077, #6068, #6058, #6044, #6038, #5998, #5976, #5970, #5963, #5964, #5954, #5922, #5914, #5748, #5806, #5805, #5804, #5803, #5798, #5797, #5796, #5784, #5772, #5769, #5746, #5743, #5740, #5733, #5731, #5730, #5727, #5724, #5718, #5714, #5710, #5707, #5705, #5703, #5699).
