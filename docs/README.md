@@ -1,6 +1,6 @@
 # JavaScript guides
 
-Start with the [Carve 0.2 documentation](https://markup-carve.github.io/carve/0.2/) for the language.
+Start with the [Carve 0.2 documentation](https://markup-carve.github.io/carve/) for the language.
 
 - [Library API and migration from 0.1](api.md)
 - [Fenced renderers: diagrams, math, code groups and callouts](fenced-renderers.md)
