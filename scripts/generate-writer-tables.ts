@@ -1,5 +1,4 @@
-// Writes src/write-tables.ts from data/escape-contexts.json, data/smart-punctuation.json and
-// data/inline-delimiters.json: for each ASCII code, the escape contexts of C2-W-088 it can start.
+// Writes src/write-tables.ts from the pinned specification's resolved writer escape table.
 //   node scripts/generate-writer-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,16 +15,34 @@ interface Context {
 
 interface Contexts {
   contexts: Context[]
+  opener_kinds: OpenerKind[]
+  repairs: RepairCase[]
+  repair_fallback: { choice: string, if_none: string, restart: string, clauses: string[] }
 }
 
-interface Smart {
-  runs: { source: string, replaced: boolean }[]
-  quotes: { source: string }[]
-  dashes: { source: string }[]
+interface Predicate {
+  parser_row: string
+  opener: string
+  value: string | number | Record<string, string>
+  escape_target: string
+  escape_offset: number
+  when_glued_target_is_tree_node?: { escape_target: string, escape_offset: number }
 }
 
-interface Delimiters {
-  delimiters: { form: string, mark: string }[]
+interface OpenerKind {
+  name: string
+  unit: string
+  candidate: string
+  parser_file: string
+  parser_field: string
+  predicates: Predicate[]
+}
+
+interface RepairCase {
+  rank: number
+  name: string
+  action: string
+  test: string
 }
 
 const ASCII = 128
@@ -42,22 +59,28 @@ function firstCodes(contexts: readonly Context[], wanted: (context: Context) => 
 
 /** The text of src/write-tables.ts for the data files `read` returns. */
 export function generateWriterTables(read: DataReader): string {
-  const contexts = (JSON.parse(read('escape-contexts.json')) as Contexts).contexts
-  const smart = JSON.parse(read('smart-punctuation.json')) as Smart
-  const delimiters = (JSON.parse(read('inline-delimiters.json')) as Delimiters).delimiters
+  const table = JSON.parse(read('conformance/writer-escape-tables.json')) as Contexts
+  const contexts = table.contexts
+  const kinds = table.opener_kinds
+  const kind = (name: string): OpenerKind => {
+    const found = kinds.find((entry) => entry.name === name)
+    if (found === undefined) throw new Error(`missing writer opener kind ${name}`)
+    return found
+  }
   // C2-B-133: a line comment also opens after whitespace inside a line.
   const inline = firstCodes(contexts, (context) => context.group !== 'block' || context.positions.includes('after_whitespace'))
   const line = firstCodes(contexts, (context) => context.group === 'block')
   // C2-W-095: the runs that smart typography replaces where the tree holds text.
-  const sources = [...smart.runs.filter((run) => run.replaced).map((run) => run.source),
-    ...smart.quotes.map((quote) => quote.source), ...smart.dashes.map((dash) => dash.source)]
+  const sources = ['smart_dash', 'smart_punctuation_run', 'smart_quote']
+    .flatMap((name) => kind(name).predicates.map((entry) => entry.opener))
   for (const source of sources) inline[source.charCodeAt(0)] = 1
   // C2-W-093: the closer of a braced span is its mark before a closing brace.
-  const marks = [...new Set(delimiters.filter((entry) => entry.form === 'braced').map((entry) => entry.mark))].sort()
+  const marks = [...new Set(kind('braced_opener').predicates.map((entry) => entry.opener.slice(1)))].sort()
   for (const mark of marks) inline[mark.charCodeAt(0)] = 1
   inline['}'.charCodeAt(0)] = 1
+  const ordered = kind('ordered_delimiter').predicates.map((entry) => entry.opener).join('')
   return [
-    '// Generated from data/escape-contexts.json, data/smart-punctuation.json and data/inline-delimiters.json',
+    '// Generated from data/conformance/writer-escape-tables.json',
     '// by scripts/generate-writer-tables.ts. Do not edit.',
     '',
     '/** C2-W-093 to C2-W-098: 1 where an ASCII code can start an inline construct, the reader rules of C2-I behind it. */',
@@ -70,6 +93,16 @@ export function generateWriterTables(read: DataReader): string {
     ...wrapJson('export const SMART_SOURCES: readonly string[] = ', [...new Set(sources)].sort()),
     '',
     `export const BRACED_CLOSER_MARKS = ${JSON.stringify(marks.join(''))}`,
+    `export const ORDERED_DELIMITERS = ${JSON.stringify(ordered)}`,
+    '',
+    '/** Parser-linked opener predicates, with escape placement, from the pinned specification. */',
+    `export const OPENER_KINDS = ${JSON.stringify(kinds, null, 2)}`,
+    '',
+    '/** C2-W-125 repair cases in their normative order. */',
+    `export const REPAIR_CASES = ${JSON.stringify(table.repairs, null, 2)}`,
+    '',
+    '/** The outcome when no ordered C2-W-125 repair applies. */',
+    `export const REPAIR_FALLBACK = ${JSON.stringify(table.repair_fallback, null, 2)}`,
     '',
   ].join('\n')
 }
