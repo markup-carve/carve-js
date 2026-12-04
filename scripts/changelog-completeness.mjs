@@ -103,6 +103,8 @@ const directlyPublished = (path) => filePatterns.reduce((included, pattern) =>
     matchesPattern(path, pattern.replace(/^!/, '')) ? !pattern.startsWith('!') : included, false);
 
 const sourceFiles = new Set();
+// The root lock resolves the dependencies used by every bundle build.
+sourceFiles.add('package-lock.json');
 const visited = new Set();
 const tracked = git('ls-tree', '-r', '--name-only', at).split('\n').filter(Boolean);
 const visit = (path) => {
@@ -151,8 +153,14 @@ const buildInputs = (command) => {
     if (!command || seenCommands.has(command)) return;
     seenCommands.add(command);
     for (const [, alias] of command.matchAll(/\bnpm\s+run\s+([\w:-]+)/g)) buildInputs(packageManifest.scripts?.[alias]);
-    for (const [, config] of command.matchAll(/\btsc\s+-p\s+(\S+\.json)/g)) loadConfig(config);
-    if (/\btsc\b/.test(command) && !/\btsc\s+-p\b/.test(command)) loadConfig('tsconfig.json');
+    for (const [, directory] of command.matchAll(/\bnpm\s+ci\s+--prefix\s+([\w./-]+)/g)) {
+        sourceFiles.add(posix.join(directory, 'package.json'));
+        sourceFiles.add(posix.join(directory, 'package-lock.json'));
+    }
+    for (const part of command.split('&&')) {
+        for (const [, config] of part.matchAll(/\btsc\s+-p\s+(\S+\.json)/g)) loadConfig(config);
+        if (/\btsc\b/.test(part) && !/\btsc\s+-p\b/.test(part)) loadConfig('tsconfig.json');
+    }
     for (const [, script] of command.matchAll(/\b(?:node|tsx)\s+([\w./-]+\.(?:mjs|ts))/g)) {
         visit(script);
         let builder;
