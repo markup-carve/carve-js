@@ -93,11 +93,10 @@ const packageManifest = JSON.parse(show('package.json'));
 const filePatterns = packageManifest.files ?? [];
 const matchesPattern = (path, pattern) => {
     const literal = pattern.replace(/^\//, '').replace(/\/$/, '');
-    if (literal.startsWith('**/')) return matchesPattern(path, literal.slice(3)) ||
-        (path.includes('/') && matchesPattern(path.slice(path.indexOf('/') + 1), literal));
     if (!literal.includes('*')) return path === literal || path.startsWith(`${literal}/`);
     const escaped = literal.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-        .replace(/\*\*/g, '\\u0000').replace(/\*/g, '[^/]*').replace(/\u0000/g, '.*');
+        .replace(/\*\*\//g, '@@DIR@@').replace(/\*\*/g, '@@ANY@@').replace(/\*/g, '[^/]*')
+        .replace(/@@DIR@@/g, '(?:.*/)?').replace(/@@ANY@@/g, '.*');
     return new RegExp(`^${escaped}$`).test(path);
 };
 const directlyPublished = (path) => filePatterns.reduce((included, pattern) =>
@@ -125,28 +124,41 @@ const visit = (path) => {
 };
 
 const seenCommands = new Set();
+const configFiles = new Set();
+const loadConfig = (config) => {
+    if (configFiles.has(config)) return;
+    configFiles.add(config);
+    let tsconfig;
+    try { tsconfig = JSON.parse(show(config)); } catch { return; }
+    sourceFiles.add(config);
+    for (const file of tsconfig.files ?? []) visit(posix.normalize(posix.join(dirname(config), file)));
+    const base = dirname(config);
+    for (const path of tracked) {
+        if (base !== '.' && !path.startsWith(`${base}/`)) continue;
+        const relative = base === '.' ? path : path.slice(base.length + 1);
+        if ((tsconfig.include ?? []).some((pattern) => matchesPattern(relative, pattern)) &&
+            !(tsconfig.exclude ?? []).some((pattern) => matchesPattern(relative, pattern))) visit(path);
+    }
+    if (tsconfig.extends?.startsWith('.')) {
+        const parent = posix.normalize(posix.join(base, tsconfig.extends));
+        // The parent config controls compiler options; its file globs only
+        // apply when this config does not replace them.
+        sourceFiles.add(parent);
+        if (tsconfig.files === undefined && tsconfig.include === undefined) loadConfig(parent);
+    }
+};
 const buildInputs = (command) => {
     if (!command || seenCommands.has(command)) return;
     seenCommands.add(command);
     for (const [, alias] of command.matchAll(/\bnpm\s+run\s+([\w:-]+)/g)) buildInputs(packageManifest.scripts?.[alias]);
-    for (const [, config] of command.matchAll(/\btsc\s+-p\s+(\S+\.json)/g)) {
-        let tsconfig;
-        try { tsconfig = JSON.parse(show(config)); } catch { continue; }
-        sourceFiles.add(config);
-        for (const file of tsconfig.files ?? []) visit(posix.normalize(posix.join(dirname(config), file)));
-        const base = dirname(config);
-        for (const path of tracked) {
-            if (!path.startsWith(`${base}/`)) continue;
-            const relative = path.slice(base.length + 1);
-            if ((tsconfig.include ?? []).some((pattern) => matchesPattern(relative, pattern)) &&
-                !(tsconfig.exclude ?? []).some((pattern) => matchesPattern(relative, pattern))) visit(path);
-        }
-    }
+    for (const [, config] of command.matchAll(/\btsc\s+-p\s+(\S+\.json)/g)) loadConfig(config);
+    if (/\btsc\b/.test(command) && !/\btsc\s+-p\b/.test(command)) loadConfig('tsconfig.json');
     for (const [, script] of command.matchAll(/\b(?:node|tsx)\s+([\w./-]+\.(?:mjs|ts))/g)) {
         visit(script);
         let builder;
         try { builder = show(script); } catch { continue; }
         for (const [, entry] of builder.matchAll(/['"]([\w./-]+\.ts)['"]/g)) visit(entry);
+        for (const [, config] of builder.matchAll(/['"]([\w./-]*tsconfig[\w./-]*\.json)['"]/g)) loadConfig(config);
     }
 };
 buildInputs(packageManifest.scripts?.build);
