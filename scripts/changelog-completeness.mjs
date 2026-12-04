@@ -93,6 +93,8 @@ const packageManifest = JSON.parse(show('package.json'));
 const filePatterns = packageManifest.files ?? [];
 const matchesPattern = (path, pattern) => {
     const literal = pattern.replace(/^\//, '').replace(/\/$/, '');
+    if (literal.startsWith('**/')) return matchesPattern(path, literal.slice(3)) ||
+        (path.includes('/') && matchesPattern(path.slice(path.indexOf('/') + 1), literal));
     if (!literal.includes('*')) return path === literal || path.startsWith(`${literal}/`);
     const escaped = literal.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
         .replace(/\*\*/g, '\\u0000').replace(/\*/g, '[^/]*').replace(/\u0000/g, '.*');
@@ -103,6 +105,7 @@ const directlyPublished = (path) => filePatterns.reduce((included, pattern) =>
 
 const sourceFiles = new Set();
 const visited = new Set();
+const tracked = git('ls-tree', '-r', '--name-only', at).split('\n').filter(Boolean);
 const visit = (path) => {
     if (visited.has(path)) return;
     visited.add(path);
@@ -117,22 +120,37 @@ const visit = (path) => {
         else if (resolved.endsWith('.js')) visit(`${resolved.slice(0, -3)}.ts`);
         else visit(`${resolved}.ts`);
     }
+    // Build generators read data by path rather than importing it.
+    for (const [, input] of source.matchAll(/\bread\s*\(\s*['"]([\w./-]+)['"]/g)) visit(input);
 };
 
-const build = packageManifest.scripts?.build ?? '';
-for (const [, config] of build.matchAll(/\btsc\s+-p\s+(\S+\.json)/g)) {
-    try {
-        const tsconfig = JSON.parse(show(config));
+const seenCommands = new Set();
+const buildInputs = (command) => {
+    if (!command || seenCommands.has(command)) return;
+    seenCommands.add(command);
+    for (const [, alias] of command.matchAll(/\bnpm\s+run\s+([\w:-]+)/g)) buildInputs(packageManifest.scripts?.[alias]);
+    for (const [, config] of command.matchAll(/\btsc\s+-p\s+(\S+\.json)/g)) {
+        let tsconfig;
+        try { tsconfig = JSON.parse(show(config)); } catch { continue; }
         sourceFiles.add(config);
         for (const file of tsconfig.files ?? []) visit(posix.normalize(posix.join(dirname(config), file)));
-    } catch { /* The other build entries can still supply source roots. */ }
-}
-for (const [, script] of build.matchAll(/\bnode\s+(\S+\/build\.mjs)/g)) {
-    let builder;
-    try { builder = show(script); } catch { continue; }
-    sourceFiles.add(script);
-    for (const [, entry] of builder.matchAll(/['"]([\w./-]+\.ts)['"]/g)) visit(entry);
-}
+        const base = dirname(config);
+        for (const path of tracked) {
+            if (!path.startsWith(`${base}/`)) continue;
+            const relative = path.slice(base.length + 1);
+            if ((tsconfig.include ?? []).some((pattern) => matchesPattern(relative, pattern)) &&
+                !(tsconfig.exclude ?? []).some((pattern) => matchesPattern(relative, pattern))) visit(path);
+        }
+    }
+    for (const [, script] of command.matchAll(/\b(?:node|tsx)\s+([\w./-]+\.(?:mjs|ts))/g)) {
+        visit(script);
+        let builder;
+        try { builder = show(script); } catch { continue; }
+        for (const [, entry] of builder.matchAll(/['"]([\w./-]+\.ts)['"]/g)) visit(entry);
+    }
+};
+buildInputs(packageManifest.scripts?.build);
+buildInputs(packageManifest.scripts?.prepack);
 const touchesPackage = (path) =>
     path === 'package.json' || directlyPublished(path) ||
     (sourceFiles.has(path) && !NOT_SHIPPED.some((re) => re.test(path)));

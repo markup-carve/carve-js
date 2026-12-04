@@ -4,20 +4,31 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { it, expect } from 'vitest'
 
-it('names an uncited PR changing only built import source and directly shipped files', () => {
+it('names uncited PRs changing package files and build inputs', () => {
   const root = mkdtempSync(join(tmpdir(), 'carve-changelog-check-'))
   const bin = join(root, 'bin')
-  for (const dir of ['bin', 'scripts', 'public', 'import/src', 'docs']) mkdirSync(join(root, dir), { recursive: true })
+  for (const dir of ['bin', 'scripts', 'public', 'import/src', 'docs', 'data', 'upgrade/engine-0.1/nested']) {
+    mkdirSync(join(root, dir), { recursive: true })
+  }
   copyFileSync(join(import.meta.dirname, '../scripts/changelog-completeness.mjs'), join(root, 'scripts/changelog-completeness.mjs'))
   writeFileSync(join(root, 'package.json'), JSON.stringify({
-    version: '0.2.0', files: ['dist', 'docs'], scripts: { build: 'node public/build.mjs' },
+    version: '0.2.0', files: ['dist', 'docs'], scripts: {
+      build: 'tsx scripts/generate-package-info.ts && tsc -p upgrade/engine-0.1/tsconfig.json && node public/build.mjs',
+      prepack: 'npm run build:browser', 'build:browser': 'node scripts/build-browser.mjs',
+    },
   }))
   writeFileSync(join(root, 'public/build.mjs'), "const entries = { import: 'public/formats.ts' }\n")
+  writeFileSync(join(root, 'scripts/build-browser.mjs'), "const entry = 'public/formats.ts'\n")
+  writeFileSync(join(root, 'scripts/generate-package-info.ts'), "const pin = read('data/spec-pin.json')\n")
+  writeFileSync(join(root, 'data/spec-pin.json'), '{"commit":"old"}\n')
+  writeFileSync(join(root, 'upgrade/engine-0.1/tsconfig.json'), '{"include":["**/*.ts"]}\n')
+  writeFileSync(join(root, 'upgrade/engine-0.1/index.ts'), 'export const old = 1\n')
+  writeFileSync(join(root, 'upgrade/engine-0.1/nested/read.ts'), 'export const nested = 1\n')
   writeFileSync(join(root, 'public/formats.ts'), "export { read } from '../import/src/read.ts'\n")
   writeFileSync(join(root, 'import/src/read.ts'), 'export const read = 1\n')
   writeFileSync(join(root, 'docs/guide.md'), 'Guide\n')
   writeFileSync(join(root, 'CHANGELOG.md'), '## [0.2.0]\n\nNo entries.\n')
-  writeFileSync(join(bin, 'gh'), '#!/bin/sh\nprintf \'{"data":{"repository":{"p17":{"number":17,"title":"Import fix","closingIssuesReferences":{"nodes":[]}},"p18":{"number":18,"title":"Guide fix","closingIssuesReferences":{"nodes":[]}}}}}\'\n')
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\nprintf \'{"data":{"repository":{"p17":{"number":17,"title":"Import fix","closingIssuesReferences":{"nodes":[]}},"p18":{"number":18,"title":"Guide fix","closingIssuesReferences":{"nodes":[]}},"p19":{"number":19,"title":"Pin fix","closingIssuesReferences":{"nodes":[]}},"p20":{"number":20,"title":"Upgrade fix","closingIssuesReferences":{"nodes":[]}},"p21":{"number":21,"title":"Browser fix","closingIssuesReferences":{"nodes":[]}},"p22":{"number":22,"title":"Nested upgrade fix","closingIssuesReferences":{"nodes":[]}}}}}\'\n')
   chmodSync(join(bin, 'gh'), 0o755)
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
   git('init', '-q')
@@ -32,6 +43,18 @@ it('names an uncited PR changing only built import source and directly shipped f
   writeFileSync(join(root, 'docs/guide.md'), 'New guide\n')
   git('add', '.')
   git('commit', '-qm', 'Guide fix (#18)')
+  writeFileSync(join(root, 'data/spec-pin.json'), '{"commit":"new"}\n')
+  git('add', '.')
+  git('commit', '-qm', 'Pin fix (#19)')
+  writeFileSync(join(root, 'upgrade/engine-0.1/index.ts'), 'export const old = 2\n')
+  git('add', '.')
+  git('commit', '-qm', 'Upgrade fix (#20)')
+  writeFileSync(join(root, 'scripts/build-browser.mjs'), "const entry = 'public/index.ts'\n")
+  git('add', '.')
+  git('commit', '-qm', 'Browser fix (#21)')
+  writeFileSync(join(root, 'upgrade/engine-0.1/nested/read.ts'), 'export const nested = 2\n')
+  git('add', '.')
+  git('commit', '-qm', 'Nested upgrade fix (#22)')
 
   const result = spawnSync(process.execPath, ['scripts/changelog-completeness.mjs', '0.2.0',
     '--at', 'HEAD', '--previous', '0.1.0', '--repo', 'markup-carve/carve-js'], {
@@ -40,4 +63,8 @@ it('names an uncited PR changing only built import source and directly shipped f
   expect(result.status).toBe(1)
   expect(result.stdout).toContain('#17 is not cited in the 0.2.0 section: Import fix')
   expect(result.stdout).toContain('#18 is not cited in the 0.2.0 section: Guide fix')
+  expect(result.stdout).toContain('#19 is not cited in the 0.2.0 section: Pin fix')
+  expect(result.stdout).toContain('#20 is not cited in the 0.2.0 section: Upgrade fix')
+  expect(result.stdout).toContain('#21 is not cited in the 0.2.0 section: Browser fix')
+  expect(result.stdout).toContain('#22 is not cited in the 0.2.0 section: Nested upgrade fix')
 })
