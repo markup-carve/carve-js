@@ -436,7 +436,8 @@ function splitAtBreaks(item: Inline, node: Html.Element, context: HtmlContext): 
   if (!isLineParent(item) || !item.children.some(isBreak)) return [item]
   const parts = partsAtBreaks(item.children)
   const empty = { ...item, children: [] }
-  const result: Inline[] = parts.every(part => part.children.length === 0) ? nonEmpty([empty], node, context) : []
+  const result: Inline[] = parts.every(part => part.children.length === 0)
+    ? nonEmpty([lineCopy(item, [], true)], node, context) : []
   let cost: number | undefined
   for (const { children, end } of parts) {
     if (children.length > 0) {
