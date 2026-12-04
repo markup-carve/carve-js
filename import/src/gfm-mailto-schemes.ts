@@ -18,7 +18,8 @@ interface Replacement { token: Token, context?: Event[2] }
 
 function replaceScheme(events: readonly Event[], at: number, start: number,
   replacements: Map<Token, Replacement>): void {
-  const data = events[at]![1]
+  const dataEvent = events[at]!
+  const data = dataEvent[1]
   const wrapper = events[at + 2]![1]
   const emailEvent = events[at + 3]!
   const email = emailEvent[1]
@@ -30,7 +31,10 @@ function replaceScheme(events: readonly Event[], at: number, start: number,
   const original = emailEvent[2]
   const context = { ...original, sliceSerialize: (token: Token) => token === expandedEmail
     ? `mailto:${original.sliceSerialize(email)}` : original.sliceSerialize(token) }
-  replacements.set(data, { token: shortData })
+  const dataContext = dataEvent[2]
+  const shortened = dataContext.sliceSerialize(data).slice(0, -7)
+  replacements.set(data, { token: shortData, context: { ...dataContext,
+    sliceSerialize: (token: Token) => token === shortData ? shortened : dataContext.sliceSerialize(token) } })
   replacements.set(wrapper, { token: { ...wrapper, start: startPoint } })
   replacements.set(email, { token: expandedEmail, context })
 }
