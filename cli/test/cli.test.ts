@@ -39,6 +39,29 @@ function parserVariants(command: Command, flag: Flag): string[][] {
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 
 describe('carve process', () => {
+  it('accepts 0.1 lint switches with warnings and the same result', () => {
+    const source = '# Hi\n'
+    const baseline = cli(['lint', '-'], source)
+    for (const flag of ['--from-djot', '--portable']) {
+      const actual = cli(['lint', flag, '-'], source)
+      expect(actual.status).toBe(baseline.status)
+      expect(actual.stdout).toBe(baseline.stdout)
+      expect(actual.stderr).toContain(`--${flag.slice(2)} is deprecated`)
+      expect(actual.stderr.replace(/^carve\[deprecated\]:.*\n/m, '')).toBe(baseline.stderr)
+    }
+  })
+  it('names the replacement for removed 0.1 commands and format flags', () => {
+    expect(() => parseArgs(['migrate', '--from', 'html'])).toThrow('use import --from FORMAT')
+    expect(() => parseArgs(['render', '--markdown'])).toThrow('use --to markdown')
+    expect(() => parseArgs(['render', '--from-json'])).toThrow('use --from-ast')
+  })
+  it('keeps harmless 0.1 aliases', () => {
+    expect(parseArgs(['lint', '--caption-hints']).values['caption-hints']).toBe(true)
+    expect(parseArgs(['fmt', '--stdout']).values['stdout']).toBe(true)
+    expect(parseArgs(['fix', '--stdout']).values['stdout']).toBe(true)
+    expect(parseArgs(['-h']).help).toBe(true)
+    expect(parseArgs(['-V']).version).toBe(true)
+  })
   it('C2-W-101 and C2-W-134 classify every public engine error type', () => {
     const cases = [
       [new CarveOptionError('mode', 'bad'), 'usage', 2],

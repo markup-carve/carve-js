@@ -21,6 +21,7 @@ This release makes the package the Carve 0.2 engine: the 0.2 API moves to the pa
 - The `carve` bin is the 0.2 command line. `render --markdown`, `--plain` and `--ansi` become `render --to markdown|plain|ansi`, `migrate` becomes `import`, and `merge`, `portability` and `trace` are removed; [docs/cli.md](docs/cli.md) maps every 0.1 command and flag. `carve upgrade` rewrites 0.1 documents into 0.2.
 - `dist/carve.iife.min.js` (the `carve` global, `unpkg` and `jsdelivr`) exposes the 0.2 root entry.
 - The GitHub Action drops the `from-djot` and `portable` inputs, and the pre-commit hooks `carve-lint-from-djot` and `carve-lint-portable` are removed: 0.2 has no Djot divergence lint. Turn the `djot-` lint rules on with `carve lint --rules` instead.
+- `sourceFingerprint` now uses SHA-256 and returns a `sha256:` value instead of the 0.1 `fnv1a64:` value. Recompute any stored fingerprints before comparing them with 0.2 results.
 
 ### Fixes
 
