@@ -7,6 +7,7 @@ import { CarveInputError, CarveLayoutError, CarveOptionError, CarveRenderError, 
   type DocumentNode, type FormatOptions, type RenderOptions, write } from '../src/index.ts'
 import { writerHasLoss } from '../src/write.ts'
 import { forEachSlot, type Node } from '../src/ast.ts'
+import { pushAll } from '../src/arrays.ts'
 import { encodeRenderView } from '../src/ast-json.ts'
 import { canWriteUpgrade, ENGINE_01_VERSION, formatRecord, needsAttention, type ReportRecord, upgrade } from '../upgrade/src/index.ts'
 import { decodeUpgradeBytes } from '../upgrade/src/bytes.ts'
@@ -463,7 +464,7 @@ function omitViewPositions(document: DocumentNode): void {
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     delete node.pos
     delete node.segments
-    forEachSlot(node, (nodes) => { pending.push(...nodes) }, undefined, document.extensions)
+    forEachSlot(node, (nodes) => { pushAll(pending, nodes) }, undefined, document.extensions)
   }
 }
 

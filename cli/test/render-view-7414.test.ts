@@ -27,4 +27,15 @@ describe('C2-T-054: ast render view', () => {
     const tree = JSON.parse(parsed.stdout) as { children: { type: string }[] }
     expect(tree.children[1]?.type).toBe('snippet_use')
   })
+
+  it('strips positions from a wide view without an argument limit', () => {
+    const result = spawnSync(process.execPath, [main, 'ast', '--view', 'render', '--no-positions'], {
+      input: '= h\n'.repeat(130_000), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    })
+    expect(result.status).toBe(0)
+    expect(result.stderr).toBe('')
+    const view = JSON.parse(result.stdout) as { children: { pos?: unknown }[] }
+    expect(view.children).toHaveLength(130_000)
+    expect(view.children[0]?.pos).toBeUndefined()
+  }, 60_000)
 })
