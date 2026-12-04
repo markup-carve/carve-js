@@ -2233,14 +2233,22 @@ function claimDjotCommentEnd(child: unknown, starts: Set<string>, claimed: WeakS
   else if (kind === 'comment-end' && starts.delete(id)) claimed.add(child as object)
 }
 
+function scanDjotCommentBlock(block: object, starts: Set<string>, claimed: WeakSet<object>): void {
+  const pending: unknown[] = [block]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === null || typeof node !== 'object') continue
+    claimDjotCommentEnd(node, starts, claimed)
+    const children = Reflect.get(node, 'children') as unknown
+    if (Array.isArray(children)) for (let at = children.length - 1; at >= 0; at--) pending.push(children[at])
+  }
+}
+
 /** Range ends claimed by the HTML reader can be in a later paragraph. */
 function claimedDjotCommentEnds(blocks: readonly object[]): WeakSet<object> {
   const starts = new Set<string>()
   const claimed = new WeakSet<object>()
-  for (const block of blocks) {
-    const children = Reflect.get(block, 'children') as unknown
-    if (Array.isArray(children)) for (const child of children) claimDjotCommentEnd(child, starts, claimed)
-  }
+  for (const block of blocks) scanDjotCommentBlock(block, starts, claimed)
   return claimed
 }
 
