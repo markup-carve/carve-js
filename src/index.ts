@@ -39,12 +39,12 @@ export {
 
 export {
   CarveInputError, CarveRenderError, type LayoutResult, parse, type ParsedTree, type ParseResult, parseTree, parseWithDiagnostics,
-  parseWithLayout, render, type RenderOutput, renderTree, renderWithDiagnostics, renderWithDocumentTransforms,
+  parseWithLayout, render, type RenderOutput, renderTree, renderView, renderWithDiagnostics, renderWithDocumentTransforms,
   type DocumentTransform, type ResolvedTree, resolveTree,
 } from './api.ts'
 export {
   AST_VERSION, type Attrs, type BibliographyMetadata, type CitationLocator, type Envelope, type ExtensionDeclaration,
-  type IncludeOptions, type Marker, type Metadata, type MetadataValue, type Position, type Resource, type Task,
+  type IncludeOptions, type Marker, type Metadata, type MetadataValue, type Position, type Resource, type SnippetOrigin, type Task,
 } from './ast.ts'
 export type * from './ast-nodes.ts'
 export { decodeTree, encodeEnvelope, encodeTree, treesEqual } from './ast-json.ts'

@@ -216,10 +216,17 @@ function checkDirectoryCombinations(parsed: ParsedArgs): void {
   }
 }
 
+function checkAstViewCombination(parsed: ParsedArgs): void {
+  if (parsed.command === 'ast' && parsed.values['view'] === 'render' && parsed.values['envelope'] === true) {
+    throw new UsageError('--envelope needs --view parsed')
+  }
+}
+
 function checkCombinations(parsed: ParsedArgs, files: readonly string[]): void {
   checkFormatCombinations(parsed)
   checkEngineCombinations(parsed)
   checkDirectoryCombinations(parsed)
+  checkAstViewCombination(parsed)
   const values = parsed.values
   if (values['color'] !== undefined && values['to'] !== 'ansi') throw new UsageError('--color needs --to ansi')
   if (values['from-ast'] === true && values['normalize'] === true) throw new UsageError('--normalize needs source input')

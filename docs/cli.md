@@ -1,5 +1,9 @@
 # Engine commands and flags
 
+`carve ast --view render FILE` writes the resolved render view as a bare JSON tree, including the `origin` of each
+admitted snippet copy. `--view parsed` is the default and keeps the authored tree. The render view is transient, so
+`--view render --envelope` is a usage error. Both views use the usual include flags.
+
 `spec/0.2/tooling.md` specifies the commands every engine offers ([engine notes](engine.md#command-line)). The `carve` program of this package adds the commands and flags below, which the 0.1 command line had. They are engine features: the specification leaves them to each engine (C2-T-003), and no other engine has to offer them.
 
 ## Common commands

@@ -1,7 +1,8 @@
 // The program of spec/0.2/tooling.md ("Commands" to "Exit codes"), and the engine's upgrade command (C2-T-003).
 import { readFileSync, writeFileSync } from 'node:fs'
 import { CarveInputError, CarveLayoutError, CarveOptionError, CarveRenderError, CarveTreeError, CarveWriteError,
-  decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderWithDiagnostics, renderWithDocumentTransforms,
+  decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderView, renderWithDiagnostics,
+  renderWithDocumentTransforms,
   includeDependencies, type Diagnostic,
   type DocumentNode, type FormatOptions, type RenderOptions, write } from '../src/index.ts'
 import { writerHasLoss } from '../src/write.ts'
@@ -456,7 +457,9 @@ function strictStatus(args: ParsedArgs, written: readonly Diagnostic[]): number 
 }
 
 function astFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
-  const document = parse(bytes, { positions: args.values['positions'] !== false, ...includesOf(path, args), ...registered() })
+  const includes = includesOf(path, args)
+  const document = args.values['view'] === 'render' ? renderView(bytes, { ...includes, ...registered() })
+    : parse(bytes, { positions: args.values['positions'] !== false, ...includes, ...registered() })
   emit(`${args.values['envelope'] === true ? encodeEnvelope(document) : encodeTree(document)}\n`)
   return { status: 0, includes: includeEntry(display, document) }
 }

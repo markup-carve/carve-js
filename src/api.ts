@@ -566,21 +566,34 @@ function plainParagraph(input: string | Uint8Array | DocumentNode, settings: Set
  * C2-N-091: the snippet expansion of a render, on the render's own tree: a supplied tree is copied first. A view a
  * transform returned (`transformed`) is not expanded: its snippet nodes are refused (C2-N-095).
  */
+function hasExpandableUse(parsed: ParsedTree): boolean {
+  return parsed.facts === null ? holdsSnippetUse(parsed.document) : parsed.facts.snippetUses
+}
+
 function expandStage(input: string | Uint8Array | DocumentNode, parsed: ParsedTree, settings: Settings,
-  transformed = false): { parsed: ParsedTree, findings: Findings } {
+  transformed = false, origins = false): { parsed: ParsedTree, findings: Findings } {
   const findings: Findings = { entries: [], nodes: [] }
   if (typeof input === 'string' && !input.includes('{{') && (parsed.facts?.includes.length ?? 0) === 0) return { parsed, findings }
   if (transformed) {
     if (holdsSnippetNode(parsed.document)) refuseTransformSnippets(parsed.document, findings)
     return { parsed, findings }
   }
-  if (parsed.facts === null ? !holdsSnippetUse(parsed.document) : !parsed.facts.snippetUses) return { parsed, findings }
+  if (!hasExpandableUse(parsed)) return { parsed, findings }
   const own = isSupplied(input) ? { ...parsed, document: cloneTree(parsed.document) } : parsed
-  const touched = expandSnippets(own.document, findings, { roundtrip: settings.roundtrip, source: parsed.source },
+  const touched = expandSnippets(own.document, findings, { roundtrip: settings.roundtrip, source: parsed.source, origins },
     parsed.document)
   const leaves = own.facts?.resolvableLeaves as Set<Node> | undefined
   if (leaves !== undefined) for (const node of touched) leaves.add(node)
   return { parsed: own, findings }
+}
+
+/** C2-T-054: the resolved view before document transforms and HTML, with provenance on admitted snippet copies. */
+export function renderView(input: string | Uint8Array | DocumentNode, options?: RenderOptions): DocumentNode {
+  const settings = readOptions(options, 'render')
+  // A supplied tree belongs to the caller. Source input is parsed with positions even when HTML does not need them.
+  const own = isSupplied(input) ? cloneTree(input) : input
+  const expanded = expandStage(own, inputStage(own, settings, true), settings, false, true)
+  return shiftedResolve(expanded.parsed, settings, false, settings.headingShift).document
 }
 
 /** `shift`: the heading shift still to apply, 0 for a view that a transform has already shifted. */

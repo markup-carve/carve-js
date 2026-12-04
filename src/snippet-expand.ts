@@ -2,7 +2,8 @@
 // and before resolution and document transforms. The authored tree keeps its uses: the pass runs on the render's own tree.
 import { AST_RESULTS } from './ast-tables.ts'
 import {
-  type Attrs, type DocumentNode, forEachSlot, type IncludeNode, type Node, type SnippetDefinitionNode, type SnippetUseNode,
+  type Attrs, type DocumentNode, forEachSlot, type IncludeNode, type Node, type SnippetDefinitionNode, type SnippetOrigin,
+  type SnippetUseNode,
 } from './ast.ts'
 import { derivedTextBudget } from './derived-text.ts'
 import { harnessLimits } from './harness-limits.ts'
@@ -216,6 +217,7 @@ export function copyCost(node: Node): number {
 export interface ExpandSettings {
   roundtrip: boolean
   source: string | number | undefined
+  origins?: boolean
 }
 
 interface Pass {
@@ -231,6 +233,8 @@ interface Pass {
   settings: ExpandSettings
   /** The `N` of the innermost expanded use the walk is in, or 0. */
   current: number
+  /** The admitted copy that holds the current use, when the caller requests provenance. */
+  origin: SnippetOrigin | undefined
   /** The nodes whose content a copy went into, which resolution must walk. */
   touched: Set<Node>
   /** The nodes from the document down to the list the walk is in: a copy in a link still sits in the leaf above it. */
@@ -329,10 +333,23 @@ function placedNodes(pass: Pass, use: SnippetUseNode, entry: SnippetEntry, copy:
   }
   const wrapper = { type: use.mode === 'block' ? 'paragraph' : 'span', children: copy.nodes } as unknown as Node
   // C2-H-214: the paragraph of a block use is the use's own element and carries its line; the copy has no position.
-  if (use.mode === 'block' && use.pos !== undefined) wrapper.pos = use.pos
+  if (use.mode === 'block' && use.pos !== undefined && pass.settings.origins !== true) wrapper.pos = use.pos
   if (shape.attrs !== undefined) wrapper.attrs = shape.attrs
   if (pass.settings.roundtrip) SNIPPET_CARRIERS.set(wrapper, carrier)
   return [wrapper]
+}
+
+/** Adds C2-A-223 provenance after the budget has admitted the copy. */
+function markCopyOrigins(pass: Pass, use: SnippetUseNode, copy: Copy, placed: Node[]): SnippetOrigin | undefined {
+  const outer = pass.origin
+  if (pass.settings.origins !== true) return outer
+  const origin: SnippetOrigin = { kind: 'snippet', name: use.name, use: (pass.authored.get(use) ?? use).pos ?? null }
+  if (outer !== undefined) origin.parent = outer
+  for (const node of placed) node.origin = origin
+  // When several inline roots stand in the block paragraph, each keeps the origin of its own copy.
+  if (use.mode === 'block' && copy.nodes.length > 1) for (const node of copy.nodes) node.origin = origin
+  pass.origin = origin
+  return outer
 }
 
 /** Expands the use at `list[at]` and returns how many nodes now stand in its place, the copy expanded too. */
@@ -349,6 +366,7 @@ function expandUse(pass: Pass, list: Node[], at: number, use: SnippetUseNode): n
   if (!admits(pass, list, at, use, shape)) return 1
   const n = ++pass.admitted
   const placed = placedNodes(pass, use, entry!, copy, shape, n)
+  const outerOrigin = markCopyOrigins(pass, use, copy, placed)
   for (const node of placed) COPY_SCOPE.set(node, entry!.include)
   for (const node of pass.ancestors) pass.touched.add(node)
   for (const node of placed) pass.touched.add(node)
@@ -366,6 +384,7 @@ function expandUse(pass: Pass, list: Node[], at: number, use: SnippetUseNode): n
     length = walkRange(pass, list, at, copy.nodes.length)
   }
   pass.current = outer
+  pass.origin = outerOrigin
   pass.stack.pop()
   return length
 }
@@ -410,7 +429,7 @@ export function expandSnippets(document: DocumentNode, findings: Findings, setti
   const pass: Pass = {
     registry, stack: [], depth: harnessLimits()?.snippetDepth ?? SNIPPET_DEPTH, limit: harnessLimits()?.snippetNodes ?? SNIPPET_NODES,
     total: 0, budget: { budget, left: budget, reported: false }, admitted: 0, findings, authored: new Map(), settings, current: 0,
-    extensions: document.extensions, touched: new Set(), ancestors: [],
+    extensions: document.extensions, touched: new Set(), ancestors: [], origin: undefined,
   }
   walkNode(pass, document)
   SNIPPET_BUDGETS.set(document, pass.budget)
