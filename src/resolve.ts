@@ -379,7 +379,9 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
 function visitInactiveReferences(nodes: readonly Node[], walk: Walk): void {
   const pending = [...nodes]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'text') continue
     if (node.type === 'link' || node.type === 'image') visitReference(node, walk)
+    if (slotShape(node) === NO_SLOTS) continue
     forEachSlot(node, (children) => { for (const child of children) pending.push(child) }, SOURCE_ORDER, walk.declarations)
   }
 }
