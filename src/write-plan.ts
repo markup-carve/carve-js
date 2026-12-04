@@ -16,7 +16,7 @@ import { checkPairs } from './write-plan-pairs.ts'
 import { colonName, NAME, sigilName, UNKNOWN } from './write-plan-sigil.ts'
 import { checkSmart } from './write-plan-smart.ts'
 import { type LeafPlace, lineEscape, UNDECIDED } from './write-plan-lines.ts'
-import { BRACED_CLOSER_MARKS, INLINE_TRIGGERS, LINE_TRIGGERS } from './write-tables.ts'
+import { BRACED_CLOSER_MARKS, INLINE_TRIGGERS, LINE_TRIGGERS, ORDERED_DELIMITERS } from './write-tables.ts'
 import { type Writer } from './write-state.ts'
 import { MAX_DEPTH } from './state.ts'
 import { plainLeaf } from './write-plain.ts'
@@ -681,7 +681,7 @@ function orderedMarker(leaf: Leaf, at: number): boolean {
   let end = at
   while (end - at < 10 && isAsciiAlphanumeric(code(leaf, end))) end++
   const after = code(leaf, end)
-  return (after === 46 || after === 41) && isSpace(code(leaf, end + 1))
+  return after >= 0 && ORDERED_DELIMITERS.includes(String.fromCharCode(after)) && isSpace(code(leaf, end + 1))
 }
 
 function lineEndsWith(leaf: Leaf, at: number, value: number): boolean {

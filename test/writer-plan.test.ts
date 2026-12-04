@@ -10,6 +10,8 @@ import { generateWriterTables } from '../scripts/generate-writer-tables.ts'
 import { parseWithLayout } from '../src/api.ts'
 import { format, formatWithDiagnostics, parse } from '../src/index.ts'
 import { writeTreeWithStats, type WriterPath } from '../src/write.ts'
+import { BRACED_CLOSER_MARKS, OPENER_KINDS, ORDERED_DELIMITERS, REPAIR_CASES, REPAIR_FALLBACK,
+  SMART_SOURCES } from '../src/write-tables.ts'
 import { growthRatio } from './support/growth.ts'
 
 const root = join(import.meta.dirname, '..')
@@ -65,6 +67,22 @@ describe('the planned writer', () => {
   it('C2-W-088: src/write-tables.ts is what scripts/generate-writer-tables.ts writes', () => {
     const generated = generateWriterTables((file) => readFileSync(join(root, 'data', file), 'utf8'))
     expect(readFileSync(join(root, 'src/write-tables.ts'), 'utf8')).toBe(generated)
+  })
+
+  it('C2-W-125: parser predicates and ordered repair cases are pinned to the shared escape table', () => {
+    const table = JSON.parse(readFileSync(join(root, 'data/conformance/writer-escape-tables.json'), 'utf8')) as {
+      opener_kinds: typeof OPENER_KINDS, repairs: typeof REPAIR_CASES, repair_fallback: typeof REPAIR_FALLBACK
+    }
+    expect(OPENER_KINDS).toEqual(table.opener_kinds)
+    expect(REPAIR_CASES).toEqual(table.repairs)
+    expect(REPAIR_FALLBACK).toEqual(table.repair_fallback)
+    expect(REPAIR_CASES.map((row) => row.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    const predicates = (name: string) => OPENER_KINDS.find((kind) => kind.name === name)!.predicates
+    expect(BRACED_CLOSER_MARKS).toBe(predicates('braced_opener').map((row) => row.opener[1]).sort().join(''))
+    expect(ORDERED_DELIMITERS).toBe(predicates('ordered_delimiter').map((row) => row.opener).join(''))
+    const smart = ['smart_dash', 'smart_punctuation_run', 'smart_quote']
+      .flatMap((name) => predicates(name).map((row) => row.opener))
+    expect(SMART_SOURCES).toEqual([...new Set(smart)].sort())
   })
 
   it('C2-W-010: where the plan decides a group, it writes the bytes of the repair, on every example input', () => {
