@@ -26,7 +26,7 @@ it('counts a Djot paragraph of two comments, which keeps its space', () => {
 
 it.each([
   '[]{.comment-start data-comment-id=x}[]{.comment-end data-comment-id=x}',
-  '[]{ONCLICK=x}', '[]{Data-carve-ref=x}', '[](javascript:alert(1))', '[ ](javascript:foo)',
+  '[]{ONCLICK=x}', '[]{Data-carve-ref=x}', '[](javascript:alert(1))', '[ ](javascript:foo)', '![](javascript:foo)',
 ])('does not count the dropped Djot paragraph %j before its note', block => {
   const input = `b[^q]\n\n${block}\n\n[^q]: two\n\np\n`
   expect(importDocument(input, { from: 'djot' }).source).toBe('b[^q]\n\n[^q]: two\n\np\n')
@@ -54,4 +54,13 @@ it.each([
 ])('does not count a claimed comment end %j then %j', (start, end) => {
   const input = `b[^q]\n\n${start}\n\n${end}\n\n[^q]: two\n\np\n`
   expect(importDocument(input, { from: 'djot' }).source).toBe('b[^q]\n\n[^q]: two\n\np\n')
+})
+
+it.each([
+  ['[](javascript:foo){.x}', '[]{.x}'],
+  ['![](javascript:foo){.x}', '[]{.x}'],
+  ['![x](javascript:foo)', 'x'],
+])('counts the fallback of denied Djot media %j', (block, kept) => {
+  const input = `b[^q]\n\n${block}\n\n[^q]: two\n\np\n`
+  expect(importDocument(input, { from: 'djot' }).source).toBe(`b[^q]\n\n${kept}\n\n[^q]: two\n\np\n`)
 })

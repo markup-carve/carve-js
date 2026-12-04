@@ -2186,9 +2186,10 @@ function singleTerminalDjotNote(input: string): boolean {
 }
 
 /** These stay in the tree without content; an element for any other inline container is dropped when it is empty. */
-const DJOT_KEPT_EMPTY: ReadonlySet<unknown> = new Set(['image', 'footnote_reference', 'verbatim', 'hard_break',
+const DJOT_KEPT_EMPTY: ReadonlySet<unknown> = new Set(['footnote_reference', 'verbatim', 'hard_break',
   'double_quoted', 'single_quoted'])
 const DJOT_MATH: ReadonlySet<unknown> = new Set(['inline_math', 'display_math'])
+const DJOT_MEDIA: ReadonlySet<unknown> = new Set(['link', 'image'])
 
 /** Attributes the HTML importer maps keep an empty span; the classes of a comment make it an empty comment, which is dropped. */
 function emptyDjotSpanSurvives(attributes: Record<string, string> = {}): boolean {
@@ -2205,7 +2206,9 @@ function djotLinkHasAllowedDestination(node: object): boolean {
   return typeof destination === 'string' && isUrlAllowed(destination)
 }
 
-function deniedDjotLinkContentSurvives(node: object, claimed: WeakSet<object>): boolean {
+function djotMediaSurvives(node: object, claimed: WeakSet<object>): boolean {
+  if (djotLinkHasAllowedDestination(node)) return true
+  if (emptyDjotSpanSurvives(Reflect.get(node, 'attributes') as Record<string, string> | undefined)) return true
   const label = Reflect.get(node, 'children') as unknown
   return Array.isArray(label) && label.some(child => djotInlineSurvives(child, false, claimed))
 }
@@ -2215,7 +2218,7 @@ function djotInlineSurvives(node: unknown, nested: boolean, claimed: WeakSet<obj
   if (claimed.has(node as object)) return false
   const tag = Reflect.get(node, 'tag') as unknown
   if (tag === 'soft_break') return nested
-  if (tag === 'link') return djotLinkHasAllowedDestination(node) || deniedDjotLinkContentSurvives(node, claimed)
+  if (DJOT_MEDIA.has(tag)) return djotMediaSurvives(node, claimed)
   if (DJOT_KEPT_EMPTY.has(tag)) return true
   const text = Reflect.get(node, 'text') as unknown
   if (tag === 'str') return nested || /[^ \t\r\n]/u.test(String(text ?? ''))
