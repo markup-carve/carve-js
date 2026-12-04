@@ -15,7 +15,7 @@ This patch release keeps Action engine versions consistent and corrects two pars
 
 ### Fixes
 
-- The CLI explains replacements for removed 0.1 commands and flags, while keeping the ordinary `-h` and `-V` short forms. Action tags now default to their matching engine version; the Action and package versions are checked together. The migration guides cover old JSON reports, lint options, reused TypeScript type names, and 0.1 Action pins (#6224).
+- The CLI explains replacements for removed 0.1 commands and flags, while keeping the ordinary `-h` and `-V` short forms. Action tags now default to their matching engine version; the Action and package versions are checked together. The migration guides cover old JSON reports, lint options, reused TypeScript type names, and 0.1 Action pins (#6224, #6227).
 - Mention-shaped brackets remain literal even when a matching reference definition exists. References in extension title slots and fallback views resolve in their own definition scope (#6225).
 
 ## [0.2.0] - 2026-12-04
