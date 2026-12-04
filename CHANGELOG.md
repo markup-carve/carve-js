@@ -40,10 +40,10 @@ This release makes the package the Carve 0.2 engine: the 0.2 API moves to the pa
 
 - Imported line blocks bound repeated copies of inline elements (#6137).
 - GFM and Markdown export preserve ordered task boxes, inline footnotes, pipes, and escaped raw HTML (#6111, #6132, #6142, #6186).
-- HTML import escapes continued image alt text and keeps its spellable content (#6118, #6215).
+- HTML rendering keeps thematic breaks, and import keeps continued image alt text spellable (#6118, #6215).
 - Extensions keep claimed captions, marked titles, heading references, and document scope (#6195, #6200, #6202, #6210).
 - The canonical writer preserves escapes, captions, inline text, and block boundaries through read-back (#6119, #6134, #6138, #6144, #6149, #6155, #6156, #6162, #6171).
-- Parsing, rendering, and source metadata retain typed openers, index text, and snippet source lines (#6107, #6110, #6175).
+- Parsing, rendering, and source metadata retain typed openers, index text, and ordinary labels (#6107, #6110, #6175).
 
 ### Improvements
 
