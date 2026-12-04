@@ -112197,6 +112197,332 @@
     "diagnosticsComplete": true
    },
    "from": []
+  },
+  {
+   "id": "CC-2972",
+   "clauses": [
+    "C2-X-082",
+    "C2-X-027"
+   ],
+   "why": "C2-X-082: The Carve writer writes the caption line below the source form of C2-X-027",
+   "summary": "the caption of a claimed fence is written back (carve-js#6204)",
+   "kind": "format",
+   "input": "{#f .w}\n```mermaid\nA --> B\n```\n^ Figure #: A *diagram*\n",
+   "options": {
+    "extensions": [
+     "carve.fencedRender.mermaid"
+    ]
+   },
+   "expected": {
+    "carve": "{#f .w}\n```mermaid\nA --> B\n```\n^ Figure #: A *diagram*\n"
+   },
+   "from": []
+  },
+  {
+   "id": "CC-2973",
+   "clauses": [
+    "C2-X-082",
+    "C2-H-062",
+    "C2-H-063"
+   ],
+   "why": "C2-X-082: The HTML renderer writes the `<figure>` and the `<figcaption>` of C2-H-062 to C2-H-065, with the output of the registered renderer in place of the `<pre>`.",
+   "summary": "a captioned fence keeps its figure, its number and its reference (carve-js#6204)",
+   "kind": "render",
+   "input": "{#f .w}\n```mermaid\nA --> B\n```\n^ Figure #: A *diagram*\n\nSee </#f>.\n",
+   "options": {
+    "extensions": [
+     "carve.fencedRender.mermaid"
+    ],
+    "renderers": {
+     "carve.fencedRender.mermaid": "standard"
+    }
+   },
+   "expected": {
+    "html": "<figure id=\"f\" class=\"w\">\n  <pre class=\"mermaid\" role=\"img\" aria-label=\"mermaid\">A --> B</pre>\n  <figcaption>Figure 1: A <strong>diagram</strong></figcaption>\n</figure>\n<p>See <a href=\"#f\">Figure 1</a>.</p>"
+   },
+   "from": []
+  },
+  {
+   "id": "CC-2974",
+   "clauses": [
+    "C2-X-082",
+    "C2-H-062",
+    "C2-H-063"
+   ],
+   "why": "C2-X-082: The HTML renderer writes the `<figure>` and the `<figcaption>` of C2-H-062 to C2-H-065, with the output of the registered renderer in place of the `<pre>`.",
+   "summary": "a captioned fence keeps its figure and its number (carve-js#6204)",
+   "kind": "render",
+   "input": "```math\ny=2\n```\n^ Equation #: fenced\n",
+   "options": {
+    "extensions": [
+     "carve.mathBlock"
+    ],
+    "renderers": {
+     "carve.mathBlock": "standard"
+    }
+   },
+   "expected": {
+    "html": "<figure>\n  <div class=\"math display\" role=\"math\">\\[y=2\\]</div>\n  <figcaption>Equation 1: fenced</figcaption>\n</figure>"
+   },
+   "from": []
+  },
+  {
+   "id": "CC-2975",
+   "clauses": [
+    "C2-X-082",
+    "C2-H-062",
+    "C2-H-063"
+   ],
+   "why": "C2-X-082: The HTML renderer writes the `<figure>` and the `<figcaption>` of C2-H-062 to C2-H-065, with the output of the registered renderer in place of the `<pre>`.",
+   "summary": "a captioned fence keeps its figure (carve-js#6204)",
+   "kind": "render",
+   "input": "```chart\n{\"a\":1}\n```\n^ A chart\n",
+   "options": {
+    "extensions": [
+     "carve.fencedRender.chart"
+    ],
+    "renderers": {
+     "carve.fencedRender.chart": "standard"
+    }
+   },
+   "expected": {
+    "html": "<figure>\n  <div class=\"chart\" role=\"img\" aria-label=\"chart\"><script type=\"application/json\">{\"a\":1}</script></div>\n  <figcaption>A chart</figcaption>\n</figure>"
+   },
+   "from": []
+  },
+  {
+   "id": "CC-2976",
+   "clauses": [
+    "C2-X-082",
+    "C2-H-062",
+    "C2-H-063"
+   ],
+   "why": "C2-X-082: The HTML renderer writes the `<figure>` and the `<figcaption>` of C2-H-062 to C2-H-065, with the output of the registered renderer in place of the `<pre>`.",
+   "summary": "captioned fences are the panels of their figure group (carve-js#6204)",
+   "kind": "render",
+   "input": "::: figure\n{#p}\n```mermaid\nx\n```\n^ one\n\n```mermaid\ny\n```\n^ two\n:::\n^ Figure #: all\n\n</#p>\n",
+   "options": {
+    "extensions": [
+     "carve.fencedRender.mermaid"
+    ],
+    "renderers": {
+     "carve.fencedRender.mermaid": "standard"
+    }
+   },
+   "expected": {
+    "html": "<figure class=\"carve-figure-group\">\n  <figure id=\"p\" class=\"carve-figure-panel\">\n    <pre class=\"mermaid\" role=\"img\" aria-label=\"mermaid\">x</pre>\n    <figcaption>one</figcaption>\n  </figure>\n  <figure class=\"carve-figure-panel\">\n    <pre class=\"mermaid\" role=\"img\" aria-label=\"mermaid\">y</pre>\n    <figcaption>two</figcaption>\n  </figure>\n  <figcaption>Figure 1: all</figcaption>\n</figure>\n<p><a href=\"#p\">Figure 1a</a></p>"
+   },
+   "from": []
+  },
+  {
+   "id": "CC-2977",
+   "clauses": [
+    "C2-X-082",
+    "C2-H-062",
+    "C2-H-063"
+   ],
+   "why": "C2-X-082: The HTML renderer writes the `<figure>` and the `<figcaption>` of C2-H-062 to C2-H-065, with the output of the registered renderer in place of the `<pre>`.",
+   "summary": "static mode without a build function writes the figure of the core code block (carve-js#6204)",
+   "kind": "render",
+   "input": "{#f .w}\n```mermaid\nx\n```\n^ Figure #: cap\n",
+   "options": {
+    "extensions": [
+     "carve.fencedRender.mermaid"
+    ],
+    "renderers": {
+     "carve.fencedRender.mermaid": "standard"
+    },
+    "mode": "static"
+   },
+   "expected": {
+    "html": "<figure id=\"f\" class=\"w\">\n  <pre><code class=\"language-mermaid\">x\n</code></pre>\n  <figcaption>Figure 1: cap</figcaption>\n</figure>"
+   },
+   "from": []
+  },
+  {
+   "id": "CC-2978",
+   "clauses": [
+    "C2-X-082",
+    "C2-H-062",
+    "C2-H-063"
+   ],
+   "why": "C2-X-082: The HTML renderer writes the `<figure>` and the `<figcaption>` of C2-H-062 to C2-H-065, with the output of the registered renderer in place of the `<pre>`.",
+   "summary": "a captioned fence keeps alt on the image and gives its other attributes to the figure (carve-js#6204)",
+   "kind": "render",
+   "input": "{#i alt=\"Alt\" data-x=1}\n```img\n<svg/>\n```\n^ Figure #: cap\n",
+   "options": {
+    "extensions": [
+     "carve.imgFence.img"
+    ],
+    "renderers": {
+     "carve.imgFence.img": "standard"
+    }
+   },
+   "expected": {
+    "html": "<figure id=\"i\" data-x=\"1\">\n  <img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E\" alt=\"Alt\">\n  <figcaption>Figure 1: cap</figcaption>\n</figure>"
+   },
+   "from": []
+  },
+  {
+   "id": "CC-2969",
+   "clauses": [
+    "C2-N-053",
+    "C2-N-055"
+   ],
+   "why": "C2-N-053: The file of a node is the file whose parse produced it: the top-level document, or the included file of the nearest expanded include around the node. C2-N-055: A footnote reference and an abbreviation look up their definition the same way: their own file first, then outward to the top-level document.",
+   "summary": "two expansions of one file give each footnote its own number and backlink (carve-php#6605)",
+   "kind": "render",
+   "input": "{{ n.crv }}\n\n{{ n.crv }}\n",
+   "files": {
+    "n.crv": {
+     "text": "x[^n]\n\n[^n]: Note.\n"
+    }
+   },
+   "options": {},
+   "expected": {
+    "html": "<p>x<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<p>x<a id=\"fnref2\" href=\"#fn2\" role=\"doc-noteref\"><sup>2</sup></a></p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>Note.<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n    <li id=\"fn2\">\n      <p>Note.<a href=\"#fnref2\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>"
+   },
+   "from": []
+  },
+  {
+   "id": "CC-2996",
+   "clauses": [
+    "C2-X-006"
+   ],
+   "why": "C2-X-006: An inline matcher claims `:name[content]{attributes}` under C2-I-094 by its source name.",
+   "summary": "inline matchers claim title and caption content (carve-php#6603)",
+   "kind": "render",
+   "input": "::: note \"Title :spoiler[a]\"\nBody :spoiler[b]\n:::\n\n![i](a.png)\n^ Caption :spoiler[c]\n",
+   "options": {
+    "extensions": [
+     "carve.spoiler",
+     "carve.spoilerBlock"
+    ],
+    "renderers": {
+     "carve.spoiler": "standard",
+     "carve.spoilerBlock": "standard"
+    }
+   },
+   "expected": {
+    "html": "<aside class=\"admonition note\" aria-labelledby=\"adm-1\">\n  <p class=\"admonition-title\" id=\"adm-1\">Title <span class=\"spoiler\">a</span></p>\n  <p>Body <span class=\"spoiler\">b</span></p>\n</aside>\n<figure>\n  <img src=\"a.png\" alt=\"i\">\n  <figcaption>Caption <span class=\"spoiler\">c</span></figcaption>\n</figure>"
+   },
+   "from": []
+  },
+  {
+   "id": "CC-2980",
+   "clauses": [
+    "C2-M-043",
+    "C2-M-068"
+   ],
+   "why": "C2-M-068: The importer returns a tree that the 0.2 reader accepts and that the writer can spell wherever the HTML holds a fact Carve can hold.",
+   "summary": "an image-only figure caption imports without an unspellable role (carve-js#6181)",
+   "kind": "import",
+   "html": "<figure><img src=\"/i\" alt=\"i\"><figcaption><img src=\"/u\" alt=\"r\"></figcaption></figure>",
+   "options": {},
+   "expected": {
+    "carve": "![i](/i)\n^ ![r](/u)\n",
+    "children": [
+     {
+      "caption": {
+       "children": [
+        {
+         "children": [
+          {
+           "alt": "r",
+           "src": "/u",
+           "type": "image"
+          }
+         ],
+         "type": "paragraph"
+        }
+       ],
+       "type": "caption"
+      },
+      "children": [
+       {
+        "alt": "i",
+        "src": "/i",
+        "type": "image"
+       }
+      ],
+      "role": "image",
+      "type": "paragraph"
+     }
+    ],
+    "diagnostics": [],
+    "diagnosticsComplete": true
+   },
+   "from": []
+  },
+  {
+   "id": "CC-2981",
+   "clauses": [
+    "C2-M-041",
+    "C2-M-068"
+   ],
+   "why": "C2-M-068: The importer returns a tree that the 0.2 reader accepts and that the writer can spell wherever the HTML holds a fact Carve can hold.",
+   "summary": "an image-only table caption imports without an unspellable role (carve#7528)",
+   "kind": "import",
+   "html": "<table><caption><img src=\"p.png\" alt=\"t\"></caption><tr><td>x</td></tr></table>",
+   "options": {},
+   "expected": {
+    "carve": "| x |\n^ ![t](p.png)\n",
+    "children": [
+     {
+      "caption": {
+       "children": [
+        {
+         "children": [
+          {
+           "alt": "t",
+           "src": "p.png",
+           "type": "image"
+          }
+         ],
+         "type": "paragraph"
+        }
+       ],
+       "type": "caption"
+      },
+      "children": [
+       {
+        "children": [
+         {
+          "children": [
+           {
+            "children": [
+             {
+              "children": [
+               {
+                "type": "text",
+                "value": "x"
+               }
+              ],
+              "type": "cell_paragraph"
+             }
+            ],
+            "header": false,
+            "type": "table_cell"
+           }
+          ],
+          "type": "table_row"
+         }
+        ],
+        "type": "table_body"
+       }
+      ],
+      "columns": [
+       {
+        "type": "table_column"
+       }
+      ],
+      "type": "table"
+     }
+    ],
+    "diagnostics": [],
+    "diagnosticsComplete": true
+   },
+   "from": []
   }
  ]
 }
