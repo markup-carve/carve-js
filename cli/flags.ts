@@ -45,10 +45,6 @@ const ENGINE_FLAGS: readonly Flag[] = [
   { name: 'math', commands: ['import'], kind: 'switch' },
   { name: 'highlight', commands: ['import'], kind: 'switch' },
   { name: 'superscript', commands: ['import'], kind: 'switch' },
-  { name: 'from-djot', commands: ['lint'], kind: 'switch' },
-  { name: 'portable', commands: ['lint'], kind: 'switch' },
-  { name: 'caption-hints', commands: ['lint'], kind: 'switch' },
-  { name: 'stdout', commands: ['fmt', 'lint'], kind: 'switch' },
 ]
 
 function specified(row: (typeof cli.flags)[number]): Flag {
@@ -92,6 +88,10 @@ const REMOVED_FLAGS: Readonly<Record<string, string>> = {
   ast: 'use the ast command', 'from-json': 'use --from-ast',
   safe: 'raw HTML is off by default', 'no-raw-html': 'raw HTML is off by default',
   stamp: 'source stamps were removed in Carve 0.2', 'stamp-block': 'source stamps were removed in Carve 0.2',
+  'from-djot': 'use --rules to enable djot- rules',
+  portable: 'no replacement is needed',
+  'caption-hints': 'caption-looking-paragraph is on by default',
+  stdout: 'standard output is the default without --write',
 }
 
 function unknownFlag(name: string, command: Command): UsageError {
@@ -172,10 +172,6 @@ function commandAt(arg: string | undefined): Command | undefined {
 /** C2-T-016, C2-T-030, C2-T-033: the combinations a command refuses. */
 function checkFormatCombinations(parsed: ParsedArgs): void {
   const values = parsed.values
-  if (parsed.command === 'fmt' && values['stdout'] === true &&
-    (values['write'] === true || values['check'] === true || values['diff'] === true)) {
-    throw new UsageError('--stdout cannot be combined with --write, --check or --diff')
-  }
   if (parsed.command === 'fmt' && values['check'] === true && values['diff'] === true) {
     throw new UsageError('--check cannot be combined with --diff')
   }
@@ -188,8 +184,6 @@ function checkFormatCombinations(parsed: ParsedArgs): void {
 function checkFixCombinations(parsed: ParsedArgs): void {
   const values = parsed.values
   if (parsed.command !== 'lint') return
-  if (values['stdout'] === true && values['fix'] !== true) throw new UsageError('--stdout needs --fix')
-  if (values['stdout'] === true && values['write'] === true) throw new UsageError('--stdout cannot be combined with --write')
   if (values['write'] === true && values['fix'] !== true) throw new UsageError('--write needs --fix')
   if (values['fix'] === true && values['json'] === true && values['write'] !== true) {
     throw new UsageError('--fix writes the source on standard output; --json needs --write')
@@ -222,15 +216,10 @@ function checkDirectoryCombinations(parsed: ParsedArgs): void {
   }
 }
 
-function checkStdoutCombinations(parsed: ParsedArgs, files: readonly string[]): void {
-  if (parsed.values['stdout'] === true && files.length > 1) throw new UsageError('--stdout takes one file')
-}
-
 function checkCombinations(parsed: ParsedArgs, files: readonly string[]): void {
   checkFormatCombinations(parsed)
   checkEngineCombinations(parsed)
   checkDirectoryCombinations(parsed)
-  checkStdoutCombinations(parsed, files)
   const values = parsed.values
   if (values['color'] !== undefined && values['to'] !== 'ansi') throw new UsageError('--color needs --to ansi')
   if (values['from-ast'] === true && values['normalize'] === true) throw new UsageError('--normalize needs source input')
@@ -283,7 +272,6 @@ export function help(command: Command): string {
     lines.push(`  --${flag.name}${usageOf(flag)}`)
     if (flag.kind === 'switch') lines.push(`  --no-${flag.name}`)
   }
-  if (command === 'lint') lines.push('', 'Deprecated: --from-djot (use --rules to enable djot- rules); --portable (no replacement needed).')
   lines.push('', 'Compatibility aliases: -h for --help; -V for --version.')
   lines.push('  --help', '  --version', '', `Commands: ${[...COMMANDS, ...ENGINE_COMMANDS].join(', ')}`)
   return `${lines.join('\n')}\n`
