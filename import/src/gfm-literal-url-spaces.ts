@@ -52,8 +52,9 @@ function extend(events: readonly Event[], index: number, found: Extended): void 
   // cmark-gfm's URL would run on through the inline syntax that follows; micromark's end is kept there.
   if (stop === null && open) return
   const end = trimmedEnd(full, stop === null ? full.length : own.length + stop.index)
-  // Only a non-ASCII space separates micromark's end from cmark-gfm's; ASCII text the two read alike.
-  if (end <= own.length || !/[^\P{White_Space}\t\n\v\f\r ]/u.test(full.slice(own.length, end))) return
+  // Micromark also stops at an escape inside the URL, while cmark-gfm keeps the authored run.
+  if (end <= own.length || !/[^\P{White_Space}\t\n\v\f\r ]/u.test(full.slice(own.length, end))
+    && !own.endsWith('\\')) return
   found.links.set(token, full.slice(0, end))
   const cut = token.start.offset + end
   for (const each of data) if (each.start.offset < cut) found.cuts.set(each, cut)

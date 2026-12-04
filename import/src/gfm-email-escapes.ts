@@ -79,10 +79,12 @@ function emailReplacement(input: string, literal: EmailLiteral, at: number, seri
   let key = `carveescapedemail${serial}x`
   while (input.includes(key)) key += 'x'
   const plain = (from: number, to: number): string => escapeHtml(input.slice(from, to).replace(/\\([._+-])/gu, '$1'))
-  const before = plain(literal.start, at)
+  const scheme = input.slice(literal.start - 7, literal.start) === 'mailto:'
+    && !/[A-Za-z0-9_+.-]/u.test(input[literal.start - 8] ?? '') ? 'mailto:' : ''
+  const before = scheme + plain(literal.start, at)
   const address = plain(literal.start, literal.end)
   return { key, before, marker: `${before}${key}${plain(at + 2, literal.end)}`,
-    html: `<a href="mailto:${address}">${address}</a>` }
+    html: `<a href="mailto:${address}">${scheme}${address}</a>` }
 }
 
 /** The key a match starts with: an `x` after the escaped plus runs on into the match (carve-js#5920). */

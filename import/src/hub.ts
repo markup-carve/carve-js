@@ -66,6 +66,7 @@ import { cappedGfmQuotes } from './gfm-quote-cap.ts'
 import { escapedGfmEmails } from './gfm-email-escapes.ts'
 import { scopedGfmTasks } from './gfm-task-scope.ts'
 import { gfmLiteralUrlSpaces } from './gfm-literal-url-spaces.ts'
+import { gfmMailtoSchemes } from './gfm-mailto-schemes.ts'
 import { commonmarkReferences } from './character-references.ts'
 import { linkedTextEmails } from './gfm-text-emails.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
@@ -2058,7 +2059,8 @@ function gfmReachExtensions(source: string, events: readonly Event[], sink: Sink
   if (source.includes('[^')) extensions.push(noteBoundaryHtml(events))
   if (source.includes('[')) extensions.push(scopedGfmTasks(source))
   // The opt-in dialects join and render data tokens themselves, so bare URLs keep micromark's end there.
-  const urls = !dialect && hasGfmLiteralUrlStart(source) && /[^\P{White_Space}\t\n\v\f\r ]/u.test(source)
+  const urls = !dialect && hasGfmLiteralUrlStart(source) && (/[^\P{White_Space}\t\n\v\f\r ]/u.test(source)
+    || source.includes('\\'))
     ? gfmLiteralUrlSpaces(events, tableUrlOriginal(sink)) : undefined
   if (urls !== undefined) extensions.push(urls)
   return extensions
@@ -2100,7 +2102,8 @@ function endsQuotePrefix(events: readonly Event[], at: number): boolean {
 }
 
 function compiledGfmEvents(source: string, events: Event[]): Event[] {
-  return linkedTextEmails(source, hasGfmMediaStart(source) ? flattenMediaText(events) : events)
+  const flattened = hasGfmMediaStart(source) ? flattenMediaText(events) : events
+  return gfmMailtoSchemes(source, linkedTextEmails(source, flattened))
 }
 
 function finalizedMarkdownHtml(input: string, format: 'markdown' | 'gfm', prepared: MarkdownEvents, html: string): string {
@@ -2125,7 +2128,8 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const preserve = (token: Token): boolean => !prepared.recovered || prepared.source.slice(token.start.offset, token.end.offset)
     === input.slice(prepared.originalOffset(token.start.offset), prepared.originalOffset(token.end.offset))
   const authored = authoredDestinations(prepared.source, prepared.events, authoredText(input, prepared), preserve)
-  const compiled = format === 'gfm' ? compiledGfmEvents(prepared.source, authored.events) : authored.events
+  const compiled = format === 'gfm' ? compiledGfmEvents(prepared.source, authored.events)
+    : input.includes('<') ? flattenMediaText(authored.events) : authored.events
   terminalListBlanks(compiled)
   if (enableMath) stripDollarMathFlowIndent(compiled)
   attachTableUrls(sink, input, prepared, format)
