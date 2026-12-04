@@ -363,13 +363,25 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
   forEachSlot(node, (nodes, step) => {
     if (node.type === 'inline_extension' && !node.name.includes('.')) {
       if (step !== 'children') return
-    } else if ((step === 'fallback') === rendered || (step === 'fallback' && fence !== undefined)) return
+    } else if ((step === 'fallback') === rendered || (step === 'fallback' && fence !== undefined)) {
+      visitInactiveReferences(nodes, walk)
+      return
+    }
     walk.rendered = rendered
     for (const child of nodes) if (child.type !== 'text') visit(walk, child, node)
     walk.rendered = outer
   }, SOURCE_ORDER, walk.declarations)
   if (fence !== undefined) visitClaimedCaption(node as BlockExtensionNode, fence.caption, panel, walk)
   walk.extensionDepth--
+}
+
+/** Resolve references in the extension view skipped for rendering, without counting its notes or numbered hosts twice. */
+function visitInactiveReferences(nodes: readonly Node[], walk: Walk): void {
+  const pending = [...nodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'link' || node.type === 'image') visitReference(node, walk)
+    forEachSlot(node, (children) => { for (const child of children) pending.push(child) }, SOURCE_ORDER, walk.declarations)
+  }
 }
 
 /**
