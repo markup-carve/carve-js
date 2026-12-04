@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { type BlockExtensionNode, parse, render, tabsExtensions } from '../src/index.ts'
 import { detailsExtension, spoilerBlockExtension } from '../src/extensions/standard/details.ts'
-import { parseTree } from '../src/api.ts'
+import { parseTree, resolveTree } from '../src/api.ts'
 import { resolve } from '../src/resolve.ts'
 
 describe('carve-js#6179: citation-shaped shortcut images', () => {
@@ -49,5 +49,22 @@ describe('carve-js#6212: references in extension views', () => {
     if (fallback?.type === 'paragraph' && fallback.children[0]?.type === 'strong') {
       expect(fallback.children[0].children[1]).toMatchObject({ type: 'link', href: 'https://x.org' })
     } else throw new Error('expected a strong fallback title')
+  })
+
+  it('keeps the definition scope of a snippet copied into the inactive view', () => {
+    const source = '[r]: /outer\n\n{{ a }}\n\n::: details\n{{ $s }}\n:::\n'
+    const includes = ({ path }: { path: string }) => path === 'a'
+      ? { text: '[r]: /inner\n\n{$s}: [x][r]\n', id: path } : { error: 'not_found' as const }
+    const parsed = parseTree(source, { extensions, includes, positions: false })
+    const resolved = resolveTree(parsed, { extensions, renderers: {
+      'carve.details': { version: '1', render: () => '<details></details>' },
+    } })
+    const extension = resolved.document.children[2] as BlockExtensionNode
+    expect(extension.slots?.['body']?.[0]).toMatchObject({ type: 'paragraph', children: [
+      { type: 'link', href: '/inner' },
+    ] })
+    expect(extension.fallback?.[0]).toMatchObject({ type: 'paragraph', children: [
+      { type: 'link', href: '/inner' },
+    ] })
   })
 })

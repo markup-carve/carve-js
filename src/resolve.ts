@@ -377,12 +377,22 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
 
 /** Resolve references in the extension view skipped for rendering, without counting its notes or numbered hosts twice. */
 function visitInactiveReferences(nodes: readonly Node[], walk: Walk): void {
-  const pending = [...nodes]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+  const pending: [Node, Scope][] = nodes.map((node) => [node, walk.scope])
+  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
+    const [node, parentScope] = entry
     if (node.type === 'text') continue
-    if (node.type === 'link' || node.type === 'image') visitReference(node, walk)
+    const origin = COPY_SCOPE.get(node)
+    const scope = origin === undefined ? parentScope : scopeForCopy(walk, origin, parentScope)
+    if (node.type === 'link' || node.type === 'image') {
+      const saved = walk.scope
+      walk.scope = scope
+      visitReference(node, walk)
+      walk.scope = saved
+    }
     if (slotShape(node) === NO_SLOTS) continue
-    forEachSlot(node, (children) => { for (const child of children) pending.push(child) }, SOURCE_ORDER, walk.declarations)
+    const childScope = node.type === 'include' && node.children !== undefined
+      ? walk.scopes.get(node) ?? fileScope(walk, node, scope) : scope
+    forEachSlot(node, (children) => { for (const child of children) pending.push([child, childScope]) }, SOURCE_ORDER, walk.declarations)
   }
 }
 
@@ -439,14 +449,19 @@ function visit(walk: Walk, node: Node, parent: Node | null): void {
 /** C2-N-092: a snippet copy resolves against the definitions of the file that holds its snippet definition. */
 function visitCopy(walk: Walk, node: Node, parent: Node | null, origin: IncludeNode | null): void {
   const saved = walk.scope
-  let top = saved
-  while (top.outer !== null) top = top.outer
-  walk.scope = origin === null ? top : copyScope(walk, origin, top)
+  walk.scope = scopeForCopy(walk, origin, saved)
   try {
     visitNode(walk, node, parent)
   } finally {
     walk.scope = saved
   }
+}
+
+/** C2-N-092: a copied node reads definitions from the file of its snippet definition. */
+function scopeForCopy(walk: Walk, origin: IncludeNode | null, current: Scope): Scope {
+  let top = current
+  while (top.outer !== null) top = top.outer
+  return origin === null ? top : copyScope(walk, origin, top)
 }
 
 /** The scope of the file `include` reads, inside the scopes of the includes around it, before the walk reaches them. */
