@@ -1,7 +1,8 @@
 // C2-N-096 and C2-B-236: the snippet rules, which read the authored tree and its registry.
-import { type DocumentNode, forEachSlot, type Node } from '../src/ast.ts'
+import { type DocumentNode, forEachSlot, type HeadingNode, type Inline, type Node, writtenInlines } from '../src/ast.ts'
+import { isSilent } from '../src/ast-text.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
-import { snippetRegistry } from '../src/snippet-expand.ts'
+import { holdsSnippetUse, snippetRegistry } from '../src/snippet-expand.ts'
 import { attributeLinesHoldId, readSnippetMarker } from '../src/snippets.ts'
 import { type RuleId } from './catalog.ts'
 import { type LintContext, type Rule } from './types.ts'
@@ -78,10 +79,43 @@ function definitionIds(document: DocumentNode, context: LintContext): void {
   })
 }
 
+/** C2-N-097: a use contributing to a generated heading id makes that id depend on its definition. */
+function snippetHeadingIds(document: DocumentNode, context: LintContext): void {
+  if (context.options.headingIds === 'off' || !holdsSnippetUse(document)) return
+  const pending: { node: Node, path: string }[] = [{ node: document, path: '' }]
+  while (pending.length > 0) {
+    const { node, path } = pending.pop()!
+    if (node.type === 'heading' && node.attrs?.id === undefined) {
+      const use = firstHeadingSnippetUse(node)
+      if (use?.pos !== undefined) {
+        const start = context.chars[use.pos.startOffset]!
+        context.report('snippet-in-heading-id', start, context.chars[use.pos.endOffset]!, path, { name: use.name })
+      }
+    }
+    forEachSlot(node, (nodes, step, single) => {
+      for (let i = nodes.length - 1; i >= 0; i--) pending.push({ node: nodes[i]!, path: `${path}/${step}${single ? '' : `/${i}`}` })
+    }, undefined, document.extensions)
+  }
+}
+
+export function firstHeadingSnippetUse(heading: HeadingNode): Extract<Node, { type: 'snippet_use' }> | undefined {
+  let first: Extract<Node, { type: 'snippet_use' }> | undefined
+  const pending: Node[] = [...heading.children]
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    if (isSilent(node as Inline)) continue
+    if (node.type === 'snippet_use' && node.pos !== undefined &&
+      (first?.pos === undefined || node.pos.startOffset < first.pos.startOffset)) first = node
+    for (const child of writtenInlines(node)) pending.push(child)
+  }
+  return first
+}
+
 /** The snippet rules, which lintSnippets runs over the whole tree. */
-export const SNIPPET_RULES: readonly Rule[] = [{ id: 'unused-snippet' }, { id: 'snippet-definition-id' }]
+export const SNIPPET_RULES: readonly Rule[] = [{ id: 'unused-snippet' }, { id: 'snippet-definition-id' }, { id: 'snippet-in-heading-id' }]
 
 export function lintSnippets(document: DocumentNode, context: LintContext, active: (id: RuleId) => boolean): void {
   if (active('unused-snippet')) unusedSnippets(document, context)
   if (active('snippet-definition-id')) definitionIds(document, context)
+  if (active('snippet-in-heading-id')) snippetHeadingIds(document, context)
 }

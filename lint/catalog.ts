@@ -971,6 +971,15 @@ export const CATALOG = {
   ], conditions: [
     "",
   ] },
+  "snippet-in-heading-id": { severity: "warning", default: "on", messages: [
+    [
+      "The id of this heading comes from text with the snippet \"$${name}\", ",
+      "so it changes when the snippet does. Put an id line such as {#my-id}",
+      " above the heading.",
+    ].join(''),
+  ], conditions: [
+    "",
+  ] },
   "table-attribute-invalid": { severity: "warning", default: "on", messages: [
     [
       "The value of ${key} is not valid, so the table ignores the whole att",
