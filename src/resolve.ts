@@ -364,7 +364,7 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
     if (node.type === 'inline_extension' && !node.name.includes('.')) {
       if (step !== 'children') return
     } else if ((step === 'fallback') === rendered || (step === 'fallback' && fence !== undefined)) {
-      visitInactiveReferences(nodes, walk)
+      if (step !== 'fallback') visitInactiveReferences(nodes, walk)
       return
     }
     walk.rendered = rendered
@@ -375,7 +375,7 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
   walk.extensionDepth--
 }
 
-/** Resolve references in the extension view skipped for rendering, without counting its notes or numbered hosts twice. */
+/** Resolve references in inactive slots when the fallback renders, without counting notes or numbered hosts twice. */
 function visitInactiveReferences(nodes: readonly Node[], walk: Walk): void {
   const pending: [Node, Scope][] = nodes.map((node) => [node, walk.scope])
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {

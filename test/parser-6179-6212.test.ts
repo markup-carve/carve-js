@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type BlockExtensionNode, parse, render, tabsExtensions } from '../src/index.ts'
+import { type BlockExtensionNode, parse, render, renderWithDiagnostics, tabsExtensions } from '../src/index.ts'
 import { detailsExtension, spoilerBlockExtension } from '../src/extensions/standard/details.ts'
 import { parseTree, resolveTree } from '../src/api.ts'
 import { resolve } from '../src/resolve.ts'
@@ -40,15 +40,24 @@ describe('carve-js#6212: references in extension views', () => {
     }
   })
 
-  it('resolves the fallback copy when a renderer selects the title slot', () => {
+  it('keeps the fallback unresolved when a renderer selects the title slot', () => {
     const parsed = parseTree(definitions + forms[0], { extensions, positions: false })
     resolve(parsed.document, 'keep-case', parsed.facts, {}, { 'carve.details': { version: '1' } })
     const extension = parsed.document.children[1] as BlockExtensionNode
     expect(extension.slots?.['title']?.find((node) => node.type === 'link')).toMatchObject({ href: 'https://x.org' })
     const fallback = extension.fallback?.[0]
     if (fallback?.type === 'paragraph' && fallback.children[0]?.type === 'strong') {
-      expect(fallback.children[0].children[1]).toMatchObject({ type: 'link', href: 'https://x.org' })
+      expect(fallback.children[0].children[1]).toMatchObject({ type: 'link', key: 'r' })
+      expect(fallback.children[0].children[1]).not.toHaveProperty('href')
     } else throw new Error('expected a strong fallback title')
+  })
+
+  it('C2-X-050: writes an unresolved fallback after a renderer failure', () => {
+    const output = renderWithDiagnostics(definitions + forms[0], { extensions, renderers: {
+      'carve.details': { version: '1', render: () => { throw new Error('failure') } },
+    } })
+    expect(output.html).toContain('[docs][r]')
+    expect(output.diagnostics.map((entry) => entry.code)).toContain('extension-renderer-failed')
   })
 
   it('keeps the definition scope of a snippet copied into the inactive view', () => {
@@ -56,9 +65,7 @@ describe('carve-js#6212: references in extension views', () => {
     const includes = ({ path }: { path: string }) => path === 'a'
       ? { text: '[r]: /inner\n\n{$s}: [x][r]\n', id: path } : { error: 'not_found' as const }
     const parsed = parseTree(source, { extensions, includes, positions: false })
-    const resolved = resolveTree(parsed, { extensions, renderers: {
-      'carve.details': { version: '1', render: () => '<details></details>' },
-    } })
+    const resolved = resolveTree(parsed, { extensions })
     const extension = resolved.document.children[2] as BlockExtensionNode
     expect(extension.slots?.['body']?.[0]).toMatchObject({ type: 'paragraph', children: [
       { type: 'link', href: '/inner' },
