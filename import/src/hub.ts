@@ -2206,26 +2206,30 @@ function djotLinkHasAllowedDestination(node: object): boolean {
   return typeof destination === 'string' && isUrlAllowed(destination)
 }
 
-function djotMediaSurvives(node: object, claimed: WeakSet<object> | undefined): boolean {
+interface DjotSurvival { claimed: WeakSet<object> | undefined, deniedReferences: ReadonlySet<string> }
+
+function djotMediaSurvives(node: object, survival: DjotSurvival): boolean {
   if (djotLinkHasAllowedDestination(node)) return true
+  const reference = Reflect.get(node, 'reference') as unknown
+  if (typeof reference === 'string' && !survival.deniedReferences.has(reference)) return true
   if (emptyDjotSpanSurvives(Reflect.get(node, 'attributes') as Record<string, string> | undefined)) return true
   const label = Reflect.get(node, 'children') as unknown
-  return Array.isArray(label) && label.some(child => djotInlineSurvives(child, false, claimed))
+  return Array.isArray(label) && label.some(child => djotInlineSurvives(child, false, survival))
 }
 
-function djotInlineSurvives(node: unknown, nested: boolean, claimed: WeakSet<object> | undefined): boolean {
+function djotInlineSurvives(node: unknown, nested: boolean, survival: DjotSurvival): boolean {
   if (node === null || typeof node !== 'object') return false
-  if (claimed?.has(node as object)) return false
+  if (survival.claimed?.has(node as object)) return false
   const tag = Reflect.get(node, 'tag') as unknown
   if (tag === 'soft_break') return nested
-  if (DJOT_MEDIA.has(tag)) return djotMediaSurvives(node, claimed)
+  if (DJOT_MEDIA.has(tag)) return djotMediaSurvives(node, survival)
   if (DJOT_KEPT_EMPTY.has(tag)) return true
   const text = Reflect.get(node, 'text') as unknown
   if (tag === 'str') return nested || /[^ \t\r\n]/u.test(String(text ?? ''))
   if (DJOT_MATH.has(tag)) return text !== ''
   if (tag === 'span' && emptyDjotSpanSurvives(Reflect.get(node, 'attributes') as Record<string, string> | undefined)) return true
   const children = Reflect.get(node, 'children') as unknown
-  return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true, claimed))
+  return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true, survival))
 }
 
 function djotAttribute(attributes: Record<string, string> | undefined, name: string): string | undefined {
@@ -2236,7 +2240,7 @@ function claimDjotCommentEnd(child: unknown, starts: Set<string>, claimed: WeakS
   if (child === null || typeof child !== 'object' || Reflect.get(child, 'tag') !== 'span') return
   const attributes = Reflect.get(child, 'attributes') as Record<string, string> | undefined
   const id = djotAttribute(attributes, 'data-comment-id') ?? '\0'
-  const kind = djotAttribute(attributes, 'class')?.split(/\s+/u)[0]
+  const kind = djotAttribute(attributes, 'class')?.trim().split(/\s+/u)[0]
   if (kind === 'comment-start') starts.add(id)
   else if (kind === 'comment-end' && starts.delete(id)) claimed.add(child as object)
 }
@@ -2260,13 +2264,31 @@ function claimedDjotCommentEnds(blocks: readonly object[]): WeakSet<object> {
   return claimed
 }
 
+function deniedDjotReferences(root: object): ReadonlySet<string> {
+  const denied = new Set<string>()
+  for (const name of ['references', 'autoReferences']) {
+    const table = Reflect.get(root, name) as unknown
+    if (table === null || typeof table !== 'object') continue
+    for (const [key, definition] of Object.entries(table)) {
+      if (definition === null || typeof definition !== 'object') continue
+      const destination = Reflect.get(definition, 'destination') as unknown
+      if (typeof destination === 'string' && !isUrlAllowed(destination)) denied.add(key)
+    }
+  }
+  return denied
+}
+
+function djotSurvival(root: object, blocks: readonly object[], ranges: boolean): DjotSurvival {
+  return { claimed: ranges ? claimedDjotCommentEnds(blocks) : undefined, deniedReferences: deniedDjotReferences(root) }
+}
+
 /** The HTML importer drops an empty paragraph, but keeps the heading that opens a section, as each top-level one does. */
-function djotBlockSurvives(node: object, comments: boolean, claimed: WeakSet<object> | undefined): boolean {
+function djotBlockSurvives(node: object, comments: boolean, survival: DjotSurvival): boolean {
   if (Reflect.get(node, 'tag') !== 'para') return true
   const children = Reflect.get(node, 'children') as unknown
   // The importer keeps a space that starts a line behind a comment (markDjotCommentFollowers).
   return Array.isArray(children) && children.some((child, at) =>
-    djotInlineSurvives(child, false, claimed) ||
+    djotInlineSurvives(child, false, survival) ||
     (comments && (at === 0 || isDjotBreak(children[at - 1])) && djotCommentFollower(child)))
 }
 
@@ -2277,8 +2299,8 @@ function pushDjotSectionChildren(pending: unknown[], node: object): void {
 
 function djotFlowBlocks(root: object, comments: boolean, ranges: boolean): object[] {
   const blocks = djotTopBlocks(root)
-  const claimed = ranges ? claimedDjotCommentEnds(blocks) : undefined
-  return blocks.filter(block => djotBlockSurvives(block, comments, claimed))
+  const survival = djotSurvival(root, blocks, ranges)
+  return blocks.filter(block => djotBlockSurvives(block, comments, survival))
 }
 
 function djotNotesByLabel(notes: unknown[]): Map<string, object> {
@@ -2316,7 +2338,7 @@ function djotTopBlocks(root: object): object[] {
 interface DjotOffsets { blocks: number[], notes: Map<object, number> }
 
 interface DjotPairing { located: DjotOffsets, blocks: object[], block: number, notes: Map<string, object>, note: number,
-  comments: boolean, claimed: WeakSet<object> | undefined }
+  comments: boolean, survival: DjotSurvival }
 
 function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string): boolean {
   const bar = event.annot.indexOf('|')
@@ -2329,7 +2351,7 @@ function pairDjotEvent(state: DjotPairing, event: DjotBlockStart, input: string)
   } else if (!DJOT_UNPLACED_EVENTS.has(base)) {
     const node = state.blocks[state.block++]
     if (node === undefined || DJOT_EVENT_TAGS[base]?.includes(Reflect.get(node, 'tag') as string) !== true) return false
-    if (djotBlockSurvives(node, state.comments, state.claimed)) state.located.blocks.push(event.start)
+    if (djotBlockSurvives(node, state.comments, state.survival)) state.located.blocks.push(event.start)
   }
   return true
 }
@@ -2340,7 +2362,7 @@ function djotEventOffsets(root: object, byLabel: Map<string, object>, starts: re
   const blocks = djotTopBlocks(root)
   const state: DjotPairing = { located: { blocks: [], notes: new Map() }, blocks, block: 0,
     notes: byLabel, note: -1, comments: input.includes('{%'),
-    claimed: input.includes('comment-start') && input.includes('comment-end') ? claimedDjotCommentEnds(blocks) : undefined }
+    survival: djotSurvival(root, blocks, input.includes('comment-start') && input.includes('comment-end')) }
   for (const event of starts) if (!pairDjotEvent(state, event, input)) return undefined
   return state.block === state.blocks.length && state.located.notes.size === state.notes.size ? state.located : undefined
 }

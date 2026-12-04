@@ -27,6 +27,7 @@ it('counts a Djot paragraph of two comments, which keeps its space', () => {
 it.each([
   '[]{.comment-start data-comment-id=x}[]{.comment-end data-comment-id=x}',
   '[]{ONCLICK=x}', '[]{Data-carve-ref=x}', '[](javascript:alert(1))', '[ ](javascript:foo)', '![](javascript:foo)',
+  '![][ref]\n\n[ref]: javascript:foo',
 ])('does not count the dropped Djot paragraph %j before its note', block => {
   const input = `b[^q]\n\n${block}\n\n[^q]: two\n\np\n`
   expect(importDocument(input, { from: 'djot' }).source).toBe('b[^q]\n\n[^q]: two\n\np\n')
@@ -63,4 +64,21 @@ it.each([
 ])('counts the fallback of denied Djot media %j', (block, kept) => {
   const input = `b[^q]\n\n${block}\n\n[^q]: two\n\np\n`
   expect(importDocument(input, { from: 'djot' }).source).toBe(`b[^q]\n\n${kept}\n\n[^q]: two\n\np\n`)
+})
+
+it.each([
+  ['![][ref]\n\n[ref]: /ok', '![](/ok)'],
+  ['![][ref]', '![][ref]'],
+  ['![][REF]\n\n[ref]: /ok', '![][REF]'],
+  ['![][REF]\n\n[ref]: javascript:foo', '![][REF]'],
+  ['![][REF]\n\n[REF]: /ok', '![](/ok)'],
+])('counts an empty Djot reference image %j before its note', (block, kept) => {
+  const input = `b[^q]\n\n${block}\n\n[^q]: two\n\np\n`
+  expect(importDocument(input, { from: 'djot' }).source).toBe(`b[^q]\n\n${kept}\n\n[^q]: two\n\np\n`)
+})
+
+it('drops a comment end whose start class has leading whitespace', () => {
+  const input = 'b[^q]\n\n[]{class=" comment-start" data-comment-id=x}\n\n' +
+    '[]{.comment-end data-comment-id=x}\n\n[^q]: two\n\np\n'
+  expect(importDocument(input, { from: 'djot' }).source).toBe('b[^q]\n\n[^q]: two\n\np\n')
 })
