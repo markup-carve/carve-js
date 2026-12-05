@@ -1530,7 +1530,50 @@ function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, from: num
   if (w.losses.entries.length > mark.entries && (w.facts !== null || w.authored !== null)) {
     settleLosses(w, document.children.slice(from, end), first && !w.blankFirst, mark, references.length > 0)
   }
+  if (w.losses.entries.length > mark.entries) {
+    restoreAttributeQuote(w, document.children.slice(from, end), first && !w.blankFirst, mark)
+  }
   return end
+}
+
+/** A quoted attribute shape can swallow a text quote until that quote itself is escaped. */
+function restoreAttributeQuote(w: Writer, group: readonly Node[], first: boolean, mark: LossMark): void {
+  const replaced: [TextNode, number[] | undefined][] = []
+  const lost = new Set(w.losses.nodes.slice(mark.entries))
+  for (const leaf of affectedLeaves(group, lost)) {
+    if (leaf.type !== 'paragraph') continue
+    for (let at = 0; at + 1 < leaf.children.length; at++) {
+      const text = attributeQuoteText(leaf.children, at)
+      if (text === null) continue
+      const previous = w.escapes.get(text)
+      const brace = text.value.length - 1
+      w.escapes.set(text, [...(previous ?? []).filter((offset) => offset !== brace && offset !== brace - 1), brace - 1]
+        .sort((a, b) => a - b))
+      replaced.push([text, previous])
+    }
+  }
+  if (replaced.length === 0) return
+  const quoteTexts = new Set(replaced.map(([text]) => text))
+  if (w.losses.entries.slice(mark.entries).some((entry, index) => entry.code !== 'field-unspellable' ||
+    w.losses.steps?.get(entry) !== '/value' || !quoteTexts.has(w.losses.nodes[mark.entries + index] as TextNode))) {
+    restoreEscapes(w, replaced)
+    return
+  }
+  const lines = w.lines
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (readsBack(w, group, first)) rollBackLosses(w, mark)
+  else {
+    restoreEscapes(w, replaced)
+    w.lines = lines
+  }
+}
+
+/** The text before a smart quote swallowed by a quoted attribute shape, if present. */
+function attributeQuoteText(children: ParagraphNode['children'], at: number): TextNode | null {
+  const [text, quote] = children.slice(at, at + 2)
+  return text?.type === 'text' && /\{[^{}\n]*="\{$/u.test(text.value) &&
+    quote?.type === 'smart_punctuation' && quote.kind === 'left_double_quote' && quote.source === '"' ? text : null
 }
 
 /**
