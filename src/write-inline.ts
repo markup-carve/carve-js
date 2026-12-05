@@ -366,8 +366,7 @@ function pairingText(value: string, mark: number): boolean {
     if (at === 0 || at === value.length - 1) return true
     const before = codeBefore(value, at)
     const after = value.codePointAt(at + 1)!
-    if (!isWordCharacter(before) && !isBoundarySpace(after) ||
-      !isBoundarySpace(before) && !isWordCharacter(after)) return true
+    if (!isBoundarySpace(before) && isBoundarySpace(after)) return true
   }
   return false
 }
