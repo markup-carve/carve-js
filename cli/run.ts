@@ -401,6 +401,7 @@ function checkExportProfileLength(source: string, args: ParsedArgs): void {
 }
 
 function exportFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs, target: ExportTarget): FileResult {
+  if (args.values['id-prefix'] !== undefined) throw new UsageError('--id-prefix is only an option of HTML render')
   const fromAst = args.values['from-ast'] === true
   const source = fromAst ? '' : lenientText(bytes)
   if (!fromAst) checkExportProfileLength(source, args)

@@ -57,8 +57,10 @@ export interface ExtensionRenderHost {
   plainText(nodes: readonly Node[]): string
   escapeText(value: string): string
   escapeAttribute(value: string): string
+  /** Escape an attribute after the C2-H-223 identifier mapping; standard renderers use this for generated HTML. */
+  attribute(name: string, value: string, element?: string): string
   /** C2-X-033: writes authored attributes and the generated source line of a block element. */
-  attributes(node: Node | null, options?: { block?: boolean; bare?: boolean; style?: string }): string
+  attributes(node: Node | null, options?: { block?: boolean; bare?: boolean; style?: string; element?: string }): string
   nextId(prefix: string, writtenSuffixes?: readonly string[]): string
   labels: Readonly<Record<string, string>>
   profile: Profile

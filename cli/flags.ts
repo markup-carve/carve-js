@@ -3,7 +3,7 @@ import cli from '../data/cli.json' with { type: 'json' }
 import { resolve } from 'node:path'
 
 export type Command = 'render' | 'ast' | 'fmt' | 'diagnostics' | 'upgrade' | 'migrate-ast' | 'import' | 'lint' | 'flatten' | 'diff'
-export type ValueKind = 'switch' | 'enum' | 'json' | 'path' | 'code' | 'count'
+export type ValueKind = 'switch' | 'enum' | 'json' | 'path' | 'code' | 'count' | 'string'
 export interface Flag {
   name: string
   commands: readonly Command[]
@@ -105,7 +105,7 @@ function flagFor(command: Command, spelling: string): Flag | undefined {
 
 /** C2-T-010, C2-T-029: the value of a flag, refused with `usage` where it is not one the flag takes. */
 function readValue(flag: Flag, input: string): unknown {
-  if (flag.kind === 'path' || flag.kind === 'code') return input
+  if (flag.kind === 'path' || flag.kind === 'code' || flag.kind === 'string') return input
   if (flag.kind === 'count') {
     if (!/^\d+$/.test(input) || !Number.isSafeInteger(Number(input))) throw new UsageError(`--${flag.name} takes a count, not ${input}`)
     return Number(input)

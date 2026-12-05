@@ -115,13 +115,13 @@ export function directiveDefinition(name: string): ExtensionDefinition {
 
 /** The attributes of an inline node with `base` as its first class and without the keys `drop` names. */
 export function inlineAttributes(node: InlineExtensionNode, host: ExtensionRenderHost, base: string,
-  drop: (key: string) => boolean): string {
+  drop: (key: string) => boolean, element?: string): string {
   const attrs = node.attrs ?? {}
   const keyValues = attrs.keyValues?.filter(([key]) => !drop(key))
   const copy: InlineExtensionNode = { ...node, attrs: { ...attrs, classes: [base, ...attrs.classes ?? []] } }
   if (keyValues === undefined || keyValues.length === 0) delete copy.attrs?.keyValues
   else if (copy.attrs !== undefined) copy.attrs.keyValues = keyValues
-  return host.attributes(copy)
+  return element === undefined ? host.attributes(copy) : host.attributes(copy, { element })
 }
 
 /** One renderer for both channels: the transform built core content, so static output is the same (C2-X-052). */

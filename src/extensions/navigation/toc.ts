@@ -276,8 +276,8 @@ function placementHead(node: BlockExtensionNode, host: ExtensionRenderHost): { h
   let name = navName(host, node)
   if (title.length > 0) {
     const id = name === '' ? '' : host.nextId('toc-title')
-    if (id !== '') name = ` aria-labelledby="${host.escapeAttribute(id)}"`
-    head += `<p class="admonition-title"${id === '' ? '' : ` id="${host.escapeAttribute(id)}"`}>${host.inlines(title)}</p>\n`
+    if (id !== '') name = ` aria-labelledby="${host.attribute('aria-labelledby', id)}"`
+    head += `<p class="admonition-title"${id === '' ? '' : ` id="${host.attribute('id', id)}"`}>${host.inlines(title)}</p>\n`
   }
   if (typeof label === 'string' && label !== '') head += `<p class="div-label">${host.escapeText(label)}</p>\n`
   return { head, name }

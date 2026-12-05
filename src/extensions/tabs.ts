@@ -81,15 +81,18 @@ function renderTab(tab: Node, at: number, selected: number, group: string, mode:
   const label = title.length === 0 ? `Tab ${at + 1}` : host.plainText(title)
   const shownTitle = title.length === 0 ? host.escapeText(label) : host.inlines(title)
   const id = `${group}-${at}`
+  const mapped = (name: string, value: string): string => host.attribute(name, value)
   if (mode === 'aria') return {
-    control: `<button type="button" role="tab" id="${id}" aria-selected="${at === selected}" aria-controls="${id}-panel"` +
+    control: `<button type="button" role="tab" id="${mapped('id', id)}" aria-selected="${at === selected}"` +
+      ` aria-controls="${mapped('aria-controls', `${id}-panel`)}"` +
       `${at === selected ? '' : ' tabindex="-1"'}>${shownTitle}</button>`,
-    panel: `<div class="tab-panel" role="tabpanel" id="${id}-panel" aria-labelledby="${id}"` +
+    panel: `<div class="tab-panel" role="tabpanel" id="${mapped('id', `${id}-panel`)}" aria-labelledby="${mapped('aria-labelledby', id)}"` +
       `${at === selected ? '' : ' hidden'}>${host.blocks(body)}</div>`,
   }
+  // C2-X-048: the generated radio name shares the id namespace, though it is not an HTML id.
   return {
-    control: `<input type="radio" name="${group}" id="${id}"${at === selected ? ' checked' : ''}>` +
-      `<label for="${id}">${shownTitle}</label>`,
+    control: `<input type="radio" name="${mapped('id', group)}" id="${mapped('id', id)}"${at === selected ? ' checked' : ''}>` +
+      `<label for="${mapped('for', id)}">${shownTitle}</label>`,
     panel: `<div class="tab-panel" role="group" aria-label="${host.escapeAttribute(label)}">${host.blocks(body)}</div>`,
   }
 }
