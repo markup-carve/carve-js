@@ -2075,12 +2075,10 @@ function finishStageBLint(w: Writer, group: readonly Node[], first: boolean, end
   const marks = w.lines.join('\n')
   if (!/[\^~_=*]/.test(marks)) return
   const caret = marks.includes('^') ? caretLineEscapes(group) : new Map<TextNode, number[]>()
+  const pairMarks = /[~_=*]/.test(marks)
   for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
-    const asked = /[~_=*]/.test(marks) ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
-    if (round === 0) for (const [node, offsets] of caret) {
-      const missing = offsets.filter((at) => !(w.escapes.get(node) ?? []).includes(at))
-      if (missing.length > 0) asked.set(node, [...(asked.get(node) ?? []), ...missing])
-    }
+    const asked = pairMarks ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
+    if (round === 0) addMissingCaretEscapes(w, caret, asked)
     if (asked.size === 0) return
     const saved = saveGroup(w, end)
     addAsked(w, asked)
@@ -2089,6 +2087,14 @@ function finishStageBLint(w: Writer, group: readonly Node[], first: boolean, end
     if (readsBack(w, group, first)) continue
     restoreGroup(w, saved)
     return
+  }
+}
+
+/** Merge only caret escapes the candidate has not already placed. */
+function addMissingCaretEscapes(w: Writer, caret: ReadonlyMap<TextNode, readonly number[]>, asked: Asked): void {
+  for (const [node, offsets] of caret) {
+    const missing = offsets.filter((at) => !(w.escapes.get(node) ?? []).includes(at))
+    if (missing.length > 0) asked.set(node, [...(asked.get(node) ?? []), ...missing])
   }
 }
 

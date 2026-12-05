@@ -23,3 +23,11 @@ it.each(bracketGroups)('Stage B writes %j with no readback loss and reaches a fi
 it('keeps CC-2165 signed-off bytes when bulk brackets expose link closers', () => {
   expect(format('^[/\\`[`[/[^]]][<]')).toBe('^\\[\\/\\`[\\`\\[\\/\\[^\\]\\]][<]\n')
 })
+
+it('writes CC-2627 with the nonopening mention sigil bare', () => {
+  const tree = parse('\\{{ src/server.js\\@region:start \\@code:js }}')
+  const written = writeWithDiagnostics(tree)
+  expect(written.diagnostics).toEqual([])
+  expect(written.source).toBe('\\{{ src/server.js@region:start \\@code:js }}\n')
+  expect(treesEqual(parse(written.source), tree)).toBe(true)
+})
