@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { render, renderWithDocumentTransforms, standardTabsRenderer, tabsExtensions,
   type DocumentNode, type RenderOptions } from '../src/index.ts'
 import { prefixAttribute } from '../src/html-attributes.ts'
-import { abc, chart, codeCallouts, codeGroup, colorSwatch, d2, details, graphviz, imgFence, listTable,
-  mathBlock, mermaid, plantuml, spoiler, vegaLite, wavedrom, wikilinks } from '../public/extensions.ts'
+import { abc, chart, codeCallouts, codeGroup, colorSwatch, d2, details, graphviz, imgFence, imgFenceExtensions,
+  imgFenceRenderers, listTable, mathBlock, mermaid, plantuml, spoiler, vegaLite, wavedrom, wikilinks } from '../public/extensions.ts'
 import { createImgFence } from '../extensions/blocks/img-fence.ts' 
 
 interface PrefixCase {
@@ -26,6 +26,10 @@ function optionsOf(entry: PrefixCase, prefix: string | undefined): RenderOptions
     options.extensions = tabsExtensions
     const aria = typeof entry.options.renderers?.['carve.tabs'] === 'object'
     options.renderers = { 'carve.tabs': aria ? standardTabsRenderer({ mode: 'aria' }) : standardTabsRenderer() }
+  }
+  if (entry.options.extensions?.includes('carve.imgFence.img') === true) {
+    options.extensions = imgFenceExtensions
+    options.renderers = imgFenceRenderers
   }
   return options
 }
@@ -113,12 +117,15 @@ describe('C2-H-223 staged idPrefix cases', () => {
     ['spoiler', '{#one aria-labelledby=ref}\n::: spoiler\nx\n:::\n', spoiler()],
     ['list table', '{#one aria-labelledby=ref}\n::: list-table\n- - x\n  - y\n:::\n', listTable()],
     ['color swatch', ':color[#f00]{#one aria-labelledby=ref}\n', colorSwatch()],
-    ['wikilink', ':wiki[Page]{#one aria-labelledby=ref name=cookie}\n', wikilinks()],
+    ['wikilink', ':wiki[#target]{#one aria-labelledby=ref name=cookie}\n', wikilinks()],
   ])('prefixes authored identifiers in the %s standard extension', (_name, source, bundle) => {
     const html = render(source, { ...bundle, idPrefix: 'u-' })
     expect(html).toContain('id="u-one"')
     expect(html).toContain('aria-labelledby="u-ref"')
-    if (_name === 'wikilink') expect(html).toContain('name="u-cookie"')
+    if (_name === 'wikilink') {
+      expect(html).toContain('name="u-cookie"')
+      expect(html).toContain('href="#u-target"')
+    }
   })
 
   it('prefixes authored identifiers in code callouts', () => {
