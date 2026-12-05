@@ -54,6 +54,8 @@ describe('smartTypographyTree', () => {
       .toBe('See “https://x.test/a--b”…')
     expect(transformedText(smartTypographyTree(tree("See https://x.test/o'clock and www.x.test/o'clock"))))
       .toBe("See https://x.test/o'clock and www.x.test/o'clock")
+    expect(transformedText(smartTypographyTree(tree('See xhttps://x.test/a--b'))))
+      .toBe('See xhttps://x.test/a–b')
   })
 
   it('protects URLs split across adjacent text nodes', () => {
@@ -185,6 +187,19 @@ describe('smartTypographyTree', () => {
     const paragraph = output.children[0]
     if (paragraph?.type !== 'paragraph') throw new Error('missing paragraph')
     expect(paragraph.children.at(-1)).toEqual({ type: 'text', value: '”b' })
+  })
+
+  it('treats only braced comments as transparent to quotes', () => {
+    for (const [form, value] of [['braced', '“word'], ['line', '”word'], ['block', '”word']] as const) {
+      const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+        { type: 'paragraph', children: [
+          { type: 'text', value: ' ' }, { type: 'comment', form, value: 'c' }, { type: 'text', value: '"word' },
+        ] },
+      ] }
+      expect(smartTypographyTree(input).children[0]).toMatchObject({ children: [
+        { type: 'text', value: ' ' }, { type: 'comment', form, value: 'c' }, { type: 'text', value },
+      ] })
+    }
   })
 
   it('distinguishes a literal German quote from a converted opening quote', () => {

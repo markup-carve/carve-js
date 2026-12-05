@@ -35,7 +35,7 @@ function quoteGlyph(mark: string, context: QuoteContext, next: string, quotes: Q
 }
 
 const TOKENS = /["']|-{2,}|\.{3,}/gu
-const URL_SOURCE = String.raw`(?:https?:\/\/|www\.)[^\s"'<>]+(?:'(?=[\p{L}\p{N}])[^\s"'<>]*)*`
+const URL_SOURCE = String.raw`(?<![\p{L}\p{N}_])(?:https?:\/\/|www\.)[^\s"'<>]+(?:'(?=[\p{L}\p{N}])[^\s"'<>]*)*`
 const SINGLE_NODE_TOKENS = new RegExp(String.raw`${URL_SOURCE}|["']|-{2,}|\.{3,}`, 'gu')
 const URLS = new RegExp(URL_SOURCE, 'gu')
 interface UrlRange { start: number, end: number }
@@ -126,7 +126,7 @@ function followingCharacters(children: readonly Node[]): string[] {
   for (let index = children.length - 1; index >= 0; index--) {
     following[index] = next
     const child = children[index]!
-    if (child.type === 'comment') continue
+    if (child.type === 'comment' && child.form === 'braced') continue
     if (child.type === 'text' && child.value.length === 0) continue
     next = child.type === 'text' ? String.fromCodePoint(child.value.codePointAt(0)!) : ''
   }
@@ -175,7 +175,7 @@ function transformChildren(children: readonly Node[], quotes: Quotes, declaratio
 }
 
 function boundaryAfter(node: Node, context: QuoteContext): void {
-  if (node.type === 'comment') return
+  if (node.type === 'comment' && node.form === 'braced') return
   context.convertedOpener = false
   if (node.type === 'non_breaking_space') {
     context.previous = ' '
