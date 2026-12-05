@@ -1480,7 +1480,9 @@ export function validateTree(
   }
   checkFields(document, 'document', RULES.get('document')!, '', { depth: 0, fallbacks: 0, tree })
   if (tree.declarations.get('carve.identity')?.version === '1') {
-    checkIdentityDuplicates(document as unknown as DocumentNode, [...tree.declarations].map(([name, entry]) => ({ name, ...entry })))
+    checkIdentityDuplicates(document as unknown as DocumentNode,
+      [...tree.declarations].map(([name, entry]) => ({ name, version: entry.version,
+        required: entry.required, slots: [...entry.slots] })))
   }
   // C2-A-052: definitions and frontmatter are children of the document and of nothing else.
   checkNodeBounds(document, '', { depth: 0, fallbacks: 0, tree })
