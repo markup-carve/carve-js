@@ -55,13 +55,15 @@ function referencesById(all: readonly Node[]): Map<string, Reference[]> {
   return found
 }
 
-/** The fragments that raw content names, which no edit moves; null where a character reference may hide one. */
-function rawFragments(all: readonly Node[]): Set<string> | null {
+const RAW_ID = /(?<![\w-])id\s*=\s*["']?([^\s"'<>]+)/gi
+
+/** The words of raw content, any of which may name an id that no edit moves; null where a character reference may hide one. */
+function rawWords(all: readonly Node[]): Set<string> | null {
   const found = new Set<string>()
   for (const node of all) {
     if (node.type !== 'raw_block' && node.type !== 'raw_inline') continue
     if (/=\s*["']?\s*&|#[^\s"'<>]*&/.test(node.value)) return null
-    for (const match of node.value.matchAll(/#([^\s"'<>]+)/g)) found.add(decoded(match[1]!.split(':~:')[0]!))
+    for (const match of node.value.matchAll(/[^\s"'`<>=#()[\]{},;:&./?!\\]+/g)) found.add(decoded(match[0]))
   }
   return found
 }
@@ -139,6 +141,9 @@ function resolvedIds(rendered: readonly Node[]): Ids {
   const ids: Ids = { generated: new Map(), taken: new Set(), stems: new Set() }
   for (const node of rendered) {
     if (node.attrs?.id !== undefined) ids.taken.add(node.attrs.id)
+    if (node.type === 'raw_block' || node.type === 'raw_inline') {
+      for (const match of node.value.matchAll(RAW_ID)) ids.taken.add(match[1]!)
+    }
     if (node.type !== 'heading' || node.generatedId === undefined) continue
     ids.taken.add(node.generatedId)
     const base = stem(node.generatedId)
@@ -193,7 +198,7 @@ export function planHeadingIds(bytes: Uint8Array, lintSettings: LintOptions | un
   const options = { headingIds: mode, ...settings.extensions === undefined ? {} : { extensions: settings.extensions } }
   const { document } = parseWithLayoutForLint(decoder.decode(bytes), options)
   const authored = nodes(document)
-  const raw = rawFragments(authored)
+  const raw = rawWords(authored)
   // The headings of an included file take ids too, and this pass does not read them.
   if (raw === null || authored.some((node) => node.type === 'include')) return plans
   const context: Context = { bytes, mode, references: referencesById(authored), raw,
