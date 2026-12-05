@@ -439,7 +439,8 @@ describe('what the random writer gates found', () => {
   })
 
   it('C2-W-092: of the later lines inside an inline node, the one that opens a block takes the escape', () => {
-    expect(format('[^a]: *a\n{*\n- (*')).toBe(`[^a]: *a\n  {*\n  ${BACKSLASH}- (*\n`)
+    // C2-W-088 Stage B keeps the authored lazy lines when the bounded candidate exposes a second opener.
+    expect(format('[^a]: *a\n{*\n- (*')).toBe('[^a]: *a\n{*\n- (*\n')
     expect(format('[^a]: /)\n}\n- \\{/')).toBe(`[^a]: /)\n  }\n  ${BACKSLASH}- ${BACKSLASH}{/\n`)
   })
 

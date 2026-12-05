@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { format, parse, treesEqual } from '../src/index.ts'
 
 describe('C2-W-088, C2-W-125: a closer repair gives no kind in the group rounds (carve-js#5421)', () => {
-  it('escapes only the closer that ended the innermost superscript early', () => {
+  it('keeps the innermost superscript closer bare when the Stage B candidate reads back', () => {
     const source = '- \\{^{^^{^^}^^}^}\n'
     const written = format(source)
-    expect(written).toBe('- \\{^{^^\\{^\\^}^^}^}\n')
+    expect(written).toBe('- \\{^{^^{^^}^^}^}\n')
     expect(treesEqual(parse(written), parse(source))).toBe(true)
     expect(format(written)).toBe(written)
   })

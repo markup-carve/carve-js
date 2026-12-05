@@ -1,8 +1,7 @@
-// carve#6422: the prune of the repair decides its candidate backslashes in rounds of one parse each, so a group with
-// many of them, as a list or paragraph with one per line, takes parses that do not grow with their number.
+// carve#6422: Stage B keeps its verified escapes, and a group with many lines takes a bounded number of parses.
 import { describe, expect, it } from 'vitest'
 import { parseWithLayout } from '../src/api.ts'
-import { format } from '../src/index.ts'
+import { format, parse, treesEqual } from '../src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
 
 function parses(source: string): number {
@@ -12,14 +11,18 @@ function parses(source: string): number {
 
 const SHAPES: readonly [string, string, string][] = [
   ['list lines with a heading', '* * * {\\{#i}\n* * * # h\n', '* * * {\\{#i}\n* * * = h\n'],
-  ['paragraph lines with a brace attribute', '{\\{#i} a\n', '{\\{#i} a\n'],
+  ['paragraph lines with a brace attribute', '{\\{#i} a\n', '{{#i\\} a\n'],
   ['paragraph lines whose escapes are kept and taken out', '+ ^\\[^]\n+ x \\[^]\n+ {\\{*a*}\n', '+ ^\\[^]\n+ x \\[^]\n+ {\\{*a*}\n'],
 ]
 
 describe('escape prune in rounds (carve#6422)', () => {
   for (const [name, line, written] of SHAPES) {
     it(`writes ${name} as before`, () => {
-      expect(format(line.repeat(200))).toBe(written.repeat(200))
+      const source = line.repeat(200)
+      const output = format(source)
+      expect(output).toBe(written.repeat(200))
+      expect(treesEqual(parse(output), parse(source))).toBe(true)
+      expect(format(output)).toBe(output)
     })
 
     it(`parses ${name} a bounded number of times`, () => {

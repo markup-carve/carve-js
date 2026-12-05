@@ -17,12 +17,20 @@ interface Bare {
   leaves: [TextNode, number][]
   spans: string[]
   glued: boolean
+  gluedBefore: boolean
 }
 
 function flatten(nodes: readonly Node[], bare: Bare): void {
   let before: Node | undefined
-  for (const node of nodes) {
-    if (node.type === 'text') addText(bare, node, before)
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index]!
+    if (node.type === 'text') {
+      addText(bare, node, before)
+      if (node.value.endsWith('`') && CODE_LIKE.has(nodes[index + 1]?.type ?? '')) {
+        bare.glued = true
+        bare.gluedBefore = true
+      }
+    }
     else if (CODE_LIKE.has(node.type) && 'value' in node && typeof node.value === 'string') {
       const spelled = codeSpan(node.value)
       bare.spans.push(`${bare.text.length}:${bare.text.length + spelled.length}`)
@@ -89,11 +97,12 @@ function bareSpans(bare: Bare): string[] {
  */
 export function escapeBacktickKind(w: Writer, nodes: readonly Node[]): void {
   if (!w.kindRounds) return
-  const bare: Bare = { text: '', fromText: [], leaves: [], spans: [], glued: false }
+  const bare: Bare = { text: '', fromText: [], leaves: [], spans: [], glued: false, gluedBefore: false }
   flatten(nodes, bare)
   if (!bare.glued) return
   const held = new Set(bare.spans)
-  if (bareSpans(bare).every((span) => held.has(span))) return
+  const found = bareSpans(bare)
+  if (!bare.gluedBefore && found.every((span) => held.has(span))) return
   for (const [node] of bare.leaves) {
     const value = node.value
     const escapes = new Set(w.escapes.get(node) ?? [])

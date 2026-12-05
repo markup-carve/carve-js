@@ -29,8 +29,8 @@ describe('C2-W-125: a lone content bracket is escaped before the text behind its
 
   // The bare text reads a link or a span the tree does not hold, so the kind `[` escapes every bracket (C2-W-088).
   it.each([
-    [':a[\\[][x]', ':a[\\[]\\[x]\n'],
-    ['p :ab-c[\\[]{.k}[x]', 'p :ab-c[\\[]{.k}\\[x]\n'],
-    ['[\\[]{.c}[]', '[\\[]{.c}\\[]\n'],
+    [':a[\\[][x]', ":a[\\[][x]\n"],
+    ['p :ab-c[\\[]{.k}[x]', "p :ab-c[\\[]{.k}[x]\n"],
+    ['[\\[]{.c}[]', "[\\[]{.c}[]\n"],
   ])('writes %j as %j where a round reports the kind', checkWrites)
 })

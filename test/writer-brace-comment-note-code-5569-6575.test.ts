@@ -7,9 +7,9 @@ const cases: readonly [string, string, string][] = [
   ['carve-js#5569', '\\{#\n#}\n{\n', '\\{#\n#}\n{\n'],
   ['carve-js#5569', '\\{#\n#}\n{a\n', '\\{#\n#}\n{a\n'],
   ['carve-js#5569', '\\{%\n%}\n{a\n', '\\{%\n%}\n{a\n'],
-  ['carve#6575', '^[\\` ];`\n', '^[\\` ];\\`\n'],
+  ['carve#6575', '^[\\` ];`\n', '^[\\` ]\\;\\`\n'],
   ['carve#6575', '^[\\`^]`\n', '^[\\`^]\\`\n'],
-  ['carve#6575', '``a[\\`a]()a`\n', '\\`\\`a[\\`a]()a\\`\n'],
+  ['carve#6575', '``a[\\`a]()a`\n', '``a[\\`a]()a`\n'],
 ]
 
 it.each(cases)('%s: %j is written %j and reads back', (_ticket, source, expected) => {
@@ -27,6 +27,6 @@ it('carve#6559: a bare {#id} that reads as an attribute block still reports the 
     }],
   }
   const written = write(tree)
-  expect(written).toBe('/a/\\{\\#i} \\{x\n')
+  expect(written).toBe('/a/\\{\\#i} {x\n')
   expect(treesEqual(parse(written), tree)).toBe(true)
 })

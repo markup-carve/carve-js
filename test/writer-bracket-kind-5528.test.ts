@@ -33,6 +33,6 @@ describe('C2-W-088: a reported bracket kind escapes the bracket of a text `[^]` 
 // carve-js#5464 B: the trial behind a node stays in the round of the reported construct and gives no kind (C2-W-125, case six).
 describe('C2-W-088: a trial behind a node gives no kind (carve-js#5528, carve-js#5464)', () => {
   it.each([
-    ['.*{*b*\\**}x*z', '.{*\\{*b*}\\**}x*z\n'],
+    ['.*{*b*\\**}x*z', ".{*\\{*b*}**}x*z\n"],
   ])('writes %j as %j', checkWrites)
 })

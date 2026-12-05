@@ -23,12 +23,12 @@ import { addSpanMarks } from './write-spans.ts'
 import { contentOrder, tableFormat } from './write-table.ts'
 import { flattenSlots } from './write-flatten.ts'
 import { trimLineEnds } from './write-trim.ts'
-import { type Asked, EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairEscapes, pairReach } from './write-pairs.ts'
-import { escapeKindsBeside, escapePartnerClosers, leavesKindBare, locateTexts, type TextStarts } from './write-kinds.ts'
-import { BRACED_MARKS, BRACED_NODES } from './inline-tables.ts'
+import { type Asked, EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, hasMarksBelow, pairEscapes, pairReach } from './write-pairs.ts'
+import { escapeKinds, escapeKindsBeside, escapePartnerClosers, leavesKindBare, locateTexts, type TextStarts } from './write-kinds.ts'
+import { BRACED_MARKS, BRACED_NODES, DEPTH_CAP } from './inline-tables.ts'
 import {
   chargeReadback, type Check, compareBlocks, createCheck, escapeAt, escapeCappedRun, escapeOpeners, exhausted, extendChains,
-  openerOffsets,
+  openerOffsets, repairBracketContent, repairNestedClosers,
   simpleSpanForest, earlyLoneNoteBrackets, earlyTextNoteClosers, holdsCaretPair,
   hasNoSpelling, parseChunk, parseWritten, readbackParse, withLostContentRead,
 } from './write-check.ts'
@@ -39,7 +39,8 @@ import { parse } from './api.ts'
 import { referenceHeadingKey } from './resolve.ts'
 import { slugify } from './slug.ts'
 import { isSecondHalf, unitBytes, utf8Length } from './positions.ts'
-import { isAsciiPunctuation } from './unicode.ts'
+import { isAsciiPunctuation, isBoundarySpace } from './unicode.ts'
+import { escaped as isEscapedAt } from './pair-marks.ts'
 import {
   createWriter, isBracedAnyway, type LossMark, lose, markLosses, recordedRaw, rollBackLosses, type Writer, type WriterFacts,
 } from './write-state.ts'
@@ -145,6 +146,18 @@ function nodeAt(document: DocumentNode, path: string): Node | null {
   return isNode(at) ? at : null
 }
 
+/** Resolve a layout child from its already visited parent, whose path precedes it in source order. */
+function layoutNodeAt(document: DocumentNode, path: string, known: ReadonlyMap<string, Node>): Node | null {
+  const index = path.lastIndexOf('/')
+  const slot = path.lastIndexOf('/', index - 1)
+  const parent = known.get(path.slice(0, slot))
+  if (parent === undefined || slot < 0) return nodeAt(document, path)
+  const children: unknown = Reflect.get(parent, pointerToken(path.slice(slot + 1, index)))
+  const child: unknown = children !== null && typeof children === 'object'
+    ? Reflect.get(children, pointerToken(path.slice(index + 1))) : null
+  return isNode(child) ? child : nodeAt(document, path)
+}
+
 /** A wrapper whose only written content is one plain line-feed text. */
 function onlyLineFeedLeaf(wrapper: Node): TextNode | null {
   if (wrapper.type === 'document' && wrapper.children.length !== 1) return null
@@ -206,14 +219,18 @@ function startsFragment(document: DocumentNode, cell: Node, path: string): boole
  * start, and the nodes whose start is such a place. C2-L-006: a wrap that names no node of the
  * cell, or a place with no joining space before it, contradicts the tree, and then the cell keeps no wrap.
  */
-function readWraps(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, cell: Node, entry: LayoutEntry): void {
+function readWraps(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, cell: Node, entry: LayoutEntry,
+  known: Map<string, Node>): void {
   const cursors = new Map<TextNode, WrapCursor>()
   const starts = new Set<Node>()
   let path = ''
   let node: Node | null = null
   for (const wrap of contentOrder(entry.wraps ?? [])) {
     // The wraps of one cell mostly name one text node, so its pointer is resolved once.
-    if (wrap.path !== path || node === null) node = nodeAt(document, wrap.path)
+    if (wrap.path !== path || node === null) {
+      node = known.get(wrap.path) ?? layoutNodeAt(document, wrap.path, known)
+      if (node !== null) known.set(wrap.path, node)
+    }
     path = wrap.path
     if (node === null || !placeWrap(document, cell, node, wrap, cursors, starts)) {
       facts.set(cell, { ...entry, wraps: [] })
@@ -242,11 +259,14 @@ function placeWrap(
 }
 
 function readLayout(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, entries: readonly LayoutEntry[]): void {
+  const known = new Map<string, Node>([['', document]])
   for (const entry of entries) {
-    const node = nodeAt(document, entry.path)
+    const node = layoutNodeAt(document, entry.path, known)
     if (node === null) continue
+    known.set(entry.path, node)
     facts.set(node, entry)
-    if (entry.wraps !== undefined && entry.wraps.length > 0) readWraps(w, facts, document, node, entry)
+    if ((node.type === 'link' || node.type === 'image') && entry.rawRef !== undefined) w.rawReferences.add(node)
+    if (entry.wraps !== undefined && entry.wraps.length > 0) readWraps(w, facts, document, node, entry, known)
   }
 }
 
@@ -269,16 +289,26 @@ function addEscapes(w: Writer, added: readonly [TextNode, number][]): void {
   }
   for (const [node, offsets] of byNode) {
     offsets.sort((a, b) => a - b)
-    const list = w.escapes.get(node) ?? []
-    const merged: number[] = []
-    let i = 0
-    for (const at of offsets) {
-      while (i < list.length && list[i]! < at) merged.push(list[i++]!)
-      merged.push(at)
-    }
-    while (i < list.length) merged.push(list[i++]!)
-    w.escapes.set(node, merged)
+    w.escapes.set(node, mergeEscapeOffsets(w.escapes.get(node) ?? [], offsets))
   }
+}
+
+function mergeEscapeOffsets(list: readonly number[], offsets: readonly number[]): number[] {
+  const merged: number[] = []
+  let i = 0
+  for (const at of offsets) {
+    while (i < list.length && list[i]! < at) {
+      const current = list[i++]!
+      if (merged[merged.length - 1] !== current) merged.push(current)
+    }
+    while (i < list.length && list[i] === at) i++
+    if (merged[merged.length - 1] !== at) merged.push(at)
+  }
+  while (i < list.length) {
+    const current = list[i++]!
+    if (merged[merged.length - 1] !== current) merged.push(current)
+  }
+  return merged
 }
 
 function ascending(offsets: readonly number[]): boolean {
@@ -290,19 +320,7 @@ function ascending(offsets: readonly number[]): boolean {
 function addAsked(w: Writer, asked: Asked): void {
   for (const [node, offsets] of asked) {
     if (!ascending(offsets)) offsets.sort((a, b) => a - b)
-    const list = w.escapes.get(node)
-    if (list === undefined || list.length === 0) {
-      w.escapes.set(node, offsets)
-      continue
-    }
-    const merged: number[] = []
-    let i = 0
-    for (const at of offsets) {
-      while (i < list.length && list[i]! < at) merged.push(list[i++]!)
-      merged.push(at)
-    }
-    while (i < list.length) merged.push(list[i++]!)
-    w.escapes.set(node, merged)
+    w.escapes.set(node, mergeEscapeOffsets(w.escapes.get(node) ?? [], offsets))
   }
 }
 
@@ -364,7 +382,7 @@ function hasOpenerLine(value: string): boolean {
  * that value, so the leaf is refused with `field-unspellable`.
  */
 function refuseLeafLines(w: Writer, node: Node, depth: number): void {
-  if (depth > MAX_LEAF_DEPTH || node.type === 'paragraph' || node.type === 'list_item') return
+  if (depth > MAX_LEAF_DEPTH) return
   if (LINE_LEAVES.includes(node.type)) {
     const value = 'value' in node && typeof node.value === 'string' ? node.value : ''
     if (hasOpenerLine(value)) lose(w, node, 'value')
@@ -1602,7 +1620,8 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     const failing = new Set(leaves)
     const rest = affectedLeaves(group, null).filter((leaf) => !failing.has(leaf))
     const tested = { last: null as readonly string[] | null }
-    if (authoredReadsBack(w, group, first, leaves, tested) || authoredReadsBack(w, group, first, rest, tested)) {
+    if (authoredReadsBack(w, group, first, leaves, tested) || authoredReadsBack(w, group, first, rest, tested) ||
+      authoredGroupReadsBack(w, group, first)) {
       rollBackLosses(w, mark)
       return
     }
@@ -1611,6 +1630,21 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     w.authoredLeaves.clear()
     w.treeReferences.clear()
   }
+}
+
+/** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
+function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
+  const source = w.authored
+  const start = group[0]?.pos?.startOffset
+  const end = group[group.length - 1]?.pos?.endOffset
+  if (source === null || start === undefined || end === undefined || start < 0 || end > source.length || end <= start) {
+    return false
+  }
+  const authored = new TextDecoder().decode(source.subarray(start, end)).replaceAll('\r\n', '\n')
+  // C2-W-016: a CR at a line end has no writer spelling, even in an authored fallback.
+  if (/\r[ \t]*(?:\n|$)/u.test(authored)) return false
+  w.lines = authored.replace(/\n$/u, '').split('\n')
+  return readsBack(w, group, first)
 }
 
 /**
@@ -1636,8 +1670,8 @@ function authoredReadsBack(w: Writer, group: readonly Node[], first: boolean, le
   return false
 }
 
-// C2-W-088: the leaf blocks whose authored source can stand in for their spelling; a table cell is not one of them.
-const AUTHORED_LEAVES: ReadonlySet<string> = new Set(['paragraph', 'heading', 'definition_term'])
+// C2-W-088: the leaf blocks whose authored source can stand in for their spelling, including table cell content.
+const AUTHORED_LEAVES: ReadonlySet<string> = new Set(['paragraph', 'heading', 'definition_term', 'cell_paragraph'])
 
 /** The leaf blocks of `group` in document order that hold a node of `lost` or stand below one; every one for null. */
 function affectedLeaves(group: readonly Node[], lost: ReadonlySet<Node | null> | null): Node[] {
@@ -1760,14 +1794,503 @@ function lineBreaks(nodes: readonly Node[]): Node[] {
 
 function writeGroupEscapes(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
   group: readonly Node[]): number {
-  if (writeSimpleSpanForest(w, run, group)) return from + group.length
-  return writeOrdinaryGroup(w, run, document, from, first, group)
+  if (run.path !== 'plan' || !run.check) return writeOrdinaryGroup(w, run, document, from, first, group)
+  return repairGroupStageB(w, run, document, from, first, group)
+}
+
+/** C2-W-088: one bare comparison, one complete candidate and one reported-opener fallback. */
+function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
+  group: readonly Node[]): number {
+  const end = from + group.length
+  const start = w.work.chars
+  const lossStart = w.losses.entries.length
+  try {
+  dropLinkFallback(w)
+  w.linkFallback = false
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (w.lines.length === 0) return end
+  if (!stageBWithinBudget(w, group, start)) return end
+  const bare = compareGroup(w, document, group, first, true)
+  if (bare.readsBack) {
+    finishStageBLint(w, group, first, end)
+    return end
+  }
+  // C2-W-005: when line one alone changes the block and the bare comparison asks for no
+  // escape or alternate form, the candidate starts below one blank line.
+  if (first && stageBInitialBlank(w, bare, group, lossStart)) w.blankFirst = true
+  const original = saveGroup(w, end)
+  const choices = stageBBareChoices(w, bare, group)
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (!stageBWithinBudget(w, group, start)) return end
+  const verified = compareGroup(w, document, group, first && !w.blankFirst, true)
+  if (verified.readsBack) {
+    finishStageBLint(w, group, first && !w.blankFirst, end)
+    run.stats.repaired++
+    run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
+    return end
+  }
+  if (stageBWithinBudget(w, group, start)) {
+    stageBFallback(w, document, bare, verified, original, group, first, end, lossStart, choices, start)
+  }
+  run.stats.repaired++
+  run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
+  return end
+  } finally {
+    w.work.spent += w.work.chars - start
+  }
+}
+
+/** C2-W-133 counts every group parse against the one document repair budget. */
+function stageBWithinBudget(w: Writer, group: readonly Node[], start: number): boolean {
+  const size = w.lines.reduce((total, line) => total + line.length + 1, 0) + 1
+  const budget = Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR)
+  if (w.work.spent + w.work.chars - start + size <= budget) return true
+  const host = group[0]
+  if (host !== undefined) refuseRepair(w, host)
+  return false
+}
+
+function stageBInitialBlank(w: Writer, bare: Check, group: readonly Node[], lossStart: number): boolean {
+  // A literal leading BOM would become the source signature unless a blank line stands before it.
+  if (group[0]?.type === 'paragraph' && w.lines[0]?.charCodeAt(0) === 0xfeff) return true
+  return group[0]?.type === 'paragraph' && w.parsed?.children[0]?.type !== 'paragraph' &&
+    w.losses.entries.length === lossStart && bare.losses.length > 0 &&
+    bare.losses.every(([, field]) => field === null) && bare.escapes.length === 0 &&
+    bare.forms.length === 0 && bare.constructs.size === 0
+}
+
+/** Prepare bulk kinds and table repairs from the one bare comparison. */
+interface StageBChoices {
+  moved: Set<[TextNode, number]>
+  repairs: [TextNode, number][]
+  reported: [TextNode, number][]
+}
+
+function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): StageBChoices {
+  if (bare.constructs.size > 0) bare.escapes = bare.escapes.filter((escape) => !bare.behind.has(escape))
+  // A parse that reads on from a tree node's own opener asks for its repair, not a bulk kind.
+  for (const opener of bare.readOn) bare.constructs.delete(opener)
+  const reported = [...bare.constructs]
+  const caseEight = earlyTextNoteClosers(group, w, true)
+  repairBracketContent(bare, group)
+  repairNestedClosers(bare, group)
+  escapeCommentText(bare, group)
+  const repairs = bare.escapes.filter((escape) => !bare.constructs.has(escape))
+  repairs.push(...caseEight)
+  const splitNotes = splitTextNoteOpeners(group)
+  const moved = new Set([...bare.constructs].filter(([node, at]) =>
+    (caseEight.length > 0 || bare.earlyCloser) && node.value[at] === '[' &&
+    (node.value[at - 1] === '^' || (at === 0 && splitNotes.has(node)))))
+  const noKind = new Set([...moved, ...bare.closers, ...bare.escapes.filter((escape) => !bare.constructs.has(escape))])
+  escapeKinds(bare, group, noKind)
+  repairBracketContent(bare, group)
+  repairNestedClosers(bare, group)
+  const noteTexts = caseEight.length === 0 ? new Set<TextNode>() : textsInsideNotes(group)
+  const strayCloser = new Set([...bare.closers].filter((escape) => caseEight.length > 0 && !noteTexts.has(escape[0]) &&
+    !caseEight.some(([node, at]) => escape[0] === node && escape[1] === at)))
+  bare.escapes = bare.escapes.filter((escape) => !moved.has(escape) && !strayCloser.has(escape))
+  bare.escapes.push(...caseEight)
+  dropCaseEightCaret(w)
+  addEscapes(w, bare.escapes)
+  for (const node of bare.forms) if (!formHasRepair(node, bare.escapes)) setForm(w, node)
+  return { moved, repairs, reported }
+}
+
+/** A line comment can erase its containing link before the comparison reaches its text opener. */
+function escapeCommentText(check: Check, group: readonly Node[]): void {
+  if (!check.source?.includes('%%')) return
+  for (const node of groupNodes(group)) {
+    if (node.type !== 'text') continue
+    const value = node.value
+    for (let at = value.indexOf('%%'); at >= 0; at = value.indexOf('%%', at + 2)) {
+      if (at > 0 && isBoundarySpace(value.charCodeAt(at - 1)) && !isEscapedAt(value, at)) check.escapes.push([node, at])
+    }
+  }
+}
+
+/** Literal note content can need its own closer repair beside a text-note case-eight repair. */
+function textsInsideNotes(group: readonly Node[]): Set<TextNode> {
+  const texts = new Set<TextNode>()
+  const pending = group.map((node) => ({ node, inside: false }))
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    if (item.node.type === 'text') {
+      if (item.inside) texts.add(item.node)
+      continue
+    }
+    for (const child of childNodes(item.node)) pending.push({ node: child, inside: item.inside || item.node.type === 'inline_footnote' })
+  }
+  return texts
+}
+
+/** A text note opener can straddle two adjacent text nodes of a supplied tree. */
+function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
+  const found = new Set<TextNode>()
+  const pending = [...roots]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const children = childNodes(node)
+    for (let at = 1; at < children.length; at++) {
+      const before = children[at - 1]
+      const after = children[at]
+      if (before?.type === 'text' && before.value.endsWith('^') && after?.type === 'text' && after.value.startsWith('[')) found.add(after)
+    }
+    pending.push(...children)
+  }
+  return found
+}
+
+/** A repair within a missing node takes precedence over that node's alternate spelling. */
+function formHasRepair(node: Node, escapes: readonly [TextNode, number][]): boolean {
+  const inside = new Set(groupNodes([node]).filter((child) => child.type === 'text'))
+  return escapes.some(([text]) => inside.has(text))
+}
+
+/** Keep only reported openers when the complete candidate did not read back. */
+function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
+  first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number): void {
+  const capRuns = depthCapRuns(group)
+  const bulk = capRuns.size === 0 ? null : saveGroup(w, end)
+  restoreGroup(w, original)
+  dropCaseEightCaret(w)
+  const reported = [...choices.reported, ...verified.constructs].filter((escape) => !choices.moved.has(escape))
+  const labelTexts = collapsedReferenceTexts(group)
+  const verifiedRepairs = verified.escapes.filter((escape) => !verified.constructs.has(escape) && !labelTexts.has(escape[0]))
+  addEscapes(w, [...reported, ...choices.repairs, ...verifiedRepairs].filter(([text, at]) =>
+    !labelTexts.has(text) || text.value[at] !== '['))
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
+  if (groupEqual(w, group, w.parsed.children)) {
+    finishStageBLint(w, group, first && !w.blankFirst, end)
+    return
+  }
+  if (w.lines.some((line) => line.includes('"'))) {
+    const quoted = quotedAttributeOpeners(group)
+    if (quoted.found) {
+      const fallback = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
+      if (stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
+    }
+  }
+  if (!stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) {
+    reportStageBLosses(w, group, bare, verified, lossStart)
+  }
+}
+
+/** One bounded candidate for a quoted attribute opener or an opener exposed by the fallback. */
+function stageBQuoteRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
+  fallback: Check, quotes: readonly [TextNode, number][]): boolean {
+  const added = [...fallback.constructs, ...quotes]
+  if (added.length === 0) return false
+  const saved = saveGroup(w, end)
+  addEscapes(w, added)
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (!stageBWithinBudget(w, group, start)) return true
+  w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
+  if (groupEqual(w, group, w.parsed.children)) {
+    finishStageBLint(w, group, first && !w.blankFirst, end)
+    return true
+  }
+  restoreGroup(w, saved)
+  return false
+}
+
+/** Find quote offsets in apparent attribute values with a literal brace opener in one text scan. */
+function quotedAttributeOpeners(group: readonly Node[]): { found: boolean; escapes: [TextNode, number][] } {
+  const escapes: [TextNode, number][] = []
+  let found = false
+  for (const node of groupNodes(group)) {
+    if (node.type !== 'text') continue
+    const result = quotedOpenersInText(node)
+    if (result.found) found = true
+    escapes.push(...result.escapes)
+  }
+  return { found, escapes }
+}
+
+function quotedOpenersInText(node: TextNode): { found: boolean; escapes: [TextNode, number][] } {
+  const escapes: [TextNode, number][] = []
+  let found = false
+  const value = node.value
+  for (let at = value.indexOf('{'); at >= 0; at = value.indexOf('{', at + 1)) {
+    const quote = quoteBeforeValueBrace(value, at)
+    if (quote === null) continue
+    found = true
+    if (quote.brace) escapes.push([node, quote.at])
+  }
+  return { found, escapes }
+}
+
+/** Each scan stops at the next brace or quote, so brace-run work stays linear. */
+function quoteBeforeValueBrace(value: string, brace: number): { at: number; brace: boolean } | null {
+  let at = brace + 1
+  const keyStart = at
+  while (at < value.length && !' \t={"'.includes(value[at]!)) at++
+  if (!isKey(value.slice(keyStart, at))) return null
+  while (value[at] === ' ' || value[at] === '\t') at++
+  if (value[at] !== '=') return null
+  at++
+  while (value[at] === ' ' || value[at] === '\t') at++
+  if (value[at] !== '"') return null
+  const quote = at++
+  while (at < value.length && value[at] !== '"' && value[at] !== '{') at++
+  return { at: quote, brace: value[at] === '{' }
+}
+
+/** C2-W-088: one more candidate for literal bracket runs the reader cuts at C2-I-118. */
+function stageBDepthCapRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
+  bulk: SavedGroup | null, capRuns: ReadonlyMap<TextNode, readonly number[]>): boolean {
+  if (bulk === null) return false
+  const saved = saveGroup(w, end)
+  restoreGroup(w, bulk)
+  if (!addDepthCapRunEscapes(w, capRuns)) {
+    restoreGroup(w, saved)
+    return false
+  }
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (!stageBWithinBudget(w, group, start)) return true
+  w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
+  if (groupEqual(w, group, w.parsed.children)) {
+    finishStageBLint(w, group, first && !w.blankFirst, end)
+    return true
+  }
+  restoreGroup(w, saved)
+  return false
+}
+
+/** Scan each text value once for runs that cross the inline cap. */
+function depthCapRuns(group: readonly Node[]): Map<TextNode, number[]> {
+  const runs = new Map<TextNode, number[]>()
+  for (const node of groupNodes(group)) {
+    if (node.type !== 'text') continue
+    const offsets = depthCapRunOffsets(node.value)
+    if (offsets.length > 0) runs.set(node, offsets)
+  }
+  return runs
+}
+
+/** Merge the new and existing offsets in their source order. */
+function addDepthCapRunEscapes(w: Writer, capRuns: ReadonlyMap<TextNode, readonly number[]>): boolean {
+  let changed = false
+  for (const [node, offsets] of capRuns) {
+    const old = w.escapes.get(node) ?? []
+    const merged = mergeEscapeOffsets(old, offsets)
+    if (merged.length === old.length) continue
+    w.escapes.set(node, merged)
+    changed = true
+  }
+  return changed
+}
+
+/** The brackets after the first DEPTH_CAP marks of each unbroken run. */
+function depthCapRunOffsets(value: string): number[] {
+  const offsets: number[] = []
+  for (let at = 0; at < value.length;) {
+    if (value[at] !== '[') { at++; continue }
+    const start = at
+    while (value[at] === '[') at++
+    for (let extra = start + DEPTH_CAP; extra < at; extra++) offsets.push(extra)
+  }
+  return offsets
+}
+
+/** Escapes inside a collapsed label would also change its reference key. */
+function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
+  const texts = new Set<TextNode>()
+  const pending = group.map((node) => ({ node, label: false }))
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    const { node, label } = item
+    if (node.type === 'text') {
+      if (label) texts.add(node)
+      continue
+    }
+    const inside = label || (node.type === 'link' || node.type === 'image') &&
+      (node.refForm === 'collapsed' || node.refForm === 'shortcut')
+    for (const child of childNodes(node)) pending.push({ node: child, label: inside })
+  }
+  return texts
+}
+
+/** Use the final parse to report every inline sibling that collapsed into text. */
+function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, verified: Check, lossStart: number): void {
+  for (const node of group) refuseLeafLines(w, node, 0)
+  const survivingBreaks = firstOfRepeatedBreaks(group)
+  const comment = reportCollapsedInlines(w, group, w.parsed?.children ?? [], survivingBreaks)
+  const losses = narrowStageBLosses(w, group, (verified.losses.length > 0 ? verified.losses : bare.losses)
+    .filter(([node]) => !survivingBreaks.has(node)))
+  if (!comment) for (const [node, field] of losses) lose(w, node, field)
+  reportBacktickLosses(w, group, w.parsed?.children ?? [])
+  if (losses.length === 0 && w.losses.entries.length === lossStart) reportUnread(w, group)
+}
+
+/** A joined backtick run can absorb several code, math and raw siblings in one parse. */
+function reportBacktickLosses(w: Writer, expected: readonly Node[], actual: readonly Node[]): void {
+  const pending: [Node, Node][] = []
+  for (let at = 0; at < Math.min(expected.length, actual.length); at++) pending.push([expected[at]!, actual[at]!])
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [tree, read] = pair
+    if (tree.type !== read.type) continue
+    const slots = new Map<string, readonly Node[]>()
+    forEachSlot(read, (children, path) => { slots.set(path, children) })
+    forEachSlot(tree, (children, path) => {
+      const readChildren = slots.get(path) ?? []
+      reportBacktickSlot(w, children, readChildren)
+      for (let at = 0; at < Math.min(children.length, readChildren.length); at++) {
+        pending.push([children[at]!, readChildren[at]!])
+      }
+    })
+  }
+}
+
+/** A joined run may skip spans before a later span of the same kind survives. */
+function reportBacktickSlot(w: Writer, expected: readonly Node[], actual: readonly Node[]): void {
+  const spans = expected.filter(isBacktickSpan)
+  if (spans.length < 2) return
+  let at = 0
+  for (const read of actual.filter(isBacktickSpan)) {
+    let match = at
+    while (match < spans.length && spans[match]?.type !== read.type) match++
+    if (match === spans.length) continue
+    for (; at < match; at++) if (!w.lost.has(spans[at]!)) lose(w, spans[at]!, null)
+    at++
+  }
+}
+
+function isBacktickSpan(node: Node): node is Node & { value: string } {
+  return (node.type === 'code' || node.type === 'math' || node.type === 'raw_inline' || node.type === 'literal_inline') &&
+    'value' in node && typeof node.value === 'string'
+}
+
+/** A child loss is reported at that child rather than at its wrapper. */
+function narrowStageBLosses(w: Writer, group: readonly Node[], losses: readonly [Node, string | null][]): [Node, string | null][] {
+  const parents = new Map<Node, Node>()
+  const pending = [...group]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    for (const child of childNodes(node)) {
+      parents.set(child, node)
+      pending.push(child)
+    }
+  }
+  const wrappers = new Set<Node>()
+  for (const node of [...losses.map(([item]) => item), ...w.lost]) {
+    for (let parent = parents.get(node); parent !== undefined; parent = parents.get(parent)) wrappers.add(parent)
+  }
+  return losses.filter(([node, field]) => field !== null || !wrappers.has(node))
+}
+
+/** An earlier break of a consecutive run keeps its line; only the later breaks vanish on readback. */
+function firstOfRepeatedBreaks(group: readonly Node[]): Set<Node> {
+  const found = new Set<Node>()
+  const pending = [...group]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    forEachSlot(node, (children) => {
+      for (let at = 0; at + 1 < children.length; at++) {
+        if (isBreak(children[at]) && isBreak(children[at + 1]) && (at === 0 || !isBreak(children[at - 1]))) {
+          found.add(children[at]!)
+        }
+      }
+      pending.push(...children)
+    })
+  }
+  return found
+}
+
+/** A final parse that turns several inline siblings into one text node loses each structured sibling. */
+function reportCollapsedInlines(w: Writer, expected: readonly Node[], actual: readonly Node[],
+  survivingBreaks: ReadonlySet<Node>): boolean {
+  const pending: [Node, Node][] = []
+  for (let at = 0; at < Math.min(expected.length, actual.length); at++) pending.push([expected[at]!, actual[at]!])
+  let comment = false
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [tree, read] = pair
+    if (tree.type !== read.type) continue
+    const slots = new Map<string, readonly Node[]>()
+    forEachSlot(read, (children, path) => { slots.set(path, children) })
+    forEachSlot(tree, (children, path) => {
+      const readChildren = slots.get(path) ?? []
+      if (children.length > 1 && readChildren.length === 1 && readChildren[0]?.type === 'text') {
+        if (reportCollapsedSlot(w, tree, children, survivingBreaks)) comment = true
+      } else {
+        for (let at = 0; at < Math.min(children.length, readChildren.length); at++) {
+          pending.push([children[at]!, readChildren[at]!])
+        }
+      }
+    })
+  }
+  return comment
+}
+
+/** A single parsed text can hide nodes or incompatible fields of adjacent text. */
+function reportCollapsedSlot(w: Writer, owner: Node, children: readonly Node[], survivingBreaks: ReadonlySet<Node>): boolean {
+  if (children.every((child) => child.type === 'text') && children.some(hasTextFields)) {
+    const leading = children[0]
+    if (leading?.type === 'text' && leading.value.length > 0 && leading.value.trim() === '' &&
+      children.slice(1).some(hasTextFields)) {
+      lose(w, leading, 'value')
+      for (const child of children.slice(1)) if (hasTextFields(child)) lose(w, child, '')
+      return true
+    }
+    lose(w, owner, null)
+    return true
+  }
+  const collapsed = children.filter((child) => child.type !== 'text' && !survivingBreaks.has(child))
+  if (collapsed.length <= 1 && collapsed[0]?.type !== 'comment') return false
+  for (const child of collapsed) lose(w, child, null)
+  return collapsed.length === 1
+}
+
+/** Adjacent text with incompatible fields coalesces to one node on readback. */
+function hasTextFields(node: Node): boolean {
+  return node.type === 'text' && Object.keys(node).some((key) => key !== 'type' && key !== 'value' && key !== 'pos')
+}
+
+/** Case eight moves the escape from a link's leading caret to the early closer of the text note. */
+function dropCaseEightCaret(w: Writer): void {
+  for (const link of w.caseEightLinks) {
+    if (link.type !== 'link') continue
+    const text = link.children[0]
+    if (text?.type !== 'text') continue
+    const placed = w.escapes.get(text)
+    if (placed?.includes(0)) w.escapes.set(text, placed.filter((at) => at !== 0))
+  }
+}
+
+/** C2-W-146 runs after the escape candidate and keeps a lint escape only when the tree still reads back. */
+function finishStageBLint(w: Writer, group: readonly Node[], first: boolean, end: number): void {
+  // Neither lint rule can request an escape when its marks are absent from the spelling.
+  // Test the already-written lines before walking every inline slot again.
+  const marks = w.lines.join('\n')
+  if (!/[\^~_=*]/.test(marks)) return
+  const caret = marks.includes('^') ? caretLineEscapes(group) : new Map<TextNode, number[]>()
+  const pairMarks = /[~_=*]/.test(marks) && group.some(hasMarksBelow)
+  for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
+    const asked = pairMarks ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
+    if (round === 0) addMissingCaretEscapes(w, caret, asked)
+    if (asked.size === 0) return
+    const saved = saveGroup(w, end)
+    addAsked(w, asked)
+    resetLines(w)
+    writeBlocks(w, group, '', 0, false)
+    if (readsBack(w, group, first)) continue
+    restoreGroup(w, saved)
+    return
+  }
+}
+
+/** Merge only caret escapes the candidate has not already placed. */
+function addMissingCaretEscapes(w: Writer, caret: ReadonlyMap<TextNode, readonly number[]>, asked: Asked): void {
+  for (const [node, offsets] of caret) {
+    const missing = offsets.filter((at) => !(w.escapes.get(node) ?? []).includes(at))
+    if (missing.length > 0) asked.set(node, [...(asked.get(node) ?? []), ...missing])
+  }
 }
 
 /** The references of the group whose sidecar holds their verbatim text (C2-W-075), in document order. */
 function verbatimReferences(w: Writer, group: readonly Node[]): Node[] {
   const found: Node[] = []
-  if (w.facts === null || w.facts.size === 0) return found
+  if (w.facts === null || w.rawReferences.size === 0) return found
   const pending: Node[] = [...group].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if ((node.type === 'link' || node.type === 'image') && recordedRaw(w, node) !== undefined) found.push(node)
@@ -1796,7 +2319,7 @@ function takeVerbatimReferences(w: Writer, run: WriterRun, group: readonly Node[
   if (w.lost.size > 0 && groupNodes(group).some((node) => w.lost.has(node))) return
   const trial = groupTrial(w, group, first, tree)
   w.treeReferences.clear()
-  if (trial.rewrite() || (dropPrunedEscapes(w, group, tree) && trial.rewrite())) return
+  if (rewriteVerbatimTree(w, run, group, tree, trial)) return
   // A group the plan decided from the tree is checked by its plan with the verbatim texts, and parsed where the run checks.
   const decided = planned && plannedVerbatim(w, group, first, references)
   if (planned) trial.rewrite()
@@ -1809,6 +2332,11 @@ function takeVerbatimReferences(w: Writer, run: WriterRun, group: readonly Node[
   for (const node of references) w.treeReferences.add(node)
   if (paragraphs === null || !takeByParagraph(w, references, paragraphs, trial)) takeOneByOne(w, references, trial)
   w.treeReferences.clear()
+}
+
+/** Stage B preserves every verified escape; alternate internal paths retain their older prune trial. */
+function rewriteVerbatimTree(w: Writer, run: WriterRun, group: readonly Node[], tree: string[], trial: GroupTrial): boolean {
+  return trial.rewrite() || (run.path !== 'plan' && dropPrunedEscapes(w, group, tree) && trial.rewrite())
 }
 
 /** The writes and read-backs of one group's reference trials. */
@@ -2003,19 +2531,6 @@ function writeOrdinaryGroup(w: Writer, run: WriterRun, document: DocumentNode, f
     return end
   }
   return repairPairEscapes(w, run, document, from, first, end)
-}
-
-/** A formable forest with only unmatched bracket openers has one source and no structural repair choice. */
-function writeSimpleSpanForest(w: Writer, run: WriterRun, group: readonly Node[]): boolean {
-  if (run.path !== 'plan') return false
-  const knownEscapes = simpleSpanForest(group)
-  if (knownEscapes.size === 0) return false
-  for (const [node, offsets] of knownEscapes) w.escapes.set(node, offsets)
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
-  run.stats.planned++
-  run.stats.work.push([w.lines.reduce((total, line) => total + line.length + 1, 0), 0])
-  return true
 }
 
 /** The choices of the group a pair round can take back; the losses of the document are a mark, not a copy. */
@@ -2443,9 +2958,37 @@ function reportUnread(w: Writer, group: readonly Node[]): void {
   for (let at = 0; at < Math.max(group.length, parsed.length); at++) {
     const block = parsed[at]
     if (block !== undefined && at < group.length && writerEqual(w, group[at]!, block)) continue
-    lose(w, group[Math.min(at, group.length - 1)]!, null)
+    const expected = group[Math.min(at, group.length - 1)]!
+    lose(w, block === undefined ? expected : unreadNode(w, expected, block), null)
     return
   }
+}
+
+/** Locate the first differing child or title node of an unread group. */
+function unreadNode(w: Writer, expected: Node, actual: Node): Node {
+  let node = expected
+  let read: Node | undefined = actual
+  while (read !== undefined && node.type === read.type) {
+    const slots = new Map<string, readonly Node[]>()
+    forEachSlot(read, (children, path) => { slots.set(path, children) })
+    let next: [Node, Node | undefined] | null = null
+    forEachSlot(node, (children, path) => {
+      if (next !== null) return
+      const readChildren = slots.get(path) ?? []
+      for (let at = 0; at < children.length; at++) {
+        const child = children[at]!
+        const candidate = readChildren[at]
+        if (candidate === undefined || !writerEqual(w, child, candidate)) {
+          next = [child, candidate]
+          break
+        }
+      }
+    })
+    if (next === null) break
+    node = next[0]
+    read = next[1]
+  }
+  return node
 }
 
 /** C2-B-166: an inline span can put the table opener beyond a text escape. Its closing text pipe can stop the row. */
@@ -2471,13 +3014,19 @@ function escapeTableCloser(w: Writer, check: Check, group: readonly Node[], pars
   return false
 }
 
-function compareGroup(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean): Check {
+function compareGroup(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean,
+  stageB = false, parsedGroup?: DocumentNode): Check {
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
-  const check = createCheck(w)
+  const check = createCheck(w, stageB)
   check.source = source
-  const parsed = parseChunk(w, source)
+  const parsed = parsedGroup ?? parseChunk(w, source)
   w.parsed = parsed
   roundSources.set(parsed, source)
+  if (stageB) check.readsBack = groupEqual(w, group, parsed.children)
+  if (check.readsBack) {
+    assertCounterGroup(w, group, parsed, first, check)
+    return check
+  }
   if (escapeTableCloser(w, check, group, parsed)) return check
   compareBlocks(check, group, parsed.children, document)
   escapeOpeners(check, parsed, first ? 1 : 2)
@@ -4122,7 +4671,8 @@ function sourceImage(w: Writer, fields: Record<string, unknown>): Record<string,
 /** Writes a tree that is known to be valid, by the path `path`, and reports how it wrote it. */
 export function writeTreeWithStats(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath = 'plan',
   check = options?.check !== false, linkKeys?: ReadonlySet<string>, original: string | null = layoutSource(options?.layout),
-  verifiedSourceBytes?: Uint8Array, budget?: LossBudget, abbreviations?: ReadonlyMap<string, string>):
+  verifiedSourceBytes?: Uint8Array, budget?: LossBudget, abbreviations?: ReadonlyMap<string, string>,
+  authoredBytes?: Uint8Array):
   { output: WriteOutput, stats: WriterStats } {
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
   const run: WriterRun = { path, check, stats }
@@ -4132,7 +4682,7 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   w.verifiedSourceBytes = verifiedSourceBytes
   // C2-W-127: under `normalize` the fallback of C2-W-088 still reads the source the tree was parsed from.
   const authored = layout === undefined ? original : layoutSource(layout)
-  if (authored !== null) w.authored = new TextEncoder().encode(authored)
+  if (authored !== null) w.authored = authoredBytes ?? new TextEncoder().encode(authored)
   document = withSourceAlts(w, document)
   prepareDocumentWriter(w, document, layout, linkKeys, abbreviations)
   w.work.source = original?.length ?? 0

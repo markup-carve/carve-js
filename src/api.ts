@@ -144,10 +144,10 @@ function parseSource(src: string, settings: Settings, positions: boolean, trace:
   byteLength: number | null = null): ParsedTree {
   const names = settings.extensions.length > 0
   const parse = (text: string, outer: ParseFacts['scope'] | null, forced = false, frontmatterOpens = true,
-    bytes: number | null = null): ParsedTree => withExtensionSnippets(applyExtensions(
-    buildSource(text, positions || forced, null, outer === null ? trace : null, names, null, outer, frontmatterOpens, bytes),
-    settings.extensions,
-  ), names)
+    bytes: number | null = null): ParsedTree => withExtensionSnippets(applyExtensions({
+    ...buildSource(text, positions || forced || names, null, outer === null ? trace : null, names, null, outer, frontmatterOpens,
+      bytes), source: text,
+  }, settings.extensions), names)
   const parsed = parse(src, null, false, true, byteLength)
   const facts = parsed.facts
   const includes = settings.includes
@@ -172,6 +172,14 @@ function parseInput(source: SourceText, settings: Settings, positions: boolean, 
   if (bytes !== null) {
     mapPositions(source, parsed.document)
     parsed.document.srcByteLength = bytes.length
+  }
+  if (!positions && settings.extensions.length > 0) {
+    const pending: Node[] = [parsed.document]
+    for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+      delete node.pos
+      delete node.segments
+      forEachSlot(node, (children) => { pending.push(...children) })
+    }
   }
   return { ...parsed, source: bytes?.length ?? source.text }
 }

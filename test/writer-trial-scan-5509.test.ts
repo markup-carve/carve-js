@@ -13,7 +13,7 @@ function paragraph(units: number): string {
 describe('C2-W-125 trials of a long paragraph (carve-js#5509)', () => {
   it('writes every unit after the first the same', () => {
     const written = format(paragraph(40))
-    expect(written).toBe(`${['{{*x\\*} {{{x*}', ...Array<string>(39).fill('\\{{*x\\*} {{{x*}')].join(' ')}\n`)
+    expect(written).toBe(`${Array<string>(40).fill('{{*x\\*} {{{x*}').join(' ')}\n`)
     expect(format(written)).toBe(written)
   })
 

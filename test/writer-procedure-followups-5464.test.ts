@@ -3,9 +3,9 @@ import { format, parse, treesEqual } from '../src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
 
 describe('C2-W-125: case-one trials replace earlier repairs', () => {
-  it('does not spread the kind of a brace trial to another brace', () => {
+  it('keeps the Stage B brace-kind escape beside the case-one repair', () => {
     const source = '1. {{^{,\\{\\{^^}{\\^^'
-    const expected = '1. {{^{,{\\{^^}{^^\n'
+    const expected = '1. \\{{^{,{\\{^^}{^^\n'
     expect(format(source)).toBe(expected)
     const repair = writeTreeWithStats(parse(source), undefined, 'repair').output
     expect(repair.diagnostics).toEqual([])

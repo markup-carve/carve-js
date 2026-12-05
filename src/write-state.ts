@@ -127,6 +127,8 @@ export interface Writer {
    */
   verbatimRefs: boolean
   treeReferences: Set<Node>
+  /** References whose layout facts carry authored source text. */
+  rawReferences: Set<Node>
   /** Keyed links with a supplied href, whose target must match the first definition on reread. */
   keyedLinkHrefs: Set<LinkNode>
   /** One link per recent key, href and reference form for a cheap successful readback check. */
@@ -265,7 +267,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     forms: new Map(), glued: new Set(),
     bracedAnyway: new Set(), caseEightLinks: new Set(),
     openColons: new Set(), starts: new Map(),
-    attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), keyedLinkHrefs: new Set(),
+    attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
     referenceHrefSample: new Map(), wrapPoints: null,
     wrapStarts: null,    alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new Set(),
     captionParts: new Map(), readComments: new Set(),

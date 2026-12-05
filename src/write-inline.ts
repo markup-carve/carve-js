@@ -268,6 +268,8 @@ export function pairingMark(node: InlineParent, mark: number): boolean {
     if (child.type !== 'text') continue
     const value = child.value
     const next = node.children[index + 1]
+    // A delimiter split from the following smart punctuation can pair in the bare form.
+    if (next?.type === 'smart_punctuation' && value.endsWith(char)) return true
     if (openingTextMark(value, mark, char) || splitCloseMark(value, mark, next)) return true
     for (let at = value.indexOf(`${char}}`, 1); at > 0; at = value.indexOf(`${char}}`, at + 1)) {
       const previous = value.charCodeAt(at - 1)
@@ -342,11 +344,69 @@ function paired(mark: string, bit: number, inside: number): InlineWriter {
 function bracedPair(w: Writer, node: InlineParent, flags: number, bit: number, inside: number): boolean {
   const mark = bit === 1 ? SLASH : STAR
   if ((flags & inside) !== 0 || (kindsBelow(w, node) & bit) !== 0 || edgeComment(node) || edgeSpace(node) ||
-    pairingMark(node, mark) || edgeMark(node, mark)) {
+    pairingMark(node, mark) || nestedPairingMark(node, mark) || wordJoinedMark(node, mark) || nestedEdgeMark(node, mark) ||
+    parentMarkAtEdge(node, flags, mark) || edgeMark(node, mark)) {
     w.bracedAnyway.add(node)
     return true
   }
   return (w.forms.get(node) ?? 0) > 0
+}
+
+/** A delimiter in a nested transparent span can pair with this span's bare closer. */
+function nestedPairingMark(node: InlineParent, mark: number): boolean {
+  const pending: Node[] = node.children.filter((child) => child.type !== 'text')
+  for (let child = pending.pop(); child !== undefined; child = pending.pop()) {
+    if (child.type === 'text' && pairingText(child.value, mark)) return true
+    pending.push(...childNodes(child))
+  }
+  return false
+}
+
+/** A nested text delimiter pairs where its neighbors can open or close it. */
+function pairingText(value: string, mark: number): boolean {
+  for (let at = value.indexOf(String.fromCharCode(mark)); at >= 0; at = value.indexOf(String.fromCharCode(mark), at + 1)) {
+    if (at === 0 || at === value.length - 1) return true
+    const before = codeBefore(value, at)
+    const after = value.codePointAt(at + 1)!
+    if (!isBoundarySpace(before) && isBoundarySpace(after)) return true
+  }
+  return false
+}
+
+/** A parent's paired mark beside this node's delimiter must remain inside this node's content. */
+function parentMarkAtEdge(node: InlineParent, flags: number, mark: number): boolean {
+  if (node.children.length < 2) return false
+  const parent = mark === SLASH ? (flags & IN_STRONG) !== 0 ? STAR : 0 :
+    (flags & IN_EMPHASIS) !== 0 ? SLASH : 0
+  if (parent === 0) return false
+  const first = node.children[0]
+  const last = node.children[node.children.length - 1]
+  return first?.type === 'text' && first.value.charCodeAt(0) === parent &&
+    last?.type === 'text' && last.value.charCodeAt(last.value.length - 1) === parent
+}
+
+/** A nested span can expose this pair's closing mark at either edge of its own text. */
+function nestedEdgeMark(node: InlineParent, mark: number): boolean {
+  for (const child of node.children) {
+    if (child.type === 'text') continue
+    for (const nested of childNodes(child)) {
+      if (nested.type === 'text' && (nested.value.charCodeAt(0) === mark ||
+        nested.value.charCodeAt(nested.value.length - 1) === mark)) return true
+    }
+  }
+  return false
+}
+
+/** A delimiter inside a word makes the bare pair read as a word path. */
+function wordJoinedMark(node: InlineParent, mark: number): boolean {
+  for (const child of node.children) {
+    if (child.type !== 'text') continue
+    for (let at = 1; at + 1 < child.value.length; at++) {
+      if (child.value.charCodeAt(at) !== mark) continue
+      if (isWordCharacter(codeBefore(child.value, at)) && isWordCharacter(child.value.codePointAt(at + 1)!)) return true
+    }
+  }
+  return false
 }
 
 /** C2-W-071, C2-W-116: a span that has only a braced form. */

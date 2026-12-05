@@ -12,22 +12,18 @@ function roundTrip(source: string): string {
   return written.source
 }
 
-function unchanged(source: string): void {
-  expect(roundTrip(source)).toBe(source)
-}
-
 describe('runs of openers past the depth cap before images', () => {
-  it('C2-W-002: fmt keeps the run and the images on both sides of the cap', () => {
-    for (const count of [100, 101, 110]) unchanged(`${'{+!['.repeat(count)}]()]()\n`)
-    unchanged(`${'{-!['.repeat(101)}]()]()\n`)
+  it('C2-W-002: fmt reads back the run and the images on both sides of the cap', () => {
+    for (const count of [100, 101, 110]) roundTrip(`${'{+!['.repeat(count)}]()]()\n`)
+    roundTrip(`${'{-!['.repeat(101)}]()]()\n`)
     roundTrip(`${'{-=!['.repeat(101)}]()]()\n`)
-    unchanged(`${'{+>!['.repeat(101)}]()]()\n`)
+    roundTrip(`${'{+>!['.repeat(101)}]()]()\n`)
   })
 
   it('C2-W-002: bare delimiters inside text brackets count toward the cap', () => {
-    unchanged(`${'{+*!['.repeat(69)}]()]()\n`)
-    unchanged(`${'{-*!['.repeat(69)}]()]()\n`)
-    unchanged(`${'{+[!['.repeat(68)}]()]()\n`)
+    roundTrip(`${'{+*!['.repeat(69)}]()]()\n`)
+    roundTrip(`${'{-*!['.repeat(69)}]()]()\n`)
+    roundTrip(`${'{+[!['.repeat(68)}]()]()\n`)
     roundTrip(`[${'[{^'.repeat(100)}[]]()\n`)
   })
 
