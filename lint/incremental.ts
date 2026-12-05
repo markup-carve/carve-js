@@ -147,7 +147,8 @@ function cacheFindings(blocks: BlockCache[], entries: readonly Diagnostic[]): vo
   for (const entry of entries) {
     if (entry.channel !== 'lint' || entry.path === undefined || entry.range === undefined) continue
     if (entry.code === 'snippet-definition-id' || entry.code === 'snippet-in-heading-id') continue
-    if (scopesByCode[entry.code] === 'document') continue
+    const scope = scopesByCode[entry.code]
+    if (scope === undefined || scope === 'document') continue
     const index = /^\/children\/(\d+)(?:\/|$)/.exec(entry.path)?.[1]
     if (index === undefined) continue
     const block = blocks[Number(index)]
