@@ -234,6 +234,18 @@ describe('wikilinks', () => {
     expect(render(':wiki[P]', use(wikilinks({ urlGenerator: () => 'javascript:alert(1)' })))).toBe('<p>P</p>')
   })
 
+  it('prefixes local fragments and anchor attributes through the shared HTML mapping', () => {
+    const options = { ...use(wikilinks()), idPrefix: 'u-' }
+    expect(render(':wiki[#config]{name=cookie}', options)).toBe(
+      '<p><a href="#u-config" class="wikilink" data-wikilink="" name="u-cookie">#config</a></p>')
+    expect(render(':wiki[#config]{#own aria-labelledby="other own"}', options)).toBe(
+      '<p><a href="#u-config" id="u-own" class="wikilink" data-wikilink="" aria-labelledby="u-other u-own">#config</a></p>')
+    expect(render(':wiki[Page#config]{name=cookie}', options)).toBe(
+      '<p><a href="page#config" class="wikilink" data-wikilink="Page" name="u-cookie">Page</a></p>')
+    expect(render(':wiki[#config]{name=cookie}', use(wikilinks()))).toBe(
+      '<p><a href="#config" class="wikilink" data-wikilink="" name="cookie">#config</a></p>')
+  })
+
   it('is the one :wiki implementation: without a renderer it is the core text fallback', () => {
     expect(render(':wiki[P]')).toBe('<p><span class="ext-wiki">P</span></p>')
     expect(parse(':wiki[P]', { extensions: wikilinks().extensions, positions: false }).children[0]).toMatchObject({
