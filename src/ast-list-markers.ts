@@ -1,5 +1,6 @@
 // The list marker and task item of a block tree, with their authored marker attributes.
-import { type ListItemNode, type ListNode, type Marker, type Task } from './ast.ts'
+import { type ListItemNode, type ListNode, type Marker } from './ast.ts'
+import { isTaskMark } from './ast-nested-types.ts'
 import { type Attributes, emptyAttributes, readGluedBlocks, takeKey } from './ast-attributes.ts'
 import { setAttributes, type TreeContext } from './ast-inline.ts'
 import { DIGIT_0, DIGIT_9, STAR } from './chars.ts'
@@ -66,7 +67,9 @@ export function itemNode(ctx: TreeContext, node: BlockNode, flow: number): ListI
   const out: ListItemNode = { type: 'list_item', children: blockChildren(ctx, node.children!, flow) }
   if (node.aux !== 0) {
     // The block scanner writes only task states admitted by C2-B-046 into aux.
-    out.task = { mark: String.fromCharCode(node.aux) as Task['mark'] }
+    const mark = String.fromCharCode(node.aux)
+    if (!isTaskMark(mark)) throw new Error('Block scanner produced an unknown task state')
+    out.task = { mark }
   }
   setAttributes(out, markerAttributes(ctx, node))
   return out
