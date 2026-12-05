@@ -5,7 +5,7 @@
 import { pushAll } from './arrays.ts'
 import {
   captionedFence, captionOf, childNodes, withoutCaption, writtenCaption,
-  writtenInlines, type CommentNode, type DocumentNode, type EmphasisNode, isBreak, isInlineParent, isRecord,
+  writtenInlines, type CellParagraphNode, type CommentNode, type DocumentNode, type EmphasisNode, isBreak, isInlineParent, isRecord,
   type LinkNode, type Node, type ParagraphNode, type StrongNode, type TableNode, type TableRowNode, type TextNode, titleOf,
 } from './ast.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -29,6 +29,7 @@ import { BRACED_MARKS, CLASS_KEY_REST } from './inline-tables.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { isAttributeLine } from './lines.ts'
 import { textQuoteKind } from './write-plan-smart.ts'
+import { REPAIR_CASES } from './write-tables.ts'
 
 /** The tree of `src`, one block of the document that `w` writes. Each call is counted in `w.parses`. */
 export function parseChunk(w: Writer, src: string, linkKeys: ReadonlySet<string> | null = w.linkKeys,
@@ -191,6 +192,8 @@ export function exhausted(w: Writer): boolean {
 /** One comparison of written blocks with their parse: what it asks the next write to change. */
 export interface Check {
   w: Writer
+  /** Stage B applies one ordered table row per missing node in the bare comparison. */
+  stageB: boolean
   escapes: [TextNode, number][]
   /** Escapes of an earlier round that did not help and are taken back (C2-W-088). */
   retracted: [TextNode, number][]
@@ -281,9 +284,9 @@ export interface Check {
   noteScan: { nodes: readonly Node[], end: number, retracted: number } | null
 }
 
-export function createCheck(w: Writer): Check {
+export function createCheck(w: Writer, stageB = false): Check {
   return {
-    w, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(), misaligned: false, losses: [], flags: 0,
+    w, stageB, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(), misaligned: false, losses: [], flags: 0,
     spanMarks: false, owner: null, chains: [], source: null, bytes: null, lineEscapes: new Map(), ownEscapes: new Map(),
     boxed: null,
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), readOn: new Set(), earlyClosers: [], around: [],
@@ -456,7 +459,10 @@ function escapeLineStart(c: Check, nodes: readonly Node[], from: number, owner: 
   c.misaligned = true
   if (escapeAttributeLinesAbove(c, nodes, from, owner)) return
   const first = nodes[from]
-  if (escapeLeadingOpener(c, leadingTexts(nodes, from), owner.type === 'line')) return
+  if (escapeLeadingOpener(c, leadingTexts(nodes, from), owner.type === 'line')) {
+    if (c.stageB && owner.type === 'paragraph' && from === 0) c.constructs.add(c.escapes[c.escapes.length - 1]!)
+    return
+  }
   for (let at = from + 1; at < nodes.length && !isBreak(nodes[at]); at++) {
     const node = nodes[at]
     if (node?.type === 'text' && escapeAt(c, node, 0)) return
@@ -755,6 +761,7 @@ function escapeCloserBeforeBrace(c: Check, es: readonly Node[], i: number): bool
  */
 function respell(c: Check, es: readonly Node[], i: number): boolean {
   const e = es[i]!
+  if (c.stageB) return tableRepair(c, es, i)
   // A node that the writer reported as lost when it wrote it reads back as something else, and nothing repairs that.
   // Nor does any spelling of a node whose lost break left a blank line in it (C2-W-124).
   if (c.w.lost.has(e) || holdsLostBreak(c, e)) return false
@@ -778,6 +785,57 @@ function respell(c: Check, es: readonly Node[], i: number): boolean {
     return true
   }
   c.losses.push([e, null])
+  return false
+}
+
+/** Apply the first applicable C2-W-125 row to this missing node, without a trial parse. */
+function tableRepair(c: Check, es: readonly Node[], i: number): boolean {
+  const node = es[i]!
+  if (c.respelled.has(node)) return false
+  c.respelled.add(node)
+  for (const row of REPAIR_CASES) if (tableRepairRow(row.name, c, es, i)) return true
+  return false
+}
+
+/** The generated row names select the existing escape-placement primitives. */
+function tableRepairRow(name: string, c: Check, es: readonly Node[], i: number): boolean {
+  const node = es[i]!
+  switch (name) {
+    case 'bare_brace_before_node':
+      return escapeBareBraceBeforeNode(c, es, i) || braceAtContentEnd(c, es, i, { step: 0, escapes: [] }) ||
+        contentBraceBeforeStart(c, es, i, { step: 0, escapes: [] })
+    case 'smart_quote_right_neighbor':
+      return node.type === 'smart_punctuation' && escapeAfter(c, es, i)
+    case 'sigil_before_footnote_reference':
+      return node.type === 'inline_footnote' && escapeBefore(c, es, i)
+    case 'dash_followed_by_text_hyphen':
+      return node.type === 'smart_punctuation' && /^-+$/u.test(node.source) && escapeAfter(c, es, i)
+    case 'closer_or_bracket_in_node':
+      return escapeBeforeExtension(c, es, i) || escapeCloserBeforeBrace(c, es, i) || escapeUnclosedBrackets(c, node) ||
+        escapeOwnerBrackets(c, es, i) || escapeInContent(c, node) || escapeLoneBracket(c, es, i) ||
+        escapeKeyCaret(c, node)
+    case 'text_lengthens_node':
+      return node.type !== 'strong' && node.type !== 'emphasis' && escapeAfter(c, es, i)
+    case 'smart_quote_before_sigil':
+      return false
+    case 'early_footnote_closer':
+      return escapeTextNote(c, es, i) || escapeNoteCaret(c, node)
+    case 'attribute_key_in_braced_node':
+      return escapeAttributeKey(c, es, i)
+    default:
+      throw new Error(`unknown writer repair row ${name}`)
+  }
+}
+
+/** A brace in preceding text can swallow the opener of the missing tree node. */
+function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number): boolean {
+  if (es[i]?.type === 'text' || !c.parsed.every((node) => node.type === 'text')) return false
+  for (let at = i - 1; at >= 0; at--) {
+    const node = es[at]
+    if (node?.type !== 'text') break
+    const brace = node.value.lastIndexOf('{')
+    if (brace >= 0) return escapeAt(c, node, brace)
+  }
   return false
 }
 
@@ -995,24 +1053,26 @@ export function earlyLoneNoteBrackets(w: Writer, roots: readonly Node[]): [TextN
  * later bare caret could close a caret pair with it; not a collapsed or shortcut reference, which spells its caret
  * through its key, nor a reference written as authored (C2-W-075). Another node between leaves the case to the rounds.
  */
-export function earlyTextNoteClosers(roots: readonly Node[], w?: Writer): [TextNode, number][] {
+export function earlyTextNoteClosers(roots: readonly Node[], w?: Writer, allPairs = false): [TextNode, number][] {
   const found: [TextNode, number][] = []
   const pending = [...roots]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     const children = childNodes(node)
-    scanTextNoteClosers(w, children, found)
+    scanTextNoteClosers(w, children, found, allPairs)
     pushAll(pending, children)
   }
   return found
 }
 
-function scanTextNoteClosers(w: Writer | undefined, children: readonly Node[], found: [TextNode, number][]): void {
-  if (!children.some((child) => child.type === 'link' && caretText(child))) return
+function scanTextNoteClosers(w: Writer | undefined, children: readonly Node[], found: [TextNode, number][],
+  allPairs: boolean): void {
+  const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
+  if (!children.some(pair)) return
   // With its closers escaped the note stays open, so each `]` at its own depth closes it early.
   const scan: TextNoteScan = { depth: 0, closers: [] }
   for (const child of children) {
     if (child.type === 'text') scanTextNote(child, scan)
-    else if (child.type === 'link' && caretText(child) && scan.closers.length > 0) {
+    else if (child.type === 'link' && pair(child) && scan.closers.length > 0) {
       pushAll(found, scan.closers)
       if (child.refForm !== 'collapsed' && child.refForm !== 'shortcut' && bareAuthoredCaret(w, child)) w?.caseEightLinks.add(child)
       scan.closers = []
@@ -3270,6 +3330,7 @@ function escapeTaskBox(c: Check, e: Node, a: Node): boolean {
   if (e.type !== 'list_item' || a.type !== 'list_item' || e.task !== undefined || a.task === undefined) return false
   const lead = itemText(e)
   if (lead === undefined || !lead.value.startsWith('[') || !escapeAt(c, lead, 0)) return false
+  if (c.stageB) c.constructs.add(c.escapes[c.escapes.length - 1]!)
   c.boxed = lead
   c.misaligned = true
   return true
@@ -3325,7 +3386,8 @@ function compareContent(c: Check, e: Node & { children: Node[] }, a: Node, consu
   const outer = c.stopNode
   c.stopNode = null
   compareInlines(c, consumed === 0 ? e.children : e.children.slice(consumed), childNodes(a), e)
-  if (c.stopNode !== null && c.w.kindRounds && e.type === 'paragraph') reportUnheld(c, e, a)
+  if ((c.stageB || c.stopNode !== null && c.w.kindRounds) &&
+    (e.type === 'paragraph' || c.stageB && e.type === 'cell_paragraph')) reportUnheld(c, e, a)
   c.stopNode = outer ?? c.stopNode
 }
 
@@ -3445,23 +3507,25 @@ function toContent(lines: readonly [number, number, string, boolean][], at: numb
  * comparison of the paragraph `e` could not resync (carve#6802). Each inline construct of the parse `a` whose opener
  * lies on a text of the tree behind the node of the stop, where the tree holds no node of its type, reports its opener.
  */
-function reportUnheld(c: Check, e: ParagraphNode, a: Node): void {
+function reportUnheld(c: Check, e: ParagraphNode | CellParagraphNode, a: Node): void {
   const start = a.pos?.startOffset
   const stop = c.stopNode
-  if (c.source === null || start === undefined || stop === null || !opensFrom(childNodes(a), c.stopByte)) return
+  if (c.source === null || start === undefined || !c.stageB &&
+    (stop === null || !opensFrom(childNodes(a), c.stopByte))) return
   const content = writeInlines(c.w, e.children, c.flags)
   const lines = contentLines(c, start, content)
   if (lines === null) return
   const map: WrittenMap = { texts: [], held: new Set(), spans: new Map() }
   mapWritten(c, e, e.children, content, 0, content.length, 0, map)
-  const span = map.spans.get(stop)
-  if (span === undefined) return
-  const behind = span[1]
+  const span = stop === null ? undefined : map.spans.get(stop)
+  if (!c.stageB && span === undefined) return
+  const behind = c.stageB ? 0 : span![1]
   const pending = [...childNodes(a)].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     const opener = unheldOpener(map, lines, content, node, behind)
+    if (c.stageB) pushAll(pending, [...childNodes(node)].reverse())
     if (opener === null) {
-      pushAll(pending, [...childNodes(node)].reverse())
+      if (!c.stageB) pushAll(pending, [...childNodes(node)].reverse())
       continue
     }
     const [text, offset] = opener

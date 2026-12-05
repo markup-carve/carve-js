@@ -342,11 +342,23 @@ function paired(mark: string, bit: number, inside: number): InlineWriter {
 function bracedPair(w: Writer, node: InlineParent, flags: number, bit: number, inside: number): boolean {
   const mark = bit === 1 ? SLASH : STAR
   if ((flags & inside) !== 0 || (kindsBelow(w, node) & bit) !== 0 || edgeComment(node) || edgeSpace(node) ||
-    pairingMark(node, mark) || edgeMark(node, mark)) {
+    pairingMark(node, mark) || wordJoinedMark(node, mark) || edgeMark(node, mark)) {
     w.bracedAnyway.add(node)
     return true
   }
   return (w.forms.get(node) ?? 0) > 0
+}
+
+/** A delimiter inside a word makes the bare pair read as a word path. */
+function wordJoinedMark(node: InlineParent, mark: number): boolean {
+  for (const child of node.children) {
+    if (child.type !== 'text') continue
+    for (let at = 1; at + 1 < child.value.length; at++) {
+      if (child.value.charCodeAt(at) !== mark) continue
+      if (isWordCharacter(codeBefore(child.value, at)) && isWordCharacter(child.value.codePointAt(at + 1)!)) return true
+    }
+  }
+  return false
 }
 
 /** C2-W-071, C2-W-116: a span that has only a braced form. */
