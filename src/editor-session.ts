@@ -469,6 +469,10 @@ interface ParentMatch {
 /** An enclosing node may grow around a newly inserted sibling while keeping its own opener. */
 function continuingParent(old: EditorMappedNode, next: EditorMappedNode, context: ParentMatch): boolean {
   if (old.type !== next.type) return false
+  const leading = context.changes.find(change => change.from === old.start && change.to === old.start && change.insert.length > 0)
+  if (leading && old.start === next.start && next.end >= old.end + leading.insert.length &&
+    context.after.slice(next.start + leading.insert.length, next.start + leading.insert.length + old.end - old.start) ===
+    context.before.slice(old.start, old.end)) return true
   let delta = 0
   for (const change of context.changes) {
     if (change.to <= old.start) delta += change.insert.length - (change.to - change.from)
@@ -512,6 +516,36 @@ function sameStructuralChild(previous: AstJsonDocument, ast: AstJsonDocument,
   return Array.isArray(oldChildren) && Array.isArray(newChildren) && oldChildren.length === newChildren.length
 }
 
+function matchingTableColumn(previous: AstJsonDocument, oldParent: string, newParent: string, oldPath: string,
+  oldIds: ReadonlyMap<string, string>, newById: ReadonlyMap<string, string>): string | undefined {
+  const column = /^\/columns\/(\d+)$/u.exec(oldPath.slice(oldParent.length))?.[1]
+  if (column === undefined) return undefined
+  const table = nodeAtPointer(previous, oldParent)
+  if (table?.type !== 'table') return undefined
+  for (const [bodyIndex, body] of table.children.entries()) {
+    if (body.type !== 'table_body') continue
+    for (const rowIndex of body.children.keys()) {
+      const cellId = oldIds.get(`${oldParent}/children/${bodyIndex}/children/${rowIndex}/children/${column}`)
+      const mapped = cellId && newById.get(cellId)
+      const nextCell = new RegExp(`^${newParent}/children/\\d+/children/\\d+/children/(\\d+)$`, 'u').exec(mapped ?? '')
+      if (nextCell) return `${newParent}/columns/${nextCell[1]}`
+    }
+  }
+  return undefined
+}
+
+function matchingUnpositionedPath(previous: AstJsonDocument, ast: AstJsonDocument,
+  oldParent: string, newParent: string, oldPath: string,
+  oldIds: ReadonlyMap<string, string>, newById: ReadonlyMap<string, string>): string | undefined {
+  const oldNode = nodeAtPointer(previous, oldPath)
+  if (oldNode?.type === 'table_column') {
+    const nextPath = matchingTableColumn(previous, oldParent, newParent, oldPath, oldIds, newById)
+    return nextPath && nodeAtPointer(ast, nextPath)?.type === oldNode.type ? nextPath : undefined
+  }
+  const nextPath = newParent + oldPath.slice(oldParent.length)
+  return sameStructuralChild(previous, ast, oldParent, newParent, oldPath, nextPath) ? nextPath : undefined
+}
+
 function matchUnpositionedNodes(previous: EditorSnapshot, ast: AstJsonDocument, paths: readonly string[],
   ids: Map<string, string>, oldIds: ReadonlyMap<string, string>, nodes: readonly EditorMappedNode[]): void {
   const oldPaths = new Set(oldIds.keys())
@@ -526,10 +560,8 @@ function matchUnpositionedNodes(previous: EditorSnapshot, ast: AstJsonDocument, 
     if (!parentId) continue
     const newParent = newById.get(parentId)
     if (newParent === undefined) continue
-    const suffix = oldPath.slice(oldParent.length)
-    const nextPath = newParent + suffix
-    if (!newPaths.has(nextPath) || newPositioned.has(nextPath) || ids.has(nextPath)) continue
-    if (!sameStructuralChild(previous.ast, ast, oldParent, newParent, oldPath, nextPath)) continue
+    const nextPath = matchingUnpositionedPath(previous.ast, ast, oldParent, newParent, oldPath, oldIds, newById)
+    if (!nextPath || !newPaths.has(nextPath) || newPositioned.has(nextPath) || ids.has(nextPath)) continue
     const id = oldIds.get(oldPath)!
     ids.set(nextPath, id)
     newById.set(id, nextPath)
