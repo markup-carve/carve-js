@@ -25,7 +25,6 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   ['CC-3087', { fields: ['stdout'], fix: 'carve#7652 lint --llms CLI' }],
   ['CC-3088', { fields: ['stdout'], fix: 'carve#7652 lint --llms CLI' }],
   ['CC-3089', { fields: ['stdout'], fix: 'carve#7652 lint --llms CLI' }],
-  ['CC-3090', { fields: ['status', 'stderrCategory'], fix: 'carve#7652 lint --llms CLI' }],
   ['CC-3096', { fields: ['stdout'], fix: 'carve#7652 lint --llms CLI' }],
   ['CC-3095', { fields: ['carve'], fix: 'carve#6579 Stage B writer repair' }],
 ])
