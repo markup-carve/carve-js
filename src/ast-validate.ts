@@ -761,7 +761,7 @@ function checkExtensions(value: Value, path: string, walk: Walk): void {
     checkStandardDeclaration(name, version, entry['required'], slots, path)
     seen.add(name)
     if (entry['required'] === true && walk.tree.registry.get(name)?.version !== version) {
-      fail(`${path}/${index}`, 'an unknown required extension')
+      fail(`${path}/${index}`, 'an unknown required extension', 'tree-extension')
     }
   })
 }
@@ -1222,7 +1222,7 @@ function checkSpanCounts(table: Fields, path: string): void {
 function checkField(node: Fields, type: string, rule: Rule, name: string, path: string, walk: Walk): void {
   const value = node[name]
   const at = `${path}/${name}`
-  if (!ruleFields(rule, type).has(name)) fail(at, `not a field of ${type}`)
+  if (!ruleFields(rule, type).has(name)) fail(at, `not a field of ${type}`, 'tree-unknown-field')
   if (value === null || value === undefined) fail(at, 'a field without a value')
   if (name === 'attrs') checkAttrs(value, at, type === 'span')
   else if (!checkScalar(type, name, value, at)) FIELD_CHECKS.get(name)?.(value, at, walk, node)
@@ -1255,14 +1255,14 @@ function checkQualifiedDepth(current: Walk, value: Fields, type: string, path: s
 
 function checkNode(value: Value, path: string, allowed: readonly string[], walk: Walk): void {
   if (walk.depth > MAX_TREE_DEPTH) fail(path, 'the tree is nested deeper than a parser can produce', 'tree-depth')
-  if (!isRecord(value)) fail(path, 'not a node')
+  if (!isRecord(value)) fail(path, 'not a node', 'tree-node-type')
   const type = value['type']
-  if (typeof type !== 'string') fail(path, 'a node without a type')
+  if (typeof type !== 'string') fail(path, 'a node without a type', 'tree-node-type')
   const rule = RULES.get(type)
   // C2-A-018, C2-A-050: no other core type, the three retired ones included.
-  if (rule === undefined) fail(path, `unknown node type ${type}`)
+  if (rule === undefined) fail(path, `unknown node type ${type}`, 'tree-unknown-node-type')
   // C2-A-051, C2-A-052: a type that exists only in its container is refused anywhere else.
-  if (!allows(allowed, type)) fail(path, `${type} does not stand here`)
+  if (!allows(allowed, type)) fail(path, `${type} does not stand here`, 'tree-misplaced-node-type')
   if (walk.coreFallback && (type === 'inline_extension' || type === 'block_extension')) {
     fail(path, 'qualified fallback contains an extension node')
   }
@@ -1319,8 +1319,10 @@ function checkCellReferences(value: Fields, path: string, walk: Walk): void {
 /** C2-A-014: `major.minor` without a leading zero. C2-A-018, C2-A-019: the major is 2; a higher minor is accepted. */
 function checkVersion(value: Value, path: string): void {
   const version = requireString(value, path)
-  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) fail(path, 'not major.minor')
-  if (version.split('.')[0] !== AST_VERSION.split('.')[0]) fail(path, `major version ${version.split('.')[0]!} is not read by this engine`)
+  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) fail(path, 'not major.minor', 'tree-version')
+  if (version.split('.')[0] !== AST_VERSION.split('.')[0]) {
+    fail(path, `major version ${version.split('.')[0]!} is not read by this engine`, 'tree-version')
+  }
 }
 
 // C2-A-132: the bounds on what a tree may carry besides its nodes.
@@ -1497,7 +1499,7 @@ export function validateTree(
   // C2-A-168.
   if (!isRecord(document)) fail('', 'not a tree', 'tree-root')
   if (document['type'] !== 'document') fail('/type', 'the root is not a document', 'tree-root')
-  if (document['children'] === undefined) fail('/children', 'the root has no children', 'tree-root')
+  if (document['children'] === undefined) fail('/children', 'the root has no children', 'tree-root-field')
   checkVersion(document['astVersion'], '/astVersion')
   const declarations = combinedDeclarations(document, envelope)
   const tree: TreeFacts = { resourceReferences: 0, metadataFields: 0, annotationIds: new Map(), references: [], snippetUses: false,

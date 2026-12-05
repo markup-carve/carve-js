@@ -196,7 +196,9 @@ export function locationIndex(input: string | Uint8Array, requested: ReadonlySet
   return { bytes, starts, columns, ascii }
 }
 
-export function location(index: LocationIndex, entry: Pick<Diagnostic, 'range'> & Partial<Omit<Diagnostic, 'range' | 'code'>> & { code?: string }): { line: number, column: number } | null {
+export function location<T extends Pick<Diagnostic, 'range'>>(
+  index: LocationIndex, entry: T,
+): { line: number, column: number } | null {
   if (entry.range === undefined) return null
   const offset = Math.min(entry.range.startOffset, index.bytes.length)
   let low = 0

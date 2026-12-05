@@ -14,7 +14,10 @@ describe('finite public refusal and diagnostic codes', () => {
   it('classifies invalid JSON, roots, fields and inexact numbers', () => {
     expect(refusal(() => decodeTree('{')).code).toBe('json-syntax')
     expect(refusal(() => validateTree({})).code).toBe('tree-root')
-    expect(refusal(() => validateTree({ type: 'document', astVersion: '2.0', children: [null] })).code).toBe('tree-schema')
+    expect(refusal(() => validateTree({ type: 'document', astVersion: '2.0' })).code).toBe('tree-root-field')
+    expect(refusal(() => validateTree({ type: 'document', astVersion: '2.0', children: [], other: 1 })).code)
+      .toBe('tree-unknown-field')
+    expect(refusal(() => validateTree({ type: 'document', astVersion: '2.0', children: [null] })).code).toBe('tree-node-type')
     expect(refusal(() => decodeTree('{"type":"document","astVersion":"2.0","children":[],"n":9007199254740993}')).code)
       .toBe('json-number')
   })
