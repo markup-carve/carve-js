@@ -3,10 +3,9 @@
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
-import { cloneTree, type DocumentNode } from '../src/ast.ts'
 import { createStreamingSession, createStreamingSyntaxBenchmark, type StreamingOptions,
   type StreamingSnapshot } from '../src/streaming-session.ts'
-import { parse, parseTree, render } from '../src/api.ts'
+import { parse, parseTree, render, renderBlockFragments } from '../src/api.ts'
 import { treeFingerprint } from '../src/tree-patch.ts'
 import { detailsExtension, spoilerBlockExtension, spoilerExtension, tabsExtensions, tabsRenderer,
   standardTabsRenderer, wikiExtension } from '../src/index.ts'
@@ -111,14 +110,11 @@ function digest(snapshot: StreamingSnapshot): Digest {
   return { tree: treeFingerprint(snapshot.tree), html: hash(snapshot.html), changed: snapshot.changed }
 }
 
-function blockHtml(tree: DocumentNode, child: DocumentNode['children'][number], options: StreamingOptions): string {
-  try { return render({ ...tree, children: [cloneTree(child)] }, options) } catch { return '' }
-}
-
 function full(bytes: Uint8Array, options: StreamingOptions): Full {
   const tree = parse(bytes, parseOptions(options))
   const html = render(bytes, options)
-  const blocks = tree.children.map(child => hash(JSON.stringify({ tree: child, html: blockHtml(tree, child, options) })))
+  const fragments = renderBlockFragments(tree, options)
+  const blocks = tree.children.map((child, index) => hash(JSON.stringify([child, fragments[index]])))
   return { tree: treeFingerprint(tree), html: hash(html), changed: [], blocks }
 }
 

@@ -1097,32 +1097,98 @@ function writeTemplateRun(r: Render, document: DocumentNode, children: readonly 
   return end
 }
 
-function writeDocument(r: Render, document: DocumentNode): void {
-  const open: number[] = []
-  const hasNotes = r.resolution.notes.length > 0
+function writeDocumentChild(r: Render, document: DocumentNode, children: readonly Node[], index: number,
+  open: number[], own: Set<Node> | null, hasNotes: boolean, placed: boolean): { end: number, placed: boolean } {
+  const node = children[index]!
+  const end = r.settings.roundtrip ? writeTemplateRun(r, document, children, index, open.length, own) : index
+  if (end > index) return { end, placed }
+  if (node.type === 'heading' && r.settings.sections) openSection(r, node, open)
+  else if (isNotesDirective(node) && hasNotes && !placed) {
+    writeBlocks(r, node.children, open.length)
+    writeNotes(r, open.length, node)
+    placed = true
+  } else writeBlock(r, node.type, node, open.length)
+  return { end: index + 1, placed }
+}
+
+function writePlainDocument(r: Render, document: DocumentNode, children: readonly Node[], open: number[],
+  own: Set<Node> | null, hasNotes: boolean): boolean {
   let placed = false
-  const children = expandedBlocks(document.children)
-  // C2-N-079: the template covers the definitions of the document, and those of an included file get none.
-  const own = children === document.children ? null : new Set<Node>(document.children)
   for (let index = 0; index < children.length; index++) {
     const node = children[index]
     if (node === undefined) break
     const end = r.settings.roundtrip ? writeTemplateRun(r, document, children, index, open.length, own) : index
-    if (end > index) {
-      index = end - 1
-    } else if (node.type === 'heading' && r.settings.sections) {
-      openSection(r, node, open)
-    } else if (isNotesDirective(node) && hasNotes && !placed) {
+    if (end > index) index = end - 1
+    else if (node.type === 'heading' && r.settings.sections) openSection(r, node, open)
+    else if (isNotesDirective(node) && hasNotes && !placed) {
       placed = true
-      // The blocks of the directive stand before the section, as in 0.1.
       writeBlocks(r, node.children, open.length)
       writeNotes(r, open.length, node)
-    } else {
-      writeBlock(r, node.type, node, open.length)
-    }
+    } else writeBlock(r, node.type, node, open.length)
   }
+  return placed
+}
+
+function recordFragment(fragments: string[], owner: number, output: string): void {
+  if (owner < 0) {
+    for (let at = 0; at < fragments.length; at++) fragments[at] = (fragments[at] ?? '') + output
+  } else fragments[owner] = (fragments[owner] ?? '') + output
+}
+
+function containsLiveNote(root: Node, resolution: Resolution, extensions?: DocumentNode['extensions']): boolean {
+  const pending = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (resolution.noteOf.has(node)) return true
+    forEachSlot(node, (nodes) => { for (const child of nodes) pending.push(child) }, undefined, extensions)
+  }
+  return false
+}
+
+/** Document-level endnotes stay with their first live reference when later blocks arrive. */
+function noteOwner(r: Render, document: DocumentNode, rootOwners?: readonly number[]): number {
+  const index = document.children.findIndex((node) => containsLiveNote(node, r.resolution, document.extensions))
+  return index < 0 ? 0 : rootOwners?.[index] ?? index
+}
+
+/** A section's final closer belongs to its heading, not whichever paragraph happened to be last. */
+function sectionOwner(document: DocumentNode, rootOwners?: readonly number[]): number {
+  const index = document.children.findIndex((node) => node.type === 'heading')
+  return index < 0 ? 0 : rootOwners?.[index] ?? index
+}
+
+function writeFragmentDocument(r: Render, document: DocumentNode, children: readonly Node[], open: number[],
+  own: Set<Node> | null, hasNotes: boolean, fragments: string[], rootOwners?: readonly number[]): void {
+  let placed = false
+  const owners = children === document.children ? rootOwners ?? null
+    : document.children.flatMap((node, index) => expandedNode(node).map(() => rootOwners?.[index] ?? index))
+  for (let index = 0; index < children.length; index++) {
+    const start = r.out.length
+    const owner = owners?.[index] ?? index
+    const result = writeDocumentChild(r, document, children, index, open, own, hasNotes, placed)
+    placed = result.placed
+    index = result.end - 1
+    recordFragment(fragments, owner, r.out.slice(start))
+  }
+  const closing = r.out.length
   closeSections(r, open, 0)
+  if (r.out.length > closing) recordFragment(fragments, sectionOwner(document, rootOwners), r.out.slice(closing))
+  const notes = r.out.length
   if (hasNotes && !placed) writeNotes(r, 0, null)
+  if (r.out.length > notes) recordFragment(fragments, noteOwner(r, document, rootOwners), r.out.slice(notes))
+}
+
+function writeDocument(r: Render, document: DocumentNode, fragments?: string[], rootOwners?: readonly number[]): void {
+  const open: number[] = []
+  const hasNotes = r.resolution.notes.length > 0
+  const children = expandedBlocks(document.children)
+  // C2-N-079: the template covers the definitions of the document, and those of an included file get none.
+  const own = children === document.children ? null : new Set<Node>(document.children)
+  // The ordinary render keeps its original loop, with no per-block fragment bookkeeping.
+  if (fragments === undefined) {
+    const placed = writePlainDocument(r, document, children, open, own, hasNotes)
+    closeSections(r, open, 0)
+    if (hasNotes && !placed) writeNotes(r, 0, null)
+  } else writeFragmentDocument(r, document, children, open, own, hasNotes, fragments, rootOwners)
 }
 
 /** C2-N-079: an import of roundtrip HTML cannot recover the directive of an expanded include that no other one holds. */
@@ -1150,7 +1216,7 @@ interface RenderResult {
  */
 export function renderDocument(
   document: DocumentNode, settings: Settings, resolution: Resolution, losses: Findings, bidi: boolean, source?: string | number,
-  taskLabels?: ReadonlyMap<ListItemNode, string>,
+  taskLabels?: ReadonlyMap<ListItemNode, string>, fragments?: string[], rootOwners?: readonly number[],
 ): RenderResult {
   const rule = PROFILES.get(settings.profile)
   const linksAllowed = rule === undefined ||
@@ -1208,6 +1274,6 @@ export function renderDocument(
     }
   }
   if (settings.roundtrip) reportExpanded(r, document)
-  writeDocument(r, document)
+  writeDocument(r, document, fragments, rootOwners)
   return { html: r.out.slice(1), losses: r.losses }
 }

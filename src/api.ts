@@ -212,8 +212,9 @@ function resolveStage(parsed: ParsedTree, settings: Settings): ResolvedTree {
  * The render stage. The profile degrades nodes for this render only, and every list it changed is put
  * back, so the resolved tree is the same afterwards and the stage can run more than once.
  */
-function renderStage(resolved: ResolvedTree, reportShift = true): { html: string, losses: Findings } {
-  const rendered = renderProfiled(resolved, reportShift)
+function renderStage(resolved: ResolvedTree, reportShift = true, fragments?: string[], sourceOwners?: readonly number[]):
+  { html: string, losses: Findings } {
+  const rendered = renderProfiled(resolved, reportShift, fragments, sourceOwners)
   const allowed = resolved.settings.allowLosses
   if (allowed.size === 0) return rendered
   // C2-H-204: an allowed code is left out of the record and counts for neither strictLosses nor maxLosses.
@@ -226,26 +227,30 @@ function renderStage(resolved: ResolvedTree, reportShift = true): { html: string
   return { html: rendered.html, losses }
 }
 
-function renderProfiled(resolved: ResolvedTree, reportShift: boolean): { html: string, losses: Findings } {
-  return withRenderText(resolved.settings, () => renderProfiledText(resolved, reportShift))
+function renderProfiled(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
+  { html: string, losses: Findings } {
+  return withRenderText(resolved.settings, () => renderProfiledText(resolved, reportShift, fragments, sourceOwners))
 }
 
-function renderProfiledText(resolved: ResolvedTree, reportShift: boolean): { html: string, losses: Findings } {
+function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
+  { html: string, losses: Findings } {
   const { document, settings } = resolved
   const losses: Findings = { entries: [...resolved.losses.entries], nodes: [...resolved.losses.nodes] }
   if (reportShift && settings.headingShift !== 0) reportShiftAboveSix(document, settings.headingShift, losses)
   const rule = profileRule(settings)
-  if (rule === NO_PROFILE) return renderDocument(document, settings, resolved.resolution, losses, resolved.bidi, resolved.source)
+  if (rule === NO_PROFILE) return renderDocument(document, settings, resolved.resolution, losses, resolved.bidi,
+    resolved.source, undefined, fragments, sourceOwners)
   const xrefTexts = settings.xrefDisplay ? new Map(resolved.resolution.xrefText) : resolved.resolution.xrefText
   if (settings.xrefDisplay) {
     for (const node of xrefTexts.keys()) {
       if (node.type === 'xref') xrefTexts.set(node, xrefDisplayText(resolved.resolution, node, true))
     }
   }
-  const run = applyProfile(document, settings.profile, rule, losses, xrefTexts, settings)
+  const run = applyProfile(document, settings.profile, rule, losses, xrefTexts, settings, fragments !== undefined)
   try {
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
-    return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, run.taskLabels)
+    return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, run.taskLabels, fragments,
+      run.rootOwners?.map((index) => sourceOwners?.[index] ?? index))
   } finally {
     run.restore()
   }
@@ -313,6 +318,48 @@ export function renderTree(resolved: ResolvedTree): string {
   const rendered = renderStage(resolved)
   if (!resolved.settings.strictLosses || rendered.losses.entries.length === 0) return rendered.html
   throw new CarveRenderError(locateFindings(resolved.document, rendered.losses))
+}
+
+/** Render top-level blocks with the complete document's resolution and neighboring blocks in scope. */
+export function renderBlockFragments(tree: DocumentNode, options?: RenderOptions): string[] {
+  const fragments = Array<string>(tree.children.length).fill('')
+  const transformed = options?.extensions?.some((entry) => entry.documentTransform !== undefined) === true
+  const owners: number[] | undefined = transformed ? [] : undefined
+  const resolved = transformed ? resolveDiffView(tree, options, owners) : resolveTree(cloneTree(tree), options)
+  renderStage(resolved, true, fragments, owners)
+  return fragments
+}
+
+/** A transformed root keeps its source position even when a host inserts or reorders other roots. */
+function transformedRootOwners(source: DocumentNode, view: DocumentNode): number[] {
+  const indexes = new Map<string, number>()
+  for (const [index, node] of source.children.entries()) {
+    const pos = node.pos
+    if (pos !== undefined) indexes.set(JSON.stringify([pos.file, pos.startOffset, pos.endOffset]), index)
+  }
+  const owners = view.children.map((node) => {
+    const pos = node.pos
+    return pos === undefined ? -1 : indexes.get(JSON.stringify([pos.file, pos.startOffset, pos.endOffset])) ?? -1
+  })
+  // Positions may be disabled. An unchanged root still has its exact JSON shape after the transform copied it.
+  const unmatched = new Map<string, number[]>()
+  const used = new Set(owners.filter((index) => index >= 0))
+  for (const [index, node] of source.children.entries()) {
+    if (used.has(index)) continue
+    const key = JSON.stringify(node)
+    const indexes = unmatched.get(key) ?? []
+    indexes.push(index)
+    unmatched.set(key, indexes)
+  }
+  for (const [index, node] of view.children.entries()) {
+    if (owners[index] !== -1) continue
+    const matched = unmatched.get(JSON.stringify(node))?.shift()
+    if (matched !== undefined) { owners[index] = matched; used.add(matched) }
+  }
+  const missing = source.children.map((_, index) => index).filter((index) => !used.has(index))
+  const unknown = owners.map((owner, index) => owner < 0 ? index : -1).filter((index) => index >= 0)
+  if (missing.length === 1 && unknown.length === 1) owners[unknown[0]!] = missing[0]!
+  return owners
 }
 
 /**
@@ -673,15 +720,50 @@ function applies(entry: DocumentTransform, view: DocumentNode): boolean {
 }
 
 /** One transform of a copy of `view`; the copy carries the snippet side tables, and a new root the budget. */
-function runTransform(entry: DocumentTransform, view: DocumentNode): DocumentNode {
+function runTransform(entry: DocumentTransform, view: DocumentNode, rootOwners?: readonly number[]):
+  { next: DocumentNode, nextOwners?: number[] } {
   const input = cloneTree(view)
+  const rootRefs = rootOwners === undefined ? undefined : new WeakMap<Node, number>()
+  if (rootRefs !== undefined) for (const [index, node] of input.children.entries()) {
+    rememberRootNodes(node, rootOwners?.[index] ?? index, rootRefs, view.extensions)
+  }
   carrySnippetMarks(view, input)
   const next = entry.transform(input)
   if (next !== input) carrySnippetBudget(input, next)
-  return next
+  return { next, ...(rootRefs === undefined ? {} : { nextOwners: transformedOwners(view, next, rootOwners!, rootRefs) }) }
 }
 
-function applyDocumentTransforms(view: DocumentNode, transforms: readonly DocumentTransform[], extensions: Settings['extensions']): {
+/** A rebuilt root may still hold copied child objects from its source root. */
+function rememberRootNodes(root: Node, owner: number, refs: WeakMap<Node, number>, extensions?: DocumentNode['extensions']): void {
+  const pending = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    refs.set(node, owner)
+    forEachSlot(node, (children) => { pending.push(...children) }, undefined, extensions)
+  }
+}
+
+function carriedOwner(root: Node, refs: WeakMap<Node, number>, extensions?: DocumentNode['extensions']): number {
+  const direct = refs.get(root)
+  if (direct !== undefined) return direct
+  let owner = -1
+  const pending = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const found = refs.get(node)
+    if (found !== undefined) {
+      if (owner >= 0 && owner !== found) return -1
+      owner = found
+    }
+    forEachSlot(node, (children) => { pending.push(...children) }, undefined, extensions)
+  }
+  return owner
+}
+
+function adoptRootOwners(owners?: number[], next?: readonly number[]): void {
+  if (owners !== undefined && next !== undefined) owners.splice(0, owners.length, ...next)
+}
+
+function applyDocumentTransforms(view: DocumentNode, transforms: readonly DocumentTransform[], extensions: Settings['extensions'],
+  rootOwners?: number[]): {
   view: DocumentNode, failures: Diagnostic[], validated: boolean, changed: boolean
 } {
   const failures: Diagnostic[] = []
@@ -692,7 +774,7 @@ function applyDocumentTransforms(view: DocumentNode, transforms: readonly Docume
   for (const entry of transforms) {
     try {
       if (!applies(entry, view)) continue
-      const next = runTransform(entry, view)
+      const { next, nextOwners } = runTransform(entry, view, rootOwners)
       // A view the transform left as it was is checked once; its ids are those of its input.
       if (unchanged(next, view)) {
         if (!validated) validateTree(next, undefined, undefined, extensions)
@@ -706,6 +788,7 @@ function applyDocumentTransforms(view: DocumentNode, transforms: readonly Docume
       if (added !== undefined) throw new Error(`duplicate authored id ${added}`)
       counts = after
       view = next
+      adoptRootOwners(rootOwners, nextOwners)
       validated = true
       changed = true
     } catch (error) {
@@ -715,6 +798,14 @@ function applyDocumentTransforms(view: DocumentNode, transforms: readonly Docume
     }
   }
   return { view, failures, validated, changed }
+}
+
+/** Copy-preserved roots keep their owner even when a host edits their contents or moves them. */
+function transformedOwners(before: DocumentNode, after: DocumentNode, owners: readonly number[], refs: WeakMap<Node, number>): number[] {
+  const mapped = after.children.map((node) => carriedOwner(node, refs, after.extensions))
+  if (mapped.every((owner) => owner >= 0)) return mapped
+  const fallback = transformedRootOwners(before, after)
+  return mapped.map((owner, index) => owner >= 0 ? owner : owners[fallback[index]!] ?? -1)
 }
 
 /** C2-X-053: the document transforms of the registered extensions, in registration order. */
@@ -727,18 +818,26 @@ function registeredTransforms(settings: Settings): DocumentTransform[] {
 }
 
 /** The resolved render view that a two-tree renderer compares, including registered document transforms. */
-export function resolveDiffView(document: DocumentNode, options?: RenderOptions): ResolvedTree {
+export function resolveDiffView(document: DocumentNode, options?: RenderOptions, sourceOwners?: number[]): ResolvedTree {
   const settings = readOptions(options, 'render')
   const transforms = registeredTransforms(settings)
   if (transforms.length === 0) return resolveTree(document, options)
   const resolved = resolveTree(cloneTree(document), options)
+  const owners = sourceOwners === undefined ? undefined : resolved.document.children.length === document.children.length
+    ? document.children.map((_, index) => index) : transformedRootOwners(document, resolved.document)
   markTransformBaseline(document, resolved.document)
-  const transformed = withRenderText(settings, () => applyDocumentTransforms(resolved.document, transforms, settings.extensions))
+  const transformed = withRenderText(settings, () => applyDocumentTransforms(resolved.document, transforms, settings.extensions, owners))
   if (settings.strictLosses && transformed.failures.length > 0) throw new CarveRenderError(transformed.failures)
+  if (sourceOwners !== undefined && owners !== undefined) sourceOwners.push(...owners)
   if (!transformed.changed) return resolved
   const expanded = expandStage(transformed.view, inputStage(transformed.view, settings, true, transformed.validated),
     settings, true)
-  return shiftedResolve(expanded.parsed, settings, expanded.parsed.document === transformed.view, 0)
+  const final = shiftedResolve(expanded.parsed, settings, expanded.parsed.document === transformed.view, 0)
+  if (sourceOwners !== undefined && final.document.children.length !== transformed.view.children.length) {
+    const expandedOwners = transformedRootOwners(transformed.view, final.document)
+    sourceOwners.splice(0, sourceOwners.length, ...expandedOwners.map((index) => owners?.[index] ?? -1))
+  }
+  return final
 }
 
 /** C2-X-053 to C2-X-055: transforms run in registration order on a copy, leaving the authored tree intact. */

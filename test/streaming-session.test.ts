@@ -1,7 +1,262 @@
 import { describe, expect, it } from 'vitest'
 import { createStreamingSession, parse, render } from '../src/index.ts'
+import { renderBlockFragments } from '../src/api.ts'
+import { type ExtensionDefinition } from '../src/extensions/types.ts'
+
+function generatedChunks(kind: string, context: (value: string) => string, sibling: string, suffix: string): [string, string] {
+  if (kind === 'xref') return [`${context('See </#t>.')}${sibling}{#t}\n= Foo`, suffix]
+  if (kind === 'snippet') return [`${context('See {{ $v }}.')}${sibling}`, `{$v}: ${suffix}`]
+  if (kind === 'abbreviation-run') return [`${sibling}*[A]: One\n`, `*[B]: Two${suffix}\n`]
+  return [`${sibling}{$a}: One\n`, `{$b}: Two${suffix}\n`]
+}
+
+function checkGeneratedSequence(kind: string, context: (value: string) => string, sibling: string, suffix: string): void {
+  const options = kind.endsWith('-run') ? { roundtrip: true } : {}
+  const [first, second] = generatedChunks(kind, context, sibling, suffix)
+  const session = createStreamingSession(options)
+  const before = session.append(first)
+  const after = session.append(second)
+  const source = first + second
+  const fullBefore = parse(first)
+  const fullAfter = parse(source)
+  expect(before.tree).toEqual(fullBefore)
+  expect(before.html).toBe(render(first, options))
+  expect(after.tree).toEqual(fullAfter)
+  expect(after.html).toBe(render(source, options))
+  const oldFragments = renderBlockFragments(fullBefore, options)
+  const newFragments = renderBlockFragments(fullAfter, options)
+  const expected: number[] = []
+  for (let index = 0; index < Math.max(fullBefore.children.length, fullAfter.children.length); index++) {
+    if (JSON.stringify([fullBefore.children[index], oldFragments[index]]) !==
+        JSON.stringify([fullAfter.children[index], newFragments[index]])) expected.push(index)
+  }
+  expect(after.changed).toEqual(expected)
+}
 
 describe('streaming session snapshots', () => {
+  it('marks an earlier cross-reference when a later heading label grows', () => {
+    const session = createStreamingSession()
+    const first = session.append('See </#t>.\n\n{#t}\n= Foo')
+    expect(first.html).toBe('<p>See <a href="#t">Foo</a>.</p>\n<section id="t">\n  <h1>Foo</h1>\n</section>')
+    const second = session.append('bar')
+    expect(second.changed).toEqual([0, 1])
+    expect(second.html).toBe('<p>See <a href="#t">Foobar</a>.</p>\n<section id="t">\n  <h1>Foobar</h1>\n</section>')
+  })
+
+  it('attributes profiled caption HTML to its source block', () => {
+    const options = { profile: 'minimal' as const }
+    const first = '|= A |= B |\n| x | y |\n^ See </#t>.\n\nOther.\n\n{#t}\n= Foo'
+    const session = createStreamingSession(options)
+    session.append(first)
+    const next = session.append('bar')
+    expect(next.tree).toEqual(parse(first + 'bar'))
+    expect(next.html).toBe(render(first + 'bar', options))
+    expect(next.changed).toEqual([0, 2])
+  })
+
+  it('tracks earlier HTML changed by a registered document transform', () => {
+    const extension: ExtensionDefinition = { name: 'host.context', version: '1', props: {}, slots: {},
+      documentTransform(view) {
+        const first = view.children[0]
+        if (first?.type === 'paragraph') first.children.push({ type: 'text', value: String(view.srcByteLength) })
+        return view
+      } }
+    const options = { extensions: [extension] }
+    const session = createStreamingSession(options)
+    const before = session.append('A.\n\n')
+    const after = session.append('B.')
+    expect(before.tree).toEqual(parse('A.\n\n', options))
+    expect(after.tree).toEqual(parse('A.\n\nB.', options))
+    expect(after.html).toBe(render('A.\n\nB.', options))
+    expect(after.changed).toEqual([0, 1])
+  })
+
+  it('keeps source ownership when a transform inserts or reorders root blocks', () => {
+    for (const documentTransform of [
+      (view: ReturnType<typeof parse>): ReturnType<typeof parse> => {
+        view.children.unshift({ type: 'paragraph', children: [{ type: 'text', value: 'Prefix' }] })
+        return view
+      },
+      (view: ReturnType<typeof parse>): ReturnType<typeof parse> => {
+        view.children.reverse()
+        return view
+      },
+    ]) {
+      const extension: ExtensionDefinition = { name: 'host.order', version: '1', props: {}, slots: {}, documentTransform }
+      const renderOptions = { extensions: [extension] }
+      for (const positions of [true, false]) {
+        const session = createStreamingSession({ ...renderOptions, positions })
+        const first = 'See </#t>.\n\n{#t}\n= Foo'
+        session.append(first)
+        const after = session.append('bar')
+        expect(after.html).toBe(render(first + 'bar', renderOptions))
+        expect(after.changed).toEqual([0, 1])
+
+        const independent = createStreamingSession({ ...renderOptions, positions })
+        independent.append('A.\n\nB.\n\n')
+        const third = independent.append('C.')
+        expect(third.html).toBe(render('A.\n\nB.\n\nC.', renderOptions))
+        expect(third.changed).toEqual([2])
+      }
+    }
+  })
+
+  it('keeps multiple edited roots distinct when positions are disabled', () => {
+    for (const reorder of [false, true]) {
+      const extension: ExtensionDefinition = { name: 'host.multiEdit', version: '1', props: {}, slots: {},
+        documentTransform(view) {
+          for (const node of view.children) {
+            if (node.type === 'paragraph') node.children.push({ type: 'text', value: '!' })
+          }
+          if (reorder) view.children.reverse()
+          return view
+        } }
+      const options = { extensions: [extension] }
+      const first = 'See </#t>.\n\nStable.\n\n{#t}\n= Foo'
+      const session = createStreamingSession({ ...options, positions: false })
+      session.append(first)
+      const next = session.append('bar')
+      expect(next.html).toBe(render(first + 'bar', options))
+      expect(next.changed).toEqual([0, 2])
+    }
+  })
+
+  it('carries source owners through a chain of document transforms', () => {
+    const edit: ExtensionDefinition = { name: 'host.edit', version: '1', props: {}, slots: {},
+      documentTransform(view) {
+        for (const node of view.children) if (node.type === 'paragraph') node.children.push({ type: 'text', value: '!' })
+        return view
+      } }
+    const reorder: ExtensionDefinition = { name: 'host.reorder', version: '1', props: {}, slots: {},
+      documentTransform(view) { view.children.reverse(); return view } }
+    const options = { extensions: [edit, reorder] }
+    const first = 'See </#t>.\n\nStable.\n\n{#t}\n= Foo'
+    const session = createStreamingSession({ ...options, positions: false })
+    session.append(first)
+    const next = session.append('bar')
+    expect(next.html).toBe(render(first + 'bar', options))
+    expect(next.changed).toEqual([0, 2])
+  })
+
+  it('keeps owners when a transform replaces positionless roots in place', () => {
+    const extension: ExtensionDefinition = { name: 'host.replace', version: '1', props: {}, slots: {},
+      documentTransform(view) {
+        view.children = view.children.map((node) => node.type === 'paragraph'
+          ? { ...node, children: [...node.children, { type: 'text', value: '!' }] } : node)
+        return view
+      } }
+    const options = { extensions: [extension] }
+    const session = createStreamingSession({ ...options, positions: false })
+    session.append('A.\n\nB.\n\n')
+    const next = session.append('C.')
+    expect(next.html).toBe(render('A.\n\nB.\n\nC.', options))
+    expect(next.changed).toEqual([2])
+  })
+
+  it('keeps owners when a transform rebuilds and reorders positionless roots', () => {
+    const extension: ExtensionDefinition = { name: 'host.rebuildReorder', version: '1', props: {}, slots: {},
+      documentTransform(view) {
+        view.children = view.children.map((node) => node.type === 'paragraph'
+          ? { ...node, children: [...node.children, { type: 'text' as const, value: '!' }] } : node).reverse()
+        return view
+      } }
+    const options = { extensions: [extension] }
+    const session = createStreamingSession({ ...options, positions: false })
+    session.append('A.\n\nB.\n\n')
+    const next = session.append('C.')
+    expect(next.html).toBe(render('A.\n\nB.\n\nC.', options))
+    expect(next.changed).toEqual([2])
+  })
+
+  it('keeps positional owners after a transform with unchanged JSON', () => {
+    const swap: ExtensionDefinition = { name: 'host.equalSwap', version: '1', props: {}, slots: {},
+      documentTransform(view) {
+        const [first, second] = view.children
+        if (first?.type === 'paragraph' && second?.type === 'paragraph') [view.children[0], view.children[1]] = [second, first]
+        return view
+      } }
+    const edit: ExtensionDefinition = { name: 'host.firstEdit', version: '1', props: {}, slots: {},
+      documentTransform(view) {
+        const first = view.children[0]
+        if (first?.type === 'paragraph') first.children.push({ type: 'text', value: String(view.srcByteLength) })
+        return view
+      } }
+    const options = { extensions: [swap, edit] }
+    const session = createStreamingSession({ ...options, positions: false })
+    session.append('A.\n\nA.\n\n')
+    const next = session.append('B.')
+    expect(next.html).toBe(render('A.\n\nA.\n\nB.', options))
+    expect(next.changed).toEqual([0, 2])
+  })
+
+  it('marks an earlier snippet use when its later definition arrives', () => {
+    const session = createStreamingSession()
+    session.append('See {{ $v }}.\n\n')
+    const next = session.append('{$v}: X')
+    expect(next.changed).toEqual([0, 1])
+    expect(next.html).toBe('<p>See X.</p>')
+  })
+
+  it('keeps document endnotes with their reference when an unrelated block arrives', () => {
+    const first = 'A^[note]\n\n'
+    const session = createStreamingSession()
+    session.append(first)
+    const next = session.append('B.')
+    expect(next.html).toBe(render(first + 'B.'))
+    expect(next.changed).toEqual([1])
+  })
+
+  it('keeps section closers with their heading when an unrelated block arrives', () => {
+    const first = '= H\n\nA.\n\n'
+    const session = createStreamingSession()
+    session.append(first)
+    const next = session.append('B.')
+    expect(next.html).toBe(render(first + 'B.'))
+    expect(next.changed).toEqual([2])
+  })
+
+  it('keeps section closers with their heading when a later block adds endnotes', () => {
+    const first = '= H\n\nA.\n\n'
+    const session = createStreamingSession()
+    session.append(first)
+    const next = session.append('B^[x]')
+    expect(next.html).toBe(render(first + 'B^[x]'))
+    expect(next.changed).toEqual([2])
+  })
+
+  it('marks the first definition of a growing roundtrip run', () => {
+    for (const [first, second, html] of [
+      ['*[A]: One\n', '*[B]: Two\n', '<template data-carve-abbreviations>*[A]: One\n\n*[B]: Two</template>'],
+      ['{$a}: One\n', '{$b}: Two\n', '<template data-carve-snippets>{$a}: One\n\n{$b}: Two</template>'],
+    ] as const) {
+      const session = createStreamingSession({ roundtrip: true })
+      session.append(first)
+      const next = session.append(second)
+      expect(next.changed).toEqual([0, 1])
+      expect(next.html).toBe(html)
+    }
+  })
+
+  it('agrees with full reparses on 1000 context-dependent append sequences', () => {
+    const contexts = [
+      (value: string): string => `${value}\n\n`,
+      (value: string): string => `> ${value}\n\n`,
+      (value: string): string => `- ${value}\n\n`,
+      (value: string): string => `1. ${value}\n\n`,
+      (value: string): string => `::: note\n${value}\n:::\n\n`,
+    ]
+    const siblings = ['', 'Before.\n\n', '= Earlier\n\n', '***\n\n', '|= A |= B |\n| x | y |\n\n']
+    const suffixes = ['X', 'xy', ' C', ' é', ' /em/', ' [link]', ' 0', ' end', '!', ' Ω']
+    let checked = 0
+    for (const kind of ['xref', 'snippet', 'abbreviation-run', 'snippet-run']) {
+      for (const context of contexts) for (const sibling of siblings) for (const suffix of suffixes) {
+        checkGeneratedSequence(kind, context, sibling, suffix)
+        checked++
+      }
+    }
+    expect(checked).toBe(1000)
+  }, 60_000)
+
   it('retains prior snapshots and resolves definitions arriving later', () => {
     const session = createStreamingSession()
     const first = session.append('See [target][].\n\n')

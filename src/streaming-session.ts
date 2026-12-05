@@ -1,5 +1,5 @@
 import { cloneTree, forEachSlot, type DocumentNode, type Node } from './ast.ts'
-import { parse, parseTree, render, resolveTree } from './api.ts'
+import { parse, parseTree, render, renderBlockFragments, resolveTree } from './api.ts'
 import { buildSource, type OuterScope } from './ast-blocks.ts'
 import { mapPositions, sourceText } from './byte-source.ts'
 import { holdsSnippetUse } from './snippet-expand.ts'
@@ -34,12 +34,8 @@ function joinedBytes(chunks: readonly Uint8Array[], length: number): Uint8Array 
 }
 
 function blockValues(tree: DocumentNode, options: StreamingOptions): string[] {
-  return tree.children.map(child => {
-    const isolated = { ...tree, children: [cloneTree(child)] }
-    let html = ''
-    try { html = render(isolated, options) } catch { /* The full document still supplies the HTML. */ }
-    return JSON.stringify([child, html])
-  })
+  const fragments = renderBlockFragments(tree, options)
+  return tree.children.map((child, index) => JSON.stringify([child, fragments[index]]))
 }
 
 function changedIndexes(before: readonly string[], after: readonly string[]): number[] {
