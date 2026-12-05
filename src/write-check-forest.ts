@@ -325,9 +325,11 @@ export function escapeOpener(c: Check, es: readonly Node[], i: number, at: numbe
   // C2-W-099: the shifted character is one of the source run, which may go on in the text nodes behind `e`.
   let holder = e
   let shifted = start + openerShift(a)
-  for (let k = i + 1; shifted >= holder.value.length && es[k]?.type === 'text'; k++) {
+  for (let k = i + 1; shifted >= holder.value.length; k++) {
+    const next = es[k]
+    if (next?.type !== 'text') break
     shifted -= holder.value.length
-    holder = es[k] as TextNode
+    holder = next
   }
   if (escapeAt(c, holder, shifted)) {
     const opener = holder.value[shifted]
