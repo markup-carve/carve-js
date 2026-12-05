@@ -1186,7 +1186,7 @@ function scanTextNoteClosers(w: Writer | undefined, children: readonly Node[], f
   const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
   if (!children.some(pair)) return
   // With its closers escaped the note stays open, so each `]` at its own depth closes it early.
-  const scan: TextNoteScan = { depth: 0, closers: [] }
+  const scan: TextNoteScan = { depth: 0, closers: [], caret: false }
   for (const child of children) scanTextNoteChild(w, child, scan, found, pair)
 }
 
@@ -1219,11 +1219,18 @@ function bareAuthoredCaret(w: Writer | undefined, link: LinkNode): boolean {
   return raw === undefined || raw.startsWith('[^')
 }
 
-interface TextNoteScan { depth: number, closers: [TextNode, number][] }
+interface TextNoteScan { depth: number, closers: [TextNode, number][], caret: boolean }
 
 function scanTextNote(text: TextNode, scan: TextNoteScan): void {
   const value = text.value
-  for (let at = 0; at < value.length; at++) {
+  let at = 0
+  if (scan.caret && value[0] === '[') {
+    scan.depth = 1
+    scan.closers = []
+    at = 1
+  }
+  scan.caret = value.endsWith('^')
+  for (; at < value.length; at++) {
     if (scan.depth === 0 && value.startsWith('^[', at)) { scan.depth = 1; scan.closers = []; at++ }
     else if (scan.depth > 0 && value[at] === '[') scan.depth++
     else if (scan.depth === 1 && value[at] === ']') scan.closers.push([text, at])

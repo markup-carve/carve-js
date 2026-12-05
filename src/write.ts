@@ -1827,8 +1827,10 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Set<
   repairBracketContent(bare, group)
   repairNestedClosers(bare, group)
   const caseEight = earlyTextNoteClosers(group, w, true)
+  const splitNotes = splitTextNoteOpeners(group)
   const moved = new Set([...bare.constructs].filter(([node, at]) =>
-    (caseEight.length > 0 || bare.earlyCloser) && node.value[at] === '[' && node.value[at - 1] === '^'))
+    (caseEight.length > 0 || bare.earlyCloser) && node.value[at] === '[' &&
+    (node.value[at - 1] === '^' || (at === 0 && splitNotes.has(node)))))
   const noKind = new Set([...moved, ...bare.closers, ...bare.escapes.filter((escape) => !bare.constructs.has(escape))])
   escapeKinds(bare, group, noKind)
   const strayCloser = caseEight.length === 0 ? new Set<[TextNode, number]>() :
@@ -1839,6 +1841,22 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Set<
   addEscapes(w, bare.escapes)
   for (const node of bare.forms) if (!formHasRepair(node, bare.escapes)) setForm(w, node)
   return moved
+}
+
+/** A text note opener can straddle two adjacent text nodes of a supplied tree. */
+function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
+  const found = new Set<TextNode>()
+  const pending = [...roots]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const children = childNodes(node)
+    for (let at = 1; at < children.length; at++) {
+      const before = children[at - 1]
+      const after = children[at]
+      if (before?.type === 'text' && before.value.endsWith('^') && after?.type === 'text' && after.value.startsWith('[')) found.add(after)
+    }
+    pending.push(...children)
+  }
+  return found
 }
 
 /** A repair within a missing node takes precedence over that node's alternate spelling. */
