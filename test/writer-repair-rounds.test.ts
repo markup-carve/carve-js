@@ -54,9 +54,9 @@ it('C2-W-088 escapes nested block openers reported by the same read-back parse',
   expect(formatWithDiagnostics('[^a]: x\n- ```')).toEqual({ source: '[^a]: x\n  \\- \\```\n', diagnostics: [] })
 })
 
-it('C2-W-088 repairs the superscript paragraph in rounds bounded by its nesting depth', () => {
+it('C2-W-088 plans the superscript paragraph within its nesting-depth work bound', () => {
   const { input, expected } = caseOf('CC-1566')
-  const result = writeTreeWithStats(parse(input), undefined, 'repair', true, undefined, input)
+  const result = writeTreeWithStats(parse(input), undefined, 'plan', true, undefined, input)
   expect(result.output.source).toBe(expected)
   expect(result.output.diagnostics).toEqual([])
   expect(result.stats.parses).toBeLessThan(325)
