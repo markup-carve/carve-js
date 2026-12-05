@@ -22,6 +22,9 @@ import { abbreviationTemplate, collectTemplates } from './html-template.ts'
 import { blockSnippet } from './html-snippets.ts'
 import { htmlFragmentParser, parseHtmlDocument } from './html-parser.ts'
 import { gridWidth, resolveAlignments } from './html-table-align.ts'
+import {
+  depthBudget, extraCellCount, htmlInteger, htmlRowspan, htmlSpan, nodeBudget, preflightNodes, setNodeBudget,
+} from './html-budget.ts'
 import { listTable, wantsListTable } from './html-list-table.ts'
 import { repairNestedGroups } from './html-figure-repair.ts'
 import {
@@ -33,86 +36,6 @@ import { derivedTextLimit } from '../../src/derived-text.ts'
 import { utf8Length } from '../../src/positions.ts'
 import { DEFAULT_LABELS } from '../../src/option-tables.ts'
 import { isClaimableName } from '../../src/ast-validate.ts'
-
-function htmlInteger(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined
-  let index = 0
-  while (value[index] === ' ' || value[index] === '\t' || value[index] === '\n' || value[index] === '\r') index++
-  const start = index
-  if (value[index] === '+' || value[index] === '-') index++
-  const digits = index
-  while (index < value.length && value.charCodeAt(index) >= 48 && value.charCodeAt(index) <= 57) index++
-  if (index === digits) return undefined
-  const result = Number(value.slice(start, index))
-  return Number.isSafeInteger(result) ? result : undefined
-}
-
-function htmlSpan(value: string | undefined, maximum: number): number | undefined {
-  const parsed = htmlInteger(value)
-  return parsed !== undefined && parsed > 1 ? Math.min(parsed, maximum) : undefined
-}
-
-function extraCellCount(node: Html.Element, rows: number): number {
-  const columns = htmlSpan(attr(node, 'colspan'), 1_000) ?? 1
-  const down = htmlInteger(attr(node, 'rowspan')) === 0 ? rows : Math.min(htmlSpan(attr(node, 'rowspan'), 65_534) ?? 1, rows)
-  return columns * down - 1
-}
-
-function queueChildren(node: Html.Element, pending: Html.ChildNode[]): void {
-  for (const child of content(node)) pending.push(child)
-  if (node.tagName === 'template') {
-    for (const child of defaultTreeAdapter.getTemplateContent(node as Html.Template).childNodes) pending.push(child)
-  }
-}
-
-// The frame of a full document, which a fragment of the same body does not have.
-const DOCUMENT_FRAME = new Set(['html', 'head', 'body'])
-
-/**
- * Refuse a caller's parsed-node and depth budgets before reading any table cells. An element of the body's top level
- * stands at depth 1; text and comments are leaves and count toward the nodes only, as in 0.1 (carve-js#5846).
- */
-function preflightNodes(root: Html.Document | Html.DocumentFragment, maxNodes?: number, maxDepth?: number): number | undefined {
-  if (maxNodes === undefined && maxDepth === undefined) return undefined
-  const pending: Html.ChildNode[] = [...root.childNodes]
-  const depths: number[] = pending.map(() => 0)
-  let count = 0
-  while (pending.length > 0) {
-    const node = pending.pop()!
-    const parent = depths.pop()!
-    if (maxNodes !== undefined && ++count > maxNodes) throw new ImportLimitError()
-    if (!isElement(node)) continue
-    const depth = DOCUMENT_FRAME.has(node.tagName) ? parent : parent + 1
-    if (maxDepth !== undefined && depth > maxDepth) throw new ImportLimitError('depth')
-    const queued = pending.length
-    queueChildren(node, pending)
-    for (let at = queued; at < pending.length; at++) depths.push(depth)
-  }
-  return count
-}
-
-function setNodeBudget(context: HtmlContext, parsedNodes: number | undefined, maxNodes: number | undefined): void {
-  if (parsedNodes !== undefined && maxNodes !== undefined) context.nodeBudget = { count: parsedNodes, limit: maxNodes }
-}
-
-function nodeBudget(settings?: { maxNodes?: number | null }): number | undefined {
-  return settings?.maxNodes ?? undefined
-}
-
-function depthBudget(settings?: { maxDepth?: number }): number | undefined {
-  return settings?.maxDepth
-}
-
-function htmlRowspan(node: Html.Element, context: HtmlContext, rowsLeft: number, htmlRowsLeft: number): number | undefined {
-  const raw = attr(node, 'rowspan')
-  if (htmlInteger(raw) === 0) {
-    if (htmlRowsLeft > rowsLeft) {
-      report(context, node, 'import-structure-repaired', 'HTML rowspan=0 clamped at the inferred head')
-    }
-    return rowsLeft > 1 ? rowsLeft : undefined
-  }
-  return htmlSpan(raw, 65_534)
-}
 
 function isPhrasing(node: Html.ChildNode): boolean {
   if (isText(node)) return true
