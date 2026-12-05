@@ -1,7 +1,7 @@
 // Generated from the node table of src/ast-validate.ts by scripts/generate-ast-nodes.ts. Do not edit.
 import {
   type Attrs, type CitationLocator, type ExtensionDeclaration, type IncludeOptions, type Marker, type Metadata,
-  type Position, type Resource, type Task,
+  type Position, type Resource, type SnippetOrigin, type Task,
 } from './ast.ts'
 import { type ExtensionSource } from './extensions/types.ts'
 
@@ -14,6 +14,8 @@ export interface NodeBase {
   metadata?: Metadata
   dir?: "ltr" | "rtl" | "auto"
   lang?: string
+  /** C2-A-223: only a copied root in a transient render view may carry this field. */
+  origin?: SnippetOrigin
 }
 
 export interface AbbreviationNode extends NodeBase {

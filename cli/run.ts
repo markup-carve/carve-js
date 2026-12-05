@@ -1,11 +1,14 @@
 // The program of spec/0.2/tooling.md ("Commands" to "Exit codes"), and the engine's upgrade command (C2-T-003).
 import { readFileSync, writeFileSync } from 'node:fs'
 import { CarveInputError, CarveLayoutError, CarveOptionError, CarveRenderError, CarveTreeError, CarveWriteError,
-  decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderWithDiagnostics, renderWithDocumentTransforms,
+  decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderView, renderWithDiagnostics,
+  renderWithDocumentTransforms,
   includeDependencies, type Diagnostic,
   type DocumentNode, type FormatOptions, type RenderOptions, write } from '../src/index.ts'
 import { writerHasLoss } from '../src/write.ts'
 import { forEachSlot, type Node } from '../src/ast.ts'
+import { pushAll } from '../src/arrays.ts'
+import { encodeRenderView } from '../src/ast-json.ts'
 import { canWriteUpgrade, ENGINE_01_VERSION, formatRecord, needsAttention, type ReportRecord, upgrade } from '../upgrade/src/index.ts'
 import { decodeUpgradeBytes } from '../upgrade/src/bytes.ts'
 import { importDocument, ImportInputError, type Adapter, type Format } from '../import/src/index.ts'
@@ -455,8 +458,25 @@ function strictStatus(args: ParsedArgs, written: readonly Diagnostic[]): number 
   return args.values['strict'] === true && written.length > 0 ? 1 : 0
 }
 
+/** `--no-positions` removes node positions while retaining the authored use in view-only origin metadata. */
+function omitViewPositions(document: DocumentNode): void {
+  const pending: Node[] = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    delete node.pos
+    delete node.segments
+    forEachSlot(node, (nodes) => { pushAll(pending, nodes) }, undefined, document.extensions)
+  }
+}
+
 function astFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
-  const document = parse(bytes, { positions: args.values['positions'] !== false, ...includesOf(path, args), ...registered() })
+  const includes = includesOf(path, args)
+  if (args.values['view'] === 'render') {
+    const view = renderView(bytes, { ...includes, ...registered() })
+    if (args.values['positions'] === false) omitViewPositions(view)
+    emit(`${encodeRenderView(view)}\n`)
+    return { status: 0, includes: includeEntry(display, view) }
+  }
+  const document = parse(bytes, { positions: args.values['positions'] !== false, ...includes, ...registered() })
   emit(`${args.values['envelope'] === true ? encodeEnvelope(document) : encodeTree(document)}\n`)
   return { status: 0, includes: includeEntry(display, document) }
 }

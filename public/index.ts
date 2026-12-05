@@ -25,11 +25,11 @@ import { checkOptions } from './check.ts'
 
 export {
   CarveInputError, CarveRenderError, type LayoutResult, parse, type ParseResult, parseWithDiagnostics, parseWithLayout, render,
-  type RenderOutput, renderWithDiagnostics, renderWithDocumentTransforms, type DocumentTransform,
+  type RenderOutput, renderView, renderWithDiagnostics, renderWithDocumentTransforms, type DocumentTransform,
 } from '../src/api.ts'
 export {
   AST_VERSION, type Attrs, type BibliographyMetadata, type CitationLocator, type Envelope, type ExtensionDeclaration,
-  type IncludeOptions, type Marker, type Metadata, type MetadataValue, type Position, type Resource, type Task,
+  type IncludeOptions, type Marker, type Metadata, type MetadataValue, type Position, type Resource, type SnippetOrigin, type Task,
 } from '../src/ast.ts'
 export type * from '../src/ast-nodes.ts'
 export { encodeEnvelope, encodeTree, treesEqual } from '../src/ast-json.ts'

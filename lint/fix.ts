@@ -3,6 +3,7 @@
 import { type Node } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { parse } from '../src/index.ts'
+import { planHeadingIds } from './fix-heading-ids.ts'
 import { lint } from './lint.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { type LintOptions } from './types.ts'
@@ -20,14 +21,14 @@ function replacement(text: string): Uint8Array {
   return bytes
 }
 
-interface Edit {
+export interface Edit {
   start: number
   end: number
   text: string
 }
 
 /** What a fix of one finding changes, and the node it must leave where the finding started. */
-interface Plan {
+export interface Plan {
   edits: Edit[]
   /** The offset, in the source before the fix, that the node must cover after it. */
   at: number
@@ -119,15 +120,23 @@ function sameEdits(left: Plan, right: Plan): boolean {
       edit.text === right.edits[index]?.text)
 }
 
+function fixableEntry(entry: Diagnostic): boolean {
+  return entry.channel === 'lint' && entry.file === undefined && entry.range !== undefined &&
+    (entry.code === 'snippet-in-heading-id' || FIXES.has(entry.code as RuleId))
+}
+
 /** Two rules that report one range with different replacements leave it to the author. */
-function candidates(bytes: Uint8Array, entries: readonly Diagnostic[]): Candidate[] {
+function candidates(bytes: Uint8Array, entries: readonly Diagnostic[], settings?: LintOptions): Candidate[] {
   const byRange = new Map<string, Candidate[]>()
   const starts = lineStarts(bytes)
   const ordinals = new Map<string, number>()
+  const headingPlans = entries.some((entry) => entry.code === 'snippet-in-heading-id')
+    ? planHeadingIds(bytes, settings) : new Map<number, Plan>()
   for (const entry of entries) {
     const fixer = FIXES.get(entry.code as RuleId)
-    if (fixer === undefined || entry.channel !== 'lint' || entry.file !== undefined || entry.range === undefined) continue
-    const plan = fixer(bytes, entry.range.startOffset, entry.range.endOffset)
+    if (!fixableEntry(entry) || entry.range === undefined) continue
+    const plan = entry.code === 'snippet-in-heading-id' ? headingPlans.get(entry.range.startOffset) ?? null
+      : fixer!(bytes, entry.range.startOffset, entry.range.endOffset)
     if (plan === null) continue
     const key = `${entry.range.startOffset}:${entry.range.endOffset}`
     const line = lineAt(starts, entry.range.startOffset)
@@ -387,7 +396,7 @@ function runPasses(source: string, settings: LintOptions, excluded: ReadonlySet<
   let bytes: Uint8Array = encoder.encode(source)
   let findings: readonly Diagnostic[] = original
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const found = candidates(bytes, findings).filter((candidate) => !excluded.has(candidate.key))
+    const found = candidates(bytes, findings, settings).filter((candidate) => !excluded.has(candidate.key))
     if (found.length === 0) break
     const batch = quiet(bytes, verified(bytes, select(found)), findings, settings)
     if (batch === null) break
@@ -446,7 +455,7 @@ interface ClosedPassResult extends FixResult { settled: boolean, findings: reado
 
 function excludeIncomplete(result: RunResult, excluded: Set<string>): boolean {
   const remaining = new Set(result.findings.map((finding) => finding.code))
-  const incomplete = new Set([...result.applied.keys()].filter((rule) => remaining.has(rule)))
+  const incomplete = new Set([...result.applied.keys()].filter((rule) => rule !== 'snippet-in-heading-id' && remaining.has(rule)))
   let grew = false
   for (const candidate of result.chosen) {
     if (!incomplete.has(candidate.rule) || excluded.has(candidate.key)) continue
@@ -472,7 +481,7 @@ function fixClosedPass(source: string, options: LintOptions, previous?: readonly
     if (excludeIncomplete(result, excluded)) continue
     const bad = addedSites(result.findings, result.output, baseline, originalSites)
     if (bad === null) return { output: result.output, applied: result.applied,
-      settled: candidates(encoder.encode(result.output), result.findings).length === 0, findings: result.findings }
+      settled: candidates(encoder.encode(result.output), result.findings, settings).length === 0, findings: result.findings }
     if (!excludeCause(bad, excluded, result.chosen)) break
   }
   return { output: source, applied: new Map(), settled: true, findings: original }
@@ -495,7 +504,7 @@ export function fixSource(source: string, options: LintOptions): FixResult {
 }
 
 /** The rules a fix rewrites. */
-export const FIXABLE_RULES: readonly RuleId[] = Object.freeze([...FIXES.keys()])
+export const FIXABLE_RULES: readonly RuleId[] = Object.freeze([...FIXES.keys(), 'snippet-in-heading-id'])
 
 /** One replacement in the source: the UTF-8 byte range it replaces, as the ranges of diagnostics count. */
 export interface FixEdit {

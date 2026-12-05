@@ -251,13 +251,21 @@ written as its source text with a diagnostic. With `roundtrip` on, each expanded
 the definitions go into a `<template data-carve-snippets>`, which the HTML importer reads back as the uses and
 definitions.
 
+`renderView(sourceOrTree, options?)` returns the resolved view before document transforms and HTML. Each admitted
+snippet copy root has `origin: { kind: 'snippet', name, use }`; nested copies also have `parent` linking to the outer
+origin. The use position is `null` when a supplied tree has no use position. The view is transient: `parse`,
+`decodeTree`, `validateTree`, and `write` continue to use interchange trees without `origin`. A converter can traverse
+the view directly instead of capturing a document transform argument.
+
 ```ts
-import { parse, render } from '@markup-carve/carve'
+import { parse, render, renderView } from '@markup-carve/carve'
 
 const source = '{$product}: *Carve*\n\nTry {{ $product }} today.\n'
 if (render(source) !== '<p>Try <strong>Carve</strong> today.</p>') throw new Error('snippet')
 const use = parse(source, { positions: false }).children[1]
 if (use?.type !== 'paragraph' || use.children[1]?.type !== 'snippet_use') throw new Error('snippet_use')
+const copy = renderView(source).children[1]
+if (copy?.type !== 'paragraph' || copy.children[1]?.origin?.name !== 'product') throw new Error('render view')
 ```
 
 ## Headings and positions

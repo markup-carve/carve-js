@@ -302,6 +302,10 @@ function run(entry) {
       ...diagnosticFields(result.diagnostics, expected, input, entry.files),
       ...(expected.suppressed !== undefined && result.suppressedDiagnostics !== expected.suppressed ? ['suppressed'] : [])]
   }
+  if (kind === 'view') {
+    const result = withSnippetLimits(entry.host?.limits, () => engine.renderView(entry.tree ?? input, options))
+    return [...childrenFields(result, expected), ...treeFields(result, expected)]
+  }
   if (kind === 'render') {
     // conformance/README.md: `host.limits` lowers the snippet limits and the derived-text budget for this case only.
     const transforms = [...(entry.options?.renderers?.['carve.cite'] === 'standard' ? citationStandard.transforms ?? [] : []),

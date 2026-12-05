@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fixSource } from '../lint/fix.ts'
-import { CarveOptionError, type Diagnostic, fix, fixableRules, fixEdits, lint } from '../public/index.ts'
+import { CarveOptionError, type Diagnostic, fix, fixableRules, fixEdits, lint, render } from '../public/index.ts'
 
 const allFixable = { rules: Object.fromEntries(fixableRules.map((rule) => [rule, 'on'])) } as Parameters<typeof lint>[1]
 
@@ -26,6 +26,86 @@ function refusedOption(run: () => unknown): string {
 }
 
 describe('fix', () => {
+  it('pins a snippet heading id and updates links and cross-references', () => {
+    const source = '{$v}: 2.4\n\n= Upgrade to Orbit {{ $v }}\n\n[go](#Upgrade-to-Orbit-2-4) and </#Upgrade-to-Orbit-2-4>\n'
+    const output = fix(source).output
+    expect(output).toBe('{$v}: 2.4\n\n{#Upgrade-to-Orbit}\n= Upgrade to Orbit {{ $v }}\n\n[go](#Upgrade-to-Orbit) and </#Upgrade-to-Orbit>\n')
+    expect(fix(output).output).toBe(output)
+    expect(render(output)).toBe(render(source).replaceAll('Upgrade-to-Orbit-2-4', 'Upgrade-to-Orbit'))
+    const finding = lint(source).find((entry) => entry.code === 'snippet-in-heading-id')!
+    expect(applyEdits(source, fixEdits(source, finding)!)).toBe(output)
+  })
+
+  it('keeps headings in quotes and list items', () => {
+    const definition = '{$v}: 2.4\n\n'
+    expect(fix(definition + '> = H {{ $v }}\n').output).toBe(definition + '> {#H}\n> = H {{ $v }}\n')
+    expect(fix(definition + '- = H {{ $v }}\n').output).toBe(definition + '- {#H}\n  = H {{ $v }}\n')
+    expect(fix(definition + '# H {{ $v }}\n').output).toBe(definition + '{#H}\n# H {{ $v }}\n')
+  })
+
+  it('updates a reference definition without changing its link text', () => {
+    const source = '{$v}: 2.4\n\n= H {{ $v }}\n\n[go][target]\n\n[target]: #H-2-4\n'
+    expect(fix(source).output).toBe('{$v}: 2.4\n\n{#H}\n= H {{ $v }}\n\n[go][target]\n\n[target]: #H\n')
+  })
+
+  it('leaves headings without usable or available ids', () => {
+    const definition = '{$v}: 2.4\n\n'
+    const authored = definition + '{.x}\n= H {{ $v }}\n'
+    expect(fix(authored).output).toBe(definition + '{.x}\n{#H}\n= H {{ $v }}\n')
+    const taken = definition + '{#H}\n= Other\n\n= H {{ $v }}\n'
+    expect(fix(taken).output).toBe(taken)
+    const generated = definition + '= H\n\n= H {{ $v }}\n'
+    expect(fix(generated).output).toBe(generated)
+    const empty = definition + '= {{ $v }}\n'
+    expect(fix(empty).output).toBe(empty)
+    const duplicate = definition + '{$w}: x\n\n= H {{ $v }}\n\n= H {{ $w }}\n'
+    expect(fix(duplicate).output.match(/\{#H\}/g)).toHaveLength(1)
+  })
+  it('leaves a heading whose id another heading follows', () => {
+    const source = '{$v}: 2.4.0\n\n= A {{ $v }}\n\n= A 2.4.0\n\nSee </#A-2-4-0-2>.\n'
+    expect(fix(source).output).toBe(source)
+  })
+  it('fixEdits leaves a heading whose references follow another id mode', () => {
+    const source = '{$v}: 2.4\n\n= Upgrade {{ $v }}\n\n[x](#upgrade-2-4)\n'
+    const found = lint(source, { headingIds: 'lower' }).find((entry) => entry.code === 'snippet-in-heading-id')!
+    expect(fixEdits(source, found)).toBeNull()
+    expect(fix(source, { headingIds: 'lower' }).output).toContain('{#upgrade}\n= Upgrade {{ $v }}\n\n[x](#upgrade)')
+  })
+  it.each([
+    ['a text fragment link', '[go](#H-2-4:~:text=foo)\n'],
+    ['a raw link with a character reference', '```=html\n<a href="&#35;H-2-4">x</a>\n```\n'],
+    ['an include', '{{ other.crv }}\n'],
+  ])('leaves a heading in a document with %s', (_name, tail) => {
+    const source = '{$v}: 2.4\n\n= H {{ $v }}\n\n' + tail
+    expect(fix(source).output).toBe(source)
+  })
+  it('leaves a heading that raw HTML links to', () => {
+    const source = '{$v}: 2.4\n\n= H {{ $v }}\n\n```=html\n<a href="#H-2-4">x</a>\n```\n'
+    expect(fix(source).output).toBe(source)
+  })
+  it('leaves a heading that raw HTML text-fragment links to', () => {
+    const source = '{$v}: 2.4\n\n= H {{ $v }}\n\n```=html\n<a href="#H-2-4:~:text=foo">x</a>\n```\n'
+    expect(fix(source).output).toBe(source)
+  })
+  it('keeps a percent-encoded reference to the old id', () => {
+    const source = '{$v}: 2.4.0\n\n= Größe {{ $v }}\n\n[x](#Gr%C3%B6%C3%9Fe-2-4-0)\n'
+    expect(fix(source).output).toBe(source)
+  })
+  it('does not edit a definition label when its destination encodes the old id', () => {
+    const source = '{$v}: 2.4\n\n= H {{ $v }}\n\n[x#H-2-4]: #H%2D2%2D4\n'
+    expect(fix(source).output).toBe(source)
+  })
+  it.each([
+    ['= Größe {{ $v }}\n', '{id="Größe"}\n= Größe {{ $v }}\n'],
+    ['- > = B {{ $v }}\n', '- > {#B}\n  > = B {{ $v }}\n'],
+    ['1. x\n\n   = C {{ $v }}\n', '1. x\n\n   {#C}\n   = C {{ $v }}\n'],
+    [': t\n\n- [ ] = D {{ $v }}\n', ': t\n\n- [ ] {#D}\n      = D {{ $v }}\n'],
+  ])('adds the id line in front of %j', (heading, fixed) => {
+    const definition = 'Über {{ $v }}\n\n{$v}: 2.4.0\n\n'
+    const result = fix(definition + heading)
+    expect(result.output).toBe(definition + fixed)
+    expect(fix(result.output).output).toBe(result.output)
+  })
   it('rewrites as carve lint --fix does', () => {
     const result = fix('**bold** and ~~strike~~\n', { rules: { 'djot-plus-bullet': 'off' } })
     expect(result.output).toBe('*bold* and {~strike~}\n')

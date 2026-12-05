@@ -4,7 +4,7 @@ import {
   AST_VERSION, CarveInputError, CarveLayoutError, CarveOptionError, CarveRenderError, CarveTreeError, CarveWriteError,
   createWriterRegistry, decodeTree, DEFAULT_DENIED_SCHEMES, encodeEnvelope, encodeTree, format, formatWithDiagnostics,
   importDocument, ImportInputError, includeDependencies, isUrlAllowed, LAYOUT_VERSION, lint, MAX_TREE_DEPTH, migrateTree,
-  parse, parseWithDiagnostics, parseWithLayout, render, RESERVED_WRITER_TARGETS, renderWithDiagnostics,
+  parse, parseWithDiagnostics, parseWithLayout, render, renderView, RESERVED_WRITER_TARGETS, renderWithDiagnostics,
   renderWithDocumentTransforms, stringOffsetOfByte,
   tabsExtensions, tabsRenderer, urlScheme, utf8Length, validateLayout, validateTree, write, writeDocument,
   writeWithDiagnostics, type DocumentNode, type IncludeResolver, type Writer,
@@ -40,6 +40,7 @@ check(tree.astVersion === AST_VERSION, 'parse')
 check(parseWithDiagnostics('a').suppressedDiagnostics === 0, 'parseWithDiagnostics')
 check(validateLayout(JSON.parse(JSON.stringify(parseWithLayout('a').layout))).version === LAYOUT_VERSION, 'parseWithLayout')
 check(render('a /b/') === '<p>a <em>b</em></p>', 'render')
+check(renderView('{$v}: X\n\n{{ $v }}\n').children[1]?.origin?.name === 'v', 'renderView')
 check(renderWithDiagnostics(raw).diagnostics.length === 1, 'renderWithDiagnostics')
 check(renderWithDocumentTransforms('a', []).html === '<p>a</p>', 'renderWithDocumentTransforms')
 check(format('a') === 'a\n' && formatWithDiagnostics('a').source === 'a\n', 'format')
@@ -85,7 +86,7 @@ refuses(() => importFormat('a', { from: 'x' } as never), CarveOptionError, 'impo
 refuses(() => importFormat(1 as never, { from: 'gfm' }), ImportInputError, 'import entry: ImportInputError')
 refuses(() => exportDocument('x', parse('a')), CarveOptionError, 'export entry: CarveOptionError')
 refuses(() => upgrade(1 as never), CarveOptionError, 'upgrade entry: CarveOptionError')
-check(Object.keys(carve).length === 61, `the 0.2 entry exports ${Object.keys(carve).length} values`)
+check(Object.keys(carve).length === 62, `the 0.2 entry exports ${Object.keys(carve).length} values`)
 check(carve.VERSION.length > 0 && carve.SPEC_VERSION.version === '0.2' && carve.NODE_TYPES.inline.includes('text'), 'constants')
 const before = parse('a')
 const after = parse('b')

@@ -20,6 +20,14 @@ export interface Position {
   file?: string
 }
 
+/** C2-A-223: provenance of one admitted snippet copy in a render view only. */
+export interface SnippetOrigin {
+  kind: 'snippet'
+  name: string
+  use: Position | null
+  parent?: SnippetOrigin
+}
+
 /** C2-A-032: the id, the classes and the pairs of keys, each in written order. */
 export interface Attrs {
   id?: string

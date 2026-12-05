@@ -9,7 +9,7 @@ import {
   AST_VERSION, CarveInputError, CarveLayoutError, CarveOptionError, CarveRenderError, CarveTreeError, CarveWriteError,
   createWriterRegistry, decodeTree, DEFAULT_DENIED_SCHEMES, encodeEnvelope, encodeTree, format, formatWithDiagnostics,
   importDocument, ImportInputError, includeDependencies, isUrlAllowed, LAYOUT_VERSION, lint, MAX_TREE_DEPTH, migrateTree,
-  parse, parseWithDiagnostics, parseWithLayout, render, RESERVED_WRITER_TARGETS, renderWithDiagnostics, stringOffsetOfByte,
+  parse, parseWithDiagnostics, parseWithLayout, render, renderView, RESERVED_WRITER_TARGETS, renderWithDiagnostics, stringOffsetOfByte,
   tabsExtensions, tabsRenderer, urlScheme, utf8Length, validateLayout, validateTree, write, writeDocument, type Writer,
   writeWithDiagnostics,
 } from '../public/index.ts'
@@ -40,7 +40,7 @@ describe('the public 0.2 entry', () => {
       'diffTree', 'encodeEnvelope', 'encodeTree', 'fix', 'fixEdits', 'fixableRules', 'flatten', 'format', 'formatWithDiagnostics',
       'headingId', 'importDocument', 'includeDependencies',
       'includeRegion', 'isUrlAllowed', 'lint', 'migrateTree', 'parse', 'parseWithDiagnostics', 'parseWithLayout', 'positionOf', 'prepareLint',
-      'render', 'renderWithDiagnostics', 'renderWithDocumentTransforms', 'sourceFingerprint', 'stringOffsetOfByte',
+      'render', 'renderView', 'renderWithDiagnostics', 'renderWithDocumentTransforms', 'sourceFingerprint', 'stringOffsetOfByte',
       'tabsExtensions', 'tabsRenderer', 'treeFingerprint', 'treesEqual', 'tryRenderHtmlStreaming', 'urlScheme', 'utf8Length', 'validateLayout', 'validateTree', 'write',
       'writeDocument', 'writeWithDiagnostics',
     ].sort())
@@ -63,6 +63,7 @@ describe('the public 0.2 entry', () => {
     expect(render('a /b/')).toBe('<p>a <em>b</em></p>')
     expect(render(new TextEncoder().encode('a'))).toBe('<p>a</p>')
     expect(render(parse('a'))).toBe('<p>a</p>')
+    expect(renderView('a').children[0]?.type).toBe('paragraph')
     const result = renderWithDiagnostics('`x`{=latex}')
     expect(result.diagnostics.map((entry) => entry.channel)).toEqual(['render-loss'])
     expect(refusal(() => render('`x`{=latex}', { strictLosses: true }))).toBeInstanceOf(CarveRenderError)
