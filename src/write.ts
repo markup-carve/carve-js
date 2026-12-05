@@ -145,22 +145,6 @@ function nodeAt(document: DocumentNode, path: string): Node | null {
   return isNode(at) ? at : null
 }
 
-/** Resolve ordered layout pointers from their shared prefix without revisiting ancestor nodes. */
-function layoutNodeAt(path: string, cursor: { parts: string[], nodes: unknown[] }): Node | null {
-  const parts = path.split('/').slice(1)
-  let shared = 0
-  while (shared < parts.length && parts[shared] === cursor.parts[shared]) shared++
-  cursor.nodes.length = shared + 1
-  let at: unknown = cursor.nodes[shared]
-  cursor.parts = parts
-  for (let index = shared; index < parts.length; index++) {
-    if (typeof at !== 'object' || at === null) return null
-    at = Reflect.get(at, pointerToken(parts[index]!))
-    cursor.nodes.push(at)
-  }
-  return isNode(at) ? at : null
-}
-
 /** A wrapper whose only written content is one plain line-feed text. */
 function onlyLineFeedLeaf(wrapper: Node): TextNode | null {
   if (wrapper.type === 'document' && wrapper.children.length !== 1) return null
@@ -258,9 +242,8 @@ function placeWrap(
 }
 
 function readLayout(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, entries: readonly LayoutEntry[]): void {
-  const cursor = { parts: [] as string[], nodes: [document] as unknown[] }
   for (const entry of entries) {
-    const node = layoutNodeAt(entry.path, cursor)
+    const node = nodeAt(document, entry.path)
     if (node === null) continue
     facts.set(node, entry)
     if ((node.type === 'link' || node.type === 'image') && entry.rawRef !== undefined) w.rawReferences.add(node)
@@ -1946,10 +1929,63 @@ function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, veri
   for (const node of group) refuseLeafLines(w, node, 0)
   const survivingBreaks = firstOfRepeatedBreaks(group)
   const comment = reportCollapsedInlines(w, group, w.parsed?.children ?? [], survivingBreaks)
+  reportBacktickLosses(w, group, w.parsed?.children ?? [])
   const losses = narrowStageBLosses(w, group, (verified.losses.length > 0 ? verified.losses : bare.losses)
     .filter(([node]) => !survivingBreaks.has(node)))
   if (!comment) for (const [node, field] of losses) lose(w, node, field)
   if (losses.length === 0 && w.losses.entries.length === lossStart) reportUnread(w, group)
+}
+
+/** A joined backtick run can absorb several code, math and raw siblings in one parse. */
+function reportBacktickLosses(w: Writer, expected: readonly Node[], actual: readonly Node[]): void {
+  const pending: [Node, Node][] = []
+  for (let at = 0; at < Math.min(expected.length, actual.length); at++) pending.push([expected[at]!, actual[at]!])
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [tree, read] = pair
+    if (tree.type !== read.type) continue
+    const slots = new Map<string, readonly Node[]>()
+    forEachSlot(read, (children, path) => { slots.set(path, children) })
+    forEachSlot(tree, (children, path) => {
+      const readChildren = slots.get(path) ?? []
+      reportBacktickSlot(w, children, readChildren)
+      for (let at = 0; at < Math.min(children.length, readChildren.length); at++) {
+        pending.push([children[at]!, readChildren[at]!])
+      }
+    })
+  }
+}
+
+/** Report every backtick span omitted or changed by a collapsed run, in its original slot. */
+function reportBacktickSlot(w: Writer, expected: readonly Node[], actual: readonly Node[]): void {
+  const spans = expected.filter(isBacktickSpan)
+  if (spans.length < 2) return
+  const exact = new Map<string, number>()
+  const kinds = new Map<string, number>()
+  for (const node of actual.filter(isBacktickSpan)) {
+    const key = `${node.type}:${node.value}`
+    exact.set(key, (exact.get(key) ?? 0) + 1)
+    kinds.set(node.type, (kinds.get(node.type) ?? 0) + 1)
+  }
+  const missing: Node[] = []
+  for (const node of spans) {
+    const key = `${node.type}:${node.value}`
+    const count = exact.get(key) ?? 0
+    if (count === 0) missing.push(node)
+    else {
+      exact.set(key, count - 1)
+      kinds.set(node.type, kinds.get(node.type)! - 1)
+    }
+  }
+  for (const node of missing) {
+    const count = kinds.get(node.type) ?? 0
+    lose(w, node, count > 0 ? 'value' : null)
+    if (count > 0) kinds.set(node.type, count - 1)
+  }
+}
+
+function isBacktickSpan(node: Node): node is Node & { value: string } {
+  return (node.type === 'code' || node.type === 'math' || node.type === 'raw_inline' || node.type === 'literal_inline') &&
+    'value' in node && typeof node.value === 'string'
 }
 
 /** A child loss is reported at that child rather than at its wrapper. */
@@ -2048,9 +2084,13 @@ function dropCaseEightCaret(w: Writer): void {
 
 /** C2-W-146 runs after the escape candidate and keeps a lint escape only when the tree still reads back. */
 function finishStageBLint(w: Writer, group: readonly Node[], first: boolean, end: number): void {
-  const caret = caretLineEscapes(group)
+  // Neither lint rule can request an escape when its marks are absent from the spelling.
+  // Test the already-written lines before walking every inline slot again.
+  const marks = w.lines.join('\n')
+  if (!/[\^~_=*]/.test(marks)) return
+  const caret = marks.includes('^') ? caretLineEscapes(group) : new Map<TextNode, number[]>()
   for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
-    const asked = pairEscapes(group, w.escapes)
+    const asked = /[~_=*]/.test(marks) ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
     if (round === 0) for (const [node, offsets] of caret) {
       const missing = offsets.filter((at) => !(w.escapes.get(node) ?? []).includes(at))
       if (missing.length > 0) asked.set(node, [...(asked.get(node) ?? []), ...missing])
