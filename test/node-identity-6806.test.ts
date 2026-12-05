@@ -96,6 +96,21 @@ describe('host node identity', () => {
     expect(next.children[2]!.data?.['carve.identity']).toEqual({ id: 'second' })
   })
 
+  it('keeps a quote child when a leading sibling is deleted', () => {
+    const source = '> First.\n>\n> Second.'
+    const prior = structuredClone(createEditorSession(source).snapshot().ast)
+    prior.extensions = [declaration]
+    const quote = prior.children[0]!
+    if (quote.type !== 'block_quote') throw new Error('expected a quote')
+    quote.children[1]!.data = { 'carve.identity': { id: 'second' } }
+    const session = createEditorSession(source, {}, prior)
+    const to = source.indexOf('> Second.')
+    const update = session.update([{ from: 0, to, insert: '' }])
+    const next = update.ast.children[0]!
+    if (next.type !== 'block_quote') throw new Error('expected a quote')
+    expect(next.children[0]!.data?.['carve.identity']).toEqual({ id: 'second' })
+  })
+
   it('keeps identity on a positionless table column after an unrelated edit', () => {
     const source = '| A | B |\n|---|---|\n| x | y |\n\nAfter.'
     const prior = structuredClone(createEditorSession(source).snapshot().ast)

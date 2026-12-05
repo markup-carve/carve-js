@@ -469,10 +469,13 @@ interface ParentMatch {
 /** An enclosing node may grow around a newly inserted sibling while keeping its own opener. */
 function continuingParent(old: EditorMappedNode, next: EditorMappedNode, context: ParentMatch): boolean {
   if (old.type !== next.type) return false
-  const leading = context.changes.find(change => change.from === old.start && change.to === old.start && change.insert.length > 0)
-  if (leading && old.start === next.start && next.end >= old.end + leading.insert.length &&
-    context.after.slice(next.start + leading.insert.length, next.start + leading.insert.length + old.end - old.start) ===
-    context.before.slice(old.start, old.end)) return true
+  const leading = context.changes.find(change => change.from === old.start && change.to < old.end)
+  if (leading && old.start === next.start) {
+    const tail = context.before.slice(leading.to, old.end)
+    const tailStart = next.start + leading.insert.length
+    if (tail && next.end >= tailStart + tail.length &&
+      context.after.slice(tailStart, tailStart + tail.length) === tail) return true
+  }
   let delta = 0
   for (const change of context.changes) {
     if (change.to <= old.start) delta += change.insert.length - (change.to - change.from)
