@@ -91,6 +91,10 @@ describe('fix', () => {
     const source = '{$v}: 2.4.0\n\n= Größe {{ $v }}\n\n[x](#Gr%C3%B6%C3%9Fe-2-4-0)\n'
     expect(fix(source).output).toBe(source)
   })
+  it('does not edit a definition label when its destination encodes the old id', () => {
+    const source = '{$v}: 2.4\n\n= H {{ $v }}\n\n[x#H-2-4]: #H%2D2%2D4\n'
+    expect(fix(source).output).toBe(source)
+  })
   it.each([
     ['= Größe {{ $v }}\n', '{id="Größe"}\n= Größe {{ $v }}\n'],
     ['- > = B {{ $v }}\n', '- > {#B}\n  > = B {{ $v }}\n'],

@@ -112,6 +112,10 @@ describe('C2-T-054 and C2-A-223: transient render view', () => {
     const view = renderView('{$v}: X\n\nA {{ $v }} B.\n')
     expect(() => encodeTree(view)).toThrow('/children/1/children/1/origin')
   })
+  it('reports the caption slot without an array index', () => {
+    const view = renderView('{$v}: X\n\n![a](a.png)\n^ {{ $v }}\n')
+    expect(() => encodeTree(view)).toThrow('/children/1/caption/children/0/children/0/origin')
+  })
 
   it('retains the authored block-use position on its paragraph', () => {
     expect(renderView(source).children[1]?.pos).toEqual(parse(source).children[1]?.pos)

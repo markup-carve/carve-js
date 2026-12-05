@@ -66,13 +66,24 @@ function rawFragments(all: readonly Node[]): Set<string> | null {
   return found
 }
 
+/** The literal fragment at the destination of a reference definition, after its label. */
+function definitionFragmentIndex(part: string, old: string): number {
+  const marker = part.indexOf(']:')
+  if (marker < 0) return -1
+  let index = marker + 2
+  while (part[index] === ' ' || part[index] === '\t') index++
+  if (part[index] === '<') index++
+  if (!part.startsWith(old, index) || !['', ' ', '\t', '\n', '\r', '>'].includes(part[index + old.length] ?? '')) return -1
+  return index
+}
+
 function referenceEdit(bytes: Uint8Array, node: Reference, oldId: string, id: string): Edit | null {
   if (node.pos === undefined) return null
   const old = `#${oldId}`
   const { startOffset: start, endOffset: end } = node.pos
   const part = decoder.decode(bytes.subarray(start, end))
   const needle = node.type === 'xref' ? `</${old}>` : node.type === 'link' ? `](${old}` : old
-  const index = part.indexOf(needle)
+  const index = node.type === 'link_reference_definition' ? definitionFragmentIndex(part, old) : part.indexOf(needle)
   if (index < 0 || part.indexOf(needle, index + needle.length) >= 0) return null
   if (node.type === 'link' && ![')', ' ', '\t'].includes(part[index + needle.length] ?? '')) return null
   const prefix = index + (node.type === 'link_reference_definition' ? 0 : 2)

@@ -13,8 +13,8 @@ function originPath(root: Node, target: Node): string {
   const pending: { node: Node, path: string }[] = [{ node: root, path: '' }]
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
     if (entry.node === target) return `${entry.path}/origin`
-    forEachSlot(entry.node, (nodes, step) => {
-      nodes.forEach((node, index) => pending.push({ node, path: `${entry.path}/${step}/${index}` }))
+    forEachSlot(entry.node, (nodes, step, single) => {
+      nodes.forEach((node, index) => pending.push({ node, path: `${entry.path}/${step}${single ? '' : `/${index}`}` }))
     }, undefined, root.type === 'document' ? root.extensions : [])
   }
   return '/origin'
