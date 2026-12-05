@@ -4601,7 +4601,8 @@ function sourceImage(w: Writer, fields: Record<string, unknown>): Record<string,
 /** Writes a tree that is known to be valid, by the path `path`, and reports how it wrote it. */
 export function writeTreeWithStats(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath = 'plan',
   check = options?.check !== false, linkKeys?: ReadonlySet<string>, original: string | null = layoutSource(options?.layout),
-  verifiedSourceBytes?: Uint8Array, budget?: LossBudget, abbreviations?: ReadonlyMap<string, string>):
+  verifiedSourceBytes?: Uint8Array, budget?: LossBudget, abbreviations?: ReadonlyMap<string, string>,
+  authoredBytes?: Uint8Array):
   { output: WriteOutput, stats: WriterStats } {
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
   const run: WriterRun = { path, check, stats }
@@ -4611,7 +4612,7 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   w.verifiedSourceBytes = verifiedSourceBytes
   // C2-W-127: under `normalize` the fallback of C2-W-088 still reads the source the tree was parsed from.
   const authored = layout === undefined ? original : layoutSource(layout)
-  if (authored !== null) w.authored = new TextEncoder().encode(authored)
+  if (authored !== null) w.authored = authoredBytes ?? new TextEncoder().encode(authored)
   document = withSourceAlts(w, document)
   prepareDocumentWriter(w, document, layout, linkKeys, abbreviations)
   w.work.source = original?.length ?? 0

@@ -14,6 +14,7 @@ import { type ExtensionClaim, type ExtensionDefinition, type ExtensionSource } f
 /** What the document whose claims are being read defines for a content: its terms and its link keys. */
 let scope: SourceScope = NO_SCOPE
 let authoredSource: string | null = null
+let authoredBytes: Uint8Array | null = null
 
 /** C2-X-026, C2-W-089: a claimed node is written in its context, so what its document defines for it keeps its form. */
 function writeClaimed(node: DocumentNode['children'][number]): string {
@@ -21,7 +22,7 @@ function writeClaimed(node: DocumentNode['children'][number]): string {
   const read = scopeOfTree(node, scope)
   if (authoredSource === null) return read === NO_SCOPE ? write(document) : writeWithLinkKeys(document, read.linkKeys, read.abbreviations)
   const result = writeTreeWithStats(document, undefined, 'plan', true, read === NO_SCOPE ? undefined : read.linkKeys,
-    authoredSource, undefined, undefined, read === NO_SCOPE ? undefined : read.abbreviations).output
+    authoredSource, undefined, undefined, read === NO_SCOPE ? undefined : read.abbreviations, authoredBytes ?? undefined).output
   if (writerHasLoss(result.diagnostics)) throw new CarveWriteError(result.diagnostics)
   return result.source
 }
@@ -341,9 +342,11 @@ export function applyExtensions(parsed: ParsedTree, definitions: readonly Extens
   const pass = createPass(definitions, sourceNames, findings)
   const previous = scope
   const previousSource = authoredSource
+  const previousBytes = authoredBytes
   scope = parsed.facts === null ? NO_SCOPE
     : { abbreviations: parsed.facts.scope.abbreviations, linkKeys: parsed.facts.scope.linkKeys ?? NO_SCOPE.linkKeys }
   authoredSource = typeof parsed.source === 'string' ? parsed.source : null
+  authoredBytes = authoredSource === null ? null : new TextEncoder().encode(authoredSource)
   try {
     for (const [at, child] of document.children.entries()) {
       Reflect.set(document.children, at, replace(child, pass))
@@ -351,6 +354,7 @@ export function applyExtensions(parsed: ParsedTree, definitions: readonly Extens
   } finally {
     scope = previous
     authoredSource = previousSource
+    authoredBytes = previousBytes
   }
   declareExtensions(document, definitions)
   if (parsed.facts === null || (findings.entries.length === 0 && pass.captioned.size === 0)) return parsed
