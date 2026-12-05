@@ -108,7 +108,8 @@
     "writer-gates": "tsx scripts/writer-gates.ts",
     "mutate": "tsx scripts/mutate.ts",
     "differential": "tsx scripts/differential.ts",
-    "differential-migrate": "tsx scripts/differential-migrate.ts"
+    "differential-migrate": "tsx scripts/differential-migrate.ts",
+    "test:streaming": "node scripts/check-streaming.mjs --ci"
   },
   "devDependencies": {
     "@types/node": "^22.19.20",

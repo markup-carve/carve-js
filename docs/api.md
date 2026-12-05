@@ -29,6 +29,7 @@ never loads them.
 | `renderDiff` | two trees, `RenderOptions` | readable HTML with `ins` and `del` for changes | as `render` |
 | `renderWithDiagnostics` | as `render` | `{ html, diagnostics, suppressedDiagnostics }` | as `render` |
 | `createEditorSession` | source, `ParseOptions` | a revisioned UTF-16 editor session | `EditorChangeError` for invalid edits |
+| `createStreamingSession` | fixed parse and render options | an append-only session with `append`, `snapshot` and `finish` | `CarveOptionError` after finish |
 | `format` | source, `{ alignTables, normalize, extensions }` | canonical source | `CarveOptionError`, `CarveWriteError` |
 | `formatWithDiagnostics` | as `format` | `{ source, diagnostics }` | `CarveOptionError` |
 | `write` | a tree, `{ layout, alignTables, extensions, check }` | canonical source | `CarveOptionError`, `CarveTreeError`, `CarveWriteError` |
@@ -115,6 +116,29 @@ const session = createEditorSession('first\n\nsecond')
 const update = session.update([{ from: 7, to: 13, insert: 'revised' }])
 if (update.source !== 'first\n\nrevised') throw new Error('edit failed')
 ```
+
+## Streaming parse sessions
+
+`createStreamingSession(options?)` starts an empty, append-only document. Pass text or UTF-8 bytes to `append`; a
+byte chunk may end inside a character. Each call returns `{ tree, html, changed }`. The tree and HTML equal `parse`
+and `render` of all bytes received so far. `changed` lists the zero-based top-level block indexes whose resolved
+tree or rendered HTML changed since the preceding append, including removed indexes. A definition appended later
+may change an earlier block. Each returned snapshot remains valid after later appends.
+
+```ts
+import { createStreamingSession } from '@markup-carve/carve'
+
+const session = createStreamingSession()
+session.append('See [target][].\n\n')
+const update = session.append('[target]: /later')
+if (!update.changed.includes(0)) throw new Error('reference block did not change')
+const final = session.finish()
+```
+
+`snapshot()` reads the current state with an empty `changed` list. `finish()` returns the final state, releases the
+retained parser state, and may be called repeatedly. An append after finish throws `CarveOptionError` naming
+`session`. The session re-parses only the open syntactic tail after a safe top-level boundary, then resolves the
+whole tree so references and ids stay current. See C2-T-056 through C2-T-060 in the specification.
 
 ## Options and errors
 
@@ -572,6 +596,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `headingLevelShift` | the `headingShift` option | a count from 0 to 5, default 0; a level above 6 is no longer merged into 6 (C2-H-208) |
 | `parseWithProvenance`, `astNodePaths`, `readNodeIdentity`, `toNodeIdentity`, `readAnnotationRanges`, `toAnnotationRanges`, `readProvenance`, `toProvenance`, `toAuthoredProvenance`, `AstSidecarError` | gone | `validateTree` and `decodeTree` accept an optional annotation-range sidecar as `annotations`; `carve.identity` replaces the identity sidecar; a diagnostic names its node by an RFC 6901 `path` |
 | `createEditorSession`, `EditorChangeError` | same names | snapshots hold the 0.2 tree; plain paragraph edits reuse unchanged nodes |
+| append-only source chunks | `createStreamingSession` | `append(textOrBytes)` returns `{ tree, html, changed }`; `snapshot()` reads the current result and `finish()` closes the session |
 | `tryRenderHtmlStreaming` | `tryRenderHtmlStreaming` | calls the sink once after rendering the whole HTML document |
 | `diffAst`, `createAstPatch` | `diffTree` | a JSON Patch over the encoded tree |
 | `applyAstPatch` | `applyPatch` | with `fingerprint` to bind the patch to its tree |

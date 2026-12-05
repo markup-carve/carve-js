@@ -35,6 +35,7 @@ export {
 export type * from '../src/ast-nodes.ts'
 export { encodeEnvelope, encodeTree, treesEqual } from '../src/ast-json.ts'
 export { tryRenderHtmlStreaming, type StreamOutcome } from '../src/stream.ts'
+export { createStreamingSession, type StreamingOptions, type StreamingSession, type StreamingSnapshot } from '../src/streaming-session.ts'
 export { createEditorSession, EditorChangeError, type EditorChange, type EditorSession, type EditorSnapshot, type EditorUpdate, type EditorRange, type EditorMappedNode, type EditorToken, type NodeIdentitySidecar } from '../src/editor-session.ts'
 export { type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH } from '../src/ast-validate.ts'
 export { type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
