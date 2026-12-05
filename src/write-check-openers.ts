@@ -436,7 +436,7 @@ export function isTrial(c: Check, step: RespellStep, escape: [TextNode, number])
  * a character that opens nothing.
  */
 export function stopsCodeSpan(step: RespellStep, [node, at]: [TextNode, number]): boolean {
-  return (step === escapeAcrossCloser || step === contentConstruct || step === escapeInside) && node.value[at] === '`'
+  return (step === acrossCloserStep || step === contentConstruct || step === escapeInside) && node.value[at] === '`'
 }
 
 export const contentConstruct: RespellStep = (c, es, i) => escapeContentConstruct(c, es[i]!)
@@ -458,6 +458,8 @@ export const contentBraceBeforeStart: RespellStep = (c, es, i) => {
 
 // C2-W-088: the leftmost construct takes the backslash first, so a construct inside the content is
 // escaped before the end of the content and the text behind the node.
+const acrossCloserStep: RespellStep = (c, es, i) => escapeAcrossCloser(c, es, i)
+
 export const RESPELL_STEPS: readonly RespellStep[] = [
   braceAtContentEnd,
   escapeBefore,
@@ -467,7 +469,7 @@ export const RESPELL_STEPS: readonly RespellStep[] = [
   (c, es, i) => escapeFootnoteBrace(c, es[i]!),
   contentConstruct,
   escapeContentOpener,
-  (c, es, i) => escapeAcrossCloser(c, es, i),
+  acrossCloserStep,
   escapeInside,
   escapeCloserBeforeBrace,
   // C2-W-125: case five precedes case six, so a lone `[` of the content is escaped before the text behind the node.
