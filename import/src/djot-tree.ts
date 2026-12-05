@@ -1,9 +1,10 @@
 // Builds the djot.js tree from its event stream: `parse` of djot.js 0.3.2, except that a repeated heading does not search
 // its id suffix from 1 again. That search is local to `parse`, so no patch reaches it (carve-js#6153).
-import { parseEvents } from '@djot/djot'
+import { isBlock, isInline, parseEvents } from '@djot/djot'
 import type { Alignment, AstNode, Attributes, Doc, OrderedListStyle, Pos, SmartPunctuationType, SourceLoc } from '@djot/djot'
 import { ImportInputError } from './kit.ts'
-import { type BuilderNode as Node, type ItemNode } from './djot-builder-node.ts'
+import { type BuilderNode as Node, type BlockNode, type CaptionNode, type DocNode, type FootnoteNode, type InlineNode,
+  type ItemNode, type ReferenceNode } from './djot-builder-node.ts'
 interface Data {
   key?: string
   value?: string
@@ -44,6 +45,25 @@ type EventName = `+${PairedName}` | `-${PairedName}` | (typeof BREAKS)[number] |
   '+linktext' | '-linktext' | '+imagetext' | '-imagetext' | MarkerName | 'attr_space' | 'comment'
 type MarkerName = 'attr_class_marker' | 'attr_equal_marker' | 'attr_id_marker' | 'attr_quote_marker' |
   'has_close_marker' | 'has_open_marker' | 'image_marker' | 'open_marker'
+
+// Djot's category guards inspect only `tag`. Builder nodes allow explicit undefined positions while being assembled.
+const isInlineNode = (node: Node): node is InlineNode => isInline(node as AstNode)
+const isBlockNode = (node: Node): node is BlockNode => isBlock(node as AstNode)
+
+function childrenOf<T extends Node>(children: Node[], guard: (node: Node) => node is T): T[] {
+  if (!children.every(guard)) throw new Error('Djot event children do not match their container')
+  return children
+}
+
+function childrenWithTag<T extends Node['tag']>(children: Node[], tag: T): Extract<Node, { tag: T }>[] {
+  if (!children.every((node): node is Extract<Node, { tag: T }> => node.tag === tag)) {
+    throw new Error(`Djot event children are not ${tag}`)
+  }
+  return children
+}
+
+const inlineChildren = (children: Node[]): InlineNode[] => childrenOf(children, isInlineNode)
+const blockChildren = (children: Node[]): BlockNode[] => childrenOf(children, isBlockNode)
 
 const ROMAN: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 }
 
@@ -102,9 +122,9 @@ class Tree {
   listDepth = 0
   readonly containers: Container[] = [{ children: [], data: { headinglevel: 0 }, attributes: undefined,
     pos: { start: { line: 0, col: 0, offset: 0 }, end: { line: 0, col: 0, offset: 0 } } }]
-  readonly references: Record<string, Node>
-  readonly autoReferences: Record<string, Node>
-  readonly footnotes: Record<string, Node>
+  readonly references: Record<string, ReferenceNode>
+  readonly autoReferences: Record<string, ReferenceNode>
+  readonly footnotes: Record<string, FootnoteNode>
   readonly identifiers: Record<string, boolean>
   readonly blockAttributes: Attributes
   private readonly suffixes = new Map<string, number>()
@@ -193,7 +213,7 @@ class Tree {
 
   closeSection(pos: Pos | undefined): void {
     const { children, attributes, autoAttributes, pos: range } = this.pop(pos)
-    this.add({ tag: 'section', children, attributes, autoAttributes, pos: range })
+    this.add({ tag: 'section', children: blockChildren(children), attributes, autoAttributes, pos: range })
   }
 
   /** The list open here or around the open item. */
@@ -227,10 +247,10 @@ class Tree {
     const end = this.range(last, last)
     while (this.top().data.headinglevel! > 0) this.closeSection(end)
     const { children, attributes } = this.containers[0]!
-    const doc: Node = { tag: 'doc', references: this.references, autoReferences: this.autoReferences,
-      footnotes: this.footnotes, children }
+    const doc: DocNode = { tag: 'doc', references: this.references, autoReferences: this.autoReferences,
+      footnotes: this.footnotes, children: blockChildren(children) }
     if (attributes !== undefined) doc.attributes = attributes
-    return doc as unknown as Doc
+    return doc as Doc
   }
 }
 
@@ -252,7 +272,7 @@ for (const tag of INLINE_PAIRS) {
   on(`+${tag}`, open)
   on(`-${tag}`, (tree, _start, _end, pos) => {
     const node = tree.pop(pos)
-    tree.add({ tag, children: node.children, pos: node.pos })
+    tree.add({ tag, children: inlineChildren(node.children), pos: node.pos })
   })
 }
 
@@ -261,14 +281,14 @@ for (const tag of BLOCK_PAIRS) {
   on(`+${tag}`, tag === 'div' ? (tree, _start, _end, pos) => { tree.push(pos).data.isDiv = true } : open)
   on(`-${tag}`, (tree, _start, _end, pos) => {
     const { children, attributes, autoAttributes, pos: range } = tree.pop(pos)
-    tree.add({ tag, children, attributes, autoAttributes, pos: range })
+    tree.add({ tag, children: blockChildren(children), attributes, autoAttributes, pos: range })
   })
 }
 
 on('+para', open)
 on('-para', (tree, _start, _end, pos) => {
   const node = tree.pop(pos)
-  tree.add({ tag: 'para', children: node.children, attributes: node.attributes, pos: node.pos })
+  tree.add({ tag: 'para', children: inlineChildren(node.children), attributes: node.attributes, pos: node.pos })
 })
 
 // Text
@@ -350,12 +370,12 @@ on('+reference', tree => { tree.context = 'literal' })
 on('-destination', (tree, _start, _end, pos) => {
   const node = tree.pop(pos)
   tree.add({ tag: node.data.isimage === true ? 'image' : 'link', destination: tree.endText().replace(/[\r\n]/gu, ''),
-    children: node.children, pos: node.pos })
+    children: inlineChildren(node.children), pos: node.pos })
 })
 on('-reference', (tree, _start, _end, pos) => {
   const node = tree.pop(pos)
   tree.add({ tag: node.data.isimage === true ? 'image' : 'link',
-    reference: normalizeLabel(tree.endText() || stringContent(node)), children: node.children, pos: node.pos })
+    reference: normalizeLabel(tree.endText() || stringContent(node)), children: inlineChildren(node.children), pos: node.pos })
 })
 
 on('+reference_definition', open)
@@ -472,7 +492,7 @@ on('-heading', (tree, _start, _end, pos) => {
   if (level === undefined) throw new Error('Djot heading has no level')
   identifyHeading(tree, node)
   openSection(tree, node, pos)
-  tree.add({ tag: 'heading', level, children: node.children, attributes: node.attributes,
+  tree.add({ tag: 'heading', level, children: inlineChildren(node.children), attributes: node.attributes,
     autoAttributes: node.autoAttributes, pos: node.pos })
 })
 
@@ -490,11 +510,14 @@ function orderedStyle(style: string): style is OrderedListStyle {
 function listFields(data: Data, style: string, children: Node[]): Node {
   const tight = data.tight
   if (tight === undefined) throw new Error('Djot list has no tightness')
-  if (style === ':') return { tag: 'definition_list', children }
-  if (style === 'X') return { tag: 'task_list', tight, children }
-  if (style === '+' || style === '*' || style === '-') return { tag: 'bullet_list', tight, style, children }
+  if (style === ':') return { tag: 'definition_list', children: childrenWithTag(children, 'definition_list_item') }
+  if (style === 'X') return { tag: 'task_list', tight, children: childrenWithTag(children, 'task_list_item') }
+  if (style === '+' || style === '*' || style === '-') {
+    return { tag: 'bullet_list', tight, style, children: childrenWithTag(children, 'list_item') }
+  }
   if (!orderedStyle(style)) throw new Error(`Unknown Djot list style: ${style}`)
-  return { tag: 'ordered_list', style, start: listStart(data.firstMarker!, style), tight, children }
+  return { tag: 'ordered_list', style, start: listStart(data.firstMarker!, style), tight,
+    children: childrenWithTag(children, 'list_item') }
 }
 
 on('-list', (tree, _start, _end, pos) => {
@@ -518,11 +541,11 @@ function itemFields(data: Data, children: Node[]): ItemNode {
     const first = children[0]
     const termChildren = first?.tag === 'para' ? first.children : []
     if (first?.tag === 'para') children.shift()
-    const term: Node = { tag: 'term', children: termChildren }
-    return { tag: 'definition_list_item', children: [term, { tag: 'definition', children }] }
+    const term: Extract<Node, { tag: 'term' }> = { tag: 'term', children: termChildren }
+    return { tag: 'definition_list_item', children: [term, { tag: 'definition', children: blockChildren(children) }] }
   }
-  return data.checkbox === undefined ? { tag: 'list_item', children }
-    : { tag: 'task_list_item', children, checkbox: data.checkbox }
+  return data.checkbox === undefined ? { tag: 'list_item', children: blockChildren(children) }
+    : { tag: 'task_list_item', children: blockChildren(children), checkbox: data.checkbox }
 }
 
 on('-list_item', (tree, _start, _end, pos) => {
@@ -545,8 +568,10 @@ on('+cell', open)
 on('+caption', (tree, start, _end, pos) => { tree.push(pos).data.captionStart = start })
 on('-table', (tree, _start, _end, pos) => {
   const { children, attributes, autoAttributes, pos: range } = tree.pop(pos)
-  const caption: Node[] = children[0]?.tag === 'caption' ? [] : [{ tag: 'caption', children: [] }]
-  tree.add({ tag: 'table', children: [...caption, ...children], attributes, autoAttributes, pos: range })
+  const first = children[0]
+  const caption: CaptionNode = first?.tag === 'caption' ? first : { tag: 'caption', children: [] }
+  const rows = childrenWithTag(first?.tag === 'caption' ? children.slice(1) : children, 'row')
+  tree.add({ tag: 'table', children: [caption, ...rows], attributes, autoAttributes, pos: range })
 })
 
 /** A row without cells is a separator line: the row before it becomes a header and the later rows take its alignment. */
@@ -569,7 +594,8 @@ on('-row', (tree, _start, _end, pos) => {
     if (cell.tag !== 'cell') throw new Error('Djot row contains a non-cell')
     cell.align = tree.top().data.aligns![index] || 'default'
   })
-  tree.add({ tag: 'row', children, head: false, attributes, autoAttributes, pos: range })
+  tree.add({ tag: 'row', children: childrenWithTag(children, 'cell'), head: false,
+    attributes, autoAttributes, pos: range })
 })
 const ALIGNS = ['default', 'left', 'right', 'center'] satisfies readonly Alignment[]
 for (const align of ALIGNS) {
@@ -577,12 +603,13 @@ for (const align of ALIGNS) {
 }
 on('-cell', (tree, _start, _end, pos) => {
   const { children, attributes, autoAttributes, pos: range } = tree.pop(pos)
-  tree.add({ tag: 'cell', children, head: false, align: 'default', attributes, autoAttributes, pos: range })
+  tree.add({ tag: 'cell', children: inlineChildren(children), head: false, align: 'default',
+    attributes, autoAttributes, pos: range })
 })
 function upstreamCaption(tree: Tree, node: Container): void {
   const tip = tree.tip()
   if ('tag' in tip && tip.tag === 'table' && tip.children?.[0]?.tag === 'caption') {
-    tip.children[0] = { tag: 'caption', children: node.children, attributes: node.attributes,
+    tip.children[0] = { tag: 'caption', children: inlineChildren(node.children), attributes: node.attributes,
       autoAttributes: node.autoAttributes, pos: node.pos }
   }
 }
@@ -591,7 +618,7 @@ function importCaption(tree: Tree, node: Container): void {
   const tip = tree.tip()
   if ('tag' in tip && tip.tag === 'table' && tip.children?.[0]?.tag === 'caption' &&
       tip.children[0].children?.length === 0) {
-    tip.children[0] = { tag: 'caption', children: node.children, attributes: node.attributes,
+    tip.children[0] = { tag: 'caption', children: inlineChildren(node.children), attributes: node.attributes,
       autoAttributes: node.autoAttributes, pos: node.pos }
     return
   }
@@ -600,7 +627,7 @@ function importCaption(tree: Tree, node: Container): void {
   const content = node.data.captionStart!
   const lineStart = tree.input.lastIndexOf('\n', content - 1) + 1
   const marker = /\^[ \t]*$/u.exec(tree.input.slice(lineStart, content))?.[0] ?? '^ '
-  tree.add({ tag: 'para', children: [{ tag: 'str', text: marker }, ...node.children],
+  tree.add({ tag: 'para', children: [{ tag: 'str', text: marker }, ...inlineChildren(node.children)],
     attributes: node.attributes, autoAttributes: node.autoAttributes, pos: node.pos })
 }
 
@@ -617,7 +644,7 @@ on('-footnote', (tree, _start, _end, pos) => {
   const { data, children, attributes, autoAttributes, pos: range } = tree.pop(pos)
   if (!data.label) return
   const label = normalizeLabel(data.label)
-  tree.footnotes[label] = { tag: 'footnote', label, children, attributes, autoAttributes, pos: range }
+  tree.footnotes[label] = { tag: 'footnote', label, children: blockChildren(children), attributes, autoAttributes, pos: range }
 })
 on('note_label', (tree, start, end) => { tree.top().data.label = tree.slice(start, end) })
 
