@@ -63,8 +63,8 @@ it('C2-B-224 C100: an escaped pipe is literal before parsing link and image fiel
   ] }] }] }] }] })
 })
 
-it('C2-H-174: an empty task label is omitted', () => {
-  expect(render('- [ ] %%')).not.toContain('aria-label=""')
+it('C2-H-174: an empty task label uses the default name', () => {
+  expect(render('- [ ] %%')).toContain('aria-label="Task"')
 })
 
 it('C2-H-175 C59: a bare abbreviation has no empty title', () => {
