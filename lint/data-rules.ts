@@ -112,6 +112,7 @@ function runAttributes(walk: DataWalk, rules: Active, context: LintContext): voi
   let owner: ModelAttribute['owner'] | undefined
   let runs: AttributeRun[] = []
   for (const record of attributeRecords(walk.attributed, context, rules.allKinds ? undefined : rules.kinds)) {
+    if (!selectedBlock(record.owner.path, context.localBlocks)) continue
     if (record.owner !== owner) runs = ownerRuns(rules, (owner = record.owner).type)
     for (const run of runs) run(record, owner.path, context)
   }
@@ -142,6 +143,7 @@ function runLines(model: LineModel<BlockRun>, walked: readonly Walked[], rules: 
     context.report(id, start, end, paths[at]!, values, message)
   } }
   for (const line of model.lines.all()) {
+    if (context.localLines !== undefined && context.localLines[line.number] !== 1) continue
     const runs = lineRuns(rules, line.leaf)
     if (runs.length === 0) continue
     at = line.number - 1
@@ -184,6 +186,7 @@ function reportEmptyCellAlignment(block: ModelBlock, context: LintContext): void
 
 function runBlocks(model: LineModel<BlockRun>, context: LintContext, emptyCellAlignment: boolean): void {
   for (const [index, block] of model.blocks.entries()) {
+    if (!selectedBlock(block.path, context.localBlocks)) continue
     const firstFinding = context.diagnostics.length
     for (const run of model.runs[index]!) run(block, block.path, context)
     if (emptyCellAlignment && !hasAlignmentFinding(context, firstFinding)) reportEmptyCellAlignment(block, context)
@@ -192,9 +195,16 @@ function runBlocks(model: LineModel<BlockRun>, context: LintContext, emptyCellAl
 
 function runInline(walk: DataWalk, rules: Active, context: LintContext): void {
   for (const record of walk.inline) {
+    if (!selectedBlock(record.path, context.localBlocks)) continue
     const runs = rules.inline.get(record.type)
     if (runs !== undefined) for (const run of runs) run(record, record.path, context)
   }
+}
+
+function selectedBlock(path: string, selected: ReadonlySet<number> | undefined): boolean {
+  if (selected === undefined || !path.startsWith('/children/')) return true
+  const end = path.indexOf('/', 10)
+  return selected.has(Number(path.slice(10, end < 0 ? undefined : end)))
 }
 
 /** The walk that the lint visit fills for the data rules that `active` keeps, or undefined when none is on. */
