@@ -277,10 +277,17 @@ function mergeEscapeOffsets(list: readonly number[], offsets: readonly number[])
   const merged: number[] = []
   let i = 0
   for (const at of offsets) {
-    while (i < list.length && list[i]! < at) merged.push(list[i++]!)
+    while (i < list.length && list[i]! < at) {
+      const current = list[i++]!
+      if (merged[merged.length - 1] !== current) merged.push(current)
+    }
+    while (i < list.length && list[i] === at) i++
     if (merged[merged.length - 1] !== at) merged.push(at)
   }
-  while (i < list.length) merged.push(list[i++]!)
+  while (i < list.length) {
+    const current = list[i++]!
+    if (merged[merged.length - 1] !== current) merged.push(current)
+  }
   return merged
 }
 
@@ -293,19 +300,7 @@ function ascending(offsets: readonly number[]): boolean {
 function addAsked(w: Writer, asked: Asked): void {
   for (const [node, offsets] of asked) {
     if (!ascending(offsets)) offsets.sort((a, b) => a - b)
-    const list = w.escapes.get(node)
-    if (list === undefined || list.length === 0) {
-      w.escapes.set(node, offsets)
-      continue
-    }
-    const merged: number[] = []
-    let i = 0
-    for (const at of offsets) {
-      while (i < list.length && list[i]! < at) merged.push(list[i++]!)
-      merged.push(at)
-    }
-    while (i < list.length) merged.push(list[i++]!)
-    w.escapes.set(node, merged)
+    w.escapes.set(node, mergeEscapeOffsets(w.escapes.get(node) ?? [], offsets))
   }
 }
 
@@ -1763,7 +1758,7 @@ function lineBreaks(nodes: readonly Node[]): Node[] {
 
 function writeGroupEscapes(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
   group: readonly Node[]): number {
-  if (run.path !== 'plan') return writeOrdinaryGroup(w, run, document, from, first, group)
+  if (run.path !== 'plan' || !run.check) return writeOrdinaryGroup(w, run, document, from, first, group)
   return repairGroupStageB(w, run, document, from, first, group)
 }
 
