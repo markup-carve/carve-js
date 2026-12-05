@@ -146,6 +146,18 @@ function nodeAt(document: DocumentNode, path: string): Node | null {
   return isNode(at) ? at : null
 }
 
+/** Resolve a layout child from its already visited parent, whose path precedes it in source order. */
+function layoutNodeAt(document: DocumentNode, path: string, known: ReadonlyMap<string, Node>): Node | null {
+  const index = path.lastIndexOf('/')
+  const slot = path.lastIndexOf('/', index - 1)
+  const parent = known.get(path.slice(0, slot))
+  if (parent === undefined || slot < 0) return nodeAt(document, path)
+  const children: unknown = Reflect.get(parent, pointerToken(path.slice(slot + 1, index)))
+  const child: unknown = children !== null && typeof children === 'object'
+    ? Reflect.get(children, pointerToken(path.slice(index + 1))) : null
+  return isNode(child) ? child : nodeAt(document, path)
+}
+
 /** A wrapper whose only written content is one plain line-feed text. */
 function onlyLineFeedLeaf(wrapper: Node): TextNode | null {
   if (wrapper.type === 'document' && wrapper.children.length !== 1) return null
@@ -243,9 +255,11 @@ function placeWrap(
 }
 
 function readLayout(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, entries: readonly LayoutEntry[]): void {
+  const known = new Map<string, Node>([['', document]])
   for (const entry of entries) {
-    const node = nodeAt(document, entry.path)
+    const node = layoutNodeAt(document, entry.path, known)
     if (node === null) continue
+    known.set(entry.path, node)
     facts.set(node, entry)
     if ((node.type === 'link' || node.type === 'image') && entry.rawRef !== undefined) w.rawReferences.add(node)
     if (entry.wraps !== undefined && entry.wraps.length > 0) readWraps(w, facts, document, node, entry)

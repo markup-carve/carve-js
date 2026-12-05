@@ -139,7 +139,8 @@ function parsedTree(w: Writer, src: string, linkKeys: ReadonlySet<string> | null
   const known = trees?.get(src)
   if (known !== undefined) return known
   const extensions = w.extensions
-  const source = buildSource(src, positions, w.abbreviations, null, extensions.length > 0, linkKeys)
+  const source = { ...buildSource(src, positions || extensions.length > 0, w.abbreviations, null,
+    extensions.length > 0, linkKeys), source: src }
   const parsed = applyExtensions(source, extensions).document
   if (trees !== null) keepTree(store, trees, src, parsed)
   return parsed

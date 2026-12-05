@@ -173,6 +173,14 @@ function parseInput(source: SourceText, settings: Settings, positions: boolean, 
     mapPositions(source, parsed.document)
     parsed.document.srcByteLength = bytes.length
   }
+  if (!positions && settings.extensions.length > 0) {
+    const pending: Node[] = [parsed.document]
+    for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+      delete node.pos
+      delete node.segments
+      forEachSlot(node, (children) => { pending.push(...children) })
+    }
+  }
   return { ...parsed, source: bytes?.length ?? source.text }
 }
 
