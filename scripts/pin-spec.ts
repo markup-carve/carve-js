@@ -13,7 +13,7 @@ const NEW_DATA = [
   'unicode-categories.json',
 ]
 const SCHEMAS = ['carve-source.schema.json', 'carve-style.schema.json', 'carve-annotation.schema.json',
-  'carve-identity.schema.json', 'typography-locales.schema.json']
+  'carve-identity.schema.json', 'carve-range.schema.json', 'typography-locales.schema.json']
 /** The directories of `spec/0.2` that are copied whole, each to the directory of the same name under `data/`. */
 export const CORPUS_DIRECTORIES = ['conformance', 'trees']
 

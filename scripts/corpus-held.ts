@@ -13,8 +13,6 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   ['CC-1568', { fields: ['carve'], fix: 'markup-carve/carve#6579 Stage B (carve-js)' }],
   ['CC-2627', { fields: ['carve'], fix: 'carve#6579 (carve-js#6244)' }],
   ['CC-2637', { fields: ['carve'], fix: 'markup-carve/carve#6579 Stage B (carve-js)' }],
-  ['CC-3072', { fields: ['refusal'], fix: 'carve#6805' }],
-  ['CC-3073', { fields: ['refusal'], fix: 'carve#6805' }],
   ['CC-3095', { fields: ['carve'], fix: 'carve#6579 (carve-js#6244)' }],
   ['CC-3105', { fields: ['carve'], fix: 'markup-carve/carve#6579 Stage B (carve-js)' }],
 ])
