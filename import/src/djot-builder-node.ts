@@ -1,5 +1,5 @@
 // Complete nodes assembled from Djot events. Each child slot has the same category as djot.js's AST.
-import type { Alignment, Attributes, BulletListStyle, OrderedListStyle, Pos, SmartPunctuationType } from '@djot/djot'
+import type { Alignment, AstNode, Attributes, BulletListStyle, OrderedListStyle, Pos, SmartPunctuationType } from '@djot/djot'
 
 interface NodeBase {
   attributes?: Attributes | undefined
@@ -50,3 +50,13 @@ export type DocNode = Branch<'doc', BlockNode> & { references: Record<string, Re
 
 export type BuilderNode = DocNode | BlockNode | InlineNode | ItemNode | CaptionNode | CellNode | RowNode |
   ReferenceNode | FootnoteNode | Branch<'term', InlineNode> | Branch<'definition', BlockNode>
+
+type StripBuilderBase<T> = T extends readonly object[] ? { [Index in keyof T]: StripBuilderBase<T[Index]> } :
+  T extends object ? { [Key in keyof T as Key extends keyof NodeBase ? never : Key]:
+      StripBuilderBase<T[Key]> | ({} extends Pick<T, Key> ? undefined : never) } : T
+type AssertTrue<Value extends true> = Value
+/** Djot type changes must be reflected in the event builder before the adapter compiles. */
+export type DjotNodeCompatibility = AssertTrue<
+  StripBuilderBase<BuilderNode> extends StripBuilderBase<AstNode> ? true : false
+>
+export type DjotTagCoverage = AssertTrue<Exclude<AstNode['tag'], BuilderNode['tag']> extends never ? true : false>

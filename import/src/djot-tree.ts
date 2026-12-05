@@ -48,7 +48,8 @@ type MarkerName = 'attr_class_marker' | 'attr_equal_marker' | 'attr_id_marker' |
 
 // Djot's category guards inspect only `tag`. Builder nodes allow explicit undefined positions while being assembled.
 const isInlineNode = (node: Node): node is InlineNode => isInline(node as AstNode)
-const isBlockNode = (node: Node): node is BlockNode => isBlock(node as AstNode)
+const isBlockNode = (node: Node): node is BlockNode =>
+  node.tag !== 'reference' && node.tag !== 'footnote' && isBlock(node as AstNode)
 
 function childrenOf<T extends Node>(children: Node[], guard: (node: Node) => node is T): T[] {
   if (!children.every(guard)) throw new Error('Djot event children do not match their container')
