@@ -13,6 +13,7 @@ import { listTable } from '../extensions/blocks/list-table.ts'
 import { spoiler } from '../extensions/blocks/spoiler.ts'
 import { semanticSpan } from '../extensions/inline/semantic-span.ts'
 import { citations } from '../src/extensions/citations.ts'
+import { headingNumbers, headingPermalinks } from '../src/extensions/navigation/headings.ts'
 import { termExtension, termRenderer } from '../src/extensions/glossary.ts'
 import { importDocument } from '../import/src/index.ts'
 import { CATALOG } from '../lint/catalog.ts'
@@ -52,6 +53,8 @@ function optionsOf(entry) {
     ...(extensions.includes('carve.spoiler') ? [engine.spoilerExtension] : []),
     ...(extensions.includes('carve.spoilerBlock') ? [engine.spoilerBlockExtension] : []),
     ...(extensions.includes('carve.semanticSpan') ? semanticSpan().extensions : []),
+    ...(extensions.includes('carve.headingNumbers') ? [headingNumbers()] : []),
+    ...(extensions.includes('carve.headingPermalinks') ? [headingPermalinks()] : []),
   ]
   if (options.renderers !== undefined) options.renderers = Object.fromEntries(Object.entries(options.renderers).map(([name, value]) =>
     [name, name === 'carve.tabs' && typeof value === 'object' && value?.standard
