@@ -1,16 +1,10 @@
 // Builds the djot.js tree from its event stream: `parse` of djot.js 0.3.2, except that a repeated heading does not search
 // its id suffix from 1 again. That search is local to `parse`, so no patch reaches it (carve-js#6153).
-import { parseEvents } from '@djot/djot'
-import type { Attributes, Doc, Pos, SourceLoc } from '@djot/djot'
-
-interface Node {
-  tag?: string
-  children?: Node[]
-  text?: string
-  attributes?: Attributes | undefined
-  pos?: Pos | undefined
-  [field: string]: unknown
-}
+import { isBlock, isInline, parseEvents } from '@djot/djot'
+import type { Alignment, AstNode, Attributes, Doc, OrderedListStyle, Pos, SmartPunctuationType, SourceLoc } from '@djot/djot'
+import { ImportInputError } from './kit.ts'
+import { type BuilderNode as Node, type BlockNode, type CaptionNode, type DocNode, type FootnoteNode, type InlineNode,
+  type ItemNode, type ReferenceNode } from './djot-builder-node.ts'
 interface Data {
   key?: string
   value?: string
@@ -22,9 +16,9 @@ interface Data {
   tight?: boolean
   firstMarker?: string
   definitionList?: boolean
-  checkbox?: string
+  checkbox?: 'checked' | 'unchecked'
   isDiv?: boolean
-  aligns?: string[]
+  aligns?: Alignment[]
   format?: string
   lang?: string
   label?: string
@@ -39,6 +33,38 @@ interface Container {
 }
 type Context = 'normal' | 'verbatim' | 'literal'
 type Handler = (tree: Tree, start: number, end: number, pos: Pos | undefined, suffixes: readonly string[]) => void
+type PairedName = (typeof INLINE_PAIRS)[number] | (typeof BLOCK_PAIRS)[number] |
+  (typeof VERBATIM)[number] | (typeof LITERALS)[number] |
+  'para' | 'destination' | 'reference' | 'reference_definition' | 'attributes' | 'block_attributes' |
+  'heading' | 'list' | 'list_item' | 'table' | 'row' | 'cell' | 'caption' | 'footnote' | 'code_block'
+type EventName = `+${PairedName}` | `-${PairedName}` | (typeof BREAKS)[number] | SmartPunctuationType |
+  'str' | 'escape' | 'non_breaking_space' | 'symb' | 'footnote_reference' | 'raw_format' |
+  'reference_key' | 'reference_value' | 'class' | 'id' | 'key' | 'value' |
+  'checkbox_checked' | 'checkbox_unchecked' | 'blankline' |
+  'note_label' | 'code_language' | 'thematic_break' | `separator_${Alignment}` |
+  '+linktext' | '-linktext' | '+imagetext' | '-imagetext' | MarkerName | 'attr_space' | 'comment'
+type MarkerName = 'attr_class_marker' | 'attr_equal_marker' | 'attr_id_marker' | 'attr_quote_marker' |
+  'has_close_marker' | 'has_open_marker' | 'image_marker' | 'open_marker'
+
+// Djot's category guards inspect only `tag`. Builder nodes allow explicit undefined positions while being assembled.
+const isInlineNode = (node: Node): node is InlineNode => isInline(node as AstNode)
+const isBlockNode = (node: Node): node is BlockNode =>
+  node.tag !== 'reference' && node.tag !== 'footnote' && isBlock(node as AstNode)
+
+function childrenOf<T extends Node>(children: Node[], guard: (node: Node) => node is T): T[] {
+  if (!children.every(guard)) throw new Error('Djot event children do not match their container')
+  return children
+}
+
+function childrenWithTag<T extends Node['tag']>(children: Node[], tag: T): Extract<Node, { tag: T }>[] {
+  if (!children.every((node): node is Extract<Node, { tag: T }> => node.tag === tag)) {
+    throw new Error(`Djot event children are not ${tag}`)
+  }
+  return children
+}
+
+const inlineChildren = (children: Node[]): InlineNode[] => childrenOf(children, isInlineNode)
+const blockChildren = (children: Node[]): BlockNode[] => childrenOf(children, isBlockNode)
 
 const ROMAN: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 }
 
@@ -67,9 +93,9 @@ function listStart(marker: string, style: string): number | undefined {
 }
 
 function addStringContent(node: Node | Container, buffer: string[]): void {
-  if ('text' in node) buffer.push(node.text as string)
+  if ('text' in node && node.text !== undefined) buffer.push(node.text)
   else if ('tag' in node && (node.tag === 'soft_break' || node.tag === 'hard_break')) buffer.push('\n')
-  else for (const child of node.children ?? []) addStringContent(child, buffer)
+  else if ('children' in node) for (const child of node.children) addStringContent(child, buffer)
 }
 
 function stringContent(node: Container): string {
@@ -97,9 +123,9 @@ class Tree {
   listDepth = 0
   readonly containers: Container[] = [{ children: [], data: { headinglevel: 0 }, attributes: undefined,
     pos: { start: { line: 0, col: 0, offset: 0 }, end: { line: 0, col: 0, offset: 0 } } }]
-  readonly references: Record<string, Node>
-  readonly autoReferences: Record<string, Node>
-  readonly footnotes: Record<string, Node>
+  readonly references: Record<string, ReferenceNode>
+  readonly autoReferences: Record<string, ReferenceNode>
+  readonly footnotes: Record<string, FootnoteNode>
   readonly identifiers: Record<string, boolean>
   readonly blockAttributes: Attributes
   private readonly suffixes = new Map<string, number>()
@@ -188,7 +214,7 @@ class Tree {
 
   closeSection(pos: Pos | undefined): void {
     const { children, attributes, autoAttributes, pos: range } = this.pop(pos)
-    this.add({ tag: 'section', children, attributes, autoAttributes, pos: range })
+    this.add({ tag: 'section', children: blockChildren(children), attributes, autoAttributes, pos: range })
   }
 
   /** The list open here or around the open item. */
@@ -213,45 +239,57 @@ class Tree {
     const annot = bar < 0 ? event.annot : event.annot.slice(0, bar)
     const suffixes = bar < 0 ? [] : event.annot.slice(bar + 1).split('|')
     if (this.listDepth > 0 && annot !== 'blankline') this.trackTight(annot)
-    HANDLERS.get(annot)?.(this, event.startpos, event.endpos, this.range(event.startpos, event.endpos), suffixes)
+    const handler = HANDLERS.get(annot)
+    if (handler === undefined) throw new Error(`Unknown Djot event: ${annot}`)
+    handler?.(this, event.startpos, event.endpos, this.range(event.startpos, event.endpos), suffixes)
   }
 
   finish(last: number): Doc {
     const end = this.range(last, last)
     while (this.top().data.headinglevel! > 0) this.closeSection(end)
     const { children, attributes } = this.containers[0]!
-    const doc: Node = { tag: 'doc', references: this.references, autoReferences: this.autoReferences,
-      footnotes: this.footnotes, children }
+    const doc: DocNode = { tag: 'doc', references: this.references, autoReferences: this.autoReferences,
+      footnotes: this.footnotes, children: blockChildren(children) }
     if (attributes !== undefined) doc.attributes = attributes
-    return doc as unknown as Doc
+    return doc as Doc
   }
 }
 
-const HANDLERS = new Map<string, Handler>()
-const on = (annot: string, handler: Handler): void => { HANDLERS.set(annot, handler) }
+const HANDLERS = new Map<string, Handler | null>()
+const on = (annot: EventName, handler: Handler | null): void => { HANDLERS.set(annot, handler) }
 const open: Handler = (tree, _start, _end, pos) => { tree.push(pos) }
 
-for (const tag of ['emph', 'strong', 'span', 'mark', 'superscript', 'subscript', 'delete', 'insert',
-  'double_quoted', 'single_quoted']) {
+on('-linktext', null)
+on('-imagetext', null)
+on('attr_space', null)
+on('comment', null)
+const MARKERS: readonly MarkerName[] = ['attr_class_marker', 'attr_equal_marker', 'attr_id_marker',
+  'attr_quote_marker', 'has_close_marker', 'has_open_marker', 'image_marker', 'open_marker']
+for (const marker of MARKERS) on(marker, null)
+
+const INLINE_PAIRS = ['emph', 'strong', 'span', 'mark', 'superscript', 'subscript', 'delete',
+  'insert', 'double_quoted', 'single_quoted'] satisfies readonly AstNode['tag'][]
+for (const tag of INLINE_PAIRS) {
   on(`+${tag}`, open)
   on(`-${tag}`, (tree, _start, _end, pos) => {
     const node = tree.pop(pos)
-    tree.add({ tag, children: node.children, pos: node.pos })
+    tree.add({ tag, children: inlineChildren(node.children), pos: node.pos })
   })
 }
 
-for (const tag of ['block_quote', 'div']) {
+const BLOCK_PAIRS = ['block_quote', 'div'] satisfies readonly AstNode['tag'][]
+for (const tag of BLOCK_PAIRS) {
   on(`+${tag}`, tag === 'div' ? (tree, _start, _end, pos) => { tree.push(pos).data.isDiv = true } : open)
   on(`-${tag}`, (tree, _start, _end, pos) => {
     const { children, attributes, autoAttributes, pos: range } = tree.pop(pos)
-    tree.add({ tag, children, attributes, autoAttributes, pos: range })
+    tree.add({ tag, children: blockChildren(children), attributes, autoAttributes, pos: range })
   })
 }
 
 on('+para', open)
 on('-para', (tree, _start, _end, pos) => {
   const node = tree.pop(pos)
-  tree.add({ tag: 'para', children: node.children, attributes: node.attributes, pos: node.pos })
+  tree.add({ tag: 'para', children: inlineChildren(node.children), attributes: node.attributes, pos: node.pos })
 })
 
 // Text
@@ -262,7 +300,8 @@ on('str', (tree, start, end, pos) => {
   else tree.accumulated += text
 })
 
-for (const tag of ['soft_break', 'hard_break']) {
+const BREAKS = ['soft_break', 'hard_break'] satisfies readonly AstNode['tag'][]
+for (const tag of BREAKS) {
   on(tag, (tree, _start, _end, pos) => {
     if (tree.context === 'normal') tree.add({ tag, pos })
     else tree.accumulated += '\n'
@@ -290,7 +329,8 @@ for (const [type, text] of [['left_single_quote', '\''], ['right_single_quote', 
   on(type, (tree, _start, _end, pos) => { tree.add({ tag: 'smart_punctuation', type, text, pos }) })
 }
 
-for (const tag of ['verbatim', 'display_math', 'inline_math']) {
+const VERBATIM = ['verbatim', 'display_math', 'inline_math'] satisfies readonly AstNode['tag'][]
+for (const tag of VERBATIM) {
   on(`+${tag}`, (tree, _start, _end, pos) => {
     tree.context = 'verbatim'
     tree.push(pos)
@@ -301,7 +341,8 @@ for (const tag of ['verbatim', 'display_math', 'inline_math']) {
   })
 }
 
-for (const tag of ['url', 'email']) {
+const LITERALS = ['url', 'email'] satisfies readonly AstNode['tag'][]
+for (const tag of LITERALS) {
   on(`+${tag}`, (tree, _start, _end, pos) => {
     tree.context = 'literal'
     tree.push(pos)
@@ -318,8 +359,7 @@ on('raw_format', (tree, start, end) => {
   if (tree.context === 'verbatim') { top.data.format = format; return }
   const tip = top.children.at(-1)
   if (tip?.tag !== 'verbatim') throw new Error('raw_format is not after verbatim or code_block.')
-  tip.tag = 'raw_inline'
-  tip['format'] = format
+  top.children[top.children.length - 1] = { ...tip, tag: 'raw_inline', format }
 })
 
 // Links and images: the text container stays open until the destination or the reference ends.
@@ -331,12 +371,12 @@ on('+reference', tree => { tree.context = 'literal' })
 on('-destination', (tree, _start, _end, pos) => {
   const node = tree.pop(pos)
   tree.add({ tag: node.data.isimage === true ? 'image' : 'link', destination: tree.endText().replace(/[\r\n]/gu, ''),
-    children: node.children, pos: node.pos })
+    children: inlineChildren(node.children), pos: node.pos })
 })
 on('-reference', (tree, _start, _end, pos) => {
   const node = tree.pop(pos)
   tree.add({ tag: node.data.isimage === true ? 'image' : 'link',
-    reference: normalizeLabel(tree.endText() || stringContent(node)), children: node.children, pos: node.pos })
+    reference: normalizeLabel(tree.endText() || stringContent(node)), children: inlineChildren(node.children), pos: node.pos })
 })
 
 on('+reference_definition', open)
@@ -361,8 +401,8 @@ on('+attributes', open)
 on('+block_attributes', open)
 
 /** Inline attributes go to the bare word before them, which is first split off its text. */
-function splitLastWord(tree: Tree, tip: Node): boolean {
-  const word = /[^\s]+$/u.exec(tip.text!)
+function splitLastWord(tree: Tree, tip: Extract<Node, { tag: 'str' }>): boolean {
+  const word = /[^\s]+$/u.exec(tip.text)
   if (word === null) return false
   if (word.index === 0) return true
   const length = word[0].length
@@ -372,7 +412,7 @@ function splitLastWord(tree: Tree, tip: Node): boolean {
     pos = { start: { line, col: col - length + 1, offset: offset - length + 1 }, end: tip.pos.end }
     tip.pos.end = { line, col: col - length, offset: offset - length }
   }
-  tip.text = tip.text!.substring(0, word.index)
+  tip.text = tip.text.substring(0, word.index)
   tree.add({ tag: 'str', text: word[0], pos })
   return true
 }
@@ -449,9 +489,11 @@ function openSection(tree: Tree, node: Container, pos: Pos | undefined): void {
 
 on('-heading', (tree, _start, _end, pos) => {
   const node = tree.pop(pos)
+  const level = node.data.level
+  if (level === undefined) throw new Error('Djot heading has no level')
   identifyHeading(tree, node)
   openSection(tree, node, pos)
-  tree.add({ tag: 'heading', level: node.data.level, children: node.children, attributes: node.attributes,
+  tree.add({ tag: 'heading', level, children: inlineChildren(node.children), attributes: node.attributes,
     autoAttributes: node.autoAttributes, pos: node.pos })
 })
 
@@ -462,18 +504,28 @@ on('+list', (tree, _start, _end, pos, suffixes) => {
   tree.listDepth++
 })
 
-function listFields(data: Data, style: string): Node {
-  if (style === ':') return { tag: 'definition_list' }
-  if (style === 'X') return { tag: 'task_list', tight: data.tight }
-  if (style === '+' || style === '*' || style === '-') return { tag: 'bullet_list', tight: data.tight, style }
-  return { tag: 'ordered_list', style, start: listStart(data.firstMarker!, style), tight: data.tight }
+function orderedStyle(style: string): style is OrderedListStyle {
+  return /^(?:[1aAiI][.)]|\([1aAiI]\))$/u.test(style)
+}
+
+function listFields(data: Data, style: string, children: Node[]): Node {
+  const tight = data.tight
+  if (tight === undefined) throw new Error('Djot list has no tightness')
+  if (style === ':') return { tag: 'definition_list', children: childrenWithTag(children, 'definition_list_item') }
+  if (style === 'X') return { tag: 'task_list', tight, children: childrenWithTag(children, 'task_list_item') }
+  if (style === '+' || style === '*' || style === '-') {
+    return { tag: 'bullet_list', tight, style, children: childrenWithTag(children, 'list_item') }
+  }
+  if (!orderedStyle(style)) throw new Error(`Unknown Djot list style: ${style}`)
+  return { tag: 'ordered_list', style, start: listStart(data.firstMarker!, style), tight,
+    children: childrenWithTag(children, 'list_item') }
 }
 
 on('-list', (tree, _start, _end, pos) => {
   const { data, children, attributes, autoAttributes, pos: range } = tree.pop(pos)
   const style = data.styles![0]
   if (!style) throw new Error('No style defined for list')
-  tree.add({ ...listFields(data, style), children, attributes, autoAttributes, pos: range })
+  tree.add({ ...listFields(data, style, children), attributes, autoAttributes, pos: range })
   tree.listDepth--
 })
 
@@ -485,13 +537,16 @@ on('+list_item', (tree, start, end, pos, suffixes) => {
   if (suffixes.length === 1 && suffixes[0] === ':') item.data.definitionList = true
 })
 
-function itemFields(data: Data, children: Node[]): Node {
+function itemFields(data: Data, children: Node[]): ItemNode {
   if (data.definitionList === true) {
-    const term = { tag: 'term', children: children[0]?.tag === 'para' ? children.shift()!.children! : [] }
-    return { tag: 'definition_list_item', children: [term, { tag: 'definition', children }] }
+    const first = children[0]
+    const termChildren = first?.tag === 'para' ? first.children : []
+    if (first?.tag === 'para') children.shift()
+    const term: Extract<Node, { tag: 'term' }> = { tag: 'term', children: termChildren }
+    return { tag: 'definition_list_item', children: [term, { tag: 'definition', children: blockChildren(children) }] }
   }
-  return data.checkbox === undefined ? { tag: 'list_item', children }
-    : { tag: 'task_list_item', children, checkbox: data.checkbox }
+  return data.checkbox === undefined ? { tag: 'list_item', children: blockChildren(children) }
+    : { tag: 'task_list_item', children: blockChildren(children), checkbox: data.checkbox }
 }
 
 on('-list_item', (tree, _start, _end, pos) => {
@@ -514,39 +569,48 @@ on('+cell', open)
 on('+caption', (tree, start, _end, pos) => { tree.push(pos).data.captionStart = start })
 on('-table', (tree, _start, _end, pos) => {
   const { children, attributes, autoAttributes, pos: range } = tree.pop(pos)
-  const caption = children[0]?.tag === 'caption' ? [] : [{ tag: 'caption', children: [] }]
-  tree.add({ tag: 'table', children: [...caption, ...children], attributes, autoAttributes, pos: range })
+  const first = children[0]
+  const caption: CaptionNode = first?.tag === 'caption' ? first : { tag: 'caption', children: [] }
+  const rows = childrenWithTag(first?.tag === 'caption' ? children.slice(1) : children, 'row')
+  tree.add({ tag: 'table', children: [caption, ...rows], attributes, autoAttributes, pos: range })
 })
 
 /** A row without cells is a separator line: the row before it becomes a header and the later rows take its alignment. */
-function separatorLine(tree: Tree, aligns: string[]): void {
+function separatorLine(tree: Tree, aligns: Alignment[]): void {
   tree.top().data.aligns = aligns
   const row = tree.top().children.at(-1)
   if (row?.tag !== 'row') return
-  row['head'] = true
-  row.children!.forEach((cell, index) => {
-    cell['head'] = true
-    cell['align'] = aligns[index] || 'default'
+  row.head = true
+  row.children.forEach((cell, index) => {
+    if (cell.tag !== 'cell') throw new Error('Djot row contains a non-cell')
+    cell.head = true
+    cell.align = aligns[index] || 'default'
   })
 }
 
 on('-row', (tree, _start, _end, pos) => {
   const { data, children, attributes, autoAttributes, pos: range } = tree.pop(pos)
   if (children.length === 0) { separatorLine(tree, data.aligns!); return }
-  children.forEach((cell, index) => { cell['align'] = tree.top().data.aligns![index] || 'default' })
-  tree.add({ tag: 'row', children, head: false, attributes, autoAttributes, pos: range })
+  children.forEach((cell, index) => {
+    if (cell.tag !== 'cell') throw new Error('Djot row contains a non-cell')
+    cell.align = tree.top().data.aligns![index] || 'default'
+  })
+  tree.add({ tag: 'row', children: childrenWithTag(children, 'cell'), head: false,
+    attributes, autoAttributes, pos: range })
 })
-for (const align of ['default', 'left', 'right', 'center']) {
+const ALIGNS = ['default', 'left', 'right', 'center'] satisfies readonly Alignment[]
+for (const align of ALIGNS) {
   on(`separator_${align}`, tree => { tree.top().data.aligns!.push(align) })
 }
 on('-cell', (tree, _start, _end, pos) => {
   const { children, attributes, autoAttributes, pos: range } = tree.pop(pos)
-  tree.add({ tag: 'cell', children, head: false, align: 'default', attributes, autoAttributes, pos: range })
+  tree.add({ tag: 'cell', children: inlineChildren(children), head: false, align: 'default',
+    attributes, autoAttributes, pos: range })
 })
 function upstreamCaption(tree: Tree, node: Container): void {
   const tip = tree.tip()
   if ('tag' in tip && tip.tag === 'table' && tip.children?.[0]?.tag === 'caption') {
-    tip.children[0] = { tag: 'caption', children: node.children, attributes: node.attributes,
+    tip.children[0] = { tag: 'caption', children: inlineChildren(node.children), attributes: node.attributes,
       autoAttributes: node.autoAttributes, pos: node.pos }
   }
 }
@@ -555,7 +619,7 @@ function importCaption(tree: Tree, node: Container): void {
   const tip = tree.tip()
   if ('tag' in tip && tip.tag === 'table' && tip.children?.[0]?.tag === 'caption' &&
       tip.children[0].children?.length === 0) {
-    tip.children[0] = { tag: 'caption', children: node.children, attributes: node.attributes,
+    tip.children[0] = { tag: 'caption', children: inlineChildren(node.children), attributes: node.attributes,
       autoAttributes: node.autoAttributes, pos: node.pos }
     return
   }
@@ -564,7 +628,7 @@ function importCaption(tree: Tree, node: Container): void {
   const content = node.data.captionStart!
   const lineStart = tree.input.lastIndexOf('\n', content - 1) + 1
   const marker = /\^[ \t]*$/u.exec(tree.input.slice(lineStart, content))?.[0] ?? '^ '
-  tree.add({ tag: 'para', children: [{ tag: 'str', text: marker }, ...node.children],
+  tree.add({ tag: 'para', children: [{ tag: 'str', text: marker }, ...inlineChildren(node.children)],
     attributes: node.attributes, autoAttributes: node.autoAttributes, pos: node.pos })
 }
 
@@ -581,7 +645,7 @@ on('-footnote', (tree, _start, _end, pos) => {
   const { data, children, attributes, autoAttributes, pos: range } = tree.pop(pos)
   if (!data.label) return
   const label = normalizeLabel(data.label)
-  tree.footnotes[label] = { tag: 'footnote', label, children, attributes, autoAttributes, pos: range }
+  tree.footnotes[label] = { tag: 'footnote', label, children: blockChildren(children), attributes, autoAttributes, pos: range }
 })
 on('note_label', (tree, start, end) => { tree.top().data.label = tree.slice(start, end) })
 
@@ -591,8 +655,9 @@ on('+code_block', (tree, _start, _end, pos) => {
 })
 on('-code_block', (tree, _start, _end, pos) => {
   const { data, attributes, autoAttributes, pos: range } = tree.pop(pos)
-  const kind = data.format ? { tag: 'raw_block', format: data.format } : { tag: 'code_block', lang: data.lang }
-  tree.add({ ...kind, text: tree.endText(), attributes, autoAttributes, pos: range })
+  const text = tree.endText()
+  if (data.format) tree.add({ tag: 'raw_block', format: data.format, text, attributes, autoAttributes, pos: range })
+  else tree.add({ tag: 'code_block', lang: data.lang, text, attributes, autoAttributes, pos: range })
 })
 on('code_language', (tree, start, end) => { tree.top().data.lang = tree.slice(start, end) })
 on('thematic_break', (tree, _start, _end, pos) => {
@@ -610,7 +675,12 @@ export function parseDjot(input: string, options: DjotOptions = {}): Doc {
 
 /** `parseDjot` for the import: a name every object inherits, as `constructor` or `__proto__`, is a label or key like any other. */
 export function readDjot(input: string, options: DjotOptions = {}): Doc {
-  return build(input, options, false)
+  try {
+    return build(input, options, false)
+  } catch (error) {
+    if (error instanceof RangeError && error.message.includes('stack')) throw error
+    throw new ImportInputError(error instanceof Error ? error.message : String(error), 'djot', { cause: error })
+  }
 }
 
 function build(input: string, options: DjotOptions, inherits: boolean): Doc {

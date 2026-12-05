@@ -34,7 +34,11 @@ export interface LossSettings {
 export class ImportInputError extends Error {
   readonly code = 'import-input-error'
   readonly foreignType: string
-  constructor(message: string, foreignType: string) { super(message); this.name = 'ImportInputError'; this.foreignType = foreignType }
+  constructor(message: string, foreignType: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'ImportInputError'
+    this.foreignType = foreignType
+  }
 }
 
 /** A caller's HTML node or depth budget was exhausted before an import result could be returned. */
@@ -90,7 +94,8 @@ export function runImport(format: Format, settings: LossSettings, run: () => Imp
   } catch (error) {
     if (error instanceof ImportInputError) throw error
     if (error instanceof RangeError && error.message.includes('stack')) {
-      throw new ImportInputError(`Foreign input exceeds the engine tree depth limit of ${MAX_TREE_DEPTH}`, format)
+      throw new ImportInputError(`Foreign input exceeds the engine tree depth limit of ${MAX_TREE_DEPTH}`, format,
+        { cause: error })
     }
     throw new ImportInputError(error instanceof Error ? error.message : String(error), format)
   }
