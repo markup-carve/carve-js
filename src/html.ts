@@ -1135,6 +1135,28 @@ function recordFragment(fragments: string[], owner: number, output: string): voi
   } else fragments[owner] = (fragments[owner] ?? '') + output
 }
 
+function containsLiveNote(root: Node, resolution: Resolution, extensions?: DocumentNode['extensions']): boolean {
+  const pending = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (resolution.noteOf.has(node)) return true
+    forEachSlot(node, (nodes) => { for (const child of nodes) pending.push(child) }, undefined, extensions)
+  }
+  return false
+}
+
+/** Document-level endnotes and section closers stay with their source anchor when later blocks arrive. */
+function trailingOwner(r: Render, document: DocumentNode, rootOwners?: readonly number[]): number {
+  if (r.resolution.notes.length > 0) {
+    const index = document.children.findIndex((node) => containsLiveNote(node, r.resolution, document.extensions))
+    if (index >= 0) return rootOwners?.[index] ?? index
+  }
+  if (r.settings.sections) {
+    const index = document.children.findIndex((node) => node.type === 'heading')
+    if (index >= 0) return rootOwners?.[index] ?? index
+  }
+  return rootOwners?.[document.children.length - 1] ?? document.children.length - 1
+}
+
 function writeFragmentDocument(r: Render, document: DocumentNode, children: readonly Node[], open: number[],
   own: Set<Node> | null, hasNotes: boolean, fragments: string[], rootOwners?: readonly number[]): void {
   let placed = false
@@ -1151,7 +1173,7 @@ function writeFragmentDocument(r: Render, document: DocumentNode, children: read
   const trailing = r.out.length
   closeSections(r, open, 0)
   if (hasNotes && !placed) writeNotes(r, 0, null)
-  if (children.length > 0) recordFragment(fragments, owners?.[children.length - 1] ?? children.length - 1,
+  if (children.length > 0 && r.out.length > trailing) recordFragment(fragments, trailingOwner(r, document, rootOwners),
     r.out.slice(trailing))
 }
 

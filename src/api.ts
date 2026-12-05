@@ -356,21 +356,10 @@ function transformedRootOwners(source: DocumentNode, view: DocumentNode): number
     const matched = unmatched.get(JSON.stringify(node))?.shift()
     if (matched !== undefined) { owners[index] = matched; used.add(matched) }
   }
-  fillOrdinalOwners(source, view, owners, used)
   const missing = source.children.map((_, index) => index).filter((index) => !used.has(index))
   const unknown = owners.map((owner, index) => owner < 0 ? index : -1).filter((index) => index >= 0)
   if (missing.length === 1 && unknown.length === 1) owners[unknown[0]!] = missing[0]!
   return owners
-}
-
-/** A host that rebuilds roots in place leaves their order and kinds intact, even without positions or object identity. */
-function fillOrdinalOwners(source: DocumentNode, view: DocumentNode, owners: number[], used: Set<number>): void {
-  if (source.children.length !== view.children.length || owners.some((owner, index) => owner >= 0 && owner !== index)) return
-  for (let index = 0; index < owners.length; index++) {
-    if ((owners[index] ?? -1) >= 0 || used.has(index) || source.children[index]?.type !== view.children[index]?.type) continue
-    owners[index] = index
-    used.add(index)
-  }
 }
 
 /**
@@ -735,11 +724,38 @@ function runTransform(entry: DocumentTransform, view: DocumentNode, rootOwners?:
   { next: DocumentNode, nextOwners?: number[] } {
   const input = cloneTree(view)
   const rootRefs = rootOwners === undefined ? undefined : new WeakMap<Node, number>()
-  if (rootRefs !== undefined) for (const [index, node] of input.children.entries()) rootRefs.set(node, rootOwners?.[index] ?? index)
+  if (rootRefs !== undefined) for (const [index, node] of input.children.entries()) {
+    rememberRootNodes(node, rootOwners?.[index] ?? index, rootRefs, view.extensions)
+  }
   carrySnippetMarks(view, input)
   const next = entry.transform(input)
   if (next !== input) carrySnippetBudget(input, next)
   return { next, ...(rootRefs === undefined ? {} : { nextOwners: transformedOwners(view, next, rootOwners!, rootRefs) }) }
+}
+
+/** A rebuilt root may still hold copied child objects from its source root. */
+function rememberRootNodes(root: Node, owner: number, refs: WeakMap<Node, number>, extensions?: DocumentNode['extensions']): void {
+  const pending = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    refs.set(node, owner)
+    forEachSlot(node, (children) => { pending.push(...children) }, undefined, extensions)
+  }
+}
+
+function carriedOwner(root: Node, refs: WeakMap<Node, number>, extensions?: DocumentNode['extensions']): number {
+  const direct = refs.get(root)
+  if (direct !== undefined) return direct
+  let owner = -1
+  const pending = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const found = refs.get(node)
+    if (found !== undefined) {
+      if (owner >= 0 && owner !== found) return -1
+      owner = found
+    }
+    forEachSlot(node, (children) => { pending.push(...children) }, undefined, extensions)
+  }
+  return owner
 }
 
 function adoptRootOwners(owners?: number[], next?: readonly number[]): void {
@@ -764,7 +780,6 @@ function applyDocumentTransforms(view: DocumentNode, transforms: readonly Docume
         if (!validated) validateTree(next, undefined, undefined, extensions)
         validated = true
         view = next
-        adoptRootOwners(rootOwners, nextOwners)
         continue
       }
       validateTree(next, undefined, undefined, extensions)
@@ -787,7 +802,7 @@ function applyDocumentTransforms(view: DocumentNode, transforms: readonly Docume
 
 /** Copy-preserved roots keep their owner even when a host edits their contents or moves them. */
 function transformedOwners(before: DocumentNode, after: DocumentNode, owners: readonly number[], refs: WeakMap<Node, number>): number[] {
-  const mapped = after.children.map((node) => refs.get(node) ?? -1)
+  const mapped = after.children.map((node) => carriedOwner(node, refs, after.extensions))
   if (mapped.every((owner) => owner >= 0)) return mapped
   const fallback = transformedRootOwners(before, after)
   return mapped.map((owner, index) => owner >= 0 ? owner : owners[fallback[index]!] ?? -1)

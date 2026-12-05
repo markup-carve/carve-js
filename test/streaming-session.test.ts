@@ -153,12 +153,66 @@ describe('streaming session snapshots', () => {
     expect(next.changed).toEqual([2])
   })
 
+  it('keeps owners when a transform rebuilds and reorders positionless roots', () => {
+    const extension: ExtensionDefinition = { name: 'host.rebuildReorder', version: '1', props: {}, slots: {},
+      documentTransform(view) {
+        view.children = view.children.map((node) => node.type === 'paragraph'
+          ? { ...node, children: [...node.children, { type: 'text' as const, value: '!' }] } : node).reverse()
+        return view
+      } }
+    const options = { extensions: [extension] }
+    const session = createStreamingSession({ ...options, positions: false })
+    session.append('A.\n\nB.\n\n')
+    const next = session.append('C.')
+    expect(next.html).toBe(render('A.\n\nB.\n\nC.', options))
+    expect(next.changed).toEqual([2])
+  })
+
+  it('keeps positional owners after a transform with unchanged JSON', () => {
+    const swap: ExtensionDefinition = { name: 'host.equalSwap', version: '1', props: {}, slots: {},
+      documentTransform(view) {
+        const [first, second] = view.children
+        if (first?.type === 'paragraph' && second?.type === 'paragraph') [view.children[0], view.children[1]] = [second, first]
+        return view
+      } }
+    const edit: ExtensionDefinition = { name: 'host.firstEdit', version: '1', props: {}, slots: {},
+      documentTransform(view) {
+        const first = view.children[0]
+        if (first?.type === 'paragraph') first.children.push({ type: 'text', value: String(view.srcByteLength) })
+        return view
+      } }
+    const options = { extensions: [swap, edit] }
+    const session = createStreamingSession({ ...options, positions: false })
+    session.append('A.\n\nA.\n\n')
+    const next = session.append('B.')
+    expect(next.html).toBe(render('A.\n\nA.\n\nB.', options))
+    expect(next.changed).toEqual([0, 2])
+  })
+
   it('marks an earlier snippet use when its later definition arrives', () => {
     const session = createStreamingSession()
     session.append('See {{ $v }}.\n\n')
     const next = session.append('{$v}: X')
     expect(next.changed).toEqual([0, 1])
     expect(next.html).toBe('<p>See X.</p>')
+  })
+
+  it('keeps document endnotes with their reference when an unrelated block arrives', () => {
+    const first = 'A^[note]\n\n'
+    const session = createStreamingSession()
+    session.append(first)
+    const next = session.append('B.')
+    expect(next.html).toBe(render(first + 'B.'))
+    expect(next.changed).toEqual([1])
+  })
+
+  it('keeps section closers with their heading when an unrelated block arrives', () => {
+    const first = '= H\n\nA.\n\n'
+    const session = createStreamingSession()
+    session.append(first)
+    const next = session.append('B.')
+    expect(next.html).toBe(render(first + 'B.'))
+    expect(next.changed).toEqual([2])
   })
 
   it('marks the first definition of a growing roundtrip run', () => {
