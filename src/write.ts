@@ -1929,10 +1929,10 @@ function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, veri
   for (const node of group) refuseLeafLines(w, node, 0)
   const survivingBreaks = firstOfRepeatedBreaks(group)
   const comment = reportCollapsedInlines(w, group, w.parsed?.children ?? [], survivingBreaks)
-  reportBacktickLosses(w, group, w.parsed?.children ?? [])
   const losses = narrowStageBLosses(w, group, (verified.losses.length > 0 ? verified.losses : bare.losses)
     .filter(([node]) => !survivingBreaks.has(node)))
   if (!comment) for (const [node, field] of losses) lose(w, node, field)
+  reportBacktickLosses(w, group, w.parsed?.children ?? [])
   if (losses.length === 0 && w.losses.entries.length === lossStart) reportUnread(w, group)
 }
 
@@ -1955,31 +1955,17 @@ function reportBacktickLosses(w: Writer, expected: readonly Node[], actual: read
   }
 }
 
-/** Report every backtick span omitted or changed by a collapsed run, in its original slot. */
+/** A joined run may skip spans before a later span of the same kind survives. */
 function reportBacktickSlot(w: Writer, expected: readonly Node[], actual: readonly Node[]): void {
   const spans = expected.filter(isBacktickSpan)
   if (spans.length < 2) return
-  const exact = new Map<string, number>()
-  const kinds = new Map<string, number>()
-  for (const node of actual.filter(isBacktickSpan)) {
-    const key = `${node.type}:${node.value}`
-    exact.set(key, (exact.get(key) ?? 0) + 1)
-    kinds.set(node.type, (kinds.get(node.type) ?? 0) + 1)
-  }
-  const missing: Node[] = []
-  for (const node of spans) {
-    const key = `${node.type}:${node.value}`
-    const count = exact.get(key) ?? 0
-    if (count === 0) missing.push(node)
-    else {
-      exact.set(key, count - 1)
-      kinds.set(node.type, kinds.get(node.type)! - 1)
-    }
-  }
-  for (const node of missing) {
-    const count = kinds.get(node.type) ?? 0
-    lose(w, node, count > 0 ? 'value' : null)
-    if (count > 0) kinds.set(node.type, count - 1)
+  let at = 0
+  for (const read of actual.filter(isBacktickSpan)) {
+    let match = at
+    while (match < spans.length && spans[match]?.type !== read.type) match++
+    if (match === spans.length) continue
+    for (; at < match; at++) if (!w.lost.has(spans[at]!)) lose(w, spans[at]!, null)
+    at++
   }
 }
 
