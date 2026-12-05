@@ -119,11 +119,11 @@ describe('the planned writer', () => {
     expect(result.output.diagnostics.some((diagnostic) => diagnostic.code === 'structure-unspellable')).toBe(false)
   })
 
-  it('C2-I-023: a percent run directly after a bracket opener is planned as text', () => {
+  it('C2-I-023: a percent run directly after a bracket opener reads back as text in Stage B', () => {
     const parsed = parseWithLayout('[%%\\ ]', { extensions: [] })
     const result = writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', true)
     expect(result.stats.reasons.get('check') ?? 0).toBe(0)
-    expect(result.stats.planned).toBeGreaterThan(0)
+    expect(result.stats.parses).toBe(1)
     expect(result.stats.repaired).toBe(0)
   })
 
