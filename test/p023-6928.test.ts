@@ -19,7 +19,7 @@ it('C2-H-174: extension slots follow declaration order in a task name', () => {
   const tree = {
     type: 'document' as const, astVersion: '2.0',
     extensions: [{ name: 'demo.widget', version: '1', required: false, slots: ['first', 'second'] }],
-    children: [{ type: 'list' as const, marker: { kind: 'bullet' as const, char: '-' }, spacing: 'tight' as const,
+    children: [{ type: 'list' as const, marker: { kind: 'bullet' as const, char: '-' as const }, spacing: 'tight' as const,
       children: [{ type: 'list_item' as const, task: { mark: ' ' as const }, children: [{
         type: 'block_extension' as const, name: 'demo.widget', version: '1', children: [], fallback: [],
         slots: { second: [{ type: 'paragraph' as const, children: [{ type: 'text' as const, value: 'Second' }] }],
@@ -33,7 +33,7 @@ it('C2-H-174: extension slots follow declaration order in a task name', () => {
 it('C2-H-174: an image long description supplies text to a textless task', () => {
   const tree = {
     type: 'document' as const, astVersion: '2.0',
-    children: [{ type: 'list' as const, marker: { kind: 'bullet' as const, char: '-' }, spacing: 'tight' as const,
+    children: [{ type: 'list' as const, marker: { kind: 'bullet' as const, char: '-' as const }, spacing: 'tight' as const,
       children: [{ type: 'list_item' as const, task: { mark: ' ' as const }, children: [{
         type: 'paragraph' as const,
         children: [{ type: 'image' as const, src: 'map.png', alt: '',
