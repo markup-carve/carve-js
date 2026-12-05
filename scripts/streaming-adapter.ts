@@ -129,7 +129,7 @@ function chunksOf(bytes: Uint8Array, plan: Plan): (Uint8Array | string)[] {
   return lengths.map(length => {
     const chunk = bytes.slice(at, at + length)
     at += length
-    return isText ? new TextDecoder('utf-8', { fatal: true }).decode(chunk) : chunk
+    return isText ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(chunk) : chunk
   })
 }
 
