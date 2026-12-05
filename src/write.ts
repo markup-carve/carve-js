@@ -1787,7 +1787,7 @@ function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, fr
   }
   // C2-W-005: when line one alone changes the block and the bare comparison asks for no
   // escape or alternate form, the candidate starts below one blank line.
-  if (first && stageBInitialBlank(w, bare, lossStart)) w.blankFirst = true
+  if (first && stageBInitialBlank(w, bare, group, lossStart)) w.blankFirst = true
   const original = saveGroup(w, end)
   const moved = stageBBareChoices(w, bare, group)
   resetLines(w)
@@ -1819,8 +1819,9 @@ function stageBWithinBudget(w: Writer, group: readonly Node[], start: number): b
   return false
 }
 
-function stageBInitialBlank(w: Writer, bare: Check, lossStart: number): boolean {
-  return w.losses.entries.length === lossStart && bare.losses.length > 0 &&
+function stageBInitialBlank(w: Writer, bare: Check, group: readonly Node[], lossStart: number): boolean {
+  return group[0]?.type === 'paragraph' && w.parsed?.children[0]?.type !== 'paragraph' &&
+    w.losses.entries.length === lossStart && bare.losses.length > 0 &&
     bare.losses.every(([, field]) => field === null) && bare.escapes.length === 0 &&
     bare.forms.length === 0 && bare.constructs.size === 0
 }

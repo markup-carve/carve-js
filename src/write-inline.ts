@@ -342,12 +342,34 @@ function paired(mark: string, bit: number, inside: number): InlineWriter {
 function bracedPair(w: Writer, node: InlineParent, flags: number, bit: number, inside: number): boolean {
   const mark = bit === 1 ? SLASH : STAR
   if ((flags & inside) !== 0 || (kindsBelow(w, node) & bit) !== 0 || edgeComment(node) || edgeSpace(node) ||
-    pairingMark(node, mark) || wordJoinedMark(node, mark) || nestedEdgeMark(node, mark) ||
+    pairingMark(node, mark) || nestedPairingMark(node, mark) || wordJoinedMark(node, mark) || nestedEdgeMark(node, mark) ||
     parentMarkAtEdge(node, flags, mark) || edgeMark(node, mark)) {
     w.bracedAnyway.add(node)
     return true
   }
   return (w.forms.get(node) ?? 0) > 0
+}
+
+/** A delimiter in a nested transparent span can pair with this span's bare closer. */
+function nestedPairingMark(node: InlineParent, mark: number): boolean {
+  const pending: Node[] = node.children.filter((child) => child.type !== 'text')
+  for (let child = pending.pop(); child !== undefined; child = pending.pop()) {
+    if (child.type === 'text' && pairingText(child.value, mark)) return true
+    pending.push(...childNodes(child))
+  }
+  return false
+}
+
+/** A nested text delimiter pairs where its neighbors can open or close it. */
+function pairingText(value: string, mark: number): boolean {
+  for (let at = value.indexOf(String.fromCharCode(mark)); at >= 0; at = value.indexOf(String.fromCharCode(mark), at + 1)) {
+    if (at === 0 || at === value.length - 1) return true
+    const before = codeBefore(value, at)
+    const after = value.codePointAt(at + 1)!
+    if (!isWordCharacter(before) && !isBoundarySpace(after) ||
+      !isBoundarySpace(before) && !isWordCharacter(after)) return true
+  }
+  return false
 }
 
 /** A parent's paired mark beside this node's delimiter must remain inside this node's content. */
