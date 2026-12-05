@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { render, renderWithDocumentTransforms, standardTabsRenderer, tabsExtensions,
   type DocumentNode, type RenderOptions } from '../src/index.ts'
 import { prefixAttribute } from '../src/html-attributes.ts'
-import { abc, chart, codeCallouts, codeGroup, colorSwatch, d2, details, graphviz, imgFence, listTable,
-  mathBlock, mermaid, plantuml, spoiler, vegaLite, wavedrom, wikilinks } from '../public/extensions.ts'
+import { abc, chart, codeCallouts, codeGroup, colorSwatch, d2, details, graphviz, imgFence, imgFenceExtensions,
+  imgFenceRenderers, listTable, mathBlock, mermaid, plantuml, spoiler, vegaLite, wavedrom, wikilinks } from '../public/extensions.ts'
 import { createImgFence } from '../extensions/blocks/img-fence.ts' 
 
 interface PrefixCase {
@@ -97,6 +97,13 @@ describe('C2-H-223 staged idPrefix cases', () => {
       const html = render(source, { ...bundle, idPrefix: 'u-' })
       expect(html).toContain('id="u-image" name="u-cookie"')
     }
+  })
+
+  it('keeps references into an opt-in inline SVG paired with their payload IDs', () => {
+    const source = '{inline #root aria-labelledby=title}\n```img\n<svg><title id="title">Label</title></svg>\n```\n'
+    const html = render(source, { ...createImgFence({ allowInline: true }), idPrefix: 'u-' })
+    expect(html).toContain('id="root" aria-labelledby="title"')
+    expect(html).toContain('<title id="title">Label</title>')
   })
 
   it.each([
