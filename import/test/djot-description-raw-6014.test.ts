@@ -13,7 +13,7 @@ it.each([
   '::: box\n- : ``` =html\n    a\n    ```\n\n    p\n:::\n',
 ])('keeps raw and paragraph as sibling description blocks: %j', input => {
   const result = importDocument(input, { from: 'djot' })
-  const description = JSON.stringify(result.document).match(/"type":"definition_description","children":\[(.*?)\]/u)?.[1]
+  const description = JSON.stringify(result.tree).match(/"type":"definition_description","children":\[(.*?)\]/u)?.[1]
   expect(description).toContain('"type":"raw_block"')
   expect(description).toContain('"type":"paragraph"')
 })

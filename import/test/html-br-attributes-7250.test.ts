@@ -4,7 +4,7 @@ import { importDocument } from '../src/index.ts'
 // carve#7250 ruling: C2-A-027 and C2-M-052 keep the attributes on the hard_break; C2-W-117 reports them at write.
 it('C2-M-052, C2-W-117: keeps the attributes of a break and reports them once at its attrs', () => {
   const result = importDocument('<p>a<br aria-label="KEPT">b</p>', { from: 'html' })
-  expect(result.document.children).toEqual([{ type: 'paragraph', children: [
+  expect(result.tree.children).toEqual([{ type: 'paragraph', children: [
     { type: 'text', value: 'a' },
     { type: 'hard_break', attrs: { keyValues: [['aria-label', 'KEPT']] } },
     { type: 'text', value: 'b' },
@@ -17,7 +17,7 @@ it('C2-M-052, C2-W-117: keeps the attributes of a break and reports them once at
 
 it('C2-M-052: maps id, class and keys of a break onto one attrs', () => {
   const result = importDocument('<p>a<br aria-label="K" title="t" id="i" class="c" data-x="x">b</p>', { from: 'html' })
-  expect(result.document.children[0]).toMatchObject({ children: [{}, { type: 'hard_break', attrs: {
+  expect(result.tree.children[0]).toMatchObject({ children: [{}, { type: 'hard_break', attrs: {
     id: 'i', classes: ['c'], keyValues: [['aria-label', 'K'], ['title', 't'], ['data-x', 'x']],
   } }, {}] })
   expect(result.source).toBe('a\\\nb\n')
@@ -61,7 +61,7 @@ it('C2-H-043, C2-M-052: a line block keeps the attributes of a kept break and re
   const html = '<div class="line-block" data-carve-line-block=""><p>a<br title="x">b<br id="y"></p></div>'
   const result = importDocument(html, { from: 'html' })
   expect(result.source).toBe('::: |\na\nb\\\n:::\n')
-  expect(result.document.children[0]).toMatchObject({ children: [{}, { children: [{}, { type: 'hard_break', attrs: { id: 'y' } }] }] })
+  expect(result.tree.children[0]).toMatchObject({ children: [{}, { children: [{}, { type: 'hard_break', attrs: { id: 'y' } }] }] })
   expect(result.diagnostics.map(entry => [entry.code, entry.path ?? entry.message])).toEqual([
     ['import-attribute-dropped', 'Attribute title of br dropped'],
     ['field-unspellable', '/children/0/children/1/children/1/attrs'],

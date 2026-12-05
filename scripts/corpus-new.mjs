@@ -262,7 +262,7 @@ function run(entry) {
   }
   if (kind === 'migrate') {
     const result = engine.migrateTree(entry.tree, options)
-    return [...treeFields(result.document, expected), ...diagnosticFields(result.diagnostics, expected)]
+    return [...treeFields(result.tree, expected), ...diagnosticFields(result.diagnostics, expected)]
   }
   if (kind === 'position') {
     const result = engine.positionOf(input, entry.offset)
@@ -294,16 +294,16 @@ function run(entry) {
     const result = withSnippetLimits(entry.host?.limits, () => importDocument(entry.html, { from: 'html', ...options }))
     const carve = expected.carve !== undefined && result.source !== expected.carve ? ['carve'] : []
     const suppressed = expected.suppressed !== undefined && result.suppressedDiagnostics !== expected.suppressed ? ['suppressed'] : []
-    return [...childrenFields(result.document, expected), ...carve, ...suppressed,
+    return [...childrenFields(result.tree, expected), ...carve, ...suppressed,
       ...diagnosticFields(result.diagnostics, expected, entry.html)]
   }
   if (kind === 'layout') {
     const result = engine.parseWithLayout(input, parseOptions(options))
-    return [...childrenFields(result.document, expected), ...layoutFields(result.layout, expected)]
+    return [...childrenFields(result.tree, expected), ...layoutFields(result.layout, expected)]
   }
   if (kind === 'parse') {
     const result = engine.parseWithDiagnostics(input, options)
-    return [...childrenFields(result.document, expected), ...treeFields(result.document, expected),
+    return [...childrenFields(result.tree, expected), ...treeFields(result.tree, expected),
       ...diagnosticFields(result.diagnostics, expected, input, entry.files),
       ...(expected.suppressed !== undefined && result.suppressedDiagnostics !== expected.suppressed ? ['suppressed'] : [])]
   }

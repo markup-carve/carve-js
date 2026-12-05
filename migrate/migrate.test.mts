@@ -7,9 +7,9 @@ describe('stored tree migration', () => {
   it('C2-A-176 upgrades a bare 1.x paragraph and validates it', () => {
     const old = { type: 'document', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'Hi' }] }] }
     const result = migrateTree(old)
-    assert.equal(result.document.astVersion, '2.0')
-    assert.equal(treesEqual(result.document, parse('Hi')), true)
-    assert.doesNotThrow(() => validateTree(result.document))
+    assert.equal(result.tree.astVersion, '2.0')
+    assert.equal(treesEqual(result.tree, parse('Hi')), true)
+    assert.doesNotThrow(() => validateTree(result.tree))
   })
 
   it('C2-A-179 upgrades lists and task marks from an envelope', () => {
@@ -18,7 +18,7 @@ describe('stored tree migration', () => {
         { type: 'paragraph', children: [{ type: 'text', value: 'done' }] },
       ] }] }] } }
     const result = migrateTree(old)
-    const list = result.document.children[0]
+    const list = result.tree.children[0]
     assert.equal(list?.type, 'list')
     if (list?.type === 'list') {
       assert.deepEqual(list.marker, { kind: 'bullet', char: '-' })
@@ -34,13 +34,13 @@ describe('stored tree migration', () => {
       { type: 'table_cell', header: false, children: [{ type: 'text', value: 'Body' }] },
     ] }] }] }
     const result = migrateTree(old)
-    const table = result.document.children[0]
+    const table = result.tree.children[0]
     assert.equal(table?.type, 'table')
     if (table?.type === 'table') {
       assert.equal(table.columns.length, 1)
       assert.deepEqual(table.children.map((child) => child.type), ['table_head', 'table_body'])
     }
-    assert.equal(treesEqual(result.document, parse('|= Head |\n| Body |')), true)
+    assert.equal(treesEqual(result.tree, parse('|= Head |\n| Body |')), true)
   })
 
   it('C2-A-178 renames retired draft fields and keeps reference spelling in layout', () => {
@@ -50,9 +50,9 @@ describe('stored tree migration', () => {
         children: [{ type: 'text', value: 'a' }] }] },
     ] }
     const result = migrateTree(old)
-    const definition = result.document.children[0]
+    const definition = result.tree.children[0]
     assert.equal(definition?.type === 'link_reference_definition' ? definition.tooltip : undefined, 'Tip')
-    const paragraph = result.document.children[1]
+    const paragraph = result.tree.children[1]
     assert.equal(paragraph?.type === 'paragraph' && paragraph.children[0]?.type === 'link' ?
       paragraph.children[0].refForm : undefined, 'collapsed')
     assert.equal(result.layout.nodes.find((entry) => entry.path === '/children/1/children/0')?.rawRef, '[a][]')
@@ -69,7 +69,7 @@ describe('stored tree migration', () => {
       { type: 'text', value: 'Hello ' }, { type: 'strong', children: [{ type: 'text', value: 'world' }] },
     ] }] }
     const result = migrateTree(old, { source })
-    assert.equal(write(result.document, { layout: result.layout }), source)
+    assert.equal(write(result.tree, { layout: result.layout }), source)
   })
 
   it('C2-A-178 moves a cell wrap into the layout record', () => {
@@ -93,13 +93,13 @@ describe('stored tree migration', () => {
       ] }] },
     ] }
     const result = migrateTree(old)
-    assert.equal(result.document.children[0]?.type, 'include')
-    if (result.document.children[0]?.type === 'include') {
-      assert.deepEqual(result.document.children[0].options, { shift: 2, code: true, cols: ['name', 'price'] })
+    assert.equal(result.tree.children[0]?.type, 'include')
+    if (result.tree.children[0]?.type === 'include') {
+      assert.deepEqual(result.tree.children[0].options, { shift: 2, code: true, cols: ['name', 'price'] })
     }
-    assert.equal(result.document.children[1]?.type, 'paragraph')
-    if (result.document.children[1]?.type === 'paragraph') {
-      const group = result.document.children[1].children[0]
+    assert.equal(result.tree.children[1]?.type, 'paragraph')
+    if (result.tree.children[1]?.type === 'paragraph') {
+      const group = result.tree.children[1].children[0]
       assert.equal(group?.type, 'citation_group')
       if (group?.type === 'citation_group') assert.equal(group.children[0]?.mode, 'suppress-author')
     }
@@ -115,14 +115,14 @@ describe('stored tree migration', () => {
       ] },
     ] }
     const result = migrateTree(old)
-    const paragraph = result.document.children[0]
+    const paragraph = result.tree.children[0]
     assert.equal(paragraph?.type, 'paragraph')
     if (paragraph?.type === 'paragraph') {
       const ruby = paragraph.children[0]
       assert.equal(ruby?.type, 'ruby')
       if (ruby?.type === 'ruby') assert.equal(ruby.pairs[0]?.type, 'ruby_pair')
     }
-    const list = result.document.children[1]
+    const list = result.tree.children[1]
     assert.equal(list?.type, 'list')
     if (list?.type === 'list') assert.deepEqual(list.children[0]?.task, { mark: 'x' })
   })
@@ -132,7 +132,7 @@ describe('stored tree migration', () => {
     const old = { type: 'document', astVersion: '2.0', children: [{ type: 'figure', kind: 'listing',
       children: [{ type: 'code_block', value: 'x\n', syntax: 'js' }, { type: 'comment', form: 'line', value: 'c' }], caption: cap }] }
     const result = migrateTree(old)
-    assert.equal(treesEqual(result.document, parse('```js\nx\n```\n%% c\n^ L')), true)
+    assert.equal(treesEqual(result.tree, parse('```js\nx\n```\n%% c\n^ L')), true)
   })
 
   it('C2-B-174, C2-B-173: a 0.1 row span from the body into the foot leaves the mark as the text of the foot cell', () => {
@@ -143,7 +143,7 @@ describe('stored tree migration', () => {
       ],
       rowGroups: { headRows: 0, bodies: [{ headRows: 0, bodyRows: 1 }], footRows: 1 } }] }
     const result = migrateTree(old)
-    assert.equal(treesEqual(result.document, parse('{footer-rows=1}\n| a |\n| ^ |')), true)
+    assert.equal(treesEqual(result.tree, parse('{footer-rows=1}\n| a |\n| ^ |')), true)
   })
 
   it('T-051, C2-B-138: the comments of a stored figure of an image or a quote are lines of its open paragraph, as a parse gives', () => {

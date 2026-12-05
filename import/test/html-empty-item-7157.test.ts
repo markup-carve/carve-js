@@ -23,7 +23,7 @@ describe('C2-M-116: an empty HTML item or description holds an empty line commen
   it('keeps the mark of an empty task item (CC-2613)', () => {
     const result = html('<ul><li><input type="checkbox"></li></ul>')
     expect(result.source).toBe('- [ ] %%\n')
-    expect(result.document.children).toEqual([{ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight',
+    expect(result.tree.children).toEqual([{ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight',
       children: [{ type: 'list_item', task: { mark: ' ' }, children: [{ type: 'comment', form: 'line', value: '' }] }] }])
   })
 
@@ -37,7 +37,7 @@ describe('C2-M-116: an empty HTML item or description holds an empty line commen
     const input = '<table><tr><td><ul><li></li></ul><p>b</p></td></tr></table>'
     expect(html(input, { listTable: true }).source).toBe('::: list-table\n- - - %%\n\n    b\n:::\n')
     // Off, the cell's blocks stay unspellable (C2-M-074), but the item itself is filled.
-    const cell = JSON.stringify(html(input).document.children)
+    const cell = JSON.stringify(html(input).tree.children)
     expect(cell).toContain('{"type":"list_item","children":[{"type":"comment","form":"line","value":""}]}')
   })
 })

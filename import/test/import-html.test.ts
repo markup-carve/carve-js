@@ -5,8 +5,8 @@ import { importDocument } from '../src/index.ts'
 
 const children = (html: string, rawHtml?: boolean): unknown => {
   const result = importDocument(html, rawHtml === undefined ? { from: 'html' } : { from: 'html', rawHtml })
-  validateTree(result.document)
-  const tree = JSON.parse(encodeTree(result.document), (key, value: unknown) => key === 'pos' ? undefined : value) as { children: unknown }
+  validateTree(result.tree)
+  const tree = JSON.parse(encodeTree(result.tree), (key, value: unknown) => key === 'pos' ? undefined : value) as { children: unknown }
   return tree.children
 }
 const codes = (html: string, rawHtml?: boolean): string[] =>
@@ -31,7 +31,7 @@ describe('scope and input', () => {
 
   it('C2-M-002: a document after leading whitespace and comments starts with <!doctype or <html', () => {
     const result = importDocument(' <!-- c --> <HTML lang="de"><body><p>x</p></body></HTML>', { from: 'html' })
-    expect(result.document.lang).toBe('de')
+    expect(result.tree.lang).toBe('de')
   })
 
   it('C2-M-004, C2-M-005: the doctype and the head are dropped once each, a body class is a dropped attribute', () => {

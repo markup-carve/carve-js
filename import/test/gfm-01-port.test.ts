@@ -7,27 +7,27 @@ describe('ruled 0.1 GFM import carryover', () => {
   it('recovers unmatched destination openers before titles for links and images (carve#7054)', () => {
     for (const marker of ['', '!']) {
       const result = importDocument(`${marker}[a](/x( "t")`, { from: 'gfm' })
-      const html = render(result.document)
+      const html = render(result.tree)
       expect(html).toContain(marker ? 'src="/x("' : 'href="/x("')
       expect(html).toContain('title="t"')
     }
-    expect(render(importDocument('[a](/x(( (t))', { from: 'gfm' }).document))
+    expect(render(importDocument('[a](/x(( (t))', { from: 'gfm' }).tree))
       .toContain('href="/x((" title="t"')
-    expect(render(importDocument('[a\nb](/x( "t")', { from: 'gfm' }).document))
+    expect(render(importDocument('[a\nb](/x( "t")', { from: 'gfm' }).tree))
       .toContain('href="/x(" title="t"')
-    expect(render(importDocument('[a\n\nb](/x( "t")', { from: 'gfm' }).document))
+    expect(render(importDocument('[a\n\nb](/x( "t")', { from: 'gfm' }).tree))
       .not.toContain('href="/x("')
     expect(importDocument('`[a](/x( "t")`', { from: 'gfm' }).source).toContain('`[a](/x( "t")`')
-    expect(render(importDocument('[a](/x( "hello\n  world")', { from: 'gfm' }).document))
+    expect(render(importDocument('[a](/x( "hello\n  world")', { from: 'gfm' }).tree))
       .toContain('href="/x(" title="hello world"')
     const autolinkTail = importDocument('[a <http://e.com/](x(> "t")', { from: 'gfm' })
-    expect(render(autolinkTail.document)).toContain('href="http://e.com/](x("')
-    expect(render(autolinkTail.document)).not.toContain('%5C(')
+    expect(render(autolinkTail.tree)).toContain('href="http://e.com/](x("')
+    expect(render(autolinkTail.tree)).not.toContain('%5C(')
     const frontmatter = importDocument('---\ntitle: [a](/x( "t")\n---\n', { from: 'gfm' })
-    expect(frontmatter.document.children[0]).toMatchObject({ type: 'frontmatter', value: 'title: [a](/x( "t")\n' })
+    expect(frontmatter.tree.children[0]).toMatchObject({ type: 'frontmatter', value: 'title: [a](/x( "t")\n' })
     const angleFrontmatter = importDocument('---\ntitle: [a](<x\\\ny>)\n---\n', { from: 'gfm' })
-    expect(angleFrontmatter.document.children[0]).toMatchObject({ type: 'frontmatter', value: 'title: [a](<x\\\ny>)\n' })
-    expect(importDocument('$[a](/x( "t")$', { from: 'gfm', math: true }).document.children[0])
+    expect(angleFrontmatter.tree.children[0]).toMatchObject({ type: 'frontmatter', value: 'title: [a](<x\\\ny>)\n' })
+    expect(importDocument('$[a](/x( "t")$', { from: 'gfm', math: true }).tree.children[0])
       .toMatchObject({ type: 'paragraph', children: [{ type: 'math', value: '[a](/x( "t")' }] })
   })
 
@@ -35,7 +35,7 @@ describe('ruled 0.1 GFM import carryover', () => {
   it('leaves a line break inside an angle destination as text (carve#7194)', () => {
     const exact = importDocument('[a](<a\\\nb>)', { from: 'gfm' })
     expect(exact.source).toBe('[a](<a\\\nb>)\n')
-    expect(render(exact.document)).toBe('<p>[a](&lt;a<br>\nb&gt;)</p>')
+    expect(render(exact.tree)).toBe('<p>[a](&lt;a<br>\nb&gt;)</p>')
     for (const input of [
       '> x\nlazy [a](<a\\\n> b>)',
       '> start\nlazy\nlazy [a](<x\\\n> y>)',
@@ -47,8 +47,8 @@ describe('ruled 0.1 GFM import carryover', () => {
       '[a](<x[b](y\\\nz>)',
       '  > [a](<x\\\n    > y>)',
       '![a](<x\\\ny>)',
-    ]) expect(render(importDocument(input, { from: 'gfm' }).document)).not.toMatch(/%5C%0[AD]/)
-    const mixedAngles = render(importDocument('[a](<x<y\\\nz>) [b](<q\\\nr>)', { from: 'gfm' }).document)
+    ]) expect(render(importDocument(input, { from: 'gfm' }).tree)).not.toMatch(/%5C%0[AD]/)
+    const mixedAngles = render(importDocument('[a](<x<y\\\nz>) [b](<q\\\nr>)', { from: 'gfm' }).tree)
     expect(mixedAngles).not.toContain('<a ')
     expect(importDocument('[x] a](<b\\\nc>)', { from: 'gfm' }).source).toBe('[x] a](<b\\\nc>)\n')
   })

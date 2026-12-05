@@ -62,9 +62,9 @@ it('reads back each destination and title as the imported tree', () => {
     const value = first + second + third
     for (const html of [`<p>x <a href="${value}">t</a></p>`, `<p>x <img src="${value}" alt="t"></p>`,
       `<p>x <a href="/o" title="${value}">t</a></p>`]) {
-      const { document, source, diagnostics } = importDocument(html, { from: 'html' })
+      const { tree, source, diagnostics } = importDocument(html, { from: 'html' })
       expect(diagnostics.filter(({ code }) => code !== HINT), html).toEqual([])
-      expect(render(source), html).toBe(render(document))
+      expect(render(source), html).toBe(render(tree))
     }
   }
 })

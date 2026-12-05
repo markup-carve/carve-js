@@ -3,7 +3,7 @@ import { bbcodeHtml } from '../src/bbcode.ts'
 import { importDocument } from '../src/index.ts'
 
 function image(input: string, from: 'html' | 'bbcode'): unknown {
-  const block = importDocument(input, { from }).document.children[0] as { children: unknown[] }
+  const block = importDocument(input, { from }).tree.children[0] as { children: unknown[] }
   return block.children[0]
 }
 

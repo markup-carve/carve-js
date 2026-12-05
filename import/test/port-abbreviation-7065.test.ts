@@ -8,25 +8,25 @@ describe('0.1 import carryover', () => {
   it('retains GFM abbreviation definitions and authored abbr elements', () => {
     const first = importDocument('*[HTML]: Hyper Text Markup Language\n\n<abbr title="Custom">HTML</abbr>\n', { from: 'gfm' })
     expect(first.source).toBe('*[HTML]: Hyper Text Markup Language\n\n[HTML]{abbr=Custom}\n')
-    expect(render(first.document)).toBe('<p><abbr title="Custom">HTML</abbr></p>')
+    expect(render(first.tree)).toBe('<p><abbr title="Custom">HTML</abbr></p>')
     expect(first.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
     const last = importDocument('*[A]: a\n\n*[A]: b\n\n<abbr title="b">A</abbr> here.\n', { from: 'gfm' })
     expect(last.source).toBe('*[A]: a\n\n*[A]: b\n\n[A]{abbr=b} here.\n')
-    expect(render(last.document)).toBe('<p><abbr title="b">A</abbr> here.</p>')
+    expect(render(last.tree)).toBe('<p><abbr title="b">A</abbr> here.</p>')
     expect(last.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
   })
 
   it('resolves ordinary terms and leaves escaped definition markers literal', () => {
     const ordinary = importDocument('*[A]: alpha\n\nA here.\n', { from: 'gfm' })
     expect(ordinary.source).toBe('*[A]: alpha\n\nA here.\n')
-    expect(render(ordinary.document)).toBe('<p><abbr title="alpha">A</abbr> here.</p>')
+    expect(render(ordinary.tree)).toBe('<p><abbr title="alpha">A</abbr> here.</p>')
     expect(ordinary.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
     const escaped = importDocument('\\*[A]: alpha\n', { from: 'gfm' })
     expect(escaped.source).toBe('\\*[A]: alpha\n')
-    expect(render(escaped.document)).toBe('<p>*[A]: alpha</p>')
+    expect(render(escaped.tree)).toBe('<p>*[A]: alpha</p>')
     for (const input of ['\\*[A]: alpha\n\n*[A]: alpha\n', '*[A]: alpha\n\n\\*[A]: alpha\n']) {
       const result = importDocument(input, { from: 'gfm' })
-      expect(result.document.children.map(node => node.type)).toEqual(input.startsWith('\\')
+      expect(result.tree.children.map(node => node.type)).toEqual(input.startsWith('\\')
         ? ['paragraph', 'abbreviation_def'] : ['abbreviation_def', 'paragraph'])
     }
     const adjacent = importDocument('\\*[A]: a\n*[B]: b\n\nA B\n', { from: 'gfm' })
@@ -36,7 +36,7 @@ describe('0.1 import carryover', () => {
   it('restores consecutive authored definitions from one GFM paragraph', () => {
     const result = importDocument('*[A]: alpha\n*[B]: beta\n\nA B\n', { from: 'gfm' })
     expect(result.source).toBe('*[A]: alpha\n\n*[B]: beta\n\nA B\n')
-    expect(render(result.document)).toBe('<p><abbr title="alpha">A</abbr> <abbr title="beta">B</abbr></p>')
+    expect(render(result.tree)).toBe('<p><abbr title="alpha">A</abbr> <abbr title="beta">B</abbr></p>')
     expect(result.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
   })
 
@@ -47,14 +47,14 @@ describe('0.1 import carryover', () => {
       .toBe('hello\n\n*[A]: alpha\n')
     const mixed = importDocument('hello\n*[A]: alpha\nA here.\n', { from: 'gfm' })
     expect(mixed.source).toBe('hello\nA here.\n\n*[A]: alpha\n')
-    expect(render(mixed.document)).toBe('<p>hello\n<abbr title="alpha">A</abbr> here.</p>')
+    expect(render(mixed.tree)).toBe('<p>hello\n<abbr title="alpha">A</abbr> here.</p>')
   })
 
   it('keeps nested and root definitions in source order', () => {
     const input = '> *[A]: first\n> A in quote.\n\n*[A]: second\n\nA outside.\n'
     const result = importDocument(input, { from: 'gfm' })
     expect(result.source).toBe('> A in quote.\n\n*[A]: first\n\n*[A]: second\n\nA outside.\n')
-    expect(render(result.document))
+    expect(render(result.tree))
       .toBe('<blockquote><p><abbr title="first">A</abbr> in quote.</p></blockquote>\n' +
         '<p><abbr title="first">A</abbr> outside.</p>')
   })
@@ -62,13 +62,13 @@ describe('0.1 import carryover', () => {
   it('decodes GFM character references in an abbreviation expansion', () => {
     const result = importDocument('*[A]: alpha &amp; beta\n\nA\n', { from: 'gfm' })
     expect(result.source).toBe('*[A]: alpha & beta\n\nA\n')
-    expect(render(result.document)).toBe('<p><abbr title="alpha &amp; beta">A</abbr></p>')
+    expect(render(result.tree)).toBe('<p><abbr title="alpha &amp; beta">A</abbr></p>')
   })
 
   it('retains escaped expansion punctuation and only accepts grammar-valid definitions', () => {
     const escaped = importDocument('*[A]: a\\*b\n\nA\n', { from: 'gfm' })
     expect(escaped.source).toBe('*[A]: a\\*b\n\nA\n')
-    expect(render(escaped.document)).toBe('<p><abbr title="a\\*b">A</abbr></p>')
+    expect(render(escaped.tree)).toBe('<p><abbr title="a\\*b">A</abbr></p>')
     expect(escaped.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
     const invalid = importDocument('*[A-1]: alpha\n\nA-1\n', { from: 'gfm' })
     expect(invalid.source).toBe('*[A-1]: alpha\n\nA-1\n')
@@ -78,17 +78,17 @@ describe('0.1 import carryover', () => {
   it('pairs an authored abbr whose quoted attribute contains a greater-than sign', () => {
     const result = importDocument('<abbr title="a>b">X</abbr>\n', { from: 'gfm' })
     expect(result.source).toBe('[X]{abbr=a>b}\n')
-    expect(render(result.document)).toBe('<p><abbr title="a&gt;b">X</abbr></p>')
+    expect(render(result.tree)).toBe('<p><abbr title="a&gt;b">X</abbr></p>')
     expect(result.diagnostics.filter(entry => entry.channel !== 'import-assessment')).toEqual([])
   })
 
   it('restores definitions whose expansions contain GFM emphasis or HTML formatting', () => {
     const emphasis = importDocument('*[A]: *alpha*\n\nA\n', { from: 'gfm' })
     expect(emphasis.source).toBe('*[A]: /alpha/\n\nA\n')
-    expect(render(emphasis.document)).toBe('<p><abbr title="/alpha/">A</abbr></p>')
+    expect(render(emphasis.tree)).toBe('<p><abbr title="/alpha/">A</abbr></p>')
     const html = importDocument('*[A]: <b>alpha</b>\n\nA\n', { from: 'gfm' })
     expect(html.source).toBe('*[A]: *alpha*\n\nA\n')
-    expect(render(html.document)).toBe('<p><abbr title="*alpha*">A</abbr></p>')
+    expect(render(html.tree)).toBe('<p><abbr title="*alpha*">A</abbr></p>')
     const following = importDocument('*[A]: *alpha*\n\n*[B]: beta\n\nB\n', { from: 'gfm' })
     expect(following.source).toBe('*[A]: /alpha/\n\n*[B]: beta\n\nB\n')
   })
@@ -96,7 +96,7 @@ describe('0.1 import carryover', () => {
   it('keeps authored GFM strong inside an apparent definition literal as 0.1 did', () => {
     const result = importDocument('*[A]: **alpha**\n\nA\n', { from: 'gfm' })
     expect(result.source).toBe('\\*[A]: *alpha*\n\nA\n')
-    expect(render(result.document)).toBe('<p>*[A]: <strong>alpha</strong></p>\n<p>A</p>')
+    expect(render(result.tree)).toBe('<p>*[A]: <strong>alpha</strong></p>\n<p>A</p>')
   })
 
   it('keeps rejected HTML in a formatted expansion as 0.1 raw HTML', () => {
@@ -116,7 +116,7 @@ describe('0.1 import carryover', () => {
     for (const constructs of [false, true]) {
       const result = importDocument(input, { from: 'gfm', constructs })
       expect(result.source).toBe('|= [t](/u) |\n\n*[A]: alpha\n\nA\n\n[a|b]: /u\n')
-      expect(render(result.document)).toContain('<abbr title="alpha">A</abbr>')
+      expect(render(result.tree)).toContain('<abbr title="alpha">A</abbr>')
     }
   })
 
@@ -138,7 +138,7 @@ describe('0.1 import carryover', () => {
 
   it('keeps unrelated multiline link titles when abbreviations resolve', () => {
     const result = importDocument("*[A]: a\n\n[foo]: /url '\ntitle\nline1\n'\n\nA here [foo]\n", { from: 'gfm' })
-    const paragraph = result.document.children.find(node => node.type === 'paragraph')
+    const paragraph = result.tree.children.find(node => node.type === 'paragraph')
     expect(paragraph?.type).toBe('paragraph')
     if (paragraph?.type !== 'paragraph') return
     expect(paragraph.children[0]?.type).toBe('abbreviation')
@@ -152,7 +152,7 @@ describe('0.1 import carryover', () => {
   it('keeps the existing derived-text limit while resolving before the first write', () => {
     const result = withSnippetLimits({ derivedTextBytes: 6 }, () =>
       importDocument('*[A]: alpha\n\nA A A\n', { from: 'gfm' }))
-    const paragraph = result.document.children.find(node => node.type === 'paragraph')
+    const paragraph = result.tree.children.find(node => node.type === 'paragraph')
     expect(paragraph?.type).toBe('paragraph')
     if (paragraph?.type !== 'paragraph') return
     expect(paragraph.children.filter(node => node.type === 'abbreviation').map(node =>
@@ -163,7 +163,7 @@ describe('0.1 import carryover', () => {
     const expansion = 'x'.repeat(125_000)
     const input = `*[A]: ${expansion}\n\n${'A '.repeat(9)}\n\n${'z'.repeat(20_000)}\n`
     const result = importDocument(input, { from: 'gfm' })
-    const paragraph = result.document.children.find(node => node.type === 'paragraph')
+    const paragraph = result.tree.children.find(node => node.type === 'paragraph')
     expect(paragraph?.type).toBe('paragraph')
     if (paragraph?.type !== 'paragraph') return
     expect(paragraph.children.filter(node => node.type === 'abbreviation').map(node =>
@@ -186,7 +186,7 @@ describe('0.1 import carryover', () => {
       const input = `${before}*[${label}]: ${expansion}\n\n<abbr title="${title}">${label}</abbr>\n`
       const result = importDocument(input, { from: 'gfm' })
       expect(result.source).toBe(`${before}*[${label}]: ${expansion}\n\n[${label}]{abbr="${title}"}\n`)
-      expect(render(result.document)).toContain(`<abbr title="${title}">${label}</abbr>`)
+      expect(render(result.tree)).toContain(`<abbr title="${title}">${label}</abbr>`)
     }
   })
 

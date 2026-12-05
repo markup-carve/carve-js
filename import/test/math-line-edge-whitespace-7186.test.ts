@@ -23,7 +23,7 @@ describe('carve#7186: whitespace at a line edge of a math value', () => {
     expect(result.source).toBe(source)
     expect(result.diagnostics.filter(d => d.channel === 'render-loss' && d.severity !== 'hint')).toEqual([])
     if (from === 'html') expect(result.diagnostics.map(d => d.code)).toEqual(['import-whitespace-normalized'])
-    expect(parse(result.source, { positions: false }).children).toEqual(result.document.children)
+    expect(parse(result.source, { positions: false }).children).toEqual(result.tree.children)
   })
 
   it.each([
@@ -32,14 +32,14 @@ describe('carve#7186: whitespace at a line edge of a math value', () => {
     ['a\\\\ \nb', 'a\\\\\nb', true],
   ])('keeps a space a backslash escapes before a line feed: %j', (formula, value, reported) => {
     const result = importDocument(`<p><span class="math display">\\[${formula}\\]</span></p>`, { from: 'html' })
-    expect(result.document.children[0]).toMatchObject({ children: [{ type: 'math', value }] })
+    expect(result.tree.children[0]).toMatchObject({ children: [{ type: 'math', value }] })
     expect(result.diagnostics.map(d => d.code)).toEqual(reported ? ['import-whitespace-normalized'] : [])
-    expect(parse(result.source, { positions: false }).children).toEqual(result.document.children)
+    expect(parse(result.source, { positions: false }).children).toEqual(result.tree.children)
   })
 
   it('keeps spaces at the ends of the value', () => {
     const result = importDocument('<p><span class="math display">\\[ a\nb \\]</span></p>', { from: 'html' })
-    expect(result.document.children[0]).toMatchObject({ children: [{ type: 'math', value: ' a\nb ' }] })
+    expect(result.tree.children[0]).toMatchObject({ children: [{ type: 'math', value: ' a\nb ' }] })
     expect(result.diagnostics).toEqual([])
   })
 })

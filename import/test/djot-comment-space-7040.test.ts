@@ -7,7 +7,7 @@ it('keeps the space after a Djot braced comment (carve#7040, 0.1 tests/djot_mult
     const result = importDocument(input, { from: 'djot' })
     expect(render(result.source)).toContain('<p> z</p>')
     expect(result.diagnostics).toEqual([])
-    expect(writeWithDiagnostics(result.document)).toMatchObject({ source: result.source, diagnostics: [] })
+    expect(writeWithDiagnostics(result.tree)).toMatchObject({ source: result.source, diagnostics: [] })
   }
   const note = importDocument('t[^n]\n\n[^n]: text\n {% x %} z', { from: 'djot' })
   expect(render(note.source)).toContain('<p>text\n z<a href="#fnref1"')
@@ -25,7 +25,7 @@ it('keeps the space after a Djot braced comment (carve#7040, 0.1 tests/djot_mult
   const withFrontmatter = importDocument('---\nkey: Q\n---\n\n{% x %} z', { from: 'djot' })
   expect(withFrontmatter.source).toBe('---\nkey: Q\n---\n\n{%%} z\n')
   expect(render(withFrontmatter.source)).toBe('<p> z</p>')
-  expect(writeWithDiagnostics(withFrontmatter.document).source).toBe(withFrontmatter.source)
+  expect(writeWithDiagnostics(withFrontmatter.tree).source).toBe(withFrontmatter.source)
   for (const [input, source, html] of [
     ['*{% x %} z*', '{* z*}\n', '<p><strong> z</strong></p>'],
     ['![{% x %} z](foo)', '![ z](foo)\n', '<img src="foo" alt=" z">'],
@@ -34,12 +34,12 @@ it('keeps the space after a Djot braced comment (carve#7040, 0.1 tests/djot_mult
     const result = importDocument(input, { from: 'djot' })
     expect(result.source).toBe(source)
     expect(render(result.source)).toBe(html)
-    expect(writeWithDiagnostics(result.document)).toMatchObject({ source, diagnostics: [] })
+    expect(writeWithDiagnostics(result.tree)).toMatchObject({ source, diagnostics: [] })
   }
   const caption = importDocument('| a |\n^ {% x %} z', { from: 'djot' })
   expect(caption.source).not.toContain('Q')
   expect(render(caption.source)).toContain('<caption> z</caption>')
-  expect(writeWithDiagnostics(caption.document)).toMatchObject({ source: caption.source, diagnostics: [] })
+  expect(writeWithDiagnostics(caption.tree)).toMatchObject({ source: caption.source, diagnostics: [] })
   for (const input of ['[ a](url)\n\n{% x %}', '{% c %} a\n\n[ a](url)', '{_ a_}\n\n{% x %} b']) {
     expect(importDocument(input, { from: 'djot' }).source).not.toContain('[{%%}')
     expect(importDocument(input, { from: 'djot' }).source).not.toContain('{/{%%}')
@@ -47,6 +47,6 @@ it('keeps the space after a Djot braced comment (carve#7040, 0.1 tests/djot_mult
   for (const space of [' ', '  ']) {
     const hardBreak = importDocument(`a\\\n{% c %}${space}z`, { from: 'djot' })
     expect(render(hardBreak.source)).toBe(`<p>a<br>\n${space}z</p>`)
-    expect(writeWithDiagnostics(hardBreak.document)).toMatchObject({ source: hardBreak.source, diagnostics: [] })
+    expect(writeWithDiagnostics(hardBreak.tree)).toMatchObject({ source: hardBreak.source, diagnostics: [] })
   }
 })

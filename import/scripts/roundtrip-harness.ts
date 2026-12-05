@@ -147,7 +147,7 @@ export function roundTrip(source: string): Outcome {
   const projected = project(expected)
   try {
     // C2-M-090: the guarantees assume an import with `rawHtml` on.
-    const actual = withoutProvenance(importDocument(html, { from: 'html', rawHtml: true }).document)
+    const actual = withoutProvenance(importDocument(html, { from: 'html', rawHtml: true }).tree)
     const raw = treesEqual(expected, actual)
     const equal = raw || treesEqual(projected.tree, actual)
     return { raw, equal, classes: equal ? [] : diffTrees(projected.tree, actual), losses: raw ? [] : projected.losses, html }

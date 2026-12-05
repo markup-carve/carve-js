@@ -9,14 +9,14 @@ describe('carve#7363: denied image alt text follows inline whitespace rules', ()
     expect(result.source).toBe('- %%\n')
     expect(result.diagnostics.map(entry => entry.code))
       .toEqual(['import-destination-denied', 'import-whitespace-normalized'])
-    expect(result.document.children[0]).toMatchObject({ children: [{ children: [{ type: 'comment', value: '' }] }] })
+    expect(result.tree.children[0]).toMatchObject({ children: [{ children: [{ type: 'comment', value: '' }] }] })
   })
 
   it('splits an interior break into a soft break without a writer refusal', () => {
     const result = read('<ul><li><img src="javascript:x" alt="a\nb"></li></ul>')
     expect(result.source).toBe('- a\n  b\n')
     expect(result.diagnostics.map(entry => entry.code)).toEqual(['import-destination-denied'])
-    expect(result.document.children[0]).toMatchObject({ children: [{ children: [{ children: [
+    expect(result.tree.children[0]).toMatchObject({ children: [{ children: [{ children: [
       { type: 'text', value: 'a' }, { type: 'soft_break' }, { type: 'text', value: 'b' },
     ] }] }] })
   })

@@ -38,25 +38,25 @@ describe('leading Markdown thematic breaks (carve#6939)', () => {
     expect(input).toBeDefined()
     const result = imported(input!, from)
     expect(result.source).toBe(expected)
-    expect(result.document.children[0]?.type).toBe('thematic_break')
+    expect(result.tree.children[0]?.type).toBe('thematic_break')
     expect(render(result.source)).toContain('<hr>')
   })
 
   it('requires the ruled key shape and leaves explicit TOML frontmatter alone', () => {
     for (const body of ['title:Value\n', '  title: A\n', '- title: A\n', '-foo: bar\n', '[title]: A\n', '# comment\n']) {
-      expect(imported(`---\n${body}---\n`, 'markdown').document.children[0]?.type, body).toBe('thematic_break')
+      expect(imported(`---\n${body}---\n`, 'markdown').tree.children[0]?.type, body).toBe('thematic_break')
     }
     for (const body of ['title: A\n', 'title:\n', '# comment\nname: A\n', '"title": A\n', "'title': A\n", "'author''s': Bob\n"]) {
-      expect(imported(`---\n${body}---\n`, 'markdown').document.children[0]?.type, body).toBe('frontmatter')
+      expect(imported(`---\n${body}---\n`, 'markdown').tree.children[0]?.type, body).toBe('frontmatter')
     }
-    expect(imported('+++\nname = "A"\n+++\n', 'markdown').document.children[0]?.type).toBe('frontmatter')
+    expect(imported('+++\nname = "A"\n+++\n', 'markdown').tree.children[0]?.type).toBe('frontmatter')
   })
 
   it('applies the bare-fence mapping gate to 1,000 nearby Markdown and GFM inputs', () => {
     let checked = 0
     for (const { from, isMapping, input } of variants()) {
       const result = imported(input, from)
-      expect(result.document.children[0]?.type, JSON.stringify({ from, input })).toBe(
+      expect(result.tree.children[0]?.type, JSON.stringify({ from, input })).toBe(
         isMapping ? 'frontmatter' : 'thematic_break')
       checked++
     }

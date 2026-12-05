@@ -9,7 +9,7 @@ import { importDocument } from '../src/index.ts'
 
 function imported(html: string): { children: Block[], source: string, codes: string[] } {
   const result = importDocument(html, { from: 'html' })
-  return { children: result.document.children as Block[], source: result.source, codes: result.diagnostics.map(entry => entry.code) }
+  return { children: result.tree.children as Block[], source: result.source, codes: result.diagnostics.map(entry => entry.code) }
 }
 
 function table(html: string): TableNode {
@@ -97,7 +97,7 @@ describe('the HTML importer at freeze candidate 5', () => {
 
   it('C2-M-052 row `dir`, C2-M-004: a direction in any ASCII letter case is kept in lower case (I11)', () => {
     expect(imported('<p dir="RTL">x</p>').children[0]).toMatchObject({ dir: 'rtl' })
-    expect(importDocument('<html><body dir="Auto"><p>x</p></body></html>', { from: 'html' }).document.dir).toBe('auto')
+    expect(importDocument('<html><body dir="Auto"><p>x</p></body></html>', { from: 'html' }).tree.dir).toBe('auto')
   })
 
   it('C2-M-006, C2-W-101: HTML past the reader limits fails on the command line with status 2 (I12)', () => {

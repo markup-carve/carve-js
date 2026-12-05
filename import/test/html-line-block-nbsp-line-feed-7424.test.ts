@@ -7,7 +7,7 @@ it('carve#7424: keeps a no-break space run before a line feed in a stanza with i
   const result = importDocument(`${OPEN}<p>a&nbsp;&nbsp;\nb</p></div>`, { from: 'html' })
   expect(result.source).toBe('::: |\na  \\\nb\n:::\n')
   expect(result.diagnostics).toEqual([])
-  expect(result.document.children[0]).toEqual({
+  expect(result.tree.children[0]).toEqual({
     type: 'line_block',
     children: [
       { type: 'line', children: [{ type: 'text', value: 'a  ' }, { type: 'hard_break' }] },

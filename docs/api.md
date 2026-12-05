@@ -648,7 +648,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `RenderLossError` | `CarveRenderError` | thrown under `strictLosses` |
 | `ProfileViolationError` | `CarveRenderError`, `CarveInputError` | a profile loss under `strictLosses`, or a source over the profile length |
 | `SourceUnspellableError` | `CarveWriteError` |  |
-| `htmlToAst`, `htmlToCarve`, `migrateHtml` | `importDocument(html, { from: 'html' })` | `document` and `source` of the result |
+| `htmlToAst`, `htmlToCarve`, `migrateHtml` | `importDocument(html, { from: 'html' })` | `tree` and `source` of the result |
 | `HtmlImportLimitError` | `ImportLimitError` | Pass the former `maxNodes` and `maxDepth` as `importDocument(html, { from: 'html', maxNodes, maxDepth })`; the typed error has `limit: 'nodes'` or `limit: 'depth'`. |
 | `lintCarve`, `lintAccessibility` | `lint` | accessibility rules are lint rules (`a11y/image-alt`) |
 | `lintIncludes` | `lint(source, { includes })` |  |

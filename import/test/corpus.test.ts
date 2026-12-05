@@ -28,7 +28,7 @@ const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = ne
 
 function mismatches(example: ImportExample): string[] {
   const result = importDocument(example.html ?? '', { from: 'html', ...example.options })
-  const tree = JSON.parse(encodeTree(result.document), (key, value: unknown) => key === 'pos' ? undefined : value) as { children: unknown }
+  const tree = JSON.parse(encodeTree(result.tree), (key, value: unknown) => key === 'pos' ? undefined : value) as { children: unknown }
   const expected = example.expected
   const out: string[] = []
   if (!isDeepStrictEqual(tree.children, expected.children)) out.push('children')

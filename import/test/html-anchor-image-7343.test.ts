@@ -5,7 +5,7 @@ describe('carve#7343: image paragraphs through transparent inline content', () =
   it('imports a list image held by an href-less anchor without loss', () => {
     const result = importDocument('<ul><li><a><img src="i.png" alt="a"></a></li></ul>', { from: 'html' })
     expect(result.source).toBe('- ![a](i.png)\n')
-    expect(result.document.children[0]).toMatchObject({ type: 'list', children: [
+    expect(result.tree.children[0]).toMatchObject({ type: 'list', children: [
       { type: 'list_item', children: [{ type: 'paragraph', role: 'image', children: [
         { type: 'image', src: 'i.png', alt: 'a' },
       ] }] },

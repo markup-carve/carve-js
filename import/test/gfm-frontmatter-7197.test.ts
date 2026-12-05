@@ -6,7 +6,7 @@ describe('carve#7197: GFM typed frontmatter follows the supported 0.1 names', ()
     expect(importDocument('---1\n\n---\n', { from }).source).toBe('-\\--1\n\n***\n')
     for (const opener of ['---1', '---a', '--- a', '---JSON', '---ini', '---yaml2']) {
       const imported = importDocument(`${opener}\n\n---\n`, { from })
-      expect(imported.document.children.map(node => node.type), opener).toEqual(['paragraph', 'thematic_break'])
+      expect(imported.tree.children.map(node => node.type), opener).toEqual(['paragraph', 'thematic_break'])
     }
   })
 
@@ -14,7 +14,7 @@ describe('carve#7197: GFM typed frontmatter follows the supported 0.1 names', ()
     for (const name of ['yaml', 'toml', 'json']) {
       for (const gap of ['', ' ']) {
         const imported = importDocument(`---${gap}${name}\nk: v\n---\n`, { from })
-        expect(imported.document.children[0], name).toMatchObject({ type: 'frontmatter', format: name, value: 'k: v\n' })
+        expect(imported.tree.children[0], name).toMatchObject({ type: 'frontmatter', format: name, value: 'k: v\n' })
       }
     }
   })

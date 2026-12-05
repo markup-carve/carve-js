@@ -73,7 +73,7 @@ it('splits 1440 nested variants without a loss, and the written source reads bac
     const result = read(html)
     expect(result.diagnostics.filter(entry => /unspellable/.test(entry.code)), html).toEqual([])
     expect(parse(result.source).children.length, html).toBe(1)
-    expect(shape(parse(result.source).children[0]), html).toEqual(shape(result.document.children[0]))
+    expect(shape(parse(result.source).children[0]), html).toEqual(shape(result.tree.children[0]))
     count++
   }
   expect(count).toBe(1440)

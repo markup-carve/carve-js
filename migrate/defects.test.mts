@@ -5,9 +5,9 @@ import { validateTree } from '../src/index.ts'
 import { migrateTree } from './index.ts'
 
 const paragraph = (inline: unknown[]): unknown => ({ type: 'document', astVersion: '1.2', children: [{ type: 'paragraph', children: inline }] })
-const first = (result: ReturnType<typeof migrateTree>): unknown => result.document.children[0]
+const first = (result: ReturnType<typeof migrateTree>): unknown => result.tree.children[0]
 const inline = (result: ReturnType<typeof migrateTree>): unknown => {
-  const block = result.document.children[0]
+  const block = result.tree.children[0]
   return block?.type === 'paragraph' ? block.children[0] : undefined
 }
 const codes = (result: ReturnType<typeof migrateTree>): string[] => result.diagnostics.map((entry) => `${entry.code} ${entry.path ?? ''}`)
@@ -43,7 +43,7 @@ describe('migration defects', () => {
       version: '1', fallback, payload: { format: 'application/json', value: { a: 1 } } }] })
     assert.deepEqual(first(result), { type: 'block_extension', name: 'acme.chart', version: '1', children: [], fallback: [fallback],
       payload: [{ format: 'application/json', value: { a: 1 } }] })
-    assert.deepEqual(result.document.extensions, [{ name: 'acme.chart', version: '1', required: false, slots: [] }])
+    assert.deepEqual(result.tree.extensions, [{ name: 'acme.chart', version: '1', required: false, slots: [] }])
     const bad = migrateTree({ type: 'document', astVersion: '1.2', children: [{ type: 'block_extension', name: 'acme.chart',
       version: '1', fallback, payload: { a: 1 } }] })
     assert.equal(JSON.stringify(first(bad)).includes('payload'), false)

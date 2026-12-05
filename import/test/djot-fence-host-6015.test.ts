@@ -13,6 +13,6 @@ it.each([
 ])('closes a div after code in a completed host: %j %j %j %j', (host, div, open, short) => {
   const content = host === '- ' ? '  ' : host
   const input = `${div}\n${host}${open}\n${content}x\n${content}${short}\n${div}\nafter\n`
-  const children = importDocument(input, { from: 'djot' }).document.children
+  const children = importDocument(input, { from: 'djot' }).tree.children
   expect(children.map(child => child.type)).toEqual(['div', 'paragraph'])
 })

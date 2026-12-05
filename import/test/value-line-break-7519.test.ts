@@ -60,7 +60,7 @@ describe('a line break in a Markdown title is a space (carve#7519)', () => {
   })
 
   it('gives a tree that renders as its source', () => {
-    const { document, source } = importDocument('x [t](/o "a\nb")', { from: 'gfm' })
-    expect(render(document)).toBe(render(source))
+    const { tree, source } = importDocument('x [t](/o "a\nb")', { from: 'gfm' })
+    expect(render(tree)).toBe(render(source))
   })
 })

@@ -17,7 +17,7 @@ describe('GFM table reference keys (carve-js#5826)', () => {
     const source = '| T[^a\\|b] |\n|---|\n\n[^a|b]: N\n'
     const result = importDocument(source, { from: 'gfm' })
     expect(result.source).toBe('|= T[^a%7Cb] |\n\n[^a%7Cb]: N\n')
-    expect(result.document.children[1]).toMatchObject({ type: 'footnote', key: 'a%7Cb' })
+    expect(result.tree.children[1]).toMatchObject({ type: 'footnote', key: 'a%7Cb' })
     expect(result.diagnostics.filter(entry => entry.channel === 'render-loss')).toEqual([])
   })
 
@@ -48,7 +48,7 @@ describe('GFM table reference keys (carve-js#5826)', () => {
       const result = importDocument(source, { from: 'gfm' })
       expect(result.source).toContain('[^a\\|b]')
       expect(render(result.source)).toContain('role="doc-noteref"')
-      expect(result.document.children.at(-1)).toMatchObject({ type: 'footnote', key: 'a\\|b' })
+      expect(result.tree.children.at(-1)).toMatchObject({ type: 'footnote', key: 'a\\|b' })
     }
   })
 

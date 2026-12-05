@@ -6,5 +6,5 @@ it('keeps the source and findings of repeated independent BBCode blocks in their
   const result = importDocument(input, { from: 'bbcode' })
   expect(result.source).toBe('> x\n^ Lee\n\nplain\n\n> x\n^ Lee\n')
   expect(result.diagnostics).toEqual([])
-  expect(result.document.children.map(node => node.type)).toEqual(['block_quote', 'paragraph', 'block_quote'])
+  expect(result.tree.children.map(node => node.type)).toEqual(['block_quote', 'paragraph', 'block_quote'])
 })

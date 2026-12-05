@@ -14,7 +14,7 @@ describe('carve#7243: C2-M-012 and C2-M-016 classify only ASCII whitespace as a 
   it('keeps a bare no-break space as a paragraph in a div, without an import-loss diagnostic', () => {
     const result = importDocument('<div>&nbsp;</div>', { from: 'html' })
     expect(result.source).toBe(':::\n\u00a0\n:::\n')
-    expect(result.document.children).toEqual([{ type: 'div', children: [
+    expect(result.tree.children).toEqual([{ type: 'div', children: [
       { type: 'paragraph', children: [{ type: 'text', value: '\u00a0' }] },
     ] }])
     expect(result.diagnostics).toEqual([])
@@ -37,18 +37,18 @@ describe('carve#7243: C2-M-012 and C2-M-016 classify only ASCII whitespace as a 
       const after = position === 2 ? '' : `<p>after ${index}</p>`
       const body = nested ? `<div>${before}${run}${after}</div>` : `${before}${run}${after}`
       const result = importDocument(`<${host}>${body}</${host}>`, { from: 'html' })
-      expect(hasSoleTextParagraph(result.document.children as Node[], value)).toBe(true)
+      expect(hasSoleTextParagraph(result.tree.children as Node[], value)).toBe(true)
       expect(result.diagnostics.map(entry => entry.code).includes('import-whitespace-normalized')).toBe(padding !== 0)
-      const clean = (tree: typeof result.document): unknown => (JSON.parse(encodeTree(tree),
+      const clean = (tree: typeof result.tree): unknown => (JSON.parse(encodeTree(tree),
         (key, entry: unknown) => key === 'pos' ? undefined : entry) as { children: unknown }).children
-      expect(clean(parse(result.source))).toEqual(clean(result.document))
+      expect(clean(parse(result.source))).toEqual(clean(result.tree))
     }
   })
 
   it('still drops ASCII-space-only runs', () => {
     for (const whitespace of [' ', '\t', '\n', '\f', '\r', ' \t\n\f\r']) {
       const result = importDocument(`<div>${whitespace}</div>`, { from: 'html' })
-      expect(result.document.children).toEqual([{ type: 'div', children: [] }])
+      expect(result.tree.children).toEqual([{ type: 'div', children: [] }])
     }
   })
 })
