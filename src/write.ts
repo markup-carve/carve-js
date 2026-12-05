@@ -1926,14 +1926,51 @@ function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
 /** Use the final parse to report every inline sibling that collapsed into text. */
 function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, verified: Check, lossStart: number): void {
   for (const node of group) refuseLeafLines(w, node, 0)
-  const losses = verified.losses.length > 0 ? verified.losses : bare.losses
-  const comment = reportCollapsedInlines(w, group, w.parsed?.children ?? [])
+  const survivingBreaks = firstOfRepeatedBreaks(group)
+  const comment = reportCollapsedInlines(w, group, w.parsed?.children ?? [], survivingBreaks)
+  const losses = narrowStageBLosses(w, group, (verified.losses.length > 0 ? verified.losses : bare.losses)
+    .filter(([node]) => !survivingBreaks.has(node)))
   if (!comment) for (const [node, field] of losses) lose(w, node, field)
   if (losses.length === 0 && w.losses.entries.length === lossStart) reportUnread(w, group)
 }
 
+/** A child loss is reported at that child rather than at its wrapper. */
+function narrowStageBLosses(w: Writer, group: readonly Node[], losses: readonly [Node, string | null][]): [Node, string | null][] {
+  const parents = new Map<Node, Node>()
+  const pending = [...group]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    for (const child of childNodes(node)) {
+      parents.set(child, node)
+      pending.push(child)
+    }
+  }
+  const wrappers = new Set<Node>()
+  for (const node of [...losses.map(([item]) => item), ...w.lost]) {
+    for (let parent = parents.get(node); parent !== undefined; parent = parents.get(parent)) wrappers.add(parent)
+  }
+  return losses.filter(([node, field]) => field !== null || !wrappers.has(node))
+}
+
+/** An earlier break of a consecutive run keeps its line; only the later breaks vanish on readback. */
+function firstOfRepeatedBreaks(group: readonly Node[]): Set<Node> {
+  const found = new Set<Node>()
+  const pending = [...group]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    forEachSlot(node, (children) => {
+      for (let at = 0; at + 1 < children.length; at++) {
+        if (isBreak(children[at]) && isBreak(children[at + 1]) && (at === 0 || !isBreak(children[at - 1]))) {
+          found.add(children[at]!)
+        }
+      }
+      pending.push(...children)
+    })
+  }
+  return found
+}
+
 /** A final parse that turns several inline siblings into one text node loses each structured sibling. */
-function reportCollapsedInlines(w: Writer, expected: readonly Node[], actual: readonly Node[]): boolean {
+function reportCollapsedInlines(w: Writer, expected: readonly Node[], actual: readonly Node[],
+  survivingBreaks: ReadonlySet<Node>): boolean {
   const pending: [Node, Node][] = []
   for (let at = 0; at < Math.min(expected.length, actual.length); at++) pending.push([expected[at]!, actual[at]!])
   let comment = false
@@ -1945,17 +1982,32 @@ function reportCollapsedInlines(w: Writer, expected: readonly Node[], actual: re
     forEachSlot(tree, (children, path) => {
       const readChildren = slots.get(path) ?? []
       if (children.length > 1 && readChildren.length === 1 && readChildren[0]?.type === 'text') {
-        const collapsed = children.filter((child) => child.type !== 'text')
-        if (collapsed.length > 1 || collapsed[0]?.type === 'comment') {
-          for (const child of collapsed) lose(w, child, null)
-          if (collapsed.length === 1) comment = true
+        if (reportCollapsedSlot(w, tree, children, survivingBreaks)) comment = true
+      } else {
+        for (let at = 0; at < Math.min(children.length, readChildren.length); at++) {
+          pending.push([children[at]!, readChildren[at]!])
         }
-      } else for (let at = 0; at < Math.min(children.length, readChildren.length); at++) {
-        pending.push([children[at]!, readChildren[at]!])
       }
     })
   }
   return comment
+}
+
+/** A single parsed text can hide nodes or incompatible fields of adjacent text. */
+function reportCollapsedSlot(w: Writer, owner: Node, children: readonly Node[], survivingBreaks: ReadonlySet<Node>): boolean {
+  if (children.every((child) => child.type === 'text') && children.some(hasTextFields)) {
+    lose(w, owner, null)
+    return true
+  }
+  const collapsed = children.filter((child) => child.type !== 'text' && !survivingBreaks.has(child))
+  if (collapsed.length <= 1 && collapsed[0]?.type !== 'comment') return false
+  for (const child of collapsed) lose(w, child, null)
+  return collapsed.length === 1
+}
+
+/** Adjacent text with incompatible fields coalesces to one node on readback. */
+function hasTextFields(node: Node): boolean {
+  return node.type === 'text' && Object.keys(node).some((key) => key !== 'type' && key !== 'value' && key !== 'pos')
 }
 
 /** Case eight moves the escape from a link's leading caret to the early closer of the text note. */
@@ -2724,6 +2776,10 @@ function compareGroup(w: Writer, document: DocumentNode, group: readonly Node[],
   const parsed = parseChunk(w, source)
   w.parsed = parsed
   roundSources.set(parsed, source)
+  if (stageB && groupEqual(w, group, parsed.children)) {
+    assertCounterGroup(w, group, parsed, first, check)
+    return check
+  }
   if (escapeTableCloser(w, check, group, parsed)) return check
   compareBlocks(check, group, parsed.children, document)
   escapeOpeners(check, parsed, first ? 1 : 2)
