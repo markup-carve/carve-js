@@ -1784,7 +1784,7 @@ function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, fr
   // escape or alternate form, the candidate starts below one blank line.
   if (first && stageBInitialBlank(w, bare, group, lossStart)) w.blankFirst = true
   const original = saveGroup(w, end)
-  const moved = stageBBareChoices(w, bare, group)
+  const choices = stageBBareChoices(w, bare, group)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   if (!stageBWithinBudget(w, group, start)) return end
@@ -1795,7 +1795,7 @@ function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, fr
     run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
     return end
   }
-  if (stageBWithinBudget(w, group, start)) stageBFallback(w, bare, verified, original, group, first, end, lossStart, moved)
+  if (stageBWithinBudget(w, group, start)) stageBFallback(w, bare, verified, original, group, first, end, lossStart, choices)
   run.stats.repaired++
   run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
   return end
@@ -1822,25 +1822,49 @@ function stageBInitialBlank(w: Writer, bare: Check, group: readonly Node[], loss
 }
 
 /** Prepare bulk kinds and table repairs from the one bare comparison. */
-function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Set<[TextNode, number]> {
+interface StageBChoices {
+  moved: Set<[TextNode, number]>
+  repairs: [TextNode, number][]
+}
+
+function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): StageBChoices {
   if (bare.constructs.size > 0) bare.escapes = bare.escapes.filter((escape) => !bare.behind.has(escape))
+  const caseEight = earlyTextNoteClosers(group, w, true)
   repairBracketContent(bare, group)
   repairNestedClosers(bare, group)
-  const caseEight = earlyTextNoteClosers(group, w, true)
+  const repairs = bare.escapes.filter((escape) => !bare.constructs.has(escape))
+  repairs.push(...caseEight)
   const splitNotes = splitTextNoteOpeners(group)
   const moved = new Set([...bare.constructs].filter(([node, at]) =>
     (caseEight.length > 0 || bare.earlyCloser) && node.value[at] === '[' &&
     (node.value[at - 1] === '^' || (at === 0 && splitNotes.has(node)))))
   const noKind = new Set([...moved, ...bare.closers, ...bare.escapes.filter((escape) => !bare.constructs.has(escape))])
   escapeKinds(bare, group, noKind)
-  const strayCloser = caseEight.length === 0 ? new Set<[TextNode, number]>() :
-    new Set([...bare.closers].filter((escape) => !caseEight.some(([node, at]) => escape[0] === node && escape[1] === at)))
+  repairBracketContent(bare, group)
+  repairNestedClosers(bare, group)
+  const noteTexts = caseEight.length === 0 ? new Set<TextNode>() : textsInsideNotes(group)
+  const strayCloser = new Set([...bare.closers].filter((escape) => caseEight.length > 0 && !noteTexts.has(escape[0]) &&
+    !caseEight.some(([node, at]) => escape[0] === node && escape[1] === at)))
   bare.escapes = bare.escapes.filter((escape) => !moved.has(escape) && !strayCloser.has(escape))
   bare.escapes.push(...caseEight)
   dropCaseEightCaret(w)
   addEscapes(w, bare.escapes)
   for (const node of bare.forms) if (!formHasRepair(node, bare.escapes)) setForm(w, node)
-  return moved
+  return { moved, repairs }
+}
+
+/** Literal note content can need its own closer repair beside a text-note case-eight repair. */
+function textsInsideNotes(group: readonly Node[]): Set<TextNode> {
+  const texts = new Set<TextNode>()
+  const pending = group.map((node) => ({ node, inside: false }))
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    if (item.node.type === 'text') {
+      if (item.inside) texts.add(item.node)
+      continue
+    }
+    for (const child of childNodes(item.node)) pending.push({ node: child, inside: item.inside || item.node.type === 'inline_footnote' })
+  }
+  return texts
 }
 
 /** A text note opener can straddle two adjacent text nodes of a supplied tree. */
@@ -1867,18 +1891,36 @@ function formHasRepair(node: Node, escapes: readonly [TextNode, number][]): bool
 
 /** Keep only reported openers when the complete candidate did not read back. */
 function stageBFallback(w: Writer, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
-  first: boolean, end: number, lossStart: number, moved: ReadonlySet<[TextNode, number]>): void {
+  first: boolean, end: number, lossStart: number, choices: StageBChoices): void {
   restoreGroup(w, original)
   dropCaseEightCaret(w)
-  const reported = [...bare.constructs, ...verified.constructs].filter((escape) => !moved.has(escape))
-  const repairs = [...bare.escapes.filter((escape) => !bare.constructs.has(escape)),
-    ...verified.escapes.filter((escape) => !verified.constructs.has(escape))]
-  addEscapes(w, [...reported, ...repairs])
+  const reported = [...bare.constructs, ...verified.constructs].filter((escape) => !choices.moved.has(escape))
+  const labelTexts = collapsedReferenceTexts(group)
+  const verifiedRepairs = verified.escapes.filter((escape) => !verified.constructs.has(escape) && !labelTexts.has(escape[0]))
+  addEscapes(w, [...reported, ...choices.repairs, ...verifiedRepairs].filter(([text, at]) =>
+    !labelTexts.has(text) || text.value[at] !== '['))
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
   if (groupEqual(w, group, w.parsed.children)) finishStageBLint(w, group, first && !w.blankFirst, end)
   else reportStageBLosses(w, group, bare, verified, lossStart)
+}
+
+/** Escapes inside a collapsed label would also change its reference key. */
+function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
+  const texts = new Set<TextNode>()
+  const pending = group.map((node) => ({ node, label: false }))
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    const { node, label } = item
+    if (node.type === 'text') {
+      if (label) texts.add(node)
+      continue
+    }
+    const inside = label || (node.type === 'link' || node.type === 'image') &&
+      (node.refForm === 'collapsed' || node.refForm === 'shortcut')
+    for (const child of childNodes(node)) pending.push({ node: child, label: inside })
+  }
+  return texts
 }
 
 /** Use the final parse to report every inline sibling that collapsed into text. */

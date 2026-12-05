@@ -594,10 +594,10 @@ function escapeLoneClosers(c: Check, e: Node): boolean {
   return asked
 }
 
-/** Apply table case five throughout a leaf when its bare parse reports bracket markup. */
+/** Apply table case five where a reported construct or a prior repair exposes bracket content. */
 export function repairBracketContent(c: Check, roots: readonly Node[]): void {
   if (!REPAIR_CASES.some((row) => row.name === 'closer_or_bracket_in_node')) return
-  if (c.constructs.size === 0) return
+  if (c.constructs.size === 0 && c.escapes.length === 0) return
   const pending = [...roots]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (BRACKETED.has(node.type)) {
@@ -1234,7 +1234,10 @@ function scanTextNote(text: TextNode, scan: TextNoteScan): void {
   }
   scan.caret = value.endsWith('^')
   for (; at < value.length; at++) {
-    if (scan.depth === 0 && value.startsWith('^[', at)) { scan.depth = 1; scan.closers = []; at++ }
+    if ((scan.depth === 0 || scan.closers.length > 0) && value.startsWith('^[', at)) {
+      scan.depth = 1
+      at++
+    }
     else if (scan.depth > 0 && value[at] === '[') scan.depth++
     else if (scan.depth === 1 && value[at] === ']') scan.closers.push([text, at])
     else if (scan.depth > 1 && value[at] === ']') scan.depth--
@@ -3690,8 +3693,8 @@ function reportUnheldNodes(c: Check, map: WrittenMap, lines: readonly [number, n
       continue
     }
     const [text, offset] = opener
-    // C2-W-125, case five: a bracket of the content of a bracketed node takes its own backslash, which gives no kind.
-    if (text.node.value[offset] === '[' && BRACKETED.has(text.owner.type)) continue
+    // In Stage B, a nested construct on literal bracket content reports its kind; a case-five repair alone does not.
+    if (!c.stageB && text.node.value[offset] === '[' && BRACKETED.has(text.owner.type)) continue
     if (readsIntoCloser(text.owner, [text.node, offset]) || !escapeAt(c, text.node, offset)) continue
     c.constructs.add(c.escapes[c.escapes.length - 1]!)
   }
