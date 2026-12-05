@@ -4,7 +4,7 @@ import { captionOf, childNodes, titleOf, type DocumentNode, type Node } from '..
 import { resolveTree } from '../../src/index.ts'
 
 interface DjotNode { tag?: string, reference?: string, children?: DjotNode[], caption?: DjotNode,
-  autoAttributes?: Record<string, string> }
+  text?: string, attributes?: Record<string, string>, autoAttributes?: Record<string, string> }
 interface Marker { holder: DjotNode, oldId: string }
 export interface DjotHeadingRefs { byKey: Map<string, string>, markers: Map<string, Marker> }
 
@@ -16,6 +16,32 @@ function walkDjot(roots: readonly DjotNode[], visit: (node: DjotNode) => void): 
     if (node.caption !== undefined) pending.push(node.caption)
     if (node.children !== undefined) for (let at = node.children.length - 1; at >= 0; at--) pending.push(node.children[at]!)
   }
+}
+
+/** Djot's heading-reference key is its string content with whitespace collapsed. */
+function headingKey(heading: DjotNode): string {
+  let content = ''
+  walkDjot([heading], node => {
+    if (node.text !== undefined) content += node.text
+    else if (node.tag === 'soft_break' || node.tag === 'hard_break') content += '\n'
+  })
+  return content.trim().replace(/[ \t\r\n]+/g, ' ')
+}
+
+/** Djot's first heading for a reference key decides whether its destination is authored. */
+function firstAuthoredHeadingKeys(roots: readonly DjotNode[]): Set<string> {
+  const seen = new Set<string>()
+  const authored = new Set<string>()
+  walkDjot(roots, node => {
+    if (node.tag !== 'section' && node.tag !== 'heading') return
+    const heading = node.tag === 'section' ? node.children?.[0] : node
+    if (heading?.tag !== 'heading') return
+    const key = headingKey(heading)
+    if (seen.has(key)) return
+    seen.add(key)
+    if (node.attributes?.id !== undefined) authored.add(key)
+  })
+  return authored
 }
 
 /** Record only auto references used by links; an authored definition takes precedence in Djot. */
@@ -33,7 +59,8 @@ export function djotHeadingRefs(doc: Doc, input: string): DjotHeadingRefs | unde
 
   let prefix = 'carve-djot-heading-ref-'
   while (input.includes(prefix)) prefix += '-'
-  const required = new Set(used.values())
+  const authored = firstAuthoredHeadingKeys(doc.children as DjotNode[])
+  const required = new Set([...used].filter(([key]) => !authored.has(key)).map(([, id]) => id))
   const byId = new Map<string, string>()
   const markers = new Map<string, Marker>()
   walkDjot(doc.children as DjotNode[], node => {
@@ -48,7 +75,7 @@ export function djotHeadingRefs(doc: Doc, input: string): DjotHeadingRefs | unde
   const byKey = new Map<string, string>()
   for (const [key, id] of used) {
     const marker = byId.get(id)
-    if (marker !== undefined) byKey.set(key, marker)
+    if (marker !== undefined && !authored.has(key)) byKey.set(key, marker)
   }
   return { byKey, markers }
 }

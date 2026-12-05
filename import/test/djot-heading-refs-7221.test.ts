@@ -29,6 +29,27 @@ describe('Djot auto heading references use native ids (carve#7221)', () => {
     expect(source).toContain('[A b�](#A-b�-2)')
   })
 
+  it('keeps an authored heading target when an earlier generated id collides (carve-js#6219)', () => {
+    const empty = importDocument('#\n\n{#s-1}\n# x\n\n[x][]\n', { from: 'djot', allowLosses: ['structure-unspellable'] })
+    expect(empty.source).toBe('{#s-1}\n= x\n\n[x](#s-1)\n')
+    expect(render(empty.source)).toContain('<a href="#s-1">x</a>')
+
+    const nonempty = importDocument('# s-1\n\n{#s-1}\n# x\n\n[x][]\n', { from: 'djot' })
+    expect(nonempty.source).toContain('[x](#s-1)')
+    expect(render(nonempty.source)).toContain('<a href="#s-1">x</a>')
+
+    const generated = importDocument('# s-1\n\n{#s-1}\n# x\n\n[s-1][]\n', { from: 'djot' })
+    expect(generated.source).toContain('[s-1](#s-1-2)')
+    expect(render(generated.source)).toContain('<a href="#s-1-2">s-1</a>')
+  })
+
+  it('keeps the first generated target when a later authored heading repeats its key', () => {
+    const input = '# A-b�\n\n# A b\0\n\n{#custom}\n# A b\0\n\n[A b\0][]'
+    const source = importDocument(input, { from: 'djot' }).source
+    expect(source).toContain('[A b�](#A-b�-2)')
+    expect(render(source)).toContain('<a href="#A-b�-2">A b�</a>')
+  })
+
   it('restores a reference in a table caption', () => {
     const input = '# A b\0\n\n| x |\n|---|\n| y |\n^ [A b\0][]'
     const source = importDocument(input, { from: 'djot' }).source
