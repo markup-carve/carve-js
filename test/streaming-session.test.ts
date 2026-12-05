@@ -42,6 +42,17 @@ describe('streaming session snapshots', () => {
     expect(second.html).toBe('<p>See <a href="#t">Foobar</a>.</p>\n<section id="t">\n  <h1>Foobar</h1>\n</section>')
   })
 
+  it('attributes profiled caption HTML to its source block', () => {
+    const options = { profile: 'minimal' as const }
+    const first = '|= A |= B |\n| x | y |\n^ See </#t>.\n\nOther.\n\n{#t}\n= Foo'
+    const session = createStreamingSession(options)
+    session.append(first)
+    const next = session.append('bar')
+    expect(next.tree).toEqual(parse(first + 'bar'))
+    expect(next.html).toBe(render(first + 'bar', options))
+    expect(next.changed).toEqual([0, 2])
+  })
+
   it('marks an earlier snippet use when its later definition arrives', () => {
     const session = createStreamingSession()
     session.append('See {{ $v }}.\n\n')
@@ -54,7 +65,7 @@ describe('streaming session snapshots', () => {
     for (const [first, second, html] of [
       ['*[A]: One\n', '*[B]: Two\n', '<template data-carve-abbreviations>*[A]: One\n\n*[B]: Two</template>'],
       ['{$a}: One\n', '{$b}: Two\n', '<template data-carve-snippets>{$a}: One\n\n{$b}: Two</template>'],
-    ]) {
+    ] as const) {
       const session = createStreamingSession({ roundtrip: true })
       session.append(first)
       const next = session.append(second)

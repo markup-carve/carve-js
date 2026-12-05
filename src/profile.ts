@@ -30,6 +30,8 @@ interface Filter {
   goneTargets: Set<string>
   /** C2-H-163: whether a link the profile keeps is written as the plain text of its children, so nothing in it degrades. */
   writesAsText: (node: Node) => boolean
+  rootOwners?: number[]
+  rootList?: DocumentNode['children']
 }
 
 /** What a profile did to a tree for one render. */
@@ -40,6 +42,8 @@ export interface ProfileRun {
   readonly gone: ReadonlySet<Node>
   /** C2-H-177: the targets of the headings that the profile degraded. */
   readonly goneTargets: ReadonlySet<string>
+  /** Source indexes of the blocks left by profile degradation, when requested. */
+  readonly rootOwners?: readonly number[]
   /** Puts every list the profile changed back as it was. */
   restore(): void
 }
@@ -325,7 +329,7 @@ function filterUnwritten(filter: Filter, node: Node, block: boolean, depth: numb
 function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, depth: number, degrade: (node: N) => N[]): void {
   const kept: N[] = []
   let changed = false
-  for (const node of list) {
+  for (const [index, node] of list.entries()) {
     if (UNWRITTEN.includes(node.type)) filterUnwritten(filter, node, block, depth)
     else if (isOutside(filter, node, block, depth)) {
       // C2-H-165: one report for the degraded node, which stays in the tree; the nodes inside it are not reported again.
@@ -333,6 +337,7 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
       reportDegraded(filter, node, block)
       noteGone(filter, node)
       for (const part of out) kept.push(part)
+      rememberRoot(filter, list, index, out.length)
       changed = true
       continue
     } else if (filter.writesAsText(node)) {
@@ -342,11 +347,17 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
       filterNode(filter, node, depth + containerLevel(node))
     }
     kept.push(node)
+    rememberRoot(filter, list, index, 1)
   }
   if (!changed) return
   filter.undo.push([list, [...list]])
   list.length = 0
   for (const node of kept) list.push(node)
+}
+
+function rememberRoot(filter: Filter, list: Node[], index: number, count: number): void {
+  if (filter.rootList !== list || filter.rootOwners === undefined) return
+  for (let at = 0; at < count; at++) filter.rootOwners.push(index)
 }
 
 /** C2-H-163: a resolved link whose destination fails the URL policy; an unresolved reference keeps its brackets. */
@@ -402,7 +413,7 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
  */
 export function applyProfile(
   document: DocumentNode, name: string, rule: ProfileRule, findings: Findings, texts: ReadonlyMap<Node, string>,
-  policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>,
+  policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>, captureRootOwners = false,
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
   const collectTasks = (node: Node): void => {
@@ -413,6 +424,7 @@ export function applyProfile(
   const filter: Filter = {
     name, rule, findings, declarations: document.extensions ?? [], undo: [], gone: new Set(), goneTargets: new Set(),
     writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy),
+    ...(captureRootOwners ? { rootOwners: [], rootList: document.children } : {}),
   }
   const outerTypography = smartTypography
   xrefTexts = texts
@@ -427,6 +439,7 @@ export function applyProfile(
     taskLabels,
     gone: filter.gone,
     goneTargets: filter.goneTargets,
+    ...(filter.rootOwners === undefined ? {} : { rootOwners: filter.rootOwners }),
     restore: () => {
       // The lists are put back from the last change on, so a list inside a degraded part comes back before its parent.
       for (const [list, before] of [...filter.undo].reverse()) {

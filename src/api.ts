@@ -243,10 +243,11 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
       if (node.type === 'xref') xrefTexts.set(node, xrefDisplayText(resolved.resolution, node, true))
     }
   }
-  const run = applyProfile(document, settings.profile, rule, losses, xrefTexts, settings)
+  const run = applyProfile(document, settings.profile, rule, losses, xrefTexts, settings, fragments !== undefined)
   try {
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
-    return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, run.taskLabels, fragments)
+    return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, run.taskLabels, fragments,
+      run.rootOwners)
   } finally {
     run.restore()
   }

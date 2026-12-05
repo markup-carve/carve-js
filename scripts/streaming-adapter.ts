@@ -3,7 +3,6 @@
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
-import { type DocumentNode } from '../src/ast.ts'
 import { createStreamingSession, createStreamingSyntaxBenchmark, type StreamingOptions,
   type StreamingSnapshot } from '../src/streaming-session.ts'
 import { parse, parseTree, render, renderBlockFragments } from '../src/api.ts'

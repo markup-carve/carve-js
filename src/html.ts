@@ -1111,13 +1111,13 @@ function writeDocumentChild(r: Render, document: DocumentNode, children: readonl
   return { end: index + 1, placed }
 }
 
-function writeDocument(r: Render, document: DocumentNode, fragments?: string[]): void {
+function writeDocument(r: Render, document: DocumentNode, fragments?: string[], rootOwners?: readonly number[]): void {
   const open: number[] = []
   const hasNotes = r.resolution.notes.length > 0
   let placed = false
   const children = expandedBlocks(document.children)
-  const owners = fragments === undefined || children === document.children ? null
-    : document.children.flatMap((node, index) => expandedNode(node).map(() => index))
+  const owners = fragments === undefined ? null : children === document.children ? rootOwners ?? null
+    : document.children.flatMap((node, index) => expandedNode(node).map(() => rootOwners?.[index] ?? index))
   // C2-N-079: the template covers the definitions of the document, and those of an included file get none.
   const own = children === document.children ? null : new Set<Node>(document.children)
   for (let index = 0; index < children.length; index++) {
@@ -1132,7 +1132,7 @@ function writeDocument(r: Render, document: DocumentNode, fragments?: string[]):
   closeSections(r, open, 0)
   if (hasNotes && !placed) writeNotes(r, 0, null)
   if (fragments !== undefined && document.children.length > 0) {
-    const last = document.children.length - 1
+    const last = fragments.length - 1
     fragments[last] = (fragments[last] ?? '') + r.out.slice(trailing)
   }
 }
@@ -1162,7 +1162,7 @@ interface RenderResult {
  */
 export function renderDocument(
   document: DocumentNode, settings: Settings, resolution: Resolution, losses: Findings, bidi: boolean, source?: string | number,
-  taskLabels?: ReadonlyMap<ListItemNode, string>, fragments?: string[],
+  taskLabels?: ReadonlyMap<ListItemNode, string>, fragments?: string[], rootOwners?: readonly number[],
 ): RenderResult {
   const rule = PROFILES.get(settings.profile)
   const linksAllowed = rule === undefined ||
@@ -1220,6 +1220,6 @@ export function renderDocument(
     }
   }
   if (settings.roundtrip) reportExpanded(r, document)
-  writeDocument(r, document, fragments)
+  writeDocument(r, document, fragments, rootOwners)
   return { html: r.out.slice(1), losses: r.losses }
 }
