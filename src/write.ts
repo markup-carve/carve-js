@@ -1827,6 +1827,7 @@ function stageBInitialBlank(w: Writer, bare: Check, lossStart: number): boolean 
 
 /** Prepare bulk kinds and table repairs from the one bare comparison. */
 function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Set<[TextNode, number]> {
+  if (bare.constructs.size > 0) bare.escapes = bare.escapes.filter((escape) => !bare.behind.has(escape))
   repairBracketContent(bare, group)
   const caseEight = earlyTextNoteClosers(group, w, true)
   const moved = new Set([...bare.constructs].filter(([node, at]) =>
@@ -1839,8 +1840,14 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Set<
   bare.escapes.push(...caseEight)
   dropCaseEightCaret(w)
   addEscapes(w, bare.escapes)
-  for (const node of bare.forms) setForm(w, node)
+  for (const node of bare.forms) if (!formHasRepair(node, bare.escapes)) setForm(w, node)
   return moved
+}
+
+/** A repair within a missing node takes precedence over that node's alternate spelling. */
+function formHasRepair(node: Node, escapes: readonly [TextNode, number][]): boolean {
+  const inside = new Set(groupNodes([node]).filter((child) => child.type === 'text'))
+  return escapes.some(([text]) => inside.has(text))
 }
 
 /** Keep only reported openers when the complete candidate did not read back. */

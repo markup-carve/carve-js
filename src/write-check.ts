@@ -458,12 +458,9 @@ function escapeLeadingOpener(c: Check, texts: readonly TextNode[], inLine = fals
 /** The line that starts at `nodes[from]` opened a block: escapes its opener (C2-W-090, C2-W-092). */
 function escapeLineStart(c: Check, nodes: readonly Node[], from: number, owner: Node): void {
   c.misaligned = true
-  if (escapeAttributeLinesAbove(c, nodes, from, owner)) return
+  if (escapeLeadingLineMarkup(c, nodes, from, owner)) return
   const first = nodes[from]
-  if (escapeLeadingOpener(c, leadingTexts(nodes, from), owner.type === 'line')) {
-    if (c.stageB && owner.type === 'paragraph' && from === 0) c.constructs.add(c.escapes[c.escapes.length - 1]!)
-    return
-  }
+  if (c.stageB && first !== undefined && escapeNestedLineStart(c, first)) return
   for (let at = from + 1; at < nodes.length && !isBreak(nodes[at]); at++) {
     const node = nodes[at]
     if (node?.type === 'text' && escapeAt(c, node, 0)) return
@@ -471,6 +468,25 @@ function escapeLineStart(c: Check, nodes: readonly Node[], from: number, owner: 
   // The markup of the first node of the line reads as a block opener: its other spelling may not (C2-W-005).
   if (first !== undefined && hasOtherForm(c, first)) changeForm(c, first)
   else c.losses.push([first ?? owner, null])
+}
+
+/** Escape a block opener at the leading text or attribute lines of this tree line. */
+function escapeLeadingLineMarkup(c: Check, nodes: readonly Node[], from: number, owner: Node): boolean {
+  if (escapeAttributeLinesAbove(c, nodes, from, owner)) return true
+  if (!escapeLeadingOpener(c, leadingTexts(nodes, from), owner.type === 'line')) return false
+  if (c.stageB && owner.type === 'paragraph' && from === 0) c.constructs.add(c.escapes[c.escapes.length - 1]!)
+  return true
+}
+
+/** A block opener can start in the first text inside an inline node on the line. */
+function escapeNestedLineStart(c: Check, root: Node): boolean {
+  let node = root
+  while (node.type !== 'text') {
+    const first = childNodes(node)[0]
+    if (first === undefined) return false
+    node = first
+  }
+  return escapeLeadingOpener(c, [node])
 }
 
 /**
@@ -819,13 +835,20 @@ const TABLE_REPAIR_PLACEMENTS: ReadonlyMap<string, RepairPlacement> = new Map<st
   ['bare_brace_before_node', (c, es, i) => escapeBareBraceBeforeNode(c, es, i) ||
     escapeBraceBeforeOwnAttribute(c, es, i) ||
     escapeBraceAtContentTail(c, es, i) ||
+    escapeNestedOpeningBrace(c, es[i]!) ||
     braceAtContentEnd(c, es, i, { step: 0, escapes: [] }) ||
     contentBraceBeforeStart(c, es, i, { step: 0, escapes: [] })],
-  ['smart_quote_right_neighbor', (c, es, i) => es[i]?.type === 'smart_punctuation' && escapeAfter(c, es, i)],
+  ['smart_quote_right_neighbor', (c, es, i) => {
+    const node = es[i]
+    return node?.type === 'smart_punctuation' &&
+      (node.kind === 'right_single_quote' || node.kind === 'right_double_quote') && escapeAfter(c, es, i)
+  }],
   ['sigil_before_footnote_reference', (c, es, i) => es[i]?.type === 'inline_footnote' && escapeBefore(c, es, i)],
   ['dash_followed_by_text_hyphen', (c, es, i) => {
     const node = es[i]
-    return node?.type === 'smart_punctuation' && /^-+$/u.test(node.source) && escapeAfter(c, es, i)
+    const next = textAt(es, i + 1)
+    return node?.type === 'smart_punctuation' && /^-+$/u.test(node.source) &&
+      next?.value.startsWith('-') === true && escapeAfter(c, es, i)
   }],
   ['closer_or_bracket_in_node', (c, es, i) => {
     const node = es[i]!
@@ -840,6 +863,17 @@ const TABLE_REPAIR_PLACEMENTS: ReadonlyMap<string, RepairPlacement> = new Map<st
   ['early_footnote_closer', (c, es, i) => escapeTextNote(c, es, i) || escapeNoteCaret(c, es[i]!)],
   ['attribute_key_in_braced_node', (c, es, i) => escapeAttributeKey(c, es, i)],
 ])
+
+/** Look through a missing node for the brace that swallowed one of its nested closers. */
+function escapeNestedOpeningBrace(c: Check, root: Node): boolean {
+  const pending = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (CLOSING_MARKS.has(node.type) && escapeOpeningBrace(c, node)) return true
+    const children = childNodes(node)
+    for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!)
+  }
+  return false
+}
 
 const LENGTHENABLE_NODES: ReadonlySet<string> = new Set([
   'code', 'literal_inline', 'math', 'raw_inline', 'mention', 'tag', 'link', 'image', 'autolink', 'inline_footnote',
@@ -876,6 +910,8 @@ function escapeBraceAtContentTail(c: Check, es: readonly Node[], i: number): boo
 /** A brace in preceding text can swallow the opener of the missing tree node. */
 function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number): boolean {
   if (es[i]?.type === 'text' || !c.parsed.every((node) => node.type === 'text')) return false
+  const after = textAt(es, i + 1)
+  if (after !== null && after.value[0] !== '}' && readsOn(es[i]!, after)) return false
   for (let at = i - 1; at >= 0; at--) {
     const node = es[at]
     if (node?.type !== 'text') break
@@ -2229,7 +2265,7 @@ function matchCharacters(c: Check, e: TextNode, a: TextNode, at: Cursor, es: rea
       return matchCharacters(c, e, a, at, es, owner)
     }
     // The parse read a character of the text as markup, such as a backslash before punctuation (C2-W-097).
-    repairMismatchedCharacter(c, e, other, at, es, k)
+    repairMismatchedCharacter(c, e, other, at, es, owner, k)
     return false
   }
   at.vi += length
@@ -2243,17 +2279,17 @@ function matchCharacters(c: Check, e: TextNode, a: TextNode, at: Cursor, es: rea
 
 /** Record the first mismatch after the shared text prefix. */
 function repairMismatchedCharacter(c: Check, e: TextNode, other: string, at: Cursor,
-  es: readonly Node[], k: number): void {
+  es: readonly Node[], owner: Node, k: number): void {
   if (c.stageB && earlierBraceRepair(c, es, at.i, at.vi + k)) return
-  const target = caseOneBraceAt(c, e, at.vi + k)
+  const target = caseOneBraceAt(c, owner, e, at.vi + k)
   if (!escapeAt(c, e, target)) differingCharacter(c, e, other, at, k)
   else if (at.vi + k === 0) markLengthening(c, es, at.i)
 }
 
 /** A brace behind equals is the case-one repair when it prevents its owner from forming. */
-function caseOneBraceAt(c: Check, text: TextNode, at: number): number {
-  return c.stageB && c.owner !== null && CLOSING_MARKS.has(c.owner.type) &&
-    text.value[at] === '=' && text.value[at + 1] === '{' ? at + 1 : at
+function caseOneBraceAt(c: Check, owner: Node, text: TextNode, at: number): number {
+  return c.stageB && CLOSING_MARKS.has(owner.type) &&
+    text.value[at + 1] === '{' ? at + 1 : at
 }
 
 /** A case-one brace in the node before this text has already repaired the same closer overlap. */
