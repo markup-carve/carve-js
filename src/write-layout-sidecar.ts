@@ -1,7 +1,7 @@
 // Read supplied layout facts and apply writer escape requests.
 import { nodeAt, type LayoutEntry } from './write.ts'
 import { refuseLeafLines } from './write-group-shape.ts'
-import { childNodes, type DocumentNode, type Node, type TextNode } from './ast.ts'
+import { childNodes, pointerToken, titleOf, type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { contentOrder } from './write-table.ts'
 import { type Check } from './write-check.ts'
 import { type Wrap } from './layout.ts'
@@ -13,6 +13,20 @@ interface WrapCursor {
   bytes: number
   at: number
   points: number[]
+}
+
+/** Resolve a layout child from an already visited parent when possible. */
+function layoutNodeAt(document: DocumentNode, path: string, known: ReadonlyMap<string, Node>): Node | null {
+  const index = path.lastIndexOf('/')
+  const slot = path.lastIndexOf('/', index - 1)
+  const parent = known.get(path.slice(0, slot))
+  if (parent === undefined || slot < 0) return nodeAt(document, path)
+  const slotName = pointerToken(path.slice(slot + 1, index))
+  const indexText = pointerToken(path.slice(index + 1))
+  const at = Number(indexText)
+  if (!Number.isSafeInteger(at) || at < 0 || String(at) !== indexText) return nodeAt(document, path)
+  const children = slotName === 'children' ? childNodes(parent) : slotName === 'title' ? titleOf(parent) : undefined
+  return children?.[at] ?? nodeAt(document, path)
 }
 
 /** Moves `cursor` to the byte `offset` of `value`. False where no character starts there, or the offset lies behind. */
@@ -54,14 +68,18 @@ function startsFragment(document: DocumentNode, cell: Node, path: string): boole
  * start, and the nodes whose start is such a place. C2-L-006: a wrap that names no node of the
  * cell, or a place with no joining space before it, contradicts the tree, and then the cell keeps no wrap.
  */
-function readWraps(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, cell: Node, entry: LayoutEntry): void {
+function readWraps(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, cell: Node, entry: LayoutEntry,
+  known: Map<string, Node>): void {
   const cursors = new Map<TextNode, WrapCursor>()
   const starts = new Set<Node>()
   let path = ''
   let node: Node | null = null
   for (const wrap of contentOrder(entry.wraps ?? [])) {
     // The wraps of one cell mostly name one text node, so its pointer is resolved once.
-    if (wrap.path !== path || node === null) node = nodeAt(document, wrap.path)
+    if (wrap.path !== path || node === null) {
+      node = known.get(wrap.path) ?? layoutNodeAt(document, wrap.path, known)
+      if (node !== null) known.set(wrap.path, node)
+    }
     path = wrap.path
     if (node === null || !placeWrap(document, cell, node, wrap, cursors, starts)) {
       facts.set(cell, { ...entry, wraps: [] })
@@ -90,11 +108,14 @@ function placeWrap(
 }
 
 export function readLayout(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, entries: readonly LayoutEntry[]): void {
+  const known = new Map<string, Node>([['', document]])
   for (const entry of entries) {
-    const node = nodeAt(document, entry.path)
+    const node = layoutNodeAt(document, entry.path, known)
     if (node === null) continue
+    known.set(entry.path, node)
     facts.set(node, entry)
-    if (entry.wraps !== undefined && entry.wraps.length > 0) readWraps(w, facts, document, node, entry)
+    if ((node.type === 'link' || node.type === 'image') && entry.rawRef !== undefined) w.rawReferences.add(node)
+    if (entry.wraps !== undefined && entry.wraps.length > 0) readWraps(w, facts, document, node, entry, known)
   }
 }
 
@@ -117,16 +138,26 @@ export function addEscapes(w: Writer, added: readonly [TextNode, number][]): voi
   }
   for (const [node, offsets] of byNode) {
     offsets.sort((a, b) => a - b)
-    const list = w.escapes.get(node) ?? []
-    const merged: number[] = []
-    let i = 0
-    for (const at of offsets) {
-      while (i < list.length && list[i]! < at) merged.push(list[i++]!)
-      merged.push(at)
-    }
-    while (i < list.length) merged.push(list[i++]!)
-    w.escapes.set(node, merged)
+    w.escapes.set(node, mergeEscapeOffsets(w.escapes.get(node) ?? [], offsets))
   }
+}
+
+export function mergeEscapeOffsets(list: readonly number[], offsets: readonly number[]): number[] {
+  const merged: number[] = []
+  let i = 0
+  for (const at of offsets) {
+    while (i < list.length && list[i]! < at) {
+      const current = list[i++]!
+      if (merged[merged.length - 1] !== current) merged.push(current)
+    }
+    while (i < list.length && list[i] === at) i++
+    if (merged[merged.length - 1] !== at) merged.push(at)
+  }
+  while (i < list.length) {
+    const current = list[i++]!
+    if (merged[merged.length - 1] !== current) merged.push(current)
+  }
+  return merged
 }
 
 function ascending(offsets: readonly number[]): boolean {
@@ -138,19 +169,7 @@ function ascending(offsets: readonly number[]): boolean {
 export function addAsked(w: Writer, asked: Asked): void {
   for (const [node, offsets] of asked) {
     if (!ascending(offsets)) offsets.sort((a, b) => a - b)
-    const list = w.escapes.get(node)
-    if (list === undefined || list.length === 0) {
-      w.escapes.set(node, offsets)
-      continue
-    }
-    const merged: number[] = []
-    let i = 0
-    for (const at of offsets) {
-      while (i < list.length && list[i]! < at) merged.push(list[i++]!)
-      merged.push(at)
-    }
-    while (i < list.length) merged.push(list[i++]!)
-    w.escapes.set(node, merged)
+    w.escapes.set(node, mergeEscapeOffsets(w.escapes.get(node) ?? [], offsets))
   }
 }
 
@@ -162,7 +181,7 @@ function removeEscape(w: Writer, node: TextNode, at: number): boolean {
 }
 
 /** A form a comparison asked for: the node keeps it whatever stands before it. */
-function setForm(w: Writer, node: Node): void {
+export function setForm(w: Writer, node: Node): void {
   w.glued.delete(node)
   w.forms.set(node, (w.forms.get(node) ?? 0) + 1)
 }

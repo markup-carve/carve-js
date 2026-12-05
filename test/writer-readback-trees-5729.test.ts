@@ -24,6 +24,7 @@ describe('writer readback trees (carve-js#5729)', () => {
 
   it('writes repeated groups as before', () => {
     const unit = '\\[^[\\`[`[[^]\\[]][]\\[\n\n'
-    expect(format(unit.repeat(40))).toBe(`${unit.repeat(40).trimEnd()}\n`)
+    const stageBUnit = '\\[^[\\`[`[[^]\\[]][][\n\n'
+    expect(format(unit.repeat(40))).toBe(`${stageBUnit.repeat(40).trimEnd()}\n`)
   })
 })

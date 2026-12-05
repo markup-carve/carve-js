@@ -19,12 +19,16 @@ function imported(lines: number): { source: string, codes: string[], parses: num
 // C2-W-088, C2-W-133 (carve#7184): each line asks for two escapes, its `[` and the `/` of `/u`, one per round. The
 // rounds of that repeating chain go in batches that a real round confirms.
 describe('C2-W-088: a chain of escapes repeating line by line takes a batch per round (carve#7184)', () => {
-  it.each([60, 200])('%i lines write every line as before', (lines) => {
+  it.each([60, 200])('%i lines read back after the C2-I-118 bracket-run rescue', (lines) => {
     const out = imported(lines)
     expect(out.codes).toEqual([])
     const written = out.source.split('\n')
-    expect(written.slice(1, lines - 1)).toEqual(Array<string>(lines - 2).fill('\\[a /\\[a][]/[x]: \\/u'))
-    expect(written[lines - 1]).toBe('\\[a /\\[a][]/[x]: /u')
+    const tail = '\\[a /\\[a]\\[]/\\[x]: \\/u'
+    expect(written[0]!.endsWith(tail)).toBe(true)
+    const run = written[0]!.slice(0, -tail.length)
+    expect(run.replaceAll('\\[', '[')).toBe('['.repeat(400))
+    expect(run.match(/\\\[/gu)).toHaveLength(203)
+    expect(written.slice(1, -1)).toEqual(Array<string>(lines - 1).fill(tail))
   })
 
   it('the parses do not grow with the number of lines', () => {

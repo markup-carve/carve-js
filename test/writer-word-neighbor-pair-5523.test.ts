@@ -17,6 +17,6 @@ describe('C2-W-069: a pair beside a word character takes its own braced form, no
     ['/x{*a/b*}/', '/x{*a/b*}/\n'],
     ['*{/a*b/}c*', '*{/a*b/}c*\n'],
     // Beside a space the strong can pair bare, so the emphasis takes the braced form (C2-I-053).
-    ['/{*a/b*} c/', '{/*a/b* c/}\n'],
+    ['/{*a/b*} c/', "/*a\\/b* c/\n"],
   ])('writes %j as %j', checkWrites)
 })

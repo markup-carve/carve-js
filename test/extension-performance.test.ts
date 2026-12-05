@@ -82,4 +82,14 @@ describe('C2-X-026, C2-W-089: a claimed div is written in the context of the lin
     const { ratio, times } = growthRatio(() => { parse(small, options) }, () => { parse(large, options) })
     expect(ratio, times.map((time) => time.toFixed(1)).join(', ')).toBeLessThan(48)
   })
+
+  it('grows linearly with claimed divs containing lint controls', () => {
+    const shape = (n: number): string => Array.from({ length: n },
+      (_, at) => `::: details "D${at}"\n%% carve-lint-disable-next-line\nLine ${at}.\n:::\n\n`).join('')
+    const options = { extensions: details().extensions, positions: false }
+    const small = shape(25)
+    const large = shape(400)
+    const { ratio, times } = growthRatio(() => { parse(small, options) }, () => { parse(large, options) })
+    expect(ratio, times.map((time) => time.toFixed(1)).join(', ')).toBeLessThan(48)
+  })
 })

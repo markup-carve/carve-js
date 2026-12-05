@@ -23,6 +23,7 @@ export { type Check, createCheck } from './write-check-state.ts'
 
 import { differingField, changeForm, isEscaped, escapeAt } from './write-compare-values.ts'
 export { isEscaped, escapeAt } from './write-compare-values.ts'
+export { repairBracketContent, repairNestedClosers } from './write-check-stageb.ts'
 
 import { contentClosers, BRACKETED } from './write-check-openers.ts'
 import {
@@ -106,7 +107,7 @@ function loseInto(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor
     if (taken.offset < end) return false
     const next = leftoverNode(as, at, taken.offset)
     if (next === null) return true
-    if (next.type === 'text') return stepIntoLeftover(at, next as TextNode, leftover(taken, next.pos!.startOffset), taken.offset)
+    if (next.type === 'text') return stepIntoLeftover(at, next, leftover(taken, next.pos!.startOffset), taken.offset)
     end = next.pos!.endOffset
     at.j++
   }
@@ -635,6 +636,10 @@ function escapeTaskBox(c: Check, e: Node, a: Node): boolean {
   if (e.type !== 'list_item' || a.type !== 'list_item' || e.task !== undefined || a.task === undefined) return false
   const lead = itemText(e)
   if (lead === undefined || !lead.value.startsWith('[') || !escapeAt(c, lead, 0)) return false
+  if (c.stageB) {
+    const last = c.escapes.at(-1)
+    if (last !== undefined) c.constructs.add(last)
+  }
   c.boxed = lead
   c.misaligned = true
   return true
@@ -690,7 +695,8 @@ function compareContent(c: Check, e: Node & { children: Node[] }, a: Node, consu
   const outer = c.stopNode
   c.stopNode = null
   compareInlines(c, consumed === 0 ? e.children : e.children.slice(consumed), childNodes(a), e)
-  if (c.stopNode !== null && c.w.kindRounds && e.type === 'paragraph') reportUnheld(c, e, a)
+  if ((c.stageB || c.stopNode !== null && c.w.kindRounds) &&
+    (e.type === 'paragraph' || c.stageB && e.type === 'cell_paragraph')) reportUnheld(c, e, a)
   c.stopNode = outer ?? c.stopNode
 }
 

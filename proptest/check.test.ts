@@ -64,7 +64,7 @@ void test('C2-W-125: ordered repairs keep required bracket and brace escapes', (
     // C2-I-017: the backtick behind the escaped one has no closer, so the footnote closes at the bracket.
     // C2-W-088 (carve-js#5283, option B): the reported backtick kind escapes the second backtick as well.
     ['x^[\\`a`]', 'x^[\\`a\\`]\n'],
-    ['x{#a\\--}', 'x\\{#a-\\-}\n'],
+    ['x{#a\\--}', 'x{#a\\--}\n'],
     ['x{#\\---}', 'x\\{#\\---}\n'],
     ['x<a:b>{#\\--}', 'x<a:b>\\{#-\\-}\n'],
     ['x`a`{#\\--}', 'x`a`\\{#-\\-}\n'],
@@ -73,14 +73,17 @@ void test('C2-W-125: ordered repairs keep required bracket and brace escapes', (
 })
 
 void test('C2-W-088: an escape before a dash run is removed when unasked', () => {
-  const cases = ['x^[----\\--------', 'x[-----\\---*a']
-  for (const source of cases) assert.equal(format(source), `${source}\n`)
+  const cases = [
+    ['x^[----\\--------', 'x^\\[----\\--------'],
+    ['x[-----\\---*a', 'x\\[-----\\---*a'],
+  ] as const
+  for (const [source, expected] of cases) assert.equal(format(source), `${expected}\n`)
   // C2-W-088 (carve-js#5283, option B): the text run behind two dashes reports the hyphen-run kind, whose opener is
   // the second hyphen of the run.
-  assert.equal(format('x[----\\--'), 'x[----\\-\\-\n')
-  assert.equal(format('x[----\\--a<a:b>'), 'x[----\\-\\-a<a:b>\n')
-  // C2-W-088 (carve-js#5283, option B): the reported bracket kind escapes the first bracket of the run.
-  assert.equal(format('x[\\[----\\--'), 'x\\[[----\\-\\-\n')
+  assert.equal(format('x[----\\--'), 'x\\[----\\-\\-\n')
+  assert.equal(format('x[----\\--a<a:b>'), 'x\\[----\\-\\-a<a:b>\n')
+  // C2-W-088 Stage B keeps the authored bracket escape because the bounded candidate reads back.
+  assert.equal(format('x[\\[----\\--'), 'x[\\[----\\-\\-\n')
 })
 
 void test('C2-W-088: a former repair cycle reaches its canonical form', () => {

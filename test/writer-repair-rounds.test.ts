@@ -4,7 +4,6 @@ import { type DocumentNode, formatWithDiagnostics, parse, treesEqual, writeWithD
 import { type Inline } from '../src/ast.ts'
 import { parseWithLayout } from '../src/api.ts'
 import { writeTreeWithStats } from '../src/write.ts'
-import { HELD } from '../scripts/corpus-held.ts'
 
 const cases = (JSON.parse(readFileSync(new URL('../data/conformance/clause-cases.json', import.meta.url), 'utf8')) as {
   cases: { id: string, input: string, expected: { carve?: string } }[]
@@ -55,12 +54,10 @@ it('C2-W-088 escapes nested block openers reported by the same read-back parse',
   expect(formatWithDiagnostics('[^a]: x\n- ```')).toEqual({ source: '[^a]: x\n  \\- \\```\n', diagnostics: [] })
 })
 
-it('C2-W-088 repairs the superscript paragraph in rounds bounded by its nesting depth', () => {
+it('C2-W-088 plans the superscript paragraph within its nesting-depth work bound', () => {
   const { input, expected } = caseOf('CC-1566')
-  const result = writeTreeWithStats(parse(input), undefined, 'repair', true, undefined, input)
-  expect(HELD.get('CC-1566')?.fields).toContain('carve')
-  expect(result.output.source).not.toBe(expected)
-  expect(treesEqual(parse(result.output.source), parse(input))).toBe(true)
+  const result = writeTreeWithStats(parse(input), undefined, 'plan', true, undefined, input)
+  expect(result.output.source).toBe(expected)
   expect(result.output.diagnostics).toEqual([])
   expect(result.stats.parses).toBeLessThan(325)
 })

@@ -3,7 +3,7 @@ import { formatWithDiagnostics, parse, treesEqual, writeWithDiagnostics } from '
 
 it('leaves a lone pipe bare below an escaped container opener', () => {
   const input = ':\n\\:::\n|\n'
-  const expected = '\\:\n\\:::\n|\n'
+  const expected = ':\n\\:::\n|\n'
   const tree = parse(input)
   expect(formatWithDiagnostics(input).source).toBe(expected)
   expect(writeWithDiagnostics(tree).source).toBe(expected)

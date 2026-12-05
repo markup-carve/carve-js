@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest'
 import { format, parse, treesEqual } from '../src/index.ts'
 
-test('a lone bracket in a note is escaped before the surrounding text note openers', () => {
+test('a lone bracket in a note keeps the verified Stage B spelling', () => {
   for (const [source, expected] of [
-    ['^[^[,^[^[[^\\[]]]', '^\\[^\\[,^[^\\[[^[]]]'],
+    ['^[^[,^[^[[^\\[]]]', '^[^[,^[^[[^\\[]]]'],
     ['^[[^[^\\[]]]', '^[\\[^[^[]]]'],
   ] as const) {
     expect(format(source)).toBe(`${expected}\n`)

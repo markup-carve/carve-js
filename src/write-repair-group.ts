@@ -70,7 +70,7 @@ export function writeSimpleSpanForest(w: Writer, run: WriterRun, group: readonly
 }
 
 /** The choices of the group a pair round can take back; the losses of the document are a mark, not a copy. */
-interface SavedGroup {
+export interface SavedGroup {
   end: number
   lines: string[]
   escapes: Map<TextNode, number[]>
@@ -489,14 +489,45 @@ export function beyondSourceDepth(group: readonly Node[]): boolean {
  * comparison of the rounds let pass and that reads back as another tree is reported as a loss, so
  * no output reads back differently without a report.
  */
-function reportUnread(w: Writer, group: readonly Node[]): void {
+export function reportUnread(w: Writer, group: readonly Node[]): void {
   const parsed = w.parsed?.children ?? []
   for (let at = 0; at < Math.max(group.length, parsed.length); at++) {
     const block = parsed[at]
-    if (block !== undefined && at < group.length && writerEqual(w, group[at]!, block)) continue
-    lose(w, group[Math.min(at, group.length - 1)]!, null)
+    const source = group[at]
+    if (block !== undefined && source !== undefined && writerEqual(w, source, block)) continue
+    const expected = group[Math.min(at, group.length - 1)]
+    if (expected === undefined) return
+    lose(w, block === undefined ? expected : unreadNode(w, expected, block), null)
     return
   }
+}
+
+/** Locate the first differing child or title node of an unread group. */
+function unreadNode(w: Writer, expected: Node, actual: Node): Node {
+  let node = expected
+  let read: Node | undefined = actual
+  while (read !== undefined && node.type === read.type) {
+    const slots = new Map<string, readonly Node[]>()
+    forEachSlot(read, (children, path) => { slots.set(path, children) })
+    let next: [Node, Node | undefined] | null = null
+    forEachSlot(node, (children, path) => {
+      if (next !== null) return
+      const readChildren = slots.get(path) ?? []
+      for (let at = 0; at < children.length; at++) {
+        const child = children[at]
+        if (child === undefined) continue
+        const candidate = readChildren[at]
+        if (candidate === undefined || !writerEqual(w, child, candidate)) {
+          next = [child, candidate]
+          break
+        }
+      }
+    })
+    if (next === null) break
+    node = next[0]
+    read = next[1]
+  }
+  return node
 }
 
 /** C2-B-166: an inline span can put the table opener beyond a text escape. Its closing text pipe can stop the row. */
@@ -522,13 +553,19 @@ function escapeTableCloser(w: Writer, check: Check, group: readonly Node[], pars
   return false
 }
 
-export function compareGroup(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean): Check {
+export function compareGroup(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean,
+  stageB = false, parsedGroup?: DocumentNode): Check {
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
-  const check = createCheck(w)
+  const check = createCheck(w, stageB)
   check.source = source
-  const parsed = parseChunk(w, source)
+  const parsed = parsedGroup ?? parseChunk(w, source)
   w.parsed = parsed
   roundSources.set(parsed, source)
+  if (stageB) check.readsBack = groupEqual(w, group, parsed.children)
+  if (check.readsBack) {
+    assertCounterGroup(w, group, parsed, first, check)
+    return check
+  }
   if (escapeTableCloser(w, check, group, parsed)) return check
   compareBlocks(check, group, parsed.children, document)
   escapeOpeners(check, parsed, first ? 1 : 2)

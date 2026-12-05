@@ -38,19 +38,20 @@ describe('new writer and parser spellings', () => {
     expect(format(source)).toBe(String.raw`x({/u)//}{/` + '\n')
   })
 
-  it('C2-W-125: a comparison sign takes its escape on equals only where the first sign would flip a quote', () => {
-    expect(format(String.raw`x/'!\=`)).toBe(String.raw`x/'!\=` + '\n')
-    expect(format(String.raw`x/'<\=`)).toBe(String.raw`x/'\<=` + '\n')
-    expect(format(String.raw`x/'>\=`)).toBe(String.raw`x/'\>=` + '\n')
+  it('C2-W-088, C2-W-125: a reported exclamation kind keeps its escape beside the equals repair', () => {
+    expect(format(String.raw`x/'!\=`)).toBe(String.raw`x/'\!\=` + '\n')
+    expect(format(String.raw`x/'<\=`)).toBe(String.raw`x/'\<\=` + '\n')
+    expect(format(String.raw`x/'>\=`)).toBe(String.raw`x/'\>\=` + '\n')
     expect(format(String.raw`x'!\=`)).toBe(String.raw`x'\!=` + '\n')
   })
 
   it('C2-W-125, case five: the first closer inside emphasis takes the escape', () => {
-    // C2-W-069 (carve#6469 ruling): the content slash glued to the closer gives the emphasis its braced form.
+    // C2-W-088 Stage B verifies the bare emphasis and the brace escape together.
     const source = String.raw`x(/u){\//}`
-    const form = String.raw`x({/u)\{//}}` + '\n'
+    const form = String.raw`x(/u)\{\//}` + '\n'
     expect(format(source)).toBe(form)
-    expect(referenceForm(form, parse(source))).toEqual({ form })
+    expect(treesEqual(parse(form), parse(source))).toBe(true)
+    expect(format(form)).toBe(form)
   })
 
   it('C2-W-125: the reference restores obscured constructs and a character behind a mention', () => {

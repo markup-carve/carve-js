@@ -30,7 +30,7 @@ describe('planned C2-W-125 backslashes of carve-js#5597', () => {
     // The rounds report the attribute block first and keep the backslash they placed for it. A strong of the tree
     // beside the stretch reports nothing, so its closing brace stays bare (carve#6687).
     expect(format('x{#a\\_--} *s*\n')).toBe('x{#a\\_--} *s*\n')
-    expect(format('x{ #a\\_}\n')).toBe('x\\{ #a\\_}\n')
+    expect(format('x{ #a\\_}\n')).toBe('x{ #a\\_}\n')
     // carve-js#5603: the plan decides that stretch beside the strong, as the repair writes it.
     expect(planned('x{#a\\_--} *s*\n')).toEqual({ written: 'x{#a\\_--} *s*\n', parses: 0, repaired: 0 })
   })

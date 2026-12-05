@@ -55,10 +55,13 @@ const PLAIN = new Uint8Array(128)
 for (const ch of '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ .,;:!?-') PLAIN[ch.charCodeAt(0)] = 1
 for (const ch of '_~=*') PLAIN[ch.charCodeAt(0)] = MARK
 
-function hasMarksBelow(node: Node): boolean {
+export function hasMarksBelow(node: Node): boolean {
   const stack = [node]
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-    if (next.type === 'text' && /[~_=*]/.test(next.value)) return true
+    if (next.type === 'text') {
+      if (/[~_=*]/.test(next.value)) return true
+      continue
+    }
     forEachSlot(next, (nodes) => { for (const child of nodes) stack.push(child) })
   }
   return false

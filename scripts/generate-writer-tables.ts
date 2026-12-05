@@ -107,7 +107,7 @@ export function generateWriterTables(read: DataReader): string {
     '/** C2-W-125 repair cases in their normative order. */',
     `export const REPAIR_PROCEDURE = ${JSON.stringify(repairs.procedure, null, 2)}`,
     '',
-    `export const REPAIR_CASES = ${JSON.stringify(repairs.repairs, null, 2)}`,
+    `export const REPAIR_CASES = ${JSON.stringify(repairs.repairs, null, 2)} as const`,
     '',
     '/** The outcome when no ordered C2-W-125 repair applies. */',
     `export const REPAIR_FALLBACK = ${JSON.stringify(repairs.repair_fallback, null, 2)}`,

@@ -1,6 +1,9 @@
 // Map written paragraph content to readback block openers.
 import { pushAll } from './arrays.ts'
-import { childNodes, captionOf, isBreak, isInlineParent, type DocumentNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import {
+  childNodes, captionOf, isBreak, isInlineParent, type CellParagraphNode, type DocumentNode,
+  type Node, type ParagraphNode, type TextNode,
+} from './ast.ts'
 import { unitBytes } from './positions.ts'
 import { writeInline, writeInlines } from './write-inline.ts'
 import { PLACE_COLUMNS } from './write-state.ts'
@@ -63,7 +66,8 @@ function valueOffset(content: string, t: WrittenText, at: number): number {
  */
 function contentLines(c: Check, start: number, content: string): [number, number, string, boolean][] | null {
   const source = c.source!
-  return /^[\x00-\x7f]*$/.test(source) ? asciiContentLines(source, start, content) : unicodeContentLines(c, start, content)
+  return (c.ascii ??= /^[\x00-\x7f]*$/.test(source)) ?
+    asciiContentLines(source, start, content) : unicodeContentLines(c, start, content)
 }
 
 /** ASCII offsets are UTF-8 byte offsets, so no per-line encoding or byte-by-byte comparison is needed. */
@@ -129,28 +133,36 @@ function toContent(lines: readonly [number, number, string, boolean][], at: numb
  * comparison of the paragraph `e` could not resync (carve#6802). Each inline construct of the parse `a` whose opener
  * lies on a text of the tree behind the node of the stop, where the tree holds no node of its type, reports its opener.
  */
-export function reportUnheld(c: Check, e: ParagraphNode, a: Node): void {
+export function reportUnheld(c: Check, e: ParagraphNode | CellParagraphNode, a: Node): void {
   const start = a.pos?.startOffset
   const stop = c.stopNode
-  if (c.source === null || start === undefined || stop === null || !opensFrom(childNodes(a), c.stopByte)) return
+  if (c.source === null || start === undefined || !c.stageB &&
+    (stop === null || !opensFrom(childNodes(a), c.stopByte))) return
   const content = writeInlines(c.w, e.children, c.flags)
   const lines = contentLines(c, start, content)
   if (lines === null) return
   const map: WrittenMap = { texts: [], held: new Set(), spans: new Map() }
   mapWritten(c, e, e.children, content, 0, content.length, 0, map)
-  const span = map.spans.get(stop)
-  if (span === undefined) return
-  const behind = span[1]
+  const span = stop === null ? undefined : map.spans.get(stop)
+  if (!c.stageB && span === undefined) return
+  const behind = c.stageB ? 0 : (span?.[1] ?? 0)
+  reportUnheldNodes(c, map, lines, content, behind, a)
+}
+
+/** Visit all nested constructs in Stage B, including those past the first mismatch. */
+function reportUnheldNodes(c: Check, map: WrittenMap, lines: readonly [number, number, string, boolean][],
+  content: string, behind: number, a: Node): void {
   const pending = [...childNodes(a)].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     const opener = unheldOpener(map, lines, content, node, behind)
+    if (c.stageB) pushAll(pending, [...childNodes(node)].reverse())
     if (opener === null) {
-      pushAll(pending, [...childNodes(node)].reverse())
+      if (!c.stageB) pushAll(pending, [...childNodes(node)].reverse())
       continue
     }
     const [text, offset] = opener
-    // C2-W-125, case five: a bracket of the content of a bracketed node takes its own backslash, which gives no kind.
-    if (text.node.value[offset] === '[' && BRACKETED.has(text.owner.type)) continue
+    // In Stage B, a nested construct on literal bracket content reports its kind; a case-five repair alone does not.
+    if (!c.stageB && text.node.value[offset] === '[' && BRACKETED.has(text.owner.type)) continue
     if (readsIntoCloser(text.owner, [text.node, offset]) || !escapeAt(c, text.node, offset)) continue
     c.constructs.add(c.escapes[c.escapes.length - 1]!)
   }

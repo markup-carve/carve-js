@@ -38,7 +38,7 @@ function hasOpenerLine(value: string): boolean {
  * that value, so the leaf is refused with `field-unspellable`.
  */
 export function refuseLeafLines(w: Writer, node: Node, depth: number): void {
-  if (depth > MAX_LEAF_DEPTH || node.type === 'paragraph' || node.type === 'list_item') return
+  if (depth > MAX_LEAF_DEPTH) return
   if (LINE_LEAVES.includes(node.type)) {
     const value = 'value' in node && typeof node.value === 'string' ? node.value : ''
     if (hasOpenerLine(value)) lose(w, node, 'value')

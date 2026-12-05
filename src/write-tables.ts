@@ -1090,7 +1090,7 @@ export const REPAIR_CASES = [
       "C2-W-125"
     ]
   }
-]
+] as const
 
 /** The outcome when no ordered C2-W-125 repair applies. */
 export const REPAIR_FALLBACK = {
