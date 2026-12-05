@@ -66,7 +66,7 @@ function nextAnchor<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T)
 }
 
 /** LCS with the earliest old sequence, then the earliest new sequence. */
-function anchors<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): [number, number][] {
+function matrixAnchors<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): [number, number][] {
   const score = scores(old, next, same)
   const result: [number, number][] = []
   let i = 0
@@ -79,6 +79,53 @@ function anchors<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) =>
     j = pair[1] + 1
   }
   return result
+}
+
+/** Two direction bits per cell and two score rows keep long alignments within practical memory. */
+function packedDirections<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): Uint8Array {
+  const width = next.length
+  const directions = new Uint8Array(Math.ceil(old.length * width / 4))
+  let following = new Uint32Array(width + 1)
+  let current = new Uint32Array(width + 1)
+  for (let i = old.length - 1; i >= 0; i--) {
+    let canMatchRight = false
+    for (let j = width - 1; j >= 0; j--) {
+      const diagonal = same(old[i]!, next[j]!)
+      const value = diagonal ? following[j + 1]! + 1 : Math.max(following[j]!, current[j + 1]!)
+      current[j] = value
+      const canMatch: boolean = diagonal || (value === current[j + 1]! && canMatchRight)
+      const at = i * width + j
+      directions[at >> 2] = (directions[at >> 2] ?? 0) |
+        ((diagonal ? 2 : canMatch ? 1 : 0) << ((at & 3) * 2))
+      canMatchRight = canMatch
+    }
+    const swap = following
+    following = current
+    current = swap
+  }
+  return directions
+}
+
+function readPackedAnchors(directions: Uint8Array, oldLength: number, width: number): [number, number][] {
+  const result: [number, number][] = []
+  let i = 0
+  let j = 0
+  while (i < oldLength && j < width) {
+    const at = i * width + j
+    const direction = (directions[at >> 2]! >> ((at & 3) * 2)) & 3
+    if (direction === 2) { result.push([i, j]); i++; j++ }
+    else if (direction === 1) j++
+    else i++
+  }
+  return result
+}
+
+function packedAnchors<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): [number, number][] {
+  return readPackedAnchors(packedDirections(old, next, same), old.length, next.length)
+}
+
+function anchors<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): [number, number][] {
+  return old.length * next.length > 4_000_000 ? packedAnchors(old, next, same) : matrixAnchors(old, next, same)
 }
 
 /** Pair compatible nodes in each gap; leave incompatible nodes as whole-node changes. */
@@ -304,7 +351,11 @@ function rowHtml(table: Node, group: Node, row: Node, document: ResolvedTree,
 
 function markRowCells(html: string, kind: 'old' | 'new'): string {
   return html.replace(/(<t[dh]\b[^>]*>)(.*?)(<\/t[dh]>)/gs,
-    (_whole, open: string, body: string, close: string) => open + markInline(kind, body) + close)
+    (_whole, open: string, body: string, close: string) => open + markCellContent(kind, body) + close)
+}
+
+function markCellContent(kind: 'old' | 'new', body: string): string {
+  return body === '' ? (kind === 'old' ? OPEN_DEL + CLOSE_DEL : OPEN_INS + CLOSE_INS) : markInline(kind, body)
 }
 
 function cellHtmlParts(html: string): string[] {
@@ -313,7 +364,7 @@ function cellHtmlParts(html: string): string[] {
 
 function markedCell(html: string, kind: 'old' | 'new'): string {
   return html.replace(/^(<t[dh]\b[^>]*>)(.*?)(<\/t[dh]>)$/s,
-    (_whole, open: string, body: string, close: string) => open + markInline(kind, body) + close)
+    (_whole, open: string, body: string, close: string) => open + markCellContent(kind, body) + close)
 }
 
 function cellStep(step: Step<Node>, oldHtml: string, nextHtml: string, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -525,6 +576,18 @@ function pairedItem(oldHtml: string, nextHtml: string): string {
   return withInside(nextHtml, markInline('old', inside(oldHtml)) + markInline('new', inside(nextHtml)))
 }
 
+function replaceItemText(html: string, value: string): string {
+  const control = /<input\b[^>]*>/.exec(html)
+  if (control === null) return replaceTextElement(html, value)
+  const start = control.index + control[0].length
+  const paragraphEnd = html.indexOf('</p>', start)
+  const itemEnd = html.lastIndexOf('</li>')
+  const end = paragraphEnd < 0 ? itemEnd : Math.min(paragraphEnd, itemEnd)
+  if (end < start) return html
+  const spacing = /^\s*/.exec(html.slice(start, end))?.[0] ?? ''
+  return html.slice(0, start) + spacing + value + html.slice(end)
+}
+
 function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string[] {
   const a = step.old
@@ -544,7 +607,7 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
   const newText = itemText(b)
   const html = listItemHtml(next, b, nextDoc, options)
   if (oldText !== null && newText !== null) {
-    return [replaceTextElement(html, inlineDiff(oldText, newText, oldDoc, nextDoc, options))]
+    return [replaceItemText(html, inlineDiff(oldText, newText, oldDoc, nextDoc, options))]
   }
   return [pairedItem(listItemHtml(old, a, oldDoc, options, true), html)]
 }

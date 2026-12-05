@@ -172,3 +172,24 @@ it('keeps a deleted table head before the surviving body', () => {
   expect(html.indexOf('<thead>')).toBeLessThan(html.indexOf('<tbody>'))
   expect(html).toContain('<th scope="col"><del class="carve-diff">H</del></th>')
 })
+
+it('preserves the live task checkbox when its text changes', () => {
+  const html = renderDiff(parse('- [ ] old\n'), parse('- [ ] new\n'))
+  expect(html).toContain('<input type="checkbox" disabled aria-label="new">')
+  expect(html).toContain('<del class="carve-diff">old</del><ins class="carve-diff">new</ins>')
+})
+
+it('marks a newly empty table cell', () => {
+  const html = renderDiff(parse('| a |\n'), parse('| a |\n| |\n'))
+  expect(html).toContain('<td><ins class="carve-diff"></ins></td>')
+})
+
+it('aligns a long paragraph with bounded score storage', () => {
+  const before = Array.from({ length: 1_200 }, (_, index) => `old${index}`).join(' ')
+  const after = Array.from({ length: 1_200 }, (_, index) => `new${index}`).join(' ')
+  const html = renderDiff(parse(`${before}\n`), parse(`${after}\n`))
+  expect(html).toContain('old0')
+  expect(html).toContain('new1199')
+  expect(html).toContain('<del class="carve-diff">')
+  expect(html).toContain('<ins class="carve-diff">')
+})
