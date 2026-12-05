@@ -35,7 +35,7 @@ never loads them.
 | `write` | a tree, `{ layout, alignTables, extensions, check }` | canonical source | `CarveOptionError`, `CarveTreeError`, `CarveWriteError` |
 | `writeWithDiagnostics` | as `write` | `{ source, diagnostics }` | `CarveOptionError`, `CarveTreeError` |
 | `lint` | source, `{ rules, platforms, upgrade, includes, extensions, headingIds }` | diagnostics | `CarveOptionError` |
-| `prepareLint` | source, lint options | a handle with the resolved `document` | `CarveOptionError` |
+| `prepareLint` | source, lint options | a handle with the resolved `document`, parse `diagnostics` and `suppressedDiagnostics` | `CarveOptionError` |
 | `fix` | source, `{ rules, platforms, extensions }` | `{ output, applied }`, as `carve lint --fix` writes it ([Lint fixes](#lint-fixes)) | `CarveOptionError` |
 | `fixEdits` | source, a diagnostic of `lint` | the edits that fix that finding, or null | `CarveOptionError` |
 | `importDocument` | HTML, `{ from: 'html', rawHtml, labels, adapter, listTable, maxNodes, maxDepth, strictLosses, allowLosses, maxLosses }` | `{ document, source, diagnostics }` | `CarveOptionError`, `ImportInputError`, `ImportLimitError` |
@@ -59,9 +59,10 @@ The `annotations` sidecar is `{ ranges }`; each range has `id`, `start` and `end
 whose keys are qualified names declared on the tree's root or envelope (C2-A-214, C2-A-029). The reader checks it and
 leaves it unchanged.
 
-`prepareLint(source, options?)` parses with the layout and resolution facts lint needs. Read its `document` for
-other analysis, then call `lint(prepared)` to reuse that parse. Pass lint options to `prepareLint`; the handle keeps
-them for `lint`. Create a new handle after changing the source. Do not mutate its document before linting.
+`prepareLint(source, options?)` parses with the layout and resolution facts lint needs. Read its `document` and parse
+`diagnostics` for other analysis, then call `lint(prepared)` to reuse that parse. With `includes`, the document and parse
+diagnostics describe the root source; `lint(prepared)` also checks included files. Pass lint options to `prepareLint`; the
+handle keeps them for `lint`. Create a new handle after changing the source. Do not mutate its document before linting.
 
 ```ts
 import { lint, prepareLint } from '@markup-carve/carve'

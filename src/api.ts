@@ -545,9 +545,10 @@ export function parseWithLayout(src: string | Uint8Array, options?: ParseOptions
 }
 
 /** The lint caller owns this tree and never exposes or mutates its inert table children. */
-export function parseWithLayoutForLint(src: string | Uint8Array, options?: ParseOptions):
+export function parseWithLayoutForLint(src: string | Uint8Array, options?: ParseOptions, suppressNoResolver = false,
+  compactTables = true):
   LayoutResult & { resolved: ResolvedTree, includes: boolean } {
-  return parseWithLayoutCore(src, options, true)
+  return parseWithLayoutCore(src, options, compactTables, suppressNoResolver)
 }
 
 /** The HTML of a tree that `parseWithLayoutForLint` resolved, for the lint facts that read the rendered ids (C2-W-150). */
@@ -555,7 +556,8 @@ export function renderForLint(resolved: ResolvedTree): string {
   return renderStage(resolved, false).html
 }
 
-function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | undefined, compactTables: boolean):
+function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | undefined, compactTables: boolean,
+  suppressNoResolver = false):
   LayoutResult & { resolved: ResolvedTree, includes: boolean } {
   const settings = readOptions(options, 'parse')
   const trace = createLayoutTrace()
@@ -563,7 +565,8 @@ function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | u
   const source = sourceText(src)
   const parsed = parseInput(source, settings, true, trace)
   const resolved = resolveStage(parsed, settings)
-  const diagnostics = parseDiagnostics(resolved, parsed)
+  const found = parseDiagnostics(resolved, parsed)
+  const diagnostics = suppressNoResolver ? found.filter((entry) => entry.code !== 'include-no-resolver') : found
   return { document: resolved.document,
     ...capIncludeDiagnostics(diagnostics, settings.includes?.maxDiagnostics ?? 100),
     layout: sourceLayout(source, resolved.document, trace), resolved, includes: (parsed.facts?.includes.length ?? 0) > 0 }

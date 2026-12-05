@@ -196,7 +196,7 @@ function inertTableNode(parent: Node, child: Node, index: number, count: number,
 }
 
 function plainEmptyCell(node: Node, context: LintContext): boolean {
-  if (node.type !== 'table_cell' || node.header || node.pos === undefined || node.children.length !== 1) return false
+  if (node.type !== 'table_cell' || node.pos === undefined || node.children.length !== 1) return false
   if (Object.keys(node).some((key) => key !== 'type' && key !== 'header' && key !== 'children' && key !== 'pos')) return false
   const paragraph = node.children[0]
   if (paragraph?.type !== 'cell_paragraph' || paragraph.children.length !== 0) return false
@@ -571,7 +571,7 @@ function positionOrder(context: LintContext, diagnostics: Diagnostic[]): Diagnos
  * C2-W-103, C2-W-109: lint a 0.2 source with catalog messages and byte ranges. C2-N-085: with `includes` the files it
  * includes are linted too, each finding of one with its `file` and a range in that file.
  */
-export function lint(source: string | PreparedLint, options?: LintOptions): Diagnostic[] {
+export function lint(source: string | PreparedLint | Pick<PreparedLint, 'document'>, options?: LintOptions): Diagnostic[] {
   if (typeof source !== 'string') {
     if (options !== undefined) throw new CarveOptionError('lint', 'options belong to prepareLint')
     return lintPrepared(source)
@@ -583,22 +583,36 @@ export function lint(source: string | PreparedLint, options?: LintOptions): Diag
   return lintWithIncludes(source, options, facts, own)
 }
 
-/** A parse and its lint facts, retained for a caller that needs both the tree and lint findings. */
-export interface PreparedLint { readonly document: DocumentNode }
+/** A parse and its lint facts, retained for a caller that needs both the parse record and lint findings. */
+export interface PreparedLint {
+  readonly document: DocumentNode
+  readonly diagnostics: Diagnostic[]
+  readonly suppressedDiagnostics: number
+}
 
 type LintParse = ReturnType<typeof parseWithLayoutForLint>
-const preparedLint = new WeakMap<PreparedLint, { source: string, options: LintOptions, parsed: LintParse }>()
+const preparedLint = new WeakMap<object, { source: string, options: LintOptions, parsed: LintParse }>()
+
+function copyDiagnostic(entry: Diagnostic): Diagnostic {
+  return { ...entry,
+    ...(entry.range === undefined ? {} : { range: { ...entry.range } }),
+    ...(entry.includedBy === undefined ? {} : { includedBy: entry.includedBy.map((part) => ({ ...part, range: { ...part.range } })) }) }
+}
 
 /** Parse once, then pass the returned handle to `lint` after using its resolved document. */
 export function prepareLint(source: string, options: LintOptions = {}): PreparedLint {
   validateOptions(options)
-  const parsed = parseWithLayoutForLint(source, parseOptions(options))
-  const handle: PreparedLint = { document: parsed.document }
+  const parsed = parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options), false)
+  const handle = {
+    document: parsed.document,
+    diagnostics: parsed.diagnostics.map(copyDiagnostic),
+    suppressedDiagnostics: parsed.suppressedDiagnostics,
+  }
   preparedLint.set(handle, { source, options: { ...options }, parsed })
   return handle
 }
 
-function lintPrepared(input: PreparedLint): Diagnostic[] {
+function lintPrepared(input: object): Diagnostic[] {
   const prepared = preparedLint.get(input)
   if (prepared === undefined) throw new CarveOptionError('lint', 'not a prepared lint handle')
   const { source, options, parsed } = prepared
@@ -666,8 +680,12 @@ function parseOptions(options: LintOptions): Parameters<typeof parseWithLayoutFo
     ...(options.headingIds === undefined ? {} : { headingIds: options.headingIds }) }
 }
 
+function hasIncludeResolver(options: LintOptions): boolean {
+  return options.includes !== undefined && options.includes !== null
+}
+
 function lintSource(source: string, options: LintOptions, facts?: SourceFacts, prepared?: LintParse): Diagnostic[] {
-  const parsed = prepared ?? parseWithLayoutForLint(source, parseOptions(options))
+  const parsed = prepared ?? parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options))
   if (facts !== undefined) facts.includes = parsed.includes
   if (options.upgrade !== true && declaresBelow02(parsed.document)) options = { ...options, upgrade: true }
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
@@ -689,7 +707,7 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   if (walk !== undefined) runDataRules(walk, { ...context, lines: scanLines }, (id) => active(id, options), defaults)
   // C2-T-031: a parse also writes the render losses of a failed claim (C2-X-050); lint returns its parse channel only.
   const parseFindings = parsed.diagnostics.filter((entry) => entry.channel === 'parse' &&
-    (options.includes === undefined || entry.code !== 'include-no-resolver'))
+    (!hasIncludeResolver(options) || entry.code !== 'include-no-resolver'))
   return reconcileSnippetFootnotes(source, parsed.document,
     positionOrder(context, [...parseFindings, ...filterControls(context, controls)]))
 }
