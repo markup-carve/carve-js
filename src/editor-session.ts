@@ -467,10 +467,20 @@ interface ParentMatch {
 }
 
 /** An enclosing node may grow around a newly inserted sibling while keeping its own opener. */
+function shiftBefore(changes: readonly EditorChange[], start: number): number {
+  let delta = 0
+  for (const change of changes) {
+    if (change.to < start || (change.to === start && change.from < start)) {
+      delta += change.insert.length - (change.to - change.from)
+    }
+  }
+  return delta
+}
+
 function continuingParent(old: EditorMappedNode, next: EditorMappedNode, context: ParentMatch): boolean {
   if (old.type !== next.type) return false
   const leading = context.changes.find(change => change.from === old.start && change.to < old.end)
-  if (leading && old.start === next.start) {
+  if (leading && old.start + shiftBefore(context.changes, old.start) === next.start) {
     const tail = context.before.slice(leading.to, old.end)
     const tailStart = next.start + leading.insert.length
     if (tail && next.end >= tailStart + tail.length &&

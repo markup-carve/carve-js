@@ -111,6 +111,24 @@ describe('host node identity', () => {
     expect(next.children[0]!.data?.['carve.identity']).toEqual({ id: 'second' })
   })
 
+  it('keeps a quote child through edits before and at the container start', () => {
+    const source = 'Intro.\n\n> First.\n>\n> Second.'
+    const prior = structuredClone(createEditorSession(source).snapshot().ast)
+    prior.extensions = [declaration]
+    const quote = prior.children[1]!
+    if (quote.type !== 'block_quote') throw new Error('expected a quote')
+    quote.children[1]!.data = { 'carve.identity': { id: 'second' } }
+    const session = createEditorSession(source, {}, prior)
+    const at = source.indexOf('> First.')
+    const update = session.update([
+      { from: 0, to: 0, insert: 'New.\n\n' },
+      { from: at, to: at, insert: '> Fresh.\n>\n' },
+    ])
+    const next = update.ast.children[2]!
+    if (next.type !== 'block_quote') throw new Error('expected a quote')
+    expect(next.children[2]!.data?.['carve.identity']).toEqual({ id: 'second' })
+  })
+
   it('keeps identity on a positionless table column after an unrelated edit', () => {
     const source = '| A | B |\n|---|---|\n| x | y |\n\nAfter.'
     const prior = structuredClone(createEditorSession(source).snapshot().ast)
