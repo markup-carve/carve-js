@@ -28,16 +28,20 @@ function headingKey(heading: DjotNode): string {
   return content.trim().replace(/[ \t\r\n]+/g, ' ')
 }
 
-/** An authored heading key keeps its Djot destination even when its id collides with a generated one. */
-function authoredHeadingKeys(roots: readonly DjotNode[]): Set<string> {
-  const keys = new Set<string>()
+/** Djot's first heading for a reference key decides whether its destination is authored. */
+function firstAuthoredHeadingKeys(roots: readonly DjotNode[]): Set<string> {
+  const seen = new Set<string>()
+  const authored = new Set<string>()
   walkDjot(roots, node => {
     if (node.tag !== 'section' && node.tag !== 'heading') return
-    if (node.attributes?.id === undefined) return
     const heading = node.tag === 'section' ? node.children?.[0] : node
-    if (heading?.tag === 'heading') keys.add(headingKey(heading))
+    if (heading?.tag !== 'heading') return
+    const key = headingKey(heading)
+    if (seen.has(key)) return
+    seen.add(key)
+    if (node.attributes?.id !== undefined) authored.add(key)
   })
-  return keys
+  return authored
 }
 
 /** Record only auto references used by links; an authored definition takes precedence in Djot. */
@@ -55,7 +59,7 @@ export function djotHeadingRefs(doc: Doc, input: string): DjotHeadingRefs | unde
 
   let prefix = 'carve-djot-heading-ref-'
   while (input.includes(prefix)) prefix += '-'
-  const authored = authoredHeadingKeys(doc.children as DjotNode[])
+  const authored = firstAuthoredHeadingKeys(doc.children as DjotNode[])
   const required = new Set([...used].filter(([key]) => !authored.has(key)).map(([, id]) => id))
   const byId = new Map<string, string>()
   const markers = new Map<string, Marker>()

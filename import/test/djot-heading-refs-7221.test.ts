@@ -43,6 +43,13 @@ describe('Djot auto heading references use native ids (carve#7221)', () => {
     expect(render(generated.source)).toContain('<a href="#s-1-2">s-1</a>')
   })
 
+  it('keeps the first generated target when a later authored heading repeats its key', () => {
+    const input = '# A-b�\n\n# A b\0\n\n{#custom}\n# A b\0\n\n[A b\0][]'
+    const source = importDocument(input, { from: 'djot' }).source
+    expect(source).toContain('[A b�](#A-b�-2)')
+    expect(render(source)).toContain('<a href="#A-b�-2">A b�</a>')
+  })
+
   it('restores a reference in a table caption', () => {
     const input = '# A b\0\n\n| x |\n|---|\n| y |\n^ [A b\0][]'
     const source = importDocument(input, { from: 'djot' }).source
