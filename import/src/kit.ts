@@ -34,7 +34,11 @@ export interface LossSettings {
 export class ImportInputError extends Error {
   readonly code = 'import-input-error'
   readonly foreignType: string
-  constructor(message: string, foreignType: string) { super(message); this.name = 'ImportInputError'; this.foreignType = foreignType }
+  constructor(message: string, foreignType: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'ImportInputError'
+    this.foreignType = foreignType
+  }
 }
 
 /** A caller's HTML node or depth budget was exhausted before an import result could be returned. */

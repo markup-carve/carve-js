@@ -1,15 +1,33 @@
 // Builds the djot.js tree from its event stream: `parse` of djot.js 0.3.2, except that a repeated heading does not search
 // its id suffix from 1 again. That search is local to `parse`, so no patch reaches it (carve-js#6153).
 import { parseEvents } from '@djot/djot'
-import type { Attributes, Doc, Pos, SourceLoc } from '@djot/djot'
+import type { Alignment, AstNode, Attributes, Doc, Pos, SmartPunctuationType, SourceLoc } from '@djot/djot'
+import { ImportInputError } from './kit.ts'
 
 interface Node {
-  tag?: string
+  tag: AstNode['tag']
   children?: Node[]
   text?: string
   attributes?: Attributes | undefined
+  autoAttributes?: Attributes | undefined
   pos?: Pos | undefined
-  [field: string]: unknown
+  references?: Record<string, Node>
+  autoReferences?: Record<string, Node>
+  footnotes?: Record<string, Node>
+  alias?: string
+  type?: SmartPunctuationType
+  format?: string
+  destination?: string
+  reference?: string
+  label?: string
+  level?: number | undefined
+  tight?: boolean | undefined
+  style?: string
+  start?: number | undefined
+  checkbox?: 'checked' | 'unchecked' | undefined
+  head?: boolean
+  align?: Alignment
+  lang?: string | undefined
 }
 interface Data {
   key?: string
@@ -22,9 +40,9 @@ interface Data {
   tight?: boolean
   firstMarker?: string
   definitionList?: boolean
-  checkbox?: string
+  checkbox?: 'checked' | 'unchecked'
   isDiv?: boolean
-  aligns?: string[]
+  aligns?: Alignment[]
   format?: string
   lang?: string
   label?: string
@@ -39,6 +57,16 @@ interface Container {
 }
 type Context = 'normal' | 'verbatim' | 'literal'
 type Handler = (tree: Tree, start: number, end: number, pos: Pos | undefined, suffixes: readonly string[]) => void
+type PairedName = (typeof INLINE_PAIRS)[number] | (typeof BLOCK_PAIRS)[number] |
+  (typeof VERBATIM)[number] | (typeof LITERALS)[number] |
+  'para' | 'destination' | 'reference' | 'reference_definition' | 'attributes' | 'block_attributes' |
+  'heading' | 'list' | 'list_item' | 'table' | 'row' | 'cell' | 'caption' | 'footnote' | 'code_block'
+type EventName = `+${PairedName}` | `-${PairedName}` | (typeof BREAKS)[number] | SmartPunctuationType |
+  'str' | 'escape' | 'non_breaking_space' | 'symb' | 'footnote_reference' | 'raw_format' |
+  'reference_key' | 'reference_value' | 'class' | 'id' | 'key' | 'value' |
+  'checkbox_checked' | 'checkbox_unchecked' | 'blankline' |
+  'note_label' | 'code_language' | 'thematic_break' | `separator_${Alignment}` |
+  '+linktext' | '+imagetext'
 
 const ROMAN: Record<string, number> = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 }
 
@@ -67,7 +95,7 @@ function listStart(marker: string, style: string): number | undefined {
 }
 
 function addStringContent(node: Node | Container, buffer: string[]): void {
-  if ('text' in node) buffer.push(node.text as string)
+  if ('text' in node && node.text !== undefined) buffer.push(node.text)
   else if ('tag' in node && (node.tag === 'soft_break' || node.tag === 'hard_break')) buffer.push('\n')
   else for (const child of node.children ?? []) addStringContent(child, buffer)
 }
@@ -228,11 +256,12 @@ class Tree {
 }
 
 const HANDLERS = new Map<string, Handler>()
-const on = (annot: string, handler: Handler): void => { HANDLERS.set(annot, handler) }
+const on = (annot: EventName, handler: Handler): void => { HANDLERS.set(annot, handler) }
 const open: Handler = (tree, _start, _end, pos) => { tree.push(pos) }
 
-for (const tag of ['emph', 'strong', 'span', 'mark', 'superscript', 'subscript', 'delete', 'insert',
-  'double_quoted', 'single_quoted']) {
+const INLINE_PAIRS = ['emph', 'strong', 'span', 'mark', 'superscript', 'subscript', 'delete',
+  'insert', 'double_quoted', 'single_quoted'] satisfies readonly AstNode['tag'][]
+for (const tag of INLINE_PAIRS) {
   on(`+${tag}`, open)
   on(`-${tag}`, (tree, _start, _end, pos) => {
     const node = tree.pop(pos)
@@ -240,7 +269,8 @@ for (const tag of ['emph', 'strong', 'span', 'mark', 'superscript', 'subscript',
   })
 }
 
-for (const tag of ['block_quote', 'div']) {
+const BLOCK_PAIRS = ['block_quote', 'div'] satisfies readonly AstNode['tag'][]
+for (const tag of BLOCK_PAIRS) {
   on(`+${tag}`, tag === 'div' ? (tree, _start, _end, pos) => { tree.push(pos).data.isDiv = true } : open)
   on(`-${tag}`, (tree, _start, _end, pos) => {
     const { children, attributes, autoAttributes, pos: range } = tree.pop(pos)
@@ -262,7 +292,8 @@ on('str', (tree, start, end, pos) => {
   else tree.accumulated += text
 })
 
-for (const tag of ['soft_break', 'hard_break']) {
+const BREAKS = ['soft_break', 'hard_break'] satisfies readonly AstNode['tag'][]
+for (const tag of BREAKS) {
   on(tag, (tree, _start, _end, pos) => {
     if (tree.context === 'normal') tree.add({ tag, pos })
     else tree.accumulated += '\n'
@@ -290,7 +321,8 @@ for (const [type, text] of [['left_single_quote', '\''], ['right_single_quote', 
   on(type, (tree, _start, _end, pos) => { tree.add({ tag: 'smart_punctuation', type, text, pos }) })
 }
 
-for (const tag of ['verbatim', 'display_math', 'inline_math']) {
+const VERBATIM = ['verbatim', 'display_math', 'inline_math'] satisfies readonly AstNode['tag'][]
+for (const tag of VERBATIM) {
   on(`+${tag}`, (tree, _start, _end, pos) => {
     tree.context = 'verbatim'
     tree.push(pos)
@@ -301,7 +333,8 @@ for (const tag of ['verbatim', 'display_math', 'inline_math']) {
   })
 }
 
-for (const tag of ['url', 'email']) {
+const LITERALS = ['url', 'email'] satisfies readonly AstNode['tag'][]
+for (const tag of LITERALS) {
   on(`+${tag}`, (tree, _start, _end, pos) => {
     tree.context = 'literal'
     tree.push(pos)
@@ -319,7 +352,7 @@ on('raw_format', (tree, start, end) => {
   const tip = top.children.at(-1)
   if (tip?.tag !== 'verbatim') throw new Error('raw_format is not after verbatim or code_block.')
   tip.tag = 'raw_inline'
-  tip['format'] = format
+  tip.format = format
 })
 
 // Links and images: the text container stays open until the destination or the reference ends.
@@ -487,7 +520,7 @@ on('+list_item', (tree, start, end, pos, suffixes) => {
 
 function itemFields(data: Data, children: Node[]): Node {
   if (data.definitionList === true) {
-    const term = { tag: 'term', children: children[0]?.tag === 'para' ? children.shift()!.children! : [] }
+    const term: Node = { tag: 'term', children: children[0]?.tag === 'para' ? children.shift()!.children! : [] }
     return { tag: 'definition_list_item', children: [term, { tag: 'definition', children }] }
   }
   return data.checkbox === undefined ? { tag: 'list_item', children }
@@ -514,29 +547,30 @@ on('+cell', open)
 on('+caption', (tree, start, _end, pos) => { tree.push(pos).data.captionStart = start })
 on('-table', (tree, _start, _end, pos) => {
   const { children, attributes, autoAttributes, pos: range } = tree.pop(pos)
-  const caption = children[0]?.tag === 'caption' ? [] : [{ tag: 'caption', children: [] }]
+  const caption: Node[] = children[0]?.tag === 'caption' ? [] : [{ tag: 'caption', children: [] }]
   tree.add({ tag: 'table', children: [...caption, ...children], attributes, autoAttributes, pos: range })
 })
 
 /** A row without cells is a separator line: the row before it becomes a header and the later rows take its alignment. */
-function separatorLine(tree: Tree, aligns: string[]): void {
+function separatorLine(tree: Tree, aligns: Alignment[]): void {
   tree.top().data.aligns = aligns
   const row = tree.top().children.at(-1)
   if (row?.tag !== 'row') return
-  row['head'] = true
+  row.head = true
   row.children!.forEach((cell, index) => {
-    cell['head'] = true
-    cell['align'] = aligns[index] || 'default'
+    cell.head = true
+    cell.align = aligns[index] || 'default'
   })
 }
 
 on('-row', (tree, _start, _end, pos) => {
   const { data, children, attributes, autoAttributes, pos: range } = tree.pop(pos)
   if (children.length === 0) { separatorLine(tree, data.aligns!); return }
-  children.forEach((cell, index) => { cell['align'] = tree.top().data.aligns![index] || 'default' })
+  children.forEach((cell, index) => { cell.align = tree.top().data.aligns![index] || 'default' })
   tree.add({ tag: 'row', children, head: false, attributes, autoAttributes, pos: range })
 })
-for (const align of ['default', 'left', 'right', 'center']) {
+const ALIGNS = ['default', 'left', 'right', 'center'] satisfies readonly Alignment[]
+for (const align of ALIGNS) {
   on(`separator_${align}`, tree => { tree.top().data.aligns!.push(align) })
 }
 on('-cell', (tree, _start, _end, pos) => {
@@ -591,7 +625,7 @@ on('+code_block', (tree, _start, _end, pos) => {
 })
 on('-code_block', (tree, _start, _end, pos) => {
   const { data, attributes, autoAttributes, pos: range } = tree.pop(pos)
-  const kind = data.format ? { tag: 'raw_block', format: data.format } : { tag: 'code_block', lang: data.lang }
+  const kind: Node = data.format ? { tag: 'raw_block', format: data.format } : { tag: 'code_block', lang: data.lang }
   tree.add({ ...kind, text: tree.endText(), attributes, autoAttributes, pos: range })
 })
 on('code_language', (tree, start, end) => { tree.top().data.lang = tree.slice(start, end) })
@@ -610,7 +644,11 @@ export function parseDjot(input: string, options: DjotOptions = {}): Doc {
 
 /** `parseDjot` for the import: a name every object inherits, as `constructor` or `__proto__`, is a label or key like any other. */
 export function readDjot(input: string, options: DjotOptions = {}): Doc {
-  return build(input, options, false)
+  try {
+    return build(input, options, false)
+  } catch (error) {
+    throw new ImportInputError(error instanceof Error ? error.message : String(error), 'djot', { cause: error })
+  }
 }
 
 function build(input: string, options: DjotOptions, inherits: boolean): Doc {
