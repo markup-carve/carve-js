@@ -279,6 +279,16 @@ it('keeps endnotes at their explicit directive', () => {
   expect(html.match(/id="fn1"/g)).toHaveLength(1)
 })
 
+it('selects generated endnotes when authored raw HTML uses the same section tag', () => {
+  const raw = '```=html\n<section role="doc-endnotes">Authored</section>\n```\n\n'
+  const before = parse(`${raw}A note[^x].\n\n[^x]: Old.\n`)
+  const after = parse(`${raw}A note[^x].\n\n[^x]: New.\n`)
+  const html = renderDiff(before, after, { rawHtml: true })
+  expect(html).toContain('<section role="doc-endnotes">Authored</section>')
+  expect(html).toContain('<li id="fn1">')
+  expect(html.match(/id="fn1"/g)).toHaveLength(1)
+})
+
 it('retains the live checkbox in a nested task item', () => {
   const html = renderDiff(parse('- [ ] old\n  - child\n'), parse('- [ ] new\n  - child\n'))
   expect(html).toContain('<input type="checkbox" disabled aria-label="new">')

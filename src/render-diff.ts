@@ -215,7 +215,10 @@ function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | 
 
 function noteSection(resolved: ResolvedTree): string {
   if (resolved.resolution.notes.length === 0) return ''
-  const html = renderTree(resolved)
+  // Render the note host alone: authored raw HTML elsewhere can contain the same section tag.
+  const directive = resolved.document.children.find(notesDirective)
+  const children = directive?.type === 'directive' ? [{ ...directive, children: [] }] : []
+  const html = renderTree({ ...resolved, document: { ...resolved.document, children } })
   const start = html.indexOf('<section role="doc-endnotes"')
   if (start < 0) return ''
   const tags = /<\/?section\b[^>]*>/g
