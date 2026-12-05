@@ -2894,7 +2894,8 @@ export function djotHtml(input: string, sink: Sink): string {
   const marks = djotBreakMarkTargets(input, doc)
   sink.djotBreakMark = undefined
   const references = djotReferenceOverrides(unresolved, altCarrier)
-  const nestedLinks = djotNestedLinks(input, node => unresolved?.has(node) === true)
+  const nestedLinks = djotNestedLinks(input, node => unresolved?.has(node) === true,
+    node => node.reference !== undefined && headingRefs?.byKey.has(node.reference) === true)
   sink.djotNestedLinks = nestedLinks
   const link = (node: Link, htmlRenderer: HTMLRenderer): string => nestedLinks.render(node, htmlRenderer,
     () => renderDjotHeadingLink(node, htmlRenderer, headingRefs,

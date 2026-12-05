@@ -19,7 +19,8 @@ function markerFor(input: string): string {
   }
 }
 
-export function djotNestedLinks(input: string, unresolved: (node: Link) => boolean): NestedLinks {
+export function djotNestedLinks(input: string, unresolved: (node: Link) => boolean,
+  restoredHeading: (node: Link) => boolean): NestedLinks {
   let marker: string | undefined
   const pending: boolean[] = []
   let carried = false
@@ -29,7 +30,7 @@ export function djotNestedLinks(input: string, unresolved: (node: Link) => boole
     try {
       let html = original()
       const hasUnresolvedChild = pending.at(-1)!
-      if (hasUnresolvedChild && node.reference !== undefined && html.startsWith('<a ')) {
+      if (hasUnresolvedChild && node.reference !== undefined && !restoredHeading(node) && html.startsWith('<a ')) {
         const key = node.reference.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
         // C2-I-072 keys a collapsed Carve reference by its written text, which includes unresolved inner brackets.
         // Djot keys it by plain text. A full reference keeps the resolved outer destination on native readback.
