@@ -776,7 +776,7 @@ function checkExtensions(value: Value, path: string, walk: Walk): void {
   })
 }
 
-function checkStandardDeclaration(name: string, version: string, required: unknown, slots: unknown[], path: string): void {
+function checkStandardDeclaration(name: string, version: string, required: Value, slots: readonly Value[], path: string): void {
   if (version === '1' && (name === 'carve.identity' || name === 'carve.range') &&
     (required !== false || slots.length !== 0)) fail(path, `${name} version 1 must be optional and have no slots`)
 }
@@ -1383,14 +1383,14 @@ function checkRangeData(value: Value, path: string, tree: TreeFacts): void {
   }
 }
 
-function fieldsAre(value: unknown, required: readonly string[], allowed: readonly string[]): value is Fields {
+function fieldsAre(value: Value, required: readonly string[], allowed: readonly string[]): value is Fields {
   return isRecord(value) && required.every((key) => Object.hasOwn(value, key)) &&
     Object.keys(value).every((key) => allowed.includes(key))
 }
 
-function nonemptyRangeText(value: unknown): boolean { return typeof value === 'string' && value.length > 0 }
+function nonemptyRangeText(value: Value): boolean { return typeof value === 'string' && value.length > 0 }
 
-function validRangeValue(value: unknown): boolean {
+function validRangeValue(value: Value): boolean {
   if (!isRecord(value)) return false
   if (value['kind'] === 'comment') return validCommentRange(value)
   if (value['kind'] === 'revision') return validRevisionRange(value)
@@ -1400,7 +1400,7 @@ function validRangeValue(value: unknown): boolean {
 function validCommentRange(value: Fields): boolean {
   if (!fieldsAre(value, ['kind', 'thread'], ['kind', 'thread']) ||
     !Array.isArray(value['thread']) || value['thread'].length === 0) return false
-  return value['thread'].every((item: unknown) => fieldsAre(item, ['id', 'text'], ['id', 'text', 'author', 'createdAt']) &&
+  return value['thread'].every((item: Value) => fieldsAre(item, ['id', 'text'], ['id', 'text', 'author', 'createdAt']) &&
     nonemptyRangeText(item['id']) && nonemptyRangeText(item['text']) &&
     (item['author'] === undefined || nonemptyRangeText(item['author'])) &&
     (item['createdAt'] === undefined || nonemptyRangeText(item['createdAt'])))
@@ -1409,7 +1409,7 @@ function validCommentRange(value: Fields): boolean {
 function validRevisionRange(value: Fields): boolean {
   if (!fieldsAre(value, ['kind', 'operation', 'before', 'after'],
     ['kind', 'operation', 'before', 'after', 'author', 'createdAt'])) return false
-  return ['insert', 'delete', 'replace'].includes(value['operation'] as string) &&
+  return (value['operation'] === 'insert' || value['operation'] === 'delete' || value['operation'] === 'replace') &&
     typeof value['before'] === 'string' && typeof value['after'] === 'string' &&
     (value['author'] === undefined || nonemptyRangeText(value['author'])) &&
     (value['createdAt'] === undefined || nonemptyRangeText(value['createdAt']))
