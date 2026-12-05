@@ -60,7 +60,7 @@ describe('stored tree migration', () => {
 
   it('C2-A-177 returns an already valid 2.0 tree by identity', () => {
     const document = parse('Hi')
-    assert.equal(migrateTree(document).document, document)
+    assert.equal(migrateTree(document).tree, document)
   })
 
   it('C2-A-180 writes a migrated tree with source layout', () => {
@@ -153,7 +153,7 @@ describe('stored tree migration', () => {
     const quote = { type: 'block_quote', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'q' }] }] }
     for (const [inner, source] of [[image, '![a](u)\n%% x\n^ c'], [quote, '> q\n%% x\n^ c']] as const) {
       const old = { type: 'document', astVersion: '2.0', children: [{ type: 'figure', children: [inner, comment], caption: cap }] }
-      assert.equal(treesEqual(migrateTree(old).document, parse(source)), true, source)
+      assert.equal(treesEqual(migrateTree(old).tree, parse(source)), true, source)
     }
   })
 
@@ -161,12 +161,12 @@ describe('stored tree migration', () => {
     const escaped = [{ type: 'escaped_text', value: '*' }]
     const figure = migrateTree({ type: 'document', astVersion: '1.2', children: [{ type: 'figure', caption: [{ type: 'text', value: 'C' }],
       shortCaption: escaped, children: [{ type: 'code_block', content: 'x\n' }] }] })
-    const block = figure.document.children[0]
+    const block = figure.tree.children[0]
     assert.equal(block?.type, 'code_block')
     if (block?.type === 'code_block') assert.deepEqual(block.caption?.short, [{ type: 'text', value: '*' }])
     const cited = migrateTree({ type: 'document', astVersion: '1.2', children: [{ type: 'paragraph', children: [
       { type: 'citation_group', raw: '[@a]', items: [{ type: 'citation', key: 'a', locatorLabel: 'page', locatorValue: escaped }] }] }] })
-    const group = cited.document.children[0]?.type === 'paragraph' ? cited.document.children[0].children[0] : undefined
+    const group = cited.tree.children[0]?.type === 'paragraph' ? cited.tree.children[0].children[0] : undefined
     const citation = group?.type === 'citation_group' ? group.children[0] : undefined
     assert.deepEqual(citation?.type === 'citation' ? citation.locator : undefined, { label: 'page', children: [{ type: 'text', value: '*' }] })
   })

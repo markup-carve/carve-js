@@ -80,7 +80,7 @@ describe('migration defects', () => {
       document: paragraph([node]) })
     assert.deepEqual(inline(declared), { type: 'inline_extension', name: 'acme.x', version: '1',
       children: [{ type: 'text', value: 'x' }], fallback: [{ type: 'text', value: 'x' }] })
-    assert.deepEqual(declared.document.extensions, [{ name: 'acme.x', version: '1', required: false, slots: [] }])
+    assert.deepEqual(declared.tree.extensions, [{ name: 'acme.x', version: '1', required: false, slots: [] }])
     const own = migrateTree({ astVersion: '1.2', extensions: [{ id: 'acme.x', version: '1', required: false }],
       document: paragraph([{ ...node, fallback: [{ type: 'text', value: 'f' }] }]) })
     assert.deepEqual((inline(own) as { fallback?: unknown }).fallback, [{ type: 'text', value: 'f' }])
@@ -101,19 +101,19 @@ describe('migration defects', () => {
       startOffset: 0, endOffset: 2 } }, { type: 'strong', children: [{ type: 'text', value: 'x' }],
       pos: { startLine: 1, endLine: 1, startColumn: 3, endColumn: 6, startOffset: 2, endOffset: 5 } }])
     const withSource = migrateTree(old, { source: 'é *x*' })
-    const block = withSource.document.children[0]
+    const block = withSource.tree.children[0]
     const strong = block?.type === 'paragraph' ? block.children[1] : undefined
     assert.equal(strong?.pos?.startOffset, 3)
     assert.equal(strong?.pos?.endOffset, 6)
     assert.equal(strong?.pos?.startColumn, 3)
     const without = migrateTree(old)
-    assert.equal(JSON.stringify(without.document).includes('"pos"'), false)
+    assert.equal(JSON.stringify(without.tree).includes('"pos"'), false)
     assert.deepEqual(codes(without), ['migration-loss /children/0/children/0/pos'])
-    assert.doesNotThrow(() => validateTree(without.document))
+    assert.doesNotThrow(() => validateTree(without.tree))
     const ascii = migrateTree(paragraph([{ type: 'text', value: 'a', pos: { startLine: 1, endLine: 1, startColumn: 1,
       endColumn: 2, startOffset: 0, endOffset: 1 } }]))
     assert.deepEqual(ascii.diagnostics, [])
-    assert.equal(JSON.stringify(ascii.document).includes('"pos"'), true)
+    assert.equal(JSON.stringify(ascii.tree).includes('"pos"'), true)
     assert.deepEqual(codes(migrateTree({ astVersion: '1.2', document: old })), ['migration-loss /document/children/0/children/0/pos'])
   })
 })
