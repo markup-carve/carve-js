@@ -1,0 +1,268 @@
+// Compare planned source with readback and retain authored choices.
+import { type WriterRun } from './write.ts'
+import { resetLines } from './write-repair-state.ts'
+import { type DocumentNode, forEachSlot, isRecord, type Node, type TextNode } from './ast.ts'
+import { treesEqual } from './ast-json.ts'
+import { withSpelledValues } from './write-attributes.ts'
+import { writeBlocks } from './write-blocks.ts'
+import { chargeReadback, readbackParse } from './write-check.ts'
+import { type Writer } from './write-state.ts'
+import { createPlan, notePlaces, type Plan } from './write-plan.ts'
+import { NO_HOSTS } from './write-inline.ts'
+import { counterReadsBack } from './write-counter-model.ts'
+import { plainParagraph } from './write-plain.ts'
+import { sourceCoreEquivalent, withCoreSources } from './write-extension-source.ts'
+export function noteReason(run: WriterRun, why: string, detail: string): void {
+  run.stats.reasons.set(why, (run.stats.reasons.get(why) ?? 0) + 1)
+  if (!run.stats.samples.has(why)) run.stats.samples.set(why, detail)
+}
+
+/**
+ * Adds the planned escapes to those of `w` in place and returns what they replaced. Copying the map of the
+ * whole document for each group made the writer quadratic in the number of groups.
+ */
+export function addPlanned(w: Writer, plan: Plan): [TextNode, number[] | undefined][] {
+  const replaced: [TextNode, number[] | undefined][] = []
+  for (const [node, offsets] of plan.escapes) {
+    const previous = w.escapes.get(node)
+    replaced.push([node, previous])
+    w.escapes.set(node, [...new Set([...(previous ?? []), ...offsets])].sort((a, b) => a - b))
+  }
+  return replaced
+}
+
+export function restoreEscapes(w: Writer, replaced: readonly [TextNode, number[] | undefined][]): void {
+  for (const [node, previous] of replaced) {
+    if (previous === undefined) w.escapes.delete(node)
+    else w.escapes.set(node, previous)
+  }
+}
+
+/** The text nodes below `nodes` that no planned leaf held. */
+function uncovered(nodes: readonly Node[], plan: Plan): boolean {
+  const pending = [...nodes]
+  for (;;) {
+    const node = pending.pop()
+    if (node === undefined) return false
+    if (plan.opaqueBlocks.has(node)) continue
+    if (node.type === 'text' && !plan.covered.has(node)) return true
+    forEachSlot(node, (children) => { for (const child of children) pending.push(child) })
+  }
+}
+
+/** Whether only spaces and tabs follow the last CR of `line`; a lone CR before other content is no line end (C2-B-010). */
+function endsWithCr(line: string): boolean {
+  let at = line.length - 1
+  while (at >= 0 && (line.charCodeAt(at) === 32 || line.charCodeAt(at) === 9)) at--
+  return at >= 0 && line.charCodeAt(at) === 13
+}
+
+function countCrEnds(lines: readonly string[]): number {
+  let count = 0
+  for (const line of lines) if (endsWithCr(line)) count++
+  return count
+}
+
+/** C2-I-036, C2-W-117: losses after `from` are only attributes of atoms that host none, which spell no different source. */
+function onlyAtomAttributeLosses(w: Writer, from: number): boolean {
+  for (let at = from; at < w.losses.entries.length; at++) {
+    const entry = w.losses.entries[at]!
+    const node = w.losses.nodes[at]
+    const step = w.losses.steps?.get(entry)
+    if (entry.code !== 'field-unspellable' || node == null || !NO_HOSTS.has(node.type)) return false
+    if (step !== '/attrs' && step !== '/lang' && step !== '/dir') return false
+  }
+  return true
+}
+
+/** The reason the plan of a group has no decision, or null. */
+export function planReason(w: Writer, group: readonly Node[], plan: Plan, reported: number): string | null {
+  if (plan.undecided !== null) return plan.undecided
+  if (!onlyAtomAttributeLosses(w, reported)) return 'loss'
+  // C2-W-016, C2-B-010: a CR that only spaces and tabs follow on its line, in a block value as in an inline, joins the line end.
+  if (plan.lost.length < w.lines.length && countCrEnds(w.lines) > plan.lost.length) return 'control'
+  return uncovered(group, plan) ? 'coverage' : null
+}
+
+function withoutStandardData(node: Node): Node {
+  const copy = structuredClone(node)
+  const visit = (item: Node): void => {
+    if (isRecord(item.data)) {
+      const kept = Object.entries(item.data).filter(([key]) =>
+        key !== 'carve.source' && key !== 'carve.style' && key !== 'carve.annotation' && key !== 'carve.identity')
+      if (kept.length === 0) delete item.data
+      else item.data = Object.fromEntries(kept)
+    }
+    forEachSlot(item, (children) => { for (const child of children) visit(child) })
+  }
+  visit(copy)
+  return copy
+}
+
+// `writerEqual` asks this of the same blocks once per readback. Kept for one write, as the trim before it changes the tree.
+let rewritesKnown = new WeakMap<Node, boolean>()
+
+export function resetRewriteCache(): void { rewritesKnown = new WeakMap() }
+
+/** Whether `withoutStandardData` or `withCoreSources` can change `tree`: a data record or an extension in it. */
+function holdsRewrites(tree: Node): boolean {
+  let known = rewritesKnown.get(tree)
+  if (known === undefined) rewritesKnown.set(tree, known = scanRewrites(tree))
+  return known
+}
+
+function scanRewrites(tree: Node): boolean {
+  const pending: object[] = [tree]
+  for (let value = pending.pop(); value !== undefined; value = pending.pop()) {
+    if (!Array.isArray(value)) {
+      const record = value as Record<string, unknown>
+      if (record['type'] === 'inline_extension' || record['type'] === 'block_extension' || isRecord(record['data'])) return true
+    }
+    for (const item of Object.values(value) as unknown[]) if (typeof item === 'object' && item !== null) pending.push(item)
+  }
+  return false
+}
+
+/** C2-W-002, C2-A-193: the writer disregards standard data namespaces in its readback check. */
+export function writerEqual(w: Writer, expected: Node, actual: Node): boolean {
+  if (treesEqual(expected, actual) || sourceCoreEquivalent(expected, actual, w)) return true
+  const bare = withoutAtomAttributes(expected)
+  if (bare !== expected) return writerEqual(w, bare, actual)
+  const spelled = w.lineFeedValues ? withSpelledValues(expected) : undefined
+  if (spelled !== undefined) return writerEqual(w, spelled, actual)
+  if (!holdsRewrites(expected)) return false
+  const plain = withoutStandardData(expected)
+  if (treesEqual(plain, actual)) return true
+  const cores = withCoreSources(plain, w)
+  return cores !== undefined && treesEqual(cores, actual)
+}
+
+const ATOM_ATTRIBUTE_FIELDS = ['attrs', 'lang', 'dir'] as const
+
+/** C2-I-036, C2-W-117: `node` without the attributes of atoms that host none; the writer leaves them out and reports them. */
+function withoutAtomAttributes<T>(node: T): T {
+  if (Array.isArray(node)) {
+    let copy: unknown[] | undefined
+    node.forEach((item: unknown, at) => {
+      const bare = withoutAtomAttributes(item)
+      if (bare !== item) (copy ??= [...node])[at] = bare
+    })
+    return (copy ?? node) as T
+  }
+  return node === null || typeof node !== 'object' ? node : recordWithoutAtomAttributes(node as Record<string, unknown>) as T
+}
+
+function recordWithoutAtomAttributes(record: Record<string, unknown>): Record<string, unknown> {
+  let copy: Record<string, unknown> | undefined
+  if (typeof record['type'] === 'string' && NO_HOSTS.has(record['type'])) {
+    for (const field of ATOM_ATTRIBUTE_FIELDS) {
+      if (record[field] !== undefined) delete (copy ??= { ...record })[field]
+    }
+  }
+  for (const key in record) {
+    const value = record[key]
+    if (value === null || typeof value !== 'object') continue
+    const bare = withoutAtomAttributes(value)
+    if (bare !== value) (copy ??= { ...record })[key] = bare
+  }
+  return copy ?? record
+}
+
+/** The source each round parsed (`compareGroup`), kept with its tree so a restored `w.parsed` keeps its own. */
+export const roundSources = new WeakMap<DocumentNode, string>()
+
+/** C2-W-002: whether the written group reads back as its blocks. */
+export function readsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
+  if (group.length === 1 && w.extensions.length === 0 && w.abbreviations.size === 0) {
+    const plain = plainParagraph(w.lines)
+    if (plain !== null && writerEqual(w, group[0]!, plain)) return true
+  }
+  const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
+  // Equality disregards positions (C2-A-161), so the readback builds none, and the last round's parse of the same source stands in.
+  const last = w.parsed
+  if (last !== null && roundSources.get(last) === source) {
+    return checkedReadback(w, group, first, groupEqual(w, group, last.children))
+  }
+  // The passes of a repair write the same source again; its result is kept, and the parse is charged as it was made.
+  const kept = w.readBacks.get(source)
+    ?.find((entry) => entry.lineFeedValues === w.lineFeedValues && sameNodes(entry.group, group))
+  if (kept !== undefined) {
+    chargeReadback(w, source)
+    return checkedReadback(w, group, first, kept.result)
+  }
+  const result = groupEqual(w, group, readbackParse(w, source).children)
+  if (w.readBacks.size >= MAX_READ_BACKS) w.readBacks.clear()
+  const entries = w.readBacks.get(source) ?? []
+  // Groups of the same source each add one, so the list keeps the last few and its scan stays short.
+  if (entries.length >= MAX_READ_BACK_GROUPS) entries.shift()
+  entries.push({ group, lineFeedValues: w.lineFeedValues, result })
+  w.readBacks.set(source, entries)
+  return checkedReadback(w, group, first, result)
+}
+
+/** Test mode: verify the counter against every whole-paragraph repair readback. */
+function checkedReadback(w: Writer, group: readonly Node[], first: boolean, result: boolean): boolean {
+  if (typeof process !== 'undefined' && process.env.CARVE_COUNTER_CHECK === '1' && first && group.length === 1 &&
+    group[0]?.type === 'paragraph') {
+    const decision = counterReadsBack(w, group[0]!, w.lines)
+    if (decision !== null && decision !== result) {
+      throw new Error(`C2-W-088 counter/tree repair readback mismatch: model ${decision}, tree ${result}, ` +
+        `${w.lines.length} lines, ${JSON.stringify(w.lines[0])}`)
+    }
+  }
+  return result
+}
+
+const MAX_READ_BACKS = 16
+const MAX_READ_BACK_GROUPS = 4
+
+export function groupEqual(w: Writer, group: readonly Node[], parsed: readonly Node[]): boolean {
+  return parsed.length === group.length && parsed.every((node, at) => writerEqual(w, group[at]!, node))
+}
+
+function sameNodes(a: readonly Node[], b: readonly Node[]): boolean {
+  return a === b || (a.length === b.length && a.every((node, at) => node === b[at]))
+}
+
+/**
+ * Writes the group by its plan (write-plan.ts): the blocks are written once with the planner on,
+ * and once more with the planned escapes. Returns false, with `w` as before but for what the
+ * first write of the repair would have done too, where the plan does not decide the group.
+ */
+/** One planned write of the group. */
+export function planWrite(w: Writer, group: readonly Node[], first: boolean): Plan {
+  resetLines(w)
+  w.plan = createPlan()
+  notePlaces(w.plan, group, first)
+  writeBlocks(w, group, '', 0, false)
+  const plan = w.plan
+  w.plan = null
+  return plan
+}
+
+// C2-W-069: each round gives more nodes their braced form, so a few rounds settle a group.
+const MAX_PLAN_ROUNDS = 4
+
+/** The plan of the group, with the braced forms it asks for in place. Null where it decides nothing. */
+export function settledPlan(w: Writer, run: WriterRun, group: readonly Node[], first: boolean, reported: number): Plan | null {
+  const respelled: Node[] = []
+  for (let round = 0; round < MAX_PLAN_ROUNDS; round++) {
+    const plan = planWrite(w, group, first)
+    const why = planReason(w, group, plan, reported)
+    if (why === null && plan.respell.length === 0) return plan
+    w.planWhy = why
+    if (why !== null || round === MAX_PLAN_ROUNDS - 1) {
+      noteReason(run, why ?? 'respell rounds', plan.detail)
+      break
+    }
+    for (const node of plan.respell) {
+      w.glued.delete(node)
+      w.forms.set(node, 1)
+      respelled.push(node)
+    }
+  }
+  for (const node of respelled) w.forms.delete(node)
+  return null
+}
+
+/** C2-W-146 for one group: whether its pair escapes are still to be tested after its write, and whether they were. */

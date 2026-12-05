@@ -1,0 +1,400 @@
+// Attribute source losses to the written tree.
+import {
+  nodeAt, onlyLineFeedLeaf, writeWithDiagnostics, rootMetadataLosses, type WriterStats, type LossBudget,
+} from './write.ts'
+import { childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { treesEqual } from './ast-json.ts'
+import {
+  addFinding, byPlaces, type Diagnostic, type FindingOrder, type FindingPlace, type Frame, inDocumentOrder,
+  inPlacedOrder, locateFindings, type Place, placeAt, placeFindings, placeOf, walkPlaces,
+} from './diagnostics.ts'
+import { holdsLineFeed, isKey } from './write-attributes.ts'
+import { parseWritten } from './write-check.ts'
+import { lose, type Writer } from './write-state.ts'
+
+type LossFrame = { node: Node; path: string; parent: LossFrame | null; inLineBlock: boolean }
+type LineFeedCandidate = { path: string; node: TextNode }
+
+function hasLostWrapper(frame: LossFrame, lossNodes: ReadonlySet<Node | null>): boolean {
+  for (let ancestor = frame.parent; ancestor !== null; ancestor = ancestor.parent) {
+    if (lossNodes.has(ancestor.node) && ['paragraph', 'line', 'line_block'].includes(ancestor.node.type)) return true
+  }
+  return false
+}
+
+/** Inspect written node slots; expanded includes and metadata text are not written here. */
+function lineFeedCandidates(document: DocumentNode, w: Writer):
+  { text: LineFeedCandidate[]; comments: string[] } {
+  const text: LineFeedCandidate[] = []
+  const comments: string[] = []
+  const lossNodes = new Set(w.losses.nodes)
+  const pending: LossFrame[] = [{ node: document, path: '', parent: null, inLineBlock: false }]
+  while (pending.length > 0) {
+    const frame = pending.pop()!
+    const { node, path, inLineBlock } = frame
+    if (node.type === 'text' && node.value.includes('\n') && hasLostWrapper(frame, lossNodes)) {
+      text.push({ path, node })
+      if (!w.lost.has(node)) lose(w, node, 'value')
+    }
+    if (inLineBlock && node.type === 'comment' && node.form === 'braced' && node.value.includes('\n')) {
+      comments.push(path)
+    }
+    if (node.type === 'include') continue
+    forEachSlot(node, (children, step, single) => {
+      if (step.startsWith('metadata/')) return
+      for (let at = children.length - 1; at >= 0; at--) {
+        pending.push({ node: children[at]!, path: `${path}/${step}${single ? '' : `/${at}`}`,
+          parent: frame, inLineBlock: inLineBlock || node.type === 'line_block' })
+      }
+    }, undefined, document.extensions ?? [])
+  }
+  return { text, comments }
+}
+
+function suppressLineFeedWrappers(document: DocumentNode, diagnostics: Diagnostic[], text: LineFeedCandidate[]): void {
+  if (text.length === 0) return
+  const leaves = new Set(text.map(entry => entry.node))
+  const ancestors = new Set<string>()
+  for (const { path } of text) {
+    for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) {
+      ancestors.add(path.slice(0, end))
+    }
+    ancestors.add('')
+  }
+  for (let at = diagnostics.length - 1; at >= 0; at--) {
+    const entry = diagnostics[at]!
+    if (entry.code !== 'structure-unspellable' || !ancestors.has(entry.path ?? '')) continue
+    const wrapper = nodeAt(document, entry.path ?? '')
+    if (wrapper === null) continue
+    const leaf = onlyLineFeedLeaf(wrapper)
+    if (leaf !== null && leaves.has(leaf)) diagnostics.splice(at, 1)
+  }
+}
+
+/** Whether the writer emits a node at this place, including only a lost extension's fallback. */
+function writtenAt(w: Writer, frame: Frame): boolean {
+  for (let at = frame; at.above !== null; at = at.above) {
+    if (!keepsLineFeedLosses(w, at.above.node, at.step)) return false
+  }
+  return true
+}
+
+/** A blank line ends an inline verbatim node in the readback, at each occurrence in the tree. */
+function blankLineVerbatimLeaves(document: DocumentNode, w: Writer, order: FindingOrder): Diagnostic[] {
+  const leaves: Diagnostic[] = []
+  walkPlaces(document, (frame, ordinal) => {
+    const node = frame.node
+    if (!['code', 'literal_inline', 'math'].includes(node.type) || !('value' in node) ||
+      !/\r?\n[ \t]*\r?\n/u.test(node.value) || !writtenAt(w, frame)) return
+    const entry: Diagnostic = { code: 'structure-unspellable', severity: 'warning', channel: 'render-loss',
+      message: `Carve source cannot spell a ${node.type} node here` }
+    const place = placeAt(entry, node, placeOf(frame, ordinal), '')
+    order.set(entry, place)
+    leaves.push(entry)
+  })
+  return leaves
+}
+
+function ancestorPaths(entries: readonly Diagnostic[]): Set<string> {
+  const ancestors = new Set<string>()
+  for (const entry of entries) {
+    let path = entry.path ?? ''
+    while (path !== '') {
+      path = path.slice(0, path.lastIndexOf('/'))
+      ancestors.add(path)
+    }
+  }
+  return ancestors
+}
+
+/** Plain ASCII words cannot open markup; their edges alone decide the shape of the probe's neighbors. */
+function shortenProbeText(document: DocumentNode): void {
+  const pending: Node[] = [document]
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    if (node.type === 'text' && node.value.length > 256 && /^[A-Za-z0-9 ]+$/u.test(node.value) &&
+      Object.keys(node).every(key => ['type', 'value', 'pos'].includes(key))) {
+      node.value = node.value.slice(0, 32) + node.value.slice(-32)
+    }
+    if (node.type === 'include') continue
+    for (const child of childNodes(node)) pending.push(child)
+  }
+}
+
+/** C2-W-124: a wrapper's mismatch is due to the unspellable leaf if it vanishes when that leaf reads back. */
+function reattributeBlankLineLeaves(document: DocumentNode, w: Writer, diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
+  if (diagnostics.length === 0) return diagnostics
+  const located = blankLineVerbatimLeaves(document, w, order)
+  if (located.length === 0) return diagnostics
+  const control = structuredClone(document)
+  for (const entry of located) {
+    const leaf = nodeAt(control, entry.path ?? '')
+    if (leaf !== null && 'value' in leaf) (leaf as { value: string }).value = 'x'
+  }
+  shortenProbeText(control)
+  const controlLosses = writeWithDiagnostics(control, { extensions: w.extensions, alignTables: w.alignTables }).diagnostics
+  const leafPaths = new Set(located.map(entry => entry.path ?? ''))
+  const ancestors = ancestorPaths(located)
+  const controlStructural = new Set(controlLosses.filter(entry => entry.code === 'structure-unspellable')
+    .map(entry => entry.path ?? ''))
+  const kept = diagnostics.filter(entry => {
+    if (entry.code === 'field-unspellable' && entry.path?.endsWith('/value') === true &&
+      leafPaths.has(entry.path.slice(0, -6))) return false
+    return entry.code !== 'structure-unspellable' || controlStructural.has(entry.path ?? '') ||
+      !ancestors.has(entry.path ?? '')
+  })
+  const keptStructural = new Set(kept.filter(entry => entry.code === 'structure-unspellable').map(entry => entry.path ?? ''))
+  for (const entry of located) if (!keptStructural.has(entry.path ?? '')) {
+    kept.push(entry)
+    keptStructural.add(entry.path ?? '')
+  }
+  return kept
+}
+
+function relocateCommentLosses(diagnostics: Diagnostic[], comments: string[]): void {
+  for (const path of comments) {
+    const entry = diagnostics.find(row => row.path === `${path}/value` && row.code === 'field-unspellable')
+    if (entry === undefined) continue
+    entry.code = 'structure-unspellable'
+    entry.path = path
+    entry.message = 'Carve source cannot spell a comment node here'
+  }
+}
+
+/** C2-W-050, C2-W-117: each key value that holds a line feed is written with spaces and reported at its path. */
+function attributeValueLosses(document: DocumentNode, w: Writer): void {
+  const pending: Node[] = [document]
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    // A lost node has its one report (`lose`); an extension written as its fallback writes none of its other slots.
+    const lost = w.lost.has(node)
+    const fallbackOnly = lost && (node.type === 'block_extension' || node.type === 'inline_extension')
+    const keyValues = lost ? undefined : node.attrs?.keyValues
+    if (keyValues !== undefined) {
+      const lostKeys = w.lostKeys.get(node)
+      for (let index = 0; index < keyValues.length; index++) {
+        const [key, value] = keyValues[index]!
+        if (!value.includes('\n') || !isKey(key) || lostKeys?.includes(key) === true) continue
+        const entry = lineFeedLoss(key, node)
+        addFinding(w.losses, node, entry)
+        w.losses.steps ??= new Map()
+        w.losses.steps.set(entry, keyValueStep(index))
+      }
+    }
+    if (node.type === 'include') continue
+    forEachSlot(node, (children, step) => {
+      if (step.startsWith('metadata/') || (fallbackOnly && step !== 'fallback')) return
+      for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!)
+    }, undefined, document.extensions ?? [])
+  }
+}
+
+function lineFeedLoss(key: string, node: Node): Diagnostic {
+  return { code: 'field-unspellable', severity: 'warning', channel: 'render-loss',
+    message: `Carve source cannot spell the line feed in the value of the key ${key} of a ${node.type} node` }
+}
+
+const KEY_VALUE_STEPS: string[] = []
+
+function keyValueStep(index: number): string {
+  return KEY_VALUE_STEPS[index] ??= `/attrs/keyValues/${index}/1`
+}
+
+/** Whether a loss from a descendant written through `step` belongs in the writer result. */
+function keepsLineFeedLosses(w: Writer, parent: Node, step: string): boolean {
+  if (parent.type === 'include' || step.startsWith('metadata/')) return false
+  const fallbackOnly = (parent.type === 'block_extension' || parent.type === 'inline_extension') && w.lost.has(parent)
+  return !fallbackOnly || step === 'fallback' || step.startsWith('fallback/')
+}
+
+/** Whether the losses ask `locatedLosses` for the line-feed candidates of the tree. */
+function asksCandidates(w: Writer): boolean {
+  return w.losses.entries.some((entry, at) => entry.code === 'structure-unspellable' ||
+    (entry.code === 'field-unspellable' && w.losses.nodes[at]?.type === 'comment'))
+}
+
+/**
+ * `attributeValueLosses`, then `locatedLosses` and `inDocumentOrder`, in one walk of the tree that places each line-feed
+ * loss where it meets its node, so no loss is looked up by its node or entry. Null where the walk could place an entry
+ * elsewhere: the losses ask for the line-feed candidates, a line-feed loss is about a comment, or a node with a loss or
+ * a line feed in a value stands in the tree twice.
+ *
+ * With `budget`, the line-feed losses come in document order, so those behind the first `keep` are only counted in
+ * `stats`, and none is spelled when the import leaves their code out.
+ */
+function placedLineFeedLosses(document: DocumentNode, w: Writer, stats: WriterStats, budget?: LossBudget):
+  Diagnostic[] | null {
+  if (asksCandidates(w)) return null
+  const walk: LineFeedWalk = { w, budget, dropsAll: budget?.allowed.has('field-unspellable') === true, dropped: 0,
+    wanted: new Set(), found: new Map(), added: [], places: [], met: new Set(), refused: false }
+  for (const node of w.losses.nodes) if (node !== null) walk.wanted.add(node)
+  walkPlaces(document, (frame, ordinal) => {
+    if (walk.refused) return
+    if (walk.wanted.size > 0 && walk.wanted.has(frame.node)) meetWanted(walk, frame, ordinal)
+    const above = frame.above
+    frame.mark = above === null || (above.mark && keepsLineFeedLosses(w, above.node, frame.step))
+    const keyValues = frame.node.attrs?.keyValues
+    if (keyValues !== undefined && holdsLineFeed(keyValues)) meetLineFeeds(walk, frame, ordinal, keyValues)
+  })
+  if (walk.refused) return null
+  const places: (FindingPlace | undefined)[] = []
+  const entries = [...placeFindings(w.losses, walk.found, (_, place) => { places.push(place) })]
+  for (let at = 0; at < walk.added.length; at++) {
+    entries.push(walk.added[at]!)
+    places.push(walk.places[at])
+  }
+  rootMetadataLosses(document, entries)
+  if (budget === undefined || (walk.dropped === 0 && !walk.dropsAll)) return inPlacedOrder(document, entries, places)
+  // Only an order the places decide keeps the dropped losses behind the kept ones.
+  const ordered = byPlaces(document, entries, places)
+  if (ordered === null) return placedLineFeedLosses(document, w, stats)
+  stats.droppedLosses = walk.dropped
+  return ordered
+}
+
+/** The state of the walk of `placedLineFeedLosses`. */
+interface LineFeedWalk {
+  w: Writer
+  budget: LossBudget | undefined
+  /** The import leaves the code of the line-feed losses out, so none is spelled or counted. */
+  dropsAll: boolean
+  dropped: number
+  /** The nodes of the writer's own losses, and their places. */
+  wanted: Set<Node>
+  found: Map<Node, Place>
+  /** The line-feed losses, with their places. */
+  added: Diagnostic[]
+  places: FindingPlace[]
+  /** The nodes met with a line feed in a value. */
+  met: Set<Node>
+  refused: boolean
+}
+
+function meetWanted(walk: LineFeedWalk, frame: Frame, ordinal: number): void {
+  if (walk.found.has(frame.node)) walk.refused = true
+  else walk.found.set(frame.node, placeOf(frame, ordinal))
+}
+
+/** Whether the budget leaves the next line-feed loss out, which it counts unless the import leaves its code out. */
+function dropsLoss(walk: LineFeedWalk): boolean {
+  // As the import counts them (C2-H-205): `keep` may be any number.
+  if (walk.budget === undefined || (!walk.dropsAll && !(walk.added.length >= walk.budget.keep))) return false
+  if (!walk.dropsAll) walk.dropped++
+  return true
+}
+
+/** The line-feed losses of the node of `frame`, as `attributeValueLosses` reports them. */
+function meetLineFeeds(walk: LineFeedWalk, frame: Frame, ordinal: number, keyValues: readonly [string, string][]): void {
+  const w = walk.w
+  const node = frame.node
+  const before = walk.met.size
+  if (walk.met.add(node).size === before) walk.refused = true
+  if (walk.refused || !frame.mark || w.lost.has(node)) return
+  const lostKeys = w.lostKeys.get(node)
+  let place: Place | undefined
+  for (let index = 0; index < keyValues.length; index++) {
+    const pair = keyValues[index]!
+    const key = pair[0]
+    if (!pair[1].includes('\n') || !isKey(key) || lostKeys?.includes(key) === true) continue
+    if (node.type === 'comment') walk.refused = true
+    if (dropsLoss(walk)) continue
+    place ??= placeOf(frame, ordinal)
+    const entry = lineFeedLoss(key, node)
+    walk.added.push(entry)
+    walk.places.push(placeAt(entry, node, place, keyValueStep(index)))
+  }
+}
+
+/** The only paragraph below a flattened wrapper, or null when boundaries would merge. */
+function soleCaptionParagraph(block: Node): ParagraphNode | null {
+  let paragraph: ParagraphNode | null = null
+  const pending = [...childNodes(block)]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'paragraph') {
+      if (paragraph !== null) return null
+      paragraph = node
+    } else for (const child of childNodes(node)) pending.push(child)
+  }
+  return paragraph
+}
+
+/** The common plain text caption needs no second parse. */
+function plainCaptionText(paragraph: ParagraphNode): string | null {
+  if (Object.keys(paragraph).some((key) => key !== 'type' && key !== 'children')) return null
+  const inline = paragraph.children.length === 1 ? paragraph.children[0] : undefined
+  if (inline?.type !== 'text' || Object.keys(inline).some((key) => key !== 'type' && key !== 'value')) return null
+  return /^[A-Za-z0-9]+$/u.test(inline.value) ? inline.value : null
+}
+
+/** Whether the emitted caption part reads as the paragraph under the lost wrapper. */
+function captionParagraphReadsBack(w: Writer, paragraph: ParagraphNode, part: string): boolean {
+  const plain = w.abbreviations.size === 0 && w.extensions.length === 0 ? plainCaptionText(paragraph) : null
+  if (plain !== null) return part === plain
+  const source = `![](x)\n^ ${part.replaceAll('\n', '\n  ')}\n`
+  const host = parseWritten(w, source).children[0]
+  const caption = host === undefined ? undefined : 'caption' in host ? host.caption : undefined
+  const read = caption?.children[0]
+  return read !== undefined && treesEqual(paragraph, read)
+}
+
+/** Paragraphs that read back unchanged beneath a lost caption wrapper. */
+function survivingCaptionParagraphs(w: Writer): Set<Node> {
+  const lost = new Set(w.losses.nodes.flatMap((node, at) =>
+    node !== null && w.losses.entries[at]?.code === 'structure-unspellable' ? [node] : []))
+  const surviving = new Set<Node>()
+  for (const { block, part } of w.captionParts.values()) {
+    if (part.trim() === '' || !lost.has(block)) continue
+    const paragraph = soleCaptionParagraph(block)
+    if (paragraph !== null && lost.has(paragraph) && captionParagraphReadsBack(w, paragraph, part)) surviving.add(paragraph)
+  }
+  return surviving
+}
+
+/** C2-W-117, C2-W-124: a wrapper is lost, but its unchanged paragraph survives caption flattening. */
+function suppressSurvivingCaptionParagraphs(w: Writer): void {
+  if (w.captionParts.size === 0) return
+  const surviving = survivingCaptionParagraphs(w)
+  if (surviving.size === 0) return
+  const entries: Diagnostic[] = []
+  const nodes: (Node | null)[] = []
+  for (let at = 0; at < w.losses.entries.length; at++) {
+    const node = w.losses.nodes[at]!
+    if (node !== null && surviving.has(node) && w.losses.entries[at]?.code === 'structure-unspellable') continue
+    entries.push(w.losses.entries[at]!)
+    nodes.push(node)
+  }
+  w.losses.entries = entries
+  w.losses.nodes = nodes
+  for (const node of surviving) w.lost.delete(node)
+}
+
+/** Locate writer losses, moving a line-feed mismatch from a wrapper to its written leaf. */
+export function writerDiagnostics(document: DocumentNode, w: Writer, stats: WriterStats, budget?: LossBudget,
+  check = true): Diagnostic[] {
+  suppressSurvivingCaptionParagraphs(w)
+  if (w.lineFeedValues) {
+    const placed = placedLineFeedLosses(document, w, stats, budget)
+    if (placed !== null) return placed
+    attributeValueLosses(document, w)
+  }
+  const order: FindingOrder = new Map()
+  const diagnostics = locatedLosses(document, w, order)
+  return inDocumentOrder(document, check ? reattributeBlankLineLeaves(document, w, diagnostics, order) : diagnostics, order)
+}
+
+function locatedLosses(document: DocumentNode, w: Writer, order: FindingOrder): Diagnostic[] {
+  if (!asksCandidates(w)) {
+    const diagnostics = locateFindings(document, w.losses, order)
+    rootMetadataLosses(document, diagnostics)
+    return diagnostics
+  }
+  const candidates = lineFeedCandidates(document, w)
+  // C2-W-103: locate original and added findings together, retaining ranges and include ancestry.
+  const diagnostics = locateFindings(document, w.losses, order)
+  suppressLineFeedWrappers(document, diagnostics, candidates.text)
+  relocateCommentLosses(diagnostics, candidates.comments)
+  rootMetadataLosses(document, diagnostics)
+  return diagnostics
+}
+
+/** Writes a tree that is known to be valid, by the path `path`, and reports how it wrote it. */

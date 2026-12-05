@@ -1,0 +1,189 @@
+// Read supplied layout facts and apply writer escape requests.
+import { nodeAt, type LayoutEntry } from './write.ts'
+import { refuseLeafLines } from './write-group-shape.ts'
+import { childNodes, type DocumentNode, type Node, type TextNode } from './ast.ts'
+import { contentOrder } from './write-table.ts'
+import { type Check } from './write-check.ts'
+import { type Wrap } from './layout.ts'
+import { isSecondHalf, unitBytes } from './positions.ts'
+import { lose, type Writer, type WriterFacts } from './write-state.ts'
+import { type Asked } from './write-pairs.ts'
+
+interface WrapCursor {
+  bytes: number
+  at: number
+  points: number[]
+}
+
+/** Moves `cursor` to the byte `offset` of `value`. False where no character starts there, or the offset lies behind. */
+function seek(cursor: WrapCursor, value: string, offset: number): boolean {
+  if (offset < cursor.bytes) return false
+  while (cursor.bytes < offset && cursor.at < value.length) cursor.bytes += unitBytes(value, cursor.at++)
+  return cursor.bytes === offset && !isSecondHalf(value, cursor.at)
+}
+
+/**
+ * Whether the wrap at the byte `offset` of the text `node` fits the tree: a place behind the wraps
+ * before it, with the joining space before it, or the start of the value (C2-L-021).
+ */
+function addWrap(cursor: WrapCursor, node: TextNode, offset: number): boolean {
+  const value = node.value
+  if (!seek(cursor, value, offset)) return false
+  const last = cursor.points[cursor.points.length - 1] ?? 0
+  const fits = cursor.at === 0 ? cursor.points.length === 0 : cursor.at > last && value[cursor.at - 1] === ' '
+  if (fits) cursor.points.push(cursor.at)
+  return fits
+}
+
+/**
+ * C2-L-021: whether the wrap at offset 0 of the node at `path`, which is not text, can mark its start: it stands in the
+ * content of `cell`, first or behind text that ends in the joining space.
+ */
+function startsFragment(document: DocumentNode, cell: Node, path: string): boolean {
+  const cut = path.lastIndexOf('/children/')
+  const parent = cut < 0 ? null : nodeAt(document, path.slice(0, cut))
+  if (parent === null || parent !== childNodes(cell)[0]) return false
+  const at = Number(path.slice(cut + '/children/'.length))
+  if (at === 0) return true
+  const before = childNodes(parent)[at - 1]
+  return before?.type === 'text' && before.value.endsWith(' ')
+}
+
+/**
+ * C2-L-020, C2-L-021: the places in the text nodes of a cell at which its continuation rows
+ * start, and the nodes whose start is such a place. C2-L-006: a wrap that names no node of the
+ * cell, or a place with no joining space before it, contradicts the tree, and then the cell keeps no wrap.
+ */
+function readWraps(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, cell: Node, entry: LayoutEntry): void {
+  const cursors = new Map<TextNode, WrapCursor>()
+  const starts = new Set<Node>()
+  let path = ''
+  let node: Node | null = null
+  for (const wrap of contentOrder(entry.wraps ?? [])) {
+    // The wraps of one cell mostly name one text node, so its pointer is resolved once.
+    if (wrap.path !== path || node === null) node = nodeAt(document, wrap.path)
+    path = wrap.path
+    if (node === null || !placeWrap(document, cell, node, wrap, cursors, starts)) {
+      facts.set(cell, { ...entry, wraps: [] })
+      return
+    }
+  }
+  w.wrapPoints ??= new Map()
+  for (const [text, cursor] of cursors) w.wrapPoints.set(text, cursor.points)
+  w.wrapStarts ??= new Set()
+  for (const start of starts) w.wrapStarts.add(start)
+}
+
+/** Records one wrap of a cell: a place in a text node, or the start of another node. False where it contradicts the tree. */
+function placeWrap(
+  document: DocumentNode, cell: Node, node: Node, wrap: Wrap, cursors: Map<TextNode, WrapCursor>, starts: Set<Node>,
+): boolean {
+  if (node.type !== 'text') {
+    if (wrap.offset !== 0 || starts.has(node) || !startsFragment(document, cell, wrap.path)) return false
+    starts.add(node)
+    return true
+  }
+  const cursor = cursors.get(node) ?? { bytes: 0, at: 0, points: [] }
+  if (!addWrap(cursor, node, wrap.offset)) return false
+  cursors.set(node, cursor)
+  return true
+}
+
+export function readLayout(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, entries: readonly LayoutEntry[]): void {
+  for (const entry of entries) {
+    const node = nodeAt(document, entry.path)
+    if (node === null) continue
+    facts.set(node, entry)
+    if (entry.wraps !== undefined && entry.wraps.length > 0) readWraps(w, facts, document, node, entry)
+  }
+}
+
+/** C2-B-085: the first definition of a term wins. */
+export function readAbbreviations(document: DocumentNode): ReadonlyMap<string, string> {
+  const terms = new Map<string, string>()
+  for (const child of document.children) {
+    if (child.type === 'abbreviation_def' && !terms.has(child.key)) terms.set(child.key, child.expansion)
+  }
+  return terms
+}
+
+/** Adds the escapes `added` to the ascending lists of their text nodes, one merge per node. */
+export function addEscapes(w: Writer, added: readonly [TextNode, number][]): void {
+  const byNode = new Map<TextNode, number[]>()
+  for (const [node, at] of added) {
+    const list = byNode.get(node)
+    if (list === undefined) byNode.set(node, [at])
+    else list.push(at)
+  }
+  for (const [node, offsets] of byNode) {
+    offsets.sort((a, b) => a - b)
+    const list = w.escapes.get(node) ?? []
+    const merged: number[] = []
+    let i = 0
+    for (const at of offsets) {
+      while (i < list.length && list[i]! < at) merged.push(list[i++]!)
+      merged.push(at)
+    }
+    while (i < list.length) merged.push(list[i++]!)
+    w.escapes.set(node, merged)
+  }
+}
+
+function ascending(offsets: readonly number[]): boolean {
+  for (let at = 1; at < offsets.length; at++) if (offsets[at - 1]! > offsets[at]!) return false
+  return true
+}
+
+/** C2-W-146: adds the pair escapes `asked` to the ascending lists of their text nodes. */
+export function addAsked(w: Writer, asked: Asked): void {
+  for (const [node, offsets] of asked) {
+    if (!ascending(offsets)) offsets.sort((a, b) => a - b)
+    const list = w.escapes.get(node)
+    if (list === undefined || list.length === 0) {
+      w.escapes.set(node, offsets)
+      continue
+    }
+    const merged: number[] = []
+    let i = 0
+    for (const at of offsets) {
+      while (i < list.length && list[i]! < at) merged.push(list[i++]!)
+      merged.push(at)
+    }
+    while (i < list.length) merged.push(list[i++]!)
+    w.escapes.set(node, merged)
+  }
+}
+
+function removeEscape(w: Writer, node: TextNode, at: number): boolean {
+  const list = w.escapes.get(node) ?? []
+  const place = list.indexOf(at)
+  if (place >= 0) list.splice(place, 1)
+  return place >= 0
+}
+
+/** A form a comparison asked for: the node keeps it whatever stands before it. */
+function setForm(w: Writer, node: Node): void {
+  w.glued.delete(node)
+  w.forms.set(node, (w.forms.get(node) ?? 0) + 1)
+}
+
+/** Takes over what a comparison asked for. Returns false where it asked for no change. */
+export function applyChanges(w: Writer, check: Check): boolean {
+  // C2-W-091: the escapes are placed in the spelling of the nodes. Where a node first takes its other
+  // form, the pass starts again in that spelling, so no escape of the old one stays.
+  if (check.forms.some((node) => !w.forms.has(node))) {
+    w.escapes.clear()
+    w.attempts.clear()
+    for (const node of check.forms) setForm(w, node)
+    return true
+  }
+  for (const [node, at] of check.retracted) removeEscape(w, node, at)
+  addEscapes(w, check.escapes)
+  for (const node of check.forms) setForm(w, node)
+  if (check.escapes.length + check.forms.length + check.retracted.length > 0) return true
+  for (const [node] of check.losses) refuseLeafLines(w, node, 0)
+  for (const [node, field] of check.losses) lose(w, node, field)
+  return false
+}
+
+// C2-W-016: the inline leaves whose later lines are lines of the leaf.
