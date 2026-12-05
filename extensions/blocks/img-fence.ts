@@ -41,9 +41,10 @@ function mergeRoot(svg: string, attrs: string): string {
 // C2-X-059: the other authored attributes pass the core writer; the structural `src` and `alt` replace authored keys (C2-H-013).
 function imageAttrs(node: ExtensionNode, host: ExtensionHost): string {
   const keyValues = node.attrs?.keyValues
-  if (keyValues === undefined) return host.attributes(node)
+  if (keyValues === undefined) return host.attributes(node, { element: 'img' })
   const kept = keyValues.filter(([key]) => !STRUCTURAL.has(key.toLowerCase()))
-  return host.attributes(kept.length === keyValues.length ? node : { ...node, attrs: { ...node.attrs, keyValues: kept } })
+  return host.attributes(kept.length === keyValues.length ? node : { ...node, attrs: { ...node.attrs, keyValues: kept } },
+    { element: 'img' })
 }
 
 function failure(node: ExtensionNode, host: ExtensionHost, reportFailure: boolean, message: string): string {
@@ -60,7 +61,8 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
     const sanitized = sanitizeSvg(source, { ...options, urlPolicy: host.urlPolicy })
     if (!sanitized.ok) return failure(node, host, reportFailure, 'the SVG is not a single well-formed safe image')
     if (options.allowInline === true && attrValue(node.attrs, 'inline') !== undefined) {
-      const attrs = authorAttrs(node.attrs, host, ['inline', 'alt', 'sandbox', 'src', 'srcset'])
+      // Inline SVG is an opt-in host renderer output. Its references must keep the IDs in its sanitized payload.
+      const attrs = authorAttrs(node.attrs, host, ['inline', 'alt', 'sandbox', 'src', 'srcset'], undefined, false)
       const merged = sanitizeSvg(mergeRoot(sanitized.svg, attrs), { ...options, urlPolicy: host.urlPolicy })
       if (!merged.ok) return failure(node, host, reportFailure, 'the SVG attributes cannot be sanitized')
       return merged.svg

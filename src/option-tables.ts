@@ -131,6 +131,7 @@ export const DEFAULT_LABELS: Readonly<Record<string, string>> = {
   "codeGroup": "Code examples",
   "endnotes": "Footnotes",
   "tocNav": "Table of contents",
+  "task": "Task",
   "admonitionNote": "Note",
   "admonitionTip": "Tip",
   "admonitionWarning": "Warning",

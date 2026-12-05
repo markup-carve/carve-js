@@ -184,6 +184,9 @@ function checkFormatCombinations(parsed: ParsedArgs): void {
 function checkFixCombinations(parsed: ParsedArgs): void {
   const values = parsed.values
   if (parsed.command !== 'lint') return
+  if (values['llms'] === true && (values['json'] === true || values['fix'] === true)) {
+    throw new UsageError('--llms cannot be combined with --json or --fix')
+  }
   if (values['write'] === true && values['fix'] !== true) throw new UsageError('--write needs --fix')
   if (values['fix'] === true && values['json'] === true && values['write'] !== true) {
     throw new UsageError('--fix writes the source on standard output; --json needs --write')
