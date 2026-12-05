@@ -61,7 +61,7 @@ function rawFragments(all: readonly Node[]): Set<string> | null {
   for (const node of all) {
     if (node.type !== 'raw_block' && node.type !== 'raw_inline') continue
     if (/=\s*["']?\s*&|#[^\s"'<>]*&/.test(node.value)) return null
-    for (const match of node.value.matchAll(/#([^\s"'<>]+)/g)) found.add(decoded(match[1]!))
+    for (const match of node.value.matchAll(/#([^\s"'<>]+)/g)) found.add(decoded(match[1]!.split(':~:')[0]!))
   }
   return found
 }

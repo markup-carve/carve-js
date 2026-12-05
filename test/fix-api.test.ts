@@ -83,6 +83,10 @@ describe('fix', () => {
     const source = '{$v}: 2.4\n\n= H {{ $v }}\n\n```=html\n<a href="#H-2-4">x</a>\n```\n'
     expect(fix(source).output).toBe(source)
   })
+  it('leaves a heading that raw HTML text-fragment links to', () => {
+    const source = '{$v}: 2.4\n\n= H {{ $v }}\n\n```=html\n<a href="#H-2-4:~:text=foo">x</a>\n```\n'
+    expect(fix(source).output).toBe(source)
+  })
   it('keeps a percent-encoded reference to the old id', () => {
     const source = '{$v}: 2.4.0\n\n= Größe {{ $v }}\n\n[x](#Gr%C3%B6%C3%9Fe-2-4-0)\n'
     expect(fix(source).output).toBe(source)
