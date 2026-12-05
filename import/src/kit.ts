@@ -94,7 +94,8 @@ export function runImport(format: Format, settings: LossSettings, run: () => Imp
   } catch (error) {
     if (error instanceof ImportInputError) throw error
     if (error instanceof RangeError && error.message.includes('stack')) {
-      throw new ImportInputError(`Foreign input exceeds the engine tree depth limit of ${MAX_TREE_DEPTH}`, format)
+      throw new ImportInputError(`Foreign input exceeds the engine tree depth limit of ${MAX_TREE_DEPTH}`, format,
+        { cause: error })
     }
     throw new ImportInputError(error instanceof Error ? error.message : String(error), format)
   }
