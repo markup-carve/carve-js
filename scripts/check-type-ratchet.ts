@@ -1,7 +1,8 @@
 // Keeps the production TypeScript weak-type and assertion counts from growing.
 // Lower a baseline only after the corresponding source count has fallen.
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 
 interface Counts {
@@ -10,7 +11,8 @@ interface Counts {
   nonNull: number
 }
 
-const ROOT = join(import.meta.dirname, '..')
+const SCRIPT = fileURLToPath(import.meta.url)
+const ROOT = join(dirname(SCRIPT), '..')
 const DIRECTORIES = ['src', 'public', 'cli', 'import/src', 'lint', 'migrate', 'upgrade/src', 'extensions']
 const BASELINE: Counts = { unknown: 899, assertions: 791, nonNull: 2231 }
 const KEYS: (keyof Counts)[] = ['unknown', 'assertions', 'nonNull']
@@ -44,7 +46,7 @@ export function typeCounts(): Counts {
   return counts
 }
 
-if (import.meta.main) {
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === SCRIPT) {
   const counts = typeCounts()
   console.log(`Type ratchet: ${JSON.stringify(counts)}`)
   if (!process.argv.includes('--print')) {
