@@ -324,8 +324,8 @@ export function renderTree(resolved: ResolvedTree): string {
 export function renderBlockFragments(tree: DocumentNode, options?: RenderOptions): string[] {
   const fragments = Array<string>(tree.children.length).fill('')
   const transformed = options?.extensions?.some((entry) => entry.documentTransform !== undefined) === true
-  const resolved = transformed ? resolveDiffView(tree, options) : resolveTree(cloneTree(tree), options)
-  const owners = transformed ? transformedRootOwners(tree, resolved.document) : undefined
+  const owners: number[] | undefined = transformed ? [] : undefined
+  const resolved = transformed ? resolveDiffView(tree, options, owners) : resolveTree(cloneTree(tree), options)
   renderStage(resolved, true, fragments, owners)
   return fragments
 }
@@ -720,15 +720,23 @@ function applies(entry: DocumentTransform, view: DocumentNode): boolean {
 }
 
 /** One transform of a copy of `view`; the copy carries the snippet side tables, and a new root the budget. */
-function runTransform(entry: DocumentTransform, view: DocumentNode): DocumentNode {
+function runTransform(entry: DocumentTransform, view: DocumentNode, rootOwners?: readonly number[]):
+  { next: DocumentNode, nextOwners?: number[] } {
   const input = cloneTree(view)
+  const rootRefs = rootOwners === undefined ? undefined : new WeakMap<Node, number>()
+  if (rootRefs !== undefined) for (const [index, node] of input.children.entries()) rootRefs.set(node, rootOwners?.[index] ?? index)
   carrySnippetMarks(view, input)
   const next = entry.transform(input)
   if (next !== input) carrySnippetBudget(input, next)
-  return next
+  return { next, ...(rootRefs === undefined ? {} : { nextOwners: transformedOwners(view, next, rootOwners!, rootRefs) }) }
 }
 
-function applyDocumentTransforms(view: DocumentNode, transforms: readonly DocumentTransform[], extensions: Settings['extensions']): {
+function adoptRootOwners(owners?: number[], next?: readonly number[]): void {
+  if (owners !== undefined && next !== undefined) owners.splice(0, owners.length, ...next)
+}
+
+function applyDocumentTransforms(view: DocumentNode, transforms: readonly DocumentTransform[], extensions: Settings['extensions'],
+  rootOwners?: number[]): {
   view: DocumentNode, failures: Diagnostic[], validated: boolean, changed: boolean
 } {
   const failures: Diagnostic[] = []
@@ -739,12 +747,13 @@ function applyDocumentTransforms(view: DocumentNode, transforms: readonly Docume
   for (const entry of transforms) {
     try {
       if (!applies(entry, view)) continue
-      const next = runTransform(entry, view)
+      const { next, nextOwners } = runTransform(entry, view, rootOwners)
       // A view the transform left as it was is checked once; its ids are those of its input.
       if (unchanged(next, view)) {
         if (!validated) validateTree(next, undefined, undefined, extensions)
         validated = true
         view = next
+        adoptRootOwners(rootOwners, nextOwners)
         continue
       }
       validateTree(next, undefined, undefined, extensions)
@@ -753,6 +762,7 @@ function applyDocumentTransforms(view: DocumentNode, transforms: readonly Docume
       if (added !== undefined) throw new Error(`duplicate authored id ${added}`)
       counts = after
       view = next
+      adoptRootOwners(rootOwners, nextOwners)
       validated = true
       changed = true
     } catch (error) {
@@ -762,6 +772,14 @@ function applyDocumentTransforms(view: DocumentNode, transforms: readonly Docume
     }
   }
   return { view, failures, validated, changed }
+}
+
+/** Copy-preserved roots keep their owner even when a host edits their contents or moves them. */
+function transformedOwners(before: DocumentNode, after: DocumentNode, owners: readonly number[], refs: WeakMap<Node, number>): number[] {
+  const mapped = after.children.map((node) => refs.get(node) ?? -1)
+  if (mapped.every((owner) => owner >= 0)) return mapped
+  const fallback = transformedRootOwners(before, after)
+  return mapped.map((owner, index) => owner >= 0 ? owner : owners[fallback[index]!] ?? -1)
 }
 
 /** C2-X-053: the document transforms of the registered extensions, in registration order. */
@@ -774,18 +792,26 @@ function registeredTransforms(settings: Settings): DocumentTransform[] {
 }
 
 /** The resolved render view that a two-tree renderer compares, including registered document transforms. */
-export function resolveDiffView(document: DocumentNode, options?: RenderOptions): ResolvedTree {
+export function resolveDiffView(document: DocumentNode, options?: RenderOptions, sourceOwners?: number[]): ResolvedTree {
   const settings = readOptions(options, 'render')
   const transforms = registeredTransforms(settings)
   if (transforms.length === 0) return resolveTree(document, options)
   const resolved = resolveTree(cloneTree(document), options)
+  const owners = sourceOwners === undefined ? undefined : resolved.document.children.length === document.children.length
+    ? document.children.map((_, index) => index) : transformedRootOwners(document, resolved.document)
   markTransformBaseline(document, resolved.document)
-  const transformed = withRenderText(settings, () => applyDocumentTransforms(resolved.document, transforms, settings.extensions))
+  const transformed = withRenderText(settings, () => applyDocumentTransforms(resolved.document, transforms, settings.extensions, owners))
   if (settings.strictLosses && transformed.failures.length > 0) throw new CarveRenderError(transformed.failures)
+  if (sourceOwners !== undefined && owners !== undefined) sourceOwners.push(...owners)
   if (!transformed.changed) return resolved
   const expanded = expandStage(transformed.view, inputStage(transformed.view, settings, true, transformed.validated),
     settings, true)
-  return shiftedResolve(expanded.parsed, settings, expanded.parsed.document === transformed.view, 0)
+  const final = shiftedResolve(expanded.parsed, settings, expanded.parsed.document === transformed.view, 0)
+  if (sourceOwners !== undefined && final.document.children.length !== transformed.view.children.length) {
+    const expandedOwners = transformedRootOwners(transformed.view, final.document)
+    sourceOwners.splice(0, sourceOwners.length, ...expandedOwners.map((index) => owners?.[index] ?? -1))
+  }
+  return final
 }
 
 /** C2-X-053 to C2-X-055: transforms run in registration order on a copy, leaving the authored tree intact. */

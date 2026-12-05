@@ -101,6 +101,43 @@ describe('streaming session snapshots', () => {
     }
   })
 
+  it('keeps multiple edited roots distinct when positions are disabled', () => {
+    for (const reorder of [false, true]) {
+      const extension: ExtensionDefinition = { name: 'host.multiEdit', version: '1', props: {}, slots: {},
+        documentTransform(view) {
+          for (const node of view.children) {
+            if (node.type === 'paragraph') node.children.push({ type: 'text', value: '!' })
+          }
+          if (reorder) view.children.reverse()
+          return view
+        } }
+      const options = { extensions: [extension] }
+      const first = 'See </#t>.\n\nStable.\n\n{#t}\n= Foo'
+      const session = createStreamingSession({ ...options, positions: false })
+      session.append(first)
+      const next = session.append('bar')
+      expect(next.html).toBe(render(first + 'bar', options))
+      expect(next.changed).toEqual([0, 2])
+    }
+  })
+
+  it('carries source owners through a chain of document transforms', () => {
+    const edit: ExtensionDefinition = { name: 'host.edit', version: '1', props: {}, slots: {},
+      documentTransform(view) {
+        for (const node of view.children) if (node.type === 'paragraph') node.children.push({ type: 'text', value: '!' })
+        return view
+      } }
+    const reorder: ExtensionDefinition = { name: 'host.reorder', version: '1', props: {}, slots: {},
+      documentTransform(view) { view.children.reverse(); return view } }
+    const options = { extensions: [edit, reorder] }
+    const first = 'See </#t>.\n\nStable.\n\n{#t}\n= Foo'
+    const session = createStreamingSession({ ...options, positions: false })
+    session.append(first)
+    const next = session.append('bar')
+    expect(next.html).toBe(render(first + 'bar', options))
+    expect(next.changed).toEqual([0, 2])
+  })
+
   it('marks an earlier snippet use when its later definition arrives', () => {
     const session = createStreamingSession()
     session.append('See {{ $v }}.\n\n')
