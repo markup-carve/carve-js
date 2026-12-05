@@ -209,8 +209,9 @@ class AttributeRecord implements ModelAttribute {
   get semantic_value(): boolean {
     return this.kind === 'key' && ((semanticOf(this.owner.semantic, this.key)?.[1] ?? null) !== null ||
       (this.key === 'cite' && this.owner.node.type === 'span' &&
-        this.owner.semantic.some(([key]) => key === 'q') &&
-        this.owner.node.attrs?.keyValues?.some(([key]) => key === 'q') === true))
+        (this.owner.node.attrs?.keyValues?.length ?? 0) > 1 &&
+        this.owner.node.attrs?.keyValues?.some(([key]) => key === 'q') === true &&
+        this.owner.semantic.some(([key]) => key === 'q')))
   }
   get entries(): number {
     if (this.kind !== 'key') return 0
