@@ -41,9 +41,10 @@ function mergeRoot(svg: string, attrs: string): string {
 // C2-X-059: the other authored attributes pass the core writer; the structural `src` and `alt` replace authored keys (C2-H-013).
 function imageAttrs(node: ExtensionNode, host: ExtensionHost): string {
   const keyValues = node.attrs?.keyValues
-  if (keyValues === undefined) return host.attributes(node)
+  if (keyValues === undefined) return host.attributes(node, { element: 'img' })
   const kept = keyValues.filter(([key]) => !STRUCTURAL.has(key.toLowerCase()))
-  return host.attributes(kept.length === keyValues.length ? node : { ...node, attrs: { ...node.attrs, keyValues: kept } })
+  return host.attributes(kept.length === keyValues.length ? node : { ...node, attrs: { ...node.attrs, keyValues: kept } },
+    { element: 'img' })
 }
 
 function failure(node: ExtensionNode, host: ExtensionHost, reportFailure: boolean, message: string): string {
