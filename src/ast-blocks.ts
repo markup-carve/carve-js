@@ -2,13 +2,13 @@
 import {
   AST_VERSION, type Block, type BlockQuoteNode, type CaptionNode, type CodeBlockNode, type CommentNode, type DefinitionListNode,
   type DocumentNode, type FigureGroupNode, type FrontmatterNode, type HeadingNode, type IncludeNode, type Inline,
-  isFieldValue, type LineBlockNode, type LineNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Marker,
+  isFieldValue, type LineBlockNode, type LineNode, type LinkReferenceDefinitionNode, type ListItemNode,
   type Node, type ParagraphNode, type LeafExtensionNode, type SnippetDefinitionNode, type SnippetUseNode, type TableNode,
 } from './ast.ts'
-import { isTaskMark } from './ast-nested-types.ts'
 import { applyAbbreviations } from './ast-abbreviations.ts'
+import { itemNode, listNode } from './ast-list-markers.ts'
 import {
-  attributeSink, type Attributes, emptyAttributes, foldLabel, readAttributeLines, readGluedBlocks, takeKey,
+  attributeSink, type Attributes, emptyAttributes, foldLabel, readAttributeLines, readGluedBlocks,
 } from './ast-attributes.ts'
 import {
   addText, commentValue, contentNodes, FLOW_HARD_BREAKS, FLOW_PLAIN, type LayoutTrace, leafInlines, lineInlines, noteLeaf, place,
@@ -16,19 +16,19 @@ import {
 } from './ast-inline.ts'
 import { includeNode, linkDefinitionFields, linkDefinitionTail, openerTitle } from './ast-lines.ts'
 import { delimitedTableNode, tableNode } from './ast-table.ts'
-import { BRACE_OPEN, DIGIT_0, DIGIT_9, LF, PERCENT, SPACE, STAR } from './chars.ts'
+import { BRACE_OPEN, LF, PERCENT, SPACE } from './chars.ts'
 import { scanBlocks } from './blocks.ts'
 import { emptyBlockEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { readSnippetMarker, snippetUseName, snippetValueStart } from './snippets.ts'
 import { acquireInlineState, releaseInlineState } from './inline-state.ts'
 import {
-  ABBREVIATION, BULLET_LIST, CAPTION, CODE, COMMENT, COMMENT_BLOCK, DESCRIPTION, DESCRIPTION_LIST, DIV, FLAG_ALPHA,
-  FLAG_AUTO, FLAG_BLOCK_MATH, FLAG_DELIMITED, FLAG_FIGURE, FLAG_HARD_BREAKS, FLAG_IMAGE, FLAG_MARKER_ATTRIBUTES,
-  FLAG_PAREN, FLAG_QUOTE_FENCE, FLAG_RAW, FLAG_ROMAN, FLAG_STAR, FLAG_TIGHT, FLAG_UNCLOSED, FLAG_UPPER, FOOTNOTE, FRONTMATTER,
+  ABBREVIATION, BULLET_LIST, CAPTION, CODE, COMMENT, COMMENT_BLOCK, DESCRIPTION, DESCRIPTION_LIST, DIV,
+  FLAG_BLOCK_MATH, FLAG_DELIMITED, FLAG_FIGURE, FLAG_HARD_BREAKS, FLAG_IMAGE,
+  FLAG_QUOTE_FENCE, FLAG_RAW, FLAG_UNCLOSED, FOOTNOTE, FRONTMATTER,
   HEADING, INCLUDE, LEAF_EXTENSION, SNIPPET_DEFINITION, SNIPPET_USE, isOpaqueLeaf,
   LINE_BLOCK, LINK_DEFINITION, ORDERED_LIST, PARAGRAPH, QUOTE, TABLE, TERM, THEMATIC_BREAK,
 } from './kinds.ts'
-import { attributeBlocksEnd, fenceRunLength, isBareRun, leafExtensionParts, orderedDelimiter, skipSpaces, trimEnd } from './lines.ts'
+import { attributeBlocksEnd, fenceRunLength, isBareRun, leafExtensionParts, skipSpaces, trimEnd } from './lines.ts'
 import { lineFeedAt } from './source.ts'
 import { definitionLabel, type OpenerInfo, readOpenerInfo } from './opener.ts'
 import { addParseFindings, ATTRIBUTE_FALLBACK, TITLE_SYNTAX, UNCLOSED } from './parse-findings.ts'
@@ -326,68 +326,6 @@ function linkDefinitionNode(ctx: TreeContext, node: BlockNode, _flow: number, at
   return out
 }
 
-const MAX_START_DIGITS = 9
-
-/**
- * C2-B-045: the start value that the `start` key of an attribute line gives a list of `style`, or
- * -1 when its value is none: an unsigned decimal integer, at least 1 on letters and roman numerals.
- */
-function startValue(value: string, style: string): number {
-  if (value === '' || value.length > MAX_START_DIGITS) return -1
-  for (let at = 0; at < value.length; at++) if (value.charCodeAt(at) < DIGIT_0 || value.charCodeAt(at) > DIGIT_9) return -1
-  const start = Number(value)
-  return start === 0 && style !== '1' ? -1 : start
-}
-
-function orderedMarker(node: BlockNode, attributes: Attributes | null): Marker {
-  const flags = node.flags
-  let style: NonNullable<Marker['style']> = (flags & FLAG_ROMAN) !== 0 ? 'i' : (flags & FLAG_ALPHA) !== 0 ? 'a' : '1'
-  if ((flags & FLAG_UPPER) !== 0) style = style === 'i' ? 'I' : style === 'a' ? 'A' : '1'
-  const marker: Marker = { kind: 'ordered', style, delimiter: (flags & FLAG_PAREN) !== 0 ? ')' : '.' }
-  let start = (flags & FLAG_AUTO) === 0 ? node.aux : 1
-  // C2-B-045: the attribute decides over the number of the first marker, and is then no key of the list.
-  const authored = attributes?.keyValues.find((pair) => pair[0] === 'start')
-  const fromKey = authored === undefined ? -1 : startValue(authored[1], style.toLowerCase())
-  if (fromKey >= 0) {
-    start = fromKey
-    takeKey(attributes, 'start')
-  }
-  // C2-A-058: a start of 1 is omitted, and the bare dot starts at 1.
-  if (start !== 1) marker.start = start
-  return marker
-}
-
-function listNode(ctx: TreeContext, node: BlockNode, flow: number, attributes: Attributes | null): ListNode {
-  const bullet: Marker = { kind: 'bullet', char: (node.flags & FLAG_STAR) !== 0 ? '*' : '-' }
-  return {
-    type: 'list', marker: node.kind === BULLET_LIST ? bullet : orderedMarker(node, attributes),
-    spacing: (node.exitFlags & FLAG_TIGHT) !== 0 ? 'tight' : 'loose', children: itemChildren(ctx, node.children!, flow),
-  }
-}
-
-/** C2-B-101: the brace blocks that abut the marker of an item. */
-function markerAttributes(ctx: TreeContext, node: BlockNode): Attributes | null {
-  if ((node.flags & FLAG_MARKER_ATTRIBUTES) === 0) return null
-  const src = ctx.src
-  const end = lineFeedAt(src, node.start)
-  const code = src.charCodeAt(node.start)
-  const after = code === STAR || src[node.start] === '-' ? node.start + 1 : orderedDelimiter(src, node.start, end) + 1
-  const attributes = emptyAttributes()
-  readGluedBlocks(src, after, end, attributes)
-  return attributes
-}
-
-function itemNode(ctx: TreeContext, node: BlockNode, flow: number): ListItemNode {
-  const out: ListItemNode = { type: 'list_item', children: blockChildren(ctx, node.children!, flow) }
-  if (node.aux !== 0) {
-    const mark = String.fromCharCode(node.aux)
-    if (!isTaskMark(mark)) throw new Error('invalid task mark from the block scanner')
-    out.task = { mark }
-  }
-  setAttributes(out, markerAttributes(ctx, node))
-  return out
-}
-
 function footnoteNode(ctx: TreeContext, node: BlockNode, flow: number): DocumentChild {
   const [start, end] = definitionLabel(ctx.src, node.start)
   const key = foldLabel(ctx.src.slice(start, end))
@@ -670,11 +608,11 @@ function buildChildren<N extends DocumentChild>(
   return list
 }
 
-function blockChildren(ctx: TreeContext, nodes: BlockNode[], flow: number): Block[] {
+export function blockChildren(ctx: TreeContext, nodes: BlockNode[], flow: number): Block[] {
   return buildChildren(ctx, nodes, flow, BUILDERS)
 }
 
-function itemChildren(ctx: TreeContext, nodes: BlockNode[], flow: number): ListItemNode[] {
+export function itemChildren(ctx: TreeContext, nodes: BlockNode[], flow: number): ListItemNode[] {
   return nodes.map((node) => blockNode(ctx, node, flow, itemNode))
 }
 
