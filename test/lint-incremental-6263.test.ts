@@ -1,0 +1,46 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { IncrementalLintSession, lint } from '../public/index.ts'
+
+const SAMPLES = [
+  '= Alpha\n', '== Beta\n', 'See [missing][r] and </#alpha>.\n', '[r]: https://example.test\n',
+  '[^n]: Text.\n', 'See [^n].\n', '%% carve-lint-disable-next-line bare-html-tag\n',
+  'A <span> tag.\n', '|= Name |= Value |\n| a | b |\n', '- first\n- second\n',
+  '> A quote\n> and more\n', '::: note\nNested text.\n:::\n', '```js\ncode\n```\n',
+  '{$name}: Value.\n', 'Use {{ $name }}.\n', 'Caption: Figure 1\n', '🙂 text with /emphasis/.\n',
+]
+const CORPUS = ['links', 'containers', 'tabs', 'unicode', 'coverage-gaps'].map((name) =>
+  readFileSync(new URL(`../proptest/corpus/${name}.crv`, import.meta.url), 'utf8').slice(0, 180))
+
+function generator(seed: number): () => number {
+  let state = seed + 1
+  return () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0)
+}
+
+function sourceOf(blocks: readonly string[]): string { return `${blocks.join('\n\n')}\n` }
+
+describe('incremental lint', () => {
+  it('matches full lint after 1,000 generated edit sequences', () => {
+    for (let sequence = 0; sequence < 1000; sequence++) {
+      const next = generator(sequence)
+      const blocks = [SAMPLES[next() % SAMPLES.length]!, SAMPLES[next() % SAMPLES.length]!,
+        SAMPLES[next() % SAMPLES.length]!, CORPUS[next() % CORPUS.length]!]
+      const session = new IncrementalLintSession({ platforms: ['github'] })
+      for (let edit = 0; edit < 4; edit++) {
+        const source = sourceOf(blocks)
+        expect(session.analyze(source).diagnostics, `${sequence}:${edit}`).toEqual(lint(source, { platforms: ['github'] }))
+        const at = next() % (blocks.length + 1)
+        if (edit === 0) blocks.splice(at, 0, SAMPLES[next() % SAMPLES.length]!)
+        else if (edit === 1 && blocks.length > 1) blocks.splice(Math.min(at, blocks.length - 1), 1)
+        else blocks[Math.min(at, blocks.length - 1)] = SAMPLES[next() % SAMPLES.length]!
+      }
+    }
+  })
+
+  it('shifts UTF-8 byte ranges and top-level paths after an insertion', () => {
+    const session = new IncrementalLintSession()
+    session.analyze('= One\n\nSee [missing][].\n')
+    const source = '= One\n\n🙂 Added.\n\nSee [missing][].\n'
+    expect(session.analyze(source).diagnostics).toEqual(lint(source))
+  })
+})

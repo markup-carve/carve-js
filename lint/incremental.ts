@@ -1,0 +1,110 @@
+import { type DocumentNode, type Node } from '../src/ast.ts'
+import { type Diagnostic } from '../src/diagnostics.ts'
+import { ByteCursor } from '../src/positions.ts'
+import { type LintOptions } from './types.ts'
+import { lintPreparedWithReuse, prepareLint, type PreparedLint } from './lint.ts'
+import { RULE_SCOPES } from './rule-scopes.ts'
+
+interface BlockCache {
+  text: string
+  tree: string
+  start: number
+  end: number
+  findings: Diagnostic[]
+  reusable: boolean
+}
+
+export interface IncrementalLintResult {
+  prepared: PreparedLint
+  diagnostics: Diagnostic[]
+}
+
+/** A document's lint cache; callers keep one session per document and call reset when external inputs change. */
+export class IncrementalLintSession {
+  readonly #options: LintOptions
+  #blocks: BlockCache[] = []
+
+  constructor(options: LintOptions = {}) { this.#options = options }
+
+  reset(): void { this.#blocks = [] }
+
+  analyze(source: string): IncrementalLintResult {
+    const prepared = prepareLint(source, this.#options)
+    const blocks = blockRecords(source, prepared.document)
+    const matches = reusableBlocks(this.#blocks, blocks)
+    const unchanged = new Set(matches.keys())
+    const cached = shiftedFindings(this.#blocks, blocks, matches)
+    const diagnostics = lintPreparedWithReuse(prepared, {
+      unchanged, cached,
+      capture: (entries) => cacheFindings(blocks, entries),
+    })
+    this.#blocks = blocks
+    return { prepared, diagnostics }
+  }
+}
+
+function blockRecords(source: string, document: DocumentNode): BlockCache[] {
+  const cursor = new ByteCursor(source)
+  return document.children.map((node) => {
+    const start = node.pos?.startOffset ?? 0
+    const end = node.pos?.endOffset ?? start
+    return { text: source.slice(cursor.stringOffset(start), cursor.stringOffset(end)),
+      tree: JSON.stringify(node, (key: string, value: Node) => key === 'pos' ? undefined : value),
+      start, end, findings: [], reusable: true }
+  })
+}
+
+/** Match only the unchanged prefix and suffix; the middle can contain inserted or removed blocks. */
+function reusableBlocks(previous: readonly BlockCache[], next: readonly BlockCache[]): Map<number, number> {
+  const matches = new Map<number, number>()
+  let head = 0
+  while (head < previous.length && head < next.length && same(previous[head]!, next[head]!)) {
+    matches.set(head, head)
+    head++
+  }
+  let oldTail = previous.length - 1
+  let newTail = next.length - 1
+  while (oldTail >= head && newTail >= head && same(previous[oldTail]!, next[newTail]!)) {
+    matches.set(newTail--, oldTail--)
+  }
+  // A changed first block can switch on all upgrade rules for the document.
+  if (head === 0 && previous.length > 0) return new Map()
+  // A neighbor rule can read across the first or last changed block boundary.
+  for (const index of [head - 1, newTail + 1]) matches.delete(index)
+  return matches
+}
+
+function same(left: BlockCache, right: BlockCache): boolean {
+  return left.reusable && left.text === right.text && left.tree === right.tree
+}
+
+function shiftedFindings(previous: readonly BlockCache[], next: readonly BlockCache[], matches: Map<number, number>): Diagnostic[] {
+  const output: Diagnostic[] = []
+  for (const [index, before] of matches) {
+    const old = previous[before]!
+    const delta = next[index]!.start - old.start
+    for (const entry of old.findings) {
+      output.push({ ...entry,
+        path: entry.path!.replace(/^\/children\/\d+/, `/children/${index}`),
+        range: { startOffset: entry.range!.startOffset + delta, endOffset: entry.range!.endOffset + delta } })
+    }
+  }
+  return output
+}
+
+function cacheFindings(blocks: BlockCache[], entries: readonly Diagnostic[]): void {
+  for (const entry of entries) {
+    if (entry.channel !== 'lint' || entry.path === undefined || entry.range === undefined) continue
+    if (entry.code === 'snippet-definition-id' || entry.code === 'snippet-in-heading-id') continue
+    if (RULE_SCOPES[entry.code as keyof typeof RULE_SCOPES] === 'document') continue
+    const index = /^\/children\/(\d+)(?:\/|$)/.exec(entry.path)?.[1]
+    if (index === undefined) continue
+    const block = blocks[Number(index)]
+    if (block === undefined) continue
+    if (entry.range.startOffset < block.start || entry.range.endOffset > block.end) {
+      block.reusable = false
+      continue
+    }
+    block.findings.push(entry)
+  }
+}

@@ -5,31 +5,37 @@ import { buildModel, DataWalk, type LineModel, linePaths, type ModelBlock, type 
 import { DATA_RULES, type DataRule, useRecords, VERBATIM_LEAVES } from './data-tables.ts'
 import { type LintContext } from './types.ts'
 import { type Node } from '../src/ast.ts'
+import { RULE_SCOPES } from './rule-scopes.ts'
 
 type LineRun = (self: ModelLine, path: string, context: LintContext) => void
 type BlockRun = (self: ModelBlock, path: string, context: LintContext) => void
 type InlineRun = (self: ModelInline, path: string, context: LintContext) => void
 type AttributeRun = (self: ModelAttribute, path: string, context: LintContext) => void
+interface ScopedRun<T> { id: RuleId, run: T }
 
 /** The ids of the catalog rows that `data/lint-model.json` states as data. */
 export const DATA_RULE_IDS: ReadonlySet<string> = new Set(DATA_RULES.map((rule) => rule.id))
 
+const GLOBAL_BLOCK_TYPES: ReadonlySet<string> = new Set(DATA_RULES
+  .filter((rule) => RULE_SCOPES[rule.id] === 'document')
+  .flatMap((rule) => [...rule.needs.block, ...(rule.over === 'block' ? rule.types ?? [] : [])]))
+
 interface Active {
   lines: DataRule[]
   blocks: DataRule[]
-  inline: Map<string, InlineRun[]>
+  inline: Map<string, ScopedRun<InlineRun>[]>
   attributes: DataRule[]
   /** The attribute record kinds the attribute rules can match, or every kind. */
   kinds: Set<string>
   allKinds: boolean
   /** The attribute rules per owner type, in catalog order. */
-  byOwner: Map<string, AttributeRun[]>
+  byOwner: Map<string, ScopedRun<AttributeRun>[]>
   /** The block and inline types that lookups read, whose records are made with or without a rule of their own. */
   needBlocks: Set<string>
   needInline: Set<string>
   /** The line rules per leaf and the block rules per type and parent type, in catalog order. */
-  byLeaf: Map<string, LineRun[]>
-  byBlock: Map<string, Map<string, BlockRun[]>>
+  byLeaf: Map<string, ScopedRun<LineRun>[]>
+  byBlock: Map<string, Map<string, ScopedRun<BlockRun>[]>>
   /** The inline types the walk records, made once per rule set. */
   walkTypes?: ReadonlySet<string>
 }
@@ -44,7 +50,7 @@ function addRule(out: Active, rule: DataRule): void {
   for (const type of rule.needs.block) out.needBlocks.add(type)
   for (const type of rule.needs.inline) out.needInline.add(type)
   if (rule.over === 'line') out.lines.push(rule)
-  else if (rule.over === 'inline') for (const type of rule.types ?? []) push(out.inline, type, rule.run)
+  else if (rule.over === 'inline') for (const type of rule.types ?? []) push(out.inline, type, { id: rule.id, run: rule.run })
   else if (rule.over === 'attribute') {
     out.attributes.push(rule)
     if (rule.only === undefined) out.allKinds = true
@@ -72,48 +78,51 @@ function activeRules(active: (id: RuleId) => boolean, defaults: boolean): Active
   return out
 }
 
-function lineRuns(rules: Active, leaf: string): LineRun[] {
+function lineRuns(rules: Active, leaf: string): ScopedRun<LineRun>[] {
   let runs = rules.byLeaf.get(leaf)
   if (runs !== undefined) return runs
   const verbatim = VERBATIM_LEAVES.has(leaf)
   runs = []
   for (const rule of rules.lines) {
     if (rule.over !== 'line' || (verbatim && !rule.verbatim.has(leaf)) || rule.only?.has(leaf) === false) continue
-    runs.push(rule.run)
+    runs.push({ id: rule.id, run: rule.run })
   }
   rules.byLeaf.set(leaf, runs)
   return runs
 }
 
-function blockRuns(rules: Active, type: string, parent: string): BlockRun[] {
+function blockRuns(rules: Active, type: string, parent: string): ScopedRun<BlockRun>[] {
   let byParent = rules.byBlock.get(type)
-  if (byParent === undefined) rules.byBlock.set(type, byParent = new Map<string, BlockRun[]>())
+  if (byParent === undefined) rules.byBlock.set(type, byParent = new Map<string, ScopedRun<BlockRun>[]>() )
   let runs = byParent.get(parent)
   if (runs !== undefined) return runs
   runs = []
   for (const rule of rules.blocks) {
     if (rule.over !== 'block' || rule.types?.includes(type) === false || rule.only?.has(parent) === false) continue
-    runs.push(rule.run)
+    runs.push({ id: rule.id, run: rule.run })
   }
   byParent.set(parent, runs)
   return runs
 }
 
-function ownerRuns(rules: Active, type: string): AttributeRun[] {
+function ownerRuns(rules: Active, type: string): ScopedRun<AttributeRun>[] {
   let runs = rules.byOwner.get(type)
   if (runs !== undefined) return runs
   runs = []
-  for (const rule of rules.attributes) if (rule.over === 'attribute' && rule.types?.includes(type) !== false) runs.push(rule.run)
+  for (const rule of rules.attributes) if (rule.over === 'attribute' && rule.types?.includes(type) !== false) {
+    runs.push({ id: rule.id, run: rule.run })
+  }
   rules.byOwner.set(type, runs)
   return runs
 }
 
 function runAttributes(walk: DataWalk, rules: Active, context: LintContext): void {
   let owner: ModelAttribute['owner'] | undefined
-  let runs: AttributeRun[] = []
+  let runs: ScopedRun<AttributeRun>[] = []
   for (const record of attributeRecords(walk.attributed, context, rules.allKinds ? undefined : rules.kinds)) {
     if (record.owner !== owner) runs = ownerRuns(rules, (owner = record.owner).type)
-    for (const run of runs) run(record, owner.path, context)
+    const local = context.runRule?.('a11y/image-alt', owner.path) !== false
+    for (const item of runs) if (local || RULE_SCOPES[item.id] === 'document') item.run(record, owner.path, context)
   }
 }
 
@@ -131,11 +140,11 @@ function reportListQuoteFence(line: ModelLine, context: LintContext): void {
   context.report('quote-fence-ends-the-quote-above', start, start + match[2]!.length, '')
 }
 
-function runLines(model: LineModel<BlockRun>, walked: readonly Walked[], rules: Active, context: LintContext,
+function runLines(model: LineModel<ScopedRun<BlockRun>>, walked: readonly Walked[], rules: Active, context: LintContext,
   quoteFence: boolean): void {
   if (rules.lines.length === 0) return
   // The paths are built on the first finding: most documents have none.
-  let paths: string[] | undefined
+  let paths: string[] | undefined = context.runRule === undefined ? undefined : linePaths(walked, context, context.lines.length)
   let at = 0
   const lineContext: LintContext = { ...context, report: (id, start, end, _path, values, message) => {
     paths ??= linePaths(walked, context, context.lines.length)
@@ -145,7 +154,9 @@ function runLines(model: LineModel<BlockRun>, walked: readonly Walked[], rules: 
     const runs = lineRuns(rules, line.leaf)
     if (runs.length === 0) continue
     at = line.number - 1
-    for (const run of runs) run(line, '', lineContext)
+    const path = paths?.[at] ?? line.leaf_id
+    const local = context.runRule?.('a11y/image-alt', path) !== false
+    for (const item of runs) if (local || RULE_SCOPES[item.id] === 'document') item.run(line, path, lineContext)
     if (quoteFence) reportListQuoteFence(line, lineContext)
   }
 }
@@ -182,18 +193,21 @@ function reportEmptyCellAlignment(block: ModelBlock, context: LintContext): void
     { prefix: match.groups?.['prefix'] ?? '', braced })
 }
 
-function runBlocks(model: LineModel<BlockRun>, context: LintContext, emptyCellAlignment: boolean): void {
+function runBlocks(model: LineModel<ScopedRun<BlockRun>>, context: LintContext, emptyCellAlignment: boolean): void {
   for (const [index, block] of model.blocks.entries()) {
     const firstFinding = context.diagnostics.length
-    for (const run of model.runs[index]!) run(block, block.path, context)
-    if (emptyCellAlignment && !hasAlignmentFinding(context, firstFinding)) reportEmptyCellAlignment(block, context)
+    const local = context.runRule?.('a11y/image-alt', block.path) !== false
+    for (const item of model.runs[index]!) if (local || RULE_SCOPES[item.id] === 'document') item.run(block, block.path, context)
+    if (local && emptyCellAlignment && !hasAlignmentFinding(context, firstFinding)) reportEmptyCellAlignment(block, context)
   }
 }
 
 function runInline(walk: DataWalk, rules: Active, context: LintContext): void {
   for (const record of walk.inline) {
     const runs = rules.inline.get(record.type)
-    if (runs !== undefined) for (const run of runs) run(record, record.path, context)
+    if (runs === undefined) continue
+    const local = context.runRule?.('a11y/image-alt', record.path) !== false
+    for (const item of runs) if (local || RULE_SCOPES[item.id] === 'document') item.run(record, record.path, context)
   }
 }
 
@@ -212,7 +226,8 @@ export function runDataRules(walk: DataWalk, context: LintContext, active: (id: 
   const rules = activeRules(active, defaults)
   if (rules.attributes.length > 0) runAttributes(walk, rules, context)
   if (rules.lines.length === 0 && rules.blocks.length === 0 && rules.inline.size === 0) return
-  const model = buildModel(walk.walked, context, (type, parent) => blockRuns(rules, type, parent), rules.needBlocks)
+  const walked = context.runRule === undefined ? walk.walked : relevantBlocks(walk.walked, context)
+  const model = buildModel(walked, context, (type, parent) => blockRuns(rules, type, parent), rules.needBlocks)
   useRecords(model.blocks, walk.inline, () => walk.ids(), () => model.lines.all())
   // The hand-written node rules report during the visit, before the line rules: findings at one offset keep that order.
   runBlocks(model, context, active('deprecated-cell-alignment'))
@@ -220,4 +235,19 @@ export function runDataRules(walk: DataWalk, context: LintContext, active: (id: 
   runLines(model, walk.walked, rules, context, active('quote-fence-ends-the-quote-above'))
   // The lookup index holds every record of the document; kept past the call it would hold the whole document alive.
   useRecords([], [])
+}
+
+/** Keep all changed blocks and every ancestor of a block a document-wide rule combines. */
+function relevantBlocks(walked: readonly Walked[], context: LintContext): Walked[] {
+  const needed = new Set<string>([''])
+  for (const item of walked) {
+    if (context.runRule?.('a11y/image-alt', item.path) !== false || GLOBAL_BLOCK_TYPES.has(item.node.type)) {
+      let path = item.path
+      while (path !== '' && !needed.has(path)) {
+        needed.add(path)
+        path = path.slice(0, path.lastIndexOf('/'))
+      }
+    }
+  }
+  return walked.filter((item) => needed.has(item.path))
 }
