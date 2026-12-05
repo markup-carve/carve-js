@@ -1479,7 +1479,9 @@ export function validateTree(
     fail('/srcByteLength', 'the byte count disagrees with the source')
   }
   checkFields(document, 'document', RULES.get('document')!, '', { depth: 0, fallbacks: 0, tree })
-  if (tree.declarations.get('carve.identity')?.version === '1') checkIdentityDuplicates(document as unknown as DocumentNode)
+  if (tree.declarations.get('carve.identity')?.version === '1') {
+    checkIdentityDuplicates(document as unknown as DocumentNode, [...tree.declarations].map(([name, entry]) => ({ name, ...entry })))
+  }
   // C2-A-052: definitions and frontmatter are children of the document and of nothing else.
   checkNodeBounds(document, '', { depth: 0, fallbacks: 0, tree })
   checkReferences(document, tree)
@@ -1490,7 +1492,7 @@ export function validateTree(
 }
 
 /** C2-A-225: node slots, rather than JSON member insertion order, determine the second id. */
-function checkIdentityDuplicates(document: DocumentNode): void {
+function checkIdentityDuplicates(document: DocumentNode, declarations: readonly ExtensionDeclaration[]): void {
   const seen = new Set<string>()
   const visit = (node: Node, path: string): void => {
     const value = node.data?.['carve.identity'] as { id?: string } | undefined
@@ -1500,7 +1502,7 @@ function checkIdentityDuplicates(document: DocumentNode): void {
     }
     forEachSlot(node, (children, step, single) => {
       children.forEach((child, index) => visit(child, `${path}/${step}${single ? '' : `/${index}`}`))
-    }, undefined, document.extensions)
+    }, undefined, declarations)
   }
   visit(document, '')
 }
