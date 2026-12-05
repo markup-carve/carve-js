@@ -1849,6 +1849,8 @@ interface StageBChoices {
 
 function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): StageBChoices {
   if (bare.constructs.size > 0) bare.escapes = bare.escapes.filter((escape) => !bare.behind.has(escape))
+  // A parse that reads on from a tree node's own opener asks for its repair, not a bulk kind.
+  for (const opener of bare.readOn) bare.constructs.delete(opener)
   const caseEight = earlyTextNoteClosers(group, w, true)
   repairBracketContent(bare, group)
   repairNestedClosers(bare, group)
