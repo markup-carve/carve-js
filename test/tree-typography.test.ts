@@ -52,6 +52,8 @@ describe('smartTypographyTree', () => {
       .toBe('See https://x.test/a--b?q=... and “done”')
     expect(transformedText(smartTypographyTree(tree('See "https://x.test/a--b"...'))))
       .toBe('See “https://x.test/a--b”…')
+    expect(transformedText(smartTypographyTree(tree("See https://x.test/o'clock and www.x.test/o'clock"))))
+      .toBe("See https://x.test/o'clock and www.x.test/o'clock")
   })
 
   it('protects URLs split across adjacent text nodes', () => {
@@ -85,6 +87,7 @@ describe('smartTypographyTree', () => {
     for (const [parts, expected] of [
       [['https://x.test/a', '..', '.'], 'https://x.test/a…'],
       [['https://x.test/a', '....'], 'https://x.test/a.…'],
+      [["See https://x.test/o", "'clock and ", '"done"'], "See https://x.test/o'clock and “done”"],
     ] as const) {
       const segmented: DocumentNode = { type: 'document', astVersion: '2.0', children: [
         { type: 'paragraph', children: parts.map((value) => ({ type: 'text', value })) },
@@ -103,6 +106,34 @@ describe('smartTypographyTree', () => {
       .toBe('„Hallo“… 45 kW')
     expect(transformedText(smartTypographyTree(tree('"Hello"'), { locale: 'xx' })))
       .toBe('“Hello”')
+  })
+
+  it('keeps URL typography stable across text-node split positions', () => {
+    for (const value of ["See https://x.test/o'clock...", 'See https://x.test/a....', 'See "https://x.test/a"...']) {
+      const expected = transformedText(smartTypographyTree(tree(value)))
+      for (let split = 1; split < value.length; split++) {
+        const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+          { type: 'paragraph', children: [
+            { type: 'text', value: value.slice(0, split) }, { type: 'text', value: value.slice(split) },
+          ] },
+        ] }
+        const result = smartTypographyTree(input)
+        const paragraph = result.children[0]
+        if (paragraph?.type !== 'paragraph') throw new Error('missing paragraph')
+        expect(paragraph.children.map((node) => node.type === 'text' ? node.value : '').join('')).toBe(expected)
+      }
+    }
+  })
+
+  it('uses a nonbreaking-space node as a quote boundary', () => {
+    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'paragraph', children: [
+        { type: 'text', value: 'Hello' }, { type: 'non_breaking_space' }, { type: 'text', value: '"world"' },
+      ] },
+    ] }
+    expect(smartTypographyTree(input).children[0]).toMatchObject({ children: [
+      { type: 'text', value: 'Hello' }, { type: 'non_breaking_space' }, { type: 'text', value: '“world”' },
+    ] })
   })
 
   it('uses the quote glyphs in the pinned locale catalog', () => {

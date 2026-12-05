@@ -35,8 +35,9 @@ function quoteGlyph(mark: string, context: QuoteContext, next: string, quotes: Q
 }
 
 const TOKENS = /["']|-{2,}|\.{3,}/gu
-const SINGLE_NODE_TOKENS = /https?:\/\/[^\s"'<>]+|www\.[^\s"'<>]+|["']|-{2,}|\.{3,}/gu
-const URLS = /https?:\/\/[^\s"'<>]+|www\.[^\s"'<>]+/gu
+const URL_SOURCE = String.raw`(?:https?:\/\/|www\.)[^\s"'<>]+(?:'(?=[\p{L}\p{N}])[^\s"'<>]*)*`
+const SINGLE_NODE_TOKENS = new RegExp(String.raw`${URL_SOURCE}|["']|-{2,}|\.{3,}`, 'gu')
+const URLS = new RegExp(URL_SOURCE, 'gu')
 interface UrlRange { start: number, end: number }
 interface UrlMask { ranges: UrlRange[], offset: number, cursor: number }
 interface TextBoundaryMap { source: number[], output: number[], cursor: number }
@@ -176,6 +177,10 @@ function transformChildren(children: readonly Node[], quotes: Quotes, declaratio
 function boundaryAfter(node: Node, context: QuoteContext): void {
   if (node.type === 'comment') return
   context.convertedOpener = false
+  if (node.type === 'non_breaking_space') {
+    context.previous = ' '
+    return
+  }
   if (node.type === 'soft_break' || node.type === 'hard_break') {
     context.previous = ' '
     return
