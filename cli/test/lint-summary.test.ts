@@ -24,7 +24,7 @@ describe('lint --llms', () => {
     writeFileSync(clean, 'Plain text.\n')
     const first = cli('', flagged, missing)
     expect(first.status).toBe(2)
-    expect(first.stdout).toBe('1 lint finding across 1 rule.\nbare-html-tag (1) [C2-I-073, C2-I-124, C2-B-116]\n  Fix: use a raw HTML block if markup is intended.\n  At: 1:1\n')
+    expect(first.stdout).toBe(`1 lint finding across 1 rule.\nbare-html-tag (1) [C2-I-073, C2-I-124, C2-B-116]\n  Fix: use a raw HTML block if markup is intended.\n  At: ${flagged}:1:1\n`)
     expect(first.stderr).toContain('carve[input-unreadable]')
     const second = cli('', clean, missing)
     expect(second.status).toBe(2)
