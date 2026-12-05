@@ -58,6 +58,7 @@ export {
 export { type IncludeDependency, includeDependencies, type IncludeDependencyOptions } from '../src/include-dependencies.ts'
 export { flatten, type Flattened } from '../src/flatten.ts'
 export { lint, prepareLint, type LintOptions, type PreparedLint } from '../lint/lint.ts'
+export { IncrementalLintSession, type IncrementalLintResult } from '../lint/incremental.ts'
 export { type FixEdit, type FixResult } from '../lint/fix.ts'
 export { isUrlAllowed, urlScheme } from '../src/html-attributes.ts'
 export { DEFAULT_DENIED_SCHEMES } from '../src/option-tables.ts'

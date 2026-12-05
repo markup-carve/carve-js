@@ -44,22 +44,17 @@ export interface LintContext {
   options: LintOptions
   diagnostics: Diagnostic[]
   findingLines: number[]
+  /** Skip block-scoped rule execution for unchanged blocks in an incremental run. */
+  runRule?: (id: RuleId, path: string) => boolean
   /** The records of the data rules, filled during the visit when they are on. */
   dataWalk?: DataWalk
   /** The resolved tree of the parse, which the id records render (C2-W-150). */
   resolved?: ResolvedTree
   state: {
-    headingLevel: number
-    headingKinds: Set<string>
-    mixedReported: boolean
-    firstHeading: { range: [number, number], path: string } | null
-    referenceUrls: Set<string>
     footnoteKeys: Map<string, string>
     attachedLines: Set<number>
     containerClosers: Set<number>
-    usedReferences: Set<string>
     usedFootnotes: Set<string>
-    footnoteDefinitions: { node: Node, path: string }[]
   }
   report: (id: RuleId, start: number, end: number, path: string, values?: Record<string, string>, message?: number) => void
 }

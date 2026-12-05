@@ -14,6 +14,7 @@ import { type Line, type LintContext, type LintOptions, type Rule } from './type
 import { append } from '../src/append.ts'
 import { DATA_RULE_IDS, runDataRules, startDataWalk } from './data-rules.ts'
 import { DATA_RULES } from './data-tables.ts'
+import { RULE_SCOPES } from './rule-scopes.ts'
 
 interface Control {
   kind: 'disable-line' | 'disable-next-line' | 'disable' | 'enable'
@@ -130,7 +131,9 @@ function controlOf(node: Node, context: LintContext): Control | null {
 }
 
 function runNodeRules(node: Node, path: string, context: LintContext): void {
-  for (const rule of context.nodeRules.get(node.type) ?? []) rule.checkNode?.(node, path, context)
+  for (const rule of context.nodeRules.get(node.type) ?? []) {
+    if (context.runRule?.(rule.id, path) !== false) rule.checkNode?.(node, path, context)
+  }
 }
 
 function nodeRulesByType(options: LintOptions): Map<Node['type'], Rule[]> {
@@ -613,11 +616,22 @@ export function prepareLint(source: string, options: LintOptions = {}): Prepared
 }
 
 function lintPrepared(input: object): Diagnostic[] {
+  return lintPreparedWithReuse(input)
+}
+
+export interface LintReuse {
+  unchanged: ReadonlySet<number>
+  cached: readonly Diagnostic[]
+  capture: (entries: readonly Diagnostic[]) => void
+}
+
+/** Internal session hook: the public lint and prepared-handle contracts stay unchanged. */
+export function lintPreparedWithReuse(input: object, reuse?: LintReuse): Diagnostic[] {
   const prepared = preparedLint.get(input)
   if (prepared === undefined) throw new CarveOptionError('lint', 'not a prepared lint handle')
   const { source, options, parsed } = prepared
   const facts: SourceFacts = { includes: true }
-  const own = lintSource(source, options, facts, parsed)
+  const own = lintSource(source, options, facts, parsed, reuse)
   return lintWithIncludes(source, options, facts, own)
 }
 
@@ -643,11 +657,7 @@ function createContext(source: string, options: LintOptions, layouts: LintContex
     source, ...position, leafMask: new Uint8Array(source.length), options, layouts, nodeTypes: new Map(),
     nodeRules: nodeRulesByType(options),
     diagnostics: [], findingLines: [],
-    state: { headingLevel: 0, headingKinds: new Set(), mixedReported: false, firstHeading: null, referenceUrls: new Set(),
-      footnoteKeys: new Map(), attachedLines: new Set(),
-      containerClosers: new Set(),
-      usedReferences: new Set(), usedFootnotes: new Set(),
-      footnoteDefinitions: [] },
+    state: { footnoteKeys: new Map(), attachedLines: new Set(), containerClosers: new Set(), usedFootnotes: new Set() },
     report(id, start, end, path, values = {}, index = 0) {
       const boundedStart = Math.max(0, Math.min(start, source.length))
       const boundedEnd = Math.max(boundedStart, Math.min(end, source.length))
@@ -684,11 +694,28 @@ function hasIncludeResolver(options: LintOptions): boolean {
   return options.includes !== undefined && options.includes !== null
 }
 
-function lintSource(source: string, options: LintOptions, facts?: SourceFacts, prepared?: LintParse): Diagnostic[] {
+function lintSource(source: string, options: LintOptions, facts?: SourceFacts, prepared?: LintParse,
+  reuse?: LintReuse): Diagnostic[] {
   const parsed = prepared ?? parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options))
   if (facts !== undefined) facts.includes = parsed.includes
   if (options.upgrade !== true && declaresBelow02(parsed.document)) options = { ...options, upgrade: true }
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
+  if (reuse !== undefined) {
+    const eligibility = new Map<string, boolean>()
+    context.runRule = (id, path) => {
+      if (RULE_SCOPES[id] === 'document' || id === 'snippet-definition-id' || id === 'snippet-in-heading-id') return true
+      let eligible = eligibility.get(path)
+      if (eligible !== undefined) return eligible
+      if (!path.startsWith('/children/')) eligible = true
+      else {
+        const end = path.indexOf('/', 10)
+        const index = Number(path.slice(10, end < 0 ? undefined : end))
+        eligible = !reuse.unchanged.has(index)
+      }
+      eligibility.set(path, eligible)
+      return eligible
+    }
+  }
   context.resolved = parsed.resolved
   const controls: Control[][] = Array.from({ length: context.lines.length + 1 }, () => [])
   // The default rule set is the same on every call, so its compiled rule lists are kept.
@@ -705,6 +732,13 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
     for (const rule of activeLineRules) rule.checkLine?.(line, context)
   }
   if (walk !== undefined) runDataRules(walk, { ...context, lines: scanLines }, (id) => active(id, options), defaults)
+  if (reuse !== undefined) {
+    for (const entry of reuse.cached) {
+      context.diagnostics.push(entry)
+      context.findingLines.push(context.offsetLines[context.chars[entry.range?.startOffset ?? 0] ?? 0] ?? 1)
+    }
+    reuse.capture(context.diagnostics)
+  }
   // C2-T-031: a parse also writes the render losses of a failed claim (C2-X-050); lint returns its parse channel only.
   const parseFindings = parsed.diagnostics.filter((entry) => entry.channel === 'parse' &&
     (!hasIncludeResolver(options) || entry.code !== 'include-no-resolver'))

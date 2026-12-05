@@ -72,6 +72,20 @@ const headings = prepared.document.children.filter((node) => node.type === 'head
 const diagnostics = lint(prepared)
 ```
 
+For an editor that analyzes repeated edits to one document, keep an `IncrementalLintSession` for that document. Each
+`analyze` call parses the complete new source, returns a fresh prepared handle and returns the same diagnostics as
+`lint(source, options)`. It reuses block-local findings when the block's source and parsed tree are unchanged, checks one
+neighbor on either side of an edit, and recomputes document-wide findings and suppressions. The session keeps its lint
+options; create a new session when they change. Call `reset()` when an external input, such as an included file, changes.
+
+```ts
+import { IncrementalLintSession } from '@markup-carve/carve'
+
+const session = new IncrementalLintSession()
+const { prepared, diagnostics } = session.analyze('= Title\n\nSee [missing][].')
+const headings = prepared.document.children.filter((node) => node.type === 'heading')
+```
+
 Helpers: `fixableRules` lists the lint rules that `fix` rewrites. `isUrlAllowed` and `urlScheme` test a URL against a
 URL policy (for an extension renderer that writes a link), `DEFAULT_DENIED_SCHEMES` is the default deny list, `utf8Length` and `stringOffsetOfByte` turn the byte
 ranges of diagnostics and positions into string offsets. `AST_VERSION`, `LAYOUT_VERSION` and `MAX_TREE_DEPTH` are
