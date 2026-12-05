@@ -598,7 +598,8 @@ function checkImport(source: string, rng: Random): Finding | null {
   return null
 }
 
-interface OptionCase { name: string, kind: string, type: string, values?: string[], maximum?: number }
+interface OptionCase { name: string, kind: string, type: string, values?: string[], maximum?: number,
+  pattern?: string, default?: unknown }
 const OPTIONS = (JSON.parse(readFileSync('data/options.json', 'utf8')) as { options: OptionCase[] }).options
 const WIDE_TABLE = '| a | b |\n|---|---|\n| 🇺🇸 | 👩‍💻 |\n| 각 | á |\n'
 const VALID_URL_POLICY: UrlPolicy = { deny: ['javascript'] }
@@ -610,6 +611,11 @@ function validOption(entry: OptionCase, rng: Random): unknown {
   if (entry.type === 'enum') return entry.values?.[rng.int(entry.values.length)] ?? 'off'
   if (entry.type === 'count') return rng.int((entry.maximum ?? 199) + 1)
   if (entry.type === 'list') return []
+  if (entry.type === 'string') {
+    const pattern = entry.pattern === undefined ? null : new RegExp(entry.pattern)
+    const values = ['', 'id-', 'n1._~'].filter(value => pattern === null || pattern.test(value))
+    return values.length === 0 ? entry.default : values[rng.int(values.length)]
+  }
   return {}
 }
 
