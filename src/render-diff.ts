@@ -1,0 +1,568 @@
+// C2-H-219 to C2-H-222: a readable HTML change view over two resolved trees.
+import { type DocumentNode, type Inline, type Node } from './ast.ts'
+import { treesEqual } from './ast-json.ts'
+import { render, renderTree, resolveDiffView, type ResolvedTree } from './api.ts'
+import { type ExtensionRenderer } from './extensions/types.ts'
+import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
+import { escapeText } from './html-attributes.ts'
+import { readOptions, type RenderOptions } from './options.ts'
+import { inRanges, isLetter, isMark, isNumber } from './unicode.ts'
+
+const OPEN_INS = '<ins class="carve-diff">'
+const OPEN_DEL = '<del class="carve-diff">'
+const CLOSE_INS = '</ins>'
+const CLOSE_DEL = '</del>'
+const IGNORED = new Set(['pos', 'segments', 'srcByteLength', 'generatedId'])
+const CHILD_KEYS = new Set(['children', 'fallback', 'title', 'short', 'prefix', 'suffix'])
+
+type Kind = 'same' | 'pair' | 'old' | 'new'
+interface Step<T> { kind: Kind, old?: T, next?: T }
+
+function normalized(value: unknown, fields: ReadonlySet<string> = IGNORED): unknown {
+  if (Array.isArray(value)) return value.map((part) => normalized(part, fields))
+  if (value === null || typeof value !== 'object') return value
+  const out: Record<string, unknown> = {}
+  for (const [key, part] of Object.entries(value)) if (!fields.has(key)) out[key] = normalized(part, fields)
+  return out
+}
+
+function equal(a: unknown, b: unknown, fields: ReadonlySet<string> = IGNORED): boolean {
+  if (fields === IGNORED && typeof a === 'object' && a !== null && 'type' in a &&
+    typeof b === 'object' && b !== null && 'type' in b) return treesEqual(a as Node, b as Node)
+  return JSON.stringify(normalized(a, fields)) === JSON.stringify(normalized(b, fields))
+}
+
+function compatible(a: Node, b: Node): boolean {
+  if (a.type !== b.type) return false
+  const omit = new Set([...IGNORED, ...CHILD_KEYS])
+  if (a.type === 'text') omit.add('value')
+  return treesEqual(normalized(a, omit) as Node, normalized(b, omit) as Node)
+}
+
+function scores<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): Uint32Array {
+  const width = next.length + 1
+  const score = new Uint32Array((old.length + 1) * width)
+  for (let i = old.length - 1; i >= 0; i--) {
+    for (let j = next.length - 1; j >= 0; j--) {
+      score[i * width + j] = same(old[i]!, next[j]!) ? 1 + score[(i + 1) * width + j + 1]!
+        : Math.max(score[(i + 1) * width + j]!, score[i * width + j + 1]!)
+    }
+  }
+  return score
+}
+
+function nextAnchor<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean,
+  score: Uint32Array, i: number, j: number): [number, number] | null {
+  const width = next.length + 1
+  const left = score[i * width + j]!
+  for (let oi = i; oi < old.length; oi++) {
+    if (score[oi * width + j]! < left) break
+    for (let nj = j; nj < next.length; nj++) {
+      if (same(old[oi]!, next[nj]!) && score[(oi + 1) * width + nj + 1]! === left - 1) return [oi, nj]
+    }
+  }
+  return null
+}
+
+/** LCS with the earliest old sequence, then the earliest new sequence. */
+function anchors<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): [number, number][] {
+  const score = scores(old, next, same)
+  const result: [number, number][] = []
+  let i = 0
+  let j = 0
+  while (score[i * (next.length + 1) + j]! > 0) {
+    const pair = nextAnchor(old, next, same, score, i, j)
+    if (pair === null) break
+    result.push(pair)
+    i = pair[0] + 1
+    j = pair[1] + 1
+  }
+  return result
+}
+
+/** Pair compatible nodes in each gap; leave incompatible nodes as whole-node changes. */
+function gap<T>(old: readonly T[], next: readonly T[], canPair: (a: T, b: T) => boolean): Step<T>[] {
+  const out: Step<T>[] = []
+  let search = 0
+  const paired = new Set<number>()
+  for (let i = 0; i < old.length; i++) {
+    let match = -1
+    for (let j = search; j < next.length; j++) if (!paired.has(j) && canPair(old[i]!, next[j]!)) { match = j; break }
+    if (match < 0) { out.push({ kind: 'old', old: old[i]! }); continue }
+    for (let j = search; j < match; j++) out.push({ kind: 'new', next: next[j]! })
+    out.push({ kind: 'pair', old: old[i]!, next: next[match]! })
+    paired.add(match)
+    search = match + 1
+  }
+  for (let j = search; j < next.length; j++) if (!paired.has(j)) out.push({ kind: 'new', next: next[j]! })
+  return out
+}
+
+function alignCore<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean,
+  canPair: (a: T, b: T) => boolean): Step<T>[] {
+  const out: Step<T>[] = []
+  let oi = 0
+  let ni = 0
+  for (const [o, n] of anchors(old, next, same)) {
+    out.push(...gap(old.slice(oi, o), next.slice(ni, n), canPair))
+    out.push({ kind: 'same', old: old[o]!, next: next[n]! })
+    oi = o + 1; ni = n + 1
+  }
+  out.push(...gap(old.slice(oi), next.slice(ni), canPair))
+  return out
+}
+
+function align<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean,
+  canPair: (a: T, b: T) => boolean): Step<T>[] {
+  let head = 0
+  while (head < old.length && head < next.length && same(old[head]!, next[head]!)) head++
+  let tail = 0
+  while (tail < old.length - head && tail < next.length - head &&
+    same(old[old.length - 1 - tail]!, next[next.length - 1 - tail]!)) tail++
+  const first = old.slice(0, head).map((item, index) => ({ kind: 'same' as const, old: item, next: next[index]! }))
+  const middle = alignCore(old.slice(head, old.length - tail), next.slice(head, next.length - tail), same, canPair)
+  const last = old.slice(old.length - tail).map((item, index) =>
+    ({ kind: 'same' as const, old: item, next: next[next.length - tail + index]! }))
+  return [...first, ...middle, ...last]
+}
+
+function safeRenderer(renderer: ExtensionRenderer): ExtensionRenderer {
+  return { version: renderer.version,
+    ...(renderer.render === undefined ? {} : { render: (node: Parameters<NonNullable<ExtensionRenderer['render']>>[0],
+      host: Parameters<NonNullable<ExtensionRenderer['render']>>[1]) => escapeText(renderer.render!(node, host)) }),
+    ...(renderer.buildTime === undefined ? {} : { buildTime: (node: Parameters<NonNullable<ExtensionRenderer['buildTime']>>[0],
+      host: Parameters<NonNullable<ExtensionRenderer['buildTime']>>[1]) => escapeText(renderer.buildTime!(node, host)) }) }
+}
+
+function oldOptions(options: RenderOptions | undefined): RenderOptions {
+  const renderers = Object.fromEntries(Object.entries(options?.renderers ?? {}).map(([name, renderer]) =>
+    [name, safeRenderer(renderer)]))
+  const codeBlockRenderer = options?.codeBlockRenderer === undefined || options.codeBlockRenderer === null ? null
+    : (node: Parameters<NonNullable<RenderOptions['codeBlockRenderer']>>[0], defaultHtml: string) => {
+      const html = options.codeBlockRenderer!(node, defaultHtml)
+      return typeof html === 'string' ? escapeText(html) : html
+    }
+  return { ...options, rawHtml: false, codeBlockRenderer, renderers, roundtrip: false, sourceLines: false }
+}
+
+function inert(html: string): string {
+  return html.replace(/\s(?:id|name|data-carve-[\w-]+|data-source-[\w-]+)="[^"]*"/g, '')
+}
+
+function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | undefined, deleted = false): string {
+  const input: ResolvedTree = { ...document, document: { ...document.document, children: [node] } as DocumentNode,
+    resolution: { ...document.resolution, notes: [] } }
+  const html = renderTree(input)
+  return deleted ? inert(html) : html
+}
+
+function noteSection(resolved: ResolvedTree): string {
+  if (resolved.resolution.notes.length === 0) return ''
+  const html = renderTree(resolved)
+  const start = html.indexOf('<section role="doc-endnotes"')
+  if (start < 0) return ''
+  const tags = /<\/?section\b[^>]*>/g
+  tags.lastIndex = start
+  let depth = 0
+  for (let match = tags.exec(html); match !== null; match = tags.exec(html)) {
+    depth += match[0].startsWith('</') ? -1 : 1
+    if (depth === 0) return html.slice(start, tags.lastIndex)
+  }
+  return ''
+}
+
+function diffNotes(old: ResolvedTree, next: ResolvedTree): string {
+  const before = noteSection(old)
+  const after = noteSection(next)
+  if (before === after) return after
+  return [blockMarker('old', inert(before)), blockMarker('new', after)].filter(Boolean).join('\n')
+}
+
+function inside(html: string): string {
+  const start = html.indexOf('>') + 1
+  const end = html.lastIndexOf('</')
+  return start > 0 && end >= start ? html.slice(start, end) : html
+}
+
+function withInside(html: string, value: string): string {
+  const start = html.indexOf('>') + 1
+  const end = html.lastIndexOf('</')
+  return start > 0 && end >= start ? html.slice(0, start) + value + html.slice(end) : html
+}
+
+function inlineFragment(document: ResolvedTree, node: Inline, options: RenderOptions | undefined, deleted = false): string {
+  const wrapper = { type: 'paragraph', children: [node] } as Node
+  return inside(fragment(document, wrapper, options, deleted))
+}
+
+function characterClass(char: string): number {
+  const code = char.codePointAt(0)!
+  if (isLetter(code) || isNumber(code) || isMark(code)) return 0
+  if (/\p{White_Space}/u.test(char)) return 1
+  if (inRanges(DIFF_PUNCTUATION_RANGES, code)) return 2
+  return 3
+}
+
+function tokens(text: string): string[] {
+  const result: string[] = []
+  let last = -1
+  for (const char of text) {
+    const kind = characterClass(char)
+    if (kind === last) result[result.length - 1] += char
+    else result.push(char)
+    last = kind
+  }
+  return result
+}
+
+function markInline(kind: 'old' | 'new', html: string): string {
+  if (html === '') return ''
+  return `${kind === 'old' ? OPEN_DEL : OPEN_INS}${html}${kind === 'old' ? CLOSE_DEL : CLOSE_INS}`
+}
+
+function textDiff(old: string, next: string, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  const steps = align(tokens(old), tokens(next), (a, b) => a === b, () => false)
+  let out = ''
+  let pendingOld = ''
+  let pendingNew = ''
+  const flush = (): void => {
+    out += markInline('old', pendingOld) + markInline('new', pendingNew)
+    pendingOld = ''; pendingNew = ''
+  }
+  for (const step of steps) {
+    if (step.kind === 'same') {
+      flush()
+      out += inlineFragment(nextDoc, { type: 'text', value: step.next! }, options)
+    } else if (step.kind === 'old') pendingOld += inlineFragment(oldDoc, { type: 'text', value: step.old! }, options, true)
+    else if (step.kind === 'new') pendingNew += inlineFragment(nextDoc, { type: 'text', value: step.next! }, options)
+  }
+  flush()
+  return out
+}
+
+function inlineStep(step: Step<Inline>, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  const a = step.old
+  const b = step.next
+  if (step.kind === 'old' && a) return markInline('old', inlineFragment(oldDoc, a, options, true))
+  if (step.kind === 'new' && b) return markInline('new', inlineFragment(nextDoc, b, options))
+  if (step.kind === 'same' && b) return inlineFragment(nextDoc, b, options)
+  if (!a || !b) return ''
+  if (a.type === 'text' && b.type === 'text') return textDiff(a.value, b.value, oldDoc, nextDoc, options)
+  if ('children' in a && 'children' in b) {
+    const html = inlineFragment(nextDoc, b, options)
+    return withInside(html, inlineDiff(a.children as Inline[], b.children as Inline[], oldDoc, nextDoc, options))
+  }
+  return markInline('old', inlineFragment(oldDoc, a, options, true)) +
+    markInline('new', inlineFragment(nextDoc, b, options))
+}
+
+function inlineDiff(old: readonly Inline[], next: readonly Inline[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  return align(old, next, equal, compatible).map((step) => inlineStep(step, oldDoc, nextDoc, options)).join('')
+}
+
+function blockMarker(kind: 'old' | 'new', html: string): string {
+  if (html === '') return ''
+  const open = kind === 'old' ? OPEN_DEL : OPEN_INS
+  const close = kind === 'old' ? CLOSE_DEL : CLOSE_INS
+  const content = html.split('\n').map((line) => /^\s*</.test(line) && !line.startsWith('</code>') ? `  ${line}` : line).join('\n')
+  return `${open}\n${content}\n${close}`
+}
+
+function indentHtml(html: string, level: number): string {
+  return html.split('\n').map((line) => /^\s*</.test(line) && !line.startsWith('</code>')
+    ? '  '.repeat(level) + line : line).join('\n')
+}
+
+function cellInlines(node: Node | undefined): Inline[] | null {
+  if (node?.type !== 'table_cell') return null
+  if (node.children.length !== 1) return null
+  const first = node.children[0]
+  return first?.type === 'cell_paragraph' || first?.type === 'paragraph' ? first.children : null
+}
+
+function rowHtml(table: Node, group: Node, row: Node, document: ResolvedTree,
+  options: RenderOptions | undefined, deleted = false): string {
+  if (table.type !== 'table' || !('children' in group)) return ''
+  const oneGroup = { ...group, children: [row] }
+  const oneTable = { ...table, children: table.children.map((part) => part === group ? oneGroup : part) } as Node
+  const html = fragment(document, oneTable, options, deleted)
+  const tag = group.type === 'table_head' ? 'thead' : group.type === 'table_body' ? 'tbody' : 'tfoot'
+  const section = html.slice(html.indexOf(`<${tag}`))
+  const start = section.indexOf('<tr')
+  const end = section.indexOf('</tr>', start) + 5
+  return start < 0 || end < 5 ? '' : section.slice(start, end)
+}
+
+function markRowCells(html: string, kind: 'old' | 'new'): string {
+  return html.replace(/(<t[dh]\b[^>]*>)(.*?)(<\/t[dh]>)/gs,
+    (_whole, open: string, body: string, close: string) => open + markInline(kind, body) + close)
+}
+
+function cellHtmlParts(html: string): string[] {
+  return Array.from(html.matchAll(/<t[dh]\b[^>]*>.*?<\/t[dh]>/gs), (match) => match[0])
+}
+
+function markedCell(html: string, kind: 'old' | 'new'): string {
+  return html.replace(/^(<t[dh]\b[^>]*>)(.*?)(<\/t[dh]>)$/s,
+    (_whole, open: string, body: string, close: string) => open + markInline(kind, body) + close)
+}
+
+function cellStep(step: Step<Node>, oldHtml: string, nextHtml: string, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string[] {
+  if (step.kind === 'old') return [markedCell(oldHtml, 'old')]
+  if (step.kind === 'new') return [markedCell(nextHtml, 'new')]
+  if (step.kind === 'same') return [nextHtml]
+  const a = cellInlines(step.old)
+  const b = cellInlines(step.next)
+  if (a === null || b === null) return [markedCell(oldHtml, 'old'), markedCell(nextHtml, 'new')]
+  return [nextHtml.replace(/^(<t[dh]\b[^>]*>)(.*?)(<\/t[dh]>)$/s,
+    (_whole, open: string, _body: string, close: string) =>
+      open + inlineDiff(a, b, oldDoc, nextDoc, options) + close)]
+}
+
+function pairedRowHtml(old: Node, next: Node, oldTable: Node, nextTable: Node, oldGroup: Node, nextGroup: Node,
+  oldDoc: ResolvedTree, nextDoc: ResolvedTree, options: RenderOptions | undefined): string {
+  const before = rowHtml(oldTable, oldGroup, old, oldDoc, options, true)
+  const after = rowHtml(nextTable, nextGroup, next, nextDoc, options)
+  if (old.type !== 'table_row' || next.type !== 'table_row') return after
+  const left = old.children.filter((cell) => cell.span === undefined)
+  const right = next.children.filter((cell) => cell.span === undefined)
+  const oldParts = cellHtmlParts(before)
+  const nextParts = cellHtmlParts(after)
+  if (oldParts.length !== left.length || nextParts.length !== right.length) return after
+  let oi = 0
+  let ni = 0
+  const cells: string[] = []
+  for (const step of align(left, right, equal, compatible)) {
+    const oldHtml = step.old === undefined ? '' : oldParts[oi++]!
+    const nextHtml = step.next === undefined ? '' : nextParts[ni++]!
+    cells.push(...cellStep(step, oldHtml, nextHtml, oldDoc, nextDoc, options))
+  }
+  const first = after.search(/<t[dh]\b/)
+  const lastCell = nextParts.at(-1)
+  const last = lastCell === undefined ? -1 : after.lastIndexOf(lastCell)
+  const end = last < 0 ? -1 : last + lastCell!.length
+  return first < 0 || end < 0 ? after : after.slice(0, first) + cells.join('') + after.slice(end)
+}
+
+function changedRows(old: Node, next: Node, oldTable: Node, nextTable: Node, oldGroup: Node, nextGroup: Node,
+  oldDoc: ResolvedTree, nextDoc: ResolvedTree, options: RenderOptions | undefined): string[] {
+  const left = 'children' in old ? old.children.length : 0
+  const right = 'children' in next ? next.children.length : 0
+  if (left === right) return [pairedRowHtml(old, next, oldTable, nextTable, oldGroup, nextGroup, oldDoc, nextDoc, options)]
+  return [markRowCells(rowHtml(oldTable, oldGroup, old, oldDoc, options, true), 'old'),
+    markRowCells(rowHtml(nextTable, nextGroup, next, nextDoc, options), 'new')]
+}
+
+function groupRows(oldTable: Node, nextTable: Node, oldGroup: Node, nextGroup: Node,
+  oldDoc: ResolvedTree, nextDoc: ResolvedTree, options: RenderOptions | undefined): string[] {
+  const a = 'children' in oldGroup ? oldGroup.children as Node[] : []
+  const b = 'children' in nextGroup ? nextGroup.children as Node[] : []
+  const result: string[] = []
+  for (const step of align(a, b, equal, compatible)) {
+    if (step.kind === 'old' && step.old) result.push(markRowCells(
+      rowHtml(oldTable, oldGroup, step.old, oldDoc, options, true), 'old'))
+    else if (step.kind === 'new' && step.next) result.push(markRowCells(
+      rowHtml(nextTable, nextGroup, step.next, nextDoc, options), 'new'))
+    else if (step.kind === 'same' && step.next) result.push(rowHtml(nextTable, nextGroup, step.next, nextDoc, options))
+    else if (step.old && step.next) result.push(...changedRows(step.old, step.next, oldTable, nextTable,
+      oldGroup, nextGroup, oldDoc, nextDoc, options))
+  }
+  return result
+}
+
+function renderGroup(name: 'table_head' | 'table_body' | 'table_foot', rows: readonly string[]): string {
+  const tag = name === 'table_head' ? 'thead' : name === 'table_body' ? 'tbody' : 'tfoot'
+  return `  <${tag}>\n${rows.map((row) => indentHtml(row, 2)).join('\n')}\n  </${tag}>`
+}
+
+function tableDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  let html = fragment(nextDoc, next, options)
+  if (old.type !== 'table' || next.type !== 'table') return html
+  for (const name of ['table_head', 'table_body', 'table_foot'] as const) {
+    const oldGroup = old.children.find((part) => part.type === name)
+    const nextGroup = next.children.find((part) => part.type === name)
+    if (oldGroup === undefined && nextGroup === undefined) continue
+    const tag = name === 'table_head' ? 'thead' : name === 'table_body' ? 'tbody' : 'tfoot'
+    const pattern = new RegExp(`(<${tag}\\b[^>]*>)(.*?)(<\\/${tag}>)`, 's')
+    const empty = { type: name, children: [] } as Node
+    const rows = groupRows(old, next, oldGroup ?? empty, nextGroup ?? empty, oldDoc, nextDoc, options)
+    if (nextGroup === undefined) html = html.replace('</table>', `${renderGroup(name, rows)}\n</table>`)
+    else html = html.replace(pattern, (_whole, open: string, _body: string, close: string) =>
+      `${open}\n${rows.map((row) => indentHtml(row, 2)).join('\n')}\n  ${close}`)
+  }
+  return html
+}
+
+function replaceTextElement(html: string, value: string): string {
+  const match = /<(p|h[1-6]|li|dt|dd)\b[^>]*>/.exec(html)
+  if (match === null) return withInside(html, value)
+  const start = match.index + match[0].length
+  const end = html.indexOf(`</${match[1]}>`, start)
+  return end < 0 ? html : html.slice(0, start) + value + html.slice(end)
+}
+
+function itemText(node: Node | undefined): Inline[] | null {
+  if (node?.type !== 'list_item') return null
+  const first = node.children[0]
+  return first?.type === 'paragraph' ? first.children : null
+}
+
+function listItemHtml(list: Node, item: Node, document: ResolvedTree, options: RenderOptions | undefined,
+  deleted = false): string {
+  if (list.type !== 'list' || item.type !== 'list_item') return ''
+  const html = fragment(document, { ...list, children: [item] }, options, deleted)
+  const start = html.indexOf('<li')
+  const end = html.lastIndexOf('</li>') + 5
+  return start < 0 || end < 5 ? '' : html.slice(start, end)
+}
+
+function markedItem(html: string, kind: 'old' | 'new'): string {
+  const start = html.indexOf('>') + 1
+  const end = html.lastIndexOf('</li>')
+  if (start < 1 || end < start) return html
+  return html.slice(0, start) + markInline(kind, html.slice(start, end)) + html.slice(end)
+}
+
+function listItemStep(step: Step<Node>, old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string[] {
+  const a = step.old
+  const b = step.next
+  if (step.kind === 'old' && a) return [markedItem(listItemHtml(old, a, oldDoc, options, true), 'old')]
+  if (step.kind === 'new' && b) return [markedItem(listItemHtml(next, b, nextDoc, options), 'new')]
+  if (step.kind === 'same' && b) return [listItemHtml(next, b, nextDoc, options)]
+  if (!a || !b) return []
+  if (a.type === 'list_item' && b.type === 'list_item' && (a.children.length > 1 || b.children.length > 1)) {
+    return [markedItem(listItemHtml(old, a, oldDoc, options, true), 'old'),
+      markedItem(listItemHtml(next, b, nextDoc, options), 'new')]
+  }
+  const oldText = itemText(a)
+  const newText = itemText(b)
+  const html = listItemHtml(next, b, nextDoc, options)
+  return [oldText !== null && newText !== null
+    ? replaceTextElement(html, inlineDiff(oldText, newText, oldDoc, nextDoc, options)) : html]
+}
+
+function listItemsHtml(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string[] {
+  if (old.type !== 'list' || next.type !== 'list') return []
+  return align(old.children, next.children, equal, compatible)
+    .flatMap((step) => listItemStep(step, old, next, oldDoc, nextDoc, options))
+}
+
+function listDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  const html = fragment(nextDoc, next, options)
+  const first = html.indexOf('<li')
+  const head = first < 0 ? -1 : html.lastIndexOf('\n', first) + 1
+  const tail = html.lastIndexOf('</li>') + 5
+  if (head < 0 || tail < 5) return html
+  const items = listItemsHtml(old, next, oldDoc, nextDoc, options)
+  return html.slice(0, head) + items.map((item) => item.split('\n').map((line) => `  ${line}`).join('\n')).join('\n')
+    + html.slice(tail)
+}
+
+function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  const html = fragment(nextDoc, next, options)
+  if (old.type !== 'block_quote' || next.type !== 'block_quote') return html
+  const a = old.children[0]
+  const b = next.children[0]
+  if (old.children.length === 1 && next.children.length === 1 &&
+    a?.type === 'paragraph' && b?.type === 'paragraph' && !html.includes('\n')) {
+    return replaceTextElement(html, inlineDiff(a.children, b.children, oldDoc, nextDoc, options))
+  }
+  const open = html.indexOf('>') + 1
+  const close = html.lastIndexOf('</blockquote>')
+  if (open < 1 || close < open) return html
+  const oldInner: ResolvedTree = { ...oldDoc, settings: { ...oldDoc.settings, sections: false } }
+  const nextInner: ResolvedTree = { ...nextDoc, settings: { ...nextDoc.settings, sections: false } }
+  const body = blockSteps(old.children, next.children, oldInner, nextInner, options)
+  return html.slice(0, open) + (body === '' ? '\n' : `\n${indentHtml(body, 1)}\n`) + html.slice(close)
+}
+
+function renderBlockStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  if (step.kind === 'old' && step.old) return blockMarker('old', fragment(oldDoc, step.old, options, true))
+  if (step.kind === 'new' && step.next) return blockMarker('new', fragment(nextDoc, step.next, options))
+  if (step.kind === 'same' && step.next) return fragment(nextDoc, step.next, options)
+  return step.old && step.next ? pairedBlock(step.old, step.next, oldDoc, nextDoc, options) : ''
+}
+
+function blockSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  return align(old, next, equal, compatible)
+    .map((step) => renderBlockStep(step, oldDoc, nextDoc, options)).filter(Boolean).join('\n')
+}
+
+function headingSection(html: string): { open: string, heading: string } | null {
+  const first = html.indexOf('\n')
+  const last = html.lastIndexOf('\n')
+  if (first < 0 || last <= first || !html.endsWith('</section>')) return null
+  const heading = html.slice(first + 1, last).split('\n').map((line) => line.startsWith('  ') ? line.slice(2) : line).join('\n')
+  return { open: html.slice(0, first), heading }
+}
+
+function closeSections(levels: number[], output: string[], through: number): void {
+  while (levels.length > 0 && levels[levels.length - 1]! >= through) {
+    levels.pop()
+    output.push(`${'  '.repeat(levels.length)}</section>`)
+  }
+}
+
+function appendHeadingStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined, levels: number[], output: string[]): boolean {
+  const next = step.next
+  if (next?.type !== 'heading') return false
+  const html = step.old === undefined ? fragment(nextDoc, next, options) : renderBlockStep(step, oldDoc, nextDoc, options)
+  const section = headingSection(html)
+  if (section === null) return false
+  closeSections(levels, output, next.level)
+  output.push(`${'  '.repeat(levels.length)}${section.open}`)
+  levels.push(next.level)
+  const heading = step.kind === 'new' ? blockMarker('new', section.heading) : section.heading
+  output.push(indentHtml(heading, levels.length))
+  return true
+}
+
+function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  if (!nextDoc.settings.sections) return blockSteps(old, next, oldDoc, nextDoc, options)
+  const output: string[] = []
+  const levels: number[] = []
+  for (const step of align(old, next, equal, compatible)) {
+    if (appendHeadingStep(step, oldDoc, nextDoc, options, levels, output)) continue
+    const html = renderBlockStep(step, oldDoc, nextDoc, options)
+    if (html !== '') output.push(indentHtml(html, levels.length))
+  }
+  closeSections(levels, output, 0)
+  return output.join('\n')
+}
+
+function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  if (next.type === 'table') return tableDiff(old, next, oldDoc, nextDoc, options)
+  if (next.type === 'list') return listDiff(old, next, oldDoc, nextDoc, options)
+  if (next.type === 'block_quote') return quoteDiff(old, next, oldDoc, nextDoc, options)
+  if ('children' in old && 'children' in next &&
+    (next.type === 'paragraph' || next.type === 'heading' || next.type === 'cell_paragraph')) {
+    const html = fragment(nextDoc, next, options)
+    return replaceTextElement(html, inlineDiff(old.children as Inline[], next.children as Inline[], oldDoc, nextDoc, options))
+  }
+  return blockMarker('old', fragment(oldDoc, old, options, true)) + '\n' +
+    blockMarker('new', fragment(nextDoc, next, options))
+}
+
+/** Write the change from two trees as an HTML fragment under ordinary render options. */
+export function renderDiff(before: DocumentNode, after: DocumentNode, options?: RenderOptions): string {
+  const oldResolved = resolveDiffView(before, options)
+  const nextResolved = resolveDiffView(after, options)
+  if (equal(oldResolved.document, nextResolved.document)) return render(after, options)
+  const oldDoc: ResolvedTree = { ...oldResolved, settings: readOptions(oldOptions(options), 'render') }
+  const blocks = documentSteps(oldResolved.document.children, nextResolved.document.children, oldDoc, nextResolved, options)
+  return [blocks, diffNotes(oldDoc, nextResolved)].filter(Boolean).join('\n')
+}

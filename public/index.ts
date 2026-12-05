@@ -27,6 +27,7 @@ export {
   CarveInputError, CarveRenderError, type LayoutResult, parse, type ParseResult, parseWithDiagnostics, parseWithLayout, render,
   type RenderOutput, renderView, renderWithDiagnostics, renderWithDocumentTransforms, type DocumentTransform,
 } from '../src/api.ts'
+export { renderDiff } from '../src/render-diff.ts'
 export {
   AST_VERSION, type Attrs, type BibliographyMetadata, type CitationLocator, type Envelope, type ExtensionDeclaration,
   type IncludeOptions, type Marker, type Metadata, type MetadataValue, type Position, type Resource, type SnippetOrigin, type Task,

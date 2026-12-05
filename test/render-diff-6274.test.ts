@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest'
+import cases from '../data/conformance/diff-render.json'
+import { parse, render, renderDiff } from '../src/index.ts'
+
+interface Case { id: string, before: string, after: string, options: object, expected: { html: string } }
+
+describe('renderDiff staged cases', () => {
+  for (const row of cases.cases as Case[]) {
+    it(row.id, () => {
+      expect(renderDiff(parse(row.before, { positions: false }), parse(row.after, { positions: false }), row.options))
+        .toBe(row.expected.html)
+    })
+  }
+  it('does not alter ordinary rendering', () => {
+    const source = 'Same.\n'
+    const document = parse(source)
+    expect(renderDiff(document, document)).toBe(render(source))
+  })
+})
+
+describe('renderDiff sibling shapes', () => {
+  it('keeps structural list items and marks their content', () => {
+    const html = renderDiff(parse('- One\n'), parse('- One\n- Two\n'))
+    expect(html).toContain('<li><ins class="carve-diff">Two</ins></li>')
+    expect(html).not.toContain('<ins class="carve-diff"><li>')
+  })
+  it('keeps the heading element and unique live id', () => {
+    const html = renderDiff(parse('# Old\n'), parse('# New\n'))
+    expect(html).toContain('<h1><del class="carve-diff">Old</del><ins class="carve-diff">New</ins></h1>')
+    expect(html.match(/id="New"/g)).toHaveLength(1)
+  })
+  it('marks a new row inside each table cell', () => {
+    const html = renderDiff(parse('|= H |\n| a |\n'), parse('|= H |\n| a |\n| b |\n'))
+    expect(html).toContain('<tr><td><ins class="carve-diff">b</ins></td></tr>')
+  })
+  it('keeps quote markup around changed text', () => {
+    const html = renderDiff(parse('> Old.\n'), parse('> New.\n'))
+    expect(html).toBe('<blockquote><p><del class="carve-diff">Old</del><ins class="carve-diff">New</ins>.</p></blockquote>')
+  })
+  it('does not duplicate deleted authored ids', () => {
+    const html = renderDiff(parse('{#same .old}\nOld.\n'), parse('{#same}\nNew.\n'))
+    expect(html.match(/id="same"/g)).toHaveLength(1)
+  })
+})
+
+it('marks a change within a multi-block quote', () => {
+  const html = renderDiff(parse('> Old.\n>\n> Stable.\n'), parse('> New.\n>\n> Stable.\n'))
+  expect(html).toContain('<p><del class="carve-diff">Old</del><ins class="carve-diff">New</ins>.</p>')
+  expect(html).toContain('<p>Stable.</p>')
+})
+
+it('keeps nested list markup balanced when a child changes', () => {
+  const html = renderDiff(parse('- a\n  - old\n'), parse('- a\n  - new\n'))
+  expect(html.match(/<li\b/g)).toHaveLength(4)
+  expect(html.match(/<\/li>/g)).toHaveLength(4)
+  expect(html).toContain('old')
+  expect(html).toContain('new')
+})
+
+it('keeps generated heading ids unique across separately rendered blocks', () => {
+  const before = parse('# Same\n\n# Same\n')
+  const after = parse('# Same\n\n# Same\n\nExtra.\n')
+  const html = renderDiff(before, after)
+  expect(html).toContain('id="Same"')
+  expect(html).toContain('id="Same-2"')
+  expect(html.match(/id="Same"/g)).toHaveLength(1)
+})
+
+it('writes the live footnote section once and keeps its ids unique', () => {
+  const before = parse('A note[^x].\n\n[^x]: Old.\n')
+  const after = parse('A note[^x].\n\n[^x]: New.\n\nExtra.\n')
+  const html = renderDiff(before, after)
+  expect(html.match(/id="fn1"/g)).toHaveLength(1)
+  expect(html.match(/id="fnref1"/g)).toHaveLength(1)
+  expect(html).toContain('Old.')
+  expect(html).toContain('New.')
+})
+
+it('compares registered document transform views', () => {
+  const options = { extensions: [{ name: 'host.suffix', version: '1', props: {}, slots: {},
+    documentTransform: (view: ReturnType<typeof parse>) => {
+      const paragraph = view.children[0]
+      if (paragraph?.type === 'paragraph') paragraph.children.push({ type: 'text', value: '!' })
+      return view
+    } }] }
+  expect(renderDiff(parse('Old.'), parse('New.'), options)).toContain('<ins class="carve-diff">New</ins>')
+  expect(renderDiff(parse('Same.'), parse('Same.'), options)).toBe(render(parse('Same.'), options))
+})
+
+it('marks deleted table body cells inside a required row group', () => {
+  const html = renderDiff(parse('|= H |\n| a |\n'), parse('|= H |\n'))
+  expect(html).toContain('<tbody>')
+  expect(html).toContain('<td><del class="carve-diff">a</del></td>')
+})
+
+it('keeps old and new table cell attributes when they differ', () => {
+  const html = renderDiff(parse('|= H |\n|{.old} a |\n'), parse('|= H |\n|{.new} a |\n'))
+  expect(html).toContain('<td class="old"><del class="carve-diff">a</del></td>')
+  expect(html).toContain('<td class="new"><ins class="carve-diff">a</ins></td>')
+  expect(html).toContain('</tr>')
+})
+
+it('escapes opaque code renderer HTML in deleted content', () => {
+  const html = renderDiff(parse('```\nold\n```\n'), parse(''), { codeBlockRenderer: () => '<b>host</b>' })
+  expect(html).toContain('&lt;b&gt;host&lt;/b&gt;')
+  expect(html).not.toContain('<b>host</b>')
+})
+
+it('keeps new content inside its after heading section', () => {
+  const before = parse('# Same\n')
+  const after = parse('# Same\n\nExtra.\n')
+  const html = renderDiff(before, after)
+  expect(html).toContain('<section id="Same">\n  <h1>Same</h1>')
+  expect(html).toContain('<ins class="carve-diff">\n    <p>Extra.</p>\n  </ins>')
+  expect(html.indexOf('<p>Extra.</p>')).toBeLessThan(html.indexOf('</section>'))
+})
+
+it('uses Unicode 18 letter classes for diff tokens', () => {
+  const letter = '\u{3d000}'
+  const html = renderDiff(parse(`a${letter}\n`), parse(`b${letter}\n`))
+  expect(html).toContain(`<del class="carve-diff">a${letter}</del><ins class="carve-diff">b${letter}</ins>`)
+})
