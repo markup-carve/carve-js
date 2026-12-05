@@ -221,16 +221,21 @@ function visitMath(node: MathNode, walk: Walk): void {
   }
 }
 
-/** The inline content of the paragraph of a caption (C2-A-081), or none. */
-function captionInlines(caption: CaptionNode): Inline[] {
-  const first = caption.children[0]
-  return first?.type === 'paragraph' || first?.type === 'heading' ? first.children : []
+/** The first top-level number mark of a caption, including one in a later block (C2-B-207). */
+function captionMark(caption: CaptionNode): { block: number, children: Inline[], mark: number } | null {
+  for (let block = 0; block < caption.children.length; block++) {
+    const node = caption.children[block]
+    if (node?.type !== 'paragraph' && node?.type !== 'heading') continue
+    const mark = node.children.findIndex((child) => child.type === 'caption_number')
+    if (mark >= 0) return { block, children: node.children, mark }
+  }
+  return null
 }
 
 /** True for a captioned block or a figure group whose caption, `caption`, has a number mark. A table owns no number of an equation. */
 function ownsNumber(node: Node, caption: CaptionNode): boolean {
   if (node.type === 'table') return false
-  return captionInlines(caption).some((child) => child.type === 'caption_number')
+  return captionMark(caption) !== null
 }
 
 const NAMING_KEYS = ['aria-label', 'aria-labelledby']
@@ -807,8 +812,9 @@ function numberCaptions(walk: Walk, anchors: Map<string, string>, titles: Map<st
       use.host.number = nextNumber(sequences, use.prefix)
       continue
     }
-    const children = captionInlines(use.caption)
-    const mark = children.findIndex((child) => child.type === 'caption_number')
+    const found = captionMark(use.caption)
+    if (found === null) continue
+    const { children, mark } = found
     const number = children[mark]
     if (number?.type !== 'caption_number') continue
     if (use.panel) {
@@ -824,16 +830,21 @@ function numberCaptions(walk: Walk, anchors: Map<string, string>, titles: Map<st
 
 /** C2-H-096: omit the label, number mark and punctuation directly behind it. */
 function captionTitle(caption: CaptionNode): string {
-  const first = caption.children[0]
-  if (first?.type !== 'paragraph' && first?.type !== 'heading') return captionBlocksText(caption.children)
-  const mark = first.children.findIndex((child) => child.type === 'caption_number')
-  if (mark < 0) return captionBlocksText(caption.children)
-  const tail = writtenText(first.children.slice(mark + 1)).replace(/^[\s:;,.!?–—-]+/u, '')
-  return [tail, captionBlocksText(caption.children.slice(1))].filter(Boolean).join(' ')
+  const found = captionMark(caption)
+  if (found === null) return captionBlocksText(caption.children)
+  const before = captionBlockTexts(caption.children.slice(0, found.block))
+  const tail = writtenText(found.children.slice(found.mark + 1)).replace(/^[\s:;,.!?–—-]+/u, '')
+  const after = captionBlockTexts(caption.children.slice(found.block + 1))
+  return joinCaptionText([...before, tail, ...after])
 }
 
 /** C2-H-143: render-aware inline text, with one space between caption blocks. */
 function captionBlocksText(blocks: readonly Node[]): string {
+  return joinCaptionText(captionBlockTexts(blocks))
+}
+
+/** Return each caption block's text separately so empty blocks keep their boundary. */
+function captionBlockTexts(blocks: readonly Node[]): string[] {
   const parts: string[] = []
   const pending = [...blocks].reverse()
   for (let block = pending.pop(); block !== undefined; block = pending.pop()) {
@@ -843,7 +854,17 @@ function captionBlocksText(blocks: readonly Node[]): string {
     }
     for (const child of [...childNodes(block)].reverse()) pending.push(child)
   }
-  return parts.join(' ')
+  return parts
+}
+
+/** Keep text at the outer edges while reducing each block boundary to one space. */
+function joinCaptionText(parts: readonly string[]): string {
+  return parts.map((part, index) => {
+    if (index === 0 && index === parts.length - 1) return part
+    if (index === 0) return part.trimEnd()
+    if (index === parts.length - 1) return part.trimStart()
+    return part.trim()
+  }).join(' ')
 }
 
 /** C2-H-095: the id of a numbered caption's host is a target, and so is each panel of a group. */
