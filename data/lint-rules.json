@@ -2317,7 +2317,7 @@
     },
     {
       "id": "unclosed-braced-comment",
-      "scope": "block",
+      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "new",

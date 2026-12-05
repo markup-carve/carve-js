@@ -87,6 +87,16 @@ describe('incremental lint', () => {
     expect(session.analyze(source).diagnostics).toEqual(lint(source))
   })
 
+  it('rechecks an unclosed comment when its later closer changes across blocks', () => {
+    const session = new IncrementalLintSession()
+    const prefix = 'a {% oops\n| b |\n\nC\n\nD\n\n'
+    const withCloser = `${prefix}c %}\n`
+    const withoutCloser = `${prefix}plain\n`
+    expect(session.analyze(withCloser).diagnostics).toEqual(lint(withCloser))
+    expect(session.analyze(withoutCloser).diagnostics).toEqual(lint(withoutCloser))
+    expect(session.analyze(withCloser).diagnostics).toEqual(lint(withCloser))
+  })
+
   it('does not let callers mutate cached findings', () => {
     const session = new IncrementalLintSession()
     const source = 'A\n\nB <span> text.\n\nC\n'

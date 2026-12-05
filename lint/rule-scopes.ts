@@ -121,7 +121,7 @@ export const RULE_SCOPES: Readonly<Record<RuleId, RuleScope>> = {
   "unattached-block-attribute": "neighbor",
   "unattached-caption": "neighbor",
   "unattached-inline-attribute": "block",
-  "unclosed-braced-comment": "block",
+  "unclosed-braced-comment": "document",
   "unclosed-inline-emphasis": "block",
   "uneven-list-indent": "neighbor",
   "unresolved-footnote": "document",
