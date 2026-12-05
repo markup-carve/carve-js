@@ -15,6 +15,7 @@ describe('finite public refusal and diagnostic codes', () => {
     expect(refusal(() => decodeTree('{')).code).toBe('json-syntax')
     expect(refusal(() => validateTree({})).code).toBe('tree-root')
     expect(refusal(() => validateTree({ type: 'document', astVersion: '2.0' })).code).toBe('tree-root-field')
+    expect(refusal(() => validateTree({ type: 'document', children: [] })).code).toBe('tree-root-field')
     expect(refusal(() => validateTree({ type: 'document', astVersion: '2.0', children: [], other: 1 })).code)
       .toBe('tree-unknown-field')
     expect(refusal(() => validateTree({ type: 'document', astVersion: '2.0', children: [null] })).code).toBe('tree-node-type')

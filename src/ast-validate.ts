@@ -1500,6 +1500,7 @@ export function validateTree(
   if (!isRecord(document)) fail('', 'not a tree', 'tree-root')
   if (document['type'] !== 'document') fail('/type', 'the root is not a document', 'tree-root')
   if (document['children'] === undefined) fail('/children', 'the root has no children', 'tree-root-field')
+  if (document['astVersion'] === undefined) fail('/astVersion', 'not a string', 'tree-root-field')
   checkVersion(document['astVersion'], '/astVersion')
   const declarations = combinedDeclarations(document, envelope)
   const tree: TreeFacts = { resourceReferences: 0, metadataFields: 0, annotationIds: new Map(), references: [], snippetUses: false,
