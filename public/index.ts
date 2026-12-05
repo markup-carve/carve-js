@@ -22,12 +22,20 @@ import { type ApplyPatchOptions, applyPatch as applyPatchImpl, diffTree as diffT
   sourceFingerprintImpl, treeFingerprint as treeFingerprintImpl } from '../src/tree-patch.ts'
 import { type LayoutEntry, write as writeImpl, writeWithDiagnostics as writeWithDiagnosticsImpl, type WriteOutput } from '../src/write.ts'
 import { checkOptions } from './check.ts'
+import { smartTypographyTree as smartTypographyTreeImpl, type TreeTypographyOptions } from '../src/tree-typography.ts'
 
 export {
   CarveInputError, CarveRenderError, type LayoutResult, parse, type ParseResult, parseWithDiagnostics, parseWithLayout, render,
   type RenderOutput, renderView, renderWithDiagnostics, renderWithDocumentTransforms, type DocumentTransform,
 } from '../src/api.ts'
 export { renderDiff } from '../src/render-diff.ts'
+export { type TreeTypographyOptions } from '../src/tree-typography.ts'
+
+/** Returns a fresh tree with literal Unicode punctuation in prose text (C2-T-061). */
+export function smartTypographyTree(document: DocumentNode, options?: TreeTypographyOptions): DocumentNode {
+  checkOptions(options, { locale: 'string', extensions: 'extensions' })
+  return smartTypographyTreeImpl(document, options)
+}
 export {
   AST_VERSION, type Attrs, type BibliographyMetadata, type CitationLocator, type Envelope, type ExtensionDeclaration,
   type IncludeOptions, type Marker, type Metadata, type MetadataValue, type Position, type Resource, type SnippetOrigin, type Task,
