@@ -320,7 +320,8 @@ export function renderTree(resolved: ResolvedTree): string {
 /** Render top-level blocks with the complete document's resolution and neighboring blocks in scope. */
 export function renderBlockFragments(tree: DocumentNode, options?: RenderOptions): string[] {
   const fragments = Array<string>(tree.children.length).fill('')
-  renderStage(resolveTree(cloneTree(tree), options), true, fragments)
+  const transformed = options?.extensions?.some((entry) => entry.documentTransform !== undefined) === true
+  renderStage(transformed ? resolveDiffView(tree, options) : resolveTree(cloneTree(tree), options), true, fragments)
   return fragments
 }
 

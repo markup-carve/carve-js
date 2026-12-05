@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createStreamingSession, parse, render } from '../src/index.ts'
 import { renderBlockFragments } from '../src/api.ts'
+import { type ExtensionDefinition } from '../src/extensions/types.ts'
 
 function generatedChunks(kind: string, context: (value: string) => string, sibling: string, suffix: string): [string, string] {
   if (kind === 'xref') return [`${context('See </#t>.')}${sibling}{#t}\n= Foo`, suffix]
@@ -51,6 +52,23 @@ describe('streaming session snapshots', () => {
     expect(next.tree).toEqual(parse(first + 'bar'))
     expect(next.html).toBe(render(first + 'bar', options))
     expect(next.changed).toEqual([0, 2])
+  })
+
+  it('tracks earlier HTML changed by a registered document transform', () => {
+    const extension: ExtensionDefinition = { name: 'host.context', version: '1', props: {}, slots: {},
+      documentTransform(view) {
+        const first = view.children[0]
+        if (first?.type === 'paragraph') first.children.push({ type: 'text', value: String(view.srcByteLength) })
+        return view
+      } }
+    const options = { extensions: [extension] }
+    const session = createStreamingSession(options)
+    const before = session.append('A.\n\n')
+    const after = session.append('B.')
+    expect(before.tree).toEqual(parse('A.\n\n', options))
+    expect(after.tree).toEqual(parse('A.\n\nB.', options))
+    expect(after.html).toBe(render('A.\n\nB.', options))
+    expect(after.changed).toEqual([0, 1])
   })
 
   it('marks an earlier snippet use when its later definition arrives', () => {
