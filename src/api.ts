@@ -726,6 +726,21 @@ function registeredTransforms(settings: Settings): DocumentTransform[] {
   return transforms
 }
 
+/** The resolved render view that a two-tree renderer compares, including registered document transforms. */
+export function resolveDiffView(document: DocumentNode, options?: RenderOptions): ResolvedTree {
+  const settings = readOptions(options, 'render')
+  const transforms = registeredTransforms(settings)
+  if (transforms.length === 0) return resolveTree(document, options)
+  const resolved = resolveTree(cloneTree(document), options)
+  markTransformBaseline(document, resolved.document)
+  const transformed = withRenderText(settings, () => applyDocumentTransforms(resolved.document, transforms, settings.extensions))
+  if (settings.strictLosses && transformed.failures.length > 0) throw new CarveRenderError(transformed.failures)
+  if (!transformed.changed) return resolved
+  const expanded = expandStage(transformed.view, inputStage(transformed.view, settings, true, transformed.validated),
+    settings, true)
+  return shiftedResolve(expanded.parsed, settings, expanded.parsed.document === transformed.view, 0)
+}
+
 /** C2-X-053 to C2-X-055: transforms run in registration order on a copy, leaving the authored tree intact. */
 export function renderWithDocumentTransforms(
   input: string | Uint8Array | DocumentNode, transforms: readonly DocumentTransform[], options?: RenderOptions,

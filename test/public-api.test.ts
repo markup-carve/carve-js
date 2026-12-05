@@ -40,7 +40,7 @@ describe('the public 0.2 entry', () => {
       'diffTree', 'encodeEnvelope', 'encodeTree', 'fix', 'fixEdits', 'fixableRules', 'flatten', 'format', 'formatWithDiagnostics',
       'headingId', 'importDocument', 'includeDependencies',
       'includeRegion', 'isUrlAllowed', 'lint', 'migrateTree', 'parse', 'parseWithDiagnostics', 'parseWithLayout', 'positionOf', 'prepareLint',
-      'render', 'renderView', 'renderWithDiagnostics', 'renderWithDocumentTransforms', 'sourceFingerprint', 'stringOffsetOfByte',
+      'render', 'renderDiff', 'renderView', 'renderWithDiagnostics', 'renderWithDocumentTransforms', 'sourceFingerprint', 'stringOffsetOfByte',
       'tabsExtensions', 'tabsRenderer', 'treeFingerprint', 'treesEqual', 'tryRenderHtmlStreaming', 'urlScheme', 'utf8Length', 'validateLayout', 'validateTree', 'write',
       'writeDocument', 'writeWithDiagnostics',
     ].sort())

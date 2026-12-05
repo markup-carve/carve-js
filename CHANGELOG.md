@@ -9,6 +9,10 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+### Added
+
+- `renderDiff(before, after, options?)` writes a readable HTML change view with insertion and deletion markers (markup-carve/carve#6274).
+
 ### Fixed
 
 - Heading extensions preserve unresolved reference and cross-reference text when a render profile omits the target heading (markup-carve/carve#7562).

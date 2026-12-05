@@ -26,6 +26,7 @@ never loads them.
 | `parseWithDiagnostics` | as `parse` | `{ document, diagnostics, suppressedDiagnostics }` | `CarveOptionError` |
 | `parseWithLayout` | as `parse` | the same and `layout`, the source-layout sidecar | `CarveOptionError` |
 | `render` | source or a tree, `RenderOptions` | HTML | `CarveOptionError`, `CarveInputError`, `CarveRenderError`, `CarveTreeError` |
+| `renderDiff` | two trees, `RenderOptions` | readable HTML with `ins` and `del` for changes | as `render` |
 | `renderWithDiagnostics` | as `render` | `{ html, diagnostics, suppressedDiagnostics }` | as `render` |
 | `createEditorSession` | source, `ParseOptions` | a revisioned UTF-16 editor session | `EditorChangeError` for invalid edits |
 | `format` | source, `{ alignTables, normalize, extensions }` | canonical source | `CarveOptionError`, `CarveWriteError` |
@@ -295,6 +296,23 @@ import { headingId, positionOf } from '@markup-carve/carve'
 if (headingId('Hello World', { headingIds: 'lower' }) !== 'hello-world') throw new Error('headingId')
 const place = positionOf('ä\nb', 3)
 if (place.line !== 2 || place.column !== 1) throw new Error('positionOf')
+```
+
+## Readable diff rendering
+
+`renderDiff(before, after, options?)` compares two parsed trees and returns one HTML fragment.
+Inserted and deleted blocks or inline runs receive `<ins class="carve-diff">` and
+`<del class="carve-diff">`. It uses the same render options as `render`, including profiles and URL
+filtering. An unchanged pair returns the ordinary `render(after, options)` output. Deleted content
+cannot retain an `id` or `name` that would conflict with the live document.
+
+```ts
+import { parse, renderDiff } from '@markup-carve/carve'
+
+const before = parse('The old word.\n', { positions: false })
+const after = parse('The new word.\n', { positions: false })
+const html = renderDiff(before, after)
+// <p>The <del class="carve-diff">old</del><ins class="carve-diff">new</ins> word.</p>
 ```
 
 ## Tree diff and patch
