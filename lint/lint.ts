@@ -705,37 +705,57 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
   context.resolved = parsed.resolved
   const controls: Control[][] = Array.from({ length: context.lines.length + 1 }, () => [])
-  // The default rule set is the same on every call, so its compiled rule lists are kept.
-  const defaults = options.rules === undefined && options.platforms === undefined && options.upgrade !== true
-  const global = (id: RuleId): boolean => active(id, options) && RULE_SCOPES[id] === 'document'
-  const local = (id: RuleId): boolean => active(id, options) && RULE_SCOPES[id] !== 'document'
-  const walk = startDataWalk(parsed.document, context, reuse === undefined ? (id) => active(id, options) : global, defaults && reuse === undefined)
-  if (walk !== undefined) context.dataWalk = walk
-  if (reuse !== undefined) context.nodeRules = nodeRulesByType(options, 'document')
-  visit(parsed.document, '', context, controls, 0)
-  const scanLines = context.lines.map((line) => maskLine(line, context.leafMask))
-  if (reuse !== undefined && walk !== undefined) runDataRules(walk, { ...context, lines: scanLines }, global, false)
-  if (reuse !== undefined) runLocalBlocks(parsed.document, context, controls, scanLines, local, reuse.unchanged)
-  finishStructure(context)
-  lintSnippets(parsed.document, context, (id) => active(id, options))
-  const activeLineRules = LINE_RULES.filter((rule) => active(rule.id, options) && !DATA_RULE_IDS.has(rule.id))
-  for (const line of scanLines) {
-    if (line.opaque) continue
-    for (const rule of activeLineRules) rule.checkLine?.(line, context)
-  }
-  if (reuse === undefined && walk !== undefined) runDataRules(walk, { ...context, lines: scanLines }, (id) => active(id, options), defaults)
-  if (reuse !== undefined) {
-    for (const entry of reuse.cached) {
-      context.diagnostics.push(entry)
-      context.findingLines.push(context.offsetLines[context.chars[entry.range?.startOffset ?? 0] ?? 0] ?? 1)
-    }
-    reuse.capture(context.diagnostics)
-  }
+  runRules(parsed, context, controls, reuse)
   // C2-T-031: a parse also writes the render losses of a failed claim (C2-X-050); lint returns its parse channel only.
   const parseFindings = parsed.diagnostics.filter((entry) => entry.channel === 'parse' &&
     (!hasIncludeResolver(options) || entry.code !== 'include-no-resolver'))
   return reconcileSnippetFootnotes(source, parsed.document,
     positionOrder(context, [...parseFindings, ...filterControls(context, controls)]))
+}
+
+function runRules(parsed: LintParse, context: LintContext, controls: Control[][], reuse?: LintReuse): void {
+  const options = context.options
+  // The default rule set is the same on every call, so its compiled rule lists are kept.
+  const defaults = options.rules === undefined && options.platforms === undefined && options.upgrade !== true
+  const global = (id: RuleId): boolean => active(id, options) && RULE_SCOPES[id] === 'document'
+  const local = (id: RuleId): boolean => active(id, options) && RULE_SCOPES[id] !== 'document'
+  const walk = startDataWalk(parsed.document, context, reuse === undefined ? (id) => active(id, options) : global,
+    defaults && reuse === undefined)
+  if (walk !== undefined) context.dataWalk = walk
+  if (reuse !== undefined) context.nodeRules = nodeRulesByType(options, 'document')
+  visit(parsed.document, '', context, controls, 0)
+  const scanLines = context.lines.map((line) => maskLine(line, context.leafMask))
+  if (reuse !== undefined) runDocumentDataRules(walk, context, scanLines, global, reuse, defaults)
+  if (reuse !== undefined) runLocalBlocks(parsed.document, context, controls, scanLines, local, reuse.unchanged)
+  finishStructure(context)
+  lintSnippets(parsed.document, context, (id) => active(id, options))
+  runLineRules(context, scanLines)
+  if (reuse === undefined) runDocumentDataRules(walk, context, scanLines, global, reuse, defaults)
+  if (reuse !== undefined) addCachedFindings(context, reuse)
+}
+
+function runDocumentDataRules(walk: ReturnType<typeof startDataWalk>, context: LintContext, scanLines: Line[],
+  global: (id: RuleId) => boolean, reuse: LintReuse | undefined, defaults: boolean): void {
+  if (walk === undefined) return
+  if (reuse !== undefined) runDataRules(walk, { ...context, lines: scanLines }, global, false)
+  else runDataRules(walk, { ...context, lines: scanLines }, (id) => active(id, context.options), defaults)
+}
+
+function runLineRules(context: LintContext, scanLines: Line[]): void {
+  const options = context.options
+  const activeLineRules = LINE_RULES.filter((rule) => active(rule.id, options) && !DATA_RULE_IDS.has(rule.id))
+  for (const line of scanLines) {
+    if (line.opaque) continue
+    for (const rule of activeLineRules) rule.checkLine?.(line, context)
+  }
+}
+
+function addCachedFindings(context: LintContext, reuse: LintReuse): void {
+  for (const entry of reuse.cached) {
+    context.diagnostics.push(entry)
+    context.findingLines.push(context.offsetLines[context.chars[entry.range?.startOffset ?? 0] ?? 0] ?? 1)
+  }
+  reuse.capture(context.diagnostics)
 }
 
 /** Local rules visit only damaged blocks; the full visit above collected every cross-block fact. */

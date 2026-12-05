@@ -80,6 +80,12 @@ function reusableBlocks(previous: readonly BlockCache[], next: readonly BlockCac
   if (head === previous.length && head === next.length) return matches
   // A changed first block can switch on all upgrade rules for the document.
   if (head === 0 && previous.length > 0) return new Map()
+  removeNeighbors(matches, next, head, newTail)
+  removeShiftedLineMessages(matches, previous, next)
+  return matches
+}
+
+function removeNeighbors(matches: Map<number, number>, next: readonly BlockCache[], head: number, newTail: number): void {
   // A neighbor rule can read across the first or last changed block boundary.
   for (const index of [head - 1, newTail + 1]) matches.delete(index)
   const changed = next.map((_block, index) => index).filter((index) => !matches.has(index))
@@ -93,6 +99,9 @@ function reusableBlocks(previous: readonly BlockCache[], next: readonly BlockCac
       if (neighbor >= 0 && neighbor < next.length) matches.delete(neighbor)
     }
   }
+}
+
+function removeShiftedLineMessages(matches: Map<number, number>, previous: readonly BlockCache[], next: readonly BlockCache[]): void {
   for (const [index, before] of matches) {
     const old = previous[before]!
     if (old.startLine !== next[index]!.startLine && old.findings.some((entry) =>
@@ -100,7 +109,6 @@ function reusableBlocks(previous: readonly BlockCache[], next: readonly BlockCac
       matches.delete(index)
     }
   }
-  return matches
 }
 
 function same(left: BlockCache, right: BlockCache): boolean {
