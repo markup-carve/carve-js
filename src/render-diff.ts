@@ -661,8 +661,22 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
 function listItemsHtml(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string[] {
   if (old.type !== 'list' || next.type !== 'list') return []
-  return align(old.children, next.children, equal, compatible)
-    .flatMap((step) => listItemStep(step, old, next, oldDoc, nextDoc, options))
+  const result: string[] = []
+  let liveIndex = 0
+  let removed = false
+  for (const step of align(old.children, next.children, equal, compatible)) {
+    const items = listItemStep(step, old, next, oldDoc, nextDoc, options)
+    if (step.kind === 'old') removed = true
+    if (step.next !== undefined) {
+      const ordinal = (next.marker.start ?? 1) + liveIndex++
+      if (removed && next.marker.kind === 'ordered') {
+        result.push(...items.map((item) => item.replace(/^<li\b(?![^>]*\bvalue=)/, `<li value="${ordinal}"`)))
+        continue
+      }
+    }
+    result.push(...items)
+  }
+  return result
 }
 
 function listDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -761,14 +775,20 @@ function appendHeadingStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: Reso
 function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
   const steps = align(old, next, equal, compatible)
-  const noteHost = nextDoc.resolution.notes.length > 0 ? next.find(notesDirective) : undefined
+  const noteHost = oldDoc.resolution.notes.length > 0 || nextDoc.resolution.notes.length > 0
+    ? next.find(notesDirective) : undefined
+  const atNoteHost = (step: Step<Node>): string => {
+    const notes = diffNotes(oldDoc, nextDoc)
+    return nextDoc.resolution.notes.length > 0 ? notes
+      : [notes, renderBlockStep(step, oldDoc, nextDoc, options)].filter(Boolean).join('\n')
+  }
   if (!nextDoc.settings.sections) return steps.map((step) => step.next === noteHost && noteHost !== undefined
-    ? diffNotes(oldDoc, nextDoc) : renderBlockStep(step, oldDoc, nextDoc, options)).filter(Boolean).join('\n')
+    ? atNoteHost(step) : renderBlockStep(step, oldDoc, nextDoc, options)).filter(Boolean).join('\n')
   const output: string[] = []
   const levels: number[] = []
   for (const step of steps) {
     if (step.next === noteHost && noteHost !== undefined) {
-      output.push(indentHtml(diffNotes(oldDoc, nextDoc), levels.length))
+      output.push(indentHtml(atNoteHost(step), levels.length))
       continue
     }
     if (appendHeadingStep(step, oldDoc, nextDoc, options, levels, output)) continue

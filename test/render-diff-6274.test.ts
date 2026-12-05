@@ -327,6 +327,21 @@ it('keeps empty and repeated footnotes directives in changed documents', () => {
   expect(html).toContain('<div class="footnotes">')
 })
 
+it('marks removed endnotes beside a surviving empty directive', () => {
+  const before = parse('Old[^x].\n\n[^x]: Note.\n\n::: footnotes\n:::\n')
+  const after = parse('New.\n\n::: footnotes\n:::\n')
+  const html = renderDiff(before, after)
+  expect(html).toContain('<del class="carve-diff">')
+  expect(html).toContain('role="doc-endnotes"')
+  expect(html).toContain('<div class="footnotes">')
+})
+
+it('keeps the live ordinal after a deleted ordered-list item', () => {
+  const html = renderDiff(parse('1. A\n2. B\n'), parse('1. B\n'))
+  expect(html).toContain('<li value="1">B</li>')
+  expect(html).toContain('<del class="carve-diff">A</del>')
+})
+
 it('retains the live checkbox in a nested task item', () => {
   const html = renderDiff(parse('- [ ] old\n  - child\n'), parse('- [ ] new\n  - child\n'))
   expect(html).toContain('<input type="checkbox" disabled aria-label="new">')
