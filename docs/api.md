@@ -93,12 +93,19 @@ if (result.diagnostics[0]?.channel !== 'render-loss') throw new Error('no loss r
 
 ## Editor sessions
 
-`createEditorSession(source, options?)` returns a source-authoritative session. `snapshot()` gives a revision, the
+`createEditorSession(source, options?, priorTree?)` returns a source-authoritative session. `snapshot()` gives a revision, the
 source and its resolved 0.2 tree, UTF-16 node ranges, stable IDs for unchanged nodes, and the number of source bytes
 parsed. `update(changes)` applies sorted, nonoverlapping `{ from, to, insert }` edits in the previous snapshot's UTF-16
 coordinates. It returns the new snapshot plus `changedPaths`. An invalid range or a range that splits a Unicode scalar
 throws `EditorChangeError` without changing the session. A plain paragraph edit reuses untouched paragraphs; other
 edits parse the whole document again.
+
+When `priorTree` is the tree for the same source, its declared version 1 `carve.identity` values are carried into the
+snapshot. A later update keeps a host id on a uniquely matched node, including a node shifted by a sibling insertion.
+The host supplies new ids; plain `parse` does not generate them. The session's `identity` record remains a separate,
+session-scoped feature. The tree reader checks version 1 values and rejects duplicate ids at the second node in
+structural walk order (C2-A-224 through C2-A-228). `applyPatch` preserves ids on surviving and moved nodes; a
+replacement must carry its own id. The writer and HTML renderer ignore this namespace.
 
 ```ts
 import { createEditorSession } from '@markup-carve/carve'
@@ -466,7 +473,7 @@ The types of the calls:
 | `AstJsonDocument`, `AstJsonBlock` | `DocumentNode`, `Block` | the encoded tree has the shape of the tree |
 | `AstEnvelope`, `AstEnvelopeExtension`, `FromAstEnvelopeOptions`, `ToAstEnvelopeOptions` | `Envelope`, `ExtensionDeclaration`, `DecodeOptions` | `encodeEnvelope` takes no options |
 | `AnnotationAnchor`, `AnnotationRange` | `AnnotationRangeSidecar` | the `annotations` option of `validateTree` and `decodeTree` |
-| `NodeIdentity`, `NodeProvenance`, `ProvenanceSidecar`, `ProvenanceSource` | none | no identity or provenance sidecar in 0.2 |
+| `NodeIdentity`, `NodeProvenance`, `ProvenanceSidecar`, `ProvenanceSource` | none | no identity or provenance sidecar in 0.2; declared `carve.identity` tree data carries host ids |
 | `SourceLayoutNode`, `CellWrap`, `VerbatimCellWrap` | `SourceLayout`, `NodeLayout`, `Wrap` | the layout sidecar of `parseWithLayout` |
 | `AstPatchOperation` | `PatchOperation` |  |
 | `ReversibleAstPatch`, `Change`, `ChangeKind`, `MergeConflict`, `MergeOptions`, `MergeResolution`, `MergeResult`, `SourceEdit`, `SourcePatch`, `SourceSuggestion` | none | the calls are gone; `FixEdit` and `UpgradeEdit` are the source edits of 0.2 |
@@ -545,7 +552,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `glossary`, `index`, `citations` | same names from `@markup-carve/carve/extensions` | provisional; each returns `{ extensions, renderers, transforms }`, see [glossary, index and citations](extensions-reference.md) |
 | `tableOfContents`, `tocPlacement`, `headingPermalinks`, `headingNumbers`, `externalLinks`, `autolink` | `@markup-carve/carve/extensions` | provisional; see [Standard extensions: navigation](extensions-navigation.md) |
 | `headingLevelShift` | the `headingShift` option | a count from 0 to 5, default 0; a level above 6 is no longer merged into 6 (C2-H-208) |
-| `parseWithProvenance`, `astNodePaths`, `readNodeIdentity`, `toNodeIdentity`, `readAnnotationRanges`, `toAnnotationRanges`, `readProvenance`, `toProvenance`, `toAuthoredProvenance`, `AstSidecarError` | gone | `validateTree` and `decodeTree` accept an optional annotation-range sidecar as `annotations`; node identity and provenance have no 0.2 call or schema; a diagnostic names its node by an RFC 6901 `path` |
+| `parseWithProvenance`, `astNodePaths`, `readNodeIdentity`, `toNodeIdentity`, `readAnnotationRanges`, `toAnnotationRanges`, `readProvenance`, `toProvenance`, `toAuthoredProvenance`, `AstSidecarError` | gone | `validateTree` and `decodeTree` accept an optional annotation-range sidecar as `annotations`; `carve.identity` replaces the identity sidecar; a diagnostic names its node by an RFC 6901 `path` |
 | `createEditorSession`, `EditorChangeError` | same names | snapshots hold the 0.2 tree; plain paragraph edits reuse unchanged nodes |
 | `tryRenderHtmlStreaming` | `tryRenderHtmlStreaming` | calls the sink once after rendering the whole HTML document |
 | `diffAst`, `createAstPatch` | `diffTree` | a JSON Patch over the encoded tree |

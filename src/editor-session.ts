@@ -3,6 +3,8 @@ import type { ParseOptions } from './options.ts'
 import { parse } from './api.ts'
 import { utf8Length } from './positions.ts'
 import { NODE_TABLE } from './ast-validate.ts'
+import { validateTree } from './ast-validate.ts'
+import { nodeAtPointer } from './annotation-text.ts'
 
 const INLINE_TYPES: ReadonlySet<string> = new Set(NODE_TABLE.INLINES)
 
@@ -446,12 +448,20 @@ function matchingPreviousNode(old: EditorMappedNode, changes: readonly EditorCha
   return matches.length === 1 ? matches[0] : undefined
 }
 
+function mappedParent(path: string, paths: ReadonlySet<string>): string {
+  let parent = path.slice(0, path.lastIndexOf('/'))
+  while (parent !== '' && !paths.has(parent)) parent = parent.slice(0, parent.lastIndexOf('/'))
+  return parent
+}
+
 function previousNodeIds(previous: EditorSnapshot | undefined, nodes: readonly EditorMappedNode[],
   changes: readonly EditorChange[]): Map<string, string> {
   const ids = new Map<string, string>()
   if (!previous) return ids
   ids.set('', previous.identity.nodes.find((entry) => entry.path === '')!.id)
   const oldIds = new Map(previous.identity.nodes.map((entry) => [entry.path, entry.id]))
+  const oldPaths = new Set(previous.nodes.map(node => node.path))
+  const newPaths = new Set(nodes.map(node => node.path))
   const candidates = new Map<string, EditorMappedNode[]>()
   for (const node of nodes) {
     const key = `${node.type ?? ''}:${node.start}:${node.end}`
@@ -465,10 +475,43 @@ function previousNodeIds(previous: EditorSnapshot | undefined, nodes: readonly E
     if (old.path === '') continue
     const match = matchingPreviousNode(old, changes, deltas, candidates)
     if (match === undefined) continue
+    if (ids.get(mappedParent(match.path, newPaths)) !== oldIds.get(mappedParent(old.path, oldPaths))) continue
     const id = oldIds.get(old.path)
     if (id && !ids.has(match.path)) ids.set(match.path, id)
   }
   return ids
+}
+
+/** Carry only host identity from nodes whose session handles survive the reparse. */
+function carryHostIdentity(ast: AstJsonDocument, previous: AstJsonDocument,
+  oldIds: ReadonlyMap<string, string>, ids: ReadonlyMap<string, string>): void {
+  const declaration = previous.extensions?.find(entry => entry.name === 'carve.identity' && entry.version === '1')
+  if (!declaration) return
+  if (!ast.extensions?.some(entry => entry.name === 'carve.identity')) {
+    ast.extensions = [...(ast.extensions ?? []), declaration]
+  }
+  const oldPaths = new Map([...oldIds].map(([path, id]) => [id, path]))
+  for (const [path, id] of ids) {
+    const oldPath = oldPaths.get(id)
+    if (oldPath === undefined) continue
+    const oldNode = nodeAtPointer(previous, oldPath)
+    const newNode = nodeAtPointer(ast, path)
+    if (!oldNode || !newNode || oldNode.type !== newNode.type) continue
+    if (oldNode === newNode) continue
+    const identity = oldNode.data?.['carve.identity']
+    if (identity === undefined) continue
+    newNode.data = { ...newNode.data, 'carve.identity': identity }
+  }
+}
+
+function carryPriorIdentity(ast: AstJsonDocument, priorTree: AstJsonDocument | undefined,
+  previous: EditorSnapshot | undefined, paths: readonly string[], ids: ReadonlyMap<string, string>): void {
+  const prior = previous?.ast ?? priorTree
+  if (!prior) return
+  const oldIds = previous
+    ? new Map(previous.identity.nodes.map(entry => [entry.path, entry.id]))
+    : new Map(paths.map(path => [path, ids.get(path)!]))
+  carryHostIdentity(ast, prior, oldIds, ids)
 }
 
 /**
@@ -480,7 +523,9 @@ export function createEditorSessionInternal(
   parseDocument: (source: string, options?: ParseOptions) => AstJsonDocument,
   options: ParseOptions = {},
   allowParagraphReuse = false,
+  priorTree?: AstJsonDocument,
 ): EditorSession {
+  if (priorTree) validateTree(priorTree)
   const session = globalThis.crypto?.randomUUID?.() ?? `s${Date.now().toString(36)}-${(++sessionCounter).toString(36)}`
   let nextId = 0
   const pathsByAst = new WeakMap<AstJsonDocument, readonly string[]>()
@@ -494,12 +539,13 @@ export function createEditorSessionInternal(
       ? reparseParagraph(source, previous, changes, parse) : undefined
     const ast = incremental ?? parse(source)
     const reusedPreviousTree = incremental !== undefined && (changes.length === 0 || ast.children.length > 1)
-    if (allowParagraphReuse) freezeAst(ast)
     const nodes = Object.freeze(mappedNodes(source, ast))
     const ids = previousNodeIds(previous, nodes, changes)
     const paths = astNodePaths(ast)
     pathsByAst.set(ast, paths)
     for (const path of paths) if (!ids.has(path)) ids.set(path, `n${nextId++}`)
+    carryPriorIdentity(ast, priorTree, previous, paths, ids)
+    if (allowParagraphReuse) freezeAst(ast)
     const identity = nodeIdentityForPaths(paths, session, ids)
     return Object.freeze({ revision, source, ast, nodes, identity, parsedSourceBytes, reusedPreviousTree })
   }
@@ -550,6 +596,6 @@ export function createEditorSessionInternal(
 let sessionCounter = 0
 
 /** Create a source-authoritative editor session backed by the 0.2 parser. */
-export function createEditorSession(source: string, options: ParseOptions = {}): EditorSession {
-  return createEditorSessionInternal(source, (text, parseOptions) => parse(text, parseOptions), options, true)
+export function createEditorSession(source: string, options: ParseOptions = {}, priorTree?: DocumentNode): EditorSession {
+  return createEditorSessionInternal(source, (text, parseOptions) => parse(text, parseOptions), options, true, priorTree)
 }

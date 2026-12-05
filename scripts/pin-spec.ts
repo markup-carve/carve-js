@@ -10,7 +10,8 @@ const NEW_DATA = [
   'render-view-schema.json',
   'unicode-categories.json',
 ]
-const SCHEMAS = ['carve-source.schema.json', 'carve-style.schema.json', 'carve-annotation.schema.json']
+const SCHEMAS = ['carve-source.schema.json', 'carve-style.schema.json', 'carve-annotation.schema.json',
+  'carve-identity.schema.json']
 /** The directories of `spec/0.2` that are copied whole, each to the directory of the same name under `data/`. */
 export const CORPUS_DIRECTORIES = ['conformance', 'trees']
 

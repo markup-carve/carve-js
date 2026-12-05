@@ -301,7 +301,7 @@ function changes(c: Check): number {
 
 // C2-A-162: positions and the results of resolution are not compared.
 const NODE_SLOTS: readonly string[] = ['children', 'caption']
-const IGNORED_DATA = new Set(['carve.source', 'carve.style', 'carve.annotation'])
+const IGNORED_DATA = new Set(['carve.source', 'carve.style', 'carve.annotation', 'carve.identity'])
 
 type Fields = Record<string, unknown>
 
