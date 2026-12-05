@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { SMART_QUOTE_LOCALES } from '../extensions/inline/smart-quotes.ts'
 import { parse, render, smartTypographyTree, treesEqual, write, type Block, type DocumentNode } from '../public/index.ts'
 
 function tree(value: string): DocumentNode {
@@ -24,6 +26,15 @@ function transformedText(document: DocumentNode): string {
 }
 
 describe('smartTypographyTree', () => {
+  const staged = JSON.parse(readFileSync(new URL('../data/conformance/tree-typography.json', import.meta.url), 'utf8')) as {
+    cases: { name: string, locale: string, input: DocumentNode, expected: DocumentNode, inputAfter?: DocumentNode }[]
+  }
+  it.each(staged.cases)('passes staged case: $name', ({ locale, input, expected, inputAfter }) => {
+    const original = structuredClone(input)
+    expect(smartTypographyTree(input, { locale })).toEqual(expected)
+    expect(input).toEqual(inputAfter ?? original)
+  })
+
   it('uses the German locale and leaves the caller tree untouched', () => {
     const input = tree('"Hallo" -- sagte er...')
     const before = structuredClone(input)
@@ -48,6 +59,16 @@ describe('smartTypographyTree', () => {
       .toBe('„Hallo“… 45 kW')
     expect(transformedText(smartTypographyTree(tree('"Hello"'), { locale: 'xx' })))
       .toBe('“Hello”')
+  })
+
+  it('uses the quote glyphs in the pinned locale catalog', () => {
+    const catalog = JSON.parse(readFileSync(new URL('../data/typography-locales.json', import.meta.url), 'utf8')) as {
+      locales: { locale: string, openDouble: string, closeDouble: string, openSingle: string, closeSingle: string }[]
+    }
+    const pinned = Object.fromEntries(catalog.locales.map((row) => [row.locale, [
+      row.openDouble, row.closeDouble, row.openSingle, row.closeSingle,
+    ]]))
+    expect(pinned).toEqual(SMART_QUOTE_LOCALES)
   })
 
   it('accepts a required extension through its registration', () => {

@@ -952,6 +952,13 @@
       ]
     },
     {
+      "name": "prepareLint",
+      "clauses": [
+        "C2-T-005",
+        "C2-W-103"
+      ]
+    },
+    {
       "name": "render",
       "clauses": [
         "C2-H-137"
@@ -979,6 +986,12 @@
       "clauses": [
         "C2-A-172",
         "C2-H-130"
+      ]
+    },
+    {
+      "name": "smartTypographyTree",
+      "clauses": [
+        "C2-T-061"
       ]
     },
     {
