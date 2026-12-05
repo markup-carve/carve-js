@@ -1,7 +1,88 @@
 import { describe, expect, it } from 'vitest'
 import { createStreamingSession, parse, render } from '../src/index.ts'
+import { renderBlockFragments } from '../src/api.ts'
+
+function generatedChunks(kind: string, context: (value: string) => string, sibling: string, suffix: string): [string, string] {
+  if (kind === 'xref') return [`${context('See </#t>.')}${sibling}{#t}\n= Foo`, suffix]
+  if (kind === 'snippet') return [`${context('See {{ $v }}.')}${sibling}`, `{$v}: ${suffix}`]
+  if (kind === 'abbreviation-run') return [`${sibling}*[A]: One\n`, `*[B]: Two${suffix}\n`]
+  return [`${sibling}{$a}: One\n`, `{$b}: Two${suffix}\n`]
+}
+
+function checkGeneratedSequence(kind: string, context: (value: string) => string, sibling: string, suffix: string): void {
+  const options = kind.endsWith('-run') ? { roundtrip: true } : {}
+  const [first, second] = generatedChunks(kind, context, sibling, suffix)
+  const session = createStreamingSession(options)
+  const before = session.append(first)
+  const after = session.append(second)
+  const source = first + second
+  const fullBefore = parse(first)
+  const fullAfter = parse(source)
+  expect(before.tree).toEqual(fullBefore)
+  expect(before.html).toBe(render(first, options))
+  expect(after.tree).toEqual(fullAfter)
+  expect(after.html).toBe(render(source, options))
+  const oldFragments = renderBlockFragments(fullBefore, options)
+  const newFragments = renderBlockFragments(fullAfter, options)
+  const expected: number[] = []
+  for (let index = 0; index < Math.max(fullBefore.children.length, fullAfter.children.length); index++) {
+    if (JSON.stringify([fullBefore.children[index], oldFragments[index]]) !==
+        JSON.stringify([fullAfter.children[index], newFragments[index]])) expected.push(index)
+  }
+  expect(after.changed).toEqual(expected)
+}
 
 describe('streaming session snapshots', () => {
+  it('marks an earlier cross-reference when a later heading label grows', () => {
+    const session = createStreamingSession()
+    const first = session.append('See </#t>.\n\n{#t}\n= Foo')
+    expect(first.html).toBe('<p>See <a href="#t">Foo</a>.</p>\n<section id="t">\n  <h1>Foo</h1>\n</section>')
+    const second = session.append('bar')
+    expect(second.changed).toEqual([0, 1])
+    expect(second.html).toBe('<p>See <a href="#t">Foobar</a>.</p>\n<section id="t">\n  <h1>Foobar</h1>\n</section>')
+  })
+
+  it('marks an earlier snippet use when its later definition arrives', () => {
+    const session = createStreamingSession()
+    session.append('See {{ $v }}.\n\n')
+    const next = session.append('{$v}: X')
+    expect(next.changed).toEqual([0, 1])
+    expect(next.html).toBe('<p>See X.</p>')
+  })
+
+  it('marks the first definition of a growing roundtrip run', () => {
+    for (const [first, second, html] of [
+      ['*[A]: One\n', '*[B]: Two\n', '<template data-carve-abbreviations>*[A]: One\n\n*[B]: Two</template>'],
+      ['{$a}: One\n', '{$b}: Two\n', '<template data-carve-snippets>{$a}: One\n\n{$b}: Two</template>'],
+    ]) {
+      const session = createStreamingSession({ roundtrip: true })
+      session.append(first)
+      const next = session.append(second)
+      expect(next.changed).toEqual([0, 1])
+      expect(next.html).toBe(html)
+    }
+  })
+
+  it('agrees with full reparses on 1000 context-dependent append sequences', () => {
+    const contexts = [
+      (value: string): string => `${value}\n\n`,
+      (value: string): string => `> ${value}\n\n`,
+      (value: string): string => `- ${value}\n\n`,
+      (value: string): string => `1. ${value}\n\n`,
+      (value: string): string => `::: note\n${value}\n:::\n\n`,
+    ]
+    const siblings = ['', 'Before.\n\n', '= Earlier\n\n', '***\n\n', '|= A |= B |\n| x | y |\n\n']
+    const suffixes = ['X', 'xy', ' C', ' é', ' /em/', ' [link]', ' 0', ' end', '!', ' Ω']
+    let checked = 0
+    for (const kind of ['xref', 'snippet', 'abbreviation-run', 'snippet-run']) {
+      for (const context of contexts) for (const sibling of siblings) for (const suffix of suffixes) {
+        checkGeneratedSequence(kind, context, sibling, suffix)
+        checked++
+      }
+    }
+    expect(checked).toBe(1000)
+  }, 60_000)
+
   it('retains prior snapshots and resolves definitions arriving later', () => {
     const session = createStreamingSession()
     const first = session.append('See [target][].\n\n')

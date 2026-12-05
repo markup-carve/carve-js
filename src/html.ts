@@ -1097,32 +1097,44 @@ function writeTemplateRun(r: Render, document: DocumentNode, children: readonly 
   return end
 }
 
-function writeDocument(r: Render, document: DocumentNode): void {
+function writeDocumentChild(r: Render, document: DocumentNode, children: readonly Node[], index: number,
+  open: number[], own: Set<Node> | null, hasNotes: boolean, placed: boolean): { end: number, placed: boolean } {
+  const node = children[index]!
+  const end = r.settings.roundtrip ? writeTemplateRun(r, document, children, index, open.length, own) : index
+  if (end > index) return { end, placed }
+  if (node.type === 'heading' && r.settings.sections) openSection(r, node, open)
+  else if (isNotesDirective(node) && hasNotes && !placed) {
+    writeBlocks(r, node.children, open.length)
+    writeNotes(r, open.length, node)
+    placed = true
+  } else writeBlock(r, node.type, node, open.length)
+  return { end: index + 1, placed }
+}
+
+function writeDocument(r: Render, document: DocumentNode, fragments?: string[]): void {
   const open: number[] = []
   const hasNotes = r.resolution.notes.length > 0
   let placed = false
   const children = expandedBlocks(document.children)
+  const owners = fragments === undefined || children === document.children ? null
+    : document.children.flatMap((node, index) => expandedNode(node).map(() => index))
   // C2-N-079: the template covers the definitions of the document, and those of an included file get none.
   const own = children === document.children ? null : new Set<Node>(document.children)
   for (let index = 0; index < children.length; index++) {
-    const node = children[index]
-    if (node === undefined) break
-    const end = r.settings.roundtrip ? writeTemplateRun(r, document, children, index, open.length, own) : index
-    if (end > index) {
-      index = end - 1
-    } else if (node.type === 'heading' && r.settings.sections) {
-      openSection(r, node, open)
-    } else if (isNotesDirective(node) && hasNotes && !placed) {
-      placed = true
-      // The blocks of the directive stand before the section, as in 0.1.
-      writeBlocks(r, node.children, open.length)
-      writeNotes(r, open.length, node)
-    } else {
-      writeBlock(r, node.type, node, open.length)
-    }
+    const start = r.out.length
+    const owner = owners?.[index] ?? index
+    const result = writeDocumentChild(r, document, children, index, open, own, hasNotes, placed)
+    placed = result.placed
+    index = result.end - 1
+    if (fragments !== undefined) fragments[owner] = (fragments[owner] ?? '') + r.out.slice(start)
   }
+  const trailing = r.out.length
   closeSections(r, open, 0)
   if (hasNotes && !placed) writeNotes(r, 0, null)
+  if (fragments !== undefined && document.children.length > 0) {
+    const last = document.children.length - 1
+    fragments[last] = (fragments[last] ?? '') + r.out.slice(trailing)
+  }
 }
 
 /** C2-N-079: an import of roundtrip HTML cannot recover the directive of an expanded include that no other one holds. */
@@ -1150,7 +1162,7 @@ interface RenderResult {
  */
 export function renderDocument(
   document: DocumentNode, settings: Settings, resolution: Resolution, losses: Findings, bidi: boolean, source?: string | number,
-  taskLabels?: ReadonlyMap<ListItemNode, string>,
+  taskLabels?: ReadonlyMap<ListItemNode, string>, fragments?: string[],
 ): RenderResult {
   const rule = PROFILES.get(settings.profile)
   const linksAllowed = rule === undefined ||
@@ -1208,6 +1220,6 @@ export function renderDocument(
     }
   }
   if (settings.roundtrip) reportExpanded(r, document)
-  writeDocument(r, document)
+  writeDocument(r, document, fragments)
   return { html: r.out.slice(1), losses: r.losses }
 }

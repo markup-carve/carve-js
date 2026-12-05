@@ -212,8 +212,8 @@ function resolveStage(parsed: ParsedTree, settings: Settings): ResolvedTree {
  * The render stage. The profile degrades nodes for this render only, and every list it changed is put
  * back, so the resolved tree is the same afterwards and the stage can run more than once.
  */
-function renderStage(resolved: ResolvedTree, reportShift = true): { html: string, losses: Findings } {
-  const rendered = renderProfiled(resolved, reportShift)
+function renderStage(resolved: ResolvedTree, reportShift = true, fragments?: string[]): { html: string, losses: Findings } {
+  const rendered = renderProfiled(resolved, reportShift, fragments)
   const allowed = resolved.settings.allowLosses
   if (allowed.size === 0) return rendered
   // C2-H-204: an allowed code is left out of the record and counts for neither strictLosses nor maxLosses.
@@ -226,16 +226,17 @@ function renderStage(resolved: ResolvedTree, reportShift = true): { html: string
   return { html: rendered.html, losses }
 }
 
-function renderProfiled(resolved: ResolvedTree, reportShift: boolean): { html: string, losses: Findings } {
-  return withRenderText(resolved.settings, () => renderProfiledText(resolved, reportShift))
+function renderProfiled(resolved: ResolvedTree, reportShift: boolean, fragments?: string[]): { html: string, losses: Findings } {
+  return withRenderText(resolved.settings, () => renderProfiledText(resolved, reportShift, fragments))
 }
 
-function renderProfiledText(resolved: ResolvedTree, reportShift: boolean): { html: string, losses: Findings } {
+function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragments?: string[]): { html: string, losses: Findings } {
   const { document, settings } = resolved
   const losses: Findings = { entries: [...resolved.losses.entries], nodes: [...resolved.losses.nodes] }
   if (reportShift && settings.headingShift !== 0) reportShiftAboveSix(document, settings.headingShift, losses)
   const rule = profileRule(settings)
-  if (rule === NO_PROFILE) return renderDocument(document, settings, resolved.resolution, losses, resolved.bidi, resolved.source)
+  if (rule === NO_PROFILE) return renderDocument(document, settings, resolved.resolution, losses, resolved.bidi,
+    resolved.source, undefined, fragments)
   const xrefTexts = settings.xrefDisplay ? new Map(resolved.resolution.xrefText) : resolved.resolution.xrefText
   if (settings.xrefDisplay) {
     for (const node of xrefTexts.keys()) {
@@ -245,7 +246,7 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean): { htm
   const run = applyProfile(document, settings.profile, rule, losses, xrefTexts, settings)
   try {
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
-    return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, run.taskLabels)
+    return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, run.taskLabels, fragments)
   } finally {
     run.restore()
   }
@@ -313,6 +314,13 @@ export function renderTree(resolved: ResolvedTree): string {
   const rendered = renderStage(resolved)
   if (!resolved.settings.strictLosses || rendered.losses.entries.length === 0) return rendered.html
   throw new CarveRenderError(locateFindings(resolved.document, rendered.losses))
+}
+
+/** Render top-level blocks with the complete document's resolution and neighboring blocks in scope. */
+export function renderBlockFragments(tree: DocumentNode, options?: RenderOptions): string[] {
+  const fragments = Array<string>(tree.children.length).fill('')
+  renderStage(resolveTree(cloneTree(tree), options), true, fragments)
+  return fragments
 }
 
 /**
