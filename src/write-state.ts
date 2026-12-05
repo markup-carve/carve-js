@@ -246,8 +246,10 @@ export type PlanWriter = Pick<Writer, 'lines' | 'lead' | 'leadSkip' | 'bareDotLe
 /** State needed while recording or rolling back a repair loss. */
 export type RepairWriter = Pick<Writer, 'losses' | 'lost' | 'lossLog' | 'lostKeys' | 'bracedAnyway' | 'pass'>
 
-/** State needed to reuse the authored spelling of a reference. */
-export type ReadbackWriter = Pick<Writer, 'verbatimRefs' | 'treeReferences' | 'facts'>
+/** State needed to reparse source and reuse authored reference spellings. */
+export type ReadbackWriter = Pick<Writer,
+  | 'verbatimRefs' | 'treeReferences' | 'facts' | 'extensions' | 'abbreviations' | 'linkKeys'
+  | 'parseCache' | 'parses' | 'work' | 'readTrees' | 'readTreeVersion' | 'pass'>
 
 /** Whether a source read back as `group`, with the setting the comparison read. */
 export interface ReadBack {
