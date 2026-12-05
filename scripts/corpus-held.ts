@@ -9,20 +9,10 @@ import type { Holds } from './holds.ts'
  * fixed, and every other field of the example is still checked.
  */
 export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
-  ['syntax-blocks-246', { fields: ['html'], fix: 'carve#6928 (carve-js#6256)' }],
-  ['html-84', { fields: ['html'], fix: 'carve#6928 (carve-js#6256)' }],
   ['CC-1566', { fields: ['carve'], fix: 'markup-carve/carve#6579 Stage B (carve-js)' }],
   ['CC-1568', { fields: ['carve'], fix: 'markup-carve/carve#6579 Stage B (carve-js)' }],
-  ['CC-2081', { fields: ['html'], fix: 'carve#6928 (carve-js#6256)' }],
-  ['CC-2082', { fields: ['html'], fix: 'carve#6928 (carve-js#6256)' }],
-  ['CC-2083', { fields: ['html'], fix: 'carve#6928 (carve-js#6256)' }],
   ['CC-2627', { fields: ['carve'], fix: 'carve#6579 (carve-js#6244)' }],
   ['CC-2637', { fields: ['carve'], fix: 'markup-carve/carve#6579 Stage B (carve-js)' }],
-  ['CC-3049', { fields: ['html'], fix: 'carve#7638 (carve-js#6256)' }],
-  ['CC-3050', { fields: ['carve'], fix: 'carve#7465 (carve-js#6256)' }],
-  ['CC-3051', { fields: ['html'], fix: 'carve#6928 (carve-js#6256)' }],
-  ['CC-3052', { fields: ['html'], fix: 'carve#6928 (carve-js#6256)' }],
-  ['CC-3053', { fields: ['html'], fix: 'carve#6928 (carve-js#6256)' }],
   ['CC-3072', { fields: ['refusal'], fix: 'carve#6805' }],
   ['CC-3073', { fields: ['refusal'], fix: 'carve#6805' }],
   ['CC-3095', { fields: ['carve'], fix: 'carve#6579 (carve-js#6244)' }],

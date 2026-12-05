@@ -380,9 +380,9 @@ describe('resolution and rendering in detail', () => {
     expect(texts('{#a}\n| y |\n^ #\n\n</#a>')).toEqual(['1'])
   })
 
-  it('the label of a task box is the text of the paragraphs and headings of the item', () => {
+  it('the label of a task box uses direct text, then descendant text', () => {
     expect(render('- [x] a\n\n  # b\n  - c')).toContain('aria-label="a b"')
-    expect(render('- [ ] > q')).not.toContain('aria-label')
+    expect(render('- [ ] > q')).toContain('aria-label="q"')
   })
 
   it('an align key is written as a style where no style key stands, and behind the style key where one does', () => {
