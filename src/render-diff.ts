@@ -1,5 +1,6 @@
 // C2-H-219 to C2-H-222: a readable HTML change view over two resolved trees.
-import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inline, type Node } from './ast.ts'
+import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inline, type ListItemNode, type ListNode,
+  type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { render, renderTree, resolveDiffView, type ResolvedTree } from './api.ts'
 import { type ExtensionRenderer } from './extensions/types.ts'
@@ -248,7 +249,11 @@ function inlineStep(step: Step<Inline>, oldDoc: ResolvedTree, nextDoc: ResolvedT
   const b = step.next
   if (step.kind === 'old' && a) return markInline('old', inlineFragment(oldDoc, a, options, true))
   if (step.kind === 'new' && b) return markInline('new', inlineFragment(nextDoc, b, options))
-  if (step.kind === 'same' && b) return inlineFragment(nextDoc, b, options)
+  if (step.kind === 'same' && a && b) {
+    const before = inlineFragment(oldDoc, a, options)
+    const after = inlineFragment(nextDoc, b, options)
+    return before === after ? after : markInline('old', inlineFragment(oldDoc, a, options, true)) + markInline('new', after)
+  }
   if (!a || !b) return ''
   if (a.type === 'text' && b.type === 'text') return textDiff(a.value, b.value, oldDoc, nextDoc, options)
   if ('children' in a && 'children' in b) {
@@ -380,6 +385,13 @@ function renderGroup(name: 'table_head' | 'table_body' | 'table_foot', rows: rea
   return `  <${tag}>\n${rows.map((row) => indentHtml(row, 2)).join('\n')}\n  </${tag}>`
 }
 
+function insertGroup(html: string, name: 'table_head' | 'table_body' | 'table_foot', rows: readonly string[]): string {
+  const anchor = name === 'table_head' ? /^  <(?:tbody|tfoot)\b/m : name === 'table_body' ? /^  <tfoot\b/m : null
+  const group = renderGroup(name, rows)
+  if (anchor !== null && anchor.test(html)) return html.replace(anchor, (match) => `${group}\n${match}`)
+  return html.replace('</table>', `${group}\n</table>`)
+}
+
 function tableDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
   let html = fragment(nextDoc, next, options)
@@ -392,7 +404,7 @@ function tableDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolve
     const pattern = new RegExp(`(<${tag}\\b[^>]*>)(.*?)(<\\/${tag}>)`, 's')
     const empty = { type: name, children: [] } as Node
     const rows = groupRows(old, next, oldGroup ?? empty, nextGroup ?? empty, oldDoc, nextDoc, options)
-    if (nextGroup === undefined) html = html.replace('</table>', `${renderGroup(name, rows)}\n</table>`)
+    if (nextGroup === undefined) html = insertGroup(html, name, rows)
     else html = html.replace(pattern, (_whole, open: string, _body: string, close: string) =>
       `${open}\n${rows.map((row) => indentHtml(row, 2)).join('\n')}\n  ${close}`)
   }
@@ -509,23 +521,32 @@ function markedItem(html: string, kind: 'old' | 'new'): string {
   return html.slice(0, start) + markInline(kind, html.slice(start, end)) + html.slice(end)
 }
 
-function listItemStep(step: Step<Node>, old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+function pairedItem(oldHtml: string, nextHtml: string): string {
+  return withInside(nextHtml, markInline('old', inside(oldHtml)) + markInline('new', inside(nextHtml)))
+}
+
+function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string[] {
   const a = step.old
   const b = step.next
   if (step.kind === 'old' && a) return [markedItem(listItemHtml(old, a, oldDoc, options, true), 'old')]
   if (step.kind === 'new' && b) return [markedItem(listItemHtml(next, b, nextDoc, options), 'new')]
-  if (step.kind === 'same' && b) return [listItemHtml(next, b, nextDoc, options)]
+  if (step.kind === 'same' && a && b) {
+    const before = listItemHtml(old, a, oldDoc, options)
+    const after = listItemHtml(next, b, nextDoc, options)
+    if (before === after) return [after]
+  }
   if (!a || !b) return []
-  if (a.type === 'list_item' && b.type === 'list_item' && (a.children.length > 1 || b.children.length > 1)) {
-    return [markedItem(listItemHtml(old, a, oldDoc, options, true), 'old'),
-      markedItem(listItemHtml(next, b, nextDoc, options), 'new')]
+  if (a.children.length > 1 || b.children.length > 1) {
+    return [pairedItem(listItemHtml(old, a, oldDoc, options, true), listItemHtml(next, b, nextDoc, options))]
   }
   const oldText = itemText(a)
   const newText = itemText(b)
   const html = listItemHtml(next, b, nextDoc, options)
-  return [oldText !== null && newText !== null
-    ? replaceTextElement(html, inlineDiff(oldText, newText, oldDoc, nextDoc, options)) : html]
+  if (oldText !== null && newText !== null) {
+    return [replaceTextElement(html, inlineDiff(oldText, newText, oldDoc, nextDoc, options))]
+  }
+  return [pairedItem(listItemHtml(old, a, oldDoc, options, true), html)]
 }
 
 function listItemsHtml(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -577,7 +598,14 @@ function renderBlockStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: Resolv
   options: RenderOptions | undefined): string {
   if (step.kind === 'old' && step.old) return blockMarker('old', fragment(oldDoc, step.old, options, true))
   if (step.kind === 'new' && step.next) return blockMarker('new', fragment(nextDoc, step.next, options))
-  if (step.kind === 'same' && step.next) return fragment(nextDoc, step.next, options)
+  if (step.kind === 'same' && step.old && step.next) {
+    const before = fragment(oldDoc, step.old, options)
+    const after = fragment(nextDoc, step.next, options)
+    if (before === after) return after
+    return step.next.type === 'paragraph' || step.next.type === 'heading' || step.next.type === 'block_quote' ||
+      step.next.type === 'list' ? pairedBlock(step.old, step.next, oldDoc, nextDoc, options)
+      : blockMarker('old', fragment(oldDoc, step.old, options, true)) + '\n' + blockMarker('new', after)
+  }
   return step.old && step.next ? pairedBlock(step.old, step.next, oldDoc, nextDoc, options) : ''
 }
 

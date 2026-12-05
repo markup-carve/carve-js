@@ -51,8 +51,8 @@ it('marks a change within a multi-block quote', () => {
 
 it('keeps nested list markup balanced when a child changes', () => {
   const html = renderDiff(parse('- a\n  - old\n'), parse('- a\n  - new\n'))
-  expect(html.match(/<li\b/g)).toHaveLength(4)
-  expect(html.match(/<\/li>/g)).toHaveLength(4)
+  expect(html.match(/<li\b/g)).toHaveLength(3)
+  expect(html.match(/<\/li>/g)).toHaveLength(3)
   expect(html).toContain('old')
   expect(html).toContain('new')
 })
@@ -149,4 +149,26 @@ it('marks definition text inside required dt and dd elements', () => {
   expect(html).toContain('<dt>Term</dt>')
   expect(html).toContain('<dd>Definition <del class="carve-diff">old</del><ins class="carve-diff">new</ins></dd>')
   expect(html.match(/<dl>/g)).toHaveLength(1)
+})
+
+it('marks a code block edit within one list item', () => {
+  const html = renderDiff(parse('- ```\n  old\n  ```\n'), parse('- ```\n  new\n  ```\n'))
+  expect(html.match(/<li\b/g)).toHaveLength(1)
+  expect(html).toContain('<del class="carve-diff">')
+  expect(html).toContain('<ins class="carve-diff">')
+  expect(html).toContain('old')
+  expect(html).toContain('new')
+})
+
+it('marks a link changed by its reference definition', () => {
+  const html = renderDiff(parse('[x][id]\n\n[id]: https://old.test\n'),
+    parse('[x][id]\n\n[id]: https://new.test\n'))
+  expect(html).toContain('<del class="carve-diff"><a href="https://old.test">x</a></del>')
+  expect(html).toContain('<ins class="carve-diff"><a href="https://new.test">x</a></ins>')
+})
+
+it('keeps a deleted table head before the surviving body', () => {
+  const html = renderDiff(parse('|= H |\n| a |\n'), parse('| a |\n'))
+  expect(html.indexOf('<thead>')).toBeLessThan(html.indexOf('<tbody>'))
+  expect(html).toContain('<th scope="col"><del class="carve-diff">H</del></th>')
 })
