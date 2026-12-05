@@ -34,11 +34,21 @@ function quoteGlyph(mark: string, context: QuoteContext, next: string, quotes: Q
   return [mark === '"' ? quotes[opens ? 0 : 1]! : quotes[opens ? 2 : 3]!, opens]
 }
 
-const TOKENS = /["']|-{2,}|\.{3}/gu
-const SINGLE_NODE_TOKENS = /https?:\/\/[^\s"'<>]+|www\.[^\s"'<>]+|["']|-{2,}|\.{3}/gu
+const TOKENS = /["']|-{2,}|\.{3,}/gu
+const SINGLE_NODE_TOKENS = /https?:\/\/[^\s"'<>]+|www\.[^\s"'<>]+|["']|-{2,}|\.{3,}/gu
 const URLS = /https?:\/\/[^\s"'<>]+|www\.[^\s"'<>]+/gu
 interface UrlRange { start: number, end: number }
 interface UrlMask { ranges: UrlRange[], offset: number, cursor: number }
+interface TextBoundaryMap { source: number[], output: number[], cursor: number }
+
+function mapBoundaries(map: TextBoundaryMap, sourceStart: number, sourceEnd: number,
+  outputStart: number, outputEnd: number, replaced: boolean): void {
+  while (map.cursor < map.source.length && map.source[map.cursor]! <= sourceEnd) {
+    const boundary = map.source[map.cursor]!
+    map.output.push(replaced && boundary > sourceStart ? outputEnd : outputStart + boundary - sourceStart)
+    map.cursor++
+  }
+}
 
 function urlRanges(value: string): UrlRange[] {
   const ranges: UrlRange[] = []
@@ -50,16 +60,16 @@ function urlRanges(value: string): UrlRange[] {
   return ranges
 }
 
-function protectedByUrl(mask: UrlMask, start: number): boolean {
+function urlProtectedPrefix(mask: UrlMask, start: number, length: number): number {
   const at = mask.offset + start
   while (mask.cursor < mask.ranges.length && mask.ranges[mask.cursor]!.end <= at) mask.cursor++
   const range = mask.ranges[mask.cursor]
-  return range !== undefined && range.start <= at && at < range.end
+  return range !== undefined && range.start <= at && at < range.end ? Math.min(length, range.end - at) : 0
 }
 
 function replacement(token: string): string {
   if (token[0] === '-') return dashGlyphs(token.length)
-  if (token === '...') return '…'
+  if (/^\.{3,}$/u.test(token)) return '…'.repeat(Math.floor(token.length / 3)) + '.'.repeat(token.length % 3)
   if ((token.startsWith('http://') || token.startsWith('https://') || token.startsWith('www.')) && !/[?#]/u.test(token)) {
     return token.replace(/\.{3}$/u, '…')
   }
@@ -70,12 +80,22 @@ function lastCharacter(value: string): string {
   return String.fromCodePoint(codePointBefore(value, value.length))
 }
 
-function prosePunctuation(value: string, quotes: Quotes, context: QuoteContext, following: string, mask?: UrlMask): string {
+function punctuationGlyph(token: string, context: QuoteContext, next: string, quotes: Quotes,
+  mask: UrlMask | undefined, start: number): [string, boolean] {
+  const protectedPrefix = mask === undefined ? 0 : urlProtectedPrefix(mask, start, token.length)
+  if (protectedPrefix === token.length) return [token, false]
+  if (token === '"' || token === "'") return quoteGlyph(token, context, next, quotes)
+  return [token.slice(0, protectedPrefix) + replacement(token.slice(protectedPrefix)), false]
+}
+
+function prosePunctuation(value: string, quotes: Quotes, context: QuoteContext, following: string,
+  mask?: UrlMask, boundaries?: TextBoundaryMap): string {
   let output = ''
   let end = 0
   for (const match of value.matchAll(mask === undefined ? SINGLE_NODE_TOKENS : TOKENS)) {
     const start = match.index
     const between = value.slice(end, start)
+    if (boundaries !== undefined) mapBoundaries(boundaries, end, start, output.length, output.length + between.length, false)
     output += between
     if (between.length > 0) {
       context.previous = lastCharacter(between)
@@ -84,13 +104,14 @@ function prosePunctuation(value: string, quotes: Quotes, context: QuoteContext, 
     const token = match[0]
     end = start + token.length
     const next = end < value.length ? String.fromCodePoint(value.codePointAt(end)!) : following
-    const [glyph, opened] = mask !== undefined && protectedByUrl(mask, start) ? [token, false] : token === '"' || token === "'"
-      ? quoteGlyph(token, context, next, quotes) : [replacement(token), false]
+    const [glyph, opened] = punctuationGlyph(token, context, next, quotes, mask, start)
+    if (boundaries !== undefined) mapBoundaries(boundaries, start, end, output.length, output.length + glyph.length, true)
     output += glyph
     context.previous = lastCharacter(glyph)
     context.convertedOpener = opened
   }
   const tail = value.slice(end)
+  if (boundaries !== undefined) mapBoundaries(boundaries, end, value.length, output.length, output.length + tail.length, false)
   if (tail.length > 0) {
     context.previous = lastCharacter(tail)
     context.convertedOpener = false
@@ -132,12 +153,21 @@ function transformChildren(children: readonly Node[], quotes: Quotes, declaratio
       index = end
       continue
     }
-    const mask: UrlMask = { ranges: urlRanges(parts.join('')), offset: 0, cursor: 0 }
+    const joined = parts.join('')
+    const mask: UrlMask = { ranges: urlRanges(joined), offset: 0, cursor: 0 }
+    const source: number[] = []
+    let offset = 0
+    for (let at = 0; at < parts.length - 1; at++) {
+      offset += parts[at]!.length
+      source.push(offset)
+    }
+    const boundaries: TextBoundaryMap = { source, output: [], cursor: 0 }
+    const value = prosePunctuation(joined, quotes, context, following[end - 1]!, mask, boundaries)
+    let start = 0
     for (let at = index; at < end; at++) {
-      const text = children[at] as Extract<Node, { type: 'text' }>
-      const length = text.value.length
-      transformNode(text, quotes, declarations, context, following[at]!, mask)
-      mask.offset += length
+      const finish = at === end - 1 ? value.length : boundaries.output[at - index]!
+      ;(children[at] as Extract<Node, { type: 'text' }>).value = value.slice(start, finish)
+      start = finish
     }
     index = end
   }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { SMART_QUOTE_LOCALES } from '../extensions/inline/smart-quotes.ts'
-import { parse, render, smartTypographyTree, treesEqual, write, type Block, type DocumentNode } from '../public/index.ts'
+import { parse, render, smartTypographyTree, treesEqual, write, type Block, type DocumentNode, type Node } from '../public/index.ts'
 
 function tree(value: string): DocumentNode {
   return { type: 'document', astVersion: '2.0', children: [
@@ -82,6 +82,20 @@ describe('smartTypographyTree', () => {
       { type: 'text', value: 'See https://x.test/a--b' },
       { type: 'text', value: '…' },
     ] })
+    for (const [parts, expected] of [
+      [['https://x.test/a', '..', '.'], 'https://x.test/a…'],
+      [['https://x.test/a', '....'], 'https://x.test/a.…'],
+    ] as const) {
+      const segmented: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+        { type: 'paragraph', children: parts.map((value) => ({ type: 'text', value })) },
+      ] }
+      const copy = structuredClone(segmented)
+      const output = smartTypographyTree(segmented)
+      expect(segmented).toEqual(copy)
+      expect((output.children[0] as Extract<Node, { type: 'paragraph' }>).children.map((node) =>
+        node.type === 'text' ? node.value : '').join('')).toBe(expected)
+      expect(smartTypographyTree(output)).toEqual(output)
+    }
   })
 
   it('uses the language fallback and leaves unit spacing alone', () => {
