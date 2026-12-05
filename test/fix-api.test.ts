@@ -73,6 +73,8 @@ describe('fix', () => {
   })
   it.each([
     ['a text fragment link', '[go](#H-2-4:~:text=foo)\n'],
+    ['an id in raw HTML', '```=html\n<p id="H">x</p>\n```\n'],
+    ['an id reference in raw HTML', '```=html\n<p aria-labelledby="a H-2-4">x</p>\n```\n'],
     ['a raw link with a character reference', '```=html\n<a href="&#35;H-2-4">x</a>\n```\n'],
     ['an include', '{{ other.crv }}\n'],
   ])('leaves a heading in a document with %s', (_name, tail) => {
