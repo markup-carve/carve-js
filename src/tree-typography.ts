@@ -37,24 +37,22 @@ function quoteGlyph(mark: string, context: QuoteContext, next: string, quotes: Q
 const TOKENS = /["']|-{2,}|\.{3}/gu
 const SINGLE_NODE_TOKENS = /https?:\/\/[^\s"'<>]+|www\.[^\s"'<>]+|["']|-{2,}|\.{3}/gu
 const URLS = /https?:\/\/[^\s"'<>]+|www\.[^\s"'<>]+/gu
-interface UrlRange { start: number, end: number }
-interface UrlMask { ranges: UrlRange[], offset: number, cursor: number }
+interface UrlMask { ranges: number[], offset: number, cursor: number }
 
-function urlRanges(value: string): UrlRange[] {
-  const ranges: UrlRange[] = []
+function urlRanges(value: string): number[] {
+  const ranges: number[] = []
   for (const match of value.matchAll(URLS)) {
     const token = match[0]
     const trailingDots = !/[?#]/u.test(token) && token.endsWith('...') ? 3 : 0
-    ranges.push({ start: match.index, end: match.index + token.length - trailingDots })
+    ranges.push(match.index, match.index + token.length - trailingDots)
   }
   return ranges
 }
 
 function protectedByUrl(mask: UrlMask, start: number): boolean {
   const at = mask.offset + start
-  while (mask.cursor < mask.ranges.length && mask.ranges[mask.cursor]!.end <= at) mask.cursor++
-  const range = mask.ranges[mask.cursor]
-  return range !== undefined && range.start <= at && at < range.end
+  while (mask.cursor < mask.ranges.length && mask.ranges[mask.cursor + 1]! <= at) mask.cursor += 2
+  return mask.cursor < mask.ranges.length && mask.ranges[mask.cursor]! <= at && at < mask.ranges[mask.cursor + 1]!
 }
 
 function replacement(token: string): string {
