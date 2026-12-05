@@ -758,6 +758,22 @@ export const CATALOG = {
   ], conditions: [
     "",
   ] },
+  "inline-attribute-as-text": { severity: "warning", default: "on", messages: [
+    [
+      "This brace block follows ${host} but is not a valid attribute block,",
+      " so it renders as text and ${host} gets no attributes. Check the id,",
+      " class and key spelling: names are ASCII letters, digits, _ and -.",
+    ].join(''),
+    [
+      "This brace block follows ${host} but is not a valid attribute block,",
+      " so it renders as text and adds no attributes to ${host}. Check the ",
+      "id, class and key spelling: names are ASCII letters, digits, _ and -",
+      ".",
+    ].join(''),
+  ], conditions: [
+    "the host has no attributes before this invalid brace block",
+    "the host already has attributes before this invalid brace block",
+  ] },
   "link-definition-indented-line": { severity: "hint", default: "on", messages: [
     [
       "This indented line is not a title or attribute block, so it does not",
@@ -959,6 +975,14 @@ export const CATALOG = {
     [
       "A mention or tag does not start directly after a letter or number. P",
       "ut a space or punctuation before it.",
+    ].join(''),
+  ], conditions: [
+    "",
+  ] },
+  "slash-emphasis-across-lines": { severity: "hint", default: "on", messages: [
+    [
+      "This emphasis runs across a line break. If the slashes are text, esc",
+      "ape one (`\\/`); if the emphasis is meant, write `{/ /}`.",
     ].join(''),
   ], conditions: [
     "",
