@@ -8,7 +8,12 @@ import type { Holds } from './holds.ts'
  * clause, or a ruling of the pin not yet implemented here, each with its ticket. The field must keep failing until it is
  * fixed, and every other field of the example is still checked.
  */
-export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map()
+export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
+  ['CC-3031', { fields: ['refusal'], fix: 'carve#6806: duplicate host identity' }],
+  ['CC-3032', { fields: ['refusal'], fix: 'carve#6806: empty host identity' }],
+  ['CC-3043', { fields: ['refusal'], fix: 'carve#6806: identity declaration slots' }],
+  ['CC-3044', { fields: ['refusal'], fix: 'carve#6806: duplicate identity order' }],
+])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
 export const REFUSED_AT: ReadonlyMap<string, string> = new Map([

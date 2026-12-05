@@ -53,6 +53,8 @@ export interface Options {
   sections?: boolean
   smartTypography?: boolean
   roundtrip?: boolean
+  /** C2-H-096: select the xref's requested display form in HTML. */
+  xrefDisplay?: boolean
   rawHtml?: boolean
   urlPolicy?: UrlPolicy
   profile?: Profile
@@ -96,6 +98,7 @@ export interface Settings {
   sections: boolean
   smartTypography: boolean
   roundtrip: boolean
+  xrefDisplay: boolean
   rawHtml: boolean
   denied: ReadonlySet<string> | null
   allowed: ReadonlySet<string> | null
@@ -441,6 +444,7 @@ export function readOptions(options: object | undefined, stage: 'parse' | 'rende
     sections: booleanValue(given, 'sections'),
     smartTypography: booleanValue(given, 'smartTypography'),
     roundtrip: booleanValue(given, 'roundtrip'),
+    xrefDisplay: booleanValue(given, 'xrefDisplay'),
     rawHtml: booleanValue(given, 'rawHtml'),
     denied: allowed === null ? schemeSet(policy, 'deny') ?? new Set(DEFAULT_DENIED_SCHEMES) : null,
     allowed,

@@ -15,6 +15,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ### Improvements
 
+- HTML renders can opt into cross-reference number, title and full display forms with `xrefDisplay: true` (markup-carve/carve#6807).
 - `renderView(input, options)` and `carve ast --view render` return the resolved tree before document transforms, with snippet copy origins (markup-carve/carve#7414).
 
 ## [0.2.0] - 2026-12-04

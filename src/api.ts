@@ -19,7 +19,7 @@ import { utf8Length } from './positions.ts'
 import { INCLUDE_CAUSES } from './include-tables.ts'
 import { admitsType, applyProfile, liveResolution } from './profile.ts'
 import { type ProfileRule, PROFILES } from './render-tables.ts'
-import { type Resolution, resolve } from './resolve.ts'
+import { type Resolution, resolve, xrefDisplayText } from './resolve.ts'
 import { applyExtensions, declareExtensions } from './extensions/claims.ts'
 import { base64, mapPositions, type SourceText, sourceText } from './byte-source.ts'
 import { append } from './append.ts'
@@ -236,7 +236,13 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean): { htm
   if (reportShift && settings.headingShift !== 0) reportShiftAboveSix(document, settings.headingShift, losses)
   const rule = profileRule(settings)
   if (rule === NO_PROFILE) return renderDocument(document, settings, resolved.resolution, losses, resolved.bidi, resolved.source)
-  const run = applyProfile(document, settings.profile, rule, losses, resolved.resolution.xrefText, settings)
+  const xrefTexts = settings.xrefDisplay ? new Map(resolved.resolution.xrefText) : resolved.resolution.xrefText
+  if (settings.xrefDisplay) {
+    for (const node of xrefTexts.keys()) {
+      if (node.type === 'xref') xrefTexts.set(node, xrefDisplayText(resolved.resolution, node, true))
+    }
+  }
+  const run = applyProfile(document, settings.profile, rule, losses, xrefTexts, settings)
   try {
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
     return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, run.taskLabels)
