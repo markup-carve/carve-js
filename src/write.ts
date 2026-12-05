@@ -23,7 +23,7 @@ import { addSpanMarks } from './write-spans.ts'
 import { contentOrder, tableFormat } from './write-table.ts'
 import { flattenSlots } from './write-flatten.ts'
 import { trimLineEnds } from './write-trim.ts'
-import { type Asked, EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairEscapes, pairReach } from './write-pairs.ts'
+import { type Asked, EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, hasMarksBelow, pairEscapes, pairReach } from './write-pairs.ts'
 import { escapeKinds, escapeKindsBeside, escapePartnerClosers, leavesKindBare, locateTexts, type TextStarts } from './write-kinds.ts'
 import { BRACED_MARKS, BRACED_NODES } from './inline-tables.ts'
 import {
@@ -1601,7 +1601,8 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     const failing = new Set(leaves)
     const rest = affectedLeaves(group, null).filter((leaf) => !failing.has(leaf))
     const tested = { last: null as readonly string[] | null }
-    if (authoredReadsBack(w, group, first, leaves, tested) || authoredReadsBack(w, group, first, rest, tested)) {
+    if (authoredReadsBack(w, group, first, leaves, tested) || authoredReadsBack(w, group, first, rest, tested) ||
+      authoredGroupReadsBack(w, group, first)) {
       rollBackLosses(w, mark)
       return
     }
@@ -1610,6 +1611,19 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     w.authoredLeaves.clear()
     w.treeReferences.clear()
   }
+}
+
+/** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
+function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
+  const source = w.authored
+  const start = group[0]?.pos?.startOffset
+  const end = group[group.length - 1]?.pos?.endOffset
+  if (source === null || start === undefined || end === undefined || start < 0 || end > source.length || end <= start) {
+    return false
+  }
+  const authored = new TextDecoder().decode(source.subarray(start, end)).replaceAll('\r\n', '\n')
+  w.lines = authored.replace(/\n$/u, '').split('\n')
+  return readsBack(w, group, first)
 }
 
 /**
@@ -1816,6 +1830,8 @@ function stageBWithinBudget(w: Writer, group: readonly Node[], start: number): b
 }
 
 function stageBInitialBlank(w: Writer, bare: Check, group: readonly Node[], lossStart: number): boolean {
+  // A literal leading BOM would become the source signature unless a blank line stands before it.
+  if (group[0]?.type === 'paragraph' && w.lines[0]?.charCodeAt(0) === 0xfeff) return true
   return group[0]?.type === 'paragraph' && w.parsed?.children[0]?.type !== 'paragraph' &&
     w.losses.entries.length === lossStart && bare.losses.length > 0 &&
     bare.losses.every(([, field]) => field === null) && bare.escapes.length === 0 &&
@@ -2075,7 +2091,7 @@ function finishStageBLint(w: Writer, group: readonly Node[], first: boolean, end
   const marks = w.lines.join('\n')
   if (!/[\^~_=*]/.test(marks)) return
   const caret = marks.includes('^') ? caretLineEscapes(group) : new Map<TextNode, number[]>()
-  const pairMarks = /[~_=*]/.test(marks)
+  const pairMarks = /[~_=*]/.test(marks) && group.some(hasMarksBelow)
   for (let round = 0; round < MAX_PAIR_ROUNDS; round++) {
     const asked = pairMarks ? pairEscapes(group, w.escapes) : new Map<TextNode, number[]>()
     if (round === 0) addMissingCaretEscapes(w, caret, asked)

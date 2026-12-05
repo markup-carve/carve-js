@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { format, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { format, formatWithDiagnostics, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 
 const bracketGroups = [
   '^[ [^[b][[^b]\\[]]',
@@ -38,4 +38,18 @@ it('uses the C2-W-069 braced form when a missing emphasis cannot open bare', () 
   expect(written.diagnostics).toEqual([])
   expect(treesEqual(parse(written.source), tree)).toBe(true)
   expect(format(written.source)).toBe(written.source)
+})
+
+it('keeps an authored lazy footnote when its continuation exposes a second opener', () => {
+  const source = '[^a]: *a\n{*\n- (*'
+  const written = formatWithDiagnostics(source)
+  expect(written.diagnostics).toEqual([])
+  expect(treesEqual(parse(written.source), parse(source))).toBe(true)
+})
+
+it('keeps a literal BOM after a source signature at the first paragraph', () => {
+  const source = '\uFEFF\uFEFF\\`'
+  const written = formatWithDiagnostics(source)
+  expect(written.diagnostics).toEqual([])
+  expect(treesEqual(parse(written.source), parse(source))).toBe(true)
 })
