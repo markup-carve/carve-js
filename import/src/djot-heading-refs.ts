@@ -4,7 +4,7 @@ import { captionOf, childNodes, titleOf, type DocumentNode, type Node } from '..
 import { resolveTree } from '../../src/index.ts'
 
 interface DjotNode { tag?: string, reference?: string, children?: DjotNode[], caption?: DjotNode,
-  autoAttributes?: Record<string, string> }
+  attributes?: Record<string, string>, autoAttributes?: Record<string, string> }
 interface Marker { holder: DjotNode, oldId: string }
 export interface DjotHeadingRefs { byKey: Map<string, string>, markers: Map<string, Marker> }
 
@@ -16,6 +16,18 @@ function walkDjot(roots: readonly DjotNode[], visit: (node: DjotNode) => void): 
     if (node.caption !== undefined) pending.push(node.caption)
     if (node.children !== undefined) for (let at = node.children.length - 1; at >= 0; at--) pending.push(node.children[at]!)
   }
+}
+
+/** An authored heading id already survives the HTML bridge and needs no generated-id marker. */
+function authoredHeadingIds(roots: readonly DjotNode[]): Set<string> {
+  const ids = new Set<string>()
+  walkDjot(roots, node => {
+    if (node.tag !== 'section' && node.tag !== 'heading') return
+    for (const [name, value] of Object.entries(node.attributes ?? {})) {
+      if (name.toLowerCase() === 'id') { ids.add(value); break }
+    }
+  })
+  return ids
 }
 
 /** Record only auto references used by links; an authored definition takes precedence in Djot. */
@@ -33,7 +45,8 @@ export function djotHeadingRefs(doc: Doc, input: string): DjotHeadingRefs | unde
 
   let prefix = 'carve-djot-heading-ref-'
   while (input.includes(prefix)) prefix += '-'
-  const required = new Set(used.values())
+  const authored = authoredHeadingIds(doc.children as DjotNode[])
+  const required = new Set([...used.values()].filter(id => !authored.has(id)))
   const byId = new Map<string, string>()
   const markers = new Map<string, Marker>()
   walkDjot(doc.children as DjotNode[], node => {

@@ -29,6 +29,16 @@ describe('Djot auto heading references use native ids (carve#7221)', () => {
     expect(source).toContain('[A b�](#A-b�-2)')
   })
 
+  it('keeps an authored heading target when an earlier generated id collides (carve-js#6219)', () => {
+    const empty = importDocument('#\n\n{#s-1}\n# x\n\n[x][]\n', { from: 'djot', allowLosses: ['structure-unspellable'] })
+    expect(empty.source).toBe('{#s-1}\n= x\n\n[x](#s-1)\n')
+    expect(render(empty.source)).toContain('<a href="#s-1">x</a>')
+
+    const nonempty = importDocument('# s-1\n\n{#s-1}\n# x\n\n[x][]\n', { from: 'djot' })
+    expect(nonempty.source).toContain('[x](#s-1)')
+    expect(render(nonempty.source)).toContain('<a href="#s-1">x</a>')
+  })
+
   it('restores a reference in a table caption', () => {
     const input = '# A b\0\n\n| x |\n|---|\n| y |\n^ [A b\0][]'
     const source = importDocument(input, { from: 'djot' }).source
