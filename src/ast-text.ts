@@ -1,7 +1,9 @@
 // The plain text of inline nodes (C2-H-143): what a heading id, a task label, a caption label
 // and the text of a cross-reference are made of. A node gives the literal text it carries or nothing.
 import {
-  type Block, type Inline, isInlineParent, type NodeHandlers, type NodeOfType, type RubyNode, type SmartPunctuationNode,
+  type Block, type ExtensionDeclaration, forEachSlot, type Inline, isInlineParent, type Node, type NodeHandlers,
+  type NodeOfType, SOURCE_ORDER,
+  type RubyNode, type SmartPunctuationNode,
 } from './ast.ts'
 import { SMART_GLYPHS, SMART_KIND_NAMES } from './inline-tables.ts'
 
@@ -168,6 +170,34 @@ export function blockText(nodes: readonly Block[]): string {
   const parts: string[] = []
   for (const node of nodes) {
     if (node.type === 'paragraph' || node.type === 'heading') parts.push(writtenText(node.children))
+  }
+  return parts.join(' ')
+}
+
+/** C2-H-174: after direct text, read inline text in other descendant blocks in document order. */
+export function taskText(nodes: readonly Block[], declarations: readonly ExtensionDeclaration[] = []): string {
+  const direct = blockText(nodes)
+  if (direct.trim() !== '') return direct
+  const parts: string[] = []
+  function visitSlots(node: Node): void {
+    forEachSlot(node, (slot, step) => {
+      if (step === 'title') {
+        const text = writtenText(slot as Inline[]).trim()
+        if (text !== '') parts.push(text)
+      } else for (const child of slot) visit(child)
+    }, SOURCE_ORDER, declarations)
+  }
+  function visit(node: Node): void {
+    if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'line' || node.type === 'cell_paragraph' ||
+      node.type === 'definition_term' || node.type === 'leaf_extension') {
+      const text = writtenText(node.children).trim()
+      if (text !== '') parts.push(text)
+    }
+    visitSlots(node)
+  }
+  for (const node of nodes) {
+    if (node.type === 'paragraph' || node.type === 'heading') visitSlots(node)
+    else visit(node)
   }
   return parts.join(' ')
 }
