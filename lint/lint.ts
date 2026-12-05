@@ -602,11 +602,10 @@ function copyDiagnostic(entry: Diagnostic): Diagnostic {
 /** Parse once, then pass the returned handle to `lint` after using its resolved document. */
 export function prepareLint(source: string, options: LintOptions = {}): PreparedLint {
   validateOptions(options)
-  const parsed = parseWithLayoutForLint(source, parseOptions(options))
+  const parsed = parseWithLayoutForLint(source, parseOptions(options), options.includes !== undefined)
   const handle = {
     document: parsed.document,
-    diagnostics: parsed.diagnostics.filter((entry) => options.includes === undefined || entry.code !== 'include-no-resolver')
-      .map(copyDiagnostic),
+    diagnostics: parsed.diagnostics.map(copyDiagnostic),
     suppressedDiagnostics: parsed.suppressedDiagnostics,
   }
   preparedLint.set(handle, { source, options: { ...options }, parsed })
@@ -682,7 +681,7 @@ function parseOptions(options: LintOptions): Parameters<typeof parseWithLayoutFo
 }
 
 function lintSource(source: string, options: LintOptions, facts?: SourceFacts, prepared?: LintParse): Diagnostic[] {
-  const parsed = prepared ?? parseWithLayoutForLint(source, parseOptions(options))
+  const parsed = prepared ?? parseWithLayoutForLint(source, parseOptions(options), options.includes !== undefined)
   if (facts !== undefined) facts.includes = parsed.includes
   if (options.upgrade !== true && declaresBelow02(parsed.document)) options = { ...options, upgrade: true }
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
