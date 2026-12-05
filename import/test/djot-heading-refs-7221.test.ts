@@ -60,4 +60,16 @@ describe('Djot auto heading references use native ids (carve#7221)', () => {
   it('keeps the existing source when the native id already agrees', () => {
     expect(importDocument('# A\n\n[A][]', { from: 'djot' }).source).toBe('= A\n\n[A](#A)\n')
   })
+
+  it('restores a heading destination around an unresolved nested reference (carve-js#6178)', () => {
+    const source = importDocument('# %% x\n\n[[q][z]][%% x]\n', { from: 'djot' }).source
+    expect(source).toBe('= \\%% x\n\n[[q][z]](#x)\n')
+    expect(source).not.toContain('carve-djot-heading-ref')
+  })
+
+  it('restores a native collision suffix in nested and quoted auto references', () => {
+    const source = importDocument('# A b\0\n\n# A-b\0\n\n> [[q][z]][A-b\0]\n', { from: 'djot' }).source
+    expect(source).toContain('> [[q][z]](#A-b�-2)')
+    expect(source).not.toContain('carve-djot-heading-ref')
+  })
 })
