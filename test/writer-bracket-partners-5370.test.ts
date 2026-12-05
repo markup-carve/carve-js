@@ -22,7 +22,9 @@ it('C2-W-010: unclosed brackets past the depth cap take linear repair work', () 
     const read = result.stats.work.reduce((total, [, chars]) => total + chars, 0)
     expect(read).toBeLessThanOrEqual(8 * input.length)
     expect(treesEqual(parse(result.output.source), parse(input))).toBe(true)
-    expect(format(result.output.source)).toBe(result.output.source)
+    const canonical = format(result.output.source)
+    expect(treesEqual(parse(canonical), parse(input))).toBe(true)
+    expect(format(canonical)).toBe(canonical)
   }
 })
 

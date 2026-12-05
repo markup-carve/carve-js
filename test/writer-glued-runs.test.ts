@@ -24,8 +24,7 @@ describe('glued backtick runs', () => {
 
   it('a code-led run that ends in a raw span loses its code spans', () => {
     const tree = documentOf(paragraph(code('a'), code('b'), raw('r')))
-    expect(losses(tree)).toEqual([`field-unspellable ${at(2)}/value`,
-      `structure-unspellable ${at(0)}`, `structure-unspellable ${at(1)}`])
+    expect(losses(tree)).toEqual([`structure-unspellable ${at(0)}`, `structure-unspellable ${at(1)}`])
   })
 
   it('a two-backtick fence reads on past a raw and a math span to the next run of two', () => {
@@ -48,7 +47,7 @@ describe('glued backtick runs', () => {
     const tree = documentOf(paragraph(math('m'), raw('r`'), math('m'), code('c'), math('m')))
     expect(written(tree)).toBe('$`m```r` ``{=html}$`m``c`$`m`\n')
     expect(losses(tree)).toEqual([`field-unspellable ${at(0)}/value`, `structure-unspellable ${at(1)}`,
-      `structure-unspellable ${at(2)}`, `field-unspellable ${at(3)}/value`, `structure-unspellable ${at(4)}`].sort())
+      `structure-unspellable ${at(2)}`, `structure-unspellable ${at(3)}`, `structure-unspellable ${at(4)}`])
   })
 
   it('the comparison goes on behind the run, so a later span is repaired', () => {
@@ -61,10 +60,10 @@ describe('glued backtick runs', () => {
   it('a span that starts inside a lost span reads on and takes the siblings before its end (carve-js#5322)', () => {
     const first = documentOf(paragraph(math('q`'), code('m')))
     expect(written(first)).toBe('$``q` ```m`\n')
-    expect(losses(first)).toEqual([`field-unspellable ${at(1)}/value`, `structure-unspellable ${at(0)}`])
+    expect(losses(first)).toEqual([`structure-unspellable ${at(0)}`, `structure-unspellable ${at(1)}`])
     const second = documentOf(paragraph(raw('`q'), math('`q'), code('r')))
     expect(written(second)).toBe('`` `q``{=html}$`` `q```r`\n')
-    expect(losses(second)).toEqual([`field-unspellable ${at(2)}/value`, `structure-unspellable ${at(1)}`])
+    expect(losses(second)).toEqual([`structure-unspellable ${at(1)}`, `structure-unspellable ${at(2)}`])
     const third = documentOf(paragraph(math('` `'), code('a``b'), raw('q`'), raw('m'), code('x`')))
     expect(written(third)).toBe('$`` ` ` ```a``b```q` ``{=html}`m`{=html}``x` ``\n')
     expect(losses(third)).toEqual([`field-unspellable ${at(0)}/value`, `structure-unspellable ${at(1)}`,

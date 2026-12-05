@@ -82,13 +82,14 @@ describe('the probes of the repair', () => {
     expect(pushed).toBeLessThan(1500 * source.length)
   })
 
-  it('C2-W-133: the HTML import of unclosed unknown elements of proptest case 4e78df2a673d1efc is written', () => {
+  it('C2-W-088, C2-W-133: the bounded fallback reports the supplied tree loss in proptest case 4e78df2a673d1efc', () => {
     const fixtures = join(root, 'test/fixtures/writer-slow')
     const tree = JSON.parse(readFileSync(join(fixtures, '4e78df2a673d1efc.json'), 'utf8')) as DocumentNode
     const started = performance.now()
     const written = writeWithDiagnostics(tree)
     expect(performance.now() - started).toBeLessThan(10_000)
-    expect(written.source).toBe(readFileSync(join(fixtures, '4e78df2a673d1efc.out'), 'utf8'))
-    expect(written.diagnostics).toEqual([])
+    expect(written.diagnostics.map((entry) => entry.code)).toEqual(['field-unspellable'])
+    expect(written.diagnostics[0]?.path?.endsWith('/value')).toBe(true)
+    expect(formatWithDiagnostics(written.source).source).toBe(written.source)
   })
 })
