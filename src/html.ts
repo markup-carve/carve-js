@@ -1120,21 +1120,25 @@ function writeDocument(r: Render, document: DocumentNode, fragments?: string[], 
     : document.children.flatMap((node, index) => expandedNode(node).map(() => rootOwners?.[index] ?? index))
   // C2-N-079: the template covers the definitions of the document, and those of an included file get none.
   const own = children === document.children ? null : new Set<Node>(document.children)
+  const record = (owner: number, output: string): void => {
+    if (fragments === undefined) return
+    if (owner < 0) {
+      for (let at = 0; at < fragments.length; at++) fragments[at] = (fragments[at] ?? '') + output
+    } else fragments[owner] = (fragments[owner] ?? '') + output
+  }
   for (let index = 0; index < children.length; index++) {
     const start = r.out.length
     const owner = owners?.[index] ?? index
     const result = writeDocumentChild(r, document, children, index, open, own, hasNotes, placed)
     placed = result.placed
     index = result.end - 1
-    if (fragments !== undefined) fragments[owner] = (fragments[owner] ?? '') + r.out.slice(start)
+    record(owner, r.out.slice(start))
   }
   const trailing = r.out.length
   closeSections(r, open, 0)
   if (hasNotes && !placed) writeNotes(r, 0, null)
-  if (fragments !== undefined && document.children.length > 0) {
-    const last = fragments.length - 1
-    fragments[last] = (fragments[last] ?? '') + r.out.slice(trailing)
-  }
+  if (fragments !== undefined && children.length > 0) record(owners?.[children.length - 1] ?? children.length - 1,
+    r.out.slice(trailing))
 }
 
 /** C2-N-079: an import of roundtrip HTML cannot recover the directive of an expanded include that no other one holds. */

@@ -212,8 +212,9 @@ function resolveStage(parsed: ParsedTree, settings: Settings): ResolvedTree {
  * The render stage. The profile degrades nodes for this render only, and every list it changed is put
  * back, so the resolved tree is the same afterwards and the stage can run more than once.
  */
-function renderStage(resolved: ResolvedTree, reportShift = true, fragments?: string[]): { html: string, losses: Findings } {
-  const rendered = renderProfiled(resolved, reportShift, fragments)
+function renderStage(resolved: ResolvedTree, reportShift = true, fragments?: string[], sourceOwners?: readonly number[]):
+  { html: string, losses: Findings } {
+  const rendered = renderProfiled(resolved, reportShift, fragments, sourceOwners)
   const allowed = resolved.settings.allowLosses
   if (allowed.size === 0) return rendered
   // C2-H-204: an allowed code is left out of the record and counts for neither strictLosses nor maxLosses.
@@ -226,17 +227,19 @@ function renderStage(resolved: ResolvedTree, reportShift = true, fragments?: str
   return { html: rendered.html, losses }
 }
 
-function renderProfiled(resolved: ResolvedTree, reportShift: boolean, fragments?: string[]): { html: string, losses: Findings } {
-  return withRenderText(resolved.settings, () => renderProfiledText(resolved, reportShift, fragments))
+function renderProfiled(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
+  { html: string, losses: Findings } {
+  return withRenderText(resolved.settings, () => renderProfiledText(resolved, reportShift, fragments, sourceOwners))
 }
 
-function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragments?: string[]): { html: string, losses: Findings } {
+function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
+  { html: string, losses: Findings } {
   const { document, settings } = resolved
   const losses: Findings = { entries: [...resolved.losses.entries], nodes: [...resolved.losses.nodes] }
   if (reportShift && settings.headingShift !== 0) reportShiftAboveSix(document, settings.headingShift, losses)
   const rule = profileRule(settings)
   if (rule === NO_PROFILE) return renderDocument(document, settings, resolved.resolution, losses, resolved.bidi,
-    resolved.source, undefined, fragments)
+    resolved.source, undefined, fragments, sourceOwners)
   const xrefTexts = settings.xrefDisplay ? new Map(resolved.resolution.xrefText) : resolved.resolution.xrefText
   if (settings.xrefDisplay) {
     for (const node of xrefTexts.keys()) {
@@ -247,7 +250,7 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   try {
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
     return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, run.taskLabels, fragments,
-      run.rootOwners)
+      run.rootOwners?.map((index) => sourceOwners?.[index] ?? index))
   } finally {
     run.restore()
   }
@@ -321,8 +324,23 @@ export function renderTree(resolved: ResolvedTree): string {
 export function renderBlockFragments(tree: DocumentNode, options?: RenderOptions): string[] {
   const fragments = Array<string>(tree.children.length).fill('')
   const transformed = options?.extensions?.some((entry) => entry.documentTransform !== undefined) === true
-  renderStage(transformed ? resolveDiffView(tree, options) : resolveTree(cloneTree(tree), options), true, fragments)
+  const resolved = transformed ? resolveDiffView(tree, options) : resolveTree(cloneTree(tree), options)
+  const owners = transformed ? transformedRootOwners(tree, resolved.document) : undefined
+  renderStage(resolved, true, fragments, owners)
   return fragments
+}
+
+/** A transformed root keeps its source position even when a host inserts or reorders other roots. */
+function transformedRootOwners(source: DocumentNode, view: DocumentNode): number[] {
+  const indexes = new Map<string, number>()
+  for (const [index, node] of source.children.entries()) {
+    const pos = node.pos
+    if (pos !== undefined) indexes.set(JSON.stringify([pos.file, pos.startOffset, pos.endOffset]), index)
+  }
+  return view.children.map((node) => {
+    const pos = node.pos
+    return pos === undefined ? -1 : indexes.get(JSON.stringify([pos.file, pos.startOffset, pos.endOffset])) ?? -1
+  })
 }
 
 /**

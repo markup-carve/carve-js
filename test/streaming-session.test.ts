@@ -71,6 +71,34 @@ describe('streaming session snapshots', () => {
     expect(after.changed).toEqual([0, 1])
   })
 
+  it('keeps source ownership when a transform inserts or reorders root blocks', () => {
+    for (const documentTransform of [
+      (view: ReturnType<typeof parse>): ReturnType<typeof parse> => {
+        view.children.unshift({ type: 'paragraph', children: [{ type: 'text', value: 'Prefix' }] })
+        return view
+      },
+      (view: ReturnType<typeof parse>): ReturnType<typeof parse> => {
+        view.children.reverse()
+        return view
+      },
+    ]) {
+      const extension: ExtensionDefinition = { name: 'host.order', version: '1', props: {}, slots: {}, documentTransform }
+      const options = { extensions: [extension] }
+      const session = createStreamingSession(options)
+      const first = 'See </#t>.\n\n{#t}\n= Foo'
+      session.append(first)
+      const after = session.append('bar')
+      expect(after.html).toBe(render(first + 'bar', options))
+      expect(after.changed).toEqual([0, 1])
+
+      const independent = createStreamingSession(options)
+      independent.append('A.\n\nB.\n\n')
+      const third = independent.append('C.')
+      expect(third.html).toBe(render('A.\n\nB.\n\nC.', options))
+      expect(third.changed).toEqual([2])
+    }
+  })
+
   it('marks an earlier snippet use when its later definition arrives', () => {
     const session = createStreamingSession()
     session.append('See {{ $v }}.\n\n')
