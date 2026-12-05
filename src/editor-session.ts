@@ -454,14 +454,58 @@ function mappedParent(path: string, paths: ReadonlySet<string>): string {
   return parent
 }
 
+interface ParentMatch {
+  oldIds: ReadonlyMap<string, string>
+  ids: Map<string, string>
+  oldPaths: ReadonlySet<string>
+  newPaths: ReadonlySet<string>
+  oldNodes: ReadonlyMap<string, EditorMappedNode>
+  newNodes: ReadonlyMap<string, EditorMappedNode>
+  changes: readonly EditorChange[]
+  before: string
+  after: string
+}
+
+/** An enclosing node may grow around a newly inserted sibling while keeping its own opener. */
+function continuingParent(old: EditorMappedNode, next: EditorMappedNode, context: ParentMatch): boolean {
+  if (old.type !== next.type) return false
+  let delta = 0
+  for (const change of context.changes) {
+    if (change.to <= old.start) delta += change.insert.length - (change.to - change.from)
+    else break
+  }
+  if (old.start + delta !== next.start) return false
+  const inside = context.changes.find(change => change.from < old.end && change.to > old.start ||
+    change.from === change.to && change.from > old.start && change.from < old.end)
+  if (!inside || inside.from <= old.start) return false
+  const prefix = context.before.slice(old.start, inside.from)
+  return context.after.startsWith(prefix, next.start)
+}
+
+function matchedParent(oldPath: string, newPath: string, context: ParentMatch): boolean {
+  const oldParent = mappedParent(oldPath, context.oldPaths)
+  const newParent = mappedParent(newPath, context.newPaths)
+  const oldId = context.oldIds.get(oldParent)
+  if (oldId === undefined) return false
+  if (context.ids.get(newParent) === oldId) return true
+  if (context.ids.has(newParent)) return false
+  const oldNode = context.oldNodes.get(oldParent)
+  const newNode = context.newNodes.get(newParent)
+  if (!oldNode || !newNode || !continuingParent(oldNode, newNode, context)) return false
+  if (!matchedParent(oldParent, newParent, context)) return false
+  context.ids.set(newParent, oldId)
+  return true
+}
+
 function previousNodeIds(previous: EditorSnapshot | undefined, nodes: readonly EditorMappedNode[],
-  changes: readonly EditorChange[]): Map<string, string> {
+  changes: readonly EditorChange[], source: string, paths: readonly string[]): Map<string, string> {
   const ids = new Map<string, string>()
   if (!previous) return ids
   ids.set('', previous.identity.nodes.find((entry) => entry.path === '')!.id)
   const oldIds = new Map(previous.identity.nodes.map((entry) => [entry.path, entry.id]))
-  const oldPaths = new Set(previous.nodes.map(node => node.path))
-  const newPaths = new Set(nodes.map(node => node.path))
+  const context: ParentMatch = { oldIds, ids, oldPaths: new Set(oldIds.keys()), newPaths: new Set(paths),
+    oldNodes: new Map(previous.nodes.map(node => [node.path, node])),
+    newNodes: new Map(nodes.map(node => [node.path, node])), changes, before: previous.source, after: source }
   const candidates = new Map<string, EditorMappedNode[]>()
   for (const node of nodes) {
     const key = `${node.type ?? ''}:${node.start}:${node.end}`
@@ -475,7 +519,7 @@ function previousNodeIds(previous: EditorSnapshot | undefined, nodes: readonly E
     if (old.path === '') continue
     const match = matchingPreviousNode(old, changes, deltas, candidates)
     if (match === undefined) continue
-    if (ids.get(mappedParent(match.path, newPaths)) !== oldIds.get(mappedParent(old.path, oldPaths))) continue
+    if (!matchedParent(old.path, match.path, context)) continue
     const id = oldIds.get(old.path)
     if (id && !ids.has(match.path)) ids.set(match.path, id)
   }
@@ -525,7 +569,7 @@ export function createEditorSessionInternal(
   allowParagraphReuse = false,
   priorTree?: AstJsonDocument,
 ): EditorSession {
-  if (priorTree) validateTree(priorTree)
+  if (priorTree) validateTree(priorTree, undefined, undefined, options.extensions ?? [])
   const session = globalThis.crypto?.randomUUID?.() ?? `s${Date.now().toString(36)}-${(++sessionCounter).toString(36)}`
   let nextId = 0
   const pathsByAst = new WeakMap<AstJsonDocument, readonly string[]>()
@@ -540,8 +584,8 @@ export function createEditorSessionInternal(
     const ast = incremental ?? parse(source)
     const reusedPreviousTree = incremental !== undefined && (changes.length === 0 || ast.children.length > 1)
     const nodes = Object.freeze(mappedNodes(source, ast))
-    const ids = previousNodeIds(previous, nodes, changes)
     const paths = astNodePaths(ast)
+    const ids = previousNodeIds(previous, nodes, changes, source, paths)
     pathsByAst.set(ast, paths)
     for (const path of paths) if (!ids.has(path)) ids.set(path, `n${nextId++}`)
     carryPriorIdentity(ast, priorTree, previous, paths, ids)

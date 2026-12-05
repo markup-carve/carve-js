@@ -48,4 +48,28 @@ describe('host node identity', () => {
     expect(updated.ast.children[1]!.data?.['carve.identity']).toBeUndefined()
     expect(parse(source).extensions).toBeUndefined()
   })
+
+  it('keeps a nested node when a sibling is inserted inside its container', () => {
+    const source = '> First.\n>\n> Second.'
+    const prior = structuredClone(createEditorSession(source).snapshot().ast)
+    prior.extensions = [declaration]
+    const quote = prior.children[0]!
+    if (quote.type !== 'block_quote') throw new Error('expected a quote')
+    quote.children[1]!.data = { 'carve.identity': { id: 'second' } }
+    const session = createEditorSession(source, {}, prior)
+    const before = session.snapshot().identity.nodes.find(entry => entry.path === '/children/0/children/1')!.id
+    const at = source.indexOf('> Second.')
+    const update = session.update([{ from: at, to: at, insert: '> New.\n>\n' }])
+    const next = update.ast.children[0]!
+    if (next.type !== 'block_quote') throw new Error('expected a quote')
+    expect(next.children[2]!.data?.['carve.identity']).toEqual({ id: 'second' })
+    expect(update.identity.nodes.find(entry => entry.path === '/children/0/children/2')?.id).toBe(before)
+  })
+
+  it('accepts a prior tree with a registered required extension', () => {
+    const prior = structuredClone(createEditorSession('Hi.').snapshot().ast)
+    prior.extensions = [{ name: 'org.example.required', version: '1', required: true, slots: [] }]
+    const extension = { name: 'org.example.required', version: '1', props: {}, slots: {} }
+    expect(() => createEditorSession('Hi.', { extensions: [extension] }, prior)).not.toThrow()
+  })
 })
