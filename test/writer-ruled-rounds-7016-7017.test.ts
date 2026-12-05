@@ -4,6 +4,7 @@ import { formatWithDiagnostics, parse, treesEqual, writeWithDiagnostics } from '
 const brace = '\\{a}\n{b} y\n'
 const withLead = '^[\\] [^](u)\n\n' + brace
 const unformed = '\\[^[\\` [`[[^]]\\]][]\\[\n'
+const stageBUnformed = '\\[^[\\` [`[[^]]\\]][][\n'
 
 function check(source: string, expected: string, normalize = false): void {
   const result = formatWithDiagnostics(source, { normalize })
@@ -19,11 +20,13 @@ describe('C2-W-088: reported line kinds and authored fallback', () => {
     check(withLead, '^[\\] [^](u)\n\n\\{a}\n\\{b} y\n', normalize)
   })
 
-  it.each([false, true])('takes the authored paragraph after the kind rounds lose its link, normalize=%s', (normalize) => {
-    check(unformed, unformed, normalize)
+  it.each([false, true])('takes the verified paragraph after the Stage B kind step, normalize=%s', (normalize) => {
+    check(unformed, stageBUnformed, normalize)
   })
 
-  it('reports the remaining loss for a supplied tree without authored source', () => {
-    expect(writeWithDiagnostics(parse(unformed)).diagnostics.map((entry) => entry.code)).toContain('structure-unspellable')
+  it('writes the supplied tree when its Stage B candidate reads back', () => {
+    const written = writeWithDiagnostics(parse(unformed))
+    expect(written.diagnostics).toEqual([])
+    expect(written.source).toBe(stageBUnformed)
   })
 })

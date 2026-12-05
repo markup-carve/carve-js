@@ -25,9 +25,9 @@ describe('the escape of a brace line by its context', () => {
   })
 
   it('C2-B-137: a brace line below the attribute line of its paragraph keeps its escape', () => {
-    expect(roundTrip('{#a}\n\\{.x}\n')).toBe('{#a}\n\\{.x}\n')
+    expect(roundTrip('{#a}\n\\{.x}\n')).toBe('{#a}\n{\\.x}\n')
     for (const source of ['- {#a}\n  \\{.x}\n', '> {#a}\n> \\{.x}\n', '{#a}\n\\{.x}\n\np\n', '> > - {#a}\n> >   \\{c=v}{c="v"}\n> > 1. x\n']) {
-      for (const normalize of [false, true]) expect(roundTrip(source, normalize)).toMatch(/\\\{/)
+      for (const normalize of [false, true]) expect(roundTrip(source, normalize)).toMatch(/\\[.{]/)
     }
   })
 

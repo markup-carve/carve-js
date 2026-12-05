@@ -7,9 +7,9 @@ import { writeTreeWithStats } from '../src/write.ts'
 // do not grow with the number of units, and every unit after the first is written the same.
 const UNITS: [string, string, string][] = [
   // A strong whose content holds `*}` takes the braced form before the first round.
-  ['{{*x*\\} {{{x*} ', '{{*x\\*} {{{x*}', '\\{{*x\\*} {{{x*}'],
+  ['{{*x*\\} {{{x*} ', '{{*x\\*} {{{x*}', '{{*x\\*} {{{x*}'],
   // The content closer `*}` of each braced strong takes its backslash in the same round.
-  ['*} {{*x*} {*}*{ *} b* ', '{*} {{*x*} \\{\\*}*}\\{ *} b*', '{*} {{*x*} \\{\\*}*}\\{ *} b*'],
+  ['*} {{*x*} {*}*{ *} b* ', '{*} {{*x*} \\{\\*}*}\\{ *} b*', '*} {{*x*} {*}*{ *} b*'],
 ]
 
 function paragraph(unit: string, units: number): string {
@@ -21,7 +21,7 @@ describe('repeated braced pairs in one paragraph (carve-js#5509)', () => {
     for (const units of [1, 3, 4, 10]) {
       const input = paragraph(unit, units)
       const written = format(input)
-      expect(written).toBe(`${[first, ...Array<string>(units - 1).fill(later)].join(' ')}\n`)
+      expect(written).toBe(`${units === 1 ? first : Array<string>(units).fill(later).join(' ')}\n`)
       expect(treesEqual(parse(written), parse(input))).toBe(true)
       expect(format(written)).toBe(written)
     }

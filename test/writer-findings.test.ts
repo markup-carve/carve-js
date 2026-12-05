@@ -52,10 +52,13 @@ it('C2-W-011: field losses name the field path', () => {
   expect(xref.codes).toContain('field-unspellable /children/0/children/1/display')
 })
 
-it('C2-W-069, C2-W-011: a strong whose closer pairs inside its braced child takes the braced form and reports no loss', () => {
-  const output = formatWithDiagnostics('//</\\**{#}#}{/\\/{c}`*/')
+it('C2-W-069, C2-W-088: a strong whose closer pairs inside its child keeps its verified form without loss', () => {
+  const source = '//</\\**{#}#}{/\\/{c}`*/'
+  const output = formatWithDiagnostics(source)
   expect(output.diagnostics).toEqual([])
-  expect(output.source).toBe('//<{/*{*{#}#}{//{c}`*}/}\n')
+  expect(output.source).toBe('//</*{*{#}#}\\{//{c}`*}/\n')
+  expect(treesEqual(parse(output.source), parse(source))).toBe(true)
+  expect(format(output.source)).toBe(output.source)
 })
 
 describe('bodies opened behind a task box or attributes', () => {
