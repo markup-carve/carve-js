@@ -18,22 +18,22 @@ describe('C2-W-146: pair escapes in a planned group', () => {
       'a *\\=h= y*\n'],
   ]
 
-  it.each(cases)('writes the pairs %s with one parse, the readback of the plan', (_, children, expected) => {
+  it.each(cases)('writes the pairs %s with the Stage B bare and verify parses', (_, children, expected) => {
     const tree = documentOf({ type: 'paragraph', children })
     const { output, stats } = writeTreeWithStats(tree, undefined, 'plan', true)
     expect(output.source).toBe(expected)
     expect(output.diagnostics).toEqual([])
-    expect(stats.parses).toBe(1)
+    expect(stats.parses).toBe(2)
     expect(lint(output.source, { upgrade: true }).filter((entry) => PAIR_RULES.includes(entry.code))).toEqual([])
   })
 
-  it('writes plain paragraphs of pairs with their escapes placed before the write: one readback each, no repair', () => {
+  it('writes plain paragraphs of pairs with bounded Stage B readbacks', () => {
     const value = 'alpha ~~s~~ beta _u_ gamma =h= delta **b** epsilon'
     const children = Array.from({ length: 200 }, (): ParagraphNode => ({ type: 'paragraph', children: [{ type: 'text', value }] }))
     const { output, stats } = writeTreeWithStats(documentOf(...children), undefined, 'plan', true)
     expect(output.source.split('\n\n')[0]).toBe('alpha \\~\\~s~~ beta \\_u_ gamma \\=h= delta \\*\\*b** epsilon')
     expect(stats.repaired).toBe(0)
-    expect(stats.parses).toBe(200)
+    expect(stats.parses).toBe(202)
   })
 })
 

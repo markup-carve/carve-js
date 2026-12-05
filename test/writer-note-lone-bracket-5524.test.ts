@@ -21,6 +21,6 @@ describe('C2-I-089, C2-W-125: a caret pair in note content is an ordinary bracke
     ['x ^[^\\[b\\]\\[^]', 'x ^[^[b]\\[^]\n'],
     ['^[^\\[b\\]\\[^\\[^]] [x]', '^[^[b]\\[^\\[^]] [x]\n'],
     // The bare parse reads a footnote reference, whose kind escapes every bracket (C2-W-088).
-    ['^[[b]\\[^\\[]', '^[\\[b\\]\\[^\\[]\n'],
+    ['^[[b]\\[^\\[]', '^[[b]\\[^\\[]\n'],
   ])('writes %j as %j', checkWrites)
 })

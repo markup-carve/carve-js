@@ -1,6 +1,6 @@
 // What one run of the writer holds (spec/0.2/writer.md): the lines written so far, the escapes
 // and spellings the reparse asked for (C2-W-089), the facts of the sidecar and the losses.
-import { type DocumentNode, type Inline, type LinkNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { type DocumentNode, type ImageNode, type Inline, type LinkNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
 import { type Plan } from './write-plan.ts'
@@ -41,6 +41,13 @@ export interface WriterFacts {
   optionSpelling?: Record<string, string>
   sourceFormat?: string
   headerRows?: number
+}
+
+/** Source data shared by the writes of nodes claimed from one parsed document. */
+export interface AuthoredSource {
+  source: string
+  bytes: Uint8Array
+  lines: readonly string[]
 }
 
 /** One node that did not read back, and how far the writer is in the ways to make it form. */
@@ -127,6 +134,8 @@ export interface Writer {
    */
   verbatimRefs: boolean
   treeReferences: Set<Node>
+  /** References whose layout facts carry authored source text. */
+  rawReferences: Set<LinkNode | ImageNode>
   /** Keyed links with a supplied href, whose target must match the first definition on reread. */
   keyedLinkHrefs: Set<LinkNode>
   /** One link per recent key, href and reference form for a cheap successful readback check. */
@@ -207,6 +216,8 @@ export interface Writer {
   verifiedSourceBytes: Uint8Array | undefined
   /** The bytes of the sidecar's source, for the authored-block fallback of C2-W-088; null without a sidecar. */
   authored: Uint8Array | null
+  /** Source lines shared by claimed-node writes, for C2-W-144 controls. */
+  authoredLines: readonly string[] | null
   /** C2-W-088: the leaf blocks written with their authored content instead of their spelling, while that fallback tries them. */
   authoredLeaves: Map<Node, string>
   /** C2-W-075: the label of a collapsed reference whose content does not fold to its key, by the content written. */
@@ -276,7 +287,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     forms: new Map(), glued: new Set(),
     bracedAnyway: new Set(), caseEightLinks: new Set(),
     openColons: new Set(), starts: new Map(),
-    attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), keyedLinkHrefs: new Set(),
+    attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
     referenceHrefSample: new Map(), wrapPoints: null,
     wrapStarts: null,    alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new Set(),
     captionParts: new Map(), readComments: new Set(),
@@ -291,7 +302,8 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     parses: 0,
     parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [],
       kept: { parsed: new Map(), bare: new Map(), chars: 0 } },
-    extensionSources: new Map(), verifiedSourceBytes: undefined, authored: null, authoredLeaves: new Map(), collapsedLabels: new Map(),
+    extensionSources: new Map(), verifiedSourceBytes: undefined, authored: null, authoredLines: null,
+    authoredLeaves: new Map(), collapsedLabels: new Map(),
     labelReads: new Map(), readBacks: new Map(), readTrees: new Map(), readTreeVersion: 0,
     probes: new Map(), nodeIds: new Map(), standIns: new Map(), lostContent: new Set(), lineOpens: new Map(),
     work: { chars: 0, limit: Infinity, spent: 0, source: 0, written: 0, rewritten: 0 },

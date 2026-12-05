@@ -12,6 +12,7 @@ import { addAsked } from './write-layout-sidecar.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
 import { childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { repairGroupStageB } from './write-repair-stageb.ts'
 import { writeBlocks } from './write-blocks.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import { leavesKindBare } from './write-kinds.ts'
@@ -329,7 +330,8 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     const failing = new Set(leaves)
     const rest = affectedLeaves(group, null).filter((leaf) => !failing.has(leaf))
     const tested = { last: null as readonly string[] | null }
-    if (authoredReadsBack(w, group, first, leaves, tested) || authoredReadsBack(w, group, first, rest, tested)) {
+    if (authoredReadsBack(w, group, first, leaves, tested) || authoredReadsBack(w, group, first, rest, tested) ||
+      authoredGroupReadsBack(w, group, first)) {
       rollBackLosses(w, mark)
       return
     }
@@ -338,6 +340,39 @@ function settleLosses(w: Writer, group: readonly Node[], first: boolean, mark: L
     w.authoredLeaves.clear()
     w.treeReferences.clear()
   }
+}
+
+/** A source-backed group can keep its full authored layout when leaf content cannot preserve lazy prefixes. */
+function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolean): boolean {
+  const source = w.authored
+  const start = group[0]?.pos?.startOffset
+  const end = group[group.length - 1]?.pos?.endOffset
+  if (source === null || start === undefined || end === undefined || start < 0 || end > source.length || end <= start) {
+    return false
+  }
+  const authored = new TextDecoder().decode(source.subarray(start, end)).replaceAll('\r\n', '\n')
+  // C2-W-016: a CR at a line end has no writer spelling, even in an authored fallback.
+  if (/\r[ \t]*(?:\n|$)/u.test(authored)) return false
+  const lines = authored.replace(/\n$/u, '').split('\n')
+  const previous = w.lines
+  w.lines = lines.map((line, at) => {
+    const written = lines.length === previous.length ? previous[at] : undefined
+    const core = written?.replace(/[ \t]+$/u, '')
+    // The writer's earlier line keeps meaningful verbatim spaces; match its content before preserving them here.
+    if (written !== undefined && /[ \t]$/u.test(written) && core !== undefined &&
+      line.replace(/[ \t]+$/u, '').endsWith(core)) return line
+    // Outside verbatim content only one space behind an odd backslash is the hard-break spelling.
+    const trimmed = line.replace(/(\\*)[ \t]+$/u, (_, slashes: string) => slashes.length % 2 === 0 ? slashes : `${slashes} `)
+    if (written === undefined) return trimmed
+    let mismatch = 0
+    while (mismatch < trimmed.length && trimmed[mismatch] === written[mismatch]) mismatch++
+    if (mismatch === 0) return trimmed
+    // Keep the writer's canonical host spacing when only one whitespace run differs on this authored line.
+    const trimmedTail = trimmed.slice(mismatch).replace(/^[ \t]+/u, '')
+    const writtenTail = written.slice(mismatch).replace(/^[ \t]+/u, '')
+    return trimmedTail === writtenTail ? written : trimmed
+  })
+  return readsBack(w, group, first)
 }
 
 /**
@@ -363,8 +398,8 @@ function authoredReadsBack(w: Writer, group: readonly Node[], first: boolean, le
   return false
 }
 
-// C2-W-088: the leaf blocks whose authored source can stand in for their spelling; a table cell is not one of them.
-const AUTHORED_LEAVES: ReadonlySet<string> = new Set(['paragraph', 'heading', 'definition_term'])
+// C2-W-088: the leaf blocks whose authored source can stand in for their spelling, including table cell content.
+const AUTHORED_LEAVES: ReadonlySet<string> = new Set(['paragraph', 'heading', 'definition_term', 'cell_paragraph'])
 
 /** The leaf blocks of `group` in document order that hold a node of `lost` or stand below one; every one for null. */
 function affectedLeaves(group: readonly Node[], lost: ReadonlySet<Node | null> | null): Node[] {
@@ -487,6 +522,7 @@ function lineBreaks(nodes: readonly Node[]): Node[] {
 
 function writeGroupEscapes(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
   group: readonly Node[]): number {
+  if (run.path === 'plan' && run.check) return repairGroupStageB(w, run, document, from, first, group)
   if (writeSimpleSpanForest(w, run, group)) return from + group.length
   return writeOrdinaryGroup(w, run, document, from, first, group)
 }
@@ -523,7 +559,7 @@ function takeVerbatimReferences(w: Writer, run: WriterRun, group: readonly Node[
   if (w.lost.size > 0 && groupNodes(group).some((node) => w.lost.has(node))) return
   const trial = groupTrial(w, group, first, tree)
   w.treeReferences.clear()
-  if (trial.rewrite() || (dropPrunedEscapes(w, group, tree) && trial.rewrite())) return
+  if (rewriteVerbatimTree(w, run, group, tree, trial)) return
   // A group the plan decided from the tree is checked by its plan with the verbatim texts, and parsed where the run checks.
   const decided = planned && plannedVerbatim(w, group, first, references)
   if (planned) trial.rewrite()
@@ -536,6 +572,11 @@ function takeVerbatimReferences(w: Writer, run: WriterRun, group: readonly Node[
   for (const node of references) w.treeReferences.add(node)
   if (paragraphs === null || !takeByParagraph(w, references, paragraphs, trial)) takeOneByOne(w, references, trial)
   w.treeReferences.clear()
+}
+
+/** Stage B preserves every verified escape; alternate internal paths retain their older prune trial. */
+function rewriteVerbatimTree(w: Writer, run: WriterRun, group: readonly Node[], tree: string[], trial: GroupTrial): boolean {
+  return trial.rewrite() || (run.path !== 'plan' && dropPrunedEscapes(w, group, tree) && trial.rewrite())
 }
 
 /** The writes and read-backs of one group's reference trials. */

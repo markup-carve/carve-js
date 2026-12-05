@@ -48,13 +48,13 @@ describe('plain words', () => {
     expect(plainParagraph([])).toBeNull()
   })
 
-  it('C2-W-010: plain words in any block are written by the plan with no readback parse of their paragraph', () => {
+  it('C2-W-088: plain words in any block need only the Stage B bare readback', () => {
     const source = 'alpha beta\n12 x\n\n= TODO\n\n- a\n  iv\n\n> sss\n'
     const tree = parse(source)
     const { output, stats } = writeTreeWithStats(tree, undefined, 'both')
     expect(output.source).toBe(source)
     expect(stats.differences).toEqual([])
     expect(stats.repaired).toBe(0)
-    expect(writeTreeWithStats(parse('alpha beta\n'), undefined).stats.parses).toBe(0)
+    expect(writeTreeWithStats(parse('alpha beta\n'), undefined).stats.parses).toBe(1)
   })
 })

@@ -4,7 +4,7 @@ import { importDocument } from '../src/index.ts'
 
 it('preserves the authored full reference suffix when Djot adds a brace to its parsed key (carve#7326)', () => {
   const result = importDocument('# a\n\n[{=a=}][{=a=}]', { from: 'djot' })
-  expect(result.source).toBe('= a\n\n\\[{=a=}]\\[\\{\\=a=}]\n')
+  expect(result.source).toBe('= a\n\n\\[{=a=}][\\{\\=a=}]\n')
   expect(result.diagnostics.map(item => item.code)).toEqual(['structure-unspellable'])
   expect(render(result.source)).toContain('[<mark>a</mark>][{=a=}]')
 })

@@ -147,8 +147,7 @@ export function matchCharacters(c: Check, e: TextNode, a: TextNode, at: Cursor, 
       return matchCharacters(c, e, a, at, es, owner)
     }
     // The parse read a character of the text as markup, such as a backslash before punctuation (C2-W-097).
-    if (!escapeAt(c, e, at.vi + k)) differingCharacter(c, e, other, at, k)
-    else if (at.vi + k === 0) markLengthening(c, es, at.i)
+    repairMismatchedCharacter(c, e, other, at, es, owner, k)
     return false
   }
   at.vi += length
@@ -158,6 +157,30 @@ export function matchCharacters(c: Check, e: TextNode, a: TextNode, at: Cursor, 
     at.aj = 0
   }
   return true
+}
+
+/** Record the first mismatch after the shared text prefix. */
+function repairMismatchedCharacter(c: Check, e: TextNode, other: string, at: Cursor,
+  es: readonly Node[], owner: Node, k: number): void {
+  if (c.stageB && earlierBraceRepair(c, es, at.i, at.vi + k)) return
+  const target = caseOneBraceAt(c, owner, e, at.vi + k)
+  if (!escapeAt(c, e, target)) differingCharacter(c, e, other, at, k)
+  else if (at.vi + k === 0) markLengthening(c, es, at.i)
+}
+
+/** A brace behind equals is the case-one repair when it prevents its owner from forming. */
+function caseOneBraceAt(c: Check, owner: Node, text: TextNode, at: number): number {
+  return c.stageB && CLOSING_MARKS.has(owner.type) &&
+    text.value[at + 1] === '{' ? at + 1 : at
+}
+
+/** A case-one brace in the node before this text has already repaired the same closer overlap. */
+function earlierBraceRepair(c: Check, es: readonly Node[], i: number, at: number): boolean {
+  const before = es[i - 1]
+  const current = es[i]
+  if (at !== 0 || before === undefined || current === undefined || !startsWithCloser(before, current)) return false
+  const inside = new Set(textsBelow(before))
+  return c.escapes.some(([text, offset]) => inside.has(text) && text.value[offset] === '{')
 }
 
 /** C2-I-089: a footnote reference shape in a note reads as its source, its backslashes too, so its bracket takes one. */

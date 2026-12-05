@@ -4,9 +4,10 @@ import type { Node, TextNode } from './ast-nodes.ts'
 import { codeSpan } from './write-inline.ts'
 import type { Writer } from './write-state.ts'
 
-const CODE_LIKE: ReadonlySet<string> = new Set(['code', 'literal_inline', 'math', 'raw_inline'])
+const CODE_LIKE: ReadonlySet<Node['type']> = new Set(['code', 'literal_inline', 'math', 'raw_inline'])
+const TICK_PREFIX: ReadonlySet<Node['type']> = new Set(['code', 'raw_inline'])
 // The spans whose closing run the text behind them touches; a raw span ends in its `{=format}` suffix.
-const GLUED: ReadonlySet<string> = new Set(['code', 'literal_inline', 'math'])
+const GLUED: ReadonlySet<Node['type']> = new Set(['code', 'literal_inline', 'math'])
 const BACKTICK = 96
 const BACKSLASH = 92
 
@@ -17,12 +18,21 @@ interface Bare {
   leaves: [TextNode, number][]
   spans: string[]
   glued: boolean
+  gluedBefore: boolean
+  gluedBeforeLeaves: Set<TextNode>
 }
 
 function flatten(nodes: readonly Node[], bare: Bare): void {
   let before: Node | undefined
-  for (const node of nodes) {
-    if (node.type === 'text') addText(bare, node, before)
+  for (const [index, node] of nodes.entries()) {
+    if (node.type === 'text') {
+      addText(bare, node, before)
+      if (node.value.endsWith('`') && TICK_PREFIX.has(nodes[index + 1]?.type ?? 'text')) {
+        bare.glued = true
+        bare.gluedBefore = true
+        bare.gluedBeforeLeaves.add(node)
+      }
+    }
     else if (CODE_LIKE.has(node.type) && 'value' in node && typeof node.value === 'string') {
       const spelled = codeSpan(node.value)
       bare.spans.push(`${bare.text.length}:${bare.text.length + spelled.length}`)
@@ -89,17 +99,20 @@ function bareSpans(bare: Bare): string[] {
  */
 export function escapeBacktickKind(w: Writer, nodes: readonly Node[]): void {
   if (!w.kindRounds) return
-  const bare: Bare = { text: '', fromText: [], leaves: [], spans: [], glued: false }
+  const bare: Bare = { text: '', fromText: [], leaves: [], spans: [], glued: false, gluedBefore: false,
+    gluedBeforeLeaves: new Set() }
   flatten(nodes, bare)
   if (!bare.glued) return
   const held = new Set(bare.spans)
-  if (bareSpans(bare).every((span) => held.has(span))) return
+  const found = bareSpans(bare)
+  if (!bare.gluedBefore && found.every((span) => held.has(span))) return
   for (const [node] of bare.leaves) {
     const value = node.value
     const escapes = new Set(w.escapes.get(node) ?? [])
     const before = escapes.size
+    const gluedRunStart = bare.gluedBeforeLeaves.has(node) ? value.search(/`+$/u) : value.length
     for (let at = value.indexOf('`'); at >= 0; at = value.indexOf('`', at + 1)) {
-      if (value.charCodeAt(at - 1) !== BACKTICK) escapes.add(at)
+      if (at >= gluedRunStart || value.charCodeAt(at - 1) !== BACKTICK) escapes.add(at)
     }
     if (escapes.size !== before) w.escapes.set(node, [...escapes].sort((a, b) => a - b))
   }

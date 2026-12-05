@@ -3,10 +3,10 @@ import { format, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts
 
 describe('C2-W-011, C2-W-125: a span holding ][^ is written with the backslash of its closer alone (#5473)', () => {
   it.each([
-    ['> ![\\][^]{.c}[^]](u)', '> ![\\][^]{.c}[^]](u)\n'],
-    ['- ![\\][^]{.c}\\]][^k]', '- ![\\][^]{.c}]][^k]\n'],
-    ['x [\\][^]{.c} y', 'x [\\][^]{.c} y\n'],
-    ['x ![\\][^]{.c} y', 'x ![\\][^]{.c} y\n'],
+    ['> ![\\][^]{.c}[^]](u)', "> ![\\]\\[^]{.c}[^]](u)\n"],
+    ['- ![\\][^]{.c}\\]][^k]', "- ![\\]\\[^]{.c}]][^k]\n"],
+    ['x [\\][^]{.c} y', "x [\\]\\[^]{.c} y\n"],
+    ['x ![\\][^]{.c} y', "x ![\\]\\[^]{.c} y\n"],
   ])('writes %j as %j', (source, expected) => {
     const tree = parse(source)
     const written = writeWithDiagnostics(tree)

@@ -5,6 +5,10 @@ import { type Writer } from './write-state.ts'
 /** One comparison of written blocks with their parse: what it asks the next write to change. */
 export interface Check {
   w: Writer
+  /** Stage B applies one ordered table row per missing node in the bare comparison. */
+  stageB: boolean
+  /** The Stage B parse already matches the supplied group. */
+  readsBack: boolean
   escapes: [TextNode, number][]
   /** Escapes of an earlier round that did not help and are taken back (C2-W-088). */
   retracted: [TextNode, number][]
@@ -30,6 +34,8 @@ export interface Check {
   source: string | null
   /** The UTF-8 bytes of `source`, read when an offset of the parse is checked against it. */
   bytes: Uint8Array | null
+  /** Whether `source` uses ASCII offsets; checked once for all content in this group. */
+  ascii: boolean | null
   /** C2-W-088: the escapes among `escapes` that make a line opener text, by text node. */
   lineEscapes: Map<TextNode, Set<number>>
   /** C2-W-088: block openers inside a line, which take their own escape and no kind. */
@@ -95,10 +101,12 @@ export interface Check {
   noteScan: { nodes: readonly Node[], end: number, retracted: number } | null
 }
 
-export function createCheck(w: Writer): Check {
+export function createCheck(w: Writer, stageB = false): Check {
   return {
-    w, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(), misaligned: false, losses: [], flags: 0,
-    spanMarks: false, owner: null, chains: [], source: null, bytes: null, lineEscapes: new Map(), ownEscapes: new Map(),
+    w, stageB, readsBack: false, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(),
+    misaligned: false, losses: [], flags: 0,
+    spanMarks: false, owner: null, chains: [], source: null, bytes: null, ascii: null,
+    lineEscapes: new Map(), ownEscapes: new Map(),
     boxed: null,
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), readOn: new Set(), earlyClosers: [], around: [],
     reported: new Set(), inTitle: false,

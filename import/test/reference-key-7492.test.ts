@@ -103,9 +103,10 @@ describe('C2-H-185: a data-carve-ref whose key no label can hold is ignored (car
 
 describe('C2-I-077: an unresolved Djot reference whose key no label can hold stays text (carve#7492)', () => {
   it.each([
-    ['[t][a %% b]', '\\[t]\\[a \\%% b]\n'],
-    ['![t][a %% b]', '!\\[t]\\[a \\%% b]\n'],
-    ['[a %% b][] x', '\\[a \\%% b]\\[] x\n'],
+    // C2-W-088 Stage B leaves the nonopening second bracket bare after the bounded repair.
+    ['[t][a %% b]', '\\[t][a \\%% b]\n'],
+    ['![t][a %% b]', '!\\[t][a \\%% b]\n'],
+    ['[a %% b][] x', '\\[a \\%% b][] x\n'],
     ['![a %% b][] x', '![a %% b][] x\n'],
   ])('%s', (input, source) => {
     expect(importDocument(`${input}\n`, { from: 'djot' }).source).toBe(source)

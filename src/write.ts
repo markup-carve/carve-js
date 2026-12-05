@@ -28,7 +28,7 @@ import { tableFormat } from './write-table.ts'
 import { flattenSlots } from './write-flatten.ts'
 import { trimLineEnds } from './write-trim.ts'
 import { parseWritten } from './write-check.ts'
-import { createWriter, lose, type Writer, type WriterFacts } from './write-state.ts'
+import { createWriter, lose, type AuthoredSource, type Writer, type WriterFacts } from './write-state.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
 export interface LayoutEntry extends WriterFacts {
@@ -382,7 +382,7 @@ function restoreBlanksBelow(w: Writer, written: string, tree: readonly Node[], l
  */
 function keepControlsAbove(w: Writer, document: DocumentNode, source: string, original: string | null): string {
   if (!source.includes('carve-lint-disable-next-line')) return source
-  const authored = original?.split('\n') ?? null
+  const authored = w.authoredLines ?? original?.split('\n') ?? null
   const live = controlComments(document.children).map((comment) => suppressesBelow(comment, authored))
   const tree = parseWritten(w, source).children
   return restoreBlanksBelow(w, dropBlanksBelow(w, source, tree, live), tree, live)
@@ -447,9 +447,17 @@ function prepareDocumentWriter(w: Writer, document: DocumentNode, layout: WriteO
   w.openerRuns = null
 }
 
+/** Attach the source once for all claimed nodes in one document. */
+function attachAuthoredSource(w: Writer, source: string | null, shared?: AuthoredSource): void {
+  if (source === null) return
+  w.authored = shared?.bytes ?? new TextEncoder().encode(source)
+  w.authoredLines = shared?.lines ?? null
+}
+
 export function writeTreeWithStats(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath = 'plan',
   check = options?.check !== false, linkKeys?: ReadonlySet<string>, original: string | null = layoutSource(options?.layout),
-  verifiedSourceBytes?: Uint8Array, budget?: LossBudget, abbreviations?: ReadonlyMap<string, string>):
+  verifiedSourceBytes?: Uint8Array, budget?: LossBudget, abbreviations?: ReadonlyMap<string, string>,
+  authoredSource?: AuthoredSource):
   { output: WriteOutput, stats: WriterStats } {
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
   const run: WriterRun = { path, check, stats }
@@ -459,7 +467,7 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   w.verifiedSourceBytes = verifiedSourceBytes
   // C2-W-127: under `normalize` the fallback of C2-W-088 still reads the source the tree was parsed from.
   const authored = layout === undefined ? original : layoutSource(layout)
-  if (authored !== null) w.authored = new TextEncoder().encode(authored)
+  attachAuthoredSource(w, authored, authoredSource)
   document = withSourceAlts(w, document)
   prepareDocumentWriter(w, document, layout, linkKeys, abbreviations)
   w.work.source = original?.length ?? 0
