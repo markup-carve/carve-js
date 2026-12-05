@@ -133,10 +133,10 @@ function chunksOf(bytes: Uint8Array, plan: Plan): (Uint8Array | string)[] {
   })
 }
 
-function scenario(bytes: Uint8Array, plan: Plan, options: StreamingOptions): object {
+function scenario(bytes: Uint8Array, plan: Plan, options: StreamingOptions, fullAt: (prefix: Uint8Array) => Full): object {
   const session = createStreamingSession(options)
   const initial = session.snapshot()
-  const emptyFull = full(new Uint8Array(0), options)
+  const emptyFull = fullAt(new Uint8Array(0))
   const steps: object[] = []
   const retained: { append: StreamingSnapshot, snapshot: StreamingSnapshot }[] = []
   let prefix = new Uint8Array(0)
@@ -146,7 +146,7 @@ function scenario(bytes: Uint8Array, plan: Plan, options: StreamingOptions): obj
     const append = session.append(chunk)
     const snapshot = session.snapshot()
     retained.push({ append, snapshot })
-    steps.push({ append: digest(append), snapshot: digest(snapshot), full: full(prefix, options) })
+    steps.push({ append: digest(append), snapshot: digest(snapshot), full: fullAt(prefix) })
   }
   const retainedDigests = (): object[] => retained.map(entry => ({ append: digest(entry.append), snapshot: digest(entry.snapshot) }))
   const beforeFinish = retainedDigests()
@@ -195,7 +195,13 @@ function benchmark(request: { bytes: string, chunkBytes: number, rounds: number 
 const input = JSON.parse(readFileSync(0, 'utf8')) as Request & { kind?: string, chunkBytes?: number, rounds?: number }
 const options = input.kind === 'parse-benchmark' ? null : materialize(input)
 const bytes = input.kind === 'parse-benchmark' ? null : Buffer.from(input.bytes, 'hex')
+const fullCache = new Map<number, Full>()
+const fullAt = (prefix: Uint8Array): Full => {
+  let result = fullCache.get(prefix.length)
+  if (result === undefined) { result = full(prefix, options!); fullCache.set(prefix.length, result) }
+  return result
+}
 const response = input.kind === 'parse-benchmark'
   ? benchmark(input as { bytes: string, chunkBytes: number, rounds: number })
-  : { scenarios: input.plans.map(plan => scenario(bytes!, plan, options!)) }
+  : { scenarios: input.plans.map(plan => scenario(bytes!, plan, options!, fullAt)) }
 process.stdout.write(JSON.stringify(response))
