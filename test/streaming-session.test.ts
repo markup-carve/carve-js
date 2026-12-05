@@ -83,19 +83,21 @@ describe('streaming session snapshots', () => {
       },
     ]) {
       const extension: ExtensionDefinition = { name: 'host.order', version: '1', props: {}, slots: {}, documentTransform }
-      const options = { extensions: [extension] }
-      const session = createStreamingSession(options)
-      const first = 'See </#t>.\n\n{#t}\n= Foo'
-      session.append(first)
-      const after = session.append('bar')
-      expect(after.html).toBe(render(first + 'bar', options))
-      expect(after.changed).toEqual([0, 1])
+      const renderOptions = { extensions: [extension] }
+      for (const positions of [true, false]) {
+        const session = createStreamingSession({ ...renderOptions, positions })
+        const first = 'See </#t>.\n\n{#t}\n= Foo'
+        session.append(first)
+        const after = session.append('bar')
+        expect(after.html).toBe(render(first + 'bar', renderOptions))
+        expect(after.changed).toEqual([0, 1])
 
-      const independent = createStreamingSession(options)
-      independent.append('A.\n\nB.\n\n')
-      const third = independent.append('C.')
-      expect(third.html).toBe(render('A.\n\nB.\n\nC.', options))
-      expect(third.changed).toEqual([2])
+        const independent = createStreamingSession({ ...renderOptions, positions })
+        independent.append('A.\n\nB.\n\n')
+        const third = independent.append('C.')
+        expect(third.html).toBe(render('A.\n\nB.\n\nC.', renderOptions))
+        expect(third.changed).toEqual([2])
+      }
     }
   })
 

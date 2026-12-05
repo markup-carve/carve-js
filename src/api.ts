@@ -337,10 +337,29 @@ function transformedRootOwners(source: DocumentNode, view: DocumentNode): number
     const pos = node.pos
     if (pos !== undefined) indexes.set(JSON.stringify([pos.file, pos.startOffset, pos.endOffset]), index)
   }
-  return view.children.map((node) => {
+  const owners = view.children.map((node) => {
     const pos = node.pos
     return pos === undefined ? -1 : indexes.get(JSON.stringify([pos.file, pos.startOffset, pos.endOffset])) ?? -1
   })
+  // Positions may be disabled. An unchanged root still has its exact JSON shape after the transform copied it.
+  const unmatched = new Map<string, number[]>()
+  const used = new Set(owners.filter((index) => index >= 0))
+  for (const [index, node] of source.children.entries()) {
+    if (used.has(index)) continue
+    const key = JSON.stringify(node)
+    const indexes = unmatched.get(key) ?? []
+    indexes.push(index)
+    unmatched.set(key, indexes)
+  }
+  for (const [index, node] of view.children.entries()) {
+    if (owners[index] !== -1) continue
+    const matched = unmatched.get(JSON.stringify(node))?.shift()
+    if (matched !== undefined) { owners[index] = matched; used.add(matched) }
+  }
+  const missing = source.children.map((_, index) => index).filter((index) => !used.has(index))
+  const unknown = owners.map((owner, index) => owner < 0 ? index : -1).filter((index) => index >= 0)
+  if (missing.length === 1 && unknown.length === 1) owners[unknown[0]!] = missing[0]!
+  return owners
 }
 
 /**

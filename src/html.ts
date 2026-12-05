@@ -1111,34 +1111,62 @@ function writeDocumentChild(r: Render, document: DocumentNode, children: readonl
   return { end: index + 1, placed }
 }
 
-function writeDocument(r: Render, document: DocumentNode, fragments?: string[], rootOwners?: readonly number[]): void {
-  const open: number[] = []
-  const hasNotes = r.resolution.notes.length > 0
+function writePlainDocument(r: Render, document: DocumentNode, children: readonly Node[], open: number[],
+  own: Set<Node> | null, hasNotes: boolean): boolean {
   let placed = false
-  const children = expandedBlocks(document.children)
-  const owners = fragments === undefined ? null : children === document.children ? rootOwners ?? null
-    : document.children.flatMap((node, index) => expandedNode(node).map(() => rootOwners?.[index] ?? index))
-  // C2-N-079: the template covers the definitions of the document, and those of an included file get none.
-  const own = children === document.children ? null : new Set<Node>(document.children)
-  const record = (owner: number, output: string): void => {
-    if (fragments === undefined) return
-    if (owner < 0) {
-      for (let at = 0; at < fragments.length; at++) fragments[at] = (fragments[at] ?? '') + output
-    } else fragments[owner] = (fragments[owner] ?? '') + output
+  for (let index = 0; index < children.length; index++) {
+    const node = children[index]
+    if (node === undefined) break
+    const end = r.settings.roundtrip ? writeTemplateRun(r, document, children, index, open.length, own) : index
+    if (end > index) index = end - 1
+    else if (node.type === 'heading' && r.settings.sections) openSection(r, node, open)
+    else if (isNotesDirective(node) && hasNotes && !placed) {
+      placed = true
+      writeBlocks(r, node.children, open.length)
+      writeNotes(r, open.length, node)
+    } else writeBlock(r, node.type, node, open.length)
   }
+  return placed
+}
+
+function recordFragment(fragments: string[], owner: number, output: string): void {
+  if (owner < 0) {
+    for (let at = 0; at < fragments.length; at++) fragments[at] = (fragments[at] ?? '') + output
+  } else fragments[owner] = (fragments[owner] ?? '') + output
+}
+
+function writeFragmentDocument(r: Render, document: DocumentNode, children: readonly Node[], open: number[],
+  own: Set<Node> | null, hasNotes: boolean, fragments: string[], rootOwners?: readonly number[]): void {
+  let placed = false
+  const owners = children === document.children ? rootOwners ?? null
+    : document.children.flatMap((node, index) => expandedNode(node).map(() => rootOwners?.[index] ?? index))
   for (let index = 0; index < children.length; index++) {
     const start = r.out.length
     const owner = owners?.[index] ?? index
     const result = writeDocumentChild(r, document, children, index, open, own, hasNotes, placed)
     placed = result.placed
     index = result.end - 1
-    record(owner, r.out.slice(start))
+    recordFragment(fragments, owner, r.out.slice(start))
   }
   const trailing = r.out.length
   closeSections(r, open, 0)
   if (hasNotes && !placed) writeNotes(r, 0, null)
-  if (fragments !== undefined && children.length > 0) record(owners?.[children.length - 1] ?? children.length - 1,
+  if (children.length > 0) recordFragment(fragments, owners?.[children.length - 1] ?? children.length - 1,
     r.out.slice(trailing))
+}
+
+function writeDocument(r: Render, document: DocumentNode, fragments?: string[], rootOwners?: readonly number[]): void {
+  const open: number[] = []
+  const hasNotes = r.resolution.notes.length > 0
+  const children = expandedBlocks(document.children)
+  // C2-N-079: the template covers the definitions of the document, and those of an included file get none.
+  const own = children === document.children ? null : new Set<Node>(document.children)
+  // The ordinary render keeps its original loop, with no per-block fragment bookkeeping.
+  if (fragments === undefined) {
+    const placed = writePlainDocument(r, document, children, open, own, hasNotes)
+    closeSections(r, open, 0)
+    if (hasNotes && !placed) writeNotes(r, 0, null)
+  } else writeFragmentDocument(r, document, children, open, own, hasNotes, fragments, rootOwners)
 }
 
 /** C2-N-079: an import of roundtrip HTML cannot recover the directive of an expanded include that no other one holds. */
