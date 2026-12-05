@@ -246,6 +246,7 @@ function readLayout(w: Writer, facts: Map<Node, WriterFacts>, document: Document
     const node = nodeAt(document, entry.path)
     if (node === null) continue
     facts.set(node, entry)
+    if ((node.type === 'link' || node.type === 'image') && entry.rawRef !== undefined) w.rawReferences.add(node)
     if (entry.wraps !== undefined && entry.wraps.length > 0) readWraps(w, facts, document, node, entry)
   }
 }
@@ -1776,7 +1777,7 @@ function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, fr
   if (w.lines.length === 0) return end
   if (!stageBWithinBudget(w, group, start)) return end
   const bare = compareGroup(w, document, group, first, true)
-  if (groupEqual(w, group, w.parsed?.children ?? [])) {
+  if (bare.readsBack) {
     finishStageBLint(w, group, first, end)
     return end
   }
@@ -1789,7 +1790,7 @@ function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, fr
   writeBlocks(w, group, '', 0, false)
   if (!stageBWithinBudget(w, group, start)) return end
   const verified = compareGroup(w, document, group, first && !w.blankFirst, true)
-  if (groupEqual(w, group, w.parsed?.children ?? [])) {
+  if (verified.readsBack) {
     finishStageBLint(w, group, first && !w.blankFirst, end)
     run.stats.repaired++
     run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
@@ -2044,7 +2045,7 @@ function finishStageBLint(w: Writer, group: readonly Node[], first: boolean, end
 /** The references of the group whose sidecar holds their verbatim text (C2-W-075), in document order. */
 function verbatimReferences(w: Writer, group: readonly Node[]): Node[] {
   const found: Node[] = []
-  if (w.facts === null || w.facts.size === 0) return found
+  if (w.facts === null || w.rawReferences.size === 0) return found
   const pending: Node[] = [...group].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if ((node.type === 'link' || node.type === 'image') && recordedRaw(w, node) !== undefined) found.push(node)
@@ -2776,7 +2777,8 @@ function compareGroup(w: Writer, document: DocumentNode, group: readonly Node[],
   const parsed = parseChunk(w, source)
   w.parsed = parsed
   roundSources.set(parsed, source)
-  if (stageB && groupEqual(w, group, parsed.children)) {
+  if (stageB) check.readsBack = groupEqual(w, group, parsed.children)
+  if (check.readsBack) {
     assertCounterGroup(w, group, parsed, first, check)
     return check
   }

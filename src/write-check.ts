@@ -194,6 +194,8 @@ export interface Check {
   w: Writer
   /** Stage B applies one ordered table row per missing node in the bare comparison. */
   stageB: boolean
+  /** The Stage B parse already matches the supplied group. */
+  readsBack: boolean
   escapes: [TextNode, number][]
   /** Escapes of an earlier round that did not help and are taken back (C2-W-088). */
   retracted: [TextNode, number][]
@@ -288,7 +290,7 @@ export interface Check {
 
 export function createCheck(w: Writer, stageB = false): Check {
   return {
-    w, stageB, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(),
+    w, stageB, readsBack: false, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(),
     misaligned: false, losses: [], flags: 0,
     spanMarks: false, owner: null, chains: [], source: null, bytes: null, ascii: null,
     lineEscapes: new Map(), ownEscapes: new Map(),
