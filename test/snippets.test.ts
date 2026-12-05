@@ -5,6 +5,36 @@ import { withSnippetLimits } from '../src/harness-limits.ts'
 import { lint } from '../lint/lint.ts'
 
 describe('named snippets', () => {
+  it('C2-N-097, CC-3024 to CC-3029: reports only a use that contributes to an unauthored heading id', () => {
+    const definition = '{$v}: 2.4.0\n\n'
+    const cases: [string, string, string, number | null][] = [
+      ['CC-3024', '= Upgrade {{ $v }}\n', '', 11],
+      ['CC-3025', '{#upgrade}\n= Upgrade {{ $v }}\n', '', null],
+      ['CC-3026', '= A *{{ $v }}* and {{ $v }}\n', '', 6],
+      ['CC-3027', '= Upgrade^[from {{ $v }}]\n', '', null],
+      ['CC-3028', '= Upgrade {{ $v }}\n', 'off', null],
+      ['CC-3029', '= Upgrade :index[{{ $v }}]\n', '', null],
+    ]
+    for (const [caseId, heading, mode, column] of cases) {
+      const entries = lint(definition + heading, mode === 'off' ? { headingIds: 'off' } : {})
+        .filter((entry) => entry.code === 'snippet-in-heading-id')
+      expect(entries, caseId).toHaveLength(column === null ? 0 : 1)
+      if (column !== null) expect(entries[0]?.range?.startOffset, caseId)
+        .toBe(new TextEncoder().encode(definition + heading.slice(0, heading.indexOf('{{'))).length)
+    }
+  })
+
+  it('ranges the use behind text outside ASCII', () => {
+    const source = 'Grüße ✓\n\n{$v}: 1\n\n= Größe {{ $v }}\n'
+    const range = lint(source).find((entry) => entry.code === 'snippet-in-heading-id')!.range!
+    expect(new TextDecoder().decode(new TextEncoder().encode(source).subarray(range.startOffset, range.endOffset))).toBe('{{ $v }}')
+  })
+
+  it('finds headings inside containers', () => {
+    const source = '{$v}: 1\n\n> = Quote {{ $v }}\n\n- = List {{ $v }}\n\n::: note\n= Div {{ $v }}\n:::\n\n[^n]: = Note {{ $v }}\n'
+    expect(lint(source).filter((entry) => entry.code === 'snippet-in-heading-id').map((entry) => entry.path))
+      .toEqual(['/children/1/children/0', '/children/2/children/0/children/0', '/children/3/children/0', '/children/4/children/0'])
+  })
   it('C2-A-220, C2-A-221, C2-B-236: a reader refuses a snippet name outside the name syntax', () => {
     const tree = (name: string): string => JSON.stringify({ astVersion: '2.0', type: 'document', children: [
       { type: 'snippet_definition', name: 'a', children: [{ type: 'snippet_use', mode: 'inline', name }] },

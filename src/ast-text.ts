@@ -100,6 +100,11 @@ function textOfType<T extends keyof NodeOfType>(type: T, node: NodeOfType[T]): s
 // C2-H-143: the node types that give nothing, so a comment or a note never moves an id.
 const SILENT = ['footnote_ref', 'inline_footnote', 'xref', 'symbol', 'raw_inline', 'critic_comment', 'comment', 'citation_group']
 
+/** C2-H-143: whether a node gives no text, whatever it holds. */
+export function isSilent(node: Inline): boolean {
+  return isIndexEntry(node) || SILENT.includes(node.type)
+}
+
 /** The text of one node: its own, or nothing, or else that of its inline children. */
 function textOf(node: Inline): string {
   const own = ownText(node)
