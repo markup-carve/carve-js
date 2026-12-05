@@ -215,6 +215,15 @@ describe('streaming session snapshots', () => {
     expect(next.changed).toEqual([2])
   })
 
+  it('keeps section closers with their heading when a later block adds endnotes', () => {
+    const first = '= H\n\nA.\n\n'
+    const session = createStreamingSession()
+    session.append(first)
+    const next = session.append('B^[x]')
+    expect(next.html).toBe(render(first + 'B^[x]'))
+    expect(next.changed).toEqual([2])
+  })
+
   it('marks the first definition of a growing roundtrip run', () => {
     for (const [first, second, html] of [
       ['*[A]: One\n', '*[B]: Two\n', '<template data-carve-abbreviations>*[A]: One\n\n*[B]: Two</template>'],

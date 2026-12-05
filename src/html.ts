@@ -1144,17 +1144,16 @@ function containsLiveNote(root: Node, resolution: Resolution, extensions?: Docum
   return false
 }
 
-/** Document-level endnotes and section closers stay with their source anchor when later blocks arrive. */
-function trailingOwner(r: Render, document: DocumentNode, rootOwners?: readonly number[]): number {
-  if (r.resolution.notes.length > 0) {
-    const index = document.children.findIndex((node) => containsLiveNote(node, r.resolution, document.extensions))
-    if (index >= 0) return rootOwners?.[index] ?? index
-  }
-  if (r.settings.sections) {
-    const index = document.children.findIndex((node) => node.type === 'heading')
-    if (index >= 0) return rootOwners?.[index] ?? index
-  }
-  return rootOwners?.[document.children.length - 1] ?? document.children.length - 1
+/** Document-level endnotes stay with their first live reference when later blocks arrive. */
+function noteOwner(r: Render, document: DocumentNode, rootOwners?: readonly number[]): number {
+  const index = document.children.findIndex((node) => containsLiveNote(node, r.resolution, document.extensions))
+  return index < 0 ? 0 : rootOwners?.[index] ?? index
+}
+
+/** A section's final closer belongs to its heading, not whichever paragraph happened to be last. */
+function sectionOwner(document: DocumentNode, rootOwners?: readonly number[]): number {
+  const index = document.children.findIndex((node) => node.type === 'heading')
+  return index < 0 ? 0 : rootOwners?.[index] ?? index
 }
 
 function writeFragmentDocument(r: Render, document: DocumentNode, children: readonly Node[], open: number[],
@@ -1170,11 +1169,12 @@ function writeFragmentDocument(r: Render, document: DocumentNode, children: read
     index = result.end - 1
     recordFragment(fragments, owner, r.out.slice(start))
   }
-  const trailing = r.out.length
+  const closing = r.out.length
   closeSections(r, open, 0)
+  if (r.out.length > closing) recordFragment(fragments, sectionOwner(document, rootOwners), r.out.slice(closing))
+  const notes = r.out.length
   if (hasNotes && !placed) writeNotes(r, 0, null)
-  if (children.length > 0 && r.out.length > trailing) recordFragment(fragments, trailingOwner(r, document, rootOwners),
-    r.out.slice(trailing))
+  if (r.out.length > notes) recordFragment(fragments, noteOwner(r, document, rootOwners), r.out.slice(notes))
 }
 
 function writeDocument(r: Render, document: DocumentNode, fragments?: string[], rootOwners?: readonly number[]): void {
