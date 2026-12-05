@@ -11,6 +11,7 @@ import { mathBlock } from '../src/extensions/standard/math-block.ts'
 import { codeGroup } from '../src/extensions/standard/code-group.ts'
 import { listTable } from '../extensions/blocks/list-table.ts'
 import { spoiler } from '../extensions/blocks/spoiler.ts'
+import { semanticSpan } from '../extensions/inline/semantic-span.ts'
 import { citations } from '../src/extensions/citations.ts'
 import { termExtension, termRenderer } from '../src/extensions/glossary.ts'
 import { importDocument } from '../import/src/index.ts'
@@ -50,6 +51,7 @@ function optionsOf(entry) {
     ...(extensions.includes('carve.details') ? [engine.detailsExtension] : []),
     ...(extensions.includes('carve.spoiler') ? [engine.spoilerExtension] : []),
     ...(extensions.includes('carve.spoilerBlock') ? [engine.spoilerBlockExtension] : []),
+    ...(extensions.includes('carve.semanticSpan') ? semanticSpan().extensions : []),
   ]
   if (options.renderers !== undefined) options.renderers = Object.fromEntries(Object.entries(options.renderers).map(([name, value]) =>
     [name, name === 'carve.tabs' && typeof value === 'object' && value?.standard

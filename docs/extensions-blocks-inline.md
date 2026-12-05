@@ -53,15 +53,17 @@ In static mode (`mode: 'static'`) `details` writes `<details open>`, and the blo
 | `spoiler()` | `:spoiler[text]` | `<span class="spoiler">` (`carve.spoiler`), in static mode also `spoiler-revealed` |
 | `colorSwatch(options)` | `:color[#f00]` | a swatch chip with the value; options `position`, `shape`, `tint`, `reveal` |
 | `wikilinks(options)` | `:wiki[Page#anchor\|Display]` | a link through `urlGenerator`, checked against the URL policy |
-| `semanticSpan()` | `[x]{samp}`, `{var}`, `{cite}`, `{dfn=term}` | `<samp>`, `<var>`, `<cite>`, `<dfn title="term">` |
+| `semanticSpan()` | `[x]{samp}`, `{var}`, `{cite}`, `{dfn=term}`, `{q}` | `<samp>`, `<var>`, `<cite>`, `<dfn title="term">`, `<q>` |
 | `smartQuotes(options)` | `"a"` and `'a'` with `smartTypography: true` | the quotes of `options.locale` |
 
 `wikilinks` is the standard `:wiki` matcher (C2-X-057) with a renderer. Its options are `urlGenerator` (default: a
 lowercase slug), `cssClass` (default `wikilink`) and `newWindow`. A target that the URL policy refuses renders as its
 text.
 
-`semanticSpan` adds `samp`, `var`, `cite` and `dfn` to the core keys `abbr`, `time` and `kbd`. The nesting order from
-inside out is `abbr`, `time`, `samp`, `var`, `kbd`, `cite`, `dfn`. `lint` reports the added keys on a node that is not
+`semanticSpan` adds `samp`, `var`, `cite`, `dfn` and `q` to the core keys `abbr`, `time` and `kbd`. The nesting order from
+inside out is `abbr`, `time`, `samp`, `var`, `kbd`, `cite`, `dfn`, `q`. A valued `cite` beside `q` becomes its `cite`
+attribute (`[x]{q cite="https://example.org/a"}` writes `<q cite="https://example.org/a">x</q>`); a bare `cite`
+still writes `<cite>` inside `<q>`. Without `q`, `cite` keeps its element meaning. `lint` reports the added keys on a node that is not
 a span (`semantic-attribute-outside-span`) when the definition is in its `extensions` option.
 
 `smartQuotes` takes `locale` (the exact locale, then its language, then English) and `openDoubleQuote`,
