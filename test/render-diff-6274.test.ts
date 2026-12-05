@@ -272,3 +272,18 @@ it('keeps endnotes at their explicit directive', () => {
   expect(html.indexOf('<section role="doc-endnotes"')).toBeLessThan(html.indexOf('New'))
   expect(html.match(/id="fn1"/g)).toHaveLength(1)
 })
+
+it('retains the live checkbox in a nested task item', () => {
+  const html = renderDiff(parse('- [ ] old\n  - child\n'), parse('- [ ] new\n  - child\n'))
+  expect(html).toContain('<input type="checkbox" disabled aria-label="new">')
+  expect(html).toContain('<del class="carve-diff">old</del><ins class="carve-diff">new</ins>')
+  expect(html.match(/<input\b/g)).toHaveLength(1)
+})
+
+it('marks a caption link changed by its reference definition', () => {
+  const before = parse('| a |\n  ^ [x][id]\n\n[id]: https://old.test\n')
+  const after = parse('| a |\n  ^ [x][id]\n\n[id]: https://new.test\n')
+  const html = renderDiff(before, after)
+  expect(html).toContain('<caption><del class="carve-diff"><a href="https://old.test">x</a></del>')
+  expect(html).toContain('<ins class="carve-diff"><a href="https://new.test">x</a></ins></caption>')
+})

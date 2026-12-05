@@ -497,9 +497,12 @@ function captionSlotDiff(html: string, old: Node, next: Node, oldDoc: ResolvedTr
   options: RenderOptions | undefined): string {
   const a = captionOf(old)
   const b = captionOf(next)
-  if (a === undefined || b === undefined || equal(a, b)) return html
+  if (a === undefined || b === undefined) return html
   const found = /(<(?:caption|figcaption)\b[^>]*>)([\s\S]*?)(<\/(?:caption|figcaption)>)/.exec(html)
   if (found === null) return html
+  const liveOldHtml = fragment(liveOld(oldDoc, options), old, options)
+  const liveOldCaption = /<(?:caption|figcaption)\b[^>]*>([\s\S]*?)<\/(?:caption|figcaption)>/.exec(liveOldHtml)
+  if (equal(a, b) && liveOldCaption?.[1] === found[2]) return html
   const oldHtml = fragment(oldDoc, old, options, true)
   const oldFound = /<(?:caption|figcaption)\b[^>]*>([\s\S]*?)<\/(?:caption|figcaption)>/.exec(oldHtml)
   const oldText = captionInlines(a)
@@ -605,6 +608,9 @@ function nestedItemDiff(a: ListItemNode, b: ListItemNode, nextHtml: string, oldD
   nextDoc: ResolvedTree, options: RenderOptions | undefined): string {
   let content = blockSteps(a.children, b.children, oldDoc, nextDoc, options)
   if (!nextHtml.includes('<p')) content = content.replace(/^<p\b[^>]*>([\s\S]*?)<\/p>/, '$1')
+  const control = /<input\b[^>]*>/.exec(nextHtml)?.[0]
+  if (control !== undefined) content = content.startsWith('<p')
+    ? content.replace(/^(<p\b[^>]*>)/, `$1${control} `) : `${control} ${content}`
   return withInside(nextHtml, indentHtml(content, 1))
 }
 
