@@ -145,6 +145,22 @@ function nodeAt(document: DocumentNode, path: string): Node | null {
   return isNode(at) ? at : null
 }
 
+/** Resolve ordered layout pointers from their shared prefix without revisiting ancestor nodes. */
+function layoutNodeAt(path: string, cursor: { parts: string[], nodes: unknown[] }): Node | null {
+  const parts = path.split('/').slice(1)
+  let shared = 0
+  while (shared < parts.length && parts[shared] === cursor.parts[shared]) shared++
+  cursor.nodes.length = shared + 1
+  let at: unknown = cursor.nodes[shared]
+  cursor.parts = parts
+  for (let index = shared; index < parts.length; index++) {
+    if (typeof at !== 'object' || at === null) return null
+    at = Reflect.get(at, pointerToken(parts[index]!))
+    cursor.nodes.push(at)
+  }
+  return isNode(at) ? at : null
+}
+
 /** A wrapper whose only written content is one plain line-feed text. */
 function onlyLineFeedLeaf(wrapper: Node): TextNode | null {
   if (wrapper.type === 'document' && wrapper.children.length !== 1) return null
@@ -242,8 +258,9 @@ function placeWrap(
 }
 
 function readLayout(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, entries: readonly LayoutEntry[]): void {
+  const cursor = { parts: [] as string[], nodes: [document] as unknown[] }
   for (const entry of entries) {
-    const node = nodeAt(document, entry.path)
+    const node = layoutNodeAt(entry.path, cursor)
     if (node === null) continue
     facts.set(node, entry)
     if ((node.type === 'link' || node.type === 'image') && entry.rawRef !== undefined) w.rawReferences.add(node)
