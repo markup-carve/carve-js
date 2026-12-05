@@ -4,7 +4,8 @@ import { join } from 'node:path'
 interface RuleRow { id: string, channel?: string, status: string, scope?: string, messages?: readonly (string | { text: string })[] }
 
 export function generateRuleScopes(json: string): string {
-  const rows = (JSON.parse(json) as { rules: RuleRow[] }).rules
+  const data: { rules: RuleRow[] } = JSON.parse(json)
+  const rows = data.rules
     .filter((row) => row.channel === 'lint' && row.status !== 'retired')
   const lines = ['// Generated from data/lint-rules.json by lint/generate-rule-scopes.ts.',
     'import { type RuleId } from "./catalog.ts"',

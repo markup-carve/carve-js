@@ -5,6 +5,9 @@ import { type LintOptions } from './types.ts'
 import { lintPreparedWithReuse, prepareLint, type PreparedLint } from './lint.ts'
 import { LINE_NUMBER_MESSAGES, RULE_SCOPES } from './rule-scopes.ts'
 
+const scopesByCode: Readonly<Record<string, typeof RULE_SCOPES[keyof typeof RULE_SCOPES] | undefined>> = RULE_SCOPES
+const lineNumberMessages: ReadonlySet<string> = LINE_NUMBER_MESSAGES
+
 interface BlockCache {
   text: string
   tree: string
@@ -68,13 +71,19 @@ function blockRecords(source: string, document: DocumentNode): BlockCache[] {
 function reusableBlocks(previous: readonly BlockCache[], next: readonly BlockCache[]): Map<number, number> {
   const matches = new Map<number, number>()
   let head = 0
-  while (head < previous.length && head < next.length && same(previous[head]!, next[head]!)) {
+  while (head < previous.length && head < next.length) {
+    const before = previous[head]
+    const after = next[head]
+    if (before === undefined || after === undefined || !same(before, after)) break
     matches.set(head, head)
     head++
   }
   let oldTail = previous.length - 1
   let newTail = next.length - 1
-  while (oldTail >= head && newTail >= head && same(previous[oldTail]!, next[newTail]!)) {
+  while (oldTail >= head && newTail >= head) {
+    const before = previous[oldTail]
+    const after = next[newTail]
+    if (before === undefined || after === undefined || !same(before, after)) break
     matches.set(newTail--, oldTail--)
   }
   if (head === previous.length && head === next.length) return matches
@@ -103,9 +112,11 @@ function removeNeighbors(matches: Map<number, number>, next: readonly BlockCache
 
 function removeShiftedLineMessages(matches: Map<number, number>, previous: readonly BlockCache[], next: readonly BlockCache[]): void {
   for (const [index, before] of matches) {
-    const old = previous[before]!
-    if (old.startLine !== next[index]!.startLine && old.findings.some((entry) =>
-      LINE_NUMBER_MESSAGES.has(entry.code as keyof typeof RULE_SCOPES))) {
+    const old = previous[before]
+    const current = next[index]
+    if (old === undefined || current === undefined) continue
+    if (old.startLine !== current.startLine && old.findings.some((entry) =>
+      lineNumberMessages.has(entry.code))) {
       matches.delete(index)
     }
   }
@@ -118,12 +129,15 @@ function same(left: BlockCache, right: BlockCache): boolean {
 function shiftedFindings(previous: readonly BlockCache[], next: readonly BlockCache[], matches: Map<number, number>): Diagnostic[] {
   const output: Diagnostic[] = []
   for (const [index, before] of matches) {
-    const old = previous[before]!
-    const delta = next[index]!.start - old.start
+    const old = previous[before]
+    const current = next[index]
+    if (old === undefined || current === undefined) continue
+    const delta = current.start - old.start
     for (const entry of old.findings) {
+      if (entry.path === undefined || entry.range === undefined) continue
       output.push({ ...entry,
-        path: entry.path!.replace(/^\/children\/\d+/, `/children/${index}`),
-        range: { startOffset: entry.range!.startOffset + delta, endOffset: entry.range!.endOffset + delta } })
+        path: entry.path.replace(/^\/children\/\d+/, `/children/${index}`),
+        range: { startOffset: entry.range.startOffset + delta, endOffset: entry.range.endOffset + delta } })
     }
   }
   return output
@@ -133,7 +147,7 @@ function cacheFindings(blocks: BlockCache[], entries: readonly Diagnostic[]): vo
   for (const entry of entries) {
     if (entry.channel !== 'lint' || entry.path === undefined || entry.range === undefined) continue
     if (entry.code === 'snippet-definition-id' || entry.code === 'snippet-in-heading-id') continue
-    if (RULE_SCOPES[entry.code as keyof typeof RULE_SCOPES] === 'document') continue
+    if (scopesByCode[entry.code] === 'document') continue
     const index = /^\/children\/(\d+)(?:\/|$)/.exec(entry.path)?.[1]
     if (index === undefined) continue
     const block = blocks[Number(index)]
