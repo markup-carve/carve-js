@@ -221,6 +221,27 @@ it('keeps generated ids unique across host-rendered blocks', () => {
   const withDeletedLink = renderDiff(parse('[gone](https://old.test)\n'), after, options)
   expect(withDeletedLink).toContain('href="https://old.test"')
   expect(withDeletedLink).toContain('href="#box-2"')
+  const singleQuote = { renderers: { 'ex.box': { version: '1', render: (_node: unknown,
+    host: { nextId(prefix: string): string }) => {
+    const id = host.nextId('box')
+    return `<a id='${id}' href='#${id}'>box</a>`
+  } } } }
+  const singleHtml = renderDiff(parse(''), after, singleQuote)
+  expect(singleHtml).toContain("id='box-2' href='#box-2'")
+})
+
+it('marks a changed inline extension fallback', () => {
+  const document = (value: string): ReturnType<typeof parse> => {
+    const tree = parse('x')
+    tree.extensions = [{ name: 'org.example.badge', version: '1', required: false, slots: [] }]
+    const paragraph = tree.children[0]
+    if (paragraph?.type === 'paragraph') paragraph.children = [{ type: 'inline_extension',
+      name: 'org.example.badge', version: '1', children: [], fallback: [{ type: 'text', value }] }]
+    return tree
+  }
+  const html = renderDiff(document('old'), document('new'))
+  expect(html).toContain('<del class="carve-diff">old</del>')
+  expect(html).toContain('<ins class="carve-diff">new</ins>')
 })
 
 it('marks reference changes inside table and definition content', () => {

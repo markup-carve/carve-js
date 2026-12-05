@@ -294,6 +294,19 @@ function textDiff(old: string, next: string, oldDoc: ResolvedTree, nextDoc: Reso
   return out
 }
 
+function pairedInline(a: Inline, b: Inline, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  if (a.type === 'text' && b.type === 'text') return textDiff(a.value, b.value, oldDoc, nextDoc, options)
+  if (otherInlineSlotsDiffer(a, b)) return markInline('old', inlineFragment(oldDoc, a, options, true)) +
+    markInline('new', inlineFragment(nextDoc, b, options))
+  if ('children' in a && 'children' in b) {
+    const html = inlineFragment(nextDoc, b, options)
+    return withInside(html, inlineDiff(a.children as Inline[], b.children as Inline[], oldDoc, nextDoc, options))
+  }
+  return markInline('old', inlineFragment(oldDoc, a, options, true)) +
+    markInline('new', inlineFragment(nextDoc, b, options))
+}
+
 function inlineStep(step: Step<Inline>, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
   const a = step.old
@@ -305,14 +318,14 @@ function inlineStep(step: Step<Inline>, oldDoc: ResolvedTree, nextDoc: ResolvedT
     const after = inlineFragment(nextDoc, b, options)
     return before === after ? after : markInline('old', inlineFragment(oldDoc, a, options, true)) + markInline('new', after)
   }
-  if (!a || !b) return ''
-  if (a.type === 'text' && b.type === 'text') return textDiff(a.value, b.value, oldDoc, nextDoc, options)
-  if ('children' in a && 'children' in b) {
-    const html = inlineFragment(nextDoc, b, options)
-    return withInside(html, inlineDiff(a.children as Inline[], b.children as Inline[], oldDoc, nextDoc, options))
-  }
-  return markInline('old', inlineFragment(oldDoc, a, options, true)) +
-    markInline('new', inlineFragment(nextDoc, b, options))
+  return a && b ? pairedInline(a, b, oldDoc, nextDoc, options) : ''
+}
+
+function otherInlineSlotsDiffer(a: Inline, b: Inline): boolean {
+  const slots = ['fallback', 'title', 'short', 'prefix', 'suffix'] as const
+  const left = a as unknown as Record<string, unknown>
+  const right = b as unknown as Record<string, unknown>
+  return slots.some((slot) => !equal(left[slot], right[slot]))
 }
 
 function inlineDiff(old: readonly Inline[], next: readonly Inline[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -778,7 +791,7 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
 }
 
 const HTML_TAG = /<\/?[A-Za-z][^>]*>/g
-const IDENTITY_ATTR = /(\s)(id|name|href)="([^"]*)"/g
+const IDENTITY_ATTR = /(\s)(id|name|href)=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g
 
 function mapLiveTags(html: string, visit: (tag: string) => string): string {
   const deleted: boolean[] = []
@@ -795,7 +808,7 @@ function mapLiveTags(html: string, visit: (tag: string) => string): string {
 function identityValues(html: string): Map<string, string[]> {
   const values = new Map<string, string[]>([['id', []], ['name', []], ['href', []]])
   mapLiveTags(html, (tag) => {
-    for (const attr of tag.matchAll(IDENTITY_ATTR)) values.get(attr[2]!)!.push(attr[3]!)
+    for (const attr of tag.matchAll(IDENTITY_ATTR)) values.get(attr[2]!)!.push(attr[3] ?? attr[4] ?? attr[5]!)
     return tag
   })
   return values
@@ -809,8 +822,9 @@ function reconcileLiveAttributes(html: string, canonical: string): string {
   return mapLiveTags(html, (tag) => tag.replace(IDENTITY_ATTR, (whole, space: string, name: string) => {
     const at = seen.get(name)!
     seen.set(name, at + 1)
-    return expected.get(name)!.length === actual.get(name)!.length
-      ? `${space}${name}="${expected.get(name)![at]}"` : whole
+    if (expected.get(name)!.length !== actual.get(name)!.length) return whole
+    const quote = whole.includes('="') ? '"' : whole.includes("='") ? "'" : ''
+    return `${space}${name}=${quote}${expected.get(name)![at]}${quote}`
   }))
 }
 
