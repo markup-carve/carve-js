@@ -1878,12 +1878,42 @@ function stageBFallback(w: Writer, bare: Check, verified: Check, original: Saved
   writeBlocks(w, group, '', 0, false)
   w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
   if (groupEqual(w, group, w.parsed.children)) finishStageBLint(w, group, first && !w.blankFirst, end)
-  else {
-    for (const node of group) refuseLeafLines(w, node, 0)
-    const losses = verified.losses.length > 0 ? verified.losses : bare.losses
-    for (const [node, field] of losses) lose(w, node, field)
-    if (losses.length === 0 && w.losses.entries.length === lossStart) reportUnread(w, group)
+  else reportStageBLosses(w, group, bare, verified, lossStart)
+}
+
+/** Use the final parse to report every inline sibling that collapsed into text. */
+function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, verified: Check, lossStart: number): void {
+  for (const node of group) refuseLeafLines(w, node, 0)
+  const losses = verified.losses.length > 0 ? verified.losses : bare.losses
+  const comment = reportCollapsedInlines(w, group, w.parsed?.children ?? [])
+  if (!comment) for (const [node, field] of losses) lose(w, node, field)
+  if (losses.length === 0 && w.losses.entries.length === lossStart) reportUnread(w, group)
+}
+
+/** A final parse that turns several inline siblings into one text node loses each structured sibling. */
+function reportCollapsedInlines(w: Writer, expected: readonly Node[], actual: readonly Node[]): boolean {
+  const pending: [Node, Node][] = []
+  for (let at = 0; at < Math.min(expected.length, actual.length); at++) pending.push([expected[at]!, actual[at]!])
+  let comment = false
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [tree, read] = pair
+    if (tree.type !== read.type) continue
+    const slots = new Map<string, readonly Node[]>()
+    forEachSlot(read, (children, path) => { slots.set(path, children) })
+    forEachSlot(tree, (children, path) => {
+      const readChildren = slots.get(path) ?? []
+      if (children.length > 1 && readChildren.length === 1 && readChildren[0]?.type === 'text') {
+        const collapsed = children.filter((child) => child.type !== 'text')
+        if (collapsed.length > 1 || collapsed[0]?.type === 'comment') {
+          for (const child of collapsed) lose(w, child, null)
+          if (collapsed.length === 1) comment = true
+        }
+      } else for (let at = 0; at < Math.min(children.length, readChildren.length); at++) {
+        pending.push([children[at]!, readChildren[at]!])
+      }
+    })
   }
+  return comment
 }
 
 /** Case eight moves the escape from a link's leading caret to the early closer of the text note. */
