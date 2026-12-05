@@ -26,3 +26,19 @@ it('C2-H-201: the selected full caption text uses the derived-text budget', () =
   expect(result.html).toContain('<a href="#fig">fig</a>')
   expect(result.diagnostics.map((entry) => entry.code)).toContain('derived-text-budget')
 })
+
+it('C2-H-096: title text follows smart typography and includes nested caption blocks', () => {
+  const tree = documentOf(
+    {
+      type: 'paragraph', role: 'image', attrs: { id: 'fig' }, children: [{ type: 'image', src: 'x', alt: 'x' }],
+      caption: { type: 'caption', children: [
+        paragraph('Figure ', { type: 'caption_number' }, ': A ', { type: 'smart_punctuation', kind: 'em_dash', glyph: '—', source: '---' }),
+        { type: 'block_quote', children: [paragraph('Nested details')] },
+      ] },
+    },
+    paragraph({ type: 'xref', key: 'fig', namespace: 'heading', display: 'full' }),
+  )
+  expect(render(tree, { xrefDisplay: true })).toContain('<a href="#fig">Figure 1: A — Nested details</a>')
+  expect(render(tree, { xrefDisplay: true, smartTypography: false }))
+    .toContain('<a href="#fig">Figure 1: A --- Nested details</a>')
+})

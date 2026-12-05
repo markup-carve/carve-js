@@ -823,13 +823,22 @@ function captionTitle(caption: CaptionNode): string {
   if (first?.type !== 'paragraph' && first?.type !== 'heading') return captionBlocksText(caption.children)
   const mark = first.children.findIndex((child) => child.type === 'caption_number')
   if (mark < 0) return captionBlocksText(caption.children)
-  const tail = plainText(first.children.slice(mark + 1)).replace(/^[\s:;,.!?–—-]+/u, '')
+  const tail = writtenText(first.children.slice(mark + 1)).replace(/^[\s:;,.!?–—-]+/u, '')
   return [tail, captionBlocksText(caption.children.slice(1))].filter(Boolean).join(' ')
 }
 
-/** C2-H-143: plain inline text, with one space between caption blocks. */
+/** C2-H-143: render-aware inline text, with one space between caption blocks. */
 function captionBlocksText(blocks: readonly Node[]): string {
-  return blocks.flatMap((block) => block.type === 'paragraph' || block.type === 'heading' ? [plainText(block.children)] : []).join(' ')
+  const parts: string[] = []
+  const pending = [...blocks].reverse()
+  for (let block = pending.pop(); block !== undefined; block = pending.pop()) {
+    if (block.type === 'paragraph' || block.type === 'heading') {
+      parts.push(writtenText(block.children))
+      continue
+    }
+    for (const child of [...childNodes(block)].reverse()) pending.push(child)
+  }
+  return parts.join(' ')
 }
 
 /** C2-H-095: the id of a numbered caption's host is a target, and so is each panel of a group. */
