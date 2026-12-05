@@ -2,6 +2,7 @@ import { type Context, type Rule } from '../context.ts'
 import { attributeLinkQuotes } from './attribute-link-quotes.ts'
 import { attributeLines, openers } from './attributes.ts'
 import { blankLines } from './blank-lines.ts'
+import { blockImageComments } from './block-image-comments.ts'
 import {
   commentLineBreaks, descriptionColumns, explicitInline, itemColumns, itemParagraphBreaks, lineComments, nestedOrderedBreaks,
   typedQuotes,
@@ -41,7 +42,7 @@ function repairs(ctx: Context): void {
 
 /** Every rule, in the order of the contract's groups. The order does not decide which edit wins. */
 export const RULES: readonly Rule[] = [blankLines, includes, lists, orderedTasks, taskBoxSpacing, attributeLines, openers, definitions,
-  fences, tables, inline, extensionSuffixes, escapes, shortcuts, unclosedRuns, captionContinuation,
+  fences, tables, inline, blockImageComments, extensionSuffixes, escapes, shortcuts, unclosedRuns, captionContinuation,
   abbreviationContinuation]
 
 /** Rules that run only when the first pass leaves a difference, so a source that already upgrades keeps its result. */
