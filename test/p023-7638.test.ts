@@ -1,0 +1,48 @@
+import { expect, it } from 'vitest'
+import { render } from '../src/index.ts'
+import { documentOf, paragraph, text } from './support/tree.ts'
+
+it('C2-B-207, C2-H-096: a later caption mark numbers its target and preserves prior title text', () => {
+  const tree = documentOf(
+    {
+      type: 'paragraph', role: 'math', attrs: { id: 'e1' }, children: [{ type: 'math', display: true, value: 'E=mc^2' }],
+      caption: { type: 'caption', children: [paragraph('Intro'), paragraph('Equation ', { type: 'caption_number' }, ': Mass')] },
+    },
+    paragraph(text('See '), { type: 'xref', namespace: 'heading', key: 'e1', display: 'title' }, text('.')),
+  )
+  expect(render(tree, { xrefDisplay: true })).toContain('<p>See <a href="#e1">Intro Mass</a>.</p>')
+})
+
+it('C2-H-096: caption block edges contribute one joining space', () => {
+  const tree = documentOf(
+    {
+      type: 'paragraph', role: 'math', attrs: { id: 'e2' }, children: [{ type: 'math', display: true, value: 'x' }],
+      caption: { type: 'caption', children: [paragraph('Intro '),
+        paragraph('Equation ', { type: 'caption_number' }, ': Mass '), paragraph(' Final ')] },
+    },
+    paragraph({ type: 'xref', namespace: 'heading', key: 'e2', display: 'title' }),
+  )
+  expect(render(tree, { xrefDisplay: true })).toContain('<a href="#e2">Intro Mass Final </a>')
+})
+
+it('C2-H-096: a title keeps whitespace at its outer edge', () => {
+  const tree = documentOf(
+    {
+      type: 'paragraph', role: 'math', attrs: { id: 'e3' }, children: [{ type: 'math', display: true, value: 'x' }],
+      caption: { type: 'caption', children: [paragraph('Equation ', { type: 'caption_number' }, ': Mass  ')] },
+    },
+    paragraph({ type: 'xref', namespace: 'heading', key: 'e3', display: 'title' }),
+  )
+  expect(render(tree, { xrefDisplay: true })).toContain('<a href="#e3">Mass  </a>')
+})
+
+it('C2-H-096: an empty caption block contributes its joining space', () => {
+  const tree = documentOf(
+    {
+      type: 'paragraph', role: 'math', attrs: { id: 'e4' }, children: [{ type: 'math', display: true, value: 'x' }],
+      caption: { type: 'caption', children: [paragraph('Equation ', { type: 'caption_number' }, ': A'), paragraph(''), paragraph('B')] },
+    },
+    paragraph({ type: 'xref', namespace: 'heading', key: 'e4', display: 'title' }),
+  )
+  expect(render(tree, { xrefDisplay: true })).toContain('<a href="#e4">A  B</a>')
+})

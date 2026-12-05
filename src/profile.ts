@@ -7,7 +7,7 @@ import {
   isBlockParent, isInlineParent, type ListItemNode, type Node, type NodeHandlers, type NodeOfType, type ParagraphNode, type TableCellNode,
   type TableNode, type TableRowNode, titleOf,
 } from './ast.ts'
-import { blockText as taskBlockText, isIndexEntry, plainText, sourcePlainText } from './ast-text.ts'
+import { isIndexEntry, plainText, sourcePlainText, taskText } from './ast-text.ts'
 import { NODE_TABLE } from './ast-validate.ts'
 import { addFinding, type Findings } from './diagnostics.ts'
 import { passesPolicy } from './html-attributes.ts'
@@ -417,7 +417,7 @@ export function applyProfile(
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
   const collectTasks = (node: Node): void => {
-    if (node.type === 'list_item' && node.task !== undefined) taskLabels.set(node, taskBlockText(node.children))
+    if (node.type === 'list_item' && node.task !== undefined) taskLabels.set(node, taskText(node.children, document.extensions ?? []))
     forEachSlot(node, (nodes) => { for (const child of nodes) collectTasks(child) }, undefined, document.extensions ?? [])
   }
   collectTasks(document)

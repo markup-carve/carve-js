@@ -885,7 +885,6 @@ function checkWritten(
  * that passes the gate fails the run, so the hold goes with the engine fix.
  */
 export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
-  ['CC-3050', 'carve#7465 (carve-js#6256): first-pass header formatting stability'],
   ['CC-2323', 'carve#6813: passes with the sidecar; without it the tree has no authored-block fallback and keeps the loss (C2-W-117)'],
   ['CC-2324', 'carve#6813: passes with the sidecar; without it the tree has no verbatim reference text and keeps the loss (C2-W-117)'],
   ['CC-2426', 'carve#6846: passes with the sidecar; without it the tree has no authored-block fallback and keeps the loss (C2-W-117)'],

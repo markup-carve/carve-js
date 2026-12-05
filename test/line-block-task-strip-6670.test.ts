@@ -5,7 +5,7 @@ describe('a line block behind a task box (carve#6670)', () => {
   it('C2-B-027, C2-B-130: the line is stripped by the task mark column only', () => {
     expect(render('- [ ] ::: |\n      a\n  :::\n')).toBe([
       '<ul class="task-list">',
-      '  <li class="task" style="list-style: none"><input type="checkbox" disabled> ',
+      '  <li class="task" style="list-style: none"><input type="checkbox" disabled aria-label="a"> ',
       '    <div class="line-block">',
       '      <p>&nbsp;&nbsp;&nbsp;&nbsp;a</p>',
       '    </div>',

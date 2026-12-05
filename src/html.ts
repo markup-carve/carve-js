@@ -10,7 +10,7 @@ import {
   type ImageNode, type ListNode, type Marker, type Node, type NodeOfType, type ParagraphNode, type RawBlockNode, type TableBodyNode,
   type TableCellNode, type TableColumnNode, type TableFootNode, type TableHeadNode, type TableNode, type TableRowNode,
 } from './ast.ts'
-import { blockText, plainText } from './ast-text.ts'
+import { plainText, taskText } from './ast-text.ts'
 import { type Findings } from './diagnostics.ts'
 import {
   attributes, carriesAttributes, escapeAttribute, escapeCarrierText, escapeText, isDenied, loss, prefixAttribute, type Pair,
@@ -246,7 +246,7 @@ function headingHtml(r: Render, node: HeadingNode, inSection: boolean): string {
   const carriers = inSection ? [] : idCarriers(r, node)
   // The source level follows the id carrier and stands before the role (C2-H-208).
   const structural = source === undefined ? [...element, ...carriers]
-    : [...carriers, ['data-carve-source-level', String(source)] as Pair, ...element]
+    : [...carriers, ['data-carve-source-level', String(source)] satisfies Pair, ...element]
   const parts: TagParts = { structural, id: inSection ? null : headingId(node) ?? null, alignStyle: true }
   return `<${name}${tag(r, node, parts)}>${inlineHtml(r, node.children)}</${name}>`
 }
@@ -301,10 +301,17 @@ function itemOpen(r: Render, node: ListItemNode, bullet: boolean): string {
   if (task === undefined) return `<li${tag(r, node)}>`
   const state: Pair[] = TASK_NO_STATE.includes(task.mark) ? [] : [['data-task-state', task.mark]]
   const checked = TASK_CHECKED.includes(task.mark) ? ' checked' : ''
-  const label = escapeAttribute(r.taskLabels?.get(node) ?? blockText(node.children))
+  const content = r.taskLabels?.get(node) ?? taskText(node.children, r.document.extensions ?? [])
   const open = `<li${tag(r, node, { structural: state, base: ['task'],
     ...(bullet ? { style: 'list-style: none', styleFirst: true } : {}) })}>`
-  return `${open}<input type="checkbox"${checked} disabled${label === '' ? '' : ` aria-label="${label}"`}> `
+  const empty = content.trim() === ''
+  const fallback = r.settings.labels['task'] ?? 'Task'
+  if (empty && (fallback === 'Task' || fallback.trim() === '')) {
+    return open + (checked ? '<input type="checkbox" checked disabled aria-label="Task"> '
+      : '<input type="checkbox" disabled aria-label="Task"> ')
+  }
+  const label = escapeAttribute(empty ? fallback : content)
+  return `${open}<input type="checkbox"${checked} disabled aria-label="${label}"> `
 }
 
 /** C2-H-007, C2-H-034, C2-H-035: the first paragraph stands on the line of `<li>`, bare in a tight list. */

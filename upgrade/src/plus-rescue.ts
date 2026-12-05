@@ -1,5 +1,6 @@
 import { compareHtml } from './compare.ts'
 import { html01, html02 } from './engines.ts'
+import { addTaskPresentation, followTaskLabels } from './html-transform.ts'
 import { type Gate, OPEN_SITE, type Site } from './rescue-site.ts'
 import { recordOf, type ReportRecord } from './report.ts'
 import { lineEnd, lineStart, lineText, readLines, type Lines } from './source.ts'
@@ -487,6 +488,14 @@ function candidates(source: string, mismatchLine: number): string[] {
   return [...found]
 }
 
+/** C2-H-174: a rescue may differ only by the ruled task presentation and accessible name. */
+function preservesHtmlWithTaskNames(expected: string, actual: string): boolean {
+  if (compareHtml(expected, actual).equal) return true
+  const task = addTaskPresentation(expected, actual)
+  const named = followTaskLabels(task.html, actual)
+  return named.applied.length > 0 && compareHtml(named.html, actual).equal
+}
+
 export function rescuePlus(input: string, output: string, mismatch: ReportRecord,
   site: Site = OPEN_SITE): Rescue | null {
   if (!hasStructuralPlus(input)) return null
@@ -512,7 +521,7 @@ export function rescuePlus(input: string, output: string, mismatch: ReportRecord
   ]
   for (const candidate of variants) {
     try {
-      if (!compareHtml(expected, html02(candidate, false)).equal) continue
+      if (!preservesHtmlWithTaskNames(expected, html02(candidate, false))) continue
       return {
         output: candidate,
         record: recordOf(
@@ -527,7 +536,7 @@ export function rescuePlus(input: string, output: string, mismatch: ReportRecord
   }
   for (const candidate of splitFenceAfterPlus(input, near)) {
     try {
-      if (!compareHtml(expected, html02(candidate, false)).equal) continue
+      if (!preservesHtmlWithTaskNames(expected, html02(candidate, false))) continue
       return {
         output: candidate,
         record: recordOf('U-204', mismatch.line, 'the continuation fence was closed at its 0.1 ownership boundary')
