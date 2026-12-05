@@ -488,7 +488,7 @@ function carryHostIdentity(ast: AstJsonDocument, previous: AstJsonDocument,
   const declaration = previous.extensions?.find(entry => entry.name === 'carve.identity' && entry.version === '1')
   if (!declaration) return
   if (!ast.extensions?.some(entry => entry.name === 'carve.identity')) {
-    ast.extensions = [...(ast.extensions ?? []), declaration]
+    ast.extensions = [...(ast.extensions ?? []), structuredClone(declaration)]
   }
   const oldPaths = new Map([...oldIds].map(([path, id]) => [id, path]))
   for (const [path, id] of ids) {
@@ -500,7 +500,7 @@ function carryHostIdentity(ast: AstJsonDocument, previous: AstJsonDocument,
     if (oldNode === newNode) continue
     const identity = oldNode.data?.['carve.identity']
     if (identity === undefined) continue
-    newNode.data = { ...newNode.data, 'carve.identity': identity }
+    newNode.data = { ...newNode.data, 'carve.identity': structuredClone(identity) }
   }
 }
 

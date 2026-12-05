@@ -40,6 +40,8 @@ describe('host node identity', () => {
     prior.extensions = [declaration]
     prior.children[1]!.data = { 'carve.identity': { id: 'second' } }
     const session = createEditorSession(source, {}, prior)
+    expect(Object.isFrozen(prior.extensions![0])).toBe(false)
+    expect(Object.isFrozen(prior.children[1]!.data!['carve.identity'])).toBe(false)
     expect(session.snapshot().ast.children[1]!.data).toEqual({ 'carve.identity': { id: 'second' } })
     const updated = session.update([{ from: 0, to: 0, insert: 'New.\n\n' }])
     expect(updated.ast.children[2]!.data).toEqual({ 'carve.identity': { id: 'second' } })
