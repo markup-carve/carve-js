@@ -571,7 +571,7 @@ function positionOrder(context: LintContext, diagnostics: Diagnostic[]): Diagnos
  * C2-W-103, C2-W-109: lint a 0.2 source with catalog messages and byte ranges. C2-N-085: with `includes` the files it
  * includes are linted too, each finding of one with its `file` and a range in that file.
  */
-export function lint(source: string | PreparedLint, options?: LintOptions): Diagnostic[] {
+export function lint(source: string | PreparedLint | Pick<PreparedLint, 'document'>, options?: LintOptions): Diagnostic[] {
   if (typeof source !== 'string') {
     if (options !== undefined) throw new CarveOptionError('lint', 'options belong to prepareLint')
     return lintPrepared(source)
@@ -584,28 +584,36 @@ export function lint(source: string | PreparedLint, options?: LintOptions): Diag
 }
 
 /** A parse and its lint facts, retained for a caller that needs both the parse record and lint findings. */
-export interface PreparedLint { readonly document: DocumentNode }
-
-type LintParse = ReturnType<typeof parseWithLayoutForLint>
-const preparedLint = new WeakMap<PreparedLint, { source: string, options: LintOptions, parsed: LintParse }>()
-
-/** Parse once, then pass the returned handle to `lint` after using its resolved document. */
-export function prepareLint(source: string, options: LintOptions = {}): PreparedLint & {
+export interface PreparedLint {
+  readonly document: DocumentNode
   readonly diagnostics: Diagnostic[]
   readonly suppressedDiagnostics: number
-} {
+}
+
+type LintParse = ReturnType<typeof parseWithLayoutForLint>
+const preparedLint = new WeakMap<object, { source: string, options: LintOptions, parsed: LintParse }>()
+
+function copyDiagnostic(entry: Diagnostic): Diagnostic {
+  return { ...entry,
+    ...(entry.range === undefined ? {} : { range: { ...entry.range } }),
+    ...(entry.includedBy === undefined ? {} : { includedBy: entry.includedBy.map((part) => ({ ...part, range: { ...part.range } })) }) }
+}
+
+/** Parse once, then pass the returned handle to `lint` after using its resolved document. */
+export function prepareLint(source: string, options: LintOptions = {}): PreparedLint {
   validateOptions(options)
   const parsed = parseWithLayoutForLint(source, parseOptions(options))
   const handle = {
     document: parsed.document,
-    diagnostics: parsed.diagnostics,
+    diagnostics: parsed.diagnostics.filter((entry) => options.includes === undefined || entry.code !== 'include-no-resolver')
+      .map(copyDiagnostic),
     suppressedDiagnostics: parsed.suppressedDiagnostics,
   }
   preparedLint.set(handle, { source, options: { ...options }, parsed })
   return handle
 }
 
-function lintPrepared(input: PreparedLint): Diagnostic[] {
+function lintPrepared(input: object): Diagnostic[] {
   const prepared = preparedLint.get(input)
   if (prepared === undefined) throw new CarveOptionError('lint', 'not a prepared lint handle')
   const { source, options, parsed } = prepared

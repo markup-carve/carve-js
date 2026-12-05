@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { parseWithDiagnostics } from '../src/api.ts'
 import { lint, prepareLint } from '../public/index.ts'
+import type { PreparedLint } from '../public/index.ts'
 
 it('exposes the parse record on a prepared lint handle', () => {
   for (const source of [
@@ -14,4 +15,22 @@ it('exposes the parse record on a prepared lint handle', () => {
     expect({ document, diagnostics, suppressedDiagnostics }).toEqual(parseWithDiagnostics(source))
     expect(lint(prepared)).toEqual(lint(source))
   }
+})
+
+it('keeps exposed parse findings independent of lint state', () => {
+  const source = '::: note\nUnclosed\n'
+  const prepared: PreparedLint = prepareLint(source)
+  const expected = lint(source)
+  expect(prepared.diagnostics.length).toBeGreaterThan(0)
+  prepared.diagnostics[0]!.code = 'changed'
+  prepared.diagnostics.length = 0
+  expect(lint(prepared)).toEqual(expected)
+})
+
+it('does not expose a false no-resolver warning when includes are configured', () => {
+  const source = '{{ child.crv }}\n'
+  const options = { includes: { resolver: ({ path }: { path: string }) => ({ text: 'Child.\n', id: path }) } }
+  const prepared = prepareLint(source, options)
+  expect(prepared.diagnostics.map((entry) => entry.code)).not.toContain('include-no-resolver')
+  expect(lint(prepared)).toEqual(lint(source, options))
 })
