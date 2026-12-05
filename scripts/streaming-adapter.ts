@@ -187,7 +187,9 @@ function benchmark(request: { bytes: string, chunkBytes: number, rounds: number 
 }
 
 const input = JSON.parse(readFileSync(0, 'utf8')) as Request & { kind?: string, chunkBytes?: number, rounds?: number }
+const options = input.kind === 'parse-benchmark' ? null : materialize(input)
+const bytes = input.kind === 'parse-benchmark' ? null : Buffer.from(input.bytes, 'hex')
 const response = input.kind === 'parse-benchmark'
   ? benchmark(input as { bytes: string, chunkBytes: number, rounds: number })
-  : { scenarios: input.plans.map(plan => scenario(Buffer.from(input.bytes, 'hex'), plan, materialize(input))) }
+  : { scenarios: input.plans.map(plan => scenario(bytes!, plan, options!)) }
 process.stdout.write(JSON.stringify(response))
