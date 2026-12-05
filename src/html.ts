@@ -13,7 +13,8 @@ import {
 import { blockText, plainText } from './ast-text.ts'
 import { type Findings } from './diagnostics.ts'
 import {
-  attributes, carriesAttributes, escapeAttribute, escapeCarrierText, escapeText, isDenied, loss, type Pair, type Render, type TagParts,
+  attributes, carriesAttributes, escapeAttribute, escapeCarrierText, escapeText, isDenied, loss, prefixAttribute, type Pair,
+  type Render, type TagParts,
 } from './html-attributes.ts'
 import { inlineHtml, isEmptyDroppedLink, isSkippedBreak, mergedAttrs } from './html-inline.ts'
 import { CarveOptionError, type Settings } from './options.ts'
@@ -64,6 +65,11 @@ function rawLine(r: Render, text: string): void {
 }
 
 const NO_PARTS: TagParts = {}
+
+/** Escape a generated HTML attribute after the render-only identifier mapping. */
+function attr(r: Render, name: string, value: string): string {
+  return escapeAttribute(r.settings.idPrefix === '' ? value : prefixAttribute(r.settings.idPrefix, name, value))
+}
 
 /** True for a node whose element takes nothing from it: no attribute, no language and no source line. */
 function isPlain(r: Render, node: Node): boolean {
@@ -364,7 +370,7 @@ function description(r: Render, node: DefinitionDescriptionNode, level: number):
 function writeTitle(r: Render, node: AdmonitionNode | DivNode | DirectiveNode, level: number, id: string | null): void {
   const title = node.title
   if (title !== undefined) {
-    line(r, level, `<p class="admonition-title"${id === null ? '' : ` id="${escapeAttribute(id)}"`}>${inlineHtml(r, title)}</p>`)
+    line(r, level, `<p class="admonition-title"${id === null ? '' : ` id="${attr(r, 'id', id)}"`}>${inlineHtml(r, title)}</p>`)
   }
   const label = node.groupLabel
   if (label !== undefined) line(r, level, `<p class="div-label">${escapeText(label)}</p>`)
@@ -686,6 +692,8 @@ function rendererHost(r: Render, blockDepth: number, captioned: boolean): Extens
     plainText: (nodes) => plainText(nodes.filter(isInlineNode)),
     escapeText,
     escapeAttribute,
+    attribute: (name, value, element) => escapeAttribute(r.settings.idPrefix === '' ? value :
+      prefixAttribute(r.settings.idPrefix, name, value, element)),
     attributes: (node, options) => attributes(r, node, options ?? {}),
     nextId: (prefix, writtenSuffixes) => nextExtensionId(r, prefix, writtenSuffixes),
     labels: r.settings.labels,
@@ -933,7 +941,7 @@ function backlinksHtml(r: Render, note: Note): string {
   return note.refIds.map((id, index) => {
     const ordinal = single ? '' : `<sup>${index + 1}</sup>`
     const text = escapeAttribute(single ? label : `${label} ${index + 1}`)
-    return `<a href="#${escapeAttribute(id)}" role="doc-backlink" aria-label="${text}">↩${ordinal}</a>`
+    return `<a href="${attr(r, 'href', `#${id}`)}" role="doc-backlink" aria-label="${text}">↩${ordinal}</a>`
   }).join(' ')
 }
 
@@ -974,7 +982,7 @@ function writeNote(r: Render, note: Note, level: number): void {
   const last = visible[visible.length - 1]
   r.backlinks = backlinksHtml(r, note)
   r.backlinkHost = isTextParagraph(last) && last.children.length > 0 && !onlyComments(last.children) ? last : null
-  line(r, level, `<li id="${note.id}"${noteCarriers(r, note)}>`)
+  line(r, level, `<li id="${attr(r, 'id', note.id)}"${noteCarriers(r, note)}>`)
   writeBlocks(r, blocks, level + 1)
   if (r.backlinkHost === null) line(r, level + 1, `<p>${r.backlinks}</p>`)
   r.backlinkHost = null
@@ -988,7 +996,7 @@ function writeNote(r: Render, note: Note, level: number): void {
 function writeNotes(r: Render, level: number, directive: DirectiveNode | null): void {
   const id = directive === null ? undefined : r.resolution.labelIds.get(directive)
   const label = r.settings.labels['endnotes'] ?? ''
-  const name = id === undefined ? `aria-label="${escapeAttribute(label)}"` : `aria-labelledby="${escapeAttribute(id)}"`
+  const name = id === undefined ? `aria-label="${escapeAttribute(label)}"` : `aria-labelledby="${attr(r, 'aria-labelledby', id)}"`
   line(r, level, `<section role="doc-endnotes" ${name}>`)
   if (directive !== null) writeTitle(r, directive, level + 1, id ?? null)
   line(r, level + 1, '<hr>')
@@ -1014,7 +1022,7 @@ function closeSections(r: Render, open: number[], level: number): void {
 function sectionAttributes(r: Render, node: HeadingNode, id: string | undefined): string {
   if (r.settings.roundtrip) return attributes(r, null, { structural: idCarriers(r, node), id: id ?? null })
   // Without the carriers of `roundtrip` a section carries its id and nothing else.
-  return id === undefined ? '' : ` id="${escapeAttribute(id)}"`
+  return id === undefined ? '' : ` id="${attr(r, 'id', id)}"`
 }
 
 /** C2-H-026, C2-H-027: a top-level heading opens a section that carries its id. */

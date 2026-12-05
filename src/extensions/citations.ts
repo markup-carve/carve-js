@@ -311,8 +311,8 @@ function citationText(node: InlineExtensionNode, refs: readonly unknown[], host:
   mode: CitationsOptions['mode']): string {
   const items = refs.map((value) => {
     const ref = value as Record<string, string>
-    const id = ref['id'] === undefined ? '' : ` id="${host.escapeAttribute(ref['id'])}"`
-    return `<a${id} href="${host.escapeAttribute(ref['href'] ?? '')}" data-cite-key="${host.escapeAttribute(ref['key'] ?? '')}">` +
+    const id = ref['id'] === undefined ? '' : ` id="${host.attribute('id', ref['id'])}"`
+    return `<a${id} href="${host.attribute('href', ref['href'] ?? '')}" data-cite-key="${host.escapeAttribute(ref['key'] ?? '')}">` +
       `${host.escapeText(ref['label'] ?? '')}</a>`
   })
   const part = (key: string, before: string, after: string): string => {

@@ -1,4 +1,4 @@
-// The 26 options of C2-H-137. An option this engine does not offer is refused, not ignored.
+// The 31 options of C2-H-137. An option this engine does not offer is refused, not ignored.
 import {
   BOOLEAN_DEFAULTS, COUNT_DEFAULTS, COUNT_MAXIMA, DEFAULT_DENIED_SCHEMES, DEFAULT_LABELS, ENUM_DEFAULTS, ENUM_VALUES, NULL_DEFAULTS,
   OPTION_KINDS, OPTION_TYPES, RENDER_LOSS_CODES,
@@ -67,6 +67,8 @@ export interface Options {
   softBreak?: SoftBreak
   /** C2-H-208: levels every heading of the render view moves down, 0 to 5. */
   headingShift?: number
+  /** C2-H-223: a host namespace for emitted HTML identifiers and their local references. */
+  idPrefix?: string
   alignTables?: boolean
   /** C2-W-127: `format` writes as if the parse had no sidecar. */
   normalize?: boolean
@@ -112,6 +114,7 @@ export interface Settings {
   maxLosses: number
   softBreak: SoftBreak
   headingShift: number
+  idPrefix: string
 }
 
 export const CORE_SEMANTIC_KEYS: readonly (readonly [string, string | null])[] = [['abbr', 'title'], ['time', 'datetime'], ['kbd', null]]
@@ -187,6 +190,7 @@ const TYPE_CHECKS = new Map<string, (name: string, value: unknown) => string | n
     if (typeof value === 'string' && ENUM_VALUES.get(name)!.includes(value)) return null
     return `unknown value ${JSON.stringify(value) ?? typeof value}`
   }],
+  ['string', (_name, value) => (typeof value === 'string' ? null : 'not a string')],
   ['list', (name, value) => {
     if (!Array.isArray(value)) return 'not a list'
     checkItems(name, value, 'a list')
@@ -426,6 +430,9 @@ function renderersValue(value: unknown): Readonly<Record<string, ExtensionRender
 export function readOptions(options: object | undefined, stage: 'parse' | 'render'): Settings {
   const given: OptionMap = (options ?? {}) as OptionMap
   checkNames(given, stage)
+  if (given['idPrefix'] !== undefined && /[^A-Za-z0-9._~-]/.test(given['idPrefix'] as string)) {
+    throw new CarveOptionError('idPrefix', 'contains a character outside ASCII letters, digits, hyphens, underscores, dots and tildes')
+  }
   const policy = urlPolicyValue(given)
   const allowed = schemeSet(policy, 'allow')
   const extensions = extensionsValue(given['extensions'])
@@ -456,5 +463,6 @@ export function readOptions(options: object | undefined, stage: 'parse' | 'rende
     maxLosses: (given['maxLosses'] as number | undefined) ?? MAX_LOSSES_DEFAULT,
     softBreak: enumValue(given, 'softBreak') as SoftBreak,
     headingShift: (given['headingShift'] as number | undefined) ?? HEADING_SHIFT_DEFAULT,
+    idPrefix: (given['idPrefix'] as string | undefined) ?? '',
   }
 }

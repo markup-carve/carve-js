@@ -66,6 +66,8 @@ export type Pair = readonly [string, string | null]
 
 /** What an element adds to the attributes its node carries. */
 export interface TagParts {
+  /** Element name for the named-property `name` mapping. */
+  element?: string
   /** C2-H-010: written first, in the order given. A structural name replaces an authored key. */
   structural?: Pair[]
   /** Written with the structural ones, but the values are authored, so they pass the filter of C2-H-161 (C2-H-075). */
@@ -463,6 +465,13 @@ function withDeclaration(style: string, declaration: string): string {
 class AttributeList {
   text = ''
   private readonly used = new Set<string>()
+  private readonly prefix: string
+  private readonly element: string | undefined
+
+  constructor(prefix: string, element?: string) {
+    this.prefix = prefix
+    this.element = element
+  }
 
   has(name: string): boolean {
     return this.used.has(name.toLowerCase())
@@ -475,8 +484,28 @@ class AttributeList {
   add(name: string, value: string | null): void {
     if (this.has(name)) return
     this.claim(name)
-    this.text += value === null ? ` ${name}` : ` ${name}="${escapeAttribute(value)}"`
+    if (value === null) this.text += ` ${name}`
+    else {
+      const written = this.prefix === '' ? value : prefixAttribute(this.prefix, name, value, this.element)
+      this.text += ` ${name}="${escapeAttribute(written)}"`
+    }
   }
+}
+
+const ID_REFERENCES = new Set([
+  'aria-describedby', 'aria-labelledby', 'aria-controls', 'aria-owns', 'aria-activedescendant', 'aria-details',
+  'aria-errormessage', 'aria-flowto', 'for', 'headers', 'list', 'form', 'itemref',
+])
+const NAMED_ELEMENTS = new Set(['a', 'img', 'form', 'embed', 'iframe', 'object'])
+
+/** C2-H-223: map one emitted attribute value after id allocation and before HTML escaping. */
+export function prefixAttribute(prefix: string, name: string, value: string, element?: string): string {
+  if (prefix === '') return value
+  const key = name.toLowerCase()
+  if (key === 'id' || (key === 'name' && element !== undefined && NAMED_ELEMENTS.has(element.toLowerCase()))) return prefix + value
+  if (key === 'href') return value.startsWith('#') && value.length > 1 ? `#${prefix}${value.slice(1)}` : value
+  if (ID_REFERENCES.has(key) && value !== '') return value.replace(/[^\t\n\f\r ]+/g, (token) => prefix + token)
+  return value
 }
 
 function addClasses(list: AttributeList, node: Node | null, parts: TagParts): void {
@@ -590,9 +619,12 @@ function isStructuralOnly(r: Render, node: Node | null, parts: TagParts): boolea
 }
 
 /** The structural attributes as they stand. An element names none of them twice. */
-function structuralText(pairs: Pair[]): string {
+function structuralText(pairs: Pair[], prefix: string, element?: string): string {
   let text = ''
-  for (const [name, value] of pairs) text += value === null ? ` ${name}` : ` ${name}="${escapeAttribute(value)}"`
+  for (const [name, value] of pairs) {
+    if (value === null) text += ` ${name}`
+    else text += ` ${name}="${escapeAttribute(prefix === '' ? value : prefixAttribute(prefix, name, value, element))}"`
+  }
   return text
 }
 
@@ -603,8 +635,8 @@ function addDerived(list: AttributeList, parts: TagParts): void {
 
 /** C2-H-009: the attributes of one element, each with a leading space. */
 export function attributes(r: Render, node: Node | null, parts: TagParts): string {
-  if (isStructuralOnly(r, node, parts)) return structuralText(parts.structural ?? [])
-  const list = new AttributeList()
+  if (isStructuralOnly(r, node, parts)) return structuralText(parts.structural ?? [], r.settings.idPrefix, parts.element)
+  const list = new AttributeList(r.settings.idPrefix, parts.element)
   const id = writtenId(node, parts)
   if (parts.idFirst === true && id !== undefined) list.add('id', id)
   if (parts.classFirst === true) addClasses(list, node, parts)

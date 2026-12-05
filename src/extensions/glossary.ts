@@ -98,8 +98,8 @@ function renderTerm(node: Parameters<NonNullable<ExtensionRenderer['render']>>[0
   const href = node.props?.['href']
   // The glossary target wins over an authored `href`, so the link has one.
   if (typeof href === 'string') {
-    const attrs = inlineAttributes(node, host, 'term', (key) => key.toLowerCase() === 'href')
-    return `<a href="${host.escapeAttribute(href)}"${attrs}>${text}</a>`
+    const attrs = inlineAttributes(node, host, 'term', (key) => key.toLowerCase() === 'href', 'a')
+    return `<a href="${host.attribute('href', href)}"${attrs}>${text}</a>`
   }
   return `<span${inlineAttributes(node, host, 'term', () => false)}>${text}</span>`
 }

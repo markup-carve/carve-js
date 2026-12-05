@@ -98,6 +98,8 @@ export function codeGroup(options: CodeGroupOptions = {}): ExtensionBundle {
     return host.blocks([withoutSelected(panel.node)])
   }
   const attr = (host: ExtensionRenderHost, value: string): string => host.escapeAttribute(value)
+  // Generated radio names share the id namespace of their controls (C2-H-223).
+  const idAttr = (host: ExtensionRenderHost, value: string): string => host.attribute('id', value)
 
   const renderCss = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): string => {
     const panels = panelsOf(node, host)
@@ -106,8 +108,8 @@ export function codeGroup(options: CodeGroupOptions = {}): ExtensionBundle {
     let bodies = ''
     for (const [at, panel] of panels.entries()) {
       const id = `${group}-tab-${at + 1}`
-      controls += `<input type="radio" name="${attr(host, group)}" id="${attr(host, id)}" class="${attr(host, radioClass)}"` +
-        `${panel.selected ? ' checked' : ''}><label for="${attr(host, id)}" class="${attr(host, labelClass)}">` +
+      controls += `<input type="radio" name="${idAttr(host, group)}" id="${idAttr(host, id)}" class="${attr(host, radioClass)}"` +
+        `${panel.selected ? ' checked' : ''}><label for="${host.attribute('for', id)}" class="${attr(host, labelClass)}">` +
         `${host.escapeText(panel.label)}</label>`
       bodies += `<div class="${attr(host, panelClass)}" role="group" aria-label="${attr(host, panel.label)}">` +
         `${code(panel, host)}</div>`
@@ -124,10 +126,11 @@ export function codeGroup(options: CodeGroupOptions = {}): ExtensionBundle {
       const tab = `${group}-tab-${at + 1}`
       const body = `${group}-panel-${at + 1}`
       // `type="button"`: a bare button inside a form would submit it.
-      controls += `<button type="button" role="tab" id="${attr(host, tab)}" aria-selected="${String(panel.selected)}" ` +
-        `aria-controls="${attr(host, body)}" class="${attr(host, labelClass)}"${panel.selected ? '' : ' tabindex="-1"'}>` +
+      controls += `<button type="button" role="tab" id="${idAttr(host, tab)}" aria-selected="${String(panel.selected)}" ` +
+        `aria-controls="${host.attribute('aria-controls', body)}" class="${attr(host, labelClass)}"` +
+        `${panel.selected ? '' : ' tabindex="-1"'}>` +
         `${host.escapeText(panel.label)}</button>`
-      bodies += `<div role="tabpanel" id="${attr(host, body)}" aria-labelledby="${attr(host, tab)}" ` +
+      bodies += `<div role="tabpanel" id="${idAttr(host, body)}" aria-labelledby="${host.attribute('aria-labelledby', tab)}" ` +
         `class="${attr(host, panelClass)}"${panel.selected ? '' : ' hidden'}>${code(panel, host)}</div>`
     }
     return `${wrapper(node, host, 'tablist')}${controls}${bodies}</div>`

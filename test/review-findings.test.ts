@@ -663,7 +663,7 @@ describe('every option is checked against its declared type first', () => {
     adapter: 'word', alignTables: true, extensions: [], headingIds: 'lower', includes: null, labels: { tocNav: 'T' }, listTable: true, mode: 'static', normalize: true, platforms: ['github'],
     profile: 'minimal', rawHtml: true, renderers: {}, roundtrip: true, rules: { r: 'on' }, sections: false, smartTypography: false,
     social: { mentionUrl: '/{name}' }, sourceLines: true, strictLosses: true, symbols: { a: 'b' }, upgrade: true, urlPolicy: { allow: ['https'] },
-    xrefDisplay: true,
+    xrefDisplay: true, idPrefix: 'review-',
     allowLosses: ['raw-format-dropped'], maxLosses: 5, maxNodes: 5, softBreak: 'br', codeBlockRenderer: () => undefined, headingShift: 1,
   }
   // Values of the right type that this engine does not offer, or that no stage of it reads.
@@ -676,6 +676,7 @@ describe('every option is checked against its declared type first', () => {
   function ofType(row: OptionRow, sample: string): boolean {
     if (row.type === 'boolean') return sample === 'a boolean'
     if (row.type === 'count') return sample === 'a number'
+    if (row.type === 'string') return sample === 'a string'
     if (row.name === 'codeBlockRenderer') return sample === 'a function'
     if (row.type === 'list') return sample === 'a list'
     if (row.type === 'map') return sample === 'a map'
@@ -698,8 +699,8 @@ describe('every option is checked against its declared type first', () => {
   const typeRefusal = (message: string): boolean =>
     message.startsWith('option ') && !/unknown option|not an option of|not offered/.test(message) && message !== 'accepted'
 
-  it('C2-H-137: the option list is the 30 of the data file', () => {
-    expect(rows).toHaveLength(30)
+  it('C2-H-137: the option list is the 31 of the data file', () => {
+    expect(rows).toHaveLength(31)
     expect(Object.keys(VALID).sort()).toEqual(rows.map((row) => row.name).sort())
   })
 

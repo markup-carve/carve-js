@@ -6,7 +6,7 @@ import { DEFAULT_LABELS } from '../option-tables.ts'
 import { slugify } from '../slug.ts'
 import { type ExtensionBundle, claimDirective, coreInlines, declare, directiveDefinition, freshId, slotRenderer, viewIds,
   walkView } from './apparatus.ts'
-import { type ExtensionDefinition, type ExtensionRenderer } from './types.ts'
+import { type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
 
 const MARKER = 'carve.indexTerm'
 const INDEX = 'carve.index'
@@ -117,14 +117,10 @@ function indexTransform(view: DocumentNode, backrefLabel: string): DocumentNode 
   return view
 }
 
-function renderMarker(node: Node): string {
+function renderMarker(node: Node, host: ExtensionRenderHost): string {
   const id = node.type === 'inline_extension' ? node.props?.['id'] : undefined
   // A marker the transform did not count, as in a note, has no id, so the index never points at it.
-  return typeof id === 'string' ? `<span id="${escapeId(id)}" class="index-term"></span>` : '<span class="index-term"></span>'
-}
-
-function escapeId(id: string): string {
-  return id.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+  return typeof id === 'string' ? `<span id="${host.attribute('id', id)}" class="index-term"></span>` : '<span class="index-term"></span>'
 }
 
 export const indexTermRenderer: ExtensionRenderer = { version: '1', render: renderMarker, buildTime: renderMarker }

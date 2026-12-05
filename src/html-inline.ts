@@ -278,7 +278,7 @@ function linkHtml(node: LinkNode, r: Render): string {
   r.linkDepth--
   const notes = r.linkNotes.length === 0 ? '' : r.linkNotes.join('')
   if (notes !== '') r.linkNotes.length = 0
-  return `<a${attributes(r, merged, { structural, origin: node })}>${html}</a>${notes}`
+  return `<a${attributes(r, merged, { structural, origin: node, element: 'a' })}>${html}</a>${notes}`
 }
 
 function image(node: ImageNode, r: Render): string {
@@ -294,7 +294,7 @@ function image(node: ImageNode, r: Render): string {
   if (node.alt !== undefined || node.decorative === true) structural.push(['alt', alt])
   if (title !== undefined) structural.push(['title', title])
   pushAll(structural, referenceCarriers(r, node, key))
-  return `<img${attributes(r, withDefinition(node, definition), { structural, origin: node })}>`
+  return `<img${attributes(r, withDefinition(node, definition), { structural, origin: node, element: 'img' })}>`
 }
 
 function autolink(node: AutolinkNode, r: Render): string {
@@ -306,7 +306,7 @@ function autolink(node: AutolinkNode, r: Render): string {
   const structural: Pair[] = [['href', destination(r, node.href, node)]]
   const written = withRel(r, node, structural)
   if (r.settings.roundtrip) structural.push(['data-carve-autolink', null])
-  return `<a${attributes(r, written, { structural, origin: node })}>${text}</a>`
+  return `<a${attributes(r, written, { structural, origin: node, element: 'a' })}>${text}</a>`
 }
 
 function xref(node: XrefNode, r: Render): string {
@@ -335,11 +335,12 @@ function xref(node: XrefNode, r: Render): string {
   if (r.linkDepth > 0) return text
   const structural: Pair[] = [['href', href]]
   if (r.settings.roundtrip) structural.push(['data-carve-xref', null])
-  return `<a${attributes(r, node, { structural })}>${text}</a>`
+  return `<a${attributes(r, node, { structural, element: 'a' })}>${text}</a>`
 }
 
 function noteMark(r: Render, node: FootnoteRefNode | InlineFootnoteNode, number: number, structural: Pair[]): string {
-  return `<a${attributes(r, node, { structural, id: r.resolution.refIds.get(node)!, idFirst: true })}><sup>${number}</sup></a>`
+  const attrs = attributes(r, node, { structural, id: r.resolution.refIds.get(node)!, idFirst: true, element: 'a' })
+  return `<a${attrs}><sup>${number}</sup></a>`
 }
 
 /** C2-H-088: the anchor of a footnote reference or of an inline footnote. */
@@ -397,7 +398,7 @@ function social(node: MentionNode | TagNode, r: Render): string {
   if (url === null) return `<span${attributes(r, node, parts)}><strong>${text}</strong></span>`
   const structural: Pair[] = [['href', destination(r, url, node)]]
   const written = withRel(r, node, structural)
-  return `<a${attributes(r, written, { ...parts, structural })}>${text}</a>`
+  return `<a${attributes(r, written, { ...parts, structural, element: 'a' })}>${text}</a>`
 }
 
 /** C2-H-101: the value of the `symbols` table verbatim, or the source; a span when it carries attributes. */
