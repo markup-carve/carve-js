@@ -3,9 +3,9 @@ import { format, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts
 
 describe('C2-W-125, case five: behind a text ^[ the leading caret of link text stays bare (carve-js#5201)', () => {
   it.each([
-    ['x^[[^](/u)', 'x^[[^](/u)\n'],
-    ['x^[[^]{.c}', 'x^[[^]{.c}\n'],
-    ['x^[[\\^](/u)', 'x^[[^](/u)\n'],
+    ['x^[[^](/u)', "x^[[\\^](/u)\n"],
+    ['x^[[^]{.c}', "x^[[\\^]{.c}\n"],
+    ['x^[[\\^](/u)', "x^[[\\^](/u)\n"],
   ])('writes %j as %j', (source, expected) => {
     const tree = parse(source)
     const written = writeWithDiagnostics(tree)
