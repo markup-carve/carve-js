@@ -1997,6 +1997,13 @@ function reportCollapsedInlines(w: Writer, expected: readonly Node[], actual: re
 /** A single parsed text can hide nodes or incompatible fields of adjacent text. */
 function reportCollapsedSlot(w: Writer, owner: Node, children: readonly Node[], survivingBreaks: ReadonlySet<Node>): boolean {
   if (children.every((child) => child.type === 'text') && children.some(hasTextFields)) {
+    const leading = children[0]
+    if (leading?.type === 'text' && leading.value.length > 0 && leading.value.trim() === '' &&
+      children.slice(1).some(hasTextFields)) {
+      lose(w, leading, 'value')
+      for (const child of children.slice(1)) if (hasTextFields(child)) lose(w, child, '')
+      return true
+    }
     lose(w, owner, null)
     return true
   }
