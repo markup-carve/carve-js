@@ -16,8 +16,6 @@ interface Context {
 interface Contexts {
   contexts: Context[]
   opener_kinds: OpenerKind[]
-  repairs: RepairCase[]
-  repair_fallback: { choice: string, if_none: string, restart: string, clauses: string[] }
 }
 
 interface Predicate {
@@ -42,7 +40,14 @@ interface RepairCase {
   rank: number
   name: string
   action: string
-  test: string
+  when: string
+  escape_at: string
+}
+
+interface Repairs {
+  procedure: Record<string, string>
+  repairs: RepairCase[]
+  repair_fallback: Record<string, string | string[]>
 }
 
 const ASCII = 128
@@ -60,6 +65,7 @@ function firstCodes(contexts: readonly Context[], wanted: (context: Context) => 
 /** The text of src/write-tables.ts for the data files `read` returns. */
 export function generateWriterTables(read: DataReader): string {
   const table = JSON.parse(read('conformance/writer-escape-tables.json')) as Contexts
+  const repairs = JSON.parse(read('writer-repairs.json')) as Repairs
   const contexts = table.contexts
   const kinds = table.opener_kinds
   const kind = (name: string): OpenerKind => {
@@ -99,10 +105,12 @@ export function generateWriterTables(read: DataReader): string {
     `export const OPENER_KINDS = ${JSON.stringify(kinds, null, 2)}`,
     '',
     '/** C2-W-125 repair cases in their normative order. */',
-    `export const REPAIR_CASES = ${JSON.stringify(table.repairs, null, 2)}`,
+    `export const REPAIR_PROCEDURE = ${JSON.stringify(repairs.procedure, null, 2)}`,
+    '',
+    `export const REPAIR_CASES = ${JSON.stringify(repairs.repairs, null, 2)}`,
     '',
     '/** The outcome when no ordered C2-W-125 repair applies. */',
-    `export const REPAIR_FALLBACK = ${JSON.stringify(table.repair_fallback, null, 2)}`,
+    `export const REPAIR_FALLBACK = ${JSON.stringify(repairs.repair_fallback, null, 2)}`,
     '',
   ].join('\n')
 }
