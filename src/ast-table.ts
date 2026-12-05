@@ -27,6 +27,7 @@ const LINT_EMPTY_HEADER_CELL: TableCellNode = { type: 'table_cell', header: true
   children: [{ type: 'cell_paragraph', children: [] }] }
 
 export const isCompactEmptyCell = (node: TableCellNode): boolean => node === LINT_EMPTY_CELL || node === LINT_EMPTY_HEADER_CELL
+export const isCompactEmptyColumn = (node: TableColumnNode): boolean => node === LINT_EMPTY_COLUMN
 
 type CommentBuilder = (ctx: TreeContext, node: BlockNode) => CommentNode
 

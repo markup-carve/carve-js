@@ -583,17 +583,24 @@ export function lint(source: string | PreparedLint, options?: LintOptions): Diag
   return lintWithIncludes(source, options, facts, own)
 }
 
-/** A parse and its lint facts, retained for a caller that needs both the tree and lint findings. */
+/** A parse and its lint facts, retained for a caller that needs both the parse record and lint findings. */
 export interface PreparedLint { readonly document: DocumentNode }
 
 type LintParse = ReturnType<typeof parseWithLayoutForLint>
 const preparedLint = new WeakMap<PreparedLint, { source: string, options: LintOptions, parsed: LintParse }>()
 
 /** Parse once, then pass the returned handle to `lint` after using its resolved document. */
-export function prepareLint(source: string, options: LintOptions = {}): PreparedLint {
+export function prepareLint(source: string, options: LintOptions = {}): PreparedLint & {
+  readonly diagnostics: Diagnostic[]
+  readonly suppressedDiagnostics: number
+} {
   validateOptions(options)
   const parsed = parseWithLayoutForLint(source, parseOptions(options))
-  const handle: PreparedLint = { document: parsed.document }
+  const handle = {
+    document: parsed.document,
+    diagnostics: parsed.diagnostics,
+    suppressedDiagnostics: parsed.suppressedDiagnostics,
+  }
   preparedLint.set(handle, { source, options: { ...options }, parsed })
   return handle
 }

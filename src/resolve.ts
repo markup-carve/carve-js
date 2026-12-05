@@ -17,6 +17,7 @@ import {
   type TableRowNode, type XrefNode,
 } from './ast.ts'
 import { inlineContent, type ParseFacts } from './ast-blocks.ts'
+import { isCompactEmptyColumn } from './ast-table.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { captionLabelText, plainText, writtenText } from './ast-text.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
@@ -558,9 +559,13 @@ function alignColumns(table: TableNode): void {
   const verticalFromHead = headMarks(table, 'valign')
   columns.forEach((column, at) => {
     const align = fromHead[at] ?? column.align
+    const valign = verticalFromHead[at] ?? column.valign
+    if (isCompactEmptyColumn(column) && (align !== undefined || valign !== undefined)) {
+      column = { type: 'table_column' }
+      columns[at] = column
+    }
     if (align === undefined) delete column.resolvedAlign
     else column.resolvedAlign = align
-    const valign = verticalFromHead[at] ?? column.valign
     if (valign === undefined) delete column.resolvedValign
     else column.resolvedValign = valign
   })
