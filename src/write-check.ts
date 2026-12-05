@@ -594,7 +594,7 @@ function escapeLoneClosers(c: Check, e: Node): boolean {
 /** Apply table case five throughout a leaf when its bare parse reports bracket markup. */
 export function repairBracketContent(c: Check, roots: readonly Node[]): void {
   if (!REPAIR_CASES.some((row) => row.name === 'closer_or_bracket_in_node')) return
-  if (![...c.constructs].some(([text, at]) => text.value[at] === '[')) return
+  if (c.constructs.size === 0) return
   const pending = [...roots]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (BRACKETED.has(node.type)) {
