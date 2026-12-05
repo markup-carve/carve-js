@@ -701,4 +701,3 @@ function sameOutside(a: ReadonlyMap<TextNode, readonly number[]>, b: ReadonlyMap
   }
   return true
 }
-
