@@ -81,7 +81,8 @@ function definitionIds(document: DocumentNode, context: LintContext): void {
 
 /** C2-N-097: a use contributing to a generated heading id makes that id depend on its definition. */
 function snippetHeadingIds(document: DocumentNode, context: LintContext): void {
-  if (context.options.headingIds === 'off' || !holdsSnippetUse(document)) return
+  if (context.options.headingIds === 'off' ||
+    (!context.source.includes('{{') && context.options.extensions === undefined) || !holdsSnippetUse(document)) return
   const pending: { node: Node, path: string }[] = [{ node: document, path: '' }]
   while (pending.length > 0) {
     const { node, path } = pending.pop()!
