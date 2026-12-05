@@ -190,6 +190,16 @@ describe('semanticSpan', () => {
       .map((entry) => entry.code)).toContain('semantic-attribute-value-ignored')
   })
 
+  it('reports a discarded cite value when q is inside the outer semantic layer (carve-js#6249)', () => {
+    const extension = { name: 'example.quote', version: '1', props: {}, slots: {}, semanticKeys: [
+      ['abbr', 'title'], ['time', 'datetime'], ['kbd', null], ['q', null], ['cite', null],
+    ] as const }
+    const options = { extensions: [extension] }
+    const source = '[x]{q cite=source}\n'
+    expect(render(source, options)).toBe('<p><cite><q>x</q></cite></p>')
+    expect(lint(source, options).map((entry) => entry.code)).toEqual(['semantic-attribute-value-ignored'])
+  })
+
   it('renders the four added keys in the 0.1 nesting order', () => {
     const options = use(semanticSpan())
     expect(render('[x]{samp} [y]{var} [z]{cite} [w]{dfn=term}', options)).toBe(
