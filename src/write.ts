@@ -39,7 +39,8 @@ import { parse } from './api.ts'
 import { referenceHeadingKey } from './resolve.ts'
 import { slugify } from './slug.ts'
 import { isSecondHalf, unitBytes, utf8Length } from './positions.ts'
-import { isAsciiPunctuation } from './unicode.ts'
+import { isAsciiPunctuation, isBoundarySpace } from './unicode.ts'
+import { escaped as isEscapedAt } from './pair-marks.ts'
 import {
   createWriter, isBracedAnyway, type LossMark, lose, markLosses, recordedRaw, rollBackLosses, type Writer, type WriterFacts,
 } from './write-state.ts'
@@ -1851,6 +1852,7 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   const caseEight = earlyTextNoteClosers(group, w, true)
   repairBracketContent(bare, group)
   repairNestedClosers(bare, group)
+  escapeCommentText(bare, group)
   const repairs = bare.escapes.filter((escape) => !bare.constructs.has(escape))
   repairs.push(...caseEight)
   const splitNotes = splitTextNoteOpeners(group)
@@ -1870,6 +1872,18 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   addEscapes(w, bare.escapes)
   for (const node of bare.forms) if (!formHasRepair(node, bare.escapes)) setForm(w, node)
   return { moved, repairs }
+}
+
+/** A line comment can erase its containing link before the comparison reaches its text opener. */
+function escapeCommentText(check: Check, group: readonly Node[]): void {
+  if (!check.source?.includes('%%')) return
+  for (const node of groupNodes(group)) {
+    if (node.type !== 'text') continue
+    const value = node.value
+    for (let at = value.indexOf('%%'); at >= 0; at = value.indexOf('%%', at + 2)) {
+      if (at > 0 && isBoundarySpace(value.charCodeAt(at - 1)) && !isEscapedAt(value, at)) check.escapes.push([node, at])
+    }
+  }
 }
 
 /** Literal note content can need its own closer repair beside a text-note case-eight repair. */

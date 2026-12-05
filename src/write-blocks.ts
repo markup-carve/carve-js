@@ -19,7 +19,8 @@ import { isFenceWord } from './opener.ts'
 import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
 import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
 import {
-  BARE_BREAKS, bracedComment, escapeOffsets, IN_FIGURE_GROUP, labelText, lineCommentText, writeContent, writeInlines,
+  BARE_BREAKS, bracedComment, escapeOffsets, IN_FIGURE_GROUP, labelText, lineCommentText, loseAtomAttributes,
+  writeContent, writeInlines,
 } from './write-inline.ts'
 import { listMarkers, sameListKind } from './write-lists.ts'
 import { isTypedFrontmatterOpener, leafExtensionParts } from './lines.ts'
@@ -956,6 +957,7 @@ function lineContent(w: Writer, nodes: readonly Node[], flags: number): string {
   if (nodes[nodes.length - 1]?.type !== 'hard_break') {
     return planLeaf(w, nodes, flags, writeContent(w, nodes, flags), AS_CONTENT, LINE_START)
   }
+  loseAtomAttributes(w, nodes[nodes.length - 1]!)
   return planLeaf(w, nodes, flags, `${writeInlines(w, nodes.slice(0, -1), flags)}\\`, AS_LINE, LINE_START)
 }
 
