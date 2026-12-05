@@ -100,6 +100,11 @@ describe('carve fix and carve lint --fix', () => {
     expect(() => parseArgs(['fix', '--json'])).toThrow('--json needs --write')
     expect(parseArgs(['fix', '--json', '--write', 'a.crv']).values).toEqual({ fix: true, json: true, write: true })
   })
+
+  it('refuses the pinned --llms flag with incompatible lint modes', () => {
+    expect(() => parseArgs(['lint', '--llms', '--json', 'a.crv'])).toThrow('--llms cannot be combined')
+    expect(() => parseArgs(['lint', '--llms', '--fix', 'a.crv'])).toThrow('--llms cannot be combined')
+  })
 })
 
 describe('carve flatten', () => {
