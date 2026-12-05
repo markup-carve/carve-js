@@ -10,7 +10,6 @@ import {
   type MappedAttrs
 } from './html-dom.ts'
 
-export { flattenCellBreaks } from './html-table.ts'
 
 export function figureCaption(node: Html.Element, context: HtmlContext): CaptionNode {
   const children = blockChildren(node, context)
