@@ -71,6 +71,39 @@ describe('smartTypographyTree', () => {
     expect(pinned).toEqual(SMART_QUOTE_LOCALES)
   })
 
+  it('reads the inline boundary behind a quote and adjacent text', () => {
+    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'paragraph', children: [
+        { type: 'code', value: 'x' },
+        { type: 'text', value: '"done' },
+        { type: 'text', value: "'9" },
+      ] },
+    ] }
+    const result = smartTypographyTree(input)
+    expect(result.children[0]).toMatchObject({ children: [
+      { type: 'code', value: 'x' },
+      { type: 'text', value: '”done' },
+      { type: 'text', value: '’9' },
+    ] })
+  })
+
+  it('distinguishes a literal German quote from a converted opening quote', () => {
+    expect(transformedText(smartTypographyTree(tree('„"abc'), { locale: 'de' }))).toBe('„“abc')
+    expect(transformedText(smartTypographyTree(tree('""abc'), { locale: 'de' }))).toBe('„„abc')
+  })
+
+  it('transforms prose slots in text-node metadata', () => {
+    const input = tree('"body"')
+    const paragraph = input.children[0]
+    if (paragraph?.type !== 'paragraph' || paragraph.children[0]?.type !== 'text') throw new Error('missing text')
+    paragraph.children[0].metadata = { title: [{ type: 'text', value: '"Title"...' }] }
+    const output = smartTypographyTree(input)
+    const result = output.children[0]
+    if (result?.type !== 'paragraph' || result.children[0]?.type !== 'text') throw new Error('missing text')
+    expect(result.children[0].value).toBe('“body”')
+    expect(result.children[0].metadata?.title).toEqual([{ type: 'text', value: '“Title”…' }])
+  })
+
   it('accepts a required extension through its registration', () => {
     const input = tree('"Hello"...')
     input.extensions = [{ name: 'example.foo', version: '1', required: true, slots: [] }]
