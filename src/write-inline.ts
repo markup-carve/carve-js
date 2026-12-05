@@ -352,6 +352,7 @@ function bracedPair(w: Writer, node: InlineParent, flags: number, bit: number, i
 
 /** A parent's paired mark beside this node's delimiter must remain inside this node's content. */
 function parentMarkAtEdge(node: InlineParent, flags: number, mark: number): boolean {
+  if (node.children.length < 2) return false
   const parent = mark === SLASH ? (flags & IN_STRONG) !== 0 ? STAR : 0 :
     (flags & IN_EMPHASIS) !== 0 ? SLASH : 0
   if (parent === 0) return false

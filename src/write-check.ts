@@ -605,6 +605,35 @@ export function repairBracketContent(c: Check, roots: readonly Node[]): void {
   }
 }
 
+/** Table case five: an inner node can expose the braced closer of its paired owner. */
+export function repairNestedClosers(c: Check, roots: readonly Node[]): void {
+  if (!REPAIR_CASES.some((row) => row.name === 'closer_or_bracket_in_node') || c.escapes.length === 0) return
+  const pending: { node: Node, marks: readonly string[] }[] = roots.map((node) => ({ node, marks: [] }))
+  for (let task = pending.pop(); task !== undefined; task = pending.pop()) {
+    const { node, marks } = task
+    if (node.type === 'text') {
+      repairTextClosers(c, node, marks)
+      continue
+    }
+    const mark = CLOSING_MARKS.get(node.type)
+    const nested = mark !== undefined && !marks.includes(mark) ? [...marks, mark] : marks
+    const children = childNodes(node)
+    for (let at = children.length - 1; at >= 0; at--) {
+      const child = children[at]!
+      pending.push({ node: child, marks: child.type === 'text' ? marks : nested })
+    }
+  }
+}
+
+/** Escape each inherited braced closer that text inside another node would end early. */
+function repairTextClosers(c: Check, text: TextNode, marks: readonly string[]): void {
+  for (const mark of marks) {
+    for (let at = text.value.indexOf(`${mark}}`); at >= 0; at = text.value.indexOf(`${mark}}`, at + 1)) {
+      if (escapeAt(c, text, at)) c.closers.add(c.escapes[c.escapes.length - 1]!)
+    }
+  }
+}
+
 /** The nodes whose content a `]` closes. */
 export const BRACKETED: ReadonlySet<string> = new Set(['link', 'span', 'inline_footnote', 'inline_extension'])
 

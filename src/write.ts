@@ -28,7 +28,7 @@ import { escapeKinds, escapeKindsBeside, escapePartnerClosers, leavesKindBare, l
 import { BRACED_MARKS, BRACED_NODES } from './inline-tables.ts'
 import {
   chargeReadback, type Check, compareBlocks, createCheck, escapeAt, escapeCappedRun, escapeOpeners, exhausted, extendChains,
-  openerOffsets, repairBracketContent,
+  openerOffsets, repairBracketContent, repairNestedClosers,
   simpleSpanForest, earlyLoneNoteBrackets, earlyTextNoteClosers, holdsCaretPair,
   hasNoSpelling, parseChunk, parseWritten, readbackParse, withLostContentRead,
 } from './write-check.ts'
@@ -1829,6 +1829,7 @@ function stageBInitialBlank(w: Writer, bare: Check, lossStart: number): boolean 
 function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Set<[TextNode, number]> {
   if (bare.constructs.size > 0) bare.escapes = bare.escapes.filter((escape) => !bare.behind.has(escape))
   repairBracketContent(bare, group)
+  repairNestedClosers(bare, group)
   const caseEight = earlyTextNoteClosers(group, w, true)
   const moved = new Set([...bare.constructs].filter(([node, at]) =>
     (caseEight.length > 0 || bare.earlyCloser) && node.value[at] === '[' && node.value[at - 1] === '^'))
@@ -1934,7 +1935,7 @@ function takeVerbatimReferences(w: Writer, run: WriterRun, group: readonly Node[
   if (w.lost.size > 0 && groupNodes(group).some((node) => w.lost.has(node))) return
   const trial = groupTrial(w, group, first, tree)
   w.treeReferences.clear()
-  if (trial.rewrite() || (dropPrunedEscapes(w, group, tree) && trial.rewrite())) return
+  if (rewriteVerbatimTree(w, run, group, tree, trial)) return
   // A group the plan decided from the tree is checked by its plan with the verbatim texts, and parsed where the run checks.
   const decided = planned && plannedVerbatim(w, group, first, references)
   if (planned) trial.rewrite()
@@ -1947,6 +1948,11 @@ function takeVerbatimReferences(w: Writer, run: WriterRun, group: readonly Node[
   for (const node of references) w.treeReferences.add(node)
   if (paragraphs === null || !takeByParagraph(w, references, paragraphs, trial)) takeOneByOne(w, references, trial)
   w.treeReferences.clear()
+}
+
+/** Stage B preserves every verified escape; alternate internal paths retain their older prune trial. */
+function rewriteVerbatimTree(w: Writer, run: WriterRun, group: readonly Node[], tree: string[], trial: GroupTrial): boolean {
+  return trial.rewrite() || (run.path !== 'plan' && dropPrunedEscapes(w, group, tree) && trial.rewrite())
 }
 
 /** The writes and read-backs of one group's reference trials. */
