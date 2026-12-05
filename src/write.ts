@@ -25,7 +25,7 @@ import { flattenSlots } from './write-flatten.ts'
 import { trimLineEnds } from './write-trim.ts'
 import { type Asked, EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, hasMarksBelow, pairEscapes, pairReach } from './write-pairs.ts'
 import { escapeKinds, escapeKindsBeside, escapePartnerClosers, leavesKindBare, locateTexts, type TextStarts } from './write-kinds.ts'
-import { BRACED_MARKS, BRACED_NODES } from './inline-tables.ts'
+import { BRACED_MARKS, BRACED_NODES, DEPTH_CAP } from './inline-tables.ts'
 import {
   chargeReadback, type Check, compareBlocks, createCheck, escapeAt, escapeCappedRun, escapeOpeners, exhausted, extendChains,
   openerOffsets, repairBracketContent, repairNestedClosers,
@@ -1831,7 +1831,7 @@ function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, fr
     run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
     return end
   }
-  if (stageBWithinBudget(w, group, start)) stageBFallback(w, bare, verified, original, group, first, end, lossStart, choices)
+  if (stageBWithinBudget(w, group, start)) stageBFallback(w, bare, verified, original, group, first, end, lossStart, choices, start)
   run.stats.repaired++
   run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
   return end
@@ -1946,7 +1946,9 @@ function formHasRepair(node: Node, escapes: readonly [TextNode, number][]): bool
 
 /** Keep only reported openers when the complete candidate did not read back. */
 function stageBFallback(w: Writer, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
-  first: boolean, end: number, lossStart: number, choices: StageBChoices): void {
+  first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number): void {
+  const capRuns = depthCapRuns(group)
+  const bulk = capRuns.size === 0 ? null : saveGroup(w, end)
   restoreGroup(w, original)
   dropCaseEightCaret(w)
   const reported = [...choices.reported, ...verified.constructs].filter((escape) => !choices.moved.has(escape))
@@ -1957,8 +1959,71 @@ function stageBFallback(w: Writer, bare: Check, verified: Check, original: Saved
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
-  if (groupEqual(w, group, w.parsed.children)) finishStageBLint(w, group, first && !w.blankFirst, end)
-  else reportStageBLosses(w, group, bare, verified, lossStart)
+  if (groupEqual(w, group, w.parsed.children)) {
+    finishStageBLint(w, group, first && !w.blankFirst, end)
+    return
+  }
+  if (!stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) {
+    reportStageBLosses(w, group, bare, verified, lossStart)
+  }
+}
+
+/** C2-W-088: one more candidate for literal bracket runs the reader cuts at C2-I-118. */
+function stageBDepthCapRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
+  bulk: SavedGroup | null, capRuns: ReadonlyMap<TextNode, readonly number[]>): boolean {
+  if (bulk === null) return false
+  const saved = saveGroup(w, end)
+  restoreGroup(w, bulk)
+  if (!addDepthCapRunEscapes(w, capRuns)) {
+    restoreGroup(w, saved)
+    return false
+  }
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (!stageBWithinBudget(w, group, start)) return true
+  w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
+  if (groupEqual(w, group, w.parsed.children)) {
+    finishStageBLint(w, group, first && !w.blankFirst, end)
+    return true
+  }
+  restoreGroup(w, saved)
+  return false
+}
+
+/** Scan each text value once for runs that cross the inline cap. */
+function depthCapRuns(group: readonly Node[]): Map<TextNode, number[]> {
+  const runs = new Map<TextNode, number[]>()
+  for (const node of groupNodes(group)) {
+    if (node.type !== 'text') continue
+    const offsets = depthCapRunOffsets(node.value)
+    if (offsets.length > 0) runs.set(node, offsets)
+  }
+  return runs
+}
+
+/** Merge the new and existing offsets in their source order. */
+function addDepthCapRunEscapes(w: Writer, capRuns: ReadonlyMap<TextNode, readonly number[]>): boolean {
+  let changed = false
+  for (const [node, offsets] of capRuns) {
+    const old = w.escapes.get(node) ?? []
+    const merged = mergeEscapeOffsets(old, offsets)
+    if (merged.length === old.length) continue
+    w.escapes.set(node, merged)
+    changed = true
+  }
+  return changed
+}
+
+/** The brackets after the first DEPTH_CAP marks of each unbroken run. */
+function depthCapRunOffsets(value: string): number[] {
+  const offsets: number[] = []
+  for (let at = 0; at < value.length;) {
+    if (value[at] !== '[') { at++; continue }
+    const start = at
+    while (value[at] === '[') at++
+    for (let extra = start + DEPTH_CAP; extra < at; extra++) offsets.push(extra)
+  }
+  return offsets
 }
 
 /** Escapes inside a collapsed label would also change its reference key. */
