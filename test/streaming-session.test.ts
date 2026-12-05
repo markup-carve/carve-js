@@ -47,4 +47,26 @@ describe('streaming session snapshots', () => {
     expect(snapshot.tree).toEqual(parse(source))
     expect(snapshot.html).toBe(render(source))
   })
+
+  it('updates retained shortcut links and abbreviations as definitions arrive', () => {
+    const session = createStreamingSession()
+    let source = ''
+    for (const chunk of ['See [x] and ABC.\n\n', '[x]: /u\n', '\n', '*[ABC]: Expansion\n', '\nMore ABC.']) {
+      source += chunk
+      const snapshot = session.append(chunk)
+      expect(snapshot.tree).toEqual(parse(source))
+      expect(snapshot.html).toBe(render(source))
+    }
+  })
+
+  it('retains a closed paragraph across CRLF and whitespace-only separators', () => {
+    for (const separator of ['\r\n\r\n', '\n \t\n']) {
+      const session = createStreamingSession()
+      session.append(`First.${separator}`)
+      const source = `First.${separator}Second.`
+      const snapshot = session.append('Second.')
+      expect(snapshot.tree).toEqual(parse(source))
+      expect(snapshot.html).toBe(render(source))
+    }
+  })
 })

@@ -1,6 +1,6 @@
 import { cloneTree, forEachSlot, type DocumentNode, type Node } from './ast.ts'
 import { parse, parseTree, render, resolveTree } from './api.ts'
-import { buildSource } from './ast-blocks.ts'
+import { buildSource, type OuterScope } from './ast-blocks.ts'
 import { mapPositions, sourceText } from './byte-source.ts'
 import { holdsSnippetUse } from './snippet-expand.ts'
 import { CarveOptionError, type ParseOptions, type RenderOptions } from './options.ts'
@@ -69,20 +69,24 @@ function lineCount(bytes: Uint8Array): number {
 }
 
 /** Parse one byte slice while retaining the whole document's frontmatter rule. */
-function parseSlice(bytes: Uint8Array, first: boolean): DocumentNode {
+function parseSlice(bytes: Uint8Array, first: boolean, scope: OuterScope | null = null): DocumentNode {
   const source = sourceText(bytes)
-  const tree = buildSource(source.text, true, null, null, false, null, null, first, bytes.length).document
+  const tree = buildSource(source.text, true, scope?.abbreviations ?? null, null, false,
+    scope?.linkKeys ?? null, null, first, bytes.length).document
   mapPositions(source, tree)
   return tree
 }
 
 /** A blank line after a top-level paragraph is a conservative closed syntax boundary. */
-function closedParagraph(bytes: Uint8Array, first: boolean): { cut: number, tree: DocumentNode } | null {
+function closedParagraph(bytes: Uint8Array, first: boolean, scope: OuterScope): { cut: number, tree: DocumentNode } | null {
   for (let at = bytes.length - 1; at > 0; at--) {
-    if (bytes[at] !== 10 || bytes[at - 1] !== 10) continue
+    if (bytes[at] !== 10) continue
+    let start = at
+    while (start > 0 && bytes[start - 1] !== 10) start--
+    if (start === 0 || !blankBytes(bytes, start, at)) continue
     // Keep the blank line in the tail: typed metadata and other openers read it as context.
-    const cut = at
-    const tree = parseSlice(bytes.slice(0, cut), first)
+    const cut = start
+    const tree = parseSlice(bytes.slice(0, cut), first, scope)
     const last = tree.children.at(-1)
     if (last?.type === 'paragraph' && last.role === undefined && last.pos !== undefined &&
         last.pos.endOffset <= cut - 1) return { cut, tree }
@@ -91,10 +95,35 @@ function closedParagraph(bytes: Uint8Array, first: boolean): { cut: number, tree
   return null
 }
 
-/** Definitions and snippets affect earlier inline syntax, not just resolution. */
-function affectsEarlierSyntax(tree: DocumentNode): boolean {
-  return holdsSnippetUse(tree) || tree.children.some(child =>
-    child.type === 'link_reference_definition' || child.type === 'abbreviation_def' || child.type === 'snippet_definition')
+function blankBytes(bytes: Uint8Array, start: number, end: number): boolean {
+  for (let at = start; at < end; at++) {
+    const byte = bytes[at]
+    if (byte !== 32 && byte !== 9 && byte !== 13) return false
+  }
+  return true
+}
+
+/** Definitions change inline scope; snippets need the complete parse facts for expansion. */
+function needsCompleteParse(tree: DocumentNode): boolean {
+  return holdsSnippetUse(tree) || tree.children.some(child => child.type === 'snippet_definition')
+}
+
+/** First definition wins, including when a later tail repeats a retained label. */
+function definitionScope(children: DocumentNode['children'], prior: OuterScope): OuterScope {
+  const linkKeys = new Set(prior.linkKeys ?? [])
+  const abbreviations = new Map(prior.abbreviations)
+  for (const child of children) {
+    if (child.type === 'link_reference_definition') linkKeys.add(child.key)
+    if (child.type === 'abbreviation_def' && !abbreviations.has(child.key)) abbreviations.set(child.key, child.expansion)
+  }
+  return { linkKeys, abbreviations }
+}
+
+function sameScope(left: OuterScope, right: OuterScope): boolean {
+  if (left.linkKeys?.size !== right.linkKeys?.size || left.abbreviations.size !== right.abbreviations.size) return false
+  for (const key of left.linkKeys ?? []) if (!right.linkKeys?.has(key)) return false
+  for (const [key, value] of left.abbreviations) if (right.abbreviations.get(key) !== value) return false
+  return true
 }
 
 interface SyntaxState {
@@ -105,6 +134,8 @@ interface SyntaxState {
   retainedBytes: number
   retainedLines: number
   globalSyntax: boolean
+  retainedScope: OuterScope
+  scope: OuterScope
   parseMilliseconds: number
   plain: boolean
   parseOptions: ParseOptions
@@ -112,16 +143,32 @@ interface SyntaxState {
 
 function syntaxState(options: StreamingOptions, parseOptions: ParseOptions): SyntaxState {
   return { tail: new Uint8Array(0), chunks: [], sourceLength: 0, retained: [], retainedBytes: 0,
-    retainedLines: 0, globalSyntax: false, parseMilliseconds: 0,
-    plain: options.includes === undefined && options.extensions === undefined && options.positions !== false, parseOptions }
+    retainedLines: 0, globalSyntax: false,
+    retainedScope: { linkKeys: new Set(), abbreviations: new Map() },
+    scope: { linkKeys: new Set(), abbreviations: new Map() }, parseMilliseconds: 0,
+    plain: options.includes === undefined && options.extensions === undefined && options.positions !== false &&
+      (options.profile === undefined || options.profile === 'full'), parseOptions }
 }
 
 function retainBoundary(state: SyntaxState, boundary: { cut: number, tree: DocumentNode }): void {
   for (const child of boundary.tree.children) movePositions(child, state.retainedBytes, state.retainedLines)
+  state.retainedScope = definitionScope(boundary.tree.children, state.retainedScope)
   state.retained.push(...boundary.tree.children)
   state.retainedBytes += boundary.cut
   state.retainedLines += lineCount(state.tail.subarray(0, boundary.cut))
   state.tail = state.tail.slice(boundary.cut)
+}
+
+/** Re-read retained inline syntax only when a global definition changes its scope. */
+function reconcileScope(state: SyntaxState, parsed: DocumentNode): DocumentNode {
+  const scope = definitionScope(parsed.children, state.retainedScope)
+  if (sameScope(state.scope, scope)) return parsed
+  state.scope = scope
+  if (state.retainedBytes > 0) {
+    const prefix = joinedBytes(state.chunks, state.sourceLength).slice(0, state.retainedBytes)
+    state.retained = parseSlice(prefix, true, scope).children
+  }
+  return parseSlice(state.tail, state.retainedBytes === 0, scope)
 }
 
 /** Advance only the syntactic state. Rendering and resolution happen at the caller. */
@@ -131,12 +178,12 @@ function advanceSyntax(state: SyntaxState, added: Uint8Array): { raw: DocumentNo
   state.tail = appendBytes(state.tail, added)
   const started = performance.now()
   const canRetain = state.plain && !state.globalSyntax
-  const boundary = canRetain ? closedParagraph(state.tail, state.retainedBytes === 0) : null
-  const candidate = boundary !== null && affectsEarlierSyntax(boundary.tree)
-  if (boundary !== null && !candidate) retainBoundary(state, boundary)
-  const parsed = canRetain ? parseSlice(state.tail, state.retainedBytes === 0)
+  const boundary = canRetain ? closedParagraph(state.tail, state.retainedBytes === 0, state.scope) : null
+  if (boundary !== null && !needsCompleteParse(boundary.tree)) retainBoundary(state, boundary)
+  let parsed = canRetain ? parseSlice(state.tail, state.retainedBytes === 0, state.scope)
     : parseTree(state.tail, state.parseOptions).document
-  state.globalSyntax ||= candidate || affectsEarlierSyntax(parsed)
+  state.globalSyntax ||= (boundary !== null && needsCompleteParse(boundary.tree)) || needsCompleteParse(parsed)
+  if (canRetain && !state.globalSyntax) parsed = reconcileScope(state, parsed)
   if (state.globalSyntax || !canRetain) {
     const source = joinedBytes(state.chunks, state.sourceLength)
     const raw = parseTree(source, state.parseOptions).document

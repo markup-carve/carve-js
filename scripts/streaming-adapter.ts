@@ -8,13 +8,15 @@ import { createStreamingSession, createStreamingSyntaxBenchmark, type StreamingO
   type StreamingSnapshot } from '../src/streaming-session.ts'
 import { parse, parseTree, render } from '../src/api.ts'
 import { treeFingerprint } from '../src/tree-patch.ts'
-import { tabsExtensions, tabsRenderer, standardTabsRenderer, wikiExtension } from '../src/index.ts'
+import { detailsExtension, spoilerBlockExtension, spoilerExtension, tabsExtensions, tabsRenderer,
+  standardTabsRenderer, wikiExtension } from '../src/index.ts'
 import { imgFence, imgFenceExtensions } from '../extensions/blocks/img-fence.ts'
 import { chart, mermaid } from '../src/extensions/standard/fenced-render.ts'
 import { mathBlock } from '../src/extensions/standard/math-block.ts'
 import { codeGroup } from '../src/extensions/standard/code-group.ts'
 import { listTable } from '../extensions/blocks/list-table.ts'
 import { spoiler } from '../extensions/blocks/spoiler.ts'
+import { colorSwatchExtension, colorSwatchRenderer } from '../extensions/inline/color-swatch.ts'
 import { citations } from '../src/extensions/citations.ts'
 import { termExtension, termRenderer } from '../src/extensions/glossary.ts'
 
@@ -33,7 +35,7 @@ const hash = (value: string): string => `sha256:${createHash('sha256').update(va
 const citationStandard = citations()
 const bundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler()]
 const standardRenderers = { ...Object.assign({}, ...bundles.map(bundle => bundle.renderers)),
-  'carve.term': termRenderer, ...citationStandard.renderers } as Record<string, unknown>
+  'carve.term': termRenderer, 'carve.colorSwatch': colorSwatchRenderer, ...citationStandard.renderers } as Record<string, unknown>
 
 function namedExtensions(names: readonly string[]): StreamingOptions['extensions'] {
   return [
@@ -47,6 +49,10 @@ function namedExtensions(names: readonly string[]): StreamingOptions['extensions
     ...(names.includes('carve.listTable') ? listTable().extensions : []),
     ...(names.includes('carve.mathBlock') ? mathBlock().extensions : []),
     ...(names.includes('carve.fencedRender.chart') ? chart().extensions : []),
+    ...(names.includes('carve.details') ? [detailsExtension] : []),
+    ...(names.includes('carve.spoiler') ? [spoilerExtension] : []),
+    ...(names.includes('carve.spoilerBlock') ? [spoilerBlockExtension] : []),
+    ...(names.includes('carve.colorSwatch') ? [colorSwatchExtension] : []),
   ]
 }
 
