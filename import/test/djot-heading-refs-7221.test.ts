@@ -37,6 +37,10 @@ describe('Djot auto heading references use native ids (carve#7221)', () => {
     const nonempty = importDocument('# s-1\n\n{#s-1}\n# x\n\n[x][]\n', { from: 'djot' })
     expect(nonempty.source).toContain('[x](#s-1)')
     expect(render(nonempty.source)).toContain('<a href="#s-1">x</a>')
+
+    const generated = importDocument('# s-1\n\n{#s-1}\n# x\n\n[s-1][]\n', { from: 'djot' })
+    expect(generated.source).toContain('[s-1](#s-1-2)')
+    expect(render(generated.source)).toContain('<a href="#s-1-2">s-1</a>')
   })
 
   it('restores a reference in a table caption', () => {
