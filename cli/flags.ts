@@ -184,7 +184,6 @@ function checkFormatCombinations(parsed: ParsedArgs): void {
 function checkFixCombinations(parsed: ParsedArgs): void {
   const values = parsed.values
   if (parsed.command !== 'lint') return
-  // C2-T-062: the newer spec pin declares --llms; its output is still pending (carve#7652).
   if (values['llms'] === true && (values['json'] === true || values['fix'] === true)) {
     throw new UsageError('--llms cannot be combined with --json or --fix')
   }

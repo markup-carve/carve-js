@@ -881,11 +881,10 @@ function checkWritten(
 }
 
 /**
- * Exact clause cases whose writer gate is still behind the pinned spec, each with its owning ruling or ticket.
- * A held case that passes the gate fails the run, so the hold goes with the engine fix.
+ * Clause cases whose written form the engine or the C2-W-088 reference procedure here does not reach yet, each with
+ * its ruling. A held case that passes the gate fails the run, so the hold goes with its implementation fix.
  */
 export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
-  ['CC-3050', 'carve#7465: header cell formatting still fails C2-W-003'],
   ['CC-2323', 'carve#6813: passes with the sidecar; without it the tree has no authored-block fallback and keeps the loss (C2-W-117)'],
   ['CC-2324', 'carve#6813: passes with the sidecar; without it the tree has no verbatim reference text and keeps the loss (C2-W-117)'],
   ['CC-2426', 'carve#6846: passes with the sidecar; without it the tree has no authored-block fallback and keeps the loss (C2-W-117)'],
@@ -895,6 +894,7 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-2430', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
   ['CC-2431', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
   ['CC-2432', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
+  ['CC-3050', 'carve#7465: preserve the leading space after the table header marker in the canonical writer form'],
 ])
 
 /** The result of the checks on one source: null, a failure, or `refused` (C2-W-016, C2-W-133). */
