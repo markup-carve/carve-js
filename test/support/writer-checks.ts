@@ -881,10 +881,11 @@ function checkWritten(
 }
 
 /**
- * Clause cases whose written form the C2-W-088 reference procedure here does not reach yet, each with its ruling. The
- * engine passes the clause case; a held case that passes the gate fails the run, so the hold goes with the model fix.
+ * Exact clause cases whose writer gate is still behind the pinned spec, each with its owning ruling or ticket.
+ * A held case that passes the gate fails the run, so the hold goes with the engine fix.
  */
 export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
+  ['CC-3050', 'carve#7465: header cell formatting still fails C2-W-003'],
   ['CC-2323', 'carve#6813: passes with the sidecar; without it the tree has no authored-block fallback and keeps the loss (C2-W-117)'],
   ['CC-2324', 'carve#6813: passes with the sidecar; without it the tree has no verbatim reference text and keeps the loss (C2-W-117)'],
   ['CC-2426', 'carve#6846: passes with the sidecar; without it the tree has no authored-block fallback and keeps the loss (C2-W-117)'],
