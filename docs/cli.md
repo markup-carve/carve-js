@@ -12,6 +12,7 @@ admitted snippet copy. `--view parsed` is the default and keeps the authored tre
 npx carve README.crv > README.html
 npx carve fmt --check README.crv
 npx carve lint README.crv
+npx carve lint --llms README.crv
 npx carve lint --heading-ids lower README.crv
 npx carve lint --upgrade legacy.crv
 npx carve import --from html page.html
@@ -24,6 +25,8 @@ npx carve diff old.crv new.crv
 ```
 
 `carve upgrade` rewrites a Carve 0.1 document into 0.2 so it renders the same. `carve fix` rewrites Markdown and Djot habits such as `**b**` to their Carve spelling. `carve flatten` writes a document with its includes expanded in place. `carve diff` writes the JSON Patch between the trees of two files.
+
+`carve lint --llms` writes a compact summary grouped by rule. Each group gives its clause ids, one fix hint, and up to eight `line:column` locations. It shows at most twenty groups and reports omitted rules. The exit status is the usual `lint` status. Use `--json` for the full diagnostic report; `--llms` cannot be combined with `--json` or `--fix`.
 
 ```sh
 carve flatten book.crv > book-all.crv
