@@ -131,15 +131,14 @@ function controlOf(node: Node, context: LintContext): Control | null {
 }
 
 function runNodeRules(node: Node, path: string, context: LintContext): void {
-  for (const rule of context.nodeRules.get(node.type) ?? []) {
-    if (context.runRule?.(rule.id, path) !== false) rule.checkNode?.(node, path, context)
-  }
+  for (const rule of context.nodeRules.get(node.type) ?? []) rule.checkNode?.(node, path, context)
 }
 
-function nodeRulesByType(options: LintOptions): Map<Node['type'], Rule[]> {
+function nodeRulesByType(options: LintOptions, scope?: 'document' | 'local'): Map<Node['type'], Rule[]> {
   const byType = new Map<Node['type'], Rule[]>()
   for (const rule of NODE_RULES) {
     if (!active(rule.id, options) || DATA_RULE_IDS.has(rule.id)) continue
+    if (scope !== undefined && (RULE_SCOPES[rule.id] === 'document') !== (scope === 'document')) continue
     for (const type of rule.nodes ?? []) {
       const rules = byType.get(type)
       if (rules === undefined) byType.set(type, [rule])
@@ -155,7 +154,8 @@ const CHILDREN_ONLY_TYPES = new Set(CORE_SHAPES.filter(([, slots]) => slots.leng
   .map(([type]) => type))
 const LEAF_TYPES = new Set(CORE_SHAPES.filter(([, slots]) => slots.length === 0).map(([type]) => type))
 
-function visitChildren(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number): void {
+function visitChildren(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number,
+  local = false): void {
   if (node.metadata === undefined) {
     if (LEAF_TYPES.has(node.type)) return
     if (CHILDREN_ONLY_TYPES.has(node.type)) {
@@ -165,7 +165,7 @@ function visitChildren(node: Node, path: string, context: LintContext, controls:
         if (inertTableNode(node, child, index, children.length, context)) continue
         const childPath = `${path}/children/${index}`
         context.dataWalk?.child(child, childPath, node, path, index)
-        visit(child, childPath, context, controls, quotes)
+        visit(child, childPath, context, controls, quotes, local)
       }
       return
     }
@@ -177,7 +177,7 @@ function visitChildren(node: Node, path: string, context: LintContext, controls:
       if (child === undefined) return
       const childPath = `${path}/${step}`
       context.dataWalk?.child(child, childPath, node, path, 0)
-      visit(child, childPath, context, controls, inner)
+      visit(child, childPath, context, controls, inner, local)
     } else {
       for (let index = 0; index < nodes.length; index++) {
         const child = nodes[index]
@@ -185,7 +185,7 @@ function visitChildren(node: Node, path: string, context: LintContext, controls:
         if (inertTableNode(node, child, index, nodes.length, context)) continue
         const childPath = `${path}/${step}/${index}`
         context.dataWalk?.child(child, childPath, node, path, index)
-        visit(child, childPath, context, controls, inner)
+        visit(child, childPath, context, controls, inner, local)
       }
     }
   }, SOURCE_ORDER)
@@ -224,16 +224,19 @@ function collectKeys(node: Node, path: string, context: LintContext): void {
   else if (node.type === 'footnote_ref') context.state.usedFootnotes.add(node.key)
 }
 
-function visit(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number): void {
-  context.nodeTypes.set(path, node.type)
-  collectKeys(node, path, context)
-  // C2-A-027: the parse lifts `{:fr}` into `lang` (and `dir`), so an attribute line may leave `attrs` unset.
-  if ((node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined) && node.pos !== undefined) {
-    context.state.attachedLines.add(node.pos.startLine)
+function visit(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number,
+  local = false): void {
+  if (!local) {
+    context.nodeTypes.set(path, node.type)
+    collectKeys(node, path, context)
+    // C2-A-027: the parse lifts `{:fr}` into `lang` (and `dir`), so an attribute line may leave `attrs` unset.
+    if ((node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined) && node.pos !== undefined) {
+      context.state.attachedLines.add(node.pos.startLine)
+    }
+    markVisitFacts(node, path, context, controls, quotes)
   }
-  markVisitFacts(node, path, context, controls, quotes)
   runNodeRules(node, path, context)
-  visitChildren(node, path, context, controls, quotes)
+  visitChildren(node, path, context, controls, quotes, local)
 }
 
 const CONTENT_TYPES: ReadonlySet<Node['type']> = new Set(['paragraph', 'caption', 'line', 'heading', 'definition_term', 'thematic_break', 'table_row'])
@@ -700,38 +703,27 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   if (facts !== undefined) facts.includes = parsed.includes
   if (options.upgrade !== true && declaresBelow02(parsed.document)) options = { ...options, upgrade: true }
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
-  if (reuse !== undefined) {
-    const eligibility = new Map<string, boolean>()
-    context.runRule = (id, path) => {
-      if (RULE_SCOPES[id] === 'document' || id === 'snippet-definition-id' || id === 'snippet-in-heading-id') return true
-      let eligible = eligibility.get(path)
-      if (eligible !== undefined) return eligible
-      if (!path.startsWith('/children/')) eligible = true
-      else {
-        const end = path.indexOf('/', 10)
-        const index = Number(path.slice(10, end < 0 ? undefined : end))
-        eligible = !reuse.unchanged.has(index)
-      }
-      eligibility.set(path, eligible)
-      return eligible
-    }
-  }
   context.resolved = parsed.resolved
   const controls: Control[][] = Array.from({ length: context.lines.length + 1 }, () => [])
   // The default rule set is the same on every call, so its compiled rule lists are kept.
   const defaults = options.rules === undefined && options.platforms === undefined && options.upgrade !== true
-  const walk = startDataWalk(parsed.document, context, (id) => active(id, options), defaults)
+  const global = (id: RuleId): boolean => active(id, options) && RULE_SCOPES[id] === 'document'
+  const local = (id: RuleId): boolean => active(id, options) && RULE_SCOPES[id] !== 'document'
+  const walk = startDataWalk(parsed.document, context, reuse === undefined ? (id) => active(id, options) : global, defaults && reuse === undefined)
   if (walk !== undefined) context.dataWalk = walk
+  if (reuse !== undefined) context.nodeRules = nodeRulesByType(options, 'document')
   visit(parsed.document, '', context, controls, 0)
+  const scanLines = context.lines.map((line) => maskLine(line, context.leafMask))
+  if (reuse !== undefined && walk !== undefined) runDataRules(walk, { ...context, lines: scanLines }, global, false)
+  if (reuse !== undefined) runLocalBlocks(parsed.document, context, controls, scanLines, local, reuse.unchanged)
   finishStructure(context)
   lintSnippets(parsed.document, context, (id) => active(id, options))
-  const scanLines = context.lines.map((line) => maskLine(line, context.leafMask))
   const activeLineRules = LINE_RULES.filter((rule) => active(rule.id, options) && !DATA_RULE_IDS.has(rule.id))
   for (const line of scanLines) {
     if (line.opaque) continue
     for (const rule of activeLineRules) rule.checkLine?.(line, context)
   }
-  if (walk !== undefined) runDataRules(walk, { ...context, lines: scanLines }, (id) => active(id, options), defaults)
+  if (reuse === undefined && walk !== undefined) runDataRules(walk, { ...context, lines: scanLines }, (id) => active(id, options), defaults)
   if (reuse !== undefined) {
     for (const entry of reuse.cached) {
       context.diagnostics.push(entry)
@@ -744,6 +736,25 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
     (!hasIncludeResolver(options) || entry.code !== 'include-no-resolver'))
   return reconcileSnippetFootnotes(source, parsed.document,
     positionOrder(context, [...parseFindings, ...filterControls(context, controls)]))
+}
+
+/** Local rules visit only damaged blocks; the full visit above collected every cross-block fact. */
+function runLocalBlocks(document: DocumentNode, context: LintContext, controls: Control[][], scanLines: Line[],
+  activeLocal: (id: RuleId) => boolean, unchanged: ReadonlySet<number>): void {
+  context.nodeRules = nodeRulesByType(context.options, 'local')
+  const localWalk = startDataWalk(document, context, activeLocal, false)
+  if (localWalk === undefined) delete context.dataWalk
+  else context.dataWalk = localWalk
+  const selected = new Uint8Array(context.lines.length + 1)
+  document.children.forEach((child, index) => {
+    if (unchanged.has(index)) return
+    const path = `/children/${index}`
+    localWalk?.child(child, path, document, '', index)
+    visit(child, path, context, controls, 0, true)
+    if (child.pos !== undefined) selected.fill(1, child.pos.startLine, child.pos.endLine + 1)
+  })
+  if (localWalk !== undefined) runDataRules(localWalk, { ...context, lines: scanLines, localLines: selected },
+    activeLocal, false)
 }
 
 export const IMPLEMENTED_RULES: readonly Rule[] = [

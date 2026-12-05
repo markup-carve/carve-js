@@ -44,8 +44,8 @@ export interface LintContext {
   options: LintOptions
   diagnostics: Diagnostic[]
   findingLines: number[]
-  /** Skip block-scoped rule execution for unchanged blocks in an incremental run. */
-  runRule?: (id: RuleId, path: string) => boolean
+  /** Source lines covered by blocks selected for the local incremental pass. */
+  localLines?: Uint8Array
   /** The records of the data rules, filled during the visit when they are on. */
   dataWalk?: DataWalk
   /** The resolved tree of the parse, which the id records render (C2-W-150). */

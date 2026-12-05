@@ -39,8 +39,18 @@ describe('incremental lint', () => {
 
   it('shifts UTF-8 byte ranges and top-level paths after an insertion', () => {
     const session = new IncrementalLintSession()
-    session.analyze('= One\n\nSee [missing][].\n')
-    const source = '= One\n\n🙂 Added.\n\nSee [missing][].\n'
+    session.analyze('= One\n\nA <span> tag.\n')
+    const source = '= One\n\n🙂 Added.\n\nA <span> tag.\n'
     expect(session.analyze(source).diagnostics).toEqual(lint(source))
+  })
+
+  it('reapplies suppression and upgrade rules after edits above a cached block', () => {
+    const session = new IncrementalLintSession()
+    session.analyze('Regular text.\n\nA <span> tag.\n')
+    for (const source of [
+      '%% carve-lint-disable bare-html-tag\n\nA <span> tag.\n',
+      '---\ncarve-version: 0.1\n---\n\nA <span> tag.\n',
+      '%% carve-lint-enable bare-html-tag\n\nA <span> tag.\n',
+    ]) expect(session.analyze(source).diagnostics).toEqual(lint(source))
   })
 })

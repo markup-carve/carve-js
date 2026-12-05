@@ -1,4 +1,4 @@
-import { type DocumentNode, type Node } from '../src/ast.ts'
+import { type DocumentNode } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { ByteCursor } from '../src/positions.ts'
 import { type LintOptions } from './types.ts'
@@ -48,8 +48,10 @@ function blockRecords(source: string, document: DocumentNode): BlockCache[] {
   return document.children.map((node) => {
     const start = node.pos?.startOffset ?? 0
     const end = node.pos?.endOffset ?? start
-    return { text: source.slice(cursor.stringOffset(start), cursor.stringOffset(end)),
-      tree: JSON.stringify(node, (key: string, value: Node) => key === 'pos' ? undefined : value),
+    const text = source.slice(cursor.stringOffset(start), cursor.stringOffset(end))
+    // A reference or snippet can change the resolved tree without changing this block's source.
+    const dependsOnOtherBlocks = /\[[^\]]+\](?!\()|\{\{/.test(text)
+    return { text, tree: dependsOnOtherBlocks ? JSON.stringify(node).replace(/,?"pos":\{[^{}]*\}/g, '') : node.type,
       start, end, findings: [], reusable: true }
   })
 }
