@@ -14,6 +14,7 @@ import { inlinesText } from './profile.ts'
 import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
 import { drawDerivedText } from './derived-text.ts'
+import { xrefDisplayText } from './resolve.ts'
 import { utf8Length } from './positions.ts'
 import { verseLeadTextIndex, verseSpacing } from './verse.ts'
 import { SNIPPET_CARRIERS, SNIPPET_MARKS } from './snippet-marks.ts'
@@ -308,7 +309,7 @@ function xref(node: XrefNode, r: Render): string {
   // C2-H-086: unresolved, the characters as typed.
   if (href === undefined || r.resolution.goneTargets?.has(href) === true) return escapeText(`</#${node.key}>`)
   // C2-H-096: the generated text is plain text.
-  const raw = r.resolution.xrefText.get(node) ?? ''
+  const raw = xrefDisplayText(r.resolution, node, r.settings.xrefDisplay)
   let escaped: string
   let bytes: number | undefined
   // Short generated figure labels are usually unique, so caching each one costs more than counting its bytes.

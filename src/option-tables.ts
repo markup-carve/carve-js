@@ -31,6 +31,7 @@ export const OPTION_KINDS: ReadonlyMap<string, string> = new Map([
   ["symbols", "render"],
   ["upgrade", "lint"],
   ["urlPolicy", "render"],
+  ["xrefDisplay", "render"],
 ])
 
 /** C2-H-137: the declared type of each option, checked before anything else is read of it. */
@@ -64,6 +65,7 @@ export const OPTION_TYPES: ReadonlyMap<string, string> = new Map([
   ["symbols", "map"],
   ["upgrade", "boolean"],
   ["urlPolicy", "structure"],
+  ["xrefDisplay", "boolean"],
 ])
 
 /** The options whose default is null, which take null as that default. */
@@ -96,6 +98,7 @@ export const BOOLEAN_DEFAULTS: ReadonlyMap<string, boolean> = new Map([
   ["sourceLines", false],
   ["strictLosses", false],
   ["upgrade", false],
+  ["xrefDisplay", false],
 ])
 
 export const COUNT_DEFAULTS: ReadonlyMap<string, number> = new Map([

@@ -112,6 +112,13 @@ if (update.source !== 'first\n\nrevised') throw new Error('edit failed')
 
 ### Soft breaks and losses
 
+`xrefDisplay: true` makes HTML cross-references honor a supplied `xref.display`: `number` keeps the numbered caption
+or panel label, `title` uses the target caption title, and `full` joins both. Headings use their plain title for all
+three forms; `page` keeps the default label for paged bridges. The option defaults to false. Carve source does not
+spell `xref.display`; a host supplies it in a tree. The selected text uses the usual HTML escaping and shared
+derived-text budget (C2-H-096).
+
+
 `softBreak` writes a soft break as a line break (`newline`, the default), one space (`space`), or `<br>` and a line
 break (`br`), for output such as chat that shows no source line break (C2-H-203). `allowLosses` lists render-loss
 codes the host accepts: they are left out of the diagnostics and never fail a `strictLosses` render (C2-H-204).

@@ -663,6 +663,7 @@ describe('every option is checked against its declared type first', () => {
     adapter: 'word', alignTables: true, extensions: [], headingIds: 'lower', includes: null, labels: { tocNav: 'T' }, listTable: true, mode: 'static', normalize: true, platforms: ['github'],
     profile: 'minimal', rawHtml: true, renderers: {}, roundtrip: true, rules: { r: 'on' }, sections: false, smartTypography: false,
     social: { mentionUrl: '/{name}' }, sourceLines: true, strictLosses: true, symbols: { a: 'b' }, upgrade: true, urlPolicy: { allow: ['https'] },
+    xrefDisplay: true,
     allowLosses: ['raw-format-dropped'], maxLosses: 5, maxNodes: 5, softBreak: 'br', codeBlockRenderer: () => undefined, headingShift: 1,
   }
   // Values of the right type that this engine does not offer, or that no stage of it reads.
@@ -697,8 +698,8 @@ describe('every option is checked against its declared type first', () => {
   const typeRefusal = (message: string): boolean =>
     message.startsWith('option ') && !/unknown option|not an option of|not offered/.test(message) && message !== 'accepted'
 
-  it('C2-H-137: the option list is the 29 of the data file', () => {
-    expect(rows).toHaveLength(29)
+  it('C2-H-137: the option list is the 30 of the data file', () => {
+    expect(rows).toHaveLength(30)
     expect(Object.keys(VALID).sort()).toEqual(rows.map((row) => row.name).sort())
   })
 

@@ -57,6 +57,8 @@ export interface Resolution {
   refIds: Map<Node, string>
   /** The generated text of each resolved cross-reference (C2-H-096). */
   xrefText: Map<Node, string>
+  /** C2-H-096: caption title and full forms, only for targets that have captions. */
+  xrefForms: Map<Node, { title: string, full: string }>
   /** C2-I-096, C2-B-207: the ids a cross-reference can reach: of headings and of numbered caption hosts and panels. */
   xrefIds: Set<string>
   /** C2-H-156: the generated id of the title of each admonition and of the directive that places the notes. */
@@ -68,6 +70,16 @@ export interface Resolution {
   goneTargets?: ReadonlySet<string>
   /** C2-H-062: the line of the own markup of each captioned block of a parse that took attribute lines. */
   markupLines: Map<Node, number>
+}
+
+/** C2-H-096: the requested text of a resolved cross-reference for an HTML render. */
+export function xrefDisplayText(resolution: Resolution, node: XrefNode, enabled: boolean): string {
+  const defaultText = resolution.xrefText.get(node) ?? ''
+  if (!enabled) return defaultText
+  const forms = resolution.xrefForms.get(node)
+  if (node.display === 'title') return forms?.title ?? defaultText
+  if (node.display === 'full') return forms?.full ?? defaultText
+  return defaultText
 }
 
 /** C2-A-082: a block that carries its caption in its own slot. */
@@ -783,7 +795,7 @@ function nextNumber(sequences: Map<string, number>, key: string): number {
  * C2-H-149, C2-H-151: each caption with a mark and each numbered equation takes the next number of
  * the sequence of its key, in the order of the walk. A panel caption takes none (C2-H-066).
  */
-function numberCaptions(walk: Walk, anchors: Map<string, string>): void {
+function numberCaptions(walk: Walk, anchors: Map<string, string>, titles: Map<string, string>): void {
   const sequences = new Map<string, number>()
   for (const use of walk.captions) {
     if (use.caption === null) {
@@ -801,15 +813,44 @@ function numberCaptions(walk: Walk, anchors: Map<string, string>): void {
     const label = captionKey(walk, children, mark)
     const n = nextNumber(sequences, label)
     number.n = n
-    captionAnchors(use.host, label === '' ? String(n) : `${label} ${n}`, anchors)
+    captionAnchors(use.host, label === '' ? String(n) : `${label} ${n}`, anchors, titles, captionTitle(use.caption))
   }
 }
 
+/** C2-H-096: omit the label, number mark and punctuation directly behind it. */
+function captionTitle(caption: CaptionNode): string {
+  const first = caption.children[0]
+  if (first?.type !== 'paragraph' && first?.type !== 'heading') return captionBlocksText(caption.children)
+  const mark = first.children.findIndex((child) => child.type === 'caption_number')
+  if (mark < 0) return captionBlocksText(caption.children)
+  const tail = writtenText(first.children.slice(mark + 1)).replace(/^[\s:;,.!?–—-]+/u, '')
+  return [tail, captionBlocksText(caption.children.slice(1))].filter(Boolean).join(' ')
+}
+
+/** C2-H-143: render-aware inline text, with one space between caption blocks. */
+function captionBlocksText(blocks: readonly Node[]): string {
+  const parts: string[] = []
+  const pending = [...blocks].reverse()
+  for (let block = pending.pop(); block !== undefined; block = pending.pop()) {
+    if (block.type === 'paragraph' || block.type === 'heading') {
+      parts.push(writtenText(block.children))
+      continue
+    }
+    for (const child of [...childNodes(block)].reverse()) pending.push(child)
+  }
+  return parts.join(' ')
+}
+
 /** C2-H-095: the id of a numbered caption's host is a target, and so is each panel of a group. */
-function captionAnchors(host: CaptionHost | BlockExtensionNode, text: string, anchors: Map<string, string>): void {
+function captionAnchors(
+  host: CaptionHost | BlockExtensionNode, text: string, anchors: Map<string, string>, titles: Map<string, string>, title: string,
+): void {
   const id = attributesAct(host) ? host.attrs?.id : undefined
-  if (id !== undefined && !anchors.has(id)) anchors.set(id, text)
-  if (host.type === 'figure_group') panelAnchors(host, text, anchors)
+  if (id !== undefined && !anchors.has(id)) {
+    anchors.set(id, text)
+    titles.set(id, title)
+  }
+  if (host.type === 'figure_group') panelAnchors(host, text, anchors, titles)
 }
 
 /** C2-H-096: `a` to `z`, then `aa`, `ab` and so on. */
@@ -820,12 +861,16 @@ function panelLetter(index: number): string {
 }
 
 /** C2-H-095, C2-A-084: each panel of a numbered group is a target, its text the group's and its letter in panel order. */
-function panelAnchors(group: FigureGroupNode, text: string, anchors: Map<string, string>): void {
+function panelAnchors(group: FigureGroupNode, text: string, anchors: Map<string, string>, titles: Map<string, string>): void {
   let index = 0
   for (const child of group.children) {
-    if (child.type === 'figure_group' || (child.type !== 'table' && (captionOf(child) ?? captionedFence(child)) === undefined)) continue
+    const caption = captionOf(child) ?? captionedFence(child)?.caption
+    if (child.type === 'figure_group' || (child.type !== 'table' && caption === undefined)) continue
     const id = attributesAct(child) ? child.attrs?.id : undefined
-    if (id !== undefined && !anchors.has(id)) anchors.set(id, `${text}${panelLetter(index)}`)
+    if (id !== undefined && !anchors.has(id)) {
+      anchors.set(id, `${text}${panelLetter(index)}`)
+      titles.set(id, caption === undefined ? '' : captionTitle(caption))
+    }
     index++
   }
 }
@@ -843,7 +888,8 @@ function headingAnchors(walk: Walk): Map<string, string> {
 /** C2-H-095, C2-H-096: a cross-reference resolves against the ids of headings and of numbered captions. */
 function resolveXrefs(walk: Walk): void {
   const anchors = headingAnchors(walk)
-  numberCaptions(walk, anchors)
+  const titles = new Map<string, string>()
+  numberCaptions(walk, anchors, titles)
   for (const id of anchors.keys()) walk.resolution.xrefIds.add(id)
   // C2-I-097: the ids match under NFC; the href names the target's own id, and the key stays as typed.
   const normalized = new Map<string, string>()
@@ -860,6 +906,8 @@ function resolveXrefs(walk: Walk): void {
     }
     xref.href = `#${id}`
     walk.resolution.xrefText.set(xref, text)
+    const title = titles.get(id)
+    if (title !== undefined) walk.resolution.xrefForms.set(xref, { title, full: title === '' ? text : `${text}: ${title}` })
   }
 }
 
@@ -948,7 +996,7 @@ function newWalk(
   const findings: Findings = { entries: [], nodes: [] }
   const resolution: Resolution = {
     definitions: new Map(), expansionOf: new Map(), definitionOf: new Map(), notes: [], noteOf: new Map(),
-    refIds: new Map(), xrefText: new Map(), xrefIds: new Set(),
+    refIds: new Map(), xrefText: new Map(), xrefForms: new Map(), xrefIds: new Set(),
     labelIds: new Map(), findings, diagnostics: findings.entries, markupLines: new Map(),
   }
   const footnotes = new Map<string, FootnoteNode>()
