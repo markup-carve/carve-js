@@ -51,6 +51,7 @@ never loads them.
 | `encodeTree`, `encodeEnvelope` | a tree | JSON text; `encodeTree` uses JSON Canonicalization Scheme key order | |
 | `decodeTree` | JSON text, `{ extensions, source, annotations }` | the tree | `CarveOptionError`, `CarveTreeError` |
 | `validateTree` | a value, `{ extensions, annotations }` | nothing | `CarveOptionError`, `CarveTreeError` |
+| `smartTypographyTree` | a valid tree, `{ locale, extensions }` | a fresh tree with literal Unicode quotes, dashes and ellipses | `CarveOptionError`, `CarveTreeError` |
 | `migrateTree` | the JSON value of a 1.x or draft tree, `{ source }` | `{ document, envelope, layout, diagnostics }` | `CarveOptionError`, `CarveTreeError` |
 | `validateLayout` | a sidecar value | the sidecar | `CarveLayoutError` |
 | `writeDocument`, `createWriterRegistry` | a target name and a tree | `{ output, diagnostics }` | `CarveOptionError`, and the errors of the writer |
@@ -58,6 +59,20 @@ never loads them.
 The `annotations` sidecar is `{ ranges }`; each range has `id`, `start` and `end`, and may carry a `data` object
 whose keys are qualified names declared on the tree's root or envelope (C2-A-214, C2-A-029). The reader checks it and
 leaves it unchanged.
+
+`smartTypographyTree` applies smart punctuation to editor text already held in a tree. It copies the tree, changes
+eligible prose text and leaves the input untouched. The locale defaults to `en`; `de` writes German quote glyphs.
+Code, raw content, math, URLs, destinations and attributes are unchanged. Pass `extensions` when a tree
+needs registered extension definitions for validation. A locale takes its exact row, then its language row,
+then English. Unit spacing is unchanged too.
+The returned tree contains literal glyphs, so `write` and exports retain them even with `smartTypography: false`.
+
+```ts
+import { smartTypographyTree, write } from '@markup-carve/carve'
+
+const transformed = smartTypographyTree(document, { locale: 'de' })
+const source = write(transformed)
+```
 
 `prepareLint(source, options?)` parses with the layout and resolution facts lint needs. Read its `document` and parse
 `diagnostics` for other analysis, then call `lint(prepared)` to reuse that parse. With `includes`, the document and parse

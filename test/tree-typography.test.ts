@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest'
+import { parse, render, smartTypographyTree, treesEqual, write, type Block, type DocumentNode } from '../public/index.ts'
+
+function tree(value: string): DocumentNode {
+  return { type: 'document', astVersion: '2.0', children: [
+    { type: 'paragraph', children: [{ type: 'text', value }] },
+  ] }
+}
+
+function variantTree(value: string, index: number): DocumentNode {
+  let block: Block = index % 6 === 0
+    ? { type: 'heading', level: index % 3 + 1, children: [{ type: 'text', value }] }
+    : { type: 'paragraph', children: [{ type: 'text', value }] }
+  for (let depth = 0; depth < index % 4; depth++) block = { type: 'block_quote', children: [block] }
+  return { type: 'document', astVersion: '2.0', children: [block,
+    ...(index % 5 === 0 ? [{ type: 'code_block' as const, value: '"code"...\n' }] : []),
+  ] }
+}
+
+function transformedText(document: DocumentNode): string {
+  const paragraph = document.children[0]
+  if (paragraph?.type !== 'paragraph' || paragraph.children[0]?.type !== 'text') throw new Error('missing text')
+  return paragraph.children[0].value
+}
+
+describe('smartTypographyTree', () => {
+  it('uses the German locale and leaves the caller tree untouched', () => {
+    const input = tree('"Hallo" -- sagte er...')
+    const before = structuredClone(input)
+    const output = smartTypographyTree(input, { locale: 'de' })
+    expect(transformedText(output)).toBe('„Hallo“ – sagte er…')
+    expect(input).toEqual(before)
+    expect(output).not.toBe(input)
+    expect(smartTypographyTree(output, { locale: 'de' })).toEqual(output)
+    expect(write(output)).toBe('„Hallo“ – sagte er…\n')
+    expect(render(output, { smartTypography: false })).toBe('<p>„Hallo“ – sagte er…</p>')
+  })
+
+  it('keeps URL tokens in prose literal', () => {
+    expect(transformedText(smartTypographyTree(tree('See https://x.test/a--b?q=... and "done"'))))
+      .toBe('See https://x.test/a--b?q=... and “done”')
+    expect(transformedText(smartTypographyTree(tree('See "https://x.test/a--b"...'))))
+      .toBe('See “https://x.test/a--b”…')
+  })
+
+  it('uses the language fallback and leaves unit spacing alone', () => {
+    expect(transformedText(smartTypographyTree(tree('"Hallo"... 45 kW'), { locale: 'DE_at' })))
+      .toBe('„Hallo“… 45 kW')
+    expect(transformedText(smartTypographyTree(tree('"Hello"'), { locale: 'xx' })))
+      .toBe('“Hello”')
+  })
+
+  it('accepts a required extension through its registration', () => {
+    const input = tree('"Hello"...')
+    input.extensions = [{ name: 'example.foo', version: '1', required: true, slots: [] }]
+    const definition = { name: 'example.foo', version: '1', props: {}, slots: {} }
+    expect(() => smartTypographyTree(input)).toThrow()
+    expect(transformedText(smartTypographyTree(input, { extensions: [definition] }))).toBe('“Hello”…')
+  })
+
+  it('leaves protected nodes and attributes as supplied', () => {
+    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'paragraph', attrs: { id: 'plain--id' }, children: [
+        { type: 'text', value: '"yes"...' },
+        { type: 'code', value: '"code"...' },
+        { type: 'math', display: false, value: '"math"...' },
+        { type: 'raw_inline', format: 'html', value: '"raw"...' },
+        { type: 'autolink', href: 'https://x.test/a--b' },
+        { type: 'link', href: 'https://x.test/a--b', children: [{ type: 'text', value: '"label"...' }] },
+      ] },
+    ] }
+    const result = smartTypographyTree(input)
+    const paragraph = result.children[0]
+    if (paragraph?.type !== 'paragraph') throw new Error('missing paragraph')
+    expect(paragraph.attrs).toEqual({ id: 'plain--id' })
+    expect(paragraph.children[0]).toMatchObject({ type: 'text', value: '“yes”…' })
+    expect(paragraph.children[1]).toMatchObject({ type: 'code', value: '"code"...' })
+    expect(paragraph.children[2]).toMatchObject({ type: 'math', display: false, value: '"math"...' })
+    expect(paragraph.children[3]).toMatchObject({ type: 'raw_inline', format: 'html', value: '"raw"...' })
+    expect(paragraph.children[4]).toMatchObject({ type: 'autolink', href: 'https://x.test/a--b' })
+    expect(paragraph.children[5]).toMatchObject({ type: 'link', href: 'https://x.test/a--b', children: [
+      { type: 'text', value: '“label”…' },
+    ] })
+  })
+
+  it('walks nested prose slots', () => {
+    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'heading', level: 2, children: [{ type: 'text', value: '"Title"...' }] },
+      { type: 'block_quote', children: [{ type: 'paragraph', children: [{ type: 'text', value: '"Nested" -- yes' }] }] },
+    ] }
+    const output = smartTypographyTree(input, { locale: 'de' })
+    expect(output.children[0]).toMatchObject({ children: [{ type: 'text', value: '„Title“…' }] })
+    expect(output.children[1]).toMatchObject({ children: [{ children: [{ type: 'text', value: '„Nested“ – yes' }] }] })
+  })
+
+  it('keeps 1,000 generated text variants stable through the writer', () => {
+    const words = ['Hallo', 'friend', '45 kW', 'a', 'word']
+    const dashes = ['--', '---', '----', '-----']
+    for (let index = 0; index < 1000; index++) {
+      const value = `${'a'.repeat(index % 3)}"${words[index % words.length]}" ${dashes[index % dashes.length]} ${words[(index * 7) % words.length]}...`
+      const input = variantTree(value, index)
+      const before = structuredClone(input)
+      const output = smartTypographyTree(input, { locale: index % 2 ? 'en' : 'de' })
+      expect(input).toEqual(before)
+      expect(smartTypographyTree(output, { locale: index % 2 ? 'en' : 'de' })).toEqual(output)
+      expect(treesEqual(parse(write(output), { positions: false }), output)).toBe(true)
+    }
+  })
+})
