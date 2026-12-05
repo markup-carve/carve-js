@@ -29,6 +29,18 @@ describe('streaming session snapshots', () => {
     }
   })
 
+  it('owns bytes appended from a reusable Buffer', () => {
+    const first = Buffer.from('See [x].\n\n')
+    const session = createStreamingSession()
+    const firstSnapshot = session.append(first)
+    first[0] = 'X'.charCodeAt(0)
+    const source = 'See [x].\n\n[x]: /u'
+    const next = session.append('[x]: /u')
+    expect(next.tree).toEqual(parse(source))
+    expect(next.html).toBe(render(source))
+    expect(firstSnapshot.tree).toEqual(parse('See [x].\n\n'))
+  })
+
   it('marks a resolved older block and a new definition by their exact indexes', () => {
     const session = createStreamingSession()
     const first = session.append('See [target][].\n\nOther.\n\n')

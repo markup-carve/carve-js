@@ -221,7 +221,7 @@ export function createStreamingSession(options: StreamingOptions = {}): Streamin
   const session: StreamingSession = {
     append(chunk) {
       if (closed) throw new CarveOptionError('session', 'already finished')
-      const added = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk.slice()
+      const added = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : Uint8Array.from(chunk)
       const { raw, source } = advanceSyntax(state, added)
       const nextTree = source === undefined ? resolveTree(cloneTree(raw), parseOptions).document : parse(source, parseOptions)
       const nextHtml = source === undefined ? render(cloneTree(raw), renderOptions) : render(source, renderOptions)
