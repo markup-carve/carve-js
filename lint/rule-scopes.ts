@@ -1,4 +1,4 @@
-// Generated from data/lint-rules.json by lint/generate-rule-scopes.ts.
+// Generated from data/lint-rule-scopes.json by lint/generate-rule-scopes.ts.
 import { type RuleId } from "./catalog.ts"
 export type RuleScope = "block" | "neighbor" | "document"
 export const RULE_SCOPES: Readonly<Record<RuleId, RuleScope>> = {

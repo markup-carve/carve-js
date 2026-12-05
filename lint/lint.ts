@@ -121,7 +121,8 @@ function controlOf(node: Node, context: LintContext): Control | null {
   const value = node.value
   if (!value.startsWith('carve-lint-')) return null
   const suffix = value.slice('carve-lint-'.length)
-  for (const kind of ['disable-next-line', 'disable-line', 'disable', 'enable'] as const) {
+  const kinds: readonly Control['kind'][] = ['disable-next-line', 'disable-line', 'disable', 'enable']
+  for (const kind of kinds) {
     if (!suffix.startsWith(kind)) continue
     const tail = suffix.slice(kind.length)
     if (tail !== '' && tail[0] !== ' ' && tail[0] !== ',') return null
@@ -149,7 +150,8 @@ function nodeRulesByType(options: LintOptions, scope?: 'document' | 'local'): Ma
 }
 
 // `quotes` counts the block quotes whose children hold the node.
-const CORE_SHAPES = [...NODE_SLOTS].map(([type, slots]) => [type, slots.filter((slot) => !slot.startsWith('metadata.'))] as const)
+const CORE_SHAPES: Array<[string, string[]]> = [...NODE_SLOTS]
+  .map(([type, slots]) => [type, slots.filter((slot) => !slot.startsWith('metadata.'))])
 const CHILDREN_ONLY_TYPES = new Set(CORE_SHAPES.filter(([, slots]) => slots.length === 1 && slots[0] === 'children')
   .map(([type]) => type))
 const LEAF_TYPES = new Set(CORE_SHAPES.filter(([, slots]) => slots.length === 0).map(([type]) => type))

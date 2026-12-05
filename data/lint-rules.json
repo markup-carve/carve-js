@@ -3,7 +3,6 @@
   "rules": [
     {
       "id": "a11y/image-alt",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -16,7 +15,6 @@
     },
     {
       "id": "bare-html-tag",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -28,7 +26,6 @@
     },
     {
       "id": "bidi-control-in-source",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -43,7 +40,6 @@
     },
     {
       "id": "blank-reference-label",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -55,7 +51,6 @@
     },
     {
       "id": "block-marker-as-text",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -70,7 +65,6 @@
     },
     {
       "id": "block-opener-overindented",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -86,7 +80,6 @@
     },
     {
       "id": "block-opener-without-blank-line",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -102,7 +95,6 @@
     },
     {
       "id": "blockquote-marker-without-space",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -115,7 +107,6 @@
     },
     {
       "id": "braced-comment-in-a-template-source",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -129,7 +120,6 @@
     },
     {
       "id": "braced-span-opener-as-text",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -144,7 +134,6 @@
     },
     {
       "id": "broken-crossref",
-      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -157,7 +146,6 @@
     },
     {
       "id": "broken-fragment-link",
-      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -170,7 +158,6 @@
     },
     {
       "id": "caption-looking-paragraph",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -192,7 +179,6 @@
     },
     {
       "id": "carve-version-unsupported",
-      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -206,7 +192,6 @@
     },
     {
       "id": "code-span-padding-kept",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -224,7 +209,6 @@
     },
     {
       "id": "colon-fence-length-mismatch",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -251,7 +235,6 @@
     },
     {
       "id": "comment-fence-closer-with-text",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -265,7 +248,6 @@
     },
     {
       "id": "comment-in-reference-label",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -280,7 +262,6 @@
     },
     {
       "id": "comment-line-in-line-block",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -292,7 +273,6 @@
     },
     {
       "id": "comment-shaped-emphasis",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "kept",
@@ -304,7 +284,6 @@
     },
     {
       "id": "comment-splits-table-row",
-      "scope": "neighbor",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -316,7 +295,6 @@
     },
     {
       "id": "consumed-key-near-miss",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -336,7 +314,6 @@
     },
     {
       "id": "continuation-reading-changed",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -369,7 +346,6 @@
     },
     {
       "id": "definition-in-container",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -383,7 +359,6 @@
     },
     {
       "id": "definition-term-block-folded",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -410,7 +385,6 @@
     },
     {
       "id": "delimited-table-wide-row",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -422,7 +396,6 @@
     },
     {
       "id": "deprecated-bare-highlight",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -435,7 +408,6 @@
     },
     {
       "id": "deprecated-bare-strike",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -448,7 +420,6 @@
     },
     {
       "id": "deprecated-bare-underline",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -460,7 +431,6 @@
     },
     {
       "id": "deprecated-cell-alignment",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -475,7 +445,6 @@
     },
     {
       "id": "deprecated-continuation-marker",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -487,7 +456,6 @@
     },
     {
       "id": "deprecated-indented-line-under-heading",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -502,7 +470,6 @@
     },
     {
       "id": "deprecated-loose-attribute",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -516,7 +483,6 @@
     },
     {
       "id": "deprecated-separator-row",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -530,7 +496,6 @@
     },
     {
       "id": "deprecated-spaced-thematic-break",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -545,7 +510,6 @@
     },
     {
       "id": "deprecated-substitution-arrow",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -560,7 +524,6 @@
     },
     {
       "id": "deprecated-table-attribute",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -585,7 +548,6 @@
     },
     {
       "id": "description-separator-below-content-column",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -599,7 +561,6 @@
     },
     {
       "id": "description-term-multi-line",
-      "scope": "neighbor",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -621,7 +582,6 @@
     },
     {
       "id": "djot-definition-list",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -634,7 +594,6 @@
     },
     {
       "id": "djot-emphasis-underscore",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -648,7 +607,6 @@
     },
     {
       "id": "djot-emphasis-underscore-braced",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -661,7 +619,6 @@
     },
     {
       "id": "djot-heading-continuation",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -674,7 +631,6 @@
     },
     {
       "id": "djot-highlight-braces",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -687,7 +643,6 @@
     },
     {
       "id": "djot-intraword-underscore",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -703,7 +658,6 @@
     },
     {
       "id": "djot-ordered-marker",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -716,7 +670,6 @@
     },
     {
       "id": "djot-plus-bullet",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -730,7 +683,6 @@
     },
     {
       "id": "djot-subscript-tilde",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -744,7 +696,6 @@
     },
     {
       "id": "djot-subscript-tilde-braced",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -757,7 +708,6 @@
     },
     {
       "id": "djot-superscript-caret",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -771,7 +721,6 @@
     },
     {
       "id": "djot-tag-mention",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -784,7 +733,6 @@
     },
     {
       "id": "djot-typography-sign",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -843,7 +791,6 @@
     },
     {
       "id": "duplicate-reference-url",
-      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -865,7 +812,6 @@
     },
     {
       "id": "emphasis-as-heading",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -877,7 +823,6 @@
     },
     {
       "id": "emphasis-marker-before-attributes",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -889,7 +834,6 @@
     },
     {
       "id": "empty-include-path",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -903,7 +847,6 @@
     },
     {
       "id": "empty-link-destination",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -915,7 +858,6 @@
     },
     {
       "id": "empty-reference-definition",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -954,7 +896,6 @@
     },
     {
       "id": "fence-closer-indented",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -1002,7 +943,6 @@
     },
     {
       "id": "figure-group-empty",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1016,7 +956,6 @@
     },
     {
       "id": "figure-group-nested",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1030,7 +969,6 @@
     },
     {
       "id": "figure-group-opener-metadata",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1044,7 +982,6 @@
     },
     {
       "id": "figure-group-panel-number",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1058,7 +995,6 @@
     },
     {
       "id": "figure-group-single-panel",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1072,7 +1008,6 @@
     },
     {
       "id": "footnote-labels-differ-only-in-whitespace",
-      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1087,7 +1022,6 @@
     },
     {
       "id": "footnotes-placement-in-container",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1101,7 +1035,6 @@
     },
     {
       "id": "frontmatter-crossref",
-      "scope": "document",
       "severity": "error",
       "channel": "lint",
       "status": "new",
@@ -1113,7 +1046,6 @@
     },
     {
       "id": "frontmatter-shaped-thematic-break",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -1132,7 +1064,6 @@
     },
     {
       "id": "github-alert-marker",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1144,7 +1075,6 @@
     },
     {
       "id": "glob-shaped-strong",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "kept",
@@ -1156,7 +1086,6 @@
     },
     {
       "id": "heading-closing-hashes",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1169,7 +1098,6 @@
     },
     {
       "id": "heading-level-skip",
-      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1181,7 +1109,6 @@
     },
     {
       "id": "heading-marker-mixed",
-      "scope": "document",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -1203,7 +1130,6 @@
     },
     {
       "id": "heading-trailing-attribute",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1217,7 +1143,6 @@
     },
     {
       "id": "html-comment-renders-as-text",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1301,7 +1226,6 @@
     },
     {
       "id": "include-attributes-unused",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -1434,7 +1358,6 @@
     },
     {
       "id": "include-lines-table-rows-hint",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "kept",
@@ -1591,7 +1514,6 @@
     },
     {
       "id": "indented-code-block",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1603,7 +1525,6 @@
     },
     {
       "id": "link-definition-indented-line",
-      "scope": "neighbor",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -1620,7 +1541,6 @@
     },
     {
       "id": "link-gap-before-destination",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1632,7 +1552,6 @@
     },
     {
       "id": "list-item-block-overindented",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1649,7 +1568,6 @@
     },
     {
       "id": "list-item-body-below-content-column",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -1670,7 +1588,6 @@
     },
     {
       "id": "list-marker-below-content-column",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1685,7 +1602,6 @@
     },
     {
       "id": "list-marker-without-blank-line",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1698,7 +1614,6 @@
     },
     {
       "id": "markdown-definition-paragraph",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1717,7 +1632,6 @@
     },
     {
       "id": "markdown-strikethrough-double-tilde",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1731,7 +1645,6 @@
     },
     {
       "id": "markdown-strong-double-star",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1755,7 +1668,6 @@
     },
     {
       "id": "non-descriptive-link-text",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1768,7 +1680,6 @@
     },
     {
       "id": "ordered-list-kind-split",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -1789,7 +1700,6 @@
     },
     {
       "id": "ordered-marker-right-aligned",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -1801,7 +1711,6 @@
     },
     {
       "id": "platform-issue-reference",
-      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1816,7 +1725,6 @@
     },
     {
       "id": "platform-mention-token",
-      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1841,7 +1749,6 @@
     },
     {
       "id": "quote-fence-ends-the-quote-above",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1863,7 +1770,6 @@
     },
     {
       "id": "references-placement-in-container",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "void",
@@ -1884,7 +1790,6 @@
     },
     {
       "id": "region-marker-renders-as-text",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1896,7 +1801,6 @@
     },
     {
       "id": "reserved-syntax",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -1913,7 +1817,6 @@
     },
     {
       "id": "semantic-attribute-outside-span",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1928,7 +1831,6 @@
     },
     {
       "id": "semantic-attribute-value-ignored",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1943,7 +1845,6 @@
     },
     {
       "id": "setext-heading-underline",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -1956,7 +1857,6 @@
     },
     {
       "id": "sigil-after-letter",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -1978,7 +1878,6 @@
     },
     {
       "id": "snippet-definition-id",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -2001,7 +1900,6 @@
     },
     {
      "id": "snippet-in-heading-id",
-     "scope": "block",
      "severity": "warning",
      "channel": "lint",
      "status": "new",
@@ -2068,7 +1966,6 @@
     },
     {
       "id": "table-attribute-invalid",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -2082,7 +1979,6 @@
     },
     {
       "id": "table-column-arity",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -2096,7 +1992,6 @@
     },
     {
       "id": "table-column-overlap",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -2110,7 +2005,6 @@
     },
     {
       "id": "table-marker-run-padding",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -2122,7 +2016,6 @@
     },
     {
       "id": "table-row-attribute-as-cell",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -2135,7 +2028,6 @@
     },
     {
       "id": "table-row-cell-count",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -2147,7 +2039,6 @@
     },
     {
       "id": "table-row-count-clamped",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -2159,7 +2050,6 @@
     },
     {
       "id": "table-row-without-closing-pipe",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "void",
@@ -2179,7 +2069,6 @@
     },
     {
       "id": "table-shaped-paragraph",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -2193,7 +2082,6 @@
     },
     {
       "id": "table-span-marker-attribute",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -2205,7 +2093,6 @@
     },
     {
       "id": "table-span-marker-blocked",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -2235,7 +2122,6 @@
     },
     {
       "id": "table-width-total",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -2247,7 +2133,6 @@
     },
     {
       "id": "thematic-break-spelling",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "kept",
@@ -2261,7 +2146,6 @@
     },
     {
       "id": "tight-list-item-with-blank-line",
-      "scope": "neighbor",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -2275,7 +2159,6 @@
     },
     {
       "id": "unattached-block-attribute",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -2288,7 +2171,6 @@
     },
     {
       "id": "unattached-caption",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -2303,7 +2185,6 @@
     },
     {
       "id": "unattached-inline-attribute",
-      "scope": "block",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
@@ -2317,7 +2198,6 @@
     },
     {
       "id": "unclosed-braced-comment",
-      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -2384,7 +2264,6 @@
     },
     {
       "id": "unclosed-inline-emphasis",
-      "scope": "block",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -2397,7 +2276,6 @@
     },
     {
       "id": "uneven-list-indent",
-      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -2411,7 +2289,6 @@
     },
     {
       "id": "unresolved-footnote",
-      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -2423,7 +2300,6 @@
     },
     {
       "id": "unresolved-reference-link",
-      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -2437,7 +2313,6 @@
     },
     {
       "id": "unused-footnote-definition",
-      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -2449,7 +2324,6 @@
     },
     {
       "id": "unused-link-reference-definition",
-      "scope": "document",
       "severity": "warning",
       "channel": "lint",
       "status": "kept",
@@ -2461,7 +2335,6 @@
     },
     {
       "id": "unused-snippet",
-      "scope": "document",
       "severity": "hint",
       "channel": "lint",
       "status": "new",

@@ -1,0 +1,512 @@
+{
+  "rules": [
+    {
+      "id": "a11y/image-alt",
+      "scope": "block"
+    },
+    {
+      "id": "bare-html-tag",
+      "scope": "block"
+    },
+    {
+      "id": "bidi-control-in-source",
+      "scope": "block"
+    },
+    {
+      "id": "blank-reference-label",
+      "scope": "block"
+    },
+    {
+      "id": "block-marker-as-text",
+      "scope": "block"
+    },
+    {
+      "id": "block-opener-overindented",
+      "scope": "block"
+    },
+    {
+      "id": "block-opener-without-blank-line",
+      "scope": "neighbor"
+    },
+    {
+      "id": "blockquote-marker-without-space",
+      "scope": "block"
+    },
+    {
+      "id": "braced-comment-in-a-template-source",
+      "scope": "block"
+    },
+    {
+      "id": "braced-span-opener-as-text",
+      "scope": "block"
+    },
+    {
+      "id": "broken-crossref",
+      "scope": "document"
+    },
+    {
+      "id": "broken-fragment-link",
+      "scope": "document"
+    },
+    {
+      "id": "caption-looking-paragraph",
+      "scope": "neighbor"
+    },
+    {
+      "id": "carve-version-unsupported",
+      "scope": "document"
+    },
+    {
+      "id": "code-span-padding-kept",
+      "scope": "block"
+    },
+    {
+      "id": "colon-fence-length-mismatch",
+      "scope": "neighbor"
+    },
+    {
+      "id": "comment-fence-closer-with-text",
+      "scope": "block"
+    },
+    {
+      "id": "comment-in-reference-label",
+      "scope": "block"
+    },
+    {
+      "id": "comment-line-in-line-block",
+      "scope": "block"
+    },
+    {
+      "id": "comment-shaped-emphasis",
+      "scope": "block"
+    },
+    {
+      "id": "comment-splits-table-row",
+      "scope": "neighbor"
+    },
+    {
+      "id": "consumed-key-near-miss",
+      "scope": "block"
+    },
+    {
+      "id": "continuation-reading-changed",
+      "scope": "neighbor"
+    },
+    {
+      "id": "definition-in-container",
+      "scope": "block"
+    },
+    {
+      "id": "definition-term-block-folded",
+      "scope": "neighbor"
+    },
+    {
+      "id": "delimited-table-wide-row",
+      "scope": "block"
+    },
+    {
+      "id": "deprecated-bare-highlight",
+      "scope": "block"
+    },
+    {
+      "id": "deprecated-bare-strike",
+      "scope": "block"
+    },
+    {
+      "id": "deprecated-bare-underline",
+      "scope": "block"
+    },
+    {
+      "id": "deprecated-cell-alignment",
+      "scope": "block"
+    },
+    {
+      "id": "deprecated-continuation-marker",
+      "scope": "block"
+    },
+    {
+      "id": "deprecated-indented-line-under-heading",
+      "scope": "neighbor"
+    },
+    {
+      "id": "deprecated-loose-attribute",
+      "scope": "block"
+    },
+    {
+      "id": "deprecated-separator-row",
+      "scope": "block"
+    },
+    {
+      "id": "deprecated-spaced-thematic-break",
+      "scope": "block"
+    },
+    {
+      "id": "deprecated-substitution-arrow",
+      "scope": "block"
+    },
+    {
+      "id": "deprecated-table-attribute",
+      "scope": "block"
+    },
+    {
+      "id": "description-separator-below-content-column",
+      "scope": "block"
+    },
+    {
+      "id": "description-term-multi-line",
+      "scope": "neighbor"
+    },
+    {
+      "id": "djot-definition-list",
+      "scope": "block"
+    },
+    {
+      "id": "djot-emphasis-underscore",
+      "scope": "block"
+    },
+    {
+      "id": "djot-emphasis-underscore-braced",
+      "scope": "block"
+    },
+    {
+      "id": "djot-heading-continuation",
+      "scope": "block"
+    },
+    {
+      "id": "djot-highlight-braces",
+      "scope": "block"
+    },
+    {
+      "id": "djot-intraword-underscore",
+      "scope": "block"
+    },
+    {
+      "id": "djot-ordered-marker",
+      "scope": "block"
+    },
+    {
+      "id": "djot-plus-bullet",
+      "scope": "block"
+    },
+    {
+      "id": "djot-subscript-tilde",
+      "scope": "block"
+    },
+    {
+      "id": "djot-subscript-tilde-braced",
+      "scope": "block"
+    },
+    {
+      "id": "djot-superscript-caret",
+      "scope": "block"
+    },
+    {
+      "id": "djot-tag-mention",
+      "scope": "block"
+    },
+    {
+      "id": "djot-typography-sign",
+      "scope": "block"
+    },
+    {
+      "id": "duplicate-reference-url",
+      "scope": "document"
+    },
+    {
+      "id": "emphasis-as-heading",
+      "scope": "block"
+    },
+    {
+      "id": "emphasis-marker-before-attributes",
+      "scope": "block"
+    },
+    {
+      "id": "empty-include-path",
+      "scope": "block"
+    },
+    {
+      "id": "empty-link-destination",
+      "scope": "block"
+    },
+    {
+      "id": "empty-reference-definition",
+      "scope": "block"
+    },
+    {
+      "id": "fence-closer-indented",
+      "scope": "block"
+    },
+    {
+      "id": "figure-group-empty",
+      "scope": "block"
+    },
+    {
+      "id": "figure-group-nested",
+      "scope": "block"
+    },
+    {
+      "id": "figure-group-opener-metadata",
+      "scope": "block"
+    },
+    {
+      "id": "figure-group-panel-number",
+      "scope": "block"
+    },
+    {
+      "id": "figure-group-single-panel",
+      "scope": "block"
+    },
+    {
+      "id": "footnote-labels-differ-only-in-whitespace",
+      "scope": "document"
+    },
+    {
+      "id": "footnotes-placement-in-container",
+      "scope": "block"
+    },
+    {
+      "id": "frontmatter-crossref",
+      "scope": "document"
+    },
+    {
+      "id": "frontmatter-shaped-thematic-break",
+      "scope": "neighbor"
+    },
+    {
+      "id": "github-alert-marker",
+      "scope": "block"
+    },
+    {
+      "id": "glob-shaped-strong",
+      "scope": "block"
+    },
+    {
+      "id": "heading-closing-hashes",
+      "scope": "block"
+    },
+    {
+      "id": "heading-level-skip",
+      "scope": "document"
+    },
+    {
+      "id": "heading-marker-mixed",
+      "scope": "document"
+    },
+    {
+      "id": "heading-trailing-attribute",
+      "scope": "block"
+    },
+    {
+      "id": "html-comment-renders-as-text",
+      "scope": "block"
+    },
+    {
+      "id": "include-attributes-unused",
+      "scope": "block"
+    },
+    {
+      "id": "include-lines-table-rows-hint",
+      "scope": "block"
+    },
+    {
+      "id": "indented-code-block",
+      "scope": "neighbor"
+    },
+    {
+      "id": "link-definition-indented-line",
+      "scope": "neighbor"
+    },
+    {
+      "id": "link-gap-before-destination",
+      "scope": "block"
+    },
+    {
+      "id": "list-item-block-overindented",
+      "scope": "block"
+    },
+    {
+      "id": "list-item-body-below-content-column",
+      "scope": "block"
+    },
+    {
+      "id": "list-marker-below-content-column",
+      "scope": "block"
+    },
+    {
+      "id": "list-marker-without-blank-line",
+      "scope": "neighbor"
+    },
+    {
+      "id": "markdown-definition-paragraph",
+      "scope": "block"
+    },
+    {
+      "id": "markdown-strikethrough-double-tilde",
+      "scope": "block"
+    },
+    {
+      "id": "markdown-strong-double-star",
+      "scope": "block"
+    },
+    {
+      "id": "non-descriptive-link-text",
+      "scope": "block"
+    },
+    {
+      "id": "ordered-list-kind-split",
+      "scope": "neighbor"
+    },
+    {
+      "id": "ordered-marker-right-aligned",
+      "scope": "block"
+    },
+    {
+      "id": "platform-issue-reference",
+      "scope": "document"
+    },
+    {
+      "id": "platform-mention-token",
+      "scope": "document"
+    },
+    {
+      "id": "quote-fence-ends-the-quote-above",
+      "scope": "neighbor"
+    },
+    {
+      "id": "references-placement-in-container",
+      "scope": "block"
+    },
+    {
+      "id": "region-marker-renders-as-text",
+      "scope": "block"
+    },
+    {
+      "id": "reserved-syntax",
+      "scope": "block"
+    },
+    {
+      "id": "semantic-attribute-outside-span",
+      "scope": "block"
+    },
+    {
+      "id": "semantic-attribute-value-ignored",
+      "scope": "block"
+    },
+    {
+      "id": "setext-heading-underline",
+      "scope": "neighbor"
+    },
+    {
+      "id": "sigil-after-letter",
+      "scope": "block"
+    },
+    {
+      "id": "snippet-definition-id",
+      "scope": "block"
+    },
+    {
+      "id": "snippet-in-heading-id",
+      "scope": "block"
+    },
+    {
+      "id": "table-attribute-invalid",
+      "scope": "block"
+    },
+    {
+      "id": "table-column-arity",
+      "scope": "block"
+    },
+    {
+      "id": "table-column-overlap",
+      "scope": "neighbor"
+    },
+    {
+      "id": "table-marker-run-padding",
+      "scope": "block"
+    },
+    {
+      "id": "table-row-attribute-as-cell",
+      "scope": "block"
+    },
+    {
+      "id": "table-row-cell-count",
+      "scope": "neighbor"
+    },
+    {
+      "id": "table-row-count-clamped",
+      "scope": "block"
+    },
+    {
+      "id": "table-row-without-closing-pipe",
+      "scope": "block"
+    },
+    {
+      "id": "table-shaped-paragraph",
+      "scope": "neighbor"
+    },
+    {
+      "id": "table-span-marker-attribute",
+      "scope": "block"
+    },
+    {
+      "id": "table-span-marker-blocked",
+      "scope": "block"
+    },
+    {
+      "id": "table-width-total",
+      "scope": "block"
+    },
+    {
+      "id": "thematic-break-spelling",
+      "scope": "block"
+    },
+    {
+      "id": "tight-list-item-with-blank-line",
+      "scope": "neighbor"
+    },
+    {
+      "id": "unattached-block-attribute",
+      "scope": "neighbor"
+    },
+    {
+      "id": "unattached-caption",
+      "scope": "neighbor"
+    },
+    {
+      "id": "unattached-inline-attribute",
+      "scope": "block"
+    },
+    {
+      "id": "unclosed-braced-comment",
+      "scope": "document"
+    },
+    {
+      "id": "unclosed-inline-emphasis",
+      "scope": "block"
+    },
+    {
+      "id": "uneven-list-indent",
+      "scope": "neighbor"
+    },
+    {
+      "id": "unresolved-footnote",
+      "scope": "document"
+    },
+    {
+      "id": "unresolved-reference-link",
+      "scope": "document"
+    },
+    {
+      "id": "unused-footnote-definition",
+      "scope": "document"
+    },
+    {
+      "id": "unused-link-reference-definition",
+      "scope": "document"
+    },
+    {
+      "id": "unused-snippet",
+      "scope": "document"
+    }
+  ]
+}
