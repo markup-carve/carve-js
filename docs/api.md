@@ -574,6 +574,20 @@ The types of the calls:
 | `CarveExtension`, `Extension`, `BlockMatcher`, `BlockMatch`, `InlineMatcher`, `InlineMatch`, `MatcherContext`, `BeforeRenderContext`, `ExtensionRenderContext`, `BlockExtensionRenderContext`, `BlockExtensionRenderer` | `ExtensionDefinition`, `ExtensionClaim`, `ExtensionRenderer`, `ExtensionRenderHost`, `DocumentTransform` | a 0.2 extension claims a div, fence or inline extension and adds no syntax (C2-X-013) |
 | `PortabilityReport`, `Divergence`, `NormalizedHtml`, `PreservationDiagnostic`, `PreservationOptions`, `PreservationTarget`, `TablePreservationReport`, `ColonFenceMismatch`, `ColonFenceSite`, `TraceRecord`, `Stamp`, `StampForm` | none | the calls are gone (see the table above) |
 
+### 0.2.x TypeScript domain narrowing
+
+These tree fields now use the finite values in the AST schema. Code that constructs a typed tree may need to narrow
+a string before assigning it. Runtime validation and accepted tree values are unchanged.
+
+| Type field | Before | After |
+|---|---|---|
+| `Marker.char` | `string` | `'-' \| '*'` |
+| `Marker.style` | `string` | `'1' \| 'a' \| 'A' \| 'i' \| 'I'` |
+| `Marker.delimiter` | `string` | `'.' \| ')'` |
+| `Task.mark` | `string` | `' ' \| 'x' \| '_' \| '-' \| '/' \| '!' \| '>' \| '?'` |
+
+`HeadingNode.level` and section levels remain `number`: C2-A-071 permits imported levels above six.
+
 ## Migrating from 0.1
 
 `lintCarve` options also change: `enabledRules` becomes the `rules` map, and `captionLookingParagraph` needs no

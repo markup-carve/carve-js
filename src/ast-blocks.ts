@@ -5,6 +5,7 @@ import {
   isFieldValue, type LineBlockNode, type LineNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Marker,
   type Node, type ParagraphNode, type LeafExtensionNode, type SnippetDefinitionNode, type SnippetUseNode, type TableNode,
 } from './ast.ts'
+import { isTaskMark } from './ast-nested-types.ts'
 import { applyAbbreviations } from './ast-abbreviations.ts'
 import {
   attributeSink, type Attributes, emptyAttributes, foldLabel, readAttributeLines, readGluedBlocks, takeKey,
@@ -340,8 +341,8 @@ function startValue(value: string, style: string): number {
 
 function orderedMarker(node: BlockNode, attributes: Attributes | null): Marker {
   const flags = node.flags
-  let style = (flags & FLAG_ROMAN) !== 0 ? 'i' : (flags & FLAG_ALPHA) !== 0 ? 'a' : '1'
-  if ((flags & FLAG_UPPER) !== 0) style = style.toUpperCase()
+  let style: NonNullable<Marker['style']> = (flags & FLAG_ROMAN) !== 0 ? 'i' : (flags & FLAG_ALPHA) !== 0 ? 'a' : '1'
+  if ((flags & FLAG_UPPER) !== 0) style = style === 'i' ? 'I' : style === 'a' ? 'A' : '1'
   const marker: Marker = { kind: 'ordered', style, delimiter: (flags & FLAG_PAREN) !== 0 ? ')' : '.' }
   let start = (flags & FLAG_AUTO) === 0 ? node.aux : 1
   // C2-B-045: the attribute decides over the number of the first marker, and is then no key of the list.
@@ -380,6 +381,7 @@ function itemNode(ctx: TreeContext, node: BlockNode, flow: number): ListItemNode
   const out: ListItemNode = { type: 'list_item', children: blockChildren(ctx, node.children!, flow) }
   if (node.aux !== 0) {
     const mark = String.fromCharCode(node.aux)
+    if (!isTaskMark(mark)) throw new Error('invalid task mark from the block scanner')
     out.task = { mark }
   }
   setAttributes(out, markerAttributes(ctx, node))

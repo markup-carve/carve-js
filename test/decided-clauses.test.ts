@@ -117,7 +117,7 @@ describe('the tree', () => {
 })
 
 describe('a start value of more than nine digits', () => {
-  const list = (delimiter: string): DocumentNode => ({
+  const list = (delimiter: '.' | ')'): DocumentNode => ({
     type: 'document', astVersion: '2.0', children: [{
       type: 'list', marker: { kind: 'ordered', style: '1', delimiter, start: 1234567890 }, spacing: 'tight',
       children: [{ type: 'list_item', children: [paragraph(text('a'))] }, { type: 'list_item', children: [paragraph(text('b'))] }],
@@ -127,7 +127,8 @@ describe('a start value of more than nine digits', () => {
   // The schema bounds `marker.start` to nine digits, so the reader refuses the tree that C2-W-044 would write
   // from 1 (_SPEC_GAPS.md G-E3).
   it('C2-W-044, C2-A-056: a supplied start of more than nine digits is refused by the reader', () => {
-    for (const delimiter of ['.', ')']) expect(() => writeWithDiagnostics(list(delimiter))).toThrow('a start outside 0 to 999999999')
+    const delimiters: ('.' | ')')[] = ['.', ')']
+    for (const delimiter of delimiters) expect(() => writeWithDiagnostics(list(delimiter))).toThrow('a start outside 0 to 999999999')
   })
 
   it('C2-B-219: a start attribute of more than nine digits stays a key', () => {

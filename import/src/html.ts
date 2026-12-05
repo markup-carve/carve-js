@@ -1,7 +1,7 @@
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import type {
   Attrs, Block, CaptionNode, DocumentNode, FigureGroupNode, ImageNode, Inline, LinkReferenceDefinitionNode, ListItemNode, ListNode,
-  TableCellNode, TableColumnNode, TableNode, TableRowNode,
+  TableCellNode, TableColumnNode, TableNode, TableRowNode, Task,
 } from '../../src/index.ts'
 import { resolveTree } from '../../src/index.ts'
 import {
@@ -10,7 +10,8 @@ import {
   isText, oneLine, plain, report, withoutClasses, withoutKeys, type HtmlContext, type MappedAttrs,
 } from './html-dom.ts'
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
-import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
+import { TASK_NO_STATE } from '../../src/tree-tables.ts'
+import { isTaskMark } from '../../src/ast-nested-types.ts'
 import {
   coalesceWithSources, htmlImage, inline, inlineBracketKeys, inlineChildren, normalizeBreaks, reportDroppedBreak, spellReferenceForms,
   trimInlineEdges, dropEdgeBreak, dropRenderBreak, partsAtBreaks, stanzaTail, trimStanzaEnd,
@@ -928,9 +929,9 @@ function htmlList(node: Html.Element, context: HtmlContext): ListNode[] {
 }
 
 /** C2-M-032: the mark of a task item: a known state attribute, or else the box's `checked`. */
-function taskMark(node: Html.Element, checkbox: Html.Element, context: HtmlContext): string {
+function taskMark(node: Html.Element, checkbox: Html.Element, context: HtmlContext): Task['mark'] {
   const state = attr(node, 'data-task-state')
-  if (state !== undefined && TASK_STATUS.has(state) && !TASK_NO_STATE.includes(state)) return state
+  if (state !== undefined && isTaskMark(state) && !TASK_NO_STATE.includes(state)) return state
   if (state !== undefined) report(context, node, 'import-attribute-dropped', `Unknown task state ${state} dropped`)
   return attr(checkbox, 'checked') !== undefined || attr(node, 'data-checked') === 'true' ? 'x' : ' '
 }

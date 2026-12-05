@@ -929,7 +929,7 @@ function writeText(run: BlockRun, written: string): void {
 
 function listMark(node: ListNode): string {
   if (node.marker.kind === 'ordered') return node.marker.delimiter === ')' ? ')' : '.'
-  return node.marker.char === '*' || node.marker.char === '+' ? node.marker.char : '-'
+  return node.marker.char === '*' ? '*' : String(node.marker.char) === '+' ? '+' : '-'
 }
 
 function alternateMark(mark: string): string {
@@ -1219,7 +1219,7 @@ function list(m: MarkdownState, node: ListNode, mark: string): string {
     if (ordered) prefix = `${counter++}${delimiter} `
     else prefix = `${bullet} `
     const pad = prefix.length
-    if (item.task !== undefined) prefix += item.task.mark === 'x' || item.task.mark === 'X' ? '[x] ' : '[ ] '
+    if (item.task !== undefined) prefix += item.task.mark === 'x' || String(item.task.mark) === 'X' ? '[x] ' : '[ ] '
     out += withMarker(prefix, itemContent(m, item.children, tight), pad)
   }
   return `${out}\n`
