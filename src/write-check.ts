@@ -857,8 +857,14 @@ function respell(c: Check, es: readonly Node[], i: number): boolean {
 function tableRepair(c: Check, es: readonly Node[], i: number): boolean {
   const node = es[i]!
   if (c.respelled.has(node)) return false
+  // C2-W-069 decides a paired node's alternate spelling without another trial parse.
+  const alternate = (node.type === 'emphasis' || node.type === 'strong') && hasOtherForm(c, node)
   c.respelled.add(node)
   for (const row of REPAIR_CASES) if (tableRepairRow(row.name, c, es, i)) return true
+  if (alternate) {
+    changeForm(c, node)
+    return true
+  }
   return false
 }
 

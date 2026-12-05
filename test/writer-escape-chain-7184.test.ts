@@ -19,9 +19,9 @@ function imported(lines: number): { source: string, codes: string[], parses: num
 // C2-W-088, C2-W-133 (carve#7184): each line asks for two escapes, its `[` and the `/` of `/u`, one per round. The
 // rounds of that repeating chain go in batches that a real round confirms.
 describe('C2-W-088: a chain of escapes repeating line by line takes a batch per round (carve#7184)', () => {
-  it.each([60, 200])('%i lines report the two unavailable structures in the bounded fallback', (lines) => {
+  it.each([60, 200])('%i lines report the unavailable structure in the bounded fallback', (lines) => {
     const out = imported(lines)
-    expect(out.codes).toEqual(['structure-unspellable', 'structure-unspellable'])
+    expect(out.codes).toEqual(['structure-unspellable'])
     const written = out.source.split('\n')
     expect(written[1]).toBe('[a /[a][]/[x]: \\/u')
     expect(written.slice(2, lines - 1)).toEqual(Array<string>(lines - 3).fill('\\[a /[a][]/[x]: \\/u'))

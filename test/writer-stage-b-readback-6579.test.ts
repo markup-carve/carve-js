@@ -31,3 +31,11 @@ it('writes CC-2627 with the nonopening mention sigil bare', () => {
   expect(written.source).toBe('\\{{ src/server.js@region:start \\@code:js }}\n')
   expect(treesEqual(parse(written.source), tree)).toBe(true)
 })
+
+it('uses the C2-W-069 braced form when a missing emphasis cannot open bare', () => {
+  const tree = parse('\\/a/b`/{a/')
+  const written = writeWithDiagnostics(tree)
+  expect(written.diagnostics).toEqual([])
+  expect(treesEqual(parse(written.source), tree)).toBe(true)
+  expect(format(written.source)).toBe(written.source)
+})
