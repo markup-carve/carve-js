@@ -130,3 +130,8 @@ export const RULE_SCOPES: Readonly<Record<RuleId, RuleScope>> = {
   "unused-link-reference-definition": "document",
   "unused-snippet": "document",
 }
+export const LINE_NUMBER_MESSAGES: ReadonlySet<RuleId> = new Set([
+  "colon-fence-length-mismatch",
+  "emphasis-marker-before-attributes",
+  "fence-closer-indented",
+])

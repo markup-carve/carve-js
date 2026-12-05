@@ -53,4 +53,18 @@ describe('incremental lint', () => {
       '%% carve-lint-enable bare-html-tag\n\nA <span> tag.\n',
     ]) expect(session.analyze(source).diagnostics).toEqual(lint(source))
   })
+
+  it('keeps neighbor facts beyond the recomputed margin', () => {
+    const session = new IncrementalLintSession()
+    session.analyze('A\n\nX\n\ni. one\n\na. two\n\nZ')
+    const source = 'A\n\nY\n\ni. one\n\na. two\n\nZ'
+    expect(session.analyze(source).diagnostics).toEqual(lint(source))
+  })
+
+  it('recomputes messages that mention shifted source lines', () => {
+    const session = new IncrementalLintSession()
+    session.analyze('A\n\nB\n\nC\n\n```js\nx\n  ```\n')
+    const source = 'A\n\nB\nD\n\nC\n\n```js\nx\n  ```\n'
+    expect(session.analyze(source).diagnostics).toEqual(lint(source))
+  })
 })

@@ -3,13 +3,14 @@ import { type Diagnostic } from '../src/diagnostics.ts'
 import { ByteCursor } from '../src/positions.ts'
 import { type LintOptions } from './types.ts'
 import { lintPreparedWithReuse, prepareLint, type PreparedLint } from './lint.ts'
-import { RULE_SCOPES } from './rule-scopes.ts'
+import { LINE_NUMBER_MESSAGES, RULE_SCOPES } from './rule-scopes.ts'
 
 interface BlockCache {
   text: string
   tree: string
   start: number
   end: number
+  startLine: number
   findings: Diagnostic[]
   reusable: boolean
 }
@@ -52,7 +53,7 @@ function blockRecords(source: string, document: DocumentNode): BlockCache[] {
     // A reference or snippet can change the resolved tree without changing this block's source.
     const dependsOnOtherBlocks = /\[[^\]]+\](?!\()|\{\{/.test(text)
     return { text, tree: dependsOnOtherBlocks ? JSON.stringify(node).replace(/,?"pos":\{[^{}]*\}/g, '') : node.type,
-      start, end, findings: [], reusable: true }
+      start, end, startLine: node.pos?.startLine ?? 1, findings: [], reusable: true }
   })
 }
 
@@ -73,6 +74,13 @@ function reusableBlocks(previous: readonly BlockCache[], next: readonly BlockCac
   if (head === 0 && previous.length > 0) return new Map()
   // A neighbor rule can read across the first or last changed block boundary.
   for (const index of [head - 1, newTail + 1]) matches.delete(index)
+  for (const [index, before] of matches) {
+    const old = previous[before]!
+    if (old.startLine !== next[index]!.startLine && old.findings.some((entry) =>
+      LINE_NUMBER_MESSAGES.has(entry.code as keyof typeof RULE_SCOPES))) {
+      matches.delete(index)
+    }
+  }
   return matches
 }
 
