@@ -219,14 +219,18 @@ function startsFragment(document: DocumentNode, cell: Node, path: string): boole
  * start, and the nodes whose start is such a place. C2-L-006: a wrap that names no node of the
  * cell, or a place with no joining space before it, contradicts the tree, and then the cell keeps no wrap.
  */
-function readWraps(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, cell: Node, entry: LayoutEntry): void {
+function readWraps(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, cell: Node, entry: LayoutEntry,
+  known: Map<string, Node>): void {
   const cursors = new Map<TextNode, WrapCursor>()
   const starts = new Set<Node>()
   let path = ''
   let node: Node | null = null
   for (const wrap of contentOrder(entry.wraps ?? [])) {
     // The wraps of one cell mostly name one text node, so its pointer is resolved once.
-    if (wrap.path !== path || node === null) node = nodeAt(document, wrap.path)
+    if (wrap.path !== path || node === null) {
+      node = known.get(wrap.path) ?? layoutNodeAt(document, wrap.path, known)
+      if (node !== null) known.set(wrap.path, node)
+    }
     path = wrap.path
     if (node === null || !placeWrap(document, cell, node, wrap, cursors, starts)) {
       facts.set(cell, { ...entry, wraps: [] })
@@ -262,7 +266,7 @@ function readLayout(w: Writer, facts: Map<Node, WriterFacts>, document: Document
     known.set(entry.path, node)
     facts.set(node, entry)
     if ((node.type === 'link' || node.type === 'image') && entry.rawRef !== undefined) w.rawReferences.add(node)
-    if (entry.wraps !== undefined && entry.wraps.length > 0) readWraps(w, facts, document, node, entry)
+    if (entry.wraps !== undefined && entry.wraps.length > 0) readWraps(w, facts, document, node, entry, known)
   }
 }
 
