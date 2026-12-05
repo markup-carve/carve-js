@@ -116,11 +116,24 @@ describe('paragraphs and interrupters', () => {
     expect(blocks('> - a', '- b')).toBe('quote[ul(-)[li[p"a|- b"]]]')
     expect(blocks('> - a', '  - b')).toBe('quote[ul(-)[li[p"a|- b"]]]')
     expect(blocks('> - a', '> - b')).toBe('quote[ul(-)[li[p"a"] li[p"b"]]]')
+    expect(blocks('::: div', '> - a', '- b', ':::')).toBe('div[quote[ul(-)[li[p"a|- b"]]]]')
+  })
+
+  it('C2-B-020: an unmarked marker stays in a quoted list inside a description or footnote', () => {
+    expect(blocks(':: t', ': a', '', '  > - b', '- c')).toBe('dl[dt"t" dd[p"a" quote[ul(-)[li[p"b|- c"]]]]]')
+    expect(blocks(':: t', ': a', '', '  > 1. b', '2. c')).toBe('dl[dt"t" dd[p"a" quote[ol(1.)[li[p"b|2. c"]]]]]')
+    expect(blocks(':: t', ': a', '', '  > > - b', '- c')).toBe('dl[dt"t" dd[p"a" quote[quote[ul(-)[li[p"b|- c"]]]]]]')
+    expect(blocks(':: t', ': a', '', '  > b', '- c')).toBe('dl[dt"t" dd[p"a" quote[p"b|- c"]]]')
+    expect(blocks(':: t', ': a', '', '  > - b', '  - c')).toBe('dl[dt"t" dd[p"a" quote[ul(-)[li[p"b"]]] ul(-)[li[p"c"]]]]')
+    expect(blocks('[^1]: a', '', '  > - b', '- c', '', 'x[^1]')).toBe('fn[p"a" quote[ul(-)[li[p"b|- c"]]]] p"x[^1]"')
+    expect(blocks('[^1]: a', '', '  > 1. b', '2. c', '', 'x[^1]')).toBe('fn[p"a" quote[ol(1.)[li[p"b|2. c"]]]] p"x[^1]"')
+    expect(blocks('[^1]: a', '', '  > > - b', '- c', '', 'x[^1]')).toBe('fn[p"a" quote[quote[ul(-)[li[p"b|- c"]]]]] p"x[^1]"')
   })
 
   it('C2-B-021: a marker without the mark of a quote inside an item closes that quote', () => {
     expect(blocks('- > q', '- b')).toBe('ul(-)[li[quote[p"q"]] li[p"b"]]')
     expect(blocks('- > q', '  - b')).toBe('ul(-)[li[quote[p"q"] ul(-)[li[p"b"]]]]')
+    expect(blocks('- a', '', '  > - b', '- c')).toBe('ul(-)[li[p"a" quote[ul(-)[li[p"b"]]]] li[p"c"]]')
   })
 })
 

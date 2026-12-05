@@ -599,7 +599,7 @@ function markerInterrupts(state: BlockState, matched: number, end: number): bool
   }
   // C2-B-015, C2-B-228: a footnote or description body the line is not indented past closes with the lists in it,
   // so a marker below one of them opens a new list in the container that owns the line, whatever its value.
-  if ((kind === FOOTNOTE || kind === DESCRIPTION) && holdsList(state, matched)) return true
+  if ((kind === FOOTNOTE || kind === DESCRIPTION) && holdsList(state, matched, true)) return true
   // C2-B-022: at the column of a description list a list marker is a lazy line.
   return opens && kind === DESCRIPTION && column < containers.column[matched]! && isIndentContainer(containers.kind[matched - 2]!)
 }
@@ -629,10 +629,13 @@ function nestedMarkerInterrupts(state: BlockState): boolean {
   return false
 }
 
-/** Whether a list is open inside the container at `index`. */
-function holdsList(state: BlockState, index: number): boolean {
+/** Whether a list is open inside the container at `index`; with `beforeQuote`, C2-B-020: one outside every quote in it. */
+function holdsList(state: BlockState, index: number, beforeQuote = false): boolean {
   const containers = state.containers
-  for (let at = index + 1; at < containers.depth; at++) if (isList(containers.kind[at]!)) return true
+  for (let at = index + 1; at < containers.depth; at++) {
+    if (beforeQuote && containers.kind[at] === QUOTE) return false
+    if (isList(containers.kind[at]!)) return true
+  }
   return false
 }
 
