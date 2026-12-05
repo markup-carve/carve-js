@@ -8,6 +8,7 @@ import { LINE_NUMBER_MESSAGES, RULE_SCOPES } from './rule-scopes.ts'
 interface BlockCache {
   text: string
   tree: string
+  type: DocumentNode['children'][number]['type']
   start: number
   end: number
   startLine: number
@@ -46,13 +47,18 @@ export class IncrementalLintSession {
 
 function blockRecords(source: string, document: DocumentNode): BlockCache[] {
   const cursor = new ByteCursor(source)
-  return document.children.map((node) => {
+  return document.children.map((node, index) => {
     const start = node.pos?.startOffset ?? 0
     const end = node.pos?.endOffset ?? start
-    const text = source.slice(cursor.stringOffset(start), cursor.stringOffset(end))
+    const from = cursor.stringOffset(start)
+    const to = cursor.stringOffset(end)
+    const next = document.children[index + 1]?.pos?.startOffset
+    const separator = source.slice(to, next === undefined ? source.length : cursor.stringOffset(next))
+    const text = (index === 0 ? source.slice(0, from) : '') + source.slice(from, to) + separator
     // A reference or snippet can change the resolved tree without changing this block's source.
     const dependsOnOtherBlocks = /\[[^\]]+\](?!\()|\{\{/.test(text)
     return { text, tree: dependsOnOtherBlocks ? JSON.stringify(node).replace(/,?"pos":\{[^{}]*\}/g, '') : node.type,
+      type: node.type,
       start, end, startLine: node.pos?.startLine ?? 1, findings: [], reusable: true }
   })
 }
@@ -74,6 +80,17 @@ function reusableBlocks(previous: readonly BlockCache[], next: readonly BlockCac
   if (head === 0 && previous.length > 0) return new Map()
   // A neighbor rule can read across the first or last changed block boundary.
   for (const index of [head - 1, newTail + 1]) matches.delete(index)
+  const changed = next.map((_block, index) => index).filter((index) => !matches.has(index))
+  for (const index of changed) {
+    for (const direction of [-1, 1]) {
+      let neighbor = index + direction
+      while (next[neighbor]?.type === 'comment') {
+        matches.delete(neighbor)
+        neighbor += direction
+      }
+      if (neighbor >= 0 && neighbor < next.length) matches.delete(neighbor)
+    }
+  }
   for (const [index, before] of matches) {
     const old = previous[before]!
     if (old.startLine !== next[index]!.startLine && old.findings.some((entry) =>

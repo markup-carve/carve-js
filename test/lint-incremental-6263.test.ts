@@ -67,4 +67,16 @@ describe('incremental lint', () => {
     const source = 'A\n\nB\nD\n\nC\n\n```js\nx\n  ```\n'
     expect(session.analyze(source).diagnostics).toEqual(lint(source))
   })
+
+  it('rechecks separators and comments that bridge neighbor rules', () => {
+    const caption = new IncrementalLintSession()
+    caption.analyze('Caption: test\nC\n| a | b |\n')
+    const separated = 'Caption: test\nC\n\n| a | b |\n'
+    expect(caption.analyze(separated).diagnostics).toEqual(lint(separated))
+
+    const definition = new IncrementalLintSession()
+    definition.analyze('[id]: http://x\n%% comment\nD\n')
+    const continued = '[id]: http://x\n%% comment\n  continued\nD\n'
+    expect(definition.analyze(continued).diagnostics).toEqual(lint(continued))
+  })
 })

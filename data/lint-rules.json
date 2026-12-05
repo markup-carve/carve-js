@@ -336,7 +336,7 @@
     },
     {
       "id": "continuation-reading-changed",
-      "scope": "block",
+      "scope": "neighbor",
       "severity": "warning",
       "channel": "lint",
       "status": "new",
@@ -1603,7 +1603,7 @@
     },
     {
       "id": "link-definition-indented-line",
-      "scope": "block",
+      "scope": "neighbor",
       "severity": "hint",
       "channel": "lint",
       "status": "new",
