@@ -1,125 +1,67 @@
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
-import type {
-  Attrs, Block, CaptionNode, DocumentNode, FigureGroupNode, ImageNode, Inline, LinkReferenceDefinitionNode, ListItemNode, ListNode,
-  TableCellNode, TableColumnNode, TableNode, TableRowNode,
-} from '../../src/index.ts'
+
+import type { Block, DocumentNode, Inline, LinkReferenceDefinitionNode } from '../../src/index.ts'
+
 import { resolveTree } from '../../src/index.ts'
+
 import {
-  asciiLower, attr, attrs, CARRIERS, classList, content, directionOf, droppedAttribute, elements, has, hasLanguage,
-  ignoredCarrier, isBlank, isCheckbox, isComment, isElement, isRawSpan, readsCarrier, SOURCE_LEVEL,
-  isText, oneLine, plain, report, withoutClasses, withoutKeys, type HtmlContext, type MappedAttrs,
+  attr, attrs, CARRIERS, classList, content, directionOf, droppedAttribute, elements, has, ignoredCarrier, isBlank,
+  isComment, isElement, isRawSpan, readsCarrier, SOURCE_LEVEL, isText, oneLine, plain, report, withoutClasses, withoutKeys,
+  type HtmlContext, type MappedAttrs
 } from './html-dom.ts'
+
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
-import { TASK_NO_STATE, TASK_STATUS } from '../../src/tree-tables.ts'
+
 import {
-  coalesceWithSources, htmlImage, inline, inlineBracketKeys, inlineChildren, normalizeBreaks, reportDroppedBreak, spellReferenceForms,
-  trimInlineEdges, dropEdgeBreak, dropRenderBreak, partsAtBreaks, stanzaTail, trimStanzaEnd,
+  coalesceWithSources, htmlImage, inline, inlineBracketKeys, inlineChildren, normalizeBreaks, spellReferenceForms,
+  trimInlineEdges
 } from './html-inline.ts'
+
 import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
+
 import { applyAdapter, type Adapter } from './html-adapter.ts'
+
 import { abbreviationTemplate, collectTemplates } from './html-template.ts'
+
 import { blockSnippet } from './html-snippets.ts'
+
 import { htmlFragmentParser, parseHtmlDocument } from './html-parser.ts'
-import { gridWidth, resolveAlignments } from './html-table-align.ts'
-import { listTable, wantsListTable } from './html-list-table.ts'
+
+import { depthBudget, htmlInteger, nodeBudget, preflightNodes, setNodeBudget } from './html-budget.ts'
+
+import { htmlList } from './html-list.ts'
+
+import { table } from './html-table.ts'
+
+import { figure } from './html-figure.ts'
+import { divElement, lineBlock, lineBlockFault } from './html-lines.ts'
+import { definitionList } from './html-definitions.ts'
+
+export { flattenCellBreaks } from './html-table.ts'
 import { repairNestedGroups } from './html-figure-repair.ts'
+
 import {
-  cell, coalesce, complete, documentOf, ensureForeignDepth, imageParagraph, ImportLimitError, isBlockImage, paragraph, row, softText,
-  spelledUrl, type ImportResult, type LossSettings,
+  complete, documentOf, ensureForeignDepth, imageParagraph, isBlockImage, paragraph, softText, spelledUrl,
+  type ImportResult, type LossSettings
 } from './kit.ts'
+
 import { append } from '../../src/append.ts'
+
 import { derivedTextLimit } from '../../src/derived-text.ts'
+
 import { utf8Length } from '../../src/positions.ts'
+
 import { DEFAULT_LABELS } from '../../src/option-tables.ts'
+
 import { isClaimableName } from '../../src/ast-validate.ts'
 
-function htmlInteger(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined
-  let index = 0
-  while (value[index] === ' ' || value[index] === '\t' || value[index] === '\n' || value[index] === '\r') index++
-  const start = index
-  if (value[index] === '+' || value[index] === '-') index++
-  const digits = index
-  while (index < value.length && value.charCodeAt(index) >= 48 && value.charCodeAt(index) <= 57) index++
-  if (index === digits) return undefined
-  const result = Number(value.slice(start, index))
-  return Number.isSafeInteger(result) ? result : undefined
-}
-
-function htmlSpan(value: string | undefined, maximum: number): number | undefined {
-  const parsed = htmlInteger(value)
-  return parsed !== undefined && parsed > 1 ? Math.min(parsed, maximum) : undefined
-}
-
-function extraCellCount(node: Html.Element, rows: number): number {
-  const columns = htmlSpan(attr(node, 'colspan'), 1_000) ?? 1
-  const down = htmlInteger(attr(node, 'rowspan')) === 0 ? rows : Math.min(htmlSpan(attr(node, 'rowspan'), 65_534) ?? 1, rows)
-  return columns * down - 1
-}
-
-function queueChildren(node: Html.Element, pending: Html.ChildNode[]): void {
-  for (const child of content(node)) pending.push(child)
-  if (node.tagName === 'template') {
-    for (const child of defaultTreeAdapter.getTemplateContent(node as Html.Template).childNodes) pending.push(child)
-  }
-}
-
-// The frame of a full document, which a fragment of the same body does not have.
-const DOCUMENT_FRAME = new Set(['html', 'head', 'body'])
-
-/**
- * Refuse a caller's parsed-node and depth budgets before reading any table cells. An element of the body's top level
- * stands at depth 1; text and comments are leaves and count toward the nodes only, as in 0.1 (carve-js#5846).
- */
-function preflightNodes(root: Html.Document | Html.DocumentFragment, maxNodes?: number, maxDepth?: number): number | undefined {
-  if (maxNodes === undefined && maxDepth === undefined) return undefined
-  const pending: Html.ChildNode[] = [...root.childNodes]
-  const depths: number[] = pending.map(() => 0)
-  let count = 0
-  while (pending.length > 0) {
-    const node = pending.pop()!
-    const parent = depths.pop()!
-    if (maxNodes !== undefined && ++count > maxNodes) throw new ImportLimitError()
-    if (!isElement(node)) continue
-    const depth = DOCUMENT_FRAME.has(node.tagName) ? parent : parent + 1
-    if (maxDepth !== undefined && depth > maxDepth) throw new ImportLimitError('depth')
-    const queued = pending.length
-    queueChildren(node, pending)
-    for (let at = queued; at < pending.length; at++) depths.push(depth)
-  }
-  return count
-}
-
-function setNodeBudget(context: HtmlContext, parsedNodes: number | undefined, maxNodes: number | undefined): void {
-  if (parsedNodes !== undefined && maxNodes !== undefined) context.nodeBudget = { count: parsedNodes, limit: maxNodes }
-}
-
-function nodeBudget(settings?: { maxNodes?: number | null }): number | undefined {
-  return settings?.maxNodes ?? undefined
-}
-
-function depthBudget(settings?: { maxDepth?: number }): number | undefined {
-  return settings?.maxDepth
-}
-
-function htmlRowspan(node: Html.Element, context: HtmlContext, rowsLeft: number, htmlRowsLeft: number): number | undefined {
-  const raw = attr(node, 'rowspan')
-  if (htmlInteger(raw) === 0) {
-    if (htmlRowsLeft > rowsLeft) {
-      report(context, node, 'import-structure-repaired', 'HTML rowspan=0 clamped at the inferred head')
-    }
-    return rowsLeft > 1 ? rowsLeft : undefined
-  }
-  return htmlSpan(raw, 65_534)
-}
-
-function isPhrasing(node: Html.ChildNode): boolean {
+export function isPhrasing(node: Html.ChildNode): boolean {
   if (isText(node)) return true
   return isElement(node) && !isBlockElement(node) && !isDisplayImage(node)
 }
 
 /** C2-M-065: a comment and a raw element stand among blocks on their own, or inside a run of inline content. */
-function isRaw(node: Html.ChildNode): boolean {
+export function isRaw(node: Html.ChildNode): boolean {
   return isComment(node) || (isElement(node) && (treatment(node) === 'raw' || isRawSpan(node)))
 }
 
@@ -127,7 +69,7 @@ function isDisplayImage(node: Html.Element): boolean {
   return node.tagName === 'img'
 }
 
-function isImage(node: Html.ChildNode): boolean {
+export function isImage(node: Html.ChildNode): boolean {
   return isElement(node) && isDisplayImage(node)
 }
 
@@ -150,7 +92,7 @@ function runImages(nodes: Html.ChildNode[]): number | undefined {
   return images
 }
 
-function isImageRun(nodes: Html.ChildNode[]): boolean {
+export function isImageRun(nodes: Html.ChildNode[]): boolean {
   return (runImages(nodes) ?? 0) > 0
 }
 
@@ -168,7 +110,7 @@ type DocumentChild = DocumentNode['children'][number]
 type Reader<T> = (node: Html.ChildNode, context: HtmlContext) => T[]
 
 /** The blocks of a flow: a run of text and inline elements is one paragraph, as a render writes a bare paragraph (C2-M-012). */
-function flow<T extends DocumentChild = Block>(nodes: Html.ChildNode[], host: Html.ChildNode, context: HtmlContext,
+export function flow<T extends DocumentChild = Block>(nodes: Html.ChildNode[], host: Html.ChildNode, context: HtmlContext,
   reader: Reader<T | Block> = block): (T | Block)[] {
   const result: (T | Block)[] = []
   let run: Html.ChildNode[] = []
@@ -195,7 +137,7 @@ function flow<T extends DocumentChild = Block>(nodes: Html.ChildNode[], host: Ht
   return result
 }
 
-function blocks(nodes: Html.ChildNode[], host: Html.ChildNode, context: HtmlContext): Block[] {
+export function blocks(nodes: Html.ChildNode[], host: Html.ChildNode, context: HtmlContext): Block[] {
   const result: Block[] = []
   for (const node of flow(nodes, host, context)) result.push(node)
   return result
@@ -223,11 +165,11 @@ function wrapperAttributes(node: Html.Element, context: HtmlContext): void {
   }
 }
 
-function blockChildren(node: Html.Element, context: HtmlContext): Block[] {
+export function blockChildren(node: Html.Element, context: HtmlContext): Block[] {
   return blocks(content(node), node, context)
 }
 
-function block(node: Html.ChildNode, context: HtmlContext): Block[] {
+export function block(node: Html.ChildNode, context: HtmlContext): Block[] {
   if (isText(node)) {
     if (isBlank(node)) return []
     return [paragraph(trimInlineEdges(normalizeBreaks(softText(node.value), node, context), node, context))]
@@ -344,7 +286,7 @@ function simpleBlockElement(node: Html.Element, context: HtmlContext): Block[] |
 }
 
 /** C2-M-069: a paragraph, heading or term with no content is dropped; a drop that loses an attribute is reported. */
-function withContent<T extends Block | DefinitionEntry>(node: T, element: Html.Element, context: HtmlContext): T[] {
+export function withContent<T extends Block | DefinitionEntry>(node: T, element: Html.Element, context: HtmlContext): T[] {
   if (!('children' in node) || node.children.length > 0) return [node]
   if (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined) {
     report(context, element, 'import-structure-repaired', `Empty HTML ${element.tagName} with attributes dropped`)
@@ -546,14 +488,14 @@ function footnoteKeyOf(id: string): string {
 }
 
 export const ADMONITION_KINDS = ['note', 'tip', 'warning', 'danger', 'info', 'success', 'example', 'quote'] as const
-const DIRECTIVE_KINDS = ['bibliography', 'footnotes', 'glossary', 'index', 'references', 'toc'] as const
+export const DIRECTIVE_KINDS = ['bibliography', 'footnotes', 'glossary', 'index', 'references', 'toc'] as const
 
-function isKind<T extends string>(kinds: readonly T[], value: string | undefined): value is T {
+export function isKind<T extends string>(kinds: readonly T[], value: string | undefined): value is T {
   return kinds.some(kind => kind === value)
 }
 
 /** C2-H-154: `<p class="admonition-title">` and `<p class="div-label">` lead the body of a div or admonition. */
-function titled(node: Html.Element, context: HtmlContext): { title?: Inline[], groupLabel?: string, rest: Html.ChildNode[] } {
+export function titled(node: Html.Element, context: HtmlContext): { title?: Inline[], groupLabel?: string, rest: Html.ChildNode[] } {
   const nodes = content(node)
   let index = 0
   const next = (name: string): Html.Element | undefined => {
@@ -612,392 +554,15 @@ function onlyInlineContent(node: Html.Element): boolean {
 }
 
 /** C2-H-186: why a `data-carve-line-block` is not read, or undefined when it is. */
-function lineBlockFault(node: Html.Element): string | undefined {
-  if (has(node, 'data-carve-div')) return 'the element is also a div'
-  if (!classList(node).includes('line-block')) return 'the element lacks the class line-block'
-  return content(node).every(child => isBlank(child) || (isElement(child) && child.tagName === 'p')) ? undefined
-    : 'the element holds more than paragraphs'
-}
-
-function divElement(node: Html.Element, context: HtmlContext): Block {
-  const parts = titled(node, context)
-  const authored = attrs(context, node, [], true)
-  const classes = authored.attrs?.classes
-  const labelKey = classes?.[0] === 'tabs' ? 'tabsGroup' : classes?.[0] === 'code-group' ? 'codeGroup' : undefined
-  const generated = labelKey !== undefined && authored.attrs?.keyValues?.some(([key, value]) =>
-    key === 'aria-label' && value === context.labels[labelKey])
-  const mapped = generated ? withoutKeys(authored, ['aria-label']) : authored
-  const kind = mapped.attrs?.classes?.[0]
-  const head = { ...(parts.title ? { title: parts.title } : {}),
-    ...(parts.groupLabel !== undefined ? { groupLabel: parts.groupLabel } : {}) }
-  // C2-H-157: a directive that places nothing is a div with its kind as the first class.
-  if (isKind(DIRECTIVE_KINDS, kind)) {
-    return { type: 'directive', kind, ...head, children: flow(parts.rest, node, context), ...withoutClasses(mapped, [kind]) }
-  }
-  return { type: 'div', ...head, children: flow(parts.rest, node, context), ...mapped }
-}
-
-// carve#6777: C2-H-043 writes the whole run of spaces and tabs, so a U+00A0 run beside a space or tab was authored.
-const NBSP_RUN = /(?<![ \t\u00a0])\u00a0{2,}(?![ \t\u00a0])/g
-
-/** C2-H-043: one paragraph per stanza, a line per `<br>`, and the no-break spaces of whitespace runs as spaces. */
-function lineBlock(node: Html.Element, context: HtmlContext): Block {
-  const lines: LineNode[] = []
-  context.splitLines = true
-  for (const stanza of elements(node).filter(child => child.tagName === 'p')) {
-    if (lines.length > 0) lines.push({ type: 'line', children: [] })
-    lines.push(...stanzaLines(stanza, context))
-  }
-  context.splitLines = false
-  return { type: 'line_block', children: lines, ...withoutClasses(attrs(context, node), ['line-block']) }
-}
-
-type LineNode = Extract<Block, { type: 'line_block' }>['children'][number]
-
-function stanzaLines(stanza: Html.Element, context: HtmlContext): LineNode[] {
-  const lines: LineNode[] = []
-  const nodes = content(stanza)
-  let last = nodes.length - 1
-  while (last >= 0 && !isLineBreak(nodes[last]!)) last--
-  let current: Html.ChildNode[] = []
-  let rest: StanzaRest | undefined
-  for (const [index, child] of nodes.entries()) {
-    if (!isLineBreak(child)) { current.push(child); continue }
-    const parts = lineInline(readNodes(current, context), stanza, context, lines.length === 0 ? 'stanza' : 'break', 'break')
-    current = []
-    if (index === last) rest = stanzaRest(nodes.slice(index + 1), context)
-    endAtBreak(parts.at(-1)!, child, rest?.empty === true, context)
-    lines.push(...asLines(parts))
-    if (rest !== undefined) break
-  }
-  if (rest !== undefined) append(context.diagnostics, rest.reports)
-  if (rest?.empty === true) return lines
-  const children = rest?.children ?? readNodes(current, context)
-  return [...lines, ...asLines(lineInline(children, stanza, context, lines.length === 0 ? 'stanza' : 'break', 'stanza'))]
-}
-
-function isLineBreak(node: Html.ChildNode): node is Html.Element { return isElement(node) && node.tagName === 'br' }
-
-function readNodes(nodes: Html.ChildNode[], context: HtmlContext): Inline[] {
-  return nodes.flatMap(node => inline(node, context))
-}
-
-/** The import of what follows a stanza's last `<br>`, with its reports, which come after those of the `<br>`. */
-interface StanzaRest { children: Inline[], empty: boolean, reports: HtmlContext['diagnostics'] }
-
-function stanzaRest(nodes: Html.ChildNode[], context: HtmlContext): StanzaRest {
-  const mark = context.diagnostics.length
-  const children: Inline[] = []
-  let empty = true
-  for (const node of nodes) {
-    const part = inline(node, context)
-    empty &&= part.length === 0 || (isText(node) && /^[ \t\r\n]*$/.test(node.value))
-    append(children, part)
-  }
-  return { children, empty, reports: context.diagnostics.splice(mark) }
-}
-
-/** carve#6785, carve#7412: a `<br>` followed only by what imports to nothing is the hard break of the stanza's last line. */
-function endAtBreak(line: Inline[], br: Html.Element, last: boolean, context: HtmlContext): void {
-  // carve#6786, C2-H-195 row 17: keep the break where the line cannot be written without it.
-  if (last || needsBreak(line)) line.push({ type: 'hard_break', ...attrs(context, br) })
-  else reportBreakAttributes(context, br)
-}
-
-function asLines(parts: Inline[][]): LineNode[] {
-  return parts.map((children): LineNode => ({ type: 'line', children }))
-}
-
-function needsBreak(children: Inline[]): boolean {
-  const end = children.at(-1)
-  return end === undefined || (end.type === 'text' && /[ \t]$/.test(end.value))
-}
-
-type Edge = 'stanza' | 'break'
-
-/**
- * The lines of the content between two edges of a stanza. A line feed is read by C2-M-015 and C2-M-017 first: at the
- * stanza's edges it is C2-M-018, after a `<br>` it is the layout of a render, and inside the content it ends a line,
- * as the canonical source spells it (CC-2797, carve#7411).
- */
-function lineInline(read: Inline[], host: Html.Element, context: HtmlContext, before: Edge, after: Edge): Inline[][] {
-  const children = coalesceWithSources(read)
-  if (before === 'break') dropRenderBreak(children, host, context)
-  // C2-M-017: a line feed directly before a `<br>` is removed with the break, in the same report.
-  if (after === 'break') children.push({ type: 'hard_break' })
-  const content = normalizeBreaks(children, host, context)
-  if (after === 'break') content.pop()
-  if (before === 'stanza') dropEdgeBreak(content, false, host, context)
-  if (after === 'stanza') dropEdgeBreak(content, true, host, context)
-  // Counted after the line endings, which own the spaces around them (carve#7423).
-  const tail = after === 'stanza' ? stanzaTail(content) : 0
-  const parts = partsAtBreaks(content)
-  // carve#6785: a `<br>` at the end of an inline element that ends the stanza is the hard break of the last line.
-  const atEnd = after === 'stanza' && content.at(-1)?.type === 'hard_break'
-  if (atEnd) parts.pop()
-  const lines = parts.map(({ children: part, end }, index) => {
-    leadingSpaces(part)
-    const line = restoreRuns(coalesceWithSources(part))
-    if (end !== undefined) endLine(line, end, atEnd && index === parts.length - 1, host, context)
-    return line
-  })
-  const last = lines.length - 1
-  if (tail !== 0) lines[last] = trimStanzaEnd(lines[last]!, tail, host.childNodes.at(-1) ?? host, context)
-  return lines
-}
-
-/** carve#7424, C2-H-195 row 17: a line that ends in spaces keeps the break of its line feed or `<br>`, and so does an empty one. */
-function endLine(line: Inline[], end: Inline, last: boolean, host: Html.Element, context: HtmlContext): void {
-  if (end.type === 'hard_break') {
-    if (last || needsBreak(line)) line.push(end)
-    else reportDroppedBreak(context, end, host)
-  } else if (line.length > 0 && needsBreak(line)) line.push({ type: 'hard_break' })
-}
-
-/** C2-M-111: the no-break spaces that lead a line read as spaces. */
-function leadingSpaces(children: Inline[]): void {
-  let spaces = ''
-  while (children[0]?.type === 'non_breaking_space') { children.shift(); spaces += ' ' }
-  const lead = children[0]
-  if (lead?.type === 'text' && lead.value.startsWith('\u00a0')) {
-    let count = 0
-    while (lead.value[count] === '\u00a0') count++
-    const next = lead.value[count]
-    if (next !== ' ' && next !== '\t') {
-      spaces += ' '.repeat(count)
-      lead.value = lead.value.slice(count)
-    }
-  }
-  if (spaces !== '') {
-    if (lead?.type === 'text') lead.value = spaces + lead.value
-    else children.unshift({ type: 'text', value: spaces })
-  }
-}
-
-/** C2-H-043: a run of two or more no-break spaces inside a line is what a run of two or more columns writes. */
-function restoreRuns(children: Inline[]): Inline[] {
-  for (const child of children) {
-    if (child.type === 'text') child.value = child.value.replace(NBSP_RUN, run => ' '.repeat(run.length))
-    // An image's text sits in `alt` and an inline footnote's in the note, outside the line.
-    else if (child.type !== 'image' && child.type !== 'inline_footnote' && 'children' in child) restoreRuns(child.children as Inline[])
-  }
-  return children
-}
-
 /** C2-H-030, C2-H-031, C2-H-037: the marker an ordered list derives its attributes from, and the bullet of `data-marker`. */
-function listMarker(node: Html.Element, context: HtmlContext): ListNode['marker'] {
-  const carried = attr(node, 'data-marker')
-  if (node.tagName !== 'ol') {
-    if (carried === undefined || carried === '-' || carried === '*') return { kind: 'bullet', char: carried ?? '-' }
-    ignoredCarrier(context, node, 'data-marker', 'the bullet is not a list marker')
-    return { kind: 'bullet', char: '-' }
-  }
-  if (carried !== undefined) ignoredCarrier(context, node, 'data-marker', 'an ordered list has no bullet')
-  const type = attr(node, 'type')
-  const style = type === 'a' || type === 'A' || type === 'i' || type === 'I' ? type : '1'
-  const start = listStart(node, context, style === '1' ? 0 : 1)
-  return { kind: 'ordered', style, delimiter: attr(node, 'data-delim') === ')' ? ')' : '.',
-    ...(start !== undefined && start !== 1 ? { start } : {}) }
-}
-
-// C2-M-031, C2-B-219: a start lies between 0 and 999999999.
-const MAX_START = 999_999_999
-
-/**
- * C2-M-031, C2-B-045: the `start` of `<ol>` as an HTML integer; one below `least`, which is 1 on a list of letters
- * or roman numerals, or above the bound is dropped and reported.
- */
-function listStart(node: Html.Element, context: HtmlContext, least: number): number | undefined {
-  const start = htmlInteger(attr(node, 'start'))
-  if (start === undefined || (start >= least && start <= MAX_START)) return start
-  report(context, node, 'import-attribute-dropped', `Attribute start of ol dropped: ${start} lies outside ${least} to 999999999`)
-  return undefined
-}
-
-/** C2-H-034: the attribute-free first `<p>` of an item, after whitespace and the task box, which a tight list leaves bare. */
-function firstParagraph(item: Html.Element): Html.Element | undefined {
-  for (const entry of content(item)) {
-    if (isBlank(entry)) continue
-    if (!isElement(entry)) return undefined
-    if (entry.tagName === 'p') return entry.attrs.length === 0 ? entry : undefined
-    if (entry.tagName !== 'input') return undefined
-  }
-  return undefined
-}
-
-/** C2-H-034: a loose list writes the first paragraph of an item as `<p>`, which a tight list leaves bare. */
-function hasLooseItem(node: Html.Element): boolean {
-  return elements(node).some(item => item.tagName === 'li' && firstParagraph(item) !== undefined)
-}
-
-/**
- * C2-H-018: a `<p>` that a tight list keeps because its bare run would not import as that paragraph: its content is
- * only `<img>` elements, whitespace and comments (C2-M-013), or the next block of the item is a bare `<img>` (C2-M-012).
- */
-function isKeptParagraph(item: Html.Element, paragraph: Html.Element): boolean {
-  const solid = content(paragraph).filter(entry => !isBlank(entry))
-  if (isImageRun(solid)) return true
-  const siblings = content(item)
-  // A comment is part of a run (C2-M-012), so it does not stand between the paragraph and the image.
-  const next = siblings.slice(siblings.indexOf(paragraph) + 1).find(entry => !isBlank(entry) && !isComment(entry))
-  return next !== undefined && isImage(next)
-}
-
-/** C2-H-186: `data-carve-tight` is ignored where an item writes its first paragraph as an element it does not keep. */
-function contradictsTight(node: Html.Element): boolean {
-  return elements(node).some(item => {
-    if (item.tagName !== 'li') return false
-    const paragraph = firstParagraph(item)
-    return paragraph !== undefined && !isKeptParagraph(item, paragraph)
-  })
-}
-
-/**
- * C2-H-186: `data-carve-loose` is ignored where an item holds a run that C2-M-012 reads as a paragraph, other than an
- * image run of C2-M-013, since a loose list writes every paragraph in `<p>`. A task box, also in its label, is no part of
- * the run (C2-M-032).
- */
-function hasBareRun(node: Html.Element): boolean {
-  return elements(node).some(item => {
-    if (item.tagName !== 'li') return false
-    let run: Html.ChildNode[] = []
-    const paragraph = (): boolean => {
-      const solid = run.filter(entry => !isBlank(entry))
-      run = []
-      return solid.length > 0 && !solid.every(isRaw)
-        && !isImageRun(solid)
-    }
-    const label = labeledBox(item)?.label
-    for (const entry of content(item)) {
-      if (entry === label || (isElement(entry) && isCheckbox(entry))) continue
-      if (isPhrasing(entry) || isImage(entry) || isComment(entry)) run.push(entry)
-      else if (paragraph()) return true
-    }
-    return paragraph()
-  })
-}
-
-/** C2-H-185, C2-H-186: the spacing an accepted carrier gives, or undefined where neither is accepted. */
-function carriedSpacing(node: Html.Element, items: ListItemNode[], context: HtmlContext): 'tight' | 'loose' | undefined {
-  const tight = has(node, 'data-carve-tight')
-  const loose = has(node, 'data-carve-loose')
-  if (tight && loose) {
-    ignoredCarrier(context, node, 'data-carve-tight and data-carve-loose', 'the two spacing carriers contradict each other')
-    return undefined
-  }
-  if (tight) {
-    if (!contradictsTight(node)) return 'tight'
-    ignoredCarrier(context, node, 'data-carve-tight', 'an item writes its first paragraph as an element')
-    return undefined
-  }
-  if (!loose) return undefined
-  if (items.length > 1 && !hasBareRun(node)) return 'loose'
-  ignoredCarrier(context, node, 'data-carve-loose',
-    items.length > 1 ? 'an item holds a bare paragraph run' : 'a list with one item is tight')
-  return undefined
-}
-
-/**
- * C2-H-138: a spacing carrier says how the list was spaced; without an accepted one the HTML is read as it stands
- * (C2-M-033, C2-H-197). A list with one item is tight (C2-B-062).
- */
-function listSpacing(node: Html.Element, items: ListItemNode[], context: HtmlContext): 'tight' | 'loose' {
-  const carried = carriedSpacing(node, items, context)
-  if (carried !== undefined) return carried
-  if (items.length <= 1) return 'tight'
-  if (hasLooseItem(node)) return 'loose'
-  return items.some(item => item.children.filter(child => child.type !== 'list').length > 1) ? 'loose' : 'tight'
-}
-
-/** C2-M-034, C2-M-070: a child of a list that is no item is dropped and reported, and so is a list with no item. */
-function htmlList(node: Html.Element, context: HtmlContext): ListNode[] {
-  for (const child of content(node)) {
-    if (isBlank(child) || isComment(child) || (isElement(child) && child.tagName === 'li')) continue
-    report(context, child, 'import-structure-repaired', 'Non-item child of an HTML list dropped')
-  }
-  const items = elements(node).filter(child => child.nodeName === 'li').map(child => listItem(child, context))
-  if (items.length === 0) {
-    report(context, node, 'import-structure-repaired', 'HTML list with no item dropped')
-    return []
-  }
-  const tasks = items.some(item => item.task !== undefined)
-  const editor = tasks && attr(node, 'data-type') === 'taskList' ? ['data-type'] : []
-  const mapped = attrs(context, node, ['start', 'type', 'data-delim', ...editor])
-  return [{ type: 'list', children: items, marker: listMarker(node, context), spacing: listSpacing(node, items, context),
-    ...(tasks ? withoutClasses(mapped, ['task-list']) : mapped) }]
-}
-
-/** C2-M-032: the mark of a task item: a known state attribute, or else the box's `checked`. */
-function taskMark(node: Html.Element, checkbox: Html.Element, context: HtmlContext): string {
-  const state = attr(node, 'data-task-state')
-  if (state !== undefined && TASK_STATUS.has(state) && !TASK_NO_STATE.includes(state)) return state
-  if (state !== undefined) report(context, node, 'import-attribute-dropped', `Unknown task state ${state} dropped`)
-  return attr(checkbox, 'checked') !== undefined || attr(node, 'data-checked') === 'true' ? 'x' : ' '
-}
-
-/** The box that an attribute-free `<label>` leading the item holds alone, as Tiptap writes a task item. */
-function labeledBox(node: Html.Element): { label: Html.Element, box: Html.Element } | undefined {
-  const label = content(node).find(child => !isBlank(child))
-  if (label === undefined || !isElement(label) || label.tagName !== 'label' || label.attrs.length > 0) return undefined
-  const solid = content(label).filter(child => !isBlank(child) && !isEmptySpan(child))
-  const box = solid[0]
-  return solid.length === 1 && box !== undefined && isElement(box) && isCheckbox(box) ? { label, box } : undefined
-}
-
-function isEmptySpan(node: Html.ChildNode): boolean {
-  return isElement(node) && node.tagName === 'span' && node.attrs.length === 0 && content(node).every(isBlank)
-}
-
-/** The item's nodes without its box; after a labeled box, an attribute-free `<div>` is the item body. */
-function itemNodes(node: Html.Element, checkbox: Html.Element | undefined, label: Html.Element | undefined): Html.ChildNode[] {
-  const nodes = content(node).filter(child => child !== checkbox && child !== label)
-  if (label === undefined) return nodes
-  const at = nodes.findIndex(child => !isBlank(child))
-  const body = nodes[at]
-  if (body === undefined || !isElement(body) || body.tagName !== 'div' || body.attrs.length > 0) return nodes
-  return [...nodes.slice(0, at), ...content(body), ...nodes.slice(at + 1)]
-}
-
-/** C2-M-032: the editor markers of a task item: Tiptap's `data-checked` state and `data-type`. */
-function taskMarkers(node: Html.Element): string[] {
-  const checked = attr(node, 'data-checked')
-  return [
-    ...(checked === 'true' || checked === 'false' ? ['data-checked'] : []),
-    ...(attr(node, 'data-type') === 'taskItem' ? ['data-type'] : []),
-  ]
-}
-
-/** C2-H-032, C2-H-033: the box of a task item, its state, and the class and style every render gives the item. */
-function listItem(node: Html.Element, context: HtmlContext): ListItemNode {
-  const labeled = labeledBox(node)
-  const direct = elements(node).filter(isCheckbox)
-  const [checkbox, ...further] = labeled === undefined ? direct : [labeled.box, ...direct]
-  // C2-M-032: each box after the first is dropped, also with rawHtml on.
-  for (const box of further) report(context, box, 'import-element-dropped', 'A further checkbox of a task item dropped')
-  if (checkbox?.attrs.some(entry => !['type', 'checked', 'disabled', 'aria-label'].includes(entry.name)) === true) {
-    report(context, checkbox, 'import-attribute-dropped', 'Checkbox attributes outside task state dropped')
-  }
-  const nodes = itemNodes(node, checkbox, labeled?.label)
-  const lead = nodes[0]
-  if (checkbox && lead !== undefined && isText(lead) && lead.value.startsWith(' ')) {
-    nodes[0] = { ...lead, value: lead.value.slice(1) }
-  }
-  const kept = nodes.filter(child => !further.some(box => box === child))
-  // C2-M-032, C2-M-053: only a task item reads `data-task-state` into its mark; any other item keeps it as a key.
-  const mapped = attrs(context, node, checkbox ? ['data-task-state', ...taskMarkers(node)] : [])
-  const own = checkbox ? withoutStyle(withoutClasses(mapped, ['task'])) : mapped
-  const task = checkbox ? { task: { mark: taskMark(node, checkbox, context) } } : {}
-  return { type: 'list_item', children: bodyBlocks(kept, node, context), ...task, ...own }
-}
-
 /** C2-M-116: an item or description left with no block holds the empty line comment of `- %%`. */
-function bodyBlocks(nodes: Html.ChildNode[], host: Html.ChildNode, context: HtmlContext): Block[] {
+export function bodyBlocks(nodes: Html.ChildNode[], host: Html.ChildNode, context: HtmlContext): Block[] {
   const children = blocks(nodes, host, context)
   if (children.length === 0) children.push({ type: 'comment', form: 'line', value: '' })
   return children
 }
 
-function withoutStyle(mapped: MappedAttrs): MappedAttrs {
+export function withoutStyle(mapped: MappedAttrs): MappedAttrs {
   const keyValues = mapped.attrs?.keyValues
   if (keyValues === undefined) return mapped
   const style = keyValues.find(([key]) => key === 'style')
@@ -1005,539 +570,6 @@ function withoutStyle(mapped: MappedAttrs): MappedAttrs {
   const rest = style[1] === 'list-style: none' ? undefined : style[1].startsWith('list-style: none; ') ? style[1].slice(18) : style[1]
   const next = keyValues.flatMap((entry): [string, string][] => entry !== style ? [entry] : rest === undefined ? [] : [['style', rest]])
   return withoutKeys({ ...mapped, attrs: { ...mapped.attrs, keyValues: next } }, [])
-}
-
-function figureCaption(node: Html.Element, context: HtmlContext): CaptionNode {
-  const children = blockChildren(node, context)
-  // A caption line reads its direct paragraph without a block presentation role. A paragraph with its own caption
-  // still needs that role to keep the nested caption valid.
-  for (const child of children) if (child.type === 'paragraph' && child.caption === undefined) delete child.role
-  return { type: 'caption', children, ...attrs(context, node) }
-}
-
-/**
- * C2-H-199, C2-H-063, C2-H-064: a figure, a figure group and its panels; a table panel wraps the table bare. A figure
- * that holds one block that can carry a caption is that block, with the caption in its slot and the attributes of
- * the figure (C2-A-082, C2-A-183); any other figure is a figure group of its blocks.
- */
-function figure(node: Html.Element, context: HtmlContext, drop: readonly string[] = []): Block {
-  const classes = classList(node)
-  const group = classes[0] === 'carve-figure-group'
-  const caption = elements(node).find(child => child.nodeName === 'figcaption')
-  const nodes = content(node).filter(child => child !== caption)
-  const children = group ? nodes.flatMap(child => isElement(child) && child.tagName === 'figure' ? [panel(child, context)]
-    : block(child, context)) : flow(nodes, node, context)
-  const captionPart = caption ? { caption: figureCaption(caption, context) } : {}
-  if (group) return figureGroup(context, node, { type: 'figure_group', children, ...captionPart,
-    ...withoutClasses(attrs(context, node), ['carve-figure-group']) })
-  const own = withoutClasses(attrs(context, node), drop)
-  const only = children.length === 1 ? children[0] : undefined
-  if (caption !== undefined) joinCaptionedAlt(only, node, context)
-  if (only !== undefined && takesCaption(only, caption !== undefined)) {
-    const collapsed = { ...only, ...captionPart, ...merged(context, node, own, only) }
-    return collapsed.type === 'figure_group' ? figureGroup(context, node, collapsed) : collapsed
-  }
-  return figureGroup(context, node, { type: 'figure_group', children, ...captionPart, ...own })
-}
-
-/** The image of a paragraph that only its wrapped alt text keeps from being a block image (C2-B-197). */
-function wrappedImage(block: Block | undefined): ImageNode | undefined {
-  if (block?.type !== 'paragraph' || block.children.length !== 1) return undefined
-  const only = block.children[0]
-  return only?.type === 'image' && only.refForm !== 'shortcut' && only.alt?.includes('\n') === true ? only : undefined
-}
-
-/** C2-M-043: only a block image takes a caption, so the alt text of a captioned image stands on one line. */
-function joinCaptionedAlt(block: Block | undefined, node: Html.Element, context: HtmlContext): void {
-  const image = wrappedImage(block)
-  if (image === undefined || block?.type !== 'paragraph') return
-  joinAltLines(image)
-  block.role = 'image'
-  report(context, node, 'import-whitespace-normalized', 'Line break in the alt text of a captioned image read as a space')
-}
-
-function joinAltLines(image: ImageNode): boolean {
-  if (image.alt?.includes('\n') !== true) return false
-  image.alt = image.alt.replaceAll('\n', ' ')
-  return true
-}
-
-function figureGroup(context: HtmlContext, node: Html.Element, group: FigureGroupNode): FigureGroupNode {
-  context.figureGroups ??= new Map()
-  context.figureGroups.set(group, node)
-  return group
-}
-
-/**
- * C2-M-043, C2-H-199: the attributes of a figure and of its block, merged as consecutive attribute blocks are, the
- * figure's first: classes add up, and an id, a key, a `lang` or a `dir` of the block replaces the figure's, which is
- * dropped and reported.
- */
-function merged(context: HtmlContext, node: Html.Element, figure: MappedAttrs, block: Block): MappedAttrs {
-  const inner: MappedAttrs = {}
-  if ('attrs' in block && block.attrs !== undefined) inner.attrs = block.attrs
-  if (block.lang !== undefined) inner.lang = block.lang
-  if (block.dir !== undefined) inner.dir = block.dir
-  if (replacesFigure(figure, inner)) {
-    report(context, node, 'import-attribute-dropped', 'A figure attribute that the captioned block replaces dropped')
-  }
-  const result: MappedAttrs = {}
-  const replaced = hasLanguage(inner)
-  const outer = replaced ? withoutKeys(figure, ['lang']) : figure
-  const attrsOut = mergedAttrs(outer.attrs ?? {}, inner.attrs ?? {})
-  if (attrsOut !== undefined) result.attrs = attrsOut
-  const lang = replaced ? inner.lang : figure.lang
-  const dir = inner.dir ?? figure.dir
-  if (lang !== undefined) result.lang = lang
-  if (dir !== undefined) result.dir = dir
-  return result
-}
-
-function replacesFigure(figure: MappedAttrs, inner: MappedAttrs): boolean {
-  if (hasLanguage(figure) && hasLanguage(inner)) return true
-  if (figure.dir !== undefined && inner.dir !== undefined) return true
-  const outer = figure.attrs ?? {}
-  const own = inner.attrs ?? {}
-  if (outer.id !== undefined && own.id !== undefined) return true
-  return (outer.keyValues ?? []).some(([key]) => (own.keyValues ?? []).some(([name]) => name === key))
-}
-
-function mergedAttrs(outer: Attrs, own: Attrs): Attrs | undefined {
-  const result: Attrs = {}
-  const id = own.id ?? outer.id
-  if (id !== undefined) result.id = id
-  const classes = [...outer.classes ?? [], ...own.classes ?? []]
-  if (classes.length > 0) result.classes = classes
-  const keys = new Map([...outer.keyValues ?? [], ...own.keyValues ?? []])
-  if (keys.size > 0) result.keyValues = [...keys]
-  return Object.keys(result).length > 0 ? result : undefined
-}
-
-/** C2-M-043, C2-A-082: the blocks with a caption slot, which the figure's caption may fill; a figure group is one. */
-function takesCaption(block: Block, captioned: boolean): boolean {
-  if (!captioned && wrappedImage(block) !== undefined) return true
-  const slot = block.type === 'code_block' || block.type === 'block_quote' || block.type === 'table'
-    || block.type === 'figure_group' || (block.type === 'paragraph' && block.role !== undefined)
-  return slot && (!captioned || !('caption' in block) || block.caption === undefined)
-}
-
-function panel(node: Html.Element, context: HtmlContext): Block {
-  const inner = elements(node)
-  const only = inner.length === 1 ? inner[0] : undefined
-  if (classList(node)[0] === 'carve-figure-panel' && only?.tagName === 'table' && node.attrs.length === 1) return table(only, context)
-  return figure(node, context, classList(node)[0] === 'carve-figure-panel' ? ['carve-figure-panel'] : [])
-}
-
-function tableCell(node: Html.Element, context: HtmlContext, inHead: boolean, rowsLeft: number,
-  htmlRowsLeft: number): TableCellNode {
-  const budget = context.nodeBudget
-  if (budget !== undefined) {
-    budget.count += extraCellCount(node, rowsLeft)
-    if (budget.count > budget.limit) throw new ImportLimitError()
-  }
-  const hasBlocks = elements(node).some(child => isBlockElement(child) || treatment(child) === 'div')
-  const result: TableCellNode = hasBlocks ? { type: 'table_cell', header: node.tagName === 'th',
-    children: blockChildren(node, context) } : cell(cellInline(node, context), node.tagName === 'th')
-  // C2-M-038, C2-A-091: a cell whose blocks were all dropped keeps one empty cell paragraph.
-  if (result.children.length === 0) {
-    result.children.push({ type: 'cell_paragraph', children: [] })
-    report(context, node, 'import-structure-repaired', 'A table cell whose blocks were all dropped holds an empty paragraph')
-  }
-  const colspan = htmlSpan(attr(node, 'colspan'), 1_000)
-  const rowspan = htmlRowspan(node, context, rowsLeft, htmlRowsLeft)
-  if (colspan !== undefined) result.colspan = colspan
-  if (rowspan !== undefined) result.rowspan = rowspan
-  const styled = cellMarks(node, result, inHead, context)
-  Object.assign(result, attrs(context, node, ['colspan', 'rowspan', 'scope', 'align', 'valign', ...(styled ? ['style'] : [])]))
-  return result
-}
-
-const SCOPES = ['col', 'row', 'colgroup', 'rowgroup'] as const
-const VALIGNS = ['top', 'middle', 'bottom', 'baseline'] as const
-const ALIGNS = ['left', 'right', 'center'] as const
-
-/** The value of the attribute `name` in lower case when it lies in `set`; one outside it is dropped and reported. */
-function cellValue<T extends string>(node: Html.Element, name: string, set: readonly T[], context: HtmlContext): T | undefined {
-  const raw = attr(node, name)
-  if (raw === undefined) return undefined
-  const value = asciiLower(raw)
-  if (isKind(set, value)) return value
-  report(context, node, 'import-attribute-dropped', `A ${name} value outside its set dropped`)
-  return undefined
-}
-
-/** C2-M-040: an axis that a declaration gives drops the attribute of that axis, since the declaration wins. */
-function cellAxis<T extends string>(node: Html.Element, name: string, set: readonly T[], declared: T | undefined,
-  context: HtmlContext): T | undefined {
-  if (declared === undefined) return cellValue(node, name, set, context)
-  if (has(node, name)) report(context, node, 'import-attribute-dropped', `A ${name} attribute beside a declaration of its axis dropped`)
-  return declared
-}
-
-/**
- * C2-H-056 to C2-H-058, C2-M-040: the scope, other than the default a render writes on every header cell, and the
- * alignments. Returns whether the `style` gave an alignment, which then is no authored style.
- */
-function cellMarks(node: Html.Element, result: TableCellNode, inHead: boolean, context: HtmlContext): boolean {
-  const scope = cellValue(node, 'scope', SCOPES, context)
-  const implied = node.tagName === 'th' && scope === (inHead ? 'col' : 'row')
-  if (!implied && scope !== undefined) result.scope = scope
-  const declared = cellStyle(attr(node, 'style'))
-  const align = cellAxis(node, 'align', ALIGNS, declared?.align, context)
-  const valign = cellAxis(node, 'valign', VALIGNS, declared?.valign, context)
-  if (align !== undefined) result.align = align
-  if (valign !== undefined) result.valign = valign
-  return declared !== undefined
-}
-
-type CellAlign = typeof ALIGNS[number]
-type CellValign = typeof VALIGNS[number]
-
-/** C2-M-040: a `style` exactly as a render writes it (C2-H-057): one declaration of either axis, or both in order. */
-function cellStyle(style: string | undefined): { align?: CellAlign, valign?: CellValign } | undefined {
-  if (style === undefined) return undefined
-  const align = declaration(style, 'text-align: ', ALIGNS)
-  if (align !== undefined) return { align }
-  const valign = declaration(style, 'vertical-align: ', VALIGNS)
-  if (valign !== undefined) return { valign }
-  const gap = style.indexOf('; ')
-  const first = gap < 0 ? undefined : declaration(style.slice(0, gap + 1), 'text-align: ', ALIGNS)
-  const second = gap < 0 ? undefined : declaration(style.slice(gap + 2), 'vertical-align: ', VALIGNS)
-  return first !== undefined && second !== undefined ? { align: first, valign: second } : undefined
-}
-
-function declaration<T extends string>(text: string, property: string, set: readonly T[]): T | undefined {
-  if (!text.startsWith(property) || !text.endsWith(';')) return undefined
-  const value = text.slice(property.length, -1)
-  return isKind(set, value) ? value : undefined
-}
-
-function flattenCellGroup(group: Inline[], pending: Inline[][], dropped: Inline[]): boolean {
-  let changed = false
-  for (let index = 0; index < group.length; index++) {
-    const child = group[index]
-    if (child?.type === 'soft_break' || child?.type === 'hard_break') {
-      dropped.push(child)
-      group[index] = { type: 'text', value: ' ' }
-      changed = true
-    }
-    else if (child?.type === 'image') changed = joinAltLines(child) || changed
-    else if (child?.type === 'ruby') for (const pair of child.pairs) pending.push(pair.base, pair.annotation)
-    else if (child !== undefined && 'children' in child && child.type !== 'citation_group') pending.push(child.children)
-  }
-  return changed
-}
-
-function cellInline(node: Html.Element, context: HtmlContext): Inline[] {
-  const children = inlineChildren(node, context)
-  const dropped: Inline[] = []
-  if (flattenCellBreaks(children, dropped)) {
-    report(context, node, 'import-whitespace-normalized', 'HTML table cell line break read as a space')
-    for (const br of dropped) reportDroppedBreak(context, br, node)
-  }
-  return coalesce(children)
-}
-
-/** carve#7250: a `<br>` the import leaves no hard break for drops what C2-M-052 would have kept on it. */
-function reportBreakAttributes(context: HtmlContext, node: Html.Element): void {
-  for (const item of node.attrs) {
-    if (!CARRIERS.has(item.name) && droppedAttribute(item.name, item.value) === undefined) {
-      report(context, node, 'import-attribute-dropped', `Attribute ${item.name} of br dropped`)
-    }
-  }
-}
-
-/** A line break at any depth of a cell reads as a space; returns whether there was one. */
-export function flattenCellBreaks(children: Inline[], dropped: Inline[] = []): boolean {
-  const pending: Inline[][] = [children]
-  let changed = false
-  while (pending.length > 0) {
-    const group = pending.pop()
-    if (group !== undefined) changed = flattenCellGroup(group, pending, dropped) || changed
-  }
-  return changed
-}
-
-function groupRows(node: Html.Element, context: HtmlContext): Html.Element[] {
-  if (node.tagName !== 'table') {
-    for (const child of elements(node)) {
-      if (child.tagName !== 'tr') report(context, child, 'import-structure-repaired', 'Non-row child in table group')
-    }
-  }
-  return elements(node).filter(child => child.nodeName === 'tr')
-}
-
-function rows(node: Html.Element, context: HtmlContext, inHead: boolean): TableRowNode[] {
-  return rowsOf(groupRows(node, context), context, inHead)
-}
-
-function rowsOf(groupRows: Html.Element[], context: HtmlContext, inHead: boolean,
-  htmlRowsLeft = groupRows.length): TableRowNode[] {
-  const result: TableRowNode[] = groupRows.map((child, index) => {
-    for (const entry of elements(child)) {
-      if (entry.nodeName !== 'th' && entry.nodeName !== 'td') {
-        report(context, entry, 'import-structure-repaired', 'Non-cell child in HTML row')
-      }
-    }
-    return { ...row(elements(child).filter(entry => entry.nodeName === 'th' || entry.nodeName === 'td')
-      .map(entry => tableCell(entry, context, inHead, groupRows.length - index, htmlRowsLeft - index))), ...attrs(context, child) }
-  })
-  clampRowspans(result, groupRows, context)
-  return result
-}
-
-/** C2-M-037: a row heads the columns when it has cells and each is a `<th>` with no `scope` or with `scope` `col`. */
-function headsColumns(tr: Html.Element): boolean {
-  const cells = elements(tr).filter(entry => entry.nodeName === 'th' || entry.nodeName === 'td')
-  return cells.length > 0 && cells.every(entry => {
-    if (entry.nodeName !== 'th') return false
-    const scope = attr(entry, 'scope')
-    return scope === undefined || asciiLower(scope) === 'col'
-  })
-}
-
-/** A row whose cells, one at least, are all `<th>`. */
-function allHeaderCells(tr: Html.Element): boolean {
-  const cells = elements(tr).filter(entry => entry.nodeName === 'th' || entry.nodeName === 'td')
-  return cells.length > 0 && cells.every(entry => entry.nodeName === 'th')
-}
-
-/**
- * C2-M-037: in a table with no `<thead>`, each `<th>` with no `scope` in the leading all-`<th>` rows of the first body
- * that stay in it takes the `scope` `col` that HTML gives it. `all` are the rows of the body, `lead` of them the head.
- */
-function scopeLeadingHeaderRows(all: Html.Element[], lead: number, body: TableRowNode[]): void {
-  for (let at = lead; at < all.length && allHeaderCells(all[at] as Html.Element); at++) {
-    const cells = elements(all[at] as Html.Element).filter(entry => entry.nodeName === 'th' || entry.nodeName === 'td')
-    cells.forEach((entry, index) => {
-      const target = body[at - lead]?.children[index]
-      if (target !== undefined && attr(entry, 'scope') === undefined) target.scope = 'col'
-    })
-  }
-}
-
-/** C2-A-093, C2-B-174: as in the HTML table model, a row span ends at the last row of its group. */
-function clampRowspans(result: TableRowNode[], groupRows: Html.Element[], context: HtmlContext): void {
-  result.forEach((tableRow, index) => {
-    for (const tableCell of tableRow.children) {
-      const room = result.length - index
-      if (tableCell.rowspan === undefined || tableCell.rowspan <= room) continue
-      const owner = groupRows[index]
-      if (owner !== undefined) report(context, owner, 'import-structure-repaired', 'HTML rowspan past the end of its row group clamped')
-      if (room > 1) tableCell.rowspan = room
-      else delete tableCell.rowspan
-    }
-  })
-}
-
-type TableChildren = Extract<Block, { type: 'table' }>['children']
-
-/**
- * C2-M-037, C2-A-086: the first `<thead>` is the first group and the first `<tfoot>` the last, as HTML displays them;
- * each further one is a body at its place, reported. With no `<thead>`, the leading column-heading rows of the first
- * body are the head, and a body they leave empty is dropped.
- */
-function tableGroups(node: Html.Element, context: HtmlContext): TableChildren {
-  const groups = elements(node).filter(child => ['thead', 'tbody', 'tfoot'].includes(child.nodeName))
-  const head = groups.find(group => group.nodeName === 'thead')
-  const foot = groups.find(group => group.nodeName === 'tfoot')
-  const bodies = groups.filter(group => group !== head && group !== foot)
-  const directRows = groupRows(node, context)
-  const firstBody = directRows.length ? node : bodies[0]
-  let headRows: TableRowNode[] = []
-  const bodyOf = (group: Html.Element): TableRowNode[] => {
-    const all = group === node ? directRows : groupRows(group, context)
-    if (head !== undefined || group !== firstBody) return rowsOf(all, context, false)
-    let lead = 0
-    while (lead < all.length && headsColumns(all[lead] as Html.Element)) lead++
-    headRows = rowsOf(all.slice(0, lead), context, true, all.length)
-    const result = rowsOf(all.slice(lead), context, false)
-    scopeLeadingHeaderRows(all, lead, result)
-    return result
-  }
-  const direct = directRows.length ? bodyOf(node) : []
-  const children: TableChildren = []
-  for (const group of bodies) {
-    if (group.nodeName !== 'tbody') report(context, group, 'import-structure-repaired', `A further ${group.nodeName} read as a body`)
-    const bodyRows = bodyOf(group)
-    const bodyAttrs = attrs(context, group)
-    if (bodyRows.length || group !== firstBody || headRows.length === 0) {
-      children.push({ type: 'table_body', children: bodyRows, ...bodyAttrs })
-    } else if (Object.keys(bodyAttrs).length) {
-      report(context, group, 'import-attribute-dropped', 'The attributes of a body its head rows left empty dropped')
-    }
-  }
-  if (direct.length) children.unshift({ type: 'table_body', children: direct })
-  if (head !== undefined) children.unshift({ type: 'table_head', children: rows(head, context, true), ...attrs(context, head) })
-  else if (headRows.length) children.unshift({ type: 'table_head', children: headRows })
-  if (foot !== undefined) children.push({ type: 'table_foot', children: rows(foot, context, false), ...attrs(context, foot) })
-  return children
-}
-
-/** C2-H-152: the widths of a column group, a percent each. */
-function columnWidths(node: Html.Element, context: HtmlContext): (number | undefined)[] {
-  const group = elements(node).find(child => child.tagName === 'colgroup')
-  return (group === undefined ? [] : elements(group).filter(child => child.tagName === 'col')).map(col => {
-    const style = attr(col, 'style')
-    const read = style === undefined ? undefined : colStyleWidth(style)
-    // C2-M-041: a style that gives no width, holds another declaration or marks its width important is reported.
-    if (read !== undefined && (read.width === undefined || read.other || read.important)) {
-      report(context, col, 'import-attribute-dropped',
-        'A col style that gives no width, holds another declaration or marks its width important dropped')
-    }
-    return read?.width
-  })
-}
-
-const ASCII_WHITESPACE = /^[\t\n\f\r ]+|[\t\n\f\r ]+$/gu
-/** C2-M-041: `!` and `important` at the end of a value, without ASCII case, ASCII whitespace around the `!`. */
-const IMPORTANT = /[\t\n\f\r ]*![\t\n\f\r ]*important$/iu
-
-/**
- * C2-M-041: the style of a `<col>` read as declarations. The `width` that applies is the last one marked important, or
- * else the last one, and gives a width only where it is `N%`; `other` says whether any other declaration stands beside
- * it, and `important` whether the width that applies is marked important.
- */
-function colStyleWidth(style: string): { width: number | undefined, other: boolean, important: boolean } {
-  let last: string | undefined
-  let lastImportant: string | undefined
-  let declarations = 0
-  for (const piece of style.split(';')) {
-    if (piece.replace(ASCII_WHITESPACE, '') === '') continue
-    declarations++
-    const colon = piece.indexOf(':')
-    if (colon < 0 || piece.slice(0, colon).replace(ASCII_WHITESPACE, '').toLowerCase() !== 'width') continue
-    const value = piece.slice(colon + 1).replace(ASCII_WHITESPACE, '')
-    const mark = IMPORTANT.exec(value)
-    if (mark === null) last = value
-    else lastImportant = value.slice(0, mark.index)
-  }
-  const applies = lastImportant ?? last
-  return { width: applies === undefined ? undefined : percentWidth(applies), other: declarations > 1,
-    important: lastImportant !== undefined }
-}
-
-/** C2-M-041, C2-B-212: `N%` with N a decimal number above 0 and at most 100, as a fraction. */
-function percentWidth(text: string): number | undefined {
-  const match = /^(\d+(?:\.\d+)?)%$/u.exec(text)
-  if (match === null) return undefined
-  const value = Number(match[1])
-  return value > 0 && value <= 100 ? value / 100 : undefined
-}
-
-function tableColumns(children: TableChildren, node: Html.Element, context: HtmlContext): TableColumnNode[] {
-  const width = gridWidth(children)
-  const widths = columnWidths(node, context)
-  return Array.from({ length: width }, (_, index) => {
-    const value = widths[index]
-    return value === undefined ? { type: 'table_column' as const }
-      : { type: 'table_column' as const, width: value }
-  })
-}
-
-function table(node: Html.Element, context: HtmlContext): Block {
-  const children = tableGroups(node, context)
-  const captions = elements(node).filter(child => child.nodeName === 'caption')
-  const caption = captions[0]
-  // C2-M-041: each caption after the first is dropped with its content.
-  for (const extra of captions.slice(1)) report(context, extra, 'import-element-dropped', 'A second caption of a table dropped')
-  for (const child of elements(node)) {
-    if (!['caption', 'thead', 'tbody', 'tfoot', 'tr', 'colgroup'].includes(child.tagName)) {
-      report(context, child, 'import-structure-repaired', `Unsupported table child ${child.tagName}`)
-    }
-  }
-  const captionNode = caption === undefined ? undefined : figureCaption(caption, context)
-  const result: TableNode = { type: 'table', children, columns: tableColumns(children, node, context),
-    ...(captionNode ? { caption: captionNode } : {}), ...attrs(context, node) }
-  if (context.listTable === true && wantsListTable(result)) return listTable(result, node, context)
-  resolveAlignments(result)
-  return result
-}
-
-/** C2-M-036, C2-M-082: a direct div group has no attribute-bearing node in the imported list. */
-function reportDefinitionGroupAttributes(node: Html.Element, context: HtmlContext): void {
-  for (const attribute of node.attrs) {
-    if (!CARRIERS.has(attribute.name) && droppedAttribute(attribute.name, attribute.value) === undefined) {
-      report(context, node, 'import-attribute-dropped', `Attribute ${attribute.name} of a description list group dropped`)
-    }
-  }
-}
-
-function appendDefinitionGroup(children: DefinitionEntry[], group: Html.Element, context: HtmlContext): void {
-  if (group.attrs.length > 0) reportDefinitionGroupAttributes(group, context)
-  append(children, definitionEntries(content(group), context, true))
-}
-
-function definitionEntries(nodes: Html.ChildNode[], context: HtmlContext, inGroup: boolean): DefinitionEntry[] {
-  const children: DefinitionEntry[] = []
-  for (const child of nodes) {
-    if (isElement(child) && child.nodeName === 'dt') {
-      const term: DefinitionEntry = { type: 'definition_term', children: inlineChildren(child, context), ...attrs(context, child) }
-      if (term.children.length === 0 && context.commentEmptyTerms === true) term.children.push({ type: 'comment', form: 'line', value: '' })
-      children.push(...withContent(term, child, context))
-    } else if (isElement(child) && child.nodeName === 'dd') {
-      children.push({ type: 'definition_description', children: bodyBlocks(content(child), child, context), ...attrs(context, child) })
-    } else if (isElement(child) && child.nodeName === 'div' && !inGroup) {
-      // C2-M-036: the HTML Standard allows a div around a group of terms and descriptions.
-      appendDefinitionGroup(children, child, context)
-    } else if (!isBlank(child) && !isComment(child)) {
-      report(context, child, 'import-structure-repaired', 'Non-entry child of a description list dropped')
-    }
-  }
-  return children
-}
-
-/** Locate the leading descriptions after the permitted div groups were flattened, for precise repair diagnostics. */
-function leadingDescriptions(nodes: Html.ChildNode[], count: number, found: Html.Element[], inGroup = false): void {
-  for (const child of nodes) {
-    if (found.length === count) return
-    if (!isElement(child)) continue
-    if (child.nodeName === 'dd') found.push(child)
-    else if (child.nodeName === 'div' && !inGroup) leadingDescriptions(content(child), count, found, true)
-  }
-}
-
-function hasMappedAttrs(node: { attrs?: Attrs, lang?: string, dir?: string }): boolean {
-  return node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined
-}
-
-function appendOrphan(blocks: Block[], entry: Extract<DefinitionEntry, { type: 'definition_description' }>): void {
-  if (!hasMappedAttrs(entry)) {
-    append(blocks, entry.children)
-    return
-  }
-  blocks.push({ type: 'div', children: entry.children,
-    ...(entry.attrs === undefined ? {} : { attrs: entry.attrs }),
-    ...(entry.lang === undefined ? {} : { lang: entry.lang }),
-    ...(entry.dir === undefined ? {} : { dir: entry.dir }) })
-}
-
-/** An orphan has no native description-list entry; its body precedes the remaining list as sibling blocks. */
-function repairLeadingDescriptions(node: Html.Element, children: DefinitionEntry[], context: HtmlContext): Block[] {
-  const firstTerm = children.findIndex(entry => entry.type === 'definition_term')
-  const count = firstTerm < 0 ? children.length : firstTerm
-  const origins: Html.Element[] = []
-  leadingDescriptions(content(node), count, origins)
-  const blocks: Block[] = []
-  for (let index = 0; index < count; index++) {
-    const entry = children[index]!
-    report(context, origins[index] ?? node, 'import-structure-repaired', 'Leading description without a term unwrapped')
-    if (entry.type === 'definition_description') appendOrphan(blocks, entry)
-  }
-  const mapped = attrs(context, node)
-  if (firstTerm >= 0) blocks.push({ type: 'definition_list', children: children.slice(firstTerm) })
-  return hasMappedAttrs(mapped) ? [{ type: 'div', children: blocks, ...mapped }] : blocks
-}
-
-/** C2-M-036, C2-M-070: a description list with no entry is dropped and reported. */
-function definitionList(node: Html.Element, context: HtmlContext): Block[] {
-  const children = definitionEntries(content(node), context, false)
-  if (children.length === 0) {
-    report(context, node, 'import-structure-repaired', 'Description list with no entry dropped')
-    return []
-  }
-  if (children[0]?.type === 'definition_description') return repairLeadingDescriptions(node, children, context)
-  return [{ type: 'definition_list', children, ...attrs(context, node) }]
 }
 
 function fallbackBlock(node: Html.Element, context: HtmlContext): Block[] {

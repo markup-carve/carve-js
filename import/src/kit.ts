@@ -347,9 +347,9 @@ export function coalesce(children: Inline[]): Inline[] {
 }
 
 export function list(ordered: boolean, items: ListNode['children'], tight: boolean, start?: number): ListNode {
-  const marker = ordered ? { kind: 'ordered' as const, style: '1', delimiter: '.',
+  const marker: ListNode['marker'] = ordered ? { kind: 'ordered', style: '1', delimiter: '.',
     ...(start !== undefined && start !== 1 ? { start } : {}) }
-    : { kind: 'bullet' as const, char: '-' }
+    : { kind: 'bullet', char: '-' }
   return { type: 'list', children: items, marker, spacing: tight ? 'tight' : 'loose' }
 }
 

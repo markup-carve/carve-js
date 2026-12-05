@@ -1,6 +1,6 @@
 // The Carve tree of BBCode items, built without the HTML route. It gives the tree the HTML importer reads from the
 // HTML that `bbcode.ts` writes for the same items, finding for finding; `needsHtmlRoute` names what only parse5 reads.
-import type { Block, Inline, ListItemNode, TableCellNode, TableNode, TableRowNode } from '../../src/index.ts'
+import type { Block, Inline, ListItemNode, ListNode, TableCellNode, TableNode, TableRowNode } from '../../src/index.ts'
 import { readAttribution } from './bbcode-quote.ts'
 import {
   BLOCK, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, PARAGRAPH_BREAK, paragraphItem, plainText, type Item,
@@ -263,8 +263,8 @@ function list(tag: Tag, context: Context, out: Blocks): void {
     return { type: 'list_item', children: inner.blocks }
   })
   const value = tag.value ?? ''
-  const marker = value === '' ? { kind: 'bullet' as const, char: '-' }
-    : { kind: 'ordered' as const, style: /^[aAiI]$/u.test(value) ? value : '1', delimiter: '.' }
+  const marker: ListNode['marker'] = value === '' ? { kind: 'bullet', char: '-' }
+    : { kind: 'ordered', style: value === 'a' || value === 'A' || value === 'i' || value === 'I' ? value : '1', delimiter: '.' }
   const spacing = items.length <= 1 ? 'tight' : loose || items.some(item => item.children.filter(child => child.type !== 'list').length > 1)
     ? 'loose' : 'tight'
   emit(out, { type: 'list', children: items, marker, spacing })

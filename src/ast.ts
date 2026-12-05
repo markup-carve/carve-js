@@ -35,19 +35,8 @@ export interface Attrs {
   keyValues?: [string, string][]
 }
 
-/** C2-A-054, C2-A-056. */
-export interface Marker {
-  kind: 'bullet' | 'ordered'
-  char?: string
-  style?: string
-  delimiter?: string
-  start?: number
-}
-
-/** C2-A-060, C2-A-061. */
-export interface Task {
-  mark: string
-}
+/** C2-A-054 to C2-A-061: finite fields share the AST schema's generated domains. */
+export type { Marker, Task } from './ast-nested-types.ts'
 
 /** C2-A-121: the structured fields of a bibliography entry. */
 export interface BibliographyMetadata {
