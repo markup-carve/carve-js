@@ -219,6 +219,8 @@ export interface Check {
   source: string | null
   /** The UTF-8 bytes of `source`, read when an offset of the parse is checked against it. */
   bytes: Uint8Array | null
+  /** Whether `source` uses ASCII offsets; checked once for all content in this group. */
+  ascii: boolean | null
   /** C2-W-088: the escapes among `escapes` that make a line opener text, by text node. */
   lineEscapes: Map<TextNode, Set<number>>
   /** C2-W-088: block openers inside a line, which take their own escape and no kind. */
@@ -288,7 +290,8 @@ export function createCheck(w: Writer, stageB = false): Check {
   return {
     w, stageB, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(),
     misaligned: false, losses: [], flags: 0,
-    spanMarks: false, owner: null, chains: [], source: null, bytes: null, lineEscapes: new Map(), ownEscapes: new Map(),
+    spanMarks: false, owner: null, chains: [], source: null, bytes: null, ascii: null,
+    lineEscapes: new Map(), ownEscapes: new Map(),
     boxed: null,
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), readOn: new Set(), earlyClosers: [], around: [],
     reported: new Set(), inTitle: false,
@@ -3592,7 +3595,8 @@ function valueOffset(content: string, t: WrittenText, at: number): number {
  */
 function contentLines(c: Check, start: number, content: string): [number, number, string, boolean][] | null {
   const source = c.source!
-  return /^[\x00-\x7f]*$/.test(source) ? asciiContentLines(source, start, content) : unicodeContentLines(c, start, content)
+  return (c.ascii ??= /^[\x00-\x7f]*$/.test(source)) ?
+    asciiContentLines(source, start, content) : unicodeContentLines(c, start, content)
 }
 
 /** ASCII offsets are UTF-8 byte offsets, so no per-line encoding or byte-by-byte comparison is needed. */
