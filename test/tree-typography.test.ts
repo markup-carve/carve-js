@@ -54,6 +54,26 @@ describe('smartTypographyTree', () => {
       .toBe('See “https://x.test/a--b”…')
   })
 
+  it('protects URLs split across adjacent text nodes', () => {
+    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'paragraph', children: [
+        { type: 'text', value: 'See ht' },
+        { type: 'text', value: 'tps://x.test/a' },
+        { type: 'text', value: '--b?q=...' },
+        { type: 'text', value: ' and "done"' },
+      ] },
+    ] }
+    const result = smartTypographyTree(input)
+    expect(result.children[0]).toMatchObject({ children: [
+      { type: 'text', value: 'See ht' },
+      { type: 'text', value: 'tps://x.test/a' },
+      { type: 'text', value: '--b?q=...' },
+      { type: 'text', value: ' and “done”' },
+    ] })
+    const trailing = tree('See https://x.test/a--b...')
+    expect(transformedText(smartTypographyTree(trailing))).toBe('See https://x.test/a--b…')
+  })
+
   it('uses the language fallback and leaves unit spacing alone', () => {
     expect(transformedText(smartTypographyTree(tree('"Hallo"... 45 kW'), { locale: 'DE_at' })))
       .toBe('„Hallo“… 45 kW')
