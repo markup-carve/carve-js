@@ -761,12 +761,13 @@ function appendHeadingStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: Reso
 function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
   const steps = align(old, next, equal, compatible)
-  if (!nextDoc.settings.sections) return steps.map((step) => notesDirective(step.next)
+  const noteHost = nextDoc.resolution.notes.length > 0 ? next.find(notesDirective) : undefined
+  if (!nextDoc.settings.sections) return steps.map((step) => step.next === noteHost && noteHost !== undefined
     ? diffNotes(oldDoc, nextDoc) : renderBlockStep(step, oldDoc, nextDoc, options)).filter(Boolean).join('\n')
   const output: string[] = []
   const levels: number[] = []
   for (const step of steps) {
-    if (notesDirective(step.next)) {
+    if (step.next === noteHost && noteHost !== undefined) {
       output.push(indentHtml(diffNotes(oldDoc, nextDoc), levels.length))
       continue
     }
@@ -782,8 +783,22 @@ function notesDirective(node: Node | undefined): boolean {
   return node?.type === 'directive' && node.kind === 'footnotes'
 }
 
+function containsNestedType(node: Node, type: Node['type']): boolean {
+  return 'children' in node && node.children.some((child) => child.type === type || containsNestedType(child, type))
+}
+
+function nestedBlockChange(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string | null {
+  if (next.type !== 'table' && next.type !== 'definition_list') return null
+  if (!containsNestedType(old, next.type) && !containsNestedType(next, next.type)) return null
+  return blockMarker('old', fragment(oldDoc, old, options, true)) + '\n' +
+    blockMarker('new', fragment(nextDoc, next, options))
+}
+
 function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
+  const nested = nestedBlockChange(old, next, oldDoc, nextDoc, options)
+  if (nested !== null) return nested
   if (next.type === 'table') return captionSlotDiff(tableDiff(old, next, oldDoc, nextDoc, options),
     old, next, oldDoc, nextDoc, options)
   if (next.type === 'list') return listDiff(old, next, oldDoc, nextDoc, options)

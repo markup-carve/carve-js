@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import cases from '../data/conformance/diff-render.json'
 import { parse, render, renderDiff } from '../src/index.ts'
+import { importDocument } from '../public/index.ts'
 
 interface Case { id: string, before: string, after: string, options: object, expected: { html: string } }
 
@@ -287,6 +288,34 @@ it('selects generated endnotes when authored raw HTML uses the same section tag'
   expect(html).toContain('<section role="doc-endnotes">Authored</section>')
   expect(html).toContain('<li id="fn1">')
   expect(html.match(/id="fn1"/g)).toHaveLength(1)
+})
+
+it('keeps nested imported tables within complete change markers', () => {
+  const before = '<table><tr><td>z<table><tr><td>old</td></tr></table></td></tr></table>'
+  const after = before.replace('old', 'new')
+  const html = renderDiff(importDocument(before, { from: 'html' }).document,
+    importDocument(after, { from: 'html' }).document)
+  expect(html).toMatch(/<del class="carve-diff">[\s\S]*<table>[\s\S]*<\/table>[\s\S]*<\/del>/)
+  expect(html).toMatch(/<ins class="carve-diff">[\s\S]*<table>[\s\S]*<\/table>[\s\S]*<\/ins>/)
+})
+
+it('keeps nested imported definitions within complete change markers', () => {
+  const before = '<dl><dt>T</dt><dd>z<dl><dt>Inner</dt><dd>old</dd></dl></dd></dl>'
+  const after = before.replace('old', 'new')
+  const html = renderDiff(importDocument(before, { from: 'html' }).document,
+    importDocument(after, { from: 'html' }).document)
+  expect(html).toMatch(/<del class="carve-diff">[\s\S]*<dl>[\s\S]*<\/dl>[\s\S]*<\/del>/)
+  expect(html).toMatch(/<ins class="carve-diff">[\s\S]*<dl>[\s\S]*<\/dl>[\s\S]*<\/ins>/)
+})
+
+it('keeps empty and repeated footnotes directives in changed documents', () => {
+  const empty = renderDiff(parse('Old.\n\n::: footnotes\n:::\n'), parse('New.\n\n::: footnotes\n:::\n'))
+  expect(empty).toContain('<div class="footnotes">')
+  const before = parse('Old[^x].\n\n[^x]: Note.\n\n::: footnotes\n:::\n\n::: footnotes\n:::\n')
+  const after = parse('New[^x].\n\n[^x]: Note.\n\n::: footnotes\n:::\n\n::: footnotes\n:::\n')
+  const html = renderDiff(before, after)
+  expect(html.match(/id="fn1"/g)).toHaveLength(1)
+  expect(html).toContain('<div class="footnotes">')
 })
 
 it('retains the live checkbox in a nested task item', () => {
