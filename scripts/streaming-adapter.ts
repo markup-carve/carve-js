@@ -133,16 +133,23 @@ function chunksOf(bytes: Uint8Array, plan: Plan): (Uint8Array | string)[] {
   })
 }
 
+function joinedPrefix(prefix: Uint8Array, appended: Uint8Array): Uint8Array {
+  const joined = new Uint8Array(prefix.length + appended.length)
+  joined.set(prefix)
+  joined.set(appended, prefix.length)
+  return joined
+}
+
 function scenario(bytes: Uint8Array, plan: Plan, options: StreamingOptions, fullAt: (prefix: Uint8Array) => Full): object {
   const session = createStreamingSession(options)
   const initial = session.snapshot()
   const emptyFull = fullAt(new Uint8Array(0))
   const steps: object[] = []
   const retained: { append: StreamingSnapshot, snapshot: StreamingSnapshot }[] = []
-  let prefix = new Uint8Array(0)
+  let prefix: Uint8Array = new Uint8Array(0)
   for (const chunk of chunksOf(bytes, plan)) {
     const appended = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk
-    prefix = Uint8Array.from([...prefix, ...appended])
+    prefix = joinedPrefix(prefix, appended)
     const append = session.append(chunk)
     const snapshot = session.snapshot()
     retained.push({ append, snapshot })
