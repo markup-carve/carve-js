@@ -207,6 +207,21 @@ jobs:
           CORPUS_RESULT: ${{ needs.test.result }}
         run: test "$CORPUS_RESULT" = success
 
+  streaming-session:
+    name: append-only streaming conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run test:streaming
+
   lint-suite:
     name: lint suite
     if: github.ref == 'refs/heads/main' || github.base_ref == 'main'

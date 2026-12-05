@@ -28,4 +28,23 @@ describe('streaming session snapshots', () => {
       expect(snapshot.html).toBe(render(prefix))
     }
   })
+
+  it('marks a resolved older block and a new definition by their exact indexes', () => {
+    const session = createStreamingSession()
+    const first = session.append('See [target][].\n\nOther.\n\n')
+    expect(first.changed).toEqual([0, 1])
+    const second = session.append('[target]: /later')
+    expect(second.changed).toEqual([0, 2])
+    expect(second.tree).toEqual(parse('See [target][].\n\nOther.\n\n[target]: /later'))
+    expect(first.tree.children).toHaveLength(2)
+  })
+
+  it('keeps the separator as context for later typed metadata', () => {
+    const session = createStreamingSession()
+    session.append('A paragraph.\n\n')
+    const source = 'A paragraph.\n\n---yaml\nk: v\n---\n'
+    const snapshot = session.append('---yaml\nk: v\n---\n')
+    expect(snapshot.tree).toEqual(parse(source))
+    expect(snapshot.html).toBe(render(source))
+  })
 })
