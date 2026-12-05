@@ -411,7 +411,7 @@ function importTree(entries: readonly Entry[], sourceRoot: string, temporary: st
     const result = importDocument(new TextDecoder('utf-8', { ignoreBOM: true }).decode(read.bytes),
       { from, deferFragmentCase: true })
     const file: ConvertedFile = { source: entry.path, output: destination, diagnostics: [...result.diagnostics] }
-    tree.imported.push({ file, document: result.document, source: result.source })
+    tree.imported.push({ file, document: result.tree, source: result.source })
   }
   return tree
 }

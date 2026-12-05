@@ -55,7 +55,7 @@ describe('carve#6804: an image whose alt text is unknown', () => {
 
   it('C2-M-050, C2-H-080: render then import gives back each state', () => {
     for (const image of [UNKNOWN, DECORATIVE, TEXT]) {
-      const back = importDocument(render(inParagraph(image)), { from: 'html' }).document
+      const back = importDocument(render(inParagraph(image)), { from: 'html' }).tree
       expect((back.children[0] as { children: unknown[] }).children[1]).toEqual(image)
     }
   })

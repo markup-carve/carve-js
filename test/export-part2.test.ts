@@ -31,7 +31,7 @@ describe('released export behavior, batch two', () => {
     code.title = [{ type: 'text', value: 'a`b' }]
     const output = toMarkdown(tree).output
     expect(output).toBe('~~~ ~x "a`b"\nbody\n~~~\n\nafter\n')
-    const readBack = importDocument(output, { from: 'gfm' }).document
+    const readBack = importDocument(output, { from: 'gfm' }).tree
     expect(readBack.children).toMatchObject([{ type: 'code_block', syntax: '~x', value: 'body\n' },
       { type: 'paragraph' }])
     for (let index = 0; index < 100; index++) {

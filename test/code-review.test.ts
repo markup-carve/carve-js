@@ -22,7 +22,7 @@ describe('the review of commit ee68ffaa', () => {
 
   it('C2-N-048, C2-N-049, C2-N-065: a shifted include of 150,000 headings below the size cap is read (F4)', () => {
     const result = parseWithDiagnostics('{{ child @shift:auto }}', { positions: false, includes: child('# x\n\n'.repeat(150000)) })
-    const include = result.document.children[0]
+    const include = result.tree.children[0]
     expect(include?.type === 'include' ? include.children : []).toHaveLength(150000)
   })
 

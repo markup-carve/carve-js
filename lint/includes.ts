@@ -371,14 +371,14 @@ export function lintIncludes(source: string, value: unknown, own: Diagnostic[], 
   if (!expands && !own.some((entry) => RECONCILED.has(entry.code))) return own
   const texts = new Map<string, string>()
   const expanded = parseWithDiagnostics(source, { includes: recording(config, texts) })
-  const references = referenceFindings(expanded.document)
+  const references = referenceFindings(expanded.tree)
   const duplicates = expanded.diagnostics.filter((entry) => entry.code === 'duplicate-snippet')
   for (const entry of duplicates) references.losing.add(`${entry.file ?? ''}\u0000${entry.range?.startOffset ?? -1}`)
   // A file included twice repeats its definitions at one offset: the winning one keeps its hint.
-  for (const key of winningKeys(expanded.document)) references.losing.delete(key)
+  for (const key of winningKeys(expanded.tree)) references.losing.delete(key)
   const visit: Visit = { texts, lintFile, lintPayload, references, seen: new Set(), out: [], codePaths: [],
     parts: [] }
-  walk(visit, expanded.document, '', undefined, [])
+  walk(visit, expanded.tree, '', undefined, [])
   // The file lint pass selects source lines and sections. Keep only expansion findings that it cannot produce.
   const expansion = expanded.diagnostics.filter((entry) => entry.code.startsWith('include-') ||
     visit.codePaths.some((path) => entry.path?.startsWith(path) === true))

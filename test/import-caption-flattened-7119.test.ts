@@ -67,7 +67,7 @@ describe('carve#7119: flattened caption wrappers', () => {
   })
 
   it('checks an autolink paragraph through readback', () => {
-    const document = importDocument(figure('<div><p>x</p></div>'), { from: 'html' }).document
+    const document = importDocument(figure('<div><p>x</p></div>'), { from: 'html' }).tree
     const host = document.children[0]
     const block = host && 'caption' in host ? host.caption?.children[0] : undefined
     const paragraph = block?.type === 'div' ? block.children[0] : undefined
@@ -79,7 +79,7 @@ describe('carve#7119: flattened caption wrappers', () => {
   })
 
   it('keeps the paragraph loss when its plain text has an unspellable field', () => {
-    const document = importDocument(figure('<div>cap</div>'), { from: 'html' }).document
+    const document = importDocument(figure('<div>cap</div>'), { from: 'html' }).tree
     const host = document.children[0]
     const block = host && 'caption' in host ? host.caption?.children[0] : undefined
     const paragraph = block?.type === 'div' ? block.children[0] : undefined
@@ -93,7 +93,7 @@ describe('carve#7119: flattened caption wrappers', () => {
   })
 
   it('checks plain text through readback when an abbreviation is defined', () => {
-    const document = importDocument(figure('<div>HTML</div>'), { from: 'html' }).document
+    const document = importDocument(figure('<div>HTML</div>'), { from: 'html' }).tree
     document.children.push({ type: 'abbreviation_def', key: 'HTML', namespace: 'abbr', expansion: 'Hyper Text' })
     const written = writeWithDiagnostics(document)
     expect(written.source).toContain('^ HTML\n')

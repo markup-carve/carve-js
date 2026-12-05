@@ -6,7 +6,7 @@ import { documentOf, paragraph } from './support/tree.ts'
 describe('carve#6975: an image with neither src nor key', () => {
   it('C2-M-050: an img without src keeps the image, its alt, title and other attributes, and reports nothing', () => {
     const result = importDocument('<p>a <img alt="A" title="T" class="c"> b</p>', { from: 'html' })
-    expect((result.document.children[0] as { children: unknown[] }).children[1])
+    expect((result.tree.children[0] as { children: unknown[] }).children[1])
       .toEqual({ type: 'image', alt: 'A', tooltip: 'T', attrs: { classes: ['c'] } })
   })
 

@@ -11,7 +11,7 @@ export function simpleGfm(input: string): ImportResult | undefined {
     : listSource(lines, diagnostics)
   if (source === undefined) return undefined
   const parsed = parse(source, { positions: false })
-  return { source, document: documentOf({ format: 'html', input, diagnostics: [] }, parsed.children), diagnostics }
+  return { source, tree: documentOf({ format: 'html', input, diagnostics: [] }, parsed.children), diagnostics }
 }
 
 const ASSESSMENT_CODES = { table: 'markdown-table', paragraph: 'markdown-paragraph', emphasis: 'markdown-emphasis',

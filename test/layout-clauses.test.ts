@@ -52,33 +52,33 @@ const CELL = '/children/0/children/0/children/0/children/0'
 
 describe('what the sidecar is', () => {
   it('C2-A-003: the record is returned only on request, and the tree holds none of it', () => {
-    expect(Object.keys(parseWithDiagnostics('. a'))).toEqual(['document', 'diagnostics', 'suppressedDiagnostics'])
-    expect(Object.keys(parseWithLayout('. a'))).toEqual(['document', 'diagnostics', 'suppressedDiagnostics', 'layout'])
-    const list = parseWithLayout('. a').document.children![0]!
+    expect(Object.keys(parseWithDiagnostics('. a'))).toEqual(['tree', 'diagnostics', 'suppressedDiagnostics'])
+    expect(Object.keys(parseWithLayout('. a'))).toEqual(['tree', 'diagnostics', 'suppressedDiagnostics', 'layout'])
+    const list = parseWithLayout('. a').tree.children![0]!
     expect(Object.keys(list).sort()).toEqual(['children', 'marker', 'pos', 'spacing', 'type'])
   })
 
   it('C2-A-004: two documents that differ only in the record are the same document', () => {
     const bare = parseWithLayout('. a')
     const numbered = parseWithLayout('1. a')
-    expect(treesEqual(bare.document, numbered.document)).toBe(true)
+    expect(treesEqual(bare.tree, numbered.tree)).toBe(true)
     expect(bare.layout.nodes[0]!.bare).toBe(true)
     expect(numbered.layout.nodes[0]!.bare).toBe(false)
   })
 
   it('C2-L-003: the tree is the same with and without the record, and a tree reader refuses a record', () => {
     const src = '{#i}\n- [x] a *b* [c][d]\n\n| a |\n+ b |\n^ T\n\n> q\n\n[d]: /u\n'
-    expect(parseWithLayout(src).document).toEqual(parse(src))
+    expect(parseWithLayout(src).tree).toEqual(parse(src))
     expect(parseWithLayout(src).diagnostics).toEqual(parseWithDiagnostics(src).diagnostics)
     expect(() => validateTree(layoutOf(src))).toThrow(CarveTreeError)
   })
 
   it('C2-L-004: every path of a record points into the tree it was returned with', () => {
     const result = parseWithLayout('- a\n- b\n\n> c\n')
-    for (const node of result.layout.nodes) expect(resolvePointer(result.document, node.path)).toHaveProperty('type')
+    for (const node of result.layout.nodes) expect(resolvePointer(result.tree, node.path)).toHaveProperty('type')
     // After an edit of the tree the path of the quote names another node.
-    result.document.children!.shift()
-    expect(resolvePointer(result.document, '/children/1')).toBeUndefined()
+    result.tree.children!.shift()
+    expect(resolvePointer(result.tree, '/children/1')).toBeUndefined()
   })
 
   it('C2-L-005: a written source is a new input with a record of its own', () => {
@@ -150,14 +150,14 @@ describe('shape', () => {
 
   it('C2-L-010: a path is a JSON Pointer into the tree, and a slot is named by its field', () => {
     const result = parseWithLayout('a\n\nb\n\n- c\n')
-    expect(resolvePointer(result.document, '/children/2/children/0')).toMatchObject({ type: 'list_item' })
+    expect(resolvePointer(result.tree, '/children/2/children/0')).toMatchObject({ type: 'list_item' })
     expect(result.layout.nodes.map((node) => node.path)).toContain('/children/2/children/0')
     const captioned = parseWithLayout('| a |\n^ T [x][y]\n')
     expect(captioned.layout.nodes.map((node) => node.path)).toEqual([FIRST, `${FIRST}/caption`, `${FIRST}/caption/children/0/children/1`])
-    expect(resolvePointer(captioned.document, `${FIRST}/caption`)).toMatchObject({ type: 'caption' })
+    expect(resolvePointer(captioned.tree, `${FIRST}/caption`)).toMatchObject({ type: 'caption' })
     const titled = parseWithLayout('::: note "see [a][b]"\nx\n:::\n')
     expect(titled.layout.nodes.map((node) => node.path)).toContain(`${FIRST}/title/1`)
-    expect(resolvePointer(titled.document, `${FIRST}/title/1`)).toMatchObject({ type: 'link', key: 'b' })
+    expect(resolvePointer(titled.tree, `${FIRST}/title/1`)).toMatchObject({ type: 'link', key: 'b' })
     expect(refusal(recordWith((_record, node) => {
       node['path'] = 'children/0'
     }))).toBe('/nodes/0/path: is not a JSON Pointer')
@@ -181,7 +181,7 @@ describe('shape', () => {
   it('C2-L-012: a range counts UTF-8 bytes, a byte-order mark and every CR as they stand, and stays inside the source', () => {
     const result = parseWithLayout('﻿é\r\n\r\n- ü\r\n')
     const item = result.layout.nodes.find((node) => node.path === '/children/1/children/0')!
-    const { pos } = ofType(childrenOf(result.document.children[1])[0], 'list_item')
+    const { pos } = ofType(childrenOf(result.tree.children[1])[0], 'list_item')
     if (pos === undefined) throw new Error('the item has no position')
     expect([item.startByte, item.endByte]).toEqual([pos.startOffset, pos.endOffset])
     expect([item.startByte, item.endByte]).toEqual([9, 13])
@@ -198,7 +198,7 @@ describe('shape', () => {
 
   it('C2-L-013: a node without pos has the range from its first piece to its last', () => {
     const result = parseWithLayout('| a |\n+ b |\n')
-    const cell = ofType(asNode(resolvePointer(result.document, CELL)), 'table_cell')
+    const cell = ofType(asNode(resolvePointer(result.tree, CELL)), 'table_cell')
     expect(cell.pos).toBeUndefined()
     expect(result.layout.nodes.find((node) => node.path === CELL)).toMatchObject({ startByte: 1, endByte: 10 })
     // A cell that spans rows runs to its fragment in the continuation row of the row below.
@@ -295,7 +295,7 @@ describe('facts moved out of the tree', () => {
   it('C2-L-021: the joining space is the character before the offset, and a cell that starts with a fragment has offset 0', () => {
     const result = parseWithLayout('| ab |\n+ cd |\n')
     const wrap = result.layout.nodes.find((node) => node.path === CELL)!.wraps![0]!
-    const value = ofType(asNode(resolvePointer(result.document, wrap.path)), 'text').value
+    const value = ofType(asNode(resolvePointer(result.tree, wrap.path)), 'text').value
     expect(value).toBe('ab cd')
     expect(value[wrap.offset - 1]).toBe(' ')
     expect(value.slice(wrap.offset)).toBe('cd')
@@ -313,7 +313,7 @@ describe('facts moved out of the tree', () => {
     expect(facts).toEqual([
       ['/children/0/children/0', '[a][ B  c ]'], ['/children/0/children/2', '[d][]'], ['/children/0/children/4', '[e][f]'],
     ])
-    expect(resolvePointer(result.document, '/children/0/children/0')).toMatchObject({ type: 'link', key: 'B c', refForm: 'full' })
+    expect(resolvePointer(result.tree, '/children/0/children/0')).toMatchObject({ type: 'link', key: 'B c', refForm: 'full' })
     // A reference that crosses lines of a quote is held without the quote marks.
     expect(entry('> [a\n> b][c]\n', '/children/0/children/0/children/0')!.rawRef).toBe('[a\nb][c]')
   })
@@ -593,7 +593,7 @@ describe('defaults, from the side of the record', () => {
     const result = parseWithLayout(src)
     const types = new Map<string, Set<string>>()
     for (const node of result.layout.nodes) {
-      const type = asNode(resolvePointer(result.document, node.path)).type
+      const type = asNode(resolvePointer(result.tree, node.path)).type
       for (const fact of Object.keys(node)) types.set(fact, (types.get(fact) ?? new Set()).add(type))
     }
     expect([...types.get('bare')!]).toEqual(['list'])
@@ -613,16 +613,16 @@ describe('every example of the specification', () => {
       const result = parseWithLayout(example.input)
       const label = `${example.file} ${example.number}`
       expect(() => validateLayout(result.layout), label).not.toThrow()
-      expect(result.document, label).toEqual(parse(example.input))
+      expect(result.tree, label).toEqual(parse(example.input))
       expect(result.layout.source, label).toBe(example.input)
       const length = utf8Length(example.input)
       for (const node of result.layout.nodes) {
-        const value = resolvePointer(result.document, node.path)
+        const value = resolvePointer(result.tree, node.path)
         const target = isNode(value) ? value : undefined
         expect(target, `${label} ${node.path}`).toHaveProperty('type')
         expect(node.endByte, `${label} ${node.path}`).toBeLessThanOrEqual(length)
         if (target?.pos !== undefined) expect([node.startByte, node.endByte], `${label} ${node.path}`).toEqual([target.pos.startOffset, target.pos.endOffset])
-        for (const wrap of node.wraps ?? []) expect(resolvePointer(result.document, wrap.path), `${label} ${wrap.path}`).toHaveProperty('type')
+        for (const wrap of node.wraps ?? []) expect(resolvePointer(result.tree, wrap.path), `${label} ${wrap.path}`).toHaveProperty('type')
       }
     }
   })

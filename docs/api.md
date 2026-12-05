@@ -24,12 +24,27 @@ never loads them.
 codes. `CarveTreeError.code` is a `TreeErrorCode` category. Match a code instead of parsing `reason`; the `path`
 and `reason` text remain available for display. Existing `CarveTreeError(path, reason)` calls use `tree-schema`.
 
+## Migrating result fields in 0.2.x
+
+`ParseResult`, `LayoutResult`, `ImportResult` and `MigrationResult` now name their tree field `tree`.
+The other fields and the tree value are unchanged. Update property reads and destructuring in TypeScript:
+
+```ts
+// Before
+const { document, diagnostics } = parseWithDiagnostics(source)
+
+// After
+const { tree, diagnostics } = parseWithDiagnostics(source)
+```
+
+The same `document` to `tree` change applies to `parseWithLayout`, `importDocument` and `migrateTree`.
+
 ## Calls
 
 | Call | Takes | Returns | Refuses with |
 |---|---|---|---|
 | `parse` | source (string or UTF-8 bytes), `ParseOptions` | the resolved tree (`DocumentNode`) | `CarveOptionError` |
-| `parseWithDiagnostics` | as `parse` | `{ document, diagnostics, suppressedDiagnostics }` | `CarveOptionError` |
+| `parseWithDiagnostics` | as `parse` | `{ tree, diagnostics, suppressedDiagnostics }` | `CarveOptionError` |
 | `parseWithLayout` | as `parse` | the same and `layout`, the source-layout sidecar | `CarveOptionError` |
 | `render` | source or a tree, `RenderOptions` | HTML | `CarveOptionError`, `CarveInputError`, `CarveRenderError`, `CarveTreeError` |
 | `renderDiff` | two trees, `RenderOptions` | readable HTML with `ins` and `del` for changes | as `render` |
@@ -44,7 +59,7 @@ and `reason` text remain available for display. Existing `CarveTreeError(path, r
 | `prepareLint` | source, lint options | a handle with the resolved `document`, parse `diagnostics` and `suppressedDiagnostics` | `CarveOptionError` |
 | `fix` | source, `{ rules, platforms, extensions }` | `{ output, applied }`, as `carve lint --fix` writes it ([Lint fixes](#lint-fixes)) | `CarveOptionError` |
 | `fixEdits` | source, a diagnostic of `lint` | the edits that fix that finding, or null | `CarveOptionError` |
-| `importDocument` | HTML, `{ from: 'html', rawHtml, labels, adapter, listTable, maxNodes, maxDepth, strictLosses, allowLosses, maxLosses }` | `{ document, source, diagnostics }` | `CarveOptionError`, `ImportInputError`, `ImportLimitError` |
+| `importDocument` | HTML, `{ from: 'html', rawHtml, labels, adapter, listTable, maxNodes, maxDepth, strictLosses, allowLosses, maxLosses }` | `{ tree, source, diagnostics }` | `CarveOptionError`, `ImportInputError`, `ImportLimitError` |
 | `includeDependencies` | a tree, `{ ranges }` | its include dependencies; with `ranges`, each directive's byte range | |
 | `flatten` | an expanded tree | `{ source, same }`: one Carve file, and whether it renders as the tree does | `CarveTreeError`, `CarveWriteError` |
 | `includeRegion` | file text, a region name, `{ code }` | `{ ok, text, start, end }` or `{ ok: false, reason }` | `CarveOptionError` |
@@ -58,7 +73,7 @@ and `reason` text remain available for display. Existing `CarveTreeError(path, r
 | `decodeTree` | JSON text, `{ extensions, source, annotations }` | the tree | `CarveOptionError`, `CarveTreeError` |
 | `validateTree` | a value, `{ extensions, annotations }` | nothing | `CarveOptionError`, `CarveTreeError` |
 | `smartTypographyTree` | a valid tree, `{ locale, extensions }` | a fresh tree with literal Unicode quotes, dashes and ellipses | `CarveOptionError`, `CarveTreeError` |
-| `migrateTree` | the JSON value of a 1.x or draft tree, `{ source }` | `{ document, envelope, layout, diagnostics }` | `CarveOptionError`, `CarveTreeError` |
+| `migrateTree` | the JSON value of a 1.x or draft tree, `{ source }` | `{ tree, envelope, layout, diagnostics }` | `CarveOptionError`, `CarveTreeError` |
 | `validateLayout` | a sidecar value | the sidecar | `CarveLayoutError` |
 | `writeDocument`, `createWriterRegistry` | a target name and a tree | `{ output, diagnostics }` | `CarveOptionError`, and the errors of the writer |
 

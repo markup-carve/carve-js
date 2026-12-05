@@ -92,8 +92,8 @@ describe('migration registration contracts', () => {
   it('retains invalid color and malformed table source without an extension diagnostic', () => {
     const invalidColor = parseWithDiagnostics(':color[banana]', { extensions: migrationExtensions })
     const invalidTable = parseWithDiagnostics('::: list-table\nnot a list\n:::', { extensions: migrationExtensions })
-    expect(invalidColor.document.children[0]?.type).toBe('paragraph')
-    expect(invalidTable.document.children[0]?.type).toBe('div')
+    expect(invalidColor.tree.children[0]?.type).toBe('paragraph')
+    expect(invalidTable.tree.children[0]?.type).toBe('div')
     expect(invalidColor.diagnostics.filter((entry) => entry.code.startsWith('extension-'))).toEqual([])
     expect(invalidTable.diagnostics.filter((entry) => entry.code.startsWith('extension-'))).toEqual([])
   })

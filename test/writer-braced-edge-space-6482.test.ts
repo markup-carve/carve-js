@@ -34,7 +34,7 @@ describe('an emphasis or strong with a space at a content edge (carve#6482)', ()
   it('C2-W-010: a paragraph of such pairs is written the same for every unit, with parses that do not grow with it', () => {
     const counts = [8, 32, 128].map((units) => {
       const parsed = parseWithLayout(pairs(units), { extensions: [] })
-      const result = writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'repair', false)
+      const result = writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'repair', false)
       expect(result.output.source).toBe(`${WRITTEN.repeat(units).trimEnd()}\n`)
       return result.stats.parses
     })

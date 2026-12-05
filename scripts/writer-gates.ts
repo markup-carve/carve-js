@@ -188,7 +188,7 @@ function runRandom(contents: number, documents: number, seed: number): boolean {
 /** Whether the plan decides a group of `src` that does not read back (C2-W-089). */
 function planMisses(src: string): boolean {
   const parsed = parseWithLayout(src, { extensions: [] })
-  return (writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', true).stats.reasons.get('check') ?? 0) > 0
+  return (writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', true).stats.reasons.get('check') ?? 0) > 0
 }
 
 function runPlanCheck(contents: number, documents: number, seed: number, property: number): boolean {

@@ -43,7 +43,7 @@ it('C2-W-088 bounds probe work for nested links with literal terminal labels', (
   const n = 546
   const input = '^*[*[[*'.repeat(n) + '^*[*x](u)' + '^]]](u)'.repeat(n) + '\n'
   const parsed = parseWithLayout(input)
-  const result = writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', false, undefined, input)
+  const result = writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', false, undefined, input)
   expect(result.output.diagnostics).toEqual([])
   expect(result.stats.work[0]![1]).toBeLessThan(225 * input.length)
   expect(treesEqual(parse(result.output.source), parse(input))).toBe(true)

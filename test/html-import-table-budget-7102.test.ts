@@ -8,7 +8,7 @@ describe('carve#7102 HTML table slot budget', () => {
   // math node-count assertions); the SVG acceptance is the #7102 regression case.
   it('counts parsed SVG nodes but no discarded table slots', () => {
     const imported = result('<svg><td colspan="1000">x</td></svg>', 10)
-    expect({ source: imported.source, children: imported.document.children,
+    expect({ source: imported.source, children: imported.tree.children,
       codes: imported.diagnostics.map(diagnostic => diagnostic.code) })
       .toEqual({ source: '\n', children: [], codes: ['import-element-dropped'] })
   })
@@ -27,7 +27,7 @@ describe('carve#7102 HTML table slot budget', () => {
 
   it('counts template contents as nodes without charging their table slots', () => {
     const input = '<template><div><table><tr><td colspan="1000">x</td></tr></table></div></template>'
-    expect(result(input, 7).document.children).toEqual([])
+    expect(result(input, 7).tree.children).toEqual([])
   })
 
   it.each([
@@ -42,42 +42,42 @@ describe('carve#7102 HTML table slot budget', () => {
   it('charges a table in an endnotes section without a list, which #7060 imports as ordinary content', () => {
     const input = '<section role="doc-endnotes"><table><tr><td colspan="1000">x</td></tr></table></section>'
     expect(() => result(input, 10)).toThrow(ImportLimitError)
-    expect(importDocument(input, { from: 'html' }).document.children[0]?.type).toBe('table')
+    expect(importDocument(input, { from: 'html' }).tree.children[0]?.type).toBe('table')
   })
 
   it('charges a table inside a footnote item the importer reads', () => {
     const input = '<section role="doc-endnotes"><ol><li id="fn-a"><table><tr><td colspan="1000">x</td></tr></table></li></ol></section>'
     expect(() => result(input, 1006)).toThrow(ImportLimitError)
-    expect(result(input, 1007).document.children[0]?.type).toBe('footnote')
+    expect(result(input, 1007).tree.children[0]?.type).toBe('footnote')
   })
 
   it('charges nested tables that the cell reader builds', () => {
     const input = '<table><tr><td>z<table><tr><td colspan="3">x</td></tr></table></td></tr></table>'
     expect(() => result(input, 11)).toThrow(ImportLimitError)
-    expect(result(input, 12).document.children[0]?.type).toBe('table')
+    expect(result(input, 12).tree.children[0]?.type).toBe('table')
   })
 
   it('charges a table read inside a figure caption', () => {
     const input = '<figure><figcaption><table><tr><td colspan="1000">x</td></tr></table></figcaption></figure>'
     expect(() => result(input, 10)).toThrow(ImportLimitError)
-    expect(result(input, 1006).document.children[0]?.type).toBe('figure_group')
+    expect(result(input, 1006).tree.children[0]?.type).toBe('figure_group')
   })
 
   it.each(['summary', 'legend', 'dt'])('charges a table under orphan <%s>', name => {
     const input = `<${name}><table><tr><td colspan="1000">x</td></tr></table></${name}>`
     expect(() => result(input, 10)).toThrow(ImportLimitError)
-    expect(result(input, 1006).document.children[0]?.type).toBe('table')
+    expect(result(input, 1006).tree.children[0]?.type).toBe('table')
   })
 
   it('charges a table unwrapped from a direct figure-group picture', () => {
     const input = '<figure class="carve-figure-group"><picture><table><tr><td colspan="1000">x</td></tr></table></picture></figure>'
     expect(() => result(input, 20)).toThrow(ImportLimitError)
-    expect(importDocument(input, { from: 'html' }).document.children[0]?.type).toBe('figure_group')
+    expect(importDocument(input, { from: 'html' }).tree.children[0]?.type).toBe('figure_group')
   })
 
   it('does not charge table slots read inline by a role-based heading', () => {
     const input = '<div role="heading" aria-level="7"><table><tr><td colspan="1000">x</td></tr></table></div>'
-    expect(result(input, 10).document.children[0]?.type).toBe('heading')
+    expect(result(input, 10).tree.children[0]?.type).toBe('heading')
   })
 
   it.each([
@@ -97,7 +97,7 @@ describe('carve#7102 HTML table slot budget', () => {
   it('charges only the row slots left in the imported head group', () => {
     const input = '<table><tr><th colspan="2" rowspan="2">x</th></tr><tr><td>y</td></tr></table>'
     expect(() => result(input, 8)).toThrow(ImportLimitError)
-    expect(result(input, 9).document.children[0]?.type).toBe('table')
+    expect(result(input, 9).tree.children[0]?.type).toBe('table')
   })
 
   it.each([
@@ -112,6 +112,6 @@ describe('carve#7102 HTML table slot budget', () => {
   it.each([1000, 1001])('charges a real colspan %i as 1,000 slots', span => {
     const input = `<table><tr><td colspan="${span}">x</td></tr></table>`
     expect(() => result(input, 1003)).toThrow(ImportLimitError)
-    expect(result(input, 1004).document.children[0]?.type).toBe('table')
+    expect(result(input, 1004).tree.children[0]?.type).toBe('table')
   })
 })

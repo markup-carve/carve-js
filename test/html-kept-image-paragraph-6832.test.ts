@@ -4,7 +4,7 @@ import { importDocument } from '../import/src/index.ts'
 
 function back(source: string, roundtrip: boolean): boolean {
   const html = render(source, { roundtrip })
-  const tree = importDocument(html, { from: 'html' }).document
+  const tree = importDocument(html, { from: 'html' }).tree
   return renderTree(resolveTree(tree, { roundtrip })) === html
 }
 
@@ -38,12 +38,12 @@ describe('carve#6832: a bare paragraph that would not import back keeps its <p>'
   it('C2-H-186: data-carve-tight stands over a kept <p>, and is still ignored over a text <p>', () => {
     const kept = importDocument('<ul data-carve-tight>\n  <li><p>a</p>\n    <img src="i.png" alt="x">\n  </li>\n  <li>c</li>\n</ul>\n',
       { from: 'html' })
-    expect(kept.document.children[0]).toMatchObject({ type: 'list', spacing: 'tight' })
+    expect(kept.tree.children[0]).toMatchObject({ type: 'list', spacing: 'tight' })
     const commented = importDocument('<ul data-carve-tight><li><p>a</p><!-- c --><img src="i.png" alt="x"></li><li>b</li></ul>',
       { from: 'html' })
-    expect(commented.document.children[0]).toMatchObject({ type: 'list', spacing: 'tight' })
+    expect(commented.tree.children[0]).toMatchObject({ type: 'list', spacing: 'tight' })
     const text = importDocument('<ul data-carve-tight>\n  <li><p>a</p></li>\n  <li>c</li>\n</ul>\n', { from: 'html' })
-    expect(text.document.children[0]).toMatchObject({ type: 'list', spacing: 'loose' })
+    expect(text.tree.children[0]).toMatchObject({ type: 'list', spacing: 'loose' })
   })
 
   it('C2-M-092: the shapes read back to the same render, with roundtrip also for a list of several items', () => {
@@ -54,7 +54,7 @@ describe('carve#6832: a bare paragraph that would not import back keeps its <p>'
     }
     for (const source of ['- ![x](i.png)![y](j.png)\n- c\n', '- a\n\n  ![x](i.png)\n- c\n']) {
       expect(back(source, true), source).toBe(true)
-      const list = importDocument(render(source, { roundtrip: true }), { from: 'html' }).document.children[0]
+      const list = importDocument(render(source, { roundtrip: true }), { from: 'html' }).tree.children[0]
       expect(list, source).toMatchObject({ type: 'list', spacing: 'tight' })
     }
   })

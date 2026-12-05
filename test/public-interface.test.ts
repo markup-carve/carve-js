@@ -33,9 +33,9 @@ describe('the public interface', () => {
   })
 
   it('the diagnostics record comes beside the tree and beside the HTML (C2-A-172)', () => {
-    const parsed: { document: DocumentNode, diagnostics: Diagnostic[] } = engine.parseWithDiagnostics('{#a}\nx\n\n{#a}\ny')
+    const parsed: { tree: DocumentNode, diagnostics: Diagnostic[] } = engine.parseWithDiagnostics('{#a}\nx\n\n{#a}\ny')
     expect(parsed.diagnostics.map((entry) => [entry.code, entry.channel])).toEqual([['duplicate-id', 'parse']])
-    expect(JSON.stringify(parsed.document)).not.toContain('duplicate')
+    expect(JSON.stringify(parsed.tree)).not.toContain('duplicate')
     const rendered = engine.renderWithDiagnostics('{{ a.crv }}')
     // C2-N-003: without a resolver the include is reported in the parse channel too.
     expect(rendered.diagnostics.map((entry) => [entry.code, entry.channel])).toEqual([

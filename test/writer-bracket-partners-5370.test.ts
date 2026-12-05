@@ -17,7 +17,7 @@ it('C2-W-010: unclosed brackets past the depth cap take linear repair work', () 
   for (const count of [2_400, 3_008, 6_000]) {
     const input = shape(count)
     const parsed = parseWithLayout(input)
-    const result = writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', false, undefined, input)
+    const result = writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', false, undefined, input)
     expect(result.output.diagnostics).toEqual([])
     const read = result.stats.work.reduce((total, [, chars]) => total + chars, 0)
     expect(read).toBeLessThanOrEqual(8 * input.length)

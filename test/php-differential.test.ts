@@ -6,7 +6,7 @@ describe('the PHP differential', () => {
   it('C2-X-026, C2-W-089, C2-L-010: a tab body that uses a definition outside it is claimed, and the layout names its slots', () => {
     const source = ':::: tabs\n::: tab "A"\n# Head\n\nBody [x].\n:::\n::::\n\n[x]: /u\n'
     const result = parseWithLayout(source, { extensions: tabsExtensions })
-    const tabs = result.document.children[0]
+    const tabs = result.tree.children[0]
     expect(tabs?.type).toBe('block_extension')
     expect(result.diagnostics.map((entry) => entry.code)).not.toContain('extension-transform-failed')
     const tab = tabs?.type === 'block_extension' ? tabs.slots?.['tabs']?.[0] : undefined

@@ -40,7 +40,7 @@ describe('Markdown wrappers ending in a hard break (carve#7050)', () => {
 
 describe('terminal hard breaks (carve#7050)', () => {
   it.each(trees)('keeps hard breaks for $template with $name', ({ document, markdown: expected }) => {
-    expect(toMarkdown(migrateTree(document).document).output).toBe(expected)
+    expect(toMarkdown(migrateTree(document).tree).output).toBe(expected)
   })
 
   it.each([

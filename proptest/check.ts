@@ -415,13 +415,13 @@ function diagnosticsValid(source: string, document: DocumentNode, entries: reado
 function checkDiagnostics(source: string): Finding | null {
   try {
     const parsed = parseWithDiagnostics(source)
-    const result = diagnosticsValid(source, parsed.document, parsed.diagnostics)
+    const result = diagnosticsValid(source, parsed.tree, parsed.diagnostics)
     if (result !== null) return result
     const rendered = renderWithDiagnostics(source)
-    const renderResult = diagnosticsValid(source, parsed.document, rendered.diagnostics)
+    const renderResult = diagnosticsValid(source, parsed.tree, rendered.diagnostics)
     if (renderResult !== null) return renderResult
     const formatted = formatWithDiagnostics(source)
-    return diagnosticsValid(source, parsed.document, formatted.diagnostics)
+    return diagnosticsValid(source, parsed.tree, formatted.diagnostics)
   } catch (error) { return finding('diagnostics-exception', description(error)) }
 }
 
@@ -468,7 +468,7 @@ function checkTabs(body: string): Finding | null {
   const extensions = [tabExtension, tabsExtension]
   try {
     const parsed = parseWithDiagnostics(source, { extensions })
-    const document = parsed.document
+    const document = parsed.tree
     if (!tabsClaimOrFallback(document, parsed.diagnostics)) {
       return finding('tabs-unclaimed', 'generated tabs source was not claimed')
     }
@@ -485,7 +485,7 @@ function checkTabs(body: string): Finding | null {
     if (renderDiagnostic !== null) return renderDiagnostic
     const formatDiagnostic = checkTabsFormat(source, document)
     if (formatDiagnostic !== null) return formatDiagnostic
-    return diagnosticsValid(source, parsed.document, parsed.diagnostics)
+    return diagnosticsValid(source, parsed.tree, parsed.diagnostics)
   } catch (error) { return finding('tabs-exception', description(error)) }
 }
 
@@ -568,7 +568,7 @@ function checkMigrate(source: string): Finding | null {
   let value: unknown
   try { value = JSON.parse(source) as unknown } catch (error) { return finding('migrate-invalid-json', description(error)) }
   let document: DocumentNode
-  try { document = migrateTree(value).document } catch (error) {
+  try { document = migrateTree(value).tree } catch (error) {
     if (!(error instanceof CarveTreeError)) return finding('migrate-untyped-error', description(error))
     return null
   }

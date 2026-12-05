@@ -15,7 +15,7 @@ export type ImportDiagnostic = Diagnostic & {
   confidence?: 'exact' | 'inferred' | 'fallback'
 }
 export interface ImportResult {
-  document: DocumentNode
+  tree: DocumentNode
   source: string
   diagnostics: ImportDiagnostic[]
   /** C2-H-205: the losses past `maxLosses` that were counted, not kept. */
@@ -208,14 +208,14 @@ export function complete(context: Context, children: DocumentNode['children']): 
   if (settings === undefined) {
     // writeWithDiagnostics validates the document before writing it.
     const written = writeWithDiagnostics(document)
-    return { document, source: written.source, diagnostics: [...context.diagnostics, ...written.diagnostics] }
+    return { tree: document, source: written.source, diagnostics: [...context.diagnostics, ...written.diagnostics] }
   }
   // C2-H-204, C2-H-205: what `applyLossSettings` keeps of the writer's losses behind those of the import.
   const allowed = new Set(settings.allowLosses ?? [])
   let counted = 0
   for (const entry of context.diagnostics) if (entry.channel === 'render-loss' && !allowed.has(entry.code)) counted++
   const { output, dropped } = writeWithLossBudget(document, { allowed, keep: (settings.maxLosses ?? 100) - counted })
-  const result: ImportResult = { document, source: output.source, diagnostics: [...context.diagnostics, ...output.diagnostics] }
+  const result: ImportResult = { tree: document, source: output.source, diagnostics: [...context.diagnostics, ...output.diagnostics] }
   if (dropped > 0) DROPPED.set(result, dropped)
   return result
 }

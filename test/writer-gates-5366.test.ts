@@ -8,7 +8,7 @@ import { checkWriter } from './support/writer-checks.ts'
 function bothPaths(input: string): [string, string] {
   const parsed = parseWithLayout(input)
   const write = (path: 'plan' | 'repair'): string =>
-    writeTreeWithStats(parsed.document, { layout: parsed.layout }, path, false, undefined, input).output.source
+    writeTreeWithStats(parsed.tree, { layout: parsed.layout }, path, false, undefined, input).output.source
   return [write('plan'), write('repair')]
 }
 
@@ -40,7 +40,7 @@ it('C2-W-010: a repeated reference label chain takes a constant number of parses
   for (const count of [1_000, 4_000]) {
     const input = `x ${'[a][\\]'.repeat(count)}`
     const parsed = parseWithLayout(input)
-    const result = writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', false, undefined, input)
+    const result = writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', false, undefined, input)
     expect(result.stats.parses).toBeLessThanOrEqual(6)
     expect(treesEqual(parse(result.output.source), parse(input))).toBe(true)
   }

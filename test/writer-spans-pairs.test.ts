@@ -50,7 +50,7 @@ describe('C2-W-145: a span count that no mark cell covers is written with span m
   })
 
   it('C2-M-039: counts the columns with the slots row spans from above take (CC-2109, CC-2110)', () => {
-    const columns = (html: string): number => (importDocument(html, { from: 'html' }).document.children[0] as TableNode).columns.length
+    const columns = (html: string): number => (importDocument(html, { from: 'html' }).tree.children[0] as TableNode).columns.length
     const pushed = '<table><tr><td rowspan="2">r</td></tr><tr><td colspan="2">w</td></tr></table>'
     expect(imported(pushed)).toEqual({ source: '| r |\n| ^ | w | < |\n', codes: [] })
     expect(columns(pushed)).toBe(3)

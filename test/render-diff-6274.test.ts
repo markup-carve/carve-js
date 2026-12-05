@@ -302,8 +302,8 @@ it('selects generated endnotes when authored raw HTML uses the same section tag'
 it('keeps nested imported tables within complete change markers', () => {
   const before = '<table><tr><td>z<table><tr><td>old</td></tr></table></td></tr></table>'
   const after = before.replace('old', 'new')
-  const html = renderDiff(importDocument(before, { from: 'html' }).document,
-    importDocument(after, { from: 'html' }).document)
+  const html = renderDiff(importDocument(before, { from: 'html' }).tree,
+    importDocument(after, { from: 'html' }).tree)
   expect(html).toMatch(/<del class="carve-diff">[\s\S]*<table>[\s\S]*<\/table>[\s\S]*<\/del>/)
   expect(html).toMatch(/<ins class="carve-diff">[\s\S]*<table>[\s\S]*<\/table>[\s\S]*<\/ins>/)
 })
@@ -311,8 +311,8 @@ it('keeps nested imported tables within complete change markers', () => {
 it('keeps nested imported definitions within complete change markers', () => {
   const before = '<dl><dt>T</dt><dd>z<dl><dt>Inner</dt><dd>old</dd></dl></dd></dl>'
   const after = before.replace('old', 'new')
-  const html = renderDiff(importDocument(before, { from: 'html' }).document,
-    importDocument(after, { from: 'html' }).document)
+  const html = renderDiff(importDocument(before, { from: 'html' }).tree,
+    importDocument(after, { from: 'html' }).tree)
   expect(html).toMatch(/<del class="carve-diff">[\s\S]*<dl>[\s\S]*<\/dl>[\s\S]*<\/del>/)
   expect(html).toMatch(/<ins class="carve-diff">[\s\S]*<dl>[\s\S]*<\/dl>[\s\S]*<\/ins>/)
 })

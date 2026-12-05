@@ -244,7 +244,7 @@ describe('the carve-js entries of the fifth fix round', () => {
   })
 
   it('C2-L-058, C2-L-006: `wraps` on a paragraph entry is read, and the writer ignores it (J7)', () => {
-    const { document, layout } = parseWithLayout('a\nb\n')
+    const { tree: document, layout } = parseWithLayout('a\nb\n')
     const record = structuredClone(layout)
     const entry = record.nodes.find((node) => node.path === '/children/0')!
     Object.assign(entry, { wraps: [{ line: 1, path: '/children/0/children/0', offset: 1 }] })

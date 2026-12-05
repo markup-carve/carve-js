@@ -94,8 +94,8 @@ describe('C2-B-238 and C2-B-239 leaf extension lines', () => {
 
   it('imports a div with an ext class and inline content as a leaf', () => {
     const result = importDocument('<div class="ext-a wide">x <strong>y</strong></div>', { from: 'html' })
-    expect(result.document.children[0]).toMatchObject({ type: 'leaf_extension', name: 'a', attrs: { classes: ['wide'] } })
+    expect(result.tree.children[0]).toMatchObject({ type: 'leaf_extension', name: 'a', attrs: { classes: ['wide'] } })
     expect(render(result.source)).toBe('<div class="ext-a wide">x <strong>y</strong></div>')
-    expect(importDocument('<div class="ext-a"><p>x</p></div>', { from: 'html' }).document.children[0]?.type).toBe('div')
+    expect(importDocument('<div class="ext-a"><p>x</p></div>', { from: 'html' }).tree.children[0]?.type).toBe('div')
   })
 })

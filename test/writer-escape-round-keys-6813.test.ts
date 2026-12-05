@@ -48,7 +48,7 @@ describe('C2-W-075: a key the escape rounds cannot spell is no loss where the ou
   })
 
   it('a sidecar without its source still takes the verbatim reference texts', () => {
-    const { document, layout } = parseWithLayout(collapsed(121))
+    const { tree: document, layout } = parseWithLayout(collapsed(121))
     const out = writeWithDiagnostics(document, { layout: { nodes: layout.nodes } })
     expect(out.diagnostics).toEqual([])
     expect(treesEqual(parse(out.source), document)).toBe(true)

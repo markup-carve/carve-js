@@ -52,7 +52,7 @@ describe('HTML import node budget', () => {
 
   it.each([1000, 1001, 65537, 1_000_000_000])('clamps colspan %i to 1,000 without a diagnostic', (span) => {
     const result = importCore(html(span), { from: 'html' })
-    const table = result.document.children[0] as TableNode
+    const table = result.tree.children[0] as TableNode
     expect(table.columns).toHaveLength(1000)
     expect(table.children[0]?.type).toBe('table_body')
     expect(result.source.split('|')).toHaveLength(1002)

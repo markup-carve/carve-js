@@ -196,7 +196,7 @@ export function planHeadingIds(bytes: Uint8Array, lintSettings: LintOptions | un
   if (settings.headingIds === 'off') return plans
   const mode = settings.headingIds ?? 'keep-case'
   const options = { headingIds: mode, ...settings.extensions === undefined ? {} : { extensions: settings.extensions } }
-  const { document } = parseWithLayoutForLint(decoder.decode(bytes), options)
+  const { tree: document } = parseWithLayoutForLint(decoder.decode(bytes), options)
   const authored = nodes(document)
   const raw = rawWords(authored)
   // The headings of an included file take ids too, and this pass does not read them.

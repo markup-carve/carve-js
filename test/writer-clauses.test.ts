@@ -44,7 +44,7 @@ function inline(type: Wrapper, ...children: (Inline | string)[]): Inline {
 describe('the writer and its two gates', () => {
   it('C2-W-001: the formatter parses with the sidecar and writes the tree with it', () => {
     const src = '1. a\n2. b\n\n::: >\nq\n:::\n\n# T'
-    const { document, layout } = parseWithLayout(src)
+    const { tree: document, layout } = parseWithLayout(src)
     expect(format(src)).toBe('1. a\n2. b\n\n::: >\nq\n:::\n\n= T\n')
     expect(write(document, { layout })).toBe(format(src))
     expect(write(document)).toBe('. a\n. b\n\n> q\n\n= T\n')
@@ -941,13 +941,13 @@ describe('the sidecar', () => {
 
   it('C2-W-085: no other fact is read, so the rest is canonical whatever the sidecar records', () => {
     const src = '---yaml\na: b\n---\n\n#  T\n\n*****\n\n````\nc\n````\n\n   -   a\n       b\n\n\n\n\nx'
-    const { document, layout } = parseWithLayout(src)
+    const { tree: document, layout } = parseWithLayout(src)
     expect(write(document, { layout })).toBe('---\na: b\n---\n\n= T\n\n***\n\n```\nc\n```\n\n- a\n  b\n\nx\n')
     expect(write(document, { layout })).toBe(write(document))
   })
 
   it('C2-W-086: a fact that contradicts the tree is ignored', () => {
-    const { document, layout } = parseWithLayout('| *a* | b |')
+    const { tree: document, layout } = parseWithLayout('| *a* | b |')
     const nodes = layout.nodes.map((entry) => (entry.path === '/children/0' ? { ...entry, sourceFormat: 'csv' as const } : entry))
     expect(write(document, { layout: { nodes } })).toBe('| *a* | b |\n')
   })
