@@ -134,18 +134,21 @@ function span(node: SpanNode, r: Render): string {
     const value = node.attrs?.keyValues?.find(([name]) => name === key)?.[1]
     if (value !== undefined) found.push([key, target, value])
   }
+  const quote = found.some(([key]) => key === 'q')
+  const citation = quote ? found.find(([key, , value]) => key === 'cite' && value !== '')?.[2] : undefined
+  if (citation !== undefined) found.splice(found.findIndex(([key]) => key === 'cite'), 1)
   const first = found[0]
   if (first === undefined) return SPAN(node, r)
   const abbr = first[0] === 'abbr'
   if (abbr) r.abbrDepth++
   let html = children(r, node)
   if (abbr) r.abbrDepth--
-  const rest = withoutKeys(node, found.map(([key]) => key))
+  const rest = withoutKeys(node, [...found.map(([key]) => key), ...(citation === undefined ? [] : ['cite'])])
   found.forEach(([key, target, value], index) => {
     const outermost = index === found.length - 1
     // An authored `title` or `datetime` wins over the derived one.
-    const derived: [string, string][] = target === null || value === '' ||
-      (outermost && authoredKey(node, target) !== undefined) ? [] : [[target, value]]
+    const derived: [string, string][] = key === 'q' && citation !== undefined ? [['cite', citation]] :
+      target === null || value === '' || (outermost && authoredKey(node, target) !== undefined) ? [] : [[target, value]]
     html = `<${key}${attributes(r, outermost ? rest : null, { derived, origin: node })}>${html}</${key}>`
   })
   return html

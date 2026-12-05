@@ -11,6 +11,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ### Added
 
+- The opt-in `semanticSpan()` extension renders `[text]{q}` as `<q>` and a valued `cite` beside it as the quote's `cite` attribute (markup-carve/carve#7436).
 - `renderDiff(before, after, options?)` writes a readable HTML change view with insertion and deletion markers (markup-carve/carve#6274).
 
 ### Fixed

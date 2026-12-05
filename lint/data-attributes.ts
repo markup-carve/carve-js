@@ -206,7 +206,12 @@ class AttributeRecord implements ModelAttribute {
   get text(): string { return this.owner.source.slice(this.start, this.end) }
   get kept(): boolean { return this.kind === 'key' && kept(this.owner.node.attrs?.keyValues, this.key) }
   get semantic(): boolean { return this.kind === 'key' && semanticOf(this.owner.semantic, this.key) !== undefined }
-  get semantic_value(): boolean { return this.kind === 'key' && (semanticOf(this.owner.semantic, this.key)?.[1] ?? null) !== null }
+  get semantic_value(): boolean {
+    return this.kind === 'key' && ((semanticOf(this.owner.semantic, this.key)?.[1] ?? null) !== null ||
+      (this.key === 'cite' && this.owner.node.type === 'span' &&
+        this.owner.semantic.some(([key]) => key === 'q') &&
+        this.owner.node.attrs?.keyValues?.some(([key]) => key === 'q') === true))
+  }
   get entries(): number {
     if (this.kind !== 'key') return 0
     let entries = 1

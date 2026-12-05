@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { newCaseMismatches } from '../../scripts/corpus-new.mjs'
 import { lint, parse, render, renderWithDiagnostics, renderWithDocumentTransforms, write } from '../../public/index.ts'
 import {
   colorSwatch, defaultAttributes, details, inlineFootnotesToParentheses, isSmartQuoteLocaleSupported, listTable, semanticSpan,
@@ -153,6 +155,41 @@ describe('raw HTML in a disclosure body (carve-js#5637)', () => {
 })
 
 describe('semanticSpan', () => {
+  it('passes the pinned semantic quote readiness cases (EXT-154 through EXT-157)', () => {
+    const { cases } = JSON.parse(readFileSync('data/conformance/extensions.json', 'utf8')) as {
+      cases: { id: string }[]
+    }
+    const quoted = cases.filter((entry) => ['EXT-154', 'EXT-155', 'EXT-156', 'EXT-157'].includes(entry.id))
+    expect(quoted).toHaveLength(4)
+    for (const entry of quoted) expect(newCaseMismatches(entry), entry.id).toEqual([])
+  })
+
+  it('renders the semantic quote key and cite precedence (EXT-154 through EXT-157)', () => {
+    const options = use(semanticSpan())
+    expect(render('[hello]{q}', options)).toBe('<p><q>hello</q></p>')
+    expect(render('[hello]{q cite="https://example.org/a"}', options)).toBe(
+      '<p><q cite="https://example.org/a">hello</q></p>')
+    expect(render('[hello]{q cite}', options)).toBe('<p><q><cite>hello</cite></q></p>')
+    expect(render('[hello]{cite="https://example.org/a"}', options)).toBe('<p><cite>hello</cite></p>')
+  })
+
+  it('keeps q outermost and only consumes cite when it has a value', () => {
+    const options = use(semanticSpan())
+    expect(render('[a]{q dfn=term cite}', options)).toBe('<p><q><dfn title="term"><cite>a</cite></dfn></q></p>')
+    expect(render('[a]{q dfn=term cite="https://example.org/a"}', options)).toBe(
+      '<p><q cite="https://example.org/a"><dfn title="term">a</dfn></q></p>')
+    expect(render('[a]{q cite=""}', options)).toBe('<p><q><cite>a</cite></q></p>')
+    expect(render('[a]{q}')).toBe('<p><span q="">a</span></p>')
+  })
+
+  it('does not report a valued cite beside q as ignored', () => {
+    const { extensions } = semanticSpan()
+    expect(lint('[a]{q cite="https://example.org/a"}\n', { extensions })
+      .filter((entry) => entry.code === 'semantic-attribute-value-ignored')).toEqual([])
+    expect(lint('[a]{cite="https://example.org/a"}\n', { extensions })
+      .map((entry) => entry.code)).toContain('semantic-attribute-value-ignored')
+  })
+
   it('renders the four added keys in the 0.1 nesting order', () => {
     const options = use(semanticSpan())
     expect(render('[x]{samp} [y]{var} [z]{cite} [w]{dfn=term}', options)).toBe(
