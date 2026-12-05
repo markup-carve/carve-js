@@ -51,8 +51,9 @@ it('marks a change within a multi-block quote', () => {
 
 it('keeps nested list markup balanced when a child changes', () => {
   const html = renderDiff(parse('- a\n  - old\n'), parse('- a\n  - new\n'))
-  expect(html.match(/<li\b/g)).toHaveLength(3)
-  expect(html.match(/<\/li>/g)).toHaveLength(3)
+  expect(html.match(/<li\b/g)).toHaveLength(2)
+  expect(html.match(/<\/li>/g)).toHaveLength(2)
+  expect(html.match(/<li>a/g)).toHaveLength(1)
   expect(html).toContain('old')
   expect(html).toContain('new')
 })
@@ -217,6 +218,21 @@ it('keeps generated ids unique across host-rendered blocks', () => {
   expect(html.match(/id="box-2"/g)).toHaveLength(1)
   expect(html).toContain('href="#box-1"')
   expect(html).toContain('href="#box-2"')
+  const withDeletedLink = renderDiff(parse('[gone](https://old.test)\n'), after, options)
+  expect(withDeletedLink).toContain('href="https://old.test"')
+  expect(withDeletedLink).toContain('href="#box-2"')
+})
+
+it('marks reference changes inside table and definition content', () => {
+  const oldRef = '\n\n[id]: https://old.test\n'
+  const newRef = '\n\n[id]: https://new.test\n'
+  const table = renderDiff(parse(`| [x][id] |${oldRef}`), parse(`| [x][id] |${newRef}`))
+  const definitions = renderDiff(parse(`:: Term\n: [x][id]${oldRef}`),
+    parse(`:: Term\n: [x][id]${newRef}`))
+  expect(table).toContain('<td><del class="carve-diff"><a href="https://old.test">x</a></del>')
+  expect(table).toContain('<ins class="carve-diff"><a href="https://new.test">x</a></ins></td>')
+  expect(definitions).toContain('<dd><del class="carve-diff"><a href="https://old.test">x</a></del>')
+  expect(definitions).toContain('<ins class="carve-diff"><a href="https://new.test">x</a></ins></dd>')
 })
 
 it('keeps an unchanged host-rendered block unmarked', () => {

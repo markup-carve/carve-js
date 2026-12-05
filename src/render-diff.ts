@@ -375,7 +375,7 @@ function cellStep(step: Step<Node>, oldHtml: string, nextHtml: string, oldDoc: R
   options: RenderOptions | undefined): string[] {
   if (step.kind === 'old') return [markedCell(oldHtml, 'old')]
   if (step.kind === 'new') return [markedCell(nextHtml, 'new')]
-  if (step.kind === 'same') return [nextHtml]
+  if (step.kind === 'same' && oldHtml === nextHtml) return [nextHtml]
   const a = cellInlines(step.old)
   const b = cellInlines(step.next)
   if (a === null || b === null) return [markedCell(oldHtml, 'old'), markedCell(nextHtml, 'new')]
@@ -428,7 +428,12 @@ function groupRows(oldTable: Node, nextTable: Node, oldGroup: Node, nextGroup: N
       rowHtml(oldTable, oldGroup, step.old, oldDoc, options, true), 'old'))
     else if (step.kind === 'new' && step.next) result.push(markRowCells(
       rowHtml(nextTable, nextGroup, step.next, nextDoc, options), 'new'))
-    else if (step.kind === 'same' && step.next) result.push(rowHtml(nextTable, nextGroup, step.next, nextDoc, options))
+    else if (step.kind === 'same' && step.old && step.next) {
+      const before = rowHtml(oldTable, oldGroup, step.old, liveOld(oldDoc, options), options)
+      const after = rowHtml(nextTable, nextGroup, step.next, nextDoc, options)
+      result.push(before === after ? after : pairedRowHtml(step.old, step.next, oldTable, nextTable,
+        oldGroup, nextGroup, oldDoc, nextDoc, options))
+    }
     else if (step.old && step.next) result.push(...changedRows(step.old, step.next, oldTable, nextTable,
       oldGroup, nextGroup, oldDoc, nextDoc, options))
   }
@@ -530,7 +535,10 @@ function definitionStep(step: Step<DefinitionListNode['children'][number]>, old:
   if (a === undefined && b === undefined) return []
   const oldHtml = a === undefined ? '' : definitionElement(old, a, oldDoc, options, true)
   const nextHtml = b === undefined ? '' : definitionElement(next, b, nextDoc, options)
-  if (step.kind === 'same') return [nextHtml]
+  if (step.kind === 'same' && a && b) {
+    const before = definitionElement(old, a, liveOld(oldDoc, options), options)
+    return before === nextHtml ? [nextHtml] : pairedDefinition(a, b, oldHtml, nextHtml, oldDoc, nextDoc, options)
+  }
   if (step.kind === 'old') return [markedDefinition(oldHtml, 'old')]
   if (step.kind === 'new') return [markedDefinition(nextHtml, 'new')]
   return a !== undefined && b !== undefined
@@ -580,6 +588,13 @@ function pairedItem(oldHtml: string, nextHtml: string): string {
   return withInside(nextHtml, markInline('old', inside(oldHtml)) + markInline('new', inside(nextHtml)))
 }
 
+function nestedItemDiff(a: ListItemNode, b: ListItemNode, nextHtml: string, oldDoc: ResolvedTree,
+  nextDoc: ResolvedTree, options: RenderOptions | undefined): string {
+  let content = blockSteps(a.children, b.children, oldDoc, nextDoc, options)
+  if (!nextHtml.includes('<p')) content = content.replace(/^<p\b[^>]*>([\s\S]*?)<\/p>/, '$1')
+  return withInside(nextHtml, indentHtml(content, 1))
+}
+
 function replaceItemText(html: string, value: string): string {
   const control = /<input\b[^>]*>/.exec(html)
   if (control === null) return replaceTextElement(html, value)
@@ -605,7 +620,7 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
   }
   if (!a || !b) return []
   if (a.children.length > 1 || b.children.length > 1) {
-    return [pairedItem(listItemHtml(old, a, oldDoc, options, true), listItemHtml(next, b, nextDoc, options))]
+    return [nestedItemDiff(a, b, listItemHtml(next, b, nextDoc, options), oldDoc, nextDoc, options)]
   }
   const oldText = itemText(a)
   const newText = itemText(b)
@@ -661,6 +676,11 @@ function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolve
   return replaceQuoteBody(html, blockSteps(old.children, next.children, oldInner, nextInner, options))
 }
 
+function recursiveBlock(type: Node['type']): boolean {
+  return type === 'paragraph' || type === 'heading' || type === 'block_quote' || type === 'list' ||
+    type === 'table' || type === 'definition_list'
+}
+
 function renderBlockStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
   if (step.kind === 'old' && step.old) return blockMarker('old', fragment(oldDoc, step.old, options, true))
@@ -669,8 +689,7 @@ function renderBlockStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: Resolv
     const before = fragment(liveOld(oldDoc, options), step.old, options)
     const after = fragment(nextDoc, step.next, options)
     if (before === after) return after
-    return step.next.type === 'paragraph' || step.next.type === 'heading' || step.next.type === 'block_quote' ||
-      step.next.type === 'list' ? pairedBlock(step.old, step.next, oldDoc, nextDoc, options)
+    return recursiveBlock(step.next.type) ? pairedBlock(step.old, step.next, oldDoc, nextDoc, options)
       : blockMarker('old', fragment(oldDoc, step.old, options, true)) + '\n' + blockMarker('new', after)
   }
   return step.old && step.next ? pairedBlock(step.old, step.next, oldDoc, nextDoc, options) : ''
@@ -758,14 +777,27 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
     blockMarker('new', fragment(nextDoc, next, options))
 }
 
-const HTML_TAG = /<[A-Za-z][^>]*>/g
+const HTML_TAG = /<\/?[A-Za-z][^>]*>/g
 const IDENTITY_ATTR = /(\s)(id|name|href)="([^"]*)"/g
+
+function mapLiveTags(html: string, visit: (tag: string) => string): string {
+  const deleted: boolean[] = []
+  return html.replace(HTML_TAG, (tag) => {
+    if (/^<\/del\b/.test(tag)) { deleted.pop(); return tag }
+    const hidden = deleted.at(-1) ?? false
+    if (!/^<del\b/.test(tag)) return hidden ? tag : visit(tag)
+    const generated = tag.includes('class="carve-diff"')
+    deleted.push(hidden || generated)
+    return hidden || generated ? tag : visit(tag)
+  })
+}
 
 function identityValues(html: string): Map<string, string[]> {
   const values = new Map<string, string[]>([['id', []], ['name', []], ['href', []]])
-  for (const tag of html.matchAll(HTML_TAG)) {
-    for (const attr of tag[0].matchAll(IDENTITY_ATTR)) values.get(attr[2]!)!.push(attr[3]!)
-  }
+  mapLiveTags(html, (tag) => {
+    for (const attr of tag.matchAll(IDENTITY_ATTR)) values.get(attr[2]!)!.push(attr[3]!)
+    return tag
+  })
   return values
 }
 
@@ -774,7 +806,7 @@ function reconcileLiveAttributes(html: string, canonical: string): string {
   const expected = identityValues(canonical)
   const actual = identityValues(html)
   const seen = new Map<string, number>([['id', 0], ['name', 0], ['href', 0]])
-  return html.replace(HTML_TAG, (tag) => tag.replace(IDENTITY_ATTR, (whole, space: string, name: string) => {
+  return mapLiveTags(html, (tag) => tag.replace(IDENTITY_ATTR, (whole, space: string, name: string) => {
     const at = seen.get(name)!
     seen.set(name, at + 1)
     return expected.get(name)!.length === actual.get(name)!.length
