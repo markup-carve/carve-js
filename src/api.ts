@@ -146,7 +146,7 @@ function parseSource(src: string, settings: Settings, positions: boolean, trace:
   const parse = (text: string, outer: ParseFacts['scope'] | null, forced = false, frontmatterOpens = true,
     bytes: number | null = null): ParsedTree => withExtensionSnippets(applyExtensions({
     ...buildSource(text, positions || forced || names, null, outer === null ? trace : null, names, null, outer, frontmatterOpens,
-      bytes), source: bytes ?? text,
+      bytes), source: text,
   }, settings.extensions), names)
   const parsed = parse(src, null, false, true, byteLength)
   const facts = parsed.facts
