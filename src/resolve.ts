@@ -344,7 +344,6 @@ const STEPS = new Map<string, Step>([
   on('image', NOTHING, visitReference),
   on('xref', NOTHING, (node, walk) => void walk.xrefs.push(node)),
   on('abbreviation', NOTHING, visitAbbreviation),
-  on('caption_number', NOTHING, (node) => { delete node.n }),
   on('figure_group', NOTHING, visitHost),
   on('table', NOTHING, visitHost),
   on('math', NOTHING, visitMath),
@@ -508,6 +507,7 @@ function includeParents(document: DocumentNode): Map<IncludeNode, IncludeNode | 
 }
 
 function visitNode(walk: Walk, node: Node, parent: Node | null): void {
+  if (node.type === 'caption_number') { delete node.n; return }
   if (node.type === 'snippet_definition') return visitSnippetDefinition(walk, node)
   if (node.attrs?.id !== undefined && attributesAct(node)) walk.identified.push(node)
   if (isCaptionedBlock(node)) {
