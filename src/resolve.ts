@@ -344,6 +344,7 @@ const STEPS = new Map<string, Step>([
   on('image', NOTHING, visitReference),
   on('xref', NOTHING, (node, walk) => void walk.xrefs.push(node)),
   on('abbreviation', NOTHING, visitAbbreviation),
+  on('caption_number', NOTHING, (node) => { delete node.n }),
   on('figure_group', NOTHING, visitHost),
   on('table', NOTHING, visitHost),
   on('math', NOTHING, visitMath),
