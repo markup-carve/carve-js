@@ -479,13 +479,10 @@ function shiftBefore(changes: readonly EditorChange[], start: number): number {
 
 function continuingParent(old: EditorMappedNode, next: EditorMappedNode, context: ParentMatch): boolean {
   if (old.type !== next.type) return false
-  const leading = context.changes.find(change => change.from === old.start && change.to < old.end)
-  if (leading && old.start + shiftBefore(context.changes, old.start) === next.start) {
-    const tail = context.before.slice(leading.to, old.end)
-    const tailStart = next.start + leading.insert.length
-    if (tail && next.end >= tailStart + tail.length &&
-      context.after.slice(tailStart, tailStart + tail.length) === tail) return true
-  }
+  const shifted = old.start + shiftBefore(context.changes, old.start)
+  if (next.start === shifted) return true
+  const leading = context.changes.find(change => change.from === old.start)
+  if (leading && next.start === shifted + leading.insert.length - (leading.to - leading.from)) return true
   let delta = 0
   for (const change of context.changes) {
     if (change.to <= old.start) delta += change.insert.length - (change.to - change.from)
@@ -536,7 +533,7 @@ function matchingTableColumn(previous: AstJsonDocument, oldParent: string, newPa
   const table = nodeAtPointer(previous, oldParent)
   if (table?.type !== 'table') return undefined
   for (const [bodyIndex, body] of table.children.entries()) {
-    if (body.type !== 'table_body') continue
+    if (body.type !== 'table_head' && body.type !== 'table_body' && body.type !== 'table_foot') continue
     for (const rowIndex of body.children.keys()) {
       const cellId = oldIds.get(`${oldParent}/children/${bodyIndex}/children/${rowIndex}/children/${column}`)
       const mapped = cellId && newById.get(cellId)
@@ -547,25 +544,30 @@ function matchingTableColumn(previous: AstJsonDocument, oldParent: string, newPa
   return undefined
 }
 
-function matchingUnpositionedPath(previous: AstJsonDocument, ast: AstJsonDocument,
+function matchingUnpositionedPath(previous: AstJsonDocument, ast: AstJsonDocument, parentUnchanged: boolean,
   oldParent: string, newParent: string, oldPath: string,
   oldIds: ReadonlyMap<string, string>, newById: ReadonlyMap<string, string>): string | undefined {
   const oldNode = nodeAtPointer(previous, oldPath)
   if (oldNode?.type === 'table_column') {
     const nextPath = matchingTableColumn(previous, oldParent, newParent, oldPath, oldIds, newById)
-    return nextPath && nodeAtPointer(ast, nextPath)?.type === oldNode.type ? nextPath : undefined
+    if (nextPath && nodeAtPointer(ast, nextPath)?.type === oldNode.type) return nextPath
+    const sameIndex = newParent + oldPath.slice(oldParent.length)
+    return parentUnchanged && sameStructuralChild(previous, ast, oldParent, newParent, oldPath, sameIndex)
+      ? sameIndex : undefined
   }
   const nextPath = newParent + oldPath.slice(oldParent.length)
   return sameStructuralChild(previous, ast, oldParent, newParent, oldPath, nextPath) ? nextPath : undefined
 }
 
-function matchUnpositionedNodes(previous: EditorSnapshot, ast: AstJsonDocument, paths: readonly string[],
+function matchUnpositionedNodes(previous: EditorSnapshot, ast: AstJsonDocument, source: string, paths: readonly string[],
   ids: Map<string, string>, oldIds: ReadonlyMap<string, string>, nodes: readonly EditorMappedNode[]): void {
   const oldPaths = new Set(oldIds.keys())
   const newPaths = new Set(paths)
   const positioned = new Set(previous.nodes.map(node => node.path))
   const newPositioned = new Set(nodes.map(node => node.path))
   const newById = new Map([...ids].map(([path, id]) => [id, path]))
+  const oldMapped = new Map(previous.nodes.map(node => [node.path, node]))
+  const newMapped = new Map(nodes.map(node => [node.path, node]))
   for (const oldPath of oldPaths) {
     if (!oldPath || positioned.has(oldPath)) continue
     const oldParent = mappedParent(oldPath, oldPaths)
@@ -573,7 +575,12 @@ function matchUnpositionedNodes(previous: EditorSnapshot, ast: AstJsonDocument, 
     if (!parentId) continue
     const newParent = newById.get(parentId)
     if (newParent === undefined) continue
-    const nextPath = matchingUnpositionedPath(previous.ast, ast, oldParent, newParent, oldPath, oldIds, newById)
+    const oldOwner = oldMapped.get(oldParent)
+    const newOwner = newMapped.get(newParent)
+    const parentUnchanged = oldOwner !== undefined && newOwner !== undefined &&
+      previous.source.slice(oldOwner.start, oldOwner.end) === source.slice(newOwner.start, newOwner.end)
+    const nextPath = matchingUnpositionedPath(previous.ast, ast, parentUnchanged,
+      oldParent, newParent, oldPath, oldIds, newById)
     if (!nextPath || !newPaths.has(nextPath) || newPositioned.has(nextPath) || ids.has(nextPath)) continue
     const id = oldIds.get(oldPath)!
     ids.set(nextPath, id)
@@ -607,7 +614,7 @@ function previousNodeIds(previous: EditorSnapshot | undefined, ast: AstJsonDocum
     const id = oldIds.get(old.path)
     if (id && !ids.has(match.path)) ids.set(match.path, id)
   }
-  matchUnpositionedNodes(previous, ast, paths, ids, oldIds, nodes)
+  matchUnpositionedNodes(previous, ast, source, paths, ids, oldIds, nodes)
   return ids
 }
 

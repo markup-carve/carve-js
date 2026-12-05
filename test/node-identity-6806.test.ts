@@ -129,6 +129,24 @@ describe('host node identity', () => {
     expect(next.children[2]!.data?.['carve.identity']).toEqual({ id: 'second' })
   })
 
+  it('keeps a quote child through multiple insertions inside the container', () => {
+    const source = '> First.\n>\n> Second.\n>\n> Third.'
+    const prior = structuredClone(createEditorSession(source).snapshot().ast)
+    prior.extensions = [declaration]
+    const quote = prior.children[0]!
+    if (quote.type !== 'block_quote') throw new Error('expected a quote')
+    quote.children[2]!.data = { 'carve.identity': { id: 'third' } }
+    const session = createEditorSession(source, {}, prior)
+    const at = source.indexOf('> Second.')
+    const update = session.update([
+      { from: 0, to: 0, insert: '> New.\n>\n' },
+      { from: at, to: at, insert: '> Fresh.\n>\n' },
+    ])
+    const next = update.ast.children[0]!
+    if (next.type !== 'block_quote') throw new Error('expected a quote')
+    expect(next.children[4]!.data?.['carve.identity']).toEqual({ id: 'third' })
+  })
+
   it('keeps identity on a positionless table column after an unrelated edit', () => {
     const source = '| A | B |\n|---|---|\n| x | y |\n\nAfter.'
     const prior = structuredClone(createEditorSession(source).snapshot().ast)
@@ -159,6 +177,20 @@ describe('host node identity', () => {
     const next = update.ast.children[0]!
     if (next.type !== 'table') throw new Error('expected a table')
     expect(next.columns.map(column => column.data?.['carve.identity'])).toEqual([{ id: 'a' }, undefined, { id: 'b' }])
+  })
+
+  it('keeps an unchanged generated table column without positioned cells', () => {
+    const source = '{table}\n```csv\nA\n""\n```\n\nAfter.'
+    const prior = structuredClone(createEditorSession(source).snapshot().ast)
+    prior.extensions = [declaration]
+    const table = prior.children[0]!
+    if (table.type !== 'table') throw new Error('expected a table')
+    table.columns[0]!.data = { 'carve.identity': { id: 'generated' } }
+    const session = createEditorSession(source, {}, prior)
+    const update = session.update([{ from: source.length, to: source.length, insert: ' More.' }])
+    const next = update.ast.children[0]!
+    if (next.type !== 'table') throw new Error('expected a table')
+    expect(next.columns[0]!.data?.['carve.identity']).toEqual({ id: 'generated' })
   })
 
   it('accepts a prior tree with a registered required extension', () => {
