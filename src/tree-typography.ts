@@ -13,9 +13,6 @@ export interface TreeTypographyOptions {
 
 type Quotes = QuoteCharacters
 interface QuoteContext { previous: string, convertedOpener: boolean }
-const START: QuoteContext = { previous: '', convertedOpener: false }
-const AFTER_ATOM: QuoteContext = { previous: '⟂', convertedOpener: false }
-const AFTER_BREAK: QuoteContext = { previous: ' ', convertedOpener: false }
 
 function quoteOpens(context: QuoteContext): boolean {
   const code = context.previous.codePointAt(0) ?? NO_CHARACTER
@@ -73,27 +70,32 @@ function lastCharacter(value: string): string {
   return String.fromCodePoint(codePointBefore(value, value.length))
 }
 
-function prosePunctuation(value: string, quotes: Quotes, initial: QuoteContext, following: string, mask?: UrlMask):
-  { value: string, context: QuoteContext } {
+function prosePunctuation(value: string, quotes: Quotes, context: QuoteContext, following: string, mask?: UrlMask): string {
   let output = ''
-  let context = initial
   let end = 0
   for (const match of value.matchAll(mask === undefined ? SINGLE_NODE_TOKENS : TOKENS)) {
     const start = match.index
     const between = value.slice(end, start)
     output += between
-    if (between.length > 0) context = { previous: lastCharacter(between), convertedOpener: false }
+    if (between.length > 0) {
+      context.previous = lastCharacter(between)
+      context.convertedOpener = false
+    }
     const token = match[0]
     end = start + token.length
     const next = end < value.length ? String.fromCodePoint(value.codePointAt(end)!) : following
     const [glyph, opened] = mask !== undefined && protectedByUrl(mask, start) ? [token, false] : token === '"' || token === "'"
       ? quoteGlyph(token, context, next, quotes) : [replacement(token), false]
     output += glyph
-    context = { previous: lastCharacter(glyph), convertedOpener: opened }
+    context.previous = lastCharacter(glyph)
+    context.convertedOpener = opened
   }
   const tail = value.slice(end)
-  return { value: output + tail,
-    context: tail.length > 0 ? { previous: lastCharacter(tail), convertedOpener: false } : context }
+  if (tail.length > 0) {
+    context.previous = lastCharacter(tail)
+    context.convertedOpener = false
+  }
+  return output + tail
 }
 
 function followingCharacters(children: readonly Node[]): string[] {
@@ -111,11 +113,11 @@ function followingCharacters(children: readonly Node[]): string[] {
 
 function transformChildren(children: readonly Node[], quotes: Quotes, declarations: DocumentNode['extensions']): void {
   const following = followingCharacters(children)
-  let context = START
+  const context: QuoteContext = { previous: '', convertedOpener: false }
   for (let index = 0; index < children.length;) {
     const child = children[index]!
     if (child.type !== 'text') {
-      context = transformNode(child, quotes, declarations, context, following[index]!)
+      transformNode(child, quotes, declarations, context, following[index]!)
       index++
       continue
     }
@@ -126,7 +128,7 @@ function transformChildren(children: readonly Node[], quotes: Quotes, declaratio
       end++
     }
     if (end === index + 1) {
-      context = transformNode(child, quotes, declarations, context, following[index]!)
+      transformNode(child, quotes, declarations, context, following[index]!)
       index = end
       continue
     }
@@ -134,33 +136,34 @@ function transformChildren(children: readonly Node[], quotes: Quotes, declaratio
     for (let at = index; at < end; at++) {
       const text = children[at] as Extract<Node, { type: 'text' }>
       const length = text.value.length
-      context = transformNode(text, quotes, declarations, context, following[at]!, mask)
+      transformNode(text, quotes, declarations, context, following[at]!, mask)
       mask.offset += length
     }
     index = end
   }
 }
 
-function boundaryAfter(node: Node, initial: QuoteContext): QuoteContext {
-  if (node.type === 'comment') return initial
-  if (node.type === 'soft_break' || node.type === 'hard_break') return AFTER_BREAK
+function boundaryAfter(node: Node, context: QuoteContext): void {
+  if (node.type === 'comment') return
+  context.convertedOpener = false
+  if (node.type === 'soft_break' || node.type === 'hard_break') {
+    context.previous = ' '
+    return
+  }
   if (node.type === 'smart_punctuation' &&
     (node.kind === 'left_double_quote' || node.kind === 'left_single_quote')) {
-    return { previous: lastCharacter(node.glyph), convertedOpener: true }
+    context.previous = lastCharacter(node.glyph)
+    context.convertedOpener = true
+    return
   }
-  return AFTER_ATOM
+  context.previous = '⟂'
 }
 
 function transformNode(node: Node, quotes: Quotes, declarations: DocumentNode['extensions'],
-  initial: QuoteContext = START, following = '', mask?: UrlMask): QuoteContext {
-  let context = boundaryAfter(node, initial)
-  if (node.type === 'text') {
-    const result = prosePunctuation(node.value, quotes, initial, following, mask)
-    node.value = result.value
-    context = result.context
-  }
+  context: QuoteContext, following = '', mask?: UrlMask): void {
+  if (node.type === 'text') node.value = prosePunctuation(node.value, quotes, context, following, mask)
+  else boundaryAfter(node, context)
   forEachSlot(node, (children) => transformChildren(children, quotes, declarations), undefined, declarations ?? [])
-  return context
 }
 
 /** C2-T-061: returns literal punctuation in a fresh tree without changing the caller's document. */
@@ -172,6 +175,7 @@ export function smartTypographyTree(document: DocumentNode, options: TreeTypogra
   }
   validateTree(document, undefined, undefined, options.extensions ?? [])
   const copy = cloneTree(document)
-  transformNode(copy, quoteGlyphsForLocale(options.locale ?? 'en'), copy.extensions)
+  transformNode(copy, quoteGlyphsForLocale(options.locale ?? 'en'), copy.extensions,
+    { previous: '', convertedOpener: false })
   return copy
 }
