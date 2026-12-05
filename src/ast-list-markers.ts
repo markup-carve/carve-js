@@ -71,4 +71,3 @@ export function itemNode(ctx: TreeContext, node: BlockNode, flow: number): ListI
   setAttributes(out, markerAttributes(ctx, node))
   return out
 }
-
