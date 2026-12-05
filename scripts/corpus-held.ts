@@ -22,6 +22,10 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   ['CC-3053', { fields: ['html'], fix: 'carve#6928 (carve-js#6256)' }],
   ['CC-3072', { fields: ['refusal'], fix: 'carve#6805' }],
   ['CC-3073', { fields: ['refusal'], fix: 'carve#6805' }],
+  ['CC-3087', { fields: ['stdout'], fix: 'carve#7652 lint --llms CLI' }],
+  ['CC-3088', { fields: ['stdout'], fix: 'carve#7652 lint --llms CLI' }],
+  ['CC-3089', { fields: ['stdout'], fix: 'carve#7652 lint --llms CLI' }],
+  ['CC-3096', { fields: ['stdout'], fix: 'carve#7652 lint --llms CLI' }],
   ['CC-3095', { fields: ['carve'], fix: 'carve#6579 (carve-js#6244)' }],
 ])
 

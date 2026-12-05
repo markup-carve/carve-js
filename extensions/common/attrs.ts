@@ -11,14 +11,14 @@ export function attrValue(attrs: Attrs | undefined, name: string): string | unde
 }
 
 export function authorAttrs(attrs: Attrs | undefined, host: ExtensionRenderHost, consumed: readonly string[] = [],
-  element?: string): string {
+  element?: string, mapIdentifiers = true): string {
   if (attrs === undefined) return ''
   let result = ''
-  if (attrs.id !== undefined) result += ` id="${attribute(host, 'id', attrs.id, element)}"`
+  if (attrs.id !== undefined) result += ` id="${mapIdentifiers ? host.attribute('id', attrs.id, element) : host.escapeAttribute(attrs.id)}"`
   // C2-H-012: a repeated class is written once, at its first place.
   if (attrs.classes?.length) result += ` class="${host.escapeAttribute(uniqueClasses(attrs.classes).join(' '))}"`
   for (const [name, value] of attrs.keyValues ?? []) {
-    result += safePair(name, value, host, consumed, element)
+    result += safePair(name, value, host, consumed, element, mapIdentifiers)
   }
   return result
 }
@@ -27,18 +27,16 @@ function uniqueClasses(classes: readonly string[]): readonly string[] {
   return classes.length === 1 ? classes : [...new Set(classes)]
 }
 
-function attribute(host: ExtensionRenderHost, name: string, value: string, element?: string): string {
-  return element === undefined ? host.escapeAttribute(value) : host.attribute(name, value, element)
-}
-
-function safePair(name: string, value: string, host: ExtensionRenderHost, consumed: readonly string[], element?: string): string {
+function safePair(name: string, value: string, host: ExtensionRenderHost, consumed: readonly string[], element?: string,
+  mapIdentifiers = true): string {
   const lower = name.toLowerCase()
   if (!SAFE_NAME.test(name) || lower.startsWith('on') || DROPPED_NAMES.includes(lower) || consumed.includes(lower)) return ''
   if (URL_NAMES.has(lower) && !isUrlAllowed(value, host.urlPolicy)) return ` ${name}=""`
   if (URL_LIST_ATTRIBUTES.has(lower) && !urlListAllowed(value, URL_LIST_ATTRIBUTES.get(lower) === true, host)) return ` ${name}=""`
   if (lower === 'style' && styleIsDangerous(value)) return ` ${name}=""`
   // C2-H-161: an authored value passes the filter of the core renderer, whatever the key.
-  return ` ${name}="${attribute(host, name, keyValue(lower, value), element)}"`
+  const safeValue = keyValue(lower, value)
+  return ` ${name}="${mapIdentifiers ? host.attribute(name, safeValue, element) : host.escapeAttribute(safeValue)}"`
 }
 
 // C2-H-161: every token of a URL list attribute passes the URL policy, or the whole value is written empty.
