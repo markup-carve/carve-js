@@ -509,6 +509,7 @@ function includeParents(document: DocumentNode): Map<IncludeNode, IncludeNode | 
 function visitNode(walk: Walk, node: Node, parent: Node | null): void {
   if (node.type === 'snippet_definition') return visitSnippetDefinition(walk, node)
   if (node.attrs?.id !== undefined && attributesAct(node)) walk.identified.push(node)
+  if (node.type === 'caption_number') { delete node.n; return }
   if (isCaptionedBlock(node)) {
     walk.parent = parent
     return visitHost(node, walk)
@@ -912,11 +913,25 @@ function headingAnchors(walk: Walk): Map<string, string> {
   return anchors
 }
 
-/** C2-H-095, C2-H-096: a cross-reference resolves against the ids of headings and of numbered captions. */
-function resolveXrefs(walk: Walk): void {
+/** Number captions before reading heading text, while heading ids keep precedence over caption hosts. */
+function numberedXrefAnchors(walk: Walk): { anchors: Map<string, string>, titles: Map<string, string> } {
+  const numbered = new Map<string, string>()
+  const numberedTitles = new Map<string, string>()
+  numberCaptions(walk, numbered, numberedTitles)
   const anchors = headingAnchors(walk)
   const titles = new Map<string, string>()
-  numberCaptions(walk, anchors, titles)
+  for (const [id, text] of numbered) {
+    if (anchors.has(id)) continue
+    anchors.set(id, text)
+    const title = numberedTitles.get(id)
+    if (title !== undefined) titles.set(id, title)
+  }
+  return { anchors, titles }
+}
+
+/** C2-H-095, C2-H-096: a cross-reference resolves against the ids of headings and of numbered captions. */
+function resolveXrefs(walk: Walk): void {
+  const { anchors, titles } = numberedXrefAnchors(walk)
   for (const id of anchors.keys()) walk.resolution.xrefIds.add(id)
   // C2-I-097: the ids match under NFC; the href names the target's own id, and the key stays as typed.
   const normalized = new Map<string, string>()
