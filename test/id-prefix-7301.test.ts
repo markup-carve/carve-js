@@ -5,7 +5,7 @@ import { render, renderWithDocumentTransforms, standardTabsRenderer, tabsExtensi
 import { prefixAttribute } from '../src/html-attributes.ts'
 import { abc, chart, codeCallouts, codeGroup, colorSwatch, d2, details, graphviz, imgFence, imgFenceExtensions,
   imgFenceRenderers, listTable, mathBlock, mermaid, plantuml, spoiler, vegaLite, wavedrom, wikilinks } from '../public/extensions.ts'
-import { createImgFence } from '../extensions/blocks/img-fence.ts' 
+import { createImgFence } from '../extensions/blocks/img-fence.ts'
 
 interface PrefixCase {
   id: string
@@ -26,6 +26,10 @@ function optionsOf(entry: PrefixCase, prefix: string | undefined): RenderOptions
     options.extensions = tabsExtensions
     const aria = typeof entry.options.renderers?.['carve.tabs'] === 'object'
     options.renderers = { 'carve.tabs': aria ? standardTabsRenderer({ mode: 'aria' }) : standardTabsRenderer() }
+  }
+  if (entry.options.extensions?.includes('carve.imgFence.img') === true) {
+    options.extensions = imgFenceExtensions
+    options.renderers = imgFenceRenderers
   }
   return options
 }
