@@ -602,7 +602,7 @@ function copyDiagnostic(entry: Diagnostic): Diagnostic {
 /** Parse once, then pass the returned handle to `lint` after using its resolved document. */
 export function prepareLint(source: string, options: LintOptions = {}): PreparedLint {
   validateOptions(options)
-  const parsed = parseWithLayoutForLint(source, parseOptions(options), options.includes !== undefined)
+  const parsed = parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options))
   const handle = {
     document: parsed.document,
     diagnostics: parsed.diagnostics.map(copyDiagnostic),
@@ -680,8 +680,12 @@ function parseOptions(options: LintOptions): Parameters<typeof parseWithLayoutFo
     ...(options.headingIds === undefined ? {} : { headingIds: options.headingIds }) }
 }
 
+function hasIncludeResolver(options: LintOptions): boolean {
+  return options.includes !== undefined && options.includes !== null
+}
+
 function lintSource(source: string, options: LintOptions, facts?: SourceFacts, prepared?: LintParse): Diagnostic[] {
-  const parsed = prepared ?? parseWithLayoutForLint(source, parseOptions(options), options.includes !== undefined)
+  const parsed = prepared ?? parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options))
   if (facts !== undefined) facts.includes = parsed.includes
   if (options.upgrade !== true && declaresBelow02(parsed.document)) options = { ...options, upgrade: true }
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
@@ -703,7 +707,7 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   if (walk !== undefined) runDataRules(walk, { ...context, lines: scanLines }, (id) => active(id, options), defaults)
   // C2-T-031: a parse also writes the render losses of a failed claim (C2-X-050); lint returns its parse channel only.
   const parseFindings = parsed.diagnostics.filter((entry) => entry.channel === 'parse' &&
-    (options.includes === undefined || entry.code !== 'include-no-resolver'))
+    (!hasIncludeResolver(options) || entry.code !== 'include-no-resolver'))
   return reconcileSnippetFootnotes(source, parsed.document,
     positionOrder(context, [...parseFindings, ...filterControls(context, controls)]))
 }

@@ -43,3 +43,11 @@ it('does not count filtered include warnings as suppressed', () => {
   expect(prepared.diagnostics).toEqual([])
   expect(prepared.suppressedDiagnostics).toBe(0)
 })
+
+it('keeps no-resolver warnings when includes is null', () => {
+  const source = '{{ child.crv }}\n'
+  const prepared = prepareLint(source, { includes: null })
+  expect(prepared.diagnostics.map((entry) => entry.code)).toEqual(['include-no-resolver'])
+  expect(lint(prepared)).toEqual(lint(source, { includes: null }))
+  expect(lint(prepared).map((entry) => entry.code)).toContain('include-no-resolver')
+})
