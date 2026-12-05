@@ -16,6 +16,7 @@ import { hasUnallowedWriterLoss } from '../import/src/kit.ts'
 import { migrateTree, type MigrationResult } from '../migrate/index.ts'
 import cli from '../data/cli.json' with { type: 'json' }
 import lintRules from '../data/lint-rules.json' with { type: 'json' }
+import { lintSummary, type SummaryFinding } from './lint-summary.ts'
 import { FLAGS, type ParsedArgs, UsageError } from './flags.ts'
 import { cliIncludes } from './include-fs.ts'
 import { extensionNames, extensionOptions, type Registration, registration } from './standard-extensions.ts'
@@ -570,10 +571,10 @@ function lintFile(path: string, display: string, bytes: Uint8Array, args: Parsed
   const source = fix ? fixed(path, display, lenientText(bytes), settings, args) : lenientText(bytes)
   const all = lint(source, { ...settings, ...includesOf(path, args) } as Parameters<typeof lint>[1])
   const entries = notIgnored(display, all, args)
-  const text = lines(display, source, entries)
+  const text = args.values['llms'] === true ? '' : lines(display, source, entries)
   // With `--fix` and no `--write` the product is the source, so the entries go to standard error.
   if (fix && args.values['write'] !== true) process.stderr.write(text)
-  else if (args.values['json'] !== true) emit(text)
+  else if (args.values['json'] !== true && args.values['llms'] !== true) emit(text)
   return { status: lintStatus(entries, args), diagnostics: { file: display, diagnostics: located(source, entries), suppressed: 0 } }
 }
 
@@ -738,7 +739,16 @@ function collect(into: Collected, result: FileResult): void {
   if (result.includes !== undefined) into.includes.push(result.includes)
 }
 
-function finishRun(args: ParsedArgs, collected: Collected): void {
+function emitLintSummary(collected: Collected, fileCount: number): void {
+  const records = collected.diagnostics as { file: string, diagnostics: SummaryFinding[] }[]
+  const multiFile = fileCount > 1
+  const findings = records.flatMap((record) => record.diagnostics.map((entry) => ({
+    ...entry, ...(entry.file === undefined && !multiFile ? {} : { file: entry.file ?? record.file }),
+  })))
+  emit(`${lintSummary(findings)}\n`)
+}
+
+function finishRun(args: ParsedArgs, collected: Collected, fileCount: number): void {
   report(args.values['report-includes'], { files: collected.includes })
   report(args.values['report-losses'], { files: collected.losses })
   if (rawHtmlEscaped) process.stderr.write('carve: raw HTML escaped; pass --raw-html to allow it\n')
@@ -746,6 +756,7 @@ function finishRun(args: ParsedArgs, collected: Collected): void {
     process.stderr.write('U-079 report: review host render options; rawHtml is off by default (pass --raw-html to keep raw HTML).\n')
     process.stderr.write(`read with the 0.1 engine ${ENGINE_01_VERSION}\n`)
   }
+  if (args.command === 'lint' && args.values['llms'] === true) emitLintSummary(collected, fileCount)
   if (args.values['json'] !== true) return
   const output = args.command === 'upgrade' ? { engine01: ENGINE_01_VERSION, files: collected.diagnostics } : { files: collected.diagnostics }
   emit(`${JSON.stringify(output, null, 2)}\n`)
@@ -813,7 +824,10 @@ function runFiles(files: readonly string[], args: ParsedArgs, collected: Collect
     let result: FileResult
     try { result = executeFile(file, args) }
     catch (error) {
-      if (!(error instanceof FileFailure)) throw error
+      if (!(error instanceof FileFailure)) {
+        if (args.command === 'lint' && args.values['llms'] === true && collected.diagnostics.length > 0) emitLintSummary(collected, files.length)
+        throw error
+      }
       process.stderr.write(`carve[${error.category}]: ${error.message}\n`)
       if (error.details !== '') process.stderr.write(error.details)
       result = error.result
@@ -821,6 +835,6 @@ function runFiles(files: readonly string[], args: ParsedArgs, collected: Collect
     collect(collected, result)
     status = Math.max(status, result.status)
   }
-  finishRun(args, collected)
+  finishRun(args, collected, files.length)
   return status
 }
