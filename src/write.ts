@@ -1622,6 +1622,8 @@ function authoredGroupReadsBack(w: Writer, group: readonly Node[], first: boolea
     return false
   }
   const authored = new TextDecoder().decode(source.subarray(start, end)).replaceAll('\r\n', '\n')
+  // C2-W-016: a CR at a line end has no writer spelling, even in an authored fallback.
+  if (/\r[ \t]*(?:\n|$)/u.test(authored)) return false
   w.lines = authored.replace(/\n$/u, '').split('\n')
   return readsBack(w, group, first)
 }
