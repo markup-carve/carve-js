@@ -49,8 +49,8 @@ describe('the examples of the specification', () => {
 })
 
 describe('the clause cases of the specification', () => {
-  it('holds 2908 cases, each with the sentence that decides it', () => {
-    expect(CLAUSE_CASES).toHaveLength(2908)
+  it('holds 2918 cases, each with the sentence that decides it', () => {
+    expect(CLAUSE_CASES).toHaveLength(2918)
     for (const entry of CLAUSE_CASES) expect(entry.why.length).toBeGreaterThan(0)
   })
 
