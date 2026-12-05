@@ -138,6 +138,21 @@ describe('streaming session snapshots', () => {
     expect(next.changed).toEqual([0, 2])
   })
 
+  it('keeps owners when a transform replaces positionless roots in place', () => {
+    const extension: ExtensionDefinition = { name: 'host.replace', version: '1', props: {}, slots: {},
+      documentTransform(view) {
+        view.children = view.children.map((node) => node.type === 'paragraph'
+          ? { ...node, children: [...node.children, { type: 'text', value: '!' }] } : node)
+        return view
+      } }
+    const options = { extensions: [extension] }
+    const session = createStreamingSession({ ...options, positions: false })
+    session.append('A.\n\nB.\n\n')
+    const next = session.append('C.')
+    expect(next.html).toBe(render('A.\n\nB.\n\nC.', options))
+    expect(next.changed).toEqual([2])
+  })
+
   it('marks an earlier snippet use when its later definition arrives', () => {
     const session = createStreamingSession()
     session.append('See {{ $v }}.\n\n')

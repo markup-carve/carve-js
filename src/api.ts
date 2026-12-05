@@ -356,10 +356,21 @@ function transformedRootOwners(source: DocumentNode, view: DocumentNode): number
     const matched = unmatched.get(JSON.stringify(node))?.shift()
     if (matched !== undefined) { owners[index] = matched; used.add(matched) }
   }
+  fillOrdinalOwners(source, view, owners, used)
   const missing = source.children.map((_, index) => index).filter((index) => !used.has(index))
   const unknown = owners.map((owner, index) => owner < 0 ? index : -1).filter((index) => index >= 0)
   if (missing.length === 1 && unknown.length === 1) owners[unknown[0]!] = missing[0]!
   return owners
+}
+
+/** A host that rebuilds roots in place leaves their order and kinds intact, even without positions or object identity. */
+function fillOrdinalOwners(source: DocumentNode, view: DocumentNode, owners: number[], used: Set<number>): void {
+  if (source.children.length !== view.children.length || owners.some((owner, index) => owner >= 0 && owner !== index)) return
+  for (let index = 0; index < owners.length; index++) {
+    if ((owners[index] ?? -1) >= 0 || used.has(index) || source.children[index]?.type !== view.children[index]?.type) continue
+    owners[index] = index
+    used.add(index)
+  }
 }
 
 /**
