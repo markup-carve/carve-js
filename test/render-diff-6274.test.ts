@@ -228,6 +228,12 @@ it('keeps generated ids unique across host-rendered blocks', () => {
   } } } }
   const singleHtml = renderDiff(parse(''), after, singleQuote)
   expect(singleHtml).toContain("id='box-2' href='#box-2'")
+  const withLabel = { renderers: { 'ex.box': { version: '1', render: (_node: unknown,
+    host: { nextId(prefix: string): string }) => {
+    const id = host.nextId('box')
+    return `<label for="${id}">box</label><input id="${id}">`
+  } } } }
+  expect(renderDiff(parse(''), after, withLabel)).toContain('<label for="box-2">box</label><input id="box-2">')
 })
 
 it('marks a changed inline extension fallback', () => {
@@ -286,4 +292,13 @@ it('marks a caption link changed by its reference definition', () => {
   const html = renderDiff(before, after)
   expect(html).toContain('<caption><del class="carve-diff"><a href="https://old.test">x</a></del>')
   expect(html).toContain('<ins class="carve-diff"><a href="https://new.test">x</a></ins></caption>')
+})
+
+it('does not mark an unchanged block when its source line shifts', () => {
+  const before = parse('```\na\n```\n')
+  const after = parse('New.\n\n```\na\n```\n')
+  const html = renderDiff(before, after, { sourceLines: true })
+  expect(html).toContain('<pre data-source-line="3"><code>a')
+  expect(html).toContain('<ins class="carve-diff">')
+  expect(html).not.toContain('<del class="carve-diff">')
 })
