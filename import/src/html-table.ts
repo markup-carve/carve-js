@@ -16,7 +16,10 @@ import { extraCellCount, htmlRowspan, htmlSpan } from './html-budget.ts'
 import { listTable, wantsListTable } from './html-list-table.ts'
 
 import { cell, coalesce, ImportLimitError, row } from './kit.ts'
-import { blockChildren, figureCaption, isKind, joinAltLines } from './html.ts'
+
+import { blockChildren, isKind } from './html.ts'
+
+import { figureCaption, joinAltLines } from './html-figure.ts'
 
 function tableCell(node: Html.Element, context: HtmlContext, inHead: boolean, rowsLeft: number,
   htmlRowsLeft: number): TableCellNode {
