@@ -1,4 +1,7 @@
 import { spawnSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { lintSummary } from '../lint-summary.ts'
 
@@ -11,6 +14,21 @@ describe('lint --llms', () => {
   it('matches the MCP summary for a bare tag and empty input', () => {
     expect(cli('<b>raw</b>\n')).toEqual({ status: 1, stderr: '', stdout: '1 lint finding across 1 rule.\nbare-html-tag (1) [C2-I-073, C2-I-124, C2-B-116]\n  Fix: use a raw HTML block if markup is intended.\n  At: 1:1\n' })
     expect(cli('Plain text.\n')).toEqual({ status: 0, stderr: '', stdout: 'No lint findings.\n' })
+  })
+  it('keeps earlier file summaries when a later file is unreadable', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'carve-llms-'))
+    const flagged = join(dir, 'flagged.crv')
+    const clean = join(dir, 'clean.crv')
+    const missing = join(dir, 'missing.crv')
+    writeFileSync(flagged, '<b>raw</b>\n')
+    writeFileSync(clean, 'Plain text.\n')
+    const first = cli('', flagged, missing)
+    expect(first.status).toBe(2)
+    expect(first.stdout).toBe('1 lint finding across 1 rule.\nbare-html-tag (1) [C2-I-073, C2-I-124, C2-B-116]\n  Fix: use a raw HTML block if markup is intended.\n  At: 1:1\n')
+    expect(first.stderr).toContain('carve[input-unreadable]')
+    const second = cli('', clean, missing)
+    expect(second.status).toBe(2)
+    expect(second.stdout).toBe('No lint findings.\n')
   })
   it('caps positions and reports omitted rules', () => {
     const text = cli('<b>raw</b>\n'.repeat(10)).stdout

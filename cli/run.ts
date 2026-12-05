@@ -739,6 +739,15 @@ function collect(into: Collected, result: FileResult): void {
   if (result.includes !== undefined) into.includes.push(result.includes)
 }
 
+function emitLintSummary(collected: Collected): void {
+  const records = collected.diagnostics as { file: string, diagnostics: SummaryFinding[] }[]
+  const multiFile = records.length > 1
+  const findings = records.flatMap((record) => record.diagnostics.map((entry) => ({
+    ...entry, ...(entry.file === undefined && !multiFile ? {} : { file: entry.file ?? record.file }),
+  })))
+  emit(`${lintSummary(findings)}\n`)
+}
+
 function finishRun(args: ParsedArgs, collected: Collected): void {
   report(args.values['report-includes'], { files: collected.includes })
   report(args.values['report-losses'], { files: collected.losses })
@@ -747,14 +756,7 @@ function finishRun(args: ParsedArgs, collected: Collected): void {
     process.stderr.write('U-079 report: review host render options; rawHtml is off by default (pass --raw-html to keep raw HTML).\n')
     process.stderr.write(`read with the 0.1 engine ${ENGINE_01_VERSION}\n`)
   }
-  if (args.command === 'lint' && args.values['llms'] === true) {
-    const records = collected.diagnostics as { file: string, diagnostics: SummaryFinding[] }[]
-    const multiFile = records.length > 1
-    const findings = records.flatMap((record) => record.diagnostics.map((entry) => ({
-      ...entry, ...(entry.file === undefined && !multiFile ? {} : { file: entry.file ?? record.file }),
-    })))
-    emit(`${lintSummary(findings)}\n`)
-  }
+  if (args.command === 'lint' && args.values['llms'] === true) emitLintSummary(collected)
   if (args.values['json'] !== true) return
   const output = args.command === 'upgrade' ? { engine01: ENGINE_01_VERSION, files: collected.diagnostics } : { files: collected.diagnostics }
   emit(`${JSON.stringify(output, null, 2)}\n`)
@@ -822,7 +824,10 @@ function runFiles(files: readonly string[], args: ParsedArgs, collected: Collect
     let result: FileResult
     try { result = executeFile(file, args) }
     catch (error) {
-      if (!(error instanceof FileFailure)) throw error
+      if (!(error instanceof FileFailure)) {
+        if (args.command === 'lint' && args.values['llms'] === true && collected.diagnostics.length > 0) emitLintSummary(collected)
+        throw error
+      }
       process.stderr.write(`carve[${error.category}]: ${error.message}\n`)
       if (error.details !== '') process.stderr.write(error.details)
       result = error.result
