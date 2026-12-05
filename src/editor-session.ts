@@ -497,7 +497,46 @@ function matchedParent(oldPath: string, newPath: string, context: ParentMatch): 
   return true
 }
 
-function previousNodeIds(previous: EditorSnapshot | undefined, nodes: readonly EditorMappedNode[],
+function sameStructuralChild(previous: AstJsonDocument, ast: AstJsonDocument,
+  oldParent: string, newParent: string, oldPath: string, newPath: string): boolean {
+  const suffix = oldPath.slice(oldParent.length)
+  const slot = /^\/([^/]+)\/(\d+)$/u.exec(suffix)
+  if (!slot) return false
+  const oldNode = nodeAtPointer(previous, oldPath)
+  const newNode = nodeAtPointer(ast, newPath)
+  if (!oldNode || !newNode || oldNode.type !== newNode.type) return false
+  const oldOwner = nodeAtPointer(previous, oldParent) as unknown as Record<string, unknown> | undefined
+  const newOwner = nodeAtPointer(ast, newParent) as unknown as Record<string, unknown> | undefined
+  const oldChildren = oldOwner?.[slot[1]!]
+  const newChildren = newOwner?.[slot[1]!]
+  return Array.isArray(oldChildren) && Array.isArray(newChildren) && oldChildren.length === newChildren.length
+}
+
+function matchUnpositionedNodes(previous: EditorSnapshot, ast: AstJsonDocument, paths: readonly string[],
+  ids: Map<string, string>, oldIds: ReadonlyMap<string, string>, nodes: readonly EditorMappedNode[]): void {
+  const oldPaths = new Set(oldIds.keys())
+  const newPaths = new Set(paths)
+  const positioned = new Set(previous.nodes.map(node => node.path))
+  const newPositioned = new Set(nodes.map(node => node.path))
+  const newById = new Map([...ids].map(([path, id]) => [id, path]))
+  for (const oldPath of oldPaths) {
+    if (!oldPath || positioned.has(oldPath)) continue
+    const oldParent = mappedParent(oldPath, oldPaths)
+    const parentId = oldIds.get(oldParent)
+    if (!parentId) continue
+    const newParent = newById.get(parentId)
+    if (newParent === undefined) continue
+    const suffix = oldPath.slice(oldParent.length)
+    const nextPath = newParent + suffix
+    if (!newPaths.has(nextPath) || newPositioned.has(nextPath) || ids.has(nextPath)) continue
+    if (!sameStructuralChild(previous.ast, ast, oldParent, newParent, oldPath, nextPath)) continue
+    const id = oldIds.get(oldPath)!
+    ids.set(nextPath, id)
+    newById.set(id, nextPath)
+  }
+}
+
+function previousNodeIds(previous: EditorSnapshot | undefined, ast: AstJsonDocument, nodes: readonly EditorMappedNode[],
   changes: readonly EditorChange[], source: string, paths: readonly string[]): Map<string, string> {
   const ids = new Map<string, string>()
   if (!previous) return ids
@@ -523,6 +562,7 @@ function previousNodeIds(previous: EditorSnapshot | undefined, nodes: readonly E
     const id = oldIds.get(old.path)
     if (id && !ids.has(match.path)) ids.set(match.path, id)
   }
+  matchUnpositionedNodes(previous, ast, paths, ids, oldIds, nodes)
   return ids
 }
 
@@ -585,7 +625,7 @@ export function createEditorSessionInternal(
     const reusedPreviousTree = incremental !== undefined && (changes.length === 0 || ast.children.length > 1)
     const nodes = Object.freeze(mappedNodes(source, ast))
     const paths = astNodePaths(ast)
-    const ids = previousNodeIds(previous, nodes, changes, source, paths)
+    const ids = previousNodeIds(previous, ast, nodes, changes, source, paths)
     pathsByAst.set(ast, paths)
     for (const path of paths) if (!ids.has(path)) ids.set(path, `n${nextId++}`)
     carryPriorIdentity(ast, priorTree, previous, paths, ids)

@@ -82,6 +82,22 @@ describe('host node identity', () => {
     expect(update.identity.nodes.find(entry => entry.path === '/children/0/children/1')?.id).toBe(before)
   })
 
+  it('keeps identity on a positionless table column after an unrelated edit', () => {
+    const source = '| A | B |\n|---|---|\n| x | y |\n\nAfter.'
+    const prior = structuredClone(createEditorSession(source).snapshot().ast)
+    prior.extensions = [declaration]
+    const table = prior.children[0]!
+    if (table.type !== 'table') throw new Error('expected a table')
+    table.columns[0]!.data = { 'carve.identity': { id: 'first-column' } }
+    const session = createEditorSession(source, {}, prior)
+    const before = session.snapshot().identity.nodes.find(entry => entry.path === '/children/0/columns/0')!.id
+    const update = session.update([{ from: source.length, to: source.length, insert: ' More.' }])
+    const next = update.ast.children[0]!
+    if (next.type !== 'table') throw new Error('expected a table')
+    expect(next.columns[0]!.data?.['carve.identity']).toEqual({ id: 'first-column' })
+    expect(update.identity.nodes.find(entry => entry.path === '/children/0/columns/0')?.id).toBe(before)
+  })
+
   it('accepts a prior tree with a registered required extension', () => {
     const prior = structuredClone(createEditorSession('Hi.').snapshot().ast)
     prior.extensions = [{ name: 'org.example.required', version: '1', required: true, slots: [] }]
