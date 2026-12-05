@@ -2214,6 +2214,12 @@
       "name": "div opener within an old multiline code span",
       "class": "report",
       "lint": []
+    },
+    {
+      "id": "U-448",
+      "name": "braced comments before a block image",
+      "class": "rewrite",
+      "lint": []
     }
   ],
   "extensions": [
