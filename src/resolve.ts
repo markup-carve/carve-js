@@ -915,9 +915,17 @@ function headingAnchors(walk: Walk): Map<string, string> {
 
 /** C2-H-095, C2-H-096: a cross-reference resolves against the ids of headings and of numbered captions. */
 function resolveXrefs(walk: Walk): void {
+  const numbered = new Map<string, string>()
+  const numberedTitles = new Map<string, string>()
+  numberCaptions(walk, numbered, numberedTitles)
   const anchors = headingAnchors(walk)
   const titles = new Map<string, string>()
-  numberCaptions(walk, anchors, titles)
+  for (const [id, text] of numbered) {
+    if (anchors.has(id)) continue
+    anchors.set(id, text)
+    const title = numberedTitles.get(id)
+    if (title !== undefined) titles.set(id, title)
+  }
   for (const id of anchors.keys()) walk.resolution.xrefIds.add(id)
   // C2-I-097: the ids match under NFC; the href names the target's own id, and the key stays as typed.
   const normalized = new Map<string, string>()

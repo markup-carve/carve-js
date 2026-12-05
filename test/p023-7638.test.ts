@@ -77,3 +77,17 @@ it('C2-A-135: clearing a caption number still reserves its authored id', () => {
   )
   expect(render(tree)).toContain('<section id="Heading-2">')
 })
+
+it('C2-H-096: an xref to a numbered caption heading includes its resolved number', () => {
+  const tree = documentOf(
+    {
+      type: 'paragraph', role: 'math', children: [{ type: 'math', display: true, value: 'x' }],
+      caption: { type: 'caption', children: [
+        { type: 'heading', level: 1, children: [text('Heading '), { type: 'caption_number', n: 9 }, text(': Extra')] },
+        paragraph('Equation ', { type: 'caption_number', n: 1 }, ': Mass'),
+      ] },
+    },
+    paragraph({ type: 'xref', namespace: 'heading', key: 'Heading-Extra' }),
+  )
+  expect(render(tree)).toContain('<a href="#Heading-Extra">Heading 1: Extra</a>')
+})
