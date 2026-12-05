@@ -1,5 +1,5 @@
 // C2-H-219 to C2-H-222: a readable HTML change view over two resolved trees.
-import { type DocumentNode, type Inline, type Node } from './ast.ts'
+import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inline, type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { render, renderTree, resolveDiffView, type ResolvedTree } from './api.ts'
 import { type ExtensionRenderer } from './extensions/types.ts'
@@ -146,7 +146,8 @@ function oldOptions(options: RenderOptions | undefined): RenderOptions {
 }
 
 function inert(html: string): string {
-  return html.replace(/\s(?:id|name|data-carve-[\w-]+|data-source-[\w-]+)="[^"]*"/g, '')
+  return html.replace(/<[A-Za-z][^>]*>/g, (tag) =>
+    tag.replace(/\s(?:id|name|data-carve-[\w-]+|data-source-[\w-]+)="[^"]*"/g, ''))
 }
 
 function fragment(document: ResolvedTree, node: Node, _options: RenderOptions | undefined, deleted = false): string {
@@ -398,6 +399,86 @@ function tableDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolve
   return html
 }
 
+function captionOf(node: Node): CaptionNode | undefined {
+  return 'caption' in node ? node.caption : undefined
+}
+
+function captionInlines(caption: CaptionNode): Inline[] | null {
+  const child = caption.children.length === 1 ? caption.children[0] : undefined
+  return child?.type === 'paragraph' ? child.children : null
+}
+
+function captionSlotDiff(html: string, old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  const a = captionOf(old)
+  const b = captionOf(next)
+  if (a === undefined || b === undefined || equal(a, b)) return html
+  const found = /(<(?:caption|figcaption)\b[^>]*>)([\s\S]*?)(<\/(?:caption|figcaption)>)/.exec(html)
+  if (found === null) return html
+  const oldHtml = fragment(oldDoc, old, options, true)
+  const oldFound = /<(?:caption|figcaption)\b[^>]*>([\s\S]*?)<\/(?:caption|figcaption)>/.exec(oldHtml)
+  const oldText = captionInlines(a)
+  const nextText = captionInlines(b)
+  const content = oldText !== null && nextText !== null
+    ? inlineDiff(oldText, nextText, oldDoc, nextDoc, options)
+    : markInline('old', oldFound?.[1] ?? '') + markInline('new', found[2]!)
+  return html.replace(found[0], found[1]! + content + found[3]!)
+}
+
+function definitionElement(list: DefinitionListNode, child: DefinitionListNode['children'][number], document: ResolvedTree,
+  options: RenderOptions | undefined,
+  deleted = false): string {
+  const html = fragment(document, { ...list, children: [child] }, options, deleted)
+  const tag = child.type === 'definition_term' ? 'dt' : child.type === 'definition_description' ? 'dd' : null
+  if (tag === null) return html.slice(html.indexOf('>') + 1, html.lastIndexOf('</dl>')).trim()
+  return new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`).exec(html)?.[0] ?? ''
+}
+
+function markedDefinition(html: string, kind: 'old' | 'new'): string {
+  return withInside(html, markInline(kind, inside(html)))
+}
+
+function definitionInlines(node: DefinitionListNode['children'][number]): Inline[] | null {
+  if (node.type === 'definition_term') return node.children
+  if (node.type !== 'definition_description') return null
+  const child = node.children.length === 1 ? node.children[0] : undefined
+  return child?.type === 'paragraph' ? child.children : null
+}
+
+function pairedDefinition(a: DefinitionListNode['children'][number], b: DefinitionListNode['children'][number],
+  oldHtml: string, nextHtml: string, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string[] {
+  const oldText = definitionInlines(a)
+  const nextText = definitionInlines(b)
+  if (oldText !== null && nextText !== null && !nextHtml.includes('<p')) {
+    return [withInside(nextHtml, inlineDiff(oldText, nextText, oldDoc, nextDoc, options))]
+  }
+  return [markedDefinition(oldHtml, 'old'), markedDefinition(nextHtml, 'new')]
+}
+
+function definitionStep(step: Step<DefinitionListNode['children'][number]>, old: DefinitionListNode,
+  next: DefinitionListNode, oldDoc: ResolvedTree, nextDoc: ResolvedTree, options: RenderOptions | undefined): string[] {
+  const a = step.old
+  const b = step.next
+  if (a === undefined && b === undefined) return []
+  const oldHtml = a === undefined ? '' : definitionElement(old, a, oldDoc, options, true)
+  const nextHtml = b === undefined ? '' : definitionElement(next, b, nextDoc, options)
+  if (step.kind === 'same') return [nextHtml]
+  if (step.kind === 'old') return [markedDefinition(oldHtml, 'old')]
+  if (step.kind === 'new') return [markedDefinition(nextHtml, 'new')]
+  return a !== undefined && b !== undefined
+    ? pairedDefinition(a, b, oldHtml, nextHtml, oldDoc, nextDoc, options) : []
+}
+
+function definitionDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  const html = fragment(nextDoc, next, options)
+  if (old.type !== 'definition_list' || next.type !== 'definition_list') return html
+  const body = align(old.children, next.children, equal, compatible)
+    .flatMap((step) => definitionStep(step, old, next, oldDoc, nextDoc, options))
+  return withInside(html, `\n${body.map((item) => indentHtml(item, 1)).join('\n')}\n`)
+}
+
 function replaceTextElement(html: string, value: string): string {
   const match = /<(p|h[1-6]|li|dt|dd)\b[^>]*>/.exec(html)
   if (match === null) return withInside(html, value)
@@ -466,6 +547,17 @@ function listDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolved
     + html.slice(tail)
 }
 
+function replaceQuoteBody(html: string, body: string): string {
+  const start = html.indexOf('<blockquote')
+  const open = start < 0 ? -1 : html.indexOf('>', start) + 1
+  const close = html.lastIndexOf('</blockquote>')
+  if (open < 1 || close < open) return html
+  const prefix = html.slice(0, start)
+  const level = Math.floor((/(?:^|\n)( *)$/.exec(prefix)?.[1]?.length ?? 0) / 2)
+  return html.slice(0, open) + (body === '' ? '\n' : `\n${indentHtml(body, level + 1)}\n${'  '.repeat(level)}`)
+    + html.slice(close)
+}
+
 function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
   const html = fragment(nextDoc, next, options)
@@ -476,13 +568,9 @@ function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolve
     a?.type === 'paragraph' && b?.type === 'paragraph' && !html.includes('\n')) {
     return replaceTextElement(html, inlineDiff(a.children, b.children, oldDoc, nextDoc, options))
   }
-  const open = html.indexOf('>') + 1
-  const close = html.lastIndexOf('</blockquote>')
-  if (open < 1 || close < open) return html
   const oldInner: ResolvedTree = { ...oldDoc, settings: { ...oldDoc.settings, sections: false } }
   const nextInner: ResolvedTree = { ...nextDoc, settings: { ...nextDoc.settings, sections: false } }
-  const body = blockSteps(old.children, next.children, oldInner, nextInner, options)
-  return html.slice(0, open) + (body === '' ? '\n' : `\n${indentHtml(body, 1)}\n`) + html.slice(close)
+  return replaceQuoteBody(html, blockSteps(old.children, next.children, oldInner, nextInner, options))
 }
 
 function renderBlockStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -545,13 +633,21 @@ function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: Reso
 
 function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
-  if (next.type === 'table') return tableDiff(old, next, oldDoc, nextDoc, options)
+  if (next.type === 'table') return captionSlotDiff(tableDiff(old, next, oldDoc, nextDoc, options),
+    old, next, oldDoc, nextDoc, options)
   if (next.type === 'list') return listDiff(old, next, oldDoc, nextDoc, options)
-  if (next.type === 'block_quote') return quoteDiff(old, next, oldDoc, nextDoc, options)
+  if (next.type === 'definition_list') return definitionDiff(old, next, oldDoc, nextDoc, options)
+  if (next.type === 'block_quote') return captionSlotDiff(quoteDiff(old, next, oldDoc, nextDoc, options),
+    old, next, oldDoc, nextDoc, options)
   if ('children' in old && 'children' in next &&
     (next.type === 'paragraph' || next.type === 'heading' || next.type === 'cell_paragraph')) {
     const html = fragment(nextDoc, next, options)
-    return replaceTextElement(html, inlineDiff(old.children as Inline[], next.children as Inline[], oldDoc, nextDoc, options))
+    if (html.startsWith('<figure') && !equal(old.children, next.children)) {
+      return blockMarker('old', fragment(oldDoc, old, options, true)) + '\n' + blockMarker('new', html)
+    }
+    const body = html.startsWith('<figure') ? html : replaceTextElement(html,
+      inlineDiff(old.children as Inline[], next.children as Inline[], oldDoc, nextDoc, options))
+    return captionSlotDiff(body, old, next, oldDoc, nextDoc, options)
   }
   return blockMarker('old', fragment(oldDoc, old, options, true)) + '\n' +
     blockMarker('new', fragment(nextDoc, next, options))

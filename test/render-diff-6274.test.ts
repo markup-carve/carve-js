@@ -120,3 +120,33 @@ it('uses Unicode 18 letter classes for diff tokens', () => {
   const html = renderDiff(parse(`a${letter}\n`), parse(`b${letter}\n`))
   expect(html).toContain(`<del class="carve-diff">a${letter}</del><ins class="carve-diff">b${letter}</ins>`)
 })
+
+it('keeps captioned quote markup balanced and compares its caption', () => {
+  const html = renderDiff(parse('> q\n  ^ Old\n'), parse('> q\n  ^ New\n'))
+  expect(html).toContain('<blockquote>')
+  expect(html).toContain('</blockquote>')
+  expect(html).toContain('<figcaption><del class="carve-diff">Old</del><ins class="carve-diff">New</ins></figcaption>')
+  expect(html.match(/<figure>/g)).toHaveLength(1)
+})
+
+it('compares captions on tables and image figures', () => {
+  const table = renderDiff(parse('| a |\n  ^ Old\n'), parse('| a |\n  ^ New\n'))
+  const image = renderDiff(parse('![x](a)\n  ^ Old\n'), parse('![x](a)\n  ^ New\n'))
+  expect(table).toContain('<caption><del class="carve-diff">Old</del><ins class="carve-diff">New</ins></caption>')
+  expect(image).toContain('<figcaption><del class="carve-diff">Old</del><ins class="carve-diff">New</ins></figcaption>')
+  expect(image).toContain('<img src="a" alt="x">')
+})
+
+it('retains id-shaped visible text in deleted content', () => {
+  const html = renderDiff(parse('{#x}\nOld id="x".\n'), parse(''), { smartTypography: false })
+  expect(html).toContain('Old id="x".')
+  expect(html).not.toContain('<p id="x"')
+})
+
+it('marks definition text inside required dt and dd elements', () => {
+  const html = renderDiff(parse(':: Term\n: Definition old\n'), parse(':: Term\n: Definition new\n'))
+  expect(html).toContain('<dl>')
+  expect(html).toContain('<dt>Term</dt>')
+  expect(html).toContain('<dd>Definition <del class="carve-diff">old</del><ins class="carve-diff">new</ins></dd>')
+  expect(html.match(/<dl>/g)).toHaveLength(1)
+})
