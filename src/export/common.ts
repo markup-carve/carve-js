@@ -9,6 +9,7 @@ import { type ExtensionDefinition } from '../extensions/types.ts'
 import { derivedTextBudget } from '../derived-text.ts'
 import { capLosses } from '../api.ts'
 import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
+import type { DiagnosticCode } from '../diagnostic-codes.ts'
 import { attributeBlockText, isUrlAllowed } from '../html-attributes.ts'
 import {
   CarveOptionError, checkType, extensionQuotes, extensionsValue, type HeadingIds, readOptions, type Profile, type Social, socialValue,
@@ -259,7 +260,8 @@ export function finishExport(x: Exporter, output: string, options: ExportOptions
 const NO_ALLOWED_LOSSES: ReadonlySet<string> = new Set()
 const MAX_LOSSES_DEFAULT = COUNT_DEFAULTS.get('maxLosses')!
 
-export function loss(x: Exporter, node: Node | null, code: string, message: string, severity: 'warning' | 'error' = 'warning'): void {
+export function loss(x: Exporter, node: Node | null, code: DiagnosticCode, message: string,
+  severity: 'warning' | 'error' = 'warning'): void {
   x.losses.entries.push({ code, severity, channel: 'render-loss', message })
   x.losses.nodes.push(node)
 }

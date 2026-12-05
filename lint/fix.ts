@@ -454,7 +454,7 @@ function excludeCause(sites: readonly Site[], excluded: Set<string>, chosen: rea
 interface ClosedPassResult extends FixResult { settled: boolean, findings: readonly Diagnostic[] }
 
 function excludeIncomplete(result: RunResult, excluded: Set<string>): boolean {
-  const remaining = new Set(result.findings.map((finding) => finding.code))
+  const remaining: ReadonlySet<string> = new Set(result.findings.map((finding) => finding.code))
   const incomplete = new Set([...result.applied.keys()].filter((rule) => rule !== 'snippet-in-heading-id' && remaining.has(rule)))
   let grew = false
   for (const candidate of result.chosen) {

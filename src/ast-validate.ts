@@ -16,19 +16,9 @@ import { DIV_KINDS } from './tree-tables.ts'
 import { isAsciiNameCharacter } from './unicode.ts'
 import { type ExtensionDefinition, type ExtensionSlot } from './extensions/types.ts'
 import { keyIdentity } from './ast-attributes.ts'
+import { CarveTreeError, type TreeErrorCode } from './tree-error.ts'
 
-/** A tree that a reader refuses. `path` is an RFC 6901 pointer to the node or the field. */
-export class CarveTreeError extends Error {
-  path: string
-  reason: string
-
-  constructor(path: string, reason: string) {
-    super(`${path === '' ? '/' : path}: ${reason}`)
-    this.name = 'CarveTreeError'
-    this.path = path
-    this.reason = reason
-  }
-}
+export { CarveTreeError, type TreeErrorCode } from './tree-error.ts'
 
 // C2-A-171: the deepest tree the parser makes. A list and its item are two nodes per level of the
 // block cap, a table, a figure group and a caption add their member nodes above a leaf, and each inline
@@ -241,8 +231,8 @@ export const NODE_TABLE = { BLOCKS, INLINES, RULES, STRINGS, INTEGERS, BOOLEANS,
 type Value = unknown
 type Fields = Record<string, Value>
 
-function fail(path: string, reason: string): never {
-  throw new CarveTreeError(path, reason)
+function fail(path: string, reason: string, code: TreeErrorCode = 'tree-schema'): never {
+  throw new CarveTreeError(path, reason, code)
 }
 
 function requireString(value: Value, path: string): string {
@@ -1264,7 +1254,7 @@ function checkQualifiedDepth(current: Walk, value: Fields, type: string, path: s
 }
 
 function checkNode(value: Value, path: string, allowed: readonly string[], walk: Walk): void {
-  if (walk.depth > MAX_TREE_DEPTH) fail(path, 'the tree is nested deeper than a parser can produce')
+  if (walk.depth > MAX_TREE_DEPTH) fail(path, 'the tree is nested deeper than a parser can produce', 'tree-depth')
   if (!isRecord(value)) fail(path, 'not a node')
   const type = value['type']
   if (typeof type !== 'string') fail(path, 'a node without a type')
@@ -1451,12 +1441,14 @@ const ENVELOPE_FIELDS = ['astVersion', 'document', 'vocabulary', 'extensions']
  * read, an unknown required extension, or a field the envelope does not have. The tree inside is checked apart.
  */
 export function validateEnvelope(envelope: Readonly<Record<string, unknown>>, extensions: readonly ExtensionDefinition[] = []): void {
-  for (const name of Object.keys(envelope)) if (!ENVELOPE_FIELDS.includes(name)) fail(`/${name}`, 'not a field of the envelope')
-  if (envelope['astVersion'] === undefined) fail('/astVersion', 'a required field is missing')
+  for (const name of Object.keys(envelope)) {
+    if (!ENVELOPE_FIELDS.includes(name)) fail(`/${name}`, 'not a field of the envelope', 'tree-envelope')
+  }
+  if (envelope['astVersion'] === undefined) fail('/astVersion', 'a required field is missing', 'tree-envelope')
   checkVersion(envelope['astVersion'], '/astVersion')
   const document = envelope['document']
   if (isRecord(document) && document['astVersion'] !== envelope['astVersion']) {
-    fail('/document/astVersion', 'the document and envelope versions differ')
+    fail('/document/astVersion', 'the document and envelope versions differ', 'tree-envelope')
   }
   if (envelope['vocabulary'] !== undefined) checkObject(envelope['vocabulary'], '/vocabulary')
   if (envelope['extensions'] !== undefined) {
@@ -1503,9 +1495,9 @@ export function validateTree(
   summary?: TreeSummary,
 ): asserts document is DocumentNode {
   // C2-A-168.
-  if (!isRecord(document)) fail('', 'not a tree')
-  if (document['type'] !== 'document') fail('/type', 'the root is not a document')
-  if (document['children'] === undefined) fail('/children', 'the root has no children')
+  if (!isRecord(document)) fail('', 'not a tree', 'tree-root')
+  if (document['type'] !== 'document') fail('/type', 'the root is not a document', 'tree-root')
+  if (document['children'] === undefined) fail('/children', 'the root has no children', 'tree-root')
   checkVersion(document['astVersion'], '/astVersion')
   const declarations = combinedDeclarations(document, envelope)
   const tree: TreeFacts = { resourceReferences: 0, metadataFields: 0, annotationIds: new Map(), references: [], snippetUses: false,

@@ -3,6 +3,7 @@
 import type { Event, Token } from 'micromark-util-types'
 import type { DocumentNode } from '../../src/index.ts'
 import { forEachSlot, type Node } from '../../src/ast.ts'
+import { isDiagnosticCode } from '../../src/diagnostic-codes.ts'
 import { ADMONITION_KINDS } from './html.ts'
 import { byteOffsetTable, type ImportDiagnostic } from './kit.ts'
 
@@ -49,7 +50,9 @@ export function gfmAssessment(token: Token, sourceLine: number): ImportDiagnosti
   const node = MARKDOWN_NODES[token.type]
   if (node === undefined) return undefined
   const normalized = NORMALIZED_GFM.has(token.type)
-  return { code: MARKDOWN_CODES[token.type] ?? `markdown-${token.type}`, channel: 'import-assessment',
+  const code = MARKDOWN_CODES[token.type] ?? `markdown-${token.type}`
+  if (!isDiagnosticCode(code)) throw new Error(`unknown Markdown assessment code ${code}`)
+  return { code, channel: 'import-assessment',
     severity: 'info', message: `${token.type} assessed during GFM import`, foreignType: token.type,
     sourceLine, fidelity: normalized ? 'normalized' : 'preserved', confidence: 'exact' }
 }

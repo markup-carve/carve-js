@@ -4,6 +4,7 @@ import {
   type Block, type BlockExtensionNode, type DocumentNode, type InlineExtensionNode, type ListItemNode, type Node, type ParagraphNode,
 } from './ast.ts'
 import { addFinding, type Findings } from './diagnostics.ts'
+import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'
 import { ByteCursor, utf8Length } from './positions.ts'
 import { type Settings, type UrlPolicy } from './options.ts'
@@ -267,7 +268,7 @@ function sourceRange(r: Render, entry: Findings['entries'][number], from: number
 }
 
 /** C2-H-132: a render loss on `node`, or on the document when it is null. */
-export function loss(r: Render, node: Node | null, code: string, message: string, severity: 'error' | 'warning' = 'warning'): void {
+export function loss(r: Render, node: Node | null, code: DiagnosticCode, message: string, severity: 'error' | 'warning' = 'warning'): void {
   addFinding(r.losses, node, { code, severity, channel: 'render-loss', message })
 }
 

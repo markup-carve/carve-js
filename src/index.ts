@@ -50,7 +50,9 @@ export {
 export type * from './ast-nodes.ts'
 export { decodeTree, encodeEnvelope, encodeTree, treesEqual } from './ast-json.ts'
 export { renderDiff } from './render-diff.ts'
-export { type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, validateTree, validateTreeWithAnnotations } from './ast-validate.ts'
+export {
+  type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, type TreeErrorCode, validateTree, validateTreeWithAnnotations,
+} from './ast-validate.ts'
 export { migrateTree } from "../migrate/index.ts"
 export { LAYOUT_VERSION, type NodeLayout, type SourceLayout, type Wrap } from './layout.ts'
 export { CarveLayoutError, validateLayout } from './layout-validate.ts'
@@ -63,6 +65,7 @@ export { format, type FormatOptions, type FormatOutput, formatWithDiagnostics } 
 export { CarveWriteError, type LayoutEntry, write, type WriteOptions, type WriteOutput, writeWithDiagnostics } from './write.ts'
 export { displayWidth } from './width.ts'
 export { type Diagnostic } from './diagnostics.ts'
+export { type DiagnosticCode } from './diagnostic-codes.ts'
 export {
   type IncludeAnswer, type IncludeConfig, type IncludeError, type IncludeRequest, type IncludeResolver,
 } from './include-settings.ts'

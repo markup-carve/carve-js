@@ -49,7 +49,7 @@ describe('C2-W-158 order from located places (carve-js#5532)', () => {
     const outer = { type: 'include', path: 'a.crv', file: 'a.crv', pos: { startOffset: 0, endOffset: 12 },
       children: [{ type: 'paragraph', children: [text('y')] }, inner] } as unknown as Node
     const document = { type: 'document', astVersion: '2.0', children: [outer] } as unknown as DocumentNode
-    const entry: Diagnostic = { code: 'c', severity: 'warning', channel: 'render-loss', message: 'm' }
+    const entry: Diagnostic = { code: 'field-unspellable', severity: 'warning', channel: 'render-loss', message: 'm' }
     const findings: Findings = { entries: [entry], nodes: [leaf] }
     const [located] = locateFindings(document, findings)
     expect(located!.path).toBe('/children/0/children/1/children/0/children/0')

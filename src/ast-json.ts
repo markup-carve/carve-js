@@ -24,7 +24,9 @@ function originPath(root: Node, target: Node): string {
 function rejectViewOrigins(root: Node): void {
   const pending: Node[] = [root]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node.origin !== undefined) throw new CarveTreeError(originPath(root, node), 'render-view origin is not an interchange field')
+    if (node.origin !== undefined) {
+      throw new CarveTreeError(originPath(root, node), 'render-view origin is not an interchange field', 'render-origin')
+    }
     forEachSlot(node, (nodes) => { pushAll(pending, nodes) }, undefined, root.type === 'document' ? root.extensions : [])
   }
 }
@@ -45,7 +47,7 @@ function canonicalJson(value: unknown, originRoot?: Node): string {
   if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item, originRoot)).join(',')}]`
   const record = value as Record<string, unknown>
   if (originRoot !== undefined && record.origin !== undefined && typeof record.type === 'string' && AST_RESULTS.has(record.type)) {
-    throw new CarveTreeError(originPath(originRoot, value as Node), 'render-view origin is not an interchange field')
+    throw new CarveTreeError(originPath(originRoot, value as Node), 'render-view origin is not an interchange field', 'render-origin')
   }
   const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort()
   return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key], originRoot)}`).join(',')}}`
@@ -181,10 +183,10 @@ export function decodeTree(json: string, source?: string, extensions: readonly E
   try {
     value = JSON.parse(json, cleanString)
   } catch {
-    throw new CarveTreeError('', 'not JSON')
+    throw new CarveTreeError('', 'not JSON', 'json-syntax')
   }
   const inexact = inexactNumber(json)
-  if (inexact !== -1) throw new CarveTreeError(pointerAt(json, inexact), 'number does not keep its value as binary64')
+  if (inexact !== -1) throw new CarveTreeError(pointerAt(json, inexact), 'number does not keep its value as binary64', 'json-number')
   const envelope = envelopeOf(value)
   if (envelope !== null) validateEnvelope(envelope, extensions)
   const document = envelope === null ? value : envelope['document']
@@ -192,7 +194,7 @@ export function decodeTree(json: string, source?: string, extensions: readonly E
   try {
     validateTree(document, envelope ?? undefined, source, extensions)
   } catch (error) {
-    if (envelope !== null && error instanceof CarveTreeError) throw new CarveTreeError(`/document${error.path}`, error.reason)
+    if (envelope !== null && error instanceof CarveTreeError) throw new CarveTreeError(`/document${error.path}`, error.reason, error.code)
     throw error
   }
   if (annotations !== undefined) validateTreeWithAnnotations(document, annotations, envelope ?? undefined, source, extensions)

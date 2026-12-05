@@ -3,6 +3,7 @@
 import { DEFINITION_TYPES, type DocumentNode, forEachSlot, type IncludeNode, type Node, type Position } from './ast.ts'
 import { type OuterScope, type ParseFacts, type ParsedTree } from './ast-blocks.ts'
 import { addFinding, type Findings } from './diagnostics.ts'
+import { isDiagnosticCode, type DiagnosticCode } from './diagnostic-codes.ts'
 import { INCLUDE_KEY_REPEATED, INCLUDE_KEY_UNKNOWN, INCLUDE_VALUE_MISSING, INCLUDE_VALUE_SHAPE, optionProblem } from './include.ts'
 import { codeChildren, isTableInclude } from './include-code.ts'
 import { type IncludeAnswer, type IncludeError, type IncludeRequest, type IncludeSettings } from './include-settings.ts'
@@ -74,12 +75,13 @@ export function includeMessage(code: string, values: Readonly<Record<string, str
 }
 
 /** C2-N-061, C2-N-068: one warning in the parse channel at the include node, naming the path as written. */
-function report(findings: Findings, node: Node, code: string, values: Readonly<Record<string, string>>): void {
+function report(findings: Findings, node: Node, code: DiagnosticCode, values: Readonly<Record<string, string>>): void {
   addFinding(findings, node, { code, severity: 'warning', channel: 'parse', message: includeMessage(code, values) })
 }
 
 function fail(exp: Expansion, node: IncludeNode, failure: Failure): void {
   const code = INCLUDE_CAUSES.get(failure.cause)?.code ?? failure.cause
+  if (!isDiagnosticCode(code)) throw new Error(`unknown include diagnostic code: ${code}`)
   report(exp.findings, node, code, { path: node.path, ...failure.values })
 }
 

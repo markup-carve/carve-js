@@ -73,7 +73,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsx lint/generate-data-tables.ts --check && tsx lint/generate-rule-scopes.ts --check && tsx scripts/generate-package-info.ts && tsc -p upgrade/engine-0.1/tsconfig.json && npm ci --prefix import --ignore-scripts --silent && node cli/build.mjs && node public/build.mjs",
+    "build": "node scripts/generate-diagnostic-codes.mjs --check && tsx lint/generate-data-tables.ts --check && tsx lint/generate-rule-scopes.ts --check && tsx scripts/generate-package-info.ts && tsc -p upgrade/engine-0.1/tsconfig.json && npm ci --prefix import --ignore-scripts --silent && node cli/build.mjs && node public/build.mjs",
     "build:browser": "node scripts/build-browser.mjs",
     "prepare": "npm run build",
     "prepack": "tsx scripts/generate-package-info.ts && npm run build:browser",
@@ -94,6 +94,7 @@
     "test:package": "node scripts/check-package.mjs",
     "test:archive": "node scripts/check-archive-build.mjs",
     "generate:lint-catalog": "tsx lint/generate-catalog.ts",
+    "generate:diagnostic-codes": "node scripts/generate-diagnostic-codes.mjs",
     "typecheck": "tsc -p tsconfig.json && tsc -p proptest/tsconfig.json && tsc -p upgrade/engine-0.1/tsconfig.json --noEmit && npm run lint",
     "lint": "npm ci --prefix import --ignore-scripts --silent && eslint 'src/**/*.ts' 'public/**/*.ts' 'cli/**/*.ts' 'test/**/*.ts' 'scripts/**/*.ts' 'lint/**/*.ts' 'migrate/**/*.ts' 'proptest/**/*.ts' 'import/**/*.ts' 'upgrade/**/*.ts' --ignore-pattern 'upgrade/engine-0.1/**' --ignore-pattern 'extensions/**' --ignore-pattern 'test/extension-migration/**' --max-warnings=0",
     "check-public-types": "tsx scripts/check-public-types.ts",

@@ -8,6 +8,7 @@ import {
 import { derivedTextBudget } from './derived-text.ts'
 import { harnessLimits } from './harness-limits.ts'
 import { addFinding, type Findings } from './diagnostics.ts'
+import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { utf8Length } from './positions.ts'
 import {
   AUTHORED_DEFINITIONS, COPY_SCOPE, MARKED_VIEWS, SNIPPET_BUDGETS, type SnippetBudget, SNIPPET_CARRIERS, SNIPPET_MARKS,
@@ -251,7 +252,7 @@ const MESSAGES: Record<string, (name: string) => string> = {
 }
 
 /** Writes the use at `list[at]` as its source text and reports `code` at the authored use, or at the text in its place. */
-function refuse(pass: Pass, list: Node[], at: number, use: SnippetUseNode, code: string, message: string): void {
+function refuse(pass: Pass, list: Node[], at: number, use: SnippetUseNode, code: DiagnosticCode, message: string): void {
   const out = spelled(use)
   list[at] = out
   addFinding(pass.findings, pass.authored.get(use) ?? out, { code, severity: 'warning', channel: 'render-loss', message })
@@ -272,7 +273,7 @@ function spelled(use: SnippetUseNode): Node {
 }
 
 /** The code of a use that is not expanded, or null where it passes all four tests (C2-N-093, C2-N-094). */
-function refusal(pass: Pass, entry: SnippetEntry | undefined): string | null {
+function refusal(pass: Pass, entry: SnippetEntry | undefined): 'snippet-unresolved' | 'snippet-cycle' | 'snippet-depth' | null {
   if (entry === undefined) return 'snippet-unresolved'
   if (pass.stack.includes(entry.definition)) return 'snippet-cycle'
   if (pass.stack.length + 1 > pass.depth) return 'snippet-depth'

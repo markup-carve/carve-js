@@ -18,6 +18,12 @@ Every entry is an ES module with TypeScript declarations. The root entry loads o
 which the HTML importer uses; `./import` adds micromark and djot.js, so a host that imports no Markdown or Djot
 never loads them.
 
+## Migrating diagnostic and tree error codes in 0.2.x
+
+`Diagnostic.code` now has the `DiagnosticCode` union generated from the rule catalog and the import assessment
+codes. `CarveTreeError.code` is a `TreeErrorCode` category. Match a code instead of parsing `reason`; the `path`
+and `reason` text remain available for display. Existing `CarveTreeError(path, reason)` calls use `tree-schema`.
+
 ## Calls
 
 | Call | Takes | Returns | Refuses with |
@@ -621,7 +627,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `toAstJson` | `encodeTree` |  |
 | `toAstEnvelope` | `encodeEnvelope` |  |
 | `fromAstJson`, `fromAstEnvelope` | `decodeTree` | reads a bare tree and an envelope |
-| `AstJsonDepthError`, `AstJsonRootError`, `AstJsonRootFieldError`, `AstJsonUnknownFieldError`, `AstJsonMisplacedNodeTypeError`, `AstJsonUnknownNodeTypeError`, `AstJsonNodeTypeError`, `AstJsonPartitionError`, `AstJsonSchemaError`, `AstEnvelopeShapeError`, `AstEnvelopeVersionError`, `AstEnvelopeExtensionError`, `AstEnvelopeVocabularyError` | `CarveTreeError` | one error with `path` and `reason` |
+| `AstJsonDepthError`, `AstJsonRootError`, `AstJsonRootFieldError`, `AstJsonUnknownFieldError`, `AstJsonMisplacedNodeTypeError`, `AstJsonUnknownNodeTypeError`, `AstJsonNodeTypeError`, `AstJsonPartitionError`, `AstJsonSchemaError`, `AstEnvelopeShapeError`, `AstEnvelopeVersionError`, `AstEnvelopeExtensionError`, `AstEnvelopeVocabularyError` | `CarveTreeError` | one error with `path`, `reason`, and a stable `TreeErrorCode` in `code` |
 | `MAX_AST_JSON_DEPTH`, `MAX_RENDER_DEPTH` | `MAX_TREE_DEPTH` |  |
 | `AST_CONTRACT_VERSION` | `AST_VERSION` |  |
 | `RenderLossError` | `CarveRenderError` | thrown under `strictLosses` |

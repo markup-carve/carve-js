@@ -23,7 +23,7 @@ it('keeps exposed parse findings independent of lint state', () => {
   const prepared: PreparedLint = prepareLint(source)
   const expected = lint(source)
   expect(prepared.diagnostics.length).toBeGreaterThan(0)
-  prepared.diagnostics[0]!.code = 'changed'
+  prepared.diagnostics[0]!.code = 'duplicate-id'
   prepared.diagnostics.length = 0
   expect(lint(prepared)).toEqual(expected)
 })
