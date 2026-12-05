@@ -1859,12 +1859,14 @@ function stageBInitialBlank(w: Writer, bare: Check, group: readonly Node[], loss
 interface StageBChoices {
   moved: Set<[TextNode, number]>
   repairs: [TextNode, number][]
+  reported: [TextNode, number][]
 }
 
 function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): StageBChoices {
   if (bare.constructs.size > 0) bare.escapes = bare.escapes.filter((escape) => !bare.behind.has(escape))
   // A parse that reads on from a tree node's own opener asks for its repair, not a bulk kind.
   for (const opener of bare.readOn) bare.constructs.delete(opener)
+  const reported = [...bare.constructs]
   const caseEight = earlyTextNoteClosers(group, w, true)
   repairBracketContent(bare, group)
   repairNestedClosers(bare, group)
@@ -1887,7 +1889,7 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   dropCaseEightCaret(w)
   addEscapes(w, bare.escapes)
   for (const node of bare.forms) if (!formHasRepair(node, bare.escapes)) setForm(w, node)
-  return { moved, repairs }
+  return { moved, repairs, reported }
 }
 
 /** A line comment can erase its containing link before the comparison reaches its text opener. */
@@ -1943,7 +1945,7 @@ function stageBFallback(w: Writer, bare: Check, verified: Check, original: Saved
   first: boolean, end: number, lossStart: number, choices: StageBChoices): void {
   restoreGroup(w, original)
   dropCaseEightCaret(w)
-  const reported = [...bare.constructs, ...verified.constructs].filter((escape) => !choices.moved.has(escape))
+  const reported = [...choices.reported, ...verified.constructs].filter((escape) => !choices.moved.has(escape))
   const labelTexts = collapsedReferenceTexts(group)
   const verifiedRepairs = verified.escapes.filter((escape) => !verified.constructs.has(escape) && !labelTexts.has(escape[0]))
   addEscapes(w, [...reported, ...choices.repairs, ...verifiedRepairs].filter(([text, at]) =>
