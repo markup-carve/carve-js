@@ -79,4 +79,20 @@ describe('incremental lint', () => {
     const continued = '[id]: http://x\n%% comment\n  continued\nD\n'
     expect(definition.analyze(continued).diagnostics).toEqual(lint(continued))
   })
+
+  it('rechecks abbreviation-expanded paths when definitions change', () => {
+    const session = new IncrementalLintSession()
+    session.analyze('A\n\nHTML ![](x)\n\n*[HTML]: Hypertext Markup Language\n')
+    const source = 'A\n\nHTML ![](x)\n'
+    expect(session.analyze(source).diagnostics).toEqual(lint(source))
+  })
+
+  it('does not let callers mutate cached findings', () => {
+    const session = new IncrementalLintSession()
+    const source = 'A\n\nB <span> text.\n\nC\n'
+    const first = session.analyze(source).diagnostics[0]!
+    first.message = 'changed'
+    first.range!.startOffset = 1000
+    expect(session.analyze(source).diagnostics).toEqual(lint(source))
+  })
 })

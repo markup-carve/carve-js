@@ -47,6 +47,7 @@ export class IncrementalLintSession {
 
 function blockRecords(source: string, document: DocumentNode): BlockCache[] {
   const cursor = new ByteCursor(source)
+  const abbreviationDefinitions = source.includes('*[')
   return document.children.map((node, index) => {
     const start = node.pos?.startOffset ?? 0
     const end = node.pos?.endOffset ?? start
@@ -56,7 +57,7 @@ function blockRecords(source: string, document: DocumentNode): BlockCache[] {
     const separator = source.slice(to, next === undefined ? source.length : cursor.stringOffset(next))
     const text = (index === 0 ? source.slice(0, from) : '') + source.slice(from, to) + separator
     // A reference or snippet can change the resolved tree without changing this block's source.
-    const dependsOnOtherBlocks = /\[[^\]]+\](?!\()|\{\{/.test(text)
+    const dependsOnOtherBlocks = abbreviationDefinitions || /\[[^\]]+\](?!\()|\{\{/.test(text)
     return { text, tree: dependsOnOtherBlocks ? JSON.stringify(node).replace(/,?"pos":\{[^{}]*\}/g, '') : node.type,
       type: node.type,
       start, end, startLine: node.pos?.startLine ?? 1, findings: [], reusable: true }
@@ -76,6 +77,7 @@ function reusableBlocks(previous: readonly BlockCache[], next: readonly BlockCac
   while (oldTail >= head && newTail >= head && same(previous[oldTail]!, next[newTail]!)) {
     matches.set(newTail--, oldTail--)
   }
+  if (head === previous.length && head === next.length) return matches
   // A changed first block can switch on all upgrade rules for the document.
   if (head === 0 && previous.length > 0) return new Map()
   // A neighbor rule can read across the first or last changed block boundary.
@@ -132,6 +134,6 @@ function cacheFindings(blocks: BlockCache[], entries: readonly Diagnostic[]): vo
       block.reusable = false
       continue
     }
-    block.findings.push(entry)
+    block.findings.push({ ...entry, range: { ...entry.range } })
   }
 }
