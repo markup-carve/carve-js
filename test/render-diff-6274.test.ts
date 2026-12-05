@@ -193,3 +193,45 @@ it('aligns a long paragraph with bounded score storage', () => {
   expect(html).toContain('<del class="carve-diff">')
   expect(html).toContain('<ins class="carve-diff">')
 })
+
+it('marks a changed standalone image as a whole element', () => {
+  const html = renderDiff(parse('![x](a)\n'), parse('![x](b)\n'))
+  expect(html).toContain('<del class="carve-diff">\n  <img src="a" alt="x">\n</del>')
+  expect(html).toContain('<ins class="carve-diff">\n  <img src="b" alt="x">\n</ins>')
+})
+
+it('keeps generated ids unique across host-rendered blocks', () => {
+  const after = parse('')
+  after.extensions = [{ name: 'ex.box', version: '1', required: false, slots: [] }]
+  after.children = [
+    { type: 'block_extension', name: 'ex.box', version: '1', children: [], fallback: [] },
+    { type: 'block_extension', name: 'ex.box', version: '1', children: [], fallback: [] },
+  ]
+  const options = { renderers: { 'ex.box': { version: '1', render: (_node: unknown,
+    host: { nextId(prefix: string): string }) => {
+    const id = host.nextId('box')
+    return `<a id="${id}" href="#${id}">box</a>`
+  } } } }
+  const html = renderDiff(parse(''), after, options)
+  expect(html.match(/id="box-1"/g)).toHaveLength(1)
+  expect(html.match(/id="box-2"/g)).toHaveLength(1)
+  expect(html).toContain('href="#box-1"')
+  expect(html).toContain('href="#box-2"')
+})
+
+it('keeps an unchanged host-rendered block unmarked', () => {
+  const before = parse('```\na\n```\n\nOld.\n')
+  const after = parse('```\na\n```\n\nNew.\n')
+  const html = renderDiff(before, after, { codeBlockRenderer: () => '<b>host</b>' })
+  expect(html).toContain('<b>host</b>')
+  expect(html).not.toContain('&lt;b&gt;host&lt;/b&gt;')
+  expect(html).toContain('<del class="carve-diff">Old</del>')
+})
+
+it('keeps endnotes at their explicit directive', () => {
+  const before = parse('A note[^x].\n\n[^x]: Old.\n\n::: footnotes\n:::\n\nOther.\n')
+  const after = parse('A note[^x].\n\n[^x]: Old.\n\n::: footnotes\n:::\n\nNew.\n')
+  const html = renderDiff(before, after)
+  expect(html.indexOf('<section role="doc-endnotes"')).toBeLessThan(html.indexOf('New'))
+  expect(html.match(/id="fn1"/g)).toHaveLength(1)
+})

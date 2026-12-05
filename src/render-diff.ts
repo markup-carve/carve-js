@@ -193,6 +193,10 @@ function oldOptions(options: RenderOptions | undefined): RenderOptions {
   return { ...options, rawHtml: false, codeBlockRenderer, renderers, roundtrip: false, sourceLines: false }
 }
 
+function liveOld(document: ResolvedTree, options: RenderOptions | undefined): ResolvedTree {
+  return { ...document, settings: readOptions(options, 'render') }
+}
+
 function inert(html: string): string {
   return html.replace(/<[A-Za-z][^>]*>/g, (tag) =>
     tag.replace(/\s(?:id|name|data-carve-[\w-]+|data-source-[\w-]+)="[^"]*"/g, ''))
@@ -297,7 +301,7 @@ function inlineStep(step: Step<Inline>, oldDoc: ResolvedTree, nextDoc: ResolvedT
   if (step.kind === 'old' && a) return markInline('old', inlineFragment(oldDoc, a, options, true))
   if (step.kind === 'new' && b) return markInline('new', inlineFragment(nextDoc, b, options))
   if (step.kind === 'same' && a && b) {
-    const before = inlineFragment(oldDoc, a, options)
+    const before = inlineFragment(liveOld(oldDoc, options), a, options)
     const after = inlineFragment(nextDoc, b, options)
     return before === after ? after : markInline('old', inlineFragment(oldDoc, a, options, true)) + markInline('new', after)
   }
@@ -595,7 +599,7 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
   if (step.kind === 'old' && a) return [markedItem(listItemHtml(old, a, oldDoc, options, true), 'old')]
   if (step.kind === 'new' && b) return [markedItem(listItemHtml(next, b, nextDoc, options), 'new')]
   if (step.kind === 'same' && a && b) {
-    const before = listItemHtml(old, a, oldDoc, options)
+    const before = listItemHtml(old, a, liveOld(oldDoc, options), options)
     const after = listItemHtml(next, b, nextDoc, options)
     if (before === after) return [after]
   }
@@ -662,7 +666,7 @@ function renderBlockStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: Resolv
   if (step.kind === 'old' && step.old) return blockMarker('old', fragment(oldDoc, step.old, options, true))
   if (step.kind === 'new' && step.next) return blockMarker('new', fragment(nextDoc, step.next, options))
   if (step.kind === 'same' && step.old && step.next) {
-    const before = fragment(oldDoc, step.old, options)
+    const before = fragment(liveOld(oldDoc, options), step.old, options)
     const after = fragment(nextDoc, step.next, options)
     if (before === after) return after
     return step.next.type === 'paragraph' || step.next.type === 'heading' || step.next.type === 'block_quote' ||
@@ -710,16 +714,26 @@ function appendHeadingStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: Reso
 
 function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
-  if (!nextDoc.settings.sections) return blockSteps(old, next, oldDoc, nextDoc, options)
+  const steps = align(old, next, equal, compatible)
+  if (!nextDoc.settings.sections) return steps.map((step) => notesDirective(step.next)
+    ? diffNotes(oldDoc, nextDoc) : renderBlockStep(step, oldDoc, nextDoc, options)).filter(Boolean).join('\n')
   const output: string[] = []
   const levels: number[] = []
-  for (const step of align(old, next, equal, compatible)) {
+  for (const step of steps) {
+    if (notesDirective(step.next)) {
+      output.push(indentHtml(diffNotes(oldDoc, nextDoc), levels.length))
+      continue
+    }
     if (appendHeadingStep(step, oldDoc, nextDoc, options, levels, output)) continue
     const html = renderBlockStep(step, oldDoc, nextDoc, options)
     if (html !== '') output.push(indentHtml(html, levels.length))
   }
   closeSections(levels, output, 0)
   return output.join('\n')
+}
+
+function notesDirective(node: Node | undefined): boolean {
+  return node?.type === 'directive' && node.kind === 'footnotes'
 }
 
 function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -733,7 +747,7 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
   if ('children' in old && 'children' in next &&
     (next.type === 'paragraph' || next.type === 'heading' || next.type === 'cell_paragraph')) {
     const html = fragment(nextDoc, next, options)
-    if (html.startsWith('<figure') && !equal(old.children, next.children)) {
+    if ((html.startsWith('<figure') || html.startsWith('<img')) && !equal(old.children, next.children)) {
       return blockMarker('old', fragment(oldDoc, old, options, true)) + '\n' + blockMarker('new', html)
     }
     const body = html.startsWith('<figure') ? html : replaceTextElement(html,
@@ -744,6 +758,30 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
     blockMarker('new', fragment(nextDoc, next, options))
 }
 
+const HTML_TAG = /<[A-Za-z][^>]*>/g
+const IDENTITY_ATTR = /(\s)(id|name|href)="([^"]*)"/g
+
+function identityValues(html: string): Map<string, string[]> {
+  const values = new Map<string, string[]>([['id', []], ['name', []], ['href', []]])
+  for (const tag of html.matchAll(HTML_TAG)) {
+    for (const attr of tag[0].matchAll(IDENTITY_ATTR)) values.get(attr[2]!)!.push(attr[3]!)
+  }
+  return values
+}
+
+/** Use the after render's live targets when independent fragments reset a host renderer's allocator. */
+function reconcileLiveAttributes(html: string, canonical: string): string {
+  const expected = identityValues(canonical)
+  const actual = identityValues(html)
+  const seen = new Map<string, number>([['id', 0], ['name', 0], ['href', 0]])
+  return html.replace(HTML_TAG, (tag) => tag.replace(IDENTITY_ATTR, (whole, space: string, name: string) => {
+    const at = seen.get(name)!
+    seen.set(name, at + 1)
+    return expected.get(name)!.length === actual.get(name)!.length
+      ? `${space}${name}="${expected.get(name)![at]}"` : whole
+  }))
+}
+
 /** Write the change from two trees as an HTML fragment under ordinary render options. */
 export function renderDiff(before: DocumentNode, after: DocumentNode, options?: RenderOptions): string {
   const oldResolved = resolveDiffView(before, options)
@@ -751,5 +789,6 @@ export function renderDiff(before: DocumentNode, after: DocumentNode, options?: 
   if (equal(oldResolved.document, nextResolved.document)) return render(after, options)
   const oldDoc: ResolvedTree = { ...oldResolved, settings: readOptions(oldOptions(options), 'render') }
   const blocks = documentSteps(oldResolved.document.children, nextResolved.document.children, oldDoc, nextResolved, options)
-  return [blocks, diffNotes(oldDoc, nextResolved)].filter(Boolean).join('\n')
+  const notes = nextResolved.document.children.some(notesDirective) ? '' : diffNotes(oldDoc, nextResolved)
+  return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), render(after, options))
 }
