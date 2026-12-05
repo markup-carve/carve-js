@@ -67,3 +67,13 @@ it('C2-B-207, C2-H-096: a heading mark selects the caption number before a later
     '</figure>\n' +
     '<p><a href="#e1">Extra Equation : Mass</a></p>')
 })
+
+it('C2-A-135: clearing a caption number still reserves its authored id', () => {
+  const tree = documentOf(
+    { type: 'paragraph', role: 'math', children: [{ type: 'math', display: true, value: 'x' }], caption: { type: 'caption', children: [
+      paragraph('Figure ', { type: 'caption_number', n: 9, attrs: { id: 'Heading' } }, ': A'),
+    ] } },
+    { type: 'heading', level: 1, children: [text('Heading')] },
+  )
+  expect(render(tree)).toContain('<section id="Heading-2">')
+})
