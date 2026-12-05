@@ -101,6 +101,17 @@ describe('smartTypographyTree', () => {
     ] })
   })
 
+  it('keeps quote context across a run of transparent comments', () => {
+    const comments = Array.from({ length: 1000 }, () => ({ type: 'comment' as const, form: 'braced' as const, value: '' }))
+    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'paragraph', children: [{ type: 'text', value: 'a' }, ...comments, { type: 'text', value: '"b' }] },
+    ] }
+    const output = smartTypographyTree(input)
+    const paragraph = output.children[0]
+    if (paragraph?.type !== 'paragraph') throw new Error('missing paragraph')
+    expect(paragraph.children.at(-1)).toEqual({ type: 'text', value: '”b' })
+  })
+
   it('distinguishes a literal German quote from a converted opening quote', () => {
     expect(transformedText(smartTypographyTree(tree('„"abc'), { locale: 'de' }))).toBe('„“abc')
     expect(transformedText(smartTypographyTree(tree('""abc'), { locale: 'de' }))).toBe('„„abc')

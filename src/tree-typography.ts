@@ -75,20 +75,19 @@ function prosePunctuation(value: string, quotes: Quotes, initial: QuoteContext, 
     context: tail.length > 0 ? { previous: lastCharacter(tail), convertedOpener: false } : context }
 }
 
-function nextTextCharacter(children: readonly Node[], index: number): string {
-  for (let at = index + 1; at < children.length; at++) {
-    const next = children[at]!
-    if (next.type === 'comment') continue
-    if (next.type === 'text' && next.value.length === 0) continue
-    return next.type === 'text' ? String.fromCodePoint(next.value.codePointAt(0)!) : ''
-  }
-  return ''
-}
-
 function transformChildren(children: readonly Node[], quotes: Quotes, declarations: DocumentNode['extensions']): void {
+  const following = new Array<string>(children.length)
+  let next = ''
+  for (let index = children.length - 1; index >= 0; index--) {
+    following[index] = next
+    const child = children[index]!
+    if (child.type === 'comment') continue
+    if (child.type === 'text' && child.value.length === 0) continue
+    next = child.type === 'text' ? String.fromCodePoint(child.value.codePointAt(0)!) : ''
+  }
   let context = START
   for (let index = 0; index < children.length; index++) {
-    context = transformNode(children[index]!, quotes, declarations, context, nextTextCharacter(children, index))
+    context = transformNode(children[index]!, quotes, declarations, context, following[index]!)
   }
 }
 
