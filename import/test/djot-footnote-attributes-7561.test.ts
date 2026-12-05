@@ -53,6 +53,13 @@ describe('carve#7561: Djot attributes that look like footnote markup', () => {
     }
   })
 
+  it('keeps a note reference id regardless of attribute key casing (carve-js#6207)', () => {
+    for (const spelling of ['id', 'Id', 'ID']) {
+      const input = `[x](u){ID=q} a[^1]{${spelling}=q}\n\n[^1]: one\n`
+      expect(djot(input)).toEqual({ source: '[x](u){#q} a[^1]{#q}\n\n[^1]: one\n', messages: [] })
+    }
+  })
+
   it('keeps Markdown links with such attribute lists', () => {
     for (const from of ['gfm', 'markdown'] as const) {
       for (const mark of ['role=doc-noteref', 'role=doc-backlink', '.footnote-backref', 'data-footnote-ref=q', 'data-footnote-backref=q']) {

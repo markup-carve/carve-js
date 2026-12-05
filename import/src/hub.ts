@@ -2654,7 +2654,7 @@ function watchDjotAttributes(renderer: HTMLRenderer, sink: Sink): void {
   renderer.renderAttributes = (node, extra) => {
     const reference = 'tag' in node && node.tag === 'footnote_reference'
     // An authored id replaces the generated one, which would otherwise win as the first of two.
-    const id = reference ? node.attributes?.id : undefined
+    const id = reference ? djotAttribute(node.attributes, 'id') : undefined
     const rendered = renderAttributes(node, id === undefined ? extra : { ...extra, id })
     if ((!reference || node.attributes !== undefined) && /footnote|doc-/iu.test(rendered)) {
       sink.djotNoteLikeMarkup = true
