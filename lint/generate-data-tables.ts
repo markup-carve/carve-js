@@ -735,8 +735,51 @@ export function generateDataTables(json: string): string {
     'export const DATA_RULES: readonly DataRule[] = [', ...entries, ']', ''].join('\n')
 }
 
+interface MatrixCase {
+  over: keyof typeof SELF
+  expr: Expr
+  lets?: Record<string, Expr>
+  each?: { matches?: Expr, pairs?: Expr }
+}
+
+function matrixFunction(entry: MatrixCase, index: number, compiler: Compiler): string {
+  compiler.lets = new Map()
+  const body: string[] = ['  groups = undefined', '  base = 0']
+  for (const [name, expr] of Object.entries(entry.lets ?? {})) {
+    body.push(`  let ${local(name)}: unknown = UNSET`, `  let ${kept(name)[0]}: Record<string, [number, number]> | undefined`,
+      `  let ${kept(name)[1]} = 0`)
+    compiler.lets.set(name, compiler.value(expr))
+  }
+  const value = compiler.value(entry.expr)
+  if (entry.each?.matches !== undefined) {
+    const [subject, pattern] = argsOf(entry.each.matches)
+    const regex = compiler.hoistRegex(String(pattern), 'gd')
+    body.push(`  for (const found of matchAll(${regex}, ${compiler.value(subject)})) {`,
+      '    groups = spansOf(found)', `    base = ${compiler.base(subject)}`, `    return ${value}`, '  }', '  return undefined')
+  } else if (entry.each?.pairs !== undefined) {
+    const [subject, mark, mode] = argsOf(entry.each.pairs)
+    body.push(`  for (const found of pairsOf(${compiler.value(subject)}, ${literal(String(mark))}, ${mode === 'strict'})) {`,
+      '    groups = found', `    base = ${compiler.base(subject)}`, `    return ${value}`, '  }', '  return undefined')
+  } else body.push(`  return ${value}`)
+  if (body.some((code) => /[(\s]line[,)]/.test(code))) body.unshift(`  const line = ${entry.over === 'block' ? 'self.line' : 'self'}`)
+  return [`function matrix${index}(self: ${SELF[entry.over]}, context: LintContext): unknown {`, ...body, '}'].join('\n')
+}
+
+/** Compile the spec operator matrix with the same expression compiler as production rules. */
+export function generateOperatorMatrix(json: string, matrixJson: string): string {
+  const model = JSON.parse(json) as Model
+  const matrix = JSON.parse(matrixJson) as { cases: MatrixCase[] }
+  const compiler = new Compiler(model)
+  const functions = matrix.cases.map((entry, index) => matrixFunction(entry, index, compiler))
+  return [PRELUDE, ...compiler.hoisted.map((code, index) => `const K${index} = ${code}`),
+    ...functions, `export const MATRIX_RUNS = [${functions.map((_, index) => `matrix${index}`).join(', ')}]`, ''].join('\n')
+}
+
 if (process.argv[1] === import.meta.filename) {
   const root = join(import.meta.dirname, '..')
-  writeFileSync(join(import.meta.dirname, 'data-tables.ts'),
-    generateDataTables(readFileSync(join(root, 'data/lint-model.json'), 'utf8')))
+  const path = join(import.meta.dirname, 'data-tables.ts')
+  const generated = generateDataTables(readFileSync(join(root, 'data/lint-model.json'), 'utf8'))
+  if (process.argv.includes('--check')) {
+    if (readFileSync(path, 'utf8') !== generated) throw new Error('lint/data-tables.ts is stale; run tsx lint/generate-data-tables.ts')
+  } else writeFileSync(path, generated)
 }
