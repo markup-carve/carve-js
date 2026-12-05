@@ -229,6 +229,15 @@ it('keeps generated ids unique across host-rendered blocks', () => {
   } } } }
   const singleHtml = renderDiff(parse(''), after, singleQuote)
   expect(singleHtml).toContain("id='box-2' href='#box-2'")
+  const quotedAngle = { renderers: { 'ex.box': { version: '1', render: (_node: unknown,
+    host: { nextId(prefix: string): string }) => {
+    const id = host.nextId('box')
+    return `<a title="x>y" id="${id}" href="#${id}">box</a>`
+  } } } }
+  const angleHtml = renderDiff(parse(''), after, quotedAngle)
+  expect(angleHtml.match(/id="box-1"/g)).toHaveLength(1)
+  expect(angleHtml.match(/id="box-2"/g)).toHaveLength(1)
+  expect(angleHtml).toContain('title="x>y" id="box-2" href="#box-2"')
   const withLabel = { renderers: { 'ex.box': { version: '1', render: (_node: unknown,
     host: { nextId(prefix: string): string }) => {
     const id = host.nextId('box')

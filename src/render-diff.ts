@@ -819,23 +819,47 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
     blockMarker('new', fragment(nextDoc, next, options))
 }
 
-const HTML_TAG = /<\/?[A-Za-z][^>]*>/g
+const HTML_TAG_START = /<\/?[A-Za-z]/g
 const IDENTITY_ATTR = new RegExp(
   String.raw`(\s)(id|name|href|for|aria-labelledby|aria-describedby|` +
   String.raw`aria-controls|aria-owns|headers)=(?:"([^"]*)"|'([^']*)'|([^\s>]+))`, 'gi')
 const LIVE_ATTRIBUTES = ['id', 'name', 'href', 'for', 'aria-labelledby', 'aria-describedby', 'aria-controls', 'aria-owns',
   'headers']
 
+function htmlTagEnd(html: string, start: number): number {
+  let quote = ''
+  for (let at = start; at < html.length; at++) {
+    const char = html[at]!
+    if (quote !== '') { if (char === quote) quote = ''; continue }
+    if (char === '"' || char === "'") quote = char
+    else if (char === '>') return at + 1
+  }
+  return -1
+}
+
+function mapTag(tag: string, deleted: boolean[], visit: (tag: string) => string): string {
+  if (/^<\/del\b/.test(tag)) { deleted.pop(); return tag }
+  const hidden = deleted.at(-1) ?? false
+  if (!/^<del\b/.test(tag)) return hidden ? tag : visit(tag)
+  const generated = tag.includes('class="carve-diff"')
+  deleted.push(hidden || generated)
+  return hidden || generated ? tag : visit(tag)
+}
+
 function mapLiveTags(html: string, visit: (tag: string) => string): string {
   const deleted: boolean[] = []
-  return html.replace(HTML_TAG, (tag) => {
-    if (/^<\/del\b/.test(tag)) { deleted.pop(); return tag }
-    const hidden = deleted.at(-1) ?? false
-    if (!/^<del\b/.test(tag)) return hidden ? tag : visit(tag)
-    const generated = tag.includes('class="carve-diff"')
-    deleted.push(hidden || generated)
-    return hidden || generated ? tag : visit(tag)
-  })
+  const output: string[] = []
+  let last = 0
+  for (let match = HTML_TAG_START.exec(html); match !== null; match = HTML_TAG_START.exec(html)) {
+    const end = htmlTagEnd(html, match.index)
+    if (end < 0) break
+    output.push(html.slice(last, match.index), mapTag(html.slice(match.index, end), deleted, visit))
+    last = end
+    HTML_TAG_START.lastIndex = end
+  }
+  HTML_TAG_START.lastIndex = 0
+  output.push(html.slice(last))
+  return output.join('')
 }
 
 function identityValues(html: string): Map<string, string[]> {
