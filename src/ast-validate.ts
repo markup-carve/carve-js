@@ -768,14 +768,17 @@ function checkExtensions(value: Value, path: string, walk: Walk): void {
       seenSlots.add(slot)
     })
     if (seen.has(name)) fail(`${path}/${index}/name`, 'a duplicate extension declaration')
-    if (name === 'carve.identity' && version === '1' && (entry['required'] !== false || slots.length !== 0)) {
-      fail(path, 'carve.identity version 1 must be optional and have no slots')
-    }
+    checkStandardDeclaration(name, version, entry['required'], slots, path)
     seen.add(name)
     if (entry['required'] === true && walk.tree.registry.get(name)?.version !== version) {
       fail(`${path}/${index}`, 'an unknown required extension')
     }
   })
+}
+
+function checkStandardDeclaration(name: string, version: string, required: unknown, slots: unknown[], path: string): void {
+  if (version === '1' && (name === 'carve.identity' || name === 'carve.range') &&
+    (required !== false || slots.length !== 0)) fail(path, `${name} version 1 must be optional and have no slots`)
 }
 
 function checkData(value: Value, path: string, walk: Walk, node: Fields): void {
@@ -1374,7 +1377,42 @@ function checkRangeData(value: Value, path: string, tree: TreeFacts): void {
   for (const name of Object.keys(value)) {
     if (!validName(name, true)) fail(`${path}/${pointerKey(name)}`, 'not a qualified data name')
     if (!tree.declarations.has(name)) fail(`${path}/${pointerKey(name)}`, 'an undeclared data name')
+    if (name === 'carve.range' && tree.declarations.get(name)?.version === '1' && !validRangeValue(value[name])) {
+      fail(`${path}/carve.range`, 'invalid carve.range version 1 value')
+    }
   }
+}
+
+function fieldsAre(value: unknown, required: readonly string[], allowed: readonly string[]): value is Fields {
+  return isRecord(value) && required.every((key) => Object.hasOwn(value, key)) &&
+    Object.keys(value).every((key) => allowed.includes(key))
+}
+
+function nonemptyRangeText(value: unknown): boolean { return typeof value === 'string' && value.length > 0 }
+
+function validRangeValue(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  if (value['kind'] === 'comment') return validCommentRange(value)
+  if (value['kind'] === 'revision') return validRevisionRange(value)
+  return value['kind'] === 'bookmark' && fieldsAre(value, ['kind', 'name'], ['kind', 'name']) && nonemptyRangeText(value['name'])
+}
+
+function validCommentRange(value: Fields): boolean {
+  if (!fieldsAre(value, ['kind', 'thread'], ['kind', 'thread']) ||
+    !Array.isArray(value['thread']) || value['thread'].length === 0) return false
+  return value['thread'].every((item: unknown) => fieldsAre(item, ['id', 'text'], ['id', 'text', 'author', 'createdAt']) &&
+    nonemptyRangeText(item['id']) && nonemptyRangeText(item['text']) &&
+    (item['author'] === undefined || nonemptyRangeText(item['author'])) &&
+    (item['createdAt'] === undefined || nonemptyRangeText(item['createdAt'])))
+}
+
+function validRevisionRange(value: Fields): boolean {
+  if (!fieldsAre(value, ['kind', 'operation', 'before', 'after'],
+    ['kind', 'operation', 'before', 'after', 'author', 'createdAt'])) return false
+  return ['insert', 'delete', 'replace'].includes(value['operation'] as string) &&
+    typeof value['before'] === 'string' && typeof value['after'] === 'string' &&
+    (value['author'] === undefined || nonemptyRangeText(value['author'])) &&
+    (value['createdAt'] === undefined || nonemptyRangeText(value['createdAt']))
 }
 
 function checkAnnotations(sidecar: AnnotationRangeSidecar, tree: TreeFacts): void {
