@@ -1181,19 +1181,25 @@ function scanTextNoteClosers(w: Writer | undefined, children: readonly Node[], f
   if (!children.some(pair)) return
   // With its closers escaped the note stays open, so each `]` at its own depth closes it early.
   const scan: TextNoteScan = { depth: 0, closers: [] }
-  for (const child of children) {
-    if (child.type === 'text') scanTextNote(child, scan)
-    else if (child.type === 'link' && pair(child) && scan.closers.length > 0) {
-      pushAll(found, scan.closers)
-      if (child.refForm !== 'collapsed' && child.refForm !== 'shortcut' && bareAuthoredCaret(w, child)) w?.caseEightLinks.add(child)
-      scan.closers = []
-      scan.depth = 0
-    } else if (!isBreak(child)) {
-      scan.closers = []
-      scan.depth = 0
-    }
-  }
+  for (const child of children) scanTextNoteChild(w, child, scan, found, pair)
 }
+
+/** A transparent inline node does not end a text-note opener before a later caret pair. */
+function scanTextNoteChild(w: Writer | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][],
+  pair: (node: Node) => boolean): void {
+  if (child.type === 'text') { scanTextNote(child, scan); return }
+  if (child.type === 'link' && pair(child) && scan.closers.length > 0) {
+    pushAll(found, scan.closers)
+    if (child.refForm !== 'collapsed' && child.refForm !== 'shortcut' && bareAuthoredCaret(w, child)) w?.caseEightLinks.add(child)
+  } else if (child.type === 'strong' || child.type === 'emphasis' || child.type === 'span') {
+    for (const nested of childNodes(child)) if (nested.type === 'text') scanTextNote(nested, scan)
+    return
+  } else if (transparentNoteToken(child)) return
+  scan.closers = []
+  scan.depth = 0
+}
+
+function transparentNoteToken(node: Node): boolean { return node.type === 'code' || isBreak(node) }
 
 /** Link text that is a lone caret: `^a` or `^ a` would read as a footnote key, and the rounds decide those. */
 function caretText(link: LinkNode): boolean {
