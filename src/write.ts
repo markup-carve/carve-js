@@ -1831,7 +1831,9 @@ function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, fr
     run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
     return end
   }
-  if (stageBWithinBudget(w, group, start)) stageBFallback(w, bare, verified, original, group, first, end, lossStart, choices, start)
+  if (stageBWithinBudget(w, group, start)) {
+    stageBFallback(w, document, bare, verified, original, group, first, end, lossStart, choices, start)
+  }
   run.stats.repaired++
   run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
   return end
@@ -1945,7 +1947,7 @@ function formHasRepair(node: Node, escapes: readonly [TextNode, number][]): bool
 }
 
 /** Keep only reported openers when the complete candidate did not read back. */
-function stageBFallback(w: Writer, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
+function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
   first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number): void {
   const capRuns = depthCapRuns(group)
   const bulk = capRuns.size === 0 ? null : saveGroup(w, end)
@@ -1963,9 +1965,77 @@ function stageBFallback(w: Writer, bare: Check, verified: Check, original: Saved
     finishStageBLint(w, group, first && !w.blankFirst, end)
     return
   }
+  if (w.lines.some((line) => line.includes('"'))) {
+    const quoted = quotedAttributeOpeners(group)
+    if (quoted.found) {
+      const fallback = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
+      if (stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
+    }
+  }
   if (!stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) {
     reportStageBLosses(w, group, bare, verified, lossStart)
   }
+}
+
+/** One bounded candidate for a quoted attribute opener or an opener exposed by the fallback. */
+function stageBQuoteRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
+  fallback: Check, quotes: readonly [TextNode, number][]): boolean {
+  const added = [...fallback.constructs, ...quotes]
+  if (added.length === 0) return false
+  const saved = saveGroup(w, end)
+  addEscapes(w, added)
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (!stageBWithinBudget(w, group, start)) return true
+  w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
+  if (groupEqual(w, group, w.parsed.children)) {
+    finishStageBLint(w, group, first && !w.blankFirst, end)
+    return true
+  }
+  restoreGroup(w, saved)
+  return false
+}
+
+/** Find quote offsets in apparent attribute values with a literal brace opener in one text scan. */
+function quotedAttributeOpeners(group: readonly Node[]): { found: boolean; escapes: [TextNode, number][] } {
+  const escapes: [TextNode, number][] = []
+  let found = false
+  for (const node of groupNodes(group)) {
+    if (node.type !== 'text') continue
+    const result = quotedOpenersInText(node)
+    if (result.found) found = true
+    escapes.push(...result.escapes)
+  }
+  return { found, escapes }
+}
+
+function quotedOpenersInText(node: TextNode): { found: boolean; escapes: [TextNode, number][] } {
+  const escapes: [TextNode, number][] = []
+  let found = false
+  const value = node.value
+  for (let at = value.indexOf('{'); at >= 0; at = value.indexOf('{', at + 1)) {
+    const quote = quoteBeforeValueBrace(value, at)
+    if (quote === null) continue
+    found = true
+    if (quote.brace) escapes.push([node, quote.at])
+  }
+  return { found, escapes }
+}
+
+/** Each scan stops at the next brace or quote, so brace-run work stays linear. */
+function quoteBeforeValueBrace(value: string, brace: number): { at: number; brace: boolean } | null {
+  let at = brace + 1
+  const keyStart = at
+  while (at < value.length && !' \t={"'.includes(value[at]!)) at++
+  if (!isKey(value.slice(keyStart, at))) return null
+  while (value[at] === ' ' || value[at] === '\t') at++
+  if (value[at] !== '=') return null
+  at++
+  while (value[at] === ' ' || value[at] === '\t') at++
+  if (value[at] !== '"') return null
+  const quote = at++
+  while (at < value.length && value[at] !== '"' && value[at] !== '{') at++
+  return { at: quote, brace: value[at] === '{' }
 }
 
 /** C2-W-088: one more candidate for literal bracket runs the reader cuts at C2-I-118. */
@@ -2945,11 +3015,11 @@ function escapeTableCloser(w: Writer, check: Check, group: readonly Node[], pars
 }
 
 function compareGroup(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean,
-  stageB = false): Check {
+  stageB = false, parsedGroup?: DocumentNode): Check {
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const check = createCheck(w, stageB)
   check.source = source
-  const parsed = parseChunk(w, source)
+  const parsed = parsedGroup ?? parseChunk(w, source)
   w.parsed = parsed
   roundSources.set(parsed, source)
   if (stageB) check.readsBack = groupEqual(w, group, parsed.children)
