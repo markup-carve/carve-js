@@ -1116,7 +1116,7 @@ function withoutStandardData(node: Node): Node {
   const visit = (item: Node): void => {
     if (isRecord(item.data)) {
       const kept = Object.entries(item.data).filter(([key]) =>
-        key !== 'carve.source' && key !== 'carve.style' && key !== 'carve.annotation')
+        key !== 'carve.source' && key !== 'carve.style' && key !== 'carve.annotation' && key !== 'carve.identity')
       if (kept.length === 0) delete item.data
       else item.data = Object.fromEntries(kept)
     }

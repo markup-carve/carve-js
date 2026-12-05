@@ -1,6 +1,7 @@
 // The reader side of contract 2.0 (C2-A-167 to C2-A-171): a tree that the tree document refuses
 // fails with a typed error that names what was wrong and the path of the node.
-import { AST_VERSION, type DocumentNode, type ExtensionDeclaration, type HeadingNode, INLINE_PARENTS, isRecord, pointerKey } from './ast.ts'
+import { AST_VERSION, type DocumentNode, type ExtensionDeclaration, type HeadingNode, type Node, forEachSlot,
+  INLINE_PARENTS, isRecord, pointerKey } from './ast.ts'
 import { annotationText, isCharacterBoundary, nodeAtPointer } from './annotation-text.ts'
 import { isFenceWord } from './opener.ts'
 import { isIncludeIdentifier, isRange } from './include.ts'
@@ -767,6 +768,9 @@ function checkExtensions(value: Value, path: string, walk: Walk): void {
       seenSlots.add(slot)
     })
     if (seen.has(name)) fail(`${path}/${index}/name`, 'a duplicate extension declaration')
+    if (name === 'carve.identity' && version === '1' && (entry['required'] !== false || slots.length !== 0)) {
+      fail(path, 'carve.identity version 1 must be optional and have no slots')
+    }
     seen.add(name)
     if (entry['required'] === true && walk.tree.registry.get(name)?.version !== version) {
       fail(`${path}/${index}`, 'an unknown required extension')
@@ -872,6 +876,10 @@ function checkStandardData(name: string, value: Value, path: string, node: Field
   if (name === 'carve.style') checkStyle(value, path, node)
   else if (name === 'carve.source') checkSourceData(value, path)
   else if (name === 'carve.annotation') checkAnnotationData(value, path, walk)
+  else if (name === 'carve.identity' && walk.tree.declarations.get(name)?.version === '1') {
+    const identity = closedObject(value, path, ['id'], ['id'])
+    nonempty(identity['id'], `${path}/id`)
+  }
 }
 
 function checkObject(value: Value, path: string): void {
@@ -1471,6 +1479,11 @@ export function validateTree(
     fail('/srcByteLength', 'the byte count disagrees with the source')
   }
   checkFields(document, 'document', RULES.get('document')!, '', { depth: 0, fallbacks: 0, tree })
+  if (tree.declarations.get('carve.identity')?.version === '1') {
+    checkIdentityDuplicates(document as unknown as DocumentNode,
+      [...tree.declarations].map(([name, entry]) => ({ name, version: entry.version,
+        required: entry.required, slots: [...entry.slots] })))
+  }
   // C2-A-052: definitions and frontmatter are children of the document and of nothing else.
   checkNodeBounds(document, '', { depth: 0, fallbacks: 0, tree })
   checkReferences(document, tree)
@@ -1478,6 +1491,22 @@ export function validateTree(
   if (summary === undefined) return
   summary.snippetUses = tree.snippetUses === true
   summary.headings = tree.headings as unknown as HeadingNode[]
+}
+
+/** C2-A-225: node slots, rather than JSON member insertion order, determine the second id. */
+function checkIdentityDuplicates(document: DocumentNode, declarations: readonly ExtensionDeclaration[]): void {
+  const seen = new Set<string>()
+  const visit = (node: Node, path: string): void => {
+    const value = node.data?.['carve.identity'] as { id?: string } | undefined
+    if (value?.id !== undefined) {
+      if (seen.has(value.id)) fail(`${path}/data/carve.identity/id`, 'duplicate node identity')
+      seen.add(value.id)
+    }
+    forEachSlot(node, (children, step, single) => {
+      children.forEach((child, index) => visit(child, `${path}/${step}${single ? '' : `/${index}`}`))
+    }, undefined, declarations)
+  }
+  visit(document, '')
 }
 
 /** What `validateTree` reports of a valid tree: whether it holds snippet uses, and its headings in walk order. */

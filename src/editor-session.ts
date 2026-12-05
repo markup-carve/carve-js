@@ -3,6 +3,8 @@ import type { ParseOptions } from './options.ts'
 import { parse } from './api.ts'
 import { utf8Length } from './positions.ts'
 import { NODE_TABLE } from './ast-validate.ts'
+import { validateTree } from './ast-validate.ts'
+import { nodeAtPointer } from './annotation-text.ts'
 
 const INLINE_TYPES: ReadonlySet<string> = new Set(NODE_TABLE.INLINES)
 
@@ -446,12 +448,155 @@ function matchingPreviousNode(old: EditorMappedNode, changes: readonly EditorCha
   return matches.length === 1 ? matches[0] : undefined
 }
 
-function previousNodeIds(previous: EditorSnapshot | undefined, nodes: readonly EditorMappedNode[],
-  changes: readonly EditorChange[]): Map<string, string> {
+function mappedParent(path: string, paths: ReadonlySet<string>): string {
+  let parent = path.slice(0, path.lastIndexOf('/'))
+  while (parent !== '' && !paths.has(parent)) parent = parent.slice(0, parent.lastIndexOf('/'))
+  return parent
+}
+
+interface ParentMatch {
+  oldIds: ReadonlyMap<string, string>
+  ids: Map<string, string>
+  oldPaths: ReadonlySet<string>
+  newPaths: ReadonlySet<string>
+  oldNodes: ReadonlyMap<string, EditorMappedNode>
+  newNodes: ReadonlyMap<string, EditorMappedNode>
+  changes: readonly EditorChange[]
+  before: string
+  after: string
+}
+
+/** An enclosing node may grow around a newly inserted sibling while keeping its own opener. */
+function shiftBefore(changes: readonly EditorChange[], start: number): number {
+  let delta = 0
+  for (const change of changes) {
+    if (change.to < start || (change.to === start && change.from < start)) {
+      delta += change.insert.length - (change.to - change.from)
+    }
+  }
+  return delta
+}
+
+function continuingParent(old: EditorMappedNode, next: EditorMappedNode, context: ParentMatch): boolean {
+  if (old.type !== next.type) return false
+  const shifted = old.start + shiftBefore(context.changes, old.start)
+  if (next.start === shifted) return true
+  const leading = context.changes.find(change => change.from === old.start)
+  if (leading && next.start === shifted + leading.insert.length - (leading.to - leading.from)) return true
+  let delta = 0
+  for (const change of context.changes) {
+    if (change.to <= old.start) delta += change.insert.length - (change.to - change.from)
+    else break
+  }
+  if (old.start + delta !== next.start) return false
+  const inside = context.changes.find(change => (change.from < old.end && change.to > old.start) ||
+    (change.from === change.to && change.from > old.start && change.from <= old.end))
+  if (!inside || inside.from <= old.start) return false
+  const prefix = context.before.slice(old.start, inside.from)
+  return context.after.startsWith(prefix, next.start)
+}
+
+function matchedParent(oldPath: string, newPath: string, context: ParentMatch): boolean {
+  const oldParent = mappedParent(oldPath, context.oldPaths)
+  const newParent = mappedParent(newPath, context.newPaths)
+  const oldId = context.oldIds.get(oldParent)
+  if (oldId === undefined) return false
+  if (context.ids.get(newParent) === oldId) return true
+  if (context.ids.has(newParent)) return false
+  const oldNode = context.oldNodes.get(oldParent)
+  const newNode = context.newNodes.get(newParent)
+  if (!oldNode || !newNode || !continuingParent(oldNode, newNode, context)) return false
+  if (!matchedParent(oldParent, newParent, context)) return false
+  context.ids.set(newParent, oldId)
+  return true
+}
+
+function sameStructuralChild(previous: AstJsonDocument, ast: AstJsonDocument,
+  oldParent: string, newParent: string, oldPath: string, newPath: string): boolean {
+  const suffix = oldPath.slice(oldParent.length)
+  const slot = /^\/([^/]+)\/(\d+)$/u.exec(suffix)
+  if (!slot) return false
+  const oldNode = nodeAtPointer(previous, oldPath)
+  const newNode = nodeAtPointer(ast, newPath)
+  if (!oldNode || !newNode || oldNode.type !== newNode.type) return false
+  const oldOwner = nodeAtPointer(previous, oldParent) as unknown as Record<string, unknown> | undefined
+  const newOwner = nodeAtPointer(ast, newParent) as unknown as Record<string, unknown> | undefined
+  const oldChildren = oldOwner?.[slot[1]!]
+  const newChildren = newOwner?.[slot[1]!]
+  return Array.isArray(oldChildren) && Array.isArray(newChildren) && oldChildren.length === newChildren.length
+}
+
+function matchingTableColumn(previous: AstJsonDocument, oldParent: string, newParent: string, oldPath: string,
+  oldIds: ReadonlyMap<string, string>, newById: ReadonlyMap<string, string>): string | undefined {
+  const column = /^\/columns\/(\d+)$/u.exec(oldPath.slice(oldParent.length))?.[1]
+  if (column === undefined) return undefined
+  const table = nodeAtPointer(previous, oldParent)
+  if (table?.type !== 'table') return undefined
+  for (const [bodyIndex, body] of table.children.entries()) {
+    if (body.type !== 'table_head' && body.type !== 'table_body' && body.type !== 'table_foot') continue
+    for (const rowIndex of body.children.keys()) {
+      const cellId = oldIds.get(`${oldParent}/children/${bodyIndex}/children/${rowIndex}/children/${column}`)
+      const mapped = cellId && newById.get(cellId)
+      const nextCell = new RegExp(`^${newParent}/children/\\d+/children/\\d+/children/(\\d+)$`, 'u').exec(mapped ?? '')
+      if (nextCell) return `${newParent}/columns/${nextCell[1]}`
+    }
+  }
+  return undefined
+}
+
+function matchingUnpositionedPath(previous: AstJsonDocument, ast: AstJsonDocument, parentUnchanged: boolean,
+  oldParent: string, newParent: string, oldPath: string,
+  oldIds: ReadonlyMap<string, string>, newById: ReadonlyMap<string, string>): string | undefined {
+  const oldNode = nodeAtPointer(previous, oldPath)
+  if (oldNode?.type === 'table_column') {
+    const nextPath = matchingTableColumn(previous, oldParent, newParent, oldPath, oldIds, newById)
+    if (nextPath && nodeAtPointer(ast, nextPath)?.type === oldNode.type) return nextPath
+    const sameIndex = newParent + oldPath.slice(oldParent.length)
+    return parentUnchanged && sameStructuralChild(previous, ast, oldParent, newParent, oldPath, sameIndex)
+      ? sameIndex : undefined
+  }
+  const nextPath = newParent + oldPath.slice(oldParent.length)
+  return sameStructuralChild(previous, ast, oldParent, newParent, oldPath, nextPath) ? nextPath : undefined
+}
+
+function matchUnpositionedNodes(previous: EditorSnapshot, ast: AstJsonDocument, source: string, paths: readonly string[],
+  ids: Map<string, string>, oldIds: ReadonlyMap<string, string>, nodes: readonly EditorMappedNode[]): void {
+  const oldPaths = new Set(oldIds.keys())
+  const newPaths = new Set(paths)
+  const positioned = new Set(previous.nodes.map(node => node.path))
+  const newPositioned = new Set(nodes.map(node => node.path))
+  const newById = new Map([...ids].map(([path, id]) => [id, path]))
+  const oldMapped = new Map(previous.nodes.map(node => [node.path, node]))
+  const newMapped = new Map(nodes.map(node => [node.path, node]))
+  for (const oldPath of oldPaths) {
+    if (!oldPath || positioned.has(oldPath)) continue
+    const oldParent = mappedParent(oldPath, oldPaths)
+    const parentId = oldIds.get(oldParent)
+    if (!parentId) continue
+    const newParent = newById.get(parentId)
+    if (newParent === undefined) continue
+    const oldOwner = oldMapped.get(oldParent)
+    const newOwner = newMapped.get(newParent)
+    const parentUnchanged = oldOwner !== undefined && newOwner !== undefined &&
+      previous.source.slice(oldOwner.start, oldOwner.end) === source.slice(newOwner.start, newOwner.end)
+    const nextPath = matchingUnpositionedPath(previous.ast, ast, parentUnchanged,
+      oldParent, newParent, oldPath, oldIds, newById)
+    if (!nextPath || !newPaths.has(nextPath) || newPositioned.has(nextPath) || ids.has(nextPath)) continue
+    const id = oldIds.get(oldPath)!
+    ids.set(nextPath, id)
+    newById.set(id, nextPath)
+  }
+}
+
+function previousNodeIds(previous: EditorSnapshot | undefined, ast: AstJsonDocument, nodes: readonly EditorMappedNode[],
+  changes: readonly EditorChange[], source: string, paths: readonly string[]): Map<string, string> {
   const ids = new Map<string, string>()
   if (!previous) return ids
   ids.set('', previous.identity.nodes.find((entry) => entry.path === '')!.id)
   const oldIds = new Map(previous.identity.nodes.map((entry) => [entry.path, entry.id]))
+  const context: ParentMatch = { oldIds, ids, oldPaths: new Set(oldIds.keys()), newPaths: new Set(paths),
+    oldNodes: new Map(previous.nodes.map(node => [node.path, node])),
+    newNodes: new Map(nodes.map(node => [node.path, node])), changes, before: previous.source, after: source }
   const candidates = new Map<string, EditorMappedNode[]>()
   for (const node of nodes) {
     const key = `${node.type ?? ''}:${node.start}:${node.end}`
@@ -465,10 +610,44 @@ function previousNodeIds(previous: EditorSnapshot | undefined, nodes: readonly E
     if (old.path === '') continue
     const match = matchingPreviousNode(old, changes, deltas, candidates)
     if (match === undefined) continue
+    if (!matchedParent(old.path, match.path, context)) continue
     const id = oldIds.get(old.path)
     if (id && !ids.has(match.path)) ids.set(match.path, id)
   }
+  matchUnpositionedNodes(previous, ast, source, paths, ids, oldIds, nodes)
   return ids
+}
+
+/** Carry only host identity from nodes whose session handles survive the reparse. */
+function carryHostIdentity(ast: AstJsonDocument, previous: AstJsonDocument,
+  oldIds: ReadonlyMap<string, string>, ids: ReadonlyMap<string, string>): void {
+  const declaration = previous.extensions?.find(entry => entry.name === 'carve.identity' && entry.version === '1')
+  if (!declaration) return
+  if (!ast.extensions?.some(entry => entry.name === 'carve.identity')) {
+    ast.extensions = [...(ast.extensions ?? []), structuredClone(declaration)]
+  }
+  const oldPaths = new Map([...oldIds].map(([path, id]) => [id, path]))
+  for (const [path, id] of ids) {
+    const oldPath = oldPaths.get(id)
+    if (oldPath === undefined) continue
+    const oldNode = nodeAtPointer(previous, oldPath)
+    const newNode = nodeAtPointer(ast, path)
+    if (!oldNode || !newNode || oldNode.type !== newNode.type) continue
+    if (oldNode === newNode) continue
+    const identity = oldNode.data?.['carve.identity']
+    if (identity === undefined) continue
+    newNode.data = { ...newNode.data, 'carve.identity': structuredClone(identity) }
+  }
+}
+
+function carryPriorIdentity(ast: AstJsonDocument, priorTree: AstJsonDocument | undefined,
+  previous: EditorSnapshot | undefined, paths: readonly string[], ids: ReadonlyMap<string, string>): void {
+  const prior = previous?.ast ?? priorTree
+  if (!prior) return
+  const oldIds = previous
+    ? new Map(previous.identity.nodes.map(entry => [entry.path, entry.id]))
+    : new Map(paths.map(path => [path, ids.get(path)!]))
+  carryHostIdentity(ast, prior, oldIds, ids)
 }
 
 /**
@@ -480,7 +659,9 @@ export function createEditorSessionInternal(
   parseDocument: (source: string, options?: ParseOptions) => AstJsonDocument,
   options: ParseOptions = {},
   allowParagraphReuse = false,
+  priorTree?: AstJsonDocument,
 ): EditorSession {
+  if (priorTree) validateTree(priorTree, undefined, undefined, options.extensions ?? [])
   const session = globalThis.crypto?.randomUUID?.() ?? `s${Date.now().toString(36)}-${(++sessionCounter).toString(36)}`
   let nextId = 0
   const pathsByAst = new WeakMap<AstJsonDocument, readonly string[]>()
@@ -494,12 +675,13 @@ export function createEditorSessionInternal(
       ? reparseParagraph(source, previous, changes, parse) : undefined
     const ast = incremental ?? parse(source)
     const reusedPreviousTree = incremental !== undefined && (changes.length === 0 || ast.children.length > 1)
-    if (allowParagraphReuse) freezeAst(ast)
     const nodes = Object.freeze(mappedNodes(source, ast))
-    const ids = previousNodeIds(previous, nodes, changes)
     const paths = astNodePaths(ast)
+    const ids = previousNodeIds(previous, ast, nodes, changes, source, paths)
     pathsByAst.set(ast, paths)
     for (const path of paths) if (!ids.has(path)) ids.set(path, `n${nextId++}`)
+    carryPriorIdentity(ast, priorTree, previous, paths, ids)
+    if (allowParagraphReuse) freezeAst(ast)
     const identity = nodeIdentityForPaths(paths, session, ids)
     return Object.freeze({ revision, source, ast, nodes, identity, parsedSourceBytes, reusedPreviousTree })
   }
@@ -550,6 +732,6 @@ export function createEditorSessionInternal(
 let sessionCounter = 0
 
 /** Create a source-authoritative editor session backed by the 0.2 parser. */
-export function createEditorSession(source: string, options: ParseOptions = {}): EditorSession {
-  return createEditorSessionInternal(source, (text, parseOptions) => parse(text, parseOptions), options, true)
+export function createEditorSession(source: string, options: ParseOptions = {}, priorTree?: DocumentNode): EditorSession {
+  return createEditorSessionInternal(source, (text, parseOptions) => parse(text, parseOptions), options, true, priorTree)
 }
