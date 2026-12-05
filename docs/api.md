@@ -29,12 +29,9 @@ and `reason` text remain available for display. Existing `CarveTreeError(path, r
 `ParseResult`, `LayoutResult`, `ImportResult` and `MigrationResult` now name their tree field `tree`.
 The other fields and the tree value are unchanged. Update property reads and destructuring in TypeScript:
 
-```ts
-// Before
-const { document, diagnostics } = parseWithDiagnostics(source)
-
-// After
-const { tree, diagnostics } = parseWithDiagnostics(source)
+```diff
+-const { document, diagnostics } = parseWithDiagnostics(source)
++const { tree, diagnostics } = parseWithDiagnostics(source)
 ```
 
 The same `document` to `tree` change applies to `parseWithLayout`, `importDocument` and `migrateTree`.
