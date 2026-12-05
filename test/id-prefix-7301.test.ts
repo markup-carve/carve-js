@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { render, standardTabsRenderer, tabsExtensions, type DocumentNode, type RenderOptions } from '../src/index.ts'
 import { prefixAttribute } from '../src/html-attributes.ts'
 import { codeGroup } from '../public/extensions.ts'
+import { createImgFence } from '../extensions/blocks/img-fence.ts'
 
 interface PrefixCase {
   id: string
@@ -61,6 +62,14 @@ describe('C2-H-223 staged idPrefix cases', () => {
   it('leaves trusted raw HTML unmodified', () => {
     const input = '```=html\n<a id="raw" href="#raw">x</a>\n```\n'
     expect(render(input, { idPrefix: 'u-', rawHtml: true })).toContain('<a id="raw" href="#raw">x</a>')
+  })
+
+  it('keeps inline SVG references aligned with its unmodified internal ids', () => {
+    const source = '{inline aria-labelledby=title}\n```img\n<svg><title id="title">Label</title></svg>\n```\n'
+    const bundle = createImgFence({ allowInline: true })
+    const html = render(source, { extensions: bundle.extensions, renderers: bundle.renderers, idPrefix: 'u-' })
+    expect(html).toContain('aria-labelledby="title"')
+    expect(html).toContain('<title id="title">Label</title>')
   })
 
   it('prefixes generated code-group controls in CSS and ARIA modes', () => {
