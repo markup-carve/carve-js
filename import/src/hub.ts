@@ -2236,6 +2236,15 @@ function djotAttribute(attributes: Record<string, string> | undefined, name: str
   return Object.entries(attributes ?? {}).find(([key]) => key.toLowerCase() === name)?.[1]
 }
 
+/** The first authored id wins when Djot keeps differently cased attribute keys. */
+function djotId(attributes: Record<string, string> | undefined): string | undefined {
+  if (attributes === undefined) return undefined
+  for (const key in attributes) {
+    if (Object.hasOwn(attributes, key) && key.toLowerCase() === 'id') return attributes[key]
+  }
+  return undefined
+}
+
 function claimDjotCommentEnd(child: unknown, starts: Set<string>, claimed: WeakSet<object>): void {
   if (child === null || typeof child !== 'object' || Reflect.get(child, 'tag') !== 'span') return
   const attributes = Reflect.get(child, 'attributes') as Record<string, string> | undefined
@@ -2654,7 +2663,7 @@ function watchDjotAttributes(renderer: HTMLRenderer, sink: Sink): void {
   renderer.renderAttributes = (node, extra) => {
     const reference = 'tag' in node && node.tag === 'footnote_reference'
     // An authored id replaces the generated one, which would otherwise win as the first of two.
-    const id = reference ? node.attributes?.id : undefined
+    const id = reference ? djotId(node.attributes) : undefined
     const rendered = renderAttributes(node, id === undefined ? extra : { ...extra, id })
     if ((!reference || node.attributes !== undefined) && /footnote|doc-/iu.test(rendered)) {
       sink.djotNoteLikeMarkup = true
