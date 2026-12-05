@@ -475,8 +475,8 @@ function continuingParent(old: EditorMappedNode, next: EditorMappedNode, context
     else break
   }
   if (old.start + delta !== next.start) return false
-  const inside = context.changes.find(change => change.from < old.end && change.to > old.start ||
-    change.from === change.to && change.from > old.start && change.from < old.end)
+  const inside = context.changes.find(change => (change.from < old.end && change.to > old.start) ||
+    (change.from === change.to && change.from > old.start && change.from <= old.end))
   if (!inside || inside.from <= old.start) return false
   const prefix = context.before.slice(old.start, inside.from)
   return context.after.startsWith(prefix, next.start)

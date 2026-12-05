@@ -66,6 +66,22 @@ describe('host node identity', () => {
     expect(update.identity.nodes.find(entry => entry.path === '/children/0/children/2')?.id).toBe(before)
   })
 
+  it('keeps nested identities when a sibling extends the container at its end', () => {
+    const source = '> First.\n>\n> Second.'
+    const prior = structuredClone(createEditorSession(source).snapshot().ast)
+    prior.extensions = [declaration]
+    const quote = prior.children[0]!
+    if (quote.type !== 'block_quote') throw new Error('expected a quote')
+    quote.children[1]!.data = { 'carve.identity': { id: 'second' } }
+    const session = createEditorSession(source, {}, prior)
+    const before = session.snapshot().identity.nodes.find(entry => entry.path === '/children/0/children/1')!.id
+    const update = session.update([{ from: source.length, to: source.length, insert: '\n>\n> Third.' }])
+    const next = update.ast.children[0]!
+    if (next.type !== 'block_quote') throw new Error('expected a quote')
+    expect(next.children[1]!.data?.['carve.identity']).toEqual({ id: 'second' })
+    expect(update.identity.nodes.find(entry => entry.path === '/children/0/children/1')?.id).toBe(before)
+  })
+
   it('accepts a prior tree with a registered required extension', () => {
     const prior = structuredClone(createEditorSession('Hi.').snapshot().ast)
     prior.extensions = [{ name: 'org.example.required', version: '1', required: true, slots: [] }]
