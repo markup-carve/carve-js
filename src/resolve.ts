@@ -3,6 +3,7 @@
 // The results are written into the tree beside the authored constructs; what a renderer needs
 // besides them is returned.
 import { snippetRegistry } from './snippet-expand.ts'
+import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { COPY_SCOPE } from './snippet-marks.ts'
 import {
   type AbbreviationDefNode, type AbbreviationNode, type AdmonitionNode, type BlockExtensionNode,
@@ -146,7 +147,7 @@ interface Walk {
 }
 
 /** C2-W-113: a duplicate is a finding of the parse channel, reported on the later node. */
-function report(resolution: Resolution, node: Node, code: string, message: string): void {
+function report(resolution: Resolution, node: Node, code: DiagnosticCode, message: string): void {
   addFinding(resolution.findings, node, { code, severity: 'warning', channel: 'parse', message })
 }
 
@@ -579,7 +580,7 @@ function alignColumns(table: TableNode): void {
 
 /** Enters `node` under its key in `table`, unless an earlier definition holds the key, which is reported with `message`. */
 function define<N extends FootnoteNode | LinkReferenceDefinitionNode | AbbreviationDefNode>(
-  walk: Walk, table: Map<string, N>, node: N, code: string, message: (node: N) => string, reportDuplicate = true,
+  walk: Walk, table: Map<string, N>, node: N, code: DiagnosticCode, message: (node: N) => string, reportDuplicate = true,
 ): void {
   if (table.has(node.key)) {
     if (reportDuplicate) report(walk.resolution, node, code, message(node))

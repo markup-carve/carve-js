@@ -16,19 +16,9 @@ import { DIV_KINDS } from './tree-tables.ts'
 import { isAsciiNameCharacter } from './unicode.ts'
 import { type ExtensionDefinition, type ExtensionSlot } from './extensions/types.ts'
 import { keyIdentity } from './ast-attributes.ts'
+import { CarveTreeError, type TreeErrorCode } from './tree-error.ts'
 
-/** A tree that a reader refuses. `path` is an RFC 6901 pointer to the node or the field. */
-export class CarveTreeError extends Error {
-  path: string
-  reason: string
-
-  constructor(path: string, reason: string) {
-    super(`${path === '' ? '/' : path}: ${reason}`)
-    this.name = 'CarveTreeError'
-    this.path = path
-    this.reason = reason
-  }
-}
+export { CarveTreeError, type TreeErrorCode } from './tree-error.ts'
 
 // C2-A-171: the deepest tree the parser makes. A list and its item are two nodes per level of the
 // block cap, a table, a figure group and a caption add their member nodes above a leaf, and each inline
@@ -241,8 +231,8 @@ export const NODE_TABLE = { BLOCKS, INLINES, RULES, STRINGS, INTEGERS, BOOLEANS,
 type Value = unknown
 type Fields = Record<string, Value>
 
-function fail(path: string, reason: string): never {
-  throw new CarveTreeError(path, reason)
+function fail(path: string, reason: string, code: TreeErrorCode = 'tree-schema'): never {
+  throw new CarveTreeError(path, reason, code)
 }
 
 function requireString(value: Value, path: string): string {
@@ -771,7 +761,7 @@ function checkExtensions(value: Value, path: string, walk: Walk): void {
     checkStandardDeclaration(name, version, entry['required'], slots, path)
     seen.add(name)
     if (entry['required'] === true && walk.tree.registry.get(name)?.version !== version) {
-      fail(`${path}/${index}`, 'an unknown required extension')
+      fail(`${path}/${index}`, 'an unknown required extension', 'tree-extension')
     }
   })
 }
@@ -1232,7 +1222,7 @@ function checkSpanCounts(table: Fields, path: string): void {
 function checkField(node: Fields, type: string, rule: Rule, name: string, path: string, walk: Walk): void {
   const value = node[name]
   const at = `${path}/${name}`
-  if (!ruleFields(rule, type).has(name)) fail(at, `not a field of ${type}`)
+  if (!ruleFields(rule, type).has(name)) fail(at, `not a field of ${type}`, 'tree-unknown-field')
   if (value === null || value === undefined) fail(at, 'a field without a value')
   if (name === 'attrs') checkAttrs(value, at, type === 'span')
   else if (!checkScalar(type, name, value, at)) FIELD_CHECKS.get(name)?.(value, at, walk, node)
@@ -1264,15 +1254,15 @@ function checkQualifiedDepth(current: Walk, value: Fields, type: string, path: s
 }
 
 function checkNode(value: Value, path: string, allowed: readonly string[], walk: Walk): void {
-  if (walk.depth > MAX_TREE_DEPTH) fail(path, 'the tree is nested deeper than a parser can produce')
-  if (!isRecord(value)) fail(path, 'not a node')
+  if (walk.depth > MAX_TREE_DEPTH) fail(path, 'the tree is nested deeper than a parser can produce', 'tree-depth')
+  if (!isRecord(value)) fail(path, 'not a node', 'tree-node-type')
   const type = value['type']
-  if (typeof type !== 'string') fail(path, 'a node without a type')
+  if (typeof type !== 'string') fail(path, 'a node without a type', 'tree-node-type')
   const rule = RULES.get(type)
   // C2-A-018, C2-A-050: no other core type, the three retired ones included.
-  if (rule === undefined) fail(path, `unknown node type ${type}`)
+  if (rule === undefined) fail(path, `unknown node type ${type}`, 'tree-unknown-node-type')
   // C2-A-051, C2-A-052: a type that exists only in its container is refused anywhere else.
-  if (!allows(allowed, type)) fail(path, `${type} does not stand here`)
+  if (!allows(allowed, type)) fail(path, `${type} does not stand here`, 'tree-misplaced-node-type')
   if (walk.coreFallback && (type === 'inline_extension' || type === 'block_extension')) {
     fail(path, 'qualified fallback contains an extension node')
   }
@@ -1329,8 +1319,10 @@ function checkCellReferences(value: Fields, path: string, walk: Walk): void {
 /** C2-A-014: `major.minor` without a leading zero. C2-A-018, C2-A-019: the major is 2; a higher minor is accepted. */
 function checkVersion(value: Value, path: string): void {
   const version = requireString(value, path)
-  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) fail(path, 'not major.minor')
-  if (version.split('.')[0] !== AST_VERSION.split('.')[0]) fail(path, `major version ${version.split('.')[0]!} is not read by this engine`)
+  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) fail(path, 'not major.minor', 'tree-version')
+  if (version.split('.')[0] !== AST_VERSION.split('.')[0]) {
+    fail(path, `major version ${version.split('.')[0]!} is not read by this engine`, 'tree-version')
+  }
 }
 
 // C2-A-132: the bounds on what a tree may carry besides its nodes.
@@ -1451,12 +1443,14 @@ const ENVELOPE_FIELDS = ['astVersion', 'document', 'vocabulary', 'extensions']
  * read, an unknown required extension, or a field the envelope does not have. The tree inside is checked apart.
  */
 export function validateEnvelope(envelope: Readonly<Record<string, unknown>>, extensions: readonly ExtensionDefinition[] = []): void {
-  for (const name of Object.keys(envelope)) if (!ENVELOPE_FIELDS.includes(name)) fail(`/${name}`, 'not a field of the envelope')
-  if (envelope['astVersion'] === undefined) fail('/astVersion', 'a required field is missing')
+  for (const name of Object.keys(envelope)) {
+    if (!ENVELOPE_FIELDS.includes(name)) fail(`/${name}`, 'not a field of the envelope', 'tree-envelope')
+  }
+  if (envelope['astVersion'] === undefined) fail('/astVersion', 'a required field is missing', 'tree-envelope')
   checkVersion(envelope['astVersion'], '/astVersion')
   const document = envelope['document']
   if (isRecord(document) && document['astVersion'] !== envelope['astVersion']) {
-    fail('/document/astVersion', 'the document and envelope versions differ')
+    fail('/document/astVersion', 'the document and envelope versions differ', 'tree-envelope')
   }
   if (envelope['vocabulary'] !== undefined) checkObject(envelope['vocabulary'], '/vocabulary')
   if (envelope['extensions'] !== undefined) {
@@ -1503,9 +1497,10 @@ export function validateTree(
   summary?: TreeSummary,
 ): asserts document is DocumentNode {
   // C2-A-168.
-  if (!isRecord(document)) fail('', 'not a tree')
-  if (document['type'] !== 'document') fail('/type', 'the root is not a document')
-  if (document['children'] === undefined) fail('/children', 'the root has no children')
+  if (!isRecord(document)) fail('', 'not a tree', 'tree-root')
+  if (document['type'] !== 'document') fail('/type', 'the root is not a document', 'tree-root')
+  if (document['children'] === undefined) fail('/children', 'the root has no children', 'tree-root-field')
+  if (document['astVersion'] === undefined) fail('/astVersion', 'not a string', 'tree-root-field')
   checkVersion(document['astVersion'], '/astVersion')
   const declarations = combinedDeclarations(document, envelope)
   const tree: TreeFacts = { resourceReferences: 0, metadataFields: 0, annotationIds: new Map(), references: [], snippetUses: false,

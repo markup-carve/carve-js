@@ -729,7 +729,7 @@ describe('a finding on a node that is not in the tree', () => {
   it('C2-A-173: points at the document', () => {
     const document = documentOf(paragraph('a'))
     const stray = text('b')
-    const entry: Diagnostic = { code: 'x', severity: 'warning', channel: 'lint', message: 'm' }
+    const entry: Diagnostic = { code: 'duplicate-id', severity: 'warning', channel: 'lint', message: 'm' }
     expect(locateFindings(document, { entries: [entry], nodes: [stray] })).toEqual([{ ...entry, path: '' }])
     expect(locateFindings(document, { entries: [{ ...entry }], nodes: [null] })).toEqual([{ ...entry, path: '' }])
   })

@@ -1,10 +1,11 @@
 // The diagnostics record (C2-A-172, C2-A-173): its entries, and the position each one takes from the node it is about.
 import { NODE_SLOTS } from './ast-tables.ts'
 import { type DocumentNode, type ExtensionDeclaration, forEachSlot, type Node, SOURCE_ORDER } from './ast.ts'
+import type { DiagnosticCode } from './diagnostic-codes.ts'
 
 /** C2-A-173: one entry of the diagnostics record. */
 export interface Diagnostic {
-  code: string
+  code: DiagnosticCode
   severity: 'error' | 'warning' | 'hint' | 'info'
   channel: 'parse' | 'render-loss' | 'lint' | 'import-assessment'
   message: string

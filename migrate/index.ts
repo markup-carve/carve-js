@@ -205,7 +205,7 @@ function migrationInput(json: unknown): unknown {
   try {
     return JSON.parse(json)
   } catch (error) {
-    if (error instanceof SyntaxError) throw new CarveTreeError('', error.message)
+    if (error instanceof SyntaxError) throw new CarveTreeError('', error.message, 'json-syntax')
     throw error
   }
 }

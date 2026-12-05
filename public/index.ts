@@ -45,7 +45,7 @@ export { encodeEnvelope, encodeTree, treesEqual } from '../src/ast-json.ts'
 export { tryRenderHtmlStreaming, type StreamOutcome } from '../src/stream.ts'
 export { createStreamingSession, type StreamingOptions, type StreamingSession, type StreamingSnapshot } from '../src/streaming-session.ts'
 export { createEditorSession, EditorChangeError, type EditorChange, type EditorSession, type EditorSnapshot, type EditorUpdate, type EditorRange, type EditorMappedNode, type EditorToken, type NodeIdentitySidecar } from '../src/editor-session.ts'
-export { type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH } from '../src/ast-validate.ts'
+export { type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, type TreeErrorCode } from '../src/ast-validate.ts'
 export { type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
 export { LAYOUT_VERSION, type NodeLayout, type SourceLayout, type Wrap } from '../src/layout.ts'
 export { CarveLayoutError, validateLayout } from '../src/layout-validate.ts'
@@ -60,6 +60,7 @@ export { type ApplyPatchOptions, CarvePatchError, type PatchOperation } from '..
 export { format, type FormatOptions, type FormatOutput, formatWithDiagnostics } from '../src/format.ts'
 export { CarveWriteError, type LayoutEntry, type WriteOutput } from '../src/write.ts'
 export { type Diagnostic } from '../src/diagnostics.ts'
+export { type DiagnosticCode } from '../src/diagnostic-codes.ts'
 export {
   type IncludeAnswer, type IncludeConfig, type IncludeError, type IncludeRequest, type IncludeResolver,
 } from '../src/include-settings.ts'
@@ -153,7 +154,7 @@ export function migrateTree(json: unknown, options?: MigrateOptions): MigrationR
     return migrateTreeImpl(json, options)
   } catch (error) {
     if (error instanceof CarveTreeError || !(error instanceof Error)) throw error
-    throw new CarveTreeError('', error.message)
+    throw new CarveTreeError('', error.message, 'migration-input')
   }
 }
 

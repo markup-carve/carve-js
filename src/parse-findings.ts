@@ -4,6 +4,7 @@
 import { type Node } from './ast.ts'
 import { CR, LF, SPACE, TAB } from './chars.ts'
 import { addFinding, type Findings } from './diagnostics.ts'
+import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { CODE, COMMENT_BLOCK, DIV, FRONTMATTER, LINE_BLOCK } from './kinds.ts'
 import { braceBlocksEnd } from './lines.ts'
 import { readOpenerInfo } from './opener.ts'
@@ -68,7 +69,7 @@ function containerMessage(width: number, word: string | null): string {
   return `This ${width}-colon ${word} has no closer; it runs to the end of its container. ${close}`
 }
 
-function unclosedMessage(src: string, note: ParseNote): [string, string] {
+function unclosedMessage(src: string, note: ParseNote): [DiagnosticCode, string] {
   const block = note.block
   const toEnd = onlySpaces(src, block.end, src.length)
   const run = openerRun(src, block)

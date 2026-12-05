@@ -33,9 +33,9 @@ function mismatches(example: ImportExample): string[] {
   const out: string[] = []
   if (!isDeepStrictEqual(tree.children, expected.children)) out.push('children')
   if (expected.carve !== undefined && result.source !== expected.carve) out.push('carve')
-  const reported = result.diagnostics.map(entry => entry.code)
+  const reported: ReadonlySet<string> = new Set(result.diagnostics.map(entry => entry.code))
   // The codes the text says are reported; the list need not be complete.
-  if ((expected.diagnostics ?? []).some(code => !reported.includes(code))) out.push('diagnostics')
+  if ((expected.diagnostics ?? []).some(code => !reported.has(code))) out.push('diagnostics')
   return out
 }
 
