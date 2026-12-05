@@ -68,8 +68,11 @@ then English. Unit spacing is unchanged too.
 The returned tree contains literal glyphs, so `write` and exports retain them even with `smartTypography: false`.
 
 ```ts
-import { smartTypographyTree, write } from '@markup-carve/carve'
+import { smartTypographyTree, write, type DocumentNode } from '@markup-carve/carve'
 
+const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+  { type: 'paragraph', children: [{ type: 'text', value: '"Hallo" -- sagte er...' }] },
+] }
 const transformed = smartTypographyTree(document, { locale: 'de' })
 const source = write(transformed)
 ```

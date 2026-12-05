@@ -87,6 +87,20 @@ describe('smartTypographyTree', () => {
     ] })
   })
 
+  it('uses an existing smart quote opener as the next quote boundary', () => {
+    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'paragraph', children: [
+        { type: 'smart_punctuation', kind: 'left_double_quote', source: '"', glyph: '“' },
+        { type: 'text', value: '"abc' },
+      ] },
+    ] }
+    const result = smartTypographyTree(input, { locale: 'de' })
+    expect(result.children[0]).toMatchObject({ children: [
+      { type: 'smart_punctuation', kind: 'left_double_quote', source: '"', glyph: '“' },
+      { type: 'text', value: '„abc' },
+    ] })
+  })
+
   it('distinguishes a literal German quote from a converted opening quote', () => {
     expect(transformedText(smartTypographyTree(tree('„"abc'), { locale: 'de' }))).toBe('„“abc')
     expect(transformedText(smartTypographyTree(tree('""abc'), { locale: 'de' }))).toBe('„„abc')

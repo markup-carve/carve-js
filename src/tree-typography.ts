@@ -92,10 +92,19 @@ function transformChildren(children: readonly Node[], quotes: Quotes, declaratio
   }
 }
 
+function boundaryAfter(node: Node, initial: QuoteContext): QuoteContext {
+  if (node.type === 'comment') return initial
+  if (node.type === 'soft_break' || node.type === 'hard_break') return AFTER_BREAK
+  if (node.type === 'smart_punctuation' &&
+    (node.kind === 'left_double_quote' || node.kind === 'left_single_quote')) {
+    return { previous: lastCharacter(node.glyph), convertedOpener: true }
+  }
+  return AFTER_ATOM
+}
+
 function transformNode(node: Node, quotes: Quotes, declarations: DocumentNode['extensions'],
   initial: QuoteContext = START, following = ''): QuoteContext {
-  let context = node.type === 'comment' ? initial : node.type === 'soft_break' || node.type === 'hard_break'
-    ? AFTER_BREAK : AFTER_ATOM
+  let context = boundaryAfter(node, initial)
   if (node.type === 'text') {
     const result = prosePunctuation(node.value, quotes, initial, following)
     node.value = result.value
