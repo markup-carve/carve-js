@@ -545,9 +545,10 @@ export function parseWithLayout(src: string | Uint8Array, options?: ParseOptions
 }
 
 /** The lint caller owns this tree and never exposes or mutates its inert table children. */
-export function parseWithLayoutForLint(src: string | Uint8Array, options?: ParseOptions, suppressNoResolver = false):
+export function parseWithLayoutForLint(src: string | Uint8Array, options?: ParseOptions, suppressNoResolver = false,
+  compactTables = true):
   LayoutResult & { resolved: ResolvedTree, includes: boolean } {
-  return parseWithLayoutCore(src, options, true, suppressNoResolver)
+  return parseWithLayoutCore(src, options, compactTables, suppressNoResolver)
 }
 
 /** The HTML of a tree that `parseWithLayoutForLint` resolved, for the lint facts that read the rendered ids (C2-W-150). */

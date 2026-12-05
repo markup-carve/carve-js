@@ -9,6 +9,7 @@ it('exposes the parse record on a prepared lint handle', () => {
     '::: note\nUnclosed\n',
     '|= Name |= Value |\n| a | b |\n',
     '{aligns=left,x}\n|={>} A |= B |\n| a | b |\n',
+    '|= a |= b |= c |\n|  |  |  |\n',
   ]) {
     const prepared = prepareLint(source)
     const { document, diagnostics, suppressedDiagnostics } = prepared

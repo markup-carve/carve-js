@@ -196,7 +196,7 @@ function inertTableNode(parent: Node, child: Node, index: number, count: number,
 }
 
 function plainEmptyCell(node: Node, context: LintContext): boolean {
-  if (node.type !== 'table_cell' || node.header || node.pos === undefined || node.children.length !== 1) return false
+  if (node.type !== 'table_cell' || node.pos === undefined || node.children.length !== 1) return false
   if (Object.keys(node).some((key) => key !== 'type' && key !== 'header' && key !== 'children' && key !== 'pos')) return false
   const paragraph = node.children[0]
   if (paragraph?.type !== 'cell_paragraph' || paragraph.children.length !== 0) return false
@@ -602,7 +602,7 @@ function copyDiagnostic(entry: Diagnostic): Diagnostic {
 /** Parse once, then pass the returned handle to `lint` after using its resolved document. */
 export function prepareLint(source: string, options: LintOptions = {}): PreparedLint {
   validateOptions(options)
-  const parsed = parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options))
+  const parsed = parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options), false)
   const handle = {
     document: parsed.document,
     diagnostics: parsed.diagnostics.map(copyDiagnostic),
