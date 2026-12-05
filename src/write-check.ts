@@ -888,7 +888,13 @@ const TABLE_REPAIR_PLACEMENTS: ReadonlyMap<string, RepairPlacement> = new Map<st
     const type = es[i]?.type
     return type !== undefined && LENGTHENABLE_NODES.has(type) && escapeAfter(c, es, i)
   }],
-  ['smart_quote_before_sigil', () => false],
+  ['smart_quote_before_sigil', (c, es, i) => {
+    const node = es[i]
+    const next = textAt(es, i + 1)
+    if (node?.type !== 'smart_punctuation' || next === null ||
+      ![...c.constructs].some(([text, at]) => text === next && at === 0)) return false
+    return (sigilBracket(c, next) > 0 || next.value.startsWith('!=')) && escapeSmartNeighbor(c, next, true)
+  }],
   ['early_footnote_closer', (c, es, i) => escapeTextNote(c, es, i) || escapeNoteCaret(c, es[i]!)],
   ['attribute_key_in_braced_node', (c, es, i) => escapeAttributeKey(c, es, i)],
 ])
