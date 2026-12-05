@@ -72,6 +72,16 @@ describe('smartTypographyTree', () => {
     ] })
     const trailing = tree('See https://x.test/a--b...')
     expect(transformedText(smartTypographyTree(trailing))).toBe('See https://x.test/a--b…')
+    const splitTrailing: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      { type: 'paragraph', children: [
+        { type: 'text', value: 'See https://x.test/a--b' },
+        { type: 'text', value: '...' },
+      ] },
+    ] }
+    expect(smartTypographyTree(splitTrailing).children[0]).toMatchObject({ children: [
+      { type: 'text', value: 'See https://x.test/a--b' },
+      { type: 'text', value: '…' },
+    ] })
   })
 
   it('uses the language fallback and leaves unit spacing alone', () => {

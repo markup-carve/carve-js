@@ -38,6 +38,7 @@ function quoteGlyph(mark: string, context: QuoteContext, next: string, quotes: Q
 }
 
 const TOKENS = /["']|-{2,}|\.{3}/gu
+const SINGLE_NODE_TOKENS = /https?:\/\/[^\s"'<>]+|www\.[^\s"'<>]+|["']|-{2,}|\.{3}/gu
 const URLS = /https?:\/\/[^\s"'<>]+|www\.[^\s"'<>]+/gu
 interface UrlRange { start: number, end: number }
 interface UrlMask { ranges: UrlRange[], offset: number, cursor: number }
@@ -62,6 +63,9 @@ function protectedByUrl(mask: UrlMask, start: number): boolean {
 function replacement(token: string): string {
   if (token[0] === '-') return dashGlyphs(token.length)
   if (token === '...') return '…'
+  if ((token.startsWith('http://') || token.startsWith('https://') || token.startsWith('www.')) && !/[?#]/u.test(token)) {
+    return token.replace(/\.{3}$/u, '…')
+  }
   return token
 }
 
@@ -69,12 +73,12 @@ function lastCharacter(value: string): string {
   return String.fromCodePoint(codePointBefore(value, value.length))
 }
 
-function prosePunctuation(value: string, quotes: Quotes, initial: QuoteContext, following: string, mask: UrlMask):
+function prosePunctuation(value: string, quotes: Quotes, initial: QuoteContext, following: string, mask?: UrlMask):
   { value: string, context: QuoteContext } {
   let output = ''
   let context = initial
   let end = 0
-  for (const match of value.matchAll(TOKENS)) {
+  for (const match of value.matchAll(mask === undefined ? SINGLE_NODE_TOKENS : TOKENS)) {
     const start = match.index
     const between = value.slice(end, start)
     output += between
@@ -82,7 +86,7 @@ function prosePunctuation(value: string, quotes: Quotes, initial: QuoteContext, 
     const token = match[0]
     end = start + token.length
     const next = end < value.length ? String.fromCodePoint(value.codePointAt(end)!) : following
-    const [glyph, opened] = protectedByUrl(mask, start) ? [token, false] : token === '"' || token === "'"
+    const [glyph, opened] = mask !== undefined && protectedByUrl(mask, start) ? [token, false] : token === '"' || token === "'"
       ? quoteGlyph(token, context, next, quotes) : [replacement(token), false]
     output += glyph
     context = { previous: lastCharacter(glyph), convertedOpener: opened }
@@ -121,6 +125,11 @@ function transformChildren(children: readonly Node[], quotes: Quotes, declaratio
       parts.push((children[end] as Extract<Node, { type: 'text' }>).value)
       end++
     }
+    if (end === index + 1) {
+      context = transformNode(child, quotes, declarations, context, following[index]!)
+      index = end
+      continue
+    }
     const mask: UrlMask = { ranges: urlRanges(parts.join('')), offset: 0, cursor: 0 }
     for (let at = index; at < end; at++) {
       const text = children[at] as Extract<Node, { type: 'text' }>
@@ -146,7 +155,7 @@ function transformNode(node: Node, quotes: Quotes, declarations: DocumentNode['e
   initial: QuoteContext = START, following = '', mask?: UrlMask): QuoteContext {
   let context = boundaryAfter(node, initial)
   if (node.type === 'text') {
-    const result = prosePunctuation(node.value, quotes, initial, following, mask!)
+    const result = prosePunctuation(node.value, quotes, initial, following, mask)
     node.value = result.value
     context = result.context
   }
