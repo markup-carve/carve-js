@@ -1,0 +1,114 @@
+// State of one writer repair comparison and its requested changes.
+import { type Node, type TextNode } from './ast.ts'
+import { type Writer } from './write-state.ts'
+
+/** One comparison of written blocks with their parse: what it asks the next write to change. */
+export interface Check {
+  w: Writer
+  escapes: [TextNode, number][]
+  /** Escapes of an earlier round that did not help and are taken back (C2-W-088). */
+  retracted: [TextNode, number][]
+  /** The escapes among `escapes` that a node which did not form asked for, which the test of C2-W-088 decides. */
+  trials: [TextNode, number][]
+  /** The escapes asked for and the escapes taken back, by text node, for the test whether an offset is escaped. */
+  marks: Map<TextNode, Map<number, boolean>>
+  forms: Node[]
+  respelled: Set<Node>
+  /** A block read back as another block, so the blocks behind it were not compared one by one. */
+  misaligned: boolean
+  /** What no change repairs. It is reported when a round asks for no change. */
+  losses: [Node, string | null][]
+  /** The flags the content under comparison was written with: in a table cell, inside emphasis, inside strong. */
+  flags: number
+  /** C2-A-093: the counts of a cell are a resolution result in a table that has span marks. */
+  spanMarks: boolean
+  /** The node whose inline content is under comparison. */
+  owner: Node | null
+  /** The escapes among `escapes` that open a run of escapes in one round (`extendChains`), with the construct each one stops. */
+  chains: [TextNode, number, Node][]
+  /** The written group the parse under comparison was made of, or null in a probe of part of it. */
+  source: string | null
+  /** The UTF-8 bytes of `source`, read when an offset of the parse is checked against it. */
+  bytes: Uint8Array | null
+  /** C2-W-088: the escapes among `escapes` that make a line opener text, by text node. */
+  lineEscapes: Map<TextNode, Set<number>>
+  /** C2-W-088: block openers inside a line, which take their own escape and no kind. */
+  ownEscapes: Map<TextNode, Set<number>>
+  /** The text whose start the parse read as a task box (`escapeTaskBox`). */
+  boxed: TextNode | null
+  /** A delimiter inside the content under comparison took a backslash because it closed the content early. */
+  cut: boolean
+  /**
+   * The trials among `trials` that escape the first character of the content of a node (`escapeContentStart`), also
+   * where a probe of an outer content asked for them: the round tests each one in its context (`dropIdleLeads`).
+   */
+  leadTrials: Set<[TextNode, number]>
+  /** The trials among `trials` that escape a backtick a probe found opening a code span. */
+  codeTrials: Set<[TextNode, number]>
+  /** Escapes of a closer that ended a node early (C2-W-125, case five); in a probe round they give no kind (C2-W-088). */
+  closers: Set<[TextNode, number]>
+  /**
+   * C2-W-125, case one: a brace in the content of a tree node that the parse read on past its closer. A span on the
+   * tree node's own opener is that node (C2-W-088), so the backslash gives no kind.
+   */
+  readOn: Set<[TextNode, number]>
+  /** The closers among `closers` that ended a braced emphasis or strong early, each with that node (C2-W-093). */
+  earlyClosers: [Node, [TextNode, number]][]
+  /** The inline nodes around the content under comparison, innermost last, each as its list and its place there. */
+  around: [readonly Node[], number, number][]
+  /** Escapes of a construct a probe found running over the closers around its node: reported, so no trial (C2-W-088). */
+  reported: Set<[TextNode, number]>
+  /** The escapes of the openers of constructs the parse holds and the tree does not (C2-W-088). */
+  constructs: Set<[TextNode, number]>
+  /** Escapes of a closing mark at the start of the text behind a node that took that text into its content (C2-W-093). */
+  behind: Set<[TextNode, number]>
+  /** C2-W-125, case six: escapes of a text character directly behind a node that would lengthen it; they give no kind (C2-W-088). */
+  lengthening: Set<[TextNode, number]>
+  /** Lengthening escapes behind paired spans can be C2-W-125 trials beside reported constructs. */
+  pairedLengthening: Set<[TextNode, number]>
+  /** C2-I-118: the capped openers this round escaped, each with its text and the end of its construct there. */
+  capped: [TextNode, number, number][]
+  /** C2-W-125, case eight: a text `^[` kept bare while its early closer took the backslash in this round. */
+  earlyCloser: boolean
+  /** C2-W-125, case eight: the text `^[` whose early closer this round already escaped, by text node. */
+  notesDone: Map<TextNode, Set<number>>
+  /**
+   * In a probe of the content of an inline footnote whose parse in its context holds no caret pair, that note: a caret
+   * pair the probe reads opens nothing there (C2-I-089).
+   */
+  note: Node | null
+  /** The parsed list and the place in it of the node under respelling, for the test of `note`. */
+  parsed: readonly Node[]
+  parsedAt: number
+  /** In a probe: a node around the probed content, outside `around`, can form (`noneForms`). */
+  formsAround: boolean
+  /** The first node of the inline content under comparison at which its comparison stopped (`reportUnheld`). */
+  stopNode: Node | null
+  /** No construct of the parse that opens behind `stopNode` starts before this byte. */
+  stopByte: number
+  /** Prefix of the current inline list already counted for line resynchronization. */
+  breakPrefix: { nodes: readonly Node[], end: number, breaks: number, changes: number,
+    escapes: number, forms: number, flags: number } | null
+  /** C2-W-040: the content under comparison is a container title, whose markup quotes take a backslash. */
+  inTitle: boolean
+  /** Text scanned for note openers in this comparison; a retraction makes it eligible again. */
+  noteScan: { nodes: readonly Node[], end: number, retracted: number } | null
+}
+
+export function createCheck(w: Writer): Check {
+  return {
+    w, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(), misaligned: false, losses: [], flags: 0,
+    spanMarks: false, owner: null, chains: [], source: null, bytes: null, lineEscapes: new Map(), ownEscapes: new Map(),
+    boxed: null,
+    cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), readOn: new Set(), earlyClosers: [], around: [],
+    reported: new Set(), inTitle: false,
+    constructs: new Set(), behind: new Set(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
+    earlyCloser: false, notesDone: new Map(), note: null,
+    parsed: [], parsedAt: 0, formsAround: false, stopNode: null, stopByte: 0, breakPrefix: null, noteScan: null,
+  }
+}
+
+/** The number of changes the comparison has asked for so far. */
+export function changes(c: Check): number {
+  return c.escapes.length + c.forms.length + c.retracted.length
+}

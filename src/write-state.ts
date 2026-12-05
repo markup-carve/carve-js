@@ -240,6 +240,17 @@ export interface Writer {
   pass: PassTrace | null
 }
 
+/** State needed while spelling and placing source lines. */
+export type PlanWriter = Pick<Writer, 'lines' | 'lead' | 'leadSkip' | 'bareDotLead' | 'starts'>
+
+/** State needed while recording or rolling back a repair loss. */
+export type RepairWriter = Pick<Writer, 'losses' | 'lost' | 'lossLog' | 'lostKeys' | 'bracedAnyway' | 'pass'>
+
+/** State needed to reparse source and reuse authored reference spellings. */
+export type ReadbackWriter = Pick<Writer,
+  | 'verbatimRefs' | 'treeReferences' | 'facts' | 'extensions' | 'abbreviations' | 'linkKeys'
+  | 'parseCache' | 'parses' | 'work' | 'readTrees' | 'readTreeVersion' | 'pass'>
+
 /** Whether a source read back as `group`, with the setting the comparison read. */
 export interface ReadBack {
   group: readonly Node[]
@@ -302,7 +313,7 @@ function trimmedLength(line: string): number {
 export const PLACE_COLUMNS = 8192
 
 /** Notes where the paragraph `node` starts, for the test of its lines after a parse (C2-W-092). */
-export function notePlace(w: Writer, node: ParagraphNode, prefix: string): void {
+export function notePlace(w: PlanWriter, node: ParagraphNode, prefix: string): void {
   const head = w.lead ?? prefix
   // Columns count code points, so only a prefix of markers and spaces is measured by its length.
   for (let at = 0; at < head.length; at++) if (head.charCodeAt(at) > 127) return
@@ -315,7 +326,7 @@ export function trimEnd(text: string): string {
 }
 
 /** Writes one line behind the pending lead or `prefix`. C2-W-021: an empty line has no spaces of its prefix either. */
-export function emit(w: Writer, prefix: string, text: string): void {
+export function emit(w: PlanWriter, prefix: string, text: string): void {
   const head = w.lead ?? prefix
   w.lead = null
   w.leadSkip = 0
@@ -324,7 +335,7 @@ export function emit(w: Writer, prefix: string, text: string): void {
 }
 
 /** Writes the lines of `text`: the first behind the lead or `prefix`, the others behind `prefix` and `indent`. */
-export function emitLines(w: Writer, prefix: string, indent: string, text: string): void {
+export function emitLines(w: PlanWriter, prefix: string, indent: string, text: string): void {
   let start = 0
   let inner = prefix
   for (;;) {
@@ -339,7 +350,7 @@ export function emitLines(w: Writer, prefix: string, indent: string, text: strin
 
 /** C2-W-011, C2-W-117: records that `node`, or its field `field`, could not be written. One entry per node. */
 /** C2-W-136: the key at `index` of the `attrs` of `node` has no spelling beside the field that writes the same key. */
-export function loseKey(w: Writer, node: Node, index: number, key: string): void {
+export function loseKey(w: RepairWriter, node: Node, index: number, key: string): void {
   const keys = w.lostKeys.get(node) ?? []
   if (keys.includes(key)) return
   w.lostKeys.set(node, [...keys, key])
@@ -352,19 +363,19 @@ export function loseKey(w: Writer, node: Node, index: number, key: string): void
 }
 
 /** C2-W-075: the verbatim text of a reference as the sidecar records it, where the writer may take it now. */
-export function recordedRaw(w: Writer, node: Node): string | undefined {
+export function recordedRaw(w: ReadbackWriter, node: Node): string | undefined {
   if (!w.verbatimRefs || !('key' in node) || node.key === undefined || w.treeReferences.has(node)) return undefined
   return w.facts?.get(node)?.rawRef
 }
 
 /** Whether `node` is in `bracedAnyway`; a pass notes a node it finds absent, which a later member would change. */
-export function isBracedAnyway(w: Writer, node: Node): boolean {
+export function isBracedAnyway(w: RepairWriter, node: Node): boolean {
   if (w.bracedAnyway.has(node)) return true
   w.pass?.braced.add(node)
   return false
 }
 
-export function lose(w: Writer, node: Node, field: string | null): void {
+export function lose(w: RepairWriter, node: Node, field: string | null): void {
   if (w.lost.has(node)) return
   w.lost.add(node)
   w.lossLog.push([node, null])
@@ -387,12 +398,12 @@ export interface LossMark {
   log: number
 }
 
-export function markLosses(w: Writer): LossMark {
+export function markLosses(w: RepairWriter): LossMark {
   return { entries: w.losses.entries.length, log: w.lossLog.length }
 }
 
 /** Takes back every loss reported after `mark`, without copying the losses of the whole document. */
-export function rollBackLosses(w: Writer, mark: LossMark): void {
+export function rollBackLosses(w: RepairWriter, mark: LossMark): void {
   w.losses.entries.length = mark.entries
   w.losses.nodes.length = mark.entries
   while (w.lossLog.length > mark.log) {

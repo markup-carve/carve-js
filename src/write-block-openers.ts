@@ -1,0 +1,321 @@
+// Map written paragraph content to readback block openers.
+import { pushAll } from './arrays.ts'
+import { childNodes, captionOf, isBreak, isInlineParent, type DocumentNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { unitBytes } from './positions.ts'
+import { writeInline, writeInlines } from './write-inline.ts'
+import { PLACE_COLUMNS } from './write-state.ts'
+import { isAsciiAlphanumeric } from './unicode.ts'
+import type { Check } from './write-check-state.ts'
+import { escapeAt } from './write-compare-values.ts'
+import { BRACKETED, leadingTexts, joinedValue, openerOffsets, escapeLineStart } from './write-check-openers.ts'
+import { openerShift } from './write-check-forest.ts'
+import { readsIntoCloser } from './write-inline-compare.ts'
+
+const ENCODER = new TextEncoder()
+
+/** A text of the tree as written in a paragraph: the node holding it and its range in the written content. */
+interface WrittenText { node: TextNode, owner: Node, start: number, end: number }
+
+/** Where the inline nodes of the tree stand in the written content of a paragraph. */
+interface WrittenMap {
+  texts: WrittenText[]
+  /** The type and content offset of every other inline node. */
+  held: Set<string>
+  spans: Map<Node, [number, number]>
+}
+
+// Each level of nesting writes its subtree again.
+const MAP_DEPTH = 64
+
+function mapWritten(c: Check, owner: Node, nodes: readonly Node[], content: string, from: number, to: number, depth: number,
+  map: WrittenMap): void {
+  let at = from
+  for (const node of nodes) {
+    const spelled = writeInline(c.w, node, c.flags)
+    if (spelled === '') continue
+    const start = content.indexOf(spelled, at)
+    if (start < 0 || start + spelled.length > to) return
+    const end = start + spelled.length
+    at = end
+    map.spans.set(node, [start, end])
+    if (node.type === 'text') map.texts.push({ node, owner, start, end })
+    else if (!isBreak(node)) {
+      map.held.add(`${node.type} ${start}`)
+      if (depth < MAP_DEPTH && isInlineParent(node)) mapWritten(c, node, node.children, content, start, end, depth + 1, map)
+    }
+  }
+}
+
+/** The offset in the value of `t` of the character its spelling holds at content offset `at`; -1 for an added backslash. */
+function valueOffset(content: string, t: WrittenText, at: number): number {
+  const value = t.node.value
+  for (let si = t.start, vi = 0; si < t.end && vi < value.length; si++) {
+    if (content[si] !== value[vi]) continue
+    if (si === at) return vi
+    vi++
+  }
+  return -1
+}
+
+/**
+ * Each line of the written `content` behind the prefix its line of the source holds, from the byte `start` on: its
+ * content offset, the source byte where it starts there, and the line. Null where a line is not there.
+ */
+function contentLines(c: Check, start: number, content: string): [number, number, string, boolean][] | null {
+  const source = c.source!
+  return /^[\x00-\x7f]*$/.test(source) ? asciiContentLines(source, start, content) : unicodeContentLines(c, start, content)
+}
+
+/** ASCII offsets are UTF-8 byte offsets, so no per-line encoding or byte-by-byte comparison is needed. */
+function asciiContentLines(source: string, start: number, content: string): [number, number, string, boolean][] | null {
+  let lineStart = start === 0 ? 0 : source.lastIndexOf('\n', start - 1) + 1
+  let contentAt = 0
+  const lines: [number, number, string, boolean][] = []
+  for (const part of content.split('\n')) {
+    const found = source.indexOf('\n', lineStart)
+    const lineEnd = found < 0 ? source.length : found
+    const partStart = lineEnd - part.length
+    if (partStart < lineStart || source.slice(partStart, lineEnd) !== part) return null
+    lines.push([contentAt, partStart, part, true])
+    contentAt += part.length + 1
+    lineStart = lineEnd + 1
+  }
+  return lines
+}
+
+/** The UTF-8 mapping of a paragraph that contains multibyte characters. */
+function unicodeContentLines(c: Check, start: number, content: string): [number, number, string, boolean][] | null {
+  const bytes = c.bytes ??= ENCODER.encode(c.source!)
+  let lineStart = start === 0 ? 0 : bytes.lastIndexOf(0x0a, start - 1) + 1
+  let contentAt = 0
+  const lines: [number, number, string, boolean][] = []
+  for (const part of content.split('\n')) {
+    const found = bytes.indexOf(0x0a, lineStart)
+    const lineEnd = found < 0 ? bytes.length : found
+    const want = ENCODER.encode(part)
+    const partStart = lineEnd - want.length
+    if (partStart < lineStart) return null
+    for (let k = 0; k < want.length; k++) if (bytes[partStart + k] !== want[k]) return null
+    lines.push([contentAt, partStart, part, false])
+    contentAt += part.length + 1
+    lineStart = lineEnd + 1
+  }
+  return lines
+}
+
+/** The content offset of the source byte `at`, where a line of `contentLines` holds it; -1 otherwise. */
+function toContent(lines: readonly [number, number, string, boolean][], at: number): number {
+  let low = 0
+  let high = lines.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (lines[middle]![1] <= at) low = middle + 1
+    else high = middle
+  }
+  const line = lines[low - 1]
+  if (line === undefined) return -1
+  const [contentAt, byte, part, ascii] = line
+  if (ascii) return at - byte < part.length || part.length === 0 && at === byte ? contentAt + at - byte : -1
+  let units = 0
+  for (let bytes = byte; bytes < at; units++) {
+    if (units >= part.length) return -1
+    bytes += unitBytes(part, units)
+  }
+  return units < part.length || part.length === 0 && units === 0 ? contentAt + units : -1
+}
+
+/**
+ * C2-W-088: every construct the parse holds and the tree does not is reported, also behind a difference the
+ * comparison of the paragraph `e` could not resync (carve#6802). Each inline construct of the parse `a` whose opener
+ * lies on a text of the tree behind the node of the stop, where the tree holds no node of its type, reports its opener.
+ */
+export function reportUnheld(c: Check, e: ParagraphNode, a: Node): void {
+  const start = a.pos?.startOffset
+  const stop = c.stopNode
+  if (c.source === null || start === undefined || stop === null || !opensFrom(childNodes(a), c.stopByte)) return
+  const content = writeInlines(c.w, e.children, c.flags)
+  const lines = contentLines(c, start, content)
+  if (lines === null) return
+  const map: WrittenMap = { texts: [], held: new Set(), spans: new Map() }
+  mapWritten(c, e, e.children, content, 0, content.length, 0, map)
+  const span = map.spans.get(stop)
+  if (span === undefined) return
+  const behind = span[1]
+  const pending = [...childNodes(a)].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const opener = unheldOpener(map, lines, content, node, behind)
+    if (opener === null) {
+      pushAll(pending, [...childNodes(node)].reverse())
+      continue
+    }
+    const [text, offset] = opener
+    // C2-W-125, case five: a bracket of the content of a bracketed node takes its own backslash, which gives no kind.
+    if (text.node.value[offset] === '[' && BRACKETED.has(text.owner.type)) continue
+    if (readsIntoCloser(text.owner, [text.node, offset]) || !escapeAt(c, text.node, offset)) continue
+    c.constructs.add(c.escapes[c.escapes.length - 1]!)
+  }
+}
+
+/** Whether a construct of the parse `nodes` starts at the byte `from` or later. */
+function opensFrom(nodes: readonly Node[], from: number): boolean {
+  const pending = [...nodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const pos = node.pos
+    if (pos === undefined || pos.endOffset <= from) continue
+    if (node.type !== 'text' && node.type !== 'soft_break' && pos.startOffset >= from) return true
+    pushAll(pending, childNodes(node))
+  }
+  return false
+}
+
+/** The tree text and value offset of the opener of the parse node `node`, where the tree holds no node of its type there. */
+function unheldOpener(map: WrittenMap, lines: readonly [number, number, string, boolean][], content: string, node: Node,
+  behind: number): [WrittenText, number] | null {
+  if (node.type === 'text' || node.type === 'soft_break' || node.pos === undefined) return null
+  const at = toContent(lines, node.pos.startOffset)
+  if (at < behind || map.held.has(`${node.type} ${at}`)) return null
+  const ownerOf = (offset: number): [WrittenText, number] | null => {
+    let low = 0
+    let high = map.texts.length
+    while (low < high) {
+      const middle = (low + high) >>> 1
+      if (map.texts[middle]!.start <= offset) low = middle + 1
+      else high = middle
+    }
+    const text = map.texts[low - 1]
+    if (text === undefined || offset >= text.end) return null
+    const value = valueOffset(content, text, offset)
+    return value < 0 ? null : [text, value]
+  }
+  const shift = openerShift(node)
+  return ownerOf(at + shift) ?? (shift > 0 ? ownerOf(at) : null)
+}
+
+/** The blocks of a parse, by the line they start on: paragraphs by place, other blocks by column. */
+interface Starts {
+  paragraphs: Set<number>
+  columns: Map<number, Set<number>>
+  /** For the line a paragraph starts on, the line its container starts on, or -1 for the document. */
+  containers: Map<number, number>
+}
+
+/** Records the start of `block`, in a container that starts on the line `container`. */
+function readStart(block: Node, offset: number, container: number, starts: Starts): void {
+  const pos = block.pos
+  if (pos === undefined) return
+  const line = pos.startLine - offset
+  if (block.type === 'paragraph') {
+    starts.containers.set(line, container)
+    starts.paragraphs.add(line * PLACE_COLUMNS + pos.startColumn - 1)
+    return
+  }
+  const columns = starts.columns.get(line) ?? new Set<number>()
+  columns.add(pos.startColumn - 1)
+  starts.columns.set(line, columns)
+}
+
+/** The starts of the blocks below the parse `node`. */
+function readStarts(node: Node, offset: number, starts: Starts): void {
+  const container = node.pos === undefined ? -1 : node.pos.startLine - offset
+  for (const block of childNodes(node)) {
+    // C2-W-088: a row has the line kind `|`; its cells open nothing at the start of a line.
+    if (block.type === 'table_cell') continue
+    readStart(block, offset, container, starts)
+    if (!isInlineParent(block)) readStarts(block, offset, starts)
+    const caption = captionOf(block)
+    if (caption !== undefined) readStarts(caption, offset, starts)
+  }
+}
+
+/** Whether the text at the start of a line has the shape of a block opener: punctuation, or a marker of digits or letters. */
+export function hasOpenerShape(nodes: readonly Node[], from: number): boolean {
+  const node = nodes[from]
+  const value = joinedValue(leadingTexts(nodes, from))
+  if (value === '') return node !== undefined && node.type !== 'text'
+  // A pipe needs another pipe to close a row (C2-B-166); one pipe opens no block.
+  if (value[0] === '|' && value.indexOf('|', 1) < 0) return false
+  return !isAsciiAlphanumeric(value.charCodeAt(0)) || openerOffsets(value).length > 1
+}
+
+/**
+ * C2-W-090, C2-W-099: the character that takes the backslash of a block that starts at `at`: the delimiter of an
+ * ordered marker, the second hyphen of a hyphen run, else the first character.
+ */
+function nestedOpener(value: string, at: number): number {
+  if (value.startsWith('--', at)) return at + 1
+  let end = at
+  while (end < value.length && isAsciiAlphanumeric(value.charCodeAt(end))) end++
+  return end
+}
+
+/** Whether the escapes of this round already touch `node`. */
+export function isPending(c: Check, node: Node | undefined): boolean {
+  return node?.type === 'text' && c.marks.has(node)
+}
+
+/**
+ * Escapes the opener of each line of the paragraph `e`, written at `place`, at which the parse has a
+ * block. A line can start inside an inline node, such as emphasis or an inline footnote over two lines.
+ */
+function escapeOpenerLines(c: Check, e: ParagraphNode, place: number, starts: Starts): void {
+  const { paragraphs, columns } = starts
+  const top = e.children
+  if (!paragraphs.has(place) && hasOpenerShape(top, 0) && !isPending(c, top[0])) escapeLineStart(c, top, 0, e)
+  let line = Math.floor(place / PLACE_COLUMNS)
+  const firstLine = line
+  const nested = (node: Node | undefined): void => {
+    if (node?.type !== 'text') return
+    const written = c.w.lines[line] ?? ''
+    // The text stands behind the prefix of its line, which can hold the same characters, as the markers of `- - -`.
+    const from = written.indexOf(node.value, line === firstLine ? place % PLACE_COLUMNS : 0)
+    const start = from >= 0 ? from : written.indexOf(node.value)
+    if (start < 0) return
+    for (const column of columns.get(line) ?? []) {
+      const at = column - start < 0 ? -1 : nestedOpener(node.value, column - start)
+      if (at >= 0 && at < node.value.length && escapeAt(c, node, at)) {
+        const known = c.ownEscapes.get(node) ?? new Set<number>()
+        known.add(at)
+        c.ownEscapes.set(node, known)
+      }
+    }
+  }
+  nested(top[0])
+  const visit = (nodes: readonly Node[]): void => {
+    for (let at = 0; at < nodes.length; at++) {
+      const node = nodes[at]!
+      if ('children' in node) visit(node.children)
+      if (!isBreak(node)) continue
+      line++
+      const opens = opensOn(starts, line, firstLine) && hasOpenerShape(nodes, at + 1)
+      if (opens && !isPending(c, nodes[at + 1])) escapeLineStart(c, nodes, at + 1, e)
+      nested(nodes[at + 1])
+    }
+  }
+  visit(top)
+}
+
+/**
+ * Whether the parse starts a block on `line` of a paragraph whose first line is `first`. A paragraph there opens nothing
+ * where its container holds the first line too: the block above it ended. In a container that starts later it is a
+ * line of that container.
+ */
+function opensOn(starts: Starts, line: number, first: number): boolean {
+  if (starts.columns.has(line)) return true
+  const container = starts.containers.get(line)
+  return container !== undefined && container > first
+}
+
+/**
+ * After a block read back as another block, the blocks behind it are not compared one by one.
+ * This finds the other lines of the group that opened a block, by the lines at which the parse
+ * `parsed` has one, so that one round escapes all of them (C2-W-092). `offset` is the line of
+ * the parse at which the group starts.
+ */
+export function escapeOpeners(c: Check, parsed: DocumentNode, offset: number): void {
+  if (!c.misaligned) return
+  const starts: Starts = { paragraphs: new Set(), columns: new Map(), containers: new Map() }
+  readStarts(parsed, offset, starts)
+  for (const [node, place] of c.w.starts) {
+    if (node.attrs === undefined && node.lang === undefined) escapeOpenerLines(c, node, place, starts)
+  }
+}

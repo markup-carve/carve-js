@@ -1,0 +1,107 @@
+// Values and escape requests compared during one writer repair pass.
+import { isRecord, type Node, type TextNode, titleOf } from './ast.ts'
+import { AST_RESULTS } from './ast-tables.ts'
+import { spelledValue } from './write-attributes.ts'
+import { firstFrom } from './write-inline.ts'
+import { isAsciiPunctuation } from './unicode.ts'
+import { type Check } from './write-check-state.ts'
+
+// C2-A-162: positions and the results of resolution are not compared.
+const NODE_SLOTS: readonly string[] = ['children', 'caption']
+const IGNORED_DATA = new Set(['carve.source', 'carve.style', 'carve.annotation', 'carve.identity'])
+
+type Fields = Record<string, unknown>
+
+function sameList(a: readonly unknown[], b: unknown): boolean {
+  return Array.isArray(b) && a.length === b.length && a.every((item, at) => sameValue(item, b[at]))
+}
+
+function sameFields(left: Fields, right: Fields): boolean {
+  for (const name in left) if (!skipped(left, name, false) && left[name] !== undefined && !sameValue(left[name], right[name])) return false
+  for (const name in right) if (!skipped(right, name, false) && right[name] !== undefined && left[name] === undefined) return false
+  return true
+}
+
+export function sameValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a)) return sameList(a, b)
+  return isRecord(a) && isRecord(b) ? sameFields(a, b) : a === b
+}
+
+/** C2-A-162: only typed nodes have geometry and the generated resolution results. */
+function skipped(node: Fields, name: string, spanMarks: boolean): boolean {
+  const type = node['type']
+  if (typeof type !== 'string' || !AST_RESULTS.has(type)) return false
+  if (name === 'pos' || name === 'segments' || name === 'srcByteLength') return true
+  const result = AST_RESULTS.get(type)?.find((entry) => entry.field === name)
+  if (result === undefined) return false
+  if (result.when === 'reference use') return node['key'] !== undefined
+  if (result.when === 'derived from authored span mark') return spanMarks
+  return true
+}
+
+function isCompared(c: Check, node: Node, name: string): boolean {
+  if (NODE_SLOTS.includes(name)) return false
+  if (name === 'data' && node.data !== undefined && Object.keys(node.data).every((key) => IGNORED_DATA.has(key))) return false
+  if (name === 'title') return titleOf(node) === undefined
+  return !isRecord(node) || !skipped(node, name, c.spanMarks)
+}
+
+/**
+ * C2-W-136, C2-W-050: the `attrs` of `e` as the parse holds them: without the keys the writer reported and did not
+ * write, and with each value in the spelling the writer gave it.
+ */
+function writtenAttrs(c: Check, e: Node): unknown {
+  const keys = c.w.lostKeys.get(e)
+  const attrs = e.attrs
+  if (attrs === undefined) return attrs
+  const respelled = attrs.keyValues?.some(([, value]) => value.includes('\n')) === true
+  if (keys === undefined && !respelled) return attrs
+  const keyValues = (attrs.keyValues ?? []).filter(([key]) => keys === undefined || !keys.includes(key))
+    .map(([key, value]): [string, string] => [key, spelledValue(value)])
+  const rest: Fields = { ...attrs, keyValues: keyValues.length === 0 ? undefined : keyValues }
+  return rest['id'] === undefined && (attrs.classes ?? []).length === 0 && keyValues.length === 0 ? undefined : rest
+}
+
+/** The name of the first field in which `e` and `a` differ, or null. */
+export function differingField(c: Check, e: Node, a: Node): string | null {
+  // Every node is a record; the guard gives the fields of both by name.
+  if (!isRecord(e) || !isRecord(a)) return null
+  for (const name in e) {
+    const value = name === 'attrs' ? writtenAttrs(c, e) : e[name]
+    if (value !== undefined && isCompared(c, e, name) && !sameValue(value, a[name])) return name
+  }
+  for (const name in a) {
+    if (a[name] !== undefined && e[name] === undefined && isCompared(c, a, name)) return name
+  }
+  return null
+}
+
+/** Asks for the other spelling of `node`. */
+export function changeForm(c: Check, node: Node): void {
+  c.forms.push(node)
+  c.respelled.add(node)
+}
+
+export function mark(c: Check, node: TextNode, at: number, escaped: boolean): void {
+  const marks = c.marks.get(node) ?? new Map<number, boolean>()
+  marks.set(at, escaped)
+  c.marks.set(node, marks)
+}
+
+export function isEscaped(c: Check, node: TextNode, at: number): boolean {
+  const asked = c.marks.get(node)?.get(at)
+  if (asked !== undefined) return asked
+  const written = c.w.escapes.get(node) ?? []
+  return written[firstFrom(written, at)] === at
+}
+
+/** Asks for a backslash before the character `at` of the text node. False where that character takes none. */
+export function escapeAt(c: Check, node: TextNode, at: number): boolean {
+  const value = node.value
+  if (at < 0 || at >= value.length || !isAsciiPunctuation(value.charCodeAt(at)) || isEscaped(c, node, at)) return false
+  // C2-A-175: text written for a lost node takes only the escapes of the bracket it stands in.
+  if (c.w.lostContent.has(node) && value[at] !== '[' && value[at] !== ']') return false
+  c.escapes.push([node, at])
+  mark(c, node, at, true)
+  return true
+}

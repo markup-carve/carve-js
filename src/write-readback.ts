@@ -1,0 +1,163 @@
+// Readback parsing and its bounded caches for writer repair (C2-W-088, C2-W-133).
+import { type DocumentNode } from './ast.ts'
+import { buildSource } from './ast-blocks.ts'
+import { applyExtensions } from './extensions/claims.ts'
+import { type KeptTrees, type ParseCache, type ReadbackWriter } from './write-state.ts'
+
+/** The tree of `src`, one block of the document that `w` writes. Each call is counted in `w.parses`. */
+export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet<string> | null = w.linkKeys,
+  positions = true): DocumentNode {
+  const plain = positions && plainParse(w, linkKeys)
+  const cacheable = plain && src.length <= 8192
+  const cache = w.parseCache
+  const cached = cacheable ? cache.trees.get(src) : undefined
+  if (cached !== undefined && cached !== null) return cached
+  const charge = noteCharge(w, src, cacheable)
+  if (cached === undefined) {
+    w.parses++
+    w.work.chars += src.length
+  }
+  // A longer source that one of the last rounds wrote again is counted as a parse, but its tree is reused.
+  const recent = plain && !cacheable ? cache.recent.find((entry) => entry[0] === src)?.[1] : undefined
+  if (recent !== undefined) return recent
+  const parsed = parsedTree(w, src, linkKeys, positions, cacheable)
+  if (cacheable) remember(cache, src, parsed, cached === null)
+  else if (plain) rememberRecent(cache, src, parsed)
+  keepCharged(charge, cacheable, parsed)
+  return parsed
+}
+
+// The readback trees kept across groups, and the longest source kept.
+const MAX_READ_TREES = 64
+const MAX_READ_TREE_CHARS = 8192
+
+/**
+ * `parseChunk` without positions. Where that parse reads nothing but its source, a tree of the same source, from any
+ * group, stands in; the parse is charged as made either way.
+ */
+export function readbackParse(w: ReadbackWriter, src: string): DocumentNode {
+  if (!plainParse(w, w.linkKeys) || src.length > MAX_READ_TREE_CHARS) return parseChunk(w, src, w.linkKeys, false)
+  const kept = w.readTrees.get(src)
+  if (kept !== undefined) {
+    chargeReadback(w, src)
+    return kept
+  }
+  const tree = parseChunk(w, src, w.linkKeys, false)
+  if (w.readTrees.size >= MAX_READ_TREES) w.readTrees.clear()
+  w.readTrees.set(src, tree)
+  w.readTreeVersion++
+  return tree
+}
+
+/** What `parseChunk` charges for a parse without positions, where a kept result of the same source stands in. */
+export function chargeReadback(w: ReadbackWriter, src: string): void {
+  noteCharge(w, src, false)
+  w.parses++
+  w.work.chars += src.length
+}
+
+/** A short tree that `parseChunk` keeps is kept for the pass that stands in for this one too. */
+function keepCharged(charge: [string, DocumentNode | null, boolean] | null, cacheable: boolean, parsed: DocumentNode): void {
+  if (charge !== null && cacheable) charge[1] = parsed
+}
+
+/** Records a parse that a pass of the repair makes, for a pass that stands in for it (write-passes.ts). */
+function noteCharge(w: ReadbackWriter, src: string, cacheable: boolean): [string, DocumentNode | null, boolean] | null {
+  if (w.pass === null) return null
+  const charge: [string, DocumentNode | null, boolean] = [src, null, cacheable]
+  w.pass.charges.push(charge)
+  return charge
+}
+
+/** C2-W-133: what `parseChunk` charges for `src` where a replayed pass of the repair stands for the parse. */
+export function chargeParse(w: ReadbackWriter, src: string, tree: DocumentNode | null, cacheable: boolean): void {
+  const cached = cacheable ? w.parseCache.trees.get(src) : undefined
+  if (cached !== undefined && cached !== null) return
+  if (cached === undefined) {
+    w.parses++
+    w.work.chars += src.length
+  }
+  if (cacheable && tree !== null) remember(w.parseCache, src, tree, cached === null)
+}
+
+// The passes of one repair write the sources of earlier passes again (write-passes.ts); the trees kept for them are
+// bounded by count and by characters, past the last two.
+const RECENT_TREES = 16
+const RECENT_CHARS = 2_000_000
+
+/** Whether a parse of the writer reads nothing but its source, so a tree of the same source can stand in for it. */
+function plainParse(w: ReadbackWriter, linkKeys: ReadonlySet<string> | null): boolean {
+  return w.extensions.length === 0 && w.abbreviations.size === 0 && (linkKeys === null || linkKeys.size === 0)
+}
+
+function rememberRecent(cache: ParseCache, src: string, parsed: DocumentNode): void {
+  cache.version++
+  cache.recent.unshift([src, parsed])
+  let chars = 0
+  let keep = 0
+  for (const [kept] of cache.recent) {
+    chars += kept.length
+    if (keep >= RECENT_TREES || (keep >= 2 && chars > RECENT_CHARS)) break
+    keep++
+  }
+  cache.recent.length = keep
+}
+
+// A source whose tree `trees` or `readTrees` gave up is counted as `parseChunk` counts it, but its tree is reused.
+function parsedTree(w: ReadbackWriter, src: string, linkKeys: ReadonlySet<string> | null, positions: boolean,
+  cacheable: boolean): DocumentNode {
+  const store = w.parseCache.kept
+  const short = src.length <= MAX_PARSED_SOURCE
+  const trees = !short ? null : cacheable ? store.parsed : !positions && plainParse(w, linkKeys) ? store.bare : null
+  const known = trees?.get(src)
+  if (known !== undefined) return known
+  const extensions = w.extensions
+  const source = buildSource(src, positions, w.abbreviations, null, extensions.length > 0, linkKeys)
+  const parsed = applyExtensions(source, extensions).document
+  if (trees !== null) keepTree(store, trees, src, parsed)
+  return parsed
+}
+
+function keepTree(store: KeptTrees, trees: Map<string, DocumentNode>, src: string, parsed: DocumentNode): void {
+  if (trees.size >= MAX_PARSED_TREES || store.chars + src.length > MAX_PARSED_CHARS) {
+    store.parsed.clear()
+    store.bare.clear()
+    store.chars = 0
+  }
+  trees.set(src, parsed)
+  store.chars += src.length
+}
+
+// The kept trees only spare a parse: what a parse is charged stays that of `trees` and `readTrees`.
+const MAX_PARSED_TREES = 8192
+const MAX_PARSED_SOURCE = 4096
+const MAX_PARSED_CHARS = 262_144
+
+// The characters of the sources whose trees the parse cache keeps on first sight; the blocks it reuses are short.
+const MAX_TREE_CHARS = 16_384
+
+/**
+ * A repeated source keeps its tree from its second parse on, so each source is parsed uncounted at most once, which is
+ * no longer than its counted first parse: the repair limit (C2-W-133) still bounds the work.
+ */
+function remember(cache: ParseCache, src: string, parsed: DocumentNode, repeated: boolean): void {
+  cache.version++
+  if (!repeated && cache.trees.size >= 128) {
+    cache.trees.clear()
+    cache.treeChars = 0
+  }
+  const kept = repeated || cache.treeChars + src.length <= MAX_TREE_CHARS
+  if (kept) cache.treeChars += src.length
+  cache.trees.set(src, kept ? parsed : null)
+}
+
+/** The tree of the whole written document, for the check of C2-W-144; it is no repair parse of a group. */
+export function parseWritten(w: ReadbackWriter, src: string): DocumentNode {
+  const extensions = w.extensions
+  return applyExtensions(buildSource(src, true, w.abbreviations, null, extensions.length > 0, w.linkKeys), extensions).document
+}
+
+/** C2-W-133: whether the repair of the group has parsed more than its limit. */
+export function exhausted(w: ReadbackWriter): boolean {
+  return w.work.chars > w.work.limit
+}
