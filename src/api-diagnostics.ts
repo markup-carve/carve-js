@@ -201,4 +201,3 @@ export function capDiagnostics(diagnostics: Diagnostic[], settings: Settings): {
   const losses = capLosses(included.diagnostics, settings)
   return { diagnostics: losses.diagnostics, suppressedDiagnostics: included.suppressedDiagnostics + losses.suppressedDiagnostics }
 }
-
