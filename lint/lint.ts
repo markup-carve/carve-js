@@ -155,7 +155,7 @@ const CHILDREN_ONLY_TYPES = new Set(CORE_SHAPES.filter(([, slots]) => slots.leng
 const LEAF_TYPES = new Set(CORE_SHAPES.filter(([, slots]) => slots.length === 0).map(([type]) => type))
 
 function visitChildren(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number,
-  local = false): void {
+  local = false, emit = true): void {
   if (node.metadata === undefined) {
     if (LEAF_TYPES.has(node.type)) return
     if (CHILDREN_ONLY_TYPES.has(node.type)) {
@@ -165,7 +165,7 @@ function visitChildren(node: Node, path: string, context: LintContext, controls:
         if (inertTableNode(node, child, index, children.length, context)) continue
         const childPath = `${path}/children/${index}`
         context.dataWalk?.child(child, childPath, node, path, index)
-        visit(child, childPath, context, controls, quotes, local)
+        visit(child, childPath, context, controls, quotes, local, emit)
       }
       return
     }
@@ -177,7 +177,7 @@ function visitChildren(node: Node, path: string, context: LintContext, controls:
       if (child === undefined) return
       const childPath = `${path}/${step}`
       context.dataWalk?.child(child, childPath, node, path, 0)
-      visit(child, childPath, context, controls, inner, local)
+      visit(child, childPath, context, controls, inner, local, emit)
     } else {
       for (let index = 0; index < nodes.length; index++) {
         const child = nodes[index]
@@ -185,7 +185,7 @@ function visitChildren(node: Node, path: string, context: LintContext, controls:
         if (inertTableNode(node, child, index, nodes.length, context)) continue
         const childPath = `${path}/${step}/${index}`
         context.dataWalk?.child(child, childPath, node, path, index)
-        visit(child, childPath, context, controls, inner, local)
+        visit(child, childPath, context, controls, inner, local, emit)
       }
     }
   }, SOURCE_ORDER)
@@ -225,7 +225,7 @@ function collectKeys(node: Node, path: string, context: LintContext): void {
 }
 
 function visit(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number,
-  local = false): void {
+  local = false, emit = true): void {
   if (!local) {
     context.nodeTypes.set(path, node.type)
     collectKeys(node, path, context)
@@ -235,8 +235,8 @@ function visit(node: Node, path: string, context: LintContext, controls: Control
     }
     markVisitFacts(node, path, context, controls, quotes)
   }
-  runNodeRules(node, path, context)
-  visitChildren(node, path, context, controls, quotes, local)
+  if (emit) runNodeRules(node, path, context)
+  visitChildren(node, path, context, controls, quotes, local, emit)
 }
 
 const CONTENT_TYPES: ReadonlySet<Node['type']> = new Set(['paragraph', 'caption', 'line', 'heading', 'definition_term', 'thematic_break', 'table_row'])
@@ -746,14 +746,22 @@ function runLocalBlocks(document: DocumentNode, context: LintContext, controls: 
   if (localWalk === undefined) delete context.dataWalk
   else context.dataWalk = localWalk
   const selected = new Uint8Array(context.lines.length + 1)
-  document.children.forEach((child, index) => {
+  const needed = new Set<number>()
+  document.children.forEach((_child, index) => {
     if (unchanged.has(index)) return
+    for (const neighbor of [index - 1, index, index + 1]) {
+      if (neighbor >= 0 && neighbor < document.children.length) needed.add(neighbor)
+    }
+  })
+  document.children.forEach((child, index) => {
+    if (!needed.has(index)) return
     const path = `/children/${index}`
     localWalk?.child(child, path, document, '', index)
-    visit(child, path, context, controls, 0, true)
-    if (child.pos !== undefined) selected.fill(1, child.pos.startLine, child.pos.endLine + 1)
+    visit(child, path, context, controls, 0, true, !unchanged.has(index))
+    if (!unchanged.has(index) && child.pos !== undefined) selected.fill(1, child.pos.startLine, child.pos.endLine + 1)
   })
-  if (localWalk !== undefined) runDataRules(localWalk, { ...context, lines: scanLines, localLines: selected },
+  if (localWalk !== undefined) runDataRules(localWalk, { ...context, lines: scanLines, localLines: selected,
+    localBlocks: new Set([...needed].filter((index) => !unchanged.has(index))) },
     activeLocal, false)
 }
 

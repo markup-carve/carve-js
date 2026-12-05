@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-interface RuleRow { id: string, channel?: string, status: string, scope?: string }
+interface RuleRow { id: string, channel?: string, status: string, scope?: string, messages?: readonly (string | { text: string })[] }
 
 export function generateRuleScopes(json: string): string {
   const rows = (JSON.parse(json) as { rules: RuleRow[] }).rules
@@ -14,7 +14,11 @@ export function generateRuleScopes(json: string): string {
     if (row.scope !== 'block' && row.scope !== 'neighbor' && row.scope !== 'document') throw Error(`scope missing: ${row.id}`)
     lines.push(`  ${JSON.stringify(row.id)}: ${JSON.stringify(row.scope)},`)
   }
-  lines.push('}', '')
+  lines.push('}', 'export const LINE_NUMBER_MESSAGES: ReadonlySet<RuleId> = new Set([',
+    ...rows.filter((row) => row.messages?.some((message) =>
+      (typeof message === 'string' ? message : message.text).includes('${line}')))
+      .map((row) => `  ${JSON.stringify(row.id)},`),
+    '])', '')
   return lines.join('\n')
 }
 
