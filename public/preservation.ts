@@ -31,6 +31,7 @@ function preservationOptions(options?: PreservationOptions): TablePreservationOp
     ...(options?.strictPreservation !== undefined ? { strictPreservation: options.strictPreservation } : {}),
     ...(options?.extensions !== undefined ? { extensions: options.extensions } : {}),
     ...(options?.profile !== undefined ? { profile: options.profile } : {}),
+    ...(options?.urlPolicy !== undefined ? { urlPolicy: options.urlPolicy } : {}),
     ...(options !== undefined && 'sourceLines' in options ? { sourceLines: options.sourceLines } : {}),
   }
 }
@@ -67,5 +68,6 @@ export function renderWithTablePreservation(sourceOrTree: string | DocumentNode,
   const tree = parsed?.tree ?? sourceOrTree as DocumentNode
   const preservation = assessTablePreservation(tree, target, preservationOptions(options))
   const rendered = renderTarget(tree, target, options)
-  return { ...rendered, diagnostics: [...(parsed?.diagnostics ?? []), ...rendered.diagnostics], preservation }
+  return { ...rendered, diagnostics: [...(target === 'html' ? parsed?.diagnostics ?? [] : []),
+    ...rendered.diagnostics], preservation }
 }

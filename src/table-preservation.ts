@@ -3,8 +3,8 @@ import { forEachSlot, SOURCE_ORDER, type DocumentNode, type Node, type TableCell
 import { validateTree } from './ast-validate.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import { CarveOptionError } from './options.ts'
-import type { Profile } from './options.ts'
-import { isAuthoredAttributeOmitted, keyValue } from './html-attributes.ts'
+import type { Profile, UrlPolicy } from './options.ts'
+import { isAuthoredAttributeOmitted, isAuthoredAttributeValueFiltered, keyValue } from './html-attributes.ts'
 
 export type TableTarget = 'html' | 'markdown' | 'plain' | 'ansi'
 export type TableField = 'caption-association' | 'caption-short' | 'group-partition' | 'row-order' | 'header-role'
@@ -36,6 +36,7 @@ export interface TablePreservationOptions {
   extensions?: readonly ExtensionDefinition[]
   profile?: Profile
   sourceLines?: boolean
+  urlPolicy?: UrlPolicy
 }
 
 export class CarvePreservationError extends Error {
@@ -97,15 +98,17 @@ class Assessment {
   private readonly declarations: DocumentNode['extensions']
   private readonly profile: Profile
   private readonly sourceLines: boolean
+  private readonly urlPolicy: UrlPolicy
   private get tableDropped(): boolean { return this.profile === 'comment' || this.profile === 'minimal' }
 
   constructor(target: TableTarget, max: number, declarations: DocumentNode['extensions'], profile: Profile,
-    sourceLines: boolean) {
+    sourceLines: boolean, urlPolicy: UrlPolicy) {
     this.target = target
     this.max = max
     this.declarations = declarations
     this.profile = profile
     this.sourceLines = sourceLines
+    this.urlPolicy = urlPolicy
   }
 
   private add(path: string, field: TableField, reason: TableReason): void {
@@ -124,14 +127,17 @@ class Assessment {
     this.pending.clear()
   }
 
-  private attrs(node: Node, path: string, rowHead = false): void {
+  private attrs(node: Node, path: string, rowHead = false, omitted = false): void {
     if (node.attrs === undefined) return
     const reason = this.target === 'markdown' ? 'conditional' : 'omitted'
-    const all = this.target !== 'html' || this.tableDropped || node.type === 'table_column'
+    const all = this.target !== 'html' || this.tableDropped || node.type === 'table_column' || omitted
     if (all && node.attrs.id !== undefined) this.add(`${path}/attrs/id`, 'attributes', reason)
-    if (all) node.attrs.classes?.forEach((_, index) => this.add(`${path}/attrs/classes/${index}`, 'attributes', reason))
+    node.attrs.classes?.forEach((value, index) => {
+      if (all || keyValue('class', value) === '') this.add(`${path}/attrs/classes/${index}`, 'attributes', reason)
+    })
     node.attrs.keyValues?.forEach(([name, value], index) => {
-      if (all || htmlOmits(node, name, rowHead, this.sourceLines) || keyValue(name.toLowerCase(), value) !== value) {
+      if (all || htmlOmits(node, name, rowHead, this.sourceLines)
+        || isAuthoredAttributeValueFiltered(name, value, this.urlPolicy)) {
         this.add(`${path}/attrs/keyValues/${index}`, 'attributes', reason)
       }
     })
@@ -196,7 +202,7 @@ class Assessment {
     let headerSeen = false
     groups.forEach((group) => {
       const groupPath = `${path}/children/${table.children.indexOf(group)}`
-      this.attrs(group, groupPath)
+      this.attrs(group, groupPath, false, !group.children.some(child => child.type === 'table_row'))
       this.groupPartition(group, groupPath, groups.length)
       for (const [rowIndex, row] of group.children.entries()) {
         if (row.type !== 'table_row') continue
@@ -266,7 +272,8 @@ export function assessTablePreservation(tree: DocumentNode, target: TableTarget,
     throw new CarveOptionError('strictPreservation', 'not a boolean')
   }
   validateTree(tree, undefined, undefined, options.extensions ?? [])
-  const report = new Assessment(target, max, tree.extensions, options.profile ?? 'full', options.sourceLines === true).walk(tree)
+  const report = new Assessment(target, max, tree.extensions, options.profile ?? 'full', options.sourceLines === true,
+    options.urlPolicy ?? {}).walk(tree)
   if (options.strictPreservation === true && report.totalDiagnostics > 0) throw new CarvePreservationError(report)
   return report
 }

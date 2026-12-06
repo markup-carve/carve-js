@@ -170,6 +170,8 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     const combined = renderWithTablePreservation(source, 'html')
     expect(combined.output).toBe(direct.html)
     expect(combined.diagnostics).toEqual(direct.diagnostics)
+    expect(renderWithTablePreservation(source, 'markdown').diagnostics.map(entry => entry.code))
+      .toEqual(['include-unresolved'])
   })
 
   it('reports filtered HTML values and keeps cell source-line attributes', () => {
@@ -185,5 +187,30 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       expect.objectContaining({ path: '/children/0/children/1/children/0/children/0/attrs/keyValues/0' }),
     )
     expect(combined.preservation.diagnostics.some(entry => entry.path.endsWith('/attrs/keyValues/1'))).toBe(false)
+  })
+
+  it('counts filtered classes, URL policy losses, and attrs on omitted groups', () => {
+    const tree = parse('|= H |\n| x |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    table.attrs = { classes: ['javascript:alert(1)'] }
+    const body = table.children.find(node => node.type === 'table_body')
+    if (body?.type !== 'table_body') throw new Error('body missing')
+    const row = body.children.find(node => node.type === 'table_row')
+    if (row?.type !== 'table_row') throw new Error('row missing')
+    row.children[0]!.attrs = { keyValues: [['ping', 'https://example.com']] }
+    const report = renderWithTablePreservation(tree, 'html', { urlPolicy: { deny: ['https'] } }).preservation
+    expect(report.diagnostics.map(entry => entry.path)).toContain('/children/0/attrs/classes/0')
+    expect(report.diagnostics.map(entry => entry.path)).toContain(
+      '/children/0/children/1/children/0/children/0/attrs/keyValues/0',
+    )
+
+    body.children = []
+    body.attrs = { id: 'group', classes: ['one'], keyValues: [['title', 'note']] }
+    const empty = assessTablePreservation(tree, 'html')
+    expect(empty.diagnostics.map(entry => entry.path)).toEqual(expect.arrayContaining([
+      '/children/0/children/1/attrs/id', '/children/0/children/1/attrs/classes/0',
+      '/children/0/children/1/attrs/keyValues/0',
+    ]))
   })
 })
