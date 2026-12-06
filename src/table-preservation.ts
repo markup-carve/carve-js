@@ -190,7 +190,8 @@ class Assessment {
     const columns = this.markerSpans(row, path, covered)
     row.children.forEach((cell, index) => {
       const column = columns[index] ?? index
-      this.cell(cell, `${path}/children/${index}`, firstHeader, column < rowHeadColumns, aligns[column])
+      this.cell(cell, `${path}/children/${index}`, firstHeader, column < rowHeadColumns,
+        aligns[this.target === 'markdown' ? index : column])
     })
   }
 

@@ -273,6 +273,22 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       entry.field === 'header-role' && entry.path.endsWith('/children/1/children/0'))).toBe(false)
   })
 
+  it('uses the emitted Markdown column after a count-only rowspan', () => {
+    const tree = parse('| a | b |\n| ^ | c |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const body = table.children.find(node => node.type === 'table_body')
+    if (body?.type !== 'table_body') throw new Error('body missing')
+    const rows = body.children.filter(node => node.type === 'table_row')
+    if (rows[1]?.type !== 'table_row') throw new Error('second row missing')
+    rows[1].children.shift()
+    table.columns[0]!.resolvedAlign = 'right'
+    table.columns[1]!.resolvedAlign = 'left'
+    rows[1].children[0]!.align = 'left'
+    expect(assessTablePreservation(tree, 'markdown').diagnostics.some(entry =>
+      entry.field === 'cell-alignment' && entry.path.endsWith('/children/1/children/0'))).toBe(true)
+  })
+
   it('counts table caption and cell paragraph attributes omitted by HTML', () => {
     const tree = parse('|= H |\n| x |\n^ Caption\n')
     const table = tree.children[0]
