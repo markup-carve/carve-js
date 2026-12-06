@@ -8,7 +8,7 @@ import {
 import { type BlockParts, braceBlock } from './write-attributes.ts'
 import { IN_CELL, lineCommentText, TICKED_CELL, writeInlines } from './write-inline.ts'
 import { AFTER_MARK, AS_INLINES, planLeaf } from './write-plan.ts'
-import { emit, lose, loseKey, type Writer } from './write-state.ts'
+import { emit, lose, loseKey, type PlanWriter, type RepairWriter, type Writer } from './write-state.ts'
 import type { Wrap } from './layout.ts'
 import { longestBareRun } from './write-fences.ts'
 import { displayWidth } from './width.ts'
@@ -64,7 +64,7 @@ function columnList(table: TableNode, field: 'align' | 'valign' | 'width'): stri
  * The keys of the attribute line that the tree holds in the columns and the groups of the table. C2-W-136: a key
  * that `attrs` holds too is written from the fields, and the key in `attrs` is reported where `w` is given.
  */
-function tableKeys(w: Writer | null, table: TableNode, leadingKeys: readonly (readonly [string, string])[],
+function tableKeys(w: RepairWriter | null, table: TableNode, leadingKeys: readonly (readonly [string, string])[],
   header: number | undefined, plan: BodyPlan): BlockParts {
   const keys: (readonly [string, string])[] = []
   const aligns = columnList(table, 'align')
@@ -238,7 +238,7 @@ function cellContent(w: Writer, cell: TableCellNode, flags: number): string {
  * C2-W-062: the marks of the cell's own `align` and `valign`, the horizontal one first, and `?` in its place where
  * only `valign` is set. `baseline` has no mark and is reported.
  */
-function cellMarks(w: Writer, cell: TableCellNode): string {
+function cellMarks(w: RepairWriter, cell: TableCellNode): string {
   const horizontal = cell.align === undefined ? '' : ALIGN_MARKS.get(cell.align) ?? ''
   const valign = cell.valign
   const vertical = valign === undefined ? '' : VALIGN_MARKS.get(valign) ?? ''
@@ -246,7 +246,7 @@ function cellMarks(w: Writer, cell: TableCellNode): string {
   return vertical !== '' && horizontal === '' ? `?${vertical}` : horizontal + vertical
 }
 
-function cellPrefix(w: Writer, cell: TableCellNode, bare: boolean): string {
+function cellPrefix(w: RepairWriter, cell: TableCellNode, bare: boolean): string {
   const mark = cellMarks(w, cell)
   return (cell.header && !bare ? '=' : '') + braceBlock(cell, mark === '' ? { pipes: true } : { mark, pipes: true })
 }
@@ -282,7 +282,7 @@ function contradicts(wrap: Wrap, below: number, columns: number, previous: Place
 }
 
 /** For each fragment of `cell` behind the first, in content order, the place the record gives it (C2-W-067). */
-function fragmentPlaces(w: Writer, row: TableRowNode, cell: TableCellNode, count: number): Place[] | null {
+function fragmentPlaces(w: Pick<Writer, 'facts'>, row: TableRowNode, cell: TableCellNode, count: number): Place[] | null {
   const wraps = w.facts?.get(cell)?.wraps
   const below = w.facts?.get(row)?.continuationLines ?? 0
   if (wraps === undefined || wraps.length !== count) return null
@@ -329,7 +329,7 @@ function splitsOtherwise(lines: readonly (readonly string[])[]): boolean {
   })
 }
 
-function rowLines(w: Writer, row: TableRowNode, cells: readonly WrittenCell[]): string[][] {
+function rowLines(w: Pick<Writer, 'facts'>, row: TableRowNode, cells: readonly WrittenCell[]): string[][] {
   let below = w.facts?.get(row)?.continuationLines ?? 0
   for (const cell of cells) for (const place of cell.places) below = Math.max(below, place.line)
   const lines: string[][] = []
@@ -361,7 +361,7 @@ function alignColumns(rows: readonly WrittenRow[]): void {
   }
 }
 
-function emitRow(w: Writer, prefix: string, row: WrittenRow): void {
+function emitRow(w: PlanWriter, prefix: string, row: WrittenRow): void {
   row.lines.forEach((line, at) => {
     // C2-W-061, C2-B-175: a row is a pipe, its cells and a closing pipe; `+` leads a continuation row.
     const body = `${at === 0 ? '|' : '+'}${line.join('|')}|`
@@ -369,7 +369,7 @@ function emitRow(w: Writer, prefix: string, row: WrittenRow): void {
   })
 }
 
-function lineComment(w: Writer, node: CommentNode, prefix: string): void {
+function lineComment(w: PlanWriter & RepairWriter, node: CommentNode, prefix: string): void {
   emit(w, prefix, lineCommentText(w, node, node.value))
 }
 
@@ -487,7 +487,7 @@ function needsDelimited(table: TableNode): boolean {
  * C2-W-066, C2-L-057: the `header-rows` of a delimited table: the number of its head rows where that is not exactly
  * the first row, or where the sidecar records the count.
  */
-function headerRows(w: Writer | null, table: TableNode): number | undefined {
+function headerRows(w: Pick<Writer, 'facts'> | null, table: TableNode): number | undefined {
   const head = rowsOf(table, 'table_head').length
   // With no rows there is no first row, and the default of the form holds.
   const first = rowsOf(table, 'table_body').length + rowsOf(table, 'table_foot').length + head === 0 ? 0 : 1
@@ -496,7 +496,7 @@ function headerRows(w: Writer | null, table: TableNode): number | undefined {
 }
 
 /** C2-W-066: the form of the table, `pipe`, `csv` or `tsv`. */
-export function tableFormat(w: Writer, table: TableNode): string {
+export function tableFormat(w: Pick<Writer, 'facts'>, table: TableNode): string {
   const recorded = w.facts?.get(table)?.sourceFormat
   const rows = rowsOf(table, 'table_head').length + rowsOf(table, 'table_body').length + rowsOf(table, 'table_foot').length
   // C2-L-036: a pipe table needs a row, so a table with none is delimited even where that form loses some of it.
@@ -533,7 +533,7 @@ function delimitedBody(table: TableNode, separator: string): string[] {
 }
 
 /** C2-L-036: what the delimited form of a table without rows cannot hold: a head, a foot, a comment, a body's attributes. */
-function loseEmptyGroups(w: Writer, table: TableNode): void {
+function loseEmptyGroups(w: RepairWriter, table: TableNode): void {
   for (const group of table.children) {
     if (group.type !== 'table_body') lose(w, group, null)
     else {
@@ -566,7 +566,7 @@ export function writeTable(w: Writer, table: TableNode, prefix: string, flags: n
 }
 
 /** C2-W-122: the same table attribute line before an intervening comment as before the table itself. */
-export function tableAttribute(w: Writer, table: TableNode): string {
+export function tableAttribute(w: Pick<Writer, 'facts'>, table: TableNode): string {
   const format = tableFormat(w, table)
   if (format === 'pipe') {
     const plan = bodyPlan(table, true)
