@@ -95,6 +95,8 @@ function cellStructural(node: Node, key: string, value: string, rowHead: boolean
 function htmlOmits(node: Node, name: string, value: string, rowHead: boolean, inHead: boolean,
   sourceLines: boolean): boolean {
   const key = name.toLowerCase()
+  if (key === 'lang' && node.lang !== undefined) return keyValue('lang', value) !== keyValue('lang', node.lang)
+  if (key === 'dir' && node.dir !== undefined) return value !== node.dir
   return node.type === 'table_column' || node.type === 'table' && TABLE_KEYS.has(key)
     || cellStructural(node, key, value, rowHead, inHead)
     || key === 'data-source-line' && sourceLines && node.pos !== undefined
@@ -108,7 +110,7 @@ function markdownAlignments(table: TableNode): (TableCellNode['align'] | undefin
   const header = first !== undefined && first.children.length > 0
     && first.children.every(cell => cell.header || cell.span !== undefined)
   const fromHead = headMarks(table, 'align')
-  const alignments = table.columns.map((column, index) => fromHead[index] ?? column.resolvedAlign ?? column.align)
+  const alignments = table.columns.map((column, index) => fromHead[index] ?? column.align ?? column.resolvedAlign)
   if (header) return alignments
   for (const row of rows) {
     row.children.forEach((cell, index) => { alignments[index] ??= cell.align })
@@ -301,20 +303,24 @@ class Assessment {
     })
   }
 
-  private column(column: TableColumnNode, path: string, index: number): void {
+  private column(column: TableColumnNode, path: string, index: number,
+    headAlign?: TableCellNode['align'], headValign?: TableCellNode['valign']): void {
     this.attrs(column, path)
     if (column.width !== undefined && (this.target !== 'html' || this.tableDropped)) this.add(path, 'column-width',
       this.target === 'markdown' ? 'conditional' : 'omitted')
-    this.columnAlignment(column, path, index)
+    this.columnAlignment(column, path, index, headAlign, headValign)
   }
 
-  private columnAlignment(column: TableColumnNode, path: string, index: number): void {
-    if ((column.resolvedAlign ?? column.align) !== undefined && (column.resolvedAlign ?? column.align) !== 'left'
+  private columnAlignment(column: TableColumnNode, path: string, index: number,
+    headAlign?: TableCellNode['align'], headValign?: TableCellNode['valign']): void {
+    const align = headAlign ?? column.align ?? column.resolvedAlign
+    const valign = headValign ?? column.valign ?? column.resolvedValign
+    if (align !== undefined && align !== 'left'
       && (this.target !== 'html' || this.tableDropped) && this.target !== 'markdown'
       && this.columnAlignFallback.has(index)) {
       this.add(path, 'cell-alignment', 'omitted')
     }
-    if ((column.resolvedValign ?? column.valign) !== undefined && (this.target !== 'html' || this.tableDropped)
+    if (valign !== undefined && (this.target !== 'html' || this.tableDropped)
       && this.columnVAlignFallback.has(index)) {
       this.add(path, 'cell-alignment', 'omitted')
     }
@@ -337,7 +343,10 @@ class Assessment {
     this.columnAlignFallback.clear()
     this.columnVAlignFallback.clear()
     this.groups(table, path)
-    table.columns.forEach((column, index) => this.column(column, `${path}/columns/${index}`, index))
+    const headAligns = headMarks(table, 'align')
+    const headValigns = headMarks(table, 'valign')
+    table.columns.forEach((column, index) => this.column(column, `${path}/columns/${index}`, index,
+      headAligns[index], headValigns[index]))
     this.finishTable()
   }
 

@@ -506,6 +506,28 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     )
   })
 
+  it('counts an authored direction shadowed by the table field', () => {
+    const tree = parse('| a |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    table.dir = 'rtl'
+    table.attrs = { keyValues: [['dir', 'ltr']] }
+    expect(assessTablePreservation(tree, 'html').diagnostics).toContainEqual(
+      expect.objectContaining({ field: 'attributes', path: '/children/0/attrs/keyValues/0' }),
+    )
+  })
+
+  it('uses the current column mark over a stale resolved alignment', () => {
+    const tree = parse('|= H |\n| x |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table' || table.columns[0] === undefined) throw new Error('table column missing')
+    table.columns[0].align = 'right'
+    table.columns[0].resolvedAlign = 'left'
+    expect(assessTablePreservation(tree, 'plain').diagnostics).toContainEqual(
+      expect.objectContaining({ field: 'cell-alignment', path: '/children/0/columns/0' }),
+    )
+  })
+
   it('counts attributes on each paragraph of a flattened caption', () => {
     const tree = parse('| a |\n^ Caption\n')
     const table = tree.children[0]
