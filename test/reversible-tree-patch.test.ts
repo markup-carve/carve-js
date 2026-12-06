@@ -43,6 +43,16 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     expect(unsupported?.path).toBe('/version')
   })
 
+  it('refuses cyclic in-memory operations with a typed path', () => {
+    const tree = parse('a\n')
+    const patch = createReversibleTreePatch(tree, tree)
+    const cyclic: { self?: object } = {}
+    cyclic.self = cyclic
+    expect(() => applyReversibleTreePatch(tree, {
+      ...patch, forward: [{ op: 'replace', path: '/children/0', value: cyclic }],
+    }, 'forward')).toThrowError(new CarveReversiblePatchError('/forward/0', 'invalid-patch'))
+  })
+
   it('keeps equal trees as an empty two-way patch', () => {
     const tree = parse('a\n')
     const patch = createReversibleTreePatch(tree, tree)
@@ -72,6 +82,19 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     expect(changes.some(change => change.kind === 'moved')).toBe(true)
     const patch = createReversibleTreePatch(before, after)
     expect(treesEqual(applyReversibleTreePatch(before, patch, 'forward'), after)).toBe(true)
+  })
+
+  it('uses the old path when a moved identity changes node type', () => {
+    const before = parse('a\n\nb\n')
+    before.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
+    before.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
+    const after = structuredClone(before)
+    after.children.reverse()
+    after.children[0] = parse('# b\n').children[0]!
+    after.children[0]!.data = { 'carve.identity': { id: 'p1' } }
+    expect(summarizeTreeChanges(before, after)).toContainEqual({
+      kind: 'removed', path: '/children/1', nodeType: 'paragraph',
+    })
   })
 
   it('matches unique structural siblings and keeps identity edits as data changes', () => {

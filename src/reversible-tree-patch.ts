@@ -32,6 +32,19 @@ export type { TreeChange } from './tree-change-summary.ts'
 
 const FINGERPRINT = /^sha256:[0-9a-f]{64}$/u
 
+function validOperations(field: 'forward' | 'inverse', operations: PatchOperation[]): void {
+  for (const [index, operation] of operations.entries()) {
+    try {
+      if (JSON.stringify(operation) === undefined) {
+        throw new CarveReversiblePatchError(`/${field}/${index}`, 'invalid-patch')
+      }
+    } catch (error) {
+      if (error instanceof CarveReversiblePatchError) throw error
+      throw new CarveReversiblePatchError(`/${field}/${index}`, 'invalid-patch')
+    }
+  }
+}
+
 function validPatch(patch: ReversibleTreePatch): void {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
     throw new CarveReversiblePatchError('', 'invalid-patch')
@@ -45,6 +58,7 @@ function validPatch(patch: ReversibleTreePatch): void {
   }
   for (const field of ['forward', 'inverse'] as const) {
     if (!Array.isArray(patch[field])) throw new CarveReversiblePatchError(`/${field}`, 'invalid-patch')
+    validOperations(field, patch[field])
   }
 }
 

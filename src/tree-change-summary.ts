@@ -219,9 +219,9 @@ class Summary {
     this.changes.push({ kind, path, ...(type ? { nodeType: type } : {}) })
   }
 
-  private move(match: Match, after: Value[], path: string): void {
+  private move(match: Match, after: Value[], path: string, beforePath: string): void {
     const to = `${path}/${match.next}`
-    const from = `${path}/${match.old}`
+    const from = `${beforePath}/${match.old}`
     const type = this.nodeType(after[match.next]!, true)
     this.changes.push({ kind: 'moved', path: to, beforePath: from, afterPath: to,
       ...(type ? { nodeType: type } : {}) })
@@ -252,15 +252,17 @@ class Summary {
     return new Set(unique.flatMap((match, index) => stable.has(index) ? [] : [match.next]))
   }
 
-  private matchedChanges(before: Value[], after: Value[], path: string, matches: Match[]): void {
+  private matchedChanges(before: Value[], after: Value[], path: string, beforePath: string, matches: Match[]): void {
     const moving = this.movingMatches(matches)
     for (const match of matches) {
-      if (moving.has(match.next)) this.move(match, after, path)
-      if (match.byId) this.compare(before[match.old]!, after[match.next]!, `${path}/${match.next}`, true)
+      if (moving.has(match.next)) this.move(match, after, path, beforePath)
+      if (match.byId) this.compare(before[match.old]!, after[match.next]!,
+        `${path}/${match.next}`, true, `${beforePath}/${match.old}`)
     }
   }
 
-  private unmatched(before: Value[], after: Value[], path: string, matches: Match[], duplicates: ReadonlySet<string>): void {
+  private unmatched(before: Value[], after: Value[], path: string, beforePath: string,
+    matches: Match[], duplicates: ReadonlySet<string>): void {
     const oldUsed = new Set(matches.map(match => match.old))
     const newUsed = new Set(matches.map(match => match.next))
     const oldRest = before.flatMap((value, index) => oldUsed.has(index) ? [] : [indexed(value, index)])
@@ -279,9 +281,9 @@ class Summary {
     const pairedOld = new Set(pairs.map(pair => pair.old))
     const pairedNew = new Set(pairs.map(pair => pair.next))
     for (const pair of pairs) {
-      this.compare(before[pair.old]!, after[pair.next]!, `${path}/${pair.next}`, true)
+      this.compare(before[pair.old]!, after[pair.next]!, `${path}/${pair.next}`, true, `${beforePath}/${pair.old}`)
     }
-    for (const item of oldRest) if (!pairedOld.has(item.index)) this.nodeChange('removed', item.value, `${path}/${item.index}`)
+    for (const item of oldRest) if (!pairedOld.has(item.index)) this.nodeChange('removed', item.value, `${beforePath}/${item.index}`)
     for (const item of newRest) if (!pairedNew.has(item.index)) this.nodeChange('added', item.value, `${path}/${item.index}`)
   }
 
@@ -321,23 +323,24 @@ class Summary {
     return pairs
   }
 
-  private nodeArray(before: Value[], after: Value[], path: string): void {
+  private nodeArray(before: Value[], after: Value[], path: string, beforePath: string): void {
     const matches = this.match(before, after)
     const oldKeys = before.map(value => this.key(value))
     const newKeys = after.map(value => this.key(value))
     const counts = new Map<string, number>()
     for (const key of [...oldKeys, ...newKeys]) counts.set(key, (counts.get(key) ?? 0) + 1)
     const duplicates = new Set([...counts].filter(([, count]) => count > 2).map(([key]) => key))
-    this.matchedChanges(before, after, path, matches)
-    this.unmatched(before, after, path, matches, duplicates)
+    this.matchedChanges(before, after, path, beforePath, matches)
+    this.unmatched(before, after, path, beforePath, matches, duplicates)
   }
 
-  private field(before: ObjectValue, after: ObjectValue, key: string, path: string, ast: boolean): void {
+  private field(before: ObjectValue, after: ObjectValue, key: string, path: string,
+    ast: boolean, beforePath: string): void {
     const old = before[key]
     const next = after[key]
     const childAst = ast && (this.nodeType(after, ast) === undefined || !OPAQUE.has(key))
     if (canDescend(old, next, childAst)) {
-      this.compare(old!, next!, `${path}/${pointer(key)}`, childAst)
+      this.compare(old!, next!, `${path}/${pointer(key)}`, childAst, `${beforePath}/${pointer(key)}`)
       return
     }
     if (old !== undefined && next !== undefined && this.equal(old, next, childAst)) return
@@ -345,21 +348,22 @@ class Summary {
     this.changes.push({ kind: 'changed', path, field: key, ...(type ? { nodeType: type } : {}) })
   }
 
-  private fields(before: ObjectValue, after: ObjectValue, path: string, ast: boolean): void {
+  private fields(before: ObjectValue, after: ObjectValue, path: string, ast: boolean, beforePath: string): void {
     const node = this.nodeType(after, ast) !== undefined
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
       if (node && (key === 'type' || GEOMETRY.has(key))) continue
-      this.field(before, after, key, path, ast)
+      this.field(before, after, key, path, ast, beforePath)
     }
   }
 
-  compare(before: Value, after: Value, path: string, ast: boolean): void {
+  compare(before: Value, after: Value, path: string, ast: boolean, beforePath = path): void {
     if (this.equal(before, after, ast)) return
     if (Array.isArray(before) && Array.isArray(after) && ast) {
       if ([...before, ...after].some(value => this.nodeType(value, true) !== undefined)) {
-        this.nodeArray(before, after, path)
+        this.nodeArray(before, after, path, beforePath)
       } else {
-        before.forEach((value, index) => this.compare(value, after[index]!, `${path}/${index}`, true))
+        before.forEach((value, index) => this.compare(value, after[index]!,
+          `${path}/${index}`, true, `${beforePath}/${index}`))
       }
       return
     }
@@ -367,11 +371,11 @@ class Summary {
       const oldType = this.nodeType(before, ast)
       const newType = this.nodeType(after, ast)
       if (oldType !== undefined && newType !== undefined && oldType !== newType) {
-        this.nodeChange('removed', before, path)
+        this.nodeChange('removed', before, beforePath)
         this.nodeChange('added', after, path)
         return
       }
-      this.fields(before, after, path, ast)
+      this.fields(before, after, path, ast, beforePath)
     }
   }
 }
