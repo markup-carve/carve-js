@@ -38,7 +38,7 @@ describe('streaming session snapshots', () => {
     const firstBlocks = ['*Emphasis* and **strong**.', '`code` and H~2~O.', 'A\\\nB.', '~~Removed~~ and __underlined__.']
     const middleBlocks = [
       '```text\nsource\n```', '---', '```js\nconst x = 1\n```', '``\nraw\n``',
-      '- Item one\n- Item two', '> Quoted line',
+      '- Item one\n- Item two', '> Quoted line', '- Parent\n  - Child', '> Quote\n> - Nested item',
     ]
     for (let seed = 0; seed < 1000; seed++) {
       const session = createStreamingSession()
