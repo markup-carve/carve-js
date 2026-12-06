@@ -72,7 +72,12 @@ function tagNodes(tag: Tag, out: Node[]): void {
   }
   switch (tag.name) {
     case 'c':
-    case 'icode': out.push({ el: 'code', value: plainText(tag.children) }); return
+    case 'icode': {
+      // C2-M-069: the HTML route drops an empty `<code>`, so the text beside it joins.
+      const value = plainText(tag.children)
+      if (value !== '') out.push({ el: 'code', value })
+      return
+    }
     case 'noparse': pushText(out, plainText(tag.children)); return
     case 'url': {
       const href = (tag.value ?? plainText(tag.children)).trim()
