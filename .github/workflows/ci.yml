@@ -108,6 +108,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Runtime import cycle guard
+        run: npm run check:runtime-cycles
+
       - name: Typecheck
         run: npm run typecheck
 

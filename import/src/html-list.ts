@@ -8,7 +8,10 @@ import {
 import { TASK_NO_STATE } from '../../src/tree-tables.ts'
 import { isTaskMark } from '../../src/ast-nested-types.ts'
 import { htmlInteger } from './html-budget.ts'
-import { bodyBlocks, isImage, isImageRun, isPhrasing, isRaw, withoutStyle } from './html.ts'
+import { isImage, isImageRun, isPhrasing, isRaw, withoutStyle } from './html-shared.ts'
+import { type Block } from '../../src/ast.ts'
+
+type BodyReader = (nodes: Html.ChildNode[], host: Html.ChildNode, context: HtmlContext) => Block[]
 
 function listMarker(node: Html.Element, context: HtmlContext): ListNode['marker'] {
   const carried = attr(node, 'data-marker')
@@ -135,12 +138,12 @@ function listSpacing(node: Html.Element, items: ListItemNode[], context: HtmlCon
 }
 
 /** C2-M-034, C2-M-070: a child of a list that is no item is dropped and reported, and so is a list with no item. */
-export function htmlList(node: Html.Element, context: HtmlContext): ListNode[] {
+export function htmlList(node: Html.Element, context: HtmlContext, bodyBlocks: BodyReader): ListNode[] {
   for (const child of content(node)) {
     if (isBlank(child) || isComment(child) || (isElement(child) && child.tagName === 'li')) continue
     report(context, child, 'import-structure-repaired', 'Non-item child of an HTML list dropped')
   }
-  const items = elements(node).filter(child => child.nodeName === 'li').map(child => listItem(child, context))
+  const items = elements(node).filter(child => child.nodeName === 'li').map(child => listItem(child, context, bodyBlocks))
   if (items.length === 0) {
     report(context, node, 'import-structure-repaired', 'HTML list with no item dropped')
     return []
@@ -193,7 +196,7 @@ function taskMarkers(node: Html.Element): string[] {
 }
 
 /** C2-H-032, C2-H-033: the box of a task item, its state, and the class and style every render gives the item. */
-function listItem(node: Html.Element, context: HtmlContext): ListItemNode {
+function listItem(node: Html.Element, context: HtmlContext, bodyBlocks: BodyReader): ListItemNode {
   const labeled = labeledBox(node)
   const direct = elements(node).filter(isCheckbox)
   const [checkbox, ...further] = labeled === undefined ? direct : [labeled.box, ...direct]

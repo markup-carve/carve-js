@@ -7,7 +7,7 @@ import { resolveTree } from '../../src/index.ts'
 import {
   attr, attrs, CARRIERS, classList, content, directionOf, droppedAttribute, elements, has, ignoredCarrier, isBlank,
   isComment, isElement, isRawSpan, readsCarrier, SOURCE_LEVEL, isText, oneLine, plain, report, withoutClasses, withoutKeys,
-  type HtmlContext, type MappedAttrs
+  type HtmlContext
 } from './html-dom.ts'
 
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
@@ -30,6 +30,7 @@ import { htmlFragmentParser, parseHtmlDocument } from './html-parser.ts'
 import { depthBudget, htmlInteger, nodeBudget, preflightNodes, setNodeBudget } from './html-budget.ts'
 
 import { htmlList } from './html-list.ts'
+import { isImage, isImageRun, isPhrasing, isRaw } from './html-shared.ts'
 
 import { table } from './html-table.ts'
 
@@ -54,47 +55,6 @@ import { utf8Length } from '../../src/positions.ts'
 import { DEFAULT_LABELS } from '../../src/option-tables.ts'
 
 import { isClaimableName } from '../../src/ast-validate.ts'
-
-export function isPhrasing(node: Html.ChildNode): boolean {
-  if (isText(node)) return true
-  return isElement(node) && !isBlockElement(node) && !isDisplayImage(node)
-}
-
-/** C2-M-065: a comment and a raw element stand among blocks on their own, or inside a run of inline content. */
-export function isRaw(node: Html.ChildNode): boolean {
-  return isComment(node) || (isElement(node) && (treatment(node) === 'raw' || isRawSpan(node)))
-}
-
-function isDisplayImage(node: Html.Element): boolean {
-  return node.tagName === 'img'
-}
-
-export function isImage(node: Html.ChildNode): boolean {
-  return isElement(node) && isDisplayImage(node)
-}
-
-/**
- * Exception C2-M-013: the images of a run of only images, whitespace and comments, or undefined for any other run. An
- * `unwrap` element stands for its children and a `drop` element counts as nothing (C2-M-056), so a `<picture>` is its `<img>`.
- */
-function runImages(nodes: Html.ChildNode[]): number | undefined {
-  let images = 0
-  for (const node of nodes) {
-    if (isBlank(node) || isComment(node)) continue
-    if (!isElement(node)) return undefined
-    if (isDisplayImage(node)) images++
-    else if (treatment(node) === 'unwrap') {
-      const inner = runImages(content(node))
-      if (inner === undefined) return undefined
-      images += inner
-    } else if (treatment(node) !== 'drop') return undefined
-  }
-  return images
-}
-
-export function isImageRun(nodes: Html.ChildNode[]): boolean {
-  return (runImages(nodes) ?? 0) > 0
-}
 
 /** C2-H-020: a bare image is a block image; C2-H-102: a paragraph of one display formula has the role `math`. */
 function runParagraph(children: Inline[]): Block {
@@ -231,7 +191,7 @@ function blockElement(node: Html.Element, context: HtmlContext): Block[] {
   const simple = simpleBlockElement(node, context) ?? containerElement(node, context)
   if (simple !== undefined) return simple
   switch (node.tagName) {
-    case 'ul': case 'ol': case 'menu': return htmlList(node, context)
+    case 'ul': case 'ol': case 'menu': return htmlList(node, context, bodyBlocks)
     case 'pre': return htmlPre(node, context)
     case 'table': return [table(node, context)]
     case 'dl': return definitionList(node, context)
@@ -560,16 +520,6 @@ export function bodyBlocks(nodes: Html.ChildNode[], host: Html.ChildNode, contex
   const children = blocks(nodes, host, context)
   if (children.length === 0) children.push({ type: 'comment', form: 'line', value: '' })
   return children
-}
-
-export function withoutStyle(mapped: MappedAttrs): MappedAttrs {
-  const keyValues = mapped.attrs?.keyValues
-  if (keyValues === undefined) return mapped
-  const style = keyValues.find(([key]) => key === 'style')
-  if (style === undefined) return mapped
-  const rest = style[1] === 'list-style: none' ? undefined : style[1].startsWith('list-style: none; ') ? style[1].slice(18) : style[1]
-  const next = keyValues.flatMap((entry): [string, string][] => entry !== style ? [entry] : rest === undefined ? [] : [['style', rest]])
-  return withoutKeys({ ...mapped, attrs: { ...mapped.attrs, keyValues: next } }, [])
 }
 
 function fallbackBlock(node: Html.Element, context: HtmlContext): Block[] {
