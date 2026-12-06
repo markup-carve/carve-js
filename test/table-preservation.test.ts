@@ -118,6 +118,21 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     expect(assessTablePreservation(tree, 'plain').diagnostics.filter(entry => entry.field === 'cell-alignment')).toHaveLength(2)
   })
 
+  it('does not count a column alignment overridden by every cell', () => {
+    const tree = parse('| a |\n| b |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    table.columns[0]!.resolvedAlign = 'right'
+    for (const group of table.children) {
+      if (group.type === 'comment') continue
+      for (const row of group.children) {
+        if (row.type === 'table_row') row.children[0]!.align = 'left'
+      }
+    }
+    expect(assessTablePreservation(tree, 'plain').diagnostics.some(entry =>
+      entry.field === 'cell-alignment')).toBe(false)
+  })
+
   it('counts reserved HTML attributes and accepts a target selected at runtime', () => {
     const tree = parse('| a |\n| b |\n')
     const table = tree.children[0]
@@ -303,6 +318,18 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     expect(report.diagnostics.map(entry => entry.path)).toContain('/children/0/caption/attrs/id')
     expect(report.diagnostics.map(entry => entry.path)).toContain(
       '/children/0/children/1/children/0/children/0/children/0/attrs/id',
+    )
+  })
+
+  it('counts attributes on a single caption paragraph inlined by HTML', () => {
+    const tree = parse('|= H |\n| x |\n^ Caption\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table' || table.caption === undefined) throw new Error('table caption missing')
+    const paragraph = table.caption.children[0]
+    if (paragraph?.type !== 'paragraph') throw new Error('caption paragraph missing')
+    paragraph.attrs = { id: 'caption-text' }
+    expect(assessTablePreservation(tree, 'html').diagnostics).toContainEqual(
+      expect.objectContaining({ field: 'attributes', path: '/children/0/caption/children/0/attrs/id' }),
     )
   })
 })

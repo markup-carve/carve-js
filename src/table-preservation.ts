@@ -97,6 +97,7 @@ interface Frame { node: Node, path: string }
 class Assessment {
   private readonly diagnostics: TableFinding[] = []
   private readonly pending = new Map<TableField, TableFinding[]>()
+  private readonly columnFallback = new Set<number>()
   private count = 0
   private readonly target: TableTarget
   private readonly max: number
@@ -190,6 +191,7 @@ class Assessment {
     const columns = this.markerSpans(row, path, covered)
     row.children.forEach((cell, index) => {
       const column = columns[index] ?? index
+      if (cell.align === undefined) this.columnFallback.add(column)
       this.cell(cell, `${path}/children/${index}`, firstHeader, column < rowHeadColumns,
         aligns[this.target === 'markdown' ? index : column])
     })
@@ -253,16 +255,17 @@ class Assessment {
     })
   }
 
-  private column(column: TableColumnNode, path: string): void {
+  private column(column: TableColumnNode, path: string, index: number): void {
     this.attrs(column, path)
     if (column.width !== undefined && (this.target !== 'html' || this.tableDropped)) this.add(path, 'column-width',
       this.target === 'markdown' ? 'conditional' : 'omitted')
-    this.columnAlignment(column, path)
+    this.columnAlignment(column, path, index)
   }
 
-  private columnAlignment(column: TableColumnNode, path: string): void {
+  private columnAlignment(column: TableColumnNode, path: string, index: number): void {
     if ((column.resolvedAlign ?? column.align) !== undefined && (column.resolvedAlign ?? column.align) !== 'left'
-      && (this.target !== 'html' || this.tableDropped) && this.target !== 'markdown') {
+      && (this.target !== 'html' || this.tableDropped) && this.target !== 'markdown'
+      && this.columnFallback.has(index)) {
       this.add(path, 'cell-alignment', 'omitted')
     }
     if ((column.resolvedValign ?? column.valign) !== undefined && (this.target !== 'html' || this.tableDropped)) {
@@ -274,12 +277,17 @@ class Assessment {
     this.attrs(table, path)
     if (table.caption !== undefined) {
       this.attrs(table.caption, `${path}/caption`, false, true)
+      const single = table.caption.children.length === 1 ? table.caption.children[0] : undefined
+      if (single?.type === 'paragraph' && single.caption === undefined) {
+        this.attrs(single, `${path}/caption/children/0`, false, true)
+      }
       if (this.target !== 'html' || this.tableDropped) this.add(`${path}/caption`, 'caption-association',
         this.target === 'markdown' ? 'conditional' : 'flattened')
       if (table.caption.short !== undefined) this.add(`${path}/caption/short`, 'caption-short', 'omitted')
     }
-    table.columns.forEach((column, index) => this.column(column, `${path}/columns/${index}`))
+    this.columnFallback.clear()
     this.groups(table, path)
+    table.columns.forEach((column, index) => this.column(column, `${path}/columns/${index}`, index))
     this.finishTable()
   }
 
