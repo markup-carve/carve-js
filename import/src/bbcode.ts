@@ -1,6 +1,6 @@
 // BBCode import (JavaScript only), with the tag set of the 0.1 `bbcodeToCarve`. `bbcode-tree.ts` builds the tree of the
 // items; for the inputs only parse5 reads as it does, this module writes the HTML and the 0.2 HTML importer reads it.
-import { commentEmptyItems, ImportInputError, type ImportDiagnostic, type ImportResult, withoutHtmlRanges } from './kit.ts'
+import { byteOffsetTable, commentEmptyItems, ImportInputError, type ImportDiagnostic, type ImportResult, withoutHtmlRanges } from './kit.ts'
 import { importHtml } from './html.ts'
 import { readAttribution } from './bbcode-quote.ts'
 import {
@@ -39,16 +39,35 @@ function unquote(value: string | undefined): string | undefined {
   return quoted ? value.slice(1, -1) : value
 }
 
-/** Tags pair by name on a stack; a close with no open is consumed, while an open never closed stays literal text. */
+/** UTF-16 indices after newline folding mapped to byte offsets in the caller's input. */
+function originalOffsets(input: string): Uint32Array {
+  const offsets = byteOffsetTable(input)
+  const normalized = input.replace(/\r\n?/gu, '\n')
+  const result = new Uint32Array(normalized.length + 1)
+  let original = 0
+  for (let index = 0; index < normalized.length; index++) {
+    result[index] = offsets[original] ?? 0
+    original += input[original] === '\r' && input[original + 1] === '\n' ? 2 : 1
+  }
+  result[normalized.length] = offsets[input.length] ?? 0
+  return result
+}
+
+/** Tags pair by name on a stack; unmatched delimiters stay literal text. */
 class BbcodeReader {
   readonly root: Tag = { kind: 'tag', name: '', value: undefined, children: [], start: 0, end: 0 }
   private readonly stack: Tag[] = [this.root]
   private at = 0
   private readonly input: string
   private readonly diagnostics: ImportDiagnostic[]
+  private readonly original: string
+  private readonly unknown = new Map<string, number>()
+  private byteOffsets?: Uint32Array
+  private asciiOffsets?: boolean
 
-  constructor(input: string, diagnostics: ImportDiagnostic[]) {
+  constructor(input: string, original: string, diagnostics: ImportDiagnostic[]) {
     this.input = input
+    this.original = original
     this.diagnostics = diagnostics
   }
 
@@ -77,20 +96,44 @@ class BbcodeReader {
     this.text(this.input.slice(this.at, match.index))
     this.at = match.index + whole.length
     if (!KNOWN.has(name)) {
-      if (!slash) this.diagnostics.push({ code: 'import-element-mapped', severity: 'warning', channel: 'render-loss',
-        foreignType: `bbcode:${name}`, message: `BBCode tag [${name}] has no counterpart; its content is kept` })
+      if (slash) {
+        const depth = this.unknown.get(name) ?? 0
+        if (depth === 0) this.text(whole)
+        else this.unknown.set(name, depth - 1)
+      } else {
+        this.unknown.set(name, (this.unknown.get(name) ?? 0) + 1)
+        this.diagnostics.push({ code: 'import-element-mapped', severity: 'warning', channel: 'render-loss',
+          foreignType: `bbcode:${name}`, message: `BBCode tag [${name}] has no counterpart; its content is kept` })
+      }
       return
     }
-    if (slash) this.close(name)
+    if (slash) this.close(name, whole)
     else this.open(name, match, whole)
   }
 
-  private close(name: string): void {
+  private loss(tag: Tag, foreignType: string, message: string): void {
+    this.asciiOffsets ??= this.original === this.input && /^[\x00-\x7f]*$/u.test(this.input)
+    if (!this.asciiOffsets) this.byteOffsets ??= this.original === this.input
+      ? byteOffsetTable(this.input) : originalOffsets(this.original)
+    const end = this.input.indexOf(']', tag.start) + 1
+    const startOffset = this.asciiOffsets ? tag.start : this.byteOffsets?.[tag.start] ?? 0
+    const endOffset = this.asciiOffsets ? end : this.byteOffsets?.[end] ?? startOffset
+    this.diagnostics.push({ code: 'import-attribute-dropped', severity: 'warning', channel: 'render-loss',
+      foreignType, message, range: { startOffset, endOffset } })
+  }
+
+  private close(name: string, whole: string): void {
     const open = lastIndexOf(this.stack, name)
-    if (open <= 0) return
-    while (this.stack.length > open) {
-      const closed = this.stack.pop()
-      if (closed !== undefined) closed.end = this.at
+    if (open <= 0) { this.text(whole); return }
+    while (this.stack.length - 1 > open) this.unwindOne()
+    const closed = this.stack.pop()
+    if (closed === undefined) return
+    closed.end = this.at
+    if (PLAIN.has(closed.name)) this.loss(closed, `bbcode:${closed.name}`, `Dropped BBCode ${closed.name} styling`)
+    if (closed.name === 'quote' && closed.value !== undefined) {
+      for (const field of readAttribution(closed.value).dropped) {
+        this.loss(closed, 'bbcode:quote', `Dropped unsupported quote field ${field.field}`)
+      }
     }
   }
 
@@ -108,12 +151,15 @@ class BbcodeReader {
 
   /** An unclosed tag is literal text again, and its content stays in place. */
   private unwindUnclosed(): void {
-    while (this.stack.length > 1) {
-      const open = this.stack.pop()
-      if (open === undefined || open.name === '*') continue
-      const parent = this.top
-      parent.children.splice(parent.children.indexOf(open), 1, literalOpen(this.input, open), ...open.children)
-    }
+    while (this.stack.length > 1) this.unwindOne()
+  }
+
+  private unwindOne(): void {
+    const open = this.stack.pop()
+    if (open === undefined) return
+    if (open.name === '*') return
+    const parent = this.top
+    parent.children.splice(parent.children.indexOf(open), 1, literalOpen(this.input, open), ...open.children)
   }
 }
 
@@ -254,7 +300,7 @@ function tableHtml(tag: Tag): string {
 
 /** The items of `input`; exported for the measurements and the route tests. */
 export function readItems(input: string, diagnostics: ImportDiagnostic[] = []): Item[] {
-  return new BbcodeReader(input.replace(/\r\n?/gu, '\n'), diagnostics).read()
+  return new BbcodeReader(input.replace(/\r\n?/gu, '\n'), input, diagnostics).read()
 }
 
 /** BBCode as the HTML this module writes for it; exported for the measurements. */

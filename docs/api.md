@@ -708,7 +708,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `checkPortability`, `normalizeHtml` | gone | Djot portability checks are not part of 0.2 |
 | `markdownToCarve`, `migrateMarkdown` | `importDocument(markdown, { from: 'gfm' })` of `@markup-carve/carve/import` | `from: 'markdown'` reads CommonMark without the GFM extensions; the 0.1 dialect flags `math`, `highlight`, `superscript`, `fencedDivs`, `attributes`, `inlineFootnotes` and `abbreviations` are options of the call; see [import.md](import.md) |
 | `djotToCarve`, `migrateDjot` | `importDocument(djot, { from: 'djot' })` of `@markup-carve/carve/import` | through djot.js and the HTML importer |
-| `bbcodeToCarve`, `migrateBbcode` | `importDocument(bbcode, { from: 'bbcode' })` of `@markup-carve/carve/import` | JavaScript only |
+| `bbcodeToCarve`, `migrateBbcode` | `importDocument(bbcode, { from: 'bbcode' })` of `@markup-carve/carve/import` | the shared 0.2 importer contract; unmatched delimiters stay literal |
 | `BbcodeInputTooLargeError`, `BBCODE_MAX_INPUT_LENGTH` | the same names of `@markup-carve/carve/import` | the error is an `ImportInputError` |
 | `djotMigrationWarnings` | `lint` | the `djot-` and `markdown-` lint rules report the collisions; the `djot-` rules are off unless `rules` turns them on |
 | `applyMigrationFixes` | `fix` | `fixEdits` returns the edits of one finding |

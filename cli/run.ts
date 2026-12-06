@@ -11,7 +11,7 @@ import { pushAll } from '../src/arrays.ts'
 import { encodeRenderView } from '../src/ast-json.ts'
 import { canWriteUpgrade, ENGINE_01_VERSION, formatRecord, needsAttention, type ReportRecord, upgrade } from '../upgrade/src/index.ts'
 import { decodeUpgradeBytes } from '../upgrade/src/bytes.ts'
-import { importDocument, type Adapter, type Format } from '../import/src/index.ts'
+import { importDocument, type Adapter, type Format, type ImportOptions } from '../import/src/index.ts'
 import { hasUnallowedWriterLoss } from '../import/src/kit.ts'
 import { migrateTree, type MigrationResult } from '../migrate/index.ts'
 import lintRules from '../data/lint-rules.json' with { type: 'json' }
@@ -588,6 +588,17 @@ function diagnosticsFile(path: string, display: string, bytes: Uint8Array, args:
   return { status: 0, diagnostics: report, includes: includeEntry(display, result.tree) }
 }
 
+function importOptions(args: ParsedArgs, allowed: ReadonlySet<string>): ImportOptions {
+  return { from: args.values['from'] as Format, strictLosses: args.values['strict-losses'] === true,
+      ...(args.values['raw-html'] === true ? { rawHtml: true } : {}),
+      ...(args.values['list-table'] === true ? { listTable: true } : {}),
+      ...(args.values['math'] === true ? { math: true } : {}),
+      ...(args.values['highlight'] === true ? { highlight: true } : {}),
+      ...(args.values['superscript'] === true ? { superscript: true } : {}),
+      allowLosses: [...allowed], maxLosses: (args.values['max-render-losses'] as number | undefined) ?? 100,
+      ...(args.values['adapter'] !== undefined ? { adapter: args.values['adapter'] as Adapter } : {}) }
+}
+
 /** C2-T-033 to C2-T-035: the importer, with the loss gate of `render`. */
 function importFile(display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
   const html = lenientText(bytes)
@@ -595,13 +606,7 @@ function importFile(display: string, bytes: Uint8Array, args: ParsedArgs): FileR
   const allowed = allowedLosses(args)
   let result: ReturnType<typeof importDocument>
   try {
-    result = importDocument(html, { from: args.values['from'] as Format, rawHtml: args.values['raw-html'] === true, strictLosses: strict,
-      listTable: args.values['list-table'] === true,
-      ...(args.values['math'] === true ? { math: true } : {}),
-      ...(args.values['highlight'] === true ? { highlight: true } : {}),
-      ...(args.values['superscript'] === true ? { superscript: true } : {}),
-      allowLosses: [...allowed], maxLosses: (args.values['max-render-losses'] as number | undefined) ?? 100,
-      ...(args.values['adapter'] !== undefined ? { adapter: args.values['adapter'] as Adapter } : {}) })
+    result = importDocument(html, importOptions(args, allowed))
   } catch (error) {
     if (error instanceof CarveTreeError) throw new FileFailure('import-tree-invalid', `${display}: ${error.message}`, { status: 1 })
     throw error

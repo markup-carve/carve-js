@@ -1,16 +1,16 @@
 import { expect, it } from 'vitest'
 import { importDocument } from '../src/index.ts'
 
-it('drops an unmatched BBCode closing tag without changing adjacent text (carve-js#6007)', () => {
-  expect(importDocument('no open [/quote] here', { from: 'bbcode' }).source).toBe('no open  here\n')
+it('keeps an unmatched BBCode closing tag with adjacent text (C2-T-076)', () => {
+  expect(importDocument('no open [/quote] here', { from: 'bbcode' }).source).toBe('no open [/quote] here\n')
 })
 
-it('consumes stray closers in and outside another tag while keeping matched tags', () => {
+it('keeps stray closers in and outside another tag while keeping matched tags', () => {
   for (const [input, expected] of [
-    ['a[/b]z', 'az\n'],
-    ['[b]x[/i]y[/b]', '*xy*\n'],
-    ['a[/list]z', 'az\n'],
-    ['[b]x[/b][/b]', '*x*\n'],
+    ['a[/b]z', 'a[/b]z\n'],
+    ['[b]x[/i]y[/b]', '*x[/i]y*\n'],
+    ['a[/list]z', 'a[/list]z\n'],
+    ['[b]x[/b][/b]', '*x*[/b]\n'],
   ] as const) expect(importDocument(input, { from: 'bbcode' }).source).toBe(expected)
 })
 
