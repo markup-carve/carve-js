@@ -13,6 +13,11 @@ export interface WriterOptions {
   strictLosses?: boolean
 }
 
+/** Custom writers keep an open option record because the registry learns their names at runtime. */
+export interface ExtensionWriterOptions extends WriterOptions {
+  [option: string]: unknown
+}
+
 /** Options selected by the two writers available from the core entry. */
 export interface BuiltInWriterOptions {
   html: RenderOptions
@@ -33,7 +38,7 @@ export interface WriterResult {
 /** A writer of one target: it takes a tree that `parse` returned or that `validateTree` passed. */
 export interface Writer {
   readonly target: string
-  write: (document: ReadonlyDocumentNode, options?: WriterOptions) => WriterResult
+  write: (document: ReadonlyDocumentNode, options?: ExtensionWriterOptions) => WriterResult
 }
 
 export interface WriterRegistry {
@@ -102,7 +107,7 @@ export function createWriterRegistry(): WriterRegistry {
       if (writer === undefined) {
         throw new CarveOptionError('target', `unknown writer target ${JSON.stringify(target)}; known targets: ${[...writers.keys()].join(', ')}`)
       }
-      return writer.write(document, options as WriterOptions)
+      return writer.write(document, options as ExtensionWriterOptions)
     },
   }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from '../public/index.ts'
 import { exportDocument } from '../public/export.ts'
-import { createWriterRegistry, writeDocument } from '../public/writers.ts'
+import { createWriterRegistry, type Writer, writeDocument } from '../public/writers.ts'
 
 /** The uncalled body is checked by the production TypeScript test configuration. */
 function writerOptionTypes(): void {
@@ -23,5 +23,12 @@ describe('writer target options', () => {
   it('keeps the built-in and extension target routes available', () => {
     expect(typeof writerOptionTypes).toBe('function')
     expect(writeDocument('html', parse('a')).output).toBe('<p>a</p>')
+    const writer: Writer = {
+      target: 'custom',
+      write(_tree, options) { return { output: String(options?.customOption), diagnostics: [] } },
+    }
+    const registry = createWriterRegistry()
+    registry.register(writer)
+    expect(registry.write('custom', parse('a'), { customOption: 1 }).output).toBe('1')
   })
 })
