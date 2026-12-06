@@ -85,6 +85,13 @@ function canDescend(old: Value | undefined, next: Value | undefined, ast: boolea
 
 class Summary {
   readonly changes: TreeChange[] = []
+  private readonly identity: boolean
+
+  constructor(before: DocumentNode, after: DocumentNode) {
+    const declared = (tree: DocumentNode): boolean => tree.extensions?.some(extension =>
+      extension.name === 'carve.identity' && extension.version === '1') === true
+    this.identity = declared(before) && declared(after)
+  }
 
   private nodeType(value: Value, ast: boolean): Node['type'] | undefined {
     if (!ast || !record(value)) return undefined
@@ -106,7 +113,7 @@ class Summary {
   }
 
   private hostId(value: Value): string | undefined {
-    if (!record(value)) return undefined
+    if (!this.identity || !record(value)) return undefined
     const data = value['data']
     if (data === undefined || !record(data)) return undefined
     const identity = data['carve.identity']
@@ -170,7 +177,7 @@ class Summary {
     const newRest = after.flatMap((value, index) => newUsed.has(index) ? [] : [indexed(value, index)])
     const eligibleOld = oldRest.filter(item => !duplicates.has(this.key(item.value)))
     const eligibleNew = newRest.filter(item => !duplicates.has(this.key(item.value)))
-    const pairs = this.editPairs(eligibleOld, eligibleNew)
+    const pairs = this.editPairs(eligibleOld, eligibleNew, matches.length > 0)
     const pairedOld = new Set(pairs.map(pair => pair.old))
     const pairedNew = new Set(pairs.map(pair => pair.next))
     for (const pair of pairs) {
@@ -195,15 +202,15 @@ class Summary {
     return tied ? undefined : best
   }
 
-  private editPairs(oldRest: Indexed[], newRest: Indexed[]): Match[] {
-    if (oldRest.length === newRest.length) {
+  private editPairs(oldRest: Indexed[], newRest: Indexed[], anchored: boolean): Match[] {
+    if (!anchored && oldRest.length === newRest.length) {
       return oldRest.map((old, index) => ({ old: old.index, next: newRest[index]!.index, byId: false }))
     }
     const byIndex = new Map(newRest.map(item => [item.index, item]))
     const shift = newRest.length - oldRest.length
     const candidates = oldRest.flatMap(old => {
       const best = this.bestEdit(old, byIndex, shift)
-      return best === undefined ? [] : [best]
+      return best === undefined || best.score <= 1 && old.content !== '' ? [] : [best]
     })
     candidates.sort((a, b) => b.score - a.score)
     const usedNew = new Set<number>()
@@ -272,7 +279,7 @@ class Summary {
 }
 
 export function semanticTreeChanges(before: DocumentNode, after: DocumentNode): TreeChange[] {
-  const summary = new Summary()
+  const summary = new Summary(before, after)
   summary.compare(JSON.parse(encodeTree(before)) as Value, JSON.parse(encodeTree(after)) as Value, '', true)
   return summary.changes.sort((a, b) => pathOrder(a.path, b.path))
 }

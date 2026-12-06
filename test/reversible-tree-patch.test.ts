@@ -176,4 +176,22 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
       { kind: 'changed', path: '/children/2/children/0', field: 'value' },
     ])
   })
+
+  it('does not pair unrelated siblings across a matching anchor', () => {
+    const changes = summarizeTreeChanges(parse('a\n\nb\n'), parse('b\n\nc\n'))
+    expect(changes.map(change => change.kind)).toEqual(['removed', 'added'])
+  })
+
+  it('does not use an incompatible identity declaration for moves', () => {
+    const before = parse('a\n\nb\n')
+    before.extensions = [{ name: 'carve.identity', version: '2', required: false, slots: [] }]
+    before.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
+    const after = structuredClone(before)
+    after.children.reverse()
+    for (const node of after.children) {
+      if (node.type === 'paragraph' && node.children[0]?.type === 'text') node.children[0].value += '!'
+    }
+    const changes = summarizeTreeChanges(before, after)
+    expect(changes.some(change => change.kind === 'moved')).toBe(false)
+  })
 })
