@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { importDocument, ImportInputError, type ImportOptions, type Format } from '../import/src/index.ts'
+import { importDocument as importHtmlDocument } from '../public/import.ts'
 import { CarveRenderError, encodeTree } from '../src/index.ts'
 
 interface Loss { code: string, path?: string, range?: { startOffset: number, endOffset: number } }
@@ -56,7 +57,9 @@ function lossDifferences(expected: Loss[], actual: Loss[], complete: boolean): s
 function mismatches(fixture: Fixture, from: Format): string[] {
   try {
     const input = fixture.inputParts?.map(part => part.text.repeat(part.repeat)).join('') ?? fixture.input
-    const result = importDocument(input, { from, ...fixture.options })
+    const result = from === 'html'
+      ? importHtmlDocument(input, { from, ...fixture.options })
+      : importDocument(input, { from, ...fixture.options })
     const differences: string[] = []
     if (fixture.expected.refusal !== undefined) differences.push(`expected refusal ${fixture.expected.refusal}`)
     if (fixture.expected.tree !== undefined &&
