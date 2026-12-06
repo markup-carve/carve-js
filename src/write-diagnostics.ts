@@ -402,6 +402,7 @@ function markerFieldLosses(document: DocumentNode, w: DiagnosticWriter, diagnost
   walkPlaces(document, (frame, ordinal) => {
     const node = frame.node
     if (node.type !== 'definition_term' && node.type !== 'definition_description' && node.type !== 'caption') return
+    if (!writtenAt(w, frame)) return
     const place = placeOf(frame, ordinal)
     for (const field of ['attrs', 'lang', 'dir'] as const) {
       if (node[field] === undefined || paths.has(`${place.pointer}/${field}`)) continue

@@ -30,3 +30,18 @@ it('C2-W-011: marker fields remain attributed with a line-feed value elsewhere',
   expect(paths).toContain('/children/1/children/0/lang')
   expect(paths).not.toContain('/children/1')
 })
+
+
+it('C2-W-011: marker fields in expanded include children are not writer losses', () => {
+  const tree: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    { type: 'include', path: 'x.crv', file: 'x.crv', children: [
+      { type: 'definition_list', children: [
+        { type: 'definition_term', lang: 'de', children: [{ type: 'text', value: 'a' }] },
+        { type: 'definition_description', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'b' }] }] },
+      ] },
+    ] },
+  ] }
+  const result = writeWithDiagnostics(tree)
+  expect(result.source).toBe('{{ x.crv }}\n')
+  expect(result.diagnostics.filter(entry => entry.code === 'field-unspellable')).toEqual([])
+})
