@@ -1,12 +1,13 @@
 // C2-W-088: a round escapes every potential opener of each kind its parse reports in a leaf block.
 import { pushAll, pushReversed } from './arrays.ts'
-import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption } from './ast.ts'
 import type { DivNode, Node, TextNode } from './ast-nodes.ts'
+import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption } from './ast.ts'
+import { BRACED_MARKS } from './inline-tables.ts'
+import { isAsciiAlphanumeric, isBoundarySpace, isWordCharacter } from './unicode.ts'
 import { usesHardBreakOpener } from './write-blocks.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
-import { BRACED_MARKS } from './inline-tables.ts'
-import { escapeOffsets, IN_CELL } from './write-inline.ts'
-import { isAsciiAlphanumeric, isBoundarySpace, isWordCharacter } from './unicode.ts'
+import { escapeOffsets } from './write-inline-text.ts'
+import { IN_CELL } from './write-inline.ts'
 
 /** One leaf of the inline content of a block: a text node, a break, or the markup of another inline node. */
 type Leaf = { text: TextNode, lineStart: boolean }

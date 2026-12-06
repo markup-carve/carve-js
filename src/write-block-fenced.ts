@@ -1,0 +1,203 @@
+// The block nodes as Carve source: the layout of C2-W-017 to C2-W-034 and the canonical forms of
+// C2-W-035 to C2-W-060. A block writes its lines behind `prefix`, the prefix of its containers.
+import { plainText } from './ast-text.ts'
+import {
+  type AdmonitionNode,
+  type BlockExtensionNode,
+  childNodes, type CodeBlockNode,
+  type CommentNode,
+  type DirectiveNode, type DivNode,
+  type FrontmatterNode,
+  type Node,
+  type RawBlockNode
+} from './ast.ts'
+import { isFenceWord } from './opener.ts'
+import { quoted } from './write-attributes.ts'
+import { attributeLine, MIN_RUN } from './write-blocks.ts'
+import { sourceSpelling } from './write-extension-source.ts'
+import { longestBareRun } from './write-fences.ts'
+import {
+  bracedComment,
+  lineCommentText
+} from './write-inline.ts'
+import { emit, lose, type Writer } from './write-state.ts'
+
+
+export function isFenced(w: Writer, node: Node): boolean {
+  return w.facts?.get(node)?.fenced === true
+}
+
+/** C2-W-039: whether `node` is written with a colon run. */
+export function hasColonRun(w: Writer, node: Node): boolean {
+  const type = node.type
+  if (type === 'block_quote') return isFenced(w, node)
+  return type === 'div' || type === 'admonition' || type === 'directive' || type === 'figure_group' || type === 'line_block'
+}
+
+/** The colon run of the source form of `node`, or 0 where that form has none. */
+export function extensionRun(node: BlockExtensionNode): number {
+  const spelling = node.source?.form === 'div' ? sourceSpelling(node.source) : null
+  return spelling === null ? 0 : /^:*/.exec(spelling)![0].length
+}
+
+/** The longest colon run among the blocks below `node`, or 0. */
+export function runsBelow(w: Writer, node: Node): number {
+  const known = w.colonRuns.get(node)
+  if (known !== undefined) return known
+  let longest = 0
+  for (const child of childNodes(node)) {
+    longest = Math.max(longest, child.type === 'block_extension' ? extensionRun(child)
+      : hasColonRun(w, child) ? runsBelow(w, child) + 1 : runsBelow(w, child))
+  }
+  // A run has at least three colons, so the first level counts three.
+  if (longest > 0 && longest < MIN_RUN) longest = MIN_RUN
+  w.colonRuns.set(node, longest)
+  return longest
+}
+
+/** C2-W-039: the shortest colon run of at least three that is longer than the run of every div inside. */
+export function colonRun(w: Writer, node: Node): string {
+  return ':'.repeat(Math.max(MIN_RUN, runsBelow(w, node) + 1))
+}
+
+/**
+ * C2-W-005: a fence at the end of a list, a quote or another body that a comment line follows
+ * as a sibling is written without its closer. The comment line then ends the body with the fence
+ * (C2-B-111, C2-B-135); behind a closed fence it would be a child of the body (C2-B-138).
+ */
+export function isLeftOpen(w: Writer, node: Node): boolean {
+  return (w.forms.get(node) ?? 0) > 0
+}
+
+/** The lines of a verbatim value. C2-W-033: a value with no final line break is written with one. */
+export function valueLines(w: Writer, node: CodeBlockNode | RawBlockNode | FrontmatterNode): string[] {
+  const value = node.value
+  if (value === '') return []
+  const lines = value.split('\n')
+  if (lines[lines.length - 1] === '') lines.pop()
+  else lose(w, node, 'value')
+  return lines
+}
+
+/**
+ * C2-W-040: the quoted title and the label of an opener. `title` is the title as its text, and
+ * `spelled` as it stands between the quotes. A field the opener cannot hold is left out.
+ */
+export function openerTail(
+  w: Writer, node: CodeBlockNode | DivNode | AdmonitionNode | DirectiveNode, title: string | null, spelled: string,
+): string {
+  let out = ''
+  if (title !== null && title.includes('\n')) lose(w, node, 'title')
+  else if (title !== null) out += ` "${spelled}"`
+  const label = node.groupLabel
+  if (label === undefined) return out
+  if (label.includes(']') || label.includes('\n')) lose(w, node, 'groupLabel')
+  else out += ` [${label}]`
+  return out
+}
+
+/** C2-B-120: a title of the opener is text. Other inline nodes, which a supplied tree may hold, are written as their plain text. */
+export function codeTitle(w: Writer, node: CodeBlockNode): string | null {
+  const title = node.title
+  if (title === undefined) return null
+  if (title.some((part) => part.type !== 'text')) lose(w, node, 'title')
+  return plainText(title)
+}
+
+/**
+ * C2-W-037: an info string that holds a backtick has no spelling, since a backtick run with one opens
+ * no fence (C2-B-118). A parse never gives one; for a supplied tree it is left out and reported.
+ */
+export function spellableInfo(w: Writer, node: CodeBlockNode, field: string, value: string | null): string | null {
+  if (value === null || !value.includes('`')) return value
+  lose(w, node, field)
+  return null
+}
+
+/**
+ * C2-W-037, C2-B-117: a language outside the characters of `language_word` reads back as a shorter word and further
+ * words, so it has no spelling either: a parse never gives one, and for a supplied tree it is left out and reported.
+ */
+export function fenceInfo(w: Writer, node: CodeBlockNode | RawBlockNode): string {
+  if (node.type === 'raw_block') {
+    // C2-B-116: a raw block needs its format, so a format the reader would cut short is written as it is and reported.
+    if (!isFenceWord(node.format, true)) lose(w, node, 'format')
+    return `=${node.format}`
+  }
+  const syntax = node.syntax ?? ''
+  if (syntax === '' || isFenceWord(syntax, false)) return syntax
+  lose(w, node, 'syntax')
+  return ''
+}
+
+/** How far the lead of the current line reaches past `prefix`: a task box, a label or attributes on a marker line. */
+export function leadIndent(w: Writer, prefix: string): number {
+  return w.lead === null ? 0 : Math.max(0, columns(w.lead) - w.leadSkip - prefix.length)
+}
+
+/** C2-B-003: columns count code points, so a surrogate pair in a footnote key is one column. */
+export function columns(text: string): number {
+  let count = text.length
+  for (let at = 1; at < text.length; at++) {
+    const code = text.charCodeAt(at)
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      const high = text.charCodeAt(at - 1)
+      if (high >= 0xd800 && high <= 0xdbff) count--
+    }
+  }
+  return count
+}
+
+/**
+ * C2-B-029: an opener behind a lead strips up to its indent from each line. Where a line starts with whitespace, the
+ * lines and the closer stand at the opener's column (C2-W-033); otherwise at the content column (C2-W-024).
+ */
+export function bodyPrefix(w: Writer, prefix: string, lines: readonly string[]): string {
+  const indent = leadIndent(w, prefix)
+  if (indent === 0 || !lines.some((line) => line.startsWith(' ') || line.startsWith('\t'))) return prefix
+  return prefix + ' '.repeat(indent)
+}
+
+/** C2-W-037, C2-W-038, C2-W-040: a code block, and a raw block as the fence with `=` and its format. */
+export function codeBlock(w: Writer, node: CodeBlockNode | RawBlockNode, prefix: string): void {
+  attributeLine(w, node, prefix)
+  const lines = valueLines(w, node)
+  const run = '`'.repeat(Math.max(MIN_RUN, longestBareRun(lines, 96) + 1))
+  let info = fenceInfo(w, node)
+  if (node.type === 'code_block') {
+    const title = spellableInfo(w, node, 'title', codeTitle(w, node))
+    // C2-B-120: the title reads escapes, as a quoted attribute value does.
+    info += openerTail(w, node, title, title === null ? '' : quoted(title).slice(1, -1))
+  }
+  const inner = bodyPrefix(w, prefix, lines)
+  emit(w, prefix, run + info)
+  for (const line of lines) emit(w, inner, line)
+  if (!isLeftOpen(w, node)) emit(w, inner, run)
+}
+
+/** C2-W-059: a line comment, and a comment block with the shortest percent run its body allows. */
+export function comment(w: Writer, node: CommentNode, prefix: string): void {
+  const value = node.value
+  attributeLine(w, node, prefix)
+  if (node.form !== 'block') {
+    if (value.includes('\n')) lose(w, node, 'value')
+    emit(w, prefix, node.form === 'braced' ? bracedComment(value) : lineCommentText(w, node, value))
+    return
+  }
+  const lines = value === '' ? [] : value.split('\n')
+  const run = '%'.repeat(Math.max(MIN_RUN, longestBareRun(lines, 37) + 1))
+  const inner = bodyPrefix(w, prefix, lines)
+  emit(w, prefix, run)
+  for (const line of lines) emit(w, inner, line)
+  if (!isLeftOpen(w, node)) emit(w, inner, run)
+}
+
+/** C2-W-052: the bare opener for YAML, and the format name glued to it for every other format. */
+export function frontmatter(w: Writer, node: FrontmatterNode, prefix: string): void {
+  // Prototype: after line 1 only a typed opener opens a metadata block, so a later block always names its format.
+  const later = w.leadingFrontmatter !== node
+  if (later) attributeLine(w, node as never, prefix)
+  emit(w, prefix, node.format === 'yaml' && !later ? '---' : `---${node.format}`)
+  for (const line of valueLines(w, node)) emit(w, prefix, line)
+  emit(w, prefix, '---')
+}

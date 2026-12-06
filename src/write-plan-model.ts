@@ -1,16 +1,17 @@
 // The content of one inline leaf as the reader sees it, built from the tree with the writer's own
 // spellings, with the origin of every code unit: a text node and its offset, a mark of a node, or the
 // body of an atom (C2-W-088). The planner compares it with what the writer wrote for the leaf.
+import { append } from './append.ts'
 import { charsText } from './arrays.ts'
 import { type CommentNode, forEachSlot, type LinkNode, type Node, type NodeOfType, type TextNode } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
+import { leadingCaret, rawReference, target } from './write-inline-links.ts'
+import { edgeComment, edgeSpace, kindsBelow, loseAtomAttributes, pairingMark } from './write-inline-pairing.ts'
+import { escapeOffsets } from './write-inline-text.ts'
 import {
-  BARE_BREAKS, edgeComment, edgeSpace, escapeOffsets, IN_BRACKET, lineStartBreak, loseAtomAttributes,
-  IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, joinsNextCode,
-  kindsBelow, leadingCaret, pairingMark, rawReference, target, TICKED_CELL, writeInline,
+  BARE_BREAKS, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, joinsNextCode, lineStartBreak, TICKED_CELL, writeInline,
 } from './write-inline.ts'
 import { type Writer } from './write-state.ts'
-import { append } from './append.ts'
 
 /** A unit of a text node. */
 export const TEXT = 0

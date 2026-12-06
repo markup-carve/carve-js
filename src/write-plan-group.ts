@@ -1,24 +1,36 @@
 // Plan groups, pairing, references, and ordered repair attempts.
-import {
-  type WriterRun, MAX_PAIR_ROUNDS, beyondSourceDepth, repairGroup, saveGroup, restoreGroup,
-  writeSimpleSpanForest, writeOrdinaryGroup,
-} from './write.ts'
-import {
-  noteReason, addPlanned, restoreEscapes, planReason, readsBack, planWrite, settledPlan,
-} from './write-plan-readback.ts'
-import { groupNodes, resetLines } from './write-repair-state.ts'
+import { childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { writeBlocks } from './write-block-sequence.ts'
+import { exhausted } from './write-check.ts'
 import { groupEnd } from './write-group-shape.ts'
+import { leavesKindBare } from './write-kinds.ts'
 import { addAsked } from './write-layout-sidecar.ts'
+import { type Asked, pairEscapes } from './write-pairs.ts'
+import {
+  addPlanned,
+  noteReason,
+  planReason,
+  planWrite,
+  readsBack,
+  restoreEscapes,
+  settledPlan,
+} from './write-plan-readback.ts'
+import { type Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
-import { childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { repairGroupStageB } from './write-repair-stageb.ts'
-import { writeBlocks } from './write-blocks.ts'
-import { type Asked, pairEscapes } from './write-pairs.ts'
-import { leavesKindBare } from './write-kinds.ts'
-import { exhausted } from './write-check.ts'
-import { type Plan } from './write-plan.ts'
-import { type LossMark, lose, markLosses, recordedRaw, rollBackLosses, type Writer } from './write-state.ts'
+import { groupNodes, resetLines } from './write-repair-state.ts'
+import { lose, type LossMark, markLosses, recordedRaw, rollBackLosses, type Writer } from './write-state.ts'
+import {
+  beyondSourceDepth,
+  MAX_PAIR_ROUNDS,
+  repairGroup,
+  restoreGroup,
+  saveGroup,
+  writeOrdinaryGroup,
+  type WriterRun,
+  writeSimpleSpanForest,
+} from './write.ts'
 export interface GroupPairs {
   late: boolean
   settled: boolean

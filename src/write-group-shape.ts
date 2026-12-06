@@ -1,17 +1,15 @@
 // Group blocks and classify repair escapes by their tree shape.
-import { writerEqual } from './write.ts'
 import { pushAll } from './arrays.ts'
-import { childNodes, type DocumentNode, forEachSlot, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
-import {
-  blankLinesBetween, commentLinesEnd, followingAttributes, followsContainerDirectly, joinsIndentedRun,
-  writeBlocks,
-} from './write-blocks.ts'
-import { escapeKindsBeside, escapePartnerClosers, locateTexts, type TextStarts } from './write-kinds.ts'
+import { childNodes, type DocumentNode, forEachSlot, type Node, SOURCE_ORDER, type TextNode } from './ast.ts'
 import { BRACED_MARKS, BRACED_NODES } from './inline-tables.ts'
+import { followsContainerDirectly, joinsIndentedRun } from './write-block-departure.ts'
+import { blankLinesBetween, commentLinesEnd, followingAttributes, writeBlocks } from './write-block-sequence.ts'
 import { type Check, hasNoSpelling, parseChunk, withLostContentRead } from './write-check.ts'
-import { lose, type Writer } from './write-state.ts'
+import { escapeKindsBeside, escapePartnerClosers, locateTexts, type TextStarts } from './write-kinds.ts'
 import { noteRead, noteWholeTest, READ_CLOSER_KINDS, READ_WHOLE_TRIALS } from './write-passes.ts'
+import { lose, type Writer } from './write-state.ts'
+import { writerEqual } from './write.ts'
 
 const LINE_LEAVES: readonly string[] = ['code', 'literal_inline', 'math', 'raw_inline', 'comment', 'critic_comment']
 

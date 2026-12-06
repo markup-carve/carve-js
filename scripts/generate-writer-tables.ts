@@ -1,4 +1,4 @@
-// Writes src/write-tables.ts from the pinned specification's resolved writer escape table.
+// Writes the writer table modules from the pinned specification's resolved escape table.
 //   node scripts/generate-writer-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -62,10 +62,39 @@ function firstCodes(contexts: readonly Context[], wanted: (context: Context) => 
   return codes
 }
 
-/** The text of src/write-tables.ts for the data files `read` returns. */
+const HEADER = [
+  '// Generated from data/conformance/writer-escape-tables.json',
+  '// by scripts/generate-writer-tables.ts. Do not edit.',
+  '',
+]
+
+/** Each half owns a bounded set of opener predicates. */
+export function generateWriterOpenerTables(read: DataReader, half: 0 | 1): string {
+  const kinds = (JSON.parse(read('conformance/writer-escape-tables.json')) as Contexts).opener_kinds
+  const name = half === 0 ? 'OPENER_KINDS_A' : 'OPENER_KINDS_B'
+  const entries = half === 0 ? kinds.slice(0, 9) : kinds.slice(9)
+  return [...HEADER, `export const ${name} = ${JSON.stringify(entries, null, 2)}`, ''].join('\n')
+}
+
+/** The ordered repair data, separate from opener predicates. */
+export function generateWriterRepairTables(read: DataReader): string {
+  const repairs = JSON.parse(read('writer-repairs.json')) as Repairs
+  return [
+    ...HEADER,
+    '/** C2-W-125 repair cases in their normative order. */',
+    `export const REPAIR_PROCEDURE = ${JSON.stringify(repairs.procedure, null, 2)}`,
+    '',
+    `export const REPAIR_CASES = ${JSON.stringify(repairs.repairs, null, 2)} as const`,
+    '',
+    '/** The outcome when no ordered C2-W-125 repair applies. */',
+    `export const REPAIR_FALLBACK = ${JSON.stringify(repairs.repair_fallback, null, 2)}`,
+    '',
+  ].join('\n')
+}
+
+/** The bounded entry table and compatibility exports for the pinned table checks. */
 export function generateWriterTables(read: DataReader): string {
   const table = JSON.parse(read('conformance/writer-escape-tables.json')) as Contexts
-  const repairs = JSON.parse(read('writer-repairs.json')) as Repairs
   const contexts = table.contexts
   const kinds = table.opener_kinds
   const kind = (name: string): OpenerKind => {
@@ -86,8 +115,10 @@ export function generateWriterTables(read: DataReader): string {
   inline['}'.charCodeAt(0)] = 1
   const ordered = kind('ordered_delimiter').predicates.map((entry) => entry.opener).join('')
   return [
-    '// Generated from data/conformance/writer-escape-tables.json',
-    '// by scripts/generate-writer-tables.ts. Do not edit.',
+    ...HEADER,
+    "import { OPENER_KINDS_A } from './write-opener-tables-a.ts'",
+    "import { OPENER_KINDS_B } from './write-opener-tables-b.ts'",
+    "export { REPAIR_PROCEDURE, REPAIR_CASES, REPAIR_FALLBACK } from './write-repair-tables.ts'",
     '',
     '/** C2-W-093 to C2-W-098: 1 where an ASCII code can start an inline construct, the reader rules of C2-I behind it. */',
     ...wrapJson('export const INLINE_TRIGGERS: readonly number[] = ', inline),
@@ -102,20 +133,16 @@ export function generateWriterTables(read: DataReader): string {
     `export const ORDERED_DELIMITERS = ${JSON.stringify(ordered)}`,
     '',
     '/** Parser-linked opener predicates, with escape placement, from the pinned specification. */',
-    `export const OPENER_KINDS = ${JSON.stringify(kinds, null, 2)}`,
-    '',
-    '/** C2-W-125 repair cases in their normative order. */',
-    `export const REPAIR_PROCEDURE = ${JSON.stringify(repairs.procedure, null, 2)}`,
-    '',
-    `export const REPAIR_CASES = ${JSON.stringify(repairs.repairs, null, 2)} as const`,
-    '',
-    '/** The outcome when no ordered C2-W-125 repair applies. */',
-    `export const REPAIR_FALLBACK = ${JSON.stringify(repairs.repair_fallback, null, 2)}`,
+    'export const OPENER_KINDS = [...OPENER_KINDS_A, ...OPENER_KINDS_B]',
     '',
   ].join('\n')
 }
 
 if (process.argv[1] === import.meta.filename) {
   const root = join(import.meta.dirname, '..')
-  writeFileSync(join(root, 'src/write-tables.ts'), generateWriterTables((file) => readFileSync(join(root, 'data', file), 'utf8')))
+  const read = (file: string): string => readFileSync(join(root, 'data', file), 'utf8')
+  writeFileSync(join(root, 'src/write-tables.ts'), generateWriterTables(read))
+  writeFileSync(join(root, 'src/write-opener-tables-a.ts'), generateWriterOpenerTables(read, 0))
+  writeFileSync(join(root, 'src/write-opener-tables-b.ts'), generateWriterOpenerTables(read, 1))
+  writeFileSync(join(root, 'src/write-repair-tables.ts'), generateWriterRepairTables(read))
 }

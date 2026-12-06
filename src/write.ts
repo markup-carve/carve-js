@@ -1,35 +1,35 @@
 // The canonical writer (spec/0.2/writer.md): a tree, and optionally the sidecar that was returned
 // with it, as Carve source (C2-W-001). Blocks that a blank line separates are written and tested
 // on their own (C2-W-089), so one block is written again only for its own escapes.
-export {
-  writeOrdinaryGroup, writeSimpleSpanForest, saveGroup, restoreGroup, MAX_PAIR_ROUNDS,
-  repairGroup, dropEscapes, beyondSourceDepth, compareGroup,
-} from './write-repair-group.ts'
-import { clearGroupChoices, writeGroup } from './write-plan-group.ts'
 export { sameLines } from './write-plan-group.ts'
-import { resetRewriteCache } from './write-plan-readback.ts'
-export { writerEqual, readsBack } from './write-plan-readback.ts'
-import { groupNodes, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
+export { readsBack, writerEqual } from './write-plan-readback.ts'
+export {
+  beyondSourceDepth, compareGroup, dropEscapes, MAX_PAIR_ROUNDS,
+  repairGroup, restoreGroup, saveGroup, writeOrdinaryGroup, writeSimpleSpanForest
+} from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
-import { groupEnd } from './write-group-shape.ts'
-import { readLayout, readAbbreviations } from './write-layout-sidecar.ts'
-import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
-import { writerDiagnostics } from './write-diagnostics.ts'
+import { treesEqual } from './ast-json.ts'
+import { validateTree } from './ast-validate.ts'
 import {
   childNodes, type CommentNode, type DocumentNode, isRecord, type Node, pointerToken, type TextNode,
 } from './ast.ts'
-import { treesEqual } from './ast-json.ts'
-import { validateTree } from './ast-validate.ts'
 import { type Diagnostic } from './diagnostics.ts'
-import { holdsLineFeedValue } from './write-attributes.ts'
-import { blankLinesBetween, topPredecessors } from './write-blocks.ts'
-import { addSpanMarks } from './write-spans.ts'
-import { tableFormat } from './write-table.ts'
-import { flattenSlots } from './write-flatten.ts'
-import { trimLineEnds } from './write-trim.ts'
-import { parseWritten } from './write-check.ts'
-import { createWriter, lose, type AuthoredSource, type Writer, type WriterFacts } from './write-state.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
+import { holdsLineFeedValue } from './write-attributes.ts'
+import { blankLinesBetween, topPredecessors } from './write-block-sequence.ts'
+import { parseWritten } from './write-check.ts'
+import { writerDiagnostics } from './write-diagnostics.ts'
+import { flattenSlots } from './write-flatten.ts'
+import { groupEnd } from './write-group-shape.ts'
+import { readAbbreviations, readLayout } from './write-layout-sidecar.ts'
+import { clearGroupChoices, writeGroup } from './write-plan-group.ts'
+import { resetRewriteCache } from './write-plan-readback.ts'
+import { groupNodes, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
+import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
+import { addSpanMarks } from './write-spans.ts'
+import { type AuthoredSource, createWriter, lose, type Writer, type WriterFacts } from './write-state.ts'
+import { tableFormat } from './write-table.ts'
+import { trimLineEnds } from './write-trim.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
 export interface LayoutEntry extends WriterFacts {
   path: string

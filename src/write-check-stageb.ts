@@ -5,7 +5,7 @@ import { type Check } from './write-check-state.ts'
 import { changeForm, escapeAt } from './write-compare-values.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { CLASS_KEY_REST } from './inline-tables.ts'
-import { REPAIR_CASES } from './write-tables.ts'
+import { REPAIR_CASES } from './write-repair-tables.ts'
 import { escapeUnclosedBrackets } from './write-check.ts'
 import { escapeOpeningBrace, escapeSmartNeighbor, sigilBracket, readsOn, textAt } from './write-inline-compare.ts'
 import {

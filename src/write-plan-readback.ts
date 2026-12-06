@@ -1,17 +1,17 @@
 // Compare planned source with readback and retain authored choices.
-import { type WriterRun } from './write.ts'
-import { resetLines } from './write-repair-state.ts'
-import { type DocumentNode, forEachSlot, isRecord, type Node, type TextNode } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
+import { type DocumentNode, forEachSlot, isRecord, type Node, type TextNode } from './ast.ts'
 import { withSpelledValues } from './write-attributes.ts'
-import { writeBlocks } from './write-blocks.ts'
+import { writeBlocks } from './write-block-sequence.ts'
 import { chargeReadback, readbackParse } from './write-check.ts'
-import { type Writer } from './write-state.ts'
-import { createPlan, notePlaces, type Plan } from './write-plan.ts'
-import { NO_HOSTS } from './write-inline.ts'
 import { counterReadsBack } from './write-counter-model.ts'
-import { plainParagraph } from './write-plain.ts'
 import { sourceCoreEquivalent, withCoreSources } from './write-extension-source.ts'
+import { NO_HOSTS } from './write-inline-pairing.ts'
+import { plainParagraph } from './write-plain.ts'
+import { createPlan, notePlaces, type Plan } from './write-plan.ts'
+import { resetLines } from './write-repair-state.ts'
+import { type Writer } from './write-state.ts'
+import { type WriterRun } from './write.ts'
 export function noteReason(run: WriterRun, why: string, detail: string): void {
   run.stats.reasons.set(why, (run.stats.reasons.get(why) ?? 0) + 1)
   if (!run.stats.samples.has(why)) run.stats.samples.set(why, detail)

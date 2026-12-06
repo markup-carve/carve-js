@@ -1,18 +1,20 @@
 // Settle readback repairs and track repeated group attempts.
-import { compareGroup, readsBack, writerEqual } from './write.ts'
-import { groupTree, isAsked, keepCodeTrial, escapeReportedKinds } from './write-group-shape.ts'
-import { applyChanges } from './write-layout-sidecar.ts'
-import { leafBlocks } from './write-prune-scan.ts'
-import { childNodes, type DocumentNode, forEachSlot, isBreak, type Node, type TextNode } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
+import { childNodes, type DocumentNode, forEachSlot, isBreak, type Node, type TextNode } from './ast.ts'
 import { addFinding } from './diagnostics.ts'
-import { writeBlocks } from './write-blocks.ts'
-import {
-  type Check, escapeAt, escapeCappedRun, exhausted, extendChains, openerOffsets, holdsCaretPair,
-} from './write-check.ts'
-import { isBracedAnyway, recordedRaw, type Writer } from './write-state.ts'
-import { logTrials, MAX_RETESTED_TRIALS } from './write-passes.ts'
+import { writeBlocks } from './write-block-sequence.ts'
 import { type RoundStep } from './write-chain.ts'
+import {
+  type Check, escapeAt, escapeCappedRun, exhausted, extendChains,
+  holdsCaretPair,
+  openerOffsets,
+} from './write-check.ts'
+import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial } from './write-group-shape.ts'
+import { applyChanges } from './write-layout-sidecar.ts'
+import { logTrials, MAX_RETESTED_TRIALS } from './write-passes.ts'
+import { leafBlocks } from './write-prune-scan.ts'
+import { isBracedAnyway, recordedRaw, type Writer } from './write-state.ts'
+import { compareGroup, readsBack, writerEqual } from './write.ts'
 
 export function settle(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, initial: boolean,
   step: RoundStep | null = null): boolean {
