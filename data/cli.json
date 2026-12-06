@@ -68,14 +68,6 @@
       ]
     },
     {
-      "name": "merge",
-      "specified": true,
-      "expands": false,
-      "clauses": [
-        "C2-T-065"
-      ]
-    },
-    {
       "name": "migrate-ast",
       "specified": true,
       "expands": false,
@@ -231,12 +223,10 @@
       ],
       "kind": "enum",
       "values": [
-        "html",
-        "bbcode"
+        "html"
       ],
       "clauses": [
-        "C2-T-033",
-        "C2-T-076"
+        "C2-T-033"
       ]
     },
     {
@@ -298,7 +288,6 @@
         "fmt",
         "import",
         "lint",
-        "merge",
         "migrate-ast",
         "render"
       ],
@@ -366,14 +355,12 @@
       "name": "json",
       "commands": [
         "diagnostics",
-        "lint",
-        "merge"
+        "lint"
       ],
       "kind": "switch",
       "default": false,
       "clauses": [
-        "C2-T-021",
-        "C2-T-065"
+        "C2-T-021"
       ]
     },
     {
@@ -705,7 +692,6 @@
         "fmt",
         "import",
         "lint",
-        "merge",
         "migrate-ast",
         "render"
       ],
@@ -751,18 +737,14 @@
       "status": 2,
       "errors": [
         "CarveLayoutError",
-        "CarveMergeError",
         "CarvePatchError",
-        "CarveSourcePatchError",
-        "CarveTreeError",
-        "CarveReversiblePatchError"
+        "CarveTreeError"
       ],
       "clauses": [
         "C2-W-101",
         "C2-A-188",
         "C2-T-040",
-        "C2-T-045",
-        "C2-T-072"
+        "C2-T-045"
       ]
     },
     {
@@ -782,8 +764,7 @@
       ],
       "clauses": [
         "C2-M-006",
-        "C2-T-035",
-        "C2-T-078"
+        "C2-T-035"
       ]
     },
     {
@@ -823,14 +804,6 @@
       ]
     },
     {
-      "name": "merge-conflict",
-      "status": 1,
-      "errors": [],
-      "clauses": [
-        "C2-T-065"
-      ]
-    },
-    {
       "name": "output-unwritable",
       "status": 2,
       "errors": [],
@@ -843,13 +816,11 @@
       "name": "render-loss",
       "status": 1,
       "errors": [
-        "CarveRenderError",
-        "CarvePreservationError"
+        "CarveRenderError"
       ],
       "clauses": [
         "C2-H-130",
-        "C2-T-026",
-        "C2-T-074"
+        "C2-T-026"
       ]
     },
     {
@@ -871,8 +842,7 @@
       ],
       "clauses": [
         "C2-W-134",
-        "C2-T-030",
-        "C2-T-065"
+        "C2-T-030"
       ]
     }
   ],
@@ -882,39 +852,6 @@
       "clauses": [
         "C2-T-044",
         "C2-T-045"
-      ]
-    },
-    {
-      "name": "applyReversibleTreePatch",
-      "clauses": [
-        "C2-T-071",
-        "C2-T-072"
-      ]
-    },
-    {
-      "name": "applySourcePatch",
-      "clauses": [
-        "C2-T-068"
-      ]
-    },
-    {
-      "name": "assessTablePreservation",
-      "clauses": [
-        "C2-T-074"
-      ]
-    },
-    {
-      "name": "createReversibleTreePatch",
-      "clauses": [
-        "C2-T-070",
-        "C2-T-071"
-      ]
-    },
-    {
-      "name": "createSourcePatch",
-      "clauses": [
-        "C2-T-066",
-        "C2-T-067"
       ]
     },
     {
@@ -961,12 +898,6 @@
       ]
     },
     {
-      "name": "formatSourcePatch",
-      "clauses": [
-        "C2-T-069"
-      ]
-    },
-    {
       "name": "formatWithDiagnostics",
       "clauses": [
         "C2-W-134"
@@ -979,11 +910,7 @@
         "C2-M-066",
         "C2-M-082",
         "C2-M-100",
-        "C2-M-102",
-        "C2-T-076",
-        "C2-T-077",
-        "C2-T-078",
-        "C2-T-079"
+        "C2-M-102"
       ]
     },
     {
@@ -999,13 +926,6 @@
         "C2-W-109",
         "C2-N-085",
         "C2-T-042"
-      ]
-    },
-    {
-      "name": "mergeTree",
-      "clauses": [
-        "C2-T-063",
-        "C2-T-064"
       ]
     },
     {
@@ -1080,12 +1000,6 @@
       ]
     },
     {
-      "name": "renderWithTablePreservation",
-      "clauses": [
-        "C2-T-075"
-      ]
-    },
-    {
       "name": "smartTypographyTree",
       "clauses": [
         "C2-T-061"
@@ -1095,12 +1009,6 @@
       "name": "sourceFingerprint",
       "clauses": [
         "C2-T-046"
-      ]
-    },
-    {
-      "name": "summarizeTreeChanges",
-      "clauses": [
-        "C2-T-073"
       ]
     },
     {
