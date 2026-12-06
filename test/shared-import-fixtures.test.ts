@@ -2,25 +2,26 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { describe, expect, it } from 'vitest'
-import { importDocument, ImportInputError, type ImportOptions } from '../public/import.ts'
+import { importDocument, ImportInputError, type ImportOptions, type Format } from '../import/src/index.ts'
 import { CarveRenderError, encodeTree } from '../src/index.ts'
 
 interface Loss { code: string, path?: string, range?: { startOffset: number, endOffset: number } }
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 interface Fixture {
   id: string
-  format: 'html'
+  format: string
   input: string
+  inputParts?: { text: string, repeat: number }[]
   options: Omit<ImportOptions, 'from'>
   expected: { tree?: Record<string, object>, refusal?: string, carve?: string, losses: Loss[], lossesComplete?: boolean }
 }
-interface FixtureFile { format: 'html', cases: Fixture[] }
-interface Manifest { formats: { html: { files: string[], expectedFails: { js: string[] } } } }
+interface FixtureFile { format: string, cases: Fixture[] }
+interface FormatManifest { from?: Format, files: string[], expectedFails: { js: string[] } }
+interface Manifest { formats: Record<string, FormatManifest> }
 
 const root = join(import.meta.dirname, '../spec/spec/0.2/conformance/import')
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T
-const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats.html
-const cases = manifest.files.flatMap(file => readJson<FixtureFile>(join(root, file)).cases)
+const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats
 
 function normalizedTree(tree: object, expected: object): object {
   const normalized = JSON.parse(JSON.stringify(tree, (key: string, value: JsonValue) => {
@@ -52,9 +53,10 @@ function lossDifferences(expected: Loss[], actual: Loss[], complete: boolean): s
   return differences
 }
 
-function mismatches(fixture: Fixture): string[] {
+function mismatches(fixture: Fixture, from: Format): string[] {
   try {
-    const result = importDocument(fixture.input, { from: fixture.format, ...fixture.options })
+    const input = fixture.inputParts?.map(part => part.text.repeat(part.repeat)).join('') ?? fixture.input
+    const result = importDocument(input, { from, ...fixture.options })
     const differences: string[] = []
     if (fixture.expected.refusal !== undefined) differences.push(`expected refusal ${fixture.expected.refusal}`)
     if (fixture.expected.tree !== undefined &&
@@ -62,24 +64,31 @@ function mismatches(fixture: Fixture): string[] {
       differences.push('tree')
     }
     if (fixture.expected.carve !== undefined && result.source !== fixture.expected.carve) differences.push('carve')
-    differences.push(...lossDifferences(fixture.expected.losses, result.diagnostics,
+    differences.push(...lossDifferences(fixture.expected.losses, result.diagnostics.filter(diagnostic => diagnostic.channel !== 'import-assessment'),
       fixture.expected.lossesComplete === true))
     return differences
   } catch (error) {
     if (error instanceof ImportInputError && fixture.expected.refusal === 'import-input-invalid') return []
     if (error instanceof CarveRenderError && fixture.expected.refusal === 'render-loss') {
-      return lossDifferences(fixture.expected.losses, error.diagnostics, fixture.expected.lossesComplete === true)
+      return lossDifferences(fixture.expected.losses, error.diagnostics.filter(diagnostic => diagnostic.channel !== 'import-assessment'), fixture.expected.lossesComplete === true)
     }
     return [`refusal ${error instanceof Error ? error.name : String(error)}`]
   }
 }
 
-describe('shared HTML import fixtures at the pinned spec commit', () => {
-  it('runs every manifest case and ratchets the expected failures', () => {
-    expect(new Set(cases.map(fixture => fixture.id)).size).toBe(cases.length)
-    const failures = cases.map(fixture => ({ id: fixture.id, differences: mismatches(fixture) }))
-      .filter(result => result.differences.length > 0)
-    const actual = failures.map(result => result.id).sort()
-    expect(actual, JSON.stringify(failures, null, 2)).toEqual([...manifest.expectedFails.js].sort())
-  })
+describe('shared import fixtures at the pinned spec commit', () => {
+  for (const [format, group] of Object.entries(manifest)) {
+    it(`runs every ${format} case and ratchets its expected failures`, () => {
+      const cases = group.files.flatMap(file => {
+        const fixtureFile = readJson<FixtureFile>(join(root, file))
+        expect(fixtureFile.format).toBe(format)
+        return fixtureFile.cases
+      })
+      expect(new Set(cases.map(fixture => fixture.id)).size).toBe(cases.length)
+      const failures = cases.map(fixture => ({ id: fixture.id, differences: mismatches(fixture, group.from ?? format as Format) }))
+        .filter(result => result.differences.length > 0)
+      const actual = failures.map(result => result.id).sort()
+      expect(actual, JSON.stringify(failures, null, 2)).toEqual([...group.expectedFails.js].sort())
+    })
+  }
 })
