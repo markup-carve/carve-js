@@ -101,7 +101,11 @@ function unitWidth(bytes: Uint8Array, at: number): number {
   const width = sequenceWidth(required(bytes[at]))
   if (width === 1 || !validSecond(required(bytes[at]), bytes[at + 1] ?? 0)) return 1
   let consumed = 2
-  while (consumed < width && required(bytes[at + consumed]) >= 0x80 && required(bytes[at + consumed]) <= 0xbf) consumed++
+  while (consumed < width) {
+    const next = bytes[at + consumed]
+    if (next === undefined || next < 0x80 || next > 0xbf) break
+    consumed++
+  }
   return consumed
 }
 
@@ -135,8 +139,9 @@ function checkedEdits(patch: SourcePatch, bytes: Uint8Array): void {
   let end = 0
   let insertion = false
   for (let index = 0; index < patch.edits.length; index++) {
-    const edit = required(patch.edits[index])
+    const edit = patch.edits[index]
     const path = `/edits/${index}`
+    if (edit === undefined) fail(path, 'edit must be an object')
     checkEditShape(edit, path, bytes.length, allowed)
     if (edit.startByte < end) fail(`${path}/startByte`, 'edits overlap or are out of order')
     if (insertion && edit.startByte === end && edit.startByte === edit.endByte) fail(`${path}/startByte`, 'ambiguous insertion order')
