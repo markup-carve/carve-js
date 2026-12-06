@@ -96,8 +96,6 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   repairBracketContent(bare, group)
   repairNestedClosers(bare, group)
   escapeCommentText(bare, group)
-  const repairs = bare.escapes.filter((escape) => !bare.constructs.has(escape))
-  repairs.push(...caseEight)
   const splitNotes = splitTextNoteOpeners(group)
   const moved = new Set([...bare.constructs].filter(([node, at]) =>
     (caseEight.length > 0 || bare.earlyCloser) && node.value[at] === '[' &&
@@ -111,6 +109,9 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
     !caseEight.some(([node, at]) => escape[0] === node && escape[1] === at)))
   bare.escapes = bare.escapes.filter((escape) => !moved.has(escape) && !strayCloser.has(escape))
   bare.escapes.push(...caseEight)
+  // The bulk candidate can expose another bracket or closer repair. The reported-only
+  // fallback keeps repairs found after kind placement as well as those from the bare parse.
+  const repairs = bare.escapes.filter((escape) => !bare.constructs.has(escape))
   dropCaseEightCaret(w)
   addEscapes(w, bare.escapes)
   for (const node of bare.forms) if (!repairedBracketBelow(bare, node)) setForm(w, node)
