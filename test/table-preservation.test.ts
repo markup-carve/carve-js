@@ -194,6 +194,13 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       .toContainEqual(expect.objectContaining({ field: 'attributes', path: '/children/0/attrs/keyValues/0' }))
   })
 
+  it('uses export source limits for Markdown, plain text, and ANSI', () => {
+    const source = 'x'.repeat(10_001)
+    for (const target of ['markdown', 'plain', 'ansi'] as const) {
+      expect(() => renderWithTablePreservation(source, target, { profile: 'minimal' })).not.toThrow()
+    }
+  })
+
   it('assesses resolved HTML source columns before dropping the table', () => {
     const source = '|={>} H |\n| a |\n'
     const report = renderWithTablePreservation(source, 'html', { profile: 'minimal' }).preservation
@@ -284,6 +291,12 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       expect(() => assessTablePreservation(tree, 'html', bad as never)).toThrow(CarveOptionError)
       expect(() => renderWithTablePreservation(tree, 'html', bad as never)).toThrow(CarveOptionError)
     }
+    expect(() => renderWithTablePreservation(tree, 'markdown', {
+      roundtrip: 'yes' as never, strictPreservation: true,
+    })).toThrow(CarveOptionError)
+    expect(() => renderWithTablePreservation(tree, 'markdown', {
+      maxLosses: -1, strictPreservation: true,
+    })).toThrow(CarveOptionError)
     expect(assessTablePreservation(tree, 'markdown', { roundtrip: true }).target).toBe('markdown')
     expect(assessTablePreservation(tree, 'ansi', { useColors: false }).target).toBe('ansi')
   })

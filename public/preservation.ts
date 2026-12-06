@@ -1,8 +1,9 @@
-import { checkLength, parse, renderSourceWithAssessment, renderWithDiagnostics } from '../src/api.ts'
+import { parse, renderSourceWithAssessment, renderWithDiagnostics } from '../src/api.ts'
 import type { DocumentNode } from '../src/ast.ts'
 import type { Diagnostic } from '../src/diagnostics.ts'
 import { toAnsi, toMarkdown, toPlainText, type AnsiExportOptions, type MarkdownExportOptions,
   type PlainTextExportOptions, type ExportOptions } from '../src/export/index.ts'
+import { checkExportOptions } from '../src/export/common.ts'
 import { CarveOptionError, readOptions, type RenderOptions } from '../src/options.ts'
 import { assessTablePreservation, type TablePreservationOptions, type TablePreservationReport,
   type TableTarget } from '../src/table-preservation.ts'
@@ -50,10 +51,15 @@ function renderTarget(tree: DocumentNode, target: TableTarget, options: Preserva
 }
 
 function parseSource(source: string, options?: PreservationOptions): DocumentNode {
-  checkLength(source, readOptions(options?.profile === undefined ? undefined : { profile: options.profile }, 'render'))
   return parse(source, {
     ...(options?.extensions === undefined ? {} : { extensions: options.extensions }),
   })
+}
+
+function validateRenderOptions(target: TableTarget, options?: PreservationOptions): void {
+  const { maxDiagnostics, strictPreservation, ...rendererOptions } = options ?? {}
+  if (target === 'html') readOptions(rendererOptions, 'render')
+  else checkExportOptions(rendererOptions, target === 'ansi' ? ['useColors'] : target === 'markdown' ? ['roundtrip'] : [], target)
 }
 
 /** Parse or validate once, then assess and render the same tree (C2-T-075). */
@@ -64,6 +70,7 @@ export function renderWithTablePreservation(sourceOrTree: string | DocumentNode,
   if (options !== undefined && (options === null || typeof options !== 'object' || Array.isArray(options))) {
     throw new CarveOptionError('options', 'not an object')
   }
+  validateRenderOptions(target, options)
   if (typeof sourceOrTree === 'string' && target === 'html') {
     const { maxDiagnostics, strictPreservation, ...renderOptions } = options ?? {}
     const { rendered, assessment } = renderSourceWithAssessment(sourceOrTree, renderOptions,
