@@ -15,6 +15,8 @@ import {
 } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
+import type { ClaimSpeller } from './extensions/claims.ts'
+import { NO_SCOPE, scopeOfTree } from './source-scope.ts'
 import { holdsLineFeedValue } from './write-attributes.ts'
 import { blankLinesBetween, topPredecessors } from './write-block-sequence.ts'
 import { parseWritten } from './write-check.ts'
@@ -102,6 +104,18 @@ export class CarveWriteError extends Error {
 export function writerHasLoss(diagnostics: readonly Diagnostic[]): boolean {
   return diagnostics.some((entry) => entry.code === 'writer-refused' || entry.code === 'structure-unspellable' ||
     entry.code === 'field-unspellable')
+}
+
+/** Spell a claimed node in the scope that the parse supplied to the writer. */
+export const spellClaimedNode: ClaimSpeller = (node, scope, authoredSource) => {
+  const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [node] }
+  const read = scopeOfTree(node, scope)
+  if (authoredSource === null) return read === NO_SCOPE ? write(document)
+    : writeWithLinkKeys(document, read.linkKeys, read.abbreviations)
+  const result = writeTreeWithStats(document, undefined, 'plan', true, read === NO_SCOPE ? undefined : read.linkKeys,
+    authoredSource.source, undefined, undefined, read === NO_SCOPE ? undefined : read.abbreviations, authoredSource).output
+  if (writerHasLoss(result.diagnostics)) throw new CarveWriteError(result.diagnostics)
+  return result.source
 }
 
 /** Whether `value`, read at a pointer into a valid tree, is a node. */
@@ -463,7 +477,7 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   const run: WriterRun = { path, check, stats }
   const layout = options?.layout
   const facts = layout === undefined ? null : new Map<Node, WriterFacts>()
-  const w = createWriter(facts, options?.alignTables === true, options?.extensions)
+  const w = createWriter(facts, options?.alignTables === true, spellClaimedNode, options?.extensions)
   w.verifiedSourceBytes = verifiedSourceBytes
   // C2-W-127: under `normalize` the fallback of C2-W-088 still reads the source the tree was parsed from.
   const authored = layout === undefined ? original : layoutSource(layout)

@@ -7,7 +7,7 @@ import { expandTree, reportNoResolver } from './expand.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { validateTree } from './ast-validate.ts'
 import { renderDocument } from './html.ts'
-import { writeTree } from './write.ts'
+import { spellClaimedNode, writeTree } from './write.ts'
 import { buildLayout, createLayoutTrace, type SourceLayout } from './layout.ts'
 import { addFinding, type Diagnostic, type Findings, locateFindings } from './diagnostics.ts'
 import {
@@ -148,7 +148,7 @@ function parseSource(src: string, settings: Settings, positions: boolean, trace:
     bytes: number | null = null): ParsedTree => withExtensionSnippets(applyExtensions({
     ...buildSource(text, positions || forced || names, null, outer === null ? trace : null, names, null, outer, frontmatterOpens,
       bytes), source: text,
-  }, settings.extensions), names)
+  }, settings.extensions, spellClaimedNode), names)
   const parsed = parse(src, null, false, true, byteLength)
   const facts = parsed.facts
   const includes = settings.includes

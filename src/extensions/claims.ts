@@ -7,24 +7,23 @@ import type { ParsedTree } from '../ast-blocks.ts'
 import { CarveTreeError, fragmentValidator } from '../ast-validate.ts'
 import { addFinding, type Findings } from '../diagnostics.ts'
 import { readOpenerInfo } from '../opener.ts'
-import { NO_SCOPE, scopeOfTree, type SourceScope } from '../source-scope.ts'
-import { CarveWriteError, write, writerHasLoss, writeTreeWithStats, writeWithLinkKeys } from '../write.ts'
+import { NO_SCOPE, type SourceScope } from '../source-scope.ts'
 import type { AuthoredSource } from '../write-state.ts'
 import type { ExtensionClaim, ExtensionDefinition, ExtensionSource } from './types.ts'
 
 /** What the document whose claims are being read defines for a content: its terms and its link keys. */
 let scope: SourceScope = NO_SCOPE
 let authoredSource: AuthoredSource | null = null
+let spelling: ClaimSpeller | null = null
+
+/** Writer boundary used only while extension claims are being read. */
+export type ClaimSpeller = (node: DocumentNode['children'][number], scope: SourceScope,
+  authored: AuthoredSource | null) => string
 
 /** C2-X-026, C2-W-089: a claimed node is written in its context, so what its document defines for it keeps its form. */
 function writeClaimed(node: DocumentNode['children'][number]): string {
-  const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [node] }
-  const read = scopeOfTree(node, scope)
-  if (authoredSource === null) return read === NO_SCOPE ? write(document) : writeWithLinkKeys(document, read.linkKeys, read.abbreviations)
-  const result = writeTreeWithStats(document, undefined, 'plan', true, read === NO_SCOPE ? undefined : read.linkKeys,
-    authoredSource.source, undefined, undefined, read === NO_SCOPE ? undefined : read.abbreviations, authoredSource).output
-  if (writerHasLoss(result.diagnostics)) throw new CarveWriteError(result.diagnostics)
-  return result.source
+  if (spelling === null) throw new Error('Extension claim spelling service is unavailable')
+  return spelling(node, scope, authoredSource)
 }
 
 /** C2-X-024, C2-X-026: the title and the body of a claimed div are recorded as the writer spells them. */
@@ -334,7 +333,7 @@ export function declareExtensions(document: DocumentNode, definitions: readonly 
 }
 
 /** C2-X-005: a separate pass claims core nodes after the core parse. */
-export function applyExtensions(parsed: ParsedTree, definitions: readonly ExtensionDefinition[]): ParsedTree {
+export function applyExtensions(parsed: ParsedTree, definitions: readonly ExtensionDefinition[], spell: ClaimSpeller): ParsedTree {
   if (definitions.length === 0) return parsed
   const document = parsed.document
   const sourceNames = parsed.facts?.sourceNames ?? null
@@ -342,6 +341,8 @@ export function applyExtensions(parsed: ParsedTree, definitions: readonly Extens
   const pass = createPass(definitions, sourceNames, findings)
   const previous = scope
   const previousSource = authoredSource
+  const previousSpelling = spelling
+  spelling = spell
   scope = parsed.facts === null ? NO_SCOPE
     : { abbreviations: parsed.facts.scope.abbreviations, linkKeys: parsed.facts.scope.linkKeys ?? NO_SCOPE.linkKeys }
   authoredSource = typeof parsed.source === 'string' ? {
@@ -354,6 +355,7 @@ export function applyExtensions(parsed: ParsedTree, definitions: readonly Extens
   } finally {
     scope = previous
     authoredSource = previousSource
+    spelling = previousSpelling
   }
   declareExtensions(document, definitions)
   if (parsed.facts === null || (findings.entries.length === 0 && pass.captioned.size === 0)) return parsed

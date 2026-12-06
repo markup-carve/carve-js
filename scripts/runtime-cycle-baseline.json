@@ -1,7 +1,6 @@
 [
   [
     "src/api.ts",
-    "src/extensions/claims.ts",
     "src/format.ts",
     "src/write-backtick-kind.ts",
     "src/write-block-departure.ts",
@@ -10,7 +9,6 @@
     "src/write-block-sequence.ts",
     "src/write-blocks.ts",
     "src/write-caption.ts",
-    "src/write-chain.ts",
     "src/write-check-forest.ts",
     "src/write-check-openers.ts",
     "src/write-check-stageb.ts",
@@ -27,7 +25,6 @@
     "src/write-inline.ts",
     "src/write-kinds.ts",
     "src/write-layout-sidecar.ts",
-    "src/write-passes.ts",
     "src/write-plan-block-rules.ts",
     "src/write-plan-brackets.ts",
     "src/write-plan-group.ts",
@@ -42,7 +39,6 @@
     "src/write-probes.ts",
     "src/write-prune-rounds.ts",
     "src/write-prune-scan.ts",
-    "src/write-readback.ts",
     "src/write-repair-group.ts",
     "src/write-repair-stageb.ts",
     "src/write-repair-state.ts",

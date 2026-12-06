@@ -20,7 +20,7 @@ export const READ_TRIAL_LOG = 4
  * until it is placed here.
  */
 const FIELDS: Record<keyof Writer, 'state' | 'loss' | 'added' | 'mode' | 'cache' | 'fixed' | 'work'> = {
-  extensions: 'fixed', lines: 'state', lead: 'state', leadSkip: 'state', bareDotLead: 'state', escapes: 'state',
+  extensions: 'fixed', spellClaimed: 'fixed', lines: 'state', lead: 'state', leadSkip: 'state', bareDotLead: 'state', escapes: 'state',
   escapeTrace: 'cache', prunedFrom: 'cache',
   reportedBraceKinds: 'state', reportedStarEscapes: 'state', forms: 'state', glued: 'state', bracedAnyway: 'state', caseEightLinks: 'state',
   openColons: 'state', starts: 'state', attempts: 'state', facts: 'fixed', verbatimRefs: 'state',
