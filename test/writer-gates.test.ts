@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { CARVE_SOURCES, CLAUSE_CASES } from '../scripts/corpus.ts'
 import { judgeHolds } from '../scripts/holds.ts'
+import { format } from '../src/index.ts'
 import { LINE_SHAPES } from './support/enumerate.ts'
 import { INLINE_TOKENS, WRITER_TOKENS } from './support/inline-enumerate.ts'
 import { checkGates, checkWriter, enumerateWriter, seededRandom, WRITER_GATE_HELD } from './support/writer-checks.ts'
@@ -30,6 +31,18 @@ describe('the gates of the writer', () => {
 
   it('C2-W-016: a code span whose later line would open a block is refused, not written wrong', () => {
     expect(checkWriter(':: t\n: a\n`x\n- a`')).toBe('refused')
+  })
+})
+
+describe('the authored-block fallback of C2-W-088 (carve#7701)', () => {
+  it('C2-W-088, C2-W-117: a link paragraph whose candidates fail readback keeps its authored source (CC-3277)', () => {
+    expect(format('``a[\\`a]()a`')).toBe('``a[\\`a]()a`\n')
+    expect(checkWriter('``a[\\`a]()a`')).toBeNull()
+  })
+
+  it('C2-W-088: a footnote paragraph whose bulk candidate reads back takes no authored source (CC-3276)', () => {
+    expect(format('^[\\` ];`')).toBe('^[\\` ];\\`\n')
+    expect(checkWriter('^[\\` ];`')).toBeNull()
   })
 })
 
