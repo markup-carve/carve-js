@@ -256,8 +256,14 @@ export interface Writer {
 /** State needed while spelling and placing source lines. */
 export type PlanWriter = Pick<Writer, 'lines' | 'lead' | 'leadSkip' | 'bareDotLead' | 'starts'>
 
+/** State used when authored layout chooses source placement. */
+export type LayoutWriter = Pick<Writer, 'wrapPoints' | 'wrapStarts' | 'rawReferences'>
+
 /** State needed while recording or rolling back a repair loss. */
 export type RepairWriter = Pick<Writer, 'losses' | 'lost' | 'lossLog' | 'lostKeys' | 'bracedAnyway' | 'pass'>
+
+/** Choices made by the repair before another write attempt. */
+export type RepairChoices = Pick<Writer, 'escapes' | 'forms' | 'glued' | 'attempts'>
 
 /** State needed to reparse source and reuse authored reference spellings. */
 export type ReadbackWriter = Pick<Writer,

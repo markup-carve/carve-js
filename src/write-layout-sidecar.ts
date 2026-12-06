@@ -6,7 +6,7 @@ import { contentOrder } from './write-table.ts'
 import type { Check } from './write-check.ts'
 import type { Wrap } from './layout.ts'
 import { isSecondHalf, unitBytes } from './positions.ts'
-import { lose, type Writer, type WriterFacts } from './write-state.ts'
+import { lose, type LayoutWriter, type RepairChoices, type Writer, type WriterFacts } from './write-state.ts'
 import type { Asked } from './write-pairs.ts'
 
 interface WrapCursor {
@@ -68,7 +68,7 @@ function startsFragment(document: DocumentNode, cell: Node, path: string): boole
  * start, and the nodes whose start is such a place. C2-L-006: a wrap that names no node of the
  * cell, or a place with no joining space before it, contradicts the tree, and then the cell keeps no wrap.
  */
-function readWraps(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, cell: Node, entry: LayoutEntry,
+function readWraps(w: LayoutWriter, facts: Map<Node, WriterFacts>, document: DocumentNode, cell: Node, entry: LayoutEntry,
   known: Map<string, Node>): void {
   const cursors = new Map<TextNode, WrapCursor>()
   const starts = new Set<Node>()
@@ -107,7 +107,7 @@ function placeWrap(
   return true
 }
 
-export function readLayout(w: Writer, facts: Map<Node, WriterFacts>, document: DocumentNode, entries: readonly LayoutEntry[]): void {
+export function readLayout(w: LayoutWriter, facts: Map<Node, WriterFacts>, document: DocumentNode, entries: readonly LayoutEntry[]): void {
   const known = new Map<string, Node>([['', document]])
   for (const entry of entries) {
     const node = layoutNodeAt(document, entry.path, known)
@@ -129,7 +129,7 @@ export function readAbbreviations(document: DocumentNode): ReadonlyMap<string, s
 }
 
 /** Adds the escapes `added` to the ascending lists of their text nodes, one merge per node. */
-export function addEscapes(w: Writer, added: readonly [TextNode, number][]): void {
+export function addEscapes(w: RepairChoices, added: readonly [TextNode, number][]): void {
   const byNode = new Map<TextNode, number[]>()
   for (const [node, at] of added) {
     const list = byNode.get(node)
@@ -166,14 +166,14 @@ function ascending(offsets: readonly number[]): boolean {
 }
 
 /** C2-W-146: adds the pair escapes `asked` to the ascending lists of their text nodes. */
-export function addAsked(w: Writer, asked: Asked): void {
+export function addAsked(w: RepairChoices, asked: Asked): void {
   for (const [node, offsets] of asked) {
     if (!ascending(offsets)) offsets.sort((a, b) => a - b)
     w.escapes.set(node, mergeEscapeOffsets(w.escapes.get(node) ?? [], offsets))
   }
 }
 
-function removeEscape(w: Writer, node: TextNode, at: number): boolean {
+function removeEscape(w: RepairChoices, node: TextNode, at: number): boolean {
   const list = w.escapes.get(node) ?? []
   const place = list.indexOf(at)
   if (place >= 0) list.splice(place, 1)
@@ -181,7 +181,7 @@ function removeEscape(w: Writer, node: TextNode, at: number): boolean {
 }
 
 /** A form a comparison asked for: the node keeps it whatever stands before it. */
-export function setForm(w: Writer, node: Node): void {
+export function setForm(w: RepairChoices, node: Node): void {
   w.glued.delete(node)
   w.forms.set(node, (w.forms.get(node) ?? 0) + 1)
 }
