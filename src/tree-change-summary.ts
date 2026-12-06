@@ -70,7 +70,9 @@ function pathOrder(left: string, right: string): number {
     const y = b[index]!
     if (x === y) continue
     if (/^\d+$/u.test(x) && /^\d+$/u.test(y)) return Number(x) - Number(y)
-    return x.localeCompare(y)
+    const rawX = x.replaceAll('~1', '/').replaceAll('~0', '~')
+    const rawY = y.replaceAll('~1', '/').replaceAll('~0', '~')
+    return rawX < rawY ? -1 : 1
   }
   return a.length - b.length
 }

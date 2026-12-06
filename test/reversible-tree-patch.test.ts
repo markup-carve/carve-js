@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyReversibleTreePatch, CarveReversiblePatchError, createReversibleTreePatch, parse,
+import { applyReversibleTreePatch, CarveReversiblePatchError, CarveTreeError, createReversibleTreePatch, parse,
   summarizeTreeChanges, treesEqual, type ReadonlyDocumentNode, type ReversibleTreePatch } from '../public/index.ts'
 
 describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
@@ -224,6 +224,27 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     expect(changes.filter(change => change.kind === 'moved')).toMatchObject([
       { beforePath: '/children/2', afterPath: '/children/0' },
     ])
+  })
+
+  it('orders changed keys as the encoded tree does', () => {
+    const before = parse('x\n')
+    before.metadata = { fields: { Z: { kind: 'string', value: 'old' }, a: { kind: 'string', value: 'old' } } }
+    const after = structuredClone(before)
+    after.metadata!.fields!['Z']!.value = 'new'
+    after.metadata!.fields!['a']!.value = 'new'
+    expect(summarizeTreeChanges(before, after).map(change => change.path)).toEqual([
+      '/metadata/fields/Z', '/metadata/fields/a',
+    ])
+  })
+
+  it('rejects invalid noncloneable trees before cloning', () => {
+    const tree = parse('a\n')
+    tree.children[0]!.data = { callback: () => true } as never
+    expect(() => createReversibleTreePatch(tree, tree)).toThrow(CarveTreeError)
+    expect(() => summarizeTreeChanges(tree, tree)).toThrow(CarveTreeError)
+    const valid = parse('a\n')
+    const patch = createReversibleTreePatch(valid, valid)
+    expect(() => applyReversibleTreePatch(tree, patch, 'forward')).toThrow(CarveTreeError)
   })
 
   it('accepts deeply readonly inputs without changing them', () => {

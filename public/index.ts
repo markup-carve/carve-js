@@ -285,6 +285,8 @@ export function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocument
 export function createReversibleTreePatch(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode,
   options?: { extensions?: readonly ExtensionDefinition[] }) {
   checkOptions(options, { extensions: 'extensions' })
+  validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
+  validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
   return createReversibleTreePatchImpl(cloneTree(before) as DocumentNode, cloneTree(after) as DocumentNode, options)
 }
 
@@ -293,6 +295,7 @@ export function applyReversibleTreePatch(tree: ReadonlyDocumentNode,
   patch: import('../src/reversible-tree-patch.ts').ReversibleTreePatch, direction: 'forward' | 'inverse',
   options?: { extensions?: readonly ExtensionDefinition[] }): DocumentNode {
   checkOptions(options, { extensions: 'extensions' })
+  validateTreeImpl(tree, undefined, undefined, options?.extensions ?? [])
   return applyReversibleTreePatchImpl(cloneTree(tree) as DocumentNode, patch, direction, options)
 }
 
@@ -300,6 +303,8 @@ export function applyReversibleTreePatch(tree: ReadonlyDocumentNode,
 export function summarizeTreeChanges(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode,
   options?: { extensions?: readonly ExtensionDefinition[] }) {
   checkOptions(options, { extensions: 'extensions' })
+  validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
+  validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
   return summarizeTreeChangesImpl(cloneTree(before) as DocumentNode, cloneTree(after) as DocumentNode, options)
 }
 
