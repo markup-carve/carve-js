@@ -9,7 +9,7 @@ const selected = new Set([
   'CC-3068', 'CC-3074', 'CC-3075', 'CC-3076', 'CC-3077', 'CC-3078', 'CC-3079',
   'CC-3080', 'CC-3081', 'CC-3082', 'CC-3083', 'CC-3084', 'CC-3091', 'CC-3092',
   'CC-3093', 'CC-3097', 'CC-3098', 'CC-3101', 'CC-3102', 'CC-3114',
-  'CC-3115', 'CC-3116',
+  'CC-3115', 'CC-3116', 'CC-3251', 'CC-3252', 'CC-3253',
 ])
 
 const rules = new Set(['inline-attribute-as-text', 'slash-emphasis-across-lines'])
@@ -54,6 +54,25 @@ describe('inline attribute source boundaries', () => {
   it('still warns after a parsed link with nested label content', () => {
     const source = '[a [b](u)](dest){#café}'
     expect(lint(source).filter((finding) => finding.code === 'inline-attribute-as-text')).toHaveLength(1)
+  })
+
+  it('ends an unmatched quoted attribute at the final brace for sibling hosts and quotes', () => {
+    const cases = [
+      ['[x]{key="foo}bar}', [3, 17]],
+      ["[x]{key='foo}bar}", [3, 17]],
+      ['[x]{key="foo}bar}baz}', [3, 21]],
+      ['> [x]{key="foo}bar}', [5, 19]],
+      ['- [x]{key="foo}bar}', [5, 19]],
+      ['[x]{key="foo\\}bar}', [3, 18]],
+      ['[x]{key="foo}bar\\}', [3, 18]],
+      ['[x]{key="foo}bar}\\', [3, 17]],
+      ['[x]{key="a}b}c"', [3, 11]],
+    ]
+    for (const [source, expected] of cases) {
+      const ranges = lint(source).filter((finding) => finding.code === 'inline-attribute-as-text')
+        .map((finding) => [finding.range.startOffset, finding.range.endOffset])
+      expect(ranges, source).toEqual([expected])
+    }
   })
 
   it('masks parsed destinations when lines are requested out of order', () => {
