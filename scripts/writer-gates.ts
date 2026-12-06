@@ -1,12 +1,15 @@
 // The two gates of the writer (C2-W-002, C2-W-003) with and without the sidecar, the stability of
 // canonical inputs and the escapes of C2-W-088, compared byte for byte with a slow reference of its
-// procedure, on every example input of the specification, every document of up to N lines over the
-// alphabet of line shapes and every content of up to M inline tokens (test/support/writer-checks.ts).
-// The random run checks the gates alone on seeded contents of 5 to 9 tokens and documents of 4 to 12 lines.
+// procedure on every example input and every document of up to N lines over the alphabet of line shapes
+// (test/support/writer-checks.ts). Generated token inputs use Stage B's diagnostic gate below.
+// Four-token and random inputs check the Stage B gates through diagnostic-returning APIs; C2-W-117 permits a
+// reported source-less loss. The older slow byte reference still checks examples and line inputs it covers.
+// The random run checks seeded contents of 5 to 9 tokens and documents of 4 to 12 lines.
 // Every gate counts its inputs four ways: refused (C2-W-016, C2-W-133); with a reported loss (C2-W-011), listed
 // apart; failures, a form with no reported loss that reads back as another tree, is not stable or
 // differs from the reference; and undecided, whose escapes the procedure does not decide.
-// Every input is a parse, which the writer writes faithfully or refuses, so a loss fails the run too.
+// Every input is parsed and checked with its authored record. Token and random runs list a permitted
+// C2-W-117 source-less loss separately; examples and line inputs still fail on a loss.
 //   node scripts/writer-gates.ts examples
 //   node scripts/writer-gates.ts lines 3
 //   node scripts/writer-gates.ts tokens 4
@@ -25,9 +28,10 @@ import { generate, loadCorpus, random as propertyRandom } from '../proptest/gene
 import { LINE_SHAPES } from '../test/support/enumerate.ts'
 import { WRITER_TOKENS } from '../test/support/inline-enumerate.ts'
 import {
-  checkWriter, enumerateWriter, isReportedLoss, type RandomRunResult, randomWriter, seededRandom,
+  checkWriter, enumerateWriter, isReportedLoss, type RandomRunResult, seededRandom,
   type WriterEnumerationResult, WRITER_GATE_HELD,
 } from '../test/support/writer-checks.ts'
+import { enumerateStageB, randomStageB } from '../test/support/writer-stageb-gates.ts'
 
 const silentOnly = process.argv.includes('--silent')
 
@@ -40,10 +44,10 @@ interface Counts {
 }
 
 /** The line of counts of one gate, and whether it passes. */
-function summary(what: string, counts: Counts): boolean {
+function summary(what: string, counts: Counts, allowLosses = false): boolean {
   const reported = `${counts.losses} with a reported loss (C2-W-011), ${counts.failures} failures, ${counts.undecided} undecided (C2-W-088)`
   console.log(`${what}: ${counts.inputs} inputs, ${counts.refused} refused (C2-W-016, C2-W-133), ${reported}`)
-  return counts.failures === 0 && (silentOnly || counts.losses === 0)
+  return counts.failures === 0 && (silentOnly || allowLosses || counts.losses === 0)
 }
 
 function runExamples(): boolean {
@@ -99,7 +103,8 @@ function runExtensionExamples(): boolean {
 function enumerateShard(kind: string, size: number, shard: number, shards: number): WriterEnumerationResult {
   const alphabet = kind === 'tokens' ? WRITER_TOKENS : LINE_SHAPES
   const firstChoices = Array.from({ length: alphabet.length }, (_, at) => at).filter((at) => at % shards === shard)
-  const results = firstChoices.map((at) => enumerateWriter(alphabet, size - 1, kind === 'tokens' ? '' : '\n',
+  const enumerate = kind === 'tokens' ? enumerateStageB : enumerateWriter
+  const results = firstChoices.map((at) => enumerate(alphabet, size - 1, kind === 'tokens' ? '' : '\n',
     kind === 'tokens' ? `x${alphabet[at]}` : `${alphabet[at]}${size > 1 ? '\n' : ''}`))
   const result: WriterEnumerationResult = {
     documents: results.reduce((sum, item) => sum + item.documents, 0),
@@ -127,7 +132,8 @@ function runEnumeration(kind: string, max: number, shard: number, shards: number
       inputs: result.documents, refused: result.refused, losses: result.lossCount, failures: result.failureCount - result.lossCount,
       undecided: result.undecided,
     }
-    if (!summary(`${size} ${kind}, shard ${shard + 1}/${shards}, ${Date.now() - started} ms`, counts)) passed = false
+    // C2-W-117 permits a reported loss for a supplied tree without source.
+    if (!summary(`${size} ${kind}, shard ${shard + 1}/${shards}, ${Date.now() - started} ms`, counts, kind === 'tokens')) passed = false
     for (const failure of result.failures) if (!isReportedLoss(failure)) console.log(`  ${failure}`)
     for (const loss of result.losses) console.log(`  loss: ${loss}`)
     for (const entry of result.undecidedSamples) console.log(`  undecided: ${entry}`)
@@ -169,7 +175,7 @@ function report(what: string, result: RandomRunResult, started: number): boolean
   const counts: Counts = {
     inputs: result.documents, refused: result.refused, losses: result.lossCount, failures: result.silentCount, undecided: 0,
   }
-  const passed = summary(`${what}, ${Date.now() - started} ms`, counts)
+  const passed = summary(`${what}, ${Date.now() - started} ms`, counts, true)
   for (const failure of result.failures) console.log(`  ${failure}`)
   for (const loss of result.losses) console.log(`  loss: ${loss}`)
   return passed
@@ -178,9 +184,9 @@ function report(what: string, result: RandomRunResult, started: number): boolean
 function runRandom(contents: number, documents: number, seed: number): boolean {
   console.log(`seed ${seed}`)
   let started = Date.now()
-  const inline = report('random contents', randomWriter(contents, seededRandom(seed), randomContent), started)
+  const inline = report('random contents', randomStageB(contents, seededRandom(seed), randomContent), started)
   started = Date.now()
-  const blocks = report('random documents', randomWriter(documents, seededRandom(seed + 1), randomDocument,
+  const blocks = report('random documents', randomStageB(documents, seededRandom(seed + 1), randomDocument,
     process.argv.includes('--all-losses') ? documents : 20), started)
   return inline && blocks
 }

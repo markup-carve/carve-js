@@ -110,7 +110,7 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
     return node?.type === 'smart_punctuation' &&
       (node.kind === 'right_single_quote' || node.kind === 'right_double_quote') && escapeAfter(c, es, i)
   },
-  sigil_before_footnote_reference: (c, es, i) => es[i]?.type === 'inline_footnote' && escapeBefore(c, es, i),
+  sigil_before_footnote_reference: (c, es, i) => es[i]?.type === 'footnote_ref' && escapeBefore(c, es, i),
   dash_followed_by_text_hyphen: (c, es, i) => {
     const node = es[i]
     const next = textAt(es, i + 1)

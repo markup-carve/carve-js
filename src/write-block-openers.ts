@@ -17,7 +17,7 @@ import { readsIntoCloser } from './write-inline-compare.ts'
 const ENCODER = new TextEncoder()
 
 /** A text of the tree as written in a paragraph: the node holding it and its range in the written content. */
-interface WrittenText { node: TextNode, owner: Node, start: number, end: number }
+interface WrittenText { node: TextNode, owner: Node, start: number, end: number, offsets?: Int32Array }
 
 /** Where the inline nodes of the tree stand in the written content of a paragraph. */
 interface WrittenMap {
@@ -51,13 +51,17 @@ function mapWritten(c: Check, owner: Node, nodes: readonly Node[], content: stri
 
 /** The offset in the value of `t` of the character its spelling holds at content offset `at`; -1 for an added backslash. */
 function valueOffset(content: string, t: WrittenText, at: number): number {
-  const value = t.node.value
-  for (let si = t.start, vi = 0; si < t.end && vi < value.length; si++) {
-    if (content[si] !== value[vi]) continue
-    if (si === at) return vi
-    vi++
+  if (t.offsets === undefined) {
+    const offsets = new Int32Array(t.end - t.start)
+    offsets.fill(-1)
+    const value = t.node.value
+    for (let si = t.start, vi = 0; si < t.end && vi < value.length; si++) {
+      if (content[si] !== value[vi]) continue
+      offsets[si - t.start] = vi++
+    }
+    t.offsets = offsets
   }
-  return -1
+  return t.offsets[at - t.start] ?? -1
 }
 
 /**
