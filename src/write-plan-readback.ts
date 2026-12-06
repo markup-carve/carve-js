@@ -12,6 +12,8 @@ import { createPlan, notePlaces, type Plan } from './write-plan.ts'
 import { resetLines } from './write-repair-state.ts'
 import type { Writer } from './write-state.ts'
 import type { WriterRun } from './write.ts'
+
+type WriterEquality = Pick<Writer, 'abbreviations' | 'linkKeys' | 'lineFeedValues'>
 export function noteReason(run: WriterRun, why: string, detail: string): void {
   run.stats.reasons.set(why, (run.stats.reasons.get(why) ?? 0) + 1)
   if (!run.stats.samples.has(why)) run.stats.samples.set(why, detail)
@@ -21,7 +23,7 @@ export function noteReason(run: WriterRun, why: string, detail: string): void {
  * Adds the planned escapes to those of `w` in place and returns what they replaced. Copying the map of the
  * whole document for each group made the writer quadratic in the number of groups.
  */
-export function addPlanned(w: Writer, plan: Plan): [TextNode, number[] | undefined][] {
+export function addPlanned(w: Pick<Writer, 'escapes'>, plan: Plan): [TextNode, number[] | undefined][] {
   const replaced: [TextNode, number[] | undefined][] = []
   for (const [node, offsets] of plan.escapes) {
     const previous = w.escapes.get(node)
@@ -31,7 +33,7 @@ export function addPlanned(w: Writer, plan: Plan): [TextNode, number[] | undefin
   return replaced
 }
 
-export function restoreEscapes(w: Writer, replaced: readonly [TextNode, number[] | undefined][]): void {
+export function restoreEscapes(w: Pick<Writer, 'escapes'>, replaced: readonly [TextNode, number[] | undefined][]): void {
   for (const [node, previous] of replaced) {
     if (previous === undefined) w.escapes.delete(node)
     else w.escapes.set(node, previous)
@@ -64,7 +66,7 @@ function countCrEnds(lines: readonly string[]): number {
 }
 
 /** C2-I-036, C2-W-117: losses after `from` are only attributes of atoms that host none, which spell no different source. */
-function onlyAtomAttributeLosses(w: Writer, from: number): boolean {
+function onlyAtomAttributeLosses(w: Pick<Writer, 'losses'>, from: number): boolean {
   for (let at = from; at < w.losses.entries.length; at++) {
     const entry = w.losses.entries[at]!
     const node = w.losses.nodes[at]
@@ -76,7 +78,7 @@ function onlyAtomAttributeLosses(w: Writer, from: number): boolean {
 }
 
 /** The reason the plan of a group has no decision, or null. */
-export function planReason(w: Writer, group: readonly Node[], plan: Plan, reported: number): string | null {
+export function planReason(w: Pick<Writer, 'losses' | 'lines'>, group: readonly Node[], plan: Plan, reported: number): string | null {
   if (plan.undecided !== null) return plan.undecided
   if (!onlyAtomAttributeLosses(w, reported)) return 'loss'
   // C2-W-016, C2-B-010: a CR that only spaces and tabs follow on its line, in a block value as in an inline, joins the line end.
@@ -124,7 +126,7 @@ function scanRewrites(tree: Node): boolean {
 }
 
 /** C2-W-002, C2-A-193: the writer disregards standard data namespaces in its readback check. */
-export function writerEqual(w: Writer, expected: Node, actual: Node): boolean {
+export function writerEqual(w: WriterEquality, expected: Node, actual: Node): boolean {
   if (treesEqual(expected, actual) || sourceCoreEquivalent(expected, actual, w)) return true
   const bare = withoutAtomAttributes(expected)
   if (bare !== expected) return writerEqual(w, bare, actual)
@@ -216,7 +218,7 @@ function checkedReadback(w: Writer, group: readonly Node[], first: boolean, resu
 const MAX_READ_BACKS = 16
 const MAX_READ_BACK_GROUPS = 4
 
-export function groupEqual(w: Writer, group: readonly Node[], parsed: readonly Node[]): boolean {
+export function groupEqual(w: WriterEquality, group: readonly Node[], parsed: readonly Node[]): boolean {
   return parsed.length === group.length && parsed.every((node, at) => writerEqual(w, group[at]!, node))
 }
 

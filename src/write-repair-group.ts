@@ -34,7 +34,14 @@ import {
   dropLinkFallback, groupNodes, type RepairHistory, repeatedRepair, resetLines,
   settle,
 } from './write-repair-state.ts'
-import { lose, type LossMark, markLosses, rollBackLosses, type Writer } from './write-state.ts'
+import {
+  lose, type LossMark, markLosses, type PlanWriter, type RepairChoices, type RepairWriter,
+  rollBackLosses, type Writer,
+} from './write-state.ts'
+
+type GroupSnapshotWriter = PlanWriter & RepairWriter & RepairChoices & Pick<Writer,
+  'reportedBraceKinds' | 'reportedStarEscapes' | 'blankFirst' | 'parsed'>
+type GroupEquality = Pick<Writer, 'abbreviations' | 'linkKeys' | 'lineFeedValues'>
 import type { WriterRun } from './write.ts'
 export function writeOrdinaryGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
   group: readonly Node[]): number {
@@ -96,7 +103,7 @@ export interface SavedGroup {
   parsed: DocumentNode | null
 }
 
-export function saveGroup(w: Writer, end: number): SavedGroup {
+export function saveGroup(w: GroupSnapshotWriter, end: number): SavedGroup {
   return {
     end, lines: [...w.lines], escapes: new Map([...w.escapes].map(([node, at]) => [node, [...at]])),
     reportedBraceKinds: new Set(w.reportedBraceKinds),
@@ -107,7 +114,7 @@ export function saveGroup(w: Writer, end: number): SavedGroup {
   }
 }
 
-export function restoreGroup(w: Writer, saved: SavedGroup): number {
+export function restoreGroup(w: GroupSnapshotWriter, saved: SavedGroup): number {
   w.lines = saved.lines
   w.escapes = saved.escapes
   w.reportedBraceKinds = saved.reportedBraceKinds
@@ -249,7 +256,7 @@ function passSettled(w: Writer, group: readonly Node[], first: boolean, reported
 }
 
 /** C2-W-075: a key difference is no loss of the temporary form; a node that did not form is one (carve#7199). */
-function onlyKeysLost(w: Writer, reported: number): boolean {
+function onlyKeysLost(w: Pick<Writer, 'losses'>, reported: number): boolean {
   return w.losses.entries.slice(reported).every((entry) => w.losses.steps?.get(entry) === '/key')
 }
 
@@ -455,7 +462,7 @@ function trimCappedRuns(w: Writer, group: readonly Node[], first: boolean): void
 }
 
 /** The escapes of `w.cappedRuns` the group still holds: a change of form clears the escapes of the group. */
-function placedCappedRuns(w: Writer): [TextNode, number][] {
+function placedCappedRuns(w: Pick<Writer, 'cappedRuns' | 'escapes'>): [TextNode, number][] {
   const present = new Map<TextNode, Set<number>>()
   return w.cappedRuns.filter(([node, at]) => {
     let offsets = present.get(node)
@@ -464,14 +471,14 @@ function placedCappedRuns(w: Writer): [TextNode, number][] {
   })
 }
 
-export function dropEscapes(w: Writer, dropped: readonly [TextNode, number][]): void {
+export function dropEscapes(w: Pick<Writer, 'escapes'>, dropped: readonly [TextNode, number][]): void {
   const byNode = new Map<TextNode, Set<number>>()
   for (const [node, at] of dropped) byNode.set(node, (byNode.get(node) ?? new Set()).add(at))
   for (const [node, offsets] of byNode) w.escapes.set(node, (w.escapes.get(node) ?? []).filter((at) => !offsets.has(at)))
 }
 
 /** C2-W-011: a group beyond the parser's nesting limit has no spelling. */
-function refuseDeepGroup(w: Writer, group: readonly Node[]): void {
+function refuseDeepGroup(w: RepairWriter, group: readonly Node[]): void {
   const host = group[0]
   if (host !== undefined) lose(w, host, null)
 }
@@ -499,7 +506,7 @@ export function beyondSourceDepth(group: readonly Node[]): boolean {
  * comparison of the rounds let pass and that reads back as another tree is reported as a loss, so
  * no output reads back differently without a report.
  */
-export function reportUnread(w: Writer, group: readonly Node[]): void {
+export function reportUnread(w: RepairWriter & GroupEquality & Pick<Writer, 'parsed'>, group: readonly Node[]): void {
   const parsed = w.parsed?.children ?? []
   for (let at = 0; at < Math.max(group.length, parsed.length); at++) {
     const block = parsed[at]
@@ -513,7 +520,7 @@ export function reportUnread(w: Writer, group: readonly Node[]): void {
 }
 
 /** Locate the first differing child or title node of an unread group. */
-function unreadNode(w: Writer, expected: Node, actual: Node): Node {
+function unreadNode(w: GroupEquality, expected: Node, actual: Node): Node {
   let node = expected
   let read: Node | undefined = actual
   while (read !== undefined && node.type === read.type) {
@@ -610,7 +617,8 @@ function assertCounterGroup(w: Writer, group: readonly Node[], parsed: DocumentN
   }
 }
 
-function counterEligible(w: Writer, group: readonly Node[], parsed: DocumentNode, first: boolean): boolean {
+function counterEligible(w: Pick<Writer, 'linkKeys' | 'extensions' | 'lines'>, group: readonly Node[], parsed: DocumentNode,
+  first: boolean): boolean {
   return typeof process !== 'undefined' && process.env.CARVE_COUNTER_CHECK === '1' && first &&
     group.length === 1 && group[0]?.type === 'paragraph' && parsed.children.length === 1 &&
     parsed.children[0]?.type === 'paragraph' && w.linkKeys.size === 0 && w.extensions.length === 0 &&
