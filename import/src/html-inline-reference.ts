@@ -223,7 +223,9 @@ function readAs(block: DocumentNode['children'][number] | undefined, node: Refer
  * shortcut reads as a reference only beside one (C2-I-072); writing and parsing it once keeps the test linear.
  */
 function readBack(nodes: Reference[], defined: ReadonlySet<string>): boolean[] {
-  const definitions = [...defined].map((key): LinkReferenceDefinitionNode => ({ type: 'link_reference_definition', key, namespace: 'link', href: '/' }))
+  const definitions = [...defined].map((key): LinkReferenceDefinitionNode => ({
+    type: 'link_reference_definition', key, namespace: 'link', href: '/',
+  }))
   try {
     const written = writeWithDiagnostics({ type: 'document', astVersion: '2.0', children: [
       ...nodes.map((node): Block => ({ type: 'paragraph', children: [{ type: 'text', value: 'a ' }, probeOf(node)] })), ...definitions] })
