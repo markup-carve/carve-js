@@ -24,7 +24,6 @@ import { PROFILES } from './render-tables.ts'
 import { hasAuthoredName, headMarks, type Note, type Resolution } from './resolve.ts'
 import { LINE_BLOCK_CLASS, TASK_CHECKED, TASK_NO_STATE } from './tree-tables.ts'
 import { NODE_TABLE } from './ast-validate.ts'
-import { writeTree } from './write.ts'
 import { type ExtensionRenderHost } from './extensions/types.ts'
 import { append } from './append.ts'
 import { percentageText } from './decimal.ts'
@@ -1047,7 +1046,7 @@ function openSection(r: Render, node: HeadingNode, open: number[]): void {
  */
 function writeTemplate(r: Render, document: DocumentNode, nodes: readonly Node[], level: number): void {
   const run = nodes.flatMap((node) => (node.type === 'abbreviation_def' ? [node] : []))
-  const written = writeTree({ type: 'document', astVersion: document.astVersion, children: run }, undefined)
+  const written = r.writeTree({ type: 'document', astVersion: document.astVersion, children: run }, undefined)
   for (const entry of written.diagnostics) loss(r, run[0] ?? null, entry.code, entry.message)
   const source = written.source.endsWith('\n') ? written.source.slice(0, -1) : written.source
   // C2-H-172: the template text is data for a reader and keeps its bidirectional controls.
@@ -1082,7 +1081,7 @@ function writeSnippetTemplate(r: Render, document: DocumentNode, run: readonly N
   own: ReadonlySet<Node> | null): void {
   const children = cloneTree(run) as DocumentNode['children']
   plainAbbreviations(children, document)
-  const written = writeTree({ type: 'document', astVersion: document.astVersion, children }, undefined)
+  const written = r.writeTree({ type: 'document', astVersion: document.astVersion, children }, undefined)
   for (const entry of written.diagnostics) loss(r, run[0] ?? null, entry.code, entry.message)
   const source = written.source.endsWith('\n') ? written.source.slice(0, -1) : written.source
   const scope = own !== null && run.some((node) => !own.has(node)) ? ' data-carve-snippet-scope="include"' : ''
@@ -1230,6 +1229,7 @@ interface RenderResult {
  * false where its text nodes are known to hold no bidirectional control (C2-H-172).
  */
 export function renderDocument(
+  writeTree: typeof import('./write.ts').writeTree,
   document: DocumentNode, settings: Settings, resolution: Resolution, losses: Findings, bidi: boolean, source?: string | number,
   taskLabels?: ReadonlyMap<ListItemNode, string>, fragments?: string[], rootOwners?: readonly number[],
 ): RenderResult {
@@ -1237,7 +1237,7 @@ export function renderDocument(
   const linksAllowed = rule === undefined ||
     ((rule.allowedInline?.includes('link') ?? true) && !(rule.deniedInline?.includes('link') ?? false))
   const r: Render = {
-    settings, resolution, taskLabels, out: '', count: 0, losses, linkRel: rule?.linkRel ?? '', linksAllowed, linkDepth: 0,
+    settings, resolution, taskLabels, writeTree, out: '', count: 0, losses, linkRel: rule?.linkRel ?? '', linksAllowed, linkDepth: 0,
     linkNotes: [], abbrDepth: 0, verse: false,
     backlinkHost: null, backlinks: '', bidi, longDescriptions: [], extensionIds: 0,
     document, source, snippets: false, derivedBudget: -1, derivedLeft: 0, derivedReported: false, xrefTextCache: new Map(),

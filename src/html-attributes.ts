@@ -14,6 +14,8 @@ import { BIDI_FIRST, isAsciiLetter, isBidiControl } from './unicode.ts'
 
 /** The state of one render. */
 export interface Render {
+  /** Source spelling supplied by the API for roundtrip templates. */
+  writeTree: typeof import('./write.ts').writeTree
   taskLabels: ReadonlyMap<ListItemNode, string> | undefined
   extensionIds: number
   /** The ids in use, each hyphen-led prefix of them, and the order of additions, so a failed renderer can undo its own. */

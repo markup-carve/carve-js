@@ -7,6 +7,7 @@ import { expandTree, reportNoResolver } from './expand.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { validateTree } from './ast-validate.ts'
 import { renderDocument } from './html.ts'
+import { writeTree } from './write.ts'
 import { buildLayout, createLayoutTrace, type SourceLayout } from './layout.ts'
 import { addFinding, type Diagnostic, type Findings, locateFindings } from './diagnostics.ts'
 import {
@@ -248,7 +249,7 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   const losses: Findings = { entries: [...resolved.losses.entries], nodes: [...resolved.losses.nodes] }
   if (reportShift && settings.headingShift !== 0) reportShiftAboveSix(document, settings.headingShift, losses)
   const rule = profileRule(settings)
-  if (rule === NO_PROFILE) return renderDocument(document, settings, resolved.resolution, losses, resolved.bidi,
+  if (rule === NO_PROFILE) return renderDocument(writeTree, document, settings, resolved.resolution, losses, resolved.bidi,
     resolved.source, undefined, fragments, sourceOwners)
   const xrefTexts = settings.xrefDisplay ? new Map(resolved.resolution.xrefText) : resolved.resolution.xrefText
   if (settings.xrefDisplay) {
@@ -259,7 +260,7 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   const run = applyProfile(document, settings.profile, rule, losses, xrefTexts, settings, fragments !== undefined)
   try {
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
-    return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, run.taskLabels, fragments,
+    return renderDocument(writeTree, document, settings, resolution, losses, resolved.bidi, resolved.source, run.taskLabels, fragments,
       run.rootOwners?.map((index) => sourceOwners?.[index] ?? index))
   } finally {
     run.restore()
