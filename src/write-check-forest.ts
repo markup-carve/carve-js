@@ -4,24 +4,26 @@
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import {
-  childNodes, writtenInlines, type EmphasisNode, isBreak, type LinkNode, type Node, type StrongNode,
+  childNodes,
+  isBreak,
+  writtenInlines, type EmphasisNode,
+  type LinkNode, type Node, type StrongNode,
   type TextNode,
 } from './ast.ts'
 import { isSecondHalf, unitBytes } from './positions.ts'
-import {
-  AT_PAIRED_END, escapeOffsets, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_STRONG, leadingCaret, writeInlines,
-} from './write-inline.ts'
-import { type Writer } from './write-state.ts'
-import { braceBlock, isKey } from './write-attributes.ts'
 import { isBoundarySpace, isWordCharacter } from './unicode.ts'
-import { parseChunk, exhausted } from './write-readback.ts'
+import { braceBlock, isKey } from './write-attributes.ts'
+import { leadingCaret } from './write-inline-links.ts'
+import { escapeOffsets } from './write-inline-text.ts'
+import { AT_PAIRED_END, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inline.ts'
+import { exhausted, parseChunk } from './write-readback.ts'
+import { type Writer } from './write-state.ts'
 
 import { type Check } from './write-check-state.ts'
 
-import { isEscaped, escapeAt } from './write-compare-values.ts'
+import { escapeAt, isEscaped } from './write-compare-values.ts'
 
-import { BRACKETED } from './write-check-openers.ts'
-import { CLOSING_MARKS, contentFlag, escapeLeadingOpener, leadingTexts } from './write-check-openers.ts'
+import { BRACKETED, CLOSING_MARKS, contentFlag, escapeLeadingOpener, leadingTexts } from './write-check-openers.ts'
 
 import { standIn } from './write-probes.ts'
 

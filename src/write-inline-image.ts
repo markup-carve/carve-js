@@ -1,0 +1,213 @@
+// The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
+// content is a line feed in the string; the block that holds the content places the lines.
+import { foldLabel } from './ast-attributes.ts'
+import { inlineContent } from './ast-blocks.ts'
+import {
+  type ImageNode
+} from './ast.ts'
+import { emailEnd, urlEnd } from './inline-atoms.ts'
+import { isListMarker, orderedDelimiter } from './lines.ts'
+import { isAsciiPunctuation } from './unicode.ts'
+import { escapePipes, isLabelSpace, labelLike, rawReference, target } from './write-inline-links.ts'
+import { IN_CELL, TICKED_CELL } from './write-inline.ts'
+import { lose, type Writer } from './write-state.ts'
+
+
+export function imageNode(w: Writer, node: ImageNode, flags: number): string {
+  const raw = rawReference(w, node, flags)
+  if (raw !== null) return `!${raw}`
+  const pipes = (flags & IN_CELL) !== 0
+  if (node.key === undefined && /[\r\n]/u.test(node.tooltip ?? '')) lose(w, node, 'tooltip')
+  const alt = collapsedAlt(node, imageAlt(node, w.bareAlts))
+  return `![${pipes ? escapePipes(alt) : alt}]${target(node, node.src, pipes, (flags & TICKED_CELL) !== 0)}`
+}
+
+/** C2-W-075: the alt text of a collapsed or shortcut reference folds to its key (C2-I-079), or a spelling of it does. */
+export function collapsedAlt(node: ImageNode, alt: string): string {
+  const key = node.key
+  if ((node.refForm !== 'collapsed' && node.refForm !== 'shortcut') || key === undefined || foldLabel(alt) === key) return alt
+  return labelLike(alt, key, (candidate) => {
+    const read = inlineContent(`![${candidate}][]`)
+    const image = read.length === 1 ? read[0] : undefined
+    return image?.type === 'image' && image.key === key && image.alt === node.alt
+  })
+}
+
+/**
+ * The brackets of `alt` outside raw content that have no partner in it. Unescaped, a `[^` and its partner read as a
+ * footnote label and end the image text early, so a `]` right behind `[^` counts as one, and a lone `]` after such a
+ * pair takes over its `[`.
+ */
+export function unpartnered(alt: string, raw: Uint8Array, lone: Set<number>, swap: boolean): void {
+  const open: number[] = []
+  const notes: number[] = []
+  for (let at = 0; at < alt.length; at++) {
+    if (raw[at] === 1) continue
+    if (alt[at] === '[') open.push(at)
+    else if (alt[at] !== ']') continue
+    else if (at >= 2 && alt[at - 1] === '^' && open.at(-1) === at - 2) lone.add(at)
+    else if (open.length > 0) at = closeBracket(alt, open.pop()!, at, notes, raw)
+    else lone.add((swap ? notes.pop() : undefined) ?? at)
+  }
+  for (const at of open) lone.add(at)
+}
+
+/** C2-I-066 to C2-I-069: the end of the link tail whose `(` is at `at` of `alt`, or -1; it stands on one line. */
+export function tailEnd(alt: string, at: number): number {
+  let level = 0
+  let p = at + 1
+  // The writer doubles every backslash before punctuation (C2-W-097), so no backslash of the alt escapes a parenthesis.
+  for (; p < alt.length && !isLabelSpace(alt[p]!); p++) {
+    if (alt[p] === '(') level++
+    else if (alt[p] === ')' && level-- === 0) return p + 1
+  }
+  return level === 0 && alt[p] === ' ' ? titleTailEnd(alt, p + 1) : -1
+}
+
+/** C2-I-068: the end of a quoted title at `at` of `alt`, optional spaces and `)`, or -1. */
+export function titleTailEnd(alt: string, at: number): number {
+  const quote = alt[at]
+  if (quote !== '"' && quote !== "'") return -1
+  let q = at + 1
+  while (q < alt.length && alt[q] !== quote && alt[q] !== '\n') q++
+  if (alt[q] !== quote) return -1
+  q++
+  while (alt[q] === ' ') q++
+  return alt[q] === ')' ? q + 1 : -1
+}
+
+/** Closes the pair `opener` at `at` and returns the offset the scan goes on from: a link tail glued to it is an atom. */
+export function closeBracket(alt: string, opener: number, at: number, notes: number[], raw: Uint8Array): number {
+  if (alt[opener + 1] === '^') {
+    notes.push(at)
+    return at
+  }
+  const end = alt[at + 1] === '(' && raw[at + 1] !== 1 ? tailEnd(alt, at + 1) : -1
+  return end < 0 ? at : end - 1
+}
+
+/**
+ * The end of the code span, braced comment, autolink or cross-reference that opens at `at` of `alt`, -1 if a code span
+ * or comment has no closer, 0 if none opens (C2-I-005).
+ */
+export function atomEnd(alt: string, at: number): number {
+  if (alt[at] === '<') return angleAtomEnd(alt, at)
+  if (alt[at] === '{' && (alt[at + 1] === '#' || alt[at + 1] === '%')) {
+    const close = alt.indexOf(`${alt[at + 1]!}}`, at + 2)
+    return close < 0 ? -1 : close + 2
+  }
+  if (alt[at] !== '`' || alt[at - 1] === '`') return 0
+  let size = 1
+  while (alt[at + size] === '`') size++
+  for (let next = alt.indexOf('`', at + size); next >= 0; next = alt.indexOf('`', next + 1)) {
+    let length = 1
+    while (alt[next + length] === '`') length++
+    if (length === size) return next + size
+    next += length - 1
+  }
+  return -1
+}
+
+/** C2-I-073, C2-I-096: the end of the autolink or cross-reference at `at` of `alt`, or 0. */
+export function angleAtomEnd(alt: string, at: number): number {
+  if (alt[at + 1] === '/' && alt[at + 2] === '#') {
+    let close = at + 3
+    while (close < alt.length && alt[close] !== '>' && alt[close] !== ' ' && alt[close] !== '\n') close++
+    return alt[close] === '>' && close > at + 3 ? close + 1 : 0
+  }
+  let close = urlEnd(alt, at + 1, alt.length)
+  if (close < 0) close = emailEnd(alt, at + 1, alt.length)
+  return close < 0 ? 0 : close + 1
+}
+
+/**
+ * Marks the content of code spans, braced comments, autolinks and cross-references in `alt` as raw. An opener with no
+ * closer in `alt` counts as lone: its content is raw, so the reader would take a closer behind the image and end the
+ * image text early.
+ */
+export function rawAtoms(alt: string, lone: Set<number>): Uint8Array {
+  const raw = new Uint8Array(alt.length)
+  for (let at = 0; at < alt.length; at++) {
+    const end = atomEnd(alt, at)
+    if (end > 0) raw.fill(1, at, end)
+    if (end > 0) at = end - 1
+    else if (end < 0) lone.add(at)
+    while (end < 0 && alt[at] === '`' && alt[at + 1] === '`') lone.add(++at)
+  }
+  return raw
+}
+
+/**
+ * C2-W-097: alt text doubles a backslash before ASCII punctuation or at its end, and escapes a bracket with no partner.
+ * An opener of raw content with no closer takes one for the same reason (G-G8 in _SPEC_GAPS.md).
+ */
+export function altSource(alt: string, bare = false, swap = true, every = false): string {
+  const lone = new Set<number>()
+  const raw = rawAtoms(alt, lone)
+  if (every) everyBracket(alt, raw, lone)
+  else if (!bare) unpartnered(alt, raw, lone, swap)
+  altListMarkers(alt, lone)
+  let out = ''
+  for (let at = 0; at < alt.length; at++) {
+    const char = alt[at]!
+    if (char === '\\' && (at + 1 === alt.length || isAsciiPunctuation(alt.charCodeAt(at + 1)))) out += '\\'
+    else if (lone.has(at)) out += '\\'
+    out += char
+  }
+  return out
+}
+
+/** C2-W-097: a continued alt line must not become a list item in its enclosing block. */
+export function altListMarkers(alt: string, lone: Set<number>): void {
+  for (let start = alt.indexOf('\n') + 1; start > 0 && start < alt.length; start = alt.indexOf('\n', start) + 1) {
+    const end = alt.indexOf('\n', start)
+    const lineEnd = end < 0 ? alt.length : end
+    if (!isListMarker(alt, start, lineEnd)) {
+      if (end < 0) break
+      continue
+    }
+    const delimiter = orderedDelimiter(alt, start, lineEnd)
+    lone.add(delimiter < 0 ? start : delimiter)
+    if (end < 0) break
+  }
+}
+
+/** Every bracket of `alt` outside raw content, which then pairs with nothing. */
+export function everyBracket(alt: string, raw: Uint8Array, lone: Set<number>): void {
+  for (let at = 0; at < alt.length; at++) if (raw[at] !== 1 && (alt[at] === '[' || alt[at] === ']')) lone.add(at)
+}
+
+/**
+ * C2-W-089, C2-W-097: the alt text of an image as C2-W-097 spells it. The clause's bracket count cannot see every atom
+ * (a reference label after `[^` is taken whole, C2-I-076), so where that spelling does not read back as the image with
+ * its alt, the alt is written with its brackets bare, then with each bracket without a partner escaped itself rather
+ * than the `]` of a `[^` pair, then with every bracket escaped; the first of these forms that reads back is taken.
+ */
+export function imageAlt(node: ImageNode, bare: boolean): string {
+  const alt = node.alt ?? ''
+  const spelled = altSource(alt, bare)
+  // C2-W-075: a collapsed or shortcut alt is checked against its key by `collapsedAlt`.
+  const keyed = node.refForm === 'collapsed' || node.refForm === 'shortcut'
+  if (bare || keyed || !mayMisread(alt)) return spelled
+  const tail = node.key === undefined ? '()' : '[k]'
+  if (readsBackAlt(spelled, alt, tail)) return spelled
+  for (const form of [altSource(alt, true), altSource(alt, false, false), altSource(alt, false, true, true)]) {
+    if (form !== spelled && readsBackAlt(form, alt, tail)) return form
+  }
+  return spelled
+}
+
+/**
+ * Whether `alt` holds a bracket beside a form that changes how brackets pair: a caret (C2-I-087, C2-I-089), a tail or
+ * label glued to a closing bracket (C2-I-066, C2-I-072), or the opener of an atom (C2-I-005). Brackets with none of
+ * these pair as C2-W-097 counts them.
+ */
+export function mayMisread(alt: string): boolean {
+  return (alt.includes('[') || alt.includes(']')) && /[\^(<`{]|\]\[/u.test(alt)
+}
+
+/** Whether `![spelled]` with `tail` reads as one image whose alt is `alt` (C2-I-074). */
+export function readsBackAlt(spelled: string, alt: string, tail: string): boolean {
+  const read = inlineContent(`![${spelled}]${tail}`)
+  return read.length === 1 && read[0]!.type === 'image' && read[0]!.alt === alt
+}

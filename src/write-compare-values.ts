@@ -1,10 +1,10 @@
 // Values and escape requests compared during one writer repair pass.
-import { isRecord, type Node, type TextNode, titleOf } from './ast.ts'
 import { AST_RESULTS } from './ast-tables.ts'
-import { spelledValue } from './write-attributes.ts'
-import { firstFrom } from './write-inline.ts'
+import { isRecord, type Node, type TextNode, titleOf } from './ast.ts'
 import { isAsciiPunctuation } from './unicode.ts'
+import { spelledValue } from './write-attributes.ts'
 import { type Check } from './write-check-state.ts'
+import { firstFrom } from './write-inline-text.ts'
 
 // C2-A-162: positions and the results of resolution are not compared.
 const NODE_SLOTS: readonly string[] = ['children', 'caption']

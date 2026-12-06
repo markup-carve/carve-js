@@ -3,9 +3,9 @@
 import { type DocumentNode, type ImageNode, type Inline, type LinkNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
-import { type Plan } from './write-plan.ts'
-import { type OpenerRuns } from './write-blocks.ts'
+import { type OpenerRuns } from './write-block-departure.ts'
 import { type Snapshot } from './write-passes.ts'
+import { type Plan } from './write-plan.ts'
 
 /**
  * The sources `parseChunk` has seen since the last clear, with the tree of each short or repeated one. A tree is not held

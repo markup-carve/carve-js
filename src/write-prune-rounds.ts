@@ -1,13 +1,13 @@
 // Remove redundant writer backslashes with bounded readback rounds.
-import { refuseRepair, sameLines, dropEscapes, resetLines } from './write.ts'
 import { pushAll } from './arrays.ts'
-import { type PruneScan, prunableOpener, matchesGroup, differingRanges } from './write-prune-scan.ts'
 import { type Node, type TextNode } from './ast.ts'
-import { writeBlocks } from './write-blocks.ts'
-import { locateTexts } from './write-kinds.ts'
-import { createCheck, exhausted, parseChunk } from './write-check.ts'
 import { utf8Length } from './positions.ts'
+import { writeBlocks } from './write-block-sequence.ts'
+import { createCheck, exhausted, parseChunk } from './write-check.ts'
+import { locateTexts } from './write-kinds.ts'
+import { type PruneScan, differingRanges, matchesGroup, prunableOpener } from './write-prune-scan.ts'
 import { type Writer } from './write-state.ts'
+import { dropEscapes, refuseRepair, resetLines, sameLines } from './write.ts'
 
 // C2-W-010: the batch rounds of the prune; a group they do not settle is pruned one candidate per parse.
 const MAX_PRUNE_ROUNDS = 16

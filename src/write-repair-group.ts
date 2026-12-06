@@ -1,31 +1,41 @@
 // Repair written groups, compare readback, and bound repeat attempts.
-import { type WriterRun } from './write.ts'
 import { pushAll } from './arrays.ts'
+import { beyondParserLevels, nodeLevels } from './ast-validate.ts'
+import { childNodes, type DocumentNode, forEachSlot, type Node, type TextNode } from './ast.ts'
+import { writeBlocks } from './write-block-sequence.ts'
+import { caretLineEscapes } from './write-carets.ts'
+import { advanceChain, type Chain, createChain, startRound, watchRound } from './write-chain.ts'
 import {
-  type GroupPairs, planGroup, compareWithRepair, saveEarlyState, restoreEarlyState, repairPairEscapes, EARLY,
+  type Check, compareBlocks, createCheck,
+  earlyLoneNoteBrackets,
+  earlyTextNoteClosers,
+  escapeOpeners, exhausted,
+  parseChunk,
+  simpleSpanForest,
+} from './write-check.ts'
+import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from './write-counter-model.ts'
+import { groupEnd, onlyUnspelledLost } from './write-group-shape.ts'
+import { addAsked, addEscapes } from './write-layout-sidecar.ts'
+import { EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairReach } from './write-pairs.ts'
+import { memoPass, type PassMemo, type PassRun, type Snapshot } from './write-passes.ts'
+import {
+  compareWithRepair,
+  EARLY,
+  type GroupPairs, planGroup,
+  repairPairEscapes,
+  restoreEarlyState,
+  saveEarlyState,
   verbatimReferences,
 } from './write-plan-group.ts'
-import { roundSources, readsBack, groupEqual, writerEqual } from './write-plan-readback.ts'
-import {
-  settle, dropLinkFallback, groupNodes, type RepairHistory, repeatedRepair, resetLines,
-} from './write-repair-state.ts'
-import { groupEnd, onlyUnspelledLost } from './write-group-shape.ts'
-import { addEscapes, addAsked } from './write-layout-sidecar.ts'
+import { groupEqual, readsBack, roundSources, writerEqual } from './write-plan-readback.ts'
 import { pruneGroupEscapes } from './write-prune-rounds.ts'
 import { matchesGroup } from './write-prune-scan.ts'
-import { childNodes, type DocumentNode, forEachSlot, type Node, type TextNode } from './ast.ts'
-import { beyondParserLevels, nodeLevels } from './ast-validate.ts'
-import { writeBlocks } from './write-blocks.ts'
-import { EARLY_FINAL, EARLY_PAIRS, LATE_PAIRS, NO_PAIRS, pairReach } from './write-pairs.ts'
 import {
-  type Check, compareBlocks, createCheck, escapeOpeners, exhausted, simpleSpanForest, earlyLoneNoteBrackets,
-  earlyTextNoteClosers, parseChunk,
-} from './write-check.ts'
-import { type LossMark, lose, markLosses, rollBackLosses, type Writer } from './write-state.ts'
-import { counterPairs, counterReadsBack, counterReportedKinds, treePairs } from './write-counter-model.ts'
-import { caretLineEscapes } from './write-carets.ts'
-import { memoPass, type Snapshot, type PassMemo, type PassRun } from './write-passes.ts'
-import { advanceChain, type Chain, createChain, startRound, watchRound } from './write-chain.ts'
+  dropLinkFallback, groupNodes, type RepairHistory, repeatedRepair, resetLines,
+  settle,
+} from './write-repair-state.ts'
+import { lose, type LossMark, markLosses, rollBackLosses, type Writer } from './write-state.ts'
+import { type WriterRun } from './write.ts'
 export function writeOrdinaryGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
   group: readonly Node[]): number {
   addEscapes(w, earlyTextNoteClosers(group, w).filter(([node, at]) => !(w.escapes.get(node) ?? []).includes(at)))

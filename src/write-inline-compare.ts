@@ -4,31 +4,39 @@
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import { pushAll } from './arrays.ts'
-import {
-  childNodes, writtenInlines, type EmphasisNode, isBreak, type Node, type StrongNode, type TextNode,
-} from './ast.ts'
 import { treesEqual } from './ast-json.ts'
-import { utf8Length } from './positions.ts'
-import { spelledEnd, writeInline, writeInlines } from './write-inline.ts'
+import {
+  childNodes,
+  isBreak,
+  writtenInlines, type EmphasisNode,
+  type Node, type StrongNode, type TextNode,
+} from './ast.ts'
 import { BACKSLASH, BRACKET_CLOSE, BRACKET_OPEN, CARET } from './chars.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
+import { utf8Length } from './positions.ts'
+import { spelledEnd } from './write-inline-text.ts'
+import { writeInline, writeInlines } from './write-inline.ts'
 import { textQuoteKind } from './write-plan-smart.ts'
 
-import { type Check, changes } from './write-check-state.ts'
+import { changes, type Check } from './write-check-state.ts'
 
-import { sameValue, differingField, changeForm, mark, isEscaped, escapeAt } from './write-compare-values.ts'
+import { changeForm, differingField, escapeAt, isEscaped, mark, sameValue } from './write-compare-values.ts'
 
-import { BRACKETED } from './write-check-openers.ts'
 import {
-  CLOSING_MARKS, hasOtherForm, endsLineWithCr, escapeEnd, lastText, escapeLineStart, joinsNext, respell,
-  escapeInContent, isExtensionNameChar,
+  BRACKETED, CLOSING_MARKS, endsLineWithCr, escapeEnd, escapeInContent, escapeLineStart, hasOtherForm,
+  isExtensionNameChar, joinsNext, lastText, respell,
 } from './write-check-openers.ts'
 
 
-import { textsBelow, escapeOpener, openerShift } from './write-check-forest.ts'
+import { escapeOpener, openerShift, textsBelow } from './write-check-forest.ts'
 
 import {
-  isPending, stepOverLost, repairCommentCloser, compareInline, stepOverAbsorbed, spelling,
+  compareInline,
+  isPending,
+  repairCommentCloser,
+  spelling,
+  stepOverAbsorbed,
+  stepOverLost,
 } from './write-check.ts'
 
 /** The cursor of a comparison of two inline lists: the next node of each, and the offset in a text of each. */

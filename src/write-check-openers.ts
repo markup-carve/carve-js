@@ -4,26 +4,40 @@
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import { pushAll } from './arrays.ts'
-import { childNodes, writtenInlines, isBreak, type LinkNode, type Node, type TextNode } from './ast.ts'
-import {
-  AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, keyIsContent, leadingCaret, writeInlines
-} from './write-inline.ts'
-import { type Attempt, isBracedAnyway, recordedRaw, type Writer } from './write-state.ts'
-import { isAsciiAlphanumeric } from './unicode.ts'
-import { CLASS_KEY_REST } from './inline-tables.ts'
+import { childNodes, isBreak, type LinkNode, type Node, type TextNode, writtenInlines } from './ast.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
+import { CLASS_KEY_REST } from './inline-tables.ts'
 import { isAttributeLine } from './lines.ts'
-import { tableRepair } from './write-check-stageb.ts'
+import { isAsciiAlphanumeric } from './unicode.ts'
 import { holdsCaretPair } from './write-check-forest.ts'
+import { tableRepair } from './write-check-stageb.ts'
+import { keyIsContent, leadingCaret } from './write-inline-links.ts'
+import { AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, writeInlines } from './write-inline.ts'
+import { type Attempt, isBracedAnyway, recordedRaw, type Writer } from './write-state.ts'
 
 import { type Check, createCheck } from './write-check-state.ts'
 
-import { changeForm, mark, isEscaped, escapeAt } from './write-compare-values.ts'
+import { changeForm, escapeAt, isEscaped, mark } from './write-compare-values.ts'
 
 import {
-  readsBracketConstruct, escapeUnclosedBrackets, escapeCloser, escapeMark, isPaired, textsBelow, holdsPairingMark,
-  escapeBracket, textAt, closerOf, holdsLostBreak, noneForms, escapeAcrossCloser, escapeContentConstruct,
-  escapeOpeningBrace, markAtContentEdge, readsOtherBracketConstruct, escapeContentLine,
+  closerOf,
+  escapeAcrossCloser,
+  escapeBracket,
+  escapeCloser,
+  escapeContentConstruct,
+  escapeContentLine,
+  escapeMark,
+  escapeOpeningBrace,
+  escapeUnclosedBrackets,
+  holdsLostBreak,
+  holdsPairingMark,
+  isPaired,
+  markAtContentEdge,
+  noneForms,
+  readsBracketConstruct,
+  readsOtherBracketConstruct,
+  textAt,
+  textsBelow,
 } from './write-check.ts'
 /**
  * The offsets at which a line that reads as a block opener can be made text, best first (C2-W-092).
