@@ -111,37 +111,83 @@ export function installDjotUpstreamFixes(): void {
   if (inline !== null && typeof inline === 'object') patchInline(inline as Inline)
 }
 
-/** Restore the library objects after one synchronous importer call. */
+/** Hold only the changed descriptors so a warm importer call does no parser discovery or patch construction. */
 class PropertySnapshot {
-  private readonly descriptors = new Map<PropertyKey, PropertyDescriptor>()
+  private readonly original = new Map<PropertyKey, PropertyDescriptor>()
+  private readonly changed = new Map<PropertyKey, { before: PropertyDescriptor | undefined,
+    after: PropertyDescriptor | undefined }>()
   private readonly target: object
 
   constructor(target: object) {
     this.target = target
-    for (const key of Reflect.ownKeys(target)) this.descriptors.set(key, Object.getOwnPropertyDescriptor(target, key)!)
+    for (const key of Reflect.ownKeys(target)) this.original.set(key, Object.getOwnPropertyDescriptor(target, key)!)
+  }
+
+  capturePatched(): void {
+    const keys = new Set([...this.original.keys(), ...Reflect.ownKeys(this.target)])
+    for (const key of keys) {
+      const before = this.original.get(key)
+      const after = Object.getOwnPropertyDescriptor(this.target, key)
+      if (!sameDescriptor(before, after)) this.changed.set(key, { before, after })
+    }
+  }
+
+  apply(): void {
+    for (const [key, { after }] of this.changed) this.set(key, after)
   }
 
   restore(): void {
-    for (const key of Reflect.ownKeys(this.target)) if (!this.descriptors.has(key)) Reflect.deleteProperty(this.target, key)
-    for (const [key, descriptor] of this.descriptors) Object.defineProperty(this.target, key, descriptor)
+    for (const [key, { before }] of this.changed) this.set(key, before)
+  }
+
+  private set(key: PropertyKey, descriptor: PropertyDescriptor | undefined): void {
+    if (descriptor === undefined) Reflect.deleteProperty(this.target, key)
+    else Object.defineProperty(this.target, key, descriptor)
   }
 }
 
+const DESCRIPTOR_FIELDS = ['value', 'get', 'set', 'writable', 'enumerable', 'configurable'] as const
+
+function sameDescriptor(before: PropertyDescriptor | undefined, after: PropertyDescriptor | undefined): boolean {
+  return DESCRIPTOR_FIELDS.every(field => before?.[field] === after?.[field])
+}
+
+class DjotPatchScope {
+  private readonly snapshots: PropertySnapshot[]
+  private depth = 0
+
+  constructor() {
+    const events = parseDjotEvents('x\ny\n')
+    events[Symbol.iterator]().next()
+    const containers = Reflect.get(events, 'containers') as object[]
+    const inline = Reflect.get(containers.at(-1)!, 'inlineParser') as Inline
+    this.snapshots = [new PropertySnapshot(Object.getPrototypeOf(events) as object),
+      new PropertySnapshot(Object.getPrototypeOf(inline) as object), new PropertySnapshot(inline.matchers)]
+    try {
+      patchDjotImageMarker()
+      installDjotUpstreamFixes()
+      for (const snapshot of this.snapshots) snapshot.capturePatched()
+    } finally {
+      for (const snapshot of this.snapshots) snapshot.restore()
+    }
+  }
+
+  run<T>(run: () => T): T {
+    if (this.depth === 0) for (const snapshot of this.snapshots) snapshot.apply()
+    this.depth++
+    try { return run() } finally {
+      this.depth--
+      if (this.depth === 0) for (const snapshot of this.snapshots) snapshot.restore()
+    }
+  }
+}
+
+let scopedDjotFixes: DjotPatchScope | undefined
+
 /** The pinned Djot fixes may touch shared parser methods and matchers only while this importer parses. */
 export function withScopedDjotFixes<T>(run: () => T): T {
-  const events = parseDjotEvents('x\ny\n')
-  events[Symbol.iterator]().next()
-  const containers = Reflect.get(events, 'containers') as object[]
-  const inline = Reflect.get(containers.at(-1)!, 'inlineParser') as Inline
-  const snapshots = [new PropertySnapshot(Object.getPrototypeOf(events) as object),
-    new PropertySnapshot(Object.getPrototypeOf(inline) as object), new PropertySnapshot(inline.matchers)]
-  try {
-    patchDjotImageMarker()
-    installDjotUpstreamFixes()
-    return run()
-  } finally {
-    for (const snapshot of snapshots.reverse()) snapshot.restore()
-  }
+  scopedDjotFixes ??= new DjotPatchScope()
+  return scopedDjotFixes.run(run)
 }
 
 /** Unreleased Djot fix: an image marker must not consume the preceding text run. */
