@@ -80,6 +80,7 @@
     "prepublishOnly": "node scripts/refuse-prerelease-publish.mjs",
     "test": "node scripts/check-action-version.mjs && tsx scripts/check-type-ratchet.ts && node scripts/check-mock-isolation.mjs && vitest run",
     "check:type-ratchet": "tsx scripts/check-type-ratchet.ts",
+    "check:migration-matrix": "tsc -p test/tsconfig.migration-matrix.json --noEmit && vitest run test/migration-consumer-matrix.test.ts --maxWorkers=4 --minWorkers=4",
     "check:runtime-cycles": "node scripts/check-runtime-cycles.mjs",
     "check:action-version": "node scripts/check-action-version.mjs",
     "test:watch": "vitest",

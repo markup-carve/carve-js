@@ -67,17 +67,19 @@ try {
     join(consumer, packed.filename),
   ], consumer)
   copyFileSync(join(root, 'scripts/package-consumer.ts'), join(consumer, 'consumer.ts'))
+  copyFileSync(join(root, 'scripts/migration-package-consumer.ts'), join(consumer, 'migration-consumer.ts'))
   writeFileSync(join(consumer, 'tsconfig.json'), JSON.stringify({
     compilerOptions: {
       module: 'NodeNext', moduleResolution: 'NodeNext', target: 'ES2022',
       strict: true, exactOptionalPropertyTypes: true, types: [], outDir: 'out',
     },
-    files: ['consumer.ts'],
+    files: ['consumer.ts', 'migration-consumer.ts'],
   }))
   for (const compiler of ['typescript', 'typescript-5-9']) {
     run(process.execPath, [join(root, 'node_modules', compiler, 'bin/tsc'), '-p', 'tsconfig.json'], consumer)
   }
   run(process.execPath, ['out/consumer.js'], consumer)
+  run(process.execPath, ['out/migration-consumer.js'], consumer)
   // The import hub's linear-time EditMap path (carve-js#5419) must leave the host's copy untouched.
   writeFileSync(join(consumer, 'edit-map.mjs'), [
     "import { existsSync } from 'node:fs'",
