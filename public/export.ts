@@ -4,8 +4,14 @@
  * targets `markdown`, `plain` and `ansi` put the same calls behind the writer registry.
  */
 import { type ReadonlyDocumentNode } from '../src/ast.ts'
-import { exportTo, type ExportOptions, EXPORT_TARGETS, type ExportTarget } from '../src/export/index.ts'
-import { createWriterRegistry, EXPORT_WRITER, type Writer, type WriterOptions, type WriterRegistry, type WriterResult } from './writers.ts'
+import {
+  exportTo, type AnsiExportOptions, type ExportOptions, EXPORT_TARGETS, type ExportTarget,
+  type MarkdownExportOptions, type PlainTextExportOptions,
+} from '../src/export/index.ts'
+import {
+  createWriterRegistry, EXPORT_WRITER, type BuiltInWriterOptions, type Writer, type WriterOptions, type WriterRegistry,
+  type WriterResult,
+} from './writers.ts'
 
 export {
   type AnsiExportOptions, CarveExportError, EXPORT_TARGETS, type ExportOptions, type ExportResult, type ExportTarget,
@@ -35,8 +41,17 @@ const registry = registerExports(createWriterRegistry())
  * Writes `document` for a target by name: `html`, `carve`, `markdown`, `plain` or `ansi`. An unknown target is
  * refused with `CarveOptionError`, whose message lists the known targets.
  */
-export function exportDocument(target: string, document: ReadonlyDocumentNode, options?: WriterOptions): WriterResult {
-  return registry.write(target, document, options)
+interface ExportWriterOptions extends BuiltInWriterOptions {
+  markdown: MarkdownExportOptions
+  plain: PlainTextExportOptions
+  ansi: AnsiExportOptions
+}
+
+export function exportDocument<T extends string>(
+  target: T, document: ReadonlyDocumentNode,
+  options?: T extends keyof ExportWriterOptions ? ExportWriterOptions[T] : object,
+): WriterResult {
+  return registry.write(target as string, document, options)
 }
 
 /** The targets `exportDocument` writes. */

@@ -501,6 +501,10 @@ Prettier itself turns line endings into line feeds before the plugin runs.
 `writeDocument(target, tree, options)` writes a resolved tree with a built-in writer and returns
 `{ output, diagnostics }`. The built-in targets are `html` (the options of `render`) and `carve` (the options of
 `write`). Every writer reads `strictLosses`: with it on, a writer that loses content throws instead of returning.
+TypeScript checks options against the literal built-in target name. A call that passes a target name held in a
+general `string`, or an extension target registered at runtime, accepts an object and is checked by the writer at
+runtime. When migrating a 0.1 call that passes unsupported options to a built-in writer, remove those options or
+use an explicit cast only if the call intentionally tests runtime rejection.
 
 `createWriterRegistry()` returns a registry that holds the built-in writers and takes more. A writer is an object
 with a `target`, a lower-case name, and a `write(document, options)` function.
