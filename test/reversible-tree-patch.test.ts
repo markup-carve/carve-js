@@ -262,6 +262,12 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     ])
   })
 
+  it('matches duplicate siblings shifted by a leading insertion', () => {
+    expect(summarizeTreeChanges(parse('a\n\na\n'), parse('x\n\na\n\na\n'))).toMatchObject([
+      { kind: 'added', path: '/children/0', nodeType: 'paragraph' },
+    ])
+  })
+
   it('rejects invalid noncloneable trees before cloning', () => {
     const tree = parse('a\n')
     tree.children[0]!.data = { callback: () => true } as never

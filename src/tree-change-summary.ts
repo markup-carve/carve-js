@@ -143,16 +143,36 @@ class Summary {
     oldKeys.forEach(key => oldCounts.set(key, (oldCounts.get(key) ?? 0) + 1))
     newKeys.forEach(key => newCounts.set(key, (newCounts.get(key) ?? 0) + 1))
     const oldIndex = new Map(oldKeys.map((key, index) => [key, index]))
-    const matches: Match[] = []
+    const anchors: Match[] = []
     newKeys.forEach((key, next) => {
-      if (oldCounts.get(key) !== 1 || newCounts.get(key) !== 1) {
-        if (oldKeys[next] === key) matches.push({ old: next, next, byId: false, duplicate: true })
-        return
-      }
+      if (oldCounts.get(key) !== 1 || newCounts.get(key) !== 1) return
       const old = oldIndex.get(key)
-      if (old !== undefined) matches.push({ old, next, byId: key.startsWith('id:') })
+      if (old !== undefined) anchors.push({ old, next, byId: key.startsWith('id:') })
+    })
+    const shifted = this.shiftedDuplicates(oldKeys, newKeys, oldCounts, newCounts, anchors)
+    const byNext = new Map(shifted.map(match => [match.next, match]))
+    const matches: Match[] = [...anchors, ...shifted]
+    newKeys.forEach((key, next) => {
+      if (oldCounts.get(key) === 1 && newCounts.get(key) === 1 || byNext.has(next)) return
+      if (oldKeys[next] === key) matches.push({ old: next, next, byId: false, duplicate: true })
     })
     return matches.sort((a, b) => a.next - b.next)
+  }
+
+  private shiftedDuplicates(oldKeys: string[], newKeys: string[], oldCounts: ReadonlyMap<string, number>,
+    newCounts: ReadonlyMap<string, number>, anchors: readonly Match[]): Match[] {
+    const result: Match[] = []
+    for (const [key, count] of oldCounts) {
+      if (count < 2 || count !== newCounts.get(key)) continue
+      const old = oldKeys.flatMap((item, index) => item === key ? [index] : [])
+      const next = newKeys.flatMap((item, index) => item === key ? [index] : [])
+      const shift = next[0]! - old[0]!
+      if (shift === 0 || !old.every((at, index) => next[index] === at + shift)) continue
+      if (old.some((at, index) => anchors.some(anchor =>
+        (at < anchor.old) !== (next[index]! < anchor.next)))) continue
+      old.forEach((at, index) => result.push({ old: at, next: next[index]!, byId: false, duplicate: true }))
+    }
+    return result
   }
 
   private nodeChange(kind: 'added' | 'removed', value: Value, path: string): void {
