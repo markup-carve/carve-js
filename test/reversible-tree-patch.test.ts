@@ -168,4 +168,12 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
       { kind: 'changed', path: '/children/1/children/0', field: 'src' },
     ])
   })
+
+  it('keeps unchanged duplicates while reporting a separate sibling edit', () => {
+    const before = parse('a\n\na\n\nb\n')
+    const after = parse('a\n\na\n\nb changed\n')
+    expect(summarizeTreeChanges(before, after)).toMatchObject([
+      { kind: 'changed', path: '/children/2/children/0', field: 'value' },
+    ])
+  })
 })

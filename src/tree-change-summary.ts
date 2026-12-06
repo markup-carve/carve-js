@@ -10,8 +10,9 @@ export type TreeChange =
 
 type Value = null | boolean | number | string | Value[] | { [key: string]: Value }
 type ObjectValue = { [key: string]: Value }
-interface Match { old: number, next: number, byId: boolean }
-interface Indexed { value: Value, index: number }
+interface Match { old: number, next: number, byId: boolean, duplicate?: boolean }
+interface Indexed { value: Value, index: number, shape: string, content: string, type?: string }
+interface Candidate { old: number, next: number, score: number }
 const GEOMETRY = new Set(['pos', 'segments', 'srcByteLength'])
 const OPAQUE = new Set(['data', 'attrs', 'props', 'payload', 'resources'])
 
@@ -38,16 +39,22 @@ function structure(value: Value): Value {
     .map(([key, child]) => [key, key === 'type' ? child : structure(child)]))
 }
 
-function likeness(before: Value, after: Value): number {
-  if (!record(before) || !record(after) || before['type'] !== after['type']) return 0
-  const left = textContent(before)
-  const right = textContent(after)
+function indexed(value: Value, index: number): Indexed {
+  const type = record(value) && typeof value['type'] === 'string' ? value['type'] : undefined
+  return { value, index, shape: JSON.stringify(structure(value)), content: textContent(value),
+    ...(type === undefined ? {} : { type }) }
+}
+
+function likeness(before: Indexed, after: Indexed): number {
+  if (before.type === undefined || before.type !== after.type) return 0
+  const left = before.content
+  const right = after.content
   let prefix = 0
   while (prefix < left.length && prefix < right.length && left[prefix] === right[prefix]) prefix++
   let suffix = 0
   while (suffix < left.length - prefix && suffix < right.length - prefix
     && left[left.length - suffix - 1] === right[right.length - suffix - 1]) suffix++
-  return prefix + suffix + Number(JSON.stringify(structure(before)) === JSON.stringify(structure(after)))
+  return prefix + suffix + Number(before.shape === after.shape)
 }
 
 function isNodeType(value: string): value is Node['type'] {
@@ -123,11 +130,14 @@ class Summary {
     const oldIndex = new Map(oldKeys.map((key, index) => [key, index]))
     const matches: Match[] = []
     newKeys.forEach((key, next) => {
-      if (oldCounts.get(key) !== 1 || newCounts.get(key) !== 1) return
+      if (oldCounts.get(key) !== 1 || newCounts.get(key) !== 1) {
+        if (oldKeys[next] === key) matches.push({ old: next, next, byId: false, duplicate: true })
+        return
+      }
       const old = oldIndex.get(key)
       if (old !== undefined) matches.push({ old, next, byId: key.startsWith('id:') })
     })
-    return matches
+    return matches.sort((a, b) => a.next - b.next)
   }
 
   private nodeChange(kind: 'added' | 'removed', value: Value, path: string): void {
@@ -146,18 +156,21 @@ class Summary {
   private matchedChanges(before: Value[], after: Value[], path: string, matches: Match[]): void {
     let maximum = -1
     for (const match of matches) {
+      if (match.duplicate) continue
       if (match.old < maximum) this.move(match, after, path)
       maximum = Math.max(maximum, match.old)
       if (match.byId) this.compare(before[match.old]!, after[match.next]!, `${path}/${match.next}`, true)
     }
   }
 
-  private unmatched(before: Value[], after: Value[], path: string, matches: Match[], ambiguous: boolean): void {
+  private unmatched(before: Value[], after: Value[], path: string, matches: Match[], duplicates: ReadonlySet<string>): void {
     const oldUsed = new Set(matches.map(match => match.old))
     const newUsed = new Set(matches.map(match => match.next))
-    const oldRest = before.flatMap((value, index) => oldUsed.has(index) ? [] : [{ value, index }])
-    const newRest = after.flatMap((value, index) => newUsed.has(index) ? [] : [{ value, index }])
-    const pairs = ambiguous ? [] : this.editPairs(oldRest, newRest)
+    const oldRest = before.flatMap((value, index) => oldUsed.has(index) ? [] : [indexed(value, index)])
+    const newRest = after.flatMap((value, index) => newUsed.has(index) ? [] : [indexed(value, index)])
+    const eligibleOld = oldRest.filter(item => !duplicates.has(this.key(item.value)))
+    const eligibleNew = newRest.filter(item => !duplicates.has(this.key(item.value)))
+    const pairs = this.editPairs(eligibleOld, eligibleNew)
     const pairedOld = new Set(pairs.map(pair => pair.old))
     const pairedNew = new Set(pairs.map(pair => pair.next))
     for (const pair of pairs) {
@@ -167,22 +180,37 @@ class Summary {
     for (const item of newRest) if (!pairedNew.has(item.index)) this.nodeChange('added', item.value, `${path}/${item.index}`)
   }
 
+  private bestEdit(old: Indexed, byIndex: ReadonlyMap<number, Indexed>, shift: number): Candidate | undefined {
+    let best: Candidate | undefined
+    let tied = false
+    for (const center of [old.index, old.index + shift]) {
+      for (let delta = -3; delta <= 3; delta++) {
+        const next = byIndex.get(center + delta)
+        if (next === undefined) continue
+        const score = likeness(old, next)
+        if (score > (best?.score ?? 0)) { best = { old: old.index, next: next.index, score }; tied = false }
+        else if (score > 0 && score === best?.score && next.index !== best.next) tied = true
+      }
+    }
+    return tied ? undefined : best
+  }
+
   private editPairs(oldRest: Indexed[], newRest: Indexed[]): Match[] {
     if (oldRest.length === newRest.length) {
       return oldRest.map((old, index) => ({ old: old.index, next: newRest[index]!.index, byId: false }))
     }
-    const candidates = oldRest.flatMap(old => newRest.map(next => ({ old: old.index, next: next.index,
-      score: likeness(old.value, next.value) }))).filter(item => item.score > 0)
-      .sort((a, b) => b.score - a.score)
-    const usedOld = new Set<number>()
+    const byIndex = new Map(newRest.map(item => [item.index, item]))
+    const shift = newRest.length - oldRest.length
+    const candidates = oldRest.flatMap(old => {
+      const best = this.bestEdit(old, byIndex, shift)
+      return best === undefined ? [] : [best]
+    })
+    candidates.sort((a, b) => b.score - a.score)
     const usedNew = new Set<number>()
     const pairs: Match[] = []
     for (const candidate of candidates) {
-      if (usedOld.has(candidate.old) || usedNew.has(candidate.next)) continue
-      if (candidates.some(other => other !== candidate && other.old === candidate.old
-        && other.score === candidate.score && !usedNew.has(other.next))) continue
+      if (usedNew.has(candidate.next)) continue
       pairs.push({ old: candidate.old, next: candidate.next, byId: false })
-      usedOld.add(candidate.old)
       usedNew.add(candidate.next)
     }
     return pairs
@@ -192,9 +220,11 @@ class Summary {
     const matches = this.match(before, after)
     const oldKeys = before.map(value => this.key(value))
     const newKeys = after.map(value => this.key(value))
-    const ambiguous = new Set(oldKeys).size !== before.length || new Set(newKeys).size !== after.length
+    const counts = new Map<string, number>()
+    for (const key of [...oldKeys, ...newKeys]) counts.set(key, (counts.get(key) ?? 0) + 1)
+    const duplicates = new Set([...counts].filter(([, count]) => count > 2).map(([key]) => key))
     this.matchedChanges(before, after, path, matches)
-    this.unmatched(before, after, path, matches, ambiguous)
+    this.unmatched(before, after, path, matches, duplicates)
   }
 
   private field(before: ObjectValue, after: ObjectValue, key: string, path: string, ast: boolean): void {
