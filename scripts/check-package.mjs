@@ -66,7 +66,7 @@ async function checkTreeShaking() {
     bundle: true, platform: 'browser', format: 'esm', write: false, metafile: true, logLevel: 'error',
   })
   const hasImporter = (result) => Object.values(result.metafile.outputs).some(output =>
-    Object.entries(output.inputs).some(([path, input]) => /\/dist\/import\.js$/u.test(path) && input.bytesInOutput > 0))
+    Object.entries(output.inputs).some(([path, input]) => /(?:^|\/)dist\/import\.js$/u.test(path) && input.bytesInOutput > 0))
   const unused = await bundle("import '@markup-carve/carve/import'\nimport { render } from '@markup-carve/carve'\nglobalThis.out = render('a')\n")
   if (hasImporter(unused)) throw new Error('an unused format import remains in the render bundle')
   const used = await bundle("import { importDocument } from '@markup-carve/carve/import'\nglobalThis.out = importDocument('a ![b](c)', { from: 'djot' }).source\n")
