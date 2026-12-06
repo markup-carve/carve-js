@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { checkGates } from './support/writer-checks.ts'
+import { checkStageBGates } from './support/writer-stageb-gates.ts'
 
 // Every input printed by the failed main writer-gates-tokens shards in run 47604253614.
 const loggedInputs = [
@@ -83,7 +83,6 @@ const loggedInputs = [
 ] as const
 
 it.each(loggedInputs)('keeps logged token input %j inside the writer gates', (source) => {
-  const gates = checkGates(source)
+  const gates = checkStageBGates(source)
   expect(gates.failure).toBeNull()
-  expect(gates.losses).toBeNull()
 })

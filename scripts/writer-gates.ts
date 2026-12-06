@@ -174,7 +174,7 @@ function report(what: string, result: RandomRunResult, started: number): boolean
   const counts: Counts = {
     inputs: result.documents, refused: result.refused, losses: result.lossCount, failures: result.silentCount, undecided: 0,
   }
-  const passed = summary(`${what}, ${Date.now() - started} ms`, counts)
+  const passed = summary(`${what}, ${Date.now() - started} ms`, counts, true)
   for (const failure of result.failures) console.log(`  ${failure}`)
   for (const loss of result.losses) console.log(`  loss: ${loss}`)
   return passed

@@ -18,13 +18,13 @@ export function checkStageBGates(source: string): StageBGate {
   const formatted = formatWithDiagnostics(source)
   const formattedLoss = lossOf(formatted.diagnostics)
   if (isRefusal(tree, formatted.diagnostics)) return { failure: null, loss: null, refused: true }
-  if (formattedLoss !== null) return { failure: null, loss: `with the record: ${formattedLoss}`, refused: false }
+  if (formattedLoss !== null) return { failure: `with the record: ${formattedLoss}`, loss: null, refused: false }
   if (!treesEqual(parse(formatted.source), tree)) {
     return { failure: `C2-W-002, ${show(formatted.source)} parses to another tree`, loss: null, refused: false }
   }
   const again = formatWithDiagnostics(formatted.source)
   const againLoss = lossOf(again.diagnostics)
-  if (againLoss !== null) return { failure: null, loss: `format again: ${againLoss}`, refused: false }
+  if (againLoss !== null) return { failure: `format again: ${againLoss}`, loss: null, refused: false }
   if (again.source !== formatted.source) {
     return { failure: `C2-W-003, ${show(formatted.source)} becomes ${show(again.source)}`, loss: null, refused: false }
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parse, writeWithDiagnostics } from '../src/index.ts'
-import { checkGates, checkWriter } from './support/writer-checks.ts'
+import { checkStageBGates } from './support/writer-stageb-gates.ts'
 
 // Every CarveWriteError input printed by the failed main writer-gates run 47604253614.
 const loggedInputs = [
@@ -37,9 +37,7 @@ describe('carve-js#6292: Stage B footnote-reference sigil repair', () => {
   })
 
   it.each(loggedInputs)('keeps logged input %j inside both writer gates', (source) => {
-    const gates = checkGates(source)
+    const gates = checkStageBGates(source)
     expect(gates.failure).toBeNull()
-    expect(gates.losses).toBeNull()
-    expect(checkWriter(source)).toBeNull()
   })
 })

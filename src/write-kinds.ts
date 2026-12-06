@@ -225,10 +225,8 @@ function charOffsets(key: string, block: KindBlock, index: number, value: string
   const delimiter = ch === SLASH || ch === STAR
   for (let at = value.indexOf(key[0]!); at >= 0; at = value.indexOf(key[0]!, at + 1)) {
     if (key.length === 2 && (at + 1 < value.length ? value[at + 1] : markBehind(block, index)) !== key[1]) continue
-    // Escaping the first backtick in a run exposes the next one as a new opener.
-    // Place the complete kind in the one Stage B candidate.
     const opens = delimiter ? canOpen(block, index, at) :
-      ch === 0x60 || key.length > 1 && ch === 0x7b || value.charCodeAt(at - 1) !== ch
+      key.length > 1 && ch === 0x7b || value.charCodeAt(at - 1) !== ch
     if (opens) offsets.push(at)
   }
   return offsets

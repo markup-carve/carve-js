@@ -3,7 +3,7 @@ import { childNodes, isBreak, type Node, type TextNode } from './ast.ts'
 import { writeInlines } from './write-inline.ts'
 import { type Check } from './write-check-state.ts'
 import { changeForm, escapeAt } from './write-compare-values.ts'
-import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
+import { classRunEnd } from './attributes.ts'
 import { CLASS_KEY_REST } from './inline-tables.ts'
 import { REPAIR_CASES } from './write-repair-tables.ts'
 import { escapeUnclosedBrackets } from './write-check.ts'
@@ -144,7 +144,7 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
 function escapeNestedOpeningBrace(c: Check, root: Node): boolean {
   const pending = [root]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (CLOSING_MARKS.has(node.type) && (escapeOpeningBrace(c, node) || escapeAttributeBraceInContent(c, node))) return true
+    if (CLOSING_MARKS.has(node.type) && escapeOpeningBrace(c, node)) return true
     const children = childNodes(node)
     for (let at = children.length - 1; at >= 0; at--) {
       const child = children[at]
@@ -154,24 +154,8 @@ function escapeNestedOpeningBrace(c: Check, root: Node): boolean {
   return false
 }
 
-/** A brace in a span's content can claim that span's closer as an attribute block. */
-function escapeAttributeBraceInContent(c: Check, node: Node): boolean {
-  const mark = CLOSING_MARKS.get(node.type)
-  const text = lastText(node)
-  if (mark === undefined || text === null) return false
-  for (let at = text.value.lastIndexOf('{'); at >= 0; at = text.value.lastIndexOf('{', at - 1)) {
-    const candidate = `${text.value.slice(at)}${mark}}`
-    if (readAttributeBlock(candidate, 0, candidate.length, emptyMemo(), null) === candidate.length) {
-      return escapeAt(c, text, at)
-    }
-    if (at === 0) break
-  }
-  return false
-}
-
 const LENGTHENABLE_NODES: ReadonlySet<Node['type']> = new Set([
   'code', 'literal_inline', 'math', 'raw_inline', 'mention', 'tag', 'link', 'image', 'autolink', 'inline_footnote',
-  'smart_punctuation',
 ])
 
 function tableRepairRow(name: RepairRowName, c: Check, es: readonly Node[], i: number): boolean {
@@ -208,14 +192,11 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number): bo
   if (node === undefined || node.type === 'text' || !c.parsed.every((node) => node.type === 'text')) return false
   const after = textAt(es, i + 1)
   if (after !== null && after.value[0] !== '}' && readsOn(node, after)) return false
-  // Case one requires the brace to read *into* this node. A closed brace before the node,
-  // or an opener with no closing brace after it, cannot be the reason it is missing.
-  if (!writeInlines(c.w, es.slice(i), c.flags).includes('}')) return false
   for (let at = i - 1; at >= 0; at--) {
     const node = es[at]
     if (node?.type !== 'text') break
     const brace = node.value.lastIndexOf('{')
-    if (brace >= 0 && !node.value.slice(brace + 1).includes('}')) return escapeAt(c, node, brace)
+    if (brace >= 0) return escapeAt(c, node, brace)
   }
   return false
 }
