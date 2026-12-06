@@ -92,15 +92,10 @@ function profileRule(settings: Settings): ProfileRule {
 }
 
 /** C2-H-163: refuses a source that is longer than the profile accepts, in UTF-8 bytes. */
-function checkLength(src: string, settings: Settings): void {
+export function checkLength(src: string, settings: Settings): void {
   const limit = profileRule(settings).maxLength
   if (limit < 0 || src.length * MAX_BYTES_PER_UNIT <= limit) return
   if (src.length > limit || utf8Length(src) > limit) throw new CarveInputError(settings.profile, limit)
-}
-
-/** Apply the same source-byte profile gate before a combined parse and render call. */
-export function checkRenderSourceLength(src: string, options?: RenderOptions): void {
-  checkLength(src, readOptions(options, 'render'))
 }
 
 /** The facts of the top-level parse with those of every included file and the findings of the expansion. */
