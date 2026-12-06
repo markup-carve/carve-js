@@ -190,24 +190,50 @@ function narrow(before: Uint8Array, after: Uint8Array, startByte: number): Sourc
     replacement: strictDecoder.decode(after.subarray(head, after.length - tail)) }
 }
 
-/** Keep equal line anchors, then narrow each changed line in UTF-8 bytes. */
-function lineEdits(before: string, after: string): SourceEdit[] {
-  if (before === after) return []
-  const oldLines = before.match(/[^\n]*\n|[^\n]+$/g) ?? []
-  const newLines = after.match(/[^\n]*\n|[^\n]+$/g) ?? []
-  if (oldLines.length !== newLines.length) {
-    const edit = narrow(encoder.encode(before), encoder.encode(after), 0)
-    return edit === null ? [] : [edit]
+function uniqueLinePositions(lines: readonly string[]): Map<string, number> {
+  const found = new Map<string, number>()
+  lines.forEach((line, at) => { found.set(line, found.has(line) ? -1 : at) })
+  return found
+}
+
+function appendLineGap(edits: SourceEdit[], oldLines: readonly string[], newLines: readonly string[],
+  oldStart: number, oldEnd: number, newStart: number, newEnd: number, startByte: number): void {
+  if (oldEnd - oldStart !== newEnd - newStart) {
+    const edit = narrow(encoder.encode(oldLines.slice(oldStart, oldEnd).join('')),
+      encoder.encode(newLines.slice(newStart, newEnd).join('')), startByte)
+    if (edit !== null) edits.push(edit)
+    return
   }
-  const edits: SourceEdit[] = []
-  let offset = 0
-  for (let index = 0; index < oldLines.length; index++) {
-    const old = encoder.encode(oldLines[index]!)
-    const next = encoder.encode(newLines[index]!)
+  let offset = startByte
+  for (let at = 0; at < oldEnd - oldStart; at++) {
+    const old = encoder.encode(oldLines[oldStart + at]!)
+    const next = encoder.encode(newLines[newStart + at]!)
     const edit = narrow(old, next, offset)
     if (edit !== null) edits.push(edit)
     offset += old.length
   }
+}
+
+/** Use unique unchanged lines as anchors across added or removed lines. */
+function lineEdits(before: string, after: string): SourceEdit[] {
+  if (before === after) return []
+  const oldLines = before.match(/[^\n]*\n|[^\n]+$/g) ?? []
+  const newLines = after.match(/[^\n]*\n|[^\n]+$/g) ?? []
+  const oldLocations = uniqueLinePositions(oldLines)
+  const newLocations = uniqueLinePositions(newLines)
+  const offsets = [0]
+  for (const line of oldLines) offsets.push(offsets[offsets.length - 1]! + encoder.encode(line).length)
+  const edits: SourceEdit[] = []
+  let oldStart = 0
+  let newStart = 0
+  oldLines.forEach((line, at) => {
+    const matched = newLocations.get(line)
+    if (oldLocations.get(line) !== at || matched === undefined || matched < newStart) return
+    appendLineGap(edits, oldLines, newLines, oldStart, at, newStart, matched, offsets[oldStart]!)
+    oldStart = at + 1
+    newStart = matched + 1
+  })
+  appendLineGap(edits, oldLines, newLines, oldStart, oldLines.length, newStart, newLines.length, offsets[oldStart]!)
   return edits
 }
 
@@ -320,6 +346,14 @@ function carrySlots(base: readonly Node[], actual: readonly Node[]): void {
     usedBase.add(at)
     usedActual.add(matched)
   })
+  if (base.length === actual.length) {
+    const unmatchedBase = base.flatMap((_, at) => usedBase.has(at) ? [] : [at])
+    const unmatchedActual = actual.flatMap((_, at) => usedActual.has(at) ? [] : [at])
+    if (unmatchedBase.length === 1 && unmatchedActual.length === 1) {
+      carryNode(base[unmatchedBase[0]!]!, actual[unmatchedActual[0]!]!)
+      return
+    }
+  }
   if (base.length === actual.length) {
     base.forEach((node, at) => {
       if (!usedBase.has(at) && !usedActual.has(at)) carryNode(node, actual[at]!)

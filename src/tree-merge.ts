@@ -206,23 +206,33 @@ function signatureCounts(items: readonly Value[]): Map<string, number> {
 /** Decide whether repeated sibling signatures lack a shared exact anchor. */
 class DuplicateMatcher {
   private readonly base: readonly Value[]
+  private readonly stable: Map<string, boolean>
   private readonly baseCounts: Map<string, number>
   private readonly oursCounts: Map<string, number>
   private readonly theirsCounts: Map<string, number>
+  private readonly anchorPrefix: number[]
 
   constructor(base: readonly Value[], ours: readonly Value[], theirs: readonly Value[]) {
     this.base = base
+    this.stable = new Map()
+    base.forEach((value, at) => {
+      const key = JSON.stringify(value)
+      this.stable.set(key, (this.stable.get(key) ?? true) && equal(value, ours[at]) && equal(value, theirs[at]))
+    })
     this.baseCounts = signatureCounts(base)
     this.oursCounts = signatureCounts(ours)
     this.theirsCounts = signatureCounts(theirs)
+    this.anchorPrefix = [0]
+    base.forEach((value) => {
+      const key = JSON.stringify(value)
+      const unique = this.baseCounts.get(key) === 1 && this.oursCounts.get(key) === 1 &&
+        this.theirsCounts.get(key) === 1
+      this.anchorPrefix.push(this.anchorPrefix[this.anchorPrefix.length - 1]! + (unique ? 1 : 0))
+    })
   }
 
   private anchoredBetween(first: number, last: number): boolean {
-    for (let at = first + 1; at < last; at++) {
-      const key = JSON.stringify(this.base[at])
-      if (this.baseCounts.get(key) === 1 && this.oursCounts.get(key) === 1 && this.theirsCounts.get(key) === 1) return true
-    }
-    return false
+    return this.anchorPrefix[last]! > this.anchorPrefix[first + 1]!
   }
 
   ambiguous(): boolean {
@@ -234,7 +244,7 @@ class DuplicateMatcher {
       const count = this.baseCounts.get(key) ?? 0
       if ((this.oursCounts.get(key) ?? 0) > count || (this.theirsCounts.get(key) ?? 0) > count) return true
       const prior = seen.get(key)
-      if (prior !== undefined && !this.anchoredBetween(prior, at)) return true
+      if (prior !== undefined && !this.anchoredBetween(prior, at) && this.stable.get(key) !== true) return true
       seen.set(key, at)
     }
     return false

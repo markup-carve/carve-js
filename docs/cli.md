@@ -158,9 +158,8 @@ $ carve trace
 ```
 
 The same before/after rule applies to `migrate`, `merge`, and `portability`. A missing file still gets migration
-guidance. When a file named `merge` exists and three operands follow it (`carve merge BASE OURS THEIRS`), the command
-form wins. That form is reserved for the returning three-way merge command (carve#7665); until it lands, the CLI
-reports the command as removed.
+guidance for removed commands. When a file named `merge` exists and three operands follow it
+(`carve merge BASE OURS THEIRS`), the merge command wins. `--json` may precede the three operands.
 
 The removed lint switches and output aliases produce a usage error with migration guidance.
 An old Action tag still defaults to npm `latest`: set its `version` input to the matching 0.1 release. From Action

@@ -245,6 +245,9 @@ function checkCombinations(parsed: ParsedArgs, files: readonly string[]): void {
 /** The command of the first argument; `carve fix` is `carve lint --fix` (C2-T-003). */
 function commandOf(args: readonly string[]): ParsedArgs {
   const name = args[0] ?? ''
+  if (name === 'merge' && regularFile(name) && !mergeCommandOperands(args)) {
+    return { command: 'render', files: [], values: {}, help: false, version: false }
+  }
   const replacement = Object.hasOwn(REMOVED_COMMANDS, name) ? REMOVED_COMMANDS[name] : undefined
   if (replacement !== undefined && (!regularFile(name) || mergeCommandOperands(args))) {
     throw new UsageError(`command ${args[0]} was removed; ${replacement}`)
@@ -258,12 +261,17 @@ function regularFile(path: string): boolean {
 }
 
 function mergeCommandOperands(args: readonly string[]): boolean {
-  return args[0] === 'merge' && args.length === 4 && args.slice(1).every((arg) => !arg.startsWith('-'))
+  return args[0] === 'merge' && args.slice(1).filter((arg) => !arg.startsWith('-')).length >= 3
+}
+
+function commandOffset(args: readonly string[], command: Command): number {
+  if (args[0] === 'merge' && command === 'render') return 0
+  return args[0] === 'fix' || commandAt(args[0]) !== undefined ? 1 : 0
 }
 
 export function parseArgs(args: readonly string[]): ParsedArgs {
   const parsed = commandOf(args)
-  const start = args[0] === 'fix' || commandAt(args[0]) !== undefined ? 1 : 0
+  const start = commandOffset(args, parsed.command)
   for (let index = start; index < args.length; index++) {
     const arg = args[index] ?? ''
     if (arg === '--help' || arg === '-h') parsed.help = true

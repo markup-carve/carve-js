@@ -16,12 +16,21 @@ function files(base: string, ours: string, theirs: string): string[] {
   })
 }
 
-function cli(args: readonly string[], input?: string): { status: number | null, stdout: string, stderr: string } {
-  const result = spawnSync(process.execPath, [command, ...args], { cwd: root, encoding: 'utf8', input })
+function cli(args: readonly string[], input?: string, cwd = root): { status: number | null, stdout: string, stderr: string } {
+  const result = spawnSync(process.execPath, [command, ...args], { cwd, encoding: 'utf8', input })
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
 describe('C2-T-065 carve merge', () => {
+  it('renders an existing file named merge unless three merge operands follow', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'carve-merge-filename-'))
+    writeFileSync(join(cwd, 'merge'), 'a\n')
+    expect(cli(['merge'], undefined, cwd)).toEqual({ status: 0, stdout: '<p>a</p>\n', stderr: '' })
+    const paths = files('a\n', 'b\n', 'a\n')
+    expect(cli(['merge', ...paths], undefined, cwd)).toEqual({ status: 0, stdout: 'b\n', stderr: '' })
+    expect(cli(['merge', '--json', ...paths], undefined, cwd).status).toBe(0)
+  })
+
   it('writes canonical source for clean merges and JSON for both outcomes', () => {
     const equal = files('a\n', 'a\n', 'a\n')
     expect(cli(['merge', ...equal])).toEqual({ status: 0, stdout: 'a\n', stderr: '' })

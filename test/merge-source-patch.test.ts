@@ -155,6 +155,13 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     }
   })
 
+  it('combines later edits when identical siblings are unchanged', () => {
+    const result = mergeTree(parse('a\n\na\n\nb\n\nc\n'), parse('a\n\na\n\nB\n\nc\n'),
+      parse('a\n\na\n\nb\n\nC\n'))
+    expect(result.status).toBe('merged')
+    if (result.tree !== null) expect(write(result.tree)).toBe('a\n\na\n\nB\n\nC\n')
+  })
+
   it('coalesces only the shared copies of equal insertions', () => {
     const result = mergeTree(parse('a\n'), parse('a\n\nb\n'), parse('a\n\nb\n\nb\n'))
     expect(result.status).toBe('merged')
@@ -240,6 +247,21 @@ describe('C2-T-066 to C2-T-069 source patches', () => {
     if (result.status === 'ready') expect(applySourcePatch(source, result.patch)).toBe('b\n\na\n')
   })
 
+  it('carries the only unmatched identity through a move and edit', () => {
+    const source = 'a\n\nb\n'
+    const original = snapshot(source)
+    original.tree.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
+    original.tree.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
+    const target = structuredClone(original.tree)
+    target.children.reverse()
+    const moved = target.children[0]
+    if (moved?.type !== 'paragraph' || moved.children[0]?.type !== 'text') throw new Error('test shape')
+    moved.children[0].value = 'B'
+    const result = createSourcePatch(original, target)
+    expect(result.status).toBe('ready')
+    if (result.status === 'ready') expect(applySourcePatch(source, result.patch)).toBe('B\n\na\n')
+  })
+
   it('narrows distant changes and preserves the separator', () => {
     const one = changed('a\n\nb\n', [[0, 'A']])
     expect(one.status).toBe('ready')
@@ -250,6 +272,17 @@ describe('C2-T-066 to C2-T-069 source patches', () => {
     const two = changed('a\n\nb\n', [[0, 'A'], [1, 'B']])
     expect(two.status).toBe('ready')
     if (two.status === 'ready') expect(two.patch.edits).toHaveLength(2)
+  })
+
+  it('keeps distant format edits separate across a removed blank line', () => {
+    const source = 'a  \n\n\nmid\n\nb  \n'
+    const result = formatSourcePatch(source)
+    expect(result.status).toBe('ready')
+    if (result.status !== 'ready') return
+    expect(result.patch.edits.length).toBeGreaterThanOrEqual(2)
+    const midStart = source.indexOf('mid')
+    expect(result.patch.edits.every((edit) => edit.endByte <= midStart || edit.startByte >= midStart + 3)).toBe(true)
+    expect(applySourcePatch(source, result.patch)).toBe(format(source))
   })
 
   it('uses UTF-8 byte offsets after multibyte text', () => {
