@@ -6,5 +6,18 @@ describe('Stage B writer repairs', () => {
     expect(format('*\\ \\*"*')).toBe('*\\ \\*"*\n')
   })
 
+  it('C2-W-088: a quoted brace value keeps the backslash that shields its table pipe (#6721)', () => {
+    const tree = parse('{table}\n```csv\n{k="a\\|b"} x\n```')
+    const written = writeWithDiagnostics(tree)
+    expect(written.source).toBe('|= {k="a\\|b"} x |\n')
+    expect(written.diagnostics).toEqual([])
+    expect(treesEqual(parse(written.source), tree)).toBe(true)
+
+    const longer = parse('{table}\n```csv\n{k="a\\\\\\|b"} x\n```')
+    const longerWritten = writeWithDiagnostics(longer)
+    expect(longerWritten.diagnostics).toEqual([])
+    expect(treesEqual(parse(longerWritten.source), longer)).toBe(true)
+  })
+
 
 })

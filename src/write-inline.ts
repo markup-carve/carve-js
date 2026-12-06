@@ -1,6 +1,7 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
 import { snippetUseSpelling } from './snippets.ts'
+import { inQuotedBrace, quotedPipeAlreadyEscaped, type BraceQuoteCursor } from './write-quoted-brace.ts'
 import {
   type AutolinkNode, childNodes, type CitationGroupNode, type CommentNode, type ImageNode, type Inline, type InlineParent, isBreak,
   type LinkNode, type MentionNode, type Node, type NodeOfType, type ParagraphNode, type RubyNode, type TextNode, type InlineExtensionNode,
@@ -47,12 +48,6 @@ type InlineWriters = { [T in keyof NodeOfType]?: (w: Writer, node: NodeOfType[T]
 
 type InlineWriter = (w: Writer, node: InlineParent, flags: number) => string
 
-interface BraceQuoteCursor {
-  at: number
-  brace: boolean
-  quote: number
-}
-
 /** C2-W-097: a backslash that the next character of the same text would make an escape is written twice. */
 function doubles(value: string, at: number, cursor: BraceQuoteCursor): boolean {
   if (at + 1 >= value.length) return false
@@ -60,28 +55,11 @@ function doubles(value: string, at: number, cursor: BraceQuoteCursor): boolean {
   return (next === SPACE || isAsciiPunctuation(next)) && !inQuotedBrace(value, at, cursor)
 }
 
-/** C2-I-033: a quoted brace value is opaque, including its backslashes. */
-function inQuotedBrace(value: string, at: number, cursor: BraceQuoteCursor): boolean {
-  while (cursor.at < at) {
-    const code = value.charCodeAt(cursor.at)
-    if (cursor.quote !== 0) {
-      if (code === BACKSLASH) {
-        cursor.at += 2
-        continue
-      }
-      if (code === cursor.quote) cursor.quote = 0
-    } else if (code === 123) cursor.brace = true
-    else if (code === 125) cursor.brace = false
-    else if (cursor.brace && (code === 34 || code === 39)) cursor.quote = code
-    cursor.at++
-  }
-  return cursor.quote !== 0
-}
-
 /** Whether the character `at` of a text takes a backslash whatever the reparse finds: C2-W-097, C2-W-098. */
 function alwaysEscaped(value: string, at: number, flags: number, cursor: BraceQuoteCursor): boolean {
   const code = value.charCodeAt(at)
-  return (code === BACKSLASH && doubles(value, at, cursor)) || ((flags & IN_CELL) !== 0 && code === PIPE)
+  return (code === BACKSLASH && doubles(value, at, cursor)) ||
+    ((flags & IN_CELL) !== 0 && code === PIPE && !quotedPipeAlreadyEscaped(value, at, cursor))
 }
 
 /** Whether a character of `value` can take a backslash by `alwaysEscaped`. */
