@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from '../public/index.ts'
 import { exportDocument } from '../public/export.ts'
-import { createWriterRegistry, type Writer, writeDocument } from '../public/writers.ts'
+import { createWriterRegistry, type Writer, type WriterOptions, writeDocument } from '../public/writers.ts'
 
 /** The uncalled body is checked by the production TypeScript test configuration. */
 function writerOptionTypes(): void {
@@ -11,6 +11,9 @@ function writerOptionTypes(): void {
   exportDocument('markdown', tree, { roundtrip: true })
   exportDocument('ansi', tree, { useColors: true })
   createWriterRegistry().write('custom', tree, { customOption: 1 })
+  const writer: Writer = { target: 'custom', write: () => ({ output: '', diagnostics: [] }) }
+  const options: WriterOptions = { customOption: 1 }
+  writer.write(tree, options)
   // @ts-expect-error HTML does not take a Carve writer option.
   writeDocument('html', tree, { alignTables: true })
   // @ts-expect-error Carve does not take an HTML render option.

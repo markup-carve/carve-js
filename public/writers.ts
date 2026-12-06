@@ -11,17 +11,14 @@ import { checkOptions } from './check.ts'
 export interface WriterOptions {
   /** Throws instead of returning a result that lost something: `CarveRenderError` for HTML, `CarveWriteError` for Carve. */
   strictLosses?: boolean
-}
-
-/** Custom writers keep an open option record because the registry learns their names at runtime. */
-export interface ExtensionWriterOptions extends WriterOptions {
+  /** Extension writers register their own option keys at runtime. */
   [option: string]: unknown
 }
 
 /** Options selected by the two writers available from the core entry. */
 export interface BuiltInWriterOptions {
   html: RenderOptions
-  carve: WriteOptions & WriterOptions
+  carve: WriteOptions & Pick<WriterOptions, 'strictLosses'>
 }
 
 /** Literal built-in names have checked options; extension names accept their own records. */
@@ -38,7 +35,7 @@ export interface WriterResult {
 /** A writer of one target: it takes a tree that `parse` returned or that `validateTree` passed. */
 export interface Writer {
   readonly target: string
-  write: (document: ReadonlyDocumentNode, options?: ExtensionWriterOptions) => WriterResult
+  write: (document: ReadonlyDocumentNode, options?: WriterOptions) => WriterResult
 }
 
 export interface WriterRegistry {
@@ -107,7 +104,7 @@ export function createWriterRegistry(): WriterRegistry {
       if (writer === undefined) {
         throw new CarveOptionError('target', `unknown writer target ${JSON.stringify(target)}; known targets: ${[...writers.keys()].join(', ')}`)
       }
-      return writer.write(document, options as ExtensionWriterOptions)
+      return writer.write(document, options as WriterOptions)
     },
   }
 }
