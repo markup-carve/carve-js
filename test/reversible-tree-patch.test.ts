@@ -237,6 +237,23 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     ])
   })
 
+  it('orders numeric metadata keys as object keys', () => {
+    const before = parse('x\n')
+    before.metadata = { fields: { '10': { kind: 'string', value: 'old' }, '2': { kind: 'string', value: 'old' } } }
+    const after = structuredClone(before)
+    after.metadata!.fields!['10']!.value = 'new'
+    after.metadata!.fields!['2']!.value = 'new'
+    expect(summarizeTreeChanges(before, after).map(change => change.path)).toEqual([
+      '/metadata/fields/10', '/metadata/fields/2',
+    ])
+  })
+
+  it('keeps an aligned edit beside duplicate siblings', () => {
+    expect(summarizeTreeChanges(parse('a\n\na\n'), parse('a\n\nb\n'))).toMatchObject([
+      { kind: 'changed', path: '/children/1/children/0', field: 'value' },
+    ])
+  })
+
   it('rejects invalid noncloneable trees before cloning', () => {
     const tree = parse('a\n')
     tree.children[0]!.data = { callback: () => true } as never

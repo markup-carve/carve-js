@@ -62,16 +62,20 @@ function isNodeType(value: string): value is Node['type'] {
   return AST_RESULTS.has(value)
 }
 
-function pathOrder(left: string, right: string): number {
+function pathOrder(left: string, right: string, later: Value): number {
   const a = left.split('/')
   const b = right.split('/')
+  let parent: Value | undefined = later
   for (let index = 1; index < Math.min(a.length, b.length); index++) {
     const x = a[index]!
     const y = b[index]!
-    if (x === y) continue
-    if (/^\d+$/u.test(x) && /^\d+$/u.test(y)) return Number(x) - Number(y)
     const rawX = x.replaceAll('~1', '/').replaceAll('~0', '~')
     const rawY = y.replaceAll('~1', '/').replaceAll('~0', '~')
+    if (x === y) {
+      parent = Array.isArray(parent) ? parent[Number(x)] : parent !== undefined && record(parent) ? parent[rawX] : undefined
+      continue
+    }
+    if (Array.isArray(parent)) return Number(x) - Number(y)
     return rawX < rawY ? -1 : 1
   }
   return a.length - b.length
@@ -196,9 +200,17 @@ class Summary {
     const newUsed = new Set(matches.map(match => match.next))
     const oldRest = before.flatMap((value, index) => oldUsed.has(index) ? [] : [indexed(value, index)])
     const newRest = after.flatMap((value, index) => newUsed.has(index) ? [] : [indexed(value, index)])
-    const eligibleOld = oldRest.filter(item => !duplicates.has(this.key(item.value)))
-    const eligibleNew = newRest.filter(item => !duplicates.has(this.key(item.value)))
-    const pairs = this.editPairs(eligibleOld, eligibleNew, matches.length > 0)
+    const aligned = oldRest.flatMap(old => {
+      const next = newRest.find(item => item.index === old.index)
+      return next !== undefined && old.type !== undefined && old.type === next.type
+        && (duplicates.has(this.key(old.value)) || duplicates.has(this.key(next.value)))
+        ? [{ old: old.index, next: next.index, byId: false }] : []
+    })
+    const alignedOld = new Set(aligned.map(pair => pair.old))
+    const alignedNew = new Set(aligned.map(pair => pair.next))
+    const eligibleOld = oldRest.filter(item => !alignedOld.has(item.index) && !duplicates.has(this.key(item.value)))
+    const eligibleNew = newRest.filter(item => !alignedNew.has(item.index) && !duplicates.has(this.key(item.value)))
+    const pairs = [...aligned, ...this.editPairs(eligibleOld, eligibleNew, matches.length > 0)]
     const pairedOld = new Set(pairs.map(pair => pair.old))
     const pairedNew = new Set(pairs.map(pair => pair.next))
     for (const pair of pairs) {
@@ -301,6 +313,7 @@ class Summary {
 
 export function semanticTreeChanges(before: DocumentNode, after: DocumentNode): TreeChange[] {
   const summary = new Summary(before, after)
-  summary.compare(JSON.parse(encodeTree(before)) as Value, JSON.parse(encodeTree(after)) as Value, '', true)
-  return summary.changes.sort((a, b) => pathOrder(a.path, b.path))
+  const later = JSON.parse(encodeTree(after)) as Value
+  summary.compare(JSON.parse(encodeTree(before)) as Value, later, '', true)
+  return summary.changes.sort((a, b) => pathOrder(a.path, b.path, later))
 }
