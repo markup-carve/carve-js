@@ -2,6 +2,7 @@ import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
 import { base64, sourceText } from './byte-source.ts'
 import { encodeTree, treesEqual } from './ast-json.ts'
 import { validateTree } from './ast-validate.ts'
+import { AST_RESULTS } from './ast-tables.ts'
 import { parseWithLayout } from './api.ts'
 import { type Diagnostic } from './diagnostics.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
@@ -246,7 +247,7 @@ function checkSnapshot(snapshot: SourceSnapshot, extensions: readonly ExtensionD
     throw new CarveLayoutError('/source', 'does not describe the snapshot source')
   }
   const parsed = parseWithLayout(snapshot.source, { extensions })
-  if (encodeTree(parsed.tree) !== encodeTree(identityFree(snapshot.tree)) ||
+  if (!treesEqual(parsed.tree, identityFree(snapshot.tree)) ||
     JSON.stringify(parsed.layout) !== JSON.stringify(snapshot.layout)) {
     throw new CarveLayoutError('', 'does not describe the snapshot tree and source')
   }
@@ -279,20 +280,63 @@ function sameWithoutIdentity(base: Node, actual: Node): boolean {
   return treesEqual(left, right)
 }
 
+function comparisonKey(node: Node): string {
+  const copy = structuredClone(node)
+  dropIdentity(copy)
+  const strip = (current: Node): void => {
+    Reflect.deleteProperty(current, 'pos')
+    Reflect.deleteProperty(current, 'segments')
+    Reflect.deleteProperty(current, 'srcByteLength')
+    for (const result of AST_RESULTS.get(current.type) ?? []) {
+      if (result.when === undefined || result.when === 'reference use' && 'key' in current) {
+        Reflect.deleteProperty(current, result.field)
+      }
+    }
+    forEachSlot(current, (children) => { for (const child of children) strip(child) })
+  }
+  strip(copy)
+  return encodeTree(copy)
+}
+
+function uniquePositions(nodes: readonly Node[]): Map<string, number> {
+  const positions = new Map<string, number>()
+  nodes.forEach((node, at) => {
+    const key = comparisonKey(node)
+    positions.set(key, positions.has(key) ? -1 : at)
+  })
+  return positions
+}
+
 function carrySlots(base: readonly Node[], actual: readonly Node[]): void {
+  const basePositions = uniquePositions(base)
+  const actualPositions = uniquePositions(actual)
+  const usedBase = new Set<number>()
+  const usedActual = new Set<number>()
+  base.forEach((node, at) => {
+    const key = comparisonKey(node)
+    const matched = actualPositions.get(key)
+    if (basePositions.get(key) !== at || matched === undefined || matched < 0) return
+    carryNode(node, actual[matched]!)
+    usedBase.add(at)
+    usedActual.add(matched)
+  })
   if (base.length === actual.length) {
-    base.forEach((node, at) => carryNode(node, actual[at]!))
+    base.forEach((node, at) => {
+      if (!usedBase.has(at) && !usedActual.has(at)) carryNode(node, actual[at]!)
+    })
     return
   }
   let head = 0
   while (head < base.length && head < actual.length && sameWithoutIdentity(base[head]!, actual[head]!)) {
-    carryNode(base[head]!, actual[head]!)
+    if (!usedBase.has(head) && !usedActual.has(head)) carryNode(base[head]!, actual[head]!)
     head++
   }
   let tail = 0
   while (tail < base.length - head && tail < actual.length - head &&
     sameWithoutIdentity(base[base.length - 1 - tail]!, actual[actual.length - 1 - tail]!)) {
-    carryNode(base[base.length - 1 - tail]!, actual[actual.length - 1 - tail]!)
+    const baseAt = base.length - 1 - tail
+    const actualAt = actual.length - 1 - tail
+    if (!usedBase.has(baseAt) && !usedActual.has(actualAt)) carryNode(base[baseAt]!, actual[actualAt]!)
     tail++
   }
 }
@@ -311,8 +355,9 @@ function carryNode(base: Node, actual: Node): void {
 
 /** C2-A-227: carry identities only through a matched parent and one-to-one child slots. */
 function carriedTree(snapshot: DocumentNode, actual: DocumentNode): DocumentNode {
-  const copy = structuredClone(actual)
   const identity = snapshot.extensions?.find((entry) => entry.name === 'carve.identity' && entry.version === '1')
+  if (identity === undefined) return actual
+  const copy = structuredClone(actual)
   if (identity !== undefined && !copy.extensions?.some((entry) => entry.name === 'carve.identity')) {
     copy.extensions = [...(copy.extensions ?? []), identity]
   }

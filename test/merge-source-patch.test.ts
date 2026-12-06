@@ -70,6 +70,18 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     if (result.tree !== null) expect(write(result.tree)).toBe('abc\n')
   })
 
+  it('combines a removed soft break with an edit to the following text', () => {
+    for (const [base, ours, theirs, expected] of [
+      ['a\nb\n', 'ab\n', 'a\nB\n', 'aB\n'],
+      ['a\nb\nc\n', 'abc\n', 'a\nb\nC\n', 'abC\n'],
+      ['a\\\nb\n', 'ab\n', 'a\\\nB\n', 'aB\n'],
+    ] as const) {
+      const result = mergeTree(parse(base), parse(ours), parse(theirs))
+      expect(result.status).toBe('merged')
+      if (result.tree !== null) expect(write(result.tree)).toBe(expected)
+    }
+  })
+
   it('reports both-changed and delete-edit at base pointers', () => {
     const changedHeading = mergeTree(parse('# Base\n'), parse('# Ours\n'), parse('# Theirs\n'))
     expect(changedHeading).toMatchObject({ status: 'conflicted', tree: null,
@@ -179,6 +191,25 @@ describe('C2-T-066 to C2-T-069 source patches', () => {
     expect(createSourcePatch(original, changedIdentity).status).toBe('ready')
     const assigned = snapshot('a\n')
     expect(createSourcePatch(assigned, changedIdentity).status).toBe('unresolved')
+  })
+
+  it('accepts a snapshot parsed with different result settings', () => {
+    const source = '# Hi\n'
+    const parsed = parseWithLayout(source, { headingIds: 'off' })
+    const result = createSourcePatch({ source, tree: parsed.tree, layout: parsed.layout }, parsed.tree)
+    expect(result).toMatchObject({ status: 'ready', patch: { edits: [] } })
+  })
+
+  it('carries host identities when two source blocks exchange positions', () => {
+    const source = 'a\n\nb\n'
+    const original = snapshot(source)
+    original.tree.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
+    original.tree.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
+    const target = structuredClone(original.tree)
+    target.children.reverse()
+    const result = createSourcePatch(original, target)
+    expect(result.status).toBe('ready')
+    if (result.status === 'ready') expect(applySourcePatch(source, result.patch)).toBe('b\n\na\n')
   })
 
   it('narrows distant changes and preserves the separator', () => {

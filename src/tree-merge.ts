@@ -74,6 +74,25 @@ function coalescedTexts(items: readonly Value[]): Value[] {
   return result
 }
 
+/** Keep text anchors when a revision removes every soft break in one inline run. */
+function bridgedTextRun(base: Value[], revision: Value[]): Value[] {
+  if (revision.length !== 1 || base.length < 3 || base.length % 2 === 0) return revision
+  const joined = revision[0]
+  if (joined === undefined || !record(joined) || joined['type'] !== 'text') return revision
+  const pieces: Value[] = []
+  for (let at = 0; at < base.length; at++) {
+    const item = base[at]!
+    if (at % 2 === 1) {
+      if (!record(item) || item['type'] !== 'soft_break' && item['type'] !== 'hard_break') return revision
+    } else {
+      if (!joinableText(joined, item)) return revision
+      pieces.push(item)
+    }
+  }
+  const value = pieces.map((piece) => record(piece) ? String(piece['value'] ?? '') : '').join('')
+  return joined['value'] === value ? pieces : revision
+}
+
 function omittedNodeField(key: string, value: Fields, results: readonly ResultField[] | undefined): boolean {
   if (key === 'pos' || key === 'segments' || key === 'srcByteLength') return true
   const result = results?.find((item) => item.field === key)
@@ -137,25 +156,51 @@ function uniqueMatches(base: readonly Value[], revision: readonly Value[]): Map<
   return matches
 }
 
-function duplicateAmbiguity(base: readonly Value[], ours: readonly Value[], theirs: readonly Value[]): boolean {
-  const counts = (items: readonly Value[]): Map<string, number> => {
-    const found = new Map<string, number>()
-    for (const item of items) {
-      const signature = JSON.stringify(item)
-      found.set(signature, (found.get(signature) ?? 0) + 1)
+function signatureCounts(items: readonly Value[]): Map<string, number> {
+  const found = new Map<string, number>()
+  for (const item of items) {
+    const signature = JSON.stringify(item)
+    found.set(signature, (found.get(signature) ?? 0) + 1)
+  }
+  return found
+}
+
+/** Decide whether repeated sibling signatures lack a shared exact anchor. */
+class DuplicateMatcher {
+  private readonly base: readonly Value[]
+  private readonly baseCounts: Map<string, number>
+  private readonly oursCounts: Map<string, number>
+  private readonly theirsCounts: Map<string, number>
+
+  constructor(base: readonly Value[], ours: readonly Value[], theirs: readonly Value[]) {
+    this.base = base
+    this.baseCounts = signatureCounts(base)
+    this.oursCounts = signatureCounts(ours)
+    this.theirsCounts = signatureCounts(theirs)
+  }
+
+  private anchoredBetween(first: number, last: number): boolean {
+    for (let at = first + 1; at < last; at++) {
+      const key = JSON.stringify(this.base[at])
+      if (this.baseCounts.get(key) === 1 && this.oursCounts.get(key) === 1 && this.theirsCounts.get(key) === 1) return true
     }
-    return found
+    return false
   }
-  const oursCounts = counts(ours)
-  const theirsCounts = counts(theirs)
-  const seen = new Set<string>()
-  for (const item of base) {
-    if (id(item) !== undefined) continue
-    const key = JSON.stringify(item)
-    if (seen.has(key) || (oursCounts.get(key) ?? 0) > 1 || (theirsCounts.get(key) ?? 0) > 1) return true
-    seen.add(key)
+
+  ambiguous(): boolean {
+    const seen = new Map<string, number>()
+    for (let at = 0; at < this.base.length; at++) {
+      const item = this.base[at]!
+      if (id(item) !== undefined) continue
+      const key = JSON.stringify(item)
+      const count = this.baseCounts.get(key) ?? 0
+      if ((this.oursCounts.get(key) ?? 0) > count || (this.theirsCounts.get(key) ?? 0) > count) return true
+      const prior = seen.get(key)
+      if (prior !== undefined && !this.anchoredBetween(prior, at)) return true
+      seen.set(key, at)
+    }
+    return false
   }
-  return false
 }
 
 function orderOf(matches: Map<number, number>): number[] {
@@ -251,7 +296,9 @@ class MergePlanner {
   }
 
   private mergeArray(base: Value[], ours: Value[], theirs: Value[], path: string): Value[] {
-    if (duplicateAmbiguity(base, ours, theirs)) {
+    ours = bridgedTextRun(base, ours)
+    theirs = bridgedTextRun(base, theirs)
+    if (new DuplicateMatcher(base, ours, theirs).ambiguous()) {
       this.conflict(path, 'concurrent-sequence-edit', undefined)
       return base
     }
@@ -281,7 +328,7 @@ class MergePlanner {
       const gap = index + 1
       this.appendGap(result, path, gap, oursGaps.get(gap) ?? [], theirsGaps.get(gap) ?? [])
     }
-    return result
+    return coalescedTexts(result)
   }
 
   private mergeFields(base: Fields, ours: Fields, theirs: Fields, path: string): Fields {
