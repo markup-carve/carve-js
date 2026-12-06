@@ -109,9 +109,13 @@ jobs:
       - run: npm ci
       - run: node scripts/engine-gate.mjs full stress-inline
   conformance:
-    name: examples of the specification
+    name: examples of the specification (shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
 
     steps:
       - uses: actions/checkout@v7
@@ -133,7 +137,7 @@ jobs:
           ref: ${{ steps.pin.outputs.commit }}
           path: carve-spec
 
-      - run: node scripts/engine-gate.mjs full conformance
+      - run: node scripts/engine-gate.mjs full conformance --shard=${{ matrix.shard }}/3
         env:
           CARVE_SPEC_DIR: carve-spec
   enumerate-tree:

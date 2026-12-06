@@ -45,14 +45,17 @@ switch (gate) {
     npm('stress-inline', '--sizes', bounds.inlineStressSizes, ...(smoke ? ['--limit', process.env.CARVE_ENGINE_SMOKE_STRESS_LIMIT ?? '15'] : []))
     if (!smoke) npm('test:stress')
     break
-  case 'conformance':
-    if (!smoke) { npm('test:lint'); npm('build') }
-    npm('conformance', ...(smoke ? ['--sample', '20'] : []))
-    if (!smoke) {
-      run('npx', ['vitest', 'run', 'test/corpus.test.ts'])
-      npm('differential-migrate'); npm('test:migrate')
-    }
+  case 'conformance': {
+    if (smoke) { npm('conformance', '--sample', '20'); break }
+    // Three shards of roughly equal cost; no shard argument runs all three.
+    const shard = process.argv[4]?.match(/^--shard=([1-3])\/3$/)?.[1]
+    if (process.argv[4] && !shard) throw new Error(`unknown shard: ${process.argv[4]}`)
+    const runs = shard ? [Number(shard)] : [1, 2, 3]
+    if (runs.includes(1)) { npm('test:lint'); npm('build'); npm('differential-migrate'); npm('test:migrate') }
+    if (runs.includes(2)) npm('conformance')
+    if (runs.includes(3)) run('npx', ['vitest', 'run', 'test/corpus.test.ts'])
     break
+  }
   case 'enumerate-tree':
     npm('enumerate-tree', 'lines', String(bounds.treeLines))
     npm('enumerate-tree', 'tokens', String(bounds.treeTokens))
