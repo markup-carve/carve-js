@@ -219,7 +219,7 @@ export function writtenText(leaf: Leaf, at: number, end: number, escaped: Uint8A
  * no atom but smart punctuation, no brace before the sigil but the one right before it, and at most MAX_NAME_ENDS of
  * them, which the repair tries one by one. Beside a mark, the group must place no other backslash (`keepsNameBrace`).
  */
-function nameEndEscapes(w: Writer, leaf: Leaf, escaped: Uint8Array): void {
+function nameEndEscapes(w: Pick<Writer, 'plan'>, leaf: Leaf, escaped: Uint8Array): void {
   let placed = 0
   for (let at = 0; at < leaf.codes.length; at++) {
     if (!startsName(leaf, at)) continue
@@ -646,7 +646,7 @@ export function planLeaf(w: Writer, nodes: readonly Node[], flags: number, conte
 }
 
 /** A leaf the planner does not model: the group it stands in is undecided. */
-export function unplanned(w: Writer, why: string): void {
+export function unplanned(w: Pick<Writer, 'plan'>, why: string): void {
   if (w.plan === null || w.plan.undecided !== null) return
   w.plan.undecided = why
 }

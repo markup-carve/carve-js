@@ -4,7 +4,7 @@
 // budget it runs.
 import type { DocumentNode, Node, TextNode } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
-import { type Attempt, type PassTrace, rollBackLosses, type WholeTest, type Writer } from './write-state.ts'
+import { type Attempt, type PassTrace, rollBackLosses, type RepairWriter, type WholeTest, type Writer } from './write-state.ts'
 import { chargeParse, exhausted } from './write-readback.ts'
 
 /** The switches of a pass that a recorded pass may have left unread (`PassTrace.reads`). */
@@ -63,7 +63,7 @@ const ROUND_FIELDS: ReadonlySet<keyof Writer> = new Set<keyof Writer>([
  * Whether two snapshots hold the same state beside what each round writes anew and the escapes. Where only
  * `bracedAnyway` tells them apart, the pass notes the members that do (`bracedFits`).
  */
-export function sameBesideRound(w: Writer, a: Snapshot, b: Snapshot): boolean {
+export function sameBesideRound(w: Pick<Writer, 'pass'>, a: Snapshot, b: Snapshot): boolean {
   for (let at = 0; at < STATE.length; at++) {
     if (at !== BRACED && !ROUND_FIELDS.has(STATE[at]!) && !same(a[at], b[at])) return false
   }
@@ -173,7 +173,7 @@ class LossSnap {
 // again, onto its own cells, so the cell of the item at a depth stands for the whole stack below it.
 const cells = new WeakMap<object, LossCell>()
 
-function lossSnap(w: Writer): LossSnap {
+function lossSnap(w: Pick<Writer, 'lossLog' | 'losses'>): LossSnap {
   return new LossSnap(topCell(w.lossLog, null), topCell(w.losses.entries, w.losses.nodes))
 }
 
@@ -219,7 +219,7 @@ function cellsAbove(top: LossCell | null, floor: LossCell | null): LossCell[] {
 }
 
 /** Takes the losses of `w` back to the cells they share with `taken`, then pushes the cells of `taken` above them. */
-function restoreLosses(w: Writer, taken: LossSnap): void {
+function restoreLosses(w: RepairWriter, taken: LossSnap): void {
   const log = sharedCell(topCell(w.lossLog, null), taken.log)
   const entries = sharedCell(topCell(w.losses.entries, w.losses.nodes), taken.entries)
   rollBackLosses(w, { entries: entries === null ? 0 : entries.depth + 1, log: log === null ? 0 : log.depth + 1 })
@@ -522,7 +522,7 @@ function closedAtChecks(w: Writer, record: PassRecord): boolean {
 }
 
 /** Notes a check that found the trial log closed to a retest. */
-export function noteLogClosed(w: Writer): void {
+export function noteLogClosed(w: Pick<Writer, 'pass'>): void {
   w.pass?.checks.push(w.pass.logged.length)
 }
 
@@ -545,17 +545,17 @@ export function emptyTrace(): PassTrace {
 }
 
 /** The trials a pass hands to `logTrials`, in its order: a replayed pass logs them into the log of the pass it stands for. */
-export function noteLogged(w: Writer, trials: readonly [TextNode, number][]): void {
+export function noteLogged(w: Pick<Writer, 'pass'>, trials: readonly [TextNode, number][]): void {
   w.pass?.logged.push(trials.map((trial) => [...trial] as [TextNode, number]))
 }
 
 /** Notes that the pass read one of its switches (`READ_*`). */
-export function noteRead(w: Writer, read: number): void {
+export function noteRead(w: Pick<Writer, 'pass'>, read: number): void {
   if (w.pass !== null) w.pass.reads |= read
 }
 
 /** Records each trial and escape a `wholeTrials` pass asks for once, in the order the rounds asked for it. */
-export function logTrials(w: Writer, trials: readonly [TextNode, number][]): void {
+export function logTrials(w: Pick<Writer, 'pass' | 'trialLog'>, trials: readonly [TextNode, number][]): void {
   noteLogged(w, trials)
   logInto(w, trials)
 }
@@ -564,7 +564,7 @@ export function logTrials(w: Writer, trials: readonly [TextNode, number][]): voi
 export const MAX_RETESTED_TRIALS = 8
 
 /** Adds the trials to the log of a `wholeTrials` pass, each once, up to its cap. */
-export function logInto(w: Writer, trials: readonly [TextNode, number][]): void {
+export function logInto(w: Pick<Writer, 'trialLog'>, trials: readonly [TextNode, number][]): void {
   const log = w.trialLog
   if (log === null) return
   for (const [node, at] of trials) {

@@ -101,7 +101,7 @@ export function runProbe(c: Check, e: Node, expected: readonly Node[], flags: nu
 }
 
 /** One copy and one sort per node and round, so several escapes on one node stay linear. */
-export function addProbeEscapes(w: Writer, taken: readonly [TextNode, number][]): void {
+export function addProbeEscapes(w: Pick<Writer, 'escapes'>, taken: readonly [TextNode, number][]): void {
   const added = new Map<TextNode, number[]>()
   for (const [node, at] of taken) {
     const list = added.get(node) ?? [...(w.escapes.get(node) ?? [])]
@@ -217,7 +217,7 @@ export function isolatedProbeWriter(w: Writer): Writer {
     collapsedLabels: new Map(w.collapsedLabels), labelReads: new Map(w.labelReads) }
 }
 
-export function addProbeEscape(w: Writer, node: TextNode, at: number): void {
+export function addProbeEscape(w: Pick<Writer, 'escapes'>, node: TextNode, at: number): void {
   const offsets = w.escapes.get(node) ?? []
   w.escapes.set(node, [...offsets, at].sort((a, b) => a - b))
 }
@@ -280,7 +280,7 @@ export function markLead(c: Check, [node, at]: [TextNode, number]): void {
 }
 
 /** The id of `node` for the keys of the probes: one per node object. */
-export function nodeIdOf(w: Writer, node: Node): number {
+export function nodeIdOf(w: Pick<Writer, 'nodeIds'>, node: Node): number {
   const known = w.nodeIds.get(node)
   if (known !== undefined) return known
   const id = w.nodeIds.size
@@ -292,7 +292,7 @@ export function nodeIdOf(w: Writer, node: Node): number {
  * The text `value` that stands in a probe for markup beside `anchor`, as the word before a content. A probe below
  * may escape it, so a probe made again must see the same node, or its result names a node no longer written.
  */
-export function standIn(w: Writer, anchor: Node, role: string, value: string): TextNode {
+export function standIn(w: Pick<Writer, 'standIns'>, anchor: Node, role: string, value: string): TextNode {
   const roles = w.standIns.get(anchor) ?? new Map<string, TextNode>()
   w.standIns.set(anchor, roles)
   const name = `${role} ${value}`

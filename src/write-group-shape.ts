@@ -8,7 +8,7 @@ import { blankLinesBetween, commentLinesEnd, followingAttributes, writeBlocks } 
 import { type Check, hasNoSpelling, parseChunk, withLostContentRead } from './write-check.ts'
 import { escapeKindsBeside, escapePartnerClosers, locateTexts, type TextStarts } from './write-kinds.ts'
 import { noteRead, noteWholeTest, READ_CLOSER_KINDS, READ_WHOLE_TRIALS } from './write-passes.ts'
-import { lose, type Writer } from './write-state.ts'
+import { lose, type RepairWriter, type Writer } from './write-state.ts'
 import { writerEqual } from './write-plan-readback.ts'
 
 const LINE_LEAVES: readonly string[] = ['code', 'literal_inline', 'math', 'raw_inline', 'comment', 'critic_comment']
@@ -35,7 +35,7 @@ function hasOpenerLine(value: string): boolean {
  * C2-W-016: a lost inline node holds a leaf whose later line would open a block. No spelling keeps
  * that value, so the leaf is refused with `field-unspellable`.
  */
-export function refuseLeafLines(w: Writer, node: Node, depth: number): void {
+export function refuseLeafLines(w: RepairWriter, node: Node, depth: number): void {
   if (depth > MAX_LEAF_DEPTH) return
   if (LINE_LEAVES.includes(node.type)) {
     const value = 'value' in node && typeof node.value === 'string' ? node.value : ''

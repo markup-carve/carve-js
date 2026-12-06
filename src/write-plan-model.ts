@@ -134,7 +134,7 @@ const SPACE = 32
 const TAB = 9
 const LF = 10
 
-function textUnits(w: Writer, leaf: Leaf, node: TextNode, flags: number): void {
+function textUnits(w: Pick<Writer, 'escapes' | 'wrapPoints'>, leaf: Leaf, node: TextNode, flags: number): void {
   if ((flags & IN_CELL) !== 0 && w.wrapPoints?.has(node) === true) return undecide(leaf, 'continuation row')
   const value = node.value
   const escapes = escapeOffsets(w, node, flags)
@@ -202,7 +202,7 @@ function braced(mark: string): ContainerModel<'underline' | 'strike' | 'highligh
 }
 
 /** C2-W-067: a reference written as its source holds the texts below it as typed, so none of them takes a decision. */
-function coverSource(w: Writer, node: Node): void {
+function coverSource(w: Pick<Writer, 'plan'>, node: Node): void {
   const covered = w.plan?.covered
   if (covered === undefined) return
   const pending: Node[] = [node]

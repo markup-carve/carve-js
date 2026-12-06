@@ -41,7 +41,7 @@ import { escapeOffsets } from './write-inline-text.ts'
 import { BARE_BREAKS, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlines } from './write-inline.ts'
 import { listMarkers } from './write-lists.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf } from './write-plan.ts'
-import { emit, emitLines, lose, markLosses, notePlace, rollBackLosses, type Writer } from './write-state.ts'
+import { emit, emitLines, lose, markLosses, notePlace, rollBackLosses, type RepairWriter, type Writer } from './write-state.ts'
 import { writeTable } from './write-table.ts'
 
 
@@ -201,7 +201,7 @@ function leafExtension(w: Writer, node: LeafExtensionNode, prefix: string, flags
 }
 
 /** A text run touching a code opener must remain text when the label is scanned for its closing bracket. */
-function escapeLabelBackticks(w: Writer, nodes: readonly Node[]): void {
+function escapeLabelBackticks(w: Pick<Writer, 'escapes'>, nodes: readonly Node[]): void {
   for (let at = 0; at < nodes.length; at++) {
     const text = nodes[at]!
     if ('children' in text) escapeLabelBackticks(w, text.children)
@@ -222,7 +222,7 @@ function closesLeafLabel(name: string, label: string): boolean {
   return leafExtensionParts(line, 0, line.length)?.labelEnd === line.length - 1
 }
 
-function escapeTextBrackets(w: Writer, nodes: readonly Node[]): void {
+function escapeTextBrackets(w: Pick<Writer, 'escapes'>, nodes: readonly Node[]): void {
   for (const node of nodes) {
     if (node.type === 'text') {
       for (let at = 0; at < node.value.length; at++) {
@@ -232,7 +232,7 @@ function escapeTextBrackets(w: Writer, nodes: readonly Node[]): void {
   }
 }
 
-function addEscape(w: Writer, node: TextNode, at: number): void {
+function addEscape(w: Pick<Writer, 'escapes'>, node: TextNode, at: number): void {
   w.escapes.set(node, [...new Set([...(w.escapes.get(node) ?? []), at])].sort((x, y) => x - y))
 }
 
@@ -303,7 +303,7 @@ function paragraph(w: Writer, node: ParagraphNode, prefix: string, flags: number
 
 /** C2-W-056: a link definition; its attributes stand on the line above (C2-B-106). */
 /** C2-I-079: a key of only spaces, tabs and line feeds folds to nothing, and its brackets are text. */
-function loseBlankKey(w: Writer, node: LinkReferenceDefinitionNode | FootnoteNode): void {
+function loseBlankKey(w: RepairWriter, node: LinkReferenceDefinitionNode | FootnoteNode): void {
   for (const char of node.key) if (char !== ' ' && char !== '\t' && char !== '\n') return
   lose(w, node, 'key')
 }
@@ -443,14 +443,14 @@ function titleTail(w: Writer, node: DivNode | AdmonitionNode | DirectiveNode, fl
 }
 
 /** C2-W-039: the name of a plain div is its first class, where that class can be a name with no other meaning. */
-export function divName(w: Writer, node: DivNode): string | null {
+export function divName(w: Pick<Writer, 'extensions'>, node: DivNode): string | null {
   const first = node.attrs?.classes?.[0]
   if (first === undefined || !isName(first) || DIV_KINDS.has(first)) return null
   return w.extensions.some((extension) => extension.matcher?.form === 'div' && extension.matcher.name === first) ? null : first
 }
 
 /** C2-W-081: the opener of a hard-break block stands for the class, which it adds last (C2-A-068). */
-export function usesHardBreakOpener(w: Writer, node: DivNode): boolean {
+export function usesHardBreakOpener(w: Pick<Writer, 'facts'>, node: DivNode): boolean {
   const classes = node.attrs?.classes ?? NONE
   if (classes[classes.length - 1] !== HARD_BREAKS_CLASS || node.title !== undefined || node.groupLabel !== undefined) return false
   return w.facts?.get(node)?.hardBreakOpener ?? true
@@ -544,7 +544,7 @@ function lineBlock(w: Writer, node: LineBlockNode, prefix: string, flags: number
  * C2-B-111, C2-B-123 (CC-143): a bare colon run in the body of a comment block closes the line block, whose run is
  * three colons. Such a value has no spelling (C2-W-117); the nearest form leaves those lines out.
  */
-function closerFreeComment(w: Writer, node: CommentNode): CommentNode {
+function closerFreeComment(w: RepairWriter, node: CommentNode): CommentNode {
   if (node.form !== 'block') return node
   const lines = node.value.split('\n')
   const kept = lines.filter((line) => !/^[ \t]*:{3,}[ \t]*$/u.test(line))
