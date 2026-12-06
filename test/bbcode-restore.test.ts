@@ -10,6 +10,8 @@ describe('shared BBCode import (C2-T-076 to C2-T-079)', () => {
     expect(result.source).toContain('[/b]')
     expect(result.source).toContain('[b]x')
     expect(render(result.source)).toBe(render(result.tree))
+    expect(importDocument('a[/foo]b', { from: 'bbcode' }).source).toBe('a[/foo]b\n')
+    expect(importDocument('[foo]x[/foo]', { from: 'bbcode' }).source).toBe('x\n')
   })
 
   it('reports discarded style and unsupported quote fields with input ranges', () => {
@@ -21,6 +23,8 @@ describe('shared BBCode import (C2-T-076 to C2-T-079)', () => {
     const quote = importDocument('[quote=name=Alice extra=lost]x[/quote]', { from: 'bbcode' })
     expect(quote.diagnostics.some(entry => entry.code === 'import-attribute-dropped'
       && entry.foreignType === 'bbcode:quote' && entry.range !== undefined)).toBe(true)
+    const crlf = importDocument('a\r\n[size=2]x[/size]', { from: 'bbcode' })
+    expect(crlf.diagnostics.find(entry => entry.foreignType === 'bbcode:size')?.range?.startOffset).toBe(3)
   })
 
   it('keeps protected marks literal and refuses HTML-only options', () => {
