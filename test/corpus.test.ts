@@ -24,9 +24,9 @@ function fields(mismatches: readonly Mismatch[]): string[] {
 describe('the examples of the specification', () => {
   const carve = CORPUS_EXAMPLES.filter((example) => example.kind !== 'import')
 
-  it('holds the 673 examples of the nine documents, 604 of them with a Carve input', () => {
-    expect(CORPUS_EXAMPLES).toHaveLength(673)
-    expect(carve).toHaveLength(604)
+  it('holds the 674 examples of the nine documents, 605 of them with a Carve input', () => {
+    expect(CORPUS_EXAMPLES).toHaveLength(674)
+    expect(carve).toHaveLength(605)
   })
 
   for (const example of carve) {
@@ -49,8 +49,8 @@ describe('the examples of the specification', () => {
 })
 
 describe('the clause cases of the specification', () => {
-  it('holds 3007 cases, each with the sentence that decides it', () => {
-    expect(CLAUSE_CASES).toHaveLength(3007)
+  it('holds 3015 cases, each with the sentence that decides it', () => {
+    expect(CLAUSE_CASES).toHaveLength(3015)
     for (const entry of CLAUSE_CASES) expect(entry.why.length).toBeGreaterThan(0)
   })
 

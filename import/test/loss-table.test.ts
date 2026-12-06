@@ -21,7 +21,7 @@ const ROWS: readonly (readonly [number | string, string, string, RenderOptions?]
   [10, '[x]{lang=de}', '[x]{:de}'],
   [12, '[s]{Clk=v}', '[s]{clk=v}'],
   [13, '[Intro][]\n\n[Intro]: #intro\n\n{#intro}\n# Intro', '[Intro][]\n\n{#intro}\n= Intro'],
-  [14, '[x][r]\n\n{.c}\n[r]: /u', '[x][r]{.c}\n\n[r]: /u'],
+  [14, '[x][r]{k=1}\n\n{k=1}\n[r]: /u', '[x][r]\n\n{k=1}\n[r]: /u'],
 ]
 
 const backAgain = (src: string, options?: RenderOptions): string =>

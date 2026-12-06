@@ -253,7 +253,7 @@ describe('named snippets', () => {
     expect(render('{$v}: [t](/u){rel=nofollow}\n\nA {{ $v }}\n', { roundtrip: true }))
       .toContain('<a href="/u" rel="nofollow" data-carve-snippet="1:inline:$v">t</a>')
     expect(render('{$v}: [t][r]\n\n[r]: /u {.c}\n\nA {{ $v }}\n', { roundtrip: true }))
-      .toContain('<a href="/u" data-carve-ref="r" class="c" data-carve-snippet="1:inline:$v">t</a>')
+      .toContain('<a href="/u" data-carve-ref="r" data-carve-ref-attrs="{.c}" class="c" data-carve-snippet="1:inline:$v">t</a>')
     expect(render('{$v}: [x]{abbr="why"}\n\nA {{ $v }}\n', { roundtrip: true }))
       .toContain('<abbr title="why" data-carve-snippet="1:inline:$v">x</abbr>')
   })
