@@ -175,6 +175,7 @@ class Assessment {
     if (cell.header) this.add(path, 'header-role', 'omitted')
     if (cell.align !== undefined) this.add(path, 'cell-alignment', 'omitted')
     if (cell.valign !== undefined) this.add(path, 'cell-alignment', 'omitted')
+    if (cell.children.length > 0) this.add(path, 'cell-blocks', 'omitted')
     this.cellAssociations(cell, path)
   }
 
@@ -210,8 +211,8 @@ class Assessment {
     const columns = this.markerSpans(row, path, covered)
     row.children.forEach((cell, index) => {
       const column = columns[index] ?? index
-      if (cell.align === undefined) this.columnAlignFallback.add(column)
-      if (cell.valign === undefined) this.columnVAlignFallback.add(column)
+      if (cell.span === undefined && cell.align === undefined) this.columnAlignFallback.add(column)
+      if (cell.span === undefined && cell.valign === undefined) this.columnVAlignFallback.add(column)
       this.cell(cell, `${path}/children/${index}`, firstHeader, column < rowHeadColumns,
         aligns[this.target === 'markdown' ? index : column])
     })

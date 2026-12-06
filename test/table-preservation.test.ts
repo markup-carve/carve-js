@@ -341,6 +341,34 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     expect(fields.filter(field => field === 'header-association')).toHaveLength(2)
   })
 
+  it('counts content discarded with an HTML span marker', () => {
+    const tree = parse('| a | b |\n| ^ | c |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const body = table.children.find(node => node.type === 'table_body')
+    if (body?.type !== 'table_body') throw new Error('body missing')
+    const row = body.children[1]
+    if (row?.type !== 'table_row') throw new Error('marker row missing')
+    row.children[0]!.children = [{ type: 'cell_paragraph', children: [{ type: 'text', value: 'LOST' }] }]
+    const result = renderWithTablePreservation(tree, 'html')
+    expect(result.output).not.toContain('LOST')
+    expect(result.preservation.diagnostics.some(entry => entry.field === 'cell-blocks')).toBe(true)
+  })
+
+  it('does not inherit alignment through a non-rendered span marker', () => {
+    const tree = parse('| a | b |\n| ^ | c |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const body = table.children.find(node => node.type === 'table_body')
+    if (body?.type !== 'table_body') throw new Error('body missing')
+    const row = body.children[0]
+    if (row?.type !== 'table_row') throw new Error('owner row missing')
+    row.children[0]!.align = 'left'
+    table.columns[0]!.resolvedAlign = 'right'
+    expect(assessTablePreservation(tree, 'plain').diagnostics.some(entry =>
+      entry.field === 'cell-alignment' && entry.path === '/children/0/columns/0')).toBe(false)
+  })
+
   it('counts table caption and cell paragraph attributes omitted by HTML', () => {
     const tree = parse('|= H |\n| x |\n^ Caption\n')
     const table = tree.children[0]
