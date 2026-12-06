@@ -1,10 +1,11 @@
 import { change, note, type Context } from '../context.ts'
 import { type Node01, type Pos } from '../engines.ts'
 import { lineStart, lineText } from '../source.ts'
+import { isBlankInQuotes } from './lines.ts'
 
 interface CommentRun { kept: string[]; empty: number }
 interface MovedAttributes { start: number; prefix: string; lines: string[] }
-interface Replacement { start: number; end: number; text: string; empty: number; line: number }
+interface Replacement { start: number; end: number; text: string; empty: number; kept: boolean; line: number }
 
 function commentText(ctx: Context, comments: Node01[], start: number, line: number, end: number): CommentRun | null {
   let cursor = start
@@ -29,6 +30,7 @@ function movedAttributes(ctx: Context, node: Node01): MovedAttributes | null {
   let first = node.pos.startLine
   for (let line = first - 1; line >= 1; line--) {
     const source = lineText(ctx.lines, line)
+    if (isBlankInQuotes(source)) continue
     const brace = source.indexOf('{')
     const body = source.slice(brace).trimEnd()
     if (brace < 0 || !body.startsWith('{') || body.startsWith('{%') || body.startsWith('{{') || !body.endsWith('}')) break
@@ -44,8 +46,10 @@ function rewriteText(ctx: Context, node: Node01, pos: Pos, run: CommentRun): { s
   const continuation = marker.replace(/[^>\t ]/gu, ' ')
   const blank = continuation.trimEnd()
   const separator = `\n${blank}\n${continuation}`
-  if (run.kept.length === 0) return { start: pos.startOffset, text: '' }
   const attributes = movedAttributes(ctx, node)
+  if (run.kept.length === 0) return attributes === null
+    ? { start: pos.startOffset, text: '' }
+    : { start: attributes.start, text: `${attributes.prefix}${attributes.lines.join(`\n${continuation}`)}\n${continuation}` }
   if (attributes === null) return { start: pos.startOffset, text: `${run.kept.join(separator)}${separator}` }
   return { start: attributes.start,
     text: `${attributes.prefix}${run.kept.join(separator)}${separator}${attributes.lines.join(`\n${continuation}`)}\n${continuation}` }
@@ -62,7 +66,18 @@ function replacement(ctx: Context, node: Node01): Replacement | null {
   const run = commentText(ctx, comments, node.pos.startOffset, node.pos.startLine, image.pos.startOffset)
   if (run === null) return null
   const rewritten = rewriteText(ctx, node, node.pos, run)
-  return { ...rewritten, end: image.pos.startOffset, empty: run.empty, line: node.pos.startLine }
+  return { ...rewritten, end: image.pos.startOffset, empty: run.empty,
+    kept: run.kept.length > 0, line: node.pos.startLine }
+}
+
+/** U-448 incorporates the blank-line removal that U-031 already planned above an attached attribute. */
+function absorbAttributeGaps(ctx: Context, output: Replacement): void {
+  if (output.start >= lineStart(ctx.lines, output.line)) return
+  for (const finding of ctx.findings) {
+    const edit = finding.edit
+    if (finding.record.entry === 'U-031' && edit !== null && edit.start >= output.start && edit.end <= output.end)
+      finding.edit = null
+  }
 }
 
 /**
@@ -73,9 +88,11 @@ export function blockImageComments(ctx: Context): void {
   for (const { node } of ctx.visits) {
     const output = replacement(ctx, node)
     if (output === null) continue
-    if (output.text === '') change(ctx, 'U-216', output.start, output.end, '', 'the invisible comment before the block image was removed')
+    absorbAttributeGaps(ctx, output)
+    if (!output.kept) change(ctx, 'U-216', output.start, output.end, output.text,
+      'the invisible comment before the block image was removed')
     else change(ctx, 'U-448', output.start, output.end, output.text, 'braced comments moved before the block image')
-    for (let index = output.text === '' ? 1 : 0; index < output.empty; index++)
+    for (let index = output.kept ? 0 : 1; index < output.empty; index++)
       note(ctx, 'U-216', output.line, 'another invisible comment before the block image was removed')
   }
 }

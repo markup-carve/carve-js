@@ -11,9 +11,15 @@ describe('carve#7661 U-448', () => {
     ['- > {% note %}![a](b.png)', '- > {% note %}\n  >\n  > ![a](b.png)'],
     ['{.x}\n{% note %}![a](b.png)', '{% note %}\n\n{.x}\n![a](b.png)'],
     ['{.x}\n{#id}\n{% note %}![a](b.png)', '{% note %}\n\n{.x}\n{#id}\n![a](b.png)'],
+    ['{.x}\n\n{% note %}![a](b.png)', '{% note %}\n\n{.x}\n![a](b.png)'],
     ['> {.x}\n> {% note %}![a](b.png)', '> {% note %}\n>\n> {.x}\n> ![a](b.png)'],
+    ['> {.x}\n>\n> {% note %}![a](b.png)', '> {% note %}\n>\n> {.x}\n> ![a](b.png)'],
     ['- {.x}\n  {% note %}![a](b.png)', '- {% note %}\n\n  {.x}\n  ![a](b.png)'],
-    ['Text.\n\n{% a %}![a](b.png)\n\nMore.\n\n{% b %}![c](d.png)\n', 'Text.\n\n{% a %}\n\n![a](b.png)\n\nMore.\n\n{% b %}\n\n![c](d.png)\n'],
+    ['- {.x}\n\n  {% note %}![a](b.png)', '- {% note %}\n\n  {.x}\n  ![a](b.png)'],
+    [
+      'Text.\n\n{% a %}![a](b.png)\n\nMore.\n\n{% b %}![c](d.png)\n',
+      'Text.\n\n{% a %}\n\n![a](b.png)\n\nMore.\n\n{% b %}\n\n![c](d.png)\n'
+    ],
   ])('moves comments with text before a block image into their own paragraph', (source, output) => {
     const result = upgrade(source)
     expect(result.output).toBe(output)
@@ -23,6 +29,9 @@ describe('carve#7661 U-448', () => {
 
   it.each([
     ['Text.\n\n{%%}![a](b.png)\n\nMore.\n', 'Text.\n\n![a](b.png)\n\nMore.\n'],
+    ['{.x}\n\n{%%}![a](b.png)', '{.x}\n![a](b.png)'],
+    ['> {.x}\n>\n> {%%}![a](b.png)', '> {.x}\n> ![a](b.png)'],
+    ['- {.x}\n\n  {%%}![a](b.png)', '- {.x}\n  ![a](b.png)'],
     ['Text.\n\n{%%}![a](b.png)\n\nMore.\n\n{%%}![c](d.png)\n\nEnd.\n', 'Text.\n\n![a](b.png)\n\nMore.\n\n![c](d.png)\n\nEnd.\n'],
   ])('drops every empty comment before a block image under U-216', (source, output) => {
     const result = upgrade(source)
