@@ -19,6 +19,7 @@ import {
 } from './ast.ts'
 import { inlineContent, type ParseFacts } from './ast-blocks.ts'
 import { isCompactEmptyColumn } from './ast-table.ts'
+import { MarkedTableGrid } from './table-grid.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { captionLabelText, plainText, writtenText } from './ast-text.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
@@ -72,6 +73,8 @@ export interface Resolution {
   goneTargets?: ReadonlySet<string>
   /** C2-H-062: the line of the own markup of each captioned block of a parse that took attribute lines. */
   markupLines: Map<Node, number>
+  /** The grid of each table with span marks in a supplied tree (C2-A-093); a parse places cells by their index. */
+  tableGrids: Map<TableNode, MarkedTableGrid>
 }
 
 /** C2-H-096: the requested text of a resolved cross-reference for an HTML render. */
@@ -105,6 +108,8 @@ interface Scope {
 
 interface Walk {
   declarations: readonly ExtensionDeclaration[]
+  /** True for a tree that no parse built, whose span counts are derived again from its marks (C2-A-135). */
+  supplied: boolean
   /** False for a parsed tree that holds no snippet node, which then has no copy and no definition (C2-N-090, C2-N-092). */
   snippets: boolean
   resolution: Resolution
@@ -207,7 +212,7 @@ function visitFootnoteRef(node: FootnoteRefNode, walk: Walk): void {
 function visitHost(node: CaptionHost, walk: Walk): void {
   // C2-A-084: the panels of a group are its tables and its captioned blocks; a nested group is a group of its own.
   const panel = walk.parent?.type === 'figure_group' && node.type !== 'figure_group'
-  if (node.type === 'table') alignColumns(node)
+  if (node.type === 'table') alignColumns(node, walk)
   if (node.caption !== undefined) walk.captions.push({ caption: node.caption, host: node, panel })
   const line = node.caption === undefined || node.type === 'table' ? undefined : walk.markupLine?.(node)
   if (line !== undefined) walk.resolution.markupLines.set(node, line)
@@ -545,8 +550,12 @@ function rowMarks<F extends 'align' | 'valign'>(row: TableRowNode, field: F, cov
  * C2-B-213: the mark each column takes from the head, on one axis: that of the last head cell
  * that starts in the column and has one. A cell that spans several columns marks only the first.
  */
-export function headMarks<F extends 'align' | 'valign'>(table: TableNode, field: F): TableCellNode[F][] {
+export function headMarks<F extends 'align' | 'valign'>(table: TableNode, field: F, grid?: MarkedTableGrid): TableCellNode[F][] {
   const marks: TableCellNode[F][] = []
+  if (grid !== undefined) {
+    for (const [cell, column] of grid.headCells()) if (cell[field] !== undefined) marks[column] = cell[field]
+    return marks
+  }
   for (const group of table.children) {
     if (group.type !== 'table_head') continue
     const covered: number[] = []
@@ -559,11 +568,16 @@ export function headMarks<F extends 'align' | 'valign'>(table: TableNode, field:
  * C2-B-213, C2-A-089: on each axis the resolved alignment of a column is the mark of its head cell, or else what
  * `aligns` or `valigns` spelled.
  */
-function alignColumns(table: TableNode): void {
+function alignColumns(table: TableNode, walk: Walk): void {
+  const grid = walk.supplied ? MarkedTableGrid.of(table) : undefined
+  if (grid !== undefined) {
+    grid.deriveSpans()
+    walk.resolution.tableGrids.set(table, grid)
+  }
   const columns = table.columns
   if (columns.length === 0) return
-  const fromHead = headMarks(table, 'align')
-  const verticalFromHead = headMarks(table, 'valign')
+  const fromHead = headMarks(table, 'align', grid)
+  const verticalFromHead = headMarks(table, 'valign', grid)
   columns.forEach((column, at) => {
     const align = fromHead[at] ?? column.align
     const valign = verticalFromHead[at] ?? column.valign
@@ -1009,7 +1023,7 @@ function resolveUnwrittenFootnote(walk: Walk, footnote: FootnoteNode, scope: Sco
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === 'link' || node.type === 'image') visitReference(node, walk)
     if (node.type === 'xref') walk.xrefs.push(node)
-    if (node.type === 'table') alignColumns(node)
+    if (node.type === 'table') alignColumns(node, walk)
     if (node.attrs?.id !== undefined && attributesAct(node)) walk.unwrittenIds.push(node.attrs.id)
     forEachSlot(node, (nodes) => { for (const below of nodes) pending.push(below) })
   }
@@ -1039,11 +1053,11 @@ function newWalk(
   const resolution: Resolution = {
     definitions: new Map(), expansionOf: new Map(), definitionOf: new Map(), notes: [], noteOf: new Map(),
     refIds: new Map(), xrefText: new Map(), xrefForms: new Map(), xrefIds: new Set(),
-    labelIds: new Map(), findings, diagnostics: findings.entries, markupLines: new Map(),
+    labelIds: new Map(), findings, diagnostics: findings.entries, markupLines: new Map(), tableGrids: new Map(),
   }
   const footnotes = new Map<string, FootnoteNode>()
   return {
-    declarations: document.extensions ?? [], resolution, footnotes,
+    declarations: document.extensions ?? [], resolution, footnotes, supplied: facts === null,
     scope: { outer: null, definitions: resolution.definitions, footnotes, abbreviations: new Map() }, scopes: new Map(),
     document, includeParents: null,
     headings: [], references: [], xrefs: [], captions: [], identified: [], unwrittenIds: [], noteRefs: [], titled: [],

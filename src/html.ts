@@ -22,6 +22,7 @@ import { attributesAct, includeSource } from './include.ts'
 import { includeMessage } from './expand.ts'
 import { PROFILES } from './render-tables.ts'
 import { hasAuthoredName, headMarks, type Note, type Resolution } from './resolve.ts'
+import type { MarkedTableGrid } from './table-grid.ts'
 import { LINE_BLOCK_CLASS, TASK_CHECKED, TASK_NO_STATE } from './tree-tables.ts'
 import { NODE_TABLE } from './ast-validate.ts'
 import { writeTree } from './write.ts'
@@ -818,6 +819,9 @@ interface TableLayout {
   headValign: (string | undefined)[]
   /** The `rowHeadColumns` of the body being written (C2-B-230). */
   rowHeads: number
+  /** The column of each cell in a table with span marks, and the index of the next row to write. */
+  grid: MarkedTableGrid | undefined
+  row: number
 }
 
 /** Moves `column` past the positions a row span from above covers, and counts each of them down. Returns the new column. */
@@ -833,6 +837,10 @@ function skipCovered(covered: number[], column: number): number {
  */
 function rowHtml(r: Render, row: TableRowNode, layout: TableLayout, covered: number[], inHead: boolean, level: number): string {
   const cells = row.children
+  const grid = layout.grid
+  if (grid !== undefined) {
+    return `<tr${tag(r, row)}>${markedRowHtml(r, cells, grid, layout, inHead, level)}</tr>`
+  }
   const marked = cells.some((cell) => cell.span !== undefined)
   let html = ''
   let column = 0
@@ -850,6 +858,20 @@ function rowHtml(r: Render, row: TableRowNode, layout: TableLayout, covered: num
     column += marked ? 1 : colspan
   }
   return `<tr${tag(r, row)}>${html}</tr>`
+}
+
+function markedRowHtml(
+  r: Render, cells: readonly TableCellNode[], grid: MarkedTableGrid, layout: TableLayout, inHead: boolean, level: number,
+): string {
+  const row = layout.row++
+  let html = ''
+  for (let at = 0; at < cells.length; at++) {
+    const cell = cells[at]
+    if (cell === undefined || cell.span !== undefined) continue
+    const column = grid.column(row, at)
+    html += cellHtml(r, cell, layout.columns[column], layout.headValign[column], inHead, level, column < layout.rowHeads)
+  }
+  return html
 }
 
 function writeRows(r: Render, layout: TableLayout, group: TableGroup, level: number, covered: number[]): void {
@@ -904,7 +926,8 @@ function table(r: Render, node: TableNode, level: number): void {
   line(r, level, `<table${tag(r, withoutTableKeys(node))}>`)
   const caption = node.caption
   if (caption !== undefined) captionLine(r, caption, 'caption', level + 1)
-  const layout: TableLayout = { columns: node.columns, headValign: headMarks(node, 'valign'), rowHeads: 0 }
+  const grid = r.resolution.tableGrids.get(node)
+  const layout: TableLayout = { columns: node.columns, headValign: headMarks(node, 'valign', grid), rowHeads: 0, grid, row: 0 }
   writeColumnGroup(r, layout.columns, level + 1)
   writeGroups(r, layout, node.children.filter(isGroup), level + 1)
   line(r, level, '</table>')
