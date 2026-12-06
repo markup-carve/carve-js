@@ -18,8 +18,8 @@ await build({ ...shared, entryPoints: {
   export: 'public/export.ts', upgrade: 'public/upgrade.ts', prettier: 'public/prettier.ts',
 }, outdir: 'dist', splitting: true, chunkNames: 'chunks/[name]-[hash]', platform: 'neutral',
 mainFields: ['module', 'main'],
-// Keep micromark and EditMap inside the import bundle, separate from a host's installed parser packages.
-external: ['parse5', '@djot/djot', '@markup-carve/djot-importer', 'node:*'] })
+// The synchronous importer restores EditMap's method in finally, so the host's external micromark stays unchanged.
+external: ['parse5', 'micromark', 'micromark-extension-*', 'micromark-util-edit-map', '@djot/djot', '@markup-carve/djot-importer', 'node:*'] })
 
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'public/tsconfig.build.json'], { stdio: 'inherit' })
 
