@@ -894,6 +894,7 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-2430', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
   ['CC-2431', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
   ['CC-2432', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
+  ['CC-3277', 'carve#7701: fmt keeps the ruled input; this gate\'s reference procedure still escapes the trailing backtick (C2-W-088)'],
 ])
 
 /** The result of the checks on one source: null, a failure, or `refused` (C2-W-016, C2-W-133). */
