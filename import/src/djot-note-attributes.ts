@@ -1,7 +1,7 @@
 // carve-js#5833: djot.js keeps the attributes of a footnote definition in its tree but renders none of them, and a
 // Carve footnote definition has no attributes either, so the import reports each such loss at its Djot source line, as
 // the 0.1 importer did with `djot-footnote-definition-attributes-dropped`.
-import { parseEvents } from '@djot/djot'
+import { parseEvents } from '@markup-carve/djot-importer'
 import { utf8Length } from '../../src/positions.ts'
 import type { ImportDiagnostic } from './kit.ts'
 

@@ -1,6 +1,6 @@
 // Parser fixes of djot.js main that 0.3.2, the last release, lacks. Each patch mirrors one upstream commit on the
 // pinned 0.3.2 internals (the library exports neither its block specs nor its inline matchers), and installs once.
-import { parseEvents as parseDjotEvents } from '@djot/djot'
+import { parseEvents as parseDjotEvents } from '@markup-carve/djot-importer'
 
 interface Match { startpos: number, endpos: number, annot: string }
 interface Opener { startpos: number, endpos: number, annot: string, matchIndex?: number }
@@ -109,85 +109,6 @@ export function installDjotUpstreamFixes(): void {
   const containers: unknown = Reflect.get(events, 'containers')
   const inline: unknown = Array.isArray(containers) ? Reflect.get(containers.at(-1) as object, 'inlineParser') : undefined
   if (inline !== null && typeof inline === 'object') patchInline(inline as Inline)
-}
-
-/** Hold only the changed descriptors so a warm importer call does no parser discovery or patch construction. */
-class PropertySnapshot {
-  private readonly original = new Map<PropertyKey, PropertyDescriptor>()
-  private readonly changed = new Map<PropertyKey, { before: PropertyDescriptor | undefined,
-    after: PropertyDescriptor | undefined }>()
-  private readonly target: object
-
-  constructor(target: object) {
-    this.target = target
-    for (const key of Reflect.ownKeys(target)) this.original.set(key, Object.getOwnPropertyDescriptor(target, key)!)
-  }
-
-  capturePatched(): void {
-    const keys = new Set([...this.original.keys(), ...Reflect.ownKeys(this.target)])
-    for (const key of keys) {
-      const before = this.original.get(key)
-      const after = Object.getOwnPropertyDescriptor(this.target, key)
-      if (!sameDescriptor(before, after)) this.changed.set(key, { before, after })
-    }
-  }
-
-  apply(): void {
-    for (const [key, { after }] of this.changed) this.set(key, after)
-  }
-
-  restore(): void {
-    for (const [key, { before }] of this.changed) this.set(key, before)
-  }
-
-  private set(key: PropertyKey, descriptor: PropertyDescriptor | undefined): void {
-    if (descriptor === undefined) Reflect.deleteProperty(this.target, key)
-    else Object.defineProperty(this.target, key, descriptor)
-  }
-}
-
-const DESCRIPTOR_FIELDS = ['value', 'get', 'set', 'writable', 'enumerable', 'configurable'] as const
-
-function sameDescriptor(before: PropertyDescriptor | undefined, after: PropertyDescriptor | undefined): boolean {
-  return DESCRIPTOR_FIELDS.every(field => before?.[field] === after?.[field])
-}
-
-class DjotPatchScope {
-  private readonly snapshots: PropertySnapshot[]
-  private depth = 0
-
-  constructor() {
-    const events = parseDjotEvents('x\ny\n')
-    events[Symbol.iterator]().next()
-    const containers = Reflect.get(events, 'containers') as object[]
-    const inline = Reflect.get(containers.at(-1)!, 'inlineParser') as Inline
-    this.snapshots = [new PropertySnapshot(Object.getPrototypeOf(events) as object),
-      new PropertySnapshot(Object.getPrototypeOf(inline) as object), new PropertySnapshot(inline.matchers)]
-    try {
-      patchDjotImageMarker()
-      installDjotUpstreamFixes()
-      for (const snapshot of this.snapshots) snapshot.capturePatched()
-    } finally {
-      for (const snapshot of this.snapshots) snapshot.restore()
-    }
-  }
-
-  run<T>(run: () => T): T {
-    if (this.depth === 0) for (const snapshot of this.snapshots) snapshot.apply()
-    this.depth++
-    try { return run() } finally {
-      this.depth--
-      if (this.depth === 0) for (const snapshot of this.snapshots) snapshot.restore()
-    }
-  }
-}
-
-let scopedDjotFixes: DjotPatchScope | undefined
-
-/** The pinned Djot fixes may touch shared parser methods and matchers only while this importer parses. */
-export function withScopedDjotFixes<T>(run: () => T): T {
-  scopedDjotFixes ??= new DjotPatchScope()
-  return scopedDjotFixes.run(run)
 }
 
 /** Unreleased Djot fix: an image marker must not consume the preceding text run. */
@@ -572,3 +493,7 @@ function spanNeedsAttributes(matchers: Record<number, Matcher>, prototype: Inlin
     reparse.call(this)
   }
 }
+
+// The alias resolves to the importer-owned Djot instance, never the host library.
+patchDjotImageMarker()
+installDjotUpstreamFixes()

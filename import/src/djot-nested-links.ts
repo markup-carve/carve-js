@@ -1,6 +1,6 @@
 // carve#7237: parse5 splits nested anchors. A temporary span keeps the Djot link tree intact until the HTML importer
 // receives its parsed DOM; restoring the anchor there preserves both destinations and reference carriers.
-import type { HTMLRenderer, Link } from '@djot/djot'
+import type { HTMLRenderer, Link } from '@markup-carve/djot-importer'
 import type { DefaultTreeAdapterTypes as Html } from 'parse5'
 import { isElement } from './html-dom.ts'
 

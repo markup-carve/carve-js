@@ -15,8 +15,8 @@ import { decodeString } from 'micromark-util-decode-string'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { frontmatter } from 'micromark-extension-frontmatter'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
-import { HTMLRenderer } from '@djot/djot'
-import type { Definition, Doc, Email, Image, Link, Para, Pos } from '@djot/djot'
+import { HTMLRenderer } from '@markup-carve/djot-importer'
+import type { Definition, Doc, Email, Image, Link, Para, Pos } from '@markup-carve/djot-importer'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
 import { writeTreeWithStats, writerHasLoss } from '../../src/write.ts'
 import { urlEnd } from '../../src/inline-atoms.ts'
@@ -40,7 +40,7 @@ import { constructRecords, djotConstructs, finishGfmAssessments, GFM_ASSESSMENT_
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
 import {
-  withScopedDjotFixes, withDjotBlockStarts, withDroppedBlockAttributes, withVerbatimKinds, type DjotBlockStart,
+  withDjotBlockStarts, withDroppedBlockAttributes, withVerbatimKinds, type DjotBlockStart,
 } from './djot-upstream.ts'
 import { PROTO_ATTRIBUTE, readDjot } from './djot-tree.ts'
 import { djotBlockAttributeLosses } from './djot-block-attributes.ts'
@@ -3029,7 +3029,7 @@ function hubSink(format: HubFormat, constructs: boolean): Sink {
 function hubHtml(input: string, format: HubFormat, sink: Sink, enableMath: boolean,
   highlight: boolean, superscript: boolean): string {
   try {
-    return format === 'djot' ? withScopedDjotFixes(() => djotHtml(input, sink))
+    return format === 'djot' ? djotHtml(input, sink)
       : withScopedEditMap(() => markdownHtml(input, format, sink, enableMath, highlight, superscript))
   } catch (error) {
     if (error instanceof ImportInputError) throw error

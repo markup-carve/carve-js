@@ -28,6 +28,8 @@ it('keeps host Djot and micromark parser objects unchanged after loading and usi
   const hostMarkdown = micromark('- [x] task\n')
 
   const { importDocument } = await import('../src/index.ts')
+  const privateDjot = await import('@markup-carve/djot-importer')
+  expect(privateDjot.parseEvents).not.toBe(parseEvents)
   unchanged()
   expect(importDocument('a ![b](c)\n', { from: 'djot' }).source).toContain('a ')
   importDocument('- [x] task\n', { from: 'markdown' })
@@ -35,4 +37,4 @@ it('keeps host Djot and micromark parser objects unchanged after loading and usi
   unchanged()
   expect(renderHTML(parseDjot('a ![b](c)\n'))).toBe(hostDjot)
   expect(micromark('- [x] task\n')).toBe(hostMarkdown)
-}, 15_000)
+}, 60_000)

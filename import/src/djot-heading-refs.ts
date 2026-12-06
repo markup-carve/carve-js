@@ -1,5 +1,5 @@
 // Keep Djot's selected auto heading across the HTML bridge while Carve allocates its own heading ids.
-import type { Doc, HTMLRenderer, Link } from '@djot/djot'
+import type { Doc, HTMLRenderer, Link } from '@markup-carve/djot-importer'
 import { captionOf, childNodes, titleOf, type DocumentNode, type Node } from '../../src/ast.ts'
 import { resolveTree } from '../../src/index.ts'
 
