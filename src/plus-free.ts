@@ -2,6 +2,8 @@
 import { scanBlocks } from './blocks.ts'
 import { acquireState, type PlusRecord, releaseState } from './state.ts'
 
+const BACKSLASH = String.fromCharCode(92)
+
 let lastSource: string | undefined
 let lastForms: PlusRecord[] = []
 
@@ -115,6 +117,17 @@ function turnsFollowingPlus(src: string, slice: PlusFreeSlice): boolean {
   if (!PLUS_LINE_AT.test(src) || effectiveAt(src, slice.end)) return false
   const rewritten = src.slice(0, slice.start) + slice.text + src.slice(slice.end)
   return effectiveAt(rewritten, slice.start + slice.text.length)
+}
+
+/** `src` with each `+` that takes effect escaped as a backslash and `+`, so every plus form reads as text. */
+export function escapePlusForms(src: string): string {
+  let text = src
+  for (let round = 0; round < src.length; round++) {
+    const form = plusForms(text).find((entry) => entry.regionEnd >= 0)
+    if (form === undefined) return text
+    text = text.slice(0, form.plus) + BACKSLASH + text.slice(form.plus)
+  }
+  return text
 }
 
 /** C2-B-252: `src` with every effective plus form rewritten to its plus-free form. */
