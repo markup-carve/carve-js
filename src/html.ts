@@ -29,9 +29,9 @@ import { type ExtensionRenderHost } from './extensions/types.ts'
 import { append } from './append.ts'
 import { percentageText } from './decimal.ts'
 
-/** A writer per block type, each of which reads a node of its own type. */
-type BlockWriters = { [T in keyof NodeOfType]?: (r: Render, node: NodeOfType[T], level: number) => void }
-
+/** Every block type has a writer or an explicit silent entry; internal children may have writers too. */
+type BlockWriters = { [T in keyof NodeOfType]?: ((r: Render, node: NodeOfType[T], level: number) => void) | null }
+type RequiredBlockWriters = { [T in Block['type']]-?: ((r: Render, node: NodeOfType[T], level: number) => void) | null }
 /** A node with children. */
 type Parent = Extract<Node, { children: unknown[] }>
 
@@ -913,8 +913,8 @@ function table(r: Render, node: TableNode, level: number): void {
 function leafExtension(r: Render, node: LeafExtensionNode, level: number): void {
   line(r, level, `<div${tag(r, node, { base: [`ext-${node.name}`] })}>${inlineHtml(r, node.children)}</div>`)
 }
-
 const BLOCKS: BlockWriters = {
+  comment: null, snippet_use: null,
   paragraph,
   heading: (r, node, level) => line(r, level, headingHtml(r, node, false)),
   block_quote: quote,
@@ -937,7 +937,7 @@ const BLOCKS: BlockWriters = {
   section: container('section'),
   block_extension: blockExtension,
   leaf_extension: leafExtension,
-}
+} satisfies RequiredBlockWriters & BlockWriters
 
 // ---- footnotes ----
 
