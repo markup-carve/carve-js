@@ -20,6 +20,18 @@ never loads them.
 
 ## Migrating diagnostic and tree error codes in 0.2.x
 
+In 0.2.0, `Diagnostic.code` (including `ImportDiagnostic.code`) was `string`. In the next patch it is the
+exported `DiagnosticCode` literal union. Match known codes exhaustively and keep a fallback for diagnostics from
+future releases:
+
+```ts
+// Before (0.2.0): Diagnostic['code'] was string.
+type OldDiagnosticCode = string
+// After: Diagnostic['code'] is the exported finite union.
+import type { DiagnosticCode } from '@markup-carve/carve'
+type CurrentDiagnosticCode = DiagnosticCode
+```
+
 `Diagnostic.code` now has the `DiagnosticCode` union generated from the rule catalog and the import assessment
 codes. `CarveTreeError.code` is a `TreeErrorCode` category. Match a code instead of parsing `reason`; the `path`
 and `reason` text remain available for display. Existing `CarveTreeError(path, reason)` calls use `tree-schema`.
