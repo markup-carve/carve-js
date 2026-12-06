@@ -23,6 +23,26 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     }
   })
 
+  it('distinguishes malformed version fields from unsupported versions', () => {
+    const tree = parse('a\n')
+    for (const malformed of [{}, []]) {
+      try {
+        applyReversibleTreePatch(tree, malformed as never, 'forward')
+        throw new Error('malformed patch accepted')
+      } catch (error) {
+        expect(error).toBeInstanceOf(CarveReversiblePatchError)
+        expect((error as CarveReversiblePatchError).reason).toBe('invalid-patch')
+      }
+    }
+    const patch = createReversibleTreePatch(tree, tree)
+    let unsupported: CarveReversiblePatchError | undefined
+    try { applyReversibleTreePatch(tree, { ...patch, version: 1 } as never, 'forward') } catch (error) {
+      if (error instanceof CarveReversiblePatchError) unsupported = error
+    }
+    expect(unsupported?.reason).toBe('unsupported-version')
+    expect(unsupported?.path).toBe('/version')
+  })
+
   it('keeps equal trees as an empty two-way patch', () => {
     const tree = parse('a\n')
     const patch = createReversibleTreePatch(tree, tree)

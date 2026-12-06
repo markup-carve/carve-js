@@ -33,7 +33,10 @@ export type { TreeChange } from './tree-change-summary.ts'
 const FINGERPRINT = /^sha256:[0-9a-f]{64}$/u
 
 function validPatch(patch: ReversibleTreePatch): void {
-  if (patch === null || typeof patch !== 'object') throw new CarveReversiblePatchError('', 'invalid-patch')
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new CarveReversiblePatchError('', 'invalid-patch')
+  }
+  if (!Number.isSafeInteger(patch.version)) throw new CarveReversiblePatchError('/version', 'invalid-patch')
   if (patch.version !== 2) throw new CarveReversiblePatchError('/version', 'unsupported-version')
   for (const field of ['beforeFingerprint', 'afterFingerprint'] as const) {
     if (typeof patch[field] !== 'string' || !FINGERPRINT.test(patch[field])) {
