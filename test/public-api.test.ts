@@ -34,12 +34,12 @@ function optionError(run: () => unknown, option: string): void {
 describe('the public 0.2 entry', () => {
   it('exports exactly the public values', () => {
     expect(Object.keys(api).sort()).toEqual([
-      'AST_VERSION', 'CarveInputError', 'CarveLayoutError', 'CarveOptionError', 'CarvePatchError', 'CarveRenderError', 'CarveTreeError',
+      'AST_VERSION', 'CarveInputError', 'CarveLayoutError', 'CarveMergeError', 'CarveOptionError', 'CarvePatchError', 'CarveRenderError', 'CarveSourcePatchError', 'CarveTreeError',
       'CarveWriteError', 'DEFAULT_DENIED_SCHEMES', 'EditorChangeError', 'ImportInputError', 'ImportLimitError', 'IncrementalLintSession', 'LAYOUT_VERSION', 'MAX_TREE_DEPTH', 'NODE_TYPES',
-      'RESERVED_WRITER_TARGETS', 'SMART_PUNCTUATION', 'SPEC_VERSION', 'VERSION', 'applyPatch', 'createEditorSession', 'createStreamingSession', 'createWriterRegistry', 'decodeTree',
-      'diffTree', 'encodeEnvelope', 'encodeTree', 'fix', 'fixEdits', 'fixableRules', 'flatten', 'format', 'formatWithDiagnostics',
+      'RESERVED_WRITER_TARGETS', 'SMART_PUNCTUATION', 'SPEC_VERSION', 'VERSION', 'applyPatch', 'applySourcePatch', 'createEditorSession', 'createSourcePatch', 'createStreamingSession', 'createWriterRegistry', 'decodeTree',
+      'diffTree', 'encodeEnvelope', 'encodeTree', 'fix', 'fixEdits', 'fixableRules', 'flatten', 'format', 'formatSourcePatch', 'formatWithDiagnostics',
       'headingId', 'importDocument', 'includeDependencies',
-      'includeRegion', 'isUrlAllowed', 'lint', 'migrateTree', 'parse', 'parseWithDiagnostics', 'parseWithLayout', 'positionOf', 'prepareLint',
+      'includeRegion', 'isUrlAllowed', 'lint', 'mergeTree', 'migrateTree', 'parse', 'parseWithDiagnostics', 'parseWithLayout', 'positionOf', 'prepareLint',
       'render', 'renderDiff', 'renderView', 'renderWithDiagnostics', 'renderWithDocumentTransforms', 'smartTypographyTree', 'sourceFingerprint', 'stringOffsetOfByte',
       'tabsExtensions', 'tabsRenderer', 'treeFingerprint', 'treesEqual', 'tryRenderHtmlStreaming', 'urlScheme', 'utf8Length', 'validateLayout', 'validateTree', 'write',
       'writeDocument', 'writeWithDiagnostics',
