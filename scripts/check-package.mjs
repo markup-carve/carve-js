@@ -89,6 +89,19 @@ try {
     "if (EditMap.prototype.consume !== consume || 'carveSplice' in EditMap.prototype) throw new Error('import changed the host EditMap prototype')",
   ].join('\n'))
   run(process.execPath, ['edit-map.mjs'], consumer)
+  writeFileSync(join(consumer, 'djot-host.mjs'), [
+    "import { parse, parseEvents } from '@djot/djot'",
+    "const events = parseEvents('x\\ny\\n')",
+    "events[Symbol.iterator]().next()",
+    "const prototype = Object.getPrototypeOf(events.containers.at(-1).inlineParser)",
+    "const addMatch = prototype.addMatch",
+    "const input = 'a ![b](c)'",
+    "const before = JSON.stringify(parse(input))",
+    "const { importDocument } = await import('@markup-carve/carve/import')",
+    "importDocument(input, { from: 'djot' })",
+    "if (prototype.addMatch !== addMatch || JSON.stringify(parse(input)) !== before) throw new Error('import changed the host Djot parser')",
+  ].join('\n'))
+  run(process.execPath, ['djot-host.mjs'], consumer)
   // The parser wrapper that merges micromark's text data runs in one pass (carve-js#5950) must ship in the import entry.
   writeFileSync(join(consumer, 'text-runs.mjs'), [
     "import { cpuUsage } from 'node:process'",

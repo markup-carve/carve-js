@@ -1,5 +1,6 @@
 // Complete nodes assembled from Djot events. Each child slot has the same category as djot.js's AST.
-import type { Alignment, AstNode, Attributes, BulletListStyle, OrderedListStyle, Pos, SmartPunctuationType } from '@markup-carve/djot-importer'
+import type { Alignment, AstNode, Attributes, BulletListStyle, OrderedListStyle, Pos, SmartPunctuationType,
+} from '@markup-carve/djot-importer'
 
 interface NodeBase {
   attributes?: Attributes | undefined

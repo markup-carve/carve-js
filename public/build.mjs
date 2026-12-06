@@ -17,8 +17,9 @@ await build({ ...shared, entryPoints: {
   index: 'public/index.ts', import: 'public/formats.ts', node: 'public/node.ts', extensions: 'public/extensions.ts',
   export: 'public/export.ts', upgrade: 'public/upgrade.ts', prettier: 'public/prettier.ts',
 }, outdir: 'dist', splitting: true, chunkNames: 'chunks/[name]-[hash]', platform: 'neutral',
-// The hub patches EditMap.prototype (carve-js#5419): it must be the copy the external micromark loads.
-external: ['parse5', 'micromark', 'micromark-extension-*', 'micromark-util-edit-map', '@djot/djot', 'node:*'] })
+mainFields: ['module', 'main'],
+// Keep micromark and EditMap inside the import bundle, separate from a host's installed parser packages.
+external: ['parse5', '@djot/djot', 'node:*'] })
 
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'public/tsconfig.build.json'], { stdio: 'inherit' })
 

@@ -13,7 +13,8 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "vitest run --root . --config vitest.config.ts",
+    "test": "vitest run --root . --config vitest.config.ts --maxWorkers 4 --minWorkers 4 --exclude test/djot-event-boundary.test.ts --exclude test/djot-tree-6153.test.ts && npm run test:boundary",
+    "test:boundary": "CARVE_DJOT_MOCK=1 vitest run --root . --config vitest.config.ts --maxWorkers 4 --minWorkers 4 test/djot-event-boundary.test.ts test/djot-tree-6153.test.ts",
     "test:stress": "CARVE_STRESS=1 vitest run --root . --config vitest.config.ts test/import.stress.test.ts",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint . --max-warnings=0"
