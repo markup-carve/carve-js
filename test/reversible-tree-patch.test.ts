@@ -127,4 +127,34 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
       { kind: 'changed', path: '/metadata', field: 'authors' },
     ])
   })
+
+  it('pairs an edited sibling after an unrelated insertion', () => {
+    const before = parse('a\n\nb\n')
+    const after = parse('x\n\na edited\n\nb\n')
+    expect(summarizeTreeChanges(before, after)).toMatchObject([
+      { kind: 'added', path: '/children/0' },
+      { kind: 'changed', path: '/children/1/children/0', field: 'value' },
+    ])
+  })
+
+  it('descends through metadata header records', () => {
+    const before = parse('a\n')
+    before.metadata = { headers: [{ placement: 'first', children: [parse('old\n').children[0]!] }] }
+    const after = structuredClone(before)
+    const header = after.metadata?.headers?.[0]?.children[0]
+    if (header?.type !== 'paragraph' || header.children[0]?.type !== 'text') throw new Error('header missing')
+    header.children[0].value = 'new'
+    expect(summarizeTreeChanges(before, after)).toMatchObject([
+      { kind: 'changed', path: '/metadata/headers/0/children/0/children/0', field: 'value' },
+    ])
+  })
+
+  it('orders edits, moves and additions by the later tree', () => {
+    const before = parse('a\n\nb\n\nc\n')
+    const after = parse('c\n\na edited\n\nb\n\nd\n')
+    const changes = summarizeTreeChanges(before, after)
+    expect(changes.map(change => change.path)).toEqual([
+      '/children/1/children/0', '/children/2', '/children/3',
+    ])
+  })
 })

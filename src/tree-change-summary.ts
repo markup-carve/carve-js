@@ -10,6 +10,7 @@ export type TreeChange =
 type Value = null | boolean | number | string | Value[] | { [key: string]: Value }
 type ObjectValue = { [key: string]: Value }
 interface Match { old: number, next: number, byId: boolean }
+interface Indexed { value: Value, index: number }
 const GEOMETRY = new Set(['pos', 'segments', 'srcByteLength'])
 const OPAQUE = new Set(['data', 'attrs', 'props', 'payload', 'resources'])
 
@@ -19,6 +20,47 @@ function record(value: Value): value is ObjectValue {
 
 function pointer(key: string): string {
   return key.replaceAll('~', '~0').replaceAll('/', '~1')
+}
+
+function textContent(value: Value): string {
+  if (Array.isArray(value)) return value.map(textContent).join('')
+  if (!record(value)) return ''
+  if (value['type'] === 'text' && typeof value['value'] === 'string') return value['value']
+  return textContent(value['children'] ?? null)
+}
+
+function likeness(before: Value, after: Value): number {
+  if (!record(before) || !record(after) || before['type'] !== after['type']) return 0
+  const left = textContent(before)
+  const right = textContent(after)
+  let prefix = 0
+  while (prefix < left.length && prefix < right.length && left[prefix] === right[prefix]) prefix++
+  let suffix = 0
+  while (suffix < left.length - prefix && suffix < right.length - prefix
+    && left[left.length - suffix - 1] === right[right.length - suffix - 1]) suffix++
+  return prefix + suffix
+}
+
+function pathOrder(left: string, right: string): number {
+  const a = left.split('/')
+  const b = right.split('/')
+  for (let index = 1; index < Math.min(a.length, b.length); index++) {
+    const x = a[index]!
+    const y = b[index]!
+    if (x === y) continue
+    if (/^\d+$/u.test(x) && /^\d+$/u.test(y)) return Number(x) - Number(y)
+    return x.localeCompare(y)
+  }
+  return a.length - b.length
+}
+
+function canDescend(old: Value | undefined, next: Value | undefined, ast: boolean): boolean {
+  if (!ast || old === undefined || next === undefined) return false
+  if (record(old) && record(next)) return true
+  if (!Array.isArray(old) || !Array.isArray(next)) return false
+  const entries = [...old, ...next]
+  const nodes = entries.some(value => record(value) && typeof value['type'] === 'string')
+  return nodes || old.length === next.length && entries.some(record)
 }
 
 class Summary {
@@ -101,12 +143,33 @@ class Summary {
     const newUsed = new Set(matches.map(match => match.next))
     const oldRest = before.flatMap((value, index) => oldUsed.has(index) ? [] : [{ value, index }])
     const newRest = after.flatMap((value, index) => newUsed.has(index) ? [] : [{ value, index }])
-    const paired = ambiguous ? 0 : Math.min(oldRest.length, newRest.length)
-    for (let index = 0; index < paired; index++) {
-      this.compare(oldRest[index]!.value, newRest[index]!.value, `${path}/${newRest[index]!.index}`, true)
+    const pairs = ambiguous ? [] : this.editPairs(oldRest, newRest)
+    const pairedOld = new Set(pairs.map(pair => pair.old))
+    const pairedNew = new Set(pairs.map(pair => pair.next))
+    for (const pair of pairs) {
+      this.compare(before[pair.old]!, after[pair.next]!, `${path}/${pair.next}`, true)
     }
-    for (const item of oldRest.slice(paired)) this.nodeChange('removed', item.value, `${path}/${item.index}`)
-    for (const item of newRest.slice(paired)) this.nodeChange('added', item.value, `${path}/${item.index}`)
+    for (const item of oldRest) if (!pairedOld.has(item.index)) this.nodeChange('removed', item.value, `${path}/${item.index}`)
+    for (const item of newRest) if (!pairedNew.has(item.index)) this.nodeChange('added', item.value, `${path}/${item.index}`)
+  }
+
+  private editPairs(oldRest: Indexed[], newRest: Indexed[]): Match[] {
+    if (oldRest.length === newRest.length) {
+      return oldRest.map((old, index) => ({ old: old.index, next: newRest[index]!.index, byId: false }))
+    }
+    const candidates = oldRest.flatMap(old => newRest.map(next => ({ old: old.index, next: next.index,
+      score: likeness(old.value, next.value) }))).filter(item => item.score > 0)
+      .sort((a, b) => b.score - a.score)
+    const usedOld = new Set<number>()
+    const usedNew = new Set<number>()
+    const pairs: Match[] = []
+    for (const candidate of candidates) {
+      if (usedOld.has(candidate.old) || usedNew.has(candidate.next)) continue
+      pairs.push({ old: candidate.old, next: candidate.next, byId: false })
+      usedOld.add(candidate.old)
+      usedNew.add(candidate.next)
+    }
+    return pairs
   }
 
   private nodeArray(before: Value[], after: Value[], path: string): void {
@@ -122,10 +185,8 @@ class Summary {
     const old = before[key]
     const next = after[key]
     const childAst = ast && !OPAQUE.has(key)
-    if (old !== undefined && next !== undefined && (childAst && record(old) && record(next)
-      || Array.isArray(old) && Array.isArray(next) && childAst
-      && [...old, ...next].some(value => this.nodeType(value, childAst) !== undefined))) {
-      this.compare(old, next, `${path}/${pointer(key)}`, childAst)
+    if (canDescend(old, next, childAst)) {
+      this.compare(old!, next!, `${path}/${pointer(key)}`, childAst)
       return
     }
     if (old !== undefined && next !== undefined && this.equal(old, next, childAst)) return
@@ -144,7 +205,11 @@ class Summary {
   compare(before: Value, after: Value, path: string, ast: boolean): void {
     if (this.equal(before, after, ast)) return
     if (Array.isArray(before) && Array.isArray(after) && ast) {
-      this.nodeArray(before, after, path)
+      if ([...before, ...after].some(value => this.nodeType(value, true) !== undefined)) {
+        this.nodeArray(before, after, path)
+      } else {
+        before.forEach((value, index) => this.compare(value, after[index]!, `${path}/${index}`, true))
+      }
       return
     }
     if (record(before) && record(after)) {
@@ -163,5 +228,5 @@ class Summary {
 export function semanticTreeChanges(before: DocumentNode, after: DocumentNode): TreeChange[] {
   const summary = new Summary()
   summary.compare(JSON.parse(encodeTree(before)) as Value, JSON.parse(encodeTree(after)) as Value, '', true)
-  return summary.changes
+  return summary.changes.sort((a, b) => pathOrder(a.path, b.path))
 }
