@@ -3,6 +3,8 @@ import type { ListNode, Node } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import type { Writer } from './write-state.ts'
 
+type ListWriter = Pick<Writer, 'bareDotLead' | 'lead' | 'facts'>
+
 /** C2-B-036: a number marker has at most nine digits, and a roman numeral at most nine letters. */
 const MAX_MARKER_LENGTH = 9
 const MAX_DECIMAL = 999999999
@@ -68,7 +70,7 @@ function numberedMarkers(delimiter: string, start: number, count: number): ListM
   return { markers, start: null }
 }
 
-function decimalMarkers(w: Writer, node: ListNode, delimiter: string, authored: number, count: number): ListMarkers {
+function decimalMarkers(w: ListWriter, node: ListNode, delimiter: string, authored: number, count: number): ListMarkers {
   // C2-W-044, C2-B-219: a start of more than nine digits is neither a marker nor a start value, so the
   // list is written from 1 and the readback reports the field.
   const start = authored > MAX_DECIMAL ? 1 : authored
@@ -95,7 +97,7 @@ function opensWithDot(item: ListNode['children'][number]): boolean {
 }
 
 /** The markers of the items of `node`, and the start value for its attribute line. */
-export function listMarkers(w: Writer, node: ListNode): ListMarkers {
+export function listMarkers(w: ListWriter, node: ListNode): ListMarkers {
   const count = node.children.length
   const marker = node.marker
   if (marker.kind !== 'ordered') return { markers: new Array<string>(count).fill(marker.char ?? '-'), start: null }
@@ -117,7 +119,7 @@ function markerDelimiter(list: ListNode): string {
   return list.marker.delimiter ?? '.'
 }
 
-function sameOrderedKind(w: Writer, a: ListNode, b: ListNode): boolean {
+function sameOrderedKind(w: ListWriter, a: ListNode, b: ListNode): boolean {
   const first = markerStyle(a)
   const second = markerStyle(b)
   if (markerDelimiter(a) !== markerDelimiter(b)) return false
@@ -131,7 +133,7 @@ function sameOrderedKind(w: Writer, a: ListNode, b: ListNode): boolean {
 }
 
 /** C2-B-049, C2-B-053: whether the list `b` directly after the list `a` would continue it. */
-export function sameListKind(w: Writer, a: Node, b: Node): boolean {
+export function sameListKind(w: ListWriter, a: Node, b: Node): boolean {
   if (a.type === 'definition_list') return b.type === 'definition_list'
   if (a.type !== 'list' || b.type !== 'list' || a.marker.kind !== b.marker.kind) return false
   return a.marker.kind === 'ordered' ? sameOrderedKind(w, a, b) : a.marker.char === b.marker.char

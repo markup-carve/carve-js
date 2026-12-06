@@ -97,7 +97,7 @@ export function runEnds(runs: OpenerRuns): void {
 }
 
 /** C2-B-137: the line comments a block's predecessor passes over; they stay at column 0 and end no run. */
-export function passedComments(w: Writer, blocks: readonly Node[]): Uint8Array {
+export function passedComments(w: Pick<Writer, 'topBlocks'>, blocks: readonly Node[]): Uint8Array {
   const passed = new Uint8Array(blocks.length)
   // The block behind a passed comment has the same predecessor as the comment, not the comment itself.
   for (let at = 0; at + 1 < blocks.length; at++) if (w.topBlocks.get(blocks[at + 1]!) !== blocks[at]) passed[at] = 1
@@ -152,7 +152,7 @@ export function openerDepartures(w: Writer, nodes: readonly Node[]): OpenerDepar
 }
 
 /** Whether `node` is a top-level paragraph without attributes below a container whose first line reads as a typed opener. */
-export function opensTypedBelow(w: Writer, before: Node, node: Node): boolean {
+export function opensTypedBelow(w: Pick<Writer, 'topBlocks'>, before: Node, node: Node): boolean {
   if (!INDENT_TAKERS.has(before.type) || node.type !== 'paragraph' || !w.topBlocks.has(node) || node.attrs !== undefined) return false
   const [lead, next, after] = node.children
   if (lead?.type !== 'smart_punctuation' || lead.source !== '---') return false
