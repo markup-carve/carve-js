@@ -3,7 +3,7 @@ import cli from '../data/cli.json' with { type: 'json' }
 import { resolve } from 'node:path'
 import { statSync } from 'node:fs'
 
-export type Command = 'render' | 'ast' | 'fmt' | 'diagnostics' | 'upgrade' | 'migrate-ast' | 'import' | 'lint' | 'flatten' | 'diff'
+export type Command = 'render' | 'ast' | 'fmt' | 'diagnostics' | 'upgrade' | 'migrate-ast' | 'import' | 'lint' | 'flatten' | 'diff' | 'merge'
 export type ValueKind = 'switch' | 'enum' | 'json' | 'path' | 'code' | 'count' | 'string'
 export interface Flag {
   name: string
@@ -16,7 +16,7 @@ export interface Flag {
   repeatable?: boolean
 }
 
-export const COMMANDS: readonly (Command | 'fix')[] = ['render', 'ast', 'fmt', 'diagnostics', 'upgrade', 'migrate-ast', 'import', 'lint', 'flatten', 'fix']
+export const COMMANDS: readonly (Command | 'fix')[] = ['render', 'ast', 'fmt', 'diagnostics', 'upgrade', 'migrate-ast', 'import', 'lint', 'flatten', 'merge', 'fix']
 /** `diff` is the engine command beyond the pinned CLI catalog. */
 const ENGINE_COMMANDS: readonly Command[] = ['diff']
 
@@ -78,7 +78,6 @@ export class UsageError extends Error {}
 
 const REMOVED_COMMANDS: Readonly<Record<string, string>> = {
   migrate: 'use import --from FORMAT',
-  merge: 'three-way merge was removed in Carve 0.2',
   portability: 'the Djot portability command was removed in Carve 0.2',
   trace: 'the parser trace command was removed in Carve 0.2',
 }
@@ -246,6 +245,9 @@ function checkCombinations(parsed: ParsedArgs, files: readonly string[]): void {
 /** The command of the first argument; `carve fix` is `carve lint --fix` (C2-T-003). */
 function commandOf(args: readonly string[]): ParsedArgs {
   const name = args[0] ?? ''
+  if (name === 'merge' && regularFile(name) && !mergeCommandOperands(args)) {
+    return { command: 'render', files: [], values: {}, help: false, version: false }
+  }
   const replacement = Object.hasOwn(REMOVED_COMMANDS, name) ? REMOVED_COMMANDS[name] : undefined
   if (replacement !== undefined && (!regularFile(name) || mergeCommandOperands(args))) {
     throw new UsageError(`command ${args[0]} was removed; ${replacement}`)
@@ -259,12 +261,17 @@ function regularFile(path: string): boolean {
 }
 
 function mergeCommandOperands(args: readonly string[]): boolean {
-  return args[0] === 'merge' && args.length === 4 && args.slice(1).every((arg) => !arg.startsWith('-'))
+  return args[0] === 'merge' && args.slice(1).filter((arg) => !arg.startsWith('-')).length >= 3
+}
+
+function commandOffset(args: readonly string[], command: Command): number {
+  if (args[0] === 'merge' && command === 'render') return 0
+  return args[0] === 'fix' || commandAt(args[0]) !== undefined ? 1 : 0
 }
 
 export function parseArgs(args: readonly string[]): ParsedArgs {
   const parsed = commandOf(args)
-  const start = args[0] === 'fix' || commandAt(args[0]) !== undefined ? 1 : 0
+  const start = commandOffset(args, parsed.command)
   for (let index = start; index < args.length; index++) {
     const arg = args[index] ?? ''
     if (arg === '--help' || arg === '-h') parsed.help = true
@@ -285,7 +292,10 @@ function usageOf(flag: Flag): string {
 }
 
 export function help(command: Command): string {
-  const lines = [`Usage: carve ${command} [FLAG...] [FILE...]`, '', 'Use - or omit FILE to read standard input.', '', 'Flags:']
+  const usage = command === 'merge' ? 'Usage: carve merge [--json] BASE OURS THEIRS'
+    : `Usage: carve ${command} [FLAG...] [FILE...]`
+  const lines = [usage, '', command === 'merge' ? 'All three files are required.'
+    : 'Use - or omit FILE to read standard input.', '', 'Flags:']
   const shown = new Set<string>()
   for (const flag of FLAGS.filter((entry) => entry.commands.includes(command))) {
     if (shown.has(flag.name)) continue

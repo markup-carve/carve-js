@@ -75,8 +75,12 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `positionOf` | source, a UTF-8 byte offset | `{ line, column }` as the command line counts them (C2-T-041) | `CarveOptionError` |
 | `headingId` | the plain text of a heading, `{ headingIds }` | the id the option generates, or null under `off` | `CarveOptionError` |
 | `diffTree` | two trees | a JSON Patch (RFC 6902) over `encodeTree` | `CarveTreeError` |
+| `mergeTree` | base, ours, theirs, `{ extensions }` | a merged tree or typed conflicts | `CarveTreeError`, `CarveMergeError` |
 | `treesEqual` | two trees or nodes | whether they are the same document (C2-A-161) | |
 | `applyPatch` | a tree, a patch, `{ fingerprint, extensions }` | the patched tree | `CarveOptionError`, `CarveTreeError`, `CarvePatchError` |
+| `createSourcePatch` | a source snapshot, target tree, `{ extensions }` | ready patch or unresolved diagnostics | `CarveTreeError`, `CarveLayoutError`, `CarveOptionError` |
+| `applySourcePatch` | source and version 2 patch | patched text or bytes | `CarveSourcePatchError` |
+| `formatSourcePatch` | source and formatter options | ready patch or unresolved diagnostics | `CarveOptionError` |
 | `sourceFingerprint`, `treeFingerprint` | source, or a tree | `sha256:` and a hex hash | `CarveOptionError`, `CarveTreeError` |
 | `encodeTree`, `encodeEnvelope` | a tree | JSON text; `encodeTree` uses JSON Canonicalization Scheme key order | |
 | `decodeTree` | JSON text, `{ extensions, source, annotations }` | the tree | `CarveOptionError`, `CarveTreeError` |
@@ -412,8 +416,19 @@ RFC 6901 pointers, as the `path` of a diagnostic is. `applyPatch(tree, patch, { 
 decodes the result. It throws one `CarvePatchError`, with `path` and `reason`, when `fingerprint` is not
 `treeFingerprint(tree)`, an operation fails (the path points into the patch), or the result is no tree (the path
 points into the result). `sourceFingerprint` hashes a source the same way, so a host can bind a patch to the text it
-came from. There is no reversible patch and no three-way merge. `carve diff [--json] a.crv b.crv` writes the patch
+came from. `carve diff [--json] a.crv b.crv` writes the patch
 between two files, compared without positions.
+
+`mergeTree(base, ours, theirs)` combines concurrent edits to a common tree. It returns a `merged` result with a
+complete tree or a `conflicted` result with ordered, typed conflicts and no partial tree. The returned tree has no
+source positions. A shared `carve.identity.id` can match a node across a move; ambiguous siblings without ids cause a
+conflict. See C2-T-063 and C2-T-064.
+
+`createSourcePatch({ source, tree, layout }, targetTree)` takes the tree and layout of one `parseWithLayout` call. A
+`ready` result contains a version 2 patch with SHA-256 fingerprints and UTF-8 byte edits. An `unresolved` result
+contains diagnostics and no patch. `applySourcePatch(source, patch)` checks the source fingerprint, byte count, edits
+and boundaries before returning text or bytes of the same kind as its input. `formatSourcePatch(source, options)`
+returns a patch for the exact output of `format`. Version 1 patches must be rebuilt. See C2-T-066 to C2-T-069.
 
 ```ts
 import { applyPatch, diffTree, parse, treeFingerprint } from '@markup-carve/carve'
@@ -682,8 +697,10 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `applyAstPatch` | `applyPatch` | with `fingerprint` to bind the patch to its tree |
 | `AstPatchError` | `CarvePatchError` | one error with `path` and `reason` |
 | `sourceFingerprint` | `sourceFingerprint`, `treeFingerprint` | `sha256:` and a hex hash |
-| `formatChanges`, `mergeAst`, `applyReversibleAstPatch`, `createReversibleAstPatch` | gone | no reversible patch and no three-way merge in 0.2; a host keeps the old tree to undo |
-| `carveToCarvePatch`, `applySourcePatch`, `createSourcePatch` | gone | source patches are not part of 0.2; `upgrade` gives source edits for the upgrade |
+| `mergeAst` | `mergeTree` | typed three-way merge of 2.0 trees; conflicts have no partial tree |
+| `formatChanges`, `applyReversibleAstPatch`, `createReversibleAstPatch` | gone | keep the old tree to undo a change; JSON Patch has no reversible form |
+| `createSourcePatch`, `applySourcePatch` | same names | version 2 SHA-256 patches; create from a source, tree and layout snapshot |
+| `carveToCarvePatch` | `formatSourcePatch` | patches the output of the 0.2 formatter |
 | `carveToPreservationReport`, `assessTablePreservation`, `PreservationError` | gone | not part of 0.2 |
 | `checkPortability`, `normalizeHtml` | gone | Djot portability checks are not part of 0.2 |
 | `markdownToCarve`, `migrateMarkdown` | `importDocument(markdown, { from: 'gfm' })` of `@markup-carve/carve/import` | `from: 'markdown'` reads CommonMark without the GFM extensions; the 0.1 dialect flags `math`, `highlight`, `superscript`, `fencedDivs`, `attributes`, `inlineFootnotes` and `abbreviations` are options of the call; see [import.md](import.md) |

@@ -21,6 +21,10 @@ import { type Diagnostic } from '../src/diagnostics.ts'
 import { type ApplyPatchOptions, applyPatch as applyPatchImpl, diffTree as diffTreeImpl, type PatchOperation, sourceFingerprint as
   sourceFingerprintImpl, treeFingerprint as treeFingerprintImpl } from '../src/tree-patch.ts'
 import { type LayoutEntry, write as writeImpl, writeWithDiagnostics as writeWithDiagnosticsImpl, type WriteOutput } from '../src/write.ts'
+import { mergeTree as mergeTreeImpl, type MergeResult } from '../src/tree-merge.ts'
+import { createSourcePatch as createSourcePatchImpl, applySourcePatch as applySourcePatchImpl,
+  formatSourcePatch as formatSourcePatchImpl, type SourcePatch, type SourcePatchResult,
+  type SourceSnapshot } from '../src/source-patch.ts'
 import { checkOptions } from './check.ts'
 import { smartTypographyTree as smartTypographyTreeImpl, type TreeTypographyOptions } from '../src/tree-typography.ts'
 
@@ -29,7 +33,38 @@ export {
   type RenderOutput, renderView, renderWithDiagnostics, renderWithDocumentTransforms, type DocumentTransform,
 } from '../src/api.ts'
 export { renderDiff } from '../src/render-diff.ts'
+export { CarveMergeError, type MergeConflict, type MergeResult } from '../src/tree-merge.ts'
+export { CarveSourcePatchError, type SourceSnapshot, type SourcePatch, type SourceEdit,
+  type SourcePatchDiagnostic, type SourcePatchResult } from '../src/source-patch.ts'
 export { type TreeTypographyOptions } from '../src/tree-typography.ts'
+
+/** C2-T-063: combine concurrent changes to one semantic tree. */
+export function mergeTree(base: DocumentNode, ours: DocumentNode, theirs: DocumentNode,
+  options?: { extensions?: readonly ExtensionDefinition[] }): MergeResult {
+  checkOptions(options, { extensions: 'extensions' })
+  return mergeTreeImpl(base, ours, theirs, options)
+}
+
+/** C2-T-066: plan a version 2 patch from one parsed source snapshot. */
+export function createSourcePatch(snapshot: SourceSnapshot, targetTree: DocumentNode,
+  options?: { extensions?: readonly ExtensionDefinition[] }): SourcePatchResult {
+  checkOptions(options, { extensions: 'extensions' })
+  return createSourcePatchImpl(snapshot, targetTree, options)
+}
+
+/** C2-T-068: check and apply UTF-8 byte edits atomically. */
+export function applySourcePatch(source: string, patch: SourcePatch): string
+export function applySourcePatch(source: Uint8Array, patch: SourcePatch): Uint8Array
+export function applySourcePatch(source: string | Uint8Array, patch: SourcePatch): string | Uint8Array {
+  return typeof source === 'string' ? applySourcePatchImpl(source, patch) : applySourcePatchImpl(source, patch)
+}
+
+/** C2-T-069: return the formatter's output as a source patch. */
+export function formatSourcePatch(source: string | Uint8Array, options?: { alignTables?: boolean, normalize?: boolean,
+  extensions?: readonly ExtensionDefinition[] }): SourcePatchResult {
+  checkOptions(options, { alignTables: 'boolean', normalize: 'boolean', extensions: 'extensions' })
+  return formatSourcePatchImpl(source, options)
+}
 
 /** Returns a fresh tree with literal Unicode punctuation in prose text (C2-T-061). */
 export function smartTypographyTree(document: DocumentNode, options?: TreeTypographyOptions): DocumentNode {

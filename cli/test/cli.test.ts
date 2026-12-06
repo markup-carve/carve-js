@@ -39,17 +39,17 @@ function parserVariants(command: Command, flag: Flag): string[][] {
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 
 describe('carve process', () => {
-  it('renders existing files named after removed commands', () => {
+  it('renders files named after retired commands, including merge through render', () => {
     const cwd = temp()
-    for (const name of ['migrate', 'merge', 'portability', 'trace']) {
+    for (const name of ['migrate', 'portability', 'trace']) {
       writeFileSync(join(cwd, name), 'A word.\n')
       expect(cli([name], '', cwd)).toEqual({ status: 0, stdout: '<p>A word.</p>\n', stderr: '' })
       expect(cli([name, '--help'], '', cwd).status).toBe(0)
     }
-    expect(cli(['merge', '--to', 'html', '--strict'], '', cwd)).toEqual({
+    writeFileSync(join(cwd, 'merge'), 'A word.\n')
+    expect(cli(['render', 'merge'], '', cwd)).toEqual({
       status: 0, stdout: '<p>A word.</p>\n', stderr: '',
     })
-    expect(cli(['merge', 'a', 'b', 'c'], '', cwd).stderr).toContain('three-way merge was removed')
   })
   it('rejects removed 0.1 flags with migration guidance', () => {
     for (const [command, flag, hint] of [
