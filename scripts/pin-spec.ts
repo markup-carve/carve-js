@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { writePackageInfo } from './generate-package-info.ts'
 
 const NEW_DATA = [
   'ast-results.json', 'ast-schema.json', 'cli.json', 'extensions.json', 'includes.json', 'layout-schema.json', 'node-slots.json',
@@ -39,5 +40,6 @@ if (process.argv[1] === import.meta.filename) {
   for (const name of SCHEMAS) copyFileSync(join(spec, 'data/schemas', name), join(data, 'schemas', name))
   const commit = execFileSync('git', ['-C', checkout, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   writeFileSync(join(data, 'spec-pin.json'), `${JSON.stringify({ repository: 'markup-carve/carve', commit }, null, 1)}\n`)
+  writePackageInfo()
   console.log(`spec ${commit.slice(0, 8)}: ${count} corpus and tree files, ${copies.length + SCHEMAS.length} data files`)
 }

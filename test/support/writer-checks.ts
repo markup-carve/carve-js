@@ -850,6 +850,65 @@ function outsideRawReferences(source: string, reference: string, original: strin
   return a !== null && a === b
 }
 
+/** The bare offsets of the openers of the constructs `text` reads that the tree does not hold, without their kinds. */
+function reportedOpeners(text: string, toBare: readonly number[], source: BareText): number[] {
+  const found: number[] = []
+  for (const construct of unheldConstructs(parse(text), text, toBare, source.held)) {
+    const target = constructTarget(text, toBare, construct, source, [])
+    if (target !== null && target[0] >= 0 && !found.includes(target[0])) found.push(target[0])
+  }
+  return found
+}
+
+/**
+ * C2-W-088: the round's targets with each backtick run of a reported backtick kind at a line start, which `kindTargets`
+ * leaves out as a line kind; a run shorter than a fence opens no block there (C2-B-090).
+ */
+function bulkTargets(source: BareText, targets: readonly number[]): number[] {
+  const all = [...targets]
+  if (!targets.some((at) => source.bare[at] === '`')) return all
+  for (let k = 0; k < source.bare.length; k++) {
+    if (source.bare[k] !== '`' || source.bare[k - 1] === '`' || !lineStart(source, k) || all.includes(k)) continue
+    if (!source.bare.startsWith('```', k)) all.push(k)
+  }
+  return all
+}
+
+/**
+ * C2-W-088: whether the one bulk candidate of the bare parse, or the reported-openers-only candidate rebuilt from the
+ * bare text with the openers of the bare and the failed verify parse, reads back as `tree`.
+ */
+function candidateReadsBack(written: string, tree: DocumentNode): boolean {
+  const source = bareText(written)
+  const reads = (added: readonly number[]): { text: string, toBare: number[], same: boolean } => {
+    const escaped = withEscapes(source.bare, [...new Set(added)].sort((x, y) => x - y))
+    return { ...escaped, same: treesEqual(parse(escaped.text), tree) }
+  }
+  const bare = reads([])
+  if (bare.same) return true
+  const bulk = reads(bulkTargets(source, roundEscapes(bare.text, bare.toBare, parse(bare.text), source, []).targets))
+  if (bulk.same) return true
+  return reads([...reportedOpeners(bare.text, bare.toBare, source), ...reportedOpeners(bulk.text, bulk.toBare, source)]).same
+}
+
+/** C2-W-088, C2-W-016, C2-W-022: the leaf blocks of an authored source as the fallback writes them. */
+function authoredBlocks(original: string): Set<string> {
+  const text = original.replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '')
+  return new Set(text.split(/\n{2,}/).map((block) => block.replace(/^\n+|\n+$/g, '')))
+}
+
+/**
+ * C2-W-088: the written form takes the authored-block fallback where neither candidate reads back and each block it
+ * writes differently from the procedure is a block of the authored source; such a block is exempt from the escape test.
+ */
+function authoredFallback(written: string, form: string, tree: DocumentNode, original: string): boolean {
+  const ours = written.split('\n\n')
+  const theirs = form.split('\n\n')
+  if (ours.length !== theirs.length || candidateReadsBack(written, tree)) return false
+  const authored = authoredBlocks(original)
+  return ours.every((block, at) => block === theirs[at] || authored.has(block.replace(/\n+$/, '')))
+}
+
 /**
  * The gates on one written form: it parses to `tree` (C2-W-002) and its escapes are those of the procedure
  * (C2-W-088), byte for byte. Where neither the procedure nor C2-W-125 reaches the tree, the clauses do not
@@ -857,6 +916,7 @@ function outsideRawReferences(source: string, reference: string, original: strin
  */
 function checkWritten(
   tree: DocumentNode, written: string, losses: readonly Diagnostic[], path: string, undecided: string[], original?: string,
+  taken?: { authored: boolean },
 ): string | null {
   if (losses.length > 0) {
     const reported = losses.map((entry) => `${entry.code} at ${show(entry.path ?? '')}`).join(', ')
@@ -872,7 +932,10 @@ function checkWritten(
     else if (reference.form !== written && !hasNestedLink(tree) && !written.includes('\\+') &&
       !(original !== undefined && outsideRawReferences(written, reference.form, original)) &&
       !kindExplained(written, reference.form)) {
-      return `${path}: C2-W-088, written ${show(written)}, the procedure gives ${show(reference.form)}`
+      if (original === undefined || !authoredFallback(written, reference.form, tree, original)) {
+        return `${path}: C2-W-088, written ${show(written)}, the procedure gives ${show(reference.form)}`
+      }
+      if (taken !== undefined) taken.authored = true
     }
   }
   // C2-W-003 on the formatter path, and a canonical input stays as it is.
@@ -894,7 +957,6 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-2430', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
   ['CC-2431', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
   ['CC-2432', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
-  ['CC-3277', 'carve#7701: fmt keeps the ruled input; this gate\'s reference procedure still escapes the trailing backtick (C2-W-088)'],
 ])
 
 /** The result of the checks on one source: null, a failure, or `refused` (C2-W-016, C2-W-133). */
@@ -905,8 +967,14 @@ export function checkWriter(src: string, undecided: string[] = []): string | nul
   const losses = formatted.diagnostics.filter((entry) => entry.channel === 'render-loss')
   const recordedRefusal = isRefusal(tree, losses)
   const plainRefusal = isRefusal(tree, plain.diagnostics)
-  const failure = (recordedRefusal ? null : checkWritten(tree, formatted.source, losses, 'with the record', undecided, src))
-    ?? (plainRefusal ? null : checkWritten(tree, plain.source, plain.diagnostics, 'without the record', undecided))
+  const taken = { authored: false }
+  const recorded = recordedRefusal ? null : checkWritten(tree, formatted.source, losses, 'with the record', undecided, src, taken)
+  if (recorded !== null) return recorded
+  // C2-W-088, C2-W-117: without the sidecar there is no authored-block fallback, so the plain write reports the loss.
+  const unspellable = taken.authored && plain.diagnostics.length > 0 &&
+    plain.diagnostics.every((entry) => entry.channel === 'render-loss')
+  if (unspellable) return null
+  const failure = plainRefusal ? null : checkWritten(tree, plain.source, plain.diagnostics, 'without the record', undecided)
   if (failure !== null) return failure
   if (recordedRefusal || plainRefusal) return 'refused'
   // C2-W-003 without the sidecar.
