@@ -363,4 +363,3 @@ function beforeTarget(state: BlockState, lineStart: number, end: number): boolea
 export function heldLineEnd(state: BlockState, line: number, end: number): number {
   return state.plus.blankLines.includes(line) ? state.lineStarts[line] ?? end : end
 }
-

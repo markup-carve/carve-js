@@ -1,6 +1,6 @@
 // The fix pass of `carve lint --fix`, `carve fix` and the `fix` call: each lint finding whose catalog message documents
 // one replacement is rewritten to that replacement. Engine behavior, outside the specification (C2-T-003).
-import { type Node } from '../src/ast.ts'
+import { sameTree, type Node } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { parse } from '../src/index.ts'
 import { plusForms, plusFormStart, plusFreeSlice } from '../src/plus-free.ts'
@@ -343,14 +343,25 @@ function counts(entries: readonly Diagnostic[]): Map<string, number> {
   return result
 }
 
+/** A plus-free rewrite may make a literal plus report a new hint while preserving the tree. */
+function equivalentPlusRewrite(before: string, after: string, chosen: readonly Candidate[]): boolean {
+  if (chosen.length === 0 || !chosen.every((candidate) => candidate.rule === 'plus-attach')) return false
+  const { srcByteLength: _beforeLength, ...beforeTree } = parse(before, { positions: false })
+  const { srcByteLength: _afterLength, ...afterTree } = parse(after, { positions: false })
+  return sameTree(beforeTree, afterTree)
+}
+
 function evaluated(bytes: Uint8Array, plans: readonly Candidate[], before: Map<string, number>, settings: LintOptions):
   { excess: number, commentShaped: boolean, findings: Diagnostic[] } {
-  const findings = lint(decoder.decode(apply(bytes, plans)), settings)
+  const source = decoder.decode(bytes)
+  const output = decoder.decode(apply(bytes, plans))
+  const findings = lint(output, settings)
   let excess = 0
   let commentShaped = false
   for (const [code, count] of counts(findings)) {
     const increase = count - (before.get(code) ?? 0)
     if (increase > 0) {
+      if (code === 'plus-refused' && equivalentPlusRewrite(source, output, plans)) continue
       excess += increase
       if (code === 'comment-shaped-emphasis') commentShaped = true
     }
@@ -431,8 +442,10 @@ const NOTICES: ReadonlySet<string> = new Set(Object.entries(CATALOG).filter(([, 
 
 function addedSites(
   after: readonly Diagnostic[], output: string, baseline: Map<string, number>, originalSites: Map<string, number>,
+  allowPlusRefused: boolean,
 ): Site[] | null {
-  const badCodes = new Set([...counts(after)].filter(([code, count]) => !NOTICES.has(code) && count > (baseline.get(code) ?? 0))
+  const badCodes = new Set([...counts(after)].filter(([code, count]) =>
+    !(allowPlusRefused && code === 'plus-refused') && !NOTICES.has(code) && count > (baseline.get(code) ?? 0))
     .map(([code]) => code))
   if (badCodes.size === 0) return null
   const bytes = encoder.encode(output)
@@ -495,7 +508,9 @@ function fixClosedPass(source: string, options: LintOptions, previous?: readonly
     // Do not report a rule as fixed when an unfixable occurrence of that rule remains.
     // Withhold all of its edits together; independent rules can still be applied.
     if (excludeIncomplete(result, excluded)) continue
-    const bad = addedSites(result.findings, result.output, baseline, originalSites)
+    const allowPlusRefused = result.findings.some((finding) => finding.code === 'plus-refused')
+      && equivalentPlusRewrite(source, result.output, result.chosen)
+    const bad = addedSites(result.findings, result.output, baseline, originalSites, allowPlusRefused)
     if (bad === null) return { output: result.output, applied: result.applied,
       settled: candidates(encoder.encode(result.output), result.findings, settings).length === 0, findings: result.findings }
     if (!excludeCause(bad, excluded, result.chosen)) break

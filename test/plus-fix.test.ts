@@ -10,6 +10,7 @@ describe('plus-attach fix', () => {
     ['- +\ntext\n', '- text\n'],
     ['- a\n+\ntext\n', '- a\n\n  text\n'],
     ['- Step\n+\n* first\n* +\n- Next\n', '- Step\n\n  * first\n  * \\+\n- Next\n'],
+    ['> a\n+\n- +\n', '> a\n>\n> - +\n'],
   ])('rewrites %j to its plus-free form', (source, fixed) => {
     expect(fixSource(source, {}).output).toBe(fixed)
   })
