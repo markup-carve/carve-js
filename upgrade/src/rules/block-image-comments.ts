@@ -5,7 +5,8 @@ function commentText(ctx: Context, comments: Node01[], start: number, line: numb
   let cursor = start
   const kept: string[] = []
   for (const comment of comments) {
-    const pos = comment.pos!
+    const pos = comment.pos
+    if (pos === undefined) return null
     if (pos.startLine !== line || /\S/u.test(ctx.src.slice(cursor, pos.startOffset))) return null
     if (String(comment.content ?? '').trim() !== '') kept.push(ctx.src.slice(pos.startOffset, pos.endOffset))
     cursor = pos.endOffset
@@ -14,16 +15,16 @@ function commentText(ctx: Context, comments: Node01[], start: number, line: numb
   return kept.length === 0 ? '' : `${kept.join('\n\n')}\n\n`
 }
 
-function replacement(ctx: Context, node: Node01): { end: number, text: string } | null {
+function replacement(ctx: Context, node: Node01): { start: number, end: number, text: string } | null {
   if (node.type !== 'paragraph' || node.blockImage !== true || node.pos === undefined) return null
   const children = node.children
   if (children === undefined || children.length < 2) return null
-  const image = children.at(-1)!
-  if (image.type !== 'image' || image.pos === undefined || image.pos.startLine !== node.pos.startLine) return null
+  const image = children.at(-1)
+  if (image === undefined || image.type !== 'image' || image.pos === undefined || image.pos.startLine !== node.pos.startLine) return null
   const comments = children.slice(0, -1)
   if (comments.some((child) => child.type !== 'comment' || child.delimited !== true || child.pos === undefined)) return null
   const text = commentText(ctx, comments, node.pos.startOffset, node.pos.startLine, image.pos.startOffset)
-  return text === null ? null : { end: image.pos.startOffset, text }
+  return text === null ? null : { start: node.pos.startOffset, end: image.pos.startOffset, text }
 }
 
 /**
@@ -34,7 +35,7 @@ export function blockImageComments(ctx: Context): void {
   for (const { node } of ctx.visits) {
     const output = replacement(ctx, node)
     if (output === null) continue
-    if (output.text === '') change(ctx, 'U-216', node.pos!.startOffset, output.end, '', 'the invisible comment before the block image was removed')
-    else change(ctx, 'U-448', node.pos!.startOffset, output.end, output.text, 'braced comments moved before the block image')
+    if (output.text === '') change(ctx, 'U-216', output.start, output.end, '', 'the invisible comment before the block image was removed')
+    else change(ctx, 'U-448', output.start, output.end, output.text, 'braced comments moved before the block image')
   }
 }
