@@ -9,7 +9,7 @@ import { type Check, hasNoSpelling, parseChunk, withLostContentRead } from './wr
 import { escapeKindsBeside, escapePartnerClosers, locateTexts, type TextStarts } from './write-kinds.ts'
 import { noteRead, noteWholeTest, READ_CLOSER_KINDS, READ_WHOLE_TRIALS } from './write-passes.ts'
 import { lose, type Writer } from './write-state.ts'
-import { writerEqual } from './write.ts'
+import { writerEqual } from './write-plan-readback.ts'
 
 const LINE_LEAVES: readonly string[] = ['code', 'literal_inline', 'math', 'raw_inline', 'comment', 'critic_comment']
 

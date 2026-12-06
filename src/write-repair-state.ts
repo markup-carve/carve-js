@@ -14,7 +14,8 @@ import { applyChanges } from './write-layout-sidecar.ts'
 import { logTrials, MAX_RETESTED_TRIALS } from './write-passes.ts'
 import { leafBlocks } from './write-prune-scan.ts'
 import { isBracedAnyway, recordedRaw, type Writer } from './write-state.ts'
-import { compareGroup, readsBack, writerEqual } from './write.ts'
+import { readsBack, writerEqual } from './write-plan-readback.ts'
+import { compareGroup } from './write-repair-group.ts'
 
 export function settle(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, initial: boolean,
   step: RoundStep | null = null): boolean {

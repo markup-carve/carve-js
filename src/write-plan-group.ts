@@ -28,9 +28,9 @@ import {
   restoreGroup,
   saveGroup,
   writeOrdinaryGroup,
-  type WriterRun,
   writeSimpleSpanForest,
-} from './write.ts'
+} from './write-repair-group.ts'
+import type { WriterRun } from './write.ts'
 export interface GroupPairs {
   late: boolean
   settled: boolean

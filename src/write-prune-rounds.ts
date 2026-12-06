@@ -7,7 +7,9 @@ import { createCheck, exhausted, parseChunk } from './write-check.ts'
 import { locateTexts } from './write-kinds.ts'
 import { type PruneScan, differingRanges, matchesGroup, prunableOpener } from './write-prune-scan.ts'
 import type { Writer } from './write-state.ts'
-import { dropEscapes, refuseRepair, resetLines, sameLines } from './write.ts'
+import { sameLines } from './write-plan-group.ts'
+import { dropEscapes } from './write-repair-group.ts'
+import { refuseRepair, resetLines } from './write-repair-state.ts'
 
 // C2-W-010: the batch rounds of the prune; a group they do not settle is pruned one candidate per parse.
 const MAX_PRUNE_ROUNDS = 16
