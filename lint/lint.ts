@@ -220,6 +220,7 @@ function collectKeys(node: Node, path: string, context: LintContext): void {
   if (node.type === 'footnote') context.state.footnoteKeys.set(path, node.key)
   // The platform rules read the used footnote keys.
   else if (node.type === 'footnote_ref') context.state.usedFootnotes.add(node.key)
+  else if (node.type === 'heading') context.state.headings.push({ node, path })
 }
 
 function visit(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number,
@@ -666,7 +667,7 @@ function createContext(source: string, options: LintOptions, layouts: LintContex
     source, ...position, leafMask: new Uint8Array(source.length), options, layouts, nodeTypes: new Map(),
     nodeRules: nodeRulesByType(options),
     diagnostics: [], findingLines: [],
-    state: { footnoteKeys: new Map(), attachedLines: new Set(), containerClosers: new Set(), usedFootnotes: new Set() },
+    state: { footnoteKeys: new Map(), attachedLines: new Set(), containerClosers: new Set(), usedFootnotes: new Set(), headings: [] },
     report(id, start, end, path, values = {}, index = 0) {
       const boundedStart = Math.max(0, Math.min(start, source.length))
       const boundedEnd = Math.max(boundedStart, Math.min(end, source.length))
