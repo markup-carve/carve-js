@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest'
+import { assessTablePreservation, CarvePreservationError, parse, renderWithDiagnostics,
+  renderWithTablePreservation } from '../public/index.ts'
+
+describe('table preservation (C2-T-074 and C2-T-075)', () => {
+  it('keeps the matrix explicitly incomplete even without a table', () => {
+    const tree = parse('a\n')
+    for (const target of ['html', 'markdown', 'plain', 'ansi'] as const) {
+      const report = assessTablePreservation(tree, target)
+      expect(report.complete).toBe(false)
+      expect(report.totalDiagnostics).toBe(0)
+      expect(report.checked).toContain('cell-span')
+      expect(report.unchecked).toContain('non-table-semantics')
+    }
+  })
+
+  it('preserves a native table in HTML and matches direct rendering', () => {
+    const source = '|= Name |= Qty |\n| Apples | 3 |\n'
+    const tree = parse(source)
+    expect(assessTablePreservation(tree, 'html').totalDiagnostics).toBe(0)
+    const combined = renderWithTablePreservation(tree, 'html')
+    expect(combined.output).toBe(renderWithDiagnostics(tree).html)
+    expect(combined.diagnostics).toEqual(renderWithDiagnostics(tree).diagnostics)
+  })
+
+  it('counts table losses beyond the retained cap and refuses strict mode', () => {
+    const tree = parse('|= Name |= Qty |\n| Apples | 3 |\n^ Inventory\n')
+    const report = assessTablePreservation(tree, 'plain', { maxDiagnostics: 0 })
+    expect(report.totalDiagnostics).toBeGreaterThan(0)
+    expect(report.diagnostics).toEqual([])
+    expect(report.truncated).toBe(true)
+    expect(() => renderWithTablePreservation(tree, 'plain', { strictPreservation: true, maxDiagnostics: 0 }))
+      .toThrow(CarvePreservationError)
+  })
+
+  it('reports the short caption even for HTML', () => {
+    const tree = parse('|= A |\n| b |\n^ Caption\n')
+    const table = tree.children.find(node => node.type === 'table')
+    if (table?.type !== 'table' || table.caption === undefined) throw new Error('table caption missing')
+    table.caption.short = [{ type: 'text', value: 'Short' }]
+    const report = assessTablePreservation(tree, 'html')
+    expect(report.diagnostics).toMatchObject([{ field: 'caption-short', reason: 'omitted' }])
+  })
+
+  it('uses the Markdown fallback alignment and counts distinct omitted attributes', () => {
+    const tree = parse('| a | b |\n| c | d |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const group = table.children.find(node => node.type === 'table_body')
+    const row = group?.children.find(node => node.type === 'table_row')
+    if (row?.type !== 'table_row') throw new Error('row missing')
+    row.children[0]!.align = 'right'
+    row.attrs = { id: 'r', classes: ['one', 'two'] }
+    const report = assessTablePreservation(tree, 'markdown')
+    expect(report.diagnostics.some(entry => entry.field === 'cell-alignment')).toBe(false)
+    expect(report.diagnostics.filter(entry => entry.field === 'attributes')).toHaveLength(3)
+  })
+})
