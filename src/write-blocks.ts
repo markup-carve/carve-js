@@ -1,9 +1,10 @@
 // The block nodes as Carve source: the layout of C2-W-017 to C2-W-034 and the canonical forms of
 // C2-W-035 to C2-W-060. A block writes its lines behind `prefix`, the prefix of its containers.
 import { escapeBacktickKind } from './write-backtick-kind.ts'
+import { writeCaption as caption } from './write-caption.ts'
 import { snippetUseSpelling } from './snippets.ts'
 import {
-  type AbbreviationDefNode, type AdmonitionNode, type BlockQuoteNode, type CaptionNode, childNodes, type CodeBlockNode,
+  type AbbreviationDefNode, type AdmonitionNode, type BlockQuoteNode, childNodes, type CodeBlockNode,
   type CommentNode, type DefinitionDescriptionNode, type DefinitionListNode, type DefinitionTermNode, type DirectiveNode, type DivNode,
   type FigureGroupNode, type FootnoteNode, type FrontmatterNode, type HeadingNode, type IncludeNode,
   type LineBlockNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Node, type NodeOfType,
@@ -25,7 +26,7 @@ import {
 import { listMarkers, sameListKind } from './write-lists.ts'
 import { isTypedFrontmatterOpener, leafExtensionParts } from './lines.ts'
 import { emit, emitLines, lose, markLosses, notePlace, rollBackLosses, type Writer } from './write-state.ts'
-import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf, unplanned } from './write-plan.ts'
+import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf } from './write-plan.ts'
 import { parseChunk } from './write-check.ts'
 import { canonicalExtensionBody, sourceCoreEquivalent, sourceSpelling } from './write-extension-source.ts'
 import { longestBareRun } from './write-fences.ts'
@@ -833,34 +834,6 @@ function namedDiv(w: Writer, node: AdmonitionNode | DirectiveNode, prefix: strin
   if (node.type === 'directive' && node.tocTarget !== undefined) lose(w, node, 'tocTarget')
   const opener = ` ${node.kind}${titleTail(w, node, flags)}`
   fenced(w, node, prefix, opener, true, () => writeBlocks(w, node.children, prefix, flags, false))
-}
-
-/** C2-W-053: `^`, one space and the content, directly below the block. */
-function caption(w: Writer, node: CaptionNode | undefined, prefix: string, flags: number): void {
-  if (node === undefined) return
-  if (node.children.length === 0) {
-    lose(w, node, null)
-    return
-  }
-  if (node.short !== undefined) lose(w, node, 'short')
-  const block = node.children[0]!
-  const children = childNodes(block)
-  if (holdsMarkBeforeNumber(children)) unplanned(w, 'caption number')
-  escapeBacktickKind(w, children)
-  const content = planLeaf(w, children, flags, writeContent(w, children, flags), AS_CONTENT, AFTER_MARK)
-  const part = w.captionParts.get(block)
-  if (part !== undefined) part.part = content
-  w.lead = `${w.lead ?? prefix}^ `
-  emitLines(w, prefix, '  ', content)
-}
-
-/** C2-B-207: a `#` of top-level text before the number mark, which the reader would take as the mark. */
-function holdsMarkBeforeNumber(nodes: readonly Node[]): boolean {
-  for (const node of nodes) {
-    if (node.type === 'caption_number') return false
-    if (node.type === 'text' && node.value.includes('#')) return true
-  }
-  return false
 }
 
 /** The number of comments at the end of `nodes`. */

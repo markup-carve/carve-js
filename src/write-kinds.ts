@@ -10,7 +10,7 @@ import { isAsciiAlphanumeric, isBoundarySpace, isWordCharacter } from './unicode
 
 /** One leaf of the inline content of a block: a text node, a break, or the markup of another inline node. */
 type Leaf = { text: TextNode, lineStart: boolean }
-  | { text: null, kind: 'break' | 'markup', dash?: boolean, mark?: string, backslash?: boolean }
+  | { text: null, kind: 'break' | 'markup' | 'space', dash?: boolean, mark?: string, backslash?: boolean }
 
 interface KindBlock {
   leaves: Leaf[]
@@ -90,6 +90,7 @@ function flatten(nodes: readonly Node[], out: Leaf[], bareBreaks: boolean): void
       const before = out[out.length - 1]
       out.push({ text: node, lineStart: before === undefined || (before.text === null && before.kind === 'break') })
     } else if (isBreak(node)) out.push(breakLeaf(node, bareBreaks))
+    else if (node.type === 'non_breaking_space') out.push({ text: null, kind: 'space' })
     else {
       // The source of a smart dash is hyphens that the written text joins (C2-W-099).
       const dash = node.type === 'smart_punctuation' && /^-+$/.test(node.source)
@@ -257,6 +258,7 @@ function isLow(value: string, at: number): boolean {
 function edge(block: KindBlock, index: number, step: number): number {
   const next = block.leaves[index + step]
   if (next !== undefined && next.text === null && next.backslash === true && step > 0) return BACKSLASH
+  if (next !== undefined && next.text === null && next.kind === 'space') return 0x20
   if (next === undefined || next.text === null) return next !== undefined && next.kind === 'markup' ? 0x21 : -1
   const value = next.text.value
   if (value === '') return 0x21

@@ -106,14 +106,23 @@ export function escapeBacktickKind(w: Writer, nodes: readonly Node[]): void {
   const held = new Set(bare.spans)
   const found = bareSpans(bare)
   if (!bare.gluedBefore && found.every((span) => held.has(span))) return
+  // A span that starts in text reports the backtick kind. A span that starts on the node's own mark asks only for
+  // the glued-prefix repair of C2-W-125, so later unpaired text runs stay bare.
+  const textOpener = found.some((span) => bare.fromText[Number(span.slice(0, span.indexOf(':')))] === true)
   for (const [node] of bare.leaves) {
-    const value = node.value
-    const escapes = new Set(w.escapes.get(node) ?? [])
-    const before = escapes.size
-    const gluedRunStart = bare.gluedBeforeLeaves.has(node) ? value.search(/`+$/u) : value.length
-    for (let at = value.indexOf('`'); at >= 0; at = value.indexOf('`', at + 1)) {
-      if (at >= gluedRunStart || value.charCodeAt(at - 1) !== BACKTICK) escapes.add(at)
-    }
-    if (escapes.size !== before) w.escapes.set(node, [...escapes].sort((a, b) => a - b))
+    if (bare.gluedBefore && !textOpener && !bare.gluedBeforeLeaves.has(node)) continue
+    escapeBackticksInLeaf(w, bare, node)
   }
+}
+
+/** Record the first backtick of each text run that can change the adjacent code span. */
+function escapeBackticksInLeaf(w: Writer, bare: Bare, node: TextNode): void {
+  const value = node.value
+  const escapes = new Set(w.escapes.get(node) ?? [])
+  const before = escapes.size
+  const gluedRunStart = bare.gluedBeforeLeaves.has(node) ? value.search(/`+$/u) : value.length
+  for (let at = value.indexOf('`'); at >= 0; at = value.indexOf('`', at + 1)) {
+    if (at >= gluedRunStart || value.charCodeAt(at - 1) !== BACKTICK) escapes.add(at)
+  }
+  if (escapes.size !== before) w.escapes.set(node, [...escapes].sort((a, b) => a - b))
 }
