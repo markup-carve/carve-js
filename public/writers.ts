@@ -4,15 +4,27 @@ import { CarveRenderError, renderWithDiagnostics } from '../src/api.ts'
 import { type DocumentNode, type ReadonlyDocumentNode } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { CarveOptionError, type RenderOptions } from '../src/options.ts'
-import { CarveWriteError, writerHasLoss, writeWithDiagnostics } from '../src/write.ts'
+import { CarveWriteError, type WriteOptions, writerHasLoss, writeWithDiagnostics } from '../src/write.ts'
 import { checkOptions } from './check.ts'
 
 /** The options every writer reads; a writer also reads its own, and refuses a name it does not know. */
 export interface WriterOptions {
   /** Throws instead of returning a result that lost something: `CarveRenderError` for HTML, `CarveWriteError` for Carve. */
   strictLosses?: boolean
+  /** Extension writers register their own option keys at runtime. */
   [option: string]: unknown
 }
+
+/** Options selected by the two writers available from the core entry. */
+export interface BuiltInWriterOptions {
+  html: RenderOptions
+  carve: WriteOptions & Pick<WriterOptions, 'strictLosses'>
+}
+
+/** Literal built-in names have checked options; extension names accept their own records. */
+export type OptionsForTarget<T extends string> = T extends keyof BuiltInWriterOptions
+  ? BuiltInWriterOptions[T]
+  : object
 
 /** What a writer returns: its output and the diagnostics of the run. */
 export interface WriterResult {
@@ -33,7 +45,7 @@ export interface WriterRegistry {
   /** The targets in the order they were registered, the built-in ones first. */
   targets(): string[]
   /** Writes `document` for `target`. Refuses an unknown target with `CarveOptionError`. */
-  write(target: string, document: ReadonlyDocumentNode, options?: WriterOptions): WriterResult
+  write<T extends string>(target: T, document: ReadonlyDocumentNode, options?: OptionsForTarget<T>): WriterResult
 }
 
 /** Targets kept for the exports of `@markup-carve/carve/export`, which only they may register. */
@@ -43,7 +55,7 @@ export const RESERVED_WRITER_TARGETS: readonly string[] = ['markdown', 'plain', 
 export const EXPORT_WRITER: unique symbol = Symbol.for('@markup-carve/carve.exportWriter') as never
 
 function isExportWriter(writer: Writer): boolean {
-  return (writer as Writer & { [EXPORT_WRITER]?: unknown })[EXPORT_WRITER] === true
+  return Reflect.get(writer, EXPORT_WRITER) === true
 }
 
 const TARGET = /^[a-z][a-z0-9-]*$/u
@@ -51,7 +63,7 @@ const TARGET = /^[a-z][a-z0-9-]*$/u
 const htmlWriter: Writer = {
   target: 'html',
   write(document, options) {
-    const result = renderWithDiagnostics(document, options as RenderOptions | undefined)
+    const result = renderWithDiagnostics(document, options)
     const losses = result.diagnostics.filter((entry) => entry.channel === 'render-loss')
     if (options?.strictLosses === true && losses.length > 0) throw new CarveRenderError(losses)
     return { output: result.html, diagnostics: result.diagnostics }
@@ -92,7 +104,7 @@ export function createWriterRegistry(): WriterRegistry {
       if (writer === undefined) {
         throw new CarveOptionError('target', `unknown writer target ${JSON.stringify(target)}; known targets: ${[...writers.keys()].join(', ')}`)
       }
-      return writer.write(document, options)
+      return writer.write(document, options as WriterOptions)
     },
   }
 }
@@ -100,6 +112,8 @@ export function createWriterRegistry(): WriterRegistry {
 const builtIn = createWriterRegistry()
 
 /** Writes `document` with a built-in writer: `html` or `carve`. */
-export function writeDocument(target: string, document: ReadonlyDocumentNode, options?: WriterOptions): WriterResult {
+export function writeDocument<T extends string>(
+  target: T, document: ReadonlyDocumentNode, options?: OptionsForTarget<T>,
+): WriterResult {
   return builtIn.write(target, document, options)
 }
