@@ -13,8 +13,8 @@ import { validateTree } from './ast-validate.ts'
 import {
   childNodes, cloneTree, type CommentNode, type DocumentNode, isRecord, type Node, pointerToken, type TextNode,
 } from './ast.ts'
-import { type Diagnostic } from './diagnostics.ts'
-import { type ExtensionDefinition } from './extensions/types.ts'
+import type { Diagnostic } from './diagnostics.ts'
+import type { ExtensionDefinition } from './extensions/types.ts'
 import { holdsLineFeedValue } from './write-attributes.ts'
 import { blankLinesBetween, topPredecessors } from './write-block-sequence.ts'
 import { parseWritten } from './write-check.ts'

@@ -2,7 +2,7 @@
 import { parseWithLayout } from './api.ts'
 import { CarveOptionError, checkType, type Options } from './options.ts'
 import { OPTION_KINDS } from './option-tables.ts'
-import { type Diagnostic } from './diagnostics.ts'
+import type { Diagnostic } from './diagnostics.ts'
 import { CarveWriteError, writeTree, writerHasLoss } from './write.ts'
 
 /** The options of the formatter (C2-H-137): `alignTables` (C2-W-068) and `normalize` (C2-W-127). */

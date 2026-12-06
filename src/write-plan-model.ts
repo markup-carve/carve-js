@@ -11,7 +11,7 @@ import { escapeOffsets } from './write-inline-text.ts'
 import {
   BARE_BREAKS, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, joinsNextCode, lineStartBreak, TICKED_CELL, writeInline,
 } from './write-inline.ts'
-import { type Writer } from './write-state.ts'
+import type { Writer } from './write-state.ts'
 
 /** A unit of a text node. */
 export const TEXT = 0

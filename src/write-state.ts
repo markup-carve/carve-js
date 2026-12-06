@@ -1,11 +1,11 @@
 // What one run of the writer holds (spec/0.2/writer.md): the lines written so far, the escapes
 // and spellings the reparse asked for (C2-W-089), the facts of the sidecar and the losses.
-import { type DocumentNode, type ImageNode, type Inline, type LinkNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import type { DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, TextNode } from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
-import { type ExtensionDefinition } from './extensions/types.ts'
-import { type OpenerRuns } from './write-block-departure.ts'
-import { type Snapshot } from './write-passes.ts'
-import { type Plan } from './write-plan.ts'
+import type { ExtensionDefinition } from './extensions/types.ts'
+import type { OpenerRuns } from './write-block-departure.ts'
+import type { Snapshot } from './write-passes.ts'
+import type { Plan } from './write-plan.ts'
 
 /**
  * The sources `parseChunk` has seen since the last clear, with the tree of each short or repeated one. A tree is not held

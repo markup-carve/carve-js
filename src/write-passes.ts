@@ -2,8 +2,8 @@
 // state and the switches it read are those of an earlier pass of the same repair takes that pass's result instead of
 // running its rounds again. It is charged the parses a rerun would make, and where the recorded work would pass the
 // budget it runs.
-import { type DocumentNode, type Node, type TextNode } from './ast.ts'
-import { type Diagnostic } from './diagnostics.ts'
+import type { DocumentNode, Node, TextNode } from './ast.ts'
+import type { Diagnostic } from './diagnostics.ts'
 import { type Attempt, type PassTrace, rollBackLosses, type WholeTest, type Writer } from './write-state.ts'
 import { chargeParse, exhausted } from './write-check.ts'
 

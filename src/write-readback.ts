@@ -1,8 +1,8 @@
 // Readback parsing and its bounded caches for writer repair (C2-W-088, C2-W-133).
-import { type DocumentNode } from './ast.ts'
+import type { DocumentNode } from './ast.ts'
 import { buildSource } from './ast-blocks.ts'
 import { applyExtensions } from './extensions/claims.ts'
-import { type KeptTrees, type ParseCache, type ReadbackWriter } from './write-state.ts'
+import type { KeptTrees, ParseCache, ReadbackWriter } from './write-state.ts'
 
 /** The tree of `src`, one block of the document that `w` writes. Each call is counted in `w.parses`. */
 export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet<string> | null = w.linkKeys,

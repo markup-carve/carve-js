@@ -3,7 +3,7 @@ import { treesEqual } from './ast-json.ts'
 import { childNodes, type DocumentNode, forEachSlot, isBreak, type Node, type TextNode } from './ast.ts'
 import { addFinding } from './diagnostics.ts'
 import { writeBlocks } from './write-block-sequence.ts'
-import { type RoundStep } from './write-chain.ts'
+import type { RoundStep } from './write-chain.ts'
 import {
   type Check, escapeAt, escapeCappedRun, exhausted, extendChains,
   holdsCaretPair,

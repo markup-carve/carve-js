@@ -2,7 +2,7 @@
 // back as itself where its neighbors do not lengthen its run and, for a quote, where the neighbor before
 // it gives the direction its kind names (C2-I-104, C2-I-105, C2-I-111 to C2-I-117). Every other place is
 // left to the repair.
-import { type Node } from './ast.ts'
+import type { Node } from './ast.ts'
 import { smartGlyph } from './ast-text.ts'
 import { CHARACTER_CLASSES, CLASS_QUOTE_OPENS_AFTER } from './inline-tables.ts'
 import { AFTER_NODE, isAsciiDigit, isBoundarySpace, isWordCharacter, NO_CHARACTER } from './unicode.ts'

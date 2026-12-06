@@ -3,7 +3,7 @@ import { AST_RESULTS } from './ast-tables.ts'
 import { isRecord, type Attrs, type Node, type TextNode, titleOf } from './ast.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { spelledValue } from './write-attributes.ts'
-import { type Check } from './write-check-state.ts'
+import type { Check } from './write-check-state.ts'
 import { firstFrom } from './write-inline-text.ts'
 
 // C2-A-162: positions and the results of resolution are not compared.

@@ -7,7 +7,7 @@ import {
 import { isTypedFrontmatterOpener } from './lines.ts'
 import { hasColonRun, isLeftOpen } from './write-block-fenced.ts'
 import { commentBlankLines, followingAttributes, isCommentLine } from './write-block-sequence.ts'
-import { type Writer } from './write-state.ts'
+import type { Writer } from './write-state.ts'
 
 
 export function keptByDeparture(w: Writer, node: Node): boolean {

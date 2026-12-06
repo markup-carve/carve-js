@@ -10,7 +10,7 @@ import { NO_SCOPE, scopeOfText, type SourceScope } from './source-scope.ts'
 import { quoted } from './write-attributes.ts'
 import { longestBareRun } from './write-fences.ts'
 import { writeWithLinkKeys } from './write.ts'
-import { type ExtensionSource } from './extensions/types.ts'
+import type { ExtensionSource } from './extensions/types.ts'
 
 const MIN_RUN = 3
 

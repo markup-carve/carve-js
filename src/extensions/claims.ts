@@ -3,14 +3,14 @@ import { type Attrs, type BlockExtensionNode, type CodeBlockNode, type DivNode, 
   type InlineExtensionNode,
   type Node, type SpanNode } from '../ast.ts'
 import { plainText } from '../ast-text.ts'
-import { type ParsedTree } from '../ast-blocks.ts'
+import type { ParsedTree } from '../ast-blocks.ts'
 import { CarveTreeError, fragmentValidator } from '../ast-validate.ts'
 import { addFinding, type Findings } from '../diagnostics.ts'
 import { readOpenerInfo } from '../opener.ts'
 import { NO_SCOPE, scopeOfTree, type SourceScope } from '../source-scope.ts'
 import { CarveWriteError, write, writerHasLoss, writeTreeWithStats, writeWithLinkKeys } from '../write.ts'
-import { type AuthoredSource } from '../write-state.ts'
-import { type ExtensionClaim, type ExtensionDefinition, type ExtensionSource } from './types.ts'
+import type { AuthoredSource } from '../write-state.ts'
+import type { ExtensionClaim, ExtensionDefinition, ExtensionSource } from './types.ts'
 
 /** What the document whose claims are being read defines for a content: its terms and its link keys. */
 let scope: SourceScope = NO_SCOPE

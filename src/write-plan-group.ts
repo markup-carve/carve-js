@@ -15,7 +15,7 @@ import {
   restoreEscapes,
   settledPlan,
 } from './write-plan-readback.ts'
-import { type Plan } from './write-plan.ts'
+import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
 import { repairGroupStageB } from './write-repair-stageb.ts'

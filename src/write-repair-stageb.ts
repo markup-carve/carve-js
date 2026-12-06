@@ -16,7 +16,7 @@ import { groupEqual, readsBack } from './write-plan-readback.ts'
 import { compareGroup, MAX_PAIR_ROUNDS, reportUnread, restoreGroup, saveGroup, type SavedGroup } from './write-repair-group.ts'
 import { dropLinkFallback, groupNodes, refuseRepair, resetLines, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
 import { lose, type Writer } from './write-state.ts'
-import { type WriterRun } from './write.ts'
+import type { WriterRun } from './write.ts'
 /** C2-W-088: one bare comparison, one complete candidate and one reported-opener fallback. */
 export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
   group: readonly Node[]): number {

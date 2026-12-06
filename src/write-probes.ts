@@ -5,7 +5,7 @@
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
 import { childNodes, writtenInlines, isBreak, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { writeInlines } from './write-inline.ts'
-import { type Writer } from './write-state.ts'
+import type { Writer } from './write-state.ts'
 import { openersBefore } from './write-bracket-chain.ts'
 import { escapeKinds, escapePartnerClosers } from './write-kinds.ts'
 import { parseChunk, exhausted } from './write-readback.ts'

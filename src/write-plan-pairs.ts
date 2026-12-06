@@ -2,7 +2,7 @@
 // C2-I-047 to C2-I-061) over the written units, with no parse. A pair is wanted when both of its
 // marks are the marks of one node of the tree; every other pair, and a wanted mark left unpaired,
 // leaves the leaf undecided.
-import { type Node } from './ast.ts'
+import type { Node } from './ast.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
 import { isBoundarySpace, isJoining, isWordCharacter, NO_CHARACTER } from './unicode.ts'
 import { ATOM, CLOSE, ESCAPE, type Leaf, OPEN, TEXT, undecide } from './write-plan-model.ts'

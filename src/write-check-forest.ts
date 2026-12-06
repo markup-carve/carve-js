@@ -17,9 +17,9 @@ import { leadingCaret } from './write-inline-links.ts'
 import { escapeOffsets } from './write-inline-text.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inline.ts'
 import { exhausted, parseChunk } from './write-readback.ts'
-import { type Writer } from './write-state.ts'
+import type { Writer } from './write-state.ts'
 
-import { type Check } from './write-check-state.ts'
+import type { Check } from './write-check-state.ts'
 
 import { escapeAt, isEscaped } from './write-compare-values.ts'
 
