@@ -378,8 +378,34 @@ export function writerDiagnostics(document: DocumentNode, w: Writer, stats: Writ
     attributeValueLosses(document, w)
   }
   const order: FindingOrder = new Map()
-  const diagnostics = locatedLosses(document, w, order)
+  const diagnostics = markerFieldLosses(document, w, locatedLosses(document, w, order), order)
   return inDocumentOrder(document, check ? reattributeBlankLineLeaves(document, w, diagnostics, order) : diagnostics, order)
+}
+
+/** A marker has no attribute line of its own; a term's line is read as attributes of its list. */
+function markerFieldLosses(document: DocumentNode, w: Writer, diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
+  const moved = new Set<Diagnostic>()
+  w.losses.entries.forEach((entry, at) => {
+    const node = w.losses.nodes[at]
+    if (node?.type === 'definition_list' && node.attrs === undefined &&
+      node.children.some(child => child.type === 'definition_term' && child.attrs !== undefined) &&
+      entry.code === 'field-unspellable' && entry.message.includes('field attrs of a definition_list')) moved.add(entry)
+  })
+  const kept = diagnostics.filter(entry => !moved.has(entry))
+  const paths = new Set(kept.filter(entry => entry.code === 'field-unspellable').map(entry => entry.path))
+  walkPlaces(document, (frame, ordinal) => {
+    const node = frame.node
+    if (node.type !== 'definition_term' && node.type !== 'definition_description' && node.type !== 'caption') return
+    const place = placeOf(frame, ordinal)
+    for (const field of ['attrs', 'lang', 'dir'] as const) {
+      if (node[field] === undefined || paths.has(`${place.pointer}/${field}`)) continue
+      const entry: Diagnostic = { code: 'field-unspellable', severity: 'warning', channel: 'render-loss',
+        message: `Carve source cannot spell the field ${field} of a ${node.type} node here` }
+      order.set(entry, placeAt(entry, node, place, `/${field}`))
+      kept.push(entry)
+    }
+  })
+  return kept
 }
 
 function locatedLosses(document: DocumentNode, w: Writer, order: FindingOrder): Diagnostic[] {
