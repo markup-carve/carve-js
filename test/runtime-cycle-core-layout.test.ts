@@ -3,6 +3,7 @@ import { parseWithLayout } from '../src/api.ts'
 import { readCoreWithLayout } from '../src/core-read.ts'
 import { format } from '../src/format.ts'
 import { writeTree } from '../src/write.ts'
+import { decodeTree, writeWithDiagnostics } from '../src/index.ts'
 
 it('keeps authored list spelling through the lower-level layout reader', () => {
   const source = '1. one\n2. two\n'
@@ -11,4 +12,14 @@ it('keeps authored list spelling through the lower-level layout reader', () => {
   expect(coreRead).toEqual({ tree: publicRead.tree, layout: publicRead.layout })
   expect(writeTree(coreRead.tree, { layout: coreRead.layout }, true, source).source).toBe(format(source))
   expect(format(source)).toBe(source)
+})
+
+it('preserves an authored numbered list inside an extension source', () => {
+  const tree = decodeTree(JSON.stringify({ type: 'document', astVersion: '2.0', extensions: [
+    { name: 'ex.box', version: '1', required: false, slots: [] },
+  ], children: [{ type: 'block_extension', name: 'ex.box', version: '1', children: [], fallback: [],
+    source: { form: 'div', name: 'box', body: '1. one\n2. two\n' } }] }))
+  const written = writeWithDiagnostics(tree)
+  expect(written.source).toBe('::: box\n1. one\n2. two\n:::\n')
+  expect(written.diagnostics).toEqual([])
 })
