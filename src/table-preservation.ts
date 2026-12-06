@@ -198,6 +198,7 @@ class Assessment {
   }
 
   private htmlMarkerFields(cell: TableCellNode, path: string): void {
+    if ((cell.colspan ?? 1) > 1 || (cell.rowspan ?? 1) > 1) this.add(path, 'cell-span', 'omitted')
     if (cell.header) this.add(path, 'header-role', 'omitted')
     if (cell.align !== undefined) this.add(path, 'cell-alignment', 'omitted')
     if (cell.valign !== undefined) this.add(path, 'cell-alignment', 'omitted')

@@ -398,9 +398,11 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     cell.headerIds = ['x']
     cell.align = 'left'
     cell.valign = 'middle'
+    cell.colspan = 2
     const fields = assessTablePreservation(tree, 'html').diagnostics.map(entry => entry.field)
     expect(fields.filter(field => field === 'cell-alignment')).toHaveLength(2)
     expect(fields.filter(field => field === 'header-association')).toHaveLength(2)
+    expect(fields).toContain('cell-span')
   })
 
   it('counts content discarded with an HTML span marker', () => {
