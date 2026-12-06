@@ -194,7 +194,7 @@ function blockElement(node: Html.Element, context: HtmlContext): Block[] {
     case 'ul': case 'ol': case 'menu': return htmlList(node, context, bodyBlocks)
     case 'pre': return htmlPre(node, context)
     case 'table': return [table(node, context)]
-    case 'dl': return definitionList(node, context)
+    case 'dl': return definitionList(node, context, { bodyBlocks, withContent })
     case 'figure': return [figure(node, context)]
     default: return fallbackBlock(node, context)
   }
