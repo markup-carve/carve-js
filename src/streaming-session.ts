@@ -64,6 +64,11 @@ function localBlock(node: Node): boolean {
   if (node.type === 'code_block') {
     return node.caption === undefined && node.title === undefined && node.groupLabel === undefined
   }
+  if (node.type === 'list' || node.type === 'list_item') return node.children.every(localBlock)
+  if (node.type === 'block_quote' && node.caption === undefined) return node.children.every(localBlock)
+  if (node.type === 'div' && node.title === undefined && node.groupLabel === undefined) {
+    return node.children.every(localBlock)
+  }
   return node.type === 'raw_block' || node.type === 'thematic_break'
 }
 

@@ -36,7 +36,10 @@ function checkGeneratedSequence(kind: string, context: (value: string) => string
 describe('streaming session snapshots', () => {
   it('reuses 1000 sequences of locally resolved inline and block families', () => {
     const firstBlocks = ['*Emphasis* and **strong**.', '`code` and H~2~O.', 'A\\\nB.', '~~Removed~~ and __underlined__.']
-    const middleBlocks = ['```text\nsource\n```', '---', '```js\nconst x = 1\n```', '``\nraw\n``']
+    const middleBlocks = [
+      '```text\nsource\n```', '---', '```js\nconst x = 1\n```', '``\nraw\n``',
+      '- Item one\n- Item two', '> Quoted line',
+    ]
     for (let seed = 0; seed < 1000; seed++) {
       const session = createStreamingSession()
       const chunks = [`${firstBlocks[seed % firstBlocks.length]}\n\n`, `${middleBlocks[seed % middleBlocks.length]}\n\nNext.\n\n`,
