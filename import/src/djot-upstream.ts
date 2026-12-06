@@ -117,7 +117,7 @@ function patchDjotImageMarker(): void {
   events[Symbol.iterator]().next()
   const containers: unknown = Reflect.get(events, 'containers')
   if (!Array.isArray(containers)) return
-  const container: object | null | undefined = containers.at(-1)
+  const container = containers.at(-1) as object | null | undefined
   if (container === null || typeof container !== 'object') return
   const parser: unknown = Reflect.get(container, 'inlineParser')
   if (parser === null || typeof parser !== 'object') return
