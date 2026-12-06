@@ -5,6 +5,10 @@ describe('carve#7661 U-448', () => {
   it.each([
     ['{% note %}![a](b.png)', '{% note %}\n\n![a](b.png)'],
     ['{% a %}{% b %}![a](b.png)', '{% a %}\n\n{% b %}\n\n![a](b.png)'],
+    ['> {% note %}![a](b.png)', '> {% note %}\n>\n> ![a](b.png)'],
+    ['> {% a %}{% b %}![a](b.png)', '> {% a %}\n>\n> {% b %}\n>\n> ![a](b.png)'],
+    ['- {% note %}![a](b.png)', '- {% note %}\n\n  ![a](b.png)'],
+    ['- > {% note %}![a](b.png)', '- > {% note %}\n  >\n  > ![a](b.png)'],
     ['Text.\n\n{% a %}![a](b.png)\n\nMore.\n\n{% b %}![c](d.png)\n', 'Text.\n\n{% a %}\n\n![a](b.png)\n\nMore.\n\n{% b %}\n\n![c](d.png)\n'],
   ])('moves comments with text before a block image into their own paragraph', (source, output) => {
     const result = upgrade(source)

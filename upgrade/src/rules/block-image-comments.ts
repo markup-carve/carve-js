@@ -1,7 +1,8 @@
 import { change, type Context } from '../context.ts'
 import { type Node01 } from '../engines.ts'
+import { lineStart } from '../source.ts'
 
-function commentText(ctx: Context, comments: Node01[], start: number, line: number, end: number): string | null {
+function commentText(ctx: Context, comments: Node01[], start: number, line: number, end: number): string[] | null {
   let cursor = start
   const kept: string[] = []
   for (const comment of comments) {
@@ -12,7 +13,7 @@ function commentText(ctx: Context, comments: Node01[], start: number, line: numb
     cursor = pos.endOffset
   }
   if (/\S/u.test(ctx.src.slice(cursor, end))) return null
-  return kept.length === 0 ? '' : `${kept.join('\n\n')}\n\n`
+  return kept
 }
 
 function replacement(ctx: Context, node: Node01): { start: number, end: number, text: string } | null {
@@ -23,8 +24,14 @@ function replacement(ctx: Context, node: Node01): { start: number, end: number, 
   if (image === undefined || image.type !== 'image' || image.pos === undefined || image.pos.startLine !== node.pos.startLine) return null
   const comments = children.slice(0, -1)
   if (comments.some((child) => child.type !== 'comment' || child.delimited !== true || child.pos === undefined)) return null
-  const text = commentText(ctx, comments, node.pos.startOffset, node.pos.startLine, image.pos.startOffset)
-  return text === null ? null : { start: node.pos.startOffset, end: image.pos.startOffset, text }
+  const kept = commentText(ctx, comments, node.pos.startOffset, node.pos.startLine, image.pos.startOffset)
+  if (kept === null) return null
+  const marker = ctx.src.slice(lineStart(ctx.lines, node.pos.startLine), node.pos.startOffset)
+  const continuation = marker.replace(/[^>\t ]/gu, ' ')
+  const blank = continuation.trimEnd()
+  const separator = `\n${blank}\n${continuation}`
+  const text = kept.length === 0 ? '' : `${kept.join(separator)}${separator}`
+  return { start: node.pos.startOffset, end: image.pos.startOffset, text }
 }
 
 /**
