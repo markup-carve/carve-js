@@ -423,8 +423,7 @@ export function renderSourceWithAssessment<T>(source: string, options: RenderOpt
   const transforms = registeredTransforms(settings)
   const rendered = transforms.length > 0 ? transformedRender(source, transforms, settings, true, prepared)
     : plainRender(source, settings, false, settings.headingShift, true, false, prepared)
-  const assessment = assess(prepared.parsed.document)
-  return { rendered, assessment }
+  return { rendered, assessment: assess(prepared.parsed.document) }
 }
 
 // A single line of letters, marks, numbers, spaces and NULs has no block or inline opener.
