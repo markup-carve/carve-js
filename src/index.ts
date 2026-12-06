@@ -50,6 +50,9 @@ export {
 export type * from './ast-nodes.ts'
 export { decodeTree, encodeEnvelope, encodeTree, treesEqual } from './ast-json.ts'
 export { renderDiff } from './render-diff.ts'
+export { mergeTree, CarveMergeError, type MergeConflict, type MergeResult } from './tree-merge.ts'
+export { createSourcePatch, applySourcePatch, formatSourcePatch, CarveSourcePatchError,
+  type SourceSnapshot, type SourcePatch, type SourceEdit, type SourcePatchDiagnostic, type SourcePatchResult } from './source-patch.ts'
 export {
   type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, type TreeErrorCode, validateTree, validateTreeWithAnnotations,
 } from './ast-validate.ts'

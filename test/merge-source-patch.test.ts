@@ -1,0 +1,259 @@
+import { describe, expect, it } from 'vitest'
+import { format, parse, parseWithLayout, treesEqual, write } from '../src/index.ts'
+import { mergeTree } from '../src/tree-merge.ts'
+import { applySourcePatch, createSourcePatch, formatSourcePatch, CarveSourcePatchError,
+  type SourcePatch, type SourceSnapshot } from '../src/source-patch.ts'
+import { sourceFingerprint } from '../src/tree-patch.ts'
+
+function snapshot(source: string): SourceSnapshot {
+  const parsed = parseWithLayout(source)
+  return { source, tree: parsed.tree, layout: parsed.layout }
+}
+
+function changed(source: string, changes: readonly [number, string][]): ReturnType<typeof createSourcePatch> {
+  const original = snapshot(source)
+  const target = structuredClone(original.tree)
+  for (const [at, text] of changes) {
+    const paragraph = target.children[at]
+    if (paragraph?.type !== 'paragraph' || paragraph.children[0]?.type !== 'text') throw new Error('test shape')
+    paragraph.children[0].value = text
+  }
+  return createSourcePatch(original, target)
+}
+
+function patch(source: string, edits: SourcePatch['edits']): SourcePatch {
+  return { version: 2, sourceFingerprint: sourceFingerprint(source), sourceBytes: new TextEncoder().encode(source).length,
+    targetTreeFingerprint: sourceFingerprint('target'), edits }
+}
+
+describe('C2-T-063 to C2-T-064 tree merge', () => {
+  it('combines one-sided, equal and independent edits without stale positions', () => {
+    const samples = [
+      ['a\n', 'a\n', 'a\n', 'a\n'],
+      ['a\n', 'b\n', 'a\n', 'b\n'],
+      ['a\n', 'b\n', 'b\n', 'b\n'],
+      ['a\n', 'a\n\nb\n', 'a\n\nc\n', 'a\n\nb\n\nc\n'],
+      ['a\n', 'a\n\nb\n', 'a\n\nb\n', 'a\n\nb\n'],
+      ['# Old\n\nSee [docs](/a).\n', '# New\n\nSee [docs](/a).\n',
+        '# Old\n\nSee [docs](/b).\n', '# New\n\nSee [docs](/b).\n'],
+    ] as const
+    for (const [base, ours, theirs, expected] of samples) {
+      const result = mergeTree(parse(base), parse(ours), parse(theirs))
+      expect(result.status, base).toBe('merged')
+      if (result.tree === null) continue
+      expect(treesEqual(result.tree, parse(expected)), base).toBe(true)
+      expect(JSON.stringify(result.tree), base).not.toContain('"pos"')
+    }
+  })
+
+  it('reports both-changed and delete-edit at base pointers', () => {
+    const changedHeading = mergeTree(parse('# Base\n'), parse('# Ours\n'), parse('# Theirs\n'))
+    expect(changedHeading).toMatchObject({ status: 'conflicted', tree: null,
+      conflicts: [{ path: '/children/0/children/0/value', reason: 'both-changed' }] })
+    const deleted = mergeTree(parse('a\n\nb\n'), parse('a\n'), parse('a\n\nb edited\n'))
+    expect(deleted).toMatchObject({ status: 'conflicted', tree: null,
+      conflicts: [{ path: '/children/1', reason: 'delete-edit' }] })
+  })
+
+  it('preserves host identity across a one-sided move and another edit', () => {
+    const base = parse('a\n\nb\n')
+    base.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
+    base.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
+    const ours = structuredClone(base)
+    ours.children.reverse()
+    const theirs = structuredClone(base)
+    const paragraph = theirs.children[1]
+    if (paragraph?.type !== 'paragraph' || paragraph.children[0]?.type !== 'text') throw new Error('test shape')
+    paragraph.children[0].value = 'b changed'
+    const result = mergeTree(base, ours, theirs)
+    expect(result.status).toBe('merged')
+    if (result.tree === null) return
+    expect(write(result.tree)).toBe('b changed\n\na\n')
+    expect(result.tree.children[0]?.data?.['carve.identity']).toEqual({ id: 'p1' })
+  })
+
+  it('refuses competing moves and ambiguous duplicate siblings', () => {
+    const moves = mergeTree(parse('a\n\nb\n\nc\n'), parse('b\n\na\n\nc\n'), parse('a\n\nc\n\nb\n'))
+    expect(moves).toMatchObject({ status: 'conflicted', conflicts: [{ reason: 'concurrent-sequence-edit' }] })
+    const duplicates = mergeTree(parse('a\n\na\n'), parse('b\n\na\n'), parse('a\n\nc\n'))
+    expect(duplicates).toMatchObject({ status: 'conflicted', conflicts: [{ reason: 'concurrent-sequence-edit' }] })
+  })
+
+  it('refuses incompatible insertions with the same host identity', () => {
+    const base = parse('a\n')
+    const ours = parse('a\n\nb\n')
+    const theirs = parse('a\n\nc\n')
+    for (const tree of [base, ours, theirs]) {
+      tree.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
+    }
+    ours.children[1]!.data = { 'carve.identity': { id: 'new' } }
+    theirs.children[1]!.data = { 'carve.identity': { id: 'new' } }
+    expect(mergeTree(base, ours, theirs)).toMatchObject({ status: 'conflicted', tree: null,
+      conflicts: [{ reason: 'identity-collision' }] })
+  })
+})
+
+describe('C2-T-066 to C2-T-069 source patches', () => {
+  it('uses zero edits for an unchanged tree and carries snapshot identity', () => {
+    const original = snapshot('a\n')
+    const unchanged = createSourcePatch(original, original.tree)
+    expect(unchanged.status).toBe('ready')
+    if (unchanged.status === 'ready') expect(unchanged.patch.edits).toEqual([])
+    original.tree.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
+    original.tree.children[0]!.data = { 'carve.identity': { id: 'p1' } }
+    const identity = createSourcePatch(original, original.tree)
+    expect(identity.status).toBe('ready')
+    if (identity.status === 'ready') expect(identity.patch.edits).toEqual([])
+    const changedIdentity = structuredClone(original.tree)
+    const paragraph = changedIdentity.children[0]
+    if (paragraph?.type !== 'paragraph' || paragraph.children[0]?.type !== 'text') throw new Error('test shape')
+    paragraph.children[0].value = 'b'
+    expect(createSourcePatch(original, changedIdentity).status).toBe('ready')
+    const assigned = snapshot('a\n')
+    expect(createSourcePatch(assigned, changedIdentity).status).toBe('unresolved')
+  })
+
+  it('narrows distant changes and preserves the separator', () => {
+    const one = changed('a\n\nb\n', [[0, 'A']])
+    expect(one.status).toBe('ready')
+    if (one.status === 'ready') {
+      expect(one.patch.edits).toEqual([{ startByte: 0, endByte: 1, replacement: 'A' }])
+      expect(applySourcePatch('a\n\nb\n', one.patch)).toBe('A\n\nb\n')
+    }
+    const two = changed('a\n\nb\n', [[0, 'A'], [1, 'B']])
+    expect(two.status).toBe('ready')
+    if (two.status === 'ready') expect(two.patch.edits).toHaveLength(2)
+  })
+
+  it('uses UTF-8 byte offsets after multibyte text', () => {
+    const result = changed('lead ä\n\nbody\n', [[1, 'tail']])
+    expect(result.status).toBe('ready')
+    if (result.status === 'ready') {
+      expect(result.patch.edits[0]?.startByte).toBe(9)
+      expect(applySourcePatch('lead ä\n\nbody\n', result.patch)).toBe('lead ä\n\ntail\n')
+    }
+  })
+
+  it('preserves BOM, CRLF and unrelated authored blocks', () => {
+    for (const [source, unchanged] of [
+      ['\ufeffa\n\nb\n', '\ufeffa\n\n'],
+      ['a\r\n\r\nb\r\n', 'a\r\n\r\n'],
+      ['- a\n\n%% comment\n\nb\n', '- a\n\n%% comment\n\n'],
+    ] as const) {
+      const original = snapshot(source)
+      const target = structuredClone(original.tree)
+      const last = target.children.at(-1)
+      if (last?.type !== 'paragraph' || last.children[0]?.type !== 'text') throw new Error('test shape')
+      last.children[0].value = 'changed'
+      const result = createSourcePatch(original, target)
+      expect(result.status).toBe('ready')
+      if (result.status === 'ready') expect(applySourcePatch(source, result.patch).startsWith(unchanged)).toBe(true)
+    }
+  })
+
+  it('narrows a table cell, reference definition and list child edit', () => {
+    for (const [source, desired] of [
+      ['|= A |= B |\n| x | y |\n', '|= A |= B |\n| x | z |\n'],
+      ['[x][id]\n\n[id]: /a\n', '[x][id]\n\n[id]: /b\n'],
+      ['- a\n- b\n', '- a\n- c\n'],
+    ] as const) {
+      const result = createSourcePatch(snapshot(source), parse(desired))
+      expect(result.status, source).toBe('ready')
+      if (result.status === 'ready') {
+        expect(result.patch.edits).toHaveLength(1)
+        expect(applySourcePatch(source, result.patch)).toBe(desired)
+      }
+    }
+  })
+
+  it('inserts and deletes one top-level block without rewriting neighbors', () => {
+    for (const [source, desired] of [
+      ['a\n\nb\n', 'a\n\nc\n\nb\n'],
+      ['a\n\nb\n', 'c\n\na\n\nb\n'],
+      ['a\n\nb\n', 'a\n\nb\n\nc\n'],
+      ['a\n\nb\n\nc\n', 'a\n\nc\n'],
+      ['a\n\nb\n\nc\n', 'b\n\nc\n'],
+      ['a\n\nb\n\nc\n', 'a\n\nb\n'],
+      ['a', 'a\n\nb\n'],
+    ] as const) {
+      const result = createSourcePatch(snapshot(source), parse(desired))
+      expect(result.status, source).toBe('ready')
+      if (result.status === 'ready') expect(treesEqual(parse(applySourcePatch(source, result.patch)), parse(desired))).toBe(true)
+    }
+  })
+
+  it('refuses a stale layout and an unspellable target', () => {
+    const original = snapshot('a\n')
+    const different = snapshot('b\n')
+    expect(() => createSourcePatch({ ...original, layout: different.layout }, original.tree)).toThrow('does not describe')
+    const list = snapshot('- a\n- b\n')
+    const target = structuredClone(list.tree)
+    const first = target.children[0]
+    if (first?.type !== 'list' || first.children[0]?.type !== 'list_item') throw new Error('test shape')
+    first.children[0].children = []
+    expect(createSourcePatch(list, target)).toMatchObject({ status: 'unresolved',
+      diagnostics: [{ code: 'structure-unspellable' }] })
+  })
+
+  it('rejects stale input, old versions, overlap and invalid UTF-8 boundaries', () => {
+    const source = 'ä\na\n'
+    expect(() => applySourcePatch('x', patch(source, []))).toThrow(CarveSourcePatchError)
+    const old = patch(source, [])
+    Reflect.set(old, 'version', 1)
+    expect(() => applySourcePatch(source, old))
+      .toThrow('/version')
+    expect(() => applySourcePatch(source, patch(source, [{ startByte: 1, endByte: 2, replacement: 'x' }])))
+      .toThrow('/edits/0/startByte')
+    expect(() => applySourcePatch(source, patch(source, [
+      { startByte: 0, endByte: 2, replacement: 'x' }, { startByte: 1, endByte: 3, replacement: 'y' },
+    ]))).toThrow('/edits/1/startByte')
+  })
+
+  it('copies malformed bytes outside an edit without decoding them', () => {
+    const source = Uint8Array.from([0xff, 0x61, 0x0a])
+    const request = { ...patch('', [{ startByte: 1, endByte: 2, replacement: 'b' }]),
+      sourceBytes: source.length, sourceFingerprint: sourceFingerprint(source) }
+    expect(applySourcePatch(source, request)).toEqual(Uint8Array.from([0xff, 0x62, 0x0a]))
+    const incomplete = Uint8Array.from([0xe2, 0x82, 0x61])
+    const splitting = { ...patch('', [{ startByte: 1, endByte: 1, replacement: 'x' }]),
+      sourceBytes: incomplete.length, sourceFingerprint: sourceFingerprint(incomplete) }
+    expect(() => applySourcePatch(incomplete, splitting)).toThrow('invalid UTF-8 boundary')
+  })
+
+  it('applies insertion and deletion and rejects bad order, bounds and byte count', () => {
+    const source = 'a\nb\n'
+    expect(applySourcePatch(source, patch(source, [{ startByte: 1, endByte: 1, replacement: 'x' }]))).toBe('ax\nb\n')
+    expect(applySourcePatch(source, patch(source, [{ startByte: 0, endByte: 1, replacement: '' }]))).toBe('\nb\n')
+    expect(() => applySourcePatch(source, { ...patch(source, []), sourceBytes: 9 })).toThrow('stale source byte count')
+    expect(() => applySourcePatch(source, patch(source, [{ startByte: 0, endByte: 9, replacement: '' }]))).toThrow('/edits/0/endByte')
+    expect(() => applySourcePatch(source, patch(source, [
+      { startByte: 1, endByte: 1, replacement: 'x' }, { startByte: 1, endByte: 1, replacement: 'y' },
+    ]))).toThrow('ambiguous insertion order')
+  })
+
+  it('formats to exactly the same bytes as the formatter', () => {
+    const cases = ['a\n', 'a', 'a  \n', 'a  \n\nb  \n', '|= A |={>} B |\n| x | 2 |\n']
+    for (const source of cases) {
+      const result = formatSourcePatch(source)
+      expect(result.status, source).toBe('ready')
+      if (result.status === 'ready') expect(applySourcePatch(source, result.patch)).toBe(format(source))
+    }
+    const bytes = new TextEncoder().encode('a  \n')
+    const result = formatSourcePatch(bytes)
+    expect(result.status).toBe('ready')
+    if (result.status === 'ready') {
+      expect(applySourcePatch(bytes, result.patch)).toEqual(new TextEncoder().encode(format('a  \n')))
+    }
+  })
+
+  it('plans from a byte snapshot and keeps malformed bytes outside the changed block', () => {
+    const source = Uint8Array.from([0xff, 0x0a, 0x0a, 0x62, 0x0a])
+    const parsed = parseWithLayout(source)
+    const target = parse(Uint8Array.from([0xff, 0x0a, 0x0a, 0x63, 0x0a]))
+    const result = createSourcePatch({ source, tree: parsed.tree, layout: parsed.layout }, target)
+    expect(result.status).toBe('ready')
+    if (result.status === 'ready') {
+      expect(applySourcePatch(source, result.patch)).toEqual(Uint8Array.from([0xff, 0x0a, 0x0a, 0x63, 0x0a]))
+    }
+  })
+})

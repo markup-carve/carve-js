@@ -1,0 +1,454 @@
+import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
+import { sourceText } from './byte-source.ts'
+import { encodeTree, treesEqual } from './ast-json.ts'
+import { validateTree } from './ast-validate.ts'
+import { parseWithLayout } from './api.ts'
+import { type Diagnostic } from './diagnostics.ts'
+import { type ExtensionDefinition } from './extensions/types.ts'
+import { formatWithDiagnostics, type FormatOptions } from './format.ts'
+import { type SourceLayout } from './layout.ts'
+import { CarveLayoutError, validateLayout } from './layout-validate.ts'
+import { sourceFingerprint, treeFingerprint } from './tree-patch.ts'
+import { withoutUnpairedSurrogates } from './unicode.ts'
+import { CarveWriteError, writeTree, writerHasLoss } from './write.ts'
+
+export interface SourceSnapshot {
+  source: string | Uint8Array
+  tree: DocumentNode
+  layout: SourceLayout
+}
+
+export interface SourceEdit {
+  startByte: number
+  endByte: number
+  replacement: string
+}
+
+export interface SourcePatch {
+  version: 2
+  sourceFingerprint: string
+  sourceBytes: number
+  targetTreeFingerprint: string
+  edits: SourceEdit[]
+}
+
+export interface SourcePatchDiagnostic {
+  code: string
+  path: string
+  startByte?: number
+  endByte?: number
+  message: string
+}
+
+export type SourcePatchResult =
+  | { status: 'ready', patch: SourcePatch, diagnostics?: SourcePatchDiagnostic[] }
+  | { status: 'unresolved', diagnostics: SourcePatchDiagnostic[] }
+
+export class CarveSourcePatchError extends Error {
+  readonly path: string
+  readonly reason: string
+  constructor(path: string, reason: string) {
+    super(`${path || '/'}: ${reason}`)
+    this.name = 'CarveSourcePatchError'
+    this.path = path
+    this.reason = reason
+  }
+}
+
+const encoder = new TextEncoder()
+const strictDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+const fingerprintPattern = /^sha256:[0-9a-f]{64}$/
+
+function fail(path: string, reason: string): never {
+  throw new CarveSourcePatchError(path, reason)
+}
+
+function isCount(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0
+}
+
+function checkPatch(patch: SourcePatch, bytes: Uint8Array): void {
+  if (patch === null || typeof patch !== 'object') fail('', 'patch must be an object')
+  if (patch.version !== 2) fail('/version', 'unsupported source patch version')
+  if (!isCount(patch.sourceBytes) || patch.sourceBytes !== bytes.length) fail('', 'stale source byte count')
+  if (!fingerprintPattern.test(patch.sourceFingerprint) || patch.sourceFingerprint !== sourceFingerprint(bytes)) {
+    fail('', 'stale source fingerprint')
+  }
+  if (!fingerprintPattern.test(patch.targetTreeFingerprint)) fail('/targetTreeFingerprint', 'invalid fingerprint')
+  if (!Array.isArray(patch.edits)) fail('/edits', 'edits must be a list')
+  const fields = ['version', 'sourceFingerprint', 'sourceBytes', 'targetTreeFingerprint', 'edits']
+  for (const key of Object.keys(patch)) if (!fields.includes(key)) fail(`/${key}`, 'unknown patch field')
+}
+
+function sequenceWidth(first: number): number {
+  if (first < 0x80) return 1
+  if (first >= 0xc2 && first <= 0xdf) return 2
+  if (first >= 0xe0 && first <= 0xef) return 3
+  return first >= 0xf0 && first <= 0xf4 ? 4 : 1
+}
+
+function validSecond(first: number, second: number): boolean {
+  if (second < 0x80 || second > 0xbf) return false
+  if (first === 0xe0) return second >= 0xa0
+  if (first === 0xed) return second <= 0x9f
+  if (first === 0xf0) return second >= 0x90
+  return first !== 0xf4 || second <= 0x8f
+}
+
+function unitWidth(bytes: Uint8Array, at: number): number {
+  const width = sequenceWidth(bytes[at]!)
+  if (width === 1 || !validSecond(bytes[at]!, bytes[at + 1] ?? 0)) return 1
+  let consumed = 2
+  while (consumed < width && bytes[at + consumed]! >= 0x80 && bytes[at + consumed]! <= 0xbf) consumed++
+  return consumed
+}
+
+/** A UTF-8 boundary cannot split either a valid character or a replacement unit. */
+function boundaries(bytes: Uint8Array): Uint8Array {
+  const allowed = new Uint8Array(bytes.length + 1)
+  allowed[0] = 1
+  for (let at = 0; at < bytes.length;) {
+    at += unitWidth(bytes, at)
+    allowed[at] = 1
+  }
+  return allowed
+}
+
+function checkEditShape(edit: SourceEdit, path: string, length: number, allowed: Uint8Array): void {
+  if (edit === null || typeof edit !== 'object') fail(path, 'edit must be an object')
+  for (const key of Object.keys(edit)) {
+    if (!['startByte', 'endByte', 'replacement'].includes(key)) fail(`${path}/${key}`, 'unknown edit field')
+  }
+  if (!isCount(edit.startByte)) fail(`${path}/startByte`, 'invalid start')
+  if (!isCount(edit.endByte) || edit.endByte < edit.startByte || edit.endByte > length) fail(`${path}/endByte`, 'invalid end')
+  if (typeof edit.replacement !== 'string' || strictDecoder.decode(encoder.encode(edit.replacement)) !== edit.replacement) {
+    fail(`${path}/replacement`, 'invalid UTF-8 replacement')
+  }
+  if (allowed[edit.startByte] !== 1) fail(`${path}/startByte`, 'invalid UTF-8 boundary')
+  if (allowed[edit.endByte] !== 1) fail(`${path}/endByte`, 'invalid UTF-8 boundary')
+}
+
+function checkedEdits(patch: SourcePatch, bytes: Uint8Array): void {
+  const allowed = boundaries(bytes)
+  let end = 0
+  let insertion = false
+  for (let index = 0; index < patch.edits.length; index++) {
+    const edit = patch.edits[index]!
+    const path = `/edits/${index}`
+    checkEditShape(edit, path, bytes.length, allowed)
+    if (edit.startByte < end) fail(`${path}/startByte`, 'edits overlap or are out of order')
+    if (insertion && edit.startByte === end && edit.startByte === edit.endByte) fail(`${path}/startByte`, 'ambiguous insertion order')
+    end = edit.endByte
+    insertion = edit.startByte === edit.endByte
+  }
+}
+
+/** Apply one version 2 patch without changing the source or returning partial output. */
+export function applySourcePatch(source: string, patch: SourcePatch): string
+export function applySourcePatch(source: Uint8Array, patch: SourcePatch): Uint8Array
+export function applySourcePatch(source: string | Uint8Array, patch: SourcePatch): string | Uint8Array {
+  const bytes = typeof source === 'string' ? encoder.encode(source) : source
+  checkPatch(patch, bytes)
+  checkedEdits(patch, bytes)
+  const parts: Uint8Array[] = []
+  let cursor = 0
+  let length = 0
+  for (const edit of patch.edits) {
+    const before = bytes.subarray(cursor, edit.startByte)
+    const inserted = encoder.encode(edit.replacement)
+    parts.push(before, inserted)
+    length += before.length + inserted.length
+    cursor = edit.endByte
+  }
+  parts.push(bytes.subarray(cursor))
+  length += bytes.length - cursor
+  const output = new Uint8Array(length)
+  let at = 0
+  for (const part of parts) { output.set(part, at); at += part.length }
+  return typeof source === 'string' ? strictDecoder.decode(output) : output
+}
+
+function patchFor(source: string | Uint8Array, target: DocumentNode, edits: SourceEdit[]): SourcePatch {
+  return { version: 2, sourceFingerprint: sourceFingerprint(source), sourceBytes: typeof source === 'string' ? encoder.encode(source).length : source.length,
+    targetTreeFingerprint: treeFingerprint(target), edits }
+}
+
+function narrow(before: Uint8Array, after: Uint8Array, startByte: number): SourceEdit | null {
+  let head = 0
+  while (head < before.length && head < after.length && before[head] === after[head]) head++
+  let tail = 0
+  while (tail < before.length - head && tail < after.length - head &&
+    before[before.length - tail - 1] === after[after.length - tail - 1]) tail++
+  if (head === before.length && head === after.length) return null
+  const aBoundaries = boundaries(before)
+  const bBoundaries = boundaries(after)
+  while (head > 0 && (aBoundaries[head] !== 1 || bBoundaries[head] !== 1)) head--
+  while (tail > 0 && (aBoundaries[before.length - tail] !== 1 || bBoundaries[after.length - tail] !== 1)) tail--
+  return { startByte: startByte + head, endByte: startByte + before.length - tail,
+    replacement: strictDecoder.decode(after.subarray(head, after.length - tail)) }
+}
+
+/** Keep equal line anchors, then narrow each changed line in UTF-8 bytes. */
+function lineEdits(before: string, after: string): SourceEdit[] {
+  if (before === after) return []
+  const oldLines = before.match(/[^\n]*\n|[^\n]+$/g) ?? []
+  const newLines = after.match(/[^\n]*\n|[^\n]+$/g) ?? []
+  if (oldLines.length !== newLines.length) {
+    const edit = narrow(encoder.encode(before), encoder.encode(after), 0)
+    return edit === null ? [] : [edit]
+  }
+  const edits: SourceEdit[] = []
+  let offset = 0
+  for (let index = 0; index < oldLines.length; index++) {
+    const old = encoder.encode(oldLines[index]!)
+    const next = encoder.encode(newLines[index]!)
+    const edit = narrow(old, next, offset)
+    if (edit !== null) edits.push(edit)
+    offset += old.length
+  }
+  return edits
+}
+
+function lineIsland(bytes: Uint8Array, start: number, end: number): [number, number] {
+  let first = start
+  while (first > 0 && bytes[first - 1] !== 0x0a) first--
+  if (first === 0 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) first = 3
+  let last = end
+  while (last < bytes.length && bytes[last] !== 0x0a) last++
+  if (last < bytes.length) last++
+  return [first, last]
+}
+
+function islandEnding(bytes: Uint8Array, first: number, last: number): string {
+  for (let at = first; at < last; at++) {
+    if (bytes[at] === 0x0a) return at > first && bytes[at - 1] === 0x0d ? '\r\n' : '\n'
+  }
+  return ''
+}
+
+function patchDiagnostics(diagnostics: readonly Diagnostic[]): SourcePatchDiagnostic[] {
+  return diagnostics.map((entry) => ({ code: entry.code,
+    path: entry.path ?? '', message: entry.message,
+    ...(entry.range === undefined ? {} : { startByte: entry.range.startOffset, endByte: entry.range.endOffset }) }))
+}
+
+function unresolved(diagnostics: readonly Diagnostic[]): SourcePatchResult {
+  return { status: 'unresolved', diagnostics: patchDiagnostics(diagnostics) }
+}
+
+function checkSnapshot(snapshot: SourceSnapshot, extensions: readonly ExtensionDefinition[]): void {
+  validateTree(snapshot.tree, undefined, undefined, extensions)
+  validateLayout(snapshot.layout)
+  const expectedSource = snapshot.layout.encoding === 'base64' && snapshot.source instanceof Uint8Array
+    ? Buffer.from(snapshot.source).toString('base64') : withoutUnpairedSurrogates(sourceText(snapshot.source).text)
+  if (snapshot.layout.source !== expectedSource) {
+    throw new CarveLayoutError('/source', 'does not describe the snapshot source')
+  }
+  const parsed = parseWithLayout(snapshot.source, { extensions })
+  if (encodeTree(parsed.tree) !== encodeTree(identityFree(snapshot.tree)) ||
+    JSON.stringify(parsed.layout) !== JSON.stringify(snapshot.layout)) {
+    throw new CarveLayoutError('', 'does not describe the snapshot tree and source')
+  }
+}
+
+function dropIdentity(node: Node): void {
+  if (node.data !== undefined) {
+    delete node.data['carve.identity']
+    if (Object.keys(node.data).length === 0) delete node.data
+  }
+  forEachSlot(node, (children) => { for (const child of children) dropIdentity(child) })
+}
+
+/** Host ids may be added after parsing, but no other snapshot field may change. */
+function identityFree(document: DocumentNode): DocumentNode {
+  const copy = structuredClone(document)
+  if (copy.extensions !== undefined) {
+    copy.extensions = copy.extensions.filter((entry) => entry.name !== 'carve.identity' || entry.version !== '1')
+    if (copy.extensions.length === 0) delete copy.extensions
+  }
+  dropIdentity(copy)
+  return copy
+}
+
+function sameWithoutIdentity(base: Node, actual: Node): boolean {
+  const left = structuredClone(base)
+  const right = structuredClone(actual)
+  dropIdentity(left)
+  dropIdentity(right)
+  return treesEqual(left, right)
+}
+
+function carrySlots(base: readonly Node[], actual: readonly Node[]): void {
+  if (base.length === actual.length) {
+    base.forEach((node, at) => carryNode(node, actual[at]!))
+    return
+  }
+  let head = 0
+  while (head < base.length && head < actual.length && sameWithoutIdentity(base[head]!, actual[head]!)) {
+    carryNode(base[head]!, actual[head]!)
+    head++
+  }
+  let tail = 0
+  while (tail < base.length - head && tail < actual.length - head &&
+    sameWithoutIdentity(base[base.length - 1 - tail]!, actual[actual.length - 1 - tail]!)) {
+    carryNode(base[base.length - 1 - tail]!, actual[actual.length - 1 - tail]!)
+    tail++
+  }
+}
+
+function carryNode(base: Node, actual: Node): void {
+  if (base.type !== actual.type) return
+  const identity = base.data?.['carve.identity']
+  if (identity !== undefined) actual.data = { ...actual.data, 'carve.identity': structuredClone(identity) }
+  const slots = new Map<string, readonly Node[]>()
+  forEachSlot(actual, (children, step) => { slots.set(step, children) })
+  forEachSlot(base, (children, step) => {
+    const changed = slots.get(step)
+    if (changed !== undefined) carrySlots(children, changed)
+  })
+}
+
+/** C2-A-227: carry identities only through a matched parent and one-to-one child slots. */
+function carriedTree(snapshot: DocumentNode, actual: DocumentNode): DocumentNode {
+  const copy = structuredClone(actual)
+  const identity = snapshot.extensions?.find((entry) => entry.name === 'carve.identity' && entry.version === '1')
+  if (identity !== undefined && !copy.extensions?.some((entry) => entry.name === 'carve.identity')) {
+    copy.extensions = [...(copy.extensions ?? []), identity]
+  }
+  carryNode(snapshot, copy)
+  return copy
+}
+
+/** One planner owns the source bytes and layout index for every changed block. */
+class SourcePlanner {
+  private readonly bytes: Uint8Array
+  private readonly ranges: Map<string, { startByte: number, endByte: number }>
+  private readonly snapshot: SourceSnapshot
+  private readonly target: DocumentNode
+  private readonly extensions: readonly ExtensionDefinition[]
+
+  constructor(snapshot: SourceSnapshot, target: DocumentNode, extensions: readonly ExtensionDefinition[]) {
+    this.snapshot = snapshot
+    this.target = target
+    this.extensions = extensions
+    this.bytes = typeof snapshot.source === 'string' ? encoder.encode(snapshot.source) : snapshot.source
+    this.ranges = new Map(snapshot.layout.nodes.map((entry) => [entry.path, entry]))
+  }
+
+  private blockEdit(index: number): SourceEdit | null {
+    const path = `/children/${index}`
+    const entry = this.ranges.get(path)
+    if (entry === undefined) throw new CarveLayoutError(path, 'has no source range')
+    const [first, last] = lineIsland(this.bytes, entry.startByte, entry.endByte)
+    const isolated: DocumentNode = { ...this.target, children: [this.target.children[index]!] }
+    delete isolated.srcByteLength
+    delete isolated.pos
+    const written = writeTree(isolated, { extensions: this.extensions }, true)
+    if (writerHasLoss(written.diagnostics)) throw new CarveWriteError(written.diagnostics)
+    const ending = islandEnding(this.bytes, first, last)
+    const replacement = ending === '\r\n' ? written.source.replaceAll('\n', '\r\n')
+      : ending === '' ? written.source.replace(/\n$/, '') : written.source
+    return narrow(this.bytes.subarray(first, last), encoder.encode(replacement), first)
+  }
+
+  private same(baseIndex: number, targetIndex: number): boolean {
+    return treesEqual(identityFree({ ...this.snapshot.tree, children: [this.snapshot.tree.children[baseIndex]!] }),
+      identityFree({ ...this.target, children: [this.target.children[targetIndex]!] }))
+  }
+
+  private range(index: number): [number, number] {
+    const path = `/children/${index}`
+    const entry = this.ranges.get(path)
+    if (entry === undefined) throw new CarveLayoutError(path, 'has no source range')
+    return lineIsland(this.bytes, entry.startByte, entry.endByte)
+  }
+
+  private writtenBlock(index: number): string {
+    const isolated: DocumentNode = { ...this.target, children: [this.target.children[index]!] }
+    delete isolated.srcByteLength
+    delete isolated.pos
+    const written = writeTree(isolated, { extensions: this.extensions }, true)
+    if (writerHasLoss(written.diagnostics)) throw new CarveWriteError(written.diagnostics)
+    return this.snapshot.layout.lineEndings === 'crlf' ? written.source.replaceAll('\n', '\r\n') : written.source
+  }
+
+  private insertion(gap: number, before: number): SourceEdit[] {
+    const offset = gap < before ? this.range(gap)[0] : this.bytes.length
+    const separator = this.snapshot.layout.lineEndings === 'crlf' ? '\r\n' : '\n'
+    const block = this.writtenBlock(gap)
+    const needsBreak = this.bytes.length > 0 && this.bytes[this.bytes.length - 1] !== 0x0a
+    const replacement = gap < before ? block + separator : before === 0 ? block
+      : (needsBreak ? separator + separator : separator) + block
+    return [{ startByte: offset, endByte: offset, replacement }]
+  }
+
+  private deletion(gap: number, before: number): SourceEdit[] {
+    const [start, end] = this.range(gap)
+    const first = gap === before - 1 && gap > 0 ? this.range(gap - 1)[1] : start
+    const last = gap < before - 1 ? this.range(gap + 1)[0] : end
+    return [{ startByte: first, endByte: last, replacement: '' }]
+  }
+
+  private singleStructuralEdit(): SourceEdit[] | null {
+    const before = this.snapshot.tree.children.length
+    const after = this.target.children.length
+    if (Math.abs(before - after) !== 1) return null
+    let gap = 0
+    while (gap < Math.min(before, after) && this.same(gap, gap)) gap++
+    for (let at = gap; at < Math.min(before, after); at++) {
+      if (!this.same(at + Number(before > after), at + Number(after > before))) return null
+    }
+    return after > before ? this.insertion(gap, before) : this.deletion(gap, before)
+  }
+
+  edits(): SourceEdit[] | null {
+    if (this.snapshot.tree.children.length !== this.target.children.length) return this.singleStructuralEdit()
+    const edits: SourceEdit[] = []
+    for (let index = 0; index < this.target.children.length; index++) {
+      if (this.same(index, index)) continue
+      const edit = this.blockEdit(index)
+      if (edit !== null) edits.push(edit)
+    }
+    return edits
+  }
+}
+
+/** Plan a source edit only after the complete candidate reads back as the target. */
+export function createSourcePatch(snapshot: SourceSnapshot, targetTree: DocumentNode,
+  options: { extensions?: readonly ExtensionDefinition[] } = {}): SourcePatchResult {
+  const extensions = options.extensions ?? []
+  checkSnapshot(snapshot, extensions)
+  validateTree(targetTree, undefined, undefined, extensions)
+  if (treesEqual(snapshot.tree, targetTree)) {
+    return { status: 'ready', patch: patchFor(snapshot.source, targetTree, []) }
+  }
+  let edits: SourceEdit[] | null
+  try { edits = new SourcePlanner(snapshot, targetTree, extensions).edits() }
+  catch (error) { if (error instanceof CarveWriteError) return unresolved(error.diagnostics); throw error }
+  if (edits === null) return { status: 'unresolved', diagnostics: [
+    { code: 'writer-refused', path: '', message: 'the changed blocks have no safe source islands' },
+  ] }
+  const patch = patchFor(snapshot.source, targetTree, edits)
+  const applied = typeof snapshot.source === 'string' ? applySourcePatch(snapshot.source, patch)
+    : applySourcePatch(snapshot.source, patch)
+  if (!treesEqual(carriedTree(snapshot.tree, parseWithLayout(applied, { extensions }).tree), targetTree)) {
+    return { status: 'unresolved', diagnostics: [
+      { code: 'writer-refused', path: '', message: 'source edit does not read back as the target tree' },
+    ] }
+  }
+  return { status: 'ready', patch }
+}
+
+/** Return the formatter's exact bytes as a source patch, or its writer losses. */
+export function formatSourcePatch(source: string | Uint8Array, options?: FormatOptions): SourcePatchResult {
+  const decoded = sourceText(source)
+  let formatted: ReturnType<typeof formatWithDiagnostics>
+  try { formatted = formatWithDiagnostics(decoded.text, options) }
+  catch (error) { if (error instanceof CarveWriteError) return unresolved(error.diagnostics); throw error }
+  if (writerHasLoss(formatted.diagnostics)) return unresolved(formatted.diagnostics)
+  const target = parseWithLayout(formatted.source, options?.extensions === undefined ? undefined : { extensions: options.extensions }).tree
+  const edits = typeof source === 'string' || decoded.bytes === null ? lineEdits(decoded.text, formatted.source)
+    : [narrow(source, encoder.encode(formatted.source), 0)].filter((edit): edit is SourceEdit => edit !== null)
+  return { status: 'ready', patch: patchFor(source, target, edits),
+    diagnostics: patchDiagnostics(formatted.diagnostics) }
+}

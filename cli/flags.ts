@@ -3,7 +3,7 @@ import cli from '../data/cli.json' with { type: 'json' }
 import { resolve } from 'node:path'
 import { statSync } from 'node:fs'
 
-export type Command = 'render' | 'ast' | 'fmt' | 'diagnostics' | 'upgrade' | 'migrate-ast' | 'import' | 'lint' | 'flatten' | 'diff'
+export type Command = 'render' | 'ast' | 'fmt' | 'diagnostics' | 'upgrade' | 'migrate-ast' | 'import' | 'lint' | 'flatten' | 'diff' | 'merge'
 export type ValueKind = 'switch' | 'enum' | 'json' | 'path' | 'code' | 'count' | 'string'
 export interface Flag {
   name: string
@@ -16,7 +16,7 @@ export interface Flag {
   repeatable?: boolean
 }
 
-export const COMMANDS: readonly (Command | 'fix')[] = ['render', 'ast', 'fmt', 'diagnostics', 'upgrade', 'migrate-ast', 'import', 'lint', 'flatten', 'fix']
+export const COMMANDS: readonly (Command | 'fix')[] = ['render', 'ast', 'fmt', 'diagnostics', 'upgrade', 'migrate-ast', 'import', 'lint', 'flatten', 'merge', 'fix']
 /** `diff` is the engine command beyond the pinned CLI catalog. */
 const ENGINE_COMMANDS: readonly Command[] = ['diff']
 
@@ -78,7 +78,6 @@ export class UsageError extends Error {}
 
 const REMOVED_COMMANDS: Readonly<Record<string, string>> = {
   migrate: 'use import --from FORMAT',
-  merge: 'three-way merge was removed in Carve 0.2',
   portability: 'the Djot portability command was removed in Carve 0.2',
   trace: 'the parser trace command was removed in Carve 0.2',
 }
@@ -285,7 +284,10 @@ function usageOf(flag: Flag): string {
 }
 
 export function help(command: Command): string {
-  const lines = [`Usage: carve ${command} [FLAG...] [FILE...]`, '', 'Use - or omit FILE to read standard input.', '', 'Flags:']
+  const usage = command === 'merge' ? 'Usage: carve merge [--json] BASE OURS THEIRS'
+    : `Usage: carve ${command} [FLAG...] [FILE...]`
+  const lines = [usage, '', command === 'merge' ? 'All three files are required.'
+    : 'Use - or omit FILE to read standard input.', '', 'Flags:']
   const shown = new Set<string>()
   for (const flag of FLAGS.filter((entry) => entry.commands.includes(command))) {
     if (shown.has(flag.name)) continue

@@ -1,6 +1,6 @@
 // The program of spec/0.2/tooling.md ("Commands" to "Exit codes"), and the engine's upgrade command (C2-T-003).
 import { readFileSync, writeFileSync } from 'node:fs'
-import { CarveInputError, CarveLayoutError, CarveOptionError, CarveRenderError, CarveTreeError, CarveWriteError,
+import { CarveInputError, CarveTreeError, CarveWriteError,
   decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderView, renderWithDiagnostics,
   renderWithDocumentTransforms,
   includeDependencies, type Diagnostic,
@@ -11,16 +11,14 @@ import { pushAll } from '../src/arrays.ts'
 import { encodeRenderView } from '../src/ast-json.ts'
 import { canWriteUpgrade, ENGINE_01_VERSION, formatRecord, needsAttention, type ReportRecord, upgrade } from '../upgrade/src/index.ts'
 import { decodeUpgradeBytes } from '../upgrade/src/bytes.ts'
-import { importDocument, ImportInputError, type Adapter, type Format } from '../import/src/index.ts'
+import { importDocument, type Adapter, type Format } from '../import/src/index.ts'
 import { hasUnallowedWriterLoss } from '../import/src/kit.ts'
 import { migrateTree, type MigrationResult } from '../migrate/index.ts'
-import cli from '../data/cli.json' with { type: 'json' }
 import lintRules from '../data/lint-rules.json' with { type: 'json' }
 import { lintSummary, type SummaryFinding } from './lint-summary.ts'
 import { FLAGS, type ParsedArgs, UsageError } from './flags.ts'
 import { cliIncludes } from './include-fs.ts'
 import { extensionNames, extensionOptions, type Registration, registration } from './standard-extensions.ts'
-import { DirectoryImportError, importMarkdownDirectory, type DirectoryFormat } from './directory-import.ts'
 import { lint } from '../lint/lint.ts'
 import { fixSource } from './fix.ts'
 import { flatten } from '../src/flatten.ts'
@@ -29,40 +27,14 @@ import includeTable from '../data/includes.json' with { type: 'json' }
 import {
   EXPORT_LOSS_CODES, exportTo, type AnsiExportOptions, type ExportOptions, type ExportTarget, type MarkdownExportOptions,
 } from '../src/export/index.ts'
-import { diffTree, type PatchOperation } from '../src/tree-patch.ts'
 import { utf8Length } from '../src/positions.ts'
 import { PROFILES } from '../src/render-tables.ts'
 import { type IncludeAnswer, type IncludeConfig, type IncludeRequest } from '../src/include-settings.ts'
 
-/** C2-T-040: the failure categories and their status. */
-const STATUS: ReadonlyMap<string, number> = new Map(cli.categories.map((row) => [row.name, row.status]))
-
-/** A failure of the program with its category (C2-T-039, C2-T-040). */
-export class CliError extends Error {
-  readonly category: string
-  constructor(category: string, message: string) {
-    super(message)
-    this.category = category
-  }
-}
-
-export interface CliFailure { category: string, status: number }
-
-/** C2-W-101, C2-T-006: each public engine error gives the category of its row. */
-export function classifyCliError(error: unknown): CliFailure {
-  const category = categoryOf(error)
-  return { category, status: STATUS.get(category) ?? 2 }
-}
-
-function categoryOf(error: unknown): string {
-  if (error instanceof CliError) return error.category
-  if (error instanceof UsageError || error instanceof CarveOptionError) return 'usage'
-  if (error instanceof CarveInputError) return 'input-invalid'
-  if (error instanceof CarveTreeError || error instanceof CarveLayoutError) return 'ast-json-invalid'
-  if (error instanceof ImportInputError) return 'import-input-invalid'
-  if (error instanceof CarveWriteError) return 'writer-refused'
-  return error instanceof CarveRenderError ? 'render-loss' : 'usage'
-}
+import { CliError } from './errors.ts'
+import { diffFiles, mergeFiles } from './tree-commands.ts'
+import { importDirectory } from './import-command.ts'
+export { CliError, classifyCliError, type CliFailure } from './errors.ts'
 
 /** C2-T-027: the codes of the render-loss channel, which `--allow-loss` takes. */
 const LOSS_CODES: ReadonlySet<string> = new Set(lintRules.rules.filter((rule) => rule.channel === 'render-loss').map((rule) => rule.id))
@@ -718,6 +690,7 @@ function executeFile(path: string, args: ParsedArgs): FileResult {
     case 'import': return importFile(display, bytes, args)
     case 'flatten': return flattenFile(path, display, bytes, args)
     case 'diff': throw new UsageError('diff takes two files')
+    case 'merge': throw new UsageError('merge takes three files')
   }
 }
 
@@ -764,40 +737,9 @@ function finishRun(args: ParsedArgs, collected: Collected, fileCount: number): v
   emit(`${JSON.stringify(output, null, 2)}\n`)
 }
 
-/**
- * The diff command of the reference engine: the JSON Patch from the tree of the first file to that of the second,
- * without positions. Status 0 when the trees are equal, 1 when they differ.
- */
-function diffFiles(args: ParsedArgs): number {
-  if (args.files.length !== 2) throw new UsageError('diff takes two files')
-  const [before, after] = args.files.map((path) => parse(readBytes(path), { positions: false }))
-  const patch = diffTree(before!, after!)
-  process.stdout.write(args.values['json'] === true ? `${JSON.stringify(patch, null, 2)}\n` : patch.map(operationLine).join(''))
-  return patch.length === 0 ? 0 : 1
-}
-
-function operationLine(operation: PatchOperation): string {
-  const value = 'value' in operation ? ` ${JSON.stringify(operation.value)}` : 'from' in operation ? ` from ${operation.from}` : ''
-  return `${operation.op} ${operation.path === '' ? '/' : operation.path}${value}\n`
-}
-
-/**
- * `import --directory SOURCE --output TARGET` (C2-T-003): the tree of Markdown files as a new tree of Carve files.
- * Status 1 with `--strict-losses` when a file needs review or an entry was skipped.
- */
-function importDirectory(args: ParsedArgs): number {
-  let summary: ReturnType<typeof importMarkdownDirectory>
-  try { summary = importMarkdownDirectory(args.values['directory'] as string, args.values['output'] as string, args.values['from'] as DirectoryFormat) }
-  catch (error) {
-    if (error instanceof DirectoryImportError) throw new CliError(error.unreadable ? 'input-unreadable' : 'usage', error.message)
-    throw error
-  }
-  process.stdout.write(`${summary.files} file(s) converted; ${summary.assets} asset(s) copied; ${summary.review} file(s) need review; ${summary.skipped} entry(s) skipped. Report: ${summary.report}\n`)
-  return args.values['strict-losses'] === true && (summary.review > 0 || summary.skipped > 0) ? 1 : 0
-}
-
 /** C2-T-011, C2-T-017: the files in order; a failure of status 2 stops the run, one of status 1 ends its file. */
 export function run(args: ParsedArgs): number {
+  if (args.command === 'merge') return mergeFiles(args)
   if (args.command === 'diff') return diffFiles(args)
   if (args.command === 'import' && typeof args.values['directory'] === 'string') return importDirectory(args)
   const files = args.files.length === 0 ? ['-'] : args.files
