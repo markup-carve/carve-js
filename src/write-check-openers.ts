@@ -392,7 +392,11 @@ export function escapeFootnoteBrace(c: Check, e: Node): boolean {
  */
 export function escapeAfter(c: Check, es: readonly Node[], i: number): boolean {
   const next = textAt(es, i + 1)
-  return next !== null && escapeAt(c, next, 0)
+  if (next === null || !escapeAt(c, next, 0)) return false
+  // Stage B drops these when the bare parse reports a kind, whose bulk escape repairs the node (carve#7701).
+  const placed = c.escapes.at(-1)
+  if (placed !== undefined) c.behind.add(placed)
+  return true
 }
 
 /** Asks for the escape that keeps the end of the content of `es[i]` from reading on into its closing markup. */
