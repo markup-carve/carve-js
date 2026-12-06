@@ -1,4 +1,4 @@
-import { decodeTree, encodeTree, format, importDocument, includeRegion, lint, parse, render, write,
+import { decodeTree, encodeTree, format, importDocument, includeRegion, lint, parse, render, summarizeTreeChanges, write,
   createStreamingSession, type IncludeResolver } from '@markup-carve/carve'
 import { toMarkdown } from '@markup-carve/carve/export'
 import { importDocument as importFormat } from '@markup-carve/carve/import'
@@ -27,6 +27,8 @@ export const replacements: readonly MigrationCase[] = [
     run: () => toMarkdown(parse('= A\n')).output, expected: '# A\n' },
   { legacy: 'toAstJson', replacement: 'encodeTree',
     run: () => decodeTree(encodeTree(parse('a'))).children[0]?.type ?? '', expected: 'paragraph' },
+  { legacy: 'formatChanges', replacement: 'summarizeTreeChanges',
+    run: () => summarizeTreeChanges(parse('a\n'), parse('b\n'))[0]?.kind ?? '', expected: 'changed' },
   { legacy: 'lintCarve', replacement: 'lint',
     run: () => lint('![](a.png)').some((item) => item.code === 'a11y/image-alt').toString(), expected: 'true' },
   { legacy: 'expandIncludes', replacement: 'parse',
@@ -46,7 +48,7 @@ export const replacements: readonly MigrationCase[] = [
   }, expected: '<p>ab</p>' },
 ]
 
-export const removed = ['decisionTrace', 'stampCarve', 'formatChanges', 'checkPortability'] as const
+export const removed = ['decisionTrace', 'stampCarve', 'checkPortability'] as const
 
 for (const entry of replacements) {
   if (entry.run() !== entry.expected) throw new Error(`Migration failed: ${entry.legacy} to ${entry.replacement}`)

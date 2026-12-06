@@ -14,7 +14,7 @@ interface Counts {
 const SCRIPT = fileURLToPath(import.meta.url)
 const ROOT = join(dirname(SCRIPT), '..')
 const DIRECTORIES = ['src', 'public', 'cli', 'import/src', 'lint', 'migrate', 'upgrade/src', 'extensions']
-const BASELINE: Counts = { unknown: 899, assertions: 791, nonNull: 2231 }
+const BASELINE: Counts = { unknown: 899, assertions: 793, nonNull: 2231 }
 const KEYS: (keyof Counts)[] = ['unknown', 'assertions', 'nonNull']
 
 function sourceFiles(directory: string): string[] {

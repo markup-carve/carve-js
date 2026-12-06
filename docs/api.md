@@ -606,7 +606,8 @@ The types of the calls:
 | `NodeIdentity`, `NodeProvenance`, `ProvenanceSidecar`, `ProvenanceSource` | none | no identity or provenance sidecar in 0.2; declared `carve.identity` tree data carries host ids |
 | `SourceLayoutNode`, `CellWrap`, `VerbatimCellWrap` | `SourceLayout`, `NodeLayout`, `Wrap` | the layout sidecar of `parseWithLayout` |
 | `AstPatchOperation` | `PatchOperation` |  |
-| `ReversibleAstPatch`, `Change`, `ChangeKind`, `MergeConflict`, `MergeOptions`, `MergeResolution`, `MergeResult`, `SourceEdit`, `SourcePatch`, `SourceSuggestion` | none | the calls are gone; `FixEdit` and `UpgradeEdit` are the source edits of 0.2 |
+| `ReversibleAstPatch`, `Change`, `ChangeKind` | `ReversibleTreePatch`, `TreeChange` | use `createReversibleTreePatch` and `summarizeTreeChanges`; version 1 patches cannot be replayed |
+| `MergeConflict`, `MergeOptions`, `MergeResolution`, `MergeResult`, `SourceEdit`, `SourcePatch`, `SourceSuggestion` | `MergeConflict`, `MergeResult`, `SourceEdit`, `SourcePatch` | use the typed tree merge and version 2 source patch calls |
 | `CarveRenderOptions`, `CarveConversionResult`, `ConversionDiagnostic`, `ConversionDiagnostics` | `WriteOptions`, `WriteOutput`, `Diagnostic` |  |
 | `RenderResult`, `CheckedRenderOptions`, `RenderLoss`, `RenderLossCode` | `RenderOutput`, `RenderOptions`, `Diagnostic` | a loss is a diagnostic of the `render-loss` channel; `strictLosses` is a render option |
 | `RenderDocumentOptions`, `RenderTarget`, `DocumentRenderTarget` | `WriterOptions`, the writer target string | `writeDocument` and `createWriterRegistry` |
@@ -652,7 +653,7 @@ option because `caption-looking-paragraph` is on by default. Filter library diag
 file option has an equivalent in the new library `lint` call.
 
 Each value the 0.1 package root exports, and what replaces it in 0.2. A row marked gone has no 0.2 call; the note
-says what to use instead. Of the 172 values, 118 map to a 0.2 call and 54 are gone. [Types from 0.1](#types-from-01)
+says what to use instead. [Types from 0.1](#types-from-01)
 maps the types.
 
 For a document whose 0.1 host registered the default `wikilinks` or `samp` semantic span extension, pass
@@ -706,7 +707,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `AstPatchError` | `CarvePatchError` | one error with `path` and `reason` |
 | `sourceFingerprint` | `sourceFingerprint`, `treeFingerprint` | `sha256:` and a hex hash |
 | `mergeAst` | `mergeTree` | typed three-way merge of 2.0 trees; conflicts have no partial tree |
-| `formatChanges`, `applyReversibleAstPatch`, `createReversibleAstPatch` | gone | keep the old tree to undo a change; JSON Patch has no reversible form |
+| `formatChanges`, `applyReversibleAstPatch`, `createReversibleAstPatch` | `summarizeTreeChanges`, `applyReversibleTreePatch`, `createReversibleTreePatch` | version 2 patches store both operation lists and endpoint fingerprints |
 | `createSourcePatch`, `applySourcePatch` | same names | version 2 SHA-256 patches; create from a source, tree and layout snapshot |
 | `carveToCarvePatch` | `formatSourcePatch` | patches the output of the 0.2 formatter |
 | `carveToPreservationReport`, `assessTablePreservation`, `PreservationError` | `renderWithTablePreservation`, `assessTablePreservation`, `CarvePreservationError` | version 2 reports assess the four table targets and stay incomplete for non-table content |

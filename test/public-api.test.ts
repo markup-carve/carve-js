@@ -34,13 +34,13 @@ function optionError(run: () => unknown, option: string): void {
 describe('the public 0.2 entry', () => {
   it('exports exactly the public values', () => {
     expect(Object.keys(api).sort()).toEqual([
-      'AST_VERSION', 'CarveInputError', 'CarveLayoutError', 'CarveMergeError', 'CarveOptionError', 'CarvePatchError', 'CarvePreservationError', 'CarveRenderError', 'CarveSourcePatchError', 'CarveTreeError',
+      'AST_VERSION', 'CarveInputError', 'CarveLayoutError', 'CarveMergeError', 'CarveOptionError', 'CarvePatchError', 'CarvePreservationError', 'CarveRenderError', 'CarveReversiblePatchError', 'CarveSourcePatchError', 'CarveTreeError',
       'CarveWriteError', 'DEFAULT_DENIED_SCHEMES', 'EditorChangeError', 'ImportInputError', 'ImportLimitError', 'IncrementalLintSession', 'LAYOUT_VERSION', 'MAX_TREE_DEPTH', 'NODE_TYPES',
-      'RESERVED_WRITER_TARGETS', 'SMART_PUNCTUATION', 'SPEC_VERSION', 'VERSION', 'applyPatch', 'applySourcePatch', 'assessTablePreservation', 'createEditorSession', 'createSourcePatch', 'createStreamingSession', 'createWriterRegistry', 'decodeTree',
+      'RESERVED_WRITER_TARGETS', 'SMART_PUNCTUATION', 'SPEC_VERSION', 'VERSION', 'applyPatch', 'applyReversibleTreePatch', 'applySourcePatch', 'assessTablePreservation', 'createEditorSession', 'createReversibleTreePatch', 'createSourcePatch', 'createStreamingSession', 'createWriterRegistry', 'decodeTree',
       'diffTree', 'encodeEnvelope', 'encodeTree', 'fix', 'fixEdits', 'fixableRules', 'flatten', 'format', 'formatSourcePatch', 'formatWithDiagnostics',
       'headingId', 'importDocument', 'includeDependencies',
       'includeRegion', 'isUrlAllowed', 'lint', 'mergeTree', 'migrateTree', 'parse', 'parseWithDiagnostics', 'parseWithLayout', 'positionOf', 'prepareLint',
-      'render', 'renderDiff', 'renderView', 'renderWithDiagnostics', 'renderWithDocumentTransforms', 'renderWithTablePreservation', 'smartTypographyTree', 'sourceFingerprint', 'stringOffsetOfByte',
+      'render', 'renderDiff', 'renderView', 'renderWithDiagnostics', 'renderWithDocumentTransforms', 'renderWithTablePreservation', 'smartTypographyTree', 'sourceFingerprint', 'stringOffsetOfByte', 'summarizeTreeChanges',
       'tabsExtensions', 'tabsRenderer', 'treeFingerprint', 'treesEqual', 'tryRenderHtmlStreaming', 'urlScheme', 'utf8Length', 'validateLayout', 'validateTree', 'write',
       'writeDocument', 'writeWithDiagnostics',
     ].sort())
