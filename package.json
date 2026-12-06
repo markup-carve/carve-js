@@ -80,6 +80,7 @@
     "prepublishOnly": "node scripts/refuse-prerelease-publish.mjs",
     "test": "node scripts/check-action-version.mjs && tsx scripts/check-type-ratchet.ts && vitest run",
     "check:type-ratchet": "tsx scripts/check-type-ratchet.ts",
+    "check:runtime-cycles": "node scripts/check-runtime-cycles.mjs",
     "check:action-version": "node scripts/check-action-version.mjs",
     "test:watch": "vitest",
     "test:browser": "node test/browser-bundle.mjs --selfcheck && node test/browser-bundle.mjs",
