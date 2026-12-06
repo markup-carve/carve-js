@@ -21,7 +21,7 @@ import { lose, trimEnd, type Writer } from './write-state.ts'
 
 
 /** The content stands in a table cell: a pipe in text takes a backslash (C2-W-098). */
-import { BACKSLASH, IN_CELL, PIPE, SPACE } from './write-inline-flags.ts'
+import { BACKSLASH, IN_CELL, SPACE } from './write-inline-flags.ts'
 export { BACKSLASH, IN_CELL, PIPE, SPACE } from './write-inline-flags.ts'
 export const IN_EMPHASIS = 2
 export const IN_STRONG = 4
