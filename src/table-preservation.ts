@@ -189,7 +189,7 @@ class Assessment {
     this.attrs(row, path)
     const columns = this.markerSpans(row, path, covered)
     row.children.forEach((cell, index) => {
-      const column = columns[index]!
+      const column = columns[index] ?? index
       this.cell(cell, `${path}/children/${index}`, firstHeader, column < rowHeadColumns, aligns[column])
     })
   }
@@ -201,14 +201,14 @@ class Assessment {
     const columns: number[] = []
     row.children.forEach((cell, index) => {
       if (!marked) while ((covered[column] ?? 0) > 0) {
-        covered[column] = covered[column]! - 1
+        covered[column] = (covered[column] ?? 0) - 1
         column++
       }
       columns.push(column)
       const width = cell.colspan ?? 1
       if (cell.span === 'rowspan') {
         if ((covered[column] ?? 0) === 0) this.add(`${path}/children/${index}`, 'cell-span', 'flattened')
-        else covered[column] = covered[column]! - 1
+        else covered[column] = (covered[column] ?? 0) - 1
       } else if (cell.span === 'colspan') {
         if (column >= horizontalEnd) this.add(`${path}/children/${index}`, 'cell-span', 'flattened')
       } else {
@@ -285,13 +285,14 @@ class Assessment {
   walk(tree: DocumentNode): TablePreservationReport {
     const stack: Frame[] = [{ node: tree, path: '' }]
     while (stack.length > 0) {
-      const current = stack.pop()!
+      const current = stack.pop()
+      if (current === undefined) break
       if (current.node.type === 'table') this.table(current.node, current.path)
       const children: Frame[] = []
       forEachSlot(current.node, (nodes, step, single) => {
         nodes.forEach((node, index) => children.push({ node, path: `${current.path}/${step}${single ? '' : `/${index}`}` }))
       }, SOURCE_ORDER, this.declarations)
-      for (let index = children.length - 1; index >= 0; index--) stack.push(children[index]!)
+      for (const child of children.reverse()) stack.push(child)
     }
     return { assessment: 'table-structure-v2', target: this.target, complete: false, checked: CHECKED,
       unchecked: UNCHECKED, diagnostics: this.diagnostics, totalDiagnostics: this.count,
