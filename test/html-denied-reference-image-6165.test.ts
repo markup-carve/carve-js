@@ -15,3 +15,16 @@ it('C2-M-043: keeps the caption with the fallback paragraph in a figure group', 
   expect(result.source).toBe('::: figure\nq\n:::\n^ c\n')
   expect(result.tree.children[0]?.type).toBe('figure_group')
 })
+
+it('C2-M-118: repairs a figure group created after reference fallback inside another group', () => {
+  const html = `<figure class="carve-figure-group"><figure>${image}<figcaption>c</figcaption></figure></figure>`
+  const result = importDocument(html, { from: 'html' })
+  expect(result.source).toBe(':::: figure\n{.figure}\n:::\nq\n\nc\n:::\n::::\n')
+  const group = result.tree.children[0]
+  expect(group?.type).toBe('figure_group')
+  if (group?.type !== 'figure_group') throw new Error('expected a figure group')
+  expect(group.children[0]?.type).toBe('div')
+  expect(result.diagnostics.map(({ code }) => code)).toEqual([
+    'import-destination-denied', 'import-carrier-ignored', 'import-structure-repaired',
+  ])
+})

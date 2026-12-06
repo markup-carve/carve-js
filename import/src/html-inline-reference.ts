@@ -293,13 +293,31 @@ function deniedAgain(node: Html.Element, context: HtmlContext): Inline[] {
   return fallback
 }
 
+/** The figure that supplied a captioned image, for a later nested-group repair report. */
+function owningFigure(element: Html.Element): Html.Element {
+  let owner: Html.Element | null = element
+  while (owner !== null) {
+    if (owner.tagName === 'figure') return owner
+    const parent: Html.ParentNode | null = owner.parentNode
+    owner = parent !== null && 'tagName' in parent ? parent : null
+  }
+  return element
+}
+
+function registerFallbackGroup(block: Block, element: Html.Element, context: HtmlContext): void {
+  if (block.type !== 'figure_group') return
+  context.figureGroups ??= new Map()
+  context.figureGroups.set(block, owningFigure(element))
+}
+
 /** A denied reference image no longer gives its paragraph the shape of a block image. */
-function repairFallbackImageParent(parent: object): void {
+function repairFallbackImageParent(parent: object, element: Html.Element, context: HtmlContext): void {
   if (!('type' in parent) || parent.type !== 'paragraph' || !('role' in parent) || parent.role !== 'image') return
   const paragraph = parent as ParagraphNode
   if (isBlockImage(paragraph.children)) return
   if (paragraph.caption !== undefined) {
     Object.assign(paragraph, { type: 'figure_group', children: [{ type: 'paragraph', children: paragraph.children }] })
+    registerFallbackGroup(paragraph, element, context)
   }
   delete paragraph.role
 }
@@ -321,7 +339,8 @@ function unwrapDestinationless(inlined: FormCandidate[], context: HtmlContext): 
         const element = unwrapped.get(item)
         return element === undefined ? [item] : item.type === 'image' ? deniedAgain(element, context) : withDestination(item)
       })))
-      repairFallbackImageParent(parent)
+      const element = value.map(item => unwrapped.get(item)).find(candidate => candidate !== undefined)
+      if (element !== undefined) repairFallbackImageParent(parent, element, context)
     }
   }
 }
