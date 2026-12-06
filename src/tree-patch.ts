@@ -100,7 +100,7 @@ function isJson(value: unknown): value is Json {
   if (typeof value === 'number') return Number.isFinite(value)
   if (Array.isArray(value)) return value.every(isJson)
   if (typeof value !== 'object') return false
-  const prototype: unknown = Object.getPrototypeOf(value)
+  const prototype = Object.getPrototypeOf(value) as object | null
   return (prototype === Object.prototype || prototype === null) && Object.values(value).every(isJson)
 }
 

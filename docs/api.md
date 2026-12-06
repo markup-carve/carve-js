@@ -623,7 +623,8 @@ The types of the calls:
 | `SourceFormat`, `MarkdownDialect` | `ImportFormat` (`./import`) | `'markdown'`, `'gfm'`, `'djot'`, `'bbcode'` or `'html'` |
 | `HtmlImportMode`, `DjotEngine` | none | `rawHtml` keeps comments and raw elements; djot.js is the one Djot reader |
 | `CarveExtension`, `Extension`, `BlockMatcher`, `BlockMatch`, `InlineMatcher`, `InlineMatch`, `MatcherContext`, `BeforeRenderContext`, `ExtensionRenderContext`, `BlockExtensionRenderContext`, `BlockExtensionRenderer` | `ExtensionDefinition`, `ExtensionClaim`, `ExtensionRenderer`, `ExtensionRenderHost`, `DocumentTransform` | a 0.2 extension claims a div, fence or inline extension and adds no syntax (C2-X-013) |
-| `PortabilityReport`, `Divergence`, `NormalizedHtml`, `PreservationDiagnostic`, `PreservationOptions`, `PreservationTarget`, `TablePreservationReport`, `ColonFenceMismatch`, `ColonFenceSite`, `TraceRecord`, `Stamp`, `StampForm` | none | the calls are gone (see the table above) |
+| `PreservationDiagnostic`, `PreservationOptions`, `PreservationTarget`, `TablePreservationReport` | `TableFinding`, `TablePreservationOptions`, `TableTarget`, `TablePreservationReport` | see [table-preservation.md](table-preservation.md) |
+| `PortabilityReport`, `Divergence`, `NormalizedHtml`, `ColonFenceMismatch`, `ColonFenceSite`, `TraceRecord`, `Stamp`, `StampForm` | none | the calls are gone (see the table above) |
 
 ### 0.2.x TypeScript domain narrowing
 
@@ -704,7 +705,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `formatChanges`, `applyReversibleAstPatch`, `createReversibleAstPatch` | gone | keep the old tree to undo a change; JSON Patch has no reversible form |
 | `createSourcePatch`, `applySourcePatch` | same names | version 2 SHA-256 patches; create from a source, tree and layout snapshot |
 | `carveToCarvePatch` | `formatSourcePatch` | patches the output of the 0.2 formatter |
-| `carveToPreservationReport`, `assessTablePreservation`, `PreservationError` | gone | not part of 0.2 |
+| `carveToPreservationReport`, `assessTablePreservation`, `PreservationError` | `renderWithTablePreservation`, `assessTablePreservation`, `CarvePreservationError` | version 2 reports assess the four table targets and stay incomplete for non-table content |
 | `checkPortability`, `normalizeHtml` | gone | Djot portability checks are not part of 0.2 |
 | `markdownToCarve`, `migrateMarkdown` | `importDocument(markdown, { from: 'gfm' })` of `@markup-carve/carve/import` | `from: 'markdown'` reads CommonMark without the GFM extensions; the 0.1 dialect flags `math`, `highlight`, `superscript`, `fencedDivs`, `attributes`, `inlineFootnotes` and `abbreviations` are options of the call; see [import.md](import.md) |
 | `djotToCarve`, `migrateDjot` | `importDocument(djot, { from: 'djot' })` of `@markup-carve/carve/import` | through djot.js and the HTML importer |

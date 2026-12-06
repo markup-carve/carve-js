@@ -451,9 +451,23 @@ export function keyValue(name: string, value: string): string {
   return name === 'style' && hasDangerousCss(value) ? '' : value
 }
 
+/** Whether the HTML writer blanks an authored value under the selected URL policy. */
+export function isAuthoredAttributeValueFiltered(name: string, value: string, policy: UrlPolicy = {}): boolean {
+  const folded = name.toLowerCase()
+  if (keyValue(folded, value) !== value) return true
+  const commas = URL_LIST_ATTRIBUTES.get(folded)
+  return commas !== undefined && listHas(value, commas, (start, end) => !isUrlAllowed(value.slice(start, end), policy))
+}
+
 /** C2-H-161: event handlers and the injection sinks are not written, whatever their value. */
 function isBlockedName(name: string): boolean {
   return DROPPED_NAMES.includes(name) || DROPPED_PREFIXES.some((prefix) => name.startsWith(prefix))
+}
+
+/** Whether the HTML writer always drops this authored attribute name. */
+export function isAuthoredAttributeOmitted(name: string): boolean {
+  const folded = name.toLowerCase()
+  return isBlockedName(folded) || CARRIERS.has(folded)
 }
 
 function withDeclaration(style: string, declaration: string): string {

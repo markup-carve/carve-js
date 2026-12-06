@@ -92,7 +92,7 @@ function profileRule(settings: Settings): ProfileRule {
 }
 
 /** C2-H-163: refuses a source that is longer than the profile accepts, in UTF-8 bytes. */
-function checkLength(src: string, settings: Settings): void {
+export function checkLength(src: string, settings: Settings): void {
   const limit = profileRule(settings).maxLength
   if (limit < 0 || src.length * MAX_BYTES_PER_UNIT <= limit) return
   if (src.length > limit || utf8Length(src) > limit) throw new CarveInputError(settings.profile, limit)
@@ -415,6 +415,17 @@ export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocum
   return plainRender(authored, settings)
 }
 
+/** Use one source parse for an assessment and its matching HTML render. */
+export function renderSourceWithAssessment<T>(source: string, options: RenderOptions | undefined,
+  assess: (tree: DocumentNode) => T): { rendered: RenderOutput, assessment: T } {
+  const settings = readOptions(options, 'render')
+  const prepared = expandStage(source, inputStage(source, settings, true), settings)
+  const transforms = registeredTransforms(settings)
+  const rendered = transforms.length > 0 ? transformedRender(source, transforms, settings, true, prepared)
+    : plainRender(source, settings, false, settings.headingShift, true, false, prepared)
+  return { rendered, assessment: assess(prepared.parsed.document) }
+}
+
 // A single line of letters, marks, numbers, spaces and NULs has no block or inline opener.
 // Checking this subset also avoids building positions solely to return an empty diagnostic list.
 const PLAIN_PARAGRAPH = /^[\p{L}\p{M}\p{N} \u0000]+$/u
@@ -484,8 +495,9 @@ export function renderView(input: string | Uint8Array | ReadonlyDocumentNode, op
 
 /** `shift`: the heading shift still to apply, 0 for a view that a transform has already shifted. */
 function plainRender(input: string | Uint8Array | DocumentNode, settings: Settings, validated = false,
-  shift = settings.headingShift, reportShift = true, transformed = false): RenderOutput {
-  const expanded = expandStage(input, inputStage(input, settings, true, validated), settings, transformed)
+  shift = settings.headingShift, reportShift = true, transformed = false,
+  prepared?: ReturnType<typeof expandStage>): RenderOutput {
+  const expanded = prepared ?? expandStage(input, inputStage(input, settings, true, validated), settings, transformed)
   const parsed = expanded.parsed
   const resolved = shiftedResolve(parsed, settings, isSupplied(input) && parsed.document === input, shift)
   appendFindings(resolved.losses, expanded.findings)
@@ -706,9 +718,10 @@ function markTransformBaseline(input: string | Uint8Array | DocumentNode, view: 
 
 function transformedRender(
   input: string | Uint8Array | DocumentNode, transforms: readonly DocumentTransform[], settings: Settings, positions = true,
+  prepared?: ReturnType<typeof expandStage>,
 ): RenderOutput {
   const authored = typeof input === 'string' || input instanceof Uint8Array ? input : cloneTree(input)
-  const expanded = expandStage(authored, inputStage(authored, settings, positions), settings)
+  const expanded = prepared ?? expandStage(authored, inputStage(authored, settings, positions), settings)
   const parsed = expanded.parsed
   const resolved = resolveStage(parsed, settings)
   appendFindings(resolved.losses, expanded.findings)
