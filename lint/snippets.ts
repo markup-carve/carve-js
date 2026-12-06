@@ -2,7 +2,7 @@
 import { type DocumentNode, forEachSlot, type HeadingNode, type Inline, type Node, writtenInlines } from '../src/ast.ts'
 import { isSilent } from '../src/ast-text.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
-import { holdsSnippetUse, snippetRegistry } from '../src/snippet-expand.ts'
+import { snippetRegistry } from '../src/snippet-expand.ts'
 import { attributeLinesHoldId, readSnippetMarker } from '../src/snippets.ts'
 import { type RuleId } from './catalog.ts'
 import { type LintContext, type Rule } from './types.ts'
@@ -80,22 +80,16 @@ function definitionIds(document: DocumentNode, context: LintContext): void {
 }
 
 /** C2-N-097: a use contributing to a generated heading id makes that id depend on its definition. */
-function snippetHeadingIds(document: DocumentNode, context: LintContext): void {
+function snippetHeadingIds(context: LintContext): void {
   if (context.options.headingIds === 'off' ||
-    (!context.source.includes('{{') && context.options.extensions === undefined) || !holdsSnippetUse(document)) return
-  const pending: { node: Node, path: string }[] = [{ node: document, path: '' }]
-  while (pending.length > 0) {
-    const { node, path } = pending.pop()!
-    if (node.type === 'heading' && node.attrs?.id === undefined) {
-      const use = firstHeadingSnippetUse(node)
-      if (use?.pos !== undefined) {
-        const start = context.chars[use.pos.startOffset]!
-        context.report('snippet-in-heading-id', start, context.chars[use.pos.endOffset]!, path, { name: use.name })
-      }
-    }
-    forEachSlot(node, (nodes, step, single) => {
-      for (let i = nodes.length - 1; i >= 0; i--) pending.push({ node: nodes[i]!, path: `${path}/${step}${single ? '' : `/${i}`}` })
-    }, undefined, document.extensions)
+    (!context.source.includes('{{') && context.options.extensions === undefined)) return
+  // The lint visit collected every heading in pre-order, so the tree is not walked again.
+  for (const { node, path } of context.state.headings) {
+    if (node.attrs?.id !== undefined) continue
+    const use = firstHeadingSnippetUse(node)
+    if (use?.pos === undefined) continue
+    const start = context.chars[use.pos.startOffset]!
+    context.report('snippet-in-heading-id', start, context.chars[use.pos.endOffset]!, path, { name: use.name })
   }
 }
 
@@ -118,5 +112,5 @@ export const SNIPPET_RULES: readonly Rule[] = [{ id: 'unused-snippet' }, { id: '
 export function lintSnippets(document: DocumentNode, context: LintContext, active: (id: RuleId) => boolean): void {
   if (active('unused-snippet')) unusedSnippets(document, context)
   if (active('snippet-definition-id')) definitionIds(document, context)
-  if (active('snippet-in-heading-id')) snippetHeadingIds(document, context)
+  if (active('snippet-in-heading-id')) snippetHeadingIds(context)
 }

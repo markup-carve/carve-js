@@ -8,7 +8,7 @@ import { type NodeLayout } from '../src/layout.ts'
 import { shapeOf } from './data-shape.ts'
 import { groupOf, pipeTables, rowIndexOf, TableLines } from './data-table.ts'
 import { type Line, type LintContext } from './types.ts'
-import { attributeScanText, bracketPairEndsForLines } from './inline-source-facts.ts'
+import { attributeScanText, bracketPairEndsForLeaf, scansBrackets } from './inline-source-facts.ts'
 
 /** The shared line model of `data/lint-model.json`: one record per source line and per block. */
 export interface ModelLine {
@@ -332,7 +332,7 @@ class LineList {
   private readonly found: Leaves
   private readonly context: LintContext
   private readonly tables: TableLines
-  private bracketEnds: number[][] | undefined
+  private readonly bracketEnds: (number[] | undefined)[] = []
 
   constructor(count: number, found: Leaves, context: LintContext, walked: readonly Walked[]) {
     this.made = new Array<ModelLine | undefined>(count)
@@ -343,8 +343,17 @@ class LineList {
   }
 
   unformedEnds(index: number): number[] {
-    this.bracketEnds ??= bracketPairEndsForLines(this.context.lines, this.found.id, this.found.type,
-      this.context.dataWalk?.inline ?? [])
+    const cached = this.bracketEnds[index]
+    if (cached !== undefined) return cached
+    const ids = this.found.id
+    if (index < 0 || index >= this.count || !scansBrackets(this.found.type[index])) return []
+    // Open brackets carry across the lines of one leaf only, so each leaf is scanned once, when a rule first asks.
+    let from = index
+    while (from > 0 && ids[from - 1] === ids[index]) from--
+    let to = index
+    while (to + 1 < this.count && ids[to + 1] === ids[index]) to++
+    const ends = bracketPairEndsForLeaf(this.context.lines, from, to, this.context.dataWalk?.inline ?? [])
+    for (let at = from; at <= to; at++) this.bracketEnds[at] = ends[at - from]
     return this.bracketEnds[index] ?? []
   }
 

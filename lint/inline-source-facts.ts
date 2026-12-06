@@ -114,17 +114,25 @@ function scanBracketLine(line: { text: string, start: number }, opens: number[])
   return ends
 }
 
-/** Bracket pair ends in each text leaf, carrying open brackets across its soft lines. */
-export function bracketPairEndsForLines(lines: readonly { text: string, start: number }[], leafIds: readonly string[],
-  leafTypes: readonly string[], records: readonly ModelInline[]): number[][] {
+/** Whether a line of this leaf type is scanned for bracket pairs. */
+export function scansBrackets(leafType: string | undefined): boolean {
+  return TEXT_LEAVES.has(leafType ?? '')
+}
+
+/** Bracket pair ends of the text leaf lines `[from, to]`, carrying open brackets across its soft lines. */
+export function bracketPairEndsForLeaf(lines: readonly { text: string, start: number }[], from: number, to: number,
+  records: readonly ModelInline[]): number[][] {
   const all: number[][] = []
   const opens: number[] = []
-  for (let index = 0; index < lines.length; index++) {
+  for (let index = from; index <= to; index++) {
     const line = lines[index]
     if (line === undefined) break
-    if (leafIds[index] !== leafIds[index - 1]) opens.length = 0
-    all.push(TEXT_LEAVES.has(leafTypes[index] ?? '')
-      ? scanBracketLine({ text: maskedLineText(line.text, line.start, records), start: line.start }, opens) : [])
+    // Masking only turns characters into NUL, so a line without brackets yields none either way.
+    if (!line.text.includes('[') && !line.text.includes(']')) {
+      all.push([])
+      continue
+    }
+    all.push(scanBracketLine({ text: maskedLineText(line.text, line.start, records), start: line.start }, opens))
   }
   return all
 }

@@ -1,4 +1,4 @@
-import { type Node } from '../src/ast.ts'
+import { type HeadingNode, type Node } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { type NodeLayout } from '../src/layout.ts'
 import { type RuleId } from './catalog.ts'
@@ -57,6 +57,8 @@ export interface LintContext {
     attachedLines: Set<number>
     containerClosers: Set<number>
     usedFootnotes: Set<string>
+    /** Every heading of the full visit and its pointer, which the snippet heading rule reads. */
+    headings: { node: HeadingNode, path: string }[]
   }
   report: (id: RuleId, start: number, end: number, path: string, values?: Record<string, string>, message?: number) => void
 }
