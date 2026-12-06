@@ -73,6 +73,11 @@ function checkHeadingIds(options: ImportOptions): void {
 
 /** Parse a foreign document to a Carve 0.2 tree and write its canonical source. */
 export function importDocument(input: string, options: ImportOptions): ImportResult {
+  if (options.from === 'bbcode') {
+    for (const key of ['rawHtml', 'adapter', 'listTable'] as const) {
+      if (options[key] !== undefined) throw new CarveOptionError(key, 'HTML only')
+    }
+  }
   const adapter = readAdapter(options.adapter)
   if (adapter !== 'generic' && options.from !== 'html') throw new CarveOptionError('adapter', 'HTML only')
   if (options.listTable !== undefined && typeof options.listTable !== 'boolean') throw new CarveOptionError('listTable', 'not a boolean')

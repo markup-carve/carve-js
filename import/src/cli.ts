@@ -5,7 +5,7 @@ import { ImportInputError, importDocument, type Format } from './index.ts'
 import { CarveOptionError } from '../../src/options.ts'
 
 function isFormat(value: string | undefined): value is Format {
-  return value === 'markdown' || value === 'gfm' || value === 'djot' || value === 'html'
+  return value === 'markdown' || value === 'gfm' || value === 'djot' || value === 'bbcode' || value === 'html'
 }
 async function readInput(file: string): Promise<string | undefined> {
   try { return await readFile(file, 'utf8') } catch (error) {
@@ -23,13 +23,15 @@ const parsed = parseArgs({
 const from = parsed.values.from
 const file = parsed.positionals[0]
 if (!isFormat(from) || file === undefined || parsed.positionals.length !== 1) {
-  process.stderr.write('Usage: carve-import --from markdown|gfm|djot|html [--raw-html] [--math] [--highlight] [--superscript] FILE\n')
+  process.stderr.write('Usage: carve-import --from markdown|gfm|djot|bbcode|html [--raw-html] [--math] '
+    + '[--highlight] [--superscript] FILE\n')
   process.exitCode = 2
 } else {
   const input = await readInput(file)
   if (input !== undefined) {
     try {
-      const result = importDocument(input, { from, rawHtml: parsed.values['raw-html'] === true,
+      const result = importDocument(input, { from,
+        ...(parsed.values['raw-html'] === true ? { rawHtml: true } : {}),
         ...(parsed.values.math === true ? { math: true } : {}),
         ...(parsed.values.highlight === true ? { highlight: true } : {}),
         ...(parsed.values.superscript === true ? { superscript: true } : {}) })

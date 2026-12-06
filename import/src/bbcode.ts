@@ -1,6 +1,6 @@
 // BBCode import (JavaScript only), with the tag set of the 0.1 `bbcodeToCarve`. `bbcode-tree.ts` builds the tree of the
 // items; for the inputs only parse5 reads as it does, this module writes the HTML and the 0.2 HTML importer reads it.
-import { commentEmptyItems, ImportInputError, type ImportDiagnostic, type ImportResult, withoutHtmlRanges } from './kit.ts'
+import { byteOffsetTable, commentEmptyItems, ImportInputError, type ImportDiagnostic, type ImportResult, withoutHtmlRanges } from './kit.ts'
 import { importHtml } from './html.ts'
 import { readAttribution } from './bbcode-quote.ts'
 import {
@@ -39,13 +39,14 @@ function unquote(value: string | undefined): string | undefined {
   return quoted ? value.slice(1, -1) : value
 }
 
-/** Tags pair by name on a stack; a close with no open is consumed, while an open never closed stays literal text. */
+/** Tags pair by name on a stack; unmatched delimiters stay literal text. */
 class BbcodeReader {
   readonly root: Tag = { kind: 'tag', name: '', value: undefined, children: [], start: 0, end: 0 }
   private readonly stack: Tag[] = [this.root]
   private at = 0
   private readonly input: string
   private readonly diagnostics: ImportDiagnostic[]
+  private byteOffsets?: Uint32Array
 
   constructor(input: string, diagnostics: ImportDiagnostic[]) {
     this.input = input
@@ -81,16 +82,29 @@ class BbcodeReader {
         foreignType: `bbcode:${name}`, message: `BBCode tag [${name}] has no counterpart; its content is kept` })
       return
     }
-    if (slash) this.close(name)
+    if (slash) this.close(name, whole)
     else this.open(name, match, whole)
   }
 
-  private close(name: string): void {
+  private loss(tag: Tag, foreignType: string, message: string): void {
+    this.byteOffsets ??= byteOffsetTable(this.input)
+    const startOffset = this.byteOffsets[tag.start] ?? 0
+    const endOffset = this.byteOffsets[this.input.indexOf(']', tag.start) + 1] ?? startOffset
+    this.diagnostics.push({ code: 'import-attribute-dropped', severity: 'warning', channel: 'render-loss',
+      foreignType, message, range: { startOffset, endOffset } })
+  }
+
+  private close(name: string, whole: string): void {
     const open = lastIndexOf(this.stack, name)
-    if (open <= 0) return
-    while (this.stack.length > open) {
-      const closed = this.stack.pop()
-      if (closed !== undefined) closed.end = this.at
+    if (open <= 0) { this.text(whole); return }
+    while (this.stack.length - 1 > open) this.unwindOne()
+    const closed = this.stack.pop()!
+    closed.end = this.at
+    if (PLAIN.has(closed.name)) this.loss(closed, `bbcode:${closed.name}`, `Dropped BBCode ${closed.name} styling`)
+    if (closed.name === 'quote' && closed.value !== undefined) {
+      for (const field of readAttribution(closed.value).dropped) {
+        this.loss(closed, 'bbcode:quote', `Dropped unsupported quote field ${field.field}`)
+      }
     }
   }
 
@@ -108,12 +122,14 @@ class BbcodeReader {
 
   /** An unclosed tag is literal text again, and its content stays in place. */
   private unwindUnclosed(): void {
-    while (this.stack.length > 1) {
-      const open = this.stack.pop()
-      if (open === undefined || open.name === '*') continue
-      const parent = this.top
-      parent.children.splice(parent.children.indexOf(open), 1, literalOpen(this.input, open), ...open.children)
-    }
+    while (this.stack.length > 1) this.unwindOne()
+  }
+
+  private unwindOne(): void {
+    const open = this.stack.pop()!
+    if (open.name === '*') return
+    const parent = this.top
+    parent.children.splice(parent.children.indexOf(open), 1, literalOpen(this.input, open), ...open.children)
   }
 }
 
