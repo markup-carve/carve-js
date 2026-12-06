@@ -28,18 +28,15 @@ export class CarveReversiblePatchError extends Error {
   }
 }
 
-export interface TreeChange {
-  kind: 'added' | 'removed' | 'moved' | 'changed'
-  path: string
-  nodeType?: string
-  beforePath?: string
-  afterPath?: string
-  field?: string
-}
+export type TreeChange =
+  | { kind: 'added' | 'removed', path: string, nodeType?: string }
+  | { kind: 'moved', path: string, nodeType?: string, beforePath: string, afterPath: string }
+  | { kind: 'changed', path: string, nodeType?: string, field: string }
 
 type Value = null | boolean | number | string | Value[] | { [key: string]: Value }
 const FINGERPRINT = /^sha256:[0-9a-f]{64}$/u
 const POSITION_FIELDS = new Set(['pos', 'segments', 'srcByteLength'])
+const OPAQUE_FIELDS = new Set(['data', 'attrs', 'props', 'payload', 'resources', 'metadata'])
 
 function member(value: Value, field: string): Value | undefined {
   return value !== null && !Array.isArray(value) && typeof value === 'object' ? value[field] : undefined
@@ -54,16 +51,16 @@ function nodeType(value: Value): string | undefined {
   return typeof type === 'string' ? type : undefined
 }
 
-function semantic(value: Value): Value {
-  if (Array.isArray(value)) return value.map(semantic)
+function semantic(value: Value, astContext = true): Value {
+  if (Array.isArray(value)) return value.map(child => semantic(child, astContext))
   if (value === null || typeof value !== 'object') return value
-  const geometry = nodeType(value) !== undefined
+  const geometry = astContext && nodeType(value) !== undefined
   return Object.fromEntries(Object.entries(value).filter(([key]) => !geometry || !POSITION_FIELDS.has(key))
-    .map(([key, child]) => [key, semantic(child)]))
+    .map(([key, child]) => [key, semantic(child, astContext && !OPAQUE_FIELDS.has(key))]))
 }
 
-function equal(left: Value, right: Value): boolean {
-  return JSON.stringify(semantic(left)) === JSON.stringify(semantic(right))
+function equal(left: Value, right: Value, astContext = true): boolean {
+  return JSON.stringify(semantic(left, astContext)) === JSON.stringify(semantic(right, astContext))
 }
 
 function pointer(field: string): string {
@@ -107,34 +104,47 @@ function structuralMoves(before: Value[], after: Value[], path: string, out: Tre
   return true
 }
 
+function hasDuplicateNodes(values: Value[]): boolean {
+  if (values.some(value => nodeType(value) === undefined)) return false
+  const keys = values.map(value => JSON.stringify(semantic(value)))
+  return new Set(keys).size !== values.length
+}
+
 function recordChanges(before: { [key: string]: Value }, after: { [key: string]: Value },
-  path: string, out: TreeChange[]): void {
+  path: string, out: TreeChange[], astContext: boolean): void {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)])
   for (const key of keys) {
-    if ((nodeType(after) !== undefined && POSITION_FIELDS.has(key)) || key === 'type') continue
-    const old = before[key]
-    const next = after[key]
-    if (old !== undefined && next !== undefined && (Array.isArray(old) && Array.isArray(next)
-      || nodeType(old) !== undefined && nodeType(old) === nodeType(next))) {
-      fieldChanges(old, next, `${path}/${pointer(key)}`, out)
-    } else if (old === undefined || next === undefined || !equal(old, next)) {
-      const type = nodeType(after)
-      out.push({ kind: 'changed', path, ...(type ? { nodeType: type } : {}), field: key })
-    }
+    if (astContext && nodeType(after) !== undefined && (POSITION_FIELDS.has(key) || key === 'type')) continue
+    compareRecordField(before, after, key, path, out, astContext)
   }
 }
 
-function fieldChanges(before: Value, after: Value, path: string, out: TreeChange[]): void {
-  if (equal(before, after)) return
+function compareRecordField(before: { [key: string]: Value }, after: { [key: string]: Value }, key: string,
+  path: string, out: TreeChange[], astContext: boolean): void {
+  const old = before[key]
+  const next = after[key]
+  const childContext = astContext && !OPAQUE_FIELDS.has(key)
+  if (old !== undefined && next !== undefined && (Array.isArray(old) && Array.isArray(next)
+    || nodeType(old) !== undefined && nodeType(old) === nodeType(next))) {
+    fieldChanges(old, next, `${path}/${pointer(key)}`, out, childContext)
+    return
+  }
+  if (old !== undefined && next !== undefined && equal(old, next, childContext)) return
+  const type = astContext ? nodeType(after) : undefined
+  out.push({ kind: 'changed', path, ...(type ? { nodeType: type } : {}), field: key })
+}
+
+function fieldChanges(before: Value, after: Value, path: string, out: TreeChange[], astContext = true): void {
+  if (equal(before, after, astContext)) return
   if (Array.isArray(before) && Array.isArray(after)) {
-    arrayChanges(before, after, path, out)
+    arrayChanges(before, after, path, out, astContext)
     return
   }
-  if (record(before) && record(after) && nodeType(before) === nodeType(after)) {
-    recordChanges(before, after, path, out)
+  if (record(before) && record(after) && (!astContext || nodeType(before) === nodeType(after))) {
+    recordChanges(before, after, path, out, astContext)
     return
   }
-  if (nodeType(before) !== undefined && nodeType(after) !== undefined) {
+  if (astContext && nodeType(before) !== undefined && nodeType(after) !== undefined) {
     out.push({ kind: 'removed', path, nodeType: nodeType(before)! })
     out.push({ kind: 'added', path, nodeType: nodeType(after)! })
     return
@@ -143,18 +153,26 @@ function fieldChanges(before: Value, after: Value, path: string, out: TreeChange
   out.push({ kind: 'changed', path, ...(type ? { nodeType: type } : {}), field: path.split('/').at(-1) ?? 'value' })
 }
 
-function arrayChanges(before: Value[], after: Value[], path: string, out: TreeChange[]): void {
-  if (identityChanges(before, after, path, out)) return
-  if (structuralMoves(before, after, path, out)) return
+function arrayChanges(before: Value[], after: Value[], path: string, out: TreeChange[], astContext: boolean): void {
+  if (astContext && identityChanges(before, after, path, out)) return
+  if (astContext && structuralMoves(before, after, path, out)) return
+  const ambiguous = astContext && (hasDuplicateNodes(before) || hasDuplicateNodes(after))
   let head = 0
-  while (head < before.length && head < after.length && equal(before[head]!, after[head]!)) head++
+  while (head < before.length && head < after.length && equal(before[head]!, after[head]!, astContext)) head++
   let tail = 0
   while (tail < before.length - head && tail < after.length - head
-    && equal(before[before.length - 1 - tail]!, after[after.length - 1 - tail]!)) tail++
+    && equal(before[before.length - 1 - tail]!, after[after.length - 1 - tail]!, astContext)) tail++
   const oldEnd = before.length - tail
   const newEnd = after.length - tail
-  const paired = Math.min(oldEnd - head, newEnd - head)
-  for (let index = 0; index < paired; index++) fieldChanges(before[head + index]!, after[head + index]!, `${path}/${head + index}`, out)
+  arrayMiddleChanges(before, after, path, out, astContext, head, oldEnd, newEnd, ambiguous)
+}
+
+function arrayMiddleChanges(before: Value[], after: Value[], path: string, out: TreeChange[], astContext: boolean,
+  head: number, oldEnd: number, newEnd: number, ambiguous: boolean): void {
+  const paired = ambiguous ? 0 : Math.min(oldEnd - head, newEnd - head)
+  for (let index = 0; index < paired; index++) {
+    fieldChanges(before[head + index]!, after[head + index]!, `${path}/${head + index}`, out, astContext)
+  }
   for (let index = head + paired; index < oldEnd; index++) {
     const type = nodeType(before[index]!)
     out.push({ kind: 'removed', path: `${path}/${index}`, ...(type ? { nodeType: type } : {}) })

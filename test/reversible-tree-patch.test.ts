@@ -80,4 +80,22 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     const replaced = summarizeTreeChanges(parse('a\n'), parse('# A\n'))
     expect(replaced.map(change => change.kind)).toEqual(['removed', 'added'])
   })
+
+  it('does not guess a move among duplicate siblings', () => {
+    const before = parse('a\n\na\n\nb\n')
+    const after = parse('a\n\nb\n\na\n')
+    const kinds = summarizeTreeChanges(before, after).map(change => change.kind)
+    expect(kinds).toContain('removed')
+    expect(kinds).toContain('added')
+    expect(kinds).not.toContain('moved')
+  })
+
+  it('treats a type and pos inside extension data as semantic fields', () => {
+    const before = parse('a\n')
+    before.extensions = [{ name: 'example.meta', version: '1', required: false, slots: [] }]
+    before.children[0]!.data = { 'example.meta': { type: 'metadata', pos: 1 } }
+    const after = structuredClone(before)
+    after.children[0]!.data = { 'example.meta': { type: 'metadata', pos: 2 } }
+    expect(summarizeTreeChanges(before, after)).not.toEqual([])
+  })
 })
