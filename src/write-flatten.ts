@@ -5,7 +5,7 @@ import {
   type CaptionNode, childNodes, forEachSlot, type Inline, INLINE_PARENTS, isBreak, isInlineParent, type Node, type ParagraphNode,
   type TableCellNode, type TextNode,
 } from './ast.ts'
-import { lose, type Writer } from './write-state.ts'
+import { lose, type RepairWriter, type Writer } from './write-state.ts'
 import { braceBlock } from './write-attributes.ts'
 import { isInlineNode } from './write-inline.ts'
 
@@ -16,6 +16,7 @@ const NEEDS_CONTENT: ReadonlySet<string> = new Set([
 ])
 
 type Slot = CaptionNode | TableCellNode
+type FlattenWriter = RepairWriter & Pick<Writer, 'captionParts'>
 
 interface Run {
   /**
@@ -158,7 +159,7 @@ function captionContent(run: Run, content: Inline[]): Inline[] {
   return []
 }
 
-function replaceBlocks(w: Writer, run: Run, slot: Slot): void {
+function replaceBlocks(w: FlattenWriter, run: Run, slot: Slot): void {
   const inline = trimEdges(run, asParsed(run, flatten(run, slot), slot.type === 'table_cell'))
   const content = slot.type === 'caption' ? captionContent(run, inline) : inline
   const { children } = slot
@@ -177,7 +178,7 @@ function replaceBlocks(w: Writer, run: Run, slot: Slot): void {
  * Puts the text of the blocks of every caption and cell that source cannot hold in their place. Returns the function that
  * restores the tree and reports those blocks, or null where nothing changed.
  */
-export function flattenSlots(w: Writer, document: Node): (() => void) | null {
+export function flattenSlots(w: FlattenWriter, document: Node): (() => void) | null {
   const run: Run = { origins: new Map(), lost: [], undo: [] }
   const stack: Node[] = [document]
   const push = (nodes: readonly Node[]): void => {
@@ -200,7 +201,7 @@ export function flattenSlots(w: Writer, document: Node): (() => void) | null {
   }
 }
 
-function relocateLosses(w: Writer, origins: ReadonlyMap<Node, Node | null>): void {
+function relocateLosses(w: FlattenWriter, origins: ReadonlyMap<Node, Node | null>): void {
   const { losses } = w
   const nodes = losses.nodes.map((node) => (node === null ? null : origins.get(node) ?? (origins.has(node) ? undefined : node)))
   losses.entries = losses.entries.filter((_, at) => nodes[at] !== undefined)

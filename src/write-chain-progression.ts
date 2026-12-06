@@ -32,7 +32,7 @@ export function textOrder(order: TextOrder | null, group: readonly Node[]): Text
  * text-node and character shift over two whole periods. Return the escapes that continue those shifts, in order,
  * up to the first that is not the same unescaped character as the step it continues. Else null.
  */
-export function progression(w: Writer, order: TextOrder, trail: readonly Escape[]): Escape[] | null {
+export function progression(w: Pick<Writer, 'escapes'>, order: TextOrder, trail: readonly Escape[]): Escape[] | null {
   const places: [number, number][] = []
   for (const [node, at] of trail) {
     const index = order.index.get(node)
@@ -64,7 +64,7 @@ function shiftOver(places: readonly [number, number][], period: number): [number
   return shifts
 }
 
-function continued(w: Writer, order: TextOrder, places: [number, number][], period: number,
+function continued(w: Pick<Writer, 'escapes'>, order: TextOrder, places: [number, number][], period: number,
   shifts: readonly [number, number][]): Escape[] | null {
   const next: Escape[] = []
   const taken = new Set(places.map(([index, at]) => `${index}.${at}`))

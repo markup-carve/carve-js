@@ -5,7 +5,7 @@ import type { Writer } from './write-state.ts'
 type Escape = [TextNode, number]
 
 /** A closer freed by `escape` may take these earlier openers one at a time. */
-export function openersBefore(w: Writer, group: readonly Node[], [node, at]: Escape): Escape[] {
+export function openersBefore(w: Pick<Writer, 'escapes'>, group: readonly Node[], [node, at]: Escape): Escape[] {
   const texts: TextNode[] = []
   const collect = (nodes: readonly Node[]): boolean => {
     for (const child of nodes) {

@@ -4,6 +4,8 @@ import type { Node, TextNode } from './ast-nodes.ts'
 import { codeSpan } from './write-inline.ts'
 import type { Writer } from './write-state.ts'
 
+type BacktickRepair = Pick<Writer, 'kindRounds' | 'escapes'>
+
 const CODE_LIKE: ReadonlySet<Node['type']> = new Set(['code', 'literal_inline', 'math', 'raw_inline'])
 const TICK_PREFIX: ReadonlySet<Node['type']> = new Set(['code', 'raw_inline'])
 // The spans whose closing run the text behind them touches; a raw span ends in its `{=format}` suffix.
@@ -97,7 +99,7 @@ function bareSpans(bare: Bare): string[] {
  * not, which reports the backtick kind, so every backtick that starts a run in the text of the block takes a
  * backslash, not only the glued one.
  */
-export function escapeBacktickKind(w: Writer, nodes: readonly Node[]): void {
+export function escapeBacktickKind(w: BacktickRepair, nodes: readonly Node[]): void {
   if (!w.kindRounds) return
   const bare: Bare = { text: '', fromText: [], leaves: [], spans: [], glued: false, gluedBefore: false,
     gluedBeforeLeaves: new Set() }
@@ -116,7 +118,7 @@ export function escapeBacktickKind(w: Writer, nodes: readonly Node[]): void {
 }
 
 /** Record the first backtick of each text run that can change the adjacent code span. */
-function escapeBackticksInLeaf(w: Writer, bare: Bare, node: TextNode): void {
+function escapeBackticksInLeaf(w: BacktickRepair, bare: Bare, node: TextNode): void {
   const value = node.value
   const escapes = new Set(w.escapes.get(node) ?? [])
   const before = escapes.size
