@@ -17,12 +17,12 @@ class MaskIndex {
     let low = 0
     if (start >= this.previous) {
       low = this.next
-      while (low < this.spans.length && this.maxEnds[low]! <= start) low++
+      while (low < this.spans.length && (this.maxEnds[low] ?? Infinity) <= start) low++
     } else {
       let high = this.spans.length
       while (low < high) {
         const middle = (low + high) >> 1
-        if (this.maxEnds[middle]! <= start) low = middle + 1
+        if ((this.maxEnds[middle] ?? Infinity) <= start) low = middle + 1
         else high = middle
       }
     }
@@ -41,7 +41,7 @@ function destinationEnd(text: string, open: number): number {
   let depth = 1
   let quote = ''
   for (let at = open + 1; at < text.length; at++) {
-    const char = text[at]!
+    const char = text.charAt(at)
     if (char === '\\') { at++; continue }
     if (quote !== '') { if (char === quote) quote = ''; continue }
     if (char === '"' || char === "'") { quote = char; continue }
@@ -78,7 +78,8 @@ function maskedLineText(text: string, start: number, records: readonly ModelInli
   let cursor = 0
   const mask = maskSpans(records)
   for (let index = mask.first(start); index < mask.spans.length; index++) {
-    const span = mask.spans[index]!
+    const span = mask.spans[index]
+    if (span === undefined) break
     if (span.start >= end) break
     if (span.end <= start) continue
     const from = Math.max(start, span.start) - start
@@ -119,7 +120,8 @@ export function bracketPairEndsForLines(lines: readonly { text: string, start: n
   const all: number[][] = []
   const opens: number[] = []
   for (let index = 0; index < lines.length; index++) {
-    const line = lines[index]!
+    const line = lines[index]
+    if (line === undefined) break
     if (leafIds[index] !== leafIds[index - 1]) opens.length = 0
     all.push(TEXT_LEAVES.has(leafTypes[index] ?? '')
       ? scanBracketLine({ text: maskedLineText(line.text, line.start, records), start: line.start }, opens) : [])
