@@ -18,8 +18,8 @@ function temp(): string {
   return path
 }
 
-function cli(args: string[], input = ''): { status: number | null, stdout: string, stderr: string } {
-  const result = spawnSync(process.execPath, [main, ...args], { cwd: root, input, encoding: 'utf8' })
+function cli(args: string[], input = '', cwd = root): { status: number | null, stdout: string, stderr: string } {
+  const result = spawnSync(process.execPath, [main, ...args], { cwd, input, encoding: 'utf8' })
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
@@ -39,6 +39,15 @@ function parserVariants(command: Command, flag: Flag): string[][] {
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 
 describe('carve process', () => {
+  it('renders existing files named after removed commands', () => {
+    const cwd = temp()
+    for (const name of ['migrate', 'merge', 'portability', 'trace']) {
+      writeFileSync(join(cwd, name), 'A word.\n')
+      expect(cli([name], '', cwd)).toEqual({ status: 0, stdout: '<p>A word.</p>\n', stderr: '' })
+      expect(cli([name, '--help'], '', cwd).status).toBe(0)
+    }
+    expect(cli(['merge', 'a', 'b', 'c'], '', cwd).stderr).toContain('three-way merge was removed')
+  })
   it('rejects removed 0.1 flags with migration guidance', () => {
     for (const [command, flag, hint] of [
       ['lint', '--from-djot', 'use --rules'],

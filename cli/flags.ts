@@ -1,6 +1,7 @@
 // The commands and flags of spec/0.2/tooling.md, read from data/cli.json, and the engine's own (C2-T-003).
 import cli from '../data/cli.json' with { type: 'json' }
 import { resolve } from 'node:path'
+import { statSync } from 'node:fs'
 
 export type Command = 'render' | 'ast' | 'fmt' | 'diagnostics' | 'upgrade' | 'migrate-ast' | 'import' | 'lint' | 'flatten' | 'diff'
 export type ValueKind = 'switch' | 'enum' | 'json' | 'path' | 'code' | 'count' | 'string'
@@ -246,9 +247,15 @@ function checkCombinations(parsed: ParsedArgs, files: readonly string[]): void {
 function commandOf(args: readonly string[]): ParsedArgs {
   const name = args[0] ?? ''
   const replacement = Object.hasOwn(REMOVED_COMMANDS, name) ? REMOVED_COMMANDS[name] : undefined
-  if (replacement !== undefined) throw new UsageError(`command ${args[0]} was removed; ${replacement}`)
+  if (replacement !== undefined && (!regularFile(name) || (name === 'merge' && args.length === 4))) {
+    throw new UsageError(`command ${args[0]} was removed; ${replacement}`)
+  }
   if (args[0] === 'fix') return { command: 'lint', files: [], values: { fix: true }, help: false, version: false }
   return { command: commandAt(args[0]) ?? 'render', files: [], values: {}, help: false, version: false }
+}
+
+function regularFile(path: string): boolean {
+  try { return statSync(path).isFile() } catch { return false }
 }
 
 export function parseArgs(args: readonly string[]): ParsedArgs {
