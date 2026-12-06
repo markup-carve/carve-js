@@ -57,7 +57,7 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
   it('matches unique structural siblings and keeps identity edits as data changes', () => {
     const before = parse('a\n\nb\n\nc\n')
     const after = parse('b\n\na\n\nc\n')
-    expect(summarizeTreeChanges(before, after).map(change => change.kind)).toEqual(['moved', 'moved'])
+    expect(summarizeTreeChanges(before, after).map(change => change.kind)).toEqual(['moved'])
 
     const identified = parse('a\n')
     identified.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
@@ -97,5 +97,34 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     const after = structuredClone(before)
     after.children[0]!.data = { 'example.meta': { type: 'metadata', pos: 2 } }
     expect(summarizeTreeChanges(before, after)).not.toEqual([])
+  })
+
+  it('finds inline edits inside metadata and ignores metadata source positions', () => {
+    const before = parse('a\n')
+    before.metadata = { title: [{ type: 'text', value: 'old' }] }
+    const after = structuredClone(before)
+    after.metadata!.title![0] = { type: 'text', value: 'new' }
+    expect(summarizeTreeChanges(before, after)).toMatchObject([
+      { kind: 'changed', path: '/metadata/title/0', field: 'value', nodeType: 'text' },
+    ])
+  })
+
+  it('keeps a unique sibling move visible beside an insertion and edit', () => {
+    const before = parse('a\n\nb\n\nc\n')
+    const after = parse('c\n\na changed\n\nb\n\nd\n')
+    const changes = summarizeTreeChanges(before, after)
+    expect(changes.some(change => change.kind === 'moved' && change.nodeType === 'paragraph')).toBe(true)
+    expect(changes.some(change => change.kind === 'added' && change.nodeType === 'paragraph')).toBe(true)
+    expect(changes.some(change => change.kind === 'changed' && change.field === 'value')).toBe(true)
+  })
+
+  it('reports a scalar array by its schema field', () => {
+    const before = parse('a\n')
+    before.metadata = { authors: ['Ada'] }
+    const after = structuredClone(before)
+    after.metadata!.authors = ['Ada', 'Grace']
+    expect(summarizeTreeChanges(before, after)).toMatchObject([
+      { kind: 'changed', path: '/metadata', field: 'authors' },
+    ])
   })
 })
