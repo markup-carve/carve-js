@@ -40,6 +40,7 @@ import { ADMONITION_KINDS, isKind, titled } from './html-constructs.ts'
 import { definitionList } from './html-definitions.ts'
 
 export { flattenCellBreaks } from './html-table.ts'
+export { ADMONITION_KINDS } from './html-constructs.ts'
 import { repairNestedGroups } from './html-figure-repair.ts'
 
 import {

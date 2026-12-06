@@ -280,7 +280,8 @@ export interface ProbeResult {
 }
 
 export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: boolean,
-  spellClaimed: ClaimSpeller, extensions: readonly ExtensionDefinition[] = []): Writer {
+  spellClaimed: ClaimSpeller = () => { throw new Error('Extension claim spelling service is unavailable') },
+  extensions: readonly ExtensionDefinition[] = []): Writer {
   return {
     extensions,
     spellClaimed,
