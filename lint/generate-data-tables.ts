@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { hasLinearMatcher } from './linear-patterns.ts'
+import { hasLinearMatcher, isAttributeBlockPattern } from './linear-patterns.ts'
 
 type Expr = unknown
 interface Report { when?: Expr, message?: number, start?: Expr, end?: Expr, values?: Record<string, Expr> }
@@ -79,6 +79,7 @@ class Compiler {
   /** The source offset that index 0 of a text value stands at, for the spans of a `matches`. */
   hoistRegex(source: string, flags: string): string {
     // carve#6297: a pattern a backtracking engine runs in quadratic time gets the linear matcher of the same answers.
+    if (isAttributeBlockPattern(source)) return this.hoist(`attributeBlockPattern(${literal(source)})`)
     if (hasLinearMatcher(source)) return this.hoist(`linearPattern(${literal(source)})`)
     return this.hoist(`new RegExp(${literal(source)}, ${literal(unicodeFlags(source, flags))})`)
   }
@@ -369,7 +370,7 @@ import { foldLabel } from '../src/ast-attributes.ts'
 import { foldKey } from '../src/case-fold.ts'
 import { columnOf } from '../src/layout-lines.ts'
 import { type ModelBlock, type ModelInline, type ModelLine } from './data-model.ts'
-import { linearPattern, type Pattern } from './linear-patterns.ts'
+import { attributeBlockPattern, linearPattern, type Pattern } from './linear-patterns.ts'
 import { type LintContext } from './types.ts'
 import { idExtensions } from './extension-ids.ts'
 

@@ -6,7 +6,7 @@ import { foldLabel } from '../src/ast-attributes.ts'
 import { foldKey } from '../src/case-fold.ts'
 import { columnOf } from '../src/layout-lines.ts'
 import { type ModelBlock, type ModelInline, type ModelLine } from './data-model.ts'
-import { linearPattern, type Pattern } from './linear-patterns.ts'
+import { attributeBlockPattern, linearPattern, type Pattern } from './linear-patterns.ts'
 import { type LintContext } from './types.ts'
 import { idExtensions } from './extension-ids.ts'
 
@@ -479,7 +479,7 @@ const K168 = new RegExp("(?<lines>@lines:[^\\s}]*)", "")
 const K169 = new RegExp("(?<lines>@lines:[^\\s}]*)", "d")
 const K170 = new RegExp("^[ \\t]*$", "")
 const K171 = new RegExp("^ {4,}[^ ]", "")
-const K172 = linearPattern("(?<block>\\{(?:[^}\"'\\\\\\n]|\"(?:[^\"\\\\\\n]|\\\\[^\\n])*\"|'(?:[^'\\\\\\n]|\\\\[^\\n])*'|\\\\[^\\n])*\\}|\\{(?:\\\\[^\\n]|[^}\\\\\\n])*\\})")
+const K172 = attributeBlockPattern("(?<block>\\{(?:[^}\"'\\\\\\n]|\"(?:[^\"\\\\\\n]|\\\\[^\\n])*\"|'(?:[^'\\\\\\n]|\\\\[^\\n])*'|\\\\[^\\n])*\\}|\\{(?:\\\\[^\\n]|[^}\\\\\\n])*\\})")
 const K173 = new Set<string>(["autolink","code","critic_comment","delete","emphasis","footnote_ref","highlight","image","inline_extension","inline_footnote","insert","link","literal_inline","math","span","strike","strong","subscript","superscript","symbol","underline"])
 const K174 = (item: unknown): unknown => obj(item)?.["end"]
 const K175 = new Set<unknown>(["autolink","code","critic_comment","delete","emphasis","footnote_ref","highlight","image","inline_extension","inline_footnote","insert","link","literal_inline","math","span","strike","strong","subscript","superscript","symbol","underline"])

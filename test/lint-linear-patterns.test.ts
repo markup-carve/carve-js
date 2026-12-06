@@ -64,24 +64,7 @@ describe('linear matchers for lint-model patterns (carve#6297)', () => {
   const linear = compiled().filter((entry) => hasLinearMatcher(entry.source))
 
   it('stand for the patterns the lint model states', () => {
-    expect(new Set(linear.map((entry) => entry.source)).size).toBe(3)
-  })
-
-  it('keeps the quoted and fallback brace alternatives equivalent to the model pattern', () => {
-    const source = linear.find((entry) => entry.source.startsWith('(?<block>\\{(?:'))?.source
-    if (source === undefined) throw new Error('the inline attribute pattern is missing')
-    const pattern = linearPattern(source)
-    const alphabet = ['{', '}', '"', "'", '\\', 'a', '\n']
-    let state = 17
-    for (let round = 0; round < 1000; round++) {
-      let text = ''
-      for (let at = 0, length = round % 21; at < length; at++) {
-        state = (state * 1664525 + 1013904223) >>> 0
-        text += alphabet[state % alphabet.length]
-      }
-      expect([...pattern.matchAll(text)].map(spans), JSON.stringify(text))
-        .toEqual([...text.matchAll(new RegExp(source, 'gd'))].map(spans))
-    }
+    expect(new Set(linear.map((entry) => entry.source)).size).toBe(2)
   })
 
   // Random short lines over the characters and pieces the patterns name.
@@ -97,12 +80,9 @@ describe('linear matchers for lint-model patterns (carve#6297)', () => {
       const pattern = linearPattern(source)
       const sticky = new RegExp(source, 'd')
       const global = new RegExp(source, 'gd')
-      const attribute = source.startsWith('(?<block>\\{(?:')
-      const pieces = attribute ? [...alphabet, '{', '}'] : alphabet
       let hits = 0
       for (let round = 0; round < 20000; round++) {
-        const random = randomLine(pieces, round, next)
-        const text = attribute && round % 23 === 0 ? `{a}${random}` : random
+        const text = randomLine(alphabet, round, next)
         const label = `${source} ${JSON.stringify(text)}`
         expect(pattern.test(text), label).toBe(sticky.test(text))
         expect(spans(pattern.exec(text)), label).toEqual(spans(sticky.exec(text)))

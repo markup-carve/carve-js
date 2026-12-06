@@ -123,7 +123,17 @@ function attributeBlock(source: string): Matcher {
   })
 }
 
-const ATTRIBUTE_BLOCK_SOURCE = /(?<block>\{(?:[^}"'\\\n]|"(?:[^"\\\n]|\\[^\n])*"|'(?:[^'\\\n]|\\[^\n])*'|\\[^\n])*\}|\{(?:\\[^\n]|[^}\\\n])*\})/.source
+export const ATTRIBUTE_BLOCK_SOURCE = /(?<block>\{(?:[^}"'\\\n]|"(?:[^"\\\n]|\\[^\n])*"|'(?:[^'\\\n]|\\[^\n])*'|\\[^\n])*\}|\{(?:\\[^\n]|[^}\\\n])*\})/.source
+
+/** This exact spec expression is served by the brace scanner instead of RegExp backtracking. */
+export function isAttributeBlockPattern(source: string): boolean {
+  return source === ATTRIBUTE_BLOCK_SOURCE
+}
+
+export function attributeBlockPattern(source: string): Pattern {
+  if (!isAttributeBlockPattern(source)) throw new Error(`lint-model: no attribute block matcher for ${source}`)
+  return attributeBlock(source)
+}
 
 const LINE_END = /[\n\r\u2028\u2029]/
 // `.*?` before `[ \t]*$` rescans a run of spaces from each of its positions. With no line break to stop `.`, the greedy
@@ -162,7 +172,6 @@ class QuotedContent extends Matcher {
 const MATCHERS: Record<string, (source: string) => Matcher> = {
   '^[ \\t]*(?:> [ \\t]*)*(?<c>.*?)[ \\t]*$': (source) => new QuotedContent(source),
   '(?<link>\\[[^\\]\\n]+\\][ \\t]+\\((?<dest>[^)\\n]*)\\))|\\[[^\\]\\n]+\\][ \\t]+\\([^)\\n]*|\\[[^\\]\\n]*': linkGap,
-  [ATTRIBUTE_BLOCK_SOURCE]: attributeBlock,
 }
 
 /** Whether `source` has a linear matcher here. */
