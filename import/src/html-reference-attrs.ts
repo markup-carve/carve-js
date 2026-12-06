@@ -92,7 +92,7 @@ export interface ReferenceAttrs { own: MappedAttrs, given?: { key: string, read:
 export function referenceAttrs(node: Html.Element, ref: { key: string } | undefined, mapped: MappedAttrs,
   context: HtmlContext): ReferenceAttrs {
   if (ref === undefined) {
-    if (attr(node, REF_ATTRS) !== undefined) ignoredCarrier(context, node, REF_ATTRS, 'there is no reference key')
+    reportStrayCarrier(node, context)
     return { own: mapped }
   }
   const read = definitionAttrs(node, ref.key, mapped, context)
@@ -100,6 +100,11 @@ export function referenceAttrs(node: Html.Element, ref: { key: string } | undefi
   // Only what the rebuilt definition keeps leaves the element: the first element of the key decides it.
   const kept = context.definitionAttrs?.get(ref.key) ?? read
   return { own: ownAttrs(mapped, kept), given: { key: ref.key, read } }
+}
+
+/** C2-H-186: the carrier on a link or image that is no reference (an autolink, a cross-reference) has no key to name. */
+export function reportStrayCarrier(node: Html.Element, context: HtmlContext): void {
+  if (attr(node, REF_ATTRS) !== undefined) ignoredCarrier(context, node, REF_ATTRS, 'there is no reference key')
 }
 
 /** Records what the definition gave each link or image of `nodes`, for `restoreUnheld`. */

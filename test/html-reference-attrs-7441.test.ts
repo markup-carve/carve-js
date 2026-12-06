@@ -81,9 +81,11 @@ describe('definition attributes carrier (carve#7441)', () => {
       .toBe('::: |\n[x][intro]{.c}\n[y][intro]{.c}\n:::\n\n{#intro}\n= intro\n')
   })
 
-  it('C2-H-186: the carrier on an element that is no reference is reported', () => {
-    const html = '<p><a href="/u" data-carve-ref-attrs="{.c}" class="c">x</a></p>'
-    expect(source(html)).toBe('[x](/u){.c}\n')
+  it.each([
+    ['<p><a href="/u" data-carve-ref-attrs="{.c}" class="c">x</a></p>', '[x](/u){.c}\n'],
+    ['<p><a href="https://e.org" data-carve-autolink data-carve-ref-attrs="{.c}">https://e.org</a></p>', '<https://e.org>\n'],
+  ])('C2-H-186: the carrier on an element that is no reference is reported: %s', (html, expected) => {
+    expect(source(html)).toBe(expected)
     expect(codes(html)).toEqual(['import-carrier-ignored'])
   })
 

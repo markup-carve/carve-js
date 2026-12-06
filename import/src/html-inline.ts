@@ -18,6 +18,7 @@ import {
   BREAK_SOURCES, coalesceWithSources, normalizeBreaks, sourced, trimInlineEdges,
 } from './html-inline-whitespace.ts'
 import { copyReferenceSource, htmlImage, htmlLink, linkForms } from './html-inline-reference.ts'
+import { reportStrayCarrier } from './html-reference-attrs.ts'
 
 export {
   collapseBreaks, coalesceWithSources, dropEdgeBreak, dropRenderBreak, normalizeBreaks, reportDroppedBreak,
@@ -346,9 +347,9 @@ function anchorCarrier(node: Html.Element, context: HtmlContext): Inline[] | und
     for (const name of forms.filter(form => form !== 'data-carve-ref')) ignoredCarrier(context, node, name, 'the link has one form')
     return undefined
   }
-  if (forms[0] === 'data-carve-autolink') return autolink(node, context)
-  if (forms[0] === 'data-carve-xref') return xref(node, context)
-  return undefined
+  if (forms[0] !== 'data-carve-autolink' && forms[0] !== 'data-carve-xref') return undefined
+  reportStrayCarrier(node, context)
+  return forms[0] === 'data-carve-autolink' ? autolink(node, context) : xref(node, context)
 }
 
 function autolink(node: Html.Element, context: HtmlContext): Inline[] | undefined {
