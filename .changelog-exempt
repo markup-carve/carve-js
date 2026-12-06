@@ -135,3 +135,28 @@
 6054: the extension class deduplication already shipped in 0.2.0; retrospective renderer exemption.
 
 6231: documentation links only; points readers to the published Carve 0.2 site.
+6233: README documentation links only.
+6335: README license section removed; documentation only.
+6240: generated repair data pinned; writer output and public API unchanged.
+6245: build check for the generated lint evaluator; generated code byte identical.
+6270: CI type ratchet; no runtime change.
+6272: internal module move of parse diagnostics; API and output unchanged.
+6273: writer readback split into modules; output unchanged.
+6274: writer phases split into modules; output unchanged.
+6283: remaining writer modules split below 800 lines; output unchanged.
+6286: type ratchet repair; no output change.
+6287: migration guide and changelog text only.
+6303: test worker isolation only.
+6305: HTML importer module split and import graph check; output byte identical.
+6307: exhaustive HTML renderer tables in TypeScript; output unchanged.
+6313: type ratchet repair; no output change.
+6314: CI migration matrix against the packed package; no runtime change.
+6315: runtime import cycles broken; output unchanged.
+6317: writer state contracts narrowed; dist byte identical.
+6320: writer helper contracts narrowed; runtime unchanged.
+6323: writer helper contracts narrowed; dist byte identical.
+6325: writer helper contracts narrowed; dist byte identical.
+6327: writer helper contracts narrowed; dist byte identical.
+6328: writer phase state owners; runtime unchanged.
+6337: spec pin move only.
+6339: writer gate test reference and package-info refresh; no runtime change.
