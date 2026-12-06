@@ -53,7 +53,9 @@ describe('streaming session snapshots', () => {
         expect(snapshot.tree).toEqual(expected)
         expect(snapshot.html).toBe(render(source))
         expect(snapshot.changed).toEqual(changed)
-        Reflect.set(snapshot.tree.children[0], 'type', 'heading')
+        const first = snapshot.tree.children[0]
+        expect(first).toBeDefined()
+        if (first) Reflect.set(first, 'type', 'heading')
         prior = expected
       }
     }
