@@ -3,8 +3,9 @@ import { forEachSlot, SOURCE_ORDER, type DocumentNode, type Node, type TableCell
 import { validateTree } from './ast-validate.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import { CarveOptionError } from './options.ts'
-import type { Profile, UrlPolicy } from './options.ts'
+import { readOptions, type Profile, type UrlPolicy } from './options.ts'
 import { isAuthoredAttributeOmitted, isAuthoredAttributeValueFiltered, keyValue } from './html-attributes.ts'
+import { checkExportOptions } from './export/common.ts'
 
 export type TableTarget = 'html' | 'markdown' | 'plain' | 'ansi'
 export type TableField = 'caption-association' | 'caption-short' | 'group-partition' | 'row-order' | 'header-role'
@@ -178,10 +179,34 @@ class Assessment {
   }
 
   private row(row: TableRowNode, path: string, firstHeader: boolean, rowHeadColumns: number,
-    aligns: (TableCellNode['align'] | undefined)[]): void {
+    aligns: (TableCellNode['align'] | undefined)[], covered: number[]): void {
     this.attrs(row, path)
+    this.markerSpans(row, path, covered)
     row.children.forEach((cell, index) => {
       this.cell(cell, `${path}/children/${index}`, firstHeader, index < rowHeadColumns, aligns[index])
+    })
+  }
+
+  private markerSpans(row: TableRowNode, path: string, covered: number[]): void {
+    const marked = row.children.some(cell => cell.span !== undefined)
+    let column = 0
+    let horizontalEnd = 0
+    row.children.forEach((cell, index) => {
+      if (!marked) while ((covered[column] ?? 0) > 0) {
+        covered[column] = covered[column]! - 1
+        column++
+      }
+      const width = cell.colspan ?? 1
+      if (cell.span === 'rowspan') {
+        if ((covered[column] ?? 0) === 0) this.add(`${path}/children/${index}`, 'cell-span', 'flattened')
+        else covered[column] = covered[column]! - 1
+      } else if (cell.span === 'colspan') {
+        if (column >= horizontalEnd) this.add(`${path}/children/${index}`, 'cell-span', 'flattened')
+      } else {
+        horizontalEnd = column + width
+        for (let at = column; at < horizontalEnd; at++) covered[at] = (cell.rowspan ?? 1) - 1
+      }
+      column += marked ? 1 : width
     })
   }
 
@@ -201,6 +226,7 @@ class Assessment {
     let rowsSeen = 0
     let headerSeen = false
     groups.forEach((group) => {
+      const covered: number[] = []
       const groupPath = `${path}/children/${table.children.indexOf(group)}`
       this.attrs(group, groupPath, false, !group.children.some(child => child.type === 'table_row'))
       this.groupPartition(group, groupPath, groups.length)
@@ -209,7 +235,7 @@ class Assessment {
         const fullHeader = row.children.length > 0 && row.children.every(cell => cell.header || cell.span !== undefined)
         const firstHeader = this.target === 'markdown' && rowsSeen === 0 && !headerSeen && fullHeader
         this.row(row, `${groupPath}/children/${rowIndex}`, firstHeader,
-          group.type === 'table_body' ? group.rowHeadColumns ?? 0 : 0, aligns)
+          group.type === 'table_body' ? group.rowHeadColumns ?? 0 : 0, aligns, covered)
         if (firstHeader) headerSeen = true
         rowsSeen++
       }
@@ -262,6 +288,12 @@ class Assessment {
   }
 }
 
+function validateTargetOptions(target: TableTarget, options: TablePreservationOptions): void {
+  const { maxDiagnostics, strictPreservation, ...targetOptions } = options
+  if (target === 'html') readOptions(targetOptions, 'render')
+  else checkExportOptions(targetOptions, target === 'ansi' ? ['useColors'] : target === 'markdown' ? ['roundtrip'] : [], target)
+}
+
 /** Assess the four target table matrix, keeping bounded detail and the full count (C2-T-074). */
 export function assessTablePreservation(tree: DocumentNode, target: TableTarget,
   options: TablePreservationOptions = {}): TablePreservationReport {
@@ -271,6 +303,7 @@ export function assessTablePreservation(tree: DocumentNode, target: TableTarget,
   if (options.strictPreservation !== undefined && typeof options.strictPreservation !== 'boolean') {
     throw new CarveOptionError('strictPreservation', 'not a boolean')
   }
+  validateTargetOptions(target, options)
   validateTree(tree, undefined, undefined, options.extensions ?? [])
   const report = new Assessment(target, max, tree.extensions, options.profile ?? 'full', options.sourceLines === true,
     options.urlPolicy ?? {}).walk(tree)

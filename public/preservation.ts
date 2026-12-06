@@ -1,4 +1,4 @@
-import { checkRenderSourceLength, parseWithDiagnostics, renderWithDiagnostics, type ParseResult } from '../src/api.ts'
+import { checkRenderSourceLength, parse, renderSourceWithAssessment, renderWithDiagnostics } from '../src/api.ts'
 import type { DocumentNode } from '../src/ast.ts'
 import type { Diagnostic } from '../src/diagnostics.ts'
 import { toAnsi, toMarkdown, toPlainText, type AnsiExportOptions, type MarkdownExportOptions,
@@ -49,10 +49,10 @@ function renderTarget(tree: DocumentNode, target: TableTarget, options: Preserva
   return { output: rendered.output, diagnostics: rendered.diagnostics }
 }
 
-function parseSource(source: string, options?: PreservationOptions): ParseResult {
+function parseSource(source: string, options?: PreservationOptions): DocumentNode {
   const htmlOptions = options as HtmlPreservationOptions | undefined
   checkRenderSourceLength(source, options?.profile === undefined ? undefined : { profile: options.profile })
-  return parseWithDiagnostics(source, {
+  return parse(source, {
     ...(options?.extensions === undefined ? {} : { extensions: options.extensions }),
     ...(htmlOptions?.includes === undefined ? {} : { includes: htmlOptions.includes }),
     ...(htmlOptions?.headingIds === undefined ? {} : { headingIds: htmlOptions.headingIds }),
@@ -64,10 +64,14 @@ export function renderWithTablePreservation<T extends TableTarget>(sourceOrTree:
   options?: OptionsFor<NoInfer<T>>): TablePreservationOutput
 export function renderWithTablePreservation(sourceOrTree: string | DocumentNode, target: TableTarget,
   options?: PreservationOptions): TablePreservationOutput {
-  const parsed = typeof sourceOrTree === 'string' ? parseSource(sourceOrTree, options) : undefined
-  const tree = parsed?.tree ?? sourceOrTree as DocumentNode
+  if (typeof sourceOrTree === 'string' && target === 'html') {
+    const { maxDiagnostics, strictPreservation, ...renderOptions } = options ?? {}
+    const { rendered, assessment } = renderSourceWithAssessment(sourceOrTree, renderOptions as RenderOptions,
+      tree => assessTablePreservation(tree, target, preservationOptions(options)))
+    return { output: rendered.html, diagnostics: rendered.diagnostics, preservation: assessment }
+  }
+  const tree = typeof sourceOrTree === 'string' ? parseSource(sourceOrTree, options) : sourceOrTree
   const preservation = assessTablePreservation(tree, target, preservationOptions(options))
   const rendered = renderTarget(tree, target, options)
-  return { ...rendered, diagnostics: [...(target === 'html' ? parsed?.diagnostics ?? [] : []),
-    ...rendered.diagnostics], preservation }
+  return { ...rendered, preservation }
 }

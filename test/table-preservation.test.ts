@@ -213,4 +213,28 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       '/children/0/children/1/attrs/keyValues/0',
     ]))
   })
+
+  it('finds a span marker without its owning count', () => {
+    const tree = parse('| a | b |\n| ^ | c |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const body = table.children.find(node => node.type === 'table_body')
+    const row = body?.children.find(node => node.type === 'table_row')
+    if (row?.type !== 'table_row') throw new Error('row missing')
+    delete row.children[0]!.rowspan
+    expect(assessTablePreservation(tree, 'html').diagnostics.some(entry => entry.field === 'cell-span')).toBe(true)
+    expect(assessTablePreservation(tree, 'plain').diagnostics.some(entry => entry.field === 'cell-span')).toBe(true)
+  })
+
+  it('keeps exact source ranges for HTML render losses', () => {
+    const source = '|= H |\n| [foo](javascript:alert(1)) |\n'
+    expect(renderWithTablePreservation(source, 'html').diagnostics).toEqual(renderWithDiagnostics(source).diagnostics)
+  })
+
+  it('refuses invalid renderer options in standalone assessments', () => {
+    const tree = parse('| a |\n| b |\n')
+    expect(() => assessTablePreservation(tree, 'html', { profile: 'invalid' as never })).toThrow()
+    expect(() => assessTablePreservation(tree, 'html', { sourceLines: 'yes' as never })).toThrow()
+    expect(() => assessTablePreservation(tree, 'html', { urlPolicy: { deny: 'https' as never } })).toThrow()
+  })
 })
