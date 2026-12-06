@@ -319,6 +319,28 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       entry.field === 'cell-alignment' && entry.path.endsWith('/children/1/children/0'))).toBe(true)
   })
 
+  it('counts fields dropped with an HTML span marker', () => {
+    const tree = parse('| a | b |\n| ^ | c |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const body = table.children.find(node => node.type === 'table_body')
+    if (body?.type !== 'table_body') throw new Error('body missing')
+    const first = body.children[0]
+    if (first?.type !== 'table_row') throw new Error('first row missing')
+    first.children[0]!.header = true
+    first.children[0]!.attrs = { id: 'x' }
+    const marker = body.children.find((row, index) => index === 1 && row.type === 'table_row')
+    if (marker?.type !== 'table_row') throw new Error('marker row missing')
+    const cell = marker.children[0]!
+    cell.scope = 'row'
+    cell.headerIds = ['x']
+    cell.align = 'left'
+    cell.valign = 'middle'
+    const fields = assessTablePreservation(tree, 'html').diagnostics.map(entry => entry.field)
+    expect(fields.filter(field => field === 'cell-alignment')).toHaveLength(2)
+    expect(fields.filter(field => field === 'header-association')).toHaveLength(2)
+  })
+
   it('counts table caption and cell paragraph attributes omitted by HTML', () => {
     const tree = parse('|= H |\n| x |\n^ Caption\n')
     const table = tree.children[0]

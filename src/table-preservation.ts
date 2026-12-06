@@ -163,8 +163,18 @@ class Assessment {
     this.attrs(cell, path, rowHead, cell.span !== undefined)
     cell.children.forEach((child, index) => this.attrs(child, `${path}/children/${index}`, false,
       cell.span !== undefined || child.type === 'cell_paragraph'))
-    if (this.target === 'html' && !this.tableDropped) return
+    if (this.target === 'html' && !this.tableDropped) {
+      if (cell.span !== undefined) this.htmlMarkerFields(cell, path)
+      return
+    }
     this.cellStructure(cell, path, firstHeader, rowHead, columnAlign)
+    this.cellAssociations(cell, path)
+  }
+
+  private htmlMarkerFields(cell: TableCellNode, path: string): void {
+    if (cell.header) this.add(path, 'header-role', 'omitted')
+    if (cell.align !== undefined) this.add(path, 'cell-alignment', 'omitted')
+    if (cell.valign !== undefined) this.add(path, 'cell-alignment', 'omitted')
     this.cellAssociations(cell, path)
   }
 
