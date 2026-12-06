@@ -5,7 +5,7 @@ import type {
 } from './ast.ts'
 import { unitBytes } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
-import { BACKSLASH, IN_CELL, PIPE, SPACE } from './write-inline.ts'
+import { BACKSLASH, IN_CELL, PIPE, SPACE } from './write-inline-flags.ts'
 import { type BraceQuoteCursor, inQuotedBrace, quotedPipeAlreadyEscaped } from './write-quoted-brace.ts'
 import type { Writer } from './write-state.ts'
 
