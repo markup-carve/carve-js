@@ -312,12 +312,12 @@ function reportLines(rule: DataRule, compiler: Compiler, indent: string): string
     const values = Object.entries({ ...rule.values, ...report.values })
       .map(([name, expr]) => `${literal(name)}: String(${compiler.value(expr)})`).join(', ')
     const call = `context.report(${literal(rule.id)}, ${compiler.number(report.start ?? rule.range?.start)}, `
-      + `${compiler.number(report.end ?? rule.range?.end)}, path, { ${values} }, ${report.message ?? 0})`
+      + `${compiler.number(report.end ?? rule.range?.end)}, path, reportValues, ${report.message ?? 0})`
     if (report.when === undefined) {
-      body.push(`${indent}${call}`, `${indent}return`)
+      body.push(`${indent}const reportValues = { ${values} }`, `${indent}${call}`, `${indent}return`)
       break
     }
-    body.push(`${indent}if (${compiler.test(report.when)}) {`, `${indent}  ${call}`, `${indent}  return`, `${indent}}`)
+    body.push(`${indent}if (${compiler.test(report.when)}) {`, `${indent}  const reportValues = { ${values} }`, `${indent}  ${call}`, `${indent}  return`, `${indent}}`)
   }
   return body
 }
