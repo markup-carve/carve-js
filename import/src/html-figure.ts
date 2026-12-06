@@ -82,7 +82,7 @@ function merged(context: HtmlContext, node: Html.Element, figure: MappedAttrs, b
   if ('attrs' in block && block.attrs !== undefined) inner.attrs = block.attrs
   if (block.lang !== undefined) inner.lang = block.lang
   if (block.dir !== undefined) inner.dir = block.dir
-  if (replacesFigure(figure, inner)) {
+  for (let replaced = replacedFigureCount(figure, inner); replaced > 0; replaced--) {
     report(context, node, 'import-attribute-dropped', 'A figure attribute that the captioned block replaces dropped')
   }
   const result: MappedAttrs = {}
@@ -97,13 +97,14 @@ function merged(context: HtmlContext, node: Html.Element, figure: MappedAttrs, b
   return result
 }
 
-function replacesFigure(figure: MappedAttrs, inner: MappedAttrs): boolean {
-  if (hasLanguage(figure) && hasLanguage(inner)) return true
-  if (figure.dir !== undefined && inner.dir !== undefined) return true
+function replacedFigureCount(figure: MappedAttrs, inner: MappedAttrs): number {
   const outer = figure.attrs ?? {}
   const own = inner.attrs ?? {}
-  if (outer.id !== undefined && own.id !== undefined) return true
-  return (outer.keyValues ?? []).some(([key]) => (own.keyValues ?? []).some(([name]) => name === key))
+  const keys = new Set((own.keyValues ?? []).map(([name]) => name))
+  return Number(hasLanguage(figure) && hasLanguage(inner)) +
+    Number(figure.dir !== undefined && inner.dir !== undefined) +
+    Number(outer.id !== undefined && own.id !== undefined) +
+    (outer.keyValues ?? []).filter(([key]) => key !== 'lang' && keys.has(key)).length
 }
 
 function mergedAttrs(outer: Attrs, own: Attrs): Attrs | undefined {
