@@ -23,5 +23,9 @@ describe('Stage B writer repairs', () => {
     expect(format('a \\``x` `q')).toBe('a \\``x` `q\n')
   })
 
+  it('C2-W-146: a caret behind the caption mark stays bare (#6167)', () => {
+    expect(format('![x](i)\n^ \\^ a* \\*{#i} b* c')).toBe('![x](i)\n^ ^ a* \\*{#i} b* c\n')
+  })
+
 
 })
