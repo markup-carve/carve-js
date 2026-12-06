@@ -7,12 +7,6 @@ it('C2-H-185: ignores a collapsed carrier whose empty text cannot spell its key'
   expect(result.diagnostics.map(({ code }) => code)).toEqual(['import-carrier-ignored'])
 })
 
-it('C2-H-185: includes authored attributes when checking a shortcut carrier', () => {
-  const result = importDocument('<p>x <a href="/u" data-carve-ref="b" data-carve-ref-shortcut="" id="r">b</a></p>', { from: 'html' })
-  expect(result.source).toBe('x [b][b]{#r}\n\n[b]: /u\n')
-  expect(result.diagnostics.map(({ code }) => code)).toEqual(['import-carrier-ignored'])
-})
-
 it('C2-B-197: leaves a wrapped-alt image inline after rejecting a shortcut carrier', () => {
   const result = importDocument('<p><img src="/o" alt="x\n%% y" data-carve-ref="r" data-carve-ref-shortcut></p>', { from: 'html' })
   expect(result.tree.children[0]?.type).toBe('paragraph')

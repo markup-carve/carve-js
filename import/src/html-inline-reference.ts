@@ -197,7 +197,6 @@ function exactLabel(children: Inline[]): string | undefined {
 
 /** Exact safe spellings fold to their key; a shortcut also needs a written definition. */
 function plainSpelling(node: Reference, defined: ReadonlySet<string>): boolean {
-  if (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined || node.data !== undefined) return false
   if (node.refForm === 'shortcut' && !defined.has(node.key ?? '')) return false
   const label = node.type === 'image' ? node.alt : exactLabel(node.children)
   return label !== undefined && (node.type !== 'image' || PLAIN_LABEL.test(label)) &&
@@ -205,7 +204,10 @@ function plainSpelling(node: Reference, defined: ReadonlySet<string>): boolean {
 }
 
 function probeOf(node: Reference): Inline {
-  return { ...node }
+  const { key = '', refForm = 'full' } = node
+  return node.type === 'image'
+    ? { type: 'image', ...(node.alt !== undefined ? { alt: node.alt } : {}), key, namespace: 'link', refForm }
+    : { type: 'link', children: node.children, key, namespace: 'link', refForm }
 }
 
 function readAs(block: DocumentNode['children'][number] | undefined, node: Reference): boolean {
