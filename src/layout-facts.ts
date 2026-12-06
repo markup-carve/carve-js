@@ -17,6 +17,7 @@ import {
 } from './lines.ts'
 import { definitionLabel, openerWord } from './opener.ts'
 import { isSpaceOrTab } from './source.ts'
+import { type VirtualLines, virtualColumnOf } from './plus-lines.ts'
 import { type BlockNode } from './tree.ts'
 import { HARD_BREAKS_CLASS } from './tree-tables.ts'
 
@@ -25,7 +26,7 @@ export type Facts = Omit<NodeLayout, 'path' | 'startByte' | 'endByte'>
 const FRONTMATTER_RUN = 3
 
 /** `quotes` is the number of open quotes with a mark around the block (C2-B-003). */
-type Measure = (src: string, node: Node, origin: BlockNode, quotes: number, facts: Facts) => void
+type Measure = (src: string, node: Node, origin: BlockNode, quotes: number, facts: Facts, virtual?: VirtualLines) => void
 
 function setMarker(src: string, start: number, end: number, quotes: number, facts: Facts): void {
   facts.markerRaw = src.slice(start, end)
@@ -33,14 +34,14 @@ function setMarker(src: string, start: number, end: number, quotes: number, fact
 }
 
 /** True when a line of a paragraph below `node` stands behind `first` and left of `column`. */
-function hasLazyLine(src: string, node: BlockNode, first: number, column: number, quotes: number): boolean {
+function hasLazyLine(src: string, node: BlockNode, first: number, column: number, quotes: number, virtual?: VirtualLines): boolean {
   for (const child of node.children ?? []) {
     if (child.children !== null) {
-      if (hasLazyLine(src, child, first, column, quotes)) return true
+      if (hasLazyLine(src, child, first, column, quotes, virtual)) return true
     } else if (child.kind === PARAGRAPH) {
       const spans = child.spans!
       for (let at = 0; at < spans.length; at += 2) {
-        if (spans[at]! > first && columnOf(src, spans[at]!, quotes) < column) return true
+        if (spans[at]! > first && virtualColumnOf(src, spans[at]!, quotes, virtual) < column) return true
       }
     }
   }
@@ -48,30 +49,36 @@ function hasLazyLine(src: string, node: BlockNode, first: number, column: number
 }
 
 /** C2-L-025: one value, in the order lazy, indent, marker_line, none. */
-function continuationStyle(src: string, origin: BlockNode, column: number, quotes: number): NonNullable<Facts['continuationStyle']> {
-  const first = src.indexOf('\n', origin.start)
+function continuationStyle(
+  src: string, origin: BlockNode, column: number, quotes: number, virtual?: VirtualLines,
+): NonNullable<Facts['continuationStyle']> {
+  let first = src.indexOf('\n', origin.start)
+  // C2-B-252: the line a marker-line plus merges into its marker line is no later line.
+  if (virtual?.merged(first + 1) === true) first = src.indexOf('\n', first + 1)
   if (first < 0 || first >= origin.end) return 'marker_line'
-  if (hasLazyLine(src, origin, first, column, quotes)) return 'lazy'
+  if (hasLazyLine(src, origin, first, column, quotes, virtual)) return 'lazy'
   let later = false
   for (let feed = first; feed >= 0 && feed + 1 < origin.end; feed = src.indexOf('\n', feed + 1)) {
     const end = lineEndOf(src, feed + 1)
     const at = skipSpaces(src, readPrefix(src, feed + 1, end, quotes).pos, end)
-    if (at >= end) continue
+    if (at >= end || virtual?.blank(feed + 1) === true) continue
     later = true
-    if (columnOf(src, at, quotes) >= column) return 'indent'
+    if (virtualColumnOf(src, at, quotes, virtual) >= column) return 'indent'
   }
   return later ? 'none' : 'marker_line'
 }
 
 /** The content column and the continuation style of a container whose content starts at or behind `from` on its marker line. */
-function setContent(src: string, origin: BlockNode, from: number, end: number, quotes: number, facts: Facts): void {
+function setContent(
+  src: string, origin: BlockNode, from: number, end: number, quotes: number, facts: Facts, virtual?: VirtualLines,
+): void {
   const content = from < 0 ? end : skipSpaces(src, from, end)
   if (content >= end) return
   facts.contentColumn = columnOf(src, content, quotes)
-  facts.continuationStyle = continuationStyle(src, origin, facts.contentColumn, quotes)
+  facts.continuationStyle = continuationStyle(src, origin, facts.contentColumn, quotes, virtual)
 }
 
-const itemFacts: Measure = (src, _node, origin, quotes, facts) => {
+const itemFacts: Measure = (src, _node, origin, quotes, facts, virtual) => {
   const start = origin.start
   const end = lineEndOf(src, start)
   const first = src.charCodeAt(start)
@@ -79,18 +86,18 @@ const itemFacts: Measure = (src, _node, origin, quotes, facts) => {
     setMarker(src, start, start + 1, quotes, facts)
     const content = bulletMarkerEnd(src, start, end)
     // C2-B-027: the task mark is item text, so it does not move the content column.
-    setContent(src, origin, content, end, quotes, facts)
+    setContent(src, origin, content, end, quotes, facts, virtual)
     return
   }
   const delimiter = orderedDelimiter(src, start, end)
   setMarker(src, start, delimiter + 1, quotes, facts)
-  setContent(src, origin, orderedMarkerEnd(src, start, delimiter, end), end, quotes, facts)
+  setContent(src, origin, orderedMarkerEnd(src, start, delimiter, end), end, quotes, facts, virtual)
 }
 
-const descriptionFacts: Measure = (src, _node, origin, quotes, facts) => {
+const descriptionFacts: Measure = (src, _node, origin, quotes, facts, virtual) => {
   const end = lineEndOf(src, origin.start)
   setMarker(src, origin.start, origin.start + 1, quotes, facts)
-  setContent(src, origin, descriptionMarkEnd(src, origin.start, end), end, quotes, facts)
+  setContent(src, origin, descriptionMarkEnd(src, origin.start, end), end, quotes, facts, virtual)
 }
 
 /** The marker of a definition is its label with the colon, and its separator is the colon with the space behind it. */
@@ -100,10 +107,10 @@ function setDefinition(src: string, origin: BlockNode, end: number, quotes: numb
   facts.metadataSeparatorRaw = src.slice(close + 1, skipSpaces(src, close + 2, end))
 }
 
-const footnoteFacts: Measure = (src, _node, origin, quotes, facts) => {
+const footnoteFacts: Measure = (src, _node, origin, quotes, facts, virtual) => {
   const end = lineEndOf(src, origin.start)
   setDefinition(src, origin, end, quotes, facts)
-  setContent(src, origin, footnoteMarkerEnd(src, origin.start, end), end, quotes, facts)
+  setContent(src, origin, footnoteMarkerEnd(src, origin.start, end), end, quotes, facts, virtual)
 }
 
 const definitionFacts: Measure = (src, _node, origin, quotes, facts) => {
@@ -242,6 +249,6 @@ const MEASURES = new Map<number, Measure>([
 ])
 
 /** Adds to `facts` what the block `origin` of the node `node` states about its own spelling. */
-export function measureBlock(src: string, node: Node, origin: BlockNode, quotes: number, facts: Facts): void {
-  MEASURES.get(origin.kind)?.(src, node, origin, quotes, facts)
+export function measureBlock(src: string, node: Node, origin: BlockNode, quotes: number, facts: Facts, virtual?: VirtualLines): void {
+  MEASURES.get(origin.kind)?.(src, node, origin, quotes, facts, virtual)
 }

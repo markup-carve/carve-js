@@ -93,6 +93,51 @@ export interface LineCursor {
   column: number
   origin: number
   prefixEnd: number
+  /** The column at `prefixEnd`: `origin`, or the width of a virtual prefix (C2-B-251). */
+  prefixColumn: number
+}
+
+/** A plus form found by the block pass (C2-B-240, C2-B-241): where its `+` stands and what became of it. */
+export interface PlusRecord {
+  marker: boolean
+  /** Offset of the `+`. */
+  plus: number
+  /** Effective: the offset after the last region line. Refused: -1. */
+  regionEnd: number
+  /** Refused: the reason (`PLUS_REFUSED_*`). Effective: the host prefix of C2-B-251. */
+  reason: number
+  prefix: string
+}
+
+/** The line reads of the block pass that the plus rules need; the block pass hands them over, so neither module imports the other. */
+export interface BlockReads {
+  matchContainers: (state: BlockState, lineStart: number, end: number) => number
+  matchBehindPrefix: (state: BlockState, lineStart: number, end: number) => number
+  interruptsLeaf: (state: BlockState, matched: number, lineStart: number, end: number) => boolean
+  captionsAfterParagraph: (state: BlockState, matched: number, end: number) => boolean
+  captionsAfterBlock: (state: BlockState, matched: number, end: number) => boolean
+  isCommentCloserLine: (state: BlockState, lineStart: number, end: number) => boolean
+}
+
+/** C2-B-243 to C2-B-252: the open attachment region and a marker line still waiting for its target line. */
+export interface PlusState {
+  /** Stack index of the region's host, or NO_DEPTH. */
+  host: number
+  /** Whether the region's target has opened (C2-B-246). */
+  opened: boolean
+  /** The next physical line continues the marker line of a marker-line plus (C2-B-252). */
+  merge: boolean
+  /** The current line is read behind the host prefix. */
+  virtual: boolean
+  /** Width of the host prefix, or of the merged marker line, and the column behind its last quote mark. */
+  column: number
+  origin: number
+  /** Physical lines of consumed standalone plus lines, which read as blank (C2-B-245). */
+  blankLines: number[]
+  /** The blank line that closed the last quote (C2-W-163: a plus directly after a quote). */
+  quoteBlankLine: number
+  records: PlusRecord[]
+  reads: BlockReads
 }
 
 export interface BlockState {
@@ -115,6 +160,15 @@ export interface BlockState {
   leaf: OpenLeaf
   above: LinesAbove
   cursor: LineCursor
+  plus: PlusState
+}
+
+const refuse = (): never => {
+  throw new Error('the block pass sets the line reads before it reads a line')
+}
+const NO_READS: BlockReads = {
+  matchContainers: refuse, matchBehindPrefix: refuse, interruptsLeaf: refuse,
+  captionsAfterParagraph: refuse, captionsAfterBlock: refuse, isCommentCloserLine: refuse,
 }
 
 function createState(): BlockState {
@@ -147,7 +201,11 @@ function createState(): BlockState {
       blankCount: 0, captionDepth: NO_DEPTH, attributesDepth: NO_DEPTH, attributesStart: 0, attributesEnd: 0, takeAttributes: false,
       heldBlankLine: NO_LINE,
     },
-    cursor: { pos: 0, column: 0, origin: 0, prefixEnd: 0 },
+    cursor: { pos: 0, column: 0, origin: 0, prefixEnd: 0, prefixColumn: 0 },
+    plus: {
+      host: NO_DEPTH, opened: false, merge: false, virtual: false, column: 0, origin: 0,
+      blankLines: [], quoteBlankLine: NO_LINE, records: [], reads: NO_READS,
+    },
   }
 }
 

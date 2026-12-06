@@ -1,4 +1,5 @@
 // The block nodes of the public tree (spec/0.2/ast.md), from the block tree and its inline content.
+import { virtualLines } from './plus-lines.ts'
 import {
   AST_VERSION, type Block, type BlockQuoteNode, type CaptionNode, type CodeBlockNode, type CommentNode, type DefinitionListNode,
   type DocumentNode, type FigureGroupNode, type FrontmatterNode, type HeadingNode, type IncludeNode, type Inline,
@@ -774,6 +775,8 @@ export function buildSource(
   inline.bidi = false
   try {
     scanBlocks(blocks, text)
+    const virtual = virtualLines(text, blocks.plus.records)
+    if (trace !== null && virtual !== undefined) trace.virtualLines = virtual
     const root = buildTree(blocks.events, blocks.eventLength, text, compactTrace(trace))
     const keys = linkKeys ?? collectLinkKeys(text, root)
     inline.definitions = outer === null ? keys : withOuterKeys(keys, outer.linkKeys)

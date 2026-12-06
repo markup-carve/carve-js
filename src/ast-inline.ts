@@ -1,4 +1,5 @@
 // The inline nodes of the public tree (spec/0.2/ast.md), built straight from the events of the inline pass.
+import { type VirtualLines } from './plus-lines.ts'
 import {
   type AbbreviationNode, type Attrs, type DeleteNode, type EmphasisNode, type HighlightNode, type ImageNode, type IncludeNode, type Inline,
   type InlineFootnoteNode, type InsertNode, type LinkNode, type Node, type SpanNode, type StrikeNode, type StrongNode, type SubscriptNode,
@@ -53,6 +54,8 @@ export interface LayoutTrace {
   compactTables?: boolean
   /** C2-L-020: per text node of a cell, pairs of the offset in its value and the source offset at which a fragment starts. */
   breaks: Map<Node, number[]>
+  /** C2-L-025, C2-L-052: the lines effective plus forms read behind a virtual prefix. */
+  virtualLines?: VirtualLines
 }
 
 /** What a tree build needs besides the nodes: the source, and whether positions are wanted. */
