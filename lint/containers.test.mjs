@@ -5,7 +5,8 @@ import { LINE_RULES } from './spelling.ts'
 // A line rule reads the text behind the container prefixes, so a shape it reports at the top level
 // is reported inside a quote, a list item and a description too.
 const CASES = [
-  { id: 'deprecated-continuation-marker', trigger: '- a\n+\nb', near: '- a\n\nb' },
+  // C2-B-244: after a blank line the `+` is refused, so it stays a 0.1 continuation that reads as text.
+  { id: 'deprecated-continuation-marker', trigger: '- a\n\n+\nb', near: '- a\n\nb' },
   { id: 'thematic-break-spelling', trigger: '___', near: '***' },
   { id: 'setext-heading-underline', trigger: 'A\n---', near: 'A' },
   { id: 'deprecated-spaced-thematic-break', trigger: '* * *', near: '***' },
