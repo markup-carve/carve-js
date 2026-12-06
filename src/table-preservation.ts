@@ -53,10 +53,12 @@ const TARGETS: readonly string[] = ['html', 'markdown', 'plain', 'ansi']
 const TABLE_KEYS = new Set(['aligns', 'valigns', 'widths', 'header-rows', 'footer-rows', 'body-rows',
   'body-header-rows', 'body-header-cols'])
 
-function htmlOmits(node: Node, name: string): boolean {
+function htmlOmits(node: Node, name: string, rowHead: boolean): boolean {
   const key = name.toLowerCase()
   return node.type === 'table_column' || node.type === 'table' && TABLE_KEYS.has(key)
     || node.type === 'table_cell' && (key === 'colspan' || key === 'rowspan')
+    || node.type === 'table_cell' && key === 'scope' && (node.header || rowHead || node.scope !== undefined)
+    || node.type === 'table_cell' && key === 'headers' && node.headerIds !== undefined
     || isAuthoredAttributeOmitted(key)
 }
 
@@ -66,7 +68,10 @@ function markdownAlignments(table: TableNode): (TableCellNode['align'] | undefin
   const header = first !== undefined && first.children.length > 0
     && first.children.every(cell => cell.header || cell.span !== undefined)
   const alignments = table.columns.map(column => column.resolvedAlign ?? column.align)
-  if (header) return alignments
+  if (header) {
+    first.children.forEach((cell, index) => { alignments[index] ??= cell.align })
+    return alignments
+  }
   for (const row of rows) {
     row.children.forEach((cell, index) => { alignments[index] ??= cell.align })
   }
@@ -108,20 +113,20 @@ class Assessment {
     this.pending.clear()
   }
 
-  private attrs(node: Node, path: string): void {
+  private attrs(node: Node, path: string, rowHead = false): void {
     if (node.attrs === undefined) return
     const reason = this.target === 'markdown' ? 'conditional' : 'omitted'
     const all = this.target !== 'html' || this.tableDropped || node.type === 'table_column'
     if (all && node.attrs.id !== undefined) this.add(`${path}/attrs/id`, 'attributes', reason)
     if (all) node.attrs.classes?.forEach((_, index) => this.add(`${path}/attrs/classes/${index}`, 'attributes', reason))
     node.attrs.keyValues?.forEach(([name], index) => {
-      if (all || htmlOmits(node, name)) this.add(`${path}/attrs/keyValues/${index}`, 'attributes', reason)
+      if (all || htmlOmits(node, name, rowHead)) this.add(`${path}/attrs/keyValues/${index}`, 'attributes', reason)
     })
   }
 
   private cell(cell: TableCellNode, path: string, firstHeader: boolean, rowHead: boolean,
     columnAlign?: TableCellNode['align']): void {
-    this.attrs(cell, path)
+    this.attrs(cell, path, rowHead)
     if (this.target === 'html' && !this.tableDropped) return
     this.cellStructure(cell, path, firstHeader, rowHead, columnAlign)
     this.cellAssociations(cell, path)

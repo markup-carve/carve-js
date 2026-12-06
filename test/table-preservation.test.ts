@@ -132,4 +132,22 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       )
     }
   })
+
+  it('counts a scope key replaced by HTML and keeps a head alignment in Markdown', () => {
+    const tree = parse('|= H |\n| x |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const head = table.children.find(node => node.type === 'table_head')
+    const row = head?.children.find(node => node.type === 'table_row')
+    if (row?.type !== 'table_row') throw new Error('head row missing')
+    row.children[0]!.attrs = { keyValues: [['scope', 'row']] }
+    row.children[0]!.align = 'right'
+    delete table.columns[0]!.align
+    delete table.columns[0]!.resolvedAlign
+    expect(assessTablePreservation(tree, 'html').diagnostics).toContainEqual(
+      expect.objectContaining({ field: 'attributes' }),
+    )
+    expect(assessTablePreservation(tree, 'markdown').diagnostics.some(entry => entry.field === 'cell-alignment'))
+      .toBe(false)
+  })
 })
