@@ -1,3 +1,4 @@
+import { required } from './required.ts'
 import { type DocumentNode } from './ast.ts'
 import { decodeTree, encodeTree } from './ast-json.ts'
 import { CarveTreeError, validateTree } from './ast-validate.ts'
@@ -81,7 +82,7 @@ function bridgedTextRun(base: Value[], revision: Value[]): Value[] {
   if (joined === undefined || !record(joined) || joined['type'] !== 'text') return revision
   const pieces: Value[] = []
   for (let at = 0; at < base.length; at++) {
-    const item = base[at]!
+    const item = required(base[at])
     if (at % 2 === 1) {
       if (!record(item) || item['type'] !== 'soft_break' && item['type'] !== 'hard_break') return revision
     } else {
@@ -136,15 +137,15 @@ function matchAnchoredDuplicates(base: readonly Value[], revision: readonly Valu
   base.forEach((value, at) => {
     if (matches.has(at)) return
     const indexes = signatures.get(JSON.stringify(value))
-    if (indexes?.length !== 1 || used.has(indexes[0]!)) return
-    const revisionAt = indexes[0]!
-    if (left[at]! >= revisionAt || right[at]! <= revisionAt) return
+    if (indexes?.length !== 1 || used.has(required(indexes[0]))) return
+    const revisionAt = required(indexes[0])
+    if (required(left[at]) >= revisionAt || required(right[at]) <= revisionAt) return
     const group = candidates.get(revisionAt) ?? []
     group.push(at)
     candidates.set(revisionAt, group)
   })
   for (const [revisionAt, group] of candidates) if (group.length === 1) {
-    matches.set(group[0]!, revisionAt)
+    matches.set(required(group[0]), revisionAt)
     used.add(revisionAt)
   }
 }
@@ -172,22 +173,22 @@ function uniqueMatches(base: readonly Value[], revision: readonly Value[]): Map<
     if (matches.has(at)) return
     const key = JSON.stringify(value)
     const indexes = signatures.get(key)
-    if (baseCounts.get(key) === 1 && indexes?.length === 1 && !used.has(indexes[0]!)) {
-      matches.set(at, indexes[0]!)
-      used.add(indexes[0]!)
+    if (baseCounts.get(key) === 1 && indexes?.length === 1 && !used.has(required(indexes[0]))) {
+      matches.set(at, required(indexes[0]))
+      used.add(required(indexes[0]))
     }
   })
   matchAnchoredDuplicates(base, revision, matches, used, signatures)
   // Remaining equal-sized runs between anchors have one monotone pairing.
   const anchors = [[-1, -1], ...[...matches].sort((a, b) => a[0] - b[0]), [base.length, revision.length]]
   for (let at = 1; at < anchors.length; at++) {
-    const [startBase, startRevision] = anchors[at - 1]!
-    const [endBase, endRevision] = anchors[at]!
-    const left = endBase! - startBase! - 1
-    if (left !== endRevision! - startRevision! - 1) continue
+    const [startBase, startRevision] = required(anchors[at - 1])
+    const [endBase, endRevision] = required(anchors[at])
+    const left = required(endBase) - required(startBase) - 1
+    if (left !== required(endRevision) - required(startRevision) - 1) continue
     for (let offset = 1; offset <= left; offset++) {
-      const baseAt = startBase! + offset
-      const revisionAt = startRevision! + offset
+      const baseAt = required(startBase) + offset
+      const revisionAt = required(startRevision) + offset
       if (!matches.has(baseAt) && !used.has(revisionAt)) { matches.set(baseAt, revisionAt); used.add(revisionAt) }
     }
   }
@@ -227,18 +228,18 @@ class DuplicateMatcher {
       const key = JSON.stringify(value)
       const unique = this.baseCounts.get(key) === 1 && this.oursCounts.get(key) === 1 &&
         this.theirsCounts.get(key) === 1
-      this.anchorPrefix.push(this.anchorPrefix[this.anchorPrefix.length - 1]! + (unique ? 1 : 0))
+      this.anchorPrefix.push(required(this.anchorPrefix[this.anchorPrefix.length - 1]) + (unique ? 1 : 0))
     })
   }
 
   private anchoredBetween(first: number, last: number): boolean {
-    return this.anchorPrefix[last]! > this.anchorPrefix[first + 1]!
+    return required(this.anchorPrefix[last]) > required(this.anchorPrefix[first + 1])
   }
 
   ambiguous(): boolean {
     const seen = new Map<string, number>()
     for (let at = 0; at < this.base.length; at++) {
-      const item = this.base[at]!
+      const item = required(this.base[at])
       if (id(item) !== undefined) continue
       const key = JSON.stringify(item)
       const count = this.baseCounts.get(key) ?? 0
@@ -256,7 +257,7 @@ function orderOf(matches: Map<number, number>): number[] {
 }
 
 function monotone(order: readonly number[]): boolean {
-  return order.every((index, at) => at === 0 || order[at - 1]! < index)
+  return order.every((index, at) => at === 0 || required(order[at - 1]) < index)
 }
 
 function orderConflict(base: readonly Value[], ours: Map<number, number>, theirs: Map<number, number>): boolean {
@@ -265,9 +266,9 @@ function orderConflict(base: readonly Value[], ours: Map<number, number>, theirs
   const oursOrder = orderOf(ours).filter((index) => commonSet.has(index))
   const theirsOrder = orderOf(theirs).filter((index) => commonSet.has(index))
   const natural = common.filter((index) => index < base.length)
-  const changedOurs = !equal(oursOrder as Value, natural as Value)
-  const changedTheirs = !equal(theirsOrder as Value, natural as Value)
-  return changedOurs && changedTheirs && !equal(oursOrder as Value, theirsOrder as Value)
+  const changedOurs = !equal(oursOrder, natural)
+  const changedTheirs = !equal(theirsOrder, natural)
+  return changedOurs && changedTheirs && !equal(oursOrder, theirsOrder)
 }
 
 function additions(revision: readonly Value[], matches: Map<number, number>, baseLength: number): Map<number, Value[]> {

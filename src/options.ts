@@ -232,7 +232,7 @@ function urlPolicyValue(options: OptionMap): UrlPolicy {
   if (value['deny'] !== undefined && value['allow'] !== undefined) {
     throw new CarveOptionError('urlPolicy', 'both a deny list and an allow list')
   }
-  return value as UrlPolicy
+  return value
 }
 
 /** A map whose values are strings (C2-H-124, C2-H-125). An absent map, or null, is the default. */
@@ -263,7 +263,7 @@ export function socialValue(options: OptionMap): Social | null {
     const other = typeof field === 'string' ? field.match(PLACEHOLDER)?.find((placeholder) => placeholder !== '{name}') : undefined
     if (other !== undefined) throw new CarveOptionError('social', `${name} holds the placeholder ${other}; {name} is the only one`)
   }
-  return value as Social
+  return value
 }
 
 /** C2-H-137: refuses a name that is no option and a value of the wrong type. `positions` is a boolean the parse reads. */

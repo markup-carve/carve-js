@@ -227,7 +227,7 @@ function replaceQualified(nodes: Node[]): void {
   for (let at = nodes.length - 1; at >= 0; at--) {
     const node = nodes[at]!
     if ((node.type === 'inline_extension' || node.type === 'block_extension') && node.name.includes('.')) {
-      nodes.splice(at, 1, ...(node.fallback ?? []) as Node[])
+      nodes.splice(at, 1, ...(node.fallback ?? []))
       continue
     }
     forEachSlot(node, (children) => { replaceQualified(children as Node[]) })

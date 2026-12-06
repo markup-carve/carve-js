@@ -407,7 +407,7 @@ function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutT
 export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderOutput {
   const settings = readOptions(options, 'render')
   const registered = registeredTransforms(settings)
-  if (registered.length > 0) return transformedRender(input as string | Uint8Array | DocumentNode, registered, settings)
+  if (registered.length > 0) return transformedRender(internalInput(input), registered, settings)
   const authored = writableRenderInput(input, settings)
   const plain = plainParagraph(authored, settings)
   if (plain !== undefined) return { html: plain, diagnostics: [], suppressedDiagnostics: 0 }
@@ -472,7 +472,7 @@ function expandStage(input: string | Uint8Array | DocumentNode, parsed: ParsedTr
 
 /** C2-T-054: the resolved view before document transforms and HTML, with provenance on admitted snippet copies. */
 export function renderView(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): DocumentNode {
-  const authored = input as string | Uint8Array | DocumentNode
+  const authored = internalInput(input)
   const settings = readOptions(options, 'render')
   // A supplied tree belongs to the caller. Source input is parsed with positions even when HTML does not need them.
   if (isSupplied(authored)) validateTree(authored, undefined, undefined, settings.extensions)
@@ -673,7 +673,7 @@ export function renderWithDocumentTransforms(
   const all = [...registeredTransforms(settings), ...transforms]
   // With no transform the shift runs in place, as in renderWithDiagnostics.
   if (all.length === 0 && settings.headingShift !== 0) return plainRender(writableRenderInput(input, settings), settings)
-  return transformedRender(input as string | Uint8Array | DocumentNode, all, settings)
+  return transformedRender(internalInput(input), all, settings)
 }
 
 /** Reuse the resolved view when no transform changed it and its output has no positional loss. */
@@ -751,9 +751,14 @@ function transformedRender(
 function writableRenderInput(input: string | Uint8Array | ReadonlyDocumentNode, settings: Settings):
   string | Uint8Array | DocumentNode {
   if (typeof input === 'string' || input instanceof Uint8Array) return input
-  if (!Object.isFrozen(input)) return input as DocumentNode
+  if (!Object.isFrozen(input)) return internalInput(input)
   validateTree(input, undefined, undefined, settings.extensions)
-  return cloneTree(input) as DocumentNode
+  return cloneTree(input)
+}
+
+/** Internal render stages only inspect a supplied tree until their own copy is made. */
+function internalInput(input: string | Uint8Array | ReadonlyDocumentNode): string | Uint8Array | DocumentNode {
+  return input as string | Uint8Array | DocumentNode
 }
 
 export function render(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): string {
@@ -767,7 +772,7 @@ export function render(input: string | Uint8Array | ReadonlyDocumentNode, option
   }
   const registered = registeredTransforms(settings)
   if (registered.length > 0) {
-    const output = transformedRender(input as string | Uint8Array | DocumentNode, registered, settings, false)
+    const output = transformedRender(internalInput(input), registered, settings, false)
     const lost = output.diagnostics.filter((entry) => entry.channel === 'render-loss')
     if (settings.strictLosses && lost.length > 0) throw new CarveRenderError(lost)
     return output.html
