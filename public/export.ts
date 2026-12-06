@@ -3,7 +3,7 @@
  * loads this one. Each format has one call that returns the text and the losses of the run; the writers of the
  * targets `markdown`, `plain` and `ansi` put the same calls behind the writer registry.
  */
-import { type DocumentNode } from '../src/ast.ts'
+import { type ReadonlyDocumentNode } from '../src/ast.ts'
 import { exportTo, type ExportOptions, EXPORT_TARGETS, type ExportTarget } from '../src/export/index.ts'
 import { createWriterRegistry, EXPORT_WRITER, type Writer, type WriterOptions, type WriterRegistry, type WriterResult } from './writers.ts'
 
@@ -16,7 +16,7 @@ function exportWriter(target: ExportTarget): Writer {
   return {
     target,
     [EXPORT_WRITER]: true,
-    write: (document: DocumentNode, options?: WriterOptions) => exportTo(target, document, options as ExportOptions | undefined),
+    write: (document: ReadonlyDocumentNode, options?: WriterOptions) => exportTo(target, document, options as ExportOptions | undefined),
   } as Writer
 }
 
@@ -35,7 +35,7 @@ const registry = registerExports(createWriterRegistry())
  * Writes `document` for a target by name: `html`, `carve`, `markdown`, `plain` or `ansi`. An unknown target is
  * refused with `CarveOptionError`, whose message lists the known targets.
  */
-export function exportDocument(target: string, document: DocumentNode, options?: WriterOptions): WriterResult {
+export function exportDocument(target: string, document: ReadonlyDocumentNode, options?: WriterOptions): WriterResult {
   return registry.write(target, document, options)
 }
 

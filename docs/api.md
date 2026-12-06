@@ -174,6 +174,9 @@ edits parse the whole document again.
 
 When `priorTree` is the tree for the same source, its declared version 1 `carve.identity` values are carried into the
 snapshot. A later update keeps a host id on a uniquely matched node, including a node shifted by a sibling insertion.
+Editor snapshots are deeply read-only. Their AST, mapped nodes, token ranges, and identity records cannot be changed;
+copy a value before editing it. Plain `parse` trees remain mutable. Code that assigns to a snapshot member must switch
+to a copied value when upgrading within 0.2.x. Read-only public readers accept the snapshot AST directly.
 The host supplies new ids; plain `parse` does not generate them. The session's `identity` record remains a separate,
 session-scoped feature. The tree reader checks version 1 values and rejects duplicate ids at the second node in
 structural walk order (C2-A-224 through C2-A-228). `applyPatch` preserves ids on surviving and moved nodes; a
@@ -690,7 +693,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `tableOfContents`, `tocPlacement`, `headingPermalinks`, `headingNumbers`, `externalLinks`, `autolink` | `@markup-carve/carve/extensions` | provisional; see [Standard extensions: navigation](extensions-navigation.md) |
 | `headingLevelShift` | the `headingShift` option | a count from 0 to 5, default 0; a level above 6 is no longer merged into 6 (C2-H-208) |
 | `parseWithProvenance`, `astNodePaths`, `readNodeIdentity`, `toNodeIdentity`, `readAnnotationRanges`, `toAnnotationRanges`, `readProvenance`, `toProvenance`, `toAuthoredProvenance`, `AstSidecarError` | gone | `validateTree` and `decodeTree` accept an optional annotation-range sidecar as `annotations`; `carve.identity` replaces the identity sidecar; a diagnostic names its node by an RFC 6901 `path` |
-| `createEditorSession`, `EditorChangeError` | same names | snapshots hold the 0.2 tree; plain paragraph edits reuse unchanged nodes |
+| `createEditorSession`, `EditorChangeError` | same names | snapshots hold a deeply read-only 0.2 tree and records; plain paragraph edits reuse unchanged nodes |
 | append-only source chunks | `createStreamingSession` | `append(textOrBytes)` returns `{ tree, html, changed }`; `snapshot()` reads the current result and `finish()` closes the session |
 | `tryRenderHtmlStreaming` | `tryRenderHtmlStreaming` | calls the sink once after rendering the whole HTML document |
 | `diffAst`, `createAstPatch` | `diffTree` | a JSON Patch over the encoded tree |

@@ -8,11 +8,11 @@
 import { decodeTree as decodeTreeImpl } from '../src/ast-json.ts'
 import { CarveTreeError, type AnnotationRangeSidecar, validateTree as validateTreeImpl, validateTreeWithAnnotations } from '../src/ast-validate.ts'
 import { migrateTree as migrateTreeImpl, type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
-import { type DocumentNode } from '../src/ast.ts'
+import { cloneTree, type DocumentNode, type ReadonlyDocumentNode } from '../src/ast.ts'
 import { type SmartPunctuationNode } from '../src/ast-nodes.ts'
 import { SMART_GLYPHS, SMART_KIND_NAMES, SMART_SOURCES } from '../src/inline-tables.ts'
 import { type ExtensionDefinition } from '../src/extensions/types.ts'
-import { CarveOptionError, type HeadingIds, readOptions } from '../src/options.ts'
+import { CarveOptionError, type HeadingIds, type RenderOptions, readOptions } from '../src/options.ts'
 import { slugify } from '../src/slug.ts'
 import { includeRegion as includeRegionImpl, type RegionResult } from '../src/include-source.ts'
 import { FIXABLE_RULES, type FixEdit, fixEditsFor, type FixResult, fixSource } from '../lint/fix.ts'
@@ -32,7 +32,7 @@ export {
   CarveInputError, CarveRenderError, type LayoutResult, parse, type ParseResult, parseWithDiagnostics, parseWithLayout, render,
   type RenderOutput, renderView, renderWithDiagnostics, renderWithDocumentTransforms, type DocumentTransform,
 } from '../src/api.ts'
-export { renderDiff } from '../src/render-diff.ts'
+import { renderDiff as renderDiffImpl } from '../src/render-diff.ts'
 export { CarveMergeError, type MergeConflict, type MergeResult } from '../src/tree-merge.ts'
 export { CarveSourcePatchError, type SourceSnapshot, type SourcePatch, type SourceEdit,
   type SourcePatchDiagnostic, type SourcePatchResult } from '../src/source-patch.ts'
@@ -67,13 +67,14 @@ export function formatSourcePatch(source: string | Uint8Array, options?: { align
 }
 
 /** Returns a fresh tree with literal Unicode punctuation in prose text (C2-T-061). */
-export function smartTypographyTree(document: DocumentNode, options?: TreeTypographyOptions): DocumentNode {
+export function smartTypographyTree(document: ReadonlyDocumentNode, options?: TreeTypographyOptions): DocumentNode {
   checkOptions(options, { locale: 'string', extensions: 'extensions' })
-  return smartTypographyTreeImpl(document, options)
+  return smartTypographyTreeImpl(document as DocumentNode, options)
 }
 export {
   AST_VERSION, type Attrs, type BibliographyMetadata, type CitationLocator, type Envelope, type ExtensionDeclaration,
-  type IncludeOptions, type Marker, type Metadata, type MetadataValue, type Position, type Resource, type SnippetOrigin, type Task,
+  type IncludeOptions, type Marker, type Metadata, type MetadataValue, type Position, type ReadonlyDocumentNode,
+  type Resource, type SnippetOrigin, type Task,
 } from '../src/ast.ts'
 export type * from '../src/ast-nodes.ts'
 export { encodeEnvelope, encodeTree, treesEqual } from '../src/ast-json.ts'
@@ -152,15 +153,15 @@ export interface ValidateOptions {
 const WRITE_OPTIONS = { extensions: 'extensions', layout: 'layout', alignTables: 'boolean', check: 'boolean' } as const
 
 /** The canonical Carve source of a tree (C2-W-001). Throws `CarveWriteError` where the writer loses something. */
-export function write(document: DocumentNode, options?: WriteOptions): string {
+export function write(document: ReadonlyDocumentNode, options?: WriteOptions): string {
   checkOptions(options, WRITE_OPTIONS)
-  return writeImpl(document, options)
+  return writeImpl(document as DocumentNode, options)
 }
 
 /** The canonical Carve source of a tree with the diagnostics of the writer (C2-W-134). */
-export function writeWithDiagnostics(document: DocumentNode, options?: WriteOptions): WriteOutput {
+export function writeWithDiagnostics(document: ReadonlyDocumentNode, options?: WriteOptions): WriteOutput {
   checkOptions(options, WRITE_OPTIONS)
-  return writeWithDiagnosticsImpl(document, options)
+  return writeWithDiagnosticsImpl(document as DocumentNode, options)
 }
 
 /** Reads a tree of contract 2.0, bare or in an envelope, from JSON text (C2-A-188). Refuses with `CarveTreeError`. */
@@ -230,20 +231,20 @@ export function includeRegion(text: string, name: string, options?: IncludeRegio
 }
 
 /** The JSON Patch (RFC 6902) that turns the encoded tree `a` into the encoded tree `b` (`encodeTree`). */
-export function diffTree(a: DocumentNode, b: DocumentNode): PatchOperation[] {
+export function diffTree(a: ReadonlyDocumentNode, b: ReadonlyDocumentNode): PatchOperation[] {
   validateTreeImpl(a)
   validateTreeImpl(b)
-  return diffTreeImpl(a, b)
+  return diffTreeImpl(a as DocumentNode, b as DocumentNode)
 }
 
 /**
  * Applies a JSON Patch to the encoded tree and returns the decoded result. Refuses with one `CarvePatchError` (`path`,
  * `reason`) when `fingerprint` is not that of `document`, an operation fails, or the result does not decode.
  */
-export function applyPatch(document: DocumentNode, patch: readonly PatchOperation[], options?: ApplyPatchOptions): DocumentNode {
+export function applyPatch(document: ReadonlyDocumentNode, patch: readonly PatchOperation[], options?: ApplyPatchOptions): DocumentNode {
   checkOptions(options, { fingerprint: 'string', extensions: 'extensions' })
   validateTreeImpl(document, undefined, undefined, options?.extensions ?? [])
-  return applyPatchImpl(document, patch, options)
+  return applyPatchImpl(document as DocumentNode, patch, options)
 }
 
 /** The fingerprint of a source, text or UTF-8 bytes: `sha256:` and the hex hash of its bytes. */
@@ -253,9 +254,19 @@ export function sourceFingerprint(source: string | Uint8Array): string {
 }
 
 /** The fingerprint of a tree: the source fingerprint of `encodeTree(document)`. */
-export function treeFingerprint(document: DocumentNode): string {
+export function treeFingerprint(document: ReadonlyDocumentNode): string {
   validateTreeImpl(document)
-  return treeFingerprintImpl(document)
+  return treeFingerprintImpl(document as DocumentNode)
+}
+
+/** HTML of the change between two trees, without changing either input. */
+export function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode, options?: RenderOptions): string {
+  if (Object.isFrozen(before) || Object.isFrozen(after)) readOptions(options, 'render')
+  if (Object.isFrozen(before)) validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
+  if (Object.isFrozen(after)) validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
+  const oldTree = Object.isFrozen(before) ? cloneTree(before) as DocumentNode : before as DocumentNode
+  const nextTree = Object.isFrozen(after) ? cloneTree(after) as DocumentNode : after as DocumentNode
+  return renderDiffImpl(oldTree, nextTree, options)
 }
 
 /** The options of `fix`: those of `lint` without `includes`, since a fix rewrites only the source it is given. */

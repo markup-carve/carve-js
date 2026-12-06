@@ -9,6 +9,10 @@ export { FIELD_VALUES, isFieldValue } from './ast-nodes.ts'
 
 export const AST_VERSION = '2.0'
 
+/** A tree observed without granting permission to mutate its nested records. */
+export type ReadonlyNode<T> = T extends object ? { readonly [K in keyof T]: ReadonlyNode<T[K]> } : T
+export type ReadonlyDocumentNode = ReadonlyNode<DocumentNode>
+
 /** C2-A-140, C2-A-141: lines and columns from 1, columns in code points, offsets in UTF-8 bytes, ends exclusive. */
 export interface Position {
   startLine: number

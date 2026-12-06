@@ -1,6 +1,6 @@
 // The public interface of the 0.2 engine: `parse` gives the tree of contract 2.0, `render` gives HTML.
 // Both are compositions of three stages: parse (source to tree), resolve (tree to resolved tree) and render.
-import { cloneTree, type DocumentNode, forEachSlot, sameTree } from './ast.ts'
+import { cloneTree, type DocumentNode, forEachSlot, type ReadonlyDocumentNode, sameTree } from './ast.ts'
 import { buildSource, type ParseFacts, type ParsedTree } from './ast-blocks.ts'
 import { withTextTypography } from './ast-text.ts'
 import { expandTree, reportNoResolver } from './expand.ts'
@@ -404,13 +404,14 @@ function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutT
  * The HTML of Carve source or of a tree (spec/0.2/html.md), with the diagnostics of the run, each
  * with its position (C2-A-173). Under `strictLosses` a render that lost something returns no output.
  */
-export function renderWithDiagnostics(input: string | Uint8Array | DocumentNode, options?: RenderOptions): RenderOutput {
+export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderOutput {
   const settings = readOptions(options, 'render')
   const registered = registeredTransforms(settings)
-  if (registered.length > 0) return transformedRender(input, registered, settings)
-  const plain = plainParagraph(input, settings)
+  if (registered.length > 0) return transformedRender(input as string | Uint8Array | DocumentNode, registered, settings)
+  const authored = writableRenderInput(input, settings)
+  const plain = plainParagraph(authored, settings)
   if (plain !== undefined) return { html: plain, diagnostics: [], suppressedDiagnostics: 0 }
-  return plainRender(input, settings)
+  return plainRender(authored, settings)
 }
 
 // A single line of letters, marks, numbers, spaces and NULs has no block or inline opener.
@@ -470,11 +471,12 @@ function expandStage(input: string | Uint8Array | DocumentNode, parsed: ParsedTr
 }
 
 /** C2-T-054: the resolved view before document transforms and HTML, with provenance on admitted snippet copies. */
-export function renderView(input: string | Uint8Array | DocumentNode, options?: RenderOptions): DocumentNode {
+export function renderView(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): DocumentNode {
+  const authored = input as string | Uint8Array | DocumentNode
   const settings = readOptions(options, 'render')
   // A supplied tree belongs to the caller. Source input is parsed with positions even when HTML does not need them.
-  if (isSupplied(input)) validateTree(input, undefined, undefined, settings.extensions)
-  const own = isSupplied(input) ? cloneTree(input) : input
+  if (isSupplied(authored)) validateTree(authored, undefined, undefined, settings.extensions)
+  const own = isSupplied(authored) ? cloneTree(authored) : authored
   const expanded = expandStage(own, inputStage(own, settings, true, isSupplied(own)), settings, false, true)
   return shiftedResolve(expanded.parsed, settings, false, settings.headingShift).document
 }
@@ -665,13 +667,13 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
 
 /** C2-X-053 to C2-X-055: transforms run in registration order on a copy, leaving the authored tree intact. */
 export function renderWithDocumentTransforms(
-  input: string | Uint8Array | DocumentNode, transforms: readonly DocumentTransform[], options?: RenderOptions,
+  input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly DocumentTransform[], options?: RenderOptions,
 ): RenderOutput {
   const settings = readOptions(options, 'render')
   const all = [...registeredTransforms(settings), ...transforms]
   // With no transform the shift runs in place, as in renderWithDiagnostics.
-  if (all.length === 0 && settings.headingShift !== 0) return plainRender(input, settings)
-  return transformedRender(input, all, settings)
+  if (all.length === 0 && settings.headingShift !== 0) return plainRender(writableRenderInput(input, settings), settings)
+  return transformedRender(input as string | Uint8Array | DocumentNode, all, settings)
 }
 
 /** Reuse the resolved view when no transform changed it and its output has no positional loss. */
@@ -746,7 +748,15 @@ function transformedRender(
  * The HTML fragment of Carve source or of a tree: the three stages in a row. Under `strictLosses`
  * a render loss throws. The diagnostics are not asked for, so they are given a position only where a loss is thrown.
  */
-export function render(input: string | Uint8Array | DocumentNode, options?: RenderOptions): string {
+function writableRenderInput(input: string | Uint8Array | ReadonlyDocumentNode, settings: Settings):
+  string | Uint8Array | DocumentNode {
+  if (typeof input === 'string' || input instanceof Uint8Array) return input
+  if (!Object.isFrozen(input)) return input as DocumentNode
+  validateTree(input, undefined, undefined, settings.extensions)
+  return cloneTree(input) as DocumentNode
+}
+
+export function render(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): string {
   const settings = readOptions(options, 'render')
   // Stateless tight lists can be written directly without constructing a tree.
   if (typeof input === 'string' && options === undefined) {
@@ -757,13 +767,14 @@ export function render(input: string | Uint8Array | DocumentNode, options?: Rend
   }
   const registered = registeredTransforms(settings)
   if (registered.length > 0) {
-    const output = transformedRender(input, registered, settings, false)
+    const output = transformedRender(input as string | Uint8Array | DocumentNode, registered, settings, false)
     const lost = output.diagnostics.filter((entry) => entry.channel === 'render-loss')
     if (settings.strictLosses && lost.length > 0) throw new CarveRenderError(lost)
     return output.html
   }
-  const expanded = expandStage(input, inputStage(input, settings), settings)
-  const resolved = shiftedResolve(expanded.parsed, settings, isSupplied(input) && expanded.parsed.document === input,
+  const authored = writableRenderInput(input, settings)
+  const expanded = expandStage(authored, inputStage(authored, settings), settings)
+  const resolved = shiftedResolve(expanded.parsed, settings, isSupplied(authored) && expanded.parsed.document === authored,
     settings.headingShift)
   appendFindings(resolved.losses, expanded.findings)
   return renderTree(resolved)

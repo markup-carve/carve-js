@@ -11,7 +11,7 @@ export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { treesEqual } from './ast-json.ts'
 import { validateTree } from './ast-validate.ts'
 import {
-  childNodes, type CommentNode, type DocumentNode, isRecord, type Node, pointerToken, type TextNode,
+  childNodes, cloneTree, type CommentNode, type DocumentNode, isRecord, type Node, pointerToken, type TextNode,
 } from './ast.ts'
 import { type Diagnostic } from './diagnostics.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
@@ -489,7 +489,8 @@ export function writeTree(document: DocumentNode, options: WriteOptions | undefi
 /** The canonical Carve source of a tree, with what could not be written (C2-W-011). The tree is validated first. */
 export function writeWithDiagnostics(document: DocumentNode, options?: WriteOptions): WriteOutput {
   validateTree(document, undefined, undefined, options?.extensions)
-  return writeTree(document, options)
+  // Trimming temporarily edits nodes; snapshots and other frozen trees need their own writable copy.
+  return writeTree(Object.isFrozen(document) ? cloneTree(document) : document, options)
 }
 
 /**
