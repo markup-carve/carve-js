@@ -3,6 +3,7 @@
 import { type Node } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { parse } from '../src/index.ts'
+import { plusForms, plusFormStart, plusFreeSlice } from '../src/plus-free.ts'
 import { planHeadingIds } from './fix-heading-ids.ts'
 import { lint } from './lint.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
@@ -66,6 +67,20 @@ const plusBullet: Fixer = (bytes, start) => (bytes[start] === 0x2b
   ? { edits: [{ start, end: start + 1, text: '-' }], at: start, node: 'list_item', starts: true }
   : null)
 
+/** C2-W-162: the region of an effective plus form is replaced by its exact plus-free slice (C2-B-252). */
+const plusAttach: Fixer = (bytes, start) => {
+  const text = decoder.decode(bytes)
+  const at = decoder.decode(bytes.subarray(0, start)).length
+  const record = plusForms(text).find((form) => form.regionEnd >= 0 && plusFormStart(text, form) === at)
+  if (record === undefined) return null
+  const slice = plusFreeSlice(text, record)
+  if (slice === null) return null
+  const from = encoder.encode(text.slice(0, slice.start)).length
+  const to = from + encoder.encode(text.slice(slice.start, slice.end)).length
+  const node = record.marker || !record.prefix.endsWith('> ') ? 'list_item' : 'block_quote'
+  return { edits: [{ start: from, end: to, text: slice.text }], at: from, node, starts: record.marker }
+}
+
 const thematicBreak: Fixer = (_bytes, start, end) => ({ edits: [{ start, end, text: '***' }], at: start, node: 'thematic_break', starts: true })
 
 /** Each rule whose message names one replacement, and how a finding of it is rewritten. */
@@ -79,6 +94,7 @@ export const FIXES: ReadonlyMap<RuleId, Fixer> = new Map<RuleId, Fixer>([
   ['deprecated-bare-strike', pair('~', '~', '{~', '~}', 'strike')],
   ['deprecated-bare-highlight', pair('=', '=', '{=', '=}', 'highlight')],
   ['djot-plus-bullet', plusBullet],
+  ['plus-attach', plusAttach],
   ['heading-closing-hashes', closingHashes],
   ['thematic-break-spelling', thematicBreak],
 ])

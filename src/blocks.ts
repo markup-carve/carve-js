@@ -3,7 +3,7 @@
 // Clause ids (C2-B-nnn) refer to the block chapter of the 0.2 syntax spec.
 import {
   BACKSLASH, BACKTICK, BRACE_OPEN, BYTE_ORDER_MARK, CARET, COLON, CR, DIGIT_0, DIGIT_9, EQUALS, GREATER, HYPHEN, LESS, LOWER_A,
-  LOWER_I, LOWER_X, PAREN_CLOSE, PERCENT, PIPE, QUESTION, SPACE, STAR, TAB, TILDE, UPPER_A, UPPER_I, UPPER_X,
+  LOWER_I, LOWER_X, PAREN_CLOSE, PERCENT, PIPE, PLUS, QUESTION, SPACE, STAR, TAB, TILDE, UPPER_A, UPPER_I, UPPER_X,
 } from './chars.ts'
 import {
   FIRST_CHARACTER_SHAPES, SHAPE_ABBREVIATION_DEFINITION, SHAPE_ATTRIBUTE_LINE, SHAPE_BULLET, SHAPE_CAPTION,
@@ -38,8 +38,11 @@ import { readInclude } from './include.ts'
 import { isRegionMarkerLine } from './include-source.ts'
 import { isImageOnly } from './image-line.ts'
 import { isFigureOpener, openerWord } from './opener.ts'
+import {
+  attachesBehindMarker, attachesBelow, endRegion, heldLineEnd, noteRegionLine, regionTakes, startMergedLine,
+} from './plus.ts'
 import { advanceColumn, isSpaceOrTab, lineEndAt, trimSpaces } from './source.ts'
-import { addLine, type BlockState, MAX_DEPTH, NO_DEPTH, NO_LEAF, NO_LINE, writeEvent } from './state.ts'
+import { addLine, type BlockReads, type BlockState, MAX_DEPTH, NO_DEPTH, NO_LEAF, NO_LINE, writeEvent } from './state.ts'
 
 const LIST_BOUNDARY_BLANKS = 3
 const SPAN_TAG = eventTag(SPAN, 0, 0)
@@ -68,6 +71,7 @@ export function scanBlocks(state: BlockState, src: string): void {
   above.attributesDepth = NO_DEPTH
   above.takeAttributes = false
   above.heldBlankLine = NO_LINE
+  resetPlus(state)
   const length = src.length
   push(state, DOCUMENT, 0, 0, 0, 0)
   let lineStart = 0
@@ -85,9 +89,25 @@ export function scanBlocks(state: BlockState, src: string): void {
     }
     lineStart = next
   }
+  if (state.plus.host !== NO_DEPTH) endRegion(state, length)
   closeTo(state, 1)
   state.contentEnd = length
   closeTo(state, 0)
+}
+
+const READS: BlockReads = {
+  matchContainers, matchBehindPrefix, interruptsLeaf, captionsAfterParagraph, captionsAfterBlock, isCommentCloserLine,
+}
+
+function resetPlus(state: BlockState): void {
+  const plus = state.plus
+  plus.reads = READS
+  plus.host = NO_DEPTH
+  plus.merge = false
+  plus.virtual = false
+  plus.quoteBlankLine = NO_LINE
+  if (plus.records.length > 0) plus.records = []
+  if (plus.blankLines.length > 0) plus.blankLines = []
 }
 
 /** C2-B-161, C2-B-165: line 1 opens frontmatter, after nothing but a byte-order mark. */
@@ -106,6 +126,7 @@ function openFrontmatter(state: BlockState, end: number): boolean {
 
 /** C2-B-232: a typed opener after separation opens a top-level metadata block, closing a preceding list. */
 function openMetadataBlock(state: BlockState, matched: number, lineStart: number, end: number): boolean {
+  if (state.leaf.kind !== NO_LEAF) return false
   const src = state.src
   const above = state.above
   const containers = state.containers
@@ -164,6 +185,7 @@ function endsBodyAsComment(state: BlockState, matched: number, end: number): boo
 function blankLine(state: BlockState, matched: number): void {
   const above = state.above
   closeLeaf(state)
+  if (matched < state.containers.depth && state.containers.kind[matched] === QUOTE) state.plus.quoteBlankLine = state.lineCount - 1
   closeTo(state, matched)
   above.blankCount++
   above.captionDepth = NO_DEPTH
@@ -214,19 +236,46 @@ function lineOfComment(state: BlockState, matched: number, end: number): boolean
 }
 
 function scanLine(state: BlockState, lineStart: number, end: number): void {
-  const leaf = state.leaf
-  const cursor = state.cursor
-  let matched = matchContainers(state, lineStart, end)
-  const blank = cursor.pos >= end
-  if (definitionLine(state, lineStart, end) || lineOfComment(state, matched, end)) return
-  if (leaf.kind !== NO_LEAF && !isTextLeaf(leaf.kind)) {
-    if (bodyLine(state, matched, lineStart, end, blank)) return
-    matched = closeBodyLeaf(state, matched, end, blank)
+  // Outside an attachment region a line takes one test of the plus state.
+  if (state.plus.host === NO_DEPTH) scanMatched(state, matchContainers(state, lineStart, end), lineStart, end)
+  else scanRegionLine(state, lineStart, end)
+}
+
+/** C2-B-246 to C2-B-252: a line while an attachment region is open, or the line a marker-line plus merges. */
+function scanRegionLine(state: BlockState, lineStart: number, end: number): void {
+  const plus = state.plus
+  if (plus.merge) {
+    // C2-B-252: the line continues the marker line of a marker-line plus.
+    startMergedLine(state, lineStart)
+    scanMatched(state, state.containers.depth, -1, end)
+    return noteRegionLine(state, false)
   }
+  plus.virtual = false
+  if (!regionTakes(state, lineStart, end)) {
+    endRegion(state, lineStart)
+    return scanMatched(state, matchContainers(state, lineStart, end), lineStart, end)
+  }
+  plus.virtual = true
+  const matched = matchBehindPrefix(state, lineStart, end)
+  const pos = state.cursor.pos
+  const commentOnly = isLineComment(state.src, pos, end) && !isRegionMarkerLine(state.src, pos, end)
+  // A region line stands behind its host prefix, so nothing in it is at column 0 of the line.
+  scanMatched(state, matched, -1, end)
+  noteRegionLine(state, commentOnly)
+}
+
+/** The line once its containers are matched. `lineStart` is -1 for a line read behind a virtual prefix. */
+function scanMatched(state: BlockState, matched: number, lineStart: number, end: number): void {
+  const leaf = state.leaf
+  const blank = state.cursor.pos >= end
+  if (definitionLine(state, lineStart, end) || lineOfComment(state, matched, end)) return
+  if (isBodyLeaf(leaf.kind)) {
+    matched = matchedPastBody(state, matched, lineStart, end, blank)
+    if (matched < 0) return
+  } else if (state.src.charCodeAt(lineStart) === PLUS && plusLine(state, lineStart, end)) return
   if (blank) return blankLine(state, matched)
-  if (leaf.kind === NO_LEAF && openMetadataBlock(state, matched, lineStart, end)) return
-  // C2-B-234: a line that does not continue the open label meets it closed.
-  if (isLabel(leaf.kind) && !continuesLabel(state, matched)) closeLeaf(state)
+  if (openMetadataBlock(state, matched, lineStart, end)) return
+  closeEndedLabel(state, matched)
   if (isTextLeaf(leaf.kind)) {
     const captions = leaf.kind === PARAGRAPH && captionsAfterParagraph(state, matched, end)
     if (!captions && lazyLine(state, matched, lineStart, end)) return
@@ -234,6 +283,42 @@ function scanLine(state: BlockState, lineStart: number, end: number): void {
     return openLine(state, matched, lineStart, end, captions)
   }
   openLine(state, matched, lineStart, end, captionsAfterBlock(state, matched, end))
+}
+
+/** An open leaf that is not text: an opaque body or a table. */
+function isBodyLeaf(kind: number): boolean {
+  return kind !== NO_LEAF && !isTextLeaf(kind)
+}
+
+/** C2-B-234: a line that does not continue the open label meets it closed. */
+function closeEndedLabel(state: BlockState, matched: number): void {
+  if (isLabel(state.leaf.kind) && !continuesLabel(state, matched)) closeLeaf(state)
+}
+
+
+/**
+ * The open opaque leaf or table takes the line, or a standalone plus does (C2-B-242: after the body, before ownership
+ * closes anything): -1. Otherwise the containers the line still matches once the body has closed.
+ */
+function matchedPastBody(state: BlockState, matched: number, lineStart: number, end: number, blank: boolean): number {
+  if (bodyLine(state, matched, lineStart, end, blank)) return -1
+  if (state.src.charCodeAt(lineStart) === PLUS && plusLine(state, lineStart, end)) return -1
+  return closeBodyLeaf(state, matched, end, blank)
+}
+
+/** C2-B-240 to C2-B-245: the line is a standalone plus that takes effect; it is read as such. */
+function plusLine(state: BlockState, lineStart: number, end: number): boolean {
+  if (!attachesBelow(state, lineStart, end)) return false
+  attachedPlusLine(state)
+  return true
+}
+
+/** C2-B-245: an effective standalone plus reads as a blank line of its host, all of whose containers it carries. */
+function attachedPlusLine(state: BlockState): void {
+  const kind = state.leaf.kind
+  if (kind === NO_LEAF || kind === TABLE || isTextLeaf(kind)) return blankLine(state, state.containers.depth)
+  state.plus.blankLines.push(state.lineCount - 1)
+  state.above.heldBlankLine = state.above.heldBlankLine === NO_LINE ? state.lineCount - 1 : state.above.heldBlankLine
 }
 
 /** A line of the open opaque leaf or table. Returns false when the line ends that block. */
@@ -284,7 +369,7 @@ function openLine(state: BlockState, matched: number, lineStart: number, end: nu
  * them (C2-B-009). Lists and divs have no prefix, so the result can be the index of an item
  * whose list is still undecided.
  */
-function matchContainers(state: BlockState, lineStart: number, end: number): number {
+export function matchContainers(state: BlockState, lineStart: number, end: number): number {
   const src = state.src
   const containers = state.containers
   const depth = containers.depth
@@ -293,8 +378,10 @@ function matchContainers(state: BlockState, lineStart: number, end: number): num
   cursor.column = 0
   cursor.origin = 0
   cursor.prefixEnd = lineStart
+  cursor.prefixColumn = 0
   skipIndent(state, end)
   let index = 1
+  // The loop of `matchFrom`, kept inline on this path, which every line takes.
   for (; index < depth; index++) {
     const kind = containers.kind[index]!
     if (kind === QUOTE) {
@@ -302,6 +389,42 @@ function matchContainers(state: BlockState, lineStart: number, end: number): num
       passQuoteMark(state, end)
     } else if (isIndentContainer(kind)) {
       if (cursor.pos < end && cursor.column - cursor.origin <= containers.column[index]!) break
+    }
+  }
+  return index
+}
+
+/** C2-B-251: a region line carries the containers through its host in a virtual prefix; the rest are matched as usual. */
+export function matchBehindPrefix(state: BlockState, lineStart: number, end: number): number {
+  const plus = state.plus
+  const cursor = state.cursor
+  cursor.pos = lineStart
+  cursor.column = plus.column
+  cursor.origin = plus.origin
+  cursor.prefixEnd = lineStart
+  cursor.prefixColumn = plus.column
+  skipIndent(state, end)
+  return matchFrom(state, plus.host + 1, end)
+}
+
+/** The line as the pass reads it: behind the host prefix inside an attachment region. */
+function matchLine(state: BlockState, lineStart: number, end: number): number {
+  return state.plus.virtual ? matchBehindPrefix(state, lineStart, end) : matchContainers(state, lineStart, end)
+}
+
+function matchFrom(state: BlockState, from: number, end: number): number {
+  const src = state.src
+  const containers = state.containers
+  const depth = containers.depth
+  const cursor = state.cursor
+  let index = from
+  for (; index < depth; index++) {
+    const kind = containers.kind[index] ?? 0
+    if (kind === QUOTE) {
+      if (!isQuoteMark(src, cursor.pos, end)) break
+      passQuoteMark(state, end)
+    } else if (isIndentContainer(kind)) {
+      if (cursor.pos < end && cursor.column - cursor.origin <= (containers.column[index] ?? 0)) break
     }
   }
   return index
@@ -337,6 +460,7 @@ function passQuoteMark(state: BlockState, end: number): void {
   cursor.column++
   cursor.origin = cursor.column
   cursor.prefixEnd = cursor.pos
+  cursor.prefixColumn = cursor.column
   skipIndent(state, end)
 }
 
@@ -386,12 +510,12 @@ function opaqueLine(state: BlockState, lineStart: number, end: number, blank: bo
   }
   if (above.heldBlankLine !== NO_LINE) {
     for (let pending = above.heldBlankLine; pending < line; pending++) {
-      const pendingEnd = lineEndAt(state.src, state.lineStarts, state.lineCount, pending)
-      matchContainers(state, state.lineStarts[pending]!, pendingEnd)
+      const pendingEnd = heldLineEnd(state, pending, lineEndAt(state.src, state.lineStarts, state.lineCount, pending))
+      matchLine(state, state.lineStarts[pending]!, pendingEnd)
       writeBodySpan(state, bodyContentStart(state, pendingEnd), pendingEnd)
     }
     above.heldBlankLine = NO_LINE
-    matchContainers(state, lineStart, end)
+    matchLine(state, state.lineStarts[line] ?? lineStart, end)
   }
   state.contentEnd = end
   if (isCloser(state, lineStart, end)) {
@@ -438,7 +562,7 @@ function noteStanza(state: BlockState, start: number, end: number): void {
 function columnAt(state: BlockState, pos: number): number {
   const cursor = state.cursor
   const src = state.src
-  let column = cursor.origin
+  let column = cursor.prefixColumn
   for (let at = cursor.prefixEnd; at < pos; at++) column = advanceColumn(column, src.charCodeAt(at))
   return column - cursor.origin
 }
@@ -447,7 +571,7 @@ function columnAt(state: BlockState, pos: number): number {
  * C2-B-109: a bare `%` run of at least the opener's length after spaces and tabs, with no quote mark before it.
  * C2-B-123: the same holds for a comment block open in a line block body.
  */
-function isCommentCloserLine(state: BlockState, _lineStart: number, end: number): boolean {
+export function isCommentCloserLine(state: BlockState, _lineStart: number, end: number): boolean {
   const leaf = state.leaf
   const run = leaf.kind === COMMENT_BLOCK ? leaf.fenceLength : leaf.kind === LINE_BLOCK ? leaf.commentRun : 0
   return run > 0 && isBareRun(state.src, state.cursor.pos, end, PERCENT, run)
@@ -471,7 +595,7 @@ function contentStart(state: BlockState, end: number, strip: number): number {
   const cursor = state.cursor
   const src = state.src
   let pos = cursor.prefixEnd
-  let column = cursor.origin
+  let column = cursor.prefixColumn
   while (pos < end) {
     const code = src.charCodeAt(pos)
     if (!isSpaceOrTab(code)) break
@@ -484,7 +608,7 @@ function contentStart(state: BlockState, end: number, strip: number): number {
 }
 
 /** C2-B-017, C2-B-018: the two cases in which a caption line ends an open paragraph. */
-function captionsAfterParagraph(state: BlockState, matched: number, end: number): boolean {
+export function captionsAfterParagraph(state: BlockState, matched: number, end: number): boolean {
   const containers = state.containers
   const leaf = state.leaf
   const src = state.src
@@ -495,7 +619,7 @@ function captionsAfterParagraph(state: BlockState, matched: number, end: number)
 }
 
 /** C2-B-146: a caption line directly below a block that takes one, or below a line of an open quote (C2-B-018). */
-function captionsAfterBlock(state: BlockState, matched: number, end: number): boolean {
+export function captionsAfterBlock(state: BlockState, matched: number, end: number): boolean {
   const containers = state.containers
   if ((shapesAt(state) & SHAPE_CAPTION) === 0 || captionContentStart(state.src, state.cursor.pos, end) < 0) return false
   if (matched < containers.depth) return containers.kind[matched] === QUOTE
@@ -512,7 +636,7 @@ function continuesLabel(state: BlockState, matched: number): boolean {
  * The interrupters of an open text leaf: (a) a fence line, (b) a list marker, (c) a sibling mark or
  * definition, (e) a table row, (f) a thematic break.
  */
-function interruptsLeaf(state: BlockState, matched: number, lineStart: number, end: number): boolean {
+export function interruptsLeaf(state: BlockState, matched: number, lineStart: number, end: number): boolean {
   const src = state.src
   const pos = state.cursor.pos
   const shapes = shapesAt(state)
@@ -666,6 +790,7 @@ function openBlocks(state: BlockState, lineStart: number, end: number): void {
   while (openContainer(state, lineStart, end)) {
     if (state.cursor.pos >= end) return
     noteContentColumn(state, end)
+    if (state.src.charCodeAt(state.cursor.pos) === PLUS && attachesBehindMarker(state, end)) return
   }
   openLeaf(state, lineStart, end)
 }

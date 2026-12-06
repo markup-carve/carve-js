@@ -153,7 +153,7 @@ function visitBlock(walk: Walk, node: Node, path: string, origin: BlockNode, fra
   const caption = captionNode === undefined ? undefined : walk.trace.blocks.get(captionNode)
   const end = caption === undefined ? origin.end : Math.max(origin.end, caption.end)
   const facts: Facts = {}
-  measureBlock(walk.src, node, origin, frame.quotes, facts)
+  measureBlock(walk.src, node, origin, frame.quotes, facts, walk.trace.virtualLines)
   const quote = origin.kind === QUOTE
   // C2-L-053: the blank lines that still carry the mark of a bare quote stand inside it.
   const after = quote && facts.fenced !== true ? markedBlankEnd(walk.src, end, frame.quotes + 1) : end

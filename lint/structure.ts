@@ -1,5 +1,6 @@
 import { isInlineParent, type Inline, type Node } from '../src/ast.ts'
 import { type LintContext, type Rule } from './types.ts'
+import { lintPlus } from './plus.ts'
 import { escaped } from '../src/pair-marks.ts'
 import { type AttributeMemo, emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { plainText } from '../src/ast-text.ts'
@@ -503,6 +504,7 @@ function nonDescriptiveLink(node: Node, path: string, context: LintContext): voi
 
 export function finishStructure(context: LintContext): void {
   finishBracedOpeners(context)
+  lintPlus(context)
   for (let at = context.diagnostics.length - 1; at >= 0; at--) {
     const entry = context.diagnostics[at]!
     if (entry.code !== 'platform-issue-reference' && entry.code !== 'platform-mention-token') continue
@@ -531,4 +533,7 @@ export const NODE_RULES: readonly Rule[] = [
       Node['type'][],
       bracedSpanAsText),
   nodeRule('non-descriptive-link-text', ['link'], nonDescriptiveLink),
+  // C2-W-162, C2-W-163: lint/plus.ts reports both from the plus forms of the block pass.
+  { id: 'plus-attach' },
+  { id: 'plus-refused' },
       ]
