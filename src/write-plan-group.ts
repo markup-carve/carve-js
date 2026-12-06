@@ -20,7 +20,13 @@ import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
 import { repairGroupStageB } from './write-repair-stageb.ts'
 import { groupNodes, resetLines } from './write-repair-state.ts'
-import { lose, type LossMark, markLosses, recordedRaw, rollBackLosses, type Writer } from './write-state.ts'
+import {
+  lose, type LossMark, markLosses, recordedRaw, type ReadbackWriter, type RepairChoices, type RepairWriter,
+  rollBackLosses, type Writer,
+} from './write-state.ts'
+
+type GroupChoices = RepairChoices & Pick<Writer, 'prunedFrom' | 'reportedBraceKinds' | 'reportedStarEscapes'>
+type EarlyWriter = GroupChoices & RepairWriter & Pick<Writer, 'blankFirst' | 'parsed' | 'lines' | 'probes'>
 import {
   beyondSourceDepth,
   MAX_PAIR_ROUNDS,
@@ -141,7 +147,7 @@ function placeLatePairs(w: Writer, group: readonly Node[], first: boolean): numb
  * tag whose stretch holds the plan's `\-` behind the name stays bare only as `prunableOpener` takes its backslash: no
  * other text backslash in the group. Names beside a mark of the tree need the same. Otherwise the repair decides.
  */
-function keepsNameBrace(w: Writer, plan: Plan): boolean {
+function keepsNameBrace(w: Pick<Writer, 'lines'>, plan: Plan): boolean {
   if (plan.nameEscapes === 0) return false
   let escapes = 0
   for (const list of plan.escapes.values()) escapes += list.length
@@ -199,7 +205,7 @@ export function compareWithRepair(
  * Writes the group of top-level blocks that starts at `from` into `w.lines` and returns its end:
  * by its plan where the plan decides it, and by the repair otherwise.
  */
-export function clearGroupChoices(w: Writer): void {
+export function clearGroupChoices(w: GroupChoices): void {
   if (w.escapes.size > 0) w.escapes = new Map()
   w.prunedFrom.clear()
   w.reportedBraceKinds.clear()
@@ -214,11 +220,11 @@ interface EarlyState {
   parsed: DocumentNode | null
 }
 
-export function saveEarlyState(w: Writer): EarlyState {
+export function saveEarlyState(w: RepairWriter & Pick<Writer, 'blankFirst' | 'parsed'>): EarlyState {
   return { losses: markLosses(w), blankFirst: w.blankFirst, parsed: w.parsed }
 }
 
-export function restoreEarlyState(w: Writer, state: EarlyState): void {
+export function restoreEarlyState(w: EarlyWriter, state: EarlyState): void {
   clearGroupChoices(w)
   w.lines = []
   w.blankFirst = state.blankFirst
@@ -540,7 +546,7 @@ function writeGroupEscapes(w: Writer, run: WriterRun, document: DocumentNode, fr
 }
 
 /** The references of the group whose sidecar holds their verbatim text (C2-W-075), in document order. */
-export function verbatimReferences(w: Writer, group: readonly Node[]): Node[] {
+export function verbatimReferences(w: ReadbackWriter, group: readonly Node[]): Node[] {
   const found: Node[] = []
   if (w.facts === null || w.facts.size === 0) return found
   const pending: Node[] = [...group].reverse()
@@ -619,7 +625,8 @@ function verbatimReads(w: Writer, paragraphs: ReferenceParagraphs | null, trial:
   return trial.reads()
 }
 
-function takeOneByOne(w: Writer, references: readonly Node[], trial: GroupTrial): void {
+function takeOneByOne(w: Pick<Writer, 'treeReferences' | 'lines'>,
+  references: readonly Node[], trial: GroupTrial): void {
   for (const node of references) w.treeReferences.add(node)
   let read = false
   for (const node of references.slice(0, MAX_VERBATIM_TRIALS)) {

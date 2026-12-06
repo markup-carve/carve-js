@@ -41,7 +41,10 @@ import { escapeOffsets } from './write-inline-text.ts'
 import { BARE_BREAKS, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlines } from './write-inline.ts'
 import { listMarkers } from './write-lists.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf } from './write-plan.ts'
-import { emit, emitLines, lose, markLosses, notePlace, rollBackLosses, type RepairWriter, type Writer } from './write-state.ts'
+import {
+  emit, emitLines, lose, markLosses, notePlace, rollBackLosses,
+  type PlanWriter, type RepairWriter, type Writer,
+} from './write-state.ts'
 import { writeTable } from './write-table.ts'
 
 
@@ -55,7 +58,8 @@ export const LIST_BOUNDARY_BLANKS = 3
 export const NONE: readonly never[] = []
 
 /** C2-W-047: the attributes of a block, as one brace block on the line above it. */
-export function attributeLine(w: Writer, node: Node, prefix: string, extra?: BlockParts): void {
+export function attributeLine(w: PlanWriter & Pick<Writer, 'prewrittenAttributes'>,
+  node: Node, prefix: string, extra?: BlockParts): void {
   if (w.prewrittenAttributes === node) { w.prewrittenAttributes = null; return }
   const block = braceBlock(node, extra)
   if (block !== '') emit(w, prefix, block)
@@ -183,7 +187,7 @@ function snippetDefinition(w: Writer, node: SnippetDefinitionNode, prefix: strin
 }
 
 /** C2-W-159: a block use alone on its line. */
-function snippetUse(w: Writer, node: SnippetUseNode, prefix: string): void {
+function snippetUse(w: PlanWriter, node: SnippetUseNode, prefix: string): void {
   emit(w, prefix, snippetUseSpelling(node.name))
 }
 
@@ -561,7 +565,7 @@ function isLineComment(node: Node | undefined): boolean {
  * C2-B-024: a line comment at the end of a line of a stanza is a lazy comment-only line, which its containers do not
  * own. At the top level every line is owned, so it has no spelling there.
  */
-function lazyComment(w: Writer, node: CommentNode, prefix: string): void {
+function lazyComment(w: PlanWriter & RepairWriter, node: CommentNode, prefix: string): void {
   if (prefix === '') return lose(w, node, null)
   if (node.value.includes('\n')) lose(w, node, 'value')
   emit(w, '', lineCommentText(w, node, node.value.replaceAll('\n', ' ')))
@@ -629,7 +633,8 @@ function sourceFormReadsBack(w: Writer, node: BlockExtensionNode, spelling: stri
 }
 
 /** An unchanged source form already read back as this node in the formatter's parse. */
-function matchesVerifiedSource(w: Writer, node: BlockExtensionNode, spelling: string): boolean {
+function matchesVerifiedSource(w: Pick<Writer, 'verifiedSourceBytes'>,
+  node: BlockExtensionNode, spelling: string): boolean {
   const original = w.verifiedSourceBytes
   const pos = node.pos
   if (original === undefined || pos === undefined || node.attrs !== undefined) return false

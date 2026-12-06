@@ -283,7 +283,7 @@ function dropEarlyTrials(check: Check): void {
  * C2-W-075: a reference whose recorded text did not read back is written from the tree, and so is each reference of
  * the group recorded with the same text, so the rounds do not grow with the number of such references.
  */
-function extendForms(w: Writer, check: Check, group: readonly Node[]): void {
+function extendForms(w: ReadbackWriter & Pick<Writer, 'forms'>, check: Check, group: readonly Node[]): void {
   const texts = new Set<string>()
   for (const node of check.forms) {
     const raw = recordedReference(w, node)
@@ -306,7 +306,8 @@ function extendForms(w: Writer, check: Check, group: readonly Node[]): void {
  * C2-W-093, C2-W-010: a braced emphasis or strong whose content closer took a backslash gives the same backslash to
  * each braced node of the group with the same content, so the rounds do not grow with the number of such nodes.
  */
-function extendClosers(w: Writer, check: Check, group: readonly Node[]): void {
+function extendClosers(w: RepairWriter & Pick<Writer, 'forms' | 'contentKeys'>, check: Check,
+  group: readonly Node[]): void {
   if (check.earlyClosers.length === 0) return
   const keys = w.contentKeys
   const asked = new Map<string, [Node, number[], number]>()
@@ -405,7 +406,8 @@ export function groupNodes(group: readonly Node[]): Node[] {
  * C2-W-133: the repair state of this group, including attempts that can change its next round. A node without
  * escapes, form, attempt or loss adds nothing; the ids keep the records of the others apart.
  */
-function repairKey(w: Writer, ids: Map<Node, number>, nodes: readonly Node[]): string {
+function repairKey(w: Pick<Writer, 'escapes' | 'forms' | 'attempts' | 'lost' | 'lines' | 'blankFirst' | 'losses'>,
+  ids: Map<Node, number>, nodes: readonly Node[]): string {
   let states = ''
   for (const node of nodes) {
     const escapes = node.type === 'text' ? w.escapes.get(node) : undefined

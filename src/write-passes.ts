@@ -409,7 +409,7 @@ function runWholeTests(w: Writer, tests: WholeTest[] | null): Charge[] | null {
   }
 }
 
-function refillPlaced(w: Writer, placed: Map<TextNode, Set<number>>): void {
+function refillPlaced(w: Pick<Writer, 'linkPlaced'>, placed: Map<TextNode, Set<number>>): void {
   w.linkPlaced.clear()
   for (const [node, offsets] of placed) w.linkPlaced.set(node, new Set(offsets))
 }
@@ -505,7 +505,7 @@ function addedSince(before: Map<TextNode, Set<number>>, after: Map<TextNode, Set
  * A log that is none, retested or past its cap stays closed to a retest whatever is logged after. Whether the log of
  * `w` would be closed at each check of the recorded pass: it grows by the trials the pass logged before the check.
  */
-function closedAtChecks(w: Writer, record: PassRecord): boolean {
+function closedAtChecks(w: Pick<Writer, 'trialLog' | 'trialsRetested'>, record: PassRecord): boolean {
   if (w.trialLog === null || w.trialsRetested) return true
   const saved = w.trialLog
   w.trialLog = saved.map((entry) => [...entry] as [TextNode, number])

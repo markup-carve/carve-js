@@ -453,7 +453,7 @@ function doubleLastBackslash(w: Writer, node: TextNode, nodes: readonly Node[], 
  * C2-I-015, C2-W-125 case six: a backtick of text glued behind a code, literal-text or math span makes its closing run
  * longer, so the span would not form; the procedure takes that backslash in every case, and it is placed first.
  */
-function escapeGluedBacktick(w: Writer, node: TextNode, before: Node | undefined): void {
+function escapeGluedBacktick(w: Pick<Writer, 'escapes'>, node: TextNode, before: Node | undefined): void {
   if (node.value.charCodeAt(0) !== BACKTICK || before === undefined || before.attrs !== undefined) return
   if (before.type !== 'code' && before.type !== 'literal_inline' && before.type !== 'math') return
   const escapes = w.escapes.get(node) ?? []

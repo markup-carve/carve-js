@@ -17,6 +17,8 @@ import { emit, lose, type RepairWriter, type Writer } from './write-state.ts'
 
 type SequenceFacts = Pick<Writer, 'facts'>
 type SequenceChecks = RepairWriter & Pick<Writer, 'facts' | 'forms' | 'readComments'>
+type SequenceList = Pick<Writer, 'bareDotLead' | 'lead' | 'facts'>
+type SequenceAttributes = SequenceList & Pick<Writer, 'extensions'>
 import { tableAttribute } from './write-table.ts'
 
 
@@ -155,7 +157,7 @@ export function isRegionMarker(node: Node): boolean {
   return isRegionMarkerLine(line, 0, line.length)
 }
 
-export function followingAttributes(w: Writer, node: Node | undefined): string {
+export function followingAttributes(w: SequenceAttributes, node: Node | undefined): string {
   if (node?.type === 'list') return listAttributes(node, listMarkers(w, node).start)
   if (node?.type === 'div') {
     const classes = node.attrs?.classes ?? NONE
@@ -174,7 +176,8 @@ export const TIGHT_ITEM = 1
 export const ENTRIES = 2
 
 /** C2-W-017, C2-W-018, C2-W-028, C2-W-059: the blank lines between `before` and the block `node` below it. */
-export function blankLinesBetween(w: Writer, before: Node, list: Node | null, node: Node, nested: boolean): number {
+export function blankLinesBetween(w: SequenceChecks & SequenceList & Pick<Writer, 'topBlocks'>,
+  before: Node, list: Node | null, node: Node, nested: boolean): number {
   if (node.type === 'comment') return blankLinesBeforeComment(w, before, node)
   if (followsContainerDirectly(w, before, node)) return 0
   if (list !== null && sameListKind(w, list, node)) return LIST_BOUNDARY_BLANKS
@@ -188,7 +191,7 @@ export function blankLinesBetween(w: Writer, before: Node, list: Node | null, no
 }
 
 /** C2-W-018: whether `node`, the second block of a tight item, is a nested list directly below the first paragraph. */
-export function isNestedList(w: Writer, before: Node, node: Node, at: number): boolean {
+export function isNestedList(w: SequenceList, before: Node, node: Node, at: number): boolean {
   if (at !== 1 || node.type !== 'list' || before.type !== 'paragraph') return false
   // C2-B-015: only a bullet or a first marker with the value 1 opens a list below a paragraph.
   if (node.marker.kind === 'ordered' && (node.marker.start ?? 1) !== 1) return false
@@ -200,7 +203,8 @@ export function isNestedList(w: Writer, before: Node, node: Node, at: number): b
  * C2-B-138, C2-W-123: the fence an open container ends with takes its other spelling where a comment line follows the
  * container. A region marker closes the container by itself (C2-B-137), so before one the fence keeps its closer.
  */
-export function markFenceBeforeComment(w: Writer, node: Node, next: Node | undefined): void {
+export function markFenceBeforeComment(w: SequenceFacts & Pick<Writer, 'forms' | 'openColons'>,
+  node: Node, next: Node | undefined): void {
   if (!isCommentLine(next) || isRegionMarker(next!) || !isOpenContainer(w, node)) return
   const colons: Node[] = []
   const fence = lastFence(w, node, colons)
