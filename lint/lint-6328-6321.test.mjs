@@ -9,7 +9,7 @@ const selected = new Set([
   'CC-3068', 'CC-3074', 'CC-3075', 'CC-3076', 'CC-3077', 'CC-3078', 'CC-3079',
   'CC-3080', 'CC-3081', 'CC-3082', 'CC-3083', 'CC-3084', 'CC-3091', 'CC-3092',
   'CC-3093', 'CC-3097', 'CC-3098', 'CC-3101', 'CC-3102', 'CC-3114',
-  'CC-3115', 'CC-3116', 'CC-3251', 'CC-3252', 'CC-3253',
+  'CC-3115', 'CC-3116', 'CC-3251', 'CC-3252', 'CC-3253', 'CC-3254', 'CC-3255',
 ])
 
 const rules = new Set(['inline-attribute-as-text', 'slash-emphasis-across-lines'])
@@ -66,6 +66,7 @@ describe('inline attribute source boundaries', () => {
       ['[x]{key="foo\\}bar}', [3, 18]],
       ['[x]{key="foo}bar\\}', [3, 18]],
       ['[x]{key="foo}bar}\\', [3, 17]],
+      ['[x]{key="foo} `"` tail}', [3, 23]],
       ['[x]{key="a}b}c"', [3, 11]],
     ]
     for (const [source, expected] of cases) {
