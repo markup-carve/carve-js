@@ -1,8 +1,8 @@
 // Readback parsing and its bounded caches for writer repair (C2-W-088, C2-W-133).
-import { type DocumentNode } from './ast.ts'
+import type { DocumentNode } from './ast.ts'
 import { buildSource } from './ast-blocks.ts'
 import { applyExtensions } from './extensions/claims.ts'
-import { type KeptTrees, type ParseCache, type ReadbackWriter } from './write-state.ts'
+import type { KeptTrees, ParseCache, ReadbackWriter } from './write-state.ts'
 
 /** The tree of `src`, one block of the document that `w` writes. Each call is counted in `w.parses`. */
 export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet<string> | null = w.linkKeys,
@@ -114,7 +114,7 @@ function parsedTree(w: ReadbackWriter, src: string, linkKeys: ReadonlySet<string
   const extensions = w.extensions
   const source = { ...buildSource(src, positions || extensions.length > 0, w.abbreviations, null,
     extensions.length > 0, linkKeys), source: src }
-  const parsed = applyExtensions(source, extensions).document
+  const parsed = applyExtensions(source, extensions, w.spellClaimed).document
   if (trees !== null) keepTree(store, trees, src, parsed)
   return parsed
 }
@@ -155,7 +155,8 @@ function remember(cache: ParseCache, src: string, parsed: DocumentNode, repeated
 /** The tree of the whole written document, for the check of C2-W-144; it is no repair parse of a group. */
 export function parseWritten(w: ReadbackWriter, src: string): DocumentNode {
   const extensions = w.extensions
-  return applyExtensions(buildSource(src, true, w.abbreviations, null, extensions.length > 0, w.linkKeys), extensions).document
+  return applyExtensions(buildSource(src, true, w.abbreviations, null, extensions.length > 0, w.linkKeys), extensions,
+    w.spellClaimed).document
 }
 
 /** C2-W-133: whether the repair of the group has parsed more than its limit. */

@@ -1,8 +1,8 @@
 // Plain words: ASCII letters and digits with single spaces between them. No rule of the plan reads such a unit
 // (none is in INLINE_TRIGGERS or LINE_TRIGGERS, and a letter or digit opens a block only before `.` or `)`), and the
 // reader reads lines of them as one paragraph of text and soft breaks. Tests pin both claims.
-import { type Node } from './ast.ts'
-import { type ParagraphNode } from './ast-nodes.ts'
+import type { Node } from './ast.ts'
+import type { ParagraphNode } from './ast-nodes.ts'
 
 const PLAIN_WORDS = /^[A-Za-z0-9]+(?: [A-Za-z0-9]+)*$/
 

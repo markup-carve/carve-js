@@ -4,11 +4,11 @@
 // that would follow are taken as a batch of the brackets before it, and one real round decides whether the procedure
 // would have reached that state: it must ask, as its only change, for the next bracket. Where it does not, the batch
 // is halved down to the round-by-round procedure. The skipped rounds are charged to the budget as they would be.
-import { type Node, type TextNode } from './ast.ts'
+import type { Node, TextNode } from './ast.ts'
 import { openersBefore } from './write-bracket-chain.ts'
 import { progression, type TextOrder, textOrder } from './write-chain-progression.ts'
 import { logTrials, restore, sameBesideRound, type Snapshot, snapshot, snapshotEscapes } from './write-passes.ts'
-import { type Writer } from './write-state.ts'
+import type { Writer } from './write-state.ts'
 
 type Escape = [TextNode, number]
 

@@ -1,7 +1,7 @@
 // Ordered Stage B repairs for missing writer nodes.
 import { childNodes, isBreak, type Node, type TextNode } from './ast.ts'
 import { writeInlines } from './write-inline.ts'
-import { type Check } from './write-check-state.ts'
+import type { Check } from './write-check-state.ts'
 import { changeForm, escapeAt } from './write-compare-values.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { CLASS_KEY_REST } from './inline-tables.ts'

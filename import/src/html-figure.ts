@@ -1,6 +1,4 @@
 // HTML figure and panel reading.
-import { block, blockChildren, flow } from './html.ts'
-import { table } from './html-table.ts'
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 
 import type { Attrs, Block, CaptionNode, FigureGroupNode, ImageNode } from '../../src/index.ts'
@@ -12,7 +10,7 @@ import {
 
 
 export function figureCaption(node: Html.Element, context: HtmlContext): CaptionNode {
-  const children = blockChildren(node, context)
+  const children = context.readers.blockChildren(node, context)
   // A caption line reads its direct paragraph without a block presentation role. A paragraph with its own caption
   // still needs that role to keep the nested caption valid.
   for (const child of children) if (child.type === 'paragraph' && child.caption === undefined) delete child.role
@@ -30,7 +28,7 @@ export function figure(node: Html.Element, context: HtmlContext, drop: readonly 
   const caption = elements(node).find(child => child.nodeName === 'figcaption')
   const nodes = content(node).filter(child => child !== caption)
   const children = group ? nodes.flatMap(child => isElement(child) && child.tagName === 'figure' ? [panel(child, context)]
-    : block(child, context)) : flow(nodes, node, context)
+    : context.readers.block(child, context)) : context.readers.flow(nodes, node, context)
   const captionPart = caption ? { caption: figureCaption(caption, context) } : {}
   if (group) return figureGroup(context, node, { type: 'figure_group', children, ...captionPart,
     ...withoutClasses(attrs(context, node), ['carve-figure-group']) })
@@ -128,6 +126,8 @@ function takesCaption(block: Block, captioned: boolean): boolean {
 export function panel(node: Html.Element, context: HtmlContext): Block {
   const inner = elements(node)
   const only = inner.length === 1 ? inner[0] : undefined
-  if (classList(node)[0] === 'carve-figure-panel' && only?.tagName === 'table' && node.attrs.length === 1) return table(only, context)
+  if (classList(node)[0] === 'carve-figure-panel' && only?.tagName === 'table' && node.attrs.length === 1) {
+    return context.readers.table(only, context)
+  }
   return figure(node, context, classList(node)[0] === 'carve-figure-panel' ? ['carve-figure-panel'] : [])
 }

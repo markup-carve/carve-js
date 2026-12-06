@@ -1,6 +1,6 @@
 // State of one writer repair comparison and its requested changes.
-import { type Node, type TextNode } from './ast.ts'
-import { type Writer } from './write-state.ts'
+import type { Node, TextNode } from './ast.ts'
+import type { Writer } from './write-state.ts'
 
 /** One comparison of written blocks with their parse: what it asks the next write to change. */
 export interface Check {

@@ -5,7 +5,7 @@ import {
   CHARACTER_CLASSES, CLASS_EMAIL_DOMAIN, CLASS_EMAIL_LAST, CLASS_EMAIL_LOCAL, CLASS_SCHEME_FIRST, CLASS_SCHEME_REST, CLASS_URL_BODY,
 } from './inline-tables.ts'
 import { isUrlCharacter } from './unicode.ts'
-import { type Leaf } from './write-plan-model.ts'
+import type { Leaf } from './write-plan-model.ts'
 
 const GREATER = 62
 const SPACE = 32

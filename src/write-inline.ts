@@ -21,7 +21,8 @@ import { lose, trimEnd, type Writer } from './write-state.ts'
 
 
 /** The content stands in a table cell: a pipe in text takes a backslash (C2-W-098). */
-export const IN_CELL = 1
+import { BACKSLASH, IN_CELL, SPACE } from './write-inline-flags.ts'
+export { BACKSLASH, IN_CELL, PIPE, SPACE } from './write-inline-flags.ts'
 export const IN_EMPHASIS = 2
 export const IN_STRONG = 4
 /** C2-W-080: a hard break is the bare line ending. */
@@ -36,10 +37,7 @@ export const AT_PAIRED_END = 128
 /** C2-B-169: a cell of a row whose quoted titles pair a backtick across a cell pipe; each such backtick is escaped. */
 export const TICKED_CELL = 256
 
-export const BACKSLASH = 92
 const EXCLAMATION = 33
-export const PIPE = 124
-export const SPACE = 32
 const TAB = 9
 const BACKTICK = 96
 const BRACE = 123

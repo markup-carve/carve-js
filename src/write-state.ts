@@ -1,11 +1,12 @@
 // What one run of the writer holds (spec/0.2/writer.md): the lines written so far, the escapes
 // and spellings the reparse asked for (C2-W-089), the facts of the sidecar and the losses.
-import { type DocumentNode, type ImageNode, type Inline, type LinkNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import type { DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, TextNode } from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
-import { type ExtensionDefinition } from './extensions/types.ts'
-import { type OpenerRuns } from './write-block-departure.ts'
-import { type Snapshot } from './write-passes.ts'
-import { type Plan } from './write-plan.ts'
+import type { ExtensionDefinition } from './extensions/types.ts'
+import type { ClaimSpeller } from './extensions/claims.ts'
+import type { OpenerRuns } from './write-block-departure.ts'
+import type { Snapshot } from './write-passes.ts'
+import type { Plan } from './write-plan.ts'
 
 /**
  * The sources `parseChunk` has seen since the last clear, with the tree of each short or repeated one. A tree is not held
@@ -89,6 +90,7 @@ export interface Attempt {
 
 export interface Writer {
   extensions: readonly ExtensionDefinition[]
+  spellClaimed: ClaimSpeller
   /** The lines of the blocks being written, without their line endings. */
   lines: string[]
   /** What the next line starts with instead of its prefix: the markers of the items it opens (C2-W-027). */
@@ -259,7 +261,7 @@ export type RepairWriter = Pick<Writer, 'losses' | 'lost' | 'lossLog' | 'lostKey
 
 /** State needed to reparse source and reuse authored reference spellings. */
 export type ReadbackWriter = Pick<Writer,
-  | 'verbatimRefs' | 'treeReferences' | 'facts' | 'extensions' | 'abbreviations' | 'linkKeys'
+  | 'verbatimRefs' | 'treeReferences' | 'facts' | 'extensions' | 'abbreviations' | 'linkKeys' | 'spellClaimed'
   | 'parseCache' | 'parses' | 'work' | 'readTrees' | 'readTreeVersion' | 'pass'>
 
 /** Whether a source read back as `group`, with the setting the comparison read. */
@@ -278,9 +280,11 @@ export interface ProbeResult {
 }
 
 export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: boolean,
+  spellClaimed: ClaimSpeller = () => { throw new Error('Extension claim spelling service is unavailable') },
   extensions: readonly ExtensionDefinition[] = []): Writer {
   return {
     extensions,
+    spellClaimed,
     lines: [], lead: null, leadSkip: 0, bareDotLead: null, escapes: new Map(), escapeTrace: null, prunedFrom: new Map(),
     reportedBraceKinds: new Set(),
     reportedStarEscapes: new Map(),

@@ -5,7 +5,7 @@ import { treesEqual } from './ast-json.ts'
 import { parseChunk } from './write-check.ts'
 import { utf8Length } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
-import { type Writer } from './write-state.ts'
+import type { Writer } from './write-state.ts'
 /** C2-W-088, C2-W-125: only these opener shapes can lose a backslash without changing the ordered repair. */
 /** A star after a break inside a pair can be a stale repair escape; one before a sibling pair can be a C2-W-125 seed. */
 export function starAfterBreak(nodes: readonly Node[], byte: number, parent: Node | null): boolean {

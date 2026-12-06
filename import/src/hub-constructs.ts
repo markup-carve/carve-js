@@ -4,7 +4,7 @@ import type { Event, Token } from 'micromark-util-types'
 import type { DocumentNode } from '../../src/index.ts'
 import { forEachSlot, type Node } from '../../src/ast.ts'
 import { isDiagnosticCode } from '../../src/diagnostic-codes.ts'
-import { ADMONITION_KINDS } from './html.ts'
+import { ADMONITION_KINDS } from './html-constructs.ts'
 import { byteOffsetTable, type ImportDiagnostic } from './kit.ts'
 
 /** One construct of the input; `status` is `preserved` when the tree is shown to hold it, `unverified` otherwise. */

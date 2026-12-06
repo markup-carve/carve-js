@@ -14,7 +14,7 @@ import { IN_CELL } from './write-inline.ts'
 import { plainLeaf } from './write-plain.ts'
 import { checkLines } from './write-plan-block-rules.ts'
 import { checkBrackets } from './write-plan-brackets.ts'
-import { type LeafPlace } from './write-plan-lines.ts'
+import type { LeafPlace } from './write-plan-lines.ts'
 import {
   ATOM, CLOSE, createLeaf, ESCAPE,
   type Leaf, leafText, modelContent, modelInlines, OPEN, TEXT, trimLast, undecide
@@ -25,7 +25,7 @@ import {
   isHost, isLiteral, LF, RESOLVERS, startsCommentLine, undecidedIf,
 } from './write-plan-resolvers.ts'
 import { checkSmart } from './write-plan-smart.ts'
-import { type Writer } from './write-state.ts'
+import type { Writer } from './write-state.ts'
 import { INLINE_TRIGGERS } from './write-tables.ts'
 
 

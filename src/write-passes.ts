@@ -2,10 +2,10 @@
 // state and the switches it read are those of an earlier pass of the same repair takes that pass's result instead of
 // running its rounds again. It is charged the parses a rerun would make, and where the recorded work would pass the
 // budget it runs.
-import { type DocumentNode, type Node, type TextNode } from './ast.ts'
-import { type Diagnostic } from './diagnostics.ts'
+import type { DocumentNode, Node, TextNode } from './ast.ts'
+import type { Diagnostic } from './diagnostics.ts'
 import { type Attempt, type PassTrace, rollBackLosses, type WholeTest, type Writer } from './write-state.ts'
-import { chargeParse, exhausted } from './write-check.ts'
+import { chargeParse, exhausted } from './write-readback.ts'
 
 /** The switches of a pass that a recorded pass may have left unread (`PassTrace.reads`). */
 export const READ_CLOSER_KINDS = 1
@@ -20,7 +20,7 @@ export const READ_TRIAL_LOG = 4
  * until it is placed here.
  */
 const FIELDS: Record<keyof Writer, 'state' | 'loss' | 'added' | 'mode' | 'cache' | 'fixed' | 'work'> = {
-  extensions: 'fixed', lines: 'state', lead: 'state', leadSkip: 'state', bareDotLead: 'state', escapes: 'state',
+  extensions: 'fixed', spellClaimed: 'fixed', lines: 'state', lead: 'state', leadSkip: 'state', bareDotLead: 'state', escapes: 'state',
   escapeTrace: 'cache', prunedFrom: 'cache',
   reportedBraceKinds: 'state', reportedStarEscapes: 'state', forms: 'state', glued: 'state', bracedAnyway: 'state', caseEightLinks: 'state',
   openColons: 'state', starts: 'state', attempts: 'state', facts: 'fixed', verbatimRefs: 'state',

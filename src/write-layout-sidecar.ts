@@ -3,11 +3,11 @@ import { nodeAt, type LayoutEntry } from './write.ts'
 import { refuseLeafLines } from './write-group-shape.ts'
 import { childNodes, pointerToken, titleOf, type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { contentOrder } from './write-table.ts'
-import { type Check } from './write-check.ts'
-import { type Wrap } from './layout.ts'
+import type { Check } from './write-check.ts'
+import type { Wrap } from './layout.ts'
 import { isSecondHalf, unitBytes } from './positions.ts'
 import { lose, type Writer, type WriterFacts } from './write-state.ts'
-import { type Asked } from './write-pairs.ts'
+import type { Asked } from './write-pairs.ts'
 
 interface WrapCursor {
   bytes: number

@@ -2,8 +2,8 @@
 // content is a line feed in the string; the block that holds the content places the lines.
 import { foldLabel } from './ast-attributes.ts'
 import { inlineContent } from './ast-blocks.ts'
-import {
-  type ImageNode
+import type {
+  ImageNode
 } from './ast.ts'
 import { emailEnd, urlEnd } from './inline-atoms.ts'
 import { isListMarker, orderedDelimiter } from './lines.ts'

@@ -35,7 +35,7 @@ import {
   settle,
 } from './write-repair-state.ts'
 import { lose, type LossMark, markLosses, rollBackLosses, type Writer } from './write-state.ts'
-import { type WriterRun } from './write.ts'
+import type { WriterRun } from './write.ts'
 export function writeOrdinaryGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
   group: readonly Node[]): number {
   addEscapes(w, earlyTextNoteClosers(group, w).filter(([node, at]) => !(w.escapes.get(node) ?? []).includes(at)))

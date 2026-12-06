@@ -1,13 +1,13 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
-import {
-  type TextNode
+import type {
+  TextNode
 } from './ast.ts'
 import { unitBytes } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
-import { BACKSLASH, IN_CELL, PIPE, SPACE } from './write-inline.ts'
+import { BACKSLASH, IN_CELL, PIPE, SPACE } from './write-inline-flags.ts'
 import { type BraceQuoteCursor, inQuotedBrace, quotedPipeAlreadyEscaped } from './write-quoted-brace.ts'
-import { type Writer } from './write-state.ts'
+import type { Writer } from './write-state.ts'
 
 
 /** C2-W-097: a backslash that the next character of the same text would make an escape is written twice. */

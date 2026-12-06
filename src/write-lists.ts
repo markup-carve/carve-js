@@ -1,7 +1,7 @@
 // The markers of a list (C2-W-044, C2-W-045) and whether two lists would read as one (C2-W-028).
-import { type ListNode, type Node } from './ast.ts'
+import type { ListNode, Node } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
-import { type Writer } from './write-state.ts'
+import type { Writer } from './write-state.ts'
 
 /** C2-B-036: a number marker has at most nine digits, and a roman numeral at most nine letters. */
 const MAX_MARKER_LENGTH = 9

@@ -1,5 +1,4 @@
 // HTML definition list reading.
-import { bodyBlocks, withContent } from './html.ts'
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 
 import type { Attrs, Block } from '../../src/index.ts'
@@ -15,6 +14,12 @@ import { append } from '../../src/append.ts'
 
 type DefinitionEntry = Extract<Block, { type: 'definition_list' }>['children'][number]
 
+interface DefinitionReaders {
+  bodyBlocks(nodes: Html.ChildNode[], host: Html.ChildNode, context: HtmlContext): Block[]
+  withContent(term: Extract<DefinitionEntry, { type: 'definition_term' }>, element: Html.Element,
+    context: HtmlContext): DefinitionEntry[]
+}
+
 function reportDefinitionGroupAttributes(node: Html.Element, context: HtmlContext): void {
   for (const attribute of node.attrs) {
     if (!CARRIERS.has(attribute.name) && droppedAttribute(attribute.name, attribute.value) === undefined) {
@@ -23,23 +28,26 @@ function reportDefinitionGroupAttributes(node: Html.Element, context: HtmlContex
   }
 }
 
-function appendDefinitionGroup(children: DefinitionEntry[], group: Html.Element, context: HtmlContext): void {
+function appendDefinitionGroup(children: DefinitionEntry[], group: Html.Element, context: HtmlContext,
+  readers: DefinitionReaders): void {
   if (group.attrs.length > 0) reportDefinitionGroupAttributes(group, context)
-  append(children, definitionEntries(content(group), context, true))
+  append(children, definitionEntries(content(group), context, true, readers))
 }
 
-function definitionEntries(nodes: Html.ChildNode[], context: HtmlContext, inGroup: boolean): DefinitionEntry[] {
+function definitionEntries(nodes: Html.ChildNode[], context: HtmlContext, inGroup: boolean,
+  readers: DefinitionReaders): DefinitionEntry[] {
   const children: DefinitionEntry[] = []
   for (const child of nodes) {
     if (isElement(child) && child.nodeName === 'dt') {
       const term: DefinitionEntry = { type: 'definition_term', children: inlineChildren(child, context), ...attrs(context, child) }
       if (term.children.length === 0 && context.commentEmptyTerms === true) term.children.push({ type: 'comment', form: 'line', value: '' })
-      children.push(...withContent(term, child, context))
+      children.push(...readers.withContent(term, child, context))
     } else if (isElement(child) && child.nodeName === 'dd') {
-      children.push({ type: 'definition_description', children: bodyBlocks(content(child), child, context), ...attrs(context, child) })
+      children.push({ type: 'definition_description', children: readers.bodyBlocks(content(child), child, context),
+        ...attrs(context, child) })
     } else if (isElement(child) && child.nodeName === 'div' && !inGroup) {
       // C2-M-036: the HTML Standard allows a div around a group of terms and descriptions.
-      appendDefinitionGroup(children, child, context)
+      appendDefinitionGroup(children, child, context, readers)
     } else if (!isBlank(child) && !isComment(child)) {
       report(context, child, 'import-structure-repaired', 'Non-entry child of a description list dropped')
     }
@@ -90,8 +98,8 @@ function repairLeadingDescriptions(node: Html.Element, children: DefinitionEntry
 }
 
 /** C2-M-036, C2-M-070: a description list with no entry is dropped and reported. */
-export function definitionList(node: Html.Element, context: HtmlContext): Block[] {
-  const children = definitionEntries(content(node), context, false)
+export function definitionList(node: Html.Element, context: HtmlContext, readers: DefinitionReaders): Block[] {
+  const children = definitionEntries(content(node), context, false, readers)
   if (children.length === 0) {
     report(context, node, 'import-structure-repaired', 'Description list with no entry dropped')
     return []
