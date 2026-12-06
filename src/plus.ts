@@ -13,6 +13,22 @@ import { isRegionMarkerLine } from './include-source.ts'
 import { isSpaceOrTab, lineEndAt } from './source.ts'
 import { type BlockState, type LineCursor, NO_DEPTH } from './state.ts'
 
+let plusFormsRead = true
+
+/**
+ * Reads without C2-B-240 to C2-B-253, as 0.2 read before them. For the 0.1 upgrade, whose rules rewrite every 0.1 `+`
+ * into indentation themselves; its output escapes what would still attach (`escapePlusForms`).
+ */
+export function readWithoutPlusForms<T>(run: () => T): T {
+  const was = plusFormsRead
+  plusFormsRead = false
+  try {
+    return run()
+  } finally {
+    plusFormsRead = was
+  }
+}
+
 /** Why a plus form is text (C2-W-163), in the order of the messages of `plus-refused`. */
 export const PLUS_REFUSED_BLANK_ABOVE = 0
 export const PLUS_REFUSED_NEXT_BLANK = 1
@@ -178,7 +194,7 @@ function hostOf(state: BlockState): number {
 export function attachesBelow(state: BlockState, lineStart: number, end: number): boolean {
   const src = state.src
   const plus = state.plus
-  if (plus.virtual || src.charCodeAt(lineStart) !== PLUS || !isPlusLine(src, lineStart, end)) return false
+  if (!plusFormsRead || plus.virtual || src.charCodeAt(lineStart) !== PLUS || !isPlusLine(src, lineStart, end)) return false
   const host = hostOf(state)
   const line = state.lineCount - 1
   let reason = PLUS_REFUSED_OTHER
@@ -210,7 +226,8 @@ export function attachesBehindMarker(state: BlockState, end: number): boolean {
   const plus = state.plus
   const cursor = state.cursor
   const containers = state.containers
-  if (plus.virtual || src.charCodeAt(cursor.pos) !== PLUS || containers.kind[containers.depth - 1] !== ITEM) return false
+  if (!plusFormsRead || plus.virtual || src.charCodeAt(cursor.pos) !== PLUS) return false
+  if (containers.kind[containers.depth - 1] !== ITEM) return false
   if (!isPlusLine(src, cursor.pos, end)) return false
   const reason = refusalBelow(state, end, true)
   if (reason >= 0) {
