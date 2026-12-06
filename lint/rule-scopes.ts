@@ -95,6 +95,8 @@ export const RULE_SCOPES: Readonly<Record<RuleId, RuleScope>> = {
   "ordered-marker-right-aligned": "block",
   "platform-issue-reference": "document",
   "platform-mention-token": "document",
+  "plus-attach": "document",
+  "plus-refused": "document",
   "quote-fence-ends-the-quote-above": "neighbor",
   "references-placement-in-container": "block",
   "region-marker-renders-as-text": "block",
