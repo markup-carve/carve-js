@@ -8,7 +8,7 @@ import {
 import { isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import type { InlineWriter } from './write-inline.ts'
 import { AT_PAIRED_END, IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inline.ts'
-import { lose, type Writer } from './write-state.ts'
+import { lose, type RepairWriter, type Writer } from './write-state.ts'
 
 
 /**
@@ -56,7 +56,7 @@ export const NO_HOSTS: ReadonlySet<string> = new Set([
 ])
 
 /** C2-W-117: reports the attributes of an atom in NO_HOSTS, which every path that writes the atom leaves out. */
-export function loseAtomAttributes(w: Writer, node: Node): void {
+export function loseAtomAttributes(w: RepairWriter, node: Node): void {
   const field = node.attrs !== undefined ? 'attrs' : 'lang' in node && node.lang !== undefined ? 'lang'
     : 'dir' in node && node.dir !== undefined ? 'dir' : null
   if (field !== null) lose(w, node, field)
@@ -119,7 +119,7 @@ export function startsWithSpace(value: string): boolean {
 }
 
 /** Whether emphasis (bit 1) and strong (bit 2) occur below `node` (C2-W-070). */
-export function kindsBelow(w: Writer, node: Node): number {
+export function kindsBelow(w: Pick<Writer, 'kindsBelow'>, node: Node): number {
   const known = w.kindsBelow.get(node)
   if (known !== undefined) return known
   let kinds = 0
@@ -149,7 +149,8 @@ export function paired(mark: string, bit: number, inside: number): InlineWriter 
   }
 }
 
-export function bracedPair(w: Writer, node: InlineParent, flags: number, bit: number, inside: number): boolean {
+export function bracedPair(w: Pick<Writer, 'kindsBelow' | 'bracedAnyway' | 'forms'>,
+  node: InlineParent, flags: number, bit: number, inside: number): boolean {
   const mark = bit === 1 ? SLASH : STAR
   if ((flags & inside) !== 0 || (kindsBelow(w, node) & bit) !== 0 || edgeComment(node) || edgeSpace(node) ||
     needsPairProtection(node, flags, mark)) {
