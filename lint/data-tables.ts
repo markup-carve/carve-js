@@ -568,14 +568,16 @@ const K256 = new Set<string>(["footnote_ref"])
 function rule0(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
   if (!test(K0, self.text)) return
-  context.report("a11y/image-alt", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("a11y/image-alt", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule1(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!((K1.has(self.leaf) || K2.has(self.leaf)) && contains(self.text, "<") && (hit(K3, K4, self.text) && mark(num(self.start))))) return
-  context.report("bare-html-tag", num(group("tag", 0)), num(group("tag", 1)), path, {  }, 0)
+  const reportValues = {  }
+  context.report("bare-html-tag", num(group("tag", 0)), num(group("tag", 1)), path, reportValues, 0)
   return
 }
 
@@ -584,11 +586,13 @@ function rule2(self: ModelInline, path: string, context: LintContext): void {
   if (!contains(self.text, "[")) return
   const one = (): void => {
     if (((num(group("caret", 0)) >= 0) || same(str(self.text).slice(((num(group("label", 0)) - num(self.start)) - 1), (num(group("label", 0)) - num(self.start))), "]"))) {
-      context.report("blank-reference-label", num(group("label", 0)), num(group("label", 1)), path, { "text": String(str(self.text).slice((num(group("label", 0)) - num(self.start)), (num(group("label", 1)) - num(self.start)))) }, 0)
+      const reportValues = { "text": String(str(self.text).slice((num(group("label", 0)) - num(self.start)), (num(group("label", 1)) - num(self.start)))) }
+      context.report("blank-reference-label", num(group("label", 0)), num(group("label", 1)), path, reportValues, 0)
       return
     }
     if (((same((num(group("label", 0)) - num(self.start)), 0) || same(str(self.text).slice(((num(group("label", 0)) - num(self.start)) - 1), (num(group("label", 0)) - num(self.start))), "\n")) && same(str(self.text).slice((num(group("label", 1)) - num(self.start)), ((num(group("label", 1)) - num(self.start)) + 1)), ":") && !contains(str(self.text).slice((num(group("label", 0)) - num(self.start)), (num(group("label", 1)) - num(self.start))), "\n"))) {
-      context.report("blank-reference-label", num(group("label", 0)), (num(group("label", 1)) + 1), path, { "text": String(str(self.text).slice((num(group("label", 0)) - num(self.start)), ((num(group("label", 1)) - num(self.start)) + 1))) }, 0)
+      const reportValues = { "text": String(str(self.text).slice((num(group("label", 0)) - num(self.start)), ((num(group("label", 1)) - num(self.start)) + 1))) }
+      context.report("blank-reference-label", num(group("label", 0)), (num(group("label", 1)) + 1), path, reportValues, 0)
       return
     }
   }
@@ -615,15 +619,18 @@ function rule3(self: ModelLine, path: string, context: LintContext): void {
   let b_span = 0
   if (!K8.has(self.leaf)) return
   if ((Boolean(self.leaf_first) && starts((v_candidate === UNSET ? (g_candidate = groups, b_candidate = base, v_candidate = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? textFrom(line, num(self.leaf_start)) : ((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : ""))), groups = g_candidate, base = b_candidate, v_candidate) : v_candidate), "~~~"))) {
-    context.report("block-marker-as-text", num((v_candidate_start === UNSET ? (g_candidate_start = groups, b_candidate_start = base, v_candidate_start = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? self.leaf_start : ((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start))), groups = g_candidate_start, base = b_candidate_start, v_candidate_start) : v_candidate_start)), (num((v_candidate_start === UNSET ? (g_candidate_start = groups, b_candidate_start = base, v_candidate_start = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? self.leaf_start : ((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start))), groups = g_candidate_start, base = b_candidate_start, v_candidate_start) : v_candidate_start)) + lenOf((v_candidate === UNSET ? (g_candidate = groups, b_candidate = base, v_candidate = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? textFrom(line, num(self.leaf_start)) : ((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : ""))), groups = g_candidate, base = b_candidate, v_candidate) : v_candidate))), path, { "what": String("a tilde fence") }, 0)
+    const reportValues = { "what": String("a tilde fence") }
+    context.report("block-marker-as-text", num((v_candidate_start === UNSET ? (g_candidate_start = groups, b_candidate_start = base, v_candidate_start = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? self.leaf_start : ((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start))), groups = g_candidate_start, base = b_candidate_start, v_candidate_start) : v_candidate_start)), (num((v_candidate_start === UNSET ? (g_candidate_start = groups, b_candidate_start = base, v_candidate_start = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? self.leaf_start : ((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start))), groups = g_candidate_start, base = b_candidate_start, v_candidate_start) : v_candidate_start)) + lenOf((v_candidate === UNSET ? (g_candidate = groups, b_candidate = base, v_candidate = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? textFrom(line, num(self.leaf_start)) : ((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : ""))), groups = g_candidate, base = b_candidate, v_candidate) : v_candidate))), path, reportValues, 0)
     return
   }
   if ((Boolean(self.leaf_first) && test(K9, (v_candidate === UNSET ? (g_candidate = groups, b_candidate = base, v_candidate = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? textFrom(line, num(self.leaf_start)) : ((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : ""))), groups = g_candidate, base = b_candidate, v_candidate) : v_candidate)))) {
-    context.report("block-marker-as-text", num((v_candidate_start === UNSET ? (g_candidate_start = groups, b_candidate_start = base, v_candidate_start = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? self.leaf_start : ((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start))), groups = g_candidate_start, base = b_candidate_start, v_candidate_start) : v_candidate_start)), (num((v_candidate_start === UNSET ? (g_candidate_start = groups, b_candidate_start = base, v_candidate_start = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? self.leaf_start : ((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start))), groups = g_candidate_start, base = b_candidate_start, v_candidate_start) : v_candidate_start)) + lenOf((v_candidate === UNSET ? (g_candidate = groups, b_candidate = base, v_candidate = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? textFrom(line, num(self.leaf_start)) : ((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : ""))), groups = g_candidate, base = b_candidate, v_candidate) : v_candidate))), path, { "what": String("a colon fence") }, 0)
+    const reportValues = { "what": String("a colon fence") }
+    context.report("block-marker-as-text", num((v_candidate_start === UNSET ? (g_candidate_start = groups, b_candidate_start = base, v_candidate_start = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? self.leaf_start : ((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start))), groups = g_candidate_start, base = b_candidate_start, v_candidate_start) : v_candidate_start)), (num((v_candidate_start === UNSET ? (g_candidate_start = groups, b_candidate_start = base, v_candidate_start = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? self.leaf_start : ((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start))), groups = g_candidate_start, base = b_candidate_start, v_candidate_start) : v_candidate_start)) + lenOf((v_candidate === UNSET ? (g_candidate = groups, b_candidate = base, v_candidate = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? textFrom(line, num(self.leaf_start)) : ((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : ""))), groups = g_candidate, base = b_candidate, v_candidate) : v_candidate))), path, reportValues, 0)
     return
   }
   if ((test(K10, (v_candidate === UNSET ? (g_candidate = groups, b_candidate = base, v_candidate = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? textFrom(line, num(self.leaf_start)) : ((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : ""))), groups = g_candidate, base = b_candidate, v_candidate) : v_candidate)) && !isAttributeLine(str((v_candidate === UNSET ? (g_candidate = groups, b_candidate = base, v_candidate = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? textFrom(line, num(self.leaf_start)) : ((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : ""))), groups = g_candidate, base = b_candidate, v_candidate) : v_candidate)), 0, str((v_candidate === UNSET ? (g_candidate = groups, b_candidate = base, v_candidate = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? textFrom(line, num(self.leaf_start)) : ((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : ""))), groups = g_candidate, base = b_candidate, v_candidate) : v_candidate)).length) && !(num((v_span === UNSET ? (g_span = groups, b_span = base, v_span = (obj(lookupAt(0, "inline", undefined, K7, (v_candidate_start === UNSET ? (g_candidate_start = groups, b_candidate_start = base, v_candidate_start = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? self.leaf_start : ((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start))), groups = g_candidate_start, base = b_candidate_start, v_candidate_start) : v_candidate_start), self.start, 0, undefined))?.["start"]), groups = g_span, base = b_span, v_span) : v_span)) >= 0))) {
-    context.report("block-marker-as-text", num((v_candidate_start === UNSET ? (g_candidate_start = groups, b_candidate_start = base, v_candidate_start = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? self.leaf_start : ((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start))), groups = g_candidate_start, base = b_candidate_start, v_candidate_start) : v_candidate_start)), (num((v_candidate_start === UNSET ? (g_candidate_start = groups, b_candidate_start = base, v_candidate_start = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? self.leaf_start : ((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start))), groups = g_candidate_start, base = b_candidate_start, v_candidate_start) : v_candidate_start)) + lenOf((v_candidate === UNSET ? (g_candidate = groups, b_candidate = base, v_candidate = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? textFrom(line, num(self.leaf_start)) : ((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : ""))), groups = g_candidate, base = b_candidate, v_candidate) : v_candidate))), path, { "what": String("an attribute line") }, 0)
+    const reportValues = { "what": String("an attribute line") }
+    context.report("block-marker-as-text", num((v_candidate_start === UNSET ? (g_candidate_start = groups, b_candidate_start = base, v_candidate_start = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? self.leaf_start : ((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start))), groups = g_candidate_start, base = b_candidate_start, v_candidate_start) : v_candidate_start)), (num((v_candidate_start === UNSET ? (g_candidate_start = groups, b_candidate_start = base, v_candidate_start = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? self.leaf_start : ((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start))), groups = g_candidate_start, base = b_candidate_start, v_candidate_start) : v_candidate_start)) + lenOf((v_candidate === UNSET ? (g_candidate = groups, b_candidate = base, v_candidate = ((((num(self.leaf_start) >= num(self.start)) && (num(self.leaf_start) < num(self.end))) ? textFrom(line, num(self.leaf_start)) : ((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : ""))), groups = g_candidate, base = b_candidate, v_candidate) : v_candidate))), path, reportValues, 0)
     return
   }
 }
@@ -634,7 +641,8 @@ function rule4(self: ModelBlock, path: string, context: LintContext): void {
   let g_warning_column: Record<string, [number, number]> | undefined
   let b_warning_column = 0
   if (!(!Boolean(self.after_quote_mark) && (num(self.mark_column) > num((v_warning_column === UNSET ? (g_warning_column = groups, b_warning_column = base, v_warning_column = ((same(self.owner?.["type"], "footnote") ? (same(self.line?.["number"], self.owner?.["start_line"]) ? self.owner?.["content_column"] : (num(self.owner?.["marker_column"]) + 2)) : self.owner?.["content_column"])), groups = g_warning_column, base = b_warning_column, v_warning_column) : v_warning_column))) && !same(self.item_owner?.["type"], "list_item"))) return
-  context.report("block-opener-overindented", num(self.opener_start), num(((hit(K12, K13, self.opener_text) && mark(num(self.opener_start))) ? group("mark", 1) : (num(self.opener_start) + 1))), path, { "kind": String((same(self.type, "block_quote") ? "quote" : (K11.has(self.type) ? "div" : str(self.type).replaceAll('_', ' ')))), "past": String((num(self.mark_column) - num((v_warning_column === UNSET ? (g_warning_column = groups, b_warning_column = base, v_warning_column = ((same(self.owner?.["type"], "footnote") ? (same(self.line?.["number"], self.owner?.["start_line"]) ? self.owner?.["content_column"] : (num(self.owner?.["marker_column"]) + 2)) : self.owner?.["content_column"])), groups = g_warning_column, base = b_warning_column, v_warning_column) : v_warning_column)))), "columns": String((same((num(self.mark_column) - num((v_warning_column === UNSET ? (g_warning_column = groups, b_warning_column = base, v_warning_column = ((same(self.owner?.["type"], "footnote") ? (same(self.line?.["number"], self.owner?.["start_line"]) ? self.owner?.["content_column"] : (num(self.owner?.["marker_column"]) + 2)) : self.owner?.["content_column"])), groups = g_warning_column, base = b_warning_column, v_warning_column) : v_warning_column))), 1) ? "column" : "columns")), "owner": String((same(self.owner?.["type"], "document") ? "the document" : (same(self.owner?.["type"], "block_quote") ? "its block quote" : (same(self.owner?.["type"], "footnote") ? "its footnote body" : (same(self.owner?.["type"], "definition_description") ? "its description" : "its fenced container"))))) }, 0)
+  const reportValues = { "kind": String((same(self.type, "block_quote") ? "quote" : (K11.has(self.type) ? "div" : str(self.type).replaceAll('_', ' ')))), "past": String((num(self.mark_column) - num((v_warning_column === UNSET ? (g_warning_column = groups, b_warning_column = base, v_warning_column = ((same(self.owner?.["type"], "footnote") ? (same(self.line?.["number"], self.owner?.["start_line"]) ? self.owner?.["content_column"] : (num(self.owner?.["marker_column"]) + 2)) : self.owner?.["content_column"])), groups = g_warning_column, base = b_warning_column, v_warning_column) : v_warning_column)))), "columns": String((same((num(self.mark_column) - num((v_warning_column === UNSET ? (g_warning_column = groups, b_warning_column = base, v_warning_column = ((same(self.owner?.["type"], "footnote") ? (same(self.line?.["number"], self.owner?.["start_line"]) ? self.owner?.["content_column"] : (num(self.owner?.["marker_column"]) + 2)) : self.owner?.["content_column"])), groups = g_warning_column, base = b_warning_column, v_warning_column) : v_warning_column))), 1) ? "column" : "columns")), "owner": String((same(self.owner?.["type"], "document") ? "the document" : (same(self.owner?.["type"], "block_quote") ? "its block quote" : (same(self.owner?.["type"], "footnote") ? "its footnote body" : (same(self.owner?.["type"], "definition_description") ? "its description" : "its fenced container"))))) }
+  context.report("block-opener-overindented", num(self.opener_start), num(((hit(K12, K13, self.opener_text) && mark(num(self.opener_start))) ? group("mark", 1) : (num(self.opener_start) + 1))), path, reportValues, 0)
   return
 }
 
@@ -642,27 +650,33 @@ function rule5(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!((self.prev !== undefined) && K14.has(self.leaf) && same(self.prev?.["leaf_id"], self.leaf_id) && !Boolean(self.prev?.["blank"]))) return
   if ((hit(K15, K16, self.body) && mark(num(self.body_start)))) {
-    context.report("block-opener-without-blank-line", num(group("mark", 0)), num(group("mark", 1)), path, { "opener": String("a heading") }, 0)
+    const reportValues = { "opener": String("a heading") }
+    context.report("block-opener-without-blank-line", num(group("mark", 0)), num(group("mark", 1)), path, reportValues, 0)
     return
   }
   if (((test(K17, self.raw_body) && (hit(K18, K19, self.body) && mark(num(self.body_start)))))) {
-    context.report("block-opener-without-blank-line", num(group("mark", 0)), num(group("mark", 1)), path, { "opener": String("a quote") }, 0)
+    const reportValues = { "opener": String("a quote") }
+    context.report("block-opener-without-blank-line", num(group("mark", 0)), num(group("mark", 1)), path, reportValues, 0)
     return
   }
   if ((hit(K20, K21, self.body) && mark(num(self.body_start)))) {
-    context.report("block-opener-without-blank-line", num(group("mark", 0)), num(group("mark", 1)), path, { "opener": String("a term") }, 0)
+    const reportValues = { "opener": String("a term") }
+    context.report("block-opener-without-blank-line", num(group("mark", 0)), num(group("mark", 1)), path, reportValues, 0)
     return
   }
   if ((hit(K22, K23, self.body) && mark(num(self.body_start)))) {
-    context.report("block-opener-without-blank-line", num(group("mark", 0)), num(group("mark", 1)), path, { "opener": String("a description") }, 0)
+    const reportValues = { "opener": String("a description") }
+    context.report("block-opener-without-blank-line", num(group("mark", 0)), num(group("mark", 1)), path, reportValues, 0)
     return
   }
   if ((same(self.shape, "attribute_line") && !(num(self.start) < num(obj(lookupAt(1, "line", undefined, K24, self.leaf_id, self.start, 0, undefined))?.["start"])))) {
-    context.report("block-opener-without-blank-line", num(self.body_start), num(self.body_end), path, { "opener": String("an attribute line") }, 0)
+    const reportValues = { "opener": String("an attribute line") }
+    context.report("block-opener-without-blank-line", num(self.body_start), num(self.body_end), path, reportValues, 0)
     return
   }
   if (((hit(K25, K26, self.body) && mark(num(self.body_start))) && !contains(self.ancestors, "footnote"))) {
-    context.report("block-opener-without-blank-line", num(group("mark", 0)), num(group("mark", 1)), path, { "opener": String("a definition") }, 0)
+    const reportValues = { "opener": String("a definition") }
+    context.report("block-opener-without-blank-line", num(group("mark", 0)), num(group("mark", 1)), path, reportValues, 0)
     return
   }
 }
@@ -671,11 +685,13 @@ function rule6(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(test(K27, self.text) && !test(K28, self.raw_body))) return
   if (K29.has(self.leaf)) {
-    context.report("blockquote-marker-without-space", num(self.start), (num(self.body_start) + lenOf(self.raw_body)), path, { "text": String(str(self.raw_body).slice(1)) }, 0)
+    const reportValues = { "text": String(str(self.raw_body).slice(1)) }
+    context.report("blockquote-marker-without-space", num(self.start), (num(self.body_start) + lenOf(self.raw_body)), path, reportValues, 0)
     return
   }
   if (same(self.leaf, "frontmatter")) {
-    context.report("blockquote-marker-without-space", num(self.start), (num(self.body_start) + lenOf(self.raw_body)), path, { "text": String(str(self.raw_body).slice(1)) }, 1)
+    const reportValues = { "text": String(str(self.raw_body).slice(1)) }
+    context.report("blockquote-marker-without-space", num(self.start), (num(self.body_start) + lenOf(self.raw_body)), path, reportValues, 1)
     return
   }
 }
@@ -683,7 +699,8 @@ function rule6(self: ModelLine, path: string, context: LintContext): void {
 function rule7(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
   if (!test(K30, self.text)) return
-  context.report("braced-comment-in-a-template-source", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("braced-comment-in-a-template-source", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -703,14 +720,17 @@ function rule8(self: ModelInline, path: string, context: LintContext): void {
   let b_exact_xref = 0
   if (!(!same((v_exact_owner === UNSET ? (g_exact_owner = groups, b_exact_owner = base, v_exact_owner = (obj(lookupAt(2, "id", K31, K32, str(obj(self.node)?.["key"]).normalize('NFC'), self.start, 0, undefined))?.["owner"]), groups = g_exact_owner, base = b_exact_owner, v_exact_owner) : v_exact_owner), "frontmatter") && same(obj(self.node)?.["namespace"], "heading") && !(obj(self.node)?.["href"] !== undefined))) return
   if (((num((v_exact_index === UNSET ? (g_exact_index = groups, b_exact_index = base, v_exact_index = (obj(lookupAt(2, "id", K31, K32, str(obj(self.node)?.["key"]).normalize('NFC'), self.start, 0, undefined))?.["index"]), groups = g_exact_index, base = b_exact_index, v_exact_index) : v_exact_index)) >= 0) && !Boolean((v_exact_xref === UNSET ? (g_exact_xref = groups, b_exact_xref = base, v_exact_xref = (obj(lookupAt(4, "id", K31, K34, str(obj(self.node)?.["key"]).normalize('NFC'), self.start, 0, undefined))?.["xref"]), groups = g_exact_xref, base = b_exact_xref, v_exact_xref) : v_exact_xref)))) {
-    context.report("broken-crossref", num(self.start), num(self.end), path, { "target": String(obj(self.node)?.["key"]), "id": String(obj(self.node)?.["key"]), "kind": String((v_exact_owner === UNSET ? (g_exact_owner = groups, b_exact_owner = base, v_exact_owner = (obj(lookupAt(2, "id", K31, K32, str(obj(self.node)?.["key"]).normalize('NFC'), self.start, 0, undefined))?.["owner"]), groups = g_exact_owner, base = b_exact_owner, v_exact_owner) : v_exact_owner)) }, 0)
+    const reportValues = { "target": String(obj(self.node)?.["key"]), "id": String(obj(self.node)?.["key"]), "kind": String((v_exact_owner === UNSET ? (g_exact_owner = groups, b_exact_owner = base, v_exact_owner = (obj(lookupAt(2, "id", K31, K32, str(obj(self.node)?.["key"]).normalize('NFC'), self.start, 0, undefined))?.["owner"]), groups = g_exact_owner, base = b_exact_owner, v_exact_owner) : v_exact_owner)) }
+    context.report("broken-crossref", num(self.start), num(self.end), path, reportValues, 0)
     return
   }
   if ((lenOf((v_case_ids === UNSET ? (g_case_ids = groups, b_case_ids = base, v_case_ids = (lookupAll(3, "id", K31, K33, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(record)?.["id"])), groups = g_case_ids, base = b_case_ids, v_case_ids) : v_case_ids)) >= 1)) {
-    context.report("broken-crossref", num(self.start), num(self.end), path, { "target": String(obj(self.node)?.["key"]), "caseOnlyPhrase": String((same(lenOf((v_case_ids === UNSET ? (g_case_ids = groups, b_case_ids = base, v_case_ids = (lookupAll(3, "id", K31, K33, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(record)?.["id"])), groups = g_case_ids, base = b_case_ids, v_case_ids) : v_case_ids)), 1) ? ("the id " + listOf((v_case_ids === UNSET ? (g_case_ids = groups, b_case_ids = base, v_case_ids = (lookupAll(3, "id", K31, K33, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(record)?.["id"])), groups = g_case_ids, base = b_case_ids, v_case_ids) : v_case_ids), '') + " differs only in case") : ("the ids " + listOf((v_case_ids === UNSET ? (g_case_ids = groups, b_case_ids = base, v_case_ids = (lookupAll(3, "id", K31, K33, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(record)?.["id"])), groups = g_case_ids, base = b_case_ids, v_case_ids) : v_case_ids), '') + " differ only in case"))) }, 1)
+    const reportValues = { "target": String(obj(self.node)?.["key"]), "caseOnlyPhrase": String((same(lenOf((v_case_ids === UNSET ? (g_case_ids = groups, b_case_ids = base, v_case_ids = (lookupAll(3, "id", K31, K33, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(record)?.["id"])), groups = g_case_ids, base = b_case_ids, v_case_ids) : v_case_ids)), 1) ? ("the id " + listOf((v_case_ids === UNSET ? (g_case_ids = groups, b_case_ids = base, v_case_ids = (lookupAll(3, "id", K31, K33, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(record)?.["id"])), groups = g_case_ids, base = b_case_ids, v_case_ids) : v_case_ids), '') + " differs only in case") : ("the ids " + listOf((v_case_ids === UNSET ? (g_case_ids = groups, b_case_ids = base, v_case_ids = (lookupAll(3, "id", K31, K33, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(record)?.["id"])), groups = g_case_ids, base = b_case_ids, v_case_ids) : v_case_ids), '') + " differ only in case"))) }
+    context.report("broken-crossref", num(self.start), num(self.end), path, reportValues, 1)
     return
   }
-  context.report("broken-crossref", num(self.start), num(self.end), path, { "target": String(obj(self.node)?.["key"]) }, 2)
+  const reportValues = { "target": String(obj(self.node)?.["key"]) }
+  context.report("broken-crossref", num(self.start), num(self.end), path, reportValues, 2)
   return
 }
 
@@ -733,10 +753,12 @@ function rule9(self: ModelInline, path: string, context: LintContext): void {
   let b_case_only = 0
   if (!(starts(obj(self.node)?.["href"], "#") && same(lenOf(runValue(context, "id_extensions")), 0) && !same((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment), "") && !same(foldKey(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment))), "top") && !(num(obj(lookupAt(6, "id", K31, K36, (v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment), self.start, 0, undefined))?.["index"]) >= 0) && !(num(obj(lookupAt(6, "id", K31, K36, (v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded), self.start, 0, undefined))?.["index"]) >= 0))) return
   if ((lenOf((v_case_only === UNSET ? (g_case_only = groups, b_case_only = base, v_case_only = ((((num((v_as_written === UNSET ? (g_as_written = groups, b_as_written = base, v_as_written = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)).normalize('NFC')))))?.["index"]), groups = g_as_written, base = b_as_written, v_as_written) : v_as_written)) >= 0) && (!(num((v_as_decoded === UNSET ? (g_as_decoded = groups, b_as_decoded = base, v_as_decoded = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded)).normalize('NFC')))))?.["index"]), groups = g_as_decoded, base = b_as_decoded, v_as_decoded) : v_as_decoded)) >= 0) || (num((v_as_written === UNSET ? (g_as_written = groups, b_as_written = base, v_as_written = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)).normalize('NFC')))))?.["index"]), groups = g_as_written, base = b_as_written, v_as_written) : v_as_written)) <= num((v_as_decoded === UNSET ? (g_as_decoded = groups, b_as_decoded = base, v_as_decoded = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded)).normalize('NFC')))))?.["index"]), groups = g_as_decoded, base = b_as_decoded, v_as_decoded) : v_as_decoded))))) ? obj(lookupAt(5, "id", K31, K35, foldKey(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)).normalize('NFC')))))?.["id"] : ((num((v_as_decoded === UNSET ? (g_as_decoded = groups, b_as_decoded = base, v_as_decoded = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded)).normalize('NFC')))))?.["index"]), groups = g_as_decoded, base = b_as_decoded, v_as_decoded) : v_as_decoded)) >= 0) ? obj(lookupAt(5, "id", K31, K35, foldKey(str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded)).normalize('NFC')))))?.["id"] : ""))), groups = g_case_only, base = b_case_only, v_case_only) : v_case_only)) >= 1)) {
-    context.report("broken-fragment-link", num(self.start), num(self.end), path, { "href": String(obj(self.node)?.["href"]), "caseOnly": String((v_case_only === UNSET ? (g_case_only = groups, b_case_only = base, v_case_only = ((((num((v_as_written === UNSET ? (g_as_written = groups, b_as_written = base, v_as_written = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)).normalize('NFC')))))?.["index"]), groups = g_as_written, base = b_as_written, v_as_written) : v_as_written)) >= 0) && (!(num((v_as_decoded === UNSET ? (g_as_decoded = groups, b_as_decoded = base, v_as_decoded = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded)).normalize('NFC')))))?.["index"]), groups = g_as_decoded, base = b_as_decoded, v_as_decoded) : v_as_decoded)) >= 0) || (num((v_as_written === UNSET ? (g_as_written = groups, b_as_written = base, v_as_written = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)).normalize('NFC')))))?.["index"]), groups = g_as_written, base = b_as_written, v_as_written) : v_as_written)) <= num((v_as_decoded === UNSET ? (g_as_decoded = groups, b_as_decoded = base, v_as_decoded = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded)).normalize('NFC')))))?.["index"]), groups = g_as_decoded, base = b_as_decoded, v_as_decoded) : v_as_decoded))))) ? obj(lookupAt(5, "id", K31, K35, foldKey(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)).normalize('NFC')))))?.["id"] : ((num((v_as_decoded === UNSET ? (g_as_decoded = groups, b_as_decoded = base, v_as_decoded = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded)).normalize('NFC')))))?.["index"]), groups = g_as_decoded, base = b_as_decoded, v_as_decoded) : v_as_decoded)) >= 0) ? obj(lookupAt(5, "id", K31, K35, foldKey(str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded)).normalize('NFC')))))?.["id"] : ""))), groups = g_case_only, base = b_case_only, v_case_only) : v_case_only)) }, 0)
+    const reportValues = { "href": String(obj(self.node)?.["href"]), "caseOnly": String((v_case_only === UNSET ? (g_case_only = groups, b_case_only = base, v_case_only = ((((num((v_as_written === UNSET ? (g_as_written = groups, b_as_written = base, v_as_written = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)).normalize('NFC')))))?.["index"]), groups = g_as_written, base = b_as_written, v_as_written) : v_as_written)) >= 0) && (!(num((v_as_decoded === UNSET ? (g_as_decoded = groups, b_as_decoded = base, v_as_decoded = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded)).normalize('NFC')))))?.["index"]), groups = g_as_decoded, base = b_as_decoded, v_as_decoded) : v_as_decoded)) >= 0) || (num((v_as_written === UNSET ? (g_as_written = groups, b_as_written = base, v_as_written = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)).normalize('NFC')))))?.["index"]), groups = g_as_written, base = b_as_written, v_as_written) : v_as_written)) <= num((v_as_decoded === UNSET ? (g_as_decoded = groups, b_as_decoded = base, v_as_decoded = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded)).normalize('NFC')))))?.["index"]), groups = g_as_decoded, base = b_as_decoded, v_as_decoded) : v_as_decoded))))) ? obj(lookupAt(5, "id", K31, K35, foldKey(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)).normalize('NFC')))))?.["id"] : ((num((v_as_decoded === UNSET ? (g_as_decoded = groups, b_as_decoded = base, v_as_decoded = (obj(lookupAt(5, "id", K31, K35, foldKey(str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded)).normalize('NFC')))))?.["index"]), groups = g_as_decoded, base = b_as_decoded, v_as_decoded) : v_as_decoded)) >= 0) ? obj(lookupAt(5, "id", K31, K35, foldKey(str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded))), self.start, 0, (item: unknown): boolean => (!same(str(obj(item)?.["id"]).normalize('NFC'), str((v_decoded === UNSET ? (g_decoded = groups, b_decoded = base, v_decoded = (percentDecode(str((v_fragment === UNSET ? (g_fragment = groups, b_fragment = base, v_fragment = (str(obj(self.node)?.["href"]).slice(1, num(((indexOf(obj(self.node)?.["href"], ":~:") >= 0) ? indexOf(obj(self.node)?.["href"], ":~:") : lenOf(obj(self.node)?.["href"]))))), groups = g_fragment, base = b_fragment, v_fragment) : v_fragment)))), groups = g_decoded, base = b_decoded, v_decoded) : v_decoded)).normalize('NFC')))))?.["id"] : ""))), groups = g_case_only, base = b_case_only, v_case_only) : v_case_only)) }
+    context.report("broken-fragment-link", num(self.start), num(self.end), path, reportValues, 0)
     return
   }
-  context.report("broken-fragment-link", num(self.start), num(self.end), path, { "href": String(obj(self.node)?.["href"]), "caseOnly": String("") }, 1)
+  const reportValues = { "href": String(obj(self.node)?.["href"]), "caseOnly": String("") }
+  context.report("broken-fragment-link", num(self.start), num(self.end), path, reportValues, 1)
   return
 }
 
@@ -744,11 +766,13 @@ function rule10(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.leaf, "paragraph") && test(K37, self.body))) return
   if ((K2.has(self.next?.["leaf"]) || K2.has(self.next2?.["leaf"]))) {
-    context.report("caption-looking-paragraph", num(self.body_start), (num(self.body_start) + 1), path, {  }, 0)
+    const reportValues = {  }
+    context.report("caption-looking-paragraph", num(self.body_start), (num(self.body_start) + 1), path, reportValues, 0)
     return
   }
   if ((K2.has(self.prev?.["leaf"]) || K2.has(self.prev2?.["leaf"]) || contains(self.prev?.["text"], "![") || contains(self.prev2?.["text"], "!["))) {
-    context.report("caption-looking-paragraph", num(self.body_start), (num(self.body_start) + 1), path, {  }, 1)
+    const reportValues = {  }
+    context.report("caption-looking-paragraph", num(self.body_start), (num(self.body_start) + 1), path, reportValues, 1)
     return
   }
 }
@@ -760,10 +784,12 @@ function rule11(self: ModelBlock, path: string, context: LintContext): void {
   let b_numeric_at = 0
   if (!(same(self.parent?.["type"], "document") && same(self.line?.["number"], 1) && (hit(K40, K41, self.text) && mark(num(self.start))))) return
   if (same((v_numeric_at === UNSET ? (g_numeric_at = groups, b_numeric_at = base, v_numeric_at = (((hit(K38, K39, self.text) && mark(num(self.start))) ? group("v", 0) : -1)), groups = g_numeric_at, base = b_numeric_at, v_numeric_at) : v_numeric_at), group("v", 0))) {
-    context.report("carve-version-unsupported", num(group("v", 0)), num(group("v", 1)), path, { "version": String(JSON.stringify(str(self.text).slice((num(group("v", 0)) - num(self.start)), (num(group("v", 1)) - num(self.start)))).slice(1, -1)) }, 1)
+    const reportValues = { "version": String(JSON.stringify(str(self.text).slice((num(group("v", 0)) - num(self.start)), (num(group("v", 1)) - num(self.start)))).slice(1, -1)) }
+    context.report("carve-version-unsupported", num(group("v", 0)), num(group("v", 1)), path, reportValues, 1)
     return
   }
-  context.report("carve-version-unsupported", num(group("v", 0)), num(group("v", 1)), path, { "version": String(JSON.stringify(str(self.text).slice((num(group("v", 0)) - num(self.start)), (num(group("v", 1)) - num(self.start)))).slice(1, -1)) }, 0)
+  const reportValues = { "version": String(JSON.stringify(str(self.text).slice((num(group("v", 0)) - num(self.start)), (num(group("v", 1)) - num(self.start)))).slice(1, -1)) }
+  context.report("carve-version-unsupported", num(group("v", 0)), num(group("v", 1)), path, reportValues, 0)
   return
 }
 
@@ -774,10 +800,12 @@ function rule12(self: ModelLine, path: string, context: LintContext): void {
   let b_numeric_at = 0
   if (!(starts(self.raw_body, "%%") && !(num(obj(lookupAt(7, "line", undefined, K44, true, num(self.start), 1, undefined))?.["start"]) >= 0) && !(num(obj(lookupAt(8, "block", K45, K48, true, self.start, 0, undefined))?.["start"]) >= 0) && (hit(K49, K50, self.raw_body) && mark(num(self.body_start))))) return
   if (same((v_numeric_at === UNSET ? (g_numeric_at = groups, b_numeric_at = base, v_numeric_at = (((hit(K42, K43, self.raw_body) && mark(num(self.body_start))) ? group("v", 0) : -1)), groups = g_numeric_at, base = b_numeric_at, v_numeric_at) : v_numeric_at), group("v", 0))) {
-    context.report("carve-version-unsupported", num(group("v", 0)), num(group("v", 1)), path, { "version": String(JSON.stringify(str(self.raw_body).slice((num(group("v", 0)) - num(self.body_start)), (num(group("v", 1)) - num(self.body_start)))).slice(1, -1)) }, 1)
+    const reportValues = { "version": String(JSON.stringify(str(self.raw_body).slice((num(group("v", 0)) - num(self.body_start)), (num(group("v", 1)) - num(self.body_start)))).slice(1, -1)) }
+    context.report("carve-version-unsupported", num(group("v", 0)), num(group("v", 1)), path, reportValues, 1)
     return
   }
-  context.report("carve-version-unsupported", num(group("v", 0)), num(group("v", 1)), path, { "version": String(JSON.stringify(str(self.raw_body).slice((num(group("v", 0)) - num(self.body_start)), (num(group("v", 1)) - num(self.body_start)))).slice(1, -1)) }, 0)
+  const reportValues = { "version": String(JSON.stringify(str(self.raw_body).slice((num(group("v", 0)) - num(self.body_start)), (num(group("v", 1)) - num(self.body_start)))).slice(1, -1)) }
+  context.report("carve-version-unsupported", num(group("v", 0)), num(group("v", 1)), path, reportValues, 0)
   return
 }
 
@@ -796,7 +824,8 @@ function rule13(self: ModelInline, path: string, context: LintContext): void {
   let g_space_end: Record<string, [number, number]> | undefined
   let b_space_end = 0
   if (!((Boolean((v_tick_start === UNSET ? (g_tick_start = groups, b_tick_start = base, v_tick_start = (starts(obj(self.node)?.["value"], "`")), groups = g_tick_start, base = b_tick_start, v_tick_start) : v_tick_start)) && !Boolean((v_tick_end === UNSET ? (g_tick_end = groups, b_tick_end = base, v_tick_end = ((test(K51, obj(self.node)?.["value"]) && !test(K52, obj(self.node)?.["value"]))), groups = g_tick_end, base = b_tick_end, v_tick_end) : v_tick_end))) || (!Boolean((v_tick_start === UNSET ? (g_tick_start = groups, b_tick_start = base, v_tick_start = (starts(obj(self.node)?.["value"], "`")), groups = g_tick_start, base = b_tick_start, v_tick_start) : v_tick_start)) && Boolean((v_tick_end === UNSET ? (g_tick_end = groups, b_tick_end = base, v_tick_end = ((test(K51, obj(self.node)?.["value"]) && !test(K52, obj(self.node)?.["value"]))), groups = g_tick_end, base = b_tick_end, v_tick_end) : v_tick_end))) || (Boolean((v_space_start === UNSET ? (g_space_start = groups, b_space_start = base, v_space_start = (starts(obj(self.node)?.["value"], " ")), groups = g_space_start, base = b_space_start, v_space_start) : v_space_start)) && Boolean((v_space_end === UNSET ? (g_space_end = groups, b_space_end = base, v_space_end = ((test(K53, obj(self.node)?.["value"]) && !test(K52, obj(self.node)?.["value"]))), groups = g_space_end, base = b_space_end, v_space_end) : v_space_end)) && test(K54, obj(self.node)?.["value"])))) return
-  context.report("code-span-padding-kept", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("code-span-padding-kept", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -804,15 +833,18 @@ function rule14(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(starts(self.body, ":::") && same(self.shape, "div_bare_run") && (self.open_colon?.[0] !== undefined) && !same(self.open_colon?.[0]?.["width"], lenOf(self.body)))) return
   if ((lenOf(self.body) > num(self.open_colon?.[0]?.["width"]))) {
-    context.report("colon-fence-length-mismatch", num(self.body_start), num(self.body_end), path, { "authoredWidth": String(lenOf(self.body)), "expectedWidth": String(self.open_colon?.[0]?.["width"]), "kind": String(self.open_colon?.[0]?.["kind"]), "line": String(self.open_colon?.[0]?.["line"]), "column": String(self.open_colon?.[0]?.["column"]) }, 2)
+    const reportValues = { "authoredWidth": String(lenOf(self.body)), "expectedWidth": String(self.open_colon?.[0]?.["width"]), "kind": String(self.open_colon?.[0]?.["kind"]), "line": String(self.open_colon?.[0]?.["line"]), "column": String(self.open_colon?.[0]?.["column"]) }
+    context.report("colon-fence-length-mismatch", num(self.body_start), num(self.body_end), path, reportValues, 2)
     return
   }
   if (someFrom(self.open_colon, 1, (item) => (num(obj(item)?.["width"]) <= lenOf(self.body)))) {
-    context.report("colon-fence-length-mismatch", num(self.body_start), num(self.body_end), path, { "authoredWidth": String(lenOf(self.body)), "expectedWidth": String(self.open_colon?.[0]?.["width"]), "kind": String(self.open_colon?.[0]?.["kind"]), "line": String(self.open_colon?.[0]?.["line"]), "column": String(self.open_colon?.[0]?.["column"]) }, 1)
+    const reportValues = { "authoredWidth": String(lenOf(self.body)), "expectedWidth": String(self.open_colon?.[0]?.["width"]), "kind": String(self.open_colon?.[0]?.["kind"]), "line": String(self.open_colon?.[0]?.["line"]), "column": String(self.open_colon?.[0]?.["column"]) }
+    context.report("colon-fence-length-mismatch", num(self.body_start), num(self.body_end), path, reportValues, 1)
     return
   }
   if (!Boolean(self.own_closer)) {
-    context.report("colon-fence-length-mismatch", num(self.body_start), num(self.body_end), path, { "authoredWidth": String(lenOf(self.body)), "expectedWidth": String(self.open_colon?.[0]?.["width"]), "kind": String(self.open_colon?.[0]?.["kind"]), "line": String(self.open_colon?.[0]?.["line"]), "column": String(self.open_colon?.[0]?.["column"]) }, 0)
+    const reportValues = { "authoredWidth": String(lenOf(self.body)), "expectedWidth": String(self.open_colon?.[0]?.["width"]), "kind": String(self.open_colon?.[0]?.["kind"]), "line": String(self.open_colon?.[0]?.["line"]), "column": String(self.open_colon?.[0]?.["column"]) }
+    context.report("colon-fence-length-mismatch", num(self.body_start), num(self.body_end), path, reportValues, 0)
     return
   }
 }
@@ -823,25 +855,29 @@ function rule15(self: ModelLine, path: string, context: LintContext): void {
   let g_opener: Record<string, [number, number]> | undefined
   let b_opener = 0
   if (!(same(self.leaf, "comment_block") && !Boolean(self.leaf_first) && (lenOf((v_opener === UNSET ? (g_opener = groups, b_opener = base, v_opener = (((same(self.leaf, "comment_block") && !Boolean(self.leaf_first)) ? ((hit(K55, K56, str(self.leaf_head?.["text"]).slice((num(self.leaf_start) - num(self.leaf_head?.["start"])))) && mark(0)) ? str(self.leaf_head?.["text"]).slice((num(self.leaf_start) - num(self.leaf_head?.["start"]))).slice(0, num(group("op", 1))) : "") : "")), groups = g_opener, base = b_opener, v_opener) : v_opener)) >= 3) && starts(self.body, str((v_opener === UNSET ? (g_opener = groups, b_opener = base, v_opener = (((same(self.leaf, "comment_block") && !Boolean(self.leaf_first)) ? ((hit(K55, K56, str(self.leaf_head?.["text"]).slice((num(self.leaf_start) - num(self.leaf_head?.["start"])))) && mark(0)) ? str(self.leaf_head?.["text"]).slice((num(self.leaf_start) - num(self.leaf_head?.["start"]))).slice(0, num(group("op", 1))) : "") : "")), groups = g_opener, base = b_opener, v_opener) : v_opener))) && test(K57, self.body))) return
-  context.report("comment-fence-closer-with-text", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("comment-fence-closer-with-text", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule16(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!test(K58, self.text)) return
-  context.report("comment-line-in-line-block", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("comment-line-in-line-block", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule17(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
   if ((same(self.type, "emphasis") && test(K59, self.text))) {
-    context.report("comment-shaped-emphasis", num(self.start), num(self.end), path, {  }, 0)
+    const reportValues = {  }
+    context.report("comment-shaped-emphasis", num(self.start), num(self.end), path, reportValues, 0)
     return
   }
   if ((same(self.type, "strong") && test(K60, self.text))) {
-    context.report("comment-shaped-emphasis", num(self.start), num(self.end), path, {  }, 0)
+    const reportValues = {  }
+    context.report("comment-shaped-emphasis", num(self.start), num(self.end), path, reportValues, 0)
     return
   }
 }
@@ -850,11 +886,13 @@ function rule18(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!starts(self.table_below?.["raw_body"], "+")) return
   if ((starts(self.raw_body, "%%") && (starts(self.table_above?.["raw_body"], "|") || starts(self.table_above?.["raw_body"], "+")))) {
-    context.report("comment-splits-table-row", num(self.body_start), (num(self.body_start) + lenOf(self.raw_body)), path, {  }, 0)
+    const reportValues = {  }
+    context.report("comment-splits-table-row", num(self.body_start), (num(self.body_start) + lenOf(self.raw_body)), path, reportValues, 0)
     return
   }
   if (((starts(self.raw_body, "|") || starts(self.raw_body, "+")) && (hit(K61, K62, self.raw_body) && mark(num(self.body_start))) && K63.has(str(self.raw_body).slice(((num(group("pre", 1)) - num(self.body_start)) - 1), (num(group("pre", 1)) - num(self.body_start)))))) {
-    context.report("comment-splits-table-row", (num(group("pre", 1)) - 1), (num(self.body_start) + lenOf(self.raw_body)), path, {  }, 0)
+    const reportValues = {  }
+    context.report("comment-splits-table-row", (num(group("pre", 1)) - 1), (num(self.body_start) + lenOf(self.raw_body)), path, reportValues, 0)
     return
   }
 }
@@ -862,7 +900,8 @@ function rule18(self: ModelLine, path: string, context: LintContext): void {
 function rule19(self: ModelAttribute, path: string, context: LintContext): void {
   groups = undefined
   if (!(K64.has(obj(self.owner?.["node"])?.["syntax"]) && same(self.kind, "key") && Boolean(self.last_key) && same(self.value, "") && !same(self.key, "table") && test(K65, self.key))) return
-  context.report("consumed-key-near-miss", num(self.owner?.["opener_start"]), num(self.owner?.["end"]), path, { "word": String(self.key), "key": String("table") }, 0)
+  const reportValues = { "word": String(self.key), "key": String("table") }
+  context.report("consumed-key-near-miss", num(self.owner?.["opener_start"]), num(self.owner?.["end"]), path, reportValues, 0)
   return
 }
 
@@ -875,7 +914,8 @@ function rule20(self: ModelBlock, path: string, context: LintContext): void {
   let g_line_end: Record<string, [number, number]> | undefined
   let b_line_end = 0
   if (!(num((v_line_start === UNSET ? (g_line_start = groups, b_line_start = base, v_line_start = (obj(lookupAt(9, "line", undefined, K66, true, num(self.opener_start), 1, undefined))?.["start"]), groups = g_line_start, base = b_line_start, v_line_start) : v_line_start)) < num(self.end))) return
-  context.report("continuation-reading-changed", num((v_line_start === UNSET ? (g_line_start = groups, b_line_start = base, v_line_start = (obj(lookupAt(9, "line", undefined, K66, true, num(self.opener_start), 1, undefined))?.["start"]), groups = g_line_start, base = b_line_start, v_line_start) : v_line_start)), num((v_line_end === UNSET ? (g_line_end = groups, b_line_end = base, v_line_end = (obj(lookupAt(9, "line", undefined, K66, true, num(self.opener_start), 1, undefined))?.["end"]), groups = g_line_end, base = b_line_end, v_line_end) : v_line_end)), path, {  }, 0)
+  const reportValues = {  }
+  context.report("continuation-reading-changed", num((v_line_start === UNSET ? (g_line_start = groups, b_line_start = base, v_line_start = (obj(lookupAt(9, "line", undefined, K66, true, num(self.opener_start), 1, undefined))?.["start"]), groups = g_line_start, base = b_line_start, v_line_start) : v_line_start)), num((v_line_end === UNSET ? (g_line_end = groups, b_line_end = base, v_line_end = (obj(lookupAt(9, "line", undefined, K66, true, num(self.opener_start), 1, undefined))?.["end"]), groups = g_line_end, base = b_line_end, v_line_end) : v_line_end)), path, reportValues, 0)
   return
 }
 
@@ -886,17 +926,20 @@ function rule21(self: ModelLine, path: string, context: LintContext): void {
   let b_term_next = 0
   if (!((same(self.leaf, "definition_term") && !Boolean(self.leaf_first) && same((v_term_next === UNSET ? (g_term_next = groups, b_term_next = base, v_term_next = (obj(lookupAt(9, "line", undefined, K66, true, num(self.leaf_head?.["end"]), 1, undefined))?.["start"]), groups = g_term_next, base = b_term_next, v_term_next) : v_term_next), self.start)) || (same(self.prev?.["leaf"], "caption") && !same(self.prev?.["leaf_id"], self.leaf_id) && !Boolean(self.blank) && same(self.quote_marks, self.prev?.["quote_marks"]) && (K67.has(self.shape) || (same(self.shape, "heading") && starts(self.body, "=")))))) return
   if (same(self.leaf, "definition_term")) {
-    context.report("continuation-reading-changed", num(self.start), num(self.end), path, {  }, 1)
+    const reportValues = {  }
+    context.report("continuation-reading-changed", num(self.start), num(self.end), path, reportValues, 1)
     return
   }
-  context.report("continuation-reading-changed", num(self.start), num(self.end), path, {  }, 2)
+  const reportValues = {  }
+  context.report("continuation-reading-changed", num(self.start), num(self.end), path, reportValues, 2)
   return
 }
 
 function rule22(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(K68.has(self.leaf) && ((hit(K69, K70, self.body) && mark(num(self.body_start))) && ((Boolean(self.lazy) && contains(self.ancestors, "block_quote")) || (hit(K71, K72, self.body) && mark(num(self.body_start))))) && !contains(self.ancestors, "footnote") && !(same(self.leaf, "definition_term") && !Boolean(self.leaf_first) && !test(K73, self.text)) && (test(K73, self.text) || someFrom(self.ancestors, 0, (item) => K74.has(item))))) return
-  context.report("definition-in-container", num(group("label", 0)), num(group("label", 1)), path, {  }, 0)
+  const reportValues = {  }
+  context.report("definition-in-container", num(group("label", 0)), num(group("label", 1)), path, reportValues, 0)
   return
 }
 
@@ -904,7 +947,8 @@ function rule23(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.leaf, "definition_term") && Boolean(self.leaf_first))) return
   if ((hit(K75, K76, self.body) && mark(num(self.body_start)))) {
-    context.report("definition-term-block-folded", num(group("marker", 0)), num(group("marker", 1)), path, {  }, 0)
+    const reportValues = {  }
+    context.report("definition-term-block-folded", num(group("marker", 0)), num(group("marker", 1)), path, reportValues, 0)
     return
   }
 }
@@ -915,7 +959,8 @@ function rule24(self: ModelBlock, path: string, context: LintContext): void {
   let g_width: Record<string, [number, number]> | undefined
   let b_width = 0
   if (!(K64.has(self.source_format) && someFrom(obj(self.node)?.["children"], 0, (item) => someFrom(obj(item)?.["children"], 0, (item) => (countFrom(obj(item)?.["children"], 0, () => true) > num((v_width === UNSET ? (g_width = groups, b_width = base, v_width = (countFrom(obj(obj(obj(findIn(obj(self.node)?.["children"], (item) => (obj(obj(item)?.["children"])?.[0] !== undefined)))?.["children"])?.[0])?.["children"], 0, () => true)), groups = g_width, base = b_width, v_width) : v_width))))))) return
-  context.report("delimited-table-wide-row", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("delimited-table-wide-row", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -924,7 +969,8 @@ function rule25(self: ModelInline, path: string, context: LintContext): void {
   if (!contains(self.text, "=")) return
   const one = (): void => {
     if ((!test(K77, str(self.text).slice((num(group("backslashes", 0)) - num(self.start)), (num(group("open", 0)) - num(self.start)))) && !test(K78, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !test(K79, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !test(K80, str(self.text).slice((num(group("before", 0)) - num(self.start)), (num(group("before", 1)) - num(self.start)))) && !test(K80, str(self.text).slice((num(group("after", 0)) - num(self.start)), (num(group("after", 1)) - num(self.start)))))) {
-      context.report("deprecated-bare-highlight", num(group("open", 0)), num(group("close", 1)), path, {  }, 0)
+      const reportValues = {  }
+      context.report("deprecated-bare-highlight", num(group("open", 0)), num(group("close", 1)), path, reportValues, 0)
       return
     }
   }
@@ -940,7 +986,8 @@ function rule26(self: ModelInline, path: string, context: LintContext): void {
   if (!contains(self.text, "~")) return
   const one = (): void => {
     if ((!test(K77, str(self.text).slice((num(group("backslashes", 0)) - num(self.start)), (num(group("open", 0)) - num(self.start)))) && !test(K78, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !test(K81, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !test(K80, str(self.text).slice((num(group("before", 0)) - num(self.start)), (num(group("before", 1)) - num(self.start)))) && !test(K80, str(self.text).slice((num(group("after", 0)) - num(self.start)), (num(group("after", 1)) - num(self.start)))))) {
-      context.report("deprecated-bare-strike", num(group("open", 0)), num(group("close", 1)), path, {  }, 0)
+      const reportValues = {  }
+      context.report("deprecated-bare-strike", num(group("open", 0)), num(group("close", 1)), path, reportValues, 0)
       return
     }
   }
@@ -956,7 +1003,8 @@ function rule27(self: ModelInline, path: string, context: LintContext): void {
   if (!contains(self.text, "_")) return
   const one = (): void => {
     if ((!test(K77, str(self.text).slice((num(group("backslashes", 0)) - num(self.start)), (num(group("open", 0)) - num(self.start)))) && !test(K78, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !test(K82, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !test(K80, str(self.text).slice((num(group("before", 0)) - num(self.start)), (num(group("before", 1)) - num(self.start)))) && !test(K80, str(self.text).slice((num(group("after", 0)) - num(self.start)), (num(group("after", 1)) - num(self.start)))))) {
-      context.report("deprecated-bare-underline", num(group("open", 0)), num(group("close", 1)), path, {  }, 0)
+      const reportValues = {  }
+      context.report("deprecated-bare-underline", num(group("open", 0)), num(group("close", 1)), path, reportValues, 0)
       return
     }
   }
@@ -971,10 +1019,12 @@ function rule28(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.source_format, "pipe") && (!starts(self.text, "=") || Boolean(obj(self.node)?.["header"])) && (hit(K83, K84, self.text) && mark(num(self.start))) && !test(K85, self.text))) return
   if (!same(group("block", 0), group("block", 1))) {
-    context.report("deprecated-cell-alignment", num(group("prefix", 0)), num(group("prefix", 1)), path, { "prefix": String(str(self.text).slice((num(group("prefix", 0)) - num(self.start)), (num(group("prefix", 1)) - num(self.start)))), "braced": String(("{" + str(self.text).slice((num(group("mark", 0)) - num(self.start)), (num(group("mark", 1)) - num(self.start))) + " " + str(self.text).slice((num(group("block", 0)) - num(self.start)), (num(group("block", 1)) - num(self.start))) + "}")) }, 0)
+    const reportValues = { "prefix": String(str(self.text).slice((num(group("prefix", 0)) - num(self.start)), (num(group("prefix", 1)) - num(self.start)))), "braced": String(("{" + str(self.text).slice((num(group("mark", 0)) - num(self.start)), (num(group("mark", 1)) - num(self.start))) + " " + str(self.text).slice((num(group("block", 0)) - num(self.start)), (num(group("block", 1)) - num(self.start))) + "}")) }
+    context.report("deprecated-cell-alignment", num(group("prefix", 0)), num(group("prefix", 1)), path, reportValues, 0)
     return
   }
-  context.report("deprecated-cell-alignment", num(group("prefix", 0)), num(group("prefix", 1)), path, { "prefix": String(str(self.text).slice((num(group("prefix", 0)) - num(self.start)), (num(group("prefix", 1)) - num(self.start)))), "braced": String(("{" + str(self.text).slice((num(group("mark", 0)) - num(self.start)), (num(group("mark", 1)) - num(self.start))) + "}")) }, 0)
+  const reportValues = { "prefix": String(str(self.text).slice((num(group("prefix", 0)) - num(self.start)), (num(group("prefix", 1)) - num(self.start)))), "braced": String(("{" + str(self.text).slice((num(group("mark", 0)) - num(self.start)), (num(group("mark", 1)) - num(self.start))) + "}")) }
+  context.report("deprecated-cell-alignment", num(group("prefix", 0)), num(group("prefix", 1)), path, reportValues, 0)
   return
 }
 
@@ -982,14 +1032,17 @@ function rule29(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.body, "+") && test(K86, str(self.text).slice(0, (num(self.body_start) - num(self.start)))) && !K2.has(self.leaf))) return
   if (test(K87, str(self.text).slice(0, (num(self.body_start) - num(self.start))))) {
-    context.report("deprecated-continuation-marker", num(self.body_start), (num(self.body_start) + 1), path, {  }, 2)
+    const reportValues = {  }
+    context.report("deprecated-continuation-marker", num(self.body_start), (num(self.body_start) + 1), path, reportValues, 2)
     return
   }
   if (contains(self.ancestors, "list_item")) {
-    context.report("deprecated-continuation-marker", num(self.body_start), (num(self.body_start) + 1), path, {  }, 1)
+    const reportValues = {  }
+    context.report("deprecated-continuation-marker", num(self.body_start), (num(self.body_start) + 1), path, reportValues, 1)
     return
   }
-  context.report("deprecated-continuation-marker", num(self.body_start), (num(self.body_start) + 1), path, {  }, 0)
+  const reportValues = {  }
+  context.report("deprecated-continuation-marker", num(self.body_start), (num(self.body_start) + 1), path, reportValues, 0)
   return
 }
 
@@ -1005,21 +1058,24 @@ function rule30(self: ModelBlock, path: string, context: LintContext): void {
   let g_line_body: Record<string, [number, number]> | undefined
   let b_line_body = 0
   if (!((num((v_line_start === UNSET ? (g_line_start = groups, b_line_start = base, v_line_start = (obj(lookupAt(9, "line", undefined, K66, true, num(self.opener_start), 1, undefined))?.["start"]), groups = g_line_start, base = b_line_start, v_line_start) : v_line_start)) < num(self.end)) && (columnAt(context, num((v_line_body === UNSET ? (g_line_body = groups, b_line_body = base, v_line_body = (obj(lookupAt(9, "line", undefined, K66, true, num(self.opener_start), 1, undefined))?.["body_start"]), groups = g_line_body, base = b_line_body, v_line_body) : v_line_body)), countFrom(self.ancestors, 0, (item) => same(item, "blockquote"))) > num(self.mark_column)))) return
-  context.report("deprecated-indented-line-under-heading", num((v_line_start === UNSET ? (g_line_start = groups, b_line_start = base, v_line_start = (obj(lookupAt(9, "line", undefined, K66, true, num(self.opener_start), 1, undefined))?.["start"]), groups = g_line_start, base = b_line_start, v_line_start) : v_line_start)), num((v_line_end === UNSET ? (g_line_end = groups, b_line_end = base, v_line_end = (obj(lookupAt(9, "line", undefined, K66, true, num(self.opener_start), 1, undefined))?.["end"]), groups = g_line_end, base = b_line_end, v_line_end) : v_line_end)), path, {  }, 0)
+  const reportValues = {  }
+  context.report("deprecated-indented-line-under-heading", num((v_line_start === UNSET ? (g_line_start = groups, b_line_start = base, v_line_start = (obj(lookupAt(9, "line", undefined, K66, true, num(self.opener_start), 1, undefined))?.["start"]), groups = g_line_start, base = b_line_start, v_line_start) : v_line_start)), num((v_line_end === UNSET ? (g_line_end = groups, b_line_end = base, v_line_end = (obj(lookupAt(9, "line", undefined, K66, true, num(self.opener_start), 1, undefined))?.["end"]), groups = g_line_end, base = b_line_end, v_line_end) : v_line_end)), path, reportValues, 0)
   return
 }
 
 function rule31(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(Boolean(self.attributed) && test(K88, str(self.text).slice(0, (num(self.opener_start) - num(self.start)))))) return
-  context.report("deprecated-loose-attribute", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("deprecated-loose-attribute", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule32(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.index, 1) && test(K89, self.text) && contains(self.line?.["prev"]?.["text"], "|") && !test(K90, self.line?.["prev"]?.["text"]))) return
-  context.report("deprecated-separator-row", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("deprecated-separator-row", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -1030,14 +1086,16 @@ function rule33(self: ModelLine, path: string, context: LintContext): void {
   let g_run_start: Record<string, [number, number]> | undefined
   let b_run_start = 0
   if (!(test(K91, self.body) && (test(K92, textFrom(line, num((v_run_start === UNSET ? (g_run_start = groups, b_run_start = base, v_run_start = (scan(line, scan(line, num(self.body_start), (" \t" + str(self.body).slice(0, 1)), -1), " \t", 1)), groups = g_run_start, base = b_run_start, v_run_start) : v_run_start)))) || test(K93, textFrom(line, num((v_run_start === UNSET ? (g_run_start = groups, b_run_start = base, v_run_start = (scan(line, scan(line, num(self.body_start), (" \t" + str(self.body).slice(0, 1)), -1), " \t", 1)), groups = g_run_start, base = b_run_start, v_run_start) : v_run_start)))) || test(K94, textFrom(line, num((v_run_start === UNSET ? (g_run_start = groups, b_run_start = base, v_run_start = (scan(line, scan(line, num(self.body_start), (" \t" + str(self.body).slice(0, 1)), -1), " \t", 1)), groups = g_run_start, base = b_run_start, v_run_start) : v_run_start))))) && test(K95, textFrom(line, num((v_run_start === UNSET ? (g_run_start = groups, b_run_start = base, v_run_start = (scan(line, scan(line, num(self.body_start), (" \t" + str(self.body).slice(0, 1)), -1), " \t", 1)), groups = g_run_start, base = b_run_start, v_run_start) : v_run_start)))))) return
-  context.report("deprecated-spaced-thematic-break", num((v_run_start === UNSET ? (g_run_start = groups, b_run_start = base, v_run_start = (scan(line, scan(line, num(self.body_start), (" \t" + str(self.body).slice(0, 1)), -1), " \t", 1)), groups = g_run_start, base = b_run_start, v_run_start) : v_run_start)), num(self.body_end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("deprecated-spaced-thematic-break", num((v_run_start === UNSET ? (g_run_start = groups, b_run_start = base, v_run_start = (scan(line, scan(line, num(self.body_start), (" \t" + str(self.body).slice(0, 1)), -1), " \t", 1)), groups = g_run_start, base = b_run_start, v_run_start) : v_run_start)), num(self.body_end), path, reportValues, 0)
   return
 }
 
 function rule34(self: ModelAttribute, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.kind, "key") && same(self.key, "header-rows") && Boolean(self.last_key) && same(self.owner?.["format"], "pipe"))) return
-  context.report("deprecated-table-attribute", num(self.owner?.["start"]), num(self.owner?.["end"]), path, {  }, 0)
+  const reportValues = {  }
+  context.report("deprecated-table-attribute", num(self.owner?.["start"]), num(self.owner?.["end"]), path, reportValues, 0)
   return
 }
 
@@ -1065,21 +1123,24 @@ function rule35(self: ModelLine, path: string, context: LintContext): void {
   let g_column: Record<string, [number, number]> | undefined
   let b_column = 0
   if (!(!(same((v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), 0) && test(K101, self.text)) && !(num(obj(lookupAt(12, "block", K102, K103, self.number, self.start, 0, undefined))?.["start"]) >= 0) && test(K104, (v_content === UNSET ? (g_content = groups, b_content = base, v_content = (((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : "")), groups = g_content, base = b_content, v_content) : v_content)) && !(same(self.leaf, "definition_term") && Boolean(self.leaf_first)) && (num((v_host_column === UNSET ? (g_host_column = groups, b_host_column = base, v_host_column = (obj(lookupAt(11, "block", K99, K100, (v_host_list === UNSET ? (g_host_list = groups, b_host_list = base, v_host_list = (((num((v_host_index === UNSET ? (g_host_index = groups, b_host_index = base, v_host_index = (indexOf(obj(lookupAt(10, "line", undefined, K98, (v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), self.start, -1, undefined))?.["ancestors"], "definition_list")), groups = g_host_index, base = b_host_index, v_host_index) : v_host_index)) >= 0) ? nthOf(obj(lookupAt(10, "line", undefined, K98, (v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), self.start, -1, undefined))?.["ancestor_ids"], num((v_host_index === UNSET ? (g_host_index = groups, b_host_index = base, v_host_index = (indexOf(obj(lookupAt(10, "line", undefined, K98, (v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), self.start, -1, undefined))?.["ancestors"], "definition_list")), groups = g_host_index, base = b_host_index, v_host_index) : v_host_index))) : "")), groups = g_host_list, base = b_host_list, v_host_list) : v_host_list), self.start, 0, undefined))?.["column"]), groups = g_host_column, base = b_host_column, v_host_column) : v_host_column)) > num((v_column === UNSET ? (g_column = groups, b_column = base, v_column = (columnAt(context, num((v_content_start === UNSET ? (g_content_start = groups, b_content_start = base, v_content_start = (((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start)), groups = g_content_start, base = b_content_start, v_content_start) : v_content_start)), num((v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth)))), groups = g_column, base = b_column, v_column) : v_column))))) return
-  context.report("description-separator-below-content-column", num((v_content_start === UNSET ? (g_content_start = groups, b_content_start = base, v_content_start = (((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start)), groups = g_content_start, base = b_content_start, v_content_start) : v_content_start)), (num((v_content_start === UNSET ? (g_content_start = groups, b_content_start = base, v_content_start = (((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start)), groups = g_content_start, base = b_content_start, v_content_start) : v_content_start)) + lenOf((v_content === UNSET ? (g_content = groups, b_content = base, v_content = (((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : "")), groups = g_content, base = b_content, v_content) : v_content))), path, { "name": String((starts((v_content === UNSET ? (g_content = groups, b_content = base, v_content = (((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : "")), groups = g_content, base = b_content, v_content) : v_content), "::") ? "term" : "description")), "column": String((num((v_column === UNSET ? (g_column = groups, b_column = base, v_column = (columnAt(context, num((v_content_start === UNSET ? (g_content_start = groups, b_content_start = base, v_content_start = (((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start)), groups = g_content_start, base = b_content_start, v_content_start) : v_content_start)), num((v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth)))), groups = g_column, base = b_column, v_column) : v_column)) + 1)), "host.column": String((num((v_host_column === UNSET ? (g_host_column = groups, b_host_column = base, v_host_column = (obj(lookupAt(11, "block", K99, K100, (v_host_list === UNSET ? (g_host_list = groups, b_host_list = base, v_host_list = (((num((v_host_index === UNSET ? (g_host_index = groups, b_host_index = base, v_host_index = (indexOf(obj(lookupAt(10, "line", undefined, K98, (v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), self.start, -1, undefined))?.["ancestors"], "definition_list")), groups = g_host_index, base = b_host_index, v_host_index) : v_host_index)) >= 0) ? nthOf(obj(lookupAt(10, "line", undefined, K98, (v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), self.start, -1, undefined))?.["ancestor_ids"], num((v_host_index === UNSET ? (g_host_index = groups, b_host_index = base, v_host_index = (indexOf(obj(lookupAt(10, "line", undefined, K98, (v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), self.start, -1, undefined))?.["ancestors"], "definition_list")), groups = g_host_index, base = b_host_index, v_host_index) : v_host_index))) : "")), groups = g_host_list, base = b_host_list, v_host_list) : v_host_list), self.start, 0, undefined))?.["column"]), groups = g_host_column, base = b_host_column, v_host_column) : v_host_column)) + 1)) }, 0)
+  const reportValues = { "name": String((starts((v_content === UNSET ? (g_content = groups, b_content = base, v_content = (((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : "")), groups = g_content, base = b_content, v_content) : v_content), "::") ? "term" : "description")), "column": String((num((v_column === UNSET ? (g_column = groups, b_column = base, v_column = (columnAt(context, num((v_content_start === UNSET ? (g_content_start = groups, b_content_start = base, v_content_start = (((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start)), groups = g_content_start, base = b_content_start, v_content_start) : v_content_start)), num((v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth)))), groups = g_column, base = b_column, v_column) : v_column)) + 1)), "host.column": String((num((v_host_column === UNSET ? (g_host_column = groups, b_host_column = base, v_host_column = (obj(lookupAt(11, "block", K99, K100, (v_host_list === UNSET ? (g_host_list = groups, b_host_list = base, v_host_list = (((num((v_host_index === UNSET ? (g_host_index = groups, b_host_index = base, v_host_index = (indexOf(obj(lookupAt(10, "line", undefined, K98, (v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), self.start, -1, undefined))?.["ancestors"], "definition_list")), groups = g_host_index, base = b_host_index, v_host_index) : v_host_index)) >= 0) ? nthOf(obj(lookupAt(10, "line", undefined, K98, (v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), self.start, -1, undefined))?.["ancestor_ids"], num((v_host_index === UNSET ? (g_host_index = groups, b_host_index = base, v_host_index = (indexOf(obj(lookupAt(10, "line", undefined, K98, (v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), self.start, -1, undefined))?.["ancestors"], "definition_list")), groups = g_host_index, base = b_host_index, v_host_index) : v_host_index))) : "")), groups = g_host_list, base = b_host_list, v_host_list) : v_host_list), self.start, 0, undefined))?.["column"]), groups = g_host_column, base = b_host_column, v_host_column) : v_host_column)) + 1)) }
+  context.report("description-separator-below-content-column", num((v_content_start === UNSET ? (g_content_start = groups, b_content_start = base, v_content_start = (((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start)), groups = g_content_start, base = b_content_start, v_content_start) : v_content_start)), (num((v_content_start === UNSET ? (g_content_start = groups, b_content_start = base, v_content_start = (((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start)), groups = g_content_start, base = b_content_start, v_content_start) : v_content_start)) + lenOf((v_content === UNSET ? (g_content = groups, b_content = base, v_content = (((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : "")), groups = g_content, base = b_content, v_content) : v_content))), path, reportValues, 0)
   return
 }
 
 function rule36(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.leaf, "definition_term") && !Boolean(self.leaf_first) && test(K105, self.body))) return
-  context.report("description-term-multi-line", num(self.body_start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("description-term-multi-line", num(self.body_start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule37(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.leaf, "paragraph") && Boolean(self.leaf_first) && test(K106, self.body))) return
-  context.report("djot-definition-list", num(self.body_start), num(self.body_end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("djot-definition-list", num(self.body_start), num(self.body_end), path, reportValues, 0)
   return
 }
 
@@ -1088,7 +1149,8 @@ function rule38(self: ModelInline, path: string, context: LintContext): void {
   if (!contains(self.text, "_")) return
   const one = (): void => {
     if ((!test(K77, str(self.text).slice((num(group("backslashes", 0)) - num(self.start)), (num(group("open", 0)) - num(self.start)))) && !test(K78, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !test(K82, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !test(K80, str(self.text).slice((num(group("before", 0)) - num(self.start)), (num(group("before", 1)) - num(self.start)))) && !test(K80, str(self.text).slice((num(group("after", 0)) - num(self.start)), (num(group("after", 1)) - num(self.start)))))) {
-      context.report("djot-emphasis-underscore", num(group("open", 0)), num(group("close", 1)), path, {  }, 0)
+      const reportValues = {  }
+      context.report("djot-emphasis-underscore", num(group("open", 0)), num(group("close", 1)), path, reportValues, 0)
       return
     }
   }
@@ -1102,21 +1164,24 @@ function rule38(self: ModelInline, path: string, context: LintContext): void {
 function rule39(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
   if (!starts(self.text, "{_")) return
-  context.report("djot-emphasis-underscore-braced", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("djot-emphasis-underscore-braced", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule40(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(K8.has(self.leaf) && starts(self.prev?.["body"], "# ") && test(K97, self.text) && ((num(self.body_start) - num(self.start)) <= (num(self.prev?.["body_start"]) - num(self.prev?.["start"]))))) return
-  context.report("djot-heading-continuation", num(self.prev?.["start"]), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("djot-heading-continuation", num(self.prev?.["start"]), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule41(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
   if (!starts(self.text, "{=")) return
-  context.report("djot-highlight-braces", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("djot-highlight-braces", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -1125,7 +1190,8 @@ function rule42(self: ModelInline, path: string, context: LintContext): void {
   if (!contains(self.text, "_")) return
   const one = (): void => {
     if (test(K108, str(self.text).slice((num(group("pair", 1)) - num(self.start)), ((num(group("pair", 1)) - num(self.start)) + 1)))) {
-      context.report("djot-intraword-underscore", num(group("pair", 0)), num(group("pair", 1)), path, {  }, 0)
+      const reportValues = {  }
+      context.report("djot-intraword-underscore", num(group("pair", 0)), num(group("pair", 1)), path, reportValues, 0)
       return
     }
   }
@@ -1150,14 +1216,16 @@ function rule43(self: ModelLine, path: string, context: LintContext): void {
   let g_column: Record<string, [number, number]> | undefined
   let b_column = 0
   if (!(same(self.leaf, "paragraph") && test(K110, self.body) && (Boolean(self.leaf_first) || (Boolean(self.lazy) && ((num((v_item_index === UNSET ? (g_item_index = groups, b_item_index = base, v_item_index = (indexOf(self.ancestors, "list_item")), groups = g_item_index, base = b_item_index, v_item_index) : v_item_index)) < 0) || (num((v_column === UNSET ? (g_column = groups, b_column = base, v_column = (columnAt(context, num(self.body_start), num(self.quote_depth))), groups = g_column, base = b_column, v_column) : v_column)) <= num((v_item_marker_column === UNSET ? (g_item_marker_column = groups, b_item_marker_column = base, v_item_marker_column = (((num((v_item_index === UNSET ? (g_item_index = groups, b_item_index = base, v_item_index = (indexOf(self.ancestors, "list_item")), groups = g_item_index, base = b_item_index, v_item_index) : v_item_index)) >= 0) ? obj(lookupAt(13, "block", K109, K100, nthOf(self.ancestor_ids, num((v_item_index === UNSET ? (g_item_index = groups, b_item_index = base, v_item_index = (indexOf(self.ancestors, "list_item")), groups = g_item_index, base = b_item_index, v_item_index) : v_item_index))), self.start, 0, undefined))?.["opener_column"] : -1)), groups = g_item_marker_column, base = b_item_marker_column, v_item_marker_column) : v_item_marker_column)))))))) return
-  context.report("djot-ordered-marker", num(self.body_start), num(self.body_end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("djot-ordered-marker", num(self.body_start), num(self.body_end), path, reportValues, 0)
   return
 }
 
 function rule44(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.leaf, "paragraph") && test(K111, self.body))) return
-  context.report("djot-plus-bullet", num(self.body_start), num(self.body_end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("djot-plus-bullet", num(self.body_start), num(self.body_end), path, reportValues, 0)
   return
 }
 
@@ -1166,7 +1234,8 @@ function rule45(self: ModelInline, path: string, context: LintContext): void {
   if (!contains(self.text, "~")) return
   const one = (): void => {
     if ((!test(K77, str(self.text).slice((num(group("backslashes", 0)) - num(self.start)), (num(group("open", 0)) - num(self.start)))) && !test(K78, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !test(K81, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !same(str(self.text).slice((num(group("before", 0)) - num(self.start)), (num(group("before", 1)) - num(self.start))), "{") && !same(str(self.text).slice((num(group("after", 0)) - num(self.start)), (num(group("after", 1)) - num(self.start))), "}") && !same(str(self.text).slice((num(group("before", 0)) - num(self.start)), (num(group("before", 1)) - num(self.start))), "~"))) {
-      context.report("djot-subscript-tilde", num(group("open", 0)), num(group("close", 1)), path, {  }, 0)
+      const reportValues = {  }
+      context.report("djot-subscript-tilde", num(group("open", 0)), num(group("close", 1)), path, reportValues, 0)
       return
     }
   }
@@ -1180,7 +1249,8 @@ function rule45(self: ModelInline, path: string, context: LintContext): void {
 function rule46(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
   if (!starts(self.text, "{~")) return
-  context.report("djot-subscript-tilde-braced", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("djot-subscript-tilde-braced", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -1189,7 +1259,8 @@ function rule47(self: ModelInline, path: string, context: LintContext): void {
   if (!contains(self.text, "^")) return
   const one = (): void => {
     if ((!test(K77, str(self.text).slice((num(group("backslashes", 0)) - num(self.start)), (num(group("open", 0)) - num(self.start)))) && !test(K78, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !test(K112, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !same(str(self.text).slice((num(group("before", 0)) - num(self.start)), (num(group("before", 1)) - num(self.start))), "{") && !same(str(self.text).slice((num(group("after", 0)) - num(self.start)), (num(group("after", 1)) - num(self.start))), "}") && !same(str(self.text).slice((num(group("before", 0)) - num(self.start)), (num(group("before", 1)) - num(self.start))), "^"))) {
-      context.report("djot-superscript-caret", num(group("open", 0)), num(group("close", 1)), path, {  }, 0)
+      const reportValues = {  }
+      context.report("djot-superscript-caret", num(group("open", 0)), num(group("close", 1)), path, reportValues, 0)
       return
     }
   }
@@ -1202,28 +1273,32 @@ function rule47(self: ModelInline, path: string, context: LintContext): void {
 
 function rule48(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
-  context.report("djot-tag-mention", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("djot-tag-mention", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule49(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
   if (!!K113.has(obj(self.node)?.["kind"])) return
-  context.report("djot-typography-sign", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("djot-typography-sign", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule50(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(num(obj(lookupAt(14, "block", K114, K115, obj(self.node)?.["href"], self.start, 0, undefined))?.["start"]) < num(self.start))) return
-  context.report("duplicate-reference-url", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("duplicate-reference-url", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule51(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(someFrom(obj(self.node)?.["children"], 0, (item) => K116.has(obj(item)?.["type"])) && same(countFrom(obj(self.node)?.["children"], 0, (item) => (!same(obj(item)?.["type"], "comment") && !(same(obj(item)?.["type"], "text") && test(K117, obj(item)?.["value"])))), 1))) return
-  context.report("emphasis-as-heading", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("emphasis-as-heading", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -1232,11 +1307,13 @@ function rule52(self: ModelInline, path: string, context: LintContext): void {
   if (!((same(self.type, "text_run") && contains(self.text, "{")) || (same(self.type, "strong") && test(K118, self.text)) || (same(self.type, "emphasis") && test(K119, self.text)))) return
   const one = (): void => {
     if ((same(self.type, "text_run") && isAttributeLine(str(self.text).slice((num(group("blk", 0)) - num(self.start)), (num(group("blk", 1)) - num(self.start))), 0, str(self.text).slice((num(group("blk", 0)) - num(self.start)), (num(group("blk", 1)) - num(self.start))).length))) {
-      context.report("emphasis-marker-before-attributes", num(group("m", 0)), num(group("blk", 1)), path, { "ch": String(str(self.text).slice((num(group("m", 0)) - num(self.start)), (num(group("m", 1)) - num(self.start)))) }, 0)
+      const reportValues = { "ch": String(str(self.text).slice((num(group("m", 0)) - num(self.start)), (num(group("m", 1)) - num(self.start)))) }
+      context.report("emphasis-marker-before-attributes", num(group("m", 0)), num(group("blk", 1)), path, reportValues, 0)
       return
     }
     if ((!same(self.type, "text_run") && same(group("run", 1), self.end) && same(str(self.text).slice((num(group("m", 0)) - num(self.start)), (num(group("m", 1)) - num(self.start))), (same(self.type, "strong") ? "*" : "/")) && (obj(self.node)?.["attrs"] !== undefined))) {
-      context.report("emphasis-marker-before-attributes", num(group("m", 0)), num(group("m", 1)), path, { "marker": String(str(self.text).slice((num(group("m", 0)) - num(self.start)), (num(group("m", 1)) - num(self.start)))), "name": String(self.type), "line": String(obj(obj(self.node)?.["pos"])?.["startLine"]), "column": String(obj(obj(self.node)?.["pos"])?.["startColumn"]) }, 1)
+      const reportValues = { "marker": String(str(self.text).slice((num(group("m", 0)) - num(self.start)), (num(group("m", 1)) - num(self.start)))), "name": String(self.type), "line": String(obj(obj(self.node)?.["pos"])?.["startLine"]), "column": String(obj(obj(self.node)?.["pos"])?.["startColumn"]) }
+      context.report("emphasis-marker-before-attributes", num(group("m", 0)), num(group("m", 1)), path, reportValues, 1)
       return
     }
   }
@@ -1254,7 +1331,8 @@ function rule53(self: ModelLine, path: string, context: LintContext): void {
   if (!(K8.has(self.leaf) && contains(self.text, "{{"))) return
   const one = (): void => {
     if (!test(K122, str(self.text).slice((num(group("include", 0)) - num(self.start)), (num(group("include", 1)) - num(self.start))))) {
-      context.report("empty-include-path", num(group("include", 0)), num(group("include", 1)), path, { "text": String(str(self.text).slice((num(group("include", 0)) - num(self.start)), (num(group("include", 1)) - num(self.start)))) }, 0)
+      const reportValues = { "text": String(str(self.text).slice((num(group("include", 0)) - num(self.start)), (num(group("include", 1)) - num(self.start)))) }
+      context.report("empty-include-path", num(group("include", 0)), num(group("include", 1)), path, reportValues, 0)
       return
     }
   }
@@ -1270,7 +1348,8 @@ function rule53(self: ModelLine, path: string, context: LintContext): void {
 function rule54(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
   if (!test(K123, self.text)) return
-  context.report("empty-link-destination", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("empty-link-destination", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -1278,10 +1357,12 @@ function rule55(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(K8.has(self.leaf) && (hit(K124, K125, self.body) && mark(num(self.body_start))) && !test(K126, self.body))) return
   if (starts(self.body, "[^")) {
-    context.report("empty-reference-definition", num(group("def", 0)), num(group("def", 1)), path, { "label": String(str(self.body).slice(1, (lenOf(self.body) - 2))) }, 1)
+    const reportValues = { "label": String(str(self.body).slice(1, (lenOf(self.body) - 2))) }
+    context.report("empty-reference-definition", num(group("def", 0)), num(group("def", 1)), path, reportValues, 1)
     return
   }
-  context.report("empty-reference-definition", num(group("def", 0)), num(group("def", 1)), path, { "label": String(str(self.body).slice(1, (lenOf(self.body) - 2))) }, 0)
+  const reportValues = { "label": String(str(self.body).slice(1, (lenOf(self.body) - 2))) }
+  context.report("empty-reference-definition", num(group("def", 0)), num(group("def", 1)), path, reportValues, 0)
   return
 }
 
@@ -1294,42 +1375,48 @@ function rule56(self: ModelBlock, path: string, context: LintContext): void {
   let g_at: Record<string, [number, number]> | undefined
   let b_at = 0
   if (!((num(self.last_line?.["number"]) > num(self.line?.["number"])) && (lenOf((v_run === UNSET ? (g_run = groups, b_run = base, v_run = (((hit(K127, K128, self.line?.["text"]) && mark(num(self.line?.["start"]))) ? str(self.line?.["text"]).slice((num(group("run", 0)) - num(self.line?.["start"])), (num(group("run", 1)) - num(self.line?.["start"]))) : "")), groups = g_run, base = b_run, v_run) : v_run)) >= 3) && (hit(K129, K130, self.last_line?.["text"]) && mark(num(self.last_line?.["start"]))) && test(K131, self.last_line?.["body"]) && !same((num(group("close", 0)) - num(self.last_line?.["start"])), (v_at === UNSET ? (g_at = groups, b_at = base, v_at = (((hit(K127, K128, self.line?.["text"]) && mark(num(self.line?.["start"]))) ? (num(group("run", 0)) - num(self.line?.["start"])) : -1)), groups = g_at, base = b_at, v_at) : v_at)) && starts(str(self.last_line?.["text"]).slice((num(group("close", 0)) - num(self.last_line?.["start"]))), str((v_run === UNSET ? (g_run = groups, b_run = base, v_run = (((hit(K127, K128, self.line?.["text"]) && mark(num(self.line?.["start"]))) ? str(self.line?.["text"]).slice((num(group("run", 0)) - num(self.line?.["start"])), (num(group("run", 1)) - num(self.line?.["start"]))) : "")), groups = g_run, base = b_run, v_run) : v_run))) && !(K132.has(self.owner?.["type"]) && test(K133, str(self.line?.["text"]).slice(0, num((v_at === UNSET ? (g_at = groups, b_at = base, v_at = (((hit(K127, K128, self.line?.["text"]) && mark(num(self.line?.["start"]))) ? (num(group("run", 0)) - num(self.line?.["start"])) : -1)), groups = g_at, base = b_at, v_at) : v_at)))) && (columnAt(context, num(group("close", 0)), num(self.last_line?.["quote_depth"])) <= num(self.owner?.["content_column"]))))) return
-  context.report("fence-closer-indented", num(group("close", 0)), num(self.last_line?.["end"]), path, { "line": String(self.line?.["number"]) }, 0)
+  const reportValues = { "line": String(self.line?.["number"]) }
+  context.report("fence-closer-indented", num(group("close", 0)), num(self.last_line?.["end"]), path, reportValues, 0)
   return
 }
 
 function rule57(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!same(countFrom(obj(self.node)?.["children"], 0, (item) => (same(obj(item)?.["type"], "table") || (!same(obj(item)?.["type"], "figure_group") && (obj(item)?.["caption"] !== undefined)))), 0)) return
-  context.report("figure-group-empty", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("figure-group-empty", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule58(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(test(K134, self.opener_text) && contains(self.ancestors, "figure_group"))) return
-  context.report("figure-group-nested", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("figure-group-nested", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule59(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(test(K135, self.line?.["text"]) && test(K136, self.line?.["text"]))) return
-  context.report("figure-group-opener-metadata", num(self.line?.["start"]), num(self.line?.["end"]), path, {  }, 0)
+  const reportValues = {  }
+  context.report("figure-group-opener-metadata", num(self.line?.["start"]), num(self.line?.["end"]), path, reportValues, 0)
   return
 }
 
 function rule60(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.parent?.["type"], "figure_group") && !same(self.type, "figure_group") && someFrom(obj(obj(self.node)?.["caption"])?.["children"], 0, (item) => someFrom(obj(item)?.["children"], 0, (item) => same(obj(item)?.["type"], "caption_number"))))) return
-  context.report("figure-group-panel-number", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("figure-group-panel-number", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule61(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!same(countFrom(obj(self.node)?.["children"], 0, (item) => (same(obj(item)?.["type"], "table") || (!same(obj(item)?.["type"], "figure_group") && (obj(item)?.["caption"] !== undefined)))), 1)) return
-  context.report("figure-group-single-panel", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("figure-group-single-panel", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -1348,14 +1435,16 @@ function rule62(self: ModelBlock, path: string, context: LintContext): void {
   let g_twin_label: Record<string, [number, number]> | undefined
   let b_twin_label = 0
   if (!((hit(K140, K141, self.text) && mark(num(self.start))) && !same((v_twin_start === UNSET ? (g_twin_start = groups, b_twin_start = base, v_twin_start = (obj(lookupAt(15, "block", K137, K139, obj(self.node)?.["key"], self.start, 0, undefined))?.["start"]), groups = g_twin_start, base = b_twin_start, v_twin_start) : v_twin_start), self.start) && !same((v_twin_label === UNSET ? (g_twin_label = groups, b_twin_label = base, v_twin_label = (((hit(K140, K141, (v_twin_text === UNSET ? (g_twin_text = groups, b_twin_text = base, v_twin_text = (obj(lookupAt(15, "block", K137, K139, obj(self.node)?.["key"], self.start, 0, undefined))?.["text"]), groups = g_twin_text, base = b_twin_text, v_twin_text) : v_twin_text)) && mark(0)) ? str((v_twin_text === UNSET ? (g_twin_text = groups, b_twin_text = base, v_twin_text = (obj(lookupAt(15, "block", K137, K139, obj(self.node)?.["key"], self.start, 0, undefined))?.["text"]), groups = g_twin_text, base = b_twin_text, v_twin_text) : v_twin_text)).slice(2, num(group("label", 1))) : "")), groups = g_twin_label, base = b_twin_label, v_twin_label) : v_twin_label), (v_label === UNSET ? (g_label = groups, b_label = base, v_label = (((hit(K140, K141, self.text) && mark(num(self.start))) ? str(self.text).slice(2, (num(group("label", 1)) - num(self.start))) : "")), groups = g_label, base = b_label, v_label) : v_label)))) return
-  context.report("footnote-labels-differ-only-in-whitespace", num(self.start), num(self.end), path, { "label": String((v_label === UNSET ? (g_label = groups, b_label = base, v_label = (((hit(K140, K141, self.text) && mark(num(self.start))) ? str(self.text).slice(2, (num(group("label", 1)) - num(self.start))) : "")), groups = g_label, base = b_label, v_label) : v_label)), "twin": String((v_twin_label === UNSET ? (g_twin_label = groups, b_twin_label = base, v_twin_label = (((hit(K140, K141, (v_twin_text === UNSET ? (g_twin_text = groups, b_twin_text = base, v_twin_text = (obj(lookupAt(15, "block", K137, K139, obj(self.node)?.["key"], self.start, 0, undefined))?.["text"]), groups = g_twin_text, base = b_twin_text, v_twin_text) : v_twin_text)) && mark(0)) ? str((v_twin_text === UNSET ? (g_twin_text = groups, b_twin_text = base, v_twin_text = (obj(lookupAt(15, "block", K137, K139, obj(self.node)?.["key"], self.start, 0, undefined))?.["text"]), groups = g_twin_text, base = b_twin_text, v_twin_text) : v_twin_text)).slice(2, num(group("label", 1))) : "")), groups = g_twin_label, base = b_twin_label, v_twin_label) : v_twin_label)), "key": String(JSON.stringify(str(obj(self.node)?.["key"])).slice(1, -1)) }, 0)
+  const reportValues = { "label": String((v_label === UNSET ? (g_label = groups, b_label = base, v_label = (((hit(K140, K141, self.text) && mark(num(self.start))) ? str(self.text).slice(2, (num(group("label", 1)) - num(self.start))) : "")), groups = g_label, base = b_label, v_label) : v_label)), "twin": String((v_twin_label === UNSET ? (g_twin_label = groups, b_twin_label = base, v_twin_label = (((hit(K140, K141, (v_twin_text === UNSET ? (g_twin_text = groups, b_twin_text = base, v_twin_text = (obj(lookupAt(15, "block", K137, K139, obj(self.node)?.["key"], self.start, 0, undefined))?.["text"]), groups = g_twin_text, base = b_twin_text, v_twin_text) : v_twin_text)) && mark(0)) ? str((v_twin_text === UNSET ? (g_twin_text = groups, b_twin_text = base, v_twin_text = (obj(lookupAt(15, "block", K137, K139, obj(self.node)?.["key"], self.start, 0, undefined))?.["text"]), groups = g_twin_text, base = b_twin_text, v_twin_text) : v_twin_text)).slice(2, num(group("label", 1))) : "")), groups = g_twin_label, base = b_twin_label, v_twin_label) : v_twin_label)), "key": String(JSON.stringify(str(obj(self.node)?.["key"])).slice(1, -1)) }
+  context.report("footnote-labels-differ-only-in-whitespace", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule63(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(!same(self.parent?.["type"], "document") && test(K142, self.opener_text))) return
-  context.report("footnotes-placement-in-container", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("footnotes-placement-in-container", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -1368,35 +1457,40 @@ function rule64(self: ModelInline, path: string, context: LintContext): void {
   let g_target: Record<string, [number, number]> | undefined
   let b_target = 0
   if (!(same((v_owner === UNSET ? (g_owner = groups, b_owner = base, v_owner = (obj(lookupAt(2, "id", K31, K32, str(obj(self.node)?.["key"]).normalize('NFC'), self.start, 0, undefined))?.["owner"]), groups = g_owner, base = b_owner, v_owner) : v_owner), "frontmatter") && !Boolean((v_target === UNSET ? (g_target = groups, b_target = base, v_target = (obj(lookupAt(4, "id", K31, K34, str(obj(self.node)?.["key"]).normalize('NFC'), self.start, 0, undefined))?.["xref"]), groups = g_target, base = b_target, v_target) : v_target)))) return
-  context.report("frontmatter-crossref", num(self.start), num(self.end), path, { "target": String(obj(self.node)?.["key"]) }, 0)
+  const reportValues = { "target": String(obj(self.node)?.["key"]) }
+  context.report("frontmatter-crossref", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule65(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(test(K143, self.text) && (test(K144, self.text) || test(K145, self.text)))) return
-  context.report("frontmatter-shaped-thematic-break", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("frontmatter-shaped-thematic-break", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule66(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(K146.has(self.leaf) && !test(K147, self.text) && (hit(K148, K149, self.text) && mark(num(self.start))))) return
-  context.report("github-alert-marker", num(group("mark", 0)), num(group("mark", 1)), path, {  }, 0)
+  const reportValues = {  }
+  context.report("github-alert-marker", num(group("mark", 0)), num(group("mark", 1)), path, reportValues, 0)
   return
 }
 
 function rule67(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
   if (!test(K150, self.text)) return
-  context.report("glob-shaped-strong", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("glob-shaped-strong", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule68(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!((same(self.last_line?.["number"], self.line?.["number"]) && (hit(K151, K152, self.line?.["body"]) && mark(num(self.line?.["body_start"])))) || ((num(self.last_line?.["number"]) > num(self.line?.["number"])) && (hit(K153, K154, self.last_line?.["text"]) && mark(num(self.last_line?.["start"])))))) return
-  context.report("heading-closing-hashes", num(group("run", 0)), num(group("run", 1)), path, { "run": String(str(self.last_line?.["text"]).slice((num(group("run", 0)) - num(self.last_line?.["start"])), (num(group("run", 1)) - num(self.last_line?.["start"])))) }, 0)
+  const reportValues = { "run": String(str(self.last_line?.["text"]).slice((num(group("run", 0)) - num(self.last_line?.["start"])), (num(group("run", 1)) - num(self.last_line?.["start"])))) }
+  context.report("heading-closing-hashes", num(group("run", 0)), num(group("run", 1)), path, reportValues, 0)
   return
 }
 
@@ -1406,21 +1500,24 @@ function rule69(self: ModelBlock, path: string, context: LintContext): void {
   let g_previous: Record<string, [number, number]> | undefined
   let b_previous = 0
   if (!(num(obj(self.node)?.["level"]) > (num((v_previous === UNSET ? (g_previous = groups, b_previous = base, v_previous = (obj(obj(lookupAt(16, "block", K155, undefined, undefined, self.start, -1, undefined))?.["node"])?.["level"]), groups = g_previous, base = b_previous, v_previous) : v_previous)) + 1))) return
-  context.report("heading-level-skip", num(self.start), num(self.end), path, { "previous": String((v_previous === UNSET ? (g_previous = groups, b_previous = base, v_previous = (obj(obj(lookupAt(16, "block", K155, undefined, undefined, self.start, -1, undefined))?.["node"])?.["level"]), groups = g_previous, base = b_previous, v_previous) : v_previous)), "level": String(obj(self.node)?.["level"]) }, 0)
+  const reportValues = { "previous": String((v_previous === UNSET ? (g_previous = groups, b_previous = base, v_previous = (obj(obj(lookupAt(16, "block", K155, undefined, undefined, self.start, -1, undefined))?.["node"])?.["level"]), groups = g_previous, base = b_previous, v_previous) : v_previous)), "level": String(obj(self.node)?.["level"]) }
+  context.report("heading-level-skip", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule70(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(obj(lookupAt(17, "block", K155, K157, true, self.start, 0, undefined))?.["start"], self.start) && (num(obj(lookupAt(18, "block", K155, K159, true, self.start, 0, undefined))?.["start"]) >= 0) && (num(obj(lookupAt(19, "block", K155, K161, true, self.start, 0, undefined))?.["start"]) >= 0))) return
-  context.report("heading-marker-mixed", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("heading-marker-mixed", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule71(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(hit(K162, K163, self.last_line?.["text"]) && mark(num(self.last_line?.["start"])))) return
-  context.report("heading-trailing-attribute", num(group("block", 0)), num(group("block", 1)), path, { "block": String(str(self.last_line?.["text"]).slice((num(group("block", 0)) - num(self.last_line?.["start"])), (num(group("block", 1)) - num(self.last_line?.["start"])))) }, 0)
+  const reportValues = { "block": String(str(self.last_line?.["text"]).slice((num(group("block", 0)) - num(self.last_line?.["start"])), (num(group("block", 1)) - num(self.last_line?.["start"])))) }
+  context.report("heading-trailing-attribute", num(group("block", 0)), num(group("block", 1)), path, reportValues, 0)
   return
 }
 
@@ -1428,7 +1525,8 @@ function rule72(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   const one = (): void => {
     if (((indexOf(str(self.text).slice((num(group("o", 1)) - num(self.start))), "-->") >= 0) && contains(str(self.text).slice((num(group("o", 1)) - num(self.start))).slice(0, indexOf(str(self.text).slice((num(group("o", 1)) - num(self.start))), "-->")), "\n") && !test(K165, str(self.text).slice(0, (num(group("o", 0)) - num(self.start)))))) {
-      context.report("html-comment-renders-as-text", num(group("o", 0)), (num(group("o", 1)) + indexOf(str(self.text).slice((num(group("o", 1)) - num(self.start))), "-->") + 3), path, {  }, 0)
+      const reportValues = {  }
+      context.report("html-comment-renders-as-text", num(group("o", 0)), (num(group("o", 1)) + indexOf(str(self.text).slice((num(group("o", 1)) - num(self.start))), "-->") + 3), path, reportValues, 0)
       return
     }
   }
@@ -1444,21 +1542,24 @@ function rule72(self: ModelBlock, path: string, context: LintContext): void {
 function rule73(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(K8.has(self.leaf) && (hit(K166, K167, self.text) && mark(num(self.start))))) return
-  context.report("html-comment-renders-as-text", num(group("c", 0)), num(group("c", 1)), path, {  }, 0)
+  const reportValues = {  }
+  context.report("html-comment-renders-as-text", num(group("c", 0)), num(group("c", 1)), path, reportValues, 0)
   return
 }
 
 function rule74(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!((obj(self.node)?.["attrs"] !== undefined) && !(obj(obj(self.node)?.["options"])?.["code"] !== undefined))) return
-  context.report("include-attributes-unused", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("include-attributes-unused", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule75(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!((obj(obj(self.node)?.["options"])?.["lines"] !== undefined) && K64.has(obj(obj(self.node)?.["options"])?.["code"]) && someFrom(obj(obj(self.node)?.["attrs"])?.["keyValues"], 0, (item) => same(obj(item)?.[0], "table")) && (hit(K168, K169, self.text) && mark(num(self.start))))) return
-  context.report("include-lines-table-rows-hint", num(group("lines", 0)), num(group("lines", 1)), path, {  }, 0)
+  const reportValues = {  }
+  context.report("include-lines-table-rows-hint", num(group("lines", 0)), num(group("lines", 1)), path, reportValues, 0)
   return
 }
 
@@ -1466,7 +1567,8 @@ function rule76(self: ModelBlock, path: string, context: LintContext): void {
   const line = self.line
   groups = undefined
   if (!(same(self.parent?.["type"], "document") && (num(self.line?.["number"]) > 1) && test(K170, self.line?.["prev"]?.["text"]) && !same(self.prev_type, "list") && test(K171, self.line?.["text"]))) return
-  context.report("indented-code-block", scan(line, num(self.line?.["start"]), " \t", 1), (num(self.line?.["start"]) + lenOf(trimEnd(str(self.line?.["text"])))), path, {  }, 0)
+  const reportValues = {  }
+  context.report("indented-code-block", scan(line, num(self.line?.["start"]), " \t", 1), (num(self.line?.["start"]) + lenOf(trimEnd(str(self.line?.["text"])))), path, reportValues, 0)
   return
 }
 
@@ -1475,11 +1577,13 @@ function rule77(self: ModelLine, path: string, context: LintContext): void {
   if (!(K29.has(self.leaf) && contains(self.text, "{"))) return
   const one = (): void => {
     if ((!isAttributeLine(str(self.text).slice((num(group("block", 0)) - num(self.start)), (num(group("block", 1)) - num(self.start))), 0, str(self.text).slice((num(group("block", 0)) - num(self.start)), (num(group("block", 1)) - num(self.start))).length) && (contains(self.unformed_bracket_pair_ends, group("block", 0)) || K178.has(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"])) && !(num(obj(lookupAt(21, "inline", K179, K180, true, num(group("block", 0)), -1, undefined))?.["end"]) > num(group("block", 0))) && !K181.has(obj(lookupAt(22, "inline", K182, K183, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"]) && !((num(obj(lookupAt(23, "inline", K184, K180, true, (num(group("block", 0)) + 1), -1, undefined))?.["end"]) > num(group("block", 1))) && test(K185, ((num(obj(lookupAt(23, "inline", K184, K180, true, (num(group("block", 0)) + 1), -1, undefined))?.["start"]) >= num(self.start)) ? str(self.text).slice((num(obj(lookupAt(23, "inline", K184, K180, true, (num(group("block", 0)) + 1), -1, undefined))?.["start"]) - num(self.start)), (num(group("block", 0)) - num(self.start))) : str(self.text).slice(0, (num(group("block", 0)) - num(self.start)))))) && same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["has_attrs"], true))) {
-      context.report("inline-attribute-as-text", num(group("block", 0)), (num(group("block", 0)) + num((test(K175, str(self.attribute_scan_text).slice((num(group("block", 0)) - num(self.start)))) ? ((hit(K176, K177, str(self.raw_body).slice((num(group("block", 0)) - num(self.body_start)))) && mark(0)) ? group("end_brace", 1) : (num(group("block", 1)) - num(group("block", 0)))) : (num(group("block", 1)) - num(group("block", 0)))))), path, { "host": String((same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "autolink") ? "an autolink" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "code") ? "a code span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "critic_comment") ? "an editorial comment" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "delete") ? "a delete span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "emphasis") ? "an emphasis span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "footnote_ref") ? "a footnote reference" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "highlight") ? "a highlight span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "image") ? "an image" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "inline_extension") ? "an inline extension" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "inline_footnote") ? "an inline footnote" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "insert") ? "an insert span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "link") ? "a link" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "literal_inline") ? "a literal-text span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "math") ? "a math span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "span") ? "a span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "strike") ? "a strike span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "strong") ? "a strong span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "subscript") ? "a subscript span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "superscript") ? "a superscript span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "symbol") ? "a symbol" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "underline") ? "an underline span" : "a span")))))))))))))))))))))) }, 1)
+      const reportValues = { "host": String((same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "autolink") ? "an autolink" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "code") ? "a code span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "critic_comment") ? "an editorial comment" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "delete") ? "a delete span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "emphasis") ? "an emphasis span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "footnote_ref") ? "a footnote reference" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "highlight") ? "a highlight span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "image") ? "an image" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "inline_extension") ? "an inline extension" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "inline_footnote") ? "an inline footnote" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "insert") ? "an insert span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "link") ? "a link" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "literal_inline") ? "a literal-text span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "math") ? "a math span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "span") ? "a span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "strike") ? "a strike span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "strong") ? "a strong span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "subscript") ? "a subscript span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "superscript") ? "a superscript span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "symbol") ? "a symbol" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "underline") ? "an underline span" : "a span")))))))))))))))))))))) }
+      context.report("inline-attribute-as-text", num(group("block", 0)), (num(group("block", 0)) + num((test(K175, str(self.attribute_scan_text).slice((num(group("block", 0)) - num(self.start)))) ? ((hit(K176, K177, str(self.raw_body).slice((num(group("block", 0)) - num(self.body_start)))) && mark(0)) ? group("end_brace", 1) : (num(group("block", 1)) - num(group("block", 0)))) : (num(group("block", 1)) - num(group("block", 0)))))), path, reportValues, 1)
       return
     }
     if ((!isAttributeLine(str(self.text).slice((num(group("block", 0)) - num(self.start)), (num(group("block", 1)) - num(self.start))), 0, str(self.text).slice((num(group("block", 0)) - num(self.start)), (num(group("block", 1)) - num(self.start))).length) && (contains(self.unformed_bracket_pair_ends, group("block", 0)) || K178.has(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"])) && !(num(obj(lookupAt(21, "inline", K179, K180, true, num(group("block", 0)), -1, undefined))?.["end"]) > num(group("block", 0))) && !K181.has(obj(lookupAt(22, "inline", K182, K183, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"]) && !((num(obj(lookupAt(23, "inline", K184, K180, true, (num(group("block", 0)) + 1), -1, undefined))?.["end"]) > num(group("block", 1))) && test(K185, ((num(obj(lookupAt(23, "inline", K184, K180, true, (num(group("block", 0)) + 1), -1, undefined))?.["start"]) >= num(self.start)) ? str(self.text).slice((num(obj(lookupAt(23, "inline", K184, K180, true, (num(group("block", 0)) + 1), -1, undefined))?.["start"]) - num(self.start)), (num(group("block", 0)) - num(self.start))) : str(self.text).slice(0, (num(group("block", 0)) - num(self.start)))))))) {
-      context.report("inline-attribute-as-text", num(group("block", 0)), (num(group("block", 0)) + num((test(K175, str(self.attribute_scan_text).slice((num(group("block", 0)) - num(self.start)))) ? ((hit(K176, K177, str(self.raw_body).slice((num(group("block", 0)) - num(self.body_start)))) && mark(0)) ? group("end_brace", 1) : (num(group("block", 1)) - num(group("block", 0)))) : (num(group("block", 1)) - num(group("block", 0)))))), path, { "host": String((same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "autolink") ? "an autolink" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "code") ? "a code span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "critic_comment") ? "an editorial comment" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "delete") ? "a delete span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "emphasis") ? "an emphasis span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "footnote_ref") ? "a footnote reference" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "highlight") ? "a highlight span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "image") ? "an image" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "inline_extension") ? "an inline extension" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "inline_footnote") ? "an inline footnote" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "insert") ? "an insert span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "link") ? "a link" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "literal_inline") ? "a literal-text span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "math") ? "a math span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "span") ? "a span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "strike") ? "a strike span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "strong") ? "a strong span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "subscript") ? "a subscript span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "superscript") ? "a superscript span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "symbol") ? "a symbol" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "underline") ? "an underline span" : "a span")))))))))))))))))))))) }, 0)
+      const reportValues = { "host": String((same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "autolink") ? "an autolink" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "code") ? "a code span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "critic_comment") ? "an editorial comment" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "delete") ? "a delete span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "emphasis") ? "an emphasis span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "footnote_ref") ? "a footnote reference" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "highlight") ? "a highlight span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "image") ? "an image" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "inline_extension") ? "an inline extension" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "inline_footnote") ? "an inline footnote" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "insert") ? "an insert span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "link") ? "a link" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "literal_inline") ? "a literal-text span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "math") ? "a math span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "span") ? "a span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "strike") ? "a strike span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "strong") ? "a strong span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "subscript") ? "a subscript span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "superscript") ? "a superscript span" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "symbol") ? "a symbol" : (same(obj(lookupAt(20, "inline", K173, K174, group("block", 0), (num(group("block", 0)) + 1), -1, undefined))?.["type"], "underline") ? "an underline span" : "a span")))))))))))))))))))))) }
+      context.report("inline-attribute-as-text", num(group("block", 0)), (num(group("block", 0)) + num((test(K175, str(self.attribute_scan_text).slice((num(group("block", 0)) - num(self.start)))) ? ((hit(K176, K177, str(self.raw_body).slice((num(group("block", 0)) - num(self.body_start)))) && mark(0)) ? group("end_brace", 1) : (num(group("block", 1)) - num(group("block", 0)))) : (num(group("block", 1)) - num(group("block", 0)))))), path, reportValues, 0)
       return
     }
   }
@@ -1507,7 +1611,8 @@ function rule78(self: ModelBlock, path: string, context: LintContext): void {
   let g_next_end: Record<string, [number, number]> | undefined
   let b_next_end = 0
   if (!(test(K186, (v_next_text === UNSET ? (g_next_text = groups, b_next_text = base, v_next_text = (obj(lookupAt(9, "line", undefined, K66, true, num(self.end), 1, undefined))?.["text"]), groups = g_next_text, base = b_next_text, v_next_text) : v_next_text)) && !(test(K187, (v_next_raw === UNSET ? (g_next_raw = groups, b_next_raw = base, v_next_raw = (obj(lookupAt(9, "line", undefined, K66, true, num(self.end), 1, undefined))?.["raw_body"]), groups = g_next_raw, base = b_next_raw, v_next_raw) : v_next_raw)) || isAttributeLine(str((v_next_raw === UNSET ? (g_next_raw = groups, b_next_raw = base, v_next_raw = (obj(lookupAt(9, "line", undefined, K66, true, num(self.end), 1, undefined))?.["raw_body"]), groups = g_next_raw, base = b_next_raw, v_next_raw) : v_next_raw)), 0, str((v_next_raw === UNSET ? (g_next_raw = groups, b_next_raw = base, v_next_raw = (obj(lookupAt(9, "line", undefined, K66, true, num(self.end), 1, undefined))?.["raw_body"]), groups = g_next_raw, base = b_next_raw, v_next_raw) : v_next_raw)).length) || ((hit(K188, K189, (v_next_raw === UNSET ? (g_next_raw = groups, b_next_raw = base, v_next_raw = (obj(lookupAt(9, "line", undefined, K66, true, num(self.end), 1, undefined))?.["raw_body"]), groups = g_next_raw, base = b_next_raw, v_next_raw) : v_next_raw)) && mark(0)) && isAttributeLine(str((v_next_raw === UNSET ? (g_next_raw = groups, b_next_raw = base, v_next_raw = (obj(lookupAt(9, "line", undefined, K66, true, num(self.end), 1, undefined))?.["raw_body"]), groups = g_next_raw, base = b_next_raw, v_next_raw) : v_next_raw)).slice(num(group("attr", 0)), lenOf((v_next_raw === UNSET ? (g_next_raw = groups, b_next_raw = base, v_next_raw = (obj(lookupAt(9, "line", undefined, K66, true, num(self.end), 1, undefined))?.["raw_body"]), groups = g_next_raw, base = b_next_raw, v_next_raw) : v_next_raw))), 0, str((v_next_raw === UNSET ? (g_next_raw = groups, b_next_raw = base, v_next_raw = (obj(lookupAt(9, "line", undefined, K66, true, num(self.end), 1, undefined))?.["raw_body"]), groups = g_next_raw, base = b_next_raw, v_next_raw) : v_next_raw)).slice(num(group("attr", 0)), lenOf((v_next_raw === UNSET ? (g_next_raw = groups, b_next_raw = base, v_next_raw = (obj(lookupAt(9, "line", undefined, K66, true, num(self.end), 1, undefined))?.["raw_body"]), groups = g_next_raw, base = b_next_raw, v_next_raw) : v_next_raw))).length))))) return
-  context.report("link-definition-indented-line", num((v_next_body === UNSET ? (g_next_body = groups, b_next_body = base, v_next_body = (obj(lookupAt(9, "line", undefined, K66, true, num(self.end), 1, undefined))?.["body_start"]), groups = g_next_body, base = b_next_body, v_next_body) : v_next_body)), num((v_next_end === UNSET ? (g_next_end = groups, b_next_end = base, v_next_end = (obj(lookupAt(9, "line", undefined, K66, true, num(self.end), 1, undefined))?.["body_end"]), groups = g_next_end, base = b_next_end, v_next_end) : v_next_end)), path, {  }, 0)
+  const reportValues = {  }
+  context.report("link-definition-indented-line", num((v_next_body === UNSET ? (g_next_body = groups, b_next_body = base, v_next_body = (obj(lookupAt(9, "line", undefined, K66, true, num(self.end), 1, undefined))?.["body_start"]), groups = g_next_body, base = b_next_body, v_next_body) : v_next_body)), num((v_next_end === UNSET ? (g_next_end = groups, b_next_end = base, v_next_end = (obj(lookupAt(9, "line", undefined, K66, true, num(self.end), 1, undefined))?.["body_end"]), groups = g_next_end, base = b_next_end, v_next_end) : v_next_end)), path, reportValues, 0)
   return
 }
 
@@ -1516,7 +1621,8 @@ function rule79(self: ModelLine, path: string, context: LintContext): void {
   if (!(K8.has(self.leaf) && contains(self.text, "]"))) return
   const one = (): void => {
     if (((num(group("link", 0)) >= 0) && test(K191, str(self.text).slice((num(group("dest", 0)) - num(self.start)), (num(group("dest", 1)) - num(self.start)))))) {
-      context.report("link-gap-before-destination", num(group("link", 0)), num(group("link", 1)), path, {  }, 0)
+      const reportValues = {  }
+      context.report("link-gap-before-destination", num(group("link", 0)), num(group("link", 1)), path, reportValues, 0)
       return
     }
   }
@@ -1532,14 +1638,16 @@ function rule79(self: ModelLine, path: string, context: LintContext): void {
 function rule80(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!((same(self.item_owner?.["type"], "list_item") && K192.has(self.parent?.["type"])) && (K193.has(self.type) || Boolean(self.image_line) || Boolean(self.attributed)) && (num(self.opener_column) > num(self.item_owner?.["content_column"])))) return
-  context.report("list-item-block-overindented", num(self.start), num(self.line?.["end"]), path, { "contentColumn": String((num(self.item_owner?.["content_column"]) + 1)) }, 0)
+  const reportValues = { "contentColumn": String((num(self.item_owner?.["content_column"]) + 1)) }
+  context.report("list-item-block-overindented", num(self.start), num(self.line?.["end"]), path, reportValues, 0)
   return
 }
 
 function rule81(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.parent?.["type"], "list_item") && (num(self.index) >= 1) && (num(self.column) > num(self.parent?.["marker_column"])) && (num(self.column) < num(self.parent?.["content_column"])))) return
-  context.report("list-item-body-below-content-column", num(self.start), num(self.line?.["end"]), path, {  }, 0)
+  const reportValues = {  }
+  context.report("list-item-body-below-content-column", num(self.start), num(self.line?.["end"]), path, reportValues, 0)
   return
 }
 
@@ -1571,11 +1679,13 @@ function rule82(self: ModelBlock, path: string, context: LintContext): void {
   let b_deeper = 0
   if (!(num((v_outer === UNSET ? (g_outer = groups, b_outer = base, v_outer = (obj(obj(lookupAt(13, "block", K109, K100, self.ancestor_ids?.[1], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_outer, base = b_outer, v_outer) : v_outer)) >= 0)) return
   if (((num(self.index) >= 1) && (num(self.layout?.["markerColumn"]) < num((v_previous === UNSET ? (g_previous = groups, b_previous = base, v_previous = (obj(obj(lookupAt(24, "block", K109, K194, self.ancestor_ids?.[0], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_previous, base = b_previous, v_previous) : v_previous))) && (num(self.layout?.["markerColumn"]) > num((v_outer === UNSET ? (g_outer = groups, b_outer = base, v_outer = (obj(obj(lookupAt(13, "block", K109, K100, self.ancestor_ids?.[1], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_outer, base = b_outer, v_outer) : v_outer))))) {
-    context.report("list-marker-below-content-column", num(self.start), num(self.end), path, { "column": String((num(self.layout?.["markerColumn"]) + 1)), "contentColumn": String((num((v_previous === UNSET ? (g_previous = groups, b_previous = base, v_previous = (obj(obj(lookupAt(24, "block", K109, K194, self.ancestor_ids?.[0], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_previous, base = b_previous, v_previous) : v_previous)) + 1)), "baseColumn": String((num((v_outer === UNSET ? (g_outer = groups, b_outer = base, v_outer = (obj(obj(lookupAt(13, "block", K109, K100, self.ancestor_ids?.[1], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_outer, base = b_outer, v_outer) : v_outer)) + 1)) }, 0)
+    const reportValues = { "column": String((num(self.layout?.["markerColumn"]) + 1)), "contentColumn": String((num((v_previous === UNSET ? (g_previous = groups, b_previous = base, v_previous = (obj(obj(lookupAt(24, "block", K109, K194, self.ancestor_ids?.[0], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_previous, base = b_previous, v_previous) : v_previous)) + 1)), "baseColumn": String((num((v_outer === UNSET ? (g_outer = groups, b_outer = base, v_outer = (obj(obj(lookupAt(13, "block", K109, K100, self.ancestor_ids?.[1], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_outer, base = b_outer, v_outer) : v_outer)) + 1)) }
+    context.report("list-marker-below-content-column", num(self.start), num(self.end), path, reportValues, 0)
     return
   }
   if ((same(self.index, 0) && (num((v_list_index === UNSET ? (g_list_index = groups, b_list_index = base, v_list_index = (obj(lookupAt(25, "block", K195, K100, self.ancestor_ids?.[0], self.start, 0, undefined))?.["index"]), groups = g_list_index, base = b_list_index, v_list_index) : v_list_index)) >= 1) && K197.has((v_list_prev === UNSET ? (g_list_prev = groups, b_list_prev = base, v_list_prev = (obj(lookupAt(25, "block", K195, K100, self.ancestor_ids?.[0], self.start, 0, undefined))?.["prev_type"]), groups = g_list_prev, base = b_list_prev, v_list_prev) : v_list_prev)) && (!(num((v_closer_index === UNSET ? (g_closer_index = groups, b_closer_index = base, v_closer_index = (obj(lookupAt(27, "block", undefined, K198, self.ancestor_ids?.[1], self.start, -1, undefined))?.["index"]), groups = g_closer_index, base = b_closer_index, v_closer_index) : v_closer_index)) >= 0) || (num((v_closer_index === UNSET ? (g_closer_index = groups, b_closer_index = base, v_closer_index = (obj(lookupAt(27, "block", undefined, K198, self.ancestor_ids?.[1], self.start, -1, undefined))?.["index"]), groups = g_closer_index, base = b_closer_index, v_closer_index) : v_closer_index)) < num((v_prev_index === UNSET ? (g_prev_index = groups, b_prev_index = base, v_prev_index = (obj(lookupAt(25, "block", K195, K100, (v_prev_list === UNSET ? (g_prev_list = groups, b_prev_list = base, v_prev_list = (obj(obj(lookupAt(26, "block", K109, K196, self.ancestor_ids?.[1], self.start, -1, undefined))?.["ancestor_ids"])?.[0]), groups = g_prev_list, base = b_prev_list, v_prev_list) : v_prev_list), self.start, 0, undefined))?.["index"]), groups = g_prev_index, base = b_prev_index, v_prev_index) : v_prev_index)))) && (num((v_outer === UNSET ? (g_outer = groups, b_outer = base, v_outer = (obj(obj(lookupAt(13, "block", K109, K100, self.ancestor_ids?.[1], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_outer, base = b_outer, v_outer) : v_outer)) < num(self.layout?.["markerColumn"])) && (num(self.layout?.["markerColumn"]) < num((v_deeper === UNSET ? (g_deeper = groups, b_deeper = base, v_deeper = (obj(obj(lookupAt(24, "block", K109, K194, (v_prev_list === UNSET ? (g_prev_list = groups, b_prev_list = base, v_prev_list = (obj(obj(lookupAt(26, "block", K109, K196, self.ancestor_ids?.[1], self.start, -1, undefined))?.["ancestor_ids"])?.[0]), groups = g_prev_list, base = b_prev_list, v_prev_list) : v_prev_list), self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_deeper, base = b_deeper, v_deeper) : v_deeper))))) {
-    context.report("list-marker-below-content-column", num(self.start), num(self.end), path, { "column": String((num(self.layout?.["markerColumn"]) + 1)), "contentColumn": String((num((v_deeper === UNSET ? (g_deeper = groups, b_deeper = base, v_deeper = (obj(obj(lookupAt(24, "block", K109, K194, (v_prev_list === UNSET ? (g_prev_list = groups, b_prev_list = base, v_prev_list = (obj(obj(lookupAt(26, "block", K109, K196, self.ancestor_ids?.[1], self.start, -1, undefined))?.["ancestor_ids"])?.[0]), groups = g_prev_list, base = b_prev_list, v_prev_list) : v_prev_list), self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_deeper, base = b_deeper, v_deeper) : v_deeper)) + 1)), "baseColumn": String((num((v_outer === UNSET ? (g_outer = groups, b_outer = base, v_outer = (obj(obj(lookupAt(13, "block", K109, K100, self.ancestor_ids?.[1], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_outer, base = b_outer, v_outer) : v_outer)) + 1)) }, 0)
+    const reportValues = { "column": String((num(self.layout?.["markerColumn"]) + 1)), "contentColumn": String((num((v_deeper === UNSET ? (g_deeper = groups, b_deeper = base, v_deeper = (obj(obj(lookupAt(24, "block", K109, K194, (v_prev_list === UNSET ? (g_prev_list = groups, b_prev_list = base, v_prev_list = (obj(obj(lookupAt(26, "block", K109, K196, self.ancestor_ids?.[1], self.start, -1, undefined))?.["ancestor_ids"])?.[0]), groups = g_prev_list, base = b_prev_list, v_prev_list) : v_prev_list), self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_deeper, base = b_deeper, v_deeper) : v_deeper)) + 1)), "baseColumn": String((num((v_outer === UNSET ? (g_outer = groups, b_outer = base, v_outer = (obj(obj(lookupAt(13, "block", K109, K100, self.ancestor_ids?.[1], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_outer, base = b_outer, v_outer) : v_outer)) + 1)) }
+    context.report("list-marker-below-content-column", num(self.start), num(self.end), path, reportValues, 0)
     return
   }
 }
@@ -1584,10 +1694,12 @@ function rule83(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!((self.prev !== undefined) && K199.has(self.leaf) && same(self.prev?.["leaf_id"], self.leaf_id) && !Boolean(self.leaf_first) && test(K200, self.body))) return
   if ((same(self.leaf, "definition_term") || contains(self.ancestors, "definition_term") || contains(self.ancestors, "definition_description"))) {
-    context.report("list-marker-without-blank-line", num(self.body_start), num(self.body_end), path, {  }, 1)
+    const reportValues = {  }
+    context.report("list-marker-without-blank-line", num(self.body_start), num(self.body_end), path, reportValues, 1)
     return
   }
-  context.report("list-marker-without-blank-line", num(self.body_start), num(self.body_end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("list-marker-without-blank-line", num(self.body_start), num(self.body_end), path, reportValues, 0)
   return
 }
 
@@ -1615,7 +1727,8 @@ function rule84(self: ModelLine, path: string, context: LintContext): void {
   let g_column: Record<string, [number, number]> | undefined
   let b_column = 0
   if (!(same(self.leaf, "paragraph") && same(self.prev?.["leaf_id"], self.leaf_id) && test(K201, self.body) && !starts(self.prev?.["body"], ":: ") && !(!(same((v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), 0) && test(K101, self.text)) && !(num(obj(lookupAt(12, "block", K102, K103, self.number, self.start, 0, undefined))?.["start"]) >= 0) && test(K104, (v_content === UNSET ? (g_content = groups, b_content = base, v_content = (((hit(K6, K6, self.text) && mark(num(self.start))) ? str(self.text).slice((num(group("c", 0)) - num(self.start)), (num(group("c", 1)) - num(self.start))) : "")), groups = g_content, base = b_content, v_content) : v_content)) && !(same(self.leaf, "definition_term") && Boolean(self.leaf_first)) && (num((v_host_column === UNSET ? (g_host_column = groups, b_host_column = base, v_host_column = (obj(lookupAt(11, "block", K99, K100, (v_host_list === UNSET ? (g_host_list = groups, b_host_list = base, v_host_list = (((num((v_host_index === UNSET ? (g_host_index = groups, b_host_index = base, v_host_index = (indexOf(obj(lookupAt(10, "line", undefined, K98, (v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), self.start, -1, undefined))?.["ancestors"], "definition_list")), groups = g_host_index, base = b_host_index, v_host_index) : v_host_index)) >= 0) ? nthOf(obj(lookupAt(10, "line", undefined, K98, (v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), self.start, -1, undefined))?.["ancestor_ids"], num((v_host_index === UNSET ? (g_host_index = groups, b_host_index = base, v_host_index = (indexOf(obj(lookupAt(10, "line", undefined, K98, (v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth), self.start, -1, undefined))?.["ancestors"], "definition_list")), groups = g_host_index, base = b_host_index, v_host_index) : v_host_index))) : "")), groups = g_host_list, base = b_host_list, v_host_list) : v_host_list), self.start, 0, undefined))?.["column"]), groups = g_host_column, base = b_host_column, v_host_column) : v_host_column)) > num((v_column === UNSET ? (g_column = groups, b_column = base, v_column = (columnAt(context, num((v_content_start === UNSET ? (g_content_start = groups, b_content_start = base, v_content_start = (((hit(K6, K6, self.text) && mark(num(self.start))) ? group("c", 0) : self.start)), groups = g_content_start, base = b_content_start, v_content_start) : v_content_start)), num((v_depth === UNSET ? (g_depth = groups, b_depth = base, v_depth = ((K96.has(self.leaf) ? self.quote_depth : 0)), groups = g_depth, base = b_depth, v_depth) : v_depth)))), groups = g_column, base = b_column, v_column) : v_column)))))) return
-  context.report("markdown-definition-paragraph", num(self.body_start), num(self.body_end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("markdown-definition-paragraph", num(self.body_start), num(self.body_end), path, reportValues, 0)
   return
 }
 
@@ -1624,7 +1737,8 @@ function rule85(self: ModelInline, path: string, context: LintContext): void {
   if (!contains(self.text, "~~")) return
   const one = (): void => {
     if ((!test(K77, str(self.text).slice((num(group("backslashes", 0)) - num(self.start)), (num(group("open", 0)) - num(self.start)))) && !test(K78, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !test(K81, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))))) {
-      context.report("markdown-strikethrough-double-tilde", num(group("open", 0)), num(group("close", 1)), path, {  }, 0)
+      const reportValues = {  }
+      context.report("markdown-strikethrough-double-tilde", num(group("open", 0)), num(group("close", 1)), path, reportValues, 0)
       return
     }
   }
@@ -1640,7 +1754,8 @@ function rule86(self: ModelInline, path: string, context: LintContext): void {
   if (!contains(self.text, "**")) return
   const one = (): void => {
     if ((!test(K77, str(self.text).slice((num(group("backslashes", 0)) - num(self.start)), (num(group("open", 0)) - num(self.start)))) && !test(K78, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !test(K202, str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start)))) && !contains(str(self.text).slice((num(group("inner", 0)) - num(self.start)), (num(group("inner", 1)) - num(self.start))), "*"))) {
-      context.report("markdown-strong-double-star", num(group("open", 0)), num(group("close", 1)), path, {  }, 0)
+      const reportValues = {  }
+      context.report("markdown-strong-double-star", num(group("open", 0)), num(group("close", 1)), path, reportValues, 0)
       return
     }
   }
@@ -1663,7 +1778,8 @@ function rule87(self: ModelBlock, path: string, context: LintContext): void {
   let g_next_line: Record<string, [number, number]> | undefined
   let b_next_line = 0
   if (!(K203.has(self.parent?.["type"]) && same(lenOf(obj(self.node)?.["children"]), 1) && same((v_next_index === UNSET ? (g_next_index = groups, b_next_index = base, v_next_index = (obj(lookupAt(28, "block", K195, K194, self.ancestor_ids?.[0], self.start, 1, undefined))?.["index"]), groups = g_next_index, base = b_next_index, v_next_index) : v_next_index), (num(self.index) + 1)) && ((same(obj(obj(self.node)?.["marker"])?.["style"], "i") && same((v_next_style === UNSET ? (g_next_style = groups, b_next_style = base, v_next_style = (obj(obj(obj(lookupAt(28, "block", K195, K194, self.ancestor_ids?.[0], self.start, 1, undefined))?.["node"])?.["marker"])?.["style"]), groups = g_next_style, base = b_next_style, v_next_style) : v_next_style), "a")) || (same(obj(obj(self.node)?.["marker"])?.["style"], "a") && same((v_next_style === UNSET ? (g_next_style = groups, b_next_style = base, v_next_style = (obj(obj(obj(lookupAt(28, "block", K195, K194, self.ancestor_ids?.[0], self.start, 1, undefined))?.["node"])?.["marker"])?.["style"]), groups = g_next_style, base = b_next_style, v_next_style) : v_next_style), "i")) || (same(obj(obj(self.node)?.["marker"])?.["style"], "I") && same((v_next_style === UNSET ? (g_next_style = groups, b_next_style = base, v_next_style = (obj(obj(obj(lookupAt(28, "block", K195, K194, self.ancestor_ids?.[0], self.start, 1, undefined))?.["node"])?.["marker"])?.["style"]), groups = g_next_style, base = b_next_style, v_next_style) : v_next_style), "A")) || (same(obj(obj(self.node)?.["marker"])?.["style"], "A") && same((v_next_style === UNSET ? (g_next_style = groups, b_next_style = base, v_next_style = (obj(obj(obj(lookupAt(28, "block", K195, K194, self.ancestor_ids?.[0], self.start, 1, undefined))?.["node"])?.["marker"])?.["style"]), groups = g_next_style, base = b_next_style, v_next_style) : v_next_style), "I"))) && test(K204, self.text) && ((num((v_next_line === UNSET ? (g_next_line = groups, b_next_line = base, v_next_line = (obj(obj(lookupAt(28, "block", K195, K194, self.ancestor_ids?.[0], self.start, 1, undefined))?.["line"])?.["number"]), groups = g_next_line, base = b_next_line, v_next_line) : v_next_line)) - num(self.last_line?.["number"])) < 4))) return
-  context.report("ordered-list-kind-split", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("ordered-list-kind-split", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -1679,35 +1795,40 @@ function rule88(self: ModelBlock, path: string, context: LintContext): void {
   let g_first_content: Record<string, [number, number]> | undefined
   let b_first_content = 0
   if (!((num(self.index) >= 1) && same((v_kind === UNSET ? (g_kind = groups, b_kind = base, v_kind = (obj(obj(obj(lookupAt(25, "block", K195, K100, self.ancestor_ids?.[0], self.start, 0, undefined))?.["node"])?.["marker"])?.["kind"]), groups = g_kind, base = b_kind, v_kind) : v_kind), "ordered") && (num((v_first_marker === UNSET ? (g_first_marker = groups, b_first_marker = base, v_first_marker = (obj(obj(lookupAt(24, "block", K109, K194, self.ancestor_ids?.[0], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_first_marker, base = b_first_marker, v_first_marker) : v_first_marker)) > num(self.layout?.["markerColumn"])) && same((v_first_content === UNSET ? (g_first_content = groups, b_first_content = base, v_first_content = (obj(obj(lookupAt(24, "block", K109, K194, self.ancestor_ids?.[0], self.start, 0, undefined))?.["layout"])?.["contentColumn"]), groups = g_first_content, base = b_first_content, v_first_content) : v_first_content), self.layout?.["contentColumn"]))) return
-  context.report("ordered-marker-right-aligned", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("ordered-marker-right-aligned", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule89(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!((hit(K205, K206, self.text) && mark(num(self.start))) && test(K207, self.prev?.["text"]))) return
-  context.report("quote-fence-ends-the-quote-above", num(group("fence", 0)), num(group("fence", 1)), path, {  }, 0)
+  const reportValues = {  }
+  context.report("quote-fence-ends-the-quote-above", num(group("fence", 0)), num(group("fence", 1)), path, reportValues, 0)
   return
 }
 
 function rule90(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(obj(self.node)?.["form"], "line") && test(K208, obj(self.node)?.["value"]) && !test(K209, obj(self.node)?.["value"]))) return
-  context.report("region-marker-renders-as-text", num(self.start), num(self.end), path, {  }, 1)
+  const reportValues = {  }
+  context.report("region-marker-renders-as-text", num(self.start), num(self.end), path, reportValues, 1)
   return
 }
 
 function rule91(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(obj(self.node)?.["form"], "line") && test(K208, obj(self.node)?.["value"]) && !test(K209, obj(self.node)?.["value"]))) return
-  context.report("region-marker-renders-as-text", num(self.start), num(self.end), path, {  }, 1)
+  const reportValues = {  }
+  context.report("region-marker-renders-as-text", num(self.start), num(self.end), path, reportValues, 1)
   return
 }
 
 function rule92(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(K8.has(self.leaf) && (hit(K210, K211, self.text) && mark(num(self.start))))) return
-  context.report("region-marker-renders-as-text", num(group("m", 0)), num(self.body_end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("region-marker-renders-as-text", num(group("m", 0)), num(self.body_end), path, reportValues, 0)
   return
 }
 
@@ -1716,7 +1837,8 @@ function rule93(self: ModelInline, path: string, context: LintContext): void {
   if (!contains(self.text, "{{")) return
   const one = (): void => {
     if (test(K213, str(self.text).slice(0, (num(group("use", 0)) - num(self.start))))) {
-      context.report("reserved-syntax", num(group("use", 0)), num(group("use", 1)), path, { "text": String(str(self.text).slice((num(group("use", 0)) - num(self.start)), (num(group("use", 1)) - num(self.start)))) }, 0)
+      const reportValues = { "text": String(str(self.text).slice((num(group("use", 0)) - num(self.start)), (num(group("use", 1)) - num(self.start)))) }
+      context.report("reserved-syntax", num(group("use", 0)), num(group("use", 1)), path, reportValues, 0)
       return
     }
   }
@@ -1732,14 +1854,16 @@ function rule93(self: ModelInline, path: string, context: LintContext): void {
 function rule94(self: ModelAttribute, path: string, context: LintContext): void {
   groups = undefined
   if (!(!same(self.owner?.["type"], "span") && same(self.kind, "key") && Boolean(self.semantic) && Boolean(self.last_key))) return
-  context.report("semantic-attribute-outside-span", num(self.start), num(self.key_end), path, { "name": String(self.key), "type": String(self.owner?.["type"]), "value": String(self.value) }, 0)
+  const reportValues = { "name": String(self.key), "type": String(self.owner?.["type"]), "value": String(self.value) }
+  context.report("semantic-attribute-outside-span", num(self.start), num(self.key_end), path, reportValues, 0)
   return
 }
 
 function rule95(self: ModelAttribute, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.kind, "key") && Boolean(self.semantic) && !Boolean(self.semantic_value) && !same(self.value, "") && Boolean(self.last_key))) return
-  context.report("semantic-attribute-value-ignored", num(self.start), num(self.end), path, { "name": String(self.key) }, 0)
+  const reportValues = { "name": String(self.key) }
+  context.report("semantic-attribute-value-ignored", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -1747,7 +1871,8 @@ function rule96(self: ModelLine, path: string, context: LintContext): void {
   const line = self
   groups = undefined
   if (!((hit(K214, K215, self.text) && mark(num(self.start))) && (self.prev !== undefined) && same(self.prev?.["leaf"], "paragraph") && !Boolean(self.prev?.["blank"]) && (starts(textFrom(line, num(group("run", 0))), "-") || (same(self.leaf, "paragraph") && same(self.prev?.["leaf_id"], self.leaf_id))))) return
-  context.report("setext-heading-underline", num(group("run", 0)), num(group("run", 1)), path, {  }, 0)
+  const reportValues = {  }
+  context.report("setext-heading-underline", num(group("run", 0)), num(group("run", 1)), path, reportValues, 0)
   return
 }
 
@@ -1756,7 +1881,8 @@ function rule97(self: ModelInline, path: string, context: LintContext): void {
   if (!test(K216, self.text)) return
   const one = (): void => {
     if ((!test(K108, str(self.text).slice((num(group("b", 0)) - num(self.start)), (num(group("b", 1)) - num(self.start)))) && same(str(self.text).slice((num(group("next", 0)) - num(self.start)), (num(group("next", 1)) - num(self.start))), "") && test(K218, str(self.text).slice((num(group("name", 0)) - num(self.start)), (num(group("name", 1)) - num(self.start)))))) {
-      context.report("sigil-after-letter", num(group("s", 0)), num(group("s", 1)), path, {  }, 0)
+      const reportValues = {  }
+      context.report("sigil-after-letter", num(group("s", 0)), num(group("s", 1)), path, reportValues, 0)
       return
     }
   }
@@ -1772,21 +1898,24 @@ function rule97(self: ModelInline, path: string, context: LintContext): void {
 function rule98(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
   if (!(starts(self.text, "/") && someFrom(obj(self.node)?.["children"], 0, (item) => same(obj(item)?.["type"], "soft_break")))) return
-  context.report("slash-emphasis-across-lines", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("slash-emphasis-across-lines", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule99(self: ModelAttribute, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.kind, "key") && K219.has(self.key) && Boolean(self.kept) && Boolean(self.last_key) && !(same(self.owner?.["format"], "pipe") && same(self.key, "header-rows") && test(K220, self.value)))) return
-  context.report("table-attribute-invalid", num(self.start), num(self.end), path, { "key": String(self.key) }, 0)
+  const reportValues = { "key": String(self.key) }
+  context.report("table-attribute-invalid", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule100(self: ModelAttribute, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.kind, "key") && K221.has(self.key) && !Boolean(self.kept) && Boolean(self.last_key) && (num(self.entries) < num(self.owner?.["columns"])))) return
-  context.report("table-column-arity", num(self.start), num(self.key_end), path, { "key": String(self.key), "count": String(self.entries), "widest": String(self.owner?.["columns"]) }, 0)
+  const reportValues = { "key": String(self.key), "count": String(self.entries), "widest": String(self.owner?.["columns"]) }
+  context.report("table-column-arity", num(self.start), num(self.key_end), path, reportValues, 0)
   return
 }
 
@@ -1794,7 +1923,8 @@ function rule101(self: ModelAttribute, path: string, context: LintContext): void
   groups = undefined
   if (!(same(self.kind, "key") && K222.has(self.key) && Boolean(self.last_key))) return
   const one = (): void => {
-    context.report("table-column-overlap", num(self.start), num(self.key_end), path, { "n": String(str((same(self.key, "aligns") ? self.owner?.["align_overlap"] : (same(self.key, "valigns") ? self.owner?.["valign_overlap"] : ""))).slice(num(group("n", 0)), num(group("n", 1)))) }, 0)
+    const reportValues = { "n": String(str((same(self.key, "aligns") ? self.owner?.["align_overlap"] : (same(self.key, "valigns") ? self.owner?.["valign_overlap"] : ""))).slice(num(group("n", 0)), num(group("n", 1)))) }
+    context.report("table-column-overlap", num(self.start), num(self.key_end), path, reportValues, 0)
     return
   }
   const text = (same(self.key, "aligns") ? self.owner?.["align_overlap"] : (same(self.key, "valigns") ? self.owner?.["valign_overlap"] : ""))
@@ -1809,14 +1939,16 @@ function rule101(self: ModelAttribute, path: string, context: LintContext): void
 function rule102(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(hit(K224, K225, self.text) && mark(num(self.start)))) return
-  context.report("table-marker-run-padding", num(group("block", 0)), num(group("marker", 1)), path, { "spelling": String((str(self.text).slice((num(group("block", 0)) - num(self.start)), (num(group("block", 1)) - num(self.start))) + str(self.text).slice((num(group("marker", 0)) - num(self.start)), (num(group("marker", 1)) - num(self.start))))), "marker": String(str(self.text).slice((num(group("marker", 0)) - num(self.start)), (num(group("marker", 1)) - num(self.start)))), "block": String(str(self.text).slice((num(group("block", 0)) - num(self.start)), (num(group("block", 1)) - num(self.start)))), "correctedPrefix": String(("{" + str(self.text).slice((num(group("marker", 0)) - num(self.start)), (num(group("marker", 1)) - num(self.start))) + " " + str(self.text).slice(((num(group("block", 0)) - num(self.start)) + 1), ((num(group("block", 1)) - num(self.start)) - 1)) + "}")) }, 0)
+  const reportValues = { "spelling": String((str(self.text).slice((num(group("block", 0)) - num(self.start)), (num(group("block", 1)) - num(self.start))) + str(self.text).slice((num(group("marker", 0)) - num(self.start)), (num(group("marker", 1)) - num(self.start))))), "marker": String(str(self.text).slice((num(group("marker", 0)) - num(self.start)), (num(group("marker", 1)) - num(self.start)))), "block": String(str(self.text).slice((num(group("block", 0)) - num(self.start)), (num(group("block", 1)) - num(self.start)))), "correctedPrefix": String(("{" + str(self.text).slice((num(group("marker", 0)) - num(self.start)), (num(group("marker", 1)) - num(self.start))) + " " + str(self.text).slice(((num(group("block", 0)) - num(self.start)) + 1), ((num(group("block", 1)) - num(self.start)) - 1)) + "}")) }
+  context.report("table-marker-run-padding", num(group("block", 0)), num(group("marker", 1)), path, reportValues, 0)
   return
 }
 
 function rule103(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.source_format, "pipe") && !(obj(atEnd(obj(self.node)?.["children"], -1))?.["attrs"] !== undefined) && (hit(K226, K227, self.text) && mark(num(self.start))) && (obj(obj(obj(obj(obj(atEnd(obj(self.node)?.["children"], -1))?.["children"])?.[0])?.["children"])?.[0])?.["value"] !== undefined) && !(obj(obj(obj(obj(atEnd(obj(self.node)?.["children"], -1))?.["children"])?.[0])?.["children"])?.[1] !== undefined) && isAttributeLine(str(obj(obj(obj(obj(obj(atEnd(obj(self.node)?.["children"], -1))?.["children"])?.[0])?.["children"])?.[0])?.["value"]), 0, str(obj(obj(obj(obj(obj(atEnd(obj(self.node)?.["children"], -1))?.["children"])?.[0])?.["children"])?.[0])?.["value"]).length) && contains(str(self.text).slice((num(group("cell", 0)) - num(self.start)), (num(group("cell", 1)) - num(self.start))), obj(obj(obj(obj(obj(atEnd(obj(self.node)?.["children"], -1))?.["children"])?.[0])?.["children"])?.[0])?.["value"]))) return
-  context.report("table-row-attribute-as-cell", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("table-row-attribute-as-cell", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -1833,14 +1965,17 @@ function rule104(self: ModelBlock, path: string, context: LintContext): void {
   let b_first_formed = 0
   if (!(K229.has(self.parent?.["type"]) && ((!same((v_head_start === UNSET ? (g_head_start = groups, b_head_start = base, v_head_start = (obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["start"]), groups = g_head_start, base = b_head_start, v_head_start) : v_head_start), self.start) && !same(lenOf(obj(self.node)?.["children"]), lenOf((v_head_cells === UNSET ? (g_head_cells = groups, b_head_cells = base, v_head_cells = (obj(obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["node"])?.["children"]), groups = g_head_cells, base = b_head_cells, v_head_cells) : v_head_cells)))) || (!(obj(self.node)?.["pos"] !== undefined) && (num((v_first_formed === UNSET ? (g_first_formed = groups, b_first_formed = base, v_first_formed = (obj(lookupAt(30, "block", K231, K194, self.identity, self.start, 0, (item: unknown): boolean => ((num(obj(obj(item)?.["line"])?.["number"]) > num(self.line?.["number"])))))?.["index"]), groups = g_first_formed, base = b_first_formed, v_first_formed) : v_first_formed)) >= 0))))) return
   if ((!(obj(self.node)?.["pos"] !== undefined) && (num((v_first_formed === UNSET ? (g_first_formed = groups, b_first_formed = base, v_first_formed = (obj(lookupAt(30, "block", K231, K194, self.identity, self.start, 0, (item: unknown): boolean => ((num(obj(obj(item)?.["line"])?.["number"]) > num(self.line?.["number"])))))?.["index"]), groups = g_first_formed, base = b_first_formed, v_first_formed) : v_first_formed)) >= 0))) {
-    context.report("table-row-cell-count", (num(obj(obj(lookupAt(30, "block", K231, K194, self.identity, self.start, 0, (item: unknown): boolean => ((num(obj(obj(item)?.["line"])?.["number"]) > num(self.line?.["number"])))))?.["line"])?.["body_start"]) + indexOf(obj(obj(lookupAt(30, "block", K231, K194, self.identity, self.start, 0, (item: unknown): boolean => ((num(obj(obj(item)?.["line"])?.["number"]) > num(self.line?.["number"])))))?.["line"])?.["body"], "+")), num(self.end), path, { "cells": String(lenOf(obj(self.node)?.["children"])), "width": String((!same((v_head_start === UNSET ? (g_head_start = groups, b_head_start = base, v_head_start = (obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["start"]), groups = g_head_start, base = b_head_start, v_head_start) : v_head_start), self.start) ? lenOf((v_head_cells === UNSET ? (g_head_cells = groups, b_head_cells = base, v_head_cells = (obj(obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["node"])?.["children"]), groups = g_head_cells, base = b_head_cells, v_head_cells) : v_head_cells)) : (v_first_formed === UNSET ? (g_first_formed = groups, b_first_formed = base, v_first_formed = (obj(lookupAt(30, "block", K231, K194, self.identity, self.start, 0, (item: unknown): boolean => ((num(obj(obj(item)?.["line"])?.["number"]) > num(self.line?.["number"])))))?.["index"]), groups = g_first_formed, base = b_first_formed, v_first_formed) : v_first_formed))) }, 0)
+    const reportValues = { "cells": String(lenOf(obj(self.node)?.["children"])), "width": String((!same((v_head_start === UNSET ? (g_head_start = groups, b_head_start = base, v_head_start = (obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["start"]), groups = g_head_start, base = b_head_start, v_head_start) : v_head_start), self.start) ? lenOf((v_head_cells === UNSET ? (g_head_cells = groups, b_head_cells = base, v_head_cells = (obj(obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["node"])?.["children"]), groups = g_head_cells, base = b_head_cells, v_head_cells) : v_head_cells)) : (v_first_formed === UNSET ? (g_first_formed = groups, b_first_formed = base, v_first_formed = (obj(lookupAt(30, "block", K231, K194, self.identity, self.start, 0, (item: unknown): boolean => ((num(obj(obj(item)?.["line"])?.["number"]) > num(self.line?.["number"])))))?.["index"]), groups = g_first_formed, base = b_first_formed, v_first_formed) : v_first_formed))) }
+    context.report("table-row-cell-count", (num(obj(obj(lookupAt(30, "block", K231, K194, self.identity, self.start, 0, (item: unknown): boolean => ((num(obj(obj(item)?.["line"])?.["number"]) > num(self.line?.["number"])))))?.["line"])?.["body_start"]) + indexOf(obj(obj(lookupAt(30, "block", K231, K194, self.identity, self.start, 0, (item: unknown): boolean => ((num(obj(obj(item)?.["line"])?.["number"]) > num(self.line?.["number"])))))?.["line"])?.["body"], "+")), num(self.end), path, reportValues, 0)
     return
   }
   if ((!(obj(self.node)?.["pos"] !== undefined) && (hit(K232, K233, self.last_line?.["body"]) && mark(num(self.last_line?.["body_start"]))))) {
-    context.report("table-row-cell-count", num(group("plus", 0)), num(self.end), path, { "cells": String(lenOf(obj(self.node)?.["children"])), "width": String((!same((v_head_start === UNSET ? (g_head_start = groups, b_head_start = base, v_head_start = (obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["start"]), groups = g_head_start, base = b_head_start, v_head_start) : v_head_start), self.start) ? lenOf((v_head_cells === UNSET ? (g_head_cells = groups, b_head_cells = base, v_head_cells = (obj(obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["node"])?.["children"]), groups = g_head_cells, base = b_head_cells, v_head_cells) : v_head_cells)) : (v_first_formed === UNSET ? (g_first_formed = groups, b_first_formed = base, v_first_formed = (obj(lookupAt(30, "block", K231, K194, self.identity, self.start, 0, (item: unknown): boolean => ((num(obj(obj(item)?.["line"])?.["number"]) > num(self.line?.["number"])))))?.["index"]), groups = g_first_formed, base = b_first_formed, v_first_formed) : v_first_formed))) }, 0)
+    const reportValues = { "cells": String(lenOf(obj(self.node)?.["children"])), "width": String((!same((v_head_start === UNSET ? (g_head_start = groups, b_head_start = base, v_head_start = (obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["start"]), groups = g_head_start, base = b_head_start, v_head_start) : v_head_start), self.start) ? lenOf((v_head_cells === UNSET ? (g_head_cells = groups, b_head_cells = base, v_head_cells = (obj(obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["node"])?.["children"]), groups = g_head_cells, base = b_head_cells, v_head_cells) : v_head_cells)) : (v_first_formed === UNSET ? (g_first_formed = groups, b_first_formed = base, v_first_formed = (obj(lookupAt(30, "block", K231, K194, self.identity, self.start, 0, (item: unknown): boolean => ((num(obj(obj(item)?.["line"])?.["number"]) > num(self.line?.["number"])))))?.["index"]), groups = g_first_formed, base = b_first_formed, v_first_formed) : v_first_formed))) }
+    context.report("table-row-cell-count", num(group("plus", 0)), num(self.end), path, reportValues, 0)
     return
   }
-  context.report("table-row-cell-count", num(self.start), num(self.end), path, { "cells": String(lenOf(obj(self.node)?.["children"])), "width": String((!same((v_head_start === UNSET ? (g_head_start = groups, b_head_start = base, v_head_start = (obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["start"]), groups = g_head_start, base = b_head_start, v_head_start) : v_head_start), self.start) ? lenOf((v_head_cells === UNSET ? (g_head_cells = groups, b_head_cells = base, v_head_cells = (obj(obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["node"])?.["children"]), groups = g_head_cells, base = b_head_cells, v_head_cells) : v_head_cells)) : (v_first_formed === UNSET ? (g_first_formed = groups, b_first_formed = base, v_first_formed = (obj(lookupAt(30, "block", K231, K194, self.identity, self.start, 0, (item: unknown): boolean => ((num(obj(obj(item)?.["line"])?.["number"]) > num(self.line?.["number"])))))?.["index"]), groups = g_first_formed, base = b_first_formed, v_first_formed) : v_first_formed))) }, 0)
+  const reportValues = { "cells": String(lenOf(obj(self.node)?.["children"])), "width": String((!same((v_head_start === UNSET ? (g_head_start = groups, b_head_start = base, v_head_start = (obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["start"]), groups = g_head_start, base = b_head_start, v_head_start) : v_head_start), self.start) ? lenOf((v_head_cells === UNSET ? (g_head_cells = groups, b_head_cells = base, v_head_cells = (obj(obj(lookupAt(29, "block", K228, K230, self.ancestor_ids?.[1], self.start, 0, undefined))?.["node"])?.["children"]), groups = g_head_cells, base = b_head_cells, v_head_cells) : v_head_cells)) : (v_first_formed === UNSET ? (g_first_formed = groups, b_first_formed = base, v_first_formed = (obj(lookupAt(30, "block", K231, K194, self.identity, self.start, 0, (item: unknown): boolean => ((num(obj(obj(item)?.["line"])?.["number"]) > num(self.line?.["number"])))))?.["index"]), groups = g_first_formed, base = b_first_formed, v_first_formed) : v_first_formed))) }
+  context.report("table-row-cell-count", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -1857,17 +1992,20 @@ function rule105(self: ModelAttribute, path: string, context: LintContext): void
   let b_count = 0
   if (!(same(self.kind, "key") && Boolean(self.last_key) && test(K220, self.value) && ((same(self.key, "footer-rows") && (num((v_count === UNSET ? (g_count = groups, b_count = base, v_count = ((same(lenOf(self.value), 0) ? "1" : self.value)), groups = g_count, base = b_count, v_count) : v_count)) > num((v_below === UNSET ? (g_below = groups, b_below = base, v_below = ((num(self.owner?.["body_rows"]) + num(self.owner?.["foot_rows"]))), groups = g_below, base = b_below, v_below) : v_below)))) || (same(self.key, "header-rows") && (num((v_count === UNSET ? (g_count = groups, b_count = base, v_count = ((same(lenOf(self.value), 0) ? "1" : self.value)), groups = g_count, base = b_count, v_count) : v_count)) > num((v_all_rows === UNSET ? (g_all_rows = groups, b_all_rows = base, v_all_rows = ((num(self.owner?.["head_rows"]) + num(self.owner?.["body_rows"]) + num(self.owner?.["foot_rows"]))), groups = g_all_rows, base = b_all_rows, v_all_rows) : v_all_rows))))))) return
   if (same(self.key, "footer-rows")) {
-    context.report("table-row-count-clamped", num(self.start), num(self.end), path, { "key": String(self.key), "count": String((v_count === UNSET ? (g_count = groups, b_count = base, v_count = ((same(lenOf(self.value), 0) ? "1" : self.value)), groups = g_count, base = b_count, v_count) : v_count)), "effective": String((v_below === UNSET ? (g_below = groups, b_below = base, v_below = ((num(self.owner?.["body_rows"]) + num(self.owner?.["foot_rows"]))), groups = g_below, base = b_below, v_below) : v_below)) }, 0)
+    const reportValues = { "key": String(self.key), "count": String((v_count === UNSET ? (g_count = groups, b_count = base, v_count = ((same(lenOf(self.value), 0) ? "1" : self.value)), groups = g_count, base = b_count, v_count) : v_count)), "effective": String((v_below === UNSET ? (g_below = groups, b_below = base, v_below = ((num(self.owner?.["body_rows"]) + num(self.owner?.["foot_rows"]))), groups = g_below, base = b_below, v_below) : v_below)) }
+    context.report("table-row-count-clamped", num(self.start), num(self.end), path, reportValues, 0)
     return
   }
-  context.report("table-row-count-clamped", num(self.start), num(self.end), path, { "key": String(self.key), "count": String((v_count === UNSET ? (g_count = groups, b_count = base, v_count = ((same(lenOf(self.value), 0) ? "1" : self.value)), groups = g_count, base = b_count, v_count) : v_count)), "effective": String((v_all_rows === UNSET ? (g_all_rows = groups, b_all_rows = base, v_all_rows = ((num(self.owner?.["head_rows"]) + num(self.owner?.["body_rows"]) + num(self.owner?.["foot_rows"]))), groups = g_all_rows, base = b_all_rows, v_all_rows) : v_all_rows)) }, 0)
+  const reportValues = { "key": String(self.key), "count": String((v_count === UNSET ? (g_count = groups, b_count = base, v_count = ((same(lenOf(self.value), 0) ? "1" : self.value)), groups = g_count, base = b_count, v_count) : v_count)), "effective": String((v_all_rows === UNSET ? (g_all_rows = groups, b_all_rows = base, v_all_rows = ((num(self.owner?.["head_rows"]) + num(self.owner?.["body_rows"]) + num(self.owner?.["foot_rows"]))), groups = g_all_rows, base = b_all_rows, v_all_rows) : v_all_rows)) }
+  context.report("table-row-count-clamped", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule106(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(K8.has(self.leaf) && starts(self.body, "|") && !same(self.body, "|") && !test(K234, self.body))) return
-  context.report("table-shaped-paragraph", num(self.body_start), num(self.body_end), path, { "owner": String((same(self.leaf, "definition_term") ? "term" : (same(self.leaf, "line") ? "line-block line" : self.leaf))) }, 0)
+  const reportValues = { "owner": String((same(self.leaf, "definition_term") ? "term" : (same(self.leaf, "line") ? "line-block line" : self.leaf))) }
+  context.report("table-shaped-paragraph", num(self.body_start), num(self.body_end), path, reportValues, 0)
   return
 }
 
@@ -1875,11 +2013,13 @@ function rule107(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.source_format, "pipe") && (obj(self.node)?.["span"] !== undefined))) return
   if ((starts(self.text, "{") || starts(self.text, "={"))) {
-    context.report("table-span-marker-attribute", num(self.start), num(self.end), path, { "marker": String((same(obj(self.node)?.["span"], "rowspan") ? "^" : "<")), "direction": String((same(obj(self.node)?.["span"], "rowspan") ? "above it" : "to its left")) }, 0)
+    const reportValues = { "marker": String((same(obj(self.node)?.["span"], "rowspan") ? "^" : "<")), "direction": String((same(obj(self.node)?.["span"], "rowspan") ? "above it" : "to its left")) }
+    context.report("table-span-marker-attribute", num(self.start), num(self.end), path, reportValues, 0)
     return
   }
   if ((starts(self.text, "=") && !same(self.group, "table_head"))) {
-    context.report("table-span-marker-attribute", num(self.start), num(self.end), path, { "marker": String((same(obj(self.node)?.["span"], "rowspan") ? "^" : "<")), "direction": String((same(obj(self.node)?.["span"], "rowspan") ? "above it" : "to its left")) }, 1)
+    const reportValues = { "marker": String((same(obj(self.node)?.["span"], "rowspan") ? "^" : "<")), "direction": String((same(obj(self.node)?.["span"], "rowspan") ? "above it" : "to its left")) }
+    context.report("table-span-marker-attribute", num(self.start), num(self.end), path, reportValues, 1)
     return
   }
 }
@@ -1888,39 +2028,46 @@ function rule108(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.source_format, "pipe") && !(obj(self.node)?.["span"] !== undefined) && same(obj(obj(obj(self.node)?.["children"])?.[0])?.["type"], "cell_paragraph") && same(countFrom(obj(obj(obj(self.node)?.["children"])?.[0])?.["children"], 0, () => true), 1) && same(obj(obj(obj(obj(obj(self.node)?.["children"])?.[0])?.["children"])?.[0])?.["type"], "text") && K235.has(obj(obj(obj(obj(obj(self.node)?.["children"])?.[0])?.["children"])?.[0])?.["value"]) && !test(K236, self.text))) return
   if ((same(obj(obj(obj(obj(obj(self.node)?.["children"])?.[0])?.["children"])?.[0])?.["value"], "<") && same(self.index, 0))) {
-    context.report("table-span-marker-blocked", num(self.start), num(self.end), path, {  }, 0)
+    const reportValues = {  }
+    context.report("table-span-marker-blocked", num(self.start), num(self.end), path, reportValues, 0)
     return
   }
   if (same(obj(obj(obj(obj(obj(self.node)?.["children"])?.[0])?.["children"])?.[0])?.["value"], "<")) {
-    context.report("table-span-marker-blocked", num(self.start), num(self.end), path, {  }, 1)
+    const reportValues = {  }
+    context.report("table-span-marker-blocked", num(self.start), num(self.end), path, reportValues, 1)
     return
   }
   if (same(self.row_index, 0)) {
-    context.report("table-span-marker-blocked", num(self.start), num(self.end), path, {  }, 2)
+    const reportValues = {  }
+    context.report("table-span-marker-blocked", num(self.start), num(self.end), path, reportValues, 2)
     return
   }
-  context.report("table-span-marker-blocked", num(self.start), num(self.end), path, {  }, 3)
+  const reportValues = {  }
+  context.report("table-span-marker-blocked", num(self.start), num(self.end), path, reportValues, 3)
   return
 }
 
 function rule109(self: ModelAttribute, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.kind, "key") && same(self.key, "widths") && Boolean(self.last_key) && !Boolean(self.kept) && (num(self.entry_total) > 100))) return
-  context.report("table-width-total", num(self.start), num(self.key_end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("table-width-total", num(self.start), num(self.key_end), path, reportValues, 0)
   return
 }
 
 function rule110(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(test(K237, self.body) && !(starts(self.body, "-") && same(self.prev?.["leaf"], "paragraph") && !Boolean(self.prev?.["blank"])) && !(same(self.number, 1) && same(self.body_start, self.start) && same(self.body, "---")))) return
-  context.report("thematic-break-spelling", num(self.body_start), num(self.body_end), path, { "raw": String(self.body) }, 0)
+  const reportValues = { "raw": String(self.body) }
+  context.report("thematic-break-spelling", num(self.body_start), num(self.body_end), path, reportValues, 0)
   return
 }
 
 function rule111(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(obj(self.node)?.["spacing"], "tight") && (num(obj(lookupAt(32, "block", undefined, K240, self.identity, self.start, 0, (item: unknown): boolean => (someFrom(obj(obj(lookupAt(13, "block", K109, K100, obj(obj(item)?.["ancestor_ids"])?.[0], self.start, 0, undefined))?.["node"])?.["children"], 0, (item) => same(obj(item)?.["type"], "paragraph")))))?.["start"]) >= 0))) return
-  context.report("tight-list-item-with-blank-line", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("tight-list-item-with-blank-line", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -1928,17 +2075,20 @@ function rule112(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(same(self.leaf, "paragraph") && Boolean(self.leaf_first) && same(self.shape, "attribute_line") && !Boolean(self.attached_here) && (!(self.leaf_next !== undefined) || Boolean(self.leaf_next?.["blank"]) || Boolean(self.leaf_next?.["closes_container"]) || !same(self.leaf_next?.["leaf_id"], self.leaf_id)))) return
   if ((Boolean(self.leaf_next?.["blank"]) && (num(self.leaf_next?.["quote_marks"]) >= num(self.quote_depth)))) {
-    context.report("unattached-block-attribute", num(self.body_start), num(self.body_end), path, {  }, 1)
+    const reportValues = {  }
+    context.report("unattached-block-attribute", num(self.body_start), num(self.body_end), path, reportValues, 1)
     return
   }
-  context.report("unattached-block-attribute", num(self.body_start), num(self.body_end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("unattached-block-attribute", num(self.body_start), num(self.body_end), path, reportValues, 0)
   return
 }
 
 function rule113(self: ModelLine, path: string, context: LintContext): void {
   groups = undefined
   if (!(K8.has(self.leaf) && starts(self.body, "^ ") && !contains(self.ancestors, "caption") && !((self.prev !== undefined) && !K8.has(self.prev?.["leaf"]) && test(K241, self.prev?.["raw_body"]) && test(K117, str(self.prev?.["text"]).slice(0, (num(self.prev?.["body_start"]) - num(self.prev?.["start"])))) && !test(K242, self.text)))) return
-  context.report("unattached-caption", num(self.body_start), num(self.body_end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("unattached-caption", num(self.body_start), num(self.body_end), path, reportValues, 0)
   return
 }
 
@@ -1950,11 +2100,13 @@ function rule114(self: ModelInline, path: string, context: LintContext): void {
   if (!(K243.has(self.leaf) && contains(self.text, "{"))) return
   const one = (): void => {
     if ((isAttributeLine(str(self.text).slice((num(group("run", 0)) - num(self.start)), (num(group("run", 1)) - num(self.start))), 0, str(self.text).slice((num(group("run", 0)) - num(self.start)), (num(group("run", 1)) - num(self.start))).length) && !(same(group("run", 0), obj(lookupAt(33, "line", undefined, K180, true, (num(group("run", 0)) + 1), -1, undefined))?.["body_start"]) && (same(group("run", 1), obj(lookupAt(33, "line", undefined, K180, true, (num(group("run", 0)) + 1), -1, undefined))?.["body_end"]) || (K245.has(self.leaf) && K246.has(str(self.text).slice((num(group("run", 0)) - num(self.start)), (num(group("run", 1)) - num(self.start))).slice(1, 2))))) && !(same(self.leaf, "cell_paragraph") && same(group("run", 0), self.start) && same(group("run", 1), self.end) && Boolean((v_last_cell === UNSET ? (g_last_cell = groups, b_last_cell = base, v_last_cell = (((indexOf(str(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["text"]).slice((num(self.end) - num(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["start"]))), "|") >= 0) && same(trimEnd(str(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["text"]).slice((num(self.end) - num(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["start"]))).slice(0, indexOf(str(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["text"]).slice((num(self.end) - num(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["start"]))), "|"))), "") && same(trimEnd(str(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["text"]).slice((num(self.end) - num(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["start"]))).slice((indexOf(str(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["text"]).slice((num(self.end) - num(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["start"]))), "|") + 1))), ""))), groups = g_last_cell, base = b_last_cell, v_last_cell) : v_last_cell))))) {
-      context.report("unattached-inline-attribute", num(group("run", 0)), num(group("run", 1)), path, {  }, 0)
+      const reportValues = {  }
+      context.report("unattached-inline-attribute", num(group("run", 0)), num(group("run", 1)), path, reportValues, 0)
       return
     }
     if ((!isAttributeLine(str(self.text).slice((num(group("run", 0)) - num(self.start)), (num(group("run", 1)) - num(self.start))), 0, str(self.text).slice((num(group("run", 0)) - num(self.start)), (num(group("run", 1)) - num(self.start))).length) && (isAttributeLine(str(self.text).slice((num(group("blk", 0)) - num(self.start)), (num(group("blk", 1)) - num(self.start))), 0, str(self.text).slice((num(group("blk", 0)) - num(self.start)), (num(group("blk", 1)) - num(self.start))).length) && !(same(group("run", 0), obj(lookupAt(33, "line", undefined, K180, true, (num(group("run", 0)) + 1), -1, undefined))?.["body_start"]) && (same(group("blk", 1), obj(lookupAt(33, "line", undefined, K180, true, (num(group("run", 0)) + 1), -1, undefined))?.["body_end"]) || (K245.has(self.leaf) && K246.has(str(self.text).slice((num(group("run", 0)) - num(self.start)), (num(group("run", 1)) - num(self.start))).slice(1, 2))))) && !(same(self.leaf, "cell_paragraph") && same(group("run", 0), self.start) && same(group("blk", 1), self.end) && Boolean((v_last_cell === UNSET ? (g_last_cell = groups, b_last_cell = base, v_last_cell = (((indexOf(str(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["text"]).slice((num(self.end) - num(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["start"]))), "|") >= 0) && same(trimEnd(str(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["text"]).slice((num(self.end) - num(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["start"]))).slice(0, indexOf(str(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["text"]).slice((num(self.end) - num(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["start"]))), "|"))), "") && same(trimEnd(str(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["text"]).slice((num(self.end) - num(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["start"]))).slice((indexOf(str(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["text"]).slice((num(self.end) - num(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["start"]))), "|") + 1))), ""))), groups = g_last_cell, base = b_last_cell, v_last_cell) : v_last_cell)))))) {
-      context.report("unattached-inline-attribute", num(group("blk", 0)), num(group("blk", 1)), path, {  }, 0)
+      const reportValues = {  }
+      context.report("unattached-inline-attribute", num(group("blk", 0)), num(group("blk", 1)), path, reportValues, 0)
       return
     }
   }
@@ -1970,7 +2122,8 @@ function rule114(self: ModelInline, path: string, context: LintContext): void {
 function rule115(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
   if (!((hit(K247, K248, self.text) && mark(num(self.start))) && !contains(str(self.text).slice((num(group("o", 1)) - num(self.start))), "%}") && same(obj(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["leaf_next"])?.["blank"], false) && !same(obj(obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["leaf_next"])?.["shape"], "region_marker") && (num(obj(lookupAt(34, "line", undefined, K249, true, num(self.end), 1, undefined))?.["start"]) >= 0))) return
-  context.report("unclosed-braced-comment", num(group("o", 0)), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("unclosed-braced-comment", num(group("o", 0)), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -1991,7 +2144,8 @@ function rule116(self: ModelInline, path: string, context: LintContext): void {
   if (!(same(self.leaf, "paragraph") && test(K250, self.text))) return
   const one = (): void => {
     if (((!same(str(self.text).slice((num(group("b", 0)) - num(self.start)), (num(group("b", 1)) - num(self.start))), "") || same((v_first_body === UNSET ? (g_first_body = groups, b_first_body = base, v_first_body = (obj(lookupAt(33, "line", undefined, K180, true, (num(self.start) + 1), -1, undefined))?.["body_start"]), groups = g_first_body, base = b_first_body, v_first_body) : v_first_body), self.start)) && !contains(str(self.text).slice((num(group("d", 1)) - num(self.start))), str(self.text).slice((num(group("d", 0)) - num(self.start)), (num(group("d", 1)) - num(self.start)))) && !contains(str((v_last_text === UNSET ? (g_last_text = groups, b_last_text = base, v_last_text = (obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["text"]), groups = g_last_text, base = b_last_text, v_last_text) : v_last_text)).slice((num(self.end) - num((v_last_start === UNSET ? (g_last_start = groups, b_last_start = base, v_last_start = (obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["start"]), groups = g_last_start, base = b_last_start, v_last_start) : v_last_start)))), str(self.text).slice((num(group("d", 0)) - num(self.start)), (num(group("d", 1)) - num(self.start)))) && !(num(obj(lookupAt(35, "line", undefined, K252, (v_leaf_start === UNSET ? (g_leaf_start = groups, b_leaf_start = base, v_leaf_start = (obj(lookupAt(33, "line", undefined, K180, true, num(self.end), -1, undefined))?.["leaf_start"]), groups = g_leaf_start, base = b_leaf_start, v_leaf_start) : v_leaf_start), num(self.end), 1, (item: unknown): boolean => (contains(obj(item)?.["text"], str(self.text).slice((num(group("d", 0)) - num(self.start)), (num(group("d", 1)) - num(self.start)))))))?.["start"]) >= 0))) {
-      context.report("unclosed-inline-emphasis", num(group("d", 0)), num(group("d", 1)), path, { "span": String((same(str(self.text).slice((num(group("d", 0)) - num(self.start)), (num(group("d", 1)) - num(self.start))), "*") ? "strong" : "emphasis")) }, 0)
+      const reportValues = { "span": String((same(str(self.text).slice((num(group("d", 0)) - num(self.start)), (num(group("d", 1)) - num(self.start))), "*") ? "strong" : "emphasis")) }
+      context.report("unclosed-inline-emphasis", num(group("d", 0)), num(group("d", 1)), path, reportValues, 0)
       return
     }
   }
@@ -2025,14 +2179,16 @@ function rule117(self: ModelBlock, path: string, context: LintContext): void {
   let g_first_content: Record<string, [number, number]> | undefined
   let b_first_content = 0
   if (!((num(self.index) >= 1) && (num(self.layout?.["markerColumn"]) < num((v_previous === UNSET ? (g_previous = groups, b_previous = base, v_previous = (obj(obj(lookupAt(24, "block", K109, K194, self.ancestor_ids?.[0], self.start, -1, undefined))?.["layout"])?.["markerColumn"]), groups = g_previous, base = b_previous, v_previous) : v_previous))) && (num((v_previous === UNSET ? (g_previous = groups, b_previous = base, v_previous = (obj(obj(lookupAt(24, "block", K109, K194, self.ancestor_ids?.[0], self.start, -1, undefined))?.["layout"])?.["markerColumn"]), groups = g_previous, base = b_previous, v_previous) : v_previous)) > num((v_footnote === UNSET ? (g_footnote = groups, b_footnote = base, v_footnote = ((contains(self.ancestors, "footnote") ? obj(obj(lookupAt(36, "block", K137, undefined, undefined, self.start, -1, undefined))?.["layout"])?.["contentColumn"] : 0)), groups = g_footnote, base = b_footnote, v_footnote) : v_footnote))) && (!(num((v_outer === UNSET ? (g_outer = groups, b_outer = base, v_outer = (obj(obj(lookupAt(13, "block", K109, K100, self.ancestor_ids?.[1], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_outer, base = b_outer, v_outer) : v_outer)) >= 0) || (num(self.layout?.["markerColumn"]) <= num((v_outer === UNSET ? (g_outer = groups, b_outer = base, v_outer = (obj(obj(lookupAt(13, "block", K109, K100, self.ancestor_ids?.[1], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_outer, base = b_outer, v_outer) : v_outer)))) && !((num(self.index) >= 1) && same((v_kind === UNSET ? (g_kind = groups, b_kind = base, v_kind = (obj(obj(obj(lookupAt(25, "block", K195, K100, self.ancestor_ids?.[0], self.start, 0, undefined))?.["node"])?.["marker"])?.["kind"]), groups = g_kind, base = b_kind, v_kind) : v_kind), "ordered") && (num((v_first_marker === UNSET ? (g_first_marker = groups, b_first_marker = base, v_first_marker = (obj(obj(lookupAt(24, "block", K109, K194, self.ancestor_ids?.[0], self.start, 0, undefined))?.["layout"])?.["markerColumn"]), groups = g_first_marker, base = b_first_marker, v_first_marker) : v_first_marker)) > num(self.layout?.["markerColumn"])) && same((v_first_content === UNSET ? (g_first_content = groups, b_first_content = base, v_first_content = (obj(obj(lookupAt(24, "block", K109, K194, self.ancestor_ids?.[0], self.start, 0, undefined))?.["layout"])?.["contentColumn"]), groups = g_first_content, base = b_first_content, v_first_content) : v_first_content), self.layout?.["contentColumn"])))) return
-  context.report("uneven-list-indent", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("uneven-list-indent", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
 function rule118(self: ModelInline, path: string, context: LintContext): void {
   groups = undefined
   if (!(!(obj(self.node)?.["number"] !== undefined) && !(num(obj(lookupAt(37, "block", K137, K253, obj(self.node)?.["key"], self.start, 0, undefined))?.["start"]) >= 0))) return
-  context.report("unresolved-footnote", num(self.start), num(self.end), path, { "id": String(obj(self.node)?.["key"]) }, 0)
+  const reportValues = { "id": String(obj(self.node)?.["key"]) }
+  context.report("unresolved-footnote", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 
@@ -2058,18 +2214,22 @@ function rule119(self: ModelInline, path: string, context: LintContext): void {
   let b_case_candidates = 0
   if (!((obj(self.node)?.["key"] !== undefined) && ((same(self.type, "link") && !(obj(self.node)?.["href"] !== undefined)) || (same(self.type, "image") && !(obj(self.node)?.["src"] !== undefined))))) return
   if ((same(self.type, "link") && (lenOf((v_case_only === UNSET ? (g_case_only = groups, b_case_only = base, v_case_only = (((lenOf((v_label === UNSET ? (g_label = groups, b_label = base, v_label = (findIn((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels), (item) => !same(item, obj(self.node)?.["key"]))), groups = g_label, base = b_label, v_label) : v_label)) >= 1) ? (v_label === UNSET ? (g_label = groups, b_label = base, v_label = (findIn((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels), (item) => !same(item, obj(self.node)?.["key"]))), groups = g_label, base = b_label, v_label) : v_label) : ((same(self.type, "link") && (lenOf((v_id === UNSET ? (g_id = groups, b_id = base, v_id = (findIn((v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids), (item) => !same(item, self.key_text))), groups = g_id, base = b_id, v_id) : v_id)) >= 1)) ? (v_id === UNSET ? (g_id = groups, b_id = base, v_id = (findIn((v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids), (item) => !same(item, self.key_text))), groups = g_id, base = b_id, v_id) : v_id) : ""))), groups = g_case_only, base = b_case_only, v_case_only) : v_case_only)) >= 1))) {
-    context.report("unresolved-reference-link", num(self.start), num(self.end), path, { "rawRef": String(self.raw_ref), "caseOnlyPhrase": String((str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? "the label " : "the labels ")) + listOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates), '') + str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? " differs only in case" : " differ only in case")))) }, 0)
+    const reportValues = { "rawRef": String(self.raw_ref), "caseOnlyPhrase": String((str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? "the label " : "the labels ")) + listOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates), '') + str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? " differs only in case" : " differ only in case")))) }
+    context.report("unresolved-reference-link", num(self.start), num(self.end), path, reportValues, 0)
     return
   }
   if (same(self.type, "link")) {
-    context.report("unresolved-reference-link", num(self.start), num(self.end), path, { "rawRef": String(self.raw_ref), "caseOnlyPhrase": String((str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? "the label " : "the labels ")) + listOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates), '') + str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? " differs only in case" : " differ only in case")))) }, 1)
+    const reportValues = { "rawRef": String(self.raw_ref), "caseOnlyPhrase": String((str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? "the label " : "the labels ")) + listOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates), '') + str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? " differs only in case" : " differ only in case")))) }
+    context.report("unresolved-reference-link", num(self.start), num(self.end), path, reportValues, 1)
     return
   }
   if ((lenOf((v_case_only === UNSET ? (g_case_only = groups, b_case_only = base, v_case_only = (((lenOf((v_label === UNSET ? (g_label = groups, b_label = base, v_label = (findIn((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels), (item) => !same(item, obj(self.node)?.["key"]))), groups = g_label, base = b_label, v_label) : v_label)) >= 1) ? (v_label === UNSET ? (g_label = groups, b_label = base, v_label = (findIn((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels), (item) => !same(item, obj(self.node)?.["key"]))), groups = g_label, base = b_label, v_label) : v_label) : ((same(self.type, "link") && (lenOf((v_id === UNSET ? (g_id = groups, b_id = base, v_id = (findIn((v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids), (item) => !same(item, self.key_text))), groups = g_id, base = b_id, v_id) : v_id)) >= 1)) ? (v_id === UNSET ? (g_id = groups, b_id = base, v_id = (findIn((v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids), (item) => !same(item, self.key_text))), groups = g_id, base = b_id, v_id) : v_id) : ""))), groups = g_case_only, base = b_case_only, v_case_only) : v_case_only)) >= 1)) {
-    context.report("unresolved-reference-link", num(self.start), num(self.end), path, { "rawRef": String(self.raw_ref), "caseOnlyPhrase": String((str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? "the label " : "the labels ")) + listOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates), '') + str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? " differs only in case" : " differ only in case")))) }, 2)
+    const reportValues = { "rawRef": String(self.raw_ref), "caseOnlyPhrase": String((str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? "the label " : "the labels ")) + listOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates), '') + str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? " differs only in case" : " differ only in case")))) }
+    context.report("unresolved-reference-link", num(self.start), num(self.end), path, reportValues, 2)
     return
   }
-  context.report("unresolved-reference-link", num(self.start), num(self.end), path, { "rawRef": String(self.raw_ref), "caseOnlyPhrase": String((str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? "the label " : "the labels ")) + listOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates), '') + str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? " differs only in case" : " differ only in case")))) }, 3)
+  const reportValues = { "rawRef": String(self.raw_ref), "caseOnlyPhrase": String((str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? "the label " : "the labels ")) + listOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates), '') + str((same(lenOf((v_case_candidates === UNSET ? (g_case_candidates = groups, b_case_candidates = base, v_case_candidates = (((lenOf((v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels)) >= 1) ? (v_labels === UNSET ? (g_labels = groups, b_labels = base, v_labels = (lookupAll(38, "block", K114, K254, foldKey(str(obj(self.node)?.["key"])), undefined).map((record) => obj(obj(record)?.["node"])?.["key"])), groups = g_labels, base = b_labels, v_labels) : v_labels) : (v_ids === UNSET ? (g_ids = groups, b_ids = base, v_ids = (lookupAll(39, "id", K31, K255, foldKey(foldLabel(str(self.key_text))), undefined).map((record) => obj(record)?.["heading_text"])), groups = g_ids, base = b_ids, v_ids) : v_ids))), groups = g_case_candidates, base = b_case_candidates, v_case_candidates) : v_case_candidates)), 1) ? " differs only in case" : " differ only in case")))) }
+  context.report("unresolved-reference-link", num(self.start), num(self.end), path, reportValues, 3)
   return
 }
 
@@ -2079,14 +2239,16 @@ function rule120(self: ModelBlock, path: string, context: LintContext): void {
   let g_at: Record<string, [number, number]> | undefined
   let b_at = 0
   if (!(same(self.start, obj(lookupAt(37, "block", K137, K253, obj(self.node)?.["key"], self.start, 0, undefined))?.["start"]) && !(num(obj(lookupAt(40, "inline", K256, K253, obj(self.node)?.["key"], self.start, 0, undefined))?.["start"]) >= 0) && (num((v_at === UNSET ? (g_at = groups, b_at = base, v_at = (indexOf(self.text, ("[^" + str(obj(self.node)?.["key"]) + "]"))), groups = g_at, base = b_at, v_at) : v_at)) >= 0))) return
-  context.report("unused-footnote-definition", (num(self.start) + num((v_at === UNSET ? (g_at = groups, b_at = base, v_at = (indexOf(self.text, ("[^" + str(obj(self.node)?.["key"]) + "]"))), groups = g_at, base = b_at, v_at) : v_at))), (num(self.start) + num((v_at === UNSET ? (g_at = groups, b_at = base, v_at = (indexOf(self.text, ("[^" + str(obj(self.node)?.["key"]) + "]"))), groups = g_at, base = b_at, v_at) : v_at)) + lenOf(("[^" + str(obj(self.node)?.["key"]) + "]"))), path, { "label": String(obj(self.node)?.["key"]) }, 0)
+  const reportValues = { "label": String(obj(self.node)?.["key"]) }
+  context.report("unused-footnote-definition", (num(self.start) + num((v_at === UNSET ? (g_at = groups, b_at = base, v_at = (indexOf(self.text, ("[^" + str(obj(self.node)?.["key"]) + "]"))), groups = g_at, base = b_at, v_at) : v_at))), (num(self.start) + num((v_at === UNSET ? (g_at = groups, b_at = base, v_at = (indexOf(self.text, ("[^" + str(obj(self.node)?.["key"]) + "]"))), groups = g_at, base = b_at, v_at) : v_at)) + lenOf(("[^" + str(obj(self.node)?.["key"]) + "]"))), path, reportValues, 0)
   return
 }
 
 function rule121(self: ModelBlock, path: string, context: LintContext): void {
   groups = undefined
   if (!!(num(obj(lookupAt(41, "inline", K184, K253, obj(self.node)?.["key"], self.start, 0, undefined))?.["start"]) >= 0)) return
-  context.report("unused-link-reference-definition", num(self.start), num(self.end), path, {  }, 0)
+  const reportValues = {  }
+  context.report("unused-link-reference-definition", num(self.start), num(self.end), path, reportValues, 0)
   return
 }
 

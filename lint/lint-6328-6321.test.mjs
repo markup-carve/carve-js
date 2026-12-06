@@ -77,6 +77,11 @@ describe('inline attribute source boundaries', () => {
     }
   })
 
+  it('keeps the original link host when the range scans another quote', () => {
+    const [finding] = lint('[x](u){key="foo}').filter((entry) => entry.code === 'inline-attribute-as-text')
+    expect(finding.message).toContain('follows a link')
+  })
+
   it('masks parsed destinations when lines are requested out of order', () => {
     const records = [
       { type: 'link', start: 0, end: 6, tail_start: 4, text: '[x](u)' },
