@@ -34,7 +34,7 @@ function measureHtmlSuite(title: string, formatName: Format, cases: Case[], limi
       result = importDocument(entry.input, { from: formatName })
       actual = render(result.source, { rawHtml: true })
       if (format(result.source) === result.source) stable++
-      if (JSON.stringify(result.document).includes('"type":"raw_')) raw++
+      if (JSON.stringify(result.tree).includes('"type":"raw_')) raw++
     } catch (caught) { error = caught }
     const kind = error === undefined ? verdict(entry.html, actual) : 'different'
     const tally = sections.get(entry.section) ?? { same: 0, 'same-text': 0, different: 0 }
@@ -71,8 +71,8 @@ function normalizeTree(document: DocumentNode, meaning: boolean): string {
 }
 
 function treeVerdict(expected: DocumentNode, imported: ImportResult, expectedHtml: string): TreeVerdict {
-  if (normalizeTree(expected, false) === normalizeTree(imported.document, false)) return 'exact'
-  if (normalizeTree(expected, true) === normalizeTree(imported.document, true)) return 'same-meaning'
+  if (normalizeTree(expected, false) === normalizeTree(imported.tree, false)) return 'exact'
+  if (normalizeTree(expected, true) === normalizeTree(imported.tree, true)) return 'same-meaning'
   const actual = render(imported.source, { rawHtml: true })
   if (canonicalHtml(expectedHtml) === canonicalHtml(actual)) return 'same-rendering'
   if (visibleText(expectedHtml) === visibleText(actual)) return 'same-text'

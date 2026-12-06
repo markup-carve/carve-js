@@ -78,9 +78,9 @@ function attributeRecords(value: unknown, found: Node[] = []): Node[] {
 function migrates(children: Node[]): { error?: string, records?: Node[], losses?: string[] } {
   try {
     const result = migrateTree({ type: 'document', astVersion: '1.2', children: structuredClone(children) })
-    validateTree(result.document)
+    validateTree(result.tree)
     const losses = result.diagnostics.filter((entry) => entry.code === 'migration-loss').map((entry) => entry.path ?? '')
-    return { records: attributeRecords(result.document), losses }
+    return { records: attributeRecords(result.tree), losses }
   } catch (error) {
     return { error: (error as Error).message }
   }
@@ -123,14 +123,14 @@ test('T-007: the body attributes of the carve-js#5080 reproduction become a list
   const result = migrateTree({ type: 'document', children: [{ type: 'table',
     rowGroups: { headRows: 0, bodies: [{ headRows: 0, bodyRows: 1, attrs: { keyValues: { foo: 'bar' } } }], footRows: 0 },
     rows: [row()] }] })
-  validateTree(result.document)
-  const body = (result.document.children[0] as unknown as { children: Node[] }).children[0]
+  validateTree(result.tree)
+  const body = (result.tree.children[0] as unknown as { children: Node[] }).children[0]
   assert.deepEqual(body?.['attrs'], { keyValues: [['foo', 'bar']] })
 })
 
 test('T-001: the attributes of a split substitution are a reported loss', () => {
   const result = migrateTree({ type: 'document', astVersion: '1.2', children: [{ type: 'paragraph', children: [
     { type: 'substitution', old: 'a', new: 'b', attrs: { keyValues: { foo: 'bar' } } }] }] })
-  validateTree(result.document)
+  validateTree(result.tree)
   assert.deepEqual(result.diagnostics.map((entry) => `${entry.code} ${entry.path ?? ''}`), ['migration-loss /children/0/children/0/attrs'])
 })

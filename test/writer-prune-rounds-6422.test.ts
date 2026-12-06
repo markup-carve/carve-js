@@ -6,7 +6,7 @@ import { writeTreeWithStats } from '../src/write.ts'
 
 function parses(source: string): number {
   const parsed = parseWithLayout(source)
-  return writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', false, undefined, source).stats.parses
+  return writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', false, undefined, source).stats.parses
 }
 
 const SHAPES: readonly [string, string, string][] = [

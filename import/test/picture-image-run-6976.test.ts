@@ -5,7 +5,7 @@ const image = (src: string, alt: string): unknown => ({ type: 'paragraph', role:
 
 function read(html: string): { children: unknown[], source: string, codes: string[] } {
   const result = importDocument(html, { from: 'html' })
-  return { children: result.document.children, source: result.source, codes: result.diagnostics.map((entry) => entry.code) }
+  return { children: result.tree.children, source: result.source, codes: result.diagnostics.map((entry) => entry.code) }
 }
 
 describe('carve#6976: a <picture> stands as its <img> in the image-run test of Exception C2-M-013', () => {

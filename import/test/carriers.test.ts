@@ -6,7 +6,7 @@ import { harnessInputs, roundTrip } from '../scripts/roundtrip-harness.ts'
 function read(html: string): { document: DocumentNode, messages: string[] } {
   // C2-M-090: the carriers of a `roundtrip` render are read with `rawHtml` on.
   const result = importDocument(html, { from: 'html', rawHtml: true })
-  return { document: result.document, messages: result.diagnostics.map(entry => entry.message) }
+  return { document: result.tree, messages: result.diagnostics.map(entry => entry.message) }
 }
 
 function first(html: string): DocumentNode['children'][number] | undefined {

@@ -622,7 +622,7 @@ export function prepareLint(source: string, options: LintOptions = {}): Prepared
   validateOptions(options)
   const parsed = parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options), false)
   const handle = {
-    document: parsed.document,
+    document: parsed.tree,
     diagnostics: parsed.diagnostics.map(copyDiagnostic),
     suppressedDiagnostics: parsed.suppressedDiagnostics,
   }
@@ -705,7 +705,7 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   reuse?: LintReuse): Diagnostic[] {
   const parsed = prepared ?? parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options))
   if (facts !== undefined) facts.includes = parsed.includes
-  if (options.upgrade !== true && declaresBelow02(parsed.document)) options = { ...options, upgrade: true }
+  if (options.upgrade !== true && declaresBelow02(parsed.tree)) options = { ...options, upgrade: true }
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
   context.resolved = parsed.resolved
   const controls: Control[][] = Array.from({ length: context.lines.length + 1 }, () => [])
@@ -713,7 +713,7 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   // C2-T-031: a parse also writes the render losses of a failed claim (C2-X-050); lint returns its parse channel only.
   const parseFindings = parsed.diagnostics.filter((entry) => entry.channel === 'parse' &&
     (!hasIncludeResolver(options) || entry.code !== 'include-no-resolver'))
-  return reconcileSnippetFootnotes(source, parsed.document,
+  return reconcileSnippetFootnotes(source, parsed.tree,
     positionOrder(context, [...parseFindings, ...filterControls(context, controls)]))
 }
 
@@ -723,16 +723,16 @@ function runRules(parsed: LintParse, context: LintContext, controls: Control[][]
   const defaults = options.rules === undefined && options.platforms === undefined && options.upgrade !== true
   const global = (id: RuleId): boolean => active(id, options) && RULE_SCOPES[id] === 'document'
   const local = (id: RuleId): boolean => active(id, options) && RULE_SCOPES[id] !== 'document'
-  const walk = startDataWalk(parsed.document, context, reuse === undefined ? (id) => active(id, options) : global,
+  const walk = startDataWalk(parsed.tree, context, reuse === undefined ? (id) => active(id, options) : global,
     defaults && reuse === undefined)
   if (walk !== undefined) context.dataWalk = walk
   if (reuse !== undefined) context.nodeRules = nodeRulesByType(options, 'document')
-  visit(parsed.document, '', context, controls, 0)
+  visit(parsed.tree, '', context, controls, 0)
   const scanLines = context.lines.map((line) => maskLine(line, context.leafMask))
   if (reuse !== undefined) runDocumentDataRules(walk, context, scanLines, global, reuse, defaults)
-  if (reuse !== undefined) runLocalBlocks(parsed.document, context, controls, scanLines, local, reuse.unchanged)
+  if (reuse !== undefined) runLocalBlocks(parsed.tree, context, controls, scanLines, local, reuse.unchanged)
   finishStructure(context)
-  lintSnippets(parsed.document, context, (id) => active(id, options))
+  lintSnippets(parsed.tree, context, (id) => active(id, options))
   runLineRules(context, scanLines)
   if (reuse === undefined) runDocumentDataRules(walk, context, scanLines, global, reuse, defaults)
   if (reuse !== undefined) addCachedFindings(context, reuse)

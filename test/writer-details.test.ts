@@ -132,9 +132,9 @@ describe('tables', () => {
   it('C2-L-006: a table is written delimited only where every cell is plain text', () => {
     const written = (edit: (cell: TableCellNode) => void): string => {
       const parsed = parseWithLayout('|= a |= b |\n| c | d |')
-      edit(ofType(childrenOf(childrenOf(childrenOf(parsed.document.children[0])[1])[0])[0], 'table_cell'))
+      edit(ofType(childrenOf(childrenOf(childrenOf(parsed.tree.children[0])[1])[0])[0], 'table_cell'))
       const nodes = parsed.layout.nodes.map((entry) => (entry.path === '/children/0' ? { ...entry, sourceFormat: 'csv' as const } : entry))
-      return write(parsed.document, { layout: { nodes } })
+      return write(parsed.tree, { layout: { nodes } })
     }
     expect(written(() => undefined)).toBe('{table}\n```csv\na,b\nc,d\n```\n')
     expect(written((cell) => void (cell.align = 'right'))).toBe('|= a |= b |\n|{>} c | d |\n')
@@ -148,7 +148,7 @@ describe('tables', () => {
     type Wraps = NonNullable<(typeof parsed.layout.nodes)[number]['wraps']>
     const written = (edit: (wraps: Wraps) => Wraps): string => {
       const nodes = parsed.layout.nodes.map((entry) => (entry.wraps === undefined ? entry : { ...entry, wraps: edit(entry.wraps) }))
-      return write(parsed.document, { layout: { nodes } })
+      return write(parsed.tree, { layout: { nodes } })
     }
     expect(written((wraps) => wraps)).toBe('| a |\n+ b |\n+ c |\n')
     const oneLine = '| a b c |\n+ |\n+ |\n'

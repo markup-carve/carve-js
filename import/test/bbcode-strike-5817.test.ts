@@ -5,7 +5,7 @@ import { importDocument } from '../src/index.ts'
 it('keeps the BBCode s tag as strike (carve-js#5817, 0.1 test/bbcode-migrate.test.ts)', () => {
   const result = importDocument('[s]gone[/s]', { from: 'bbcode' })
   expect(result.source).toBe('{~gone~}\n')
-  expect(result.document.children[0]).toMatchObject({ type: 'paragraph', children: [{ type: 'strike' }] })
+  expect(result.tree.children[0]).toMatchObject({ type: 'paragraph', children: [{ type: 'strike' }] })
   expect(render(result.source)).toBe('<p><s>gone</s></p>')
   expect(result.diagnostics).toEqual([])
 

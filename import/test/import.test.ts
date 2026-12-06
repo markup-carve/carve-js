@@ -24,7 +24,7 @@ describe('Carve 0.2 importers', () => {
     'C2-W-022 writes one line feed for empty and whitespace-only %s input', (from) => {
       for (const input of ['', ' ', '\t', '\n', ' \t\n']) {
         const result = importDocument(input, { from })
-        validateTree(result.document)
+        validateTree(result.tree)
         expect(result.source).toBe('\n')
       }
     })
@@ -32,7 +32,7 @@ describe('Carve 0.2 importers', () => {
   it('C2-W-134 returns writer refusal diagnostics with a valid imported tree', () => {
     // Through the HTML hub a carriage return in code is normalized by the HTML parser, so a `dir` is the refusal.
     const result = importDocument('- a\n\n{dir=rtl}\nb\n', { from: 'djot' })
-    expect(() => validateTree(result.document)).not.toThrow()
+    expect(() => validateTree(result.tree)).not.toThrow()
     expect(result.diagnostics.some((entry) => ['field-unspellable', 'structure-unspellable', 'writer-refused']
       .includes(entry.code))).toBe(true)
   })
@@ -71,9 +71,9 @@ describe('Carve 0.2 importers', () => {
 
   it('C2-W-007, C2-M-033 keeps a multi-paragraph list loose even with a nested list; a list of one item is tight', () => {
     const result = importDocument('<ul><li><p>a</p><p>b</p><ul><li>c</li></ul></li><li>d</li></ul>', { from: 'html' })
-    const first = result.document.children[0]
+    const first = result.tree.children[0]
     expect(first?.type === 'list' ? first.spacing : undefined).toBe('loose')
-    const single = importDocument('<ul><li><p>a</p><p>b</p><ul><li>c</li></ul></li></ul>', { from: 'html' }).document.children[0]
+    const single = importDocument('<ul><li><p>a</p><p>b</p><ul><li>c</li></ul></li></ul>', { from: 'html' }).tree.children[0]
     expect(single?.type === 'list' ? single.spacing : undefined).toBe('tight')
   })
 
@@ -93,7 +93,7 @@ describe('Carve 0.2 importers', () => {
   it.each(['<pre>a\nb</pre>', '<pre><code>a</code></pre>'])(
     'C2-W-007 terminates an HTML preformatted code value: %s', (input) => {
       const result = importDocument(input, { from: 'html' })
-      const first = result.document.children[0]
+      const first = result.tree.children[0]
       expect(first?.type === 'code_block' ? first.value.endsWith('\n') : false).toBe(true)
       expect(result.diagnostics.some((entry) => ['field-unspellable', 'structure-unspellable', 'writer-refused']
         .includes(entry.code))).toBe(false)
@@ -102,14 +102,14 @@ describe('Carve 0.2 importers', () => {
   it.each(['<p>\n&nbsp;foo</p>', '<p>foo&nbsp;\n</p>'])(
     'C2-W-007 preserves nonbreaking space at an HTML line edge: %s', (input) => {
       const result = importDocument(input, { from: 'html' })
-      const first = result.document.children[0]
+      const first = result.tree.children[0]
       expect(first?.type === 'paragraph' ? first.children.some((node) => node.type === 'text'
         && node.value.includes('\u00a0')) : false).toBe(true)
     })
 
   it('C2-M-116 fills an empty checkbox item with an empty line comment (CC-2613)', () => {
     const result = importDocument('<ul><li><input type="checkbox"> </li></ul>', { from: 'html' })
-    const item = result.document.children[0]
+    const item = result.tree.children[0]
     if (item?.type === 'list') expect(item.children[0]?.children).toEqual([{ type: 'comment', form: 'line', value: '' }])
     expect(result.source).toBe('- [ ] %%\n')
     expect(result.diagnostics.some((entry) => entry.code === 'structure-unspellable')).toBe(false)
@@ -118,13 +118,13 @@ describe('Carve 0.2 importers', () => {
   it('C2-W-134 names a writer refusal for an imported code syntax', () => {
     // A leading tab is block-edge whitespace of the hub's HTML (C2-M-018); a syntax Carve cannot spell still refuses.
     const result = importDocument('````;\n````\n', { from: 'markdown' })
-    validateTree(result.document)
+    validateTree(result.tree)
     expect(result.diagnostics.some((entry) => entry.code === 'field-unspellable')).toBe(true)
   })
 
   it('C2-W-007 maps Markdown line breaks and code content to spellable nodes', () => {
     const lines = importDocument('line one\nline two\n', { from: 'markdown' })
-    const paragraph = lines.document.children[0]
+    const paragraph = lines.tree.children[0]
     expect(paragraph?.type).toBe('paragraph')
     if (paragraph?.type === 'paragraph') expect(paragraph.children.map((node) => node.type)).toEqual([
       'text', 'soft_break', 'text',
@@ -142,7 +142,7 @@ describe('Carve 0.2 importers', () => {
     ['- ```\n\n  \nx\n', '\n\n'],
   ])('C2-W-007 preserves Markdown fenced code lines: %s', (source, expected) => {
     const result = importDocument(source, { from: 'markdown' })
-    const first = result.document.children[0]
+    const first = result.tree.children[0]
     const code = first?.type === 'block_quote' ? first.children[0] :
       first?.type === 'list' ? first.children[0]?.children[0] : first
     expect(code?.type === 'code_block' ? code.value : undefined).toBe(expected)
@@ -150,7 +150,7 @@ describe('Carve 0.2 importers', () => {
 
   it('C2-W-007 maps a lone carriage return to a soft break', () => {
     const result = importDocument('<p>a&#13;b</p>', { from: 'html' })
-    const first = result.document.children[0]
+    const first = result.tree.children[0]
     expect(first?.type === 'paragraph' ? first.children.map((node) => node.type) : []).toEqual([
       'text', 'soft_break', 'text',
     ])
@@ -161,7 +161,7 @@ describe('Carve 0.2 importers', () => {
     ['C2-B-041', 'djot', '0. zero\n'],
   ] as const)('%s keeps a zero ordered-list start from %s', (_clause, from, input) => {
     const result = importDocument(input, { from })
-    const first = result.document.children[0]
+    const first = result.tree.children[0]
     expect(first?.type).toBe('list')
     if (first?.type === 'list') expect(first.marker.kind === 'ordered' ? first.marker.start : undefined).toBe(0)
     expect(result.source).toBe('{start=0}\n. zero\n')
@@ -176,14 +176,14 @@ describe('Carve 0.2 importers', () => {
     ['<ol start=" -2junk"><li>x</li></ol>', undefined, '. x\n'],
   ] as const)('C2-H-030 distinguishes an HTML start attribute from zero: %s', (input, expected, source) => {
     const result = importDocument(input, { from: 'html' })
-    const first = result.document.children[0]
+    const first = result.tree.children[0]
     expect(first?.type).toBe('list')
     if (first?.type === 'list') expect(first.marker.kind === 'ordered' ? first.marker.start : undefined).toBe(expected)
     expect(result.source).toBe(source)
   })
 
   it('C2-H-009, C2-H-013: an imported direction is rendered beside the language', () => {
-    expect(render(importDocument('<p dir="rtl" lang="ar">x</p>', { from: 'html' }).document)).toBe('<p lang="ar" dir="rtl">x</p>')
+    expect(render(importDocument('<p dir="rtl" lang="ar">x</p>', { from: 'html' }).tree)).toBe('<p lang="ar" dir="rtl">x</p>')
   })
 
   it('keeps the glyphs of Djot smart punctuation as text, a measured loss of the HTML hub', () => {
@@ -194,7 +194,7 @@ describe('Carve 0.2 importers', () => {
 
   it.each(['1234567890', '-3'])('C2-M-031 drops an ordered start outside 0 to 999999999: %s', (start) => {
     const result = importDocument(`<ol start="${start}"><li>a</li></ol>`, { from: 'html' })
-    const first = result.document.children[0]
+    const first = result.tree.children[0]
     expect(first?.type === 'list' && first.marker.kind === 'ordered' ? first.marker.start : 'none').toBeUndefined()
     expect(result.diagnostics.map(entry => entry.code)).toEqual(['import-attribute-dropped'])
   })
@@ -202,7 +202,7 @@ describe('Carve 0.2 importers', () => {
   it('C2-A-050 keeps numeric spans and heading levels without truthiness conversion', () => {
     const html = '<table><tr><td colspan="2" rowspan="2">A</td><td>B</td></tr><tr><td>C</td></tr></table>'
     const table = importDocument(html, { from: 'html' })
-    const first = table.document.children[0]
+    const first = table.tree.children[0]
     expect(first?.type).toBe('table')
     if (first?.type === 'table') {
       const group = first.children[0]
@@ -212,16 +212,16 @@ describe('Carve 0.2 importers', () => {
       }
     }
     const headings = importDocument('<h1>One</h1><h6>Six</h6>', { from: 'html' })
-    expect(headings.document.children.map(node => node.type === 'heading' ? node.level : undefined)).toEqual([1, 6])
+    expect(headings.tree.children.map(node => node.type === 'heading' ? node.level : undefined)).toEqual([1, 6])
     expect(headings.source).toBe('= One\n\n====== Six\n')
   })
 
   it('C2-A-050 keeps empty Djot link and image destinations as present fields', () => {
     const link = importDocument('[x]()\n', { from: 'djot' })
     const image = importDocument('![x]()\n', { from: 'djot' })
-    const first = link.document.children[0]
+    const first = link.tree.children[0]
     if (first?.type === 'paragraph' && first.children[0]?.type === 'link') expect(first.children[0].href).toBe('')
-    const second = image.document.children[0]
+    const second = image.tree.children[0]
     if (second?.type === 'paragraph' && second.children[0]?.type === 'image') expect(second.children[0].src).toBe('')
     expect([link.source, image.source]).toEqual(['[x]()\n', '![x]()\n'])
   })
@@ -229,7 +229,7 @@ describe('Carve 0.2 importers', () => {
   it('C2-A-050 keeps empty HTML link, title, id, and long description fields', () => {
     const result = importDocument('<div id=""><a href="" title="">x</a><img src="x" alt="A" longdesc=""></div>',
       { from: 'html' })
-    const div = result.document.children[0]
+    const div = result.tree.children[0]
     expect(div?.attrs?.id).toBe('')
     if (div?.type !== 'div') return
     const paragraph = div.children[0]
@@ -280,22 +280,22 @@ describe('Carve 0.2 importers', () => {
   it('C2-A-008 validates every imported root and writes stable source', () => {
     for (const from of ['markdown', 'gfm', 'djot', 'html'] as const) {
       const result = importDocument('<b>Hi</b>', { from })
-      validateTree(result.document)
-      expect(result.document.astVersion).toBe('2.0')
+      validateTree(result.tree)
+      expect(result.tree.astVersion).toBe('2.0')
       expect(format(result.source)).toBe(result.source)
     }
   })
 
   it('C2-A-049 maps Markdown frontmatter and raw HTML to typed nodes', () => {
     const result = importDocument('---\ntitle: A\n---\n\n<div>\nHi\n</div>\n', { from: 'markdown' })
-    expect(result.document.children[0]?.type).toBe('frontmatter')
-    expect(result.document.children[1]?.type).toBe('raw_block')
+    expect(result.tree.children[0]?.type).toBe('frontmatter')
+    expect(result.tree.children[1]?.type).toBe('raw_block')
     expect(result.source).toBe('---\ntitle: A\n---\n\n```=html\n<div>\nHi\n</div>\n```\n')
   })
 
   it('C2-A-060 maps GFM task status to task.mark', () => {
     const result = importDocument('- [x] done\n', { from: 'gfm' })
-    const first = result.document.children[0]
+    const first = result.tree.children[0]
     expect(first?.type).toBe('list')
     if (first?.type === 'list') expect(first.children[0]?.task?.mark).toBe('x')
     expect(result.source).toBe('- [x] done\n')
@@ -303,7 +303,7 @@ describe('Carve 0.2 importers', () => {
 
   it('C2-A-066 maps GitHub alert quotes to admonitions', () => {
     const result = importDocument('> [!NOTE]\n> message\n', { from: 'gfm' })
-    const first = result.document.children[0]
+    const first = result.tree.children[0]
     expect(first?.type).toBe('admonition')
     if (first?.type === 'admonition') expect(first.kind).toBe('note')
     expect(result.source).toBe('::: note\nmessage\n:::\n')
@@ -311,13 +311,13 @@ describe('Carve 0.2 importers', () => {
 
   it('C2-A-066 uses the typed admonition slot for a Markdown directive', () => {
     const result = importDocument(':::note\nhello\n:::\n', { from: 'markdown' })
-    expect(result.document.children[0]?.type).toBe('admonition')
+    expect(result.tree.children[0]?.type).toBe('admonition')
     expect(result.source).toBe('::: note\nhello\n:::\n')
   })
 
   it('C2-A-050 gives display math its paragraph role', () => {
     const result = importDocument('$$\nx + y\n$$\n', { from: 'markdown', math: true })
-    const first = result.document.children[0]
+    const first = result.tree.children[0]
     if (first?.type === 'paragraph') expect(first.role).toBe('math')
     else expect(first?.type).toBe('paragraph')
     expect(result.source).toBe('$$`x + y`\n')
@@ -325,7 +325,7 @@ describe('Carve 0.2 importers', () => {
 
   it('C2-A-050 maps Djot inline formatting and code blocks', () => {
     const result = importDocument('```js\nx\n```\n\n*bold*\n', { from: 'djot' })
-    expect(result.document.children.some(node => node.type === 'code_block')).toBe(true)
+    expect(result.tree.children.some(node => node.type === 'code_block')).toBe(true)
     expect(result.source).toContain('js')
     expect(result.source).toBe('```js\nx\n```\n\n*bold*\n')
   })
@@ -333,7 +333,7 @@ describe('Carve 0.2 importers', () => {
   it('C2-A-050 maps every real-world HTML fixture to a valid tree', () => {
     for (const fixture of fixtures) {
       const result = importDocument(fixture.html, { from: 'html' })
-      validateTree(result.document)
+      validateTree(result.tree)
       expect(format(result.source), fixture.name).toBe(result.source)
       expect(result.source, fixture.name).toBe(expectedHtmlSource[fixture.name])
     }
@@ -341,7 +341,7 @@ describe('Carve 0.2 importers', () => {
 
   it('C2-A-050 preserves HTML table groups and spanning facts', () => {
     const result = importDocument(fixtures[1]?.html ?? '', { from: 'html' })
-    const table = result.document.children[0]
+    const table = result.tree.children[0]
     expect(table?.type).toBe('table')
     if (table?.type !== 'table') return
     expect(table.children.map(group => group.type)).toEqual(['table_head', 'table_body', 'table_foot'])
@@ -354,7 +354,7 @@ describe('Carve 0.2 importers', () => {
 
   it('C2-A-050 keeps block content inside table cells even when source cannot spell it', () => {
     const result = importDocument('<table><tr><td><p>one</p><ul><li>two</li></ul></td></tr></table>', { from: 'html' })
-    const table = result.document.children[0]
+    const table = result.tree.children[0]
     if (table?.type !== 'table') return
     const body = table.children[0]
     if (body?.type !== 'table_body') return
@@ -367,18 +367,18 @@ describe('Carve 0.2 importers', () => {
 
   it('C2-A-078 maps generated HTML footnotes to definitions', () => {
     const result = importDocument(fixtures[7]?.html ?? '', { from: 'html' })
-    expect(result.document.children.some(node => node.type === 'footnote')).toBe(true)
-    const paragraph = result.document.children[0]
+    expect(result.tree.children.some(node => node.type === 'footnote')).toBe(true)
+    const paragraph = result.tree.children[0]
     if (paragraph?.type === 'paragraph') expect(paragraph.children.some(node => node.type === 'footnote_ref')).toBe(true)
   })
 
   it('C2-A-050 reads MathML TeX and ruby annotations into typed nodes', () => {
     const math = importDocument('<math alttext="x+y"></math>', { from: 'html' })
     const ruby = importDocument('<p><ruby>字<rt>ji</rt></ruby></p>', { from: 'html' })
-    const first = math.document.children[0]
+    const first = math.tree.children[0]
     if (first?.type === 'paragraph') expect(first.children[0]?.type).toBe('math')
     expect(math.source).toBe('$`x+y`\n')
-    const rubyParagraph = ruby.document.children[0]
+    const rubyParagraph = ruby.tree.children[0]
     if (rubyParagraph?.type === 'paragraph') expect(rubyParagraph.children[0]?.type).toBe('ruby')
     expect(ruby.source).toBe('字(ji)\n')
   })
@@ -387,14 +387,14 @@ describe('Carve 0.2 importers', () => {
     const result = importDocument('<p><a href="javascript:alert(1)">bad</a></p>', { from: 'html' })
     expect(result.diagnostics.some(row => row.code === 'import-destination-denied')).toBe(true)
     // C2-W-011: a link with no destination has no spelling, so the denied link becomes its text.
-    expect(result.document.children[0]).toMatchObject({ type: 'paragraph', children: [{ type: 'text', value: 'bad' }] })
+    expect(result.tree.children[0]).toMatchObject({ type: 'paragraph', children: [{ type: 'text', value: 'bad' }] })
     expect(result.source).toBe('bad\n')
     expect(result.diagnostics.map(row => row.code)).not.toContain('field-unspellable')
   })
 
   it('C2-M-055 takes no tree fact from a style that is no exact alignment declaration', () => {
     const result = importDocument('<p style="text-align: center" lang="en">center</p>', { from: 'html' })
-    const first = result.document.children[0]
+    const first = result.tree.children[0]
     expect(first?.data).toBeUndefined()
     expect(first?.lang).toBe('en')
     expect(result.source).toBe('{:en style="text-align: center"}\ncenter\n')
@@ -402,8 +402,8 @@ describe('Carve 0.2 importers', () => {
 
   it('C2-A-031 carries full HTML document language to the root', () => {
     const result = importDocument('<!doctype html><html lang="fr"><body><p>Bonjour</p></body></html>', { from: 'html' })
-    expect(result.document.lang).toBe('fr')
-    expect(result.document.children[0]?.type).toBe('paragraph')
+    expect(result.tree.lang).toBe('fr')
+    expect(result.tree.children[0]?.type).toBe('paragraph')
     expect(result.source).toBe('Bonjour\n')
   })
 

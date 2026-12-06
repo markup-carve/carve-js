@@ -760,7 +760,7 @@ function contextualAbbreviationSource(imported: ImportResult, references: GfmRef
   if (imported.diagnostics.some(entry => entry.code !== 'field-unspellable')) return undefined
   const keys = new Set(references?.media.flatMap(entry => entry.key === undefined ? [] : [foldLabel(entry.key)]) ?? [])
   if (keys.size === 0) return undefined
-  const contextual = writeTreeWithStats(imported.document, undefined, 'plan', true, keys).output
+  const contextual = writeTreeWithStats(imported.tree, undefined, 'plan', true, keys).output
   return writerHasLoss(contextual.diagnostics) ? undefined : contextual.source
 }
 
@@ -3055,7 +3055,7 @@ function resolveImportedAbbreviations(children: DocumentNode['children'], sink: 
 /** A source longer than the fixed minimum can fund expansions omitted by the provisional write. */
 function reconcileImportedAbbreviations(result: ImportResult, imported: Map<AbbreviationNode, string>): ImportResult {
   if (imported.size === 0) return result
-  let bytesLeft = derivedTextBudget(result.document, result.source)
+  let bytesLeft = derivedTextBudget(result.tree, result.source)
   let changed = false
   for (const [node, expansion] of imported) {
     const cost = utf8Length(expansion)
@@ -3067,7 +3067,7 @@ function reconcileImportedAbbreviations(result: ImportResult, imported: Map<Abbr
     changed = true
   }
   if (!changed) return result
-  const rewritten = writeWithDiagnostics(result.document)
+  const rewritten = writeWithDiagnostics(result.tree)
   return { ...result, source: rewritten.source, diagnostics: [
     ...result.diagnostics.filter(entry => entry.code !== 'field-unspellable'),
     ...rewritten.diagnostics.filter(entry => entry.code === 'field-unspellable'),
@@ -3139,10 +3139,10 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
 function finishHubImport(result: ImportResult, sink: Sink, input: string, fixups: ImportDiagnostic[]): ImportResult {
   // The libraries' own line breaks around tags are no whitespace of the input.
   const diagnostics = [...withoutHtmlRanges(result.diagnostics), ...fixups]
-  const records = sink.constructs === undefined ? undefined : constructRecords(input, sink.constructs, result.document, diagnostics)
+  const records = sink.constructs === undefined ? undefined : constructRecords(input, sink.constructs, result.tree, diagnostics)
   const urls = deniedDestinationUrls(sink, diagnostics, input)
   const assessments = sink.assessments === undefined ? [] : finishGfmAssessments(sink.assessments, diagnostics,
-    result.document, records, sink.paragraphParents, urls)
+    result.tree, records, sink.paragraphParents, urls)
   return { ...result, diagnostics: [...assessments, ...sink.losses ?? [], ...diagnostics], ...(records ? { constructs: records } : {}) }
 }
 
@@ -3160,7 +3160,7 @@ function noteKeys(sink: Sink): Map<string, string> | undefined {
 }
 
 function restoreTableFootnotes(result: ImportResult, keys: Map<string, string>): void {
-  const pending: Node[] = [result.document]
+  const pending: Node[] = [result.tree]
   while (pending.length > 0) {
     const node = pending.pop()!
     if (node.type === 'footnote_ref' || node.type === 'footnote') node.key = keys.get(node.key) ?? node.key

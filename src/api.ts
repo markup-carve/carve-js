@@ -31,7 +31,7 @@ export { type ParsedTree } from './ast-blocks.ts'
 export { capLosses } from './api-diagnostics.ts'
 
 export interface ParseResult {
-  document: DocumentNode
+  tree: DocumentNode
   /** C2-A-172: the diagnostics record, beside the tree. */
   diagnostics: Diagnostic[]
   /** C2-T-024: the include diagnostics past the cap that were counted, not kept. */
@@ -345,7 +345,7 @@ export function parseWithDiagnostics(src: string | Uint8Array, options?: ParseOp
   const settings = readOptions(options, 'parse')
   const parsed = parseInput(sourceText(src), settings, options?.positions !== false)
   const resolved = resolveStage(parsed, settings)
-  return { document: resolved.document, ...capIncludeDiagnostics(parseDiagnostics(resolved, parsed),
+  return { tree: resolved.document, ...capIncludeDiagnostics(parseDiagnostics(resolved, parsed),
     settings.includes?.maxDiagnostics ?? 100) }
 }
 
@@ -360,8 +360,8 @@ export function parse(src: string | Uint8Array, options?: ParseOptions): Documen
  * The tree is the one `parse` gives (C2-L-003). Positions are always built, since the record states its ranges in them.
  */
 export function parseWithLayout(src: string | Uint8Array, options?: ParseOptions): LayoutResult {
-  const { document, diagnostics, suppressedDiagnostics, layout } = parseWithLayoutCore(src, options, false)
-  return { document, diagnostics, suppressedDiagnostics, layout }
+  const { tree, diagnostics, suppressedDiagnostics, layout } = parseWithLayoutCore(src, options, false)
+  return { tree, diagnostics, suppressedDiagnostics, layout }
 }
 
 /** The lint caller owns this tree and never exposes or mutates its inert table children. */
@@ -387,7 +387,7 @@ function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | u
   const resolved = resolveStage(parsed, settings)
   const found = parseDiagnostics(resolved, parsed)
   const diagnostics = suppressNoResolver ? found.filter((entry) => entry.code !== 'include-no-resolver') : found
-  return { document: resolved.document,
+  return { tree: resolved.document,
     ...capIncludeDiagnostics(diagnostics, settings.includes?.maxDiagnostics ?? 100),
     layout: sourceLayout(source, resolved.document, trace), resolved, includes: (parsed.facts?.includes.length ?? 0) > 0 }
 }

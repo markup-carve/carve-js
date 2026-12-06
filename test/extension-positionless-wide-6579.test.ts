@@ -6,8 +6,8 @@ it('drops positions across a wide document with an unmatched extension enabled',
   const count = 140_000
   const result = parseWithDiagnostics('x\n\n'.repeat(count), { positions: false, extensions: [detailsExtension] })
 
-  expect(result.document.children).toHaveLength(count)
-  expect(result.document.children[0]?.pos).toBeUndefined()
-  expect(result.document.children[count - 1]?.pos).toBeUndefined()
+  expect(result.tree.children).toHaveLength(count)
+  expect(result.tree.children[0]?.pos).toBeUndefined()
+  expect(result.tree.children[count - 1]?.pos).toBeUndefined()
   expect(result.diagnostics).toEqual([])
 })

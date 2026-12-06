@@ -7,7 +7,7 @@ describe('C2-M-050 and C2-M-069: spellable empty links (carve#7316)', () => {
   it('keeps an empty link between text without a diagnostic', () => {
     const result = importHtml('<p>a <a href="/u"></a> b</p>')
     expect(result.source).toBe('a [](/u) b\n')
-    expect(result.document.children).toEqual([{ type: 'paragraph', children: [
+    expect(result.tree.children).toEqual([{ type: 'paragraph', children: [
       { type: 'text', value: 'a ' }, { type: 'link', href: '/u', children: [] }, { type: 'text', value: ' b' },
     ] }])
     expect(result.diagnostics).toEqual([])
@@ -16,7 +16,7 @@ describe('C2-M-050 and C2-M-069: spellable empty links (carve#7316)', () => {
   it('keeps an empty destination link as a heading child', () => {
     const result = importHtml('<h1><a href=""></a></h1>')
     expect(result.source).toBe('= []()\n')
-    expect(result.document.children).toEqual([{ type: 'heading', level: 1,
+    expect(result.tree.children).toEqual([{ type: 'heading', level: 1,
       children: [{ type: 'link', href: '', children: [] }] }])
     expect(result.diagnostics).toEqual([])
   })

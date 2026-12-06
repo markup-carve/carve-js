@@ -7,7 +7,7 @@ const strip = (value: unknown): unknown => JSON.parse(JSON.stringify(value,
 
 function imported(html: string): { source: string, codes: string[] } {
   const result = importDocument(html, { from: 'html' })
-  expect(strip(parse(result.source).children)).toEqual(strip(result.document.children))
+  expect(strip(parse(result.source).children)).toEqual(strip(result.tree.children))
   return { source: result.source, codes: result.diagnostics.map(entry => entry.code) }
 }
 
@@ -85,7 +85,7 @@ describe('C2-M-118: a figure group inside a figure group is the div source reads
     const html = `<figure class="carve-figure-group"><figure id="n" class="carve-figure-group k" lang="de">${panel('a.png')}`
       + '<figcaption>in</figcaption></figure><p>p</p><figcaption>out</figcaption></figure>'
     const result = importDocument(html, { from: 'html' })
-    expect(strip(result.document.children[0])).toMatchObject({ type: 'figure_group', children: [
+    expect(strip(result.tree.children[0])).toMatchObject({ type: 'figure_group', children: [
       { type: 'div', attrs: { id: 'n', classes: ['figure', 'k'] }, lang: 'de' }, { type: 'paragraph' }] })
   })
 

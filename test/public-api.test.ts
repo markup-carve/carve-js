@@ -87,7 +87,7 @@ describe('the public 0.2 entry', () => {
       optionError(() => writeDocument('carve', parse('a'), { layout: { nodes } }), 'layout')
     }
     const sidecar = parseWithLayout('a\nb\n')
-    expect(write(sidecar.document, { layout: sidecar.layout })).toBe('a\nb\n')
+    expect(write(sidecar.tree, { layout: sidecar.layout })).toBe('a\nb\n')
     optionError(() => write(parse('a'), { extensions: [{}] } as never), 'extensions')
     expect(refusal(() => write({ type: 'document' } as never))).toBeInstanceOf(CarveTreeError)
     const unspellable = { type: 'document', astVersion: AST_VERSION, children: [{ type: 'paragraph', children: [
@@ -109,8 +109,8 @@ describe('the public 0.2 entry', () => {
   it('imports HTML', () => {
     const result = importDocument('<h1>Title</h1><p>Some <em>text</em>.</p>', { from: 'html' })
     expect(result.source).toBe('= Title\n\nSome /text/.\n')
-    expect(result.document.children[0]?.type).toBe('heading')
-    expect(importDocument('<!-- c --><p>a</p>', { from: 'html', rawHtml: true }).document.children.length).toBe(2)
+    expect(result.tree.children[0]?.type).toBe('heading')
+    expect(importDocument('<!-- c --><p>a</p>', { from: 'html', rawHtml: true }).tree.children.length).toBe(2)
     optionError(() => importDocument('<p>a</p>', { from: 'markdown' } as never), 'from')
     expect((refusal(() => importDocument('# a', { from: 'gfm' } as never)) as Error).message).toContain('@markup-carve/carve/import')
     expect((refusal(() => importDocument('a', { from: 'rtf' } as never)) as Error).message).toContain('unknown value "rtf"')
@@ -159,8 +159,8 @@ describe('the public 0.2 entry', () => {
     optionError(() => validateTree(tree, { extensions: 'none' } as never), 'extensions')
     expect(refusal(() => validateLayout({}))).toBeInstanceOf(CarveLayoutError)
     const migrated = migrateTree({ type: 'document', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'a' }] }] })
-    expect(migrated.document.children.map((node) => node.type)).toEqual(['paragraph'])
-    expect(migrated.document.astVersion).toBe(AST_VERSION)
+    expect(migrated.tree.children.map((node) => node.type)).toEqual(['paragraph'])
+    expect(migrated.tree.astVersion).toBe(AST_VERSION)
     expect(refusal(() => migrateTree({ type: 'doc' }))).toBeInstanceOf(CarveTreeError)
     const malformed = refusal(() => migrateTree('{bad'))
     expect(malformed).toBeInstanceOf(CarveTreeError)

@@ -7,7 +7,7 @@ describe('0.1 import carryover', () => {
   it('retains an explicitly empty HTML language', () => {
     const result = importDocument('<p><span lang="">text</span></p>', { from: 'html' })
     expect(result.source).toBe('[text]{:}\n')
-    expect(render(result.document)).toBe('<p><span lang="">text</span></p>')
+    expect(render(result.tree)).toBe('<p><span lang="">text</span></p>')
   })
 
   it('checks 500 empty language spans with varied content and attributes', () => {
@@ -15,7 +15,7 @@ describe('0.1 import carryover', () => {
       const content = `text${i}`
       const result = importDocument(`<p><span lang="">${content}</span></p>`, { from: 'html' })
       expect(result.source).toBe(`[${content}]{:}\n`)
-      expect(render(result.document)).toBe(`<p><span lang="">${content}</span></p>`)
+      expect(render(result.tree)).toBe(`<p><span lang="">${content}</span></p>`)
     }
   })
 

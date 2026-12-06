@@ -5,7 +5,7 @@ import { importDocument } from '../src/index.ts'
 
 const CARRIER = '<ul data-carve-tight><li>t</li></ul>'
 const strip = (value: unknown): unknown => JSON.parse(JSON.stringify(value, (key, field: unknown) => key === 'pos' ? undefined : field))
-const blocks = (html: string): unknown[] => (strip(importDocument(html, { from: 'html' }).document.children) as unknown[])
+const blocks = (html: string): unknown[] => (strip(importDocument(html, { from: 'html' }).tree.children) as unknown[])
 
 describe('C2-H-197: no document-wide round-trip mode', () => {
   it('C2-H-195 row 3: a no-break space is the text character, beside a carrier as alone', () => {

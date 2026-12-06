@@ -9,7 +9,7 @@ it('keeps source-backed extension claims when byte input contains malformed UTF-
   const bytes = parseWithDiagnostics(new Uint8Array([...new TextEncoder().encode(source), 0xff]),
     { extensions: [detailsExtension] })
 
-  expect(text.document.children[0]?.type).toBe('block_extension')
-  expect(bytes.document.children[0]?.type).toBe('block_extension')
+  expect(text.tree.children[0]?.type).toBe('block_extension')
+  expect(bytes.tree.children[0]?.type).toBe('block_extension')
   expect(bytes.diagnostics.some((entry) => entry.code === 'extension-transform-failed')).toBe(false)
 })

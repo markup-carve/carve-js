@@ -6,7 +6,7 @@ const listTable = (html: string): { source: string, codes: string[] } => {
   const result = importDocument(html, { from: 'html', listTable: true })
   const back = parse(result.source, { positions: false })
   const shaped = (children: unknown) => ({ type: 'document', astVersion: '2.0', children }) as never
-  expect(treesEqual(shaped(back.children), shaped(result.document.children))).toBe(true)
+  expect(treesEqual(shaped(back.children), shaped(result.tree.children))).toBe(true)
   return { source: result.source, codes: result.diagnostics.map(diagnostic => diagnostic.code) }
 }
 
@@ -39,7 +39,7 @@ describe('C2-M-112: the listTable import option (carve#6771)', () => {
   })
   it('a table whose cells hold one paragraph at most stays a pipe table', () => {
     const result = importDocument('<table><tr><td><p>x</p></td><td>y</td></tr></table>', { from: 'html', listTable: true })
-    expect(result.document.children[0]?.type).toBe('table')
+    expect(result.tree.children[0]?.type).toBe('table')
   })
   it('is an option of the HTML import only', () => {
     expect(() => importDocument('a', { from: 'markdown', listTable: true })).toThrow(/listTable/)

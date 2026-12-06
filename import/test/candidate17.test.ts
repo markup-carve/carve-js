@@ -15,14 +15,14 @@ const titled = (JSON.parse(readFileSync(new URL('../../test/candidate17-cases.js
 describe('candidate 17 HTML import', () => {
   it('CC-1347: a host label is recognized as a generated accessible name', () => {
     const result = importDocument(entry.html, { from: 'html', labels: entry.options.labels })
-    expect(result.document.children).toEqual(entry.expected.children)
+    expect(result.tree.children).toEqual(entry.expected.children)
     expect(result.diagnostics.some((diagnostic) => entry.expected.notReported.includes(diagnostic.code))).toBe(false)
   })
   it('preserves a different authored accessible name', () => {
     const result = importDocument(entry.html, { from: 'html' })
-    expect(result.document.children[0]).toMatchObject({ attrs: { keyValues: [['aria-label', 'Hinweis']] } })
+    expect(result.tree.children[0]).toMatchObject({ attrs: { keyValues: [['aria-label', 'Hinweis']] } })
   })
   it('keeps a generated default label out of a titled admonition', () => {
-    expect(importDocument(titled.html, { from: 'html' }).document.children).toEqual(titled.expected.children)
+    expect(importDocument(titled.html, { from: 'html' }).tree.children).toEqual(titled.expected.children)
   })
 })

@@ -14,8 +14,8 @@ function findings(src: string): string[] {
 describe('where a name ends', () => {
   it('C2-B-225: a div name, a language word and a raw format end at the first character outside their sets', () => {
     const result = parseWithDiagnostics('::: glossary>\nq\n:::\n\n```js}\ncode\n```\n\n```=html~\n<b>x</b>\n```\n\n::: note{.x}\nn\n:::\n')
-    expect(result.document.children.map((node) => node.type)).toEqual(['directive', 'code_block', 'raw_block', 'admonition'])
-    expect(result.document.children).toMatchObject([{ kind: 'glossary' }, { syntax: 'js' }, { format: 'html' }, { kind: 'note' }])
+    expect(result.tree.children.map((node) => node.type)).toEqual(['directive', 'code_block', 'raw_block', 'admonition'])
+    expect(result.tree.children).toMatchObject([{ kind: 'glossary' }, { syntax: 'js' }, { format: 'html' }, { kind: 'note' }])
     expect(result.diagnostics.map((entry) => entry.code))
       .toEqual(['fence-title-syntax', 'fence-title-syntax', 'fence-title-syntax', 'fence-opener-fallback'])
   })
@@ -35,9 +35,9 @@ describe('where a name ends', () => {
 
   it('C2-B-225: a raw format starts with a letter, so a digit or an underscore after the equals sign names no format', () => {
     for (const src of ['```=1x\na\n```\n', '```=_x\na\n```\n']) {
-      expect(parseWithDiagnostics(src).document.children[0]?.type, src).toBe('code_block')
+      expect(parseWithDiagnostics(src).tree.children[0]?.type, src).toBe('code_block')
     }
-    expect(parseWithDiagnostics('```=x_1-\na\n```\n').document.children[0]).toMatchObject({ type: 'raw_block', format: 'x_1-' })
+    expect(parseWithDiagnostics('```=x_1-\na\n```\n').tree.children[0]).toMatchObject({ type: 'raw_block', format: 'x_1-' })
   })
 })
 
@@ -370,8 +370,8 @@ describe('the cap of a bracket construct', () => {
 describe('fence opener whitespace', () => {
   it('C2-B-122: two spaces before a fence word open a block with no language, and fence-title-syntax names the respaced opener', () => {
     const result = parseWithDiagnostics('```  b\ntext\n```\n')
-    expect(result.document.children[0]).toMatchObject({ type: 'code_block' })
-    expect(result.document.children[0]).not.toHaveProperty('syntax')
+    expect(result.tree.children[0]).toMatchObject({ type: 'code_block' })
+    expect(result.tree.children[0]).not.toHaveProperty('syntax')
     expect(result.diagnostics.map((entry) => entry.code)).toEqual(['fence-title-syntax'])
     expect(result.diagnostics[0]?.message).toContain('The block opens with no language; write "``` b"')
   })

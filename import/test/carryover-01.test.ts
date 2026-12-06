@@ -20,10 +20,10 @@ const cases = JSON.parse(readFileSync(join(import.meta.dirname, '../fixtures/car
 function mismatches(row: Case): string[] {
   if (row.skip !== undefined) return []
   const result = importDocument(row.input, { from: row.from })
-  validateTree(result.document)
+  validateTree(result.tree)
   const found: string[] = []
   if (result.source !== row.expectedSource) found.push('source')
-  if (render(result.document) !== row.expectedHtml) found.push('html')
+  if (render(result.tree) !== row.expectedHtml) found.push('html')
   if (JSON.stringify(result.diagnostics.filter(entry => entry.channel !== 'import-assessment').map(entry => entry.code)) !==
     JSON.stringify(row.expectedDiagnostics)) found.push('diagnostics')
   if (row.expectedAssessments !== undefined && JSON.stringify(result.diagnostics.filter(entry => entry.channel === 'import-assessment')
@@ -59,21 +59,21 @@ describe('0.1 Markdown and Djot input carryover on the 0.2 import routes', () =>
   it('recognizes an authored top-level alert without claiming an escaped or nested marker', () => {
     const input = '> [!NOTE]\n> Body.\n\n> \\[!TIP]\n> Literal.\n\n> Outer.\n> > [!WARNING]\n> > Nested.\n'
     const result = importDocument(input, { from: 'gfm', constructs: true })
-    expect(result.document.children.map(node => node.type)).toEqual(['admonition', 'block_quote', 'block_quote'])
+    expect(result.tree.children.map(node => node.type)).toEqual(['admonition', 'block_quote', 'block_quote'])
     expect(result.source).toContain('> [!TIP]')
     expect(result.source).toContain('> > [!WARNING]')
     expect(result.source).not.toContain('\u0001')
     expect(result.constructs).toBeDefined()
     for (const spaces of [0, 1, 2, 3]) {
       const prefix = ' '.repeat(spaces)
-      expect(importDocument(`${prefix}> [!NOTE]\n${prefix}> Body\n`, { from: 'gfm' }).document.children[0]?.type)
+      expect(importDocument(`${prefix}> [!NOTE]\n${prefix}> Body\n`, { from: 'gfm' }).tree.children[0]?.type)
         .toBe('admonition')
     }
   })
 
   it('keeps a literal marker prefix and a bodyless quote as text', () => {
-    expect(importDocument('> @!NOTE]\n> Body\n', { from: 'gfm' }).document.children[0]?.type).toBe('block_quote')
-    expect(importDocument('> [!NOTE]\n', { from: 'gfm' }).document.children[0]?.type).toBe('block_quote')
+    expect(importDocument('> @!NOTE]\n> Body\n', { from: 'gfm' }).tree.children[0]?.type).toBe('block_quote')
+    expect(importDocument('> [!NOTE]\n', { from: 'gfm' }).tree.children[0]?.type).toBe('block_quote')
     expect(importDocument('```\n> [!NOTE]\n```\n', { from: 'gfm' }).source).toContain('> [!NOTE]')
     expect(importDocument('<!--\n> [!NOTE]\n-->\n', { from: 'gfm' }).source).toContain('> [!NOTE]')
   })
@@ -95,18 +95,18 @@ describe('0.1 Markdown and Djot input carryover on the 0.2 import routes', () =>
   it('matches a top-level alert after a quote in a footnote definition', () => {
     const input = '[^a]:\n    > Plain\n\n> [!TIP]\n> Top\n\nref[^a]\n'
     const result = importDocument(input, { from: 'gfm', constructs: true })
-    expect(result.document.children[0]?.type).toBe('admonition')
+    expect(result.tree.children[0]?.type).toBe('admonition')
     expect(result.constructs?.filter(entry => entry.construct === 'blockQuote').map(entry => [entry.node, entry.status]))
       .toEqual([['block_quote', 'preserved'], ['admonition', 'preserved']])
   })
 
   it('lifts only a GFM task box in a loose item', () => {
     const task = importDocument('1. a\n\n2. [x] done\n', { from: 'gfm' })
-    const list = task.document.children[0]
+    const list = task.tree.children[0]
     expect(list?.type === 'list' ? list.children[1]?.task?.mark : undefined).toBe('x')
     expect(task.diagnostics.filter(entry => entry.channel !== 'import-assessment').map(entry => entry.code)).toEqual([])
     const authored = importDocument('1. a\n\n2. <input type="checkbox" disabled=""> done\n', { from: 'gfm' })
-    const authoredList = authored.document.children[0]
+    const authoredList = authored.tree.children[0]
     expect(authoredList?.type === 'list' ? authoredList.children[1]?.task : undefined).toBeUndefined()
   })
 })

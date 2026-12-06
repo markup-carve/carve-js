@@ -12,7 +12,7 @@ describe('@markup-carve/carve/import', () => {
   ] as const)('imports %s and writes the source with the engine writer', (from, input, expected) => {
     const result = importDocument(input, { from })
     expect(result.source).toBe(expected)
-    expect(result.document.type).toBe('document')
+    expect(result.tree.type).toBe('document')
   })
 
   it('refuses an unknown format or option, and the core entry stays HTML only (C2-T-005)', () => {

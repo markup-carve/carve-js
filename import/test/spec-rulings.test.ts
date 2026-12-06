@@ -6,7 +6,7 @@ describe('block images', () => {
   it('C2-H-020: a paragraph of one image with attributes is a block image paragraph that keeps them', () => {
     const result = importDocument('<p id="i" class="c"><img src="x.png" alt="a"></p>\n<p lang="de"><img src="y.png" alt="b"></p>\n',
       { from: 'html' })
-    expect(result.document.children).toMatchObject([
+    expect(result.tree.children).toMatchObject([
       { type: 'paragraph', role: 'image', attrs: { id: 'i', classes: ['c'] } },
       { type: 'paragraph', role: 'image', lang: 'de' },
     ])
@@ -31,21 +31,21 @@ describe('destinations the importer cannot keep', () => {
 
   it('C2-W-011: attributes of a link with no destination stay on a span', () => {
     const result = importDocument('<p><a id="k" href="javascript:x">t</a></p>\n', { from: 'html' })
-    expect(result.document.children[0]).toMatchObject({ type: 'paragraph', children: [{ type: 'span', attrs: { id: 'k' } }] })
+    expect(result.tree.children[0]).toMatchObject({ type: 'paragraph', children: [{ type: 'span', attrs: { id: 'k' } }] })
   })
 })
 
 describe('images in a bare tight-item paragraph', () => {
   it('C2-H-020: an image beside text of the same bare paragraph stays inline; bare images alone are block image paragraphs', () => {
     const inline = importDocument('<ul data-carve-tight>\n  <li><img src="a.png" alt="a">\n-\n&gt; ^ cap</li>\n</ul>\n', { from: 'html' })
-    const list = inline.document.children[0]
+    const list = inline.tree.children[0]
     const item = list?.type === 'list' ? list.children[0] : undefined
     const types = item?.children[0]?.type === 'paragraph' ? item.children[0].children.map((node) => node.type) : []
     expect(types).toEqual(['image', 'soft_break', 'text', 'soft_break', 'text'])
     expect(item?.children[0]).not.toHaveProperty('role')
     const html = '<ul>\n  <li>\n    <img src="c.png" alt="c">\n    <img src="d.png" alt="d">\n  </li>\n</ul>\n'
     const bare = importDocument(html, { from: 'html' })
-    const second = bare.document.children[0]
+    const second = bare.tree.children[0]
     const blocks = second?.type === 'list' ? second.children[0]?.children : undefined
     expect(blocks).toMatchObject([{ type: 'paragraph', role: 'image' }, { type: 'paragraph', role: 'image' }])
   })
@@ -56,7 +56,7 @@ describe('carriers that disagree', () => {
     const html = '<p>a<a href="#fn1" data-carve-footnote-label="x" role="doc-noteref">1</a></p>' +
       '<section role="doc-endnotes"><ol><li id="fn1" data-carve-footnote-label="y"><p>n</p></li></ol></section>'
     const result = importDocument(html, { from: 'html' })
-    expect(result.document.children).toMatchObject([
+    expect(result.tree.children).toMatchObject([
       { type: 'paragraph', children: [{ type: 'text' }, { type: 'footnote_ref', key: '1' }] },
       { type: 'footnote', key: '1' },
     ])
@@ -65,7 +65,7 @@ describe('carriers that disagree', () => {
 
   it('C2-H-172, C2-H-187: a template keeps a bidirectional control in the expansion it gives', () => {
     const html = '<template data-carve-abbreviations>*[A]: x‮y</template>\n<p><abbr title="x‮y">A</abbr>.</p>\n'
-    expect(importDocument(html, { from: 'html' }).document.children[0]).toMatchObject({ type: 'abbreviation_def', expansion: 'x‮y' })
+    expect(importDocument(html, { from: 'html' }).tree.children[0]).toMatchObject({ type: 'abbreviation_def', expansion: 'x‮y' })
   })
 })
 
@@ -90,7 +90,7 @@ describe('line block whitespace', () => {
 
   it('carve#6777: a no-break space run beside a space or tab was authored, so it stays U+00A0', () => {
     expect(imported('a&nbsp;&nbsp; b')).toBe('::: |\na\u00a0\u00a0 b\n:::\n')
-    expect(importDocument(lineBlock('a&nbsp;&nbsp; b'), { from: 'html' }).document.children[0])
+    expect(importDocument(lineBlock('a&nbsp;&nbsp; b'), { from: 'html' }).tree.children[0])
       .toMatchObject({ children: [{ children: [{ type: 'text', value: 'a\u00a0\u00a0 b' }] }] })
     expect(imported('&nbsp; x<br>\n&nbsp;&nbsp;\tx<br>\na &nbsp;&nbsp;b<br>\na\t&nbsp;&nbsp;&nbsp;b'))
       .toBe('::: |\n\u00a0 x\n\u00a0\u00a0\tx\na \u00a0\u00a0b\na\t\u00a0\u00a0\u00a0b\n:::\n')
@@ -103,7 +103,7 @@ describe('line block whitespace', () => {
     expect(imported('a <code>x</code> <br>\nb')).toBe('::: |\na `x` \\\nb\n:::\n')
     expect(imported('a&nbsp;&nbsp;&nbsp;<br>\nb')).toBe('::: |\na   \\\nb\n:::\n')
     expect(imported('a<br>\nb')).toBe('::: |\na\nb\n:::\n')
-    expect(importDocument(lineBlock('a<br>\n<br>\nb'), { from: 'html' }).document.children[0]).toMatchObject({
+    expect(importDocument(lineBlock('a<br>\n<br>\nb'), { from: 'html' }).tree.children[0]).toMatchObject({
       children: [
         { children: [{ type: 'text', value: 'a' }] }, { children: [{ type: 'hard_break' }] }, { children: [{ type: 'text', value: 'b' }] },
       ],
@@ -114,7 +114,7 @@ describe('line block whitespace', () => {
     const html = '<div class="line-block" data-carve-line-block>\n  <p>a<br>\n</p>\n  <p>b</p>\n</div>\n'
     const result = importDocument(html, { from: 'html', rawHtml: true })
     expect(result.source).toBe('::: |\na\\\n\nb\n:::\n')
-    expect(result.document.children[0]).toMatchObject({
+    expect(result.tree.children[0]).toMatchObject({
       children: [
         { children: [{ type: 'text', value: 'a' }, { type: 'hard_break' }] },
         { children: [] }, { children: [{ type: 'text', value: 'b' }] },

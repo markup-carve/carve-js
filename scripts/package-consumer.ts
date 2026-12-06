@@ -56,7 +56,7 @@ check(includeDependencies(tree)[0]?.read === true, 'includeDependencies')
 check(decodeTree(encodeTree(tree)).children.length === tree.children.length, 'encodeTree')
 check(decodeTree(encodeEnvelope(tree)).children.length === tree.children.length, 'encodeEnvelope')
 validateTree(tree)
-check(migrateTree({ type: 'document', children: [] }).document.astVersion === AST_VERSION, 'migrateTree')
+check(migrateTree({ type: 'document', children: [] }).tree.astVersion === AST_VERSION, 'migrateTree')
 
 const stub: Writer = { target: 'count', write: (document) => ({ output: String(document.children.length), diagnostics: [] }) }
 const writers = createWriterRegistry()

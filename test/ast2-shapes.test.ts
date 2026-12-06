@@ -51,7 +51,7 @@ describe('AST 2.0 shapes', () => {
 
   it('C2-A-181, C2-L-055: include values are decoded and their spelling is in layout', () => {
     const result = parseWithLayout('{{ a.crv @cols:"a,b" @shift:+2 @code }}')
-    expect(result.document.children[0]).toMatchObject({ options: { cols: ['a', 'b'], shift: 2, code: true } })
+    expect(result.tree.children[0]).toMatchObject({ options: { cols: ['a', 'b'], shift: 2, code: true } })
     expect(result.layout.nodes.find((entry) => entry.path === '/children/0')?.optionSpelling)
       .toEqual({ cols: '"a,b"', shift: '+2' })
     expect(() => validateLayout(result.layout)).not.toThrow()

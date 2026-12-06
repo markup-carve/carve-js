@@ -13,7 +13,7 @@ it('exposes the parse record on a prepared lint handle', () => {
   ]) {
     const prepared = prepareLint(source)
     const { document, diagnostics, suppressedDiagnostics } = prepared
-    expect({ document, diagnostics, suppressedDiagnostics }).toEqual(parseWithDiagnostics(source))
+    expect({ tree: document, diagnostics, suppressedDiagnostics }).toEqual(parseWithDiagnostics(source))
     expect(lint(prepared)).toEqual(lint(source))
   }
 })

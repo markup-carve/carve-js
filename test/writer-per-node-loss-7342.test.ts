@@ -4,7 +4,7 @@ import { type DocumentNode, writeWithDiagnostics } from '../src/index.ts'
 
 /** The writer's report on the imported tree with the destination `x y`, which an import spells (C2-M-050). */
 function written(html: string): ReturnType<typeof writeWithDiagnostics> {
-  const { document } = importDocument(html, { from: 'html' })
+  const { tree: document } = importDocument(html, { from: 'html' })
   return writeWithDiagnostics(JSON.parse(JSON.stringify(document).replaceAll('x%20y', 'x y')) as DocumentNode)
 }
 

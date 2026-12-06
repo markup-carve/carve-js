@@ -17,7 +17,7 @@ export interface MigrateOptions {
 }
 
 export interface MigrationResult {
-  document: DocumentNode
+  tree: DocumentNode
   envelope?: Envelope
   layout: SourceLayout
   diagnostics: Diagnostic[]
@@ -224,12 +224,12 @@ export function migrateTree(json: unknown, options: MigrateOptions = {}): Migrat
   if (old['astVersion'] === '2.0') {
     try {
       validateTree(value)
-      return { document: value, ...(envelope === undefined ? {} : { envelope: outputEnvelope(envelope, value) }),
+      return { tree: value, ...(envelope === undefined ? {} : { envelope: outputEnvelope(envelope, value) }),
         layout: layout(value), diagnostics: [] }
     } catch { /* C2-A-177: an earlier draft also claimed 2.0. */ }
   }
   const document = migrateDocument(old, envelope, state)
-  return { document, ...(envelope === undefined ? {} : { envelope: migratedEnvelope(envelope, document, state) }),
+  return { tree: document, ...(envelope === undefined ? {} : { envelope: migratedEnvelope(envelope, document, state) }),
     layout: layout(document), diagnostics: state.diagnostics }
 }
 

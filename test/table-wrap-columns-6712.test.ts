@@ -38,7 +38,7 @@ describe('the covered column of a wrap (carve#6712)', () => {
 
   it('writes a record whose col does not fit the cell on one line, reading back to the tree', () => {
     const src = '| a | < |\n+ | b |\n+ e | |\n'
-    const { document, layout } = parseWithLayout(src)
+    const { tree: document, layout } = parseWithLayout(src)
     const node = layout.nodes.find((entry) => entry.wraps !== undefined)!
     node.wraps = node.wraps!.map((wrap) => ({ ...wrap, col: 2 }))
     const written = write(document, { layout })

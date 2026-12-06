@@ -58,11 +58,11 @@ describe('the extension interface', () => {
     const group = ':::: tabs\n::: tab "T0"\nsee [r0].\n:::\n::::\n'
     const input = `[r0]: http://x/0\n\n${group.repeat(100)}`
     const parsed = parseWithLayout(input, { extensions: tabsExtensions })
-    const { output, stats } = writeTreeWithStats(parsed.document,
+    const { output, stats } = writeTreeWithStats(parsed.tree,
       { layout: parsed.layout, extensions: tabsExtensions }, 'plan', false, undefined, input)
     expect(output.diagnostics).toEqual([])
     expect(stats.parses).toBeLessThan(150)
-    const verified = writeTreeWithStats(parsed.document,
+    const verified = writeTreeWithStats(parsed.tree,
       { layout: parsed.layout, extensions: tabsExtensions }, 'plan', false, undefined, input,
       new TextEncoder().encode(input))
     expect(verified.output).toEqual(output)
@@ -146,7 +146,7 @@ describe('the extension interface', () => {
     }
     expect(() => validateTree(document, undefined, undefined, [child, parent])).not.toThrow()
     const orphan = parseWithDiagnostics('::: child\nHi\n:::\n', { extensions: [child, parent] })
-    expect(orphan.document.children[0]?.type).toBe('div')
+    expect(orphan.tree.children[0]?.type).toBe('div')
     expect(orphan.diagnostics.map((entry) => entry.code)).toContain('extension-fallback-rendered')
   })
   it.each(['wrong type', 'wrong value', 'wrong slot', 'undeclared name', 'cycle'] as const)(
@@ -354,7 +354,7 @@ describe('the extension interface', () => {
 
   it('C2-X-031, C2-X-045: claimed nodes retain positions and a valid layout record', () => {
     const result = parseWithLayout(source, { extensions: tabsExtensions })
-    expect(outer(result.document).pos).toMatchObject({ startOffset: 0, endOffset: source.length - 1 })
+    expect(outer(result.tree).pos).toMatchObject({ startOffset: 0, endOffset: source.length - 1 })
     expect(result.layout.nodes.some((entry) => entry.path === '/children/0')).toBe(true)
     expect(result.layout.nodes.some((entry) => entry.path === '/children/0/slots/tabs/0')).toBe(true)
     expect(() => validateLayout(result.layout)).not.toThrow()

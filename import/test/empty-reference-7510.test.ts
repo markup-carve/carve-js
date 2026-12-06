@@ -37,17 +37,17 @@ describe('C2-H-185: a data-carve-ref that would define its key with an empty des
 describe('C2-H-192: a later element of a key does not read its own destination', () => {
   it.each(['/v', '', '#v w'])('%j', (url) => {
     const first = '<a href="/u" data-carve-ref="r">a</a>'
-    const { document, source, diagnostics } = importDocument(
+    const { tree, source, diagnostics } = importDocument(
       `<p>${first} <a href="${url}" data-carve-ref="r">b</a> <img src="${url}" alt="c" data-carve-ref="r"></p>`, { from: 'html' })
     expect({ source, diagnostics }).toEqual({ source: '[a][r] [b][r] ![c][r]\n\n[r]: /u\n', diagnostics: [] })
-    expect(render(document)).toBe(render(source))
+    expect(render(tree)).toBe(render(source))
   })
 
   it('spells a fragment with a space in the definition and in each reference', () => {
-    const { document, source } = importDocument(
+    const { tree, source } = importDocument(
       '<p><a href="#a b" data-carve-ref="k">a</a> <img src="/v" alt="b" data-carve-ref="k"></p>', { from: 'html' })
     expect(source).toBe('[a][k] ![b][k]\n\n[k]: #a%20b\n')
-    expect(document.children[0]).toMatchObject({ children: [{ href: '#a%20b' }, {}, { src: '#a%20b' }] })
+    expect(tree.children[0]).toMatchObject({ children: [{ href: '#a%20b' }, {}, { src: '#a%20b' }] })
   })
 
   it('reads it where the carrier is ignored', () => {

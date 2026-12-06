@@ -15,6 +15,7 @@ import { semanticSpan } from '../extensions/inline/semantic-span.ts'
 import { citations } from '../src/extensions/citations.ts'
 import { headingNumbers, headingPermalinks } from '../src/extensions/navigation/headings.ts'
 import { termExtension, termRenderer } from '../src/extensions/glossary.ts'
+import { wikilinks } from '../extensions/inline/wikilinks.ts'
 import { importDocument } from '../import/src/index.ts'
 import { CATALOG } from '../lint/catalog.ts'
 import { corpusResolver, hexBytes } from './corpus.ts'
@@ -26,7 +27,7 @@ import { withSnippetLimits } from '../src/harness-limits.ts'
 const same = (a, b) => isDeepStrictEqual(a, b)
 // C2-X-059: the standard img renderer reports a failed SVG under C2-X-050.
 const citationStandard = citations()
-const standardBundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler()]
+const standardBundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler(), wikilinks()]
 const standardRenderers = { ...Object.assign({}, ...standardBundles.map(bundle => bundle.renderers)),
   'carve.term': termRenderer, ...citationStandard.renderers }
 const catalogRows = Object.freeze(JSON.parse(readFileSync(new URL('../data/lint-rules.json', import.meta.url), 'utf8')).rules)
@@ -262,7 +263,7 @@ function run(entry) {
   }
   if (kind === 'migrate') {
     const result = engine.migrateTree(entry.tree, options)
-    return [...treeFields(result.document, expected), ...diagnosticFields(result.diagnostics, expected)]
+    return [...treeFields(result.tree, expected), ...diagnosticFields(result.diagnostics, expected)]
   }
   if (kind === 'position') {
     const result = engine.positionOf(input, entry.offset)
@@ -294,16 +295,16 @@ function run(entry) {
     const result = withSnippetLimits(entry.host?.limits, () => importDocument(entry.html, { from: 'html', ...options }))
     const carve = expected.carve !== undefined && result.source !== expected.carve ? ['carve'] : []
     const suppressed = expected.suppressed !== undefined && result.suppressedDiagnostics !== expected.suppressed ? ['suppressed'] : []
-    return [...childrenFields(result.document, expected), ...carve, ...suppressed,
+    return [...childrenFields(result.tree, expected), ...carve, ...suppressed,
       ...diagnosticFields(result.diagnostics, expected, entry.html)]
   }
   if (kind === 'layout') {
     const result = engine.parseWithLayout(input, parseOptions(options))
-    return [...childrenFields(result.document, expected), ...layoutFields(result.layout, expected)]
+    return [...childrenFields(result.tree, expected), ...layoutFields(result.layout, expected)]
   }
   if (kind === 'parse') {
     const result = engine.parseWithDiagnostics(input, options)
-    return [...childrenFields(result.document, expected), ...treeFields(result.document, expected),
+    return [...childrenFields(result.tree, expected), ...treeFields(result.tree, expected),
       ...diagnosticFields(result.diagnostics, expected, input, entry.files),
       ...(expected.suppressed !== undefined && result.suppressedDiagnostics !== expected.suppressed ? ['suppressed'] : [])]
   }

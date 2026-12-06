@@ -7,7 +7,7 @@ Markdown and Djot libraries load only when a host imports this entry.
 ```js
 import { importDocument } from '@markup-carve/carve/import'
 
-const { document, source, diagnostics } = importDocument('# Hello *world*\n', { from: 'gfm' })
+const { tree, source, diagnostics } = importDocument('# Hello *world*\n', { from: 'gfm' })
 // source === '= Hello /world/\n'
 ```
 
@@ -31,7 +31,7 @@ const { document, source, diagnostics } = importDocument('# Hello *world*\n', { 
 | `strictLosses` | boolean, default `false` | Makes each loss of the import an error (C2-M-082). |
 | `constructs` | boolean, default `false` | Markdown, GFM and Djot: adds `constructs` to the result, a record of each construct of the input. |
 
-The result holds `document` (the validated tree), `source` (the writer's Carve text) and `diagnostics`. An input
+The result holds `tree` (the validated tree), `source` (the writer's Carve text) and `diagnostics`. An input
 the importer cannot read throws `ImportInputError`; exceeding `maxNodes` or `maxDepth` throws its typed subclass
 `ImportLimitError` before returning a tree; its `limit` is `nodes` or `depth`. An unknown option throws `CarveOptionError`. The core entry
 keeps its own `importDocument`, which reads HTML only (C2-T-005): it refuses `markdown`, `gfm`, `djot` and `bbcode`

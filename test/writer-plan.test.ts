@@ -18,7 +18,7 @@ const root = join(import.meta.dirname, '..')
 
 function formatBy(source: string, path: WriterPath): ReturnType<typeof writeTreeWithStats> {
   const parsed = parseWithLayout(source, { extensions: [] })
-  return writeTreeWithStats(parsed.document, { layout: parsed.layout }, path, false)
+  return writeTreeWithStats(parsed.tree, { layout: parsed.layout }, path, false)
 }
 
 interface PlanCheck {
@@ -113,7 +113,7 @@ describe('the planned writer', () => {
   it('C2-W-089: a deep quote group enters repair without a failed check', () => {
     const source = readFileSync(join(import.meta.dirname, 'fixtures/plan-quote-depth.crv'), 'utf8')
     const parsed = parseWithLayout(source, { extensions: [] })
-    const result = writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', true)
+    const result = writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', true)
     expect(result.stats.reasons.get('check') ?? 0).toBe(0)
     expect(result.stats.repaired).toBeGreaterThan(0)
     expect(result.output.diagnostics.some((diagnostic) => diagnostic.code === 'structure-unspellable')).toBe(false)
@@ -121,7 +121,7 @@ describe('the planned writer', () => {
 
   it('C2-I-023: a percent run directly after a bracket opener reads back as text in Stage B', () => {
     const parsed = parseWithLayout('[%%\\ ]', { extensions: [] })
-    const result = writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', true)
+    const result = writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', true)
     expect(result.stats.reasons.get('check') ?? 0).toBe(0)
     expect(result.stats.parses).toBe(1)
     expect(result.stats.repaired).toBe(0)
@@ -130,7 +130,7 @@ describe('the planned writer', () => {
   it('C2-I-023: a percent run after an escaped bang and a bracket is text', () => {
     const source = ']\\![%%]'
     const parsed = parseWithLayout(source, { extensions: [] })
-    const result = writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', false)
+    const result = writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', false)
     expect(result.stats.planned).toBeGreaterThan(0)
     expect(result.stats.repaired).toBe(0)
     expect(formatWithDiagnostics(source).source).toBe(']![%%]\n')
@@ -589,7 +589,7 @@ describe('the planned writer', () => {
   it('C2-B-190, C2-B-125: past the block cap a run of three colons may still close an outer div, so the plan does not take it', () => {
     const source = `:: \\\none\ntwo\n${'::::: \\\none\ntwo\n'.repeat(200)}:::`
     const parsed = parseWithLayout(source, { extensions: [] })
-    const result = writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', true)
+    const result = writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', true)
     expect(result.stats.reasons.get('check') ?? 0).toBe(0)
   })
 
@@ -738,7 +738,7 @@ describe('the planned writer', () => {
   // `format` writes a planned group with no parse, so a block the plan cannot check goes to the repair.
   it('C2-W-002, C2-W-033: a container on the first line of a footnote is left to the repair, which writes it', () => {
     const parsed = parseWithLayout('[^f]: - :::', { extensions: [] })
-    const result = writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', false)
+    const result = writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', false)
     expect(result.stats.planned).toBe(0)
     expect(result.output).toEqual({ source: '[^f]: - :::\n\n        :::\n', diagnostics: [] })
   })
@@ -767,7 +767,7 @@ function fastest(source: string, runs = 5): number {
   let best = Infinity
   for (let run = 0; run < runs; run++) {
     const started = performance.now()
-    writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', false)
+    writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', false)
     best = Math.min(best, performance.now() - started)
   }
   return best
@@ -782,7 +782,7 @@ describe('time linear in the output', () => {
       const base = name === 'braced strong around code spans' ? 125 : 250
       const small = parseWithLayout(shape(base), { extensions: [] })
       const large = parseWithLayout(shape(base * 16), { extensions: [] })
-      const write = (parsed: typeof small): void => { writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', false) }
+      const write = (parsed: typeof small): void => { writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', false) }
       const { ratio, times } = growthRatio(() => write(small), () => write(large))
       expect(ratio, `${times.map((time) => time.toFixed(1)).join(', ')} ms`).toBeLessThan(48)
     })
@@ -797,7 +797,7 @@ describe('time linear in the number of groups', () => {
     expect(baseline.repaired).toBeGreaterThan(0)
     const small = parseWithLayout(shape(125), { extensions: [] })
     const large = parseWithLayout(shape(2000), { extensions: [] })
-    const write = (parsed: typeof small): void => { writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'plan', false) }
+    const write = (parsed: typeof small): void => { writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', false) }
     const { ratio, times } = growthRatio(() => write(small), () => write(large))
     expect(ratio, `${times.map((time) => time.toFixed(1)).join(', ')} ms`).toBeLessThan(48)
   })

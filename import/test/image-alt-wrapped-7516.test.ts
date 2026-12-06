@@ -13,7 +13,7 @@ describe('C2-M-023, C2-B-197: an image whose alt text wraps is no block image (c
     const result = importDocument('![a\nb](/o)\n', { from })
     expect(result.source).toBe('![a\nb](/o)\n')
     expect(result.diagnostics.filter(({ channel }) => channel !== 'import-assessment')).toEqual([])
-    expect(result.document.children).toEqual([{ type: 'paragraph', children: [{ type: 'image', src: '/o', alt: 'a\nb' }] }])
+    expect(result.tree.children).toEqual([{ type: 'paragraph', children: [{ type: 'image', src: '/o', alt: 'a\nb' }] }])
     expect(render(result.source)).toBe('<p><img src="/o" alt="a\nb"></p>')
   })
 
@@ -67,9 +67,9 @@ it.each(HOSTS)('imports each wrapped alt text in %s%s without a loss', (open, cl
     // carve#7523: the writer does not escape a list marker that starts a line of an alt text in an item.
     if (/<(?:li|dd)>/u.test(open) && /\n(?:-|1\.) /u.test(alt)) continue
     const html = `<p>p</p>${open}<img src="/o" alt="${alt}"${tail}>${close}`
-    const { document, source, diagnostics } = importDocument(html, { from: 'html' })
+    const { tree, source, diagnostics } = importDocument(html, { from: 'html' })
     expect(diagnostics.filter(({ severity }) => severity !== 'hint'), html).toEqual([])
-    expect(render(source), html).toBe(render(document))
+    expect(render(source), html).toBe(render(tree))
   }
 })
 
@@ -88,8 +88,8 @@ function* wrappedImages(labels: string[]): Generator<string> {
 it.each(['gfm', 'markdown', 'djot'] as const)('%s imports each wrapped image without a loss', from => {
   // djot.js does not resolve a collapsed reference with a formatted label.
   for (const input of wrappedImages(from === 'djot' ? ['a b\nc'] : ['a b\nc', '*a\nb*'])) {
-    const { document, source, diagnostics } = importDocument(input, { from })
+    const { tree, source, diagnostics } = importDocument(input, { from })
     expect(diagnostics.filter(({ channel, severity }) => channel !== 'import-assessment' && severity !== 'hint'), input).toEqual([])
-    expect(render(source), input).toBe(render(document))
+    expect(render(source), input).toBe(render(tree))
   }
 })

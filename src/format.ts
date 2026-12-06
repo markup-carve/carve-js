@@ -36,7 +36,7 @@ export function formatWithDiagnostics(source: string, options?: FormatOptions): 
   // C2-W-127: with `normalize` the writer gets no sidecar, so every spelling takes its default form.
   // C2-W-088: format uses the same ordered repair procedure as write.
   const writeOptions = normalize ? { alignTables, extensions } : { layout: parsed.layout, alignTables, extensions }
-  const written = writeTree(parsed.document, writeOptions, true, source,
+  const written = writeTree(parsed.tree, writeOptions, true, source,
     extensions.length === 0 ? undefined : new TextEncoder().encode(source))
   // C2-N-005: a processor whose output is Carve source expands nothing, so no include is missing a resolver.
   const found = parsed.diagnostics.filter((entry) => entry.code !== 'include-no-resolver')

@@ -30,7 +30,7 @@ describe('repeated braced pairs in one paragraph (carve-js#5509)', () => {
   it.each(UNITS)('C2-W-010: the repair parses of %j do not grow with the units', (unit) => {
     const counts = [8, 32, 128].map((units) => {
       const parsed = parseWithLayout(paragraph(unit, units), { extensions: [] })
-      const result = writeTreeWithStats(parsed.document, { layout: parsed.layout }, 'repair', false)
+      const result = writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'repair', false)
       expect(result.output.diagnostics).toEqual([])
       return result.stats.parses
     })

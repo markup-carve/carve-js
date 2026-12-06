@@ -74,7 +74,7 @@ describe('generated parser findings', () => {
   it('C2-X-034: a throwing transform retains the core node and reports its name', () => {
     const definition: ExtensionDefinition = { ...failureExtension, transform: () => { throw new Error('test failure') } }
     const parsed = parseWithDiagnostics('::: failure\nBody\n:::', { extensions: [definition] })
-    expect(parsed.document.children[0]?.type).toBe('div')
+    expect(parsed.tree.children[0]?.type).toBe('div')
     expect(parsed.diagnostics.some((entry) => entry.message.includes('test.failure'))).toBe(true)
   })
 
@@ -85,7 +85,7 @@ describe('generated parser findings', () => {
     const parsed = parseWithDiagnostics(source, options)
     // C2-I-089 (carve#6463): `![^[[^][]]()` in the body is a note, so a later `:n[...]` forms an inline extension;
     // the fallback lowers it to its span (C2-X-022, carve-js#5775), so the claim stands.
-    expect(parsed.document.children[0]?.type).toBe('block_extension')
+    expect(parsed.tree.children[0]?.type).toBe('block_extension')
     expect(parsed.diagnostics.some((entry) => entry.code === 'extension-fallback-rendered')).toBe(false)
     expect(parsed.diagnostics.some((entry) => entry.code === 'extension-transform-failed')).toBe(false)
     expect(() => render(source, options)).not.toThrow()

@@ -412,7 +412,7 @@ function exportFile(path: string, display: string, bytes: Uint8Array, args: Pars
   const headingIds = args.values['heading-ids'] as RenderOptions['headingIds']
   const ids = headingIds === undefined ? {} : { headingIds }
   const parsed = fromAst ? null : parseWithDiagnostics(bytes, { ...includesOf(path, args), ...registered(), ...ids })
-  const document = parsed === null ? tree(strictText(path, bytes)) : parsed.document
+  const document = parsed === null ? tree(strictText(path, bytes)) : parsed.tree
   const settings = exportSettings(args, target)
   const result = exportTo(target, document, settings)
   const entries = [...(parsed?.diagnostics ?? []), ...result.diagnostics]
@@ -444,7 +444,7 @@ function renderFile(path: string, display: string, bytes: Uint8Array, args: Pars
   const file: FileResult = { status: 0, losses: { file: display,
     diagnostics: located(source, retained, fromAst ? undefined : bytes), suppressed } }
   if (args.values['report-includes'] !== undefined) {
-    const document = fromAst ? input as DocumentNode : parseWithDiagnostics(bytes, includesOf(path, args)).document
+    const document = fromAst ? input as DocumentNode : parseWithDiagnostics(bytes, includesOf(path, args)).tree
     file.includes = includeEntry(display, document)
   }
   const strictLosses = settings.strictLosses === true && losses.length > 0
@@ -593,7 +593,7 @@ function flattenFile(path: string, display: string, bytes: Uint8Array, args: Par
       { status: 1 }, lines(display, source, failures, bytes))
   }
   let flat: ReturnType<typeof flatten>
-  try { flat = flatten(result.document) }
+  try { flat = flatten(result.tree) }
   catch (error) {
     if (!(error instanceof CarveWriteError)) throw error
     const losses = error.diagnostics.filter((entry) => writerHasLoss([entry])).map((entry) => `${entry.code} at ${entry.path || '/'}`)
@@ -613,7 +613,7 @@ function diagnosticsFile(path: string, display: string, bytes: Uint8Array, args:
   const entries = result.diagnostics.filter((entry) => entry.channel === 'parse')
   if (args.values['json'] !== true) emit(lines(display, source, entries, bytes))
   const report = { file: display, diagnostics: located(source, entries, bytes), suppressed: result.suppressedDiagnostics }
-  return { status: 0, diagnostics: report, includes: includeEntry(display, result.document) }
+  return { status: 0, diagnostics: report, includes: includeEntry(display, result.tree) }
 }
 
 /** C2-T-033 to C2-T-035: the importer, with the loss gate of `render`. */
@@ -654,7 +654,7 @@ function migrateFile(path: string, display: string, bytes: Uint8Array): FileResu
   try { result = migrateTree(JSON.parse(text) as unknown) }
   catch (error) { throw new CliError('ast-json-invalid', error instanceof Error ? error.message : String(error)) }
   process.stderr.write(lines(display, text, result.diagnostics))
-  emit(`${result.envelope === undefined ? encodeTree(result.document) : JSON.stringify(result.envelope)}\n`)
+  emit(`${result.envelope === undefined ? encodeTree(result.tree) : JSON.stringify(result.envelope)}\n`)
   return { status: 0 }
 }
 

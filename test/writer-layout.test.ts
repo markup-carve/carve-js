@@ -7,7 +7,7 @@ import { documentOf } from './support/tree.ts'
 
 /** `src` written with its record, in which the entry of `path` carries `fact`. */
 function withFact(src: string, path: string, fact: Partial<NodeLayout>): string {
-  const { document, layout } = parseWithLayout(src)
+  const { tree: document, layout } = parseWithLayout(src)
   const nodes: LayoutEntry[] = layout.nodes.filter((entry) => entry.path !== path)
   nodes.push({ ...layout.nodes.find((entry) => entry.path === path), path, ...fact })
   return write(document, { layout: { nodes } })
@@ -242,7 +242,7 @@ describe('the rest of the record', () => {
 
   it('C2-L-046, C2-W-085: the writer reads the seven facts and no other', () => {
     const src = '#  T\n\n3. a\n4. b\n\n::: >\nq\n:::\n\n::: \\\nx\ny\n:::\n\n| a |\n+ b |\n\n[r][ k ]\n\n[k]: /u'
-    const { document, layout } = parseWithLayout(src)
+    const { tree: document, layout } = parseWithLayout(src)
     const seven = layout.nodes.map(({ path, bare, fenced, hardBreakOpener, wraps, continuationLines, sourceFormat, rawRef }) => (
       JSON.parse(JSON.stringify({ path, bare, fenced, hardBreakOpener, wraps, continuationLines, sourceFormat, rawRef })) as LayoutEntry
     ))

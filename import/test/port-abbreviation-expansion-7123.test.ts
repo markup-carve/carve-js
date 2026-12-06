@@ -84,7 +84,7 @@ describe('released GFM abbreviation expansion spellings (carve#7123)', () => {
   ])('imports %s as the released expansion', (input, expected) => {
     const result = importDocument(`*[A]: ${input}\n\nA\n`, { from: 'gfm' })
     expect(result.source).toBe(`*[A]: ${expected}\n\nA\n`)
-    expect(render(result.document)).toBe(`<p><abbr title="${expected}">A</abbr></p>`)
+    expect(render(result.tree)).toBe(`<p><abbr title="${expected}">A</abbr></p>`)
     expect(result.diagnostics.filter(d => d.channel !== 'import-assessment')).toEqual([])
   })
 

@@ -9,7 +9,7 @@ import { checkWriter } from './support/writer-checks.ts'
 function bothPaths(input: string): [string, string] {
   const parsed = parseWithLayout(input)
   const write = (path: 'plan' | 'repair'): string =>
-    writeTreeWithStats(parsed.document, { layout: parsed.layout }, path, false, undefined, input).output.source
+    writeTreeWithStats(parsed.tree, { layout: parsed.layout }, path, false, undefined, input).output.source
   return [write('plan'), write('repair')]
 }
 

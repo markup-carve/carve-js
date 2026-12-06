@@ -18,8 +18,8 @@ describe('carve#7533: a lang that is no language tag', () => {
   it.each(['en_US', 'en.US', 'en:US', 'en--US', '-en', 'en-', '日本', ' en', 'a b', 'x}y', 'a&quot;b'])('%j reads back', value => {
     const result = html(`<p id="i" lang="${value}" title="t">y</p>`)
     expect(result.diagnostics).toEqual([])
-    expect(render(parse(result.source))).toBe(render(result.document))
-    expect(render(result.document)).toContain(`lang="${value}"`)
+    expect(render(parse(result.source))).toBe(render(result.tree))
+    expect(render(result.tree)).toContain(`lang="${value}"`)
   })
 
   it.each([['de', 'en_US'], ['en_US', 'de'], ['en_US', 'fr_FR'], ['fr', 'de']])(

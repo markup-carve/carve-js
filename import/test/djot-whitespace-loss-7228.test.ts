@@ -23,7 +23,7 @@ it('keeps an ordinary Djot soft break without a loss report', () => {
 
 it('keeps the ticket paragraph tree and nearest HTML', () => {
   const result = importDocument('word\n{}\nnext\n', { from: 'djot' })
-  expect(result.document.children[0]).toEqual({ type: 'paragraph', children: [
+  expect(result.tree.children[0]).toEqual({ type: 'paragraph', children: [
     { type: 'text', value: 'word' }, { type: 'soft_break' }, { type: 'text', value: 'next' },
   ] })
   expect(render(result.source)).toBe('<p>word\nnext</p>')

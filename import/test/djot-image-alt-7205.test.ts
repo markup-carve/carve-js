@@ -28,13 +28,13 @@ describe('carve#7205: a Djot image keeps an authored alt attribute apart from it
 
   it('keeps the label and authored alt as distinct image fields', () => {
     const result = importDocument('![x][missing]{alt="custom"}', { from: 'djot' })
-    expect(result.document.children[0]).toMatchObject({ children: [{ type: 'image', alt: 'x',
+    expect(result.tree.children[0]).toMatchObject({ children: [{ type: 'image', alt: 'x',
       attrs: { keyValues: [['alt', 'custom']] } }] })
   })
 
   it('keeps the HTML route independent of the Djot carrier', () => {
     const result = importDocument('<p><img alt="x" data-carve-djot-alt="custom"></p>', { from: 'html' })
-    expect(result.document.children[0]).toMatchObject({ children: [{ type: 'image', alt: 'x',
+    expect(result.tree.children[0]).toMatchObject({ children: [{ type: 'image', alt: 'x',
       attrs: { keyValues: [['data-carve-djot-alt', 'custom']] } }] })
   })
 })

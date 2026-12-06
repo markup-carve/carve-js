@@ -127,10 +127,10 @@ function classify(source: string): string[] {
     const migrated = migrateTree(carveToAstJson(source), { source })
     const parsed = parse(source)
     const groups: string[] = []
-    if (!treesEqual(migrated.document, parsed)) {
-      groups.push(fieldGroup(migrated.document, firstDifference(migrated.document, parsed) ?? 'unknown'))
+    if (!treesEqual(migrated.tree, parsed)) {
+      groups.push(fieldGroup(migrated.tree, firstDifference(migrated.tree, parsed) ?? 'unknown'))
     }
-    const written = writeWithDiagnostics(migrated.document, { layout: migrated.layout })
+    const written = writeWithDiagnostics(migrated.tree, { layout: migrated.layout })
     const canonical = formatWithDiagnostics(source)
     for (const code of refusalCodes(written.diagnostics)) groups.push(`writer-refusal/${code}`)
     for (const code of refusalCodes(canonical.diagnostics)) groups.push(`source-writer-refusal/${code}`)
@@ -160,7 +160,7 @@ function lineMinimal(source: string, group: string): string {
 function compareWritten(migrated: ReturnType<typeof migrateTree>, input: Input, findings: Map<string, Finding>,
   refusalCases: RefusalCase[]):
   'equal' | 'different' | 'refused' {
-  const written = writeWithDiagnostics(migrated.document, { layout: migrated.layout })
+  const written = writeWithDiagnostics(migrated.tree, { layout: migrated.layout })
   const canonical = formatWithDiagnostics(input.source)
   const migratedRefusals = refusalCodes(written.diagnostics)
   const sourceRefusals = refusalCodes(canonical.diagnostics)
@@ -195,11 +195,11 @@ function run(all: Input[]): void {
       if (!compareHtml(oldHtml, nextHtml).equal) continue
       sameReading++
       const parsed = parse(input.source)
-      const equal = treesEqual(migrated.document, parsed)
+      const equal = treesEqual(migrated.tree, parsed)
       if (equal) equalTrees++
       else {
-        const path = firstDifference(migrated.document, parsed) ?? 'unknown'
-        add(findings, fieldGroup(migrated.document, path), input, path)
+        const path = firstDifference(migrated.tree, parsed) ?? 'unknown'
+        add(findings, fieldGroup(migrated.tree, path), input, path)
       }
       const writing = compareWritten(migrated, input, findings, refusalCases)
       writerRefusals += Number(writing === 'refused')
