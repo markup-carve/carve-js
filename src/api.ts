@@ -7,7 +7,7 @@ import { expandTree, reportNoResolver } from './expand.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { validateTree } from './ast-validate.ts'
 import { renderDocument } from './html.ts'
-import { spellClaimedNode, writeTree } from './write.ts'
+import { spellClaimedNode } from './write.ts'
 import { buildLayout, createLayoutTrace, type SourceLayout } from './layout.ts'
 import { addFinding, type Diagnostic, type Findings, locateFindings } from './diagnostics.ts'
 import {
