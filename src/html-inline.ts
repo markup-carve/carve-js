@@ -3,7 +3,7 @@ import { pushAll } from './arrays.ts'
 import {
   type AbbreviationNode, type Attrs, type AutolinkNode, type CaptionNumberNode, type FootnoteRefNode, type ImageNode,
   type Inline, type InlineExtensionNode, type InlineFootnoteNode, type InlineParent, isBreak, type LinkNode,
-  type LinkReferenceDefinitionNode, type LiteralInlineNode, type MathNode, type MentionNode, type Node, type NodeHandlers, type NodeOfType,
+  type LinkReferenceDefinitionNode, type LiteralInlineNode, type MathNode, type MentionNode, type Node, type NodeOfType,
   type RawInlineNode, type RubyNode, type SpanNode, type SymbolNode, type TagNode, type XrefNode,
 } from './ast.ts'
 import {
@@ -21,6 +21,9 @@ import { SNIPPET_CARRIERS, SNIPPET_MARKS } from './snippet-marks.ts'
 import { frozenHeadingUse } from './extensions/navigation/common.ts'
 
 type InlineWriter = (node: InlineParent, r: Render) => string
+type InlineWriters = { [T in keyof NodeOfType]?: ((node: NodeOfType[T], r: Render) => string) |
+  (T extends NodeOfType['comment' | 'snippet_use']['type'] ? null : never) }
+type RequiredInlineWriters = { [T in Inline['type']]-?: Exclude<InlineWriters[T], undefined> }
 
 
 /** A space or tab only text, which a comment-only line may hold beside its comments. */
@@ -462,7 +465,9 @@ function inlineExtension(node: InlineExtensionNode, r: Render): string {
 
 const SOFT_BREAKS = { newline: '\n', space: ' ', br: '<br>\n' } as const
 
-const WRITERS: NodeHandlers<string, Render> = {
+const WRITERS: InlineWriters = {
+  comment: null,
+  snippet_use: null,
   text: (node, r) => escapeTextNode(r, node.value),
   span,
   link,
@@ -503,4 +508,4 @@ const WRITERS: NodeHandlers<string, Render> = {
   subscript: element('sub'),
   insert: revisionElement('ins'),
   delete: revisionElement('del'),
-}
+} satisfies RequiredInlineWriters
