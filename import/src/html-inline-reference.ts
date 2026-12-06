@@ -434,4 +434,3 @@ export function deniedImage(node: Html.Element, context: HtmlContext, longAllowe
   }
   return fallback
 }
-

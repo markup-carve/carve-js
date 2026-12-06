@@ -286,7 +286,7 @@ function removedBreakSource(dropped: Inline[]): Html.ChildNode | undefined {
 }
 
 /** carve#7250: the `<br>` each hard break was read from, so a removed break is reported at its element. */
-export const BREAK_SOURCES = new WeakMap<Inline, Html.Element>()
+export const BREAK_SOURCES: WeakMap<Inline, Html.Element> = new WeakMap()
 
 /** carve#7250: reports what C2-M-052 kept on a break the import then removes. */
 export function reportDroppedBreak(context: HtmlContext, node: Inline, fallback: Html.ChildNode): void {
@@ -303,4 +303,3 @@ function breakAttributeNames(node: Inline): string[] {
   if (node.attrs?.classes !== undefined) names.push('class')
   return [...names, ...(node.attrs?.keyValues ?? []).map(([key]) => key)]
 }
-
