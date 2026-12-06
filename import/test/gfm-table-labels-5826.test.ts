@@ -182,10 +182,10 @@ describe('GFM table reference keys (carve-js#5826)', () => {
       .toBe("|= [t](/u) |\n\n```=html\n<custom>\n[a|b]\n</custom>\n```\n\n[a|b]: /u\n")
   })
 
-  it('ignores a definition-shaped continuation of a paragraph', () => {
+  it('keeps a shortcut reference in a definition-shaped continuation of a paragraph', () => {
     const source = '| [t][a\\|b] |\n|---|\n\nparagraph\n[a|b]: /fake\n\n[a|b]: /real\n'
     expect(importDocument(source, { from: 'gfm' }).source)
-      .toBe("|= [t](/real) |\n\nparagraph\n\\[a|b]: /fake\n\n[a|b]: /real\n")
+      .toBe("|= [t](/real) |\n\nparagraph\n[a|b]: /fake\n\n[a|b]: /real\n")
   })
 
   it('updates a reference in a footnote body without changing its label', () => {
