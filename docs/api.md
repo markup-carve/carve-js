@@ -176,7 +176,7 @@ When `priorTree` is the tree for the same source, its declared version 1 `carve.
 snapshot. A later update keeps a host id on a uniquely matched node, including a node shifted by a sibling insertion.
 Editor snapshots are deeply read-only. Their AST, mapped nodes, token ranges, and identity records cannot be changed;
 copy a value before editing it. Plain `parse` trees remain mutable. Code that assigns to a snapshot member must switch
-to a copied value when upgrading within 0.2.x.
+to a copied value when upgrading within 0.2.x. Read-only public readers accept the snapshot AST directly.
 The host supplies new ids; plain `parse` does not generate them. The session's `identity` record remains a separate,
 session-scoped feature. The tree reader checks version 1 values and rejects duplicate ids at the second node in
 structural walk order (C2-A-224 through C2-A-228). `applyPatch` preserves ids on surviving and moved nodes; a

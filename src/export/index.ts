@@ -1,6 +1,6 @@
 // The Markdown, plain-text and ANSI exports of a 0.2 tree: one call per format, and a writer of each target for the
 // writer registry.
-import { type DocumentNode } from '../ast.ts'
+import { type DocumentNode, type ReadonlyDocumentNode } from '../ast.ts'
 import { withTextTypography } from '../ast-text.ts'
 import {
   applyExportProfile, checkExportOptions, type ExportOptions, type ExportResult, type ExportTarget, finishExport, loss,
@@ -27,9 +27,10 @@ export interface AnsiExportOptions extends ExportOptions {
 /** The targets of the exports, in the order the writer registry lists them. */
 export const EXPORT_TARGETS: readonly ExportTarget[] = ['markdown', 'plain', 'ansi']
 
-function run(target: ExportTarget, document: DocumentNode, options: (MarkdownExportOptions & AnsiExportOptions) | undefined): ExportResult {
+function run(target: ExportTarget, document: ReadonlyDocumentNode,
+  options: (MarkdownExportOptions & AnsiExportOptions) | undefined): ExportResult {
   checkExportOptions(options, target === 'ansi' ? ['useColors'] : target === 'markdown' ? ['roundtrip'] : [], target)
-  const x = startExport(target, document, options)
+  const x = startExport(target, document as DocumentNode, options)
   const headingShift = options?.headingShift
   // C2-H-209: the shift runs on the resolved copy, and the Markdown writer spells a level above 6 as 6.
   if (headingShift !== undefined && headingShift !== 0) {
@@ -46,21 +47,22 @@ function run(target: ExportTarget, document: DocumentNode, options: (MarkdownExp
 }
 
 /** The Markdown (CommonMark with GFM tables, task lists, strikethrough and footnotes) of a tree. */
-export function toMarkdown(document: DocumentNode, options?: MarkdownExportOptions): ExportResult {
+export function toMarkdown(document: ReadonlyDocumentNode, options?: MarkdownExportOptions): ExportResult {
   return run('markdown', document, options)
 }
 
 /** The plain text of a tree. */
-export function toPlainText(document: DocumentNode, options?: PlainTextExportOptions): ExportResult {
+export function toPlainText(document: ReadonlyDocumentNode, options?: PlainTextExportOptions): ExportResult {
   return run('plain', document, options)
 }
 
 /** The text of a tree styled with ANSI escape sequences for a terminal. */
-export function toAnsi(document: DocumentNode, options?: AnsiExportOptions): ExportResult {
+export function toAnsi(document: ReadonlyDocumentNode, options?: AnsiExportOptions): ExportResult {
   return run('ansi', document, options)
 }
 
 /** The export of `document` for `target`. */
-export function exportTo(target: ExportTarget, document: DocumentNode, options?: MarkdownExportOptions & AnsiExportOptions): ExportResult {
+export function exportTo(target: ExportTarget, document: ReadonlyDocumentNode,
+  options?: MarkdownExportOptions & AnsiExportOptions): ExportResult {
   return run(target, document, options)
 }

@@ -1,4 +1,4 @@
-import type { DocumentNode } from './ast.ts'
+import type { DocumentNode, ReadonlyDocumentNode, ReadonlyNode } from './ast.ts'
 import type { ParseOptions } from './options.ts'
 import { parse } from './api.ts'
 import { utf8Length } from './positions.ts'
@@ -11,10 +11,9 @@ const INLINE_TYPES: ReadonlySet<string> = new Set(NODE_TABLE.INLINES)
 type AstJsonDocument = DocumentNode
 type AstJsonBlock = DocumentNode['children'][number]
 export interface NodeIdentitySidecar { version: 1; session: string; nodes: { id: string; path: string }[] }
-type DeepReadonly<T> = T extends object ? { readonly [K in keyof T]: DeepReadonly<T[K]> } : T
 // A structured clone of a snapshot tree is a new, mutable document.
 declare global {
-  function structuredClone(value: DeepReadonly<AstJsonDocument>): AstJsonDocument
+  function structuredClone(value: ReadonlyDocumentNode): AstJsonDocument
 }
 const astNodePaths = (ast: DocumentNode): string[] => {
   const paths: string[] = []
@@ -50,10 +49,10 @@ export interface EditorSnapshot {
   readonly reusedPreviousTree: boolean
   readonly revision: number
   readonly source: string
-  readonly ast: DeepReadonly<AstJsonDocument>
+  readonly ast: ReadonlyDocumentNode
   /** Document-space UTF-16 ranges, ready for browser and CodeMirror APIs. */
   readonly nodes: readonly EditorMappedNode[]
-  readonly identity: DeepReadonly<NodeIdentitySidecar>
+  readonly identity: ReadonlyNode<NodeIdentitySidecar>
 }
 export interface EditorUpdate extends EditorSnapshot { readonly changedPaths: readonly string[] }
 type InternalEditorSnapshot = Omit<EditorSnapshot, 'ast' | 'identity'> & {
@@ -686,7 +685,7 @@ export function createEditorSessionInternal(
   parseDocument: (source: string, options?: ParseOptions) => AstJsonDocument,
   options: ParseOptions = {},
   allowParagraphReuse = false,
-  priorTree?: AstJsonDocument,
+  priorTree?: ReadonlyDocumentNode,
 ): EditorSession {
   if (priorTree) validateTree(priorTree, undefined, undefined, options.extensions ?? [])
   const session = globalThis.crypto?.randomUUID?.() ?? `s${Date.now().toString(36)}-${(++sessionCounter).toString(36)}`
@@ -708,7 +707,7 @@ export function createEditorSessionInternal(
     const ids = previousNodeIds(previous, ast, nodes, changes, source, paths)
     pathsByAst.set(ast, paths)
     for (const path of paths) if (!ids.has(path)) ids.set(path, `n${nextId++}`)
-    carryPriorIdentity(ast, priorTree, previous, paths, ids)
+    carryPriorIdentity(ast, priorTree as AstJsonDocument | undefined, previous, paths, ids)
     freezeDeep(ast)
     const identity = nodeIdentityForPaths(paths, session, ids)
     freezeSnapshotRecords(nodes, identity)
@@ -762,6 +761,6 @@ export function createEditorSessionInternal(
 let sessionCounter = 0
 
 /** Create a source-authoritative editor session backed by the 0.2 parser. */
-export function createEditorSession(source: string, options: ParseOptions = {}, priorTree?: DocumentNode): EditorSession {
+export function createEditorSession(source: string, options: ParseOptions = {}, priorTree?: ReadonlyDocumentNode): EditorSession {
   return createEditorSessionInternal(source, (text, parseOptions) => parse(text, parseOptions), options, true, priorTree)
 }

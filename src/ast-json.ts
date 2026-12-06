@@ -1,5 +1,6 @@
 // The JSON form of a tree (C2-A-012, C2-A-165) and tree equality (C2-A-161, C2-A-162).
-import { type DocumentNode, type Envelope, type ExtensionDeclaration, forEachSlot, isRecord, type Node, pointerKey } from './ast.ts'
+import { type DocumentNode, type Envelope, type ExtensionDeclaration, forEachSlot, isRecord, type Node,
+  pointerKey, type ReadonlyDocumentNode, type ReadonlyNode } from './ast.ts'
 import { AST_RESULTS, type ResultField } from './ast-tables.ts'
 import { type AnnotationRangeSidecar, CarveTreeError, validateEnvelope, validateTree, validateTreeWithAnnotations } from './ast-validate.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
@@ -32,8 +33,8 @@ function rejectViewOrigins(root: Node): void {
 }
 
 /** The bare tree as JSON, every field included (C2-A-165). */
-export function encodeTree(document: Node): string {
-  return canonicalJson(document, document)
+export function encodeTree(document: ReadonlyNode<Node>): string {
+  return canonicalJson(document, document as Node)
 }
 
 /** C2-T-054: internal CLI encoding for a transient render view. */
@@ -54,10 +55,10 @@ function canonicalJson(value: unknown, originRoot?: Node): string {
 }
 
 /** C2-A-012, C2-A-013: the tree inside its envelope, for a storage or process boundary. */
-export function encodeEnvelope(document: DocumentNode): string {
-  rejectViewOrigins(document)
-  const envelope: Envelope = { astVersion: document.astVersion, document }
-  if (document.extensions !== undefined) envelope.extensions = document.extensions
+export function encodeEnvelope(document: ReadonlyDocumentNode): string {
+  rejectViewOrigins(document as DocumentNode)
+  const envelope: Envelope = { astVersion: document.astVersion, document: document as DocumentNode }
+  if (document.extensions !== undefined) envelope.extensions = document.extensions as ExtensionDeclaration[]
   return JSON.stringify(envelope)
 }
 
@@ -350,7 +351,7 @@ function equalValues(a: unknown, b: unknown, spanMarks: boolean): boolean {
 }
 
 /** C2-A-161: whether two trees are the same document. */
-export function treesEqual(a: Node, b: Node): boolean {
+export function treesEqual(a: ReadonlyNode<Node>, b: ReadonlyNode<Node>): boolean {
   const outer = ownKeysOnly
   ownKeysOnly = prototypeKeysFree()
   try {

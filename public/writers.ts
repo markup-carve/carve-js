@@ -1,7 +1,7 @@
 // One interface for every output of a resolved 0.2 tree. HTML and Carve are built in. The Markdown, plain-text and
 // ANSI exports live in `@markup-carve/carve/export`, which registers them under their reserved targets.
 import { CarveRenderError, renderWithDiagnostics } from '../src/api.ts'
-import { type DocumentNode } from '../src/ast.ts'
+import { type DocumentNode, type ReadonlyDocumentNode } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { CarveOptionError, type RenderOptions } from '../src/options.ts'
 import { CarveWriteError, writerHasLoss, writeWithDiagnostics } from '../src/write.ts'
@@ -23,7 +23,7 @@ export interface WriterResult {
 /** A writer of one target: it takes a tree that `parse` returned or that `validateTree` passed. */
 export interface Writer {
   readonly target: string
-  write(document: DocumentNode, options?: WriterOptions): WriterResult
+  write(document: ReadonlyDocumentNode, options?: WriterOptions): WriterResult
 }
 
 export interface WriterRegistry {
@@ -33,7 +33,7 @@ export interface WriterRegistry {
   /** The targets in the order they were registered, the built-in ones first. */
   targets(): string[]
   /** Writes `document` for `target`. Refuses an unknown target with `CarveOptionError`. */
-  write(target: string, document: DocumentNode, options?: WriterOptions): WriterResult
+  write(target: string, document: ReadonlyDocumentNode, options?: WriterOptions): WriterResult
 }
 
 /** Targets kept for the exports of `@markup-carve/carve/export`, which only they may register. */
@@ -63,7 +63,7 @@ const carveWriter: Writer = {
   write(document, options) {
     checkOptions(options, { strictLosses: 'boolean', extensions: 'extensions', layout: 'layout', alignTables: 'boolean', check: 'boolean' })
     const { strictLosses, ...rest } = options ?? {}
-    const result = writeWithDiagnostics(document, rest)
+    const result = writeWithDiagnostics(document as DocumentNode, rest)
     if (strictLosses === true && writerHasLoss(result.diagnostics)) throw new CarveWriteError(result.diagnostics)
     return { output: result.source, diagnostics: result.diagnostics }
   },
@@ -100,6 +100,6 @@ export function createWriterRegistry(): WriterRegistry {
 const builtIn = createWriterRegistry()
 
 /** Writes `document` with a built-in writer: `html` or `carve`. */
-export function writeDocument(target: string, document: DocumentNode, options?: WriterOptions): WriterResult {
+export function writeDocument(target: string, document: ReadonlyDocumentNode, options?: WriterOptions): WriterResult {
   return builtIn.write(target, document, options)
 }
