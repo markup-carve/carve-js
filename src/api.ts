@@ -405,10 +405,10 @@ function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutT
  * with its position (C2-A-173). Under `strictLosses` a render that lost something returns no output.
  */
 export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderOutput {
-  const authored = typeof input === 'string' || input instanceof Uint8Array ? input : cloneTree(input) as DocumentNode
   const settings = readOptions(options, 'render')
   const registered = registeredTransforms(settings)
-  if (registered.length > 0) return transformedRender(authored, registered, settings)
+  if (registered.length > 0) return transformedRender(input as string | Uint8Array | DocumentNode, registered, settings)
+  const authored = writableRenderInput(input, settings)
   const plain = plainParagraph(authored, settings)
   if (plain !== undefined) return { html: plain, diagnostics: [], suppressedDiagnostics: 0 }
   return plainRender(authored, settings)
@@ -669,12 +669,11 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
 export function renderWithDocumentTransforms(
   input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly DocumentTransform[], options?: RenderOptions,
 ): RenderOutput {
-  const authored = typeof input === 'string' || input instanceof Uint8Array ? input : cloneTree(input) as DocumentNode
   const settings = readOptions(options, 'render')
   const all = [...registeredTransforms(settings), ...transforms]
   // With no transform the shift runs in place, as in renderWithDiagnostics.
-  if (all.length === 0 && settings.headingShift !== 0) return plainRender(authored, settings)
-  return transformedRender(authored, all, settings)
+  if (all.length === 0 && settings.headingShift !== 0) return plainRender(writableRenderInput(input, settings), settings)
+  return transformedRender(input as string | Uint8Array | DocumentNode, all, settings)
 }
 
 /** Reuse the resolved view when no transform changed it and its output has no positional loss. */
@@ -749,6 +748,14 @@ function transformedRender(
  * The HTML fragment of Carve source or of a tree: the three stages in a row. Under `strictLosses`
  * a render loss throws. The diagnostics are not asked for, so they are given a position only where a loss is thrown.
  */
+function writableRenderInput(input: string | Uint8Array | ReadonlyDocumentNode, settings: Settings):
+  string | Uint8Array | DocumentNode {
+  if (typeof input === 'string' || input instanceof Uint8Array) return input
+  if (!Object.isFrozen(input)) return input as DocumentNode
+  validateTree(input, undefined, undefined, settings.extensions)
+  return cloneTree(input) as DocumentNode
+}
+
 export function render(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): string {
   const settings = readOptions(options, 'render')
   // Stateless tight lists can be written directly without constructing a tree.
@@ -758,14 +765,14 @@ export function render(input: string | Uint8Array | ReadonlyDocumentNode, option
     const core = fastCoreHtml(input, settings)
     if (core !== undefined) return core
   }
-  const authored = typeof input === 'string' || input instanceof Uint8Array ? input : cloneTree(input) as DocumentNode
   const registered = registeredTransforms(settings)
   if (registered.length > 0) {
-    const output = transformedRender(authored, registered, settings, false)
+    const output = transformedRender(input as string | Uint8Array | DocumentNode, registered, settings, false)
     const lost = output.diagnostics.filter((entry) => entry.channel === 'render-loss')
     if (settings.strictLosses && lost.length > 0) throw new CarveRenderError(lost)
     return output.html
   }
+  const authored = writableRenderInput(input, settings)
   const expanded = expandStage(authored, inputStage(authored, settings), settings)
   const resolved = shiftedResolve(expanded.parsed, settings, isSupplied(authored) && expanded.parsed.document === authored,
     settings.headingShift)

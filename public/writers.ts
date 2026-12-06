@@ -23,7 +23,7 @@ export interface WriterResult {
 /** A writer of one target: it takes a tree that `parse` returned or that `validateTree` passed. */
 export interface Writer {
   readonly target: string
-  write(document: ReadonlyDocumentNode, options?: WriterOptions): WriterResult
+  write: (document: ReadonlyDocumentNode, options?: WriterOptions) => WriterResult
 }
 
 export interface WriterRegistry {

@@ -261,7 +261,11 @@ export function treeFingerprint(document: ReadonlyDocumentNode): string {
 
 /** HTML of the change between two trees, without changing either input. */
 export function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode, options?: RenderOptions): string {
-  return renderDiffImpl(cloneTree(before) as DocumentNode, cloneTree(after) as DocumentNode, options)
+  if (Object.isFrozen(before)) validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
+  if (Object.isFrozen(after)) validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
+  const oldTree = Object.isFrozen(before) ? cloneTree(before) as DocumentNode : before as DocumentNode
+  const nextTree = Object.isFrozen(after) ? cloneTree(after) as DocumentNode : after as DocumentNode
+  return renderDiffImpl(oldTree, nextTree, options)
 }
 
 /** The options of `fix`: those of `lint` without `includes`, since a fix rewrites only the source it is given. */

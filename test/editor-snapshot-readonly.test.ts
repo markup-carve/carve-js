@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { applyPatch, createEditorSession, diffTree, encodeEnvelope, encodeTree, parse, render, renderDiff,
+import { applyPatch, CarveTreeError, createEditorSession, diffTree, encodeEnvelope, encodeTree, parse, render, renderDiff,
   renderView, renderWithDiagnostics, renderWithDocumentTransforms, smartTypographyTree, treeFingerprint, treesEqual,
   write, writeDocument,
-  writeWithDiagnostics, type EditorSnapshot } from '../public/index.ts'
+  writeWithDiagnostics, type DocumentNode, type EditorSnapshot, type Writer } from '../public/index.ts'
 import { exportDocument, toAnsi, toMarkdown, toPlainText } from '../public/export.ts'
 
 // The compiler must reject mutation throughout the published snapshot view.
@@ -19,6 +19,12 @@ function checkSnapshotTypes(snapshot: EditorSnapshot): void {
   snapshot.identity.nodes[0]!.path = ''
 }
 void checkSnapshotTypes
+
+// @ts-expect-error a mutable-input writer cannot be registered as a read-only writer
+const mutableWriter: Writer = { target: 'mutable', write: (document: DocumentNode) => ({
+  output: String(document.children.length), diagnostics: [],
+}) }
+void mutableWriter
 
 describe('editor snapshots are deeply read-only', () => {
   it('freezes every exposed record and preserves ordinary mutable parse trees', () => {
@@ -65,5 +71,31 @@ describe('editor snapshots are deeply read-only', () => {
     expect(renderDiff(snapshot.ast, copy)).toContain('Heading')
     expect(smartTypographyTree(snapshot.ast).children).toHaveLength(1)
     expect(createEditorSession('# Heading', {}, snapshot.ast).snapshot().ast).toEqual(copy)
+  })
+
+  it('writes frozen trees when temporary whitespace normalization is needed', () => {
+    const tree = parse('alpha')
+    const paragraph = tree.children[0]!
+    if (paragraph.type !== 'paragraph' || paragraph.children[0]?.type !== 'text') throw new Error('test shape changed')
+    paragraph.children[0].value = 'alpha '
+    Object.freeze(paragraph.children[0])
+    Object.freeze(paragraph.children)
+    Object.freeze(paragraph)
+    Object.freeze(tree.children)
+    Object.freeze(tree)
+    expect(write(tree)).toBe('alpha\n')
+    expect(writeWithDiagnostics(tree).source).toBe('alpha\n')
+    expect(writeDocument('carve', tree).output).toBe('alpha\n')
+  })
+
+  it('validates a frozen supplied tree before trying to clone it', () => {
+    const tree = parse('alpha')
+    const paragraph = tree.children[0]!
+    if (paragraph.type !== 'paragraph' || paragraph.children[0]?.type !== 'text') throw new Error('test shape changed')
+    Object.assign(paragraph.children[0], { value: () => 'invalid' })
+    Object.freeze(tree)
+    expect(() => render(tree)).toThrow(CarveTreeError)
+    expect(() => renderWithDiagnostics(tree)).toThrow(CarveTreeError)
+    expect(() => renderDiff(tree, parse('beta'))).toThrow(CarveTreeError)
   })
 })
