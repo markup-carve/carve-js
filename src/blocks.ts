@@ -134,7 +134,6 @@ function openFrontmatter(state: BlockState, end: number): boolean {
 
 /** C2-B-232: a typed opener after separation opens a top-level metadata block, closing a preceding list. */
 function openMetadataBlock(state: BlockState, matched: number, lineStart: number, end: number): boolean {
-  if (state.leaf.kind !== NO_LEAF) return false
   const src = state.src
   const above = state.above
   const containers = state.containers
@@ -279,23 +278,31 @@ function scanMatched(state: BlockState, matched: number, lineStart: number, end:
     if (matched < 0) return
   } else if (!blank && state.src.charCodeAt(lineStart) === PLUS && plusLine(state, lineStart, end)) return
   if (blank) return blankLine(state, matched)
-  if (openMetadataBlock(state, matched, lineStart, end)) return
-  closeEndedLabel(state, matched)
-  if (isTextLeaf(leaf.kind)) {
-    const captions = leaf.kind === PARAGRAPH && captionsAfterParagraph(state, matched, end)
-    if (!captions && lazyLine(state, matched, lineStart, end)) return
+  // The body has closed, so the open leaf is none or a text leaf.
+  if (leaf.kind === NO_LEAF) openBareLine(state, matched, lineStart, end)
+  else textLeafLine(state, matched, lineStart, end)
+}
+
+/** A non-blank line below an open text leaf: it continues the leaf, or closes it and opens what it holds. */
+function textLeafLine(state: BlockState, matched: number, lineStart: number, end: number): void {
+  const leaf = state.leaf
+  // C2-B-234: a line that does not continue the open label meets it closed.
+  if (isLabel(leaf.kind) && !continuesLabel(state, matched)) {
     closeLeaf(state)
-    return openLine(state, matched, lineStart, end, captions)
+    return openLine(state, matched, lineStart, end, captionsAfterBlock(state, matched, end))
   }
+  const captions = leaf.kind === PARAGRAPH && captionsAfterParagraph(state, matched, end)
+  if (!captions && lazyLine(state, matched, lineStart, end)) return
+  closeLeaf(state)
+  openLine(state, matched, lineStart, end, captions)
+}
+
+
+/** A non-blank line with no leaf open: a metadata block (C2-B-232) or whatever the line opens. */
+function openBareLine(state: BlockState, matched: number, lineStart: number, end: number): void {
+  if (openMetadataBlock(state, matched, lineStart, end)) return
   openLine(state, matched, lineStart, end, captionsAfterBlock(state, matched, end))
 }
-
-/** C2-B-234: a line that does not continue the open label meets it closed. */
-function closeEndedLabel(state: BlockState, matched: number): void {
-  const leaf = state.leaf
-  if (isLabel(leaf.kind) && !continuesLabel(state, matched)) closeLeaf(state)
-}
-
 
 /**
  * The open opaque leaf or table takes the line, or a standalone plus does (C2-B-242: after the body, before ownership
