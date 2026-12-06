@@ -352,8 +352,8 @@ class Assessment {
       }, SOURCE_ORDER, this.declarations)
       for (const child of children.reverse()) stack.push(child)
     }
-    return { assessment: 'table-structure-v2', target: this.target, complete: false, checked: CHECKED,
-      unchecked: UNCHECKED, diagnostics: this.diagnostics, totalDiagnostics: this.count,
+    return { assessment: 'table-structure-v2', target: this.target, complete: false, checked: [...CHECKED],
+      unchecked: [...UNCHECKED], diagnostics: this.diagnostics, totalDiagnostics: this.count,
       truncated: this.count > this.diagnostics.length, maxDiagnostics: this.max }
   }
 }

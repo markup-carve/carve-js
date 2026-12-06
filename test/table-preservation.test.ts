@@ -14,6 +14,18 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     }
   })
 
+  it('returns independent matrix metadata for each assessment', () => {
+    const tree = parse('a\n')
+    const first = assessTablePreservation(tree, 'html')
+    const checked = first.checked as string[]
+    const unchecked = first.unchecked as string[]
+    checked.push('changed')
+    unchecked.push('changed')
+    const second = assessTablePreservation(tree, 'html')
+    expect(second.checked).not.toContain('changed')
+    expect(second.unchecked).not.toContain('changed')
+  })
+
   it('preserves a native table in HTML and matches direct rendering', () => {
     const source = '|= Name |= Qty |\n| Apples | 3 |\n'
     const tree = parse(source)
