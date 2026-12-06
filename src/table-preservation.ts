@@ -49,6 +49,15 @@ const CHECKED: readonly TableField[] = ['caption-association', 'caption-short', 
   'header-role', 'cell-span', 'attributes', 'column-width', 'cell-alignment', 'cell-blocks', 'header-association']
 const UNCHECKED = ['non-table-semantics', 'assets', 'renderer-extensions', 'host-processing'] as const
 const TARGETS: readonly string[] = ['html', 'markdown', 'plain', 'ansi']
+const TABLE_KEYS = new Set(['aligns', 'valigns', 'widths', 'header-rows', 'footer-rows', 'body-rows',
+  'body-header-rows', 'body-header-cols'])
+
+function htmlOmits(node: Node, name: string): boolean {
+  const key = name.toLowerCase()
+  return node.type === 'table_column' || node.type === 'table' && TABLE_KEYS.has(key)
+    || node.type === 'table_cell' && (key === 'colspan' || key === 'rowspan')
+    || key.startsWith('on') || key === 'formaction' || key === 'srcdoc'
+}
 
 function markdownAlignments(table: TableNode): (TableCellNode['align'] | undefined)[] {
   const rows = table.children.flatMap(group => group.type === 'comment' ? [] : group.children.filter(row => row.type === 'table_row'))
@@ -67,11 +76,13 @@ interface Frame { node: Node, path: string }
 
 class Assessment {
   private readonly diagnostics: TableFinding[] = []
+  private readonly pending = new Map<TableField, TableFinding[]>()
   private count = 0
   private readonly target: TableTarget
   private readonly max: number
   private readonly declarations: DocumentNode['extensions']
   private readonly profile: Profile
+  private get tableDropped(): boolean { return this.profile === 'comment' || this.profile === 'minimal' }
 
   constructor(target: TableTarget, max: number, declarations: DocumentNode['extensions'], profile: Profile) {
     this.target = target
@@ -82,21 +93,35 @@ class Assessment {
 
   private add(path: string, field: TableField, reason: TableReason): void {
     this.count++
-    if (this.diagnostics.length < this.max) this.diagnostics.push({ code: 'table-field-degraded', path, field, reason })
+    const entries = this.pending.get(field) ?? []
+    if (entries.length < this.max) entries.push({ code: 'table-field-degraded', path, field, reason })
+    this.pending.set(field, entries)
+  }
+
+  private finishTable(): void {
+    for (const field of CHECKED) {
+      for (const finding of this.pending.get(field) ?? []) {
+        if (this.diagnostics.length < this.max) this.diagnostics.push(finding)
+      }
+    }
+    this.pending.clear()
   }
 
   private attrs(node: Node, path: string): void {
-    if (node.attrs === undefined || this.target === 'html' && node.type !== 'table_column') return
+    if (node.attrs === undefined) return
     const reason = this.target === 'markdown' ? 'conditional' : 'omitted'
-    if (node.attrs.id !== undefined) this.add(`${path}/attrs/id`, 'attributes', reason)
-    node.attrs.classes?.forEach((_, index) => this.add(`${path}/attrs/classes/${index}`, 'attributes', reason))
-    node.attrs.keyValues?.forEach((_, index) => this.add(`${path}/attrs/keyValues/${index}`, 'attributes', reason))
+    const all = this.target !== 'html' || this.tableDropped || node.type === 'table_column'
+    if (all && node.attrs.id !== undefined) this.add(`${path}/attrs/id`, 'attributes', reason)
+    if (all) node.attrs.classes?.forEach((_, index) => this.add(`${path}/attrs/classes/${index}`, 'attributes', reason))
+    node.attrs.keyValues?.forEach(([name], index) => {
+      if (all || htmlOmits(node, name)) this.add(`${path}/attrs/keyValues/${index}`, 'attributes', reason)
+    })
   }
 
   private cell(cell: TableCellNode, path: string, firstHeader: boolean, rowHead: boolean,
     columnAlign?: TableCellNode['align']): void {
     this.attrs(cell, path)
-    if (this.target === 'html') return
+    if (this.target === 'html' && !this.tableDropped) return
     this.cellStructure(cell, path, firstHeader, rowHead, columnAlign)
     this.cellAssociations(cell, path)
   }
@@ -132,6 +157,16 @@ class Assessment {
     })
   }
 
+  private groupPartition(group: TableNode['children'][number], path: string, total: number): void {
+    if (group.type === 'comment') return
+    if (this.target === 'html' && !this.tableDropped && !group.children.some(child => child.type === 'table_row')) {
+      this.add(path, 'group-partition', 'omitted')
+    } else if ((this.target !== 'html' || this.tableDropped)
+      && (this.tableDropped || total > 1 || group.type !== 'table_body')) {
+      this.add(path, 'group-partition', 'flattened')
+    }
+  }
+
   private groups(table: TableNode, path: string): void {
     const groups = table.children.filter(node => node.type !== 'comment')
     const aligns = markdownAlignments(table)
@@ -140,11 +175,7 @@ class Assessment {
     groups.forEach((group) => {
       const groupPath = `${path}/children/${table.children.indexOf(group)}`
       this.attrs(group, groupPath)
-      if (this.target === 'html' && !group.children.some(child => child.type === 'table_row')) {
-        this.add(groupPath, 'group-partition', 'omitted')
-      } else if (this.target !== 'html' && (groups.length > 1 || group.type !== 'table_body')) {
-        this.add(groupPath, 'group-partition', 'flattened')
-      }
+      this.groupPartition(group, groupPath, groups.length)
       for (const [rowIndex, row] of group.children.entries()) {
         if (row.type !== 'table_row') continue
         const fullHeader = row.children.length > 0 && row.children.every(cell => cell.header || cell.span !== undefined)
@@ -159,22 +190,23 @@ class Assessment {
 
   private table(table: TableNode, path: string): void {
     this.attrs(table, path)
-    if (this.profile === 'comment' || this.profile === 'minimal') this.add(path, 'group-partition', 'flattened')
     if (table.caption !== undefined) {
-      if (this.target !== 'html') this.add(`${path}/caption`, 'caption-association',
+      if (this.target !== 'html' || this.tableDropped) this.add(`${path}/caption`, 'caption-association',
         this.target === 'markdown' ? 'conditional' : 'flattened')
       if (table.caption.short !== undefined) this.add(`${path}/caption/short`, 'caption-short', 'omitted')
     }
     table.columns.forEach((column, index) => {
       const columnPath = `${path}/columns/${index}`
       this.attrs(column, columnPath)
-      if (column.width !== undefined && this.target !== 'html') this.add(columnPath, 'column-width',
+      if (column.width !== undefined && (this.target !== 'html' || this.tableDropped)) this.add(columnPath, 'column-width',
         this.target === 'markdown' ? 'conditional' : 'omitted')
-      if (column.align !== undefined && this.target !== 'html' && this.target !== 'markdown') {
+      if ((column.resolvedAlign ?? column.align) !== undefined && (column.resolvedAlign ?? column.align) !== 'left'
+        && (this.target !== 'html' || this.tableDropped) && this.target !== 'markdown') {
         this.add(columnPath, 'cell-alignment', 'omitted')
       }
     })
     this.groups(table, path)
+    this.finishTable()
   }
 
   walk(tree: DocumentNode): TablePreservationReport {

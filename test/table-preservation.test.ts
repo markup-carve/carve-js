@@ -59,7 +59,8 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
   it('reports a table removed by the selected profile', () => {
     const tree = parse('|= H |\n| x |\n')
     const report = renderWithTablePreservation(tree, 'html', { profile: 'minimal' }).preservation
-    expect(report.diagnostics).toMatchObject([{ field: 'group-partition', reason: 'flattened' }])
+    expect(report.diagnostics).toContainEqual(expect.objectContaining({ field: 'group-partition', reason: 'flattened' }))
+    expect(report.diagnostics).toContainEqual(expect.objectContaining({ field: 'header-role', reason: 'flattened' }))
     expect(() => renderWithTablePreservation(tree, 'html', { profile: 'minimal', strictPreservation: true }))
       .toThrow(CarvePreservationError)
   })
@@ -87,5 +88,31 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     if (row?.type !== 'table_row') throw new Error('row missing')
     row.children[0]!.align = 'left'
     expect(assessTablePreservation(tree, 'plain').diagnostics.some(entry => entry.field === 'cell-alignment')).toBe(false)
+  })
+
+  it('uses matrix order before the detail cap and reports filtered HTML attributes', () => {
+    const tree = parse('|= H |\n| x |\n^ Caption\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    table.attrs = { id: 'key' }
+    const plain = assessTablePreservation(tree, 'plain', { maxDiagnostics: 1 })
+    expect(plain.diagnostics).toMatchObject([{ field: 'caption-association' }])
+    const body = table.children.find(node => node.type === 'table_body')
+    const row = body?.children.find(node => node.type === 'table_row')
+    if (row?.type !== 'table_row') throw new Error('row missing')
+    row.children[0]!.attrs = { keyValues: [['colspan', '2']] }
+    expect(assessTablePreservation(tree, 'html').diagnostics).toContainEqual(
+      expect.objectContaining({ field: 'attributes', path: '/children/0/children/1/children/0/children/0/attrs/keyValues/0' }),
+    )
+  })
+
+  it('reports alignment from resolved column fields', () => {
+    const tree = parse('| a |\n| b |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    table.columns[0]!.resolvedAlign = 'right'
+    expect(assessTablePreservation(tree, 'plain').diagnostics).toContainEqual(
+      expect.objectContaining({ field: 'cell-alignment', path: '/children/0/columns/0' }),
+    )
   })
 })

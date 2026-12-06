@@ -1,7 +1,7 @@
 import { parse, renderWithDiagnostics } from '../src/api.ts'
 import type { DocumentNode } from '../src/ast.ts'
 import type { Diagnostic } from '../src/diagnostics.ts'
-import { exportTo, type AnsiExportOptions, type MarkdownExportOptions,
+import { toAnsi, toMarkdown, toPlainText, type AnsiExportOptions, type MarkdownExportOptions,
   type PlainTextExportOptions } from '../src/export/index.ts'
 import type { RenderOptions } from '../src/options.ts'
 import { assessTablePreservation, type TablePreservationOptions, type TablePreservationReport,
@@ -52,6 +52,8 @@ export function renderWithTablePreservation(sourceOrTree: string | DocumentNode,
     const rendered = renderWithDiagnostics(tree, renderOptions as RenderOptions)
     return { output: rendered.html, diagnostics: rendered.diagnostics, preservation }
   }
-  const rendered = exportTo(target, tree, renderOptions as MarkdownExportOptions & AnsiExportOptions)
+  const rendered = target === 'markdown' ? toMarkdown(tree, renderOptions as MarkdownExportOptions)
+    : target === 'ansi' ? toAnsi(tree, renderOptions as AnsiExportOptions)
+      : toPlainText(tree, renderOptions as PlainTextExportOptions)
   return { output: rendered.output, diagnostics: rendered.diagnostics, preservation }
 }
