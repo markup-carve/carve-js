@@ -390,6 +390,11 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     const result = renderWithTablePreservation(tree, 'html')
     expect(result.output).not.toContain('LOST')
     expect(result.preservation.diagnostics.some(entry => entry.field === 'cell-blocks')).toBe(true)
+    for (const target of ['markdown', 'plain', 'ansi'] as const) {
+      const exported = renderWithTablePreservation(tree, target)
+      expect(exported.output).not.toContain('LOST')
+      expect(exported.preservation.diagnostics.some(entry => entry.field === 'cell-blocks')).toBe(true)
+    }
   })
 
   it('does not inherit alignment through a non-rendered span marker', () => {

@@ -208,7 +208,8 @@ class Assessment {
       this.target === 'markdown' ? 'conditional' : 'flattened')
     if ((cell.colspan ?? 1) > 1 || (cell.rowspan ?? 1) > 1) this.add(path, 'cell-span', 'flattened')
     this.cellAlignment(cell, path, columnAlign)
-    if (cell.children.length > 1 || cell.children.some(child => child.type !== 'cell_paragraph')) {
+    if (cell.span !== undefined && cell.children.length > 0
+      || cell.children.length > 1 || cell.children.some(child => child.type !== 'cell_paragraph')) {
       this.add(path, 'cell-blocks', this.target === 'markdown' ? 'conditional' : 'flattened')
     }
   }
