@@ -16,8 +16,8 @@ function files(base: string, ours: string, theirs: string): string[] {
   })
 }
 
-function cli(args: readonly string[]): { status: number | null, stdout: string, stderr: string } {
-  const result = spawnSync(process.execPath, [command, ...args], { cwd: root, encoding: 'utf8' })
+function cli(args: readonly string[], input?: string): { status: number | null, stdout: string, stderr: string } {
+  const result = spawnSync(process.execPath, [command, ...args], { cwd: root, encoding: 'utf8', input })
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
@@ -58,5 +58,10 @@ describe('C2-T-065 carve merge', () => {
       expect([result.status, result.stdout], args.join(' ')).toEqual([2, ''])
       expect(result.stderr.startsWith('carve[usage]:'), args.join(' ')).toBe(true)
     }
+  })
+
+  it('keeps standard input support for the existing diff command', () => {
+    const [same] = files('a\n', 'b\n', 'c\n')
+    expect(cli(['diff', '-', same!], 'a\n')).toEqual({ status: 0, stdout: '', stderr: '' })
   })
 })

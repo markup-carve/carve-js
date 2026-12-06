@@ -1,5 +1,5 @@
 import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
-import { sourceText } from './byte-source.ts'
+import { base64, sourceText } from './byte-source.ts'
 import { encodeTree, treesEqual } from './ast-json.ts'
 import { validateTree } from './ast-validate.ts'
 import { parseWithLayout } from './api.ts'
@@ -33,7 +33,7 @@ export interface SourcePatch {
 }
 
 export interface SourcePatchDiagnostic {
-  code: string
+  code: Diagnostic['code']
   path: string
   startByte?: number
   endByte?: number
@@ -241,7 +241,7 @@ function checkSnapshot(snapshot: SourceSnapshot, extensions: readonly ExtensionD
   validateTree(snapshot.tree, undefined, undefined, extensions)
   validateLayout(snapshot.layout)
   const expectedSource = snapshot.layout.encoding === 'base64' && snapshot.source instanceof Uint8Array
-    ? Buffer.from(snapshot.source).toString('base64') : withoutUnpairedSurrogates(sourceText(snapshot.source).text)
+    ? base64(snapshot.source) : withoutUnpairedSurrogates(sourceText(snapshot.source).text)
   if (snapshot.layout.source !== expectedSource) {
     throw new CarveLayoutError('/source', 'does not describe the snapshot source')
   }

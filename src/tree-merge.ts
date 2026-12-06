@@ -1,7 +1,7 @@
 import { type DocumentNode } from './ast.ts'
 import { decodeTree, encodeTree } from './ast-json.ts'
 import { CarveTreeError, validateTree } from './ast-validate.ts'
-import { AST_RESULTS } from './ast-tables.ts'
+import { AST_RESULTS, NODE_SLOTS, type ResultField } from './ast-tables.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
 
 type Value = null | boolean | number | string | Value[] | Fields
@@ -50,17 +50,28 @@ function pointer(path: string, key: string | number): string {
 }
 
 /** Drop geometry and derived resolution fields before combining semantic changes. */
-function semantic(value: Value): Value {
-  if (Array.isArray(value)) return value.map(semantic)
+function slotPath(paths: readonly string[], key: string): { node: boolean, nested: string[] } {
+  const nested = paths.filter((path) => path.startsWith(`${key}.`)).map((path) => path.slice(key.length + 1))
+  return { node: paths.includes(key) || paths.includes('*'), nested }
+}
+
+function omittedNodeField(key: string, value: Fields, results: readonly ResultField[] | undefined): boolean {
+  if (key === 'pos' || key === 'segments' || key === 'srcByteLength') return true
+  const result = results?.find((item) => item.field === key)
+  return result !== undefined && (result.when === undefined || result.when === 'reference use' && value['key'] !== undefined)
+}
+
+function semantic(value: Value, node = false, paths: readonly string[] = []): Value {
+  if (Array.isArray(value)) return value.map((item) => semantic(item, node, paths))
   if (!record(value)) return value
-  const type = value['type']
+  const type = node ? value['type'] : undefined
   const results = typeof type === 'string' ? AST_RESULTS.get(type) : undefined
+  const slots = typeof type === 'string' ? NODE_SLOTS.get(type) ?? [] : paths
   const copy: Fields = {}
   for (const [key, child] of Object.entries(value)) {
-    if (typeof type === 'string' && (key === 'pos' || key === 'segments' || key === 'srcByteLength')) continue
-    const result = results?.find((item) => item.field === key)
-    if (result !== undefined && (result.when === undefined || result.when === 'reference use' && value['key'] !== undefined)) continue
-    copy[key] = semantic(child)
+    if (node && omittedNodeField(key, value, results)) continue
+    const slot = slotPath(slots, key)
+    copy[key] = semantic(child, slot.node, slot.nested)
   }
   return copy
 }
@@ -119,6 +130,10 @@ function orderOf(matches: Map<number, number>): number[] {
   return [...matches].sort((a, b) => a[1] - b[1]).map(([base]) => base)
 }
 
+function monotone(order: readonly number[]): boolean {
+  return order.every((index, at) => at === 0 || order[at - 1]! < index)
+}
+
 function orderConflict(base: readonly Value[], ours: Map<number, number>, theirs: Map<number, number>): boolean {
   const common = [...ours.keys()].filter((index) => theirs.has(index)).sort((a, b) => a - b)
   const commonSet = new Set(common)
@@ -160,15 +175,18 @@ class MergePlanner {
 
   private appendGap(output: Value[], path: string, gap: number, ours: readonly Value[], theirs: readonly Value[]): void {
     const seen = new Map<string, Value>()
-    const exact = new Set<string>()
+    const exact = new Map<string, number>()
     for (const item of ours) {
       output.push(item)
-      exact.add(JSON.stringify(item))
+      const signature = JSON.stringify(item)
+      exact.set(signature, (exact.get(signature) ?? 0) + 1)
       const key = id(item)
       if (key !== undefined) seen.set(key, item)
     }
     for (const item of theirs) {
-      if (exact.has(JSON.stringify(item))) continue
+      const signature = JSON.stringify(item)
+      const remaining = exact.get(signature) ?? 0
+      if (remaining > 0) { exact.set(signature, remaining - 1); continue }
       const key = id(item)
       if (key !== undefined && seen.has(key)) {
         this.conflict(pointer(path, gap), 'identity-collision', undefined)
@@ -192,21 +210,22 @@ class MergePlanner {
     const oursOrder = orderOf(oursMatches)
     const theirsOrder = orderOf(theirsMatches)
     const natural = base.map((_, at) => at)
-    const chosen = equal(oursOrder as Value, natural as Value) ? theirsOrder : oursOrder
+    const chosen = monotone(oursOrder) ? theirsOrder : oursOrder
     const chosenSet = new Set(chosen)
     const order = [...chosen, ...natural.filter((at) => !chosenSet.has(at))]
     const oursGaps = additions(ours, oursMatches, base.length)
     const theirsGaps = additions(theirs, theirsMatches, base.length)
     const result: Value[] = []
+    this.appendGap(result, path, 0, oursGaps.get(0) ?? [], theirsGaps.get(0) ?? [])
     for (const index of order) {
-      this.appendGap(result, path, index, oursGaps.get(index) ?? [], theirsGaps.get(index) ?? [])
       const oursAt = oursMatches.get(index)
       const theirsAt = theirsMatches.get(index)
       const merged = this.mergeValue(base[index], oursAt === undefined ? undefined : ours[oursAt],
         theirsAt === undefined ? undefined : theirs[theirsAt], pointer(path, index))
       if (merged !== undefined) result.push(merged)
+      const gap = index + 1
+      this.appendGap(result, path, gap, oursGaps.get(gap) ?? [], theirsGaps.get(gap) ?? [])
     }
-    this.appendGap(result, path, base.length, oursGaps.get(base.length) ?? [], theirsGaps.get(base.length) ?? [])
     return result
   }
 
@@ -250,8 +269,8 @@ export function mergeTree(base: DocumentNode, ours: DocumentNode, theirs: Docume
   validateTree(ours, undefined, undefined, extensions)
   validateTree(theirs, undefined, undefined, extensions)
   const planner = new MergePlanner()
-  const merged = planner.mergeValue( semantic(JSON.parse(encodeTree(base)) as Value),
-    semantic(JSON.parse(encodeTree(ours)) as Value), semantic(JSON.parse(encodeTree(theirs)) as Value), '')
+  const merged = planner.mergeValue(semantic(JSON.parse(encodeTree(base)) as Value, true),
+    semantic(JSON.parse(encodeTree(ours)) as Value, true), semantic(JSON.parse(encodeTree(theirs)) as Value, true), '')
   if (planner.conflicts.length > 0) return { status: 'conflicted', tree: null, conflicts: planner.conflicts }
   if (merged === undefined) throw new CarveMergeError('the merged root was removed')
   try { return { status: 'merged', tree: decodeTree(JSON.stringify(merged), undefined, extensions), conflicts: [] } }

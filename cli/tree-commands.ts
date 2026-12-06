@@ -7,7 +7,7 @@ import { type ParsedArgs, UsageError } from './flags.ts'
 
 function readTree(path: string): ReturnType<typeof parse> {
   let bytes: Uint8Array
-  try { bytes = readFileSync(path) }
+  try { bytes = path === '-' ? readFileSync(0) : readFileSync(path) }
   catch (error) { throw new CliError('input-unreadable', `${path}: ${String(error)}`) }
   return parse(bytes, { positions: false })
 }

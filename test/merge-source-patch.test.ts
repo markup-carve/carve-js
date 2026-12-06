@@ -46,6 +46,16 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     }
   })
 
+  it('preserves opaque extension fields that share core node names', () => {
+    const base = parse('a\n')
+    base.extensions = [{ name: 'example.payload', version: '1', required: false, slots: [] }]
+    base.children[0]!.data = { 'example.payload': { type: 'widget', pos: 'authored' } }
+    const result = mergeTree(base, structuredClone(base), structuredClone(base))
+    expect(result.status).toBe('merged')
+    if (result.tree !== null) expect(result.tree.children[0]?.data?.['example.payload'])
+      .toEqual({ type: 'widget', pos: 'authored' })
+  })
+
   it('reports both-changed and delete-edit at base pointers', () => {
     const changedHeading = mergeTree(parse('# Base\n'), parse('# Ours\n'), parse('# Theirs\n'))
     expect(changedHeading).toMatchObject({ status: 'conflicted', tree: null,
@@ -70,6 +80,31 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     if (result.tree === null) return
     expect(write(result.tree)).toBe('b changed\n\na\n')
     expect(result.tree.children[0]?.data?.['carve.identity']).toEqual({ id: 'p1' })
+  })
+
+  it('keeps an insertion with its matched sibling when another side moves it', () => {
+    const base = parse('a\n\nb\n')
+    base.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
+    base.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
+    const ours = structuredClone(base)
+    ours.children.reverse()
+    const theirs = structuredClone(base)
+    theirs.children.push(parse('c\n').children[0]!)
+    const result = mergeTree(base, ours, theirs)
+    expect(result.status).toBe('merged')
+    if (result.tree !== null) expect(write(result.tree)).toBe('b\n\nc\n\na\n')
+  })
+
+  it('keeps a move when the other side deletes a different sibling', () => {
+    const result = mergeTree(parse('a\n\nb\n\nc\n'), parse('a\n\nc\n'), parse('c\n\na\n\nb\n'))
+    expect(result.status).toBe('merged')
+    if (result.tree !== null) expect(write(result.tree)).toBe('c\n\na\n')
+  })
+
+  it('coalesces only the shared copies of equal insertions', () => {
+    const result = mergeTree(parse('a\n'), parse('a\n\nb\n'), parse('a\n\nb\n\nb\n'))
+    expect(result.status).toBe('merged')
+    if (result.tree !== null) expect(write(result.tree)).toBe('a\n\nb\n\nb\n')
   })
 
   it('refuses competing moves and ambiguous duplicate siblings', () => {
