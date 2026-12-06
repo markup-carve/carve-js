@@ -10,7 +10,7 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     // Cases that take seconds run under `npm run test:stress`, in CI as a step of their own.
     exclude: process.env['CARVE_STRESS'] === undefined ? [...configDefaults.exclude, '**/*.stress.test.ts'] : configDefaults.exclude,
-    // One module graph per worker instead of per file.
-    isolate: false,
+    // File-level mocks must not share a module graph with other test files.
+    isolate: true,
   },
 })
