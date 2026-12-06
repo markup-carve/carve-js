@@ -3,7 +3,7 @@ import type { DocumentNode } from '../src/ast.ts'
 import type { Diagnostic } from '../src/diagnostics.ts'
 import { toAnsi, toMarkdown, toPlainText, type AnsiExportOptions, type MarkdownExportOptions,
   type PlainTextExportOptions, type ExportOptions } from '../src/export/index.ts'
-import { readOptions, type RenderOptions } from '../src/options.ts'
+import { CarveOptionError, readOptions, type RenderOptions } from '../src/options.ts'
 import { assessTablePreservation, type TablePreservationOptions, type TablePreservationReport,
   type TableTarget } from '../src/table-preservation.ts'
 
@@ -61,6 +61,9 @@ export function renderWithTablePreservation<T extends TableTarget>(sourceOrTree:
   options?: OptionsFor<NoInfer<T>>): TablePreservationOutput
 export function renderWithTablePreservation(sourceOrTree: string | DocumentNode, target: TableTarget,
   options?: PreservationOptions): TablePreservationOutput {
+  if (options !== undefined && (options === null || typeof options !== 'object' || Array.isArray(options))) {
+    throw new CarveOptionError('options', 'not an object')
+  }
   if (typeof sourceOrTree === 'string' && target === 'html') {
     const { maxDiagnostics, strictPreservation, ...renderOptions } = options ?? {}
     const { rendered, assessment } = renderSourceWithAssessment(sourceOrTree, renderOptions,

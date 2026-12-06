@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assessTablePreservation, CarveInputError, CarvePreservationError, parse, renderWithDiagnostics,
+import { assessTablePreservation, CarveInputError, CarveOptionError, CarvePreservationError, parse, renderWithDiagnostics,
   renderWithTablePreservation } from '../public/index.ts'
 
 describe('table preservation (C2-T-074 and C2-T-075)', () => {
@@ -194,6 +194,14 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       .toContainEqual(expect.objectContaining({ field: 'attributes', path: '/children/0/attrs/keyValues/0' }))
   })
 
+  it('assesses resolved HTML source columns before dropping the table', () => {
+    const source = '|={>} H |\n| a |\n'
+    const report = renderWithTablePreservation(source, 'html', { profile: 'minimal' }).preservation
+    expect(report.diagnostics).toContainEqual(
+      expect.objectContaining({ field: 'cell-alignment', path: '/children/0/columns/0' }),
+    )
+  })
+
   it('keeps source diagnostics in the combined result', () => {
     const source = '{{ missing.crv }}\n'
     const direct = renderWithDiagnostics(source)
@@ -272,6 +280,10 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     expect(() => assessTablePreservation(tree, 'html', { profile: 'invalid' as never })).toThrow()
     expect(() => assessTablePreservation(tree, 'html', { sourceLines: 'yes' as never })).toThrow()
     expect(() => assessTablePreservation(tree, 'html', { urlPolicy: { deny: 'https' as never } })).toThrow()
+    for (const bad of [null, 3, []]) {
+      expect(() => assessTablePreservation(tree, 'html', bad as never)).toThrow(CarveOptionError)
+      expect(() => renderWithTablePreservation(tree, 'html', bad as never)).toThrow(CarveOptionError)
+    }
     expect(assessTablePreservation(tree, 'markdown', { roundtrip: true }).target).toBe('markdown')
     expect(assessTablePreservation(tree, 'ansi', { useColors: false }).target).toBe('ansi')
   })

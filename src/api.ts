@@ -420,10 +420,10 @@ export function renderSourceWithAssessment<T>(source: string, options: RenderOpt
   assess: (tree: DocumentNode) => T): { rendered: RenderOutput, assessment: T } {
   const settings = readOptions(options, 'render')
   const prepared = expandStage(source, inputStage(source, settings, true), settings)
-  const assessment = assess(prepared.parsed.document)
   const transforms = registeredTransforms(settings)
   const rendered = transforms.length > 0 ? transformedRender(source, transforms, settings, true, prepared)
     : plainRender(source, settings, false, settings.headingShift, true, false, prepared)
+  const assessment = assess(prepared.parsed.document)
   return { rendered, assessment }
 }
 

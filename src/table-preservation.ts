@@ -339,12 +339,19 @@ function validateTargetOptions(target: TableTarget, options: TablePreservationOp
   else checkExportOptions(targetOptions, target === 'ansi' ? ['useColors'] : target === 'markdown' ? ['roundtrip'] : [], target)
 }
 
+function validateAssessmentObject(options: TablePreservationOptions): void {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new CarveOptionError('options', 'not an object')
+  }
+}
+
 /** Assess the four target table matrix, keeping bounded detail and the full count (C2-T-074). */
 export function assessTablePreservation<T extends TableTarget>(tree: DocumentNode, target: T,
   options?: TableTargetOptions<NoInfer<T>>): TablePreservationReport
 export function assessTablePreservation(tree: DocumentNode, target: TableTarget,
   options: TablePreservationOptions = {}): TablePreservationReport {
   if (!TARGETS.includes(target)) throw new CarveOptionError('target', 'unsupported table target')
+  validateAssessmentObject(options)
   const max = options.maxDiagnostics ?? 100
   if (!Number.isSafeInteger(max) || max < 0) throw new CarveOptionError('maxDiagnostics', 'not a count')
   if (options.strictPreservation !== undefined && typeof options.strictPreservation !== 'boolean') {
