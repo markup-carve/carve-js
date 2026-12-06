@@ -138,6 +138,8 @@ class Summary {
   private match(before: Value[], after: Value[]): Match[] {
     const oldKeys = before.map(value => this.key(value))
     const newKeys = after.map(value => this.key(value))
+    const shifted = this.singleShift(oldKeys, newKeys)
+    if (shifted !== undefined) return shifted
     const oldCounts = new Map<string, number>()
     const newCounts = new Map<string, number>()
     oldKeys.forEach(key => oldCounts.set(key, (oldCounts.get(key) ?? 0) + 1))
@@ -149,9 +151,9 @@ class Summary {
       const old = oldIndex.get(key)
       if (old !== undefined) anchors.push({ old, next, byId: key.startsWith('id:') })
     })
-    const shifted = this.shiftedDuplicates(oldKeys, newKeys, oldCounts, newCounts, anchors)
-    const byNext = new Map(shifted.map(match => [match.next, match]))
-    const matches: Match[] = [...anchors, ...shifted]
+    const duplicates = this.pairedDuplicates(oldKeys, newKeys, oldCounts, newCounts, anchors)
+    const byNext = new Map(duplicates.map(match => [match.next, match]))
+    const matches: Match[] = [...anchors, ...duplicates]
     newKeys.forEach((key, next) => {
       if (oldCounts.get(key) === 1 && newCounts.get(key) === 1 || byNext.has(next)) return
       if (oldKeys[next] === key) matches.push({ old: next, next, byId: false, duplicate: true })
@@ -159,20 +161,57 @@ class Summary {
     return matches.sort((a, b) => a.next - b.next)
   }
 
-  private shiftedDuplicates(oldKeys: string[], newKeys: string[], oldCounts: ReadonlyMap<string, number>,
+  private singleShift(oldKeys: string[], newKeys: string[]): Match[] | undefined {
+    const delta = newKeys.length - oldKeys.length
+    if (Math.abs(delta) !== 1) return undefined
+    const matches: Match[] = []
+    let old = 0
+    let next = 0
+    let skipped = false
+    while (old < oldKeys.length && next < newKeys.length) {
+      if (oldKeys[old] === newKeys[next]) {
+        matches.push({ old, next, byId: oldKeys[old]!.startsWith('id:'), duplicate: true })
+        old++
+        next++
+      } else if (skipped) return undefined
+      else if (delta > 0) { next++; skipped = true }
+      else { old++; skipped = true }
+    }
+    return matches
+  }
+
+  private pairedDuplicates(oldKeys: string[], newKeys: string[], oldCounts: ReadonlyMap<string, number>,
     newCounts: ReadonlyMap<string, number>, anchors: readonly Match[]): Match[] {
-    const result: Match[] = []
+    const positions = (keys: string[]): Map<string, number[]> => {
+      const found = new Map<string, number[]>()
+      keys.forEach((key, index) => {
+        const entries = found.get(key) ?? []
+        entries.push(index)
+        found.set(key, entries)
+      })
+      return found
+    }
+    const oldPositions = positions(oldKeys)
+    const newPositions = positions(newKeys)
+    const candidates: Match[] = []
     for (const [key, count] of oldCounts) {
       if (count < 2 || count !== newCounts.get(key)) continue
-      const old = oldKeys.flatMap((item, index) => item === key ? [index] : [])
-      const next = newKeys.flatMap((item, index) => item === key ? [index] : [])
-      const shift = next[0]! - old[0]!
-      if (shift === 0 || !old.every((at, index) => next[index] === at + shift)) continue
-      if (old.some((at, index) => anchors.some(anchor =>
-        (at < anchor.old) !== (next[index]! < anchor.next)))) continue
-      old.forEach((at, index) => result.push({ old: at, next: next[index]!, byId: false, duplicate: true }))
+      oldPositions.get(key)!.forEach((old, index) => candidates.push({ old,
+        next: newPositions.get(key)![index]!, byId: false, duplicate: true }))
     }
-    return result
+    return this.nonCrossingDuplicates(candidates, anchors)
+  }
+
+  private nonCrossingDuplicates(candidates: Match[], anchors: readonly Match[]): Match[] {
+    const ordered = [...candidates, ...anchors].sort((a, b) => a.old - b.old)
+    const prefix: number[] = []
+    const suffix: number[] = []
+    ordered.forEach((match, index) => { prefix[index] = Math.max(prefix[index - 1] ?? -1, match.next) })
+    for (let index = ordered.length - 1; index >= 0; index--) {
+      suffix[index] = Math.min(suffix[index + 1] ?? Infinity, ordered[index]!.next)
+    }
+    return ordered.filter((match, index) => match.duplicate && (prefix[index - 1] ?? -1) < match.next
+      && (suffix[index + 1] ?? Infinity) > match.next)
   }
 
   private nodeChange(kind: 'added' | 'removed', value: Value, path: string): void {
