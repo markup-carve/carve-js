@@ -194,4 +194,22 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     const changes = summarizeTreeChanges(before, after)
     expect(changes.some(change => change.kind === 'moved')).toBe(false)
   })
+
+  it('keeps an aligned field edit beside an unchanged sibling', () => {
+    expect(summarizeTreeChanges(parse('a\n\nb\n'), parse('a\n\nc\n'))).toMatchObject([
+      { kind: 'changed', path: '/children/1/children/0', field: 'value' },
+    ])
+  })
+
+  it('ignores positions under a metadata field named data', () => {
+    const before = parse('a\n')
+    const paragraph = parse('x\n').children[0]
+    if (paragraph?.type !== 'paragraph' || paragraph.children[0]?.type !== 'text') throw new Error('text missing')
+    before.metadata = { fields: { data: { kind: 'inlines', value: [paragraph.children[0]] } } }
+    const after = structuredClone(before)
+    const field = after.metadata?.fields?.['data']
+    if (field?.kind !== 'inlines') throw new Error('inline field missing')
+    delete field.value[0]?.pos
+    expect(summarizeTreeChanges(before, after)).toEqual([])
+  })
 })

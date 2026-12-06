@@ -8,6 +8,7 @@ export type TreeChange =
   | { kind: 'moved', path: string, nodeType?: Node['type'], beforePath: string, afterPath: string }
   | { kind: 'changed', path: string, nodeType?: Node['type'], field: string }
 
+// Used only for encoded trees after validateTree; AST_RESULTS guards node-specific handling.
 type Value = null | boolean | number | string | Value[] | { [key: string]: Value }
 type ObjectValue = { [key: string]: Value }
 interface Match { old: number, next: number, byId: boolean, duplicate?: boolean }
@@ -105,7 +106,7 @@ class Summary {
     const node = this.nodeType(value, ast) !== undefined
     return Object.fromEntries(Object.entries(value)
       .filter(([key]) => !node || !GEOMETRY.has(key))
-      .map(([key, child]) => [key, this.semantic(child, ast && !OPAQUE.has(key))]))
+      .map(([key, child]) => [key, this.semantic(child, ast && (!node || !OPAQUE.has(key)))]))
   }
 
   private equal(before: Value, after: Value, ast: boolean): boolean {
@@ -210,7 +211,7 @@ class Summary {
     const shift = newRest.length - oldRest.length
     const candidates = oldRest.flatMap(old => {
       const best = this.bestEdit(old, byIndex, shift)
-      return best === undefined || best.score <= 1 && old.content !== '' ? [] : [best]
+      return best === undefined || best.score <= 1 && old.content !== '' && best.old !== best.next ? [] : [best]
     })
     candidates.sort((a, b) => b.score - a.score)
     const usedNew = new Set<number>()
@@ -237,7 +238,7 @@ class Summary {
   private field(before: ObjectValue, after: ObjectValue, key: string, path: string, ast: boolean): void {
     const old = before[key]
     const next = after[key]
-    const childAst = ast && !OPAQUE.has(key)
+    const childAst = ast && (this.nodeType(after, ast) === undefined || !OPAQUE.has(key))
     if (canDescend(old, next, childAst)) {
       this.compare(old!, next!, `${path}/${pointer(key)}`, childAst)
       return
