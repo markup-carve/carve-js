@@ -46,6 +46,9 @@ describe('carve process', () => {
       expect(cli([name], '', cwd)).toEqual({ status: 0, stdout: '<p>A word.</p>\n', stderr: '' })
       expect(cli([name, '--help'], '', cwd).status).toBe(0)
     }
+    expect(cli(['merge', '--to', 'html', '--strict'], '', cwd)).toEqual({
+      status: 0, stdout: '<p>A word.</p>\n', stderr: '',
+    })
     expect(cli(['merge', 'a', 'b', 'c'], '', cwd).stderr).toContain('three-way merge was removed')
   })
   it('rejects removed 0.1 flags with migration guidance', () => {

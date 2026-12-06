@@ -247,7 +247,7 @@ function checkCombinations(parsed: ParsedArgs, files: readonly string[]): void {
 function commandOf(args: readonly string[]): ParsedArgs {
   const name = args[0] ?? ''
   const replacement = Object.hasOwn(REMOVED_COMMANDS, name) ? REMOVED_COMMANDS[name] : undefined
-  if (replacement !== undefined && (!regularFile(name) || (name === 'merge' && args.length === 4))) {
+  if (replacement !== undefined && (!regularFile(name) || mergeCommandOperands(args))) {
     throw new UsageError(`command ${args[0]} was removed; ${replacement}`)
   }
   if (args[0] === 'fix') return { command: 'lint', files: [], values: { fix: true }, help: false, version: false }
@@ -256,6 +256,10 @@ function commandOf(args: readonly string[]): ParsedArgs {
 
 function regularFile(path: string): boolean {
   try { return statSync(path).isFile() } catch { return false }
+}
+
+function mergeCommandOperands(args: readonly string[]): boolean {
+  return args[0] === 'merge' && args.length === 4 && args.slice(1).every((arg) => !arg.startsWith('-'))
 }
 
 export function parseArgs(args: readonly string[]): ParsedArgs {
