@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { bbcodeHtml } from '../src/bbcode.ts'
+import { CarveRenderError } from '../../src/index.ts'
 import { importDocument } from '../src/index.ts'
+
+function strictRefusal(input: string): CarveRenderError {
+  try { importDocument(input, { from: 'html', strictLosses: true }) } catch (error) {
+    if (error instanceof CarveRenderError) return error
+    throw error
+  }
+  throw new Error('the strict import returned a result')
+}
 
 function image(input: string, from: 'html' | 'bbcode'): unknown {
   const block = importDocument(input, { from }).tree.children[0] as { children: unknown[] }
@@ -23,7 +32,8 @@ describe('carve#6804: the three alt states of an imported image', () => {
     expect(unknown.source).toBe('a ![](x) b\n')
     expect(unknown.diagnostics.map((entry) => entry.code)).toEqual(['image-alt-unknown'])
     expect(codes('<p>a <img src="x" alt=""> b</p>', 'html')).toEqual([])
-    const strict = importDocument('<p><img src="x"></p>', { from: 'html', strictLosses: true }).diagnostics
+    // carve#7720 ruling B: a strict import with an unallowed loss refuses instead of returning the result.
+    const strict = strictRefusal('<p><img src="x"></p>').diagnostics
     expect(strict.map((entry) => [entry.code, entry.severity])).toEqual([['image-alt-unknown', 'error']])
   })
 

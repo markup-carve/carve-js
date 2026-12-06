@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { importDocument, ImportInputError, type ImportOptions } from '../public/import.ts'
-import { encodeTree } from '../src/index.ts'
+import { CarveRenderError, encodeTree } from '../src/index.ts'
 
 interface Loss { code: string, path?: string, range?: { startOffset: number, endOffset: number } }
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
@@ -67,6 +67,9 @@ function mismatches(fixture: Fixture): string[] {
     return differences
   } catch (error) {
     if (error instanceof ImportInputError && fixture.expected.refusal === 'import-input-invalid') return []
+    if (error instanceof CarveRenderError && fixture.expected.refusal === 'render-loss') {
+      return lossDifferences(fixture.expected.losses, error.diagnostics, fixture.expected.lossesComplete === true)
+    }
     return [`refusal ${error instanceof Error ? error.name : String(error)}`]
   }
 }

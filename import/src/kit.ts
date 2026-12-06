@@ -1,5 +1,5 @@
 import {
-  isUrlAllowed, MAX_TREE_DEPTH, writeWithDiagnostics,
+  CarveRenderError, isUrlAllowed, MAX_TREE_DEPTH, writeWithDiagnostics,
   type Attrs, type Block, type Diagnostic, type DocumentNode,
   type Inline, type ListNode, type TableCellNode, type TableRowNode,
 } from '../../src/index.ts'
@@ -99,6 +99,17 @@ export function runImport(format: Format, settings: LossSettings, run: () => Imp
     }
     throw new ImportInputError(error instanceof Error ? error.message : String(error), format)
   }
+}
+
+/**
+ * C2-M-082, C2-T-006, C2-T-079: under `strictLosses` an HTML or BBCode import with an unallowed loss, kept or only
+ * counted (C2-H-205), refuses with `CarveRenderError` and returns no tree or source.
+ */
+export function refuseStrictLosses(format: Format, settings: LossSettings, result: ImportResult): ImportResult {
+  if (settings.strictLosses !== true || (format !== 'html' && format !== 'bbcode')) return result
+  const losses = result.diagnostics.filter((entry) => entry.channel === 'render-loss')
+  if (losses.length + (result.suppressedDiagnostics ?? 0) > 0) throw new CarveRenderError(losses)
+  return result
 }
 
 /** C2-A-026: foreign parsers can produce deeper trees than the engine can accept. */

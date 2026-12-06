@@ -2,7 +2,7 @@
 // the reference engine are outside the specification (C2-T-003) and stay on the command line.
 import { importHtml } from '../import/src/html.ts'
 import { readAdapter, type Adapter } from '../import/src/html-adapter.ts'
-import { ImportInputError, type ImportResult, runImport } from '../import/src/kit.ts'
+import { ImportInputError, type ImportResult, refuseStrictLosses, runImport } from '../import/src/kit.ts'
 import { CarveOptionError } from '../src/options.ts'
 import { checkOptions } from './check.ts'
 
@@ -23,7 +23,7 @@ export interface ImportOptions {
   adapter?: Adapter
   /** C2-M-112: a table with a cell of blocks becomes a list table. */
   listTable?: boolean
-  /** C2-M-082: makes each loss of the import an error. */
+  /** C2-M-082: an unallowed loss refuses the import with `CarveRenderError`. */
   strictLosses?: boolean
   /** C2-H-204: render-loss codes left out of the result. */
   allowLosses?: readonly string[]
@@ -49,5 +49,6 @@ export function importDocument(input: string, options: ImportOptions): ImportRes
   }
   const adapter = readAdapter(options.adapter)
   if (typeof input !== 'string') throw new ImportInputError('the input is not text', 'html')
-  return runImport('html', options, () => importHtml(input, options.rawHtml === true, {}, true, options.labels, adapter, options))
+  return refuseStrictLosses('html', options, runImport('html', options,
+    () => importHtml(input, options.rawHtml === true, {}, true, options.labels, adapter, options)))
 }

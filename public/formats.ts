@@ -50,7 +50,7 @@ export interface ImportOptions {
    * renderer would not generate becomes the heading's authored id; a list of another length throws `ImportInputError`.
    */
   preserveHeadingIds?: readonly string[]
-  /** C2-M-082: makes each loss of the import an error. */
+  /** C2-M-082: HTML and BBCode refuse an unallowed loss with `CarveRenderError`; other formats mark each loss an error. */
   strictLosses?: boolean
   /** C2-H-204: render-loss codes left out of the result. */
   allowLosses?: readonly string[]

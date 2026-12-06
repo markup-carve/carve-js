@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
-import { type ImageNode, render, writeWithDiagnostics } from '../src/index.ts'
+import { CarveRenderError, type ImageNode, render, writeWithDiagnostics } from '../src/index.ts'
 import { documentOf, paragraph } from './support/tree.ts'
+
+function strictRefusal(input: string): CarveRenderError {
+  try { importDocument(input, { from: 'html', strictLosses: true }) } catch (error) {
+    if (error instanceof CarveRenderError) return error
+    throw error
+  }
+  throw new Error('the strict import returned a result')
+}
 
 describe('carve#6975: an image with neither src nor key', () => {
   it('C2-M-050: an img without src keeps the image, its alt, title and other attributes, and reports nothing', () => {
@@ -38,7 +46,8 @@ describe('carve#6975: an image with neither src nor key', () => {
     const lazy = importDocument('<p><img data-src="x.png" alt="A"></p>', { from: 'html' })
     expect(lazy.source).toBe('![A](){data-src=x.png}\n')
     expect(lazy.diagnostics.map((entry) => [entry.code, entry.severity])).toEqual([['image-src-unknown', 'warning']])
-    const strict = importDocument('<p><img data-src="x.png" alt="A"></p>', { from: 'html', strictLosses: true }).diagnostics
+    // carve#7720 ruling B: a strict import with an unallowed loss refuses instead of returning the result.
+    const strict = strictRefusal('<p><img data-src="x.png" alt="A"></p>').diagnostics
     expect(strict.map((entry) => [entry.code, entry.severity])).toEqual([['image-src-unknown', 'error']])
   })
 

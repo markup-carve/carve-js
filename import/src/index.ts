@@ -4,7 +4,7 @@ import { importBbcode } from './bbcode.ts'
 import { importHtml } from './html.ts'
 import { readAdapter, type Adapter } from './html-adapter.ts'
 import { CarveOptionError, checkType } from '../../src/options.ts'
-import { runImport, type Format, type ImportResult } from './kit.ts'
+import { refuseStrictLosses, runImport, type Format, type ImportResult } from './kit.ts'
 
 export { BBCODE_MAX_INPUT_LENGTH, BbcodeInputTooLargeError } from './bbcode.ts'
 export { ImportInputError, ImportLimitError, type ImportDiagnostic, type ImportResult } from './kit.ts'
@@ -73,6 +73,11 @@ function checkHeadingIds(options: ImportOptions): void {
 
 /** Parse a foreign document to a Carve 0.2 tree and write its canonical source. */
 export function importDocument(input: string, options: ImportOptions): ImportResult {
+  return refuseStrictLosses(options.from, options, importRecord(input, options))
+}
+
+/** `importDocument` without the strict-loss refusal: the command line reports the losses before it fails the file. */
+export function importRecord(input: string, options: ImportOptions): ImportResult {
   if (options.from === 'bbcode') {
     for (const key of ['rawHtml', 'adapter', 'listTable'] as const) {
       if (options[key] !== undefined) throw new CarveOptionError(key, 'HTML only')

@@ -1,6 +1,6 @@
 // The clauses of spec/0.2/import-html.md, each test named by the clause it proves.
 import { describe, expect, it } from 'vitest'
-import { encodeTree, parse, render, validateTree } from '../../src/index.ts'
+import { CarveRenderError, encodeTree, parse, render, validateTree } from '../../src/index.ts'
 import { importDocument } from '../src/index.ts'
 
 const children = (html: string, rawHtml?: boolean): unknown => {
@@ -387,13 +387,15 @@ describe('diagnostics', () => {
 })
 
 describe('strict import losses', () => {
-  it('C2-M-082, C2-H-130: strictLosses promotes all render-loss diagnostics', () => {
+  // carve#7720 ruling B: the import refuses and returns no tree or source.
+  it('C2-M-082, C2-T-006: strictLosses refuses an import with a loss, each entry an error', () => {
     const input = '<p><a href="javascript:x">t</a></p>'
-    const ordinary = importDocument(input, { from: 'html' })
-    const strict = importDocument(input, { from: 'html', strictLosses: true })
-    expect(strict.source).toBe(ordinary.source)
-    expect(strict.diagnostics.filter(entry => entry.channel === 'render-loss').every(entry => entry.severity === 'error')).toBe(true)
-    expect(strict.diagnostics.some(entry => entry.code === 'import-destination-denied')).toBe(true)
+    let refusal: unknown
+    try { importDocument(input, { from: 'html', strictLosses: true }) } catch (error) { refusal = error }
+    expect(refusal).toBeInstanceOf(CarveRenderError)
+    const entries = (refusal as CarveRenderError).diagnostics
+    expect(entries.every(entry => entry.channel === 'render-loss' && entry.severity === 'error')).toBe(true)
+    expect(entries.some(entry => entry.code === 'import-destination-denied')).toBe(true)
   })
 })
 
