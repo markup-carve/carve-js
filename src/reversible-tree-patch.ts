@@ -2,7 +2,7 @@ import type { DocumentNode } from './ast.ts'
 import { validateTree } from './ast-validate.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import { CarveOptionError } from './options.ts'
-import { applyPatch, CarvePatchError, diffTree, type PatchOperation, treeFingerprint } from './tree-patch.ts'
+import { applyPatch, CarvePatchError, diffTree, isWellFormedPatchOperation, type PatchOperation, treeFingerprint } from './tree-patch.ts'
 import { semanticTreeChanges, type TreeChange } from './tree-change-summary.ts'
 
 /** A serialized patch with both replay directions and complete endpoint digests (C2-T-070). */
@@ -35,7 +35,7 @@ const FINGERPRINT = /^sha256:[0-9a-f]{64}$/u
 function validOperations(field: 'forward' | 'inverse', operations: PatchOperation[]): void {
   for (const [index, operation] of operations.entries()) {
     try {
-      if (JSON.stringify(operation) === undefined) {
+      if (!isWellFormedPatchOperation(operation) || JSON.stringify(operation) === undefined) {
         throw new CarveReversiblePatchError(`/${field}/${index}`, 'invalid-patch')
       }
     } catch (error) {

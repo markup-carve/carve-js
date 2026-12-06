@@ -104,6 +104,26 @@ function isJson(value: unknown): value is Json {
   return (prototype === Object.prototype || prototype === null) && Object.values(value).every(isJson)
 }
 
+/** Check the shape of one serialized RFC 6902 operation before either replay direction is chosen. */
+function isPatchPointer(value: string): boolean {
+  return value === '' || value.startsWith('/')
+}
+
+export function isWellFormedPatchOperation(operation: PatchOperation): boolean {
+  if (operation === null || typeof operation !== 'object' || Array.isArray(operation)) return false
+  const path = operation.path
+  if (typeof path !== 'string' || !isPatchPointer(path)) return false
+  switch (operation.op) {
+    case 'add':
+    case 'replace':
+    case 'test': return Object.hasOwn(operation, 'value') && isJson(operation.value)
+    case 'remove': return true
+    case 'move':
+    case 'copy': return typeof operation.from === 'string' && isPatchPointer(operation.from)
+    default: return false
+  }
+}
+
 /** Two nodes of one type are patched field by field; anything else is replaced whole. */
 function comparable(a: Json, b: Json): boolean {
   if (Array.isArray(a) && Array.isArray(b)) return true

@@ -53,6 +53,15 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     }, 'forward')).toThrowError(new CarveReversiblePatchError('/forward/0', 'invalid-patch'))
   })
 
+  it('rejects a malformed inverse before forward replay', () => {
+    const tree = parse('a\n')
+    const patch = createReversibleTreePatch(tree, tree)
+    expect(() => applyReversibleTreePatch(tree, { ...patch, inverse: [null] } as never, 'forward'))
+      .toThrowError(new CarveReversiblePatchError('/inverse/0', 'invalid-patch'))
+    expect(() => applyReversibleTreePatch(tree, { ...patch, inverse: [{ op: 'copy', path: '/children' }] } as never,
+      'forward')).toThrowError(new CarveReversiblePatchError('/inverse/0', 'invalid-patch'))
+  })
+
   it('keeps equal trees as an empty two-way patch', () => {
     const tree = parse('a\n')
     const patch = createReversibleTreePatch(tree, tree)
