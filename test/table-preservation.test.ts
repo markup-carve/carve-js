@@ -133,6 +133,21 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       entry.field === 'cell-alignment')).toBe(false)
   })
 
+  it('does not count a column vertical alignment overridden by every cell', () => {
+    const tree = parse('| a |\n| b |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    table.columns[0]!.resolvedValign = 'middle'
+    for (const group of table.children) {
+      if (group.type === 'comment') continue
+      for (const row of group.children) {
+        if (row.type === 'table_row') row.children[0]!.valign = 'top'
+      }
+    }
+    expect(assessTablePreservation(tree, 'plain').diagnostics.some(entry =>
+      entry.field === 'cell-alignment' && entry.path === '/children/0/columns/0')).toBe(false)
+  })
+
   it('counts reserved HTML attributes and accepts a target selected at runtime', () => {
     const tree = parse('| a |\n| b |\n')
     const table = tree.children[0]
@@ -330,6 +345,19 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     paragraph.attrs = { id: 'caption-text' }
     expect(assessTablePreservation(tree, 'html').diagnostics).toContainEqual(
       expect.objectContaining({ field: 'attributes', path: '/children/0/caption/children/0/attrs/id' }),
+    )
+  })
+
+  it('counts caption paragraph attributes after an invisible comment', () => {
+    const tree = parse('|= H |\n| x |\n^ Caption\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table' || table.caption === undefined) throw new Error('table caption missing')
+    const paragraph = table.caption.children[0]
+    if (paragraph?.type !== 'paragraph') throw new Error('caption paragraph missing')
+    table.caption.children.unshift({ type: 'comment', form: 'line', value: 'hidden' })
+    paragraph.attrs = { id: 'caption-text' }
+    expect(assessTablePreservation(tree, 'html').diagnostics).toContainEqual(
+      expect.objectContaining({ field: 'attributes', path: '/children/0/caption/children/1/attrs/id' }),
     )
   })
 })

@@ -1,5 +1,5 @@
-import { forEachSlot, SOURCE_ORDER, type DocumentNode, type Node, type TableCellNode, type TableColumnNode, type TableNode,
-  type TableRowNode } from './ast.ts'
+import { DEFINITION_TYPES, forEachSlot, SOURCE_ORDER, type DocumentNode, type Node, type TableCellNode,
+  type TableColumnNode, type TableNode, type TableRowNode } from './ast.ts'
 import { validateTree } from './ast-validate.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import { CarveOptionError } from './options.ts'
@@ -63,6 +63,14 @@ const TARGETS: readonly string[] = ['html', 'markdown', 'plain', 'ansi']
 const TABLE_KEYS = new Set(['aligns', 'valigns', 'widths', 'header-rows', 'footer-rows', 'body-rows',
   'body-header-rows', 'body-header-cols'])
 
+function visibleCaptionBlock(node: Node): boolean {
+  if (node.type === 'comment' || node.type === 'frontmatter' || DEFINITION_TYPES.includes(node.type)) return false
+  if (node.type !== 'paragraph') return true
+  const children = node.children
+  return !children.some(child => child.type === 'comment')
+    || children.some(child => child.type !== 'comment' && child.type !== 'soft_break' && child.type !== 'hard_break')
+}
+
 function cellStructural(node: Node, key: string, rowHead: boolean): boolean {
   if (node.type !== 'table_cell') return false
   return key === 'colspan' || key === 'rowspan'
@@ -97,7 +105,8 @@ interface Frame { node: Node, path: string }
 class Assessment {
   private readonly diagnostics: TableFinding[] = []
   private readonly pending = new Map<TableField, TableFinding[]>()
-  private readonly columnFallback = new Set<number>()
+  private readonly columnAlignFallback = new Set<number>()
+  private readonly columnVAlignFallback = new Set<number>()
   private count = 0
   private readonly target: TableTarget
   private readonly max: number
@@ -191,7 +200,8 @@ class Assessment {
     const columns = this.markerSpans(row, path, covered)
     row.children.forEach((cell, index) => {
       const column = columns[index] ?? index
-      if (cell.align === undefined) this.columnFallback.add(column)
+      if (cell.align === undefined) this.columnAlignFallback.add(column)
+      if (cell.valign === undefined) this.columnVAlignFallback.add(column)
       this.cell(cell, `${path}/children/${index}`, firstHeader, column < rowHeadColumns,
         aligns[this.target === 'markdown' ? index : column])
     })
@@ -265,10 +275,11 @@ class Assessment {
   private columnAlignment(column: TableColumnNode, path: string, index: number): void {
     if ((column.resolvedAlign ?? column.align) !== undefined && (column.resolvedAlign ?? column.align) !== 'left'
       && (this.target !== 'html' || this.tableDropped) && this.target !== 'markdown'
-      && this.columnFallback.has(index)) {
+      && this.columnAlignFallback.has(index)) {
       this.add(path, 'cell-alignment', 'omitted')
     }
-    if ((column.resolvedValign ?? column.valign) !== undefined && (this.target !== 'html' || this.tableDropped)) {
+    if ((column.resolvedValign ?? column.valign) !== undefined && (this.target !== 'html' || this.tableDropped)
+      && this.columnVAlignFallback.has(index)) {
       this.add(path, 'cell-alignment', 'omitted')
     }
   }
@@ -277,15 +288,17 @@ class Assessment {
     this.attrs(table, path)
     if (table.caption !== undefined) {
       this.attrs(table.caption, `${path}/caption`, false, true)
-      const single = table.caption.children.length === 1 ? table.caption.children[0] : undefined
+      const visible = table.caption.children.filter(visibleCaptionBlock)
+      const single = visible.length === 1 ? visible[0] : undefined
       if (single?.type === 'paragraph' && single.caption === undefined) {
-        this.attrs(single, `${path}/caption/children/0`, false, true)
+        this.attrs(single, `${path}/caption/children/${table.caption.children.indexOf(single)}`, false, true)
       }
       if (this.target !== 'html' || this.tableDropped) this.add(`${path}/caption`, 'caption-association',
         this.target === 'markdown' ? 'conditional' : 'flattened')
       if (table.caption.short !== undefined) this.add(`${path}/caption/short`, 'caption-short', 'omitted')
     }
-    this.columnFallback.clear()
+    this.columnAlignFallback.clear()
+    this.columnVAlignFallback.clear()
     this.groups(table, path)
     table.columns.forEach((column, index) => this.column(column, `${path}/columns/${index}`, index))
     this.finishTable()
