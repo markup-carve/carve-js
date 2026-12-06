@@ -479,7 +479,7 @@ const K168 = new RegExp("(?<lines>@lines:[^\\s}]*)", "")
 const K169 = new RegExp("(?<lines>@lines:[^\\s}]*)", "d")
 const K170 = new RegExp("^[ \\t]*$", "")
 const K171 = new RegExp("^ {4,}[^ ]", "")
-const K172 = new RegExp("(?<block>\\{(?:[^}\"'\\\\\\n]|\"(?:[^\"\\\\\\n]|\\\\[^\\n])*\"|'(?:[^'\\\\\\n]|\\\\[^\\n])*'|\\\\[^\\n])*\\}|\\{(?:\\\\[^\\n]|[^}\\\\\\n])*\\})", "gd")
+const K172 = linearPattern("(?<block>\\{(?:[^}\"'\\\\\\n]|\"(?:[^\"\\\\\\n]|\\\\[^\\n])*\"|'(?:[^'\\\\\\n]|\\\\[^\\n])*'|\\\\[^\\n])*\\}|\\{(?:\\\\[^\\n]|[^}\\\\\\n])*\\})")
 const K173 = new Set<string>(["autolink","code","critic_comment","delete","emphasis","footnote_ref","highlight","image","inline_extension","inline_footnote","insert","link","literal_inline","math","span","strike","strong","subscript","superscript","symbol","underline"])
 const K174 = (item: unknown): unknown => obj(item)?.["end"]
 const K175 = new Set<unknown>(["autolink","code","critic_comment","delete","emphasis","footnote_ref","highlight","image","inline_extension","inline_footnote","insert","link","literal_inline","math","span","strike","strong","subscript","superscript","symbol","underline"])

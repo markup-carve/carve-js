@@ -45,7 +45,8 @@ function maskSpans(records: readonly ModelInline[]): MaskIndex {
 export function attributeScanText(text: string, start: number, records: readonly ModelInline[]): string {
   if (!text.includes('{')) return text
   const end = start + text.length
-  let output: string | undefined
+  const chunks: string[] = []
+  let cursor = 0
   const { spans, maxEnds } = maskSpans(records)
   let low = 0
   let high = spans.length
@@ -58,12 +59,16 @@ export function attributeScanText(text: string, start: number, records: readonly
     const span = spans[index]!
     if (span.start >= end) break
     if (span.end <= start) continue
-    output ??= text
     const from = Math.max(start, span.start) - start
     const to = Math.min(end, span.end) - start
-    output = output.slice(0, from) + '\0'.repeat(to - from) + output.slice(to)
+    if (to <= cursor) continue
+    if (from > cursor) chunks.push(text.slice(cursor, from))
+    chunks.push('\0'.repeat(to - Math.max(from, cursor)))
+    cursor = to
   }
-  return output ?? text
+  if (cursor === 0) return text
+  chunks.push(text.slice(cursor))
+  return chunks.join('')
 }
 
 const TEXT_LEAVES = new Set(['paragraph', 'caption', 'definition_term', 'heading', 'line', 'table_cell'])

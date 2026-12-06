@@ -82,6 +82,49 @@ function linkGap(source: string): Matcher {
   })
 }
 
+/** The fallback alternative treats quotes as ordinary characters and stops at the first unescaped brace. */
+function unquotedBlockEnd(text: string, open: number): number {
+  for (let at = open + 1; at < text.length; at++) {
+    const char = text[at]
+    if (char === '\n') break
+    if (char === '\\') { if (text[at + 1] === '\n') break; at++; continue }
+    if (char === '}') return at + 1
+  }
+  return -1
+}
+
+/** Prefer the quoted alternative, which can include a closing brace inside a balanced quote. */
+function attributeBlockEnd(text: string, open: number, fallback: number): number {
+  let quote = ''
+  for (let at = open + 1; at < text.length; at++) {
+    const char = text[at]
+    if (char === '\n') break
+    if (char === '\\') { if (text[at + 1] === '\n') break; at++; continue }
+    if (quote !== '') { if (char === quote) quote = ''; continue }
+    if (char === '"' || char === "'") { quote = char; continue }
+    if (char === '}') return at + 1
+  }
+  return fallback
+}
+
+function attributeBlock(source: string): Matcher {
+  return new Matcher(source, (text) => (from) => {
+    for (let open = text.indexOf('{', from); open >= 0; open = text.indexOf('{', open + 1)) {
+      const fallback = unquotedBlockEnd(text, open)
+      if (fallback > 0) {
+        const end = attributeBlockEnd(text, open, fallback)
+        return found(text, open, end, { block: [open, end] })
+      }
+      const nextLine = text.indexOf('\n', open)
+      if (nextLine < 0) break
+      open = nextLine
+    }
+    return null
+  })
+}
+
+const ATTRIBUTE_BLOCK_SOURCE = /(?<block>\{(?:[^}"'\\\n]|"(?:[^"\\\n]|\\[^\n])*"|'(?:[^'\\\n]|\\[^\n])*'|\\[^\n])*\}|\{(?:\\[^\n]|[^}\\\n])*\})/.source
+
 const LINE_END = /[\n\r\u2028\u2029]/
 // `.*?` before `[ \t]*$` rescans a run of spaces from each of its positions. With no line break to stop `.`, the greedy
 // prefix and the trimmed rest always match, so no other split is ever taken.
@@ -119,6 +162,7 @@ class QuotedContent extends Matcher {
 const MATCHERS: Record<string, (source: string) => Matcher> = {
   '^[ \\t]*(?:> [ \\t]*)*(?<c>.*?)[ \\t]*$': (source) => new QuotedContent(source),
   '(?<link>\\[[^\\]\\n]+\\][ \\t]+\\((?<dest>[^)\\n]*)\\))|\\[[^\\]\\n]+\\][ \\t]+\\([^)\\n]*|\\[[^\\]\\n]*': linkGap,
+  [ATTRIBUTE_BLOCK_SOURCE]: attributeBlock,
 }
 
 /** Whether `source` has a linear matcher here. */
