@@ -1,6 +1,6 @@
 // Parser fixes of djot.js main that 0.3.2, the last release, lacks. Each patch mirrors one upstream commit on the
 // pinned 0.3.2 internals (the library exports neither its block specs nor its inline matchers), and installs once.
-import { parseEvents as parseDjotEvents } from '@djot/djot'
+import { parseEvents as parseDjotEvents } from '@markup-carve/djot-importer'
 
 interface Match { startpos: number, endpos: number, annot: string }
 interface Opener { startpos: number, endpos: number, annot: string, matchIndex?: number }
@@ -109,6 +109,32 @@ export function installDjotUpstreamFixes(): void {
   const containers: unknown = Reflect.get(events, 'containers')
   const inline: unknown = Array.isArray(containers) ? Reflect.get(containers.at(-1) as object, 'inlineParser') : undefined
   if (inline !== null && typeof inline === 'object') patchInline(inline as Inline)
+}
+
+/** Unreleased Djot fix: an image marker must not consume the preceding text run. */
+function patchDjotImageMarker(): void {
+  const events = parseDjotEvents('x\ny\n')
+  events[Symbol.iterator]().next()
+  const containers: unknown = Reflect.get(events, 'containers')
+  if (!Array.isArray(containers)) return
+  const container: unknown = containers.at(-1)
+  if (container === null || typeof container !== 'object') return
+  const parser: unknown = Reflect.get(container, 'inlineParser')
+  if (parser === null || typeof parser !== 'object') return
+  if (!Array.isArray(Reflect.get(parser, 'matches'))) return
+  const prototype = Object.getPrototypeOf(parser) as (Inline & { carveImageMarker?: true }) | null
+  if (prototype === null) return
+  if (prototype.carveImageMarker === true || typeof prototype.addMatch !== 'function') return
+  const addMatch = prototype.addMatch
+  prototype.addMatch = function (this: Inline, startpos, endpos, annot, matchIndex) {
+    const previous = matchIndex === undefined ? undefined : this.matches[matchIndex]
+    if (annot === 'image_marker' && previous?.annot === 'str' && previous.startpos < startpos) {
+      previous.endpos = startpos - 1
+      return
+    }
+    addMatch.call(this, startpos, endpos, annot, matchIndex)
+  }
+  prototype.carveImageMarker = true
 }
 
 /** A code fence shields a div closer only while the quote, list item or footnote around that code still owns the line. */
@@ -473,3 +499,7 @@ function spanNeedsAttributes(matchers: Record<number, Matcher>, prototype: Inlin
     reparse.call(this)
   }
 }
+
+// The alias resolves to the importer-owned Djot instance, never the host library.
+patchDjotImageMarker()
+installDjotUpstreamFixes()

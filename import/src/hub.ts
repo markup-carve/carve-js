@@ -2,8 +2,8 @@
 // the 0.2 HTML importer reads it. Hooks here only shape what the library's HTML cannot carry on its own.
 import { compile, parse as parseMarkdown, postprocess, preprocess } from 'micromark'
 import type { CompileContext, Construct, Event, Extension, Handle, HtmlExtension, Options, State, Token } from 'micromark-util-types'
-import { EditMap } from 'micromark-util-edit-map'
 import { micromarkLinear, parseLinear } from './micromark-linear.ts'
+import { withScopedEditMap } from './micromark-edit-map.ts'
 import { gfmNotes, noteBoundaryHtml, TIGHT_PARAGRAPH } from './gfm-note-blocks.ts'
 import { gfm } from 'micromark-extension-gfm'
 import { gfmAutolinkLiteral, gfmAutolinkLiteralHtml } from 'micromark-extension-gfm-autolink-literal'
@@ -15,8 +15,8 @@ import { decodeString } from 'micromark-util-decode-string'
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 import { frontmatter } from 'micromark-extension-frontmatter'
 import { directive, directiveHtml, type Directive } from 'micromark-extension-directive'
-import { HTMLRenderer, parseEvents as parseDjotEvents } from '@djot/djot'
-import type { Definition, Doc, Email, Image, Link, Para, Pos } from '@djot/djot'
+import { HTMLRenderer } from '@markup-carve/djot-importer'
+import type { Definition, Doc, Email, Image, Link, Para, Pos } from '@markup-carve/djot-importer'
 import { parseTree, writeWithDiagnostics, type DocumentNode } from '../../src/index.ts'
 import { writeTreeWithStats, writerHasLoss } from '../../src/write.ts'
 import { urlEnd } from '../../src/inline-atoms.ts'
@@ -40,7 +40,7 @@ import { constructRecords, djotConstructs, finishGfmAssessments, GFM_ASSESSMENT_
 import { gfmDestinationUrls } from './gfm-assessment-urls.ts'
 import { linkCandidates, type LinkCandidate } from './gfm-recovery-candidates.ts'
 import {
-  installDjotUpstreamFixes, withDjotBlockStarts, withDroppedBlockAttributes, withVerbatimKinds, type DjotBlockStart,
+  withDjotBlockStarts, withDroppedBlockAttributes, withVerbatimKinds, type DjotBlockStart,
 } from './djot-upstream.ts'
 import { PROTO_ATTRIBUTE, readDjot } from './djot-tree.ts'
 import { djotBlockAttributeLosses } from './djot-block-attributes.ts'
@@ -2524,71 +2524,6 @@ function djotCommentFollower(node: unknown): node is { text: string } {
     (node.text.startsWith(' ') || node.text.startsWith('\t'))
 }
 
-interface InlineMatch { startpos: number, endpos: number, annot: string }
-interface InlineParser { matches: InlineMatch[], addMatch: (startpos: number, endpos: number, annot: string, matchIndex?: number) => void }
-
-/**
- * djot.js 0.3.2 groups a `!` with the text before it, and the image marker then replaces that whole text run, so
- * `a ![b](c)` loses `a `. Mirrors the upstream fix (jgm/djot.js c7760b9f, unreleased): the run is cut before the `!`.
- * The library does not export its inline parser, so the prototype is taken from a parser it opens.
- */
-function patchDjotImageMarker(): void {
-  const events = parseDjotEvents('x\ny\n')
-  events[Symbol.iterator]().next()
-  const containers: unknown = Reflect.get(events, 'containers')
-  const parser: unknown = Array.isArray(containers) ? Reflect.get(containers.at(-1) as object, 'inlineParser') : undefined
-  if (parser === null || typeof parser !== 'object') return
-  const prototype = Object.getPrototypeOf(parser) as InlineParser & { carveImageMarker?: true }
-  if (prototype.carveImageMarker === true || typeof prototype.addMatch !== 'function') return
-  const addMatch = prototype.addMatch
-  prototype.addMatch = function (this: InlineParser, startpos, endpos, annot, matchIndex) {
-    const previous = matchIndex === undefined ? undefined : this.matches[matchIndex]
-    if (annot === 'image_marker' && previous?.annot === 'str' && previous.startpos < startpos) {
-      previous.endpos = startpos - 1
-      return
-    }
-    addMatch.call(this, startpos, endpos, annot, matchIndex)
-  }
-  prototype.carveImageMarker = true
-}
-
-patchDjotImageMarker()
-installDjotUpstreamFixes()
-
-/**
- * micromark-util-edit-map 1.0.0 rebuilds the whole event list on every `consume`, and micromark's document tokenizer
- * consumes once per closed container, so a document of many quotes took quadratic time. Edits that sit near the end of
- * the list are spliced in place; anything else keeps the library's rebuild.
- */
-function patchEditMapConsume(): void {
-  const prototype = EditMap.prototype as EditMap & { carveSplice?: true }
-  if (prototype.carveSplice === true) return
-  const consume = prototype.consume
-  prototype.consume = function (this: EditMap, events: Event[]) {
-    const map = this.map.sort((a, b) => a[0] - b[0])
-    let moved = 0
-    for (const [index, [at, remove, add]] of map.entries()) {
-      const next = map[index + 1]
-      moved += events.length - at + add.length
-      if (moved > events.length || add.length > SPLICE_LIMIT || (next !== undefined && at + remove > next[0])) {
-        consume.call(this, events)
-        return
-      }
-    }
-    for (let index = map.length - 1; index >= 0; index--) {
-      const [at, remove, add] = map[index]!
-      events.splice(at, remove, ...add)
-    }
-    map.length = 0
-    this.index.clear()
-  }
-  prototype.carveSplice = true
-}
-
-const SPLICE_LIMIT = 10_000
-
-patchEditMapConsume()
-
 interface InTags { inTags: (tag: string, node: unknown, newlines: number, extra: Record<string, string>) => string }
 
 /** A tight Djot list omits p tags, but a definition still needs them to carry separate paragraphs through HTML. */
@@ -3094,7 +3029,8 @@ function hubSink(format: HubFormat, constructs: boolean): Sink {
 function hubHtml(input: string, format: HubFormat, sink: Sink, enableMath: boolean,
   highlight: boolean, superscript: boolean): string {
   try {
-    return format === 'djot' ? djotHtml(input, sink) : markdownHtml(input, format, sink, enableMath, highlight, superscript)
+    return format === 'djot' ? djotHtml(input, sink)
+      : withScopedEditMap(() => markdownHtml(input, format, sink, enableMath, highlight, superscript))
   } catch (error) {
     if (error instanceof ImportInputError) throw error
     throw new ImportInputError(error instanceof Error ? error.message : String(error), format)

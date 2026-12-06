@@ -1,6 +1,6 @@
 // carve-js#5909: djot.js renders a reference without a definition as a bare `<a>` or `<img>`, which loses the text the
 // 0.1 importer kept; the C2-H-114 reference carriers give it back as a Carve reference with no definition.
-import type { HTMLRenderer, Image, Link } from '@djot/djot'
+import type { HTMLRenderer, Image, Link } from '@markup-carve/djot-importer'
 import { foldLabel } from '../../src/ast-attributes.ts'
 import { referenceHeadingKey } from '../../src/resolve.ts'
 import { isAsciiPunctuation } from '../../src/unicode.ts'

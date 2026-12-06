@@ -1,7 +1,8 @@
 // Builds the djot.js tree from its event stream: `parse` of djot.js 0.3.2, except that a repeated heading does not search
 // its id suffix from 1 again. That search is local to `parse`, so no patch reaches it (carve-js#6153).
-import { isBlock, isInline, parseEvents } from '@djot/djot'
-import type { Alignment, AstNode, Attributes, Doc, OrderedListStyle, Pos, SmartPunctuationType, SourceLoc } from '@djot/djot'
+import { isBlock, isInline, parseEvents } from '@markup-carve/djot-importer'
+import type { Alignment, AstNode, Attributes, Doc, OrderedListStyle, Pos, SmartPunctuationType,
+  SourceLoc } from '@markup-carve/djot-importer'
 import { ImportInputError } from './kit.ts'
 import { type BuilderNode as Node, type BlockNode, type CaptionNode, type DocNode, type FootnoteNode, type InlineNode,
   type ItemNode, type ReferenceNode } from './djot-builder-node.ts'

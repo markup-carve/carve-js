@@ -1,4 +1,4 @@
-import type { Pos } from '@djot/djot'
+import type { Pos } from '@markup-carve/djot-importer'
 
 type Positions = (node: object) => Pos | undefined
 
