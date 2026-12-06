@@ -15,6 +15,7 @@ interface Match { old: number, next: number, byId: boolean, duplicate?: boolean 
 interface Indexed { value: Value, index: number, shape: string, content: string, type?: string }
 interface Candidate { old: number, next: number, score: number }
 interface StablePath { length: number, fixed: number, index: number }
+interface LocatedNode { path: string, value: Value, key: string, type: Node['type'] }
 const GEOMETRY = new Set(['pos', 'segments', 'srcByteLength'])
 const OPAQUE = new Set(['data', 'attrs', 'props', 'payload', 'resources'])
 
@@ -274,8 +275,12 @@ class Summary {
     const newRest = after.flatMap((value, index) => newUsed.has(index) ? [] : [indexed(value, index)])
     const aligned = oldRest.flatMap(old => {
       const next = newRest.find(item => item.index === old.index)
+      const oldChildren = record(old.value) ? old.value['children'] : undefined
+      const newChildren = next !== undefined && record(next.value) ? next.value['children'] : undefined
+      const emptied = Array.isArray(oldChildren) && Array.isArray(newChildren)
+        && (oldChildren.length === 0 || newChildren.length === 0)
       return next !== undefined && old.type !== undefined && old.type === next.type
-        && (duplicates.has(this.key(old.value)) || duplicates.has(this.key(next.value)))
+        && (duplicates.has(this.key(old.value)) || duplicates.has(this.key(next.value)) || emptied)
         ? [{ old: old.index, next: next.index, byId: false }] : []
     })
     const alignedOld = new Set(aligned.map(pair => pair.old))
@@ -383,11 +388,77 @@ class Summary {
       this.fields(before, after, path, ast, beforePath)
     }
   }
+
+  private locate(value: Value, path: string, ast: boolean, found: LocatedNode[]): void {
+    if (Array.isArray(value)) {
+      value.forEach((child, index) => this.locate(child, `${path}/${index}`, ast, found))
+      return
+    }
+    if (!record(value)) return
+    const type = this.nodeType(value, ast)
+    if (type !== undefined) found.push({ path, value, key: this.key(value), type })
+    for (const [field, child] of Object.entries(value)) {
+      if (type !== undefined && OPAQUE.has(field)) continue
+      this.locate(child, `${path}/${pointer(field)}`, ast, found)
+    }
+  }
+
+  private crossParentPair(change: TreeChange, oldByPath: ReadonlyMap<string, LocatedNode>,
+    newByKey: ReadonlyMap<string, LocatedNode>, oldCounts: ReadonlyMap<string, number>,
+    newCounts: ReadonlyMap<string, number>, additions: ReadonlyMap<string, TreeChange>):
+    { old: LocatedNode, next: LocatedNode, addition: TreeChange } | undefined {
+    if (change.kind !== 'removed') return undefined
+    const old = oldByPath.get(change.path)
+    if (old === undefined || oldCounts.get(old.key) !== 1 || newCounts.get(old.key) !== 1) return undefined
+    const next = newByKey.get(old.key)
+    if (next === undefined || next.type !== old.type) return undefined
+    if (old.path.slice(0, old.path.lastIndexOf('/')) === next.path.slice(0, next.path.lastIndexOf('/'))) return undefined
+    const addition = additions.get(next.path)
+    return addition === undefined ? undefined : { old, next, addition }
+  }
+
+  reconcileCrossParentMoves(before: Value, after: Value): void {
+    if (!this.changes.some(change => change.kind === 'removed')
+      || !this.changes.some(change => change.kind === 'added')) return
+    const oldNodes: LocatedNode[] = []
+    const newNodes: LocatedNode[] = []
+    this.locate(before, '', true, oldNodes)
+    this.locate(after, '', true, newNodes)
+    const counts = (nodes: LocatedNode[]): Map<string, number> => {
+      const result = new Map<string, number>()
+      for (const node of nodes) result.set(node.key, (result.get(node.key) ?? 0) + 1)
+      return result
+    }
+    const oldCounts = counts(oldNodes)
+    const newCounts = counts(newNodes)
+    const oldByPath = new Map(oldNodes.map(node => [node.path, node]))
+    const newByKey = new Map(newNodes.map(node => [node.key, node]))
+    const additions = new Map(this.changes.filter(change => change.kind === 'added')
+      .map(change => [change.path, change]))
+    const remove = new Set<TreeChange>()
+    const moved: { old: LocatedNode, next: LocatedNode }[] = []
+    for (const change of this.changes) {
+      const pair = this.crossParentPair(change, oldByPath, newByKey, oldCounts, newCounts, additions)
+      if (pair === undefined) continue
+      remove.add(change)
+      remove.add(pair.addition)
+      moved.push(pair)
+    }
+    if (moved.length === 0) return
+    this.changes.splice(0, this.changes.length, ...this.changes.filter(change => !remove.has(change)))
+    for (const { old, next } of moved) {
+      this.changes.push({ kind: 'moved', path: next.path, beforePath: old.path, afterPath: next.path,
+        nodeType: next.type })
+      if (this.hostId(old.value) !== undefined) this.compare(old.value, next.value, next.path, true, old.path)
+    }
+  }
 }
 
 export function semanticTreeChanges(before: DocumentNode, after: DocumentNode): TreeChange[] {
   const summary = new Summary(before, after)
-  const later = JSON.parse(encodeTree(after)) as Value
-  summary.compare(JSON.parse(encodeTree(before)) as Value, later, '', true)
+  const later: Value = JSON.parse(encodeTree(after))
+  const earlier = JSON.parse(encodeTree(before)) as Value
+  summary.compare(earlier, later, '', true)
+  summary.reconcileCrossParentMoves(earlier, later)
   return summary.changes.sort((a, b) => pathOrder(a.path, b.path, later))
 }

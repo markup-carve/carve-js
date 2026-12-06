@@ -328,6 +328,48 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     ])
   })
 
+  it('reports the removed child of a surviving empty container', () => {
+    const before = parse('> a\n\nb\n')
+    const after = parse('>\n\nb\n')
+    expect(summarizeTreeChanges(before, after)).toEqual([
+      { kind: 'removed', path: '/children/0/children/0', nodeType: 'paragraph' },
+    ])
+  })
+
+  it('reports a unique child moved between parents', () => {
+    const before = parse('> a\n\n> b\n')
+    const after = structuredClone(before)
+    const source = after.children[0]
+    const target = after.children[1]
+    if (source?.type !== 'block_quote' || target?.type !== 'block_quote') throw new Error('quotes missing')
+    const child = source.children.shift()
+    if (child === undefined) throw new Error('child missing')
+    target.children.push(child)
+    expect(summarizeTreeChanges(before, after)).toContainEqual({ kind: 'moved', path: '/children/1/children/1',
+      beforePath: '/children/0/children/0', afterPath: '/children/1/children/1', nodeType: 'paragraph' })
+  })
+
+  it('keeps a field edit on an identity-bound cross-parent move', () => {
+    const before = parse('> a\n\n> b\n')
+    before.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
+    const source = before.children[0]
+    if (source?.type !== 'block_quote' || source.children[0]?.type !== 'paragraph') throw new Error('source missing')
+    source.children[0].data = { 'carve.identity': { id: 'moved' } }
+    const after = structuredClone(before)
+    const oldParent = after.children[0]
+    const newParent = after.children[1]
+    if (oldParent?.type !== 'block_quote' || newParent?.type !== 'block_quote') throw new Error('quotes missing')
+    const child = oldParent.children.shift()
+    if (child?.type !== 'paragraph' || child.children[0]?.type !== 'text') throw new Error('child missing')
+    child.children[0].value = 'edited'
+    newParent.children.push(child)
+    const changes = summarizeTreeChanges(before, after)
+    expect(changes).toContainEqual({ kind: 'moved', path: '/children/1/children/1',
+      beforePath: '/children/0/children/0', afterPath: '/children/1/children/1', nodeType: 'paragraph' })
+    expect(changes).toContainEqual({ kind: 'changed', path: '/children/1/children/1/children/0',
+      nodeType: 'text', field: 'value' })
+  })
+
   it('rejects invalid noncloneable trees before cloning', () => {
     const tree = parse('a\n')
     tree.children[0]!.data = { callback: () => true } as never
