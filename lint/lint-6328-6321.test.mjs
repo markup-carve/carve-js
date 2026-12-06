@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import cases from '../data/conformance/clause-cases.json' with { type: 'json' }
 import { lint } from './lint.ts'
+import { attributeScanText } from './inline-source-facts.ts'
 
 const selected = new Set([
   'CC-3054', 'CC-3055', 'CC-3056', 'CC-3057', 'CC-3058', 'CC-3059', 'CC-3060',
@@ -53,5 +54,23 @@ describe('inline attribute source boundaries', () => {
   it('still warns after a parsed link with nested label content', () => {
     const source = '[a [b](u)](dest){#café}'
     expect(lint(source).filter((finding) => finding.code === 'inline-attribute-as-text')).toHaveLength(1)
+  })
+
+  it('masks parsed destinations when lines are requested out of order', () => {
+    const records = [
+      { type: 'link', start: 0, end: 6, tail_start: 4, text: '[x](u)' },
+      { type: 'link', start: 15, end: 21, tail_start: 19, text: '[x](v)' },
+    ]
+    const first = '[x](u){#café}'
+    const second = '[x](v){#café}'
+    const maskedFirst = attributeScanText(first, 0, records)
+    expect(attributeScanText(second, 15, records)).toBe('[x](\0\0{#café}')
+    expect(attributeScanText(first, 0, records)).toBe(maskedFirst)
+    expect(maskedFirst).toBe('[x](\0\0{#café}')
+  })
+
+  it('scans many reference links without inventing destination spans', () => {
+    const source = `${'[x][id] '.repeat(256)}{#café}\n\n[id]: /url`
+    expect(lint(source).filter((finding) => finding.code === 'inline-attribute-as-text')).toEqual([])
   })
 })

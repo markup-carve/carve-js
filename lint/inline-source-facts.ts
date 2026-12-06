@@ -1,7 +1,36 @@
 import { type ModelInline } from './data-model.ts'
 
 interface Span { start: number, end: number }
-interface MaskIndex { spans: Span[], maxEnds: number[] }
+
+class MaskIndex {
+  readonly spans: Span[]
+  private readonly maxEnds: number[] = []
+  private previous = -1
+  private next = 0
+
+  constructor(spans: Span[]) {
+    this.spans = spans
+    for (const span of spans) this.maxEnds.push(Math.max(span.end, this.maxEnds.at(-1) ?? 0))
+  }
+
+  first(start: number): number {
+    let low = 0
+    if (start >= this.previous) {
+      low = this.next
+      while (low < this.spans.length && this.maxEnds[low]! <= start) low++
+    } else {
+      let high = this.spans.length
+      while (low < high) {
+        const middle = (low + high) >> 1
+        if (this.maxEnds[middle]! <= start) low = middle + 1
+        else high = middle
+      }
+    }
+    this.previous = start
+    this.next = low
+    return low
+  }
+}
 
 const maskedSpans = new WeakMap<readonly ModelInline[], MaskIndex>()
 const OPAQUE_INLINE: ReadonlySet<ModelInline['type']> = new Set(['autolink', 'code', 'comment', 'critic_comment', 'footnote_ref', 'image',
@@ -29,15 +58,15 @@ function maskSpans(records: readonly ModelInline[]): MaskIndex {
   const spans: Span[] = []
   for (const record of records) {
     if (OPAQUE_INLINE.has(record.type)) { spans.push({ start: record.start, end: record.end }); continue }
-    if (record.type !== 'link' || record.tail_start === undefined) continue
+    if (record.type !== 'link') continue
+    const tailStart = record.tail_start
+    if (tailStart === undefined) continue
     const text = record.text
-    const open = record.tail_start - record.start - 1
-    spans.push({ start: record.tail_start, end: record.start + destinationEnd(text, open) })
+    const open = tailStart - record.start - 1
+    spans.push({ start: tailStart, end: record.start + destinationEnd(text, open) })
   }
   spans.sort((a, b) => a.start - b.start)
-  const maxEnds: number[] = []
-  for (const span of spans) maxEnds.push(Math.max(span.end, maxEnds.at(-1) ?? 0))
-  const index = { spans, maxEnds }
+  const index = new MaskIndex(spans)
   maskedSpans.set(records, index)
   return index
 }
@@ -47,16 +76,9 @@ function maskedLineText(text: string, start: number, records: readonly ModelInli
   const end = start + text.length
   const chunks: string[] = []
   let cursor = 0
-  const { spans, maxEnds } = maskSpans(records)
-  let low = 0
-  let high = spans.length
-  while (low < high) {
-    const middle = (low + high) >> 1
-    if (maxEnds[middle]! <= start) low = middle + 1
-    else high = middle
-  }
-  for (let index = low; index < spans.length; index++) {
-    const span = spans[index]!
+  const mask = maskSpans(records)
+  for (let index = mask.first(start); index < mask.spans.length; index++) {
+    const span = mask.spans[index]!
     if (span.start >= end) break
     if (span.end <= start) continue
     const from = Math.max(start, span.start) - start

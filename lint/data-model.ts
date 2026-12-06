@@ -651,8 +651,10 @@ class InlineRecord implements ModelInline {
     if (this.node.type !== 'link') return undefined
     const last = this.node.children.at(-1)
     const from = last?.pos === undefined ? this.start : (this.chars[last.pos.endOffset] ?? this.start)
-    const close = this.source.indexOf('](', from)
-    return close >= 0 && close < this.end ? close + 2 : undefined
+    for (let at = from; at + 1 < this.end; at++) {
+      if (this.source[at] === ']' && this.source[at + 1] === '(') return at + 2
+    }
+    return undefined
   }
   get has_attrs(): boolean { return this.node.attrs !== undefined }
 
