@@ -51,8 +51,27 @@ function pointer(path: string, key: string | number): string {
 
 /** Drop geometry and derived resolution fields before combining semantic changes. */
 function slotPath(paths: readonly string[], key: string): { node: boolean, nested: string[] } {
-  const nested = paths.filter((path) => path.startsWith(`${key}.`)).map((path) => path.slice(key.length + 1))
+  const nested = paths.flatMap((path) => path.startsWith(`${key}.`) ? [path.slice(key.length + 1)]
+    : path.startsWith('*.') ? [path.slice(2)] : [])
   return { node: paths.includes(key) || paths.includes('*'), nested }
+}
+
+function joinableText(last: Value | undefined, next: Value): last is Fields {
+  if (last === undefined || !record(last) || !record(next) || last['type'] !== 'text' || next['type'] !== 'text') return false
+  const keys = Object.keys(last).filter((key) => key !== 'value')
+  return keys.length === Object.keys(next).filter((key) => key !== 'value').length &&
+    keys.every((key) => equal(last[key], next[key]))
+}
+
+function coalescedTexts(items: readonly Value[]): Value[] {
+  const result: Value[] = []
+  for (const item of items) {
+    const last = result[result.length - 1]
+    if (joinableText(last, item) && record(item)) {
+      result[result.length - 1] = { ...last, value: `${String(last['value'] ?? '')}${String(item['value'] ?? '')}` }
+    } else result.push(item)
+  }
+  return result
 }
 
 function omittedNodeField(key: string, value: Fields, results: readonly ResultField[] | undefined): boolean {
@@ -62,7 +81,10 @@ function omittedNodeField(key: string, value: Fields, results: readonly ResultFi
 }
 
 function semantic(value: Value, node = false, paths: readonly string[] = []): Value {
-  if (Array.isArray(value)) return value.map((item) => semantic(item, node, paths))
+  if (Array.isArray(value)) {
+    const items = value.map((item) => semantic(item, node, paths))
+    return node ? coalescedTexts(items) : items
+  }
   if (!record(value)) return value
   const type = node ? value['type'] : undefined
   const results = typeof type === 'string' ? AST_RESULTS.get(type) : undefined
@@ -116,11 +138,21 @@ function uniqueMatches(base: readonly Value[], revision: readonly Value[]): Map<
 }
 
 function duplicateAmbiguity(base: readonly Value[], ours: readonly Value[], theirs: readonly Value[]): boolean {
+  const counts = (items: readonly Value[]): Map<string, number> => {
+    const found = new Map<string, number>()
+    for (const item of items) {
+      const signature = JSON.stringify(item)
+      found.set(signature, (found.get(signature) ?? 0) + 1)
+    }
+    return found
+  }
+  const oursCounts = counts(ours)
+  const theirsCounts = counts(theirs)
   const seen = new Set<string>()
   for (const item of base) {
     if (id(item) !== undefined) continue
     const key = JSON.stringify(item)
-    if (seen.has(key) && !equal(base as Value, ours as Value) && !equal(base as Value, theirs as Value)) return true
+    if (seen.has(key) || (oursCounts.get(key) ?? 0) > 1 || (theirsCounts.get(key) ?? 0) > 1) return true
     seen.add(key)
   }
   return false
@@ -159,6 +191,15 @@ function additions(revision: readonly Value[], matches: Map<number, number>, bas
   return gaps
 }
 
+function insertedIdentities(gaps: Map<number, Value[]>): Map<string, { gap: number, value: Value }> {
+  const ids = new Map<string, { gap: number, value: Value }>()
+  for (const [gap, values] of gaps) for (const value of values) {
+    const key = id(value)
+    if (key !== undefined) ids.set(key, { gap, value })
+  }
+  return ids
+}
+
 /** Own conflict collection and the recursive merge walk. */
 class MergePlanner {
   readonly conflicts: MergeConflict[] = []
@@ -171,6 +212,19 @@ class MergePlanner {
     if (oursPath !== undefined) entry.oursPath = oursPath
     if (theirsPath !== undefined) entry.theirsPath = theirsPath
     this.conflicts.push(entry)
+  }
+
+  private insertionCollision(path: string, ours: Map<number, Value[]>, theirs: Map<number, Value[]>): boolean {
+    const ids = insertedIdentities(ours)
+    let collided = false
+    for (const [gap, values] of theirs) for (const value of values) {
+      const key = id(value)
+      const prior = key === undefined ? undefined : ids.get(key)
+      if (prior === undefined || prior.gap === gap && equal(prior.value, value)) continue
+      this.conflict(pointer(path, gap), 'identity-collision', undefined)
+      collided = true
+    }
+    return collided
   }
 
   private appendGap(output: Value[], path: string, gap: number, ours: readonly Value[], theirs: readonly Value[]): void {
@@ -215,6 +269,7 @@ class MergePlanner {
     const order = [...chosen, ...natural.filter((at) => !chosenSet.has(at))]
     const oursGaps = additions(ours, oursMatches, base.length)
     const theirsGaps = additions(theirs, theirsMatches, base.length)
+    if (this.insertionCollision(path, oursGaps, theirsGaps)) return base
     const result: Value[] = []
     this.appendGap(result, path, 0, oursGaps.get(0) ?? [], theirsGaps.get(0) ?? [])
     for (const index of order) {

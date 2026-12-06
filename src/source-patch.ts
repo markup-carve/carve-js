@@ -70,10 +70,10 @@ function isCount(value: number): boolean {
 function checkPatch(patch: SourcePatch, bytes: Uint8Array): void {
   if (patch === null || typeof patch !== 'object') fail('', 'patch must be an object')
   if (patch.version !== 2) fail('/version', 'unsupported source patch version')
-  if (!isCount(patch.sourceBytes) || patch.sourceBytes !== bytes.length) fail('', 'stale source byte count')
-  if (!fingerprintPattern.test(patch.sourceFingerprint) || patch.sourceFingerprint !== sourceFingerprint(bytes)) {
-    fail('', 'stale source fingerprint')
-  }
+  if (!isCount(patch.sourceBytes)) fail('/sourceBytes', 'invalid byte count')
+  if (patch.sourceBytes !== bytes.length) fail('', 'stale source byte count')
+  if (!fingerprintPattern.test(patch.sourceFingerprint)) fail('/sourceFingerprint', 'invalid fingerprint')
+  if (patch.sourceFingerprint !== sourceFingerprint(bytes)) fail('', 'stale source fingerprint')
   if (!fingerprintPattern.test(patch.targetTreeFingerprint)) fail('/targetTreeFingerprint', 'invalid fingerprint')
   if (!Array.isArray(patch.edits)) fail('/edits', 'edits must be a list')
   const fields = ['version', 'sourceFingerprint', 'sourceBytes', 'targetTreeFingerprint', 'edits']

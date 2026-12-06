@@ -56,6 +56,20 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
       .toEqual({ type: 'widget', pos: 'authored' })
   })
 
+  it('coalesces equal adjacent text runs before merging', () => {
+    const base = parse('abc\n')
+    const ours = structuredClone(base)
+    const theirs = structuredClone(base)
+    const left = ours.children[0]
+    const right = theirs.children[0]
+    if (left?.type !== 'paragraph' || right?.type !== 'paragraph') throw new Error('test shape')
+    left.children = [{ type: 'text', value: 'a' }, { type: 'text', value: 'bc' }]
+    right.children = [{ type: 'text', value: 'ab' }, { type: 'text', value: 'c' }]
+    const result = mergeTree(base, ours, theirs)
+    expect(result.status).toBe('merged')
+    if (result.tree !== null) expect(write(result.tree)).toBe('abc\n')
+  })
+
   it('reports both-changed and delete-edit at base pointers', () => {
     const changedHeading = mergeTree(parse('# Base\n'), parse('# Ours\n'), parse('# Theirs\n'))
     expect(changedHeading).toMatchObject({ status: 'conflicted', tree: null,
@@ -107,6 +121,12 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     if (result.tree !== null) expect(write(result.tree)).toBe('a\n\nb\n\nb\n')
   })
 
+  it('refuses an ambiguous identical sibling with a concurrent edit', () => {
+    const result = mergeTree(parse('a\n'), parse('a\n\na\n'), parse('A\n'))
+    expect(result).toMatchObject({ status: 'conflicted', tree: null,
+      conflicts: [{ reason: 'concurrent-sequence-edit' }] })
+  })
+
   it('refuses competing moves and ambiguous duplicate siblings', () => {
     const moves = mergeTree(parse('a\n\nb\n\nc\n'), parse('b\n\na\n\nc\n'), parse('a\n\nc\n\nb\n'))
     expect(moves).toMatchObject({ status: 'conflicted', conflicts: [{ reason: 'concurrent-sequence-edit' }] })
@@ -123,6 +143,19 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     }
     ours.children[1]!.data = { 'carve.identity': { id: 'new' } }
     theirs.children[1]!.data = { 'carve.identity': { id: 'new' } }
+    expect(mergeTree(base, ours, theirs)).toMatchObject({ status: 'conflicted', tree: null,
+      conflicts: [{ reason: 'identity-collision' }] })
+  })
+
+  it('refuses a reused insertion identity across different gaps', () => {
+    const base = parse('a\n\nb\n')
+    const ours = parse('x\n\na\n\nb\n')
+    const theirs = parse('a\n\nb\n\ny\n')
+    for (const tree of [base, ours, theirs]) {
+      tree.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
+    }
+    ours.children[0]!.data = { 'carve.identity': { id: 'new' } }
+    theirs.children[2]!.data = { 'carve.identity': { id: 'new' } }
     expect(mergeTree(base, ours, theirs)).toMatchObject({ status: 'conflicted', tree: null,
       conflicts: [{ reason: 'identity-collision' }] })
   })
@@ -260,6 +293,9 @@ describe('C2-T-066 to C2-T-069 source patches', () => {
     expect(applySourcePatch(source, patch(source, [{ startByte: 1, endByte: 1, replacement: 'x' }]))).toBe('ax\nb\n')
     expect(applySourcePatch(source, patch(source, [{ startByte: 0, endByte: 1, replacement: '' }]))).toBe('\nb\n')
     expect(() => applySourcePatch(source, { ...patch(source, []), sourceBytes: 9 })).toThrow('stale source byte count')
+    expect(() => applySourcePatch(source, { ...patch(source, []), sourceBytes: -1 })).toThrow('/sourceBytes')
+    expect(() => applySourcePatch(source, { ...patch(source, []), sourceFingerprint: 'bad' }))
+      .toThrow('/sourceFingerprint')
     expect(() => applySourcePatch(source, patch(source, [{ startByte: 0, endByte: 9, replacement: '' }]))).toThrow('/edits/0/endByte')
     expect(() => applySourcePatch(source, patch(source, [
       { startByte: 1, endByte: 1, replacement: 'x' }, { startByte: 1, endByte: 1, replacement: 'y' },
@@ -278,6 +314,13 @@ describe('C2-T-066 to C2-T-069 source patches', () => {
     expect(result.status).toBe('ready')
     if (result.status === 'ready') {
       expect(applySourcePatch(bytes, result.patch)).toEqual(new TextEncoder().encode(format('a  \n')))
+    }
+    const malformed = Uint8Array.from([0xff, 0x0a])
+    const repaired = formatSourcePatch(malformed)
+    expect(repaired.status).toBe('ready')
+    if (repaired.status === 'ready') {
+      expect(applySourcePatch(malformed, repaired.patch))
+        .toEqual(new TextEncoder().encode(format('\ufffd\n')))
     }
   })
 
