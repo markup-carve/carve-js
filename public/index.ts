@@ -287,7 +287,7 @@ export function createReversibleTreePatch(before: ReadonlyDocumentNode, after: R
   checkOptions(options, { extensions: 'extensions' })
   validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
   validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
-  return createReversibleTreePatchImpl(cloneTree(before) as DocumentNode, cloneTree(after) as DocumentNode, options)
+  return createReversibleTreePatchImpl(treeForReader(cloneTree(before)), treeForReader(cloneTree(after)), options)
 }
 
 /** Replay one direction of a reversible patch with endpoint checks (C2-T-071). */
@@ -296,7 +296,7 @@ export function applyReversibleTreePatch(tree: ReadonlyDocumentNode,
   options?: { extensions?: readonly ExtensionDefinition[] }): DocumentNode {
   checkOptions(options, { extensions: 'extensions' })
   validateTreeImpl(tree, undefined, undefined, options?.extensions ?? [])
-  return applyReversibleTreePatchImpl(cloneTree(tree) as DocumentNode, patch, direction, options)
+  return applyReversibleTreePatchImpl(treeForReader(cloneTree(tree)), patch, direction, options)
 }
 
 /** Describe semantic edits without position-only records (C2-T-073). */
@@ -305,7 +305,7 @@ export function summarizeTreeChanges(before: ReadonlyDocumentNode, after: Readon
   checkOptions(options, { extensions: 'extensions' })
   validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
   validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
-  return summarizeTreeChangesImpl(cloneTree(before) as DocumentNode, cloneTree(after) as DocumentNode, options)
+  return summarizeTreeChangesImpl(treeForReader(cloneTree(before)), treeForReader(cloneTree(after)), options)
 }
 
 /** The options of `fix`: those of `lint` without `includes`, since a fix rewrites only the source it is given. */

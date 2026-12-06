@@ -18,6 +18,11 @@ interface StablePath { length: number, fixed: number, index: number }
 const GEOMETRY = new Set(['pos', 'segments', 'srcByteLength'])
 const OPAQUE = new Set(['data', 'attrs', 'props', 'payload', 'resources'])
 
+function defined<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('inconsistent tree comparison')
+  return value
+}
+
 function record(value: Value): value is ObjectValue {
   return value !== null && !Array.isArray(value) && typeof value === 'object'
 }
@@ -68,8 +73,8 @@ function pathOrder(left: string, right: string, later: Value): number {
   const b = right.split('/')
   let parent: Value | undefined = later
   for (let index = 1; index < Math.min(a.length, b.length); index++) {
-    const x = a[index]!
-    const y = b[index]!
+    const x = defined(a[index])
+    const y = defined(b[index])
     const rawX = x.replaceAll('~1', '/').replaceAll('~0', '~')
     const rawY = y.replaceAll('~1', '/').replaceAll('~0', '~')
     if (x === y) {
@@ -170,7 +175,7 @@ class Summary {
     let skipped = false
     while (old < oldKeys.length && next < newKeys.length) {
       if (oldKeys[old] === newKeys[next]) {
-        matches.push({ old, next, byId: oldKeys[old]!.startsWith('id:'), duplicate: true })
+        matches.push({ old, next, byId: defined(oldKeys[old]).startsWith('id:'), duplicate: true })
         old++
         next++
       } else if (skipped) return undefined
@@ -196,8 +201,8 @@ class Summary {
     const candidates: Match[] = []
     for (const [key, count] of oldCounts) {
       if (count < 2 || count !== newCounts.get(key)) continue
-      oldPositions.get(key)!.forEach((old, index) => candidates.push({ old,
-        next: newPositions.get(key)![index]!, byId: false, duplicate: true }))
+      defined(oldPositions.get(key)).forEach((old, index) => candidates.push({ old,
+        next: defined(defined(newPositions.get(key))[index]), byId: false, duplicate: true }))
     }
     return this.nonCrossingDuplicates(candidates, anchors)
   }
@@ -208,7 +213,7 @@ class Summary {
     const suffix: number[] = []
     ordered.forEach((match, index) => { prefix[index] = Math.max(prefix[index - 1] ?? -1, match.next) })
     for (let index = ordered.length - 1; index >= 0; index--) {
-      suffix[index] = Math.min(suffix[index + 1] ?? Infinity, ordered[index]!.next)
+      suffix[index] = Math.min(suffix[index + 1] ?? Infinity, defined(ordered[index]).next)
     }
     return ordered.filter((match, index) => match.duplicate && (prefix[index - 1] ?? -1) < match.next
       && (suffix[index + 1] ?? Infinity) > match.next)
@@ -222,7 +227,7 @@ class Summary {
   private move(match: Match, after: Value[], path: string, beforePath: string): void {
     const to = `${path}/${match.next}`
     const from = `${beforePath}/${match.old}`
-    const type = this.nodeType(after[match.next]!, true)
+    const type = this.nodeType(defined(after[match.next]), true)
     this.changes.push({ kind: 'moved', path: to, beforePath: from, afterPath: to,
       ...(type ? { nodeType: type } : {}) })
   }
@@ -238,17 +243,17 @@ class Summary {
     let overall = empty
     for (const [index, match] of unique.entries()) {
       let prior = empty
-      for (let at = match.old; at > 0; at -= at & -at) if (better(best[at]!, prior)) prior = best[at]!
+      for (let at = match.old; at > 0; at -= at & -at) if (better(defined(best[at]), prior)) prior = defined(best[at])
       const current: StablePath = { length: prior.length + 1,
         fixed: prior.fixed + Number(match.old === match.next), index }
       previous[index] = prior.index
       for (let at = match.old + 1; at < best.length; at += at & -at) {
-        if (better(current, best[at]!)) best[at] = current
+        if (better(current, defined(best[at]))) best[at] = current
       }
       if (better(current, overall)) overall = current
     }
     const stable = new Set<number>()
-    for (let index = overall.index; index >= 0; index = previous[index]!) stable.add(index)
+    for (let index = overall.index; index >= 0; index = defined(previous[index])) stable.add(index)
     return new Set(unique.flatMap((match, index) => stable.has(index) ? [] : [match.next]))
   }
 
@@ -256,7 +261,7 @@ class Summary {
     const moving = this.movingMatches(matches)
     for (const match of matches) {
       if (moving.has(match.next)) this.move(match, after, path, beforePath)
-      if (match.byId) this.compare(before[match.old]!, after[match.next]!,
+      if (match.byId) this.compare(defined(before[match.old]), defined(after[match.next]),
         `${path}/${match.next}`, true, `${beforePath}/${match.old}`)
     }
   }
@@ -281,7 +286,7 @@ class Summary {
     const pairedOld = new Set(pairs.map(pair => pair.old))
     const pairedNew = new Set(pairs.map(pair => pair.next))
     for (const pair of pairs) {
-      this.compare(before[pair.old]!, after[pair.next]!, `${path}/${pair.next}`, true, `${beforePath}/${pair.old}`)
+      this.compare(defined(before[pair.old]), defined(after[pair.next]), `${path}/${pair.next}`, true, `${beforePath}/${pair.old}`)
     }
     for (const item of oldRest) if (!pairedOld.has(item.index)) this.nodeChange('removed', item.value, `${beforePath}/${item.index}`)
     for (const item of newRest) if (!pairedNew.has(item.index)) this.nodeChange('added', item.value, `${path}/${item.index}`)
@@ -304,7 +309,7 @@ class Summary {
 
   private editPairs(oldRest: Indexed[], newRest: Indexed[], anchored: boolean): Match[] {
     if (!anchored && oldRest.length === newRest.length) {
-      return oldRest.map((old, index) => ({ old: old.index, next: newRest[index]!.index, byId: false }))
+      return oldRest.map((old, index) => ({ old: old.index, next: defined(newRest[index]).index, byId: false }))
     }
     const byIndex = new Map(newRest.map(item => [item.index, item]))
     const shift = newRest.length - oldRest.length
@@ -340,7 +345,7 @@ class Summary {
     const next = after[key]
     const childAst = ast && (this.nodeType(after, ast) === undefined || !OPAQUE.has(key))
     if (canDescend(old, next, childAst)) {
-      this.compare(old!, next!, `${path}/${pointer(key)}`, childAst, `${beforePath}/${pointer(key)}`)
+      this.compare(defined(old), defined(next), `${path}/${pointer(key)}`, childAst, `${beforePath}/${pointer(key)}`)
       return
     }
     if (old !== undefined && next !== undefined && this.equal(old, next, childAst)) return
@@ -362,7 +367,7 @@ class Summary {
       if ([...before, ...after].some(value => this.nodeType(value, true) !== undefined)) {
         this.nodeArray(before, after, path, beforePath)
       } else {
-        before.forEach((value, index) => this.compare(value, after[index]!,
+        before.forEach((value, index) => this.compare(value, defined(after[index]),
           `${path}/${index}`, true, `${beforePath}/${index}`))
       }
       return

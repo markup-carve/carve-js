@@ -51,12 +51,12 @@ function validPatch(patch: ReversibleTreePatch): void {
   }
   if (!Number.isSafeInteger(patch.version)) throw new CarveReversiblePatchError('/version', 'invalid-patch')
   if (patch.version !== 2) throw new CarveReversiblePatchError('/version', 'unsupported-version')
-  for (const field of ['beforeFingerprint', 'afterFingerprint'] as const) {
+  for (const field of ['beforeFingerprint', 'afterFingerprint'] satisfies (keyof ReversibleTreePatch)[]) {
     if (typeof patch[field] !== 'string' || !FINGERPRINT.test(patch[field])) {
       throw new CarveReversiblePatchError(`/${field}`, 'invalid-patch')
     }
   }
-  for (const field of ['forward', 'inverse'] as const) {
+  for (const field of ['forward', 'inverse'] satisfies (keyof ReversibleTreePatch)[]) {
     if (!Array.isArray(patch[field])) throw new CarveReversiblePatchError(`/${field}`, 'invalid-patch')
     validOperations(field, patch[field])
   }
