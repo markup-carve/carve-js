@@ -5,7 +5,7 @@
 import type { DocumentNode, Node, TextNode } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { type Attempt, type PassTrace, rollBackLosses, type WholeTest, type Writer } from './write-state.ts'
-import { chargeParse, exhausted } from './write-check.ts'
+import { chargeParse, exhausted } from './write-readback.ts'
 
 /** The switches of a pass that a recorded pass may have left unread (`PassTrace.reads`). */
 export const READ_CLOSER_KINDS = 1
