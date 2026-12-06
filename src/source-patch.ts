@@ -1,3 +1,4 @@
+import { required } from './required.ts'
 import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
 import { base64, sourceText } from './byte-source.ts'
 import { encodeTree, treesEqual } from './ast-json.ts'
@@ -97,10 +98,10 @@ function validSecond(first: number, second: number): boolean {
 }
 
 function unitWidth(bytes: Uint8Array, at: number): number {
-  const width = sequenceWidth(bytes[at]!)
-  if (width === 1 || !validSecond(bytes[at]!, bytes[at + 1] ?? 0)) return 1
+  const width = sequenceWidth(required(bytes[at]))
+  if (width === 1 || !validSecond(required(bytes[at]), bytes[at + 1] ?? 0)) return 1
   let consumed = 2
-  while (consumed < width && bytes[at + consumed]! >= 0x80 && bytes[at + consumed]! <= 0xbf) consumed++
+  while (consumed < width && required(bytes[at + consumed]) >= 0x80 && required(bytes[at + consumed]) <= 0xbf) consumed++
   return consumed
 }
 
@@ -134,7 +135,7 @@ function checkedEdits(patch: SourcePatch, bytes: Uint8Array): void {
   let end = 0
   let insertion = false
   for (let index = 0; index < patch.edits.length; index++) {
-    const edit = patch.edits[index]!
+    const edit = required(patch.edits[index])
     const path = `/edits/${index}`
     checkEditShape(edit, path, bytes.length, allowed)
     if (edit.startByte < end) fail(`${path}/startByte`, 'edits overlap or are out of order')
@@ -206,8 +207,8 @@ function appendLineGap(edits: SourceEdit[], oldLines: readonly string[], newLine
   }
   let offset = startByte
   for (let at = 0; at < oldEnd - oldStart; at++) {
-    const old = encoder.encode(oldLines[oldStart + at]!)
-    const next = encoder.encode(newLines[newStart + at]!)
+    const old = encoder.encode(required(oldLines[oldStart + at]))
+    const next = encoder.encode(required(newLines[newStart + at]))
     const edit = narrow(old, next, offset)
     if (edit !== null) edits.push(edit)
     offset += old.length
@@ -222,18 +223,18 @@ function lineEdits(before: string, after: string): SourceEdit[] {
   const oldLocations = uniqueLinePositions(oldLines)
   const newLocations = uniqueLinePositions(newLines)
   const offsets = [0]
-  for (const line of oldLines) offsets.push(offsets[offsets.length - 1]! + encoder.encode(line).length)
+  for (const line of oldLines) offsets.push(required(offsets[offsets.length - 1]) + encoder.encode(line).length)
   const edits: SourceEdit[] = []
   let oldStart = 0
   let newStart = 0
   oldLines.forEach((line, at) => {
     const matched = newLocations.get(line)
     if (oldLocations.get(line) !== at || matched === undefined || matched < newStart) return
-    appendLineGap(edits, oldLines, newLines, oldStart, at, newStart, matched, offsets[oldStart]!)
+    appendLineGap(edits, oldLines, newLines, oldStart, at, newStart, matched, required(offsets[oldStart]))
     oldStart = at + 1
     newStart = matched + 1
   })
-  appendLineGap(edits, oldLines, newLines, oldStart, oldLines.length, newStart, newLines.length, offsets[oldStart]!)
+  appendLineGap(edits, oldLines, newLines, oldStart, oldLines.length, newStart, newLines.length, required(offsets[oldStart]))
   return edits
 }
 
@@ -342,7 +343,7 @@ function carrySlots(base: readonly Node[], actual: readonly Node[]): void {
     const key = comparisonKey(node)
     const matched = actualPositions.get(key)
     if (basePositions.get(key) !== at || matched === undefined || matched < 0) return
-    carryNode(node, actual[matched]!)
+    carryNode(node, required(actual[matched]))
     usedBase.add(at)
     usedActual.add(matched)
   })
@@ -350,27 +351,27 @@ function carrySlots(base: readonly Node[], actual: readonly Node[]): void {
     const unmatchedBase = base.flatMap((_, at) => usedBase.has(at) ? [] : [at])
     const unmatchedActual = actual.flatMap((_, at) => usedActual.has(at) ? [] : [at])
     if (unmatchedBase.length === 1 && unmatchedActual.length === 1) {
-      carryNode(base[unmatchedBase[0]!]!, actual[unmatchedActual[0]!]!)
+      carryNode(required(base[unmatchedBase[0]!]), required(actual[unmatchedActual[0]!]))
       return
     }
   }
   if (base.length === actual.length) {
     base.forEach((node, at) => {
-      if (!usedBase.has(at) && !usedActual.has(at)) carryNode(node, actual[at]!)
+      if (!usedBase.has(at) && !usedActual.has(at)) carryNode(node, required(actual[at]))
     })
     return
   }
   let head = 0
-  while (head < base.length && head < actual.length && sameWithoutIdentity(base[head]!, actual[head]!)) {
-    if (!usedBase.has(head) && !usedActual.has(head)) carryNode(base[head]!, actual[head]!)
+  while (head < base.length && head < actual.length && sameWithoutIdentity(required(base[head]), required(actual[head]))) {
+    if (!usedBase.has(head) && !usedActual.has(head)) carryNode(required(base[head]), required(actual[head]))
     head++
   }
   let tail = 0
   while (tail < base.length - head && tail < actual.length - head &&
-    sameWithoutIdentity(base[base.length - 1 - tail]!, actual[actual.length - 1 - tail]!)) {
+    sameWithoutIdentity(required(base[base.length - 1 - tail]), required(actual[actual.length - 1 - tail]))) {
     const baseAt = base.length - 1 - tail
     const actualAt = actual.length - 1 - tail
-    if (!usedBase.has(baseAt) && !usedActual.has(actualAt)) carryNode(base[baseAt]!, actual[actualAt]!)
+    if (!usedBase.has(baseAt) && !usedActual.has(actualAt)) carryNode(required(base[baseAt]), required(actual[actualAt]))
     tail++
   }
 }
@@ -420,7 +421,7 @@ class SourcePlanner {
     const entry = this.ranges.get(path)
     if (entry === undefined) throw new CarveLayoutError(path, 'has no source range')
     const [first, last] = lineIsland(this.bytes, entry.startByte, entry.endByte)
-    const isolated: DocumentNode = { ...this.target, children: [this.target.children[index]!] }
+    const isolated: DocumentNode = { ...this.target, children: [required(this.target.children[index])] }
     delete isolated.srcByteLength
     delete isolated.pos
     const written = writeTree(isolated, { extensions: this.extensions }, true)
@@ -432,8 +433,8 @@ class SourcePlanner {
   }
 
   private same(baseIndex: number, targetIndex: number): boolean {
-    return treesEqual(identityFree({ ...this.snapshot.tree, children: [this.snapshot.tree.children[baseIndex]!] }),
-      identityFree({ ...this.target, children: [this.target.children[targetIndex]!] }))
+    return treesEqual(identityFree({ ...this.snapshot.tree, children: [required(this.snapshot.tree.children[baseIndex])] }),
+      identityFree({ ...this.target, children: [required(this.target.children[targetIndex])] }))
   }
 
   private range(index: number): [number, number] {
@@ -444,7 +445,7 @@ class SourcePlanner {
   }
 
   private writtenBlock(index: number): string {
-    const isolated: DocumentNode = { ...this.target, children: [this.target.children[index]!] }
+    const isolated: DocumentNode = { ...this.target, children: [required(this.target.children[index])] }
     delete isolated.srcByteLength
     delete isolated.pos
     const written = writeTree(isolated, { extensions: this.extensions }, true)

@@ -1,6 +1,6 @@
 // C2-W-088: a round escapes every potential opener of each kind its parse reports in a leaf block.
 import { pushAll, pushReversed } from './arrays.ts'
-import type { DivNode, Node, TextNode } from './ast-nodes.ts'
+import type { Node, TextNode } from './ast-nodes.ts'
 import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
 import { isAsciiAlphanumeric, isBoundarySpace, isWordCharacter } from './unicode.ts'
@@ -56,7 +56,7 @@ function kindBlocks(w: Check['w'], group: readonly Node[]): Map<TextNode, KindBl
       continue
     }
     // C2-W-080: below a hard-break opener and in a line block a hard break is the bare line ending.
-    const bare = bareBreaks || node.type === 'line_block' || (node.type === 'div' && usesHardBreakOpener(w, node as DivNode))
+    const bare = bareBreaks || node.type === 'line_block' || (node.type === 'div' && usesHardBreakOpener(w, node))
     for (const child of childNodes(node)) pending.push([child, bare])
   }
   return owners

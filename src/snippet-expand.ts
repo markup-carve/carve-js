@@ -85,7 +85,7 @@ function rendersAsOne(node: Node, registry: Map<string, SnippetEntry>, extension
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     if (next.type === 'footnote_ref' || next.type === 'inline_footnote') return false
     if (next.type === 'snippet_use') {
-      const name = (next as SnippetUseNode).name
+      const name = next.name
       const entry = registry.get(name)
       if (entry !== undefined && !seen.has(name)) {
         seen.add(name)
@@ -330,7 +330,7 @@ function admits(pass: Pass, list: Node[], at: number, use: SnippetUseNode, shape
 
 /** The nodes that stand in place of `use`, the carriers set on the node that holds them. */
 function placedNodes(pass: Pass, use: SnippetUseNode, entry: SnippetEntry, copy: Copy, shape: Shape, n: number): Node[] {
-  const carrier: SnippetCarrier = { n, mode: use.mode as 'inline' | 'block', name: use.name, include: entry.include !== null,
+  const carrier: SnippetCarrier = { n, mode: use.mode, name: use.name, include: entry.include !== null,
     carrierOnly: use.mode === 'inline' && shape.attrs === undefined }
   if (!shape.wraps) {
     if (shape.single !== null) SNIPPET_CARRIERS.set(shape.single, carrier)

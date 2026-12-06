@@ -28,6 +28,11 @@ import { createSourcePatch as createSourcePatchImpl, applySourcePatch as applySo
 import { checkOptions } from './check.ts'
 import { smartTypographyTree as smartTypographyTreeImpl, type TreeTypographyOptions } from '../src/tree-typography.ts'
 
+/** Internal readers accept mutable node types but do not modify their tree arguments. */
+function treeForReader(document: ReadonlyDocumentNode): DocumentNode {
+  return document as DocumentNode
+}
+
 export {
   CarveInputError, CarveRenderError, type LayoutResult, parse, type ParseResult, parseWithDiagnostics, parseWithLayout, render,
   type RenderOutput, renderView, renderWithDiagnostics, renderWithDocumentTransforms, type DocumentTransform,
@@ -69,7 +74,7 @@ export function formatSourcePatch(source: string | Uint8Array, options?: { align
 /** Returns a fresh tree with literal Unicode punctuation in prose text (C2-T-061). */
 export function smartTypographyTree(document: ReadonlyDocumentNode, options?: TreeTypographyOptions): DocumentNode {
   checkOptions(options, { locale: 'string', extensions: 'extensions' })
-  return smartTypographyTreeImpl(document as DocumentNode, options)
+  return smartTypographyTreeImpl(treeForReader(document), options)
 }
 export {
   AST_VERSION, type Attrs, type BibliographyMetadata, type CitationLocator, type Envelope, type ExtensionDeclaration,
@@ -155,13 +160,13 @@ const WRITE_OPTIONS = { extensions: 'extensions', layout: 'layout', alignTables:
 /** The canonical Carve source of a tree (C2-W-001). Throws `CarveWriteError` where the writer loses something. */
 export function write(document: ReadonlyDocumentNode, options?: WriteOptions): string {
   checkOptions(options, WRITE_OPTIONS)
-  return writeImpl(document as DocumentNode, options)
+  return writeImpl(treeForReader(document), options)
 }
 
 /** The canonical Carve source of a tree with the diagnostics of the writer (C2-W-134). */
 export function writeWithDiagnostics(document: ReadonlyDocumentNode, options?: WriteOptions): WriteOutput {
   checkOptions(options, WRITE_OPTIONS)
-  return writeWithDiagnosticsImpl(document as DocumentNode, options)
+  return writeWithDiagnosticsImpl(treeForReader(document), options)
 }
 
 /** Reads a tree of contract 2.0, bare or in an envelope, from JSON text (C2-A-188). Refuses with `CarveTreeError`. */
@@ -234,7 +239,7 @@ export function includeRegion(text: string, name: string, options?: IncludeRegio
 export function diffTree(a: ReadonlyDocumentNode, b: ReadonlyDocumentNode): PatchOperation[] {
   validateTreeImpl(a)
   validateTreeImpl(b)
-  return diffTreeImpl(a as DocumentNode, b as DocumentNode)
+  return diffTreeImpl(treeForReader(a), treeForReader(b))
 }
 
 /**
@@ -244,7 +249,7 @@ export function diffTree(a: ReadonlyDocumentNode, b: ReadonlyDocumentNode): Patc
 export function applyPatch(document: ReadonlyDocumentNode, patch: readonly PatchOperation[], options?: ApplyPatchOptions): DocumentNode {
   checkOptions(options, { fingerprint: 'string', extensions: 'extensions' })
   validateTreeImpl(document, undefined, undefined, options?.extensions ?? [])
-  return applyPatchImpl(document as DocumentNode, patch, options)
+  return applyPatchImpl(treeForReader(document), patch, options)
 }
 
 /** The fingerprint of a source, text or UTF-8 bytes: `sha256:` and the hex hash of its bytes. */
@@ -256,7 +261,7 @@ export function sourceFingerprint(source: string | Uint8Array): string {
 /** The fingerprint of a tree: the source fingerprint of `encodeTree(document)`. */
 export function treeFingerprint(document: ReadonlyDocumentNode): string {
   validateTreeImpl(document)
-  return treeFingerprintImpl(document as DocumentNode)
+  return treeFingerprintImpl(treeForReader(document))
 }
 
 /** HTML of the change between two trees, without changing either input. */
@@ -264,8 +269,8 @@ export function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocument
   if (Object.isFrozen(before) || Object.isFrozen(after)) readOptions(options, 'render')
   if (Object.isFrozen(before)) validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
   if (Object.isFrozen(after)) validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
-  const oldTree = Object.isFrozen(before) ? cloneTree(before) as DocumentNode : before as DocumentNode
-  const nextTree = Object.isFrozen(after) ? cloneTree(after) as DocumentNode : after as DocumentNode
+  const oldTree = Object.isFrozen(before) ? treeForReader(cloneTree(before)) : treeForReader(before)
+  const nextTree = Object.isFrozen(after) ? treeForReader(cloneTree(after)) : treeForReader(after)
   return renderDiffImpl(oldTree, nextTree, options)
 }
 

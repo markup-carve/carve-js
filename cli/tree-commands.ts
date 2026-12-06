@@ -1,3 +1,4 @@
+import { required } from '../src/required.ts'
 import { readFileSync } from 'node:fs'
 import { parse, write } from '../src/index.ts'
 import { diffTree, type PatchOperation } from '../src/tree-patch.ts'
@@ -21,7 +22,7 @@ function operationLine(operation: PatchOperation): string {
 export function diffFiles(args: ParsedArgs): number {
   if (args.files.length !== 2) throw new UsageError('diff takes two files')
   const [before, after] = args.files.map(readTree)
-  const patch = diffTree(before!, after!)
+  const patch = diffTree(required(before), required(after))
   process.stdout.write(args.values['json'] === true ? `${JSON.stringify(patch, null, 2)}\n` : patch.map(operationLine).join(''))
   return patch.length === 0 ? 0 : 1
 }
@@ -30,7 +31,7 @@ export function diffFiles(args: ParsedArgs): number {
 export function mergeFiles(args: ParsedArgs): number {
   if (args.files.length !== 3 || args.files.includes('-')) throw new UsageError('merge takes three file paths')
   const [base, ours, theirs] = args.files.map(readTree)
-  const result = mergeTree(base!, ours!, theirs!)
+  const result = mergeTree(required(base), required(ours), required(theirs))
   if (result.status === 'conflicted') {
     if (args.values['json'] === true) process.stdout.write(`${JSON.stringify(result)}\n`)
     process.stderr.write('carve[merge-conflict]: tree changes conflict\n')

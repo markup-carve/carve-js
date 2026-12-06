@@ -174,7 +174,7 @@ export function frozenHeadingUse(value: unknown): FrozenHeadingUse | undefined {
   if (!value.startsWith('heading-reference\0')) return undefined
   const form = value.charAt(18)
   return { kind: 'reference', key: value.slice(19),
-    ...(form === 'c' ? { form: 'collapsed' as const } : form === 's' ? { form: 'shortcut' as const } : {}) }
+    ...(form === 'c' ? { form: 'collapsed' } : form === 's' ? { form: 'shortcut' } : {}) }
 }
 
 /**

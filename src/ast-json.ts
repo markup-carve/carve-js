@@ -1,7 +1,7 @@
 // The JSON form of a tree (C2-A-012, C2-A-165) and tree equality (C2-A-161, C2-A-162).
 import { type DocumentNode, type Envelope, type ExtensionDeclaration, forEachSlot, isRecord, type Node,
   pointerKey, type ReadonlyDocumentNode, type ReadonlyNode } from './ast.ts'
-import { AST_RESULTS, type ResultField } from './ast-tables.ts'
+import { AST_RESULTS } from './ast-tables.ts'
 import { type AnnotationRangeSidecar, CarveTreeError, validateEnvelope, validateTree, validateTreeWithAnnotations } from './ast-validate.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
 import { utf8Length } from './positions.ts'
@@ -58,7 +58,9 @@ function canonicalJson(value: unknown, originRoot?: Node): string {
 export function encodeEnvelope(document: ReadonlyDocumentNode): string {
   rejectViewOrigins(document as DocumentNode)
   const envelope: Envelope = { astVersion: document.astVersion, document: document as DocumentNode }
-  if (document.extensions !== undefined) envelope.extensions = document.extensions as ExtensionDeclaration[]
+  if (document.extensions !== undefined) envelope.extensions = document.extensions.map((entry) => ({
+    ...entry, slots: [...entry.slots],
+  }))
   return JSON.stringify(envelope)
 }
 
@@ -199,7 +201,7 @@ export function decodeTree(json: string, source?: string, extensions: readonly E
     throw error
   }
   if (annotations !== undefined) validateTreeWithAnnotations(document, annotations, envelope ?? undefined, source, extensions)
-  if (envelope !== null) liftDeclarations(document as DocumentNode, envelope['extensions'])
+  if (envelope !== null) liftDeclarations(document, envelope['extensions'])
   Object.defineProperty(document, JSON_SOURCE_LENGTH, { value: utf8Length(json) })
   return document
 }
@@ -207,7 +209,7 @@ export function decodeTree(json: string, source?: string, extensions: readonly E
 /** The `when` of each result field, by node type; the first entry of a field decides, as in AST_RESULTS. */
 const RESULT_WHEN: ReadonlyMap<string, ReadonlyMap<string, string | undefined>> = new Map([...AST_RESULTS].map(([type, fields]) => {
   const byField = new Map<string, string | undefined>()
-  for (const entry of fields as readonly ResultField[]) if (!byField.has(entry.field)) byField.set(entry.field, entry.when)
+  for (const entry of fields) if (!byField.has(entry.field)) byField.set(entry.field, entry.when)
   return [type, byField]
 }))
 
@@ -340,7 +342,7 @@ function prototypeKeysFree(): boolean {
 
 /** A record whose prototype is `Object.prototype` or none, as JSON and object literals give. */
 function plainRecord(value: Record<string, unknown>): boolean {
-  const prototype = Object.getPrototypeOf(value) as unknown
+  const prototype: unknown = Object.getPrototypeOf(value)
   return prototype === Object.prototype || prototype === null
 }
 
