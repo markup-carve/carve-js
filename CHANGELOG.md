@@ -13,11 +13,16 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 - Parse, layout, import and migration results now expose their tree as `tree` rather than `document`. Update consumers before moving their engine pin (#6276).
 - The finite tree fields `Marker.char`, `Marker.style`, `Marker.delimiter` and `Task.mark` now use literal unions instead of `string` (#6275). `Diagnostic.code`, including import diagnostics, now uses the exported `DiagnosticCode` union; tree refusal codes are typed as `TreeErrorCode` (#6278).
+- A `+` at column 0 directly below a list item or quote now attaches the following block to that item or quote instead of staying paragraph text; escape it as `\+` to keep it literal. Lint reports `plus-attach` and `fix` writes the plus-free form (markup-carve/carve#7679, #6316).
+- The Carve writer and `fmt` place escapes by the shared Stage B procedure, so some backslashes move or disappear; re-check pinned writer output (#6230, #6244, #6282, #6297, #6332).
+- `importDocument` with `strictLosses: true` now throws `CarveRenderError` (`render-loss`) on a loss instead of returning a tree with error diagnostics; `allowLosses` still exempts codes (markup-carve/carve#7720, #6338).
+- Editor snapshots are deeply read-only; copy a value before editing it (#6299). `writeDocument` checks options against the literal target name in TypeScript (#6321).
 
 ### Added
 
-- The opt-in `semanticSpan()` extension renders `[text]{q}` as `<q>` and a valued `cite` beside it as the quote's `cite` attribute (markup-carve/carve#7436).
-- `renderDiff(before, after, options?)` writes a readable HTML change view with insertion and deletion markers (markup-carve/carve#6274).
+- The opt-in `semanticSpan()` extension renders `[text]{q}` as `<q>` and a valued `cite` beside it as the quote's `cite` attribute (markup-carve/carve#7436, #6243).
+- `renderDiff(before, after, options?)` writes a readable HTML change view with insertion and deletion markers (markup-carve/carve#6274, #6238).
+- Restored from 0.1: `mergeTree` and `carve merge`, version 2 source patches, reversible tree patches with `summarizeTreeChanges`, the table preservation report, and BBCode import with ranged loss reports (#6284, #6306, #6309, #6310).
 
 - Append-only streaming sessions and incremental lint sessions now support editor updates; streaming snapshots track full-context HTML changes (#6241, #6246, #6268, #6279, #6281).
 - `smartTypographyTree` transforms a tree on request; `carve lint --llms` produces a compact rule summary (#6257, #6261).
@@ -25,21 +30,26 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ### Fixed
 
-- A first CLI operand named `migrate`, `merge`, `portability` or `trace` renders an existing file of that name; removed-command guidance remains for missing paths (#6224). The Action now defaults to its matching engine version (#6224).
+- A first CLI operand named `migrate`, `merge`, `portability` or `trace` renders an existing file of that name; removed-command guidance remains for missing paths (#6224, #6285). The Action now defaults to its matching engine version (#6224). The 0.1 flag spellings `lint --from-djot`, `--portable`, `--caption-hints` and `fmt`/`fix --stdout` stay removed with migration guidance (#6227).
 - Mention-shaped brackets stay literal, extension title references resolve, and heading IDs named by raw HTML remain available (#6225, #6239).
 - Djot import keeps a footnote after an empty heading, case-variant note IDs, authored heading targets and nested heading references; GFM table footnote calls keep their definition label (#6203, #6262, #6264, #6265, #6127).
-- The writer handles escaped attribute quotes, Stage B escape procedures and caption gaps; supplied caption marks are cleared before numbering (#6247, #6244, #6282, #6277).
+- The writer handles escaped attribute quotes, Stage B escape procedures and caption gaps; supplied caption marks are cleared before numbering (#6247, #6244, #6282, #6277). A loss whose spelling splits across parsed nodes is reported at the following atom (#6293).
 - Semantic cite lint checks the outer span, and inline attribute and cross-line slash lint rules report their findings (#6250, #6280).
 - Header breaks, caption cross-references, task names, and U-448/U-216 comment-before-image upgrades are preserved (#6256, #6269). Unexpected Djot import errors retain their causes (#6271).
+- HTML import counts replaced figure attributes, validates reference carriers, and joins the text a line break leaves in a table cell at every depth (#6301, markup-carve/carve#7723, #6338).
+- Loading `@markup-carve/carve/import` no longer patches the host's Djot or micromark instances (#6308).
 
-- A list marker without the quote mark below a quoted list in a description or footnote stays a lazy line of the quoted item instead of ending the description or footnote (C2-B-020, markup-carve/carve#7636).
-- Heading extensions preserve unresolved reference and cross-reference text when a render profile omits the target heading (markup-carve/carve#7562).
+- A list marker without the quote mark below a quoted list in a description or footnote stays a lazy line of the quoted item instead of ending the description or footnote (C2-B-020, markup-carve/carve#7636, #6242).
+- Heading extensions preserve unresolved reference and cross-reference text when a render profile omits the target heading (markup-carve/carve#7562, #6234).
 
 ### Improvements
 
-- HTML renders can opt into cross-reference number, title and full display forms with `xrefDisplay: true` (markup-carve/carve#6807).
-- Trees accept declared host-supplied `carve.identity` node ids; patches and editor sessions retain ids on surviving or uniquely matched nodes (markup-carve/carve#6806).
-- `renderView(input, options)` and `carve ast --view render` return the resolved tree before document transforms, with snippet copy origins (markup-carve/carve#7414).
+- HTML renders can opt into cross-reference number, title and full display forms with `xrefDisplay: true` (markup-carve/carve#6807, #6236).
+- Trees accept declared host-supplied `carve.identity` node ids; patches and editor sessions retain ids on surviving or uniquely matched nodes (markup-carve/carve#6806, #6237).
+- `renderView(input, options)` and `carve ast --view render` return the resolved tree before document transforms, with snippet copy origins; lint reports and fixes headings whose generated id changes with a snippet (markup-carve/carve#7414, #6232).
+- Under `roundtrip`, HTML carries a reference's definition attributes in `data-carve-ref-attrs` and the importer restores them (markup-carve/carve#7441, #6329).
+- Append sessions reuse unchanged locally resolved blocks instead of resolving and rendering the whole document again (#6322, #6326).
+- The package declares itself side-effect free, so bundlers drop an unused import entry (#6312).
 
 ## [0.2.0] - 2026-12-04
 
