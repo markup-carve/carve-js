@@ -1,10 +1,8 @@
 [
   [
-    "src/api-diagnostics.ts",
     "src/api.ts",
     "src/extensions/claims.ts",
     "src/format.ts",
-    "src/html.ts",
     "src/write-backtick-kind.ts",
     "src/write-block-departure.ts",
     "src/write-block-fenced.ts",
@@ -16,9 +14,7 @@
     "src/write-check-forest.ts",
     "src/write-check-openers.ts",
     "src/write-check-stageb.ts",
-    "src/write-check-state.ts",
     "src/write-check.ts",
-    "src/write-compare-values.ts",
     "src/write-counter-model.ts",
     "src/write-diagnostics.ts",
     "src/write-extension-source.ts",
@@ -28,13 +24,10 @@
     "src/write-inline-image.ts",
     "src/write-inline-links.ts",
     "src/write-inline-pairing.ts",
-    "src/write-inline-text.ts",
     "src/write-inline.ts",
     "src/write-kinds.ts",
     "src/write-layout-sidecar.ts",
-    "src/write-lists.ts",
     "src/write-passes.ts",
-    "src/write-plan-angle.ts",
     "src/write-plan-block-rules.ts",
     "src/write-plan-brackets.ts",
     "src/write-plan-group.ts",
@@ -54,7 +47,6 @@
     "src/write-repair-stageb.ts",
     "src/write-repair-state.ts",
     "src/write-source-links.ts",
-    "src/write-state.ts",
     "src/write-table.ts",
     "src/write.ts"
   ],
@@ -75,22 +67,11 @@
     "src/options.ts"
   ],
   [
-    "import/src/html-definitions.ts",
-    "import/src/html-figure.ts",
-    "import/src/html-lines.ts",
-    "import/src/html-table.ts",
-    "import/src/html.ts"
-  ],
-  [
     "lint/data-attributes.ts",
     "lint/data-model.ts",
     "lint/data-table.ts",
     "lint/inline-source-facts.ts",
     "lint/types.ts"
-  ],
-  [
-    "import/src/html-inline.ts",
-    "import/src/html-ranged-comment.ts"
   ],
   [
     "lint/fix-heading-ids.ts",
