@@ -11,7 +11,7 @@ import { pushAll } from '../src/arrays.ts'
 import { encodeRenderView } from '../src/ast-json.ts'
 import { canWriteUpgrade, ENGINE_01_VERSION, formatRecord, needsAttention, type ReportRecord, upgrade } from '../upgrade/src/index.ts'
 import { decodeUpgradeBytes } from '../upgrade/src/bytes.ts'
-import { importDocument, type Adapter, type Format, type ImportOptions } from '../import/src/index.ts'
+import { importRecord, type Adapter, type Format, type ImportOptions } from '../import/src/index.ts'
 import { hasUnallowedWriterLoss } from '../import/src/kit.ts'
 import { migrateTree, type MigrationResult } from '../migrate/index.ts'
 import lintRules from '../data/lint-rules.json' with { type: 'json' }
@@ -604,9 +604,9 @@ function importFile(display: string, bytes: Uint8Array, args: ParsedArgs): FileR
   const html = lenientText(bytes)
   const strict = args.values['strict-losses'] === true
   const allowed = allowedLosses(args)
-  let result: ReturnType<typeof importDocument>
+  let result: ReturnType<typeof importRecord>
   try {
-    result = importDocument(html, importOptions(args, allowed))
+    result = importRecord(html, importOptions(args, allowed))
   } catch (error) {
     if (error instanceof CarveTreeError) throw new FileFailure('import-tree-invalid', `${display}: ${error.message}`, { status: 1 })
     throw error
