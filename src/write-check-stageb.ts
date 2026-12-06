@@ -110,7 +110,7 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
     return node?.type === 'smart_punctuation' &&
       (node.kind === 'right_single_quote' || node.kind === 'right_double_quote') && escapeAfter(c, es, i)
   },
-  sigil_before_footnote_reference: (c, es, i) => es[i]?.type === 'inline_footnote' && escapeBefore(c, es, i),
+  sigil_before_footnote_reference: (c, es, i) => es[i]?.type === 'footnote_ref' && escapeBefore(c, es, i),
   dash_followed_by_text_hyphen: (c, es, i) => {
     const node = es[i]
     const next = textAt(es, i + 1)
@@ -192,11 +192,14 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number): bo
   if (node === undefined || node.type === 'text' || !c.parsed.every((node) => node.type === 'text')) return false
   const after = textAt(es, i + 1)
   if (after !== null && after.value[0] !== '}' && readsOn(node, after)) return false
+  // Case one requires the brace to read *into* this node. A closed brace before the node,
+  // or an opener with no closing brace after it, cannot be the reason it is missing.
+  if (!writeInlines(c.w, es.slice(i), c.flags).includes('}')) return false
   for (let at = i - 1; at >= 0; at--) {
     const node = es[at]
     if (node?.type !== 'text') break
     const brace = node.value.lastIndexOf('{')
-    if (brace >= 0) return escapeAt(c, node, brace)
+    if (brace >= 0 && !node.value.slice(brace + 1).includes('}')) return escapeAt(c, node, brace)
   }
   return false
 }
