@@ -156,7 +156,7 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     const after = parse('c\n\na edited\n\nb\n\nd\n')
     const changes = summarizeTreeChanges(before, after)
     expect(changes.map(change => change.path)).toEqual([
-      '/children/0', '/children/1/children/0', '/children/3',
+      '/children/1/children/0', '/children/2', '/children/3',
     ])
   })
 
@@ -223,6 +223,14 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     const changes = summarizeTreeChanges(parse('a\n\nb\n\nc\n'), parse('c\n\na\n\nb\n'))
     expect(changes.filter(change => change.kind === 'moved')).toMatchObject([
       { beforePath: '/children/2', afterPath: '/children/0' },
+    ])
+  })
+
+  it('uses the stationary sibling as an anchor in a full reversal', () => {
+    const changes = summarizeTreeChanges(parse('a\n\nb\n\nc\n'), parse('c\n\nb\n\na\n'))
+    expect(changes.filter(change => change.kind === 'moved')).toMatchObject([
+      { beforePath: '/children/2', afterPath: '/children/0' },
+      { beforePath: '/children/0', afterPath: '/children/2' },
     ])
   })
 

@@ -14,6 +14,7 @@ type ObjectValue = { [key: string]: Value }
 interface Match { old: number, next: number, byId: boolean, duplicate?: boolean }
 interface Indexed { value: Value, index: number, shape: string, content: string, type?: string }
 interface Candidate { old: number, next: number, score: number }
+interface StablePath { length: number, fixed: number, index: number }
 const GEOMETRY = new Set(['pos', 'segments', 'srcByteLength'])
 const OPAQUE = new Set(['data', 'attrs', 'props', 'payload', 'resources'])
 
@@ -169,22 +170,27 @@ class Summary {
 
   private movingMatches(matches: Match[]): ReadonlySet<number> {
     const unique = matches.filter(match => !match.duplicate)
-    const tails: number[] = []
+    const empty: StablePath = { length: 0, fixed: 0, index: -1 }
+    const width = unique.reduce((maximum, match) => Math.max(maximum, match.old), -1) + 2
+    const best = Array<StablePath>(width).fill(empty)
     const previous = Array<number>(unique.length).fill(-1)
+    const better = (left: StablePath, right: StablePath): boolean => left.length > right.length
+      || left.length === right.length && left.fixed > right.fixed
+    let overall = empty
     for (const [index, match] of unique.entries()) {
-      let low = 0
-      let high = tails.length
-      while (low < high) {
-        const middle = (low + high) >>> 1
-        if (unique[tails[middle]!]!.old < match.old) low = middle + 1
-        else high = middle
+      let prior = empty
+      for (let at = match.old; at > 0; at -= at & -at) if (better(best[at]!, prior)) prior = best[at]!
+      const current: StablePath = { length: prior.length + 1,
+        fixed: prior.fixed + Number(match.old === match.next), index }
+      previous[index] = prior.index
+      for (let at = match.old + 1; at < best.length; at += at & -at) {
+        if (better(current, best[at]!)) best[at] = current
       }
-      if (low > 0) previous[index] = tails[low - 1]!
-      tails[low] = index
+      if (better(current, overall)) overall = current
     }
     const stable = new Set<number>()
-    for (let index = tails.at(-1) ?? -1; index >= 0; index = previous[index]!) stable.add(index)
-    return new Set(unique.flatMap((match, index) => stable.has(index) || match.old === match.next ? [] : [match.next]))
+    for (let index = overall.index; index >= 0; index = previous[index]!) stable.add(index)
+    return new Set(unique.flatMap((match, index) => stable.has(index) ? [] : [match.next]))
   }
 
   private matchedChanges(before: Value[], after: Value[], path: string, matches: Match[]): void {
