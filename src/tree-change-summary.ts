@@ -1,5 +1,6 @@
 import type { DocumentNode, Node } from './ast.ts'
 import { encodeTree } from './ast-json.ts'
+import { AST_RESULTS } from './ast-tables.ts'
 
 /** Semantic tree changes, independent of JSON Patch operation grouping (C2-T-073). */
 export type TreeChange =
@@ -29,6 +30,14 @@ function textContent(value: Value): string {
   return textContent(value['children'] ?? null)
 }
 
+function structure(value: Value): Value {
+  if (Array.isArray(value)) return value.map(structure)
+  if (!record(value)) return typeof value
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => !GEOMETRY.has(key))
+    .map(([key, child]) => [key, key === 'type' ? child : structure(child)]))
+}
+
 function likeness(before: Value, after: Value): number {
   if (!record(before) || !record(after) || before['type'] !== after['type']) return 0
   const left = textContent(before)
@@ -38,7 +47,11 @@ function likeness(before: Value, after: Value): number {
   let suffix = 0
   while (suffix < left.length - prefix && suffix < right.length - prefix
     && left[left.length - suffix - 1] === right[right.length - suffix - 1]) suffix++
-  return prefix + suffix
+  return prefix + suffix + Number(JSON.stringify(structure(before)) === JSON.stringify(structure(after)))
+}
+
+function isNodeType(value: string): value is Node['type'] {
+  return AST_RESULTS.has(value)
 }
 
 function pathOrder(left: string, right: string): number {
@@ -68,7 +81,8 @@ class Summary {
 
   private nodeType(value: Value, ast: boolean): Node['type'] | undefined {
     if (!ast || !record(value)) return undefined
-    return typeof value['type'] === 'string' ? value['type'] as Node['type'] : undefined
+    const type = value['type']
+    return typeof type === 'string' && isNodeType(type) ? type : undefined
   }
 
   private semantic(value: Value, ast: boolean): Value {
@@ -165,6 +179,8 @@ class Summary {
     const pairs: Match[] = []
     for (const candidate of candidates) {
       if (usedOld.has(candidate.old) || usedNew.has(candidate.next)) continue
+      if (candidates.some(other => other !== candidate && other.old === candidate.old
+        && other.score === candidate.score && !usedNew.has(other.next))) continue
       pairs.push({ old: candidate.old, next: candidate.next, byId: false })
       usedOld.add(candidate.old)
       usedNew.add(candidate.next)

@@ -139,7 +139,9 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
 
   it('descends through metadata header records', () => {
     const before = parse('a\n')
-    before.metadata = { headers: [{ placement: 'first', children: [parse('old\n').children[0]!] }] }
+    const block = parse('old\n').children[0]
+    if (block?.type !== 'paragraph') throw new Error('paragraph missing')
+    before.metadata = { headers: [{ placement: 'first', children: [block] }] }
     const after = structuredClone(before)
     const header = after.metadata?.headers?.[0]?.children[0]
     if (header?.type !== 'paragraph' || header.children[0]?.type !== 'text') throw new Error('header missing')
@@ -155,6 +157,15 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     const changes = summarizeTreeChanges(before, after)
     expect(changes.map(change => change.path)).toEqual([
       '/children/1/children/0', '/children/2', '/children/3',
+    ])
+  })
+
+  it('matches a textless node edit after an inserted sibling', () => {
+    const before = parse('![](/a)\n')
+    const after = parse('x\n\n![](/b)\n')
+    expect(summarizeTreeChanges(before, after)).toMatchObject([
+      { kind: 'added', path: '/children/0' },
+      { kind: 'changed', path: '/children/1/children/0', field: 'src' },
     ])
   })
 })
