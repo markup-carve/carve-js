@@ -77,7 +77,7 @@ function textRuns(node: Node | Inline): string[] {
     if (value === null || typeof value !== 'object') continue
     const children: unknown = Reflect.get(value, 'children')
     if (Array.isArray(children)) {
-      const list = children as unknown[]
+      const list: unknown[] = children
       for (let index = 1; index < list.length; index++) {
         const [left, right] = [list[index - 1] as { type?: string }, list[index] as { type?: string }]
         if (left.type === 'text' && right.type === 'text') found.push(`${JSON.stringify(left)}+${JSON.stringify(right)}`)
