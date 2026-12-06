@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { applyPatch, CarveTreeError, createEditorSession, diffTree, encodeEnvelope, encodeTree, parse, render, renderDiff,
+import { applyPatch, CarveOptionError, CarveTreeError, createEditorSession, diffTree, encodeEnvelope, encodeTree, parse, render, renderDiff,
   renderView, renderWithDiagnostics, renderWithDocumentTransforms, smartTypographyTree, treeFingerprint, treesEqual,
   write, writeDocument,
-  writeWithDiagnostics, type DocumentNode, type EditorSnapshot, type Writer } from '../public/index.ts'
+  writeWithDiagnostics, type DocumentNode, type EditorSnapshot, type RenderOptions, type Writer } from '../public/index.ts'
 import { exportDocument, toAnsi, toMarkdown, toPlainText } from '../public/export.ts'
 
 // The compiler must reject mutation throughout the published snapshot view.
@@ -97,5 +97,14 @@ describe('editor snapshots are deeply read-only', () => {
     expect(() => render(tree)).toThrow(CarveTreeError)
     expect(() => renderWithDiagnostics(tree)).toThrow(CarveTreeError)
     expect(() => renderDiff(tree, parse('beta'))).toThrow(CarveTreeError)
+  })
+
+  it('validates render options before examining frozen trees for a diff', () => {
+    const snapshot = createEditorSession('alpha').snapshot()
+    const options: RenderOptions = {
+      // @ts-expect-error invalid extension supplied to verify the runtime error
+      extensions: 'invalid',
+    }
+    expect(() => renderDiff(snapshot.ast, parse('beta'), options)).toThrow(CarveOptionError)
   })
 })

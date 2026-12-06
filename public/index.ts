@@ -261,6 +261,7 @@ export function treeFingerprint(document: ReadonlyDocumentNode): string {
 
 /** HTML of the change between two trees, without changing either input. */
 export function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode, options?: RenderOptions): string {
+  if (Object.isFrozen(before) || Object.isFrozen(after)) readOptions(options, 'render')
   if (Object.isFrozen(before)) validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
   if (Object.isFrozen(after)) validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
   const oldTree = Object.isFrozen(before) ? cloneTree(before) as DocumentNode : before as DocumentNode
