@@ -2,7 +2,8 @@
 import { droppedMark, inlineSnippet } from './html-snippets.ts'
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 import {
-  type Block, type DocumentNode, foldLabel, type Inline, type LinkReferenceDefinitionNode, parse, type RubyPairNode, writeWithDiagnostics,
+  type Block, type DocumentNode, foldLabel, type Inline, type LinkReferenceDefinitionNode, parse, type ParagraphNode,
+  type RubyPairNode, writeWithDiagnostics,
 } from '../../src/index.ts'
 import { writerHasLoss } from '../../src/write.ts'
 import {
@@ -13,7 +14,7 @@ import { isRangeEnd, rangedComment } from './html-ranged-comment.ts'
 import { isAuthoredMarkup, isBacklink, isNoteRef } from './html-notes.ts'
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
 import {
-  altLines, coalesce, ImportLimitError, isKey, lineEdges, paragraph, safeUrl, softText, spelledUrl, text, withDestination,
+  altLines, coalesce, ImportLimitError, isBlockImage, isKey, lineEdges, paragraph, safeUrl, softText, spelledUrl, text, withDestination,
 } from './kit.ts'
 import { append } from '../../src/append.ts'
 import { copyCost } from '../../src/snippet-expand.ts'
@@ -841,9 +842,10 @@ function undefinableKey(key: string | undefined): boolean { return key !== undef
  * C2-I-072: the text of a collapsed reference spells its key, with the brackets in it; a heading may resolve it (C2-H-198).
  * C2-I-074: alt text is not parsed, so no comment starts in it.
  */
-function spelledByText(node: Html.Element, key: string): boolean {
+function spelledByText(node: Html.Element, key: string, label: Inline[] | string | undefined): boolean {
   if (node.tagName === 'img' && !holdsBracket(key, /\]/u)) return altSpells(node, key)
-  return has(node, 'data-carve-ref-collapsed') && !has(node, 'data-carve-ref-shortcut') && !holdsComment(key)
+  return has(node, 'data-carve-ref-collapsed') && !has(node, 'data-carve-ref-shortcut') &&
+    !holdsComment(key) && !blankLabel(label)
 }
 
 function altSpells(node: Html.Element, key: string): boolean {
@@ -851,8 +853,8 @@ function altSpells(node: Html.Element, key: string): boolean {
 }
 
 /** Whether no label spells `key` where `node` stands. */
-function unspelledLabel(node: Html.Element, key: string): boolean {
-  return (unspellableKey(key) && !spelledByText(node, key)) || splitsCell(node, key)
+function unspelledLabel(node: Html.Element, key: string, label: Inline[] | string | undefined): boolean {
+  return (unspellableKey(key) && !spelledByText(node, key, label)) || splitsCell(node, key)
 }
 
 /** C2-B-169: in a table cell a backslash before `|` escapes the pipe, so none can stay in the key there. */
@@ -867,12 +869,12 @@ function inCell(node: Html.Element): boolean {
 }
 
 /** Why the reference carriers of `node` are not read, or undefined when they are well formed. */
-function referenceFault(node: Html.Element, key: string | undefined, collapsed: boolean,
+function referenceFault(node: Html.Element, key: string | undefined, collapsed: boolean, label: Inline[] | string | undefined,
   context: HtmlContext): [string, string] | undefined {
   if (key === undefined) return [collapsed ? 'data-carve-ref-collapsed' : 'data-carve-ref-shortcut', 'there is no reference key']
   if (key === '' || foldLabel(key) !== key) return ['data-carve-ref', 'the key is not folded']
   if (linkForms(node).length > 1) return ['data-carve-ref', 'the link has one form']
-  if (unspelledLabel(node, key)) return ['data-carve-ref', UNSPELLABLE_KEY]
+  if (unspelledLabel(node, key, label)) return ['data-carve-ref', UNSPELLABLE_KEY]
   return definesNothing(node, key, context) ? ['data-carve-ref', 'a definition needs a destination'] : undefined
 }
 
@@ -914,7 +916,7 @@ function reference(node: Html.Element, context: HtmlContext, label: Inline[] | s
   const collapsed = has(node, 'data-carve-ref-collapsed')
   const shortcut = has(node, 'data-carve-ref-shortcut')
   if (key === undefined && !collapsed && !shortcut) return undefined
-  const fault = referenceFault(node, key, collapsed, context)
+  const fault = referenceFault(node, key, collapsed, label, context)
   if (fault !== undefined || key === undefined) {
     if (fault !== undefined) ignoredCarrier(context, node, fault[0], fault[1])
     return undefined
@@ -993,6 +995,7 @@ function exactLabel(children: Inline[]): string | undefined {
 
 /** Exact safe spellings fold to their key; a shortcut also needs a written definition. */
 function plainSpelling(node: Reference, defined: ReadonlySet<string>): boolean {
+  if (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined || node.data !== undefined) return false
   if (node.refForm === 'shortcut' && !defined.has(node.key ?? '')) return false
   const label = node.type === 'image' ? node.alt : exactLabel(node.children)
   return label !== undefined && (node.type !== 'image' || PLAIN_LABEL.test(label)) &&
@@ -1000,10 +1003,7 @@ function plainSpelling(node: Reference, defined: ReadonlySet<string>): boolean {
 }
 
 function probeOf(node: Reference): Inline {
-  const { key = '', refForm = 'full' } = node
-  return node.type === 'image'
-    ? { type: 'image', ...(node.alt !== undefined ? { alt: node.alt } : {}), key, namespace: 'link', refForm }
-    : { type: 'link', children: node.children, key, namespace: 'link', refForm }
+  return { ...node }
 }
 
 function readAs(block: DocumentNode['children'][number] | undefined, node: Reference): boolean {
@@ -1058,7 +1058,8 @@ function collectReferences(value: unknown, elements: WeakMap<object, Html.Elemen
 
 /** C2-H-020: a shortcut image alone in a paragraph cannot spell a block image (C2-B-197), another form is one. */
 function promoteImage(node: Reference, parent: object | undefined): void {
-  if (node.type === 'image' && node.refForm === 'shortcut' && isLoneParagraph(parent)) parent.role = 'image'
+  if (node.type === 'image' && node.refForm === 'shortcut' && isLoneParagraph(parent) &&
+    isBlockImage([{ ...node, refForm: 'full' }])) parent.role = 'image'
 }
 
 /** C2-H-185: the carrier of `node` is ignored after all, so it is an inline link or image with its own destination. */
@@ -1087,6 +1088,17 @@ function deniedAgain(node: Html.Element, context: HtmlContext): Inline[] {
   return fallback
 }
 
+/** A denied reference image no longer gives its paragraph the shape of a block image. */
+function repairFallbackImageParent(parent: object): void {
+  if (!('type' in parent) || parent.type !== 'paragraph' || !('role' in parent) || parent.role !== 'image') return
+  const paragraph = parent as ParagraphNode
+  if (isBlockImage(paragraph.children)) return
+  if (paragraph.caption !== undefined) {
+    Object.assign(paragraph, { type: 'figure_group', children: [{ type: 'paragraph', children: paragraph.children }] })
+  }
+  delete paragraph.role
+}
+
 /** C2-M-050, C2-M-051: without its carrier, a link with no destination is its content and a denied image is its alt text. */
 function unwrapDestinationless(inlined: FormCandidate[], context: HtmlContext): void {
   const unwrapped = new Map<unknown, Html.Element>()
@@ -1104,6 +1116,7 @@ function unwrapDestinationless(inlined: FormCandidate[], context: HtmlContext): 
         const element = unwrapped.get(item)
         return element === undefined ? [item] : item.type === 'image' ? deniedAgain(element, context) : withDestination(item)
       })))
+      repairFallbackImageParent(parent)
     }
   }
 }
