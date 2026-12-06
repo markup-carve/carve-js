@@ -114,6 +114,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Type ratchet
+        run: npm run check:type-ratchet
+
       - name: Compiled migration consumer matrix
         run: npm run check:migration-matrix
 
