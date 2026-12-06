@@ -20,6 +20,8 @@ import { type LintOptions } from '../lint/types.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { type ApplyPatchOptions, applyPatch as applyPatchImpl, diffTree as diffTreeImpl, type PatchOperation, sourceFingerprint as
   sourceFingerprintImpl, treeFingerprint as treeFingerprintImpl } from '../src/tree-patch.ts'
+import { applyReversibleTreePatch as applyReversibleTreePatchImpl, createReversibleTreePatch as createReversibleTreePatchImpl,
+  summarizeTreeChanges as summarizeTreeChangesImpl } from '../src/reversible-tree-patch.ts'
 import { type LayoutEntry, write as writeImpl, writeWithDiagnostics as writeWithDiagnosticsImpl, type WriteOutput } from '../src/write.ts'
 import { mergeTree as mergeTreeImpl, type MergeResult } from '../src/tree-merge.ts'
 import { createSourcePatch as createSourcePatchImpl, applySourcePatch as applySourcePatchImpl,
@@ -102,6 +104,7 @@ export { assessTablePreservation, CarvePreservationError, type TableField, type 
   type TablePreservationOptions, type TablePreservationReport, type TableReason, type TableTarget } from '../src/table-preservation.ts'
 export { renderWithTablePreservation, type HtmlPreservationOptions, type MarkdownPreservationOptions,
   type PlainPreservationOptions, type AnsiPreservationOptions, type TablePreservationOutput } from './preservation.ts'
+export { CarveReversiblePatchError, type ReversibleTreePatch, type ReversiblePatchReason, type TreeChange } from '../src/reversible-tree-patch.ts'
 export { format, type FormatOptions, type FormatOutput, formatWithDiagnostics } from '../src/format.ts'
 export { CarveWriteError, type LayoutEntry, type WriteOutput } from '../src/write.ts'
 export { type Diagnostic } from '../src/diagnostics.ts'
@@ -276,6 +279,28 @@ export function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocument
   const oldTree = Object.isFrozen(before) ? treeForReader(cloneTree(before)) : treeForReader(before)
   const nextTree = Object.isFrozen(after) ? treeForReader(cloneTree(after)) : treeForReader(after)
   return renderDiffImpl(oldTree, nextTree, options)
+}
+
+/** Create a version 2 patch with serialized inverse operations (C2-T-070). */
+export function createReversibleTreePatch(before: DocumentNode, after: DocumentNode,
+  options?: { extensions?: readonly ExtensionDefinition[] }) {
+  checkOptions(options, { extensions: 'extensions' })
+  return createReversibleTreePatchImpl(before, after, options)
+}
+
+/** Replay one direction of a reversible patch with endpoint checks (C2-T-071). */
+export function applyReversibleTreePatch(tree: DocumentNode,
+  patch: import('../src/reversible-tree-patch.ts').ReversibleTreePatch, direction: 'forward' | 'inverse',
+  options?: { extensions?: readonly ExtensionDefinition[] }): DocumentNode {
+  checkOptions(options, { extensions: 'extensions' })
+  return applyReversibleTreePatchImpl(tree, patch, direction, options)
+}
+
+/** Describe semantic edits without position-only records (C2-T-073). */
+export function summarizeTreeChanges(before: DocumentNode, after: DocumentNode,
+  options?: { extensions?: readonly ExtensionDefinition[] }) {
+  checkOptions(options, { extensions: 'extensions' })
+  return summarizeTreeChangesImpl(before, after, options)
 }
 
 /** The options of `fix`: those of `lint` without `includes`, since a fix rewrites only the source it is given. */
