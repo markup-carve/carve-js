@@ -1,5 +1,6 @@
 [
   [
+    "src/api-diagnostics.ts",
     "src/api.ts",
     "src/extensions/claims.ts",
     "src/format.ts",
@@ -15,6 +16,7 @@
     "src/write-check-forest.ts",
     "src/write-check-openers.ts",
     "src/write-check-stageb.ts",
+    "src/write-check-state.ts",
     "src/write-check.ts",
     "src/write-compare-values.ts",
     "src/write-counter-model.ts",
@@ -30,7 +32,9 @@
     "src/write-inline.ts",
     "src/write-kinds.ts",
     "src/write-layout-sidecar.ts",
+    "src/write-lists.ts",
     "src/write-passes.ts",
+    "src/write-plan-angle.ts",
     "src/write-plan-block-rules.ts",
     "src/write-plan-brackets.ts",
     "src/write-plan-group.ts",
@@ -50,8 +54,25 @@
     "src/write-repair-stageb.ts",
     "src/write-repair-state.ts",
     "src/write-source-links.ts",
+    "src/write-state.ts",
     "src/write-table.ts",
     "src/write.ts"
+  ],
+  [
+    "src/ast-blocks.ts",
+    "src/ast-list-markers.ts",
+    "src/derived-text.ts",
+    "src/html-attributes.ts",
+    "src/resolve.ts",
+    "src/snippet-expand.ts"
+  ],
+  [
+    "src/ast-nodes.ts",
+    "src/ast-text.ts",
+    "src/ast.ts",
+    "src/extensions/types.ts",
+    "src/include-settings.ts",
+    "src/options.ts"
   ],
   [
     "import/src/html-definitions.ts",
@@ -61,15 +82,34 @@
     "import/src/html.ts"
   ],
   [
+    "lint/data-attributes.ts",
+    "lint/data-model.ts",
+    "lint/data-table.ts",
+    "lint/inline-source-facts.ts",
+    "lint/types.ts"
+  ],
+  [
     "import/src/html-inline.ts",
     "import/src/html-ranged-comment.ts"
   ],
   [
-    "src/ast-blocks.ts",
-    "src/ast-list-markers.ts"
+    "lint/fix-heading-ids.ts",
+    "lint/fix.ts"
+  ],
+  [
+    "src/expand.ts",
+    "src/include-select.ts"
   ],
   [
     "src/export/markdown-inline.ts",
     "src/export/markdown.ts"
+  ],
+  [
+    "upgrade/src/blocks.ts",
+    "upgrade/src/context.ts"
+  ],
+  [
+    "upgrade/src/rules/fences.ts",
+    "upgrade/src/rules/lists.ts"
   ]
 ]

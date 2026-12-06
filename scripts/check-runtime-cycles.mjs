@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve, relative } from 'node:path'
 import ts from 'typescript'
 
-const files = execFileSync('git', ['ls-files', 'src', 'public', 'import/src'], { encoding: 'utf8' })
+const files = execFileSync('git', ['ls-files', 'src', 'public', 'import/src', 'cli', 'lint', 'migrate', 'upgrade/src'], { encoding: 'utf8' })
   .trim().split('\n').filter(file => file.endsWith('.ts')).map(file => resolve(file))
 const known = new Set(files)
 const edges = new Map()
@@ -12,11 +12,8 @@ const edges = new Map()
 function runtimeSpecifier(node) {
   if (ts.isImportDeclaration(node)) {
     if (node.importClause?.isTypeOnly) return null
-    const named = node.importClause?.namedBindings
-    if (!node.importClause?.name && named && ts.isNamedImports(named) && named.elements.every(entry => entry.isTypeOnly)) return null
   } else if (ts.isExportDeclaration(node)) {
     if (node.isTypeOnly) return null
-    if (node.exportClause && ts.isNamedExports(node.exportClause) && node.exportClause.elements.every(entry => entry.isTypeOnly)) return null
   } else return null
   return node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : null
 }
