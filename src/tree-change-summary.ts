@@ -162,17 +162,23 @@ class Summary {
   }
 
   private movingMatches(matches: Match[]): ReadonlySet<number> {
-    let maximum: Match | undefined
-    const moving = new Set<number>()
-    for (const match of matches) {
-      if (match.duplicate) continue
-      if (maximum !== undefined && match.old < maximum.old) {
-        const moved = match.old === match.next ? maximum : match
-        if (moved.old !== moved.next) moving.add(moved.next)
+    const unique = matches.filter(match => !match.duplicate)
+    const tails: number[] = []
+    const previous = Array<number>(unique.length).fill(-1)
+    for (const [index, match] of unique.entries()) {
+      let low = 0
+      let high = tails.length
+      while (low < high) {
+        const middle = (low + high) >>> 1
+        if (unique[tails[middle]!]!.old < match.old) low = middle + 1
+        else high = middle
       }
-      if (maximum === undefined || match.old > maximum.old) maximum = match
+      if (low > 0) previous[index] = tails[low - 1]!
+      tails[low] = index
     }
-    return moving
+    const stable = new Set<number>()
+    for (let index = tails.at(-1) ?? -1; index >= 0; index = previous[index]!) stable.add(index)
+    return new Set(unique.flatMap((match, index) => stable.has(index) || match.old === match.next ? [] : [match.next]))
   }
 
   private matchedChanges(before: Value[], after: Value[], path: string, matches: Match[]): void {
