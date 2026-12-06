@@ -133,7 +133,8 @@ function include(w: Writer, node: IncludeNode, prefix: string, flags: number): v
  * C2-W-055, C2-W-117: `*[key]:`, one space and the expansion. A line break of a supplied expansion is written as a
  * space, and spaces and tabs at its end are left out, since they end the line (C2-W-022); both are reported.
  */
-function abbreviationDefinition(w: Writer, node: AbbreviationDefNode, prefix: string): void {
+function abbreviationDefinition(w: PlanWriter & RepairWriter & Pick<Writer, 'prewrittenAttributes'>,
+  node: AbbreviationDefNode, prefix: string): void {
   attributeLine(w, node, prefix)
   const expansion = node.expansion.replaceAll('\n', ' ')
   let end = expansion.length

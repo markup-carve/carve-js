@@ -381,7 +381,8 @@ function dropBlanksBelow(w: ReadbackWriter, source: string, tree: readonly Node[
 }
 
 /** C2-W-144: a blank line below each control comment that suppressed nothing in the source and would now. */
-function restoreBlanksBelow(w: Writer, written: string, tree: readonly Node[], live: readonly boolean[]): string {
+function restoreBlanksBelow(w: ReadbackWriter,
+  written: string, tree: readonly Node[], live: readonly boolean[]): string {
   if (live.every((entry) => entry)) return written
   const lines = written.split('\n')
   const at = new Set(controlComments(parseWritten(w, written).children).flatMap((comment, index) =>
@@ -397,7 +398,8 @@ function restoreBlanksBelow(w: Writer, written: string, tree: readonly Node[], l
  * C2-W-144: a control comment that suppressed a line of `original`, the source of the tree, is written directly above
  * the next line, and one that suppressed nothing keeps a blank line below it, where the tree reads back the same.
  */
-function keepControlsAbove(w: Writer, document: DocumentNode, source: string, original: string | null): string {
+function keepControlsAbove(w: ReadbackWriter & Pick<Writer, 'authoredLines'>,
+  document: DocumentNode, source: string, original: string | null): string {
   if (!source.includes('carve-lint-disable-next-line')) return source
   const authored = w.authoredLines ?? original?.split('\n') ?? null
   const live = controlComments(document.children).map((comment) => suppressesBelow(comment, authored))
