@@ -78,7 +78,7 @@
     "prepare": "npm run build",
     "prepack": "tsx scripts/generate-package-info.ts && npm run build:browser",
     "prepublishOnly": "node scripts/refuse-prerelease-publish.mjs",
-    "test": "node scripts/check-action-version.mjs && tsx scripts/check-type-ratchet.ts && vitest run",
+    "test": "node scripts/check-action-version.mjs && tsx scripts/check-type-ratchet.ts && node scripts/check-mock-isolation.mjs && vitest run",
     "check:type-ratchet": "tsx scripts/check-type-ratchet.ts",
     "check:runtime-cycles": "node scripts/check-runtime-cycles.mjs",
     "check:action-version": "node scripts/check-action-version.mjs",
