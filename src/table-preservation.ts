@@ -143,9 +143,10 @@ class Assessment {
   }
 
   private attrs(node: Node, path: string, rowHead = false, omitted = false): void {
-    if (node.attrs === undefined) return
     const reason = this.target === 'markdown' ? 'conditional' : 'omitted'
     const all = this.target !== 'html' || this.tableDropped || node.type === 'table_column' || omitted
+    this.languageAttributes(node, path, all, reason)
+    if (node.attrs === undefined) return
     if (all && node.attrs.id !== undefined) this.add(`${path}/attrs/id`, 'attributes', reason)
     node.attrs.classes?.forEach((value, index) => {
       if (all || keyValue('class', value) === '') this.add(`${path}/attrs/classes/${index}`, 'attributes', reason)
@@ -156,6 +157,12 @@ class Assessment {
         this.add(`${path}/attrs/keyValues/${index}`, 'attributes', reason)
       }
     })
+  }
+
+  private languageAttributes(node: Node, path: string, omitted: boolean, reason: TableReason): void {
+    if (!omitted) return
+    if ('lang' in node && node.lang !== undefined) this.add(`${path}/lang`, 'attributes', reason)
+    if ('dir' in node && node.dir !== undefined) this.add(`${path}/dir`, 'attributes', reason)
   }
 
   private cell(cell: TableCellNode, path: string, firstHeader: boolean, rowHead: boolean,
@@ -301,9 +308,9 @@ class Assessment {
       this.attrs(table.caption, `${path}/caption`, false, true)
       const visible = table.caption.children.filter(visibleCaptionBlock)
       const single = visible.length === 1 ? visible[0] : undefined
-      if (single?.type === 'paragraph' && single.caption === undefined) {
-        this.attrs(single, `${path}/caption/children/${table.caption.children.indexOf(single)}`, false, true)
-      }
+      const inline = single?.type === 'paragraph' && single.caption === undefined ? single : undefined
+      table.caption.children.forEach((child, index) => this.attrs(child, `${path}/caption/children/${index}`,
+        false, child === inline))
       if (this.target !== 'html' || this.tableDropped) this.add(`${path}/caption`, 'caption-association',
         this.target === 'markdown' ? 'conditional' : 'flattened')
       if (table.caption.short !== undefined) this.add(`${path}/caption/short`, 'caption-short', 'omitted')

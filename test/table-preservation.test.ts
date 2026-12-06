@@ -435,4 +435,38 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       expect.objectContaining({ field: 'attributes', path: '/children/0/caption/children/1/attrs/id' }),
     )
   })
+
+  it('counts language and direction omitted from table output', () => {
+    const tree = parse('| a |\n^ Caption\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table' || table.caption === undefined) throw new Error('table caption missing')
+    table.lang = 'de'
+    table.dir = 'rtl'
+    table.caption.lang = 'fr'
+    table.caption.dir = 'ltr'
+    const markdown = assessTablePreservation(tree, 'markdown')
+    expect(markdown.diagnostics.map(entry => entry.path)).toEqual(expect.arrayContaining([
+      '/children/0/lang', '/children/0/dir', '/children/0/caption/lang', '/children/0/caption/dir',
+    ]))
+    const html = assessTablePreservation(tree, 'html')
+    expect(html.diagnostics.map(entry => entry.path)).toEqual(expect.arrayContaining([
+      '/children/0/caption/lang', '/children/0/caption/dir',
+    ]))
+  })
+
+  it('counts attributes on each paragraph of a flattened caption', () => {
+    const tree = parse('| a |\n^ Caption\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table' || table.caption === undefined) throw new Error('table caption missing')
+    const first = table.caption.children[0]
+    if (first?.type !== 'paragraph') throw new Error('caption paragraph missing')
+    first.attrs = { id: 'first' }
+    table.caption.children.push({ type: 'paragraph', attrs: { id: 'second' },
+      children: [{ type: 'text', value: 'More' }] })
+    for (const target of ['markdown', 'plain', 'ansi'] as const) {
+      const paths = assessTablePreservation(tree, target).diagnostics.map(entry => entry.path)
+      expect(paths).toContain('/children/0/caption/children/0/attrs/id')
+      expect(paths).toContain('/children/0/caption/children/1/attrs/id')
+    }
+  })
 })
