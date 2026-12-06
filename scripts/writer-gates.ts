@@ -8,7 +8,8 @@
 // Every gate counts its inputs four ways: refused (C2-W-016, C2-W-133); with a reported loss (C2-W-011), listed
 // apart; failures, a form with no reported loss that reads back as another tree, is not stable or
 // differs from the reference; and undecided, whose escapes the procedure does not decide.
-// Every input is a parse, which the writer writes faithfully or refuses, so a loss fails the run too.
+// Every input is parsed and checked with its authored record. Token and random runs list a permitted
+// C2-W-117 source-less loss separately; examples and line inputs still fail on a loss.
 //   node scripts/writer-gates.ts examples
 //   node scripts/writer-gates.ts lines 3
 //   node scripts/writer-gates.ts tokens 4
