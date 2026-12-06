@@ -111,6 +111,59 @@ export function installDjotUpstreamFixes(): void {
   if (inline !== null && typeof inline === 'object') patchInline(inline as Inline)
 }
 
+/** Restore the library objects after one synchronous importer call. */
+class PropertySnapshot {
+  private readonly descriptors = new Map<PropertyKey, PropertyDescriptor>()
+  private readonly target: object
+
+  constructor(target: object) {
+    this.target = target
+    for (const key of Reflect.ownKeys(target)) this.descriptors.set(key, Object.getOwnPropertyDescriptor(target, key)!)
+  }
+
+  restore(): void {
+    for (const key of Reflect.ownKeys(this.target)) if (!this.descriptors.has(key)) Reflect.deleteProperty(this.target, key)
+    for (const [key, descriptor] of this.descriptors) Object.defineProperty(this.target, key, descriptor)
+  }
+}
+
+/** The pinned Djot fixes may touch shared parser methods and matchers only while this importer parses. */
+export function withScopedDjotFixes<T>(run: () => T): T {
+  const events = parseDjotEvents('x\ny\n')
+  events[Symbol.iterator]().next()
+  const containers = Reflect.get(events, 'containers') as object[]
+  const inline = Reflect.get(containers.at(-1)!, 'inlineParser') as Inline
+  const snapshots = [new PropertySnapshot(Object.getPrototypeOf(events) as object),
+    new PropertySnapshot(Object.getPrototypeOf(inline) as object), new PropertySnapshot(inline.matchers)]
+  try {
+    patchDjotImageMarker()
+    installDjotUpstreamFixes()
+    return run()
+  } finally {
+    for (const snapshot of snapshots.reverse()) snapshot.restore()
+  }
+}
+
+/** Unreleased Djot fix: an image marker must not consume the preceding text run. */
+function patchDjotImageMarker(): void {
+  const events = parseDjotEvents('x\ny\n')
+  events[Symbol.iterator]().next()
+  const containers = Reflect.get(events, 'containers') as object[]
+  const parser = Reflect.get(containers.at(-1)!, 'inlineParser') as Inline
+  const prototype = Object.getPrototypeOf(parser) as Inline & { carveImageMarker?: true }
+  if (prototype.carveImageMarker === true || typeof prototype.addMatch !== 'function') return
+  const addMatch = prototype.addMatch
+  prototype.addMatch = function (this: Inline, startpos, endpos, annot, matchIndex) {
+    const previous = matchIndex === undefined ? undefined : this.matches[matchIndex]
+    if (annot === 'image_marker' && previous?.annot === 'str' && previous.startpos < startpos) {
+      previous.endpos = startpos - 1
+      return
+    }
+    addMatch.call(this, startpos, endpos, annot, matchIndex)
+  }
+  prototype.carveImageMarker = true
+}
+
 /** A code fence shields a div closer only while the quote, list item or footnote around that code still owns the line. */
 function codeHostContinues(parser: Block, div: ListContainer): boolean {
   let at = parser.pos

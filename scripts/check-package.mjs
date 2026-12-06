@@ -78,13 +78,15 @@ try {
     run(process.execPath, [join(root, 'node_modules', compiler, 'bin/tsc'), '-p', 'tsconfig.json'], consumer)
   }
   run(process.execPath, ['out/consumer.js'], consumer)
-  // The import hub's linear-time EditMap patch (carve-js#5419) must reach the copy the installed micromark loads.
+  // The import hub's linear-time EditMap path (carve-js#5419) must leave the host's copy untouched.
   writeFileSync(join(consumer, 'edit-map.mjs'), [
     "import { existsSync } from 'node:fs'",
-    "await import('@markup-carve/carve/import')",
     "const nested = './node_modules/micromark/node_modules/micromark-util-edit-map/index.js'",
     "const { EditMap } = await import(existsSync(nested) ? nested : 'micromark-util-edit-map')",
-    "if (EditMap.prototype.carveSplice !== true) throw new Error('micromark loads an unpatched micromark-util-edit-map')",
+    "const consume = EditMap.prototype.consume",
+    "const { importDocument } = await import('@markup-carve/carve/import')",
+    "importDocument('- [x] task\\n', { from: 'markdown' })",
+    "if (EditMap.prototype.consume !== consume || 'carveSplice' in EditMap.prototype) throw new Error('import changed the host EditMap prototype')",
   ].join('\n'))
   run(process.execPath, ['edit-map.mjs'], consumer)
   // The parser wrapper that merges micromark's text data runs in one pass (carve-js#5950) must ship in the import entry.
