@@ -35,6 +35,7 @@ export interface TablePreservationOptions {
   strictPreservation?: boolean
   extensions?: readonly ExtensionDefinition[]
   profile?: Profile
+  sourceLines?: boolean
 }
 
 export class CarvePreservationError extends Error {
@@ -53,12 +54,18 @@ const TARGETS: readonly string[] = ['html', 'markdown', 'plain', 'ansi']
 const TABLE_KEYS = new Set(['aligns', 'valigns', 'widths', 'header-rows', 'footer-rows', 'body-rows',
   'body-header-rows', 'body-header-cols'])
 
-function htmlOmits(node: Node, name: string, rowHead: boolean): boolean {
+function cellStructural(node: Node, key: string, rowHead: boolean): boolean {
+  if (node.type !== 'table_cell') return false
+  return key === 'colspan' || key === 'rowspan'
+    || key === 'scope' && (node.header || rowHead || node.scope !== undefined)
+    || key === 'headers' && node.headerIds !== undefined
+}
+
+function htmlOmits(node: Node, name: string, rowHead: boolean, sourceLines: boolean): boolean {
   const key = name.toLowerCase()
   return node.type === 'table_column' || node.type === 'table' && TABLE_KEYS.has(key)
-    || node.type === 'table_cell' && (key === 'colspan' || key === 'rowspan')
-    || node.type === 'table_cell' && key === 'scope' && (node.header || rowHead || node.scope !== undefined)
-    || node.type === 'table_cell' && key === 'headers' && node.headerIds !== undefined
+    || cellStructural(node, key, rowHead)
+    || key === 'data-source-line' && sourceLines && node.pos !== undefined
     || isAuthoredAttributeOmitted(key)
 }
 
@@ -88,13 +95,16 @@ class Assessment {
   private readonly max: number
   private readonly declarations: DocumentNode['extensions']
   private readonly profile: Profile
+  private readonly sourceLines: boolean
   private get tableDropped(): boolean { return this.profile === 'comment' || this.profile === 'minimal' }
 
-  constructor(target: TableTarget, max: number, declarations: DocumentNode['extensions'], profile: Profile) {
+  constructor(target: TableTarget, max: number, declarations: DocumentNode['extensions'], profile: Profile,
+    sourceLines: boolean) {
     this.target = target
     this.max = max
     this.declarations = declarations
     this.profile = profile
+    this.sourceLines = sourceLines
   }
 
   private add(path: string, field: TableField, reason: TableReason): void {
@@ -120,7 +130,9 @@ class Assessment {
     if (all && node.attrs.id !== undefined) this.add(`${path}/attrs/id`, 'attributes', reason)
     if (all) node.attrs.classes?.forEach((_, index) => this.add(`${path}/attrs/classes/${index}`, 'attributes', reason))
     node.attrs.keyValues?.forEach(([name], index) => {
-      if (all || htmlOmits(node, name, rowHead)) this.add(`${path}/attrs/keyValues/${index}`, 'attributes', reason)
+      if (all || htmlOmits(node, name, rowHead, this.sourceLines)) {
+        this.add(`${path}/attrs/keyValues/${index}`, 'attributes', reason)
+      }
     })
   }
 
@@ -253,7 +265,7 @@ export function assessTablePreservation(tree: DocumentNode, target: TableTarget,
     throw new CarveOptionError('strictPreservation', 'not a boolean')
   }
   validateTree(tree, undefined, undefined, options.extensions ?? [])
-  const report = new Assessment(target, max, tree.extensions, options.profile ?? 'full').walk(tree)
+  const report = new Assessment(target, max, tree.extensions, options.profile ?? 'full', options.sourceLines === true).walk(tree)
   if (options.strictPreservation === true && report.totalDiagnostics > 0) throw new CarvePreservationError(report)
   return report
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assessTablePreservation, CarvePreservationError, parse, renderWithDiagnostics,
+import { assessTablePreservation, CarveInputError, CarvePreservationError, parse, renderWithDiagnostics,
   renderWithTablePreservation } from '../public/index.ts'
 
 describe('table preservation (C2-T-074 and C2-T-075)', () => {
@@ -149,5 +149,18 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     )
     expect(assessTablePreservation(tree, 'markdown').diagnostics.some(entry => entry.field === 'cell-alignment'))
       .toBe(false)
+  })
+
+  it('applies source profile limits and source-line attribute replacement', () => {
+    const source = `|= H |\n| ${'x'.repeat(10_000)} |\n`
+    expect(() => renderWithDiagnostics(source, { profile: 'minimal' })).toThrow(CarveInputError)
+    expect(() => renderWithTablePreservation(source, 'html', { profile: 'minimal' })).toThrow(CarveInputError)
+
+    const tree = parse('|= H |\n| x |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    table.attrs = { keyValues: [['data-source-line', '99']] }
+    expect(renderWithTablePreservation(tree, 'html', { sourceLines: true }).preservation.diagnostics)
+      .toContainEqual(expect.objectContaining({ field: 'attributes', path: '/children/0/attrs/keyValues/0' }))
   })
 })

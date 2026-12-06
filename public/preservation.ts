@@ -1,4 +1,4 @@
-import { parse, renderWithDiagnostics } from '../src/api.ts'
+import { checkRenderSourceLength, parse, renderWithDiagnostics } from '../src/api.ts'
 import type { DocumentNode } from '../src/ast.ts'
 import type { Diagnostic } from '../src/diagnostics.ts'
 import { toAnsi, toMarkdown, toPlainText, type AnsiExportOptions, type MarkdownExportOptions,
@@ -13,6 +13,9 @@ export type PlainPreservationOptions = TablePreservationOptions & PlainTextExpor
 export type AnsiPreservationOptions = TablePreservationOptions & AnsiExportOptions
 type PreservationOptions = HtmlPreservationOptions | MarkdownPreservationOptions
   | PlainPreservationOptions | AnsiPreservationOptions
+type OptionsFor<T extends TableTarget> = T extends 'html' ? HtmlPreservationOptions
+  : T extends 'markdown' ? MarkdownPreservationOptions
+    : T extends 'ansi' ? AnsiPreservationOptions : PlainPreservationOptions
 
 export interface TablePreservationOutput {
   output: string
@@ -22,6 +25,7 @@ export interface TablePreservationOutput {
 
 function parseSource(source: string, options?: PreservationOptions): DocumentNode {
   const htmlOptions = options as HtmlPreservationOptions | undefined
+  checkRenderSourceLength(source, options?.profile === undefined ? undefined : { profile: options.profile })
   return parse(source, {
     ...(options?.extensions === undefined ? {} : { extensions: options.extensions }),
     ...(htmlOptions?.includes === undefined ? {} : { includes: htmlOptions.includes }),
@@ -30,16 +34,8 @@ function parseSource(source: string, options?: PreservationOptions): DocumentNod
 }
 
 /** Parse or validate once, then assess and render the same tree (C2-T-075). */
-export function renderWithTablePreservation(sourceOrTree: string | DocumentNode, target: 'html',
-  options?: HtmlPreservationOptions): TablePreservationOutput
-export function renderWithTablePreservation(sourceOrTree: string | DocumentNode, target: 'markdown',
-  options?: MarkdownPreservationOptions): TablePreservationOutput
-export function renderWithTablePreservation(sourceOrTree: string | DocumentNode, target: 'plain',
-  options?: PlainPreservationOptions): TablePreservationOutput
-export function renderWithTablePreservation(sourceOrTree: string | DocumentNode, target: 'ansi',
-  options?: AnsiPreservationOptions): TablePreservationOutput
-export function renderWithTablePreservation(sourceOrTree: string | DocumentNode, target: TableTarget,
-  options?: PreservationOptions): TablePreservationOutput
+export function renderWithTablePreservation<T extends TableTarget>(sourceOrTree: string | DocumentNode, target: T,
+  options?: OptionsFor<NoInfer<T>>): TablePreservationOutput
 export function renderWithTablePreservation(sourceOrTree: string | DocumentNode, target: TableTarget,
   options?: PreservationOptions): TablePreservationOutput {
   const tree = typeof sourceOrTree === 'string' ? parseSource(sourceOrTree, options) : sourceOrTree
@@ -49,6 +45,7 @@ export function renderWithTablePreservation(sourceOrTree: string | DocumentNode,
     ...(strictPreservation !== undefined ? { strictPreservation } : {}),
     ...(options?.extensions !== undefined ? { extensions: options.extensions } : {}),
     ...(options?.profile !== undefined ? { profile: options.profile } : {}),
+    ...(options !== undefined && 'sourceLines' in options ? { sourceLines: options.sourceLines } : {}),
   })
   if (target === 'html') {
     const rendered = renderWithDiagnostics(tree, renderOptions as RenderOptions)
