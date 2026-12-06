@@ -34,6 +34,33 @@ function checkGeneratedSequence(kind: string, context: (value: string) => string
 }
 
 describe('streaming session snapshots', () => {
+  it('reuses closed plain blocks across 1000 append sequences without sharing mutable snapshots', () => {
+    for (let seed = 0; seed < 1000; seed++) {
+      const session = createStreamingSession()
+      let source = ''
+      let prior = parse('')
+      for (const chunk of [`First ${seed}.\n\n`, `Middle ${seed}.\n\n`, `Last ${seed}.`]) {
+        source += chunk
+        const snapshot = session.append(chunk)
+        const expected = parse(source)
+        const before = renderBlockFragments(prior)
+        const after = renderBlockFragments(expected)
+        const changed: number[] = []
+        for (let index = 0; index < Math.max(prior.children.length, expected.children.length); index++) {
+          if (JSON.stringify([prior.children[index], before[index]]) !==
+              JSON.stringify([expected.children[index], after[index]])) changed.push(index)
+        }
+        expect(snapshot.tree).toEqual(expected)
+        expect(snapshot.html).toBe(render(source))
+        expect(snapshot.changed).toEqual(changed)
+        const first = snapshot.tree.children[0]
+        expect(first).toBeDefined()
+        if (first) Reflect.set(first, 'type', 'heading')
+        prior = expected
+      }
+    }
+  })
+
   it('marks an earlier cross-reference when a later heading label grows', () => {
     const session = createStreamingSession()
     const first = session.append('See </#t>.\n\n{#t}\n= Foo')
