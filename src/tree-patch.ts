@@ -106,21 +106,26 @@ function isJson(value: unknown): value is Json {
 
 /** Check the shape of one serialized RFC 6902 operation before either replay direction is chosen. */
 function isPatchPointer(value: string): boolean {
-  return value === '' || value.startsWith('/')
+  return (value === '' || value.startsWith('/')) && !/~(?![01])/u.test(value)
 }
 
-export function isWellFormedPatchOperation(operation: PatchOperation): boolean {
-  if (operation === null || typeof operation !== 'object' || Array.isArray(operation)) return false
+function isOperationObject(operation: PatchOperation): boolean {
+  return operation !== null && typeof operation === 'object' && !Array.isArray(operation)
+}
+
+/** The field that makes a serialized operation invalid, if any. */
+export function malformedPatchOperationField(operation: PatchOperation): 'op' | 'path' | 'value' | 'from' | undefined {
+  if (!isOperationObject(operation)) return 'op'
   const path = operation.path
-  if (typeof path !== 'string' || !isPatchPointer(path)) return false
+  if (typeof path !== 'string' || !isPatchPointer(path)) return 'path'
   switch (operation.op) {
     case 'add':
     case 'replace':
-    case 'test': return Object.hasOwn(operation, 'value') && isJson(operation.value)
-    case 'remove': return true
+    case 'test': return Object.hasOwn(operation, 'value') && isJson(operation.value) ? undefined : 'value'
+    case 'remove': return undefined
     case 'move':
-    case 'copy': return typeof operation.from === 'string' && isPatchPointer(operation.from)
-    default: return false
+    case 'copy': return typeof operation.from === 'string' && isPatchPointer(operation.from) ? undefined : 'from'
+    default: return 'op'
   }
 }
 
@@ -173,6 +178,7 @@ export function diffTree(a: DocumentNode, b: DocumentNode): PatchOperation[] {
 
 function parsePointer(pointer: unknown, at: string): string[] {
   if (typeof pointer !== 'string' || (pointer !== '' && !pointer.startsWith('/'))) throw new CarvePatchError(at, 'not a JSON pointer')
+  if (!isPatchPointer(pointer)) throw new CarvePatchError(at, 'invalid JSON pointer escape')
   if (pointer === '') return []
   return pointer.slice(1).split('/').map((part) => part.replaceAll('~1', '/').replaceAll('~0', '~'))
 }

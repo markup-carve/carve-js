@@ -50,16 +50,18 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     cyclic.self = cyclic
     expect(() => applyReversibleTreePatch(tree, {
       ...patch, forward: [{ op: 'replace', path: '/children/0', value: cyclic }],
-    }, 'forward')).toThrowError(new CarveReversiblePatchError('/forward/0', 'invalid-patch'))
+    }, 'forward')).toThrowError(new CarveReversiblePatchError('/forward/0/value', 'invalid-patch'))
   })
 
   it('rejects a malformed inverse before forward replay', () => {
     const tree = parse('a\n')
     const patch = createReversibleTreePatch(tree, tree)
     expect(() => applyReversibleTreePatch(tree, { ...patch, inverse: [null] } as never, 'forward'))
-      .toThrowError(new CarveReversiblePatchError('/inverse/0', 'invalid-patch'))
+      .toThrowError(new CarveReversiblePatchError('/inverse/0/op', 'invalid-patch'))
     expect(() => applyReversibleTreePatch(tree, { ...patch, inverse: [{ op: 'copy', path: '/children' }] } as never,
-      'forward')).toThrowError(new CarveReversiblePatchError('/inverse/0', 'invalid-patch'))
+      'forward')).toThrowError(new CarveReversiblePatchError('/inverse/0/from', 'invalid-patch'))
+    expect(() => applyReversibleTreePatch(tree, { ...patch, inverse: [{ op: 'remove', path: '/children/~2' }] } as never,
+      'forward')).toThrowError(new CarveReversiblePatchError('/inverse/0/path', 'invalid-patch'))
   })
 
   it('keeps equal trees as an empty two-way patch', () => {

@@ -2,7 +2,7 @@ import type { DocumentNode } from './ast.ts'
 import { validateTree } from './ast-validate.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import { CarveOptionError } from './options.ts'
-import { applyPatch, CarvePatchError, diffTree, isWellFormedPatchOperation, type PatchOperation, treeFingerprint } from './tree-patch.ts'
+import { applyPatch, CarvePatchError, diffTree, malformedPatchOperationField, type PatchOperation, treeFingerprint } from './tree-patch.ts'
 import { semanticTreeChanges, type TreeChange } from './tree-change-summary.ts'
 
 /** A serialized patch with both replay directions and complete endpoint digests (C2-T-070). */
@@ -34,14 +34,15 @@ const FINGERPRINT = /^sha256:[0-9a-f]{64}$/u
 
 function validOperations(field: 'forward' | 'inverse', operations: PatchOperation[]): void {
   for (const [index, operation] of operations.entries()) {
+    let encoded: string | undefined
     try {
-      if (!isWellFormedPatchOperation(operation) || JSON.stringify(operation) === undefined) {
-        throw new CarveReversiblePatchError(`/${field}/${index}`, 'invalid-patch')
-      }
-    } catch (error) {
-      if (error instanceof CarveReversiblePatchError) throw error
-      throw new CarveReversiblePatchError(`/${field}/${index}`, 'invalid-patch')
+      encoded = JSON.stringify(operation)
+    } catch {
+      throw new CarveReversiblePatchError(`/${field}/${index}/value`, 'invalid-patch')
     }
+    if (encoded === undefined) throw new CarveReversiblePatchError(`/${field}/${index}/op`, 'invalid-patch')
+    const invalid = malformedPatchOperationField(operation)
+    if (invalid !== undefined) throw new CarveReversiblePatchError(`/${field}/${index}/${invalid}`, 'invalid-patch')
   }
 }
 
