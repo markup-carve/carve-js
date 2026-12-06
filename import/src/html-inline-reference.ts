@@ -8,6 +8,7 @@ import { writerHasLoss } from '../../src/write.ts'
 import { at, attr, attrs, has, ignoredCarrier, oneLine, report, type HtmlContext } from './html-dom.ts'
 import { altLines, coalesce, isBlockImage, paragraph, safeUrl, spelledUrl, text, withDestination } from './kit.ts'
 import { FALLBACK_SPANS, normalizeBreaks } from './html-inline-whitespace.ts'
+import { definitionAttrs, ownAttrs, withDefinitionAttrs } from './html-reference-attrs.ts'
 
 const LINK_FORMS = ['data-carve-ref', 'data-carve-autolink', 'data-carve-xref']
 
@@ -132,8 +133,8 @@ function define(context: HtmlContext, key: string, href: string | undefined, nod
   if (href === undefined || context.definitions.has(key)) return
   if (node.tagName === 'a' && href.startsWith('#')) context.anchorKeys.add(key)
   const tooltip = linkTitle(node, context)
-  context.definitions.set(key, { type: 'link_reference_definition', key, namespace: 'link', href,
-    ...(tooltip !== undefined ? { tooltip } : {}) })
+  context.definitions.set(key, withDefinitionAttrs({ type: 'link_reference_definition', key, namespace: 'link', href,
+    ...(tooltip !== undefined ? { tooltip } : {}) }, context))
 }
 
 /** C2-H-192: a later element of a key resolves through the definition, so its own destination is not read. */
@@ -198,17 +199,21 @@ function exactLabel(children: Inline[]): string | undefined {
 
 /** Exact safe spellings fold to their key; a shortcut also needs a written definition. */
 function plainSpelling(node: Reference, defined: ReadonlySet<string>): boolean {
+  if (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined) return false
   if (node.refForm === 'shortcut' && !defined.has(node.key ?? '')) return false
   const label = node.type === 'image' ? node.alt : exactLabel(node.children)
   return label !== undefined && (node.type !== 'image' || PLAIN_LABEL.test(label)) &&
     (label === node.key || foldLabel(label) === node.key)
 }
 
+/** C2-H-185: the reference as written, with its own attributes, since an attribute block can make it a span. */
 function probeOf(node: Reference): Inline {
   const { key = '', refForm = 'full' } = node
+  const own = { ...(node.attrs ? { attrs: node.attrs } : {}), ...(node.lang ? { lang: node.lang } : {}),
+    ...(node.dir ? { dir: node.dir } : {}) }
   return node.type === 'image'
-    ? { type: 'image', ...(node.alt !== undefined ? { alt: node.alt } : {}), key, namespace: 'link', refForm }
-    : { type: 'link', children: node.children, key, namespace: 'link', refForm }
+    ? { type: 'image', ...(node.alt !== undefined ? { alt: node.alt } : {}), key, namespace: 'link', refForm, ...own }
+    : { type: 'link', children: node.children, key, namespace: 'link', refForm, ...own }
 }
 
 function readAs(block: DocumentNode['children'][number] | undefined, node: Reference): boolean {
@@ -403,15 +408,17 @@ export function htmlLink(node: Html.Element, children: Inline[], context: HtmlCo
   const ref = reference(node, context, children)
   // C2-H-198: a heading id can hold whitespace, so `#ID` stays as written until `rebuiltDefinitions` has looked it up.
   const own = ref !== undefined && href?.startsWith('#') === true ? href : url
+  // C2-M-051: a link that falls back to a span keeps its `title` as an attribute of the span.
+  const span = url === undefined && ref === undefined
+  const mapped = attrs(context, node, span ? ['href'] : ['href', 'title'])
+  const given = ref === undefined ? undefined : definitionAttrs(node, ref.key, mapped, context)
   if (ref !== undefined) define(context, ref.key, own, node)
   const safe = resolvedUrl(context, ref?.key, own)
-  // C2-M-051: a link that falls back to a span keeps its `title` as an attribute of the span.
-  const span = safe === undefined && ref === undefined
   // C2-H-141: the title of a reference is that of its definition, which HTML does not keep apart.
   const tooltip = ref === undefined && !span ? linkTitle(node, context) : undefined
   return formed(withDestination({ type: 'link', children, ...(safe !== undefined ? { href: safe } : {}),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
-    ...attrs(context, node, span ? ['href'] : ['href', 'title']) }), node, context)
+    ...ownAttrs(mapped, given) }), node, context)
 }
 
 export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
@@ -420,6 +427,8 @@ export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
   const long = attr(node, 'longdesc')
   const longSafe = long === undefined ? undefined : safeUrl(context, node.tagName, long, ...at(node))
   const ref = reference(node, context, attr(node, 'alt'))
+  const mapped = attrs(context, node, ['src', 'alt', 'title', 'longdesc'])
+  const given = ref === undefined ? undefined : definitionAttrs(node, ref.key, mapped, context)
   if (ref !== undefined) define(context, ref.key, own, node)
   const safe = resolvedUrl(context, ref?.key, own)
   // C2-M-050: an absent `src` keeps the image; only a denied one falls back to its alt text (C2-M-051).
@@ -429,7 +438,7 @@ export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
   const tooltip = ref === undefined ? linkTitle(node, context) : undefined
   return formed([{ type: 'image', ...(safe !== undefined ? { src: safe } : {}), ...spelledAlt(node, context),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
-    ...(longDescription ? { longDescription } : {}), ...attrs(context, node, ['src', 'alt', 'title', 'longdesc']) }], node, context)
+    ...(longDescription ? { longDescription } : {}), ...ownAttrs(mapped, given) }], node, context)
 }
 
 /** C2-M-050, C2-A-115: an empty alt is decorative, a missing one leaves the alt text unknown. */

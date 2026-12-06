@@ -186,11 +186,15 @@ function unresolvedLabel(node: LinkNode | ImageNode, key: string): string {
   return escapeText(`${label}${attributeBlockText(node)}`)
 }
 
-function referenceCarriers(r: Render, node: LinkNode | ImageNode, key: string | undefined): Pair[] {
+function referenceCarriers(r: Render, node: LinkNode | ImageNode, key: string | undefined,
+  definition: LinkReferenceDefinitionNode | undefined): Pair[] {
   if (!r.settings.roundtrip || key === undefined) return []
   const carriers: Pair[] = [['data-carve-ref', key]]
   if (node.refForm === 'collapsed') carriers.push(['data-carve-ref-collapsed', null])
   if (node.refForm === 'shortcut') carriers.push(['data-carve-ref-shortcut', null])
+  // C2-H-224: what the definition merged in, so an import can give it back to the definition.
+  const merged = definition === undefined ? '' : attributeBlockText(definition)
+  if (merged !== '') carriers.push(['data-carve-ref-attrs', merged])
   return carriers
 }
 
@@ -272,7 +276,7 @@ function linkHtml(node: LinkNode, r: Render): string {
   const structural: Pair[] = [['href', destination(r, href ?? '', node)]]
   if (title !== undefined) structural.push(['title', title])
   const merged = withRel(r, withDefinition(node, definition), structural)
-  pushAll(structural, referenceCarriers(r, node, key))
+  pushAll(structural, referenceCarriers(r, node, key, definition))
   r.linkDepth++
   const outer = r.linkSnippet
   r.linkSnippet = SNIPPET_MARKS.get(node)
@@ -296,7 +300,7 @@ function image(node: ImageNode, r: Render): string {
   // C2-H-080: an unknown alt text, neither alt nor decorative, writes no alt attribute.
   if (node.alt !== undefined || node.decorative === true) structural.push(['alt', alt])
   if (title !== undefined) structural.push(['title', title])
-  pushAll(structural, referenceCarriers(r, node, key))
+  pushAll(structural, referenceCarriers(r, node, key, definition))
   return `<img${attributes(r, withDefinition(node, definition), { structural, origin: node, element: 'img' })}>`
 }
 

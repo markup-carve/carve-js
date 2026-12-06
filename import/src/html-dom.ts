@@ -7,11 +7,12 @@ import type {
 import {
   attrsOf, classNames, finding, isKey, VALUE_REPORTS, type Context, type HtmlImportCode, type ImportDiagnostic,
 } from './kit.ts'
+import type { DefinitionAttrs } from './html-reference-attrs.ts'
 
 /** C2-H-115: the reserved names that a render with `roundtrip` writes; `data-carve-src` is reserved and never written. */
 export const CARRIERS: ReadonlySet<string> = new Set([
   'data-marker', 'data-carve-explicit-id', 'data-carve-generated-id', 'data-carve-ref', 'data-carve-ref-collapsed',
-  'data-carve-ref-shortcut', 'data-carve-autolink', 'data-carve-footnote-label', 'data-carve-inline-footnote',
+  'data-carve-ref-shortcut', 'data-carve-ref-attrs', 'data-carve-autolink', 'data-carve-footnote-label', 'data-carve-inline-footnote',
   'data-carve-raw', 'data-carve-abbreviations', 'data-carve-label', 'data-carve-tight', 'data-carve-xref',
   'data-carve-caption-number', 'data-carve-div', 'data-carve-line-block', 'data-carve-src', 'data-carve-source-level',
   'data-carve-snippet', 'data-carve-snippet-mark', 'data-carve-snippet-scope', 'data-carve-snippets', 'data-carve-loose',
@@ -28,6 +29,7 @@ const CARRIER_READ_ON: Readonly<Record<string, readonly string[]>> = {
   'data-carve-ref': ['a', 'img'],
   'data-carve-ref-collapsed': ['a', 'img'],
   'data-carve-ref-shortcut': ['a', 'img'],
+  'data-carve-ref-attrs': ['a', 'img'],
   'data-carve-autolink': ['a'],
   'data-carve-footnote-label': ['a', 'li'],
   'data-carve-inline-footnote': ['li'],
@@ -77,6 +79,8 @@ export interface HtmlContext extends Context {
   definitions: Map<string, LinkReferenceDefinitionNode>
   /** C2-H-198: the keys whose first element is an `<a>` with an `href` of the form `#ID`. */
   anchorKeys: Set<string>
+  /** C2-H-225: the definition attributes each key's first reference named, or null where it named none. */
+  definitionAttrs?: Map<string, DefinitionAttrs | null>
   /** Whether a collapsed or shortcut form carrier was read, so the form read-back has work (C2-H-186). */
   referenceForms?: boolean
   /** The templates that stand where a render writes them, and the definitions each holds. */

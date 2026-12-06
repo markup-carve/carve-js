@@ -1,0 +1,106 @@
+// C2-H-224, C2-H-225: the attributes a link definition merged into a reference, which a render with `roundtrip`
+// names in `data-carve-ref-attrs` so the import can give them back to the definition.
+import { type DefaultTreeAdapterTypes as Html } from 'parse5'
+import type { Attrs, LinkReferenceDefinitionNode } from '../../src/index.ts'
+import { type AttributeSink, emptyMemo, readAttributeBlock } from '../../src/attributes.ts'
+import { attr, ignoredCarrier, type HtmlContext, type MappedAttrs } from './html-dom.ts'
+
+const REF_ATTRS = 'data-carve-ref-attrs'
+
+/** The attributes and the language of a definition, with the carrier value that spelled them. */
+export interface DefinitionAttrs { value: string, attrs: Attrs, lang?: string }
+
+/** Collects the parts of one attribute block in the order written; a later id or language wins, as on a line. */
+class BlockParts implements AttributeSink {
+  readonly attrs: Attrs = {}
+  language: string | undefined
+
+  id(name: string): void { this.attrs.id = name }
+
+  className(name: string): void { this.attrs.classes = [...this.attrs.classes ?? [], name] }
+
+  lang(tag: string): void { this.language = tag }
+
+  key(key: string, value: string): void { this.attrs.keyValues = [...this.attrs.keyValues ?? [], [key, value]] }
+}
+
+/** C2-I-028: the value read as one whole valid attribute block, or undefined. */
+function readBlock(value: string): DefinitionAttrs | undefined {
+  const parts = new BlockParts()
+  if (!value.startsWith('{') || readAttributeBlock(value, 0, value.length, emptyMemo(), parts) !== value.length) return undefined
+  return { value, attrs: parts.attrs, ...(parts.language !== undefined ? { lang: parts.language } : {}) }
+}
+
+/** A class the definition and the reference both give is written once (C2-H-141 with the class rule of C2-H-009). */
+function uniqueClasses(classes: readonly string[] | undefined): string[] {
+  return [...new Set(classes)]
+}
+
+/** C2-H-186: the element holds what the merge of C2-H-141 gives it with these definition attributes. */
+function holdsMerge(mapped: MappedAttrs, read: DefinitionAttrs): boolean {
+  const classes = mapped.attrs?.classes ?? []
+  const prefix = uniqueClasses(read.attrs.classes)
+  if (prefix.some((name, index) => classes[index] !== name)) return false
+  if (read.attrs.id !== undefined && mapped.attrs?.id === undefined) return false
+  return read.lang === undefined || mapped.lang !== undefined
+}
+
+function fault(context: HtmlContext, key: string, read: DefinitionAttrs | undefined, mapped: MappedAttrs): string | undefined {
+  if (read === undefined) return 'the value is no attribute block'
+  if (!holdsMerge(mapped, read)) return 'the element does not hold the attributes of the definition'
+  const first = context.definitionAttrs?.get(key)
+  if (first === null || (first !== undefined && first.value !== read.value)) {
+    return 'the first element of the key gives the definition other attributes'
+  }
+  return undefined
+}
+
+/**
+ * C2-H-186, C2-H-225: the definition attributes `node` names for `key`, or undefined when it names none or the carrier
+ * is ignored. The first element of each key decides what its rebuilt definition carries.
+ */
+export function definitionAttrs(node: Html.Element, key: string, mapped: MappedAttrs, context: HtmlContext):
+  DefinitionAttrs | undefined {
+  const known = context.definitionAttrs ??= new Map()
+  const value = attr(node, REF_ATTRS)
+  const read = value === undefined ? undefined : readBlock(value)
+  const reason = value === undefined ? undefined : fault(context, key, read, mapped)
+  if (reason !== undefined) ignoredCarrier(context, node, REF_ATTRS, reason)
+  const accepted = value === undefined || reason !== undefined ? undefined : read
+  if (!known.has(key)) known.set(key, accepted ?? null)
+  return accepted
+}
+
+/** C2-H-191: the rebuilt definition takes the attributes and the language its first element named. */
+export function withDefinitionAttrs(definition: LinkReferenceDefinitionNode, context: HtmlContext): LinkReferenceDefinitionNode {
+  const read = context.definitionAttrs?.get(definition.key)
+  if (read === undefined || read === null) return definition
+  const attrs = Object.keys(read.attrs).length > 0 ? { attrs: structuredClone(read.attrs) } : {}
+  return { ...definition, ...attrs, ...(read.lang !== undefined ? { lang: read.lang } : {}) }
+}
+
+/**
+ * C2-H-225: the attributes the reference keeps, those the merge needs beside the definition's: the definition classes
+ * leave the front, and an id, a language and each key equal to the definition's leave too.
+ */
+export function ownAttrs(mapped: MappedAttrs, read: DefinitionAttrs | undefined): MappedAttrs {
+  if (read === undefined) return mapped
+  const result: MappedAttrs = { ...mapped }
+  if (read.lang !== undefined && mapped.lang === read.lang) delete result.lang
+  const attrs = mapped.attrs === undefined ? undefined : ownAttributes(mapped.attrs, read.attrs)
+  if (attrs === undefined) delete result.attrs
+  else result.attrs = attrs
+  return result
+}
+
+function ownAttributes(element: Attrs, definition: Attrs): Attrs | undefined {
+  const own: Attrs = {}
+  if (element.id !== undefined && element.id !== definition.id) own.id = element.id
+  const classes = (element.classes ?? []).slice(uniqueClasses(definition.classes).length)
+  if (classes.length > 0) own.classes = classes
+  const given = definition.keyValues ?? []
+  const keyValues = (element.keyValues ?? []).filter(([name, value]) =>
+    !given.some(([key, keyValue]) => key.toLowerCase() === name.toLowerCase() && keyValue === value))
+  if (keyValues.length > 0) own.keyValues = keyValues
+  return Object.keys(own).length > 0 ? own : undefined
+}
