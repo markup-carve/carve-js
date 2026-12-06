@@ -404,7 +404,7 @@ function markerFieldLosses(document: DocumentNode, w: DiagnosticWriter, diagnost
     if (node.type !== 'definition_term' && node.type !== 'definition_description' && node.type !== 'caption') return
     if (!writtenAt(w, frame)) return
     const place = placeOf(frame, ordinal)
-    for (const field of ['attrs', 'lang', 'dir'] as const) {
+    for (const field of ['attrs', 'lang', 'dir'] satisfies (keyof typeof node)[]) {
       if (node[field] === undefined || paths.has(`${place.pointer}/${field}`)) continue
       const entry: Diagnostic = { code: 'field-unspellable', severity: 'warning', channel: 'render-loss',
         message: `Carve source cannot spell the field ${field} of a ${node.type} node here` }
