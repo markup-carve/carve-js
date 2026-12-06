@@ -4,7 +4,7 @@ import { validateTree } from './ast-validate.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import { CarveOptionError } from './options.ts'
 import type { Profile } from './options.ts'
-import { isAuthoredAttributeOmitted } from './html-attributes.ts'
+import { isAuthoredAttributeOmitted, keyValue } from './html-attributes.ts'
 
 export type TableTarget = 'html' | 'markdown' | 'plain' | 'ansi'
 export type TableField = 'caption-association' | 'caption-short' | 'group-partition' | 'row-order' | 'header-role'
@@ -66,6 +66,7 @@ function htmlOmits(node: Node, name: string, rowHead: boolean, sourceLines: bool
   return node.type === 'table_column' || node.type === 'table' && TABLE_KEYS.has(key)
     || cellStructural(node, key, rowHead)
     || key === 'data-source-line' && sourceLines && node.pos !== undefined
+      && node.type !== 'table_cell'
     || isAuthoredAttributeOmitted(key)
 }
 
@@ -129,8 +130,8 @@ class Assessment {
     const all = this.target !== 'html' || this.tableDropped || node.type === 'table_column'
     if (all && node.attrs.id !== undefined) this.add(`${path}/attrs/id`, 'attributes', reason)
     if (all) node.attrs.classes?.forEach((_, index) => this.add(`${path}/attrs/classes/${index}`, 'attributes', reason))
-    node.attrs.keyValues?.forEach(([name], index) => {
-      if (all || htmlOmits(node, name, rowHead, this.sourceLines)) {
+    node.attrs.keyValues?.forEach(([name, value], index) => {
+      if (all || htmlOmits(node, name, rowHead, this.sourceLines) || keyValue(name.toLowerCase(), value) !== value) {
         this.add(`${path}/attrs/keyValues/${index}`, 'attributes', reason)
       }
     })

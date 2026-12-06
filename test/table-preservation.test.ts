@@ -163,4 +163,27 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     expect(renderWithTablePreservation(tree, 'html', { sourceLines: true }).preservation.diagnostics)
       .toContainEqual(expect.objectContaining({ field: 'attributes', path: '/children/0/attrs/keyValues/0' }))
   })
+
+  it('keeps source diagnostics in the combined result', () => {
+    const source = '{{ missing.crv }}\n'
+    const direct = renderWithDiagnostics(source)
+    const combined = renderWithTablePreservation(source, 'html')
+    expect(combined.output).toBe(direct.html)
+    expect(combined.diagnostics).toEqual(direct.diagnostics)
+  })
+
+  it('reports filtered HTML values and keeps cell source-line attributes', () => {
+    const tree = parse('|= H |\n| x |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const body = table.children.find(node => node.type === 'table_body')
+    const row = body?.children.find(node => node.type === 'table_row')
+    if (row?.type !== 'table_row') throw new Error('row missing')
+    row.children[0]!.attrs = { keyValues: [['href', 'javascript:alert(1)'], ['data-source-line', '99']] }
+    const combined = renderWithTablePreservation(tree, 'html', { sourceLines: true })
+    expect(combined.preservation.diagnostics).toContainEqual(
+      expect.objectContaining({ path: '/children/0/children/1/children/0/children/0/attrs/keyValues/0' }),
+    )
+    expect(combined.preservation.diagnostics.some(entry => entry.path.endsWith('/attrs/keyValues/1'))).toBe(false)
+  })
 })
