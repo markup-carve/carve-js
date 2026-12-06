@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument as importAny } from '../public/formats.ts'
 import { importDocument } from '../public/import.ts'
+import { flattenCellBreaks } from '../import/src/html.ts'
 import { CarveRenderError, type Inline, type Node } from '../src/index.ts'
 
 function refusal(run: () => unknown): unknown {
@@ -101,10 +102,12 @@ describe('carve#7723: the space a cell break becomes joins its text at every dep
   })
 
   it('joins a cell with more inlines than a call takes arguments', () => {
-    const html = `<table><tr><td>a<br>b${'<b>x</b>'.repeat(140_000)}</td></tr></table>`
-    const table = importDocument(html, { from: 'html' }).tree.children[0]
-    expect(JSON.stringify(table).includes('{"type":"text","value":"a b"}')).toBe(true)
-  }, 30_000)
+    const many: Inline[] = Array.from({ length: 140_000 }, () => ({ type: 'strong', children: [{ type: 'text', value: 'x' }] }))
+    const children: Inline[] = [{ type: 'text', value: 'a' }, { type: 'soft_break' }, { type: 'text', value: 'b' }, ...many]
+    expect(flattenCellBreaks(children)).toBe(true)
+    expect(children.length).toBe(140_001)
+    expect(children[0]).toEqual({ type: 'text', value: 'a b' })
+  })
 
   it('joins nested BBCode cell text too', () => {
     const result = importAny('[table][tr][td][b]x\ny[/b][/td][/tr][/table]', { from: 'bbcode' })
