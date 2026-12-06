@@ -272,12 +272,26 @@ export function afterTextNode(c: Check, es: readonly Node[], as: readonly Node[]
     c.parsed = as
     c.parsedAt = at.j
     const node = es[at.i]!
+    // The parser may split an atom's spelling between text and a different construct.
+    // The preceding text still read back unchanged; the atom owns this loss.
+    const parsed = as[at.j]
+    const fragment = parsed?.type === 'text' ? parsed.value.slice(at.aj) : ''
+    if (splitAtomLoss(c, node, fragment)) return false
     if (c.w.lost.has(node)) return stepOver(c, es, as, at)
     const losses = c.losses.length
     if (respell(c, es, at.i)) return stepOver(c, es, as, at)
     return c.losses.length > losses && stepOver(c, es, as, at)
   }
   return false
+}
+
+/** A partial text prefix of an atom's spelling belongs to the atom when the parser split its form. */
+function splitAtomLoss(c: Check, node: Node, fragment: string): boolean {
+  if (node.type === 'text' || fragment.length === 0) return false
+  const spelled = writeInlines(c.w, [node], c.flags)
+  if (!spelled.startsWith(fragment) && !fragment.startsWith(spelled)) return false
+  c.losses.push([node, null])
+  return true
 }
 
 /** The content of `owner` read on past its end: its closing mark did not close there. */
