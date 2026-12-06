@@ -65,18 +65,6 @@ function semantic(value: Value): Value {
   return copy
 }
 
-interface State { conflicts: MergeConflict[] }
-
-function conflict(state: State, path: string, reason: Reason, base: Value | undefined,
-  oursPath?: string, theirsPath?: string): void {
-  const entry: MergeConflict = { path, reason }
-  const baseNodeId = base === undefined ? undefined : id(base)
-  if (baseNodeId !== undefined) entry.baseNodeId = baseNodeId
-  if (oursPath !== undefined) entry.oursPath = oursPath
-  if (theirsPath !== undefined) entry.theirsPath = theirsPath
-  state.conflicts.push(entry)
-}
-
 function uniqueMatches(base: readonly Value[], revision: readonly Value[]): Map<number, number> {
   const matches = new Map<number, number>()
   const used = new Set<number>()
@@ -156,87 +144,102 @@ function additions(revision: readonly Value[], matches: Map<number, number>, bas
   return gaps
 }
 
-function appendGap(state: State, output: Value[], path: string, gap: number, ours: readonly Value[], theirs: readonly Value[]): void {
-  const seen = new Map<string, Value>()
-  const exact = new Set<string>()
-  for (const item of ours) {
-    output.push(item)
-    exact.add(JSON.stringify(item))
-    const key = id(item)
-    if (key !== undefined) seen.set(key, item)
+/** Own conflict collection and the recursive merge walk. */
+class MergePlanner {
+  readonly conflicts: MergeConflict[] = []
+
+  private conflict(path: string, reason: Reason, base: Value | undefined,
+    oursPath?: string, theirsPath?: string): void {
+    const entry: MergeConflict = { path, reason }
+    const baseNodeId = base === undefined ? undefined : id(base)
+    if (baseNodeId !== undefined) entry.baseNodeId = baseNodeId
+    if (oursPath !== undefined) entry.oursPath = oursPath
+    if (theirsPath !== undefined) entry.theirsPath = theirsPath
+    this.conflicts.push(entry)
   }
-  for (const item of theirs) {
-    if (exact.has(JSON.stringify(item))) continue
-    const key = id(item)
-    if (key !== undefined && seen.has(key)) {
-      conflict(state, pointer(path, gap), 'identity-collision', undefined)
-      continue
+
+  private appendGap(output: Value[], path: string, gap: number, ours: readonly Value[], theirs: readonly Value[]): void {
+    const seen = new Map<string, Value>()
+    const exact = new Set<string>()
+    for (const item of ours) {
+      output.push(item)
+      exact.add(JSON.stringify(item))
+      const key = id(item)
+      if (key !== undefined) seen.set(key, item)
     }
-    output.push(item)
+    for (const item of theirs) {
+      if (exact.has(JSON.stringify(item))) continue
+      const key = id(item)
+      if (key !== undefined && seen.has(key)) {
+        this.conflict(pointer(path, gap), 'identity-collision', undefined)
+        continue
+      }
+      output.push(item)
+    }
   }
-}
 
-function mergeArray(state: State, base: Value[], ours: Value[], theirs: Value[], path: string): Value[] {
-  if (duplicateAmbiguity(base, ours, theirs)) {
-    conflict(state, path, 'concurrent-sequence-edit', undefined)
+  private mergeArray(base: Value[], ours: Value[], theirs: Value[], path: string): Value[] {
+    if (duplicateAmbiguity(base, ours, theirs)) {
+      this.conflict(path, 'concurrent-sequence-edit', undefined)
+      return base
+    }
+    const oursMatches = uniqueMatches(base, ours)
+    const theirsMatches = uniqueMatches(base, theirs)
+    if (orderConflict(base, oursMatches, theirsMatches)) {
+      this.conflict(path, 'concurrent-sequence-edit', undefined)
+      return base
+    }
+    const oursOrder = orderOf(oursMatches)
+    const theirsOrder = orderOf(theirsMatches)
+    const natural = base.map((_, at) => at)
+    const chosen = equal(oursOrder as Value, natural as Value) ? theirsOrder : oursOrder
+    const chosenSet = new Set(chosen)
+    const order = [...chosen, ...natural.filter((at) => !chosenSet.has(at))]
+    const oursGaps = additions(ours, oursMatches, base.length)
+    const theirsGaps = additions(theirs, theirsMatches, base.length)
+    const result: Value[] = []
+    for (const index of order) {
+      this.appendGap(result, path, index, oursGaps.get(index) ?? [], theirsGaps.get(index) ?? [])
+      const oursAt = oursMatches.get(index)
+      const theirsAt = theirsMatches.get(index)
+      const merged = this.mergeValue(base[index], oursAt === undefined ? undefined : ours[oursAt],
+        theirsAt === undefined ? undefined : theirs[theirsAt], pointer(path, index))
+      if (merged !== undefined) result.push(merged)
+    }
+    this.appendGap(result, path, base.length, oursGaps.get(base.length) ?? [], theirsGaps.get(base.length) ?? [])
+    return result
+  }
+
+  private mergeFields(base: Fields, ours: Fields, theirs: Fields, path: string): Fields {
+    const output: Fields = {}
+    for (const key of new Set([...Object.keys(base), ...Object.keys(ours), ...Object.keys(theirs)])) {
+      const merged = this.mergeValue(base[key], ours[key], theirs[key], pointer(path, key))
+      if (merged !== undefined) output[key] = merged
+    }
+    return output
+  }
+
+  private mergeChanged(base: Value | undefined, ours: Value | undefined,
+    theirs: Value | undefined, path: string): Value | undefined {
+    if (base === undefined || ours === undefined || theirs === undefined) {
+      this.conflict(path, ours === undefined || theirs === undefined ? 'delete-edit' : 'both-changed', base)
+      return base
+    }
+    if (Array.isArray(base) && Array.isArray(ours) && Array.isArray(theirs)) return this.mergeArray(base, ours, theirs, path)
+    if (record(base) && record(ours) && record(theirs) && base['type'] === ours['type'] && base['type'] === theirs['type']) {
+      return this.mergeFields(base, ours, theirs, path)
+    }
+    this.conflict(path, 'both-changed', base)
     return base
   }
-  const oursMatches = uniqueMatches(base, ours)
-  const theirsMatches = uniqueMatches(base, theirs)
-  if (orderConflict(base, oursMatches, theirsMatches)) {
-    conflict(state, path, 'concurrent-sequence-edit', undefined)
-    return base
-  }
-  const oursOrder = orderOf(oursMatches)
-  const theirsOrder = orderOf(theirsMatches)
-  const natural = base.map((_, at) => at)
-  const chosen = equal(oursOrder as Value, natural as Value) ? theirsOrder : oursOrder
-  const chosenSet = new Set(chosen)
-  const order = [...chosen, ...natural.filter((at) => !chosenSet.has(at))]
-  const oursGaps = additions(ours, oursMatches, base.length)
-  const theirsGaps = additions(theirs, theirsMatches, base.length)
-  const result: Value[] = []
-  for (const index of order) {
-    appendGap(state, result, path, index, oursGaps.get(index) ?? [], theirsGaps.get(index) ?? [])
-    const oursAt = oursMatches.get(index)
-    const theirsAt = theirsMatches.get(index)
-    const merged = mergeValue(state, base[index], oursAt === undefined ? undefined : ours[oursAt],
-      theirsAt === undefined ? undefined : theirs[theirsAt], pointer(path, index))
-    if (merged !== undefined) result.push(merged)
-  }
-  appendGap(state, result, path, base.length, oursGaps.get(base.length) ?? [], theirsGaps.get(base.length) ?? [])
-  return result
-}
 
-function mergeFields(state: State, base: Fields, ours: Fields, theirs: Fields, path: string): Fields {
-  const output: Fields = {}
-  for (const key of new Set([...Object.keys(base), ...Object.keys(ours), ...Object.keys(theirs)])) {
-    const merged = mergeValue(state, base[key], ours[key], theirs[key], pointer(path, key))
-    if (merged !== undefined) output[key] = merged
+  mergeValue(base: Value | undefined, ours: Value | undefined,
+    theirs: Value | undefined, path: string): Value | undefined {
+    if (equal(ours, theirs)) return ours
+    if (equal(ours, base)) return theirs
+    if (equal(theirs, base)) return ours
+    return this.mergeChanged(base, ours, theirs, path)
   }
-  return output
-}
-
-function mergeChanged(state: State, base: Value | undefined, ours: Value | undefined,
-  theirs: Value | undefined, path: string): Value | undefined {
-  if (base === undefined || ours === undefined || theirs === undefined) {
-    conflict(state, path, ours === undefined || theirs === undefined ? 'delete-edit' : 'both-changed', base)
-    return base
-  }
-  if (Array.isArray(base) && Array.isArray(ours) && Array.isArray(theirs)) return mergeArray(state, base, ours, theirs, path)
-  if (record(base) && record(ours) && record(theirs) && base['type'] === ours['type'] && base['type'] === theirs['type']) {
-    return mergeFields(state, base, ours, theirs, path)
-  }
-  conflict(state, path, 'both-changed', base)
-  return base
-}
-
-function mergeValue(state: State, base: Value | undefined, ours: Value | undefined,
-  theirs: Value | undefined, path: string): Value | undefined {
-  if (equal(ours, theirs)) return ours
-  if (equal(ours, base)) return theirs
-  if (equal(theirs, base)) return ours
-  return mergeChanged(state, base, ours, theirs, path)
 }
 
 /** Merge two semantic revisions of a common 2.0 tree without changing the inputs. */
@@ -246,10 +249,10 @@ export function mergeTree(base: DocumentNode, ours: DocumentNode, theirs: Docume
   validateTree(base, undefined, undefined, extensions)
   validateTree(ours, undefined, undefined, extensions)
   validateTree(theirs, undefined, undefined, extensions)
-  const state: State = { conflicts: [] }
-  const merged = mergeValue(state, semantic(JSON.parse(encodeTree(base)) as Value),
+  const planner = new MergePlanner()
+  const merged = planner.mergeValue( semantic(JSON.parse(encodeTree(base)) as Value),
     semantic(JSON.parse(encodeTree(ours)) as Value), semantic(JSON.parse(encodeTree(theirs)) as Value), '')
-  if (state.conflicts.length > 0) return { status: 'conflicted', tree: null, conflicts: state.conflicts }
+  if (planner.conflicts.length > 0) return { status: 'conflicted', tree: null, conflicts: planner.conflicts }
   if (merged === undefined) throw new CarveMergeError('the merged root was removed')
   try { return { status: 'merged', tree: decodeTree(JSON.stringify(merged), undefined, extensions), conflicts: [] } }
   catch (error) {

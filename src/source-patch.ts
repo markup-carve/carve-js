@@ -169,7 +169,8 @@ export function applySourcePatch(source: string | Uint8Array, patch: SourcePatch
 }
 
 function patchFor(source: string | Uint8Array, target: DocumentNode, edits: SourceEdit[]): SourcePatch {
-  return { version: 2, sourceFingerprint: sourceFingerprint(source), sourceBytes: typeof source === 'string' ? encoder.encode(source).length : source.length,
+  const sourceBytes = typeof source === 'string' ? encoder.encode(source).length : source.length
+  return { version: 2, sourceFingerprint: sourceFingerprint(source), sourceBytes,
     targetTreeFingerprint: treeFingerprint(target), edits }
 }
 
