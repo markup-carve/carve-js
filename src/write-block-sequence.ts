@@ -176,7 +176,8 @@ export const TIGHT_ITEM = 1
 export const ENTRIES = 2
 
 /** C2-W-017, C2-W-018, C2-W-028, C2-W-059: the blank lines between `before` and the block `node` below it. */
-export function blankLinesBetween(w: Writer, before: Node, list: Node | null, node: Node, nested: boolean): number {
+export function blankLinesBetween(w: SequenceChecks & SequenceList & Pick<Writer, 'topBlocks'>,
+  before: Node, list: Node | null, node: Node, nested: boolean): number {
   if (node.type === 'comment') return blankLinesBeforeComment(w, before, node)
   if (followsContainerDirectly(w, before, node)) return 0
   if (list !== null && sameListKind(w, list, node)) return LIST_BOUNDARY_BLANKS

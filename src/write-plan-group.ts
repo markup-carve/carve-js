@@ -625,7 +625,8 @@ function verbatimReads(w: Writer, paragraphs: ReferenceParagraphs | null, trial:
   return trial.reads()
 }
 
-function takeOneByOne(w: Writer, references: readonly Node[], trial: GroupTrial): void {
+function takeOneByOne(w: Pick<Writer, 'treeReferences' | 'lines'>,
+  references: readonly Node[], trial: GroupTrial): void {
   for (const node of references) w.treeReferences.add(node)
   let read = false
   for (const node of references.slice(0, MAX_VERBATIM_TRIALS)) {

@@ -548,7 +548,8 @@ function unreadNode(w: GroupEquality, expected: Node, actual: Node): Node {
 }
 
 /** C2-B-166: an inline span can put the table opener beyond a text escape. Its closing text pipe can stop the row. */
-function escapeTableCloser(w: Writer, check: Check, group: readonly Node[], parsed: DocumentNode): boolean {
+function escapeTableCloser(w: Pick<Writer, 'escapes'>, check: Check,
+  group: readonly Node[], parsed: DocumentNode): boolean {
   // A table can start on a later line of a paragraph, so block-by-block
   // comparison cannot always reach the text pipe that closes its row.
   const paragraph = group.length === 1 && group[0]?.type === 'paragraph' ? group[0] : null
