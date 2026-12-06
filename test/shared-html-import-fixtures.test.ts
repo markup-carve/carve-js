@@ -71,16 +71,12 @@ function mismatches(fixture: Fixture): string[] {
   }
 }
 
-// carve#7698 ratcheted these as passing for carve-js#6301, which is not merged yet; the pin of carve#7680 brings that
-// ratchet along. Each stays an expected failure until #6301 lands, and one that passes fails this test as a stale hold.
-const PIN_HOLDS: readonly string[] = ['ticket-carve-7515', 'ticket-carve-7547', 'ticket-carve-js-6173', 'ticket-carve-js-6194']
-
 describe('shared HTML import fixtures at the pinned spec commit', () => {
   it('runs every manifest case and ratchets the expected failures', () => {
     expect(new Set(cases.map(fixture => fixture.id)).size).toBe(cases.length)
     const failures = cases.map(fixture => ({ id: fixture.id, differences: mismatches(fixture) }))
       .filter(result => result.differences.length > 0)
     const actual = failures.map(result => result.id).sort()
-    expect(actual, JSON.stringify(failures, null, 2)).toEqual([...manifest.expectedFails.js, ...PIN_HOLDS].sort())
+    expect(actual, JSON.stringify(failures, null, 2)).toEqual([...manifest.expectedFails.js].sort())
   })
 })
