@@ -343,7 +343,7 @@ function survivingCaptionParagraphs(w: Writer): Set<Node> {
     node !== null && w.losses.entries[at]?.code === 'structure-unspellable' ? [node] : []))
   const surviving = new Set<Node>()
   for (const { block, part } of w.captionParts.values()) {
-    if (part.trim() === '' || !lost.has(block)) continue
+    if (/^[ \t\r\n]*$/u.test(part) || !lost.has(block)) continue
     const paragraph = soleCaptionParagraph(block)
     if (paragraph !== null && lost.has(paragraph) && captionParagraphReadsBack(w, paragraph, part)) surviving.add(paragraph)
   }
