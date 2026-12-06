@@ -9,6 +9,9 @@ import { BACKSLASH, IN_CELL, PIPE, SPACE } from './write-inline-flags.ts'
 import { type BraceQuoteCursor, inQuotedBrace, quotedPipeAlreadyEscaped } from './write-quoted-brace.ts'
 import type { Writer } from './write-state.ts'
 
+type TextEscapes = Pick<Writer, 'escapes'>
+type TextTrace = TextEscapes & Pick<Writer, 'escapeTrace'>
+type TextWriter = TextTrace & Pick<Writer, 'wrapPoints'>
 
 /** C2-W-097: a backslash that the next character of the same text would make an escape is written twice. */
 export function doubles(value: string, at: number, cursor: BraceQuoteCursor): boolean {
@@ -39,7 +42,7 @@ export function askedPrefix(escapes: readonly number[], length: number): readonl
 }
 
 /** The offsets of `node` that take a backslash: those asked for and those of C2-W-097, C2-W-098. */
-export function escapeOffsets(w: Writer, node: TextNode, flags: number): readonly number[] {
+export function escapeOffsets(w: TextEscapes, node: TextNode, flags: number): readonly number[] {
   const value = node.value
   const escapes = w.escapes.get(node) ?? []
   if (!mayAlwaysEscape(value, flags)) return askedPrefix(escapes, value.length)
@@ -55,7 +58,7 @@ export function escapeOffsets(w: Writer, node: TextNode, flags: number): readonl
 }
 
 /** The text `value[from, to)` with the backslashes it needs. */
-export function escaped(w: Writer, node: TextNode, value: string, from: number, to: number, flags: number): string {
+export function escaped(w: TextTrace, node: TextNode, value: string, from: number, to: number, flags: number): string {
   const escapes = w.escapes.get(node) ?? []
   const trace = w.escapeTrace
   if (!mayAlwaysEscape(value, flags)) {
@@ -114,7 +117,7 @@ export function firstFrom(offsets: readonly number[], from: number): number {
  * The offset in the value of the text `node` behind the `bytes` UTF-8 bytes of its spelling that
  * start at the offset `from`, or -1 where no character of the value ends there.
  */
-export function spelledEnd(w: Writer, node: TextNode, from: number, bytes: number, flags: number): number {
+export function spelledEnd(w: TextEscapes, node: TextNode, from: number, bytes: number, flags: number): number {
   const value = node.value
   const escapes = w.escapes.get(node) ?? []
   let next = firstFrom(escapes, from)
@@ -129,7 +132,7 @@ export function spelledEnd(w: Writer, node: TextNode, from: number, bytes: numbe
   return rest === 0 ? at : -1
 }
 
-export function textNode(w: Writer, node: TextNode, flags: number): string {
+export function textNode(w: TextWriter, node: TextNode, flags: number): string {
   const value = node.value
   const points = (flags & IN_CELL) !== 0 ? w.wrapPoints?.get(node) : undefined
   if (points === undefined && !w.escapes.has(node) && !mayAlwaysEscape(value, flags)) return value

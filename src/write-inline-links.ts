@@ -16,7 +16,7 @@ import { isAsciiPunctuation } from './unicode.ts'
 import { quoted } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
 import { IN_BRACKET, IN_CELL, IN_NOTE, TICKED_CELL, writeInlines } from './write-inline.ts'
-import { lose, recordedRaw, type Writer } from './write-state.ts'
+import { lose, recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
 
 
 /** C2-I-013: a destination reads only the escaped parenthesis and the escaped backslash; C2-W-098: in a cell a pipe too. */
@@ -72,7 +72,8 @@ export function target(node: LinkNode | ImageNode, href: string | undefined, pip
 }
 
 /** C2-W-075, C2-W-084: the verbatim text of a reference, where the sidecar holds it and the reparse did not refuse it. */
-export function rawReference(w: Writer, node: LinkNode | ImageNode, flags: number): string | null {
+export function rawReference(w: ReadbackWriter & Pick<Writer, 'forms'>,
+  node: LinkNode | ImageNode, flags: number): string | null {
   if (node.key === undefined || (w.forms.get(node) ?? 0) > 0) return null
   const raw = recordedRaw(w, node)
   if (raw === undefined) return null
@@ -101,7 +102,7 @@ export function trimLineEnds(raw: string): string {
 }
 
 /** C2-W-125 case five: an unescaped leading caret of link or span text reads as a footnote reference instead. */
-export function escapeLeadingCaret(w: Writer, children: readonly Inline[], flags: number): void {
+export function escapeLeadingCaret(w: Pick<Writer, 'escapes'>, children: readonly Inline[], flags: number): void {
   const first = children[0]
   if ((flags & IN_NOTE) !== 0) return
   if (first?.type === 'text' && first.value.startsWith('^')) {
@@ -255,7 +256,8 @@ export function escapeLoneLinkBrackets(w: Writer, link: LinkNode): void {
 }
 
 /** The backslashes of `positions` that `current` did not hold, which a repair that starts bare takes out again. */
-export function notePlaced(w: Writer, node: TextNode, current: readonly number[], positions: readonly number[]): void {
+export function notePlaced(w: Pick<Writer, 'linkPlaced'>,
+  node: TextNode, current: readonly number[], positions: readonly number[]): void {
   const had = new Set(current)
   const placed = w.linkPlaced.get(node) ?? new Set<number>()
   for (const at of positions) if (!had.has(at)) placed.add(at)
@@ -286,7 +288,8 @@ export function linkNode(w: Writer, node: LinkNode, flags: number): string {
  * C2-W-075: the content of a collapsed reference folds to its key (C2-I-079). Where the written content does not, and
  * the key read as content gives the children, the key is the content.
  */
-export function collapsedContent(w: Writer, node: LinkNode, content: string, flags: number): string {
+export function collapsedContent(w: ReadbackWriter & Pick<Writer, 'collapsedLabels' | 'labelReads'>,
+  node: LinkNode, content: string, flags: number): string {
   const key = node.key
   if ((node.refForm !== 'collapsed' && node.refForm !== 'shortcut') || key === undefined) return content
   // The rounds and their passes write a reference again with the contents of earlier writes; each label trial of one
@@ -304,7 +307,7 @@ export function collapsedContent(w: Writer, node: LinkNode, content: string, fla
 }
 
 /** C2-W-075, C2-B-224: a cell reads its label with each escaped pipe a pipe, so the spellings are tried in that form. */
-export function cellLabel(w: Writer, content: string, key: string, children: ParagraphNode): string {
+export function cellLabel(w: ReadbackWriter, content: string, key: string, children: ParagraphNode): string {
   const read = content.replaceAll('\\|', '|')
   if (foldLabel(read) === key) return content
   const label = labelLike(read, key, (candidate) => readsAsCellCollapsed(w, candidate.replaceAll('|', '\\|'), key, children))
@@ -312,7 +315,8 @@ export function cellLabel(w: Writer, content: string, key: string, children: Par
 }
 
 /** `readsAsCollapsed` for a label written in a table cell. */
-export function readsAsCellCollapsed(w: Writer, candidate: string, key: string, children: ParagraphNode): boolean {
+export function readsAsCellCollapsed(w: ReadbackWriter,
+  candidate: string, key: string, children: ParagraphNode): boolean {
   const table = parseChunk(w, `| [${candidate}][] |`, null, false).children[0]
   const body = table?.type === 'table' ? table.children[0] : undefined
   const row = body?.type === 'table_body' ? body.children[0] : undefined
@@ -331,7 +335,8 @@ export function labelLike(written: string, key: string, readsBack: (candidate: s
 }
 
 /** Trap: the candidate is read inside its brackets, where an edge space stays and `%%` opens no comment. */
-export function readsAsCollapsed(w: Writer, candidate: string, key: string, children: ParagraphNode): boolean {
+export function readsAsCollapsed(w: Pick<Writer, 'labelReads'>,
+  candidate: string, key: string, children: ParagraphNode): boolean {
   // Repeated text gives many references the same candidates; the read of one does not depend on where it stands.
   let read = w.labelReads.get(candidate)
   if (read === undefined) w.labelReads.set(candidate, read = inlineContent(`[${candidate}][]`))

@@ -5,7 +5,9 @@ import { treesEqual } from './ast-json.ts'
 import { parseChunk } from './write-check.ts'
 import { utf8Length } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
-import type { Writer } from './write-state.ts'
+import type { ReadbackWriter, Writer } from './write-state.ts'
+
+type PruneWriter = ReadbackWriter & Pick<Writer, 'parsed'>
 /** C2-W-088, C2-W-125: only these opener shapes can lose a backslash without changing the ordered repair. */
 /** A star after a break inside a pair can be a stale repair escape; one before a sibling pair can be a C2-W-125 seed. */
 export function starAfterBreak(nodes: readonly Node[], byte: number, parent: Node | null): boolean {
@@ -100,7 +102,7 @@ function scanByte(scan: PruneScan, source: string, at: number): number {
   return scan.byte
 }
 
-function prunableStar(w: Writer, source: string, at: number, scan: PruneScan): boolean {
+function prunableStar(w: PruneWriter, source: string, at: number, scan: PruneScan): boolean {
   if (w.parsed === null || !(scan.stars ??= textAfterBreak(w.parsed.children))) return false
   return starAfterBreak(w.parsed.children, scanByte(scan, source, at), null)
 }
@@ -109,7 +111,7 @@ function prunableStar(w: Writer, source: string, at: number, scan: PruneScan): b
  * Whether the parse opens a bare emphasis or strong at the mark behind the `\{` at `at`. Without the backslash `{` and
  * the mark read as one braced opener, so that pair cannot form and the backslash stays (C2-I-057).
  */
-function opensBarePair(w: Writer, source: string, at: number, scan: PruneScan): boolean {
+function opensBarePair(w: PruneWriter, source: string, at: number, scan: PruneScan): boolean {
   if (w.parsed === null) return false
   if (barePairCache.parsed !== w.parsed) barePairCache = { parsed: w.parsed, starts: barePairStarts(w.parsed.children) }
   return barePairCache.starts.has(scanByte(scan, source, at) + 2)
@@ -127,7 +129,7 @@ function barePairStarts(nodes: readonly Node[]): Set<number> {
   return bytes
 }
 
-function prunableBracket(w: Writer, source: string, at: number, scan: PruneScan): boolean {
+function prunableBracket(w: PruneWriter, source: string, at: number, scan: PruneScan): boolean {
   if (source.startsWith('^]', at + 2)) return !reportsBracketKind(w, source, scanByte(scan, source, at))
   if (!source.startsWith('----', at + 2)) return false
   if (source[at - 1] !== '^') return true
@@ -136,7 +138,7 @@ function prunableBracket(w: Writer, source: string, at: number, scan: PruneScan)
   return close < 0 || (lineEnd >= 0 && close > lineEnd)
 }
 
-export function prunableOpener(w: Writer, source: string, at: number, scan: PruneScan): boolean {
+export function prunableOpener(w: PruneWriter, source: string, at: number, scan: PruneScan): boolean {
   const next = source[at + 1]
   if (next === '*') return prunableStar(w, source, at, scan)
   // C2-W-125, case five: behind a text `^[` whose caret pairs are ordinary brackets, link text can start with a bare caret.
@@ -167,7 +169,7 @@ export function bracedNameEscapes(source: string, at: number, close: number): nu
  * The backslashes of `source` that escape a construct: the brace being pruned and those of other kinds. Only those in
  * text count; a code span, a destination or an attribute value holds its backslashes as they are.
  */
-function otherBackslashes(w: Writer, scan: PruneScan, source: string): number {
+function otherBackslashes(w: PruneWriter, scan: PruneScan, source: string): number {
   if (scan.others !== null) return scan.others
   const ranges: [number, number][] = []
   const pending: Node[] = [...parseChunk(w, source).children]
@@ -258,7 +260,7 @@ function isNoteBracket(source: string, at: number): boolean {
  * there takes a backslash, which stays (C2-W-091). The bare parse reports it where a leaf block holds more nodes of one
  * type that open on a bracket than the same block of the tree.
  */
-function reportsBracketKind(w: Writer, source: string, byte: number): boolean {
+function reportsBracketKind(w: PruneWriter, source: string, byte: number): boolean {
   if (w.parsed === null) return false
   if (bracketKindCache.source !== source || bracketKindCache.parsed !== w.parsed) {
     bracketKindCache = { source, parsed: w.parsed, leaves: bracketKindLeaves(w, source, w.parsed) }
@@ -279,7 +281,7 @@ let bracketKindCache: { source: string, parsed: DocumentNode | null, leaves: [nu
   { source: '', parsed: null, leaves: [] }
 
 /** The leaf blocks of `parsed` by their UTF-8 range in `source`, each with whether the bare parse reports `[` in it. */
-function bracketKindLeaves(w: Writer, source: string, parsed: DocumentNode): [number, number, boolean][] {
+function bracketKindLeaves(w: PruneWriter, source: string, parsed: DocumentNode): [number, number, boolean][] {
   const bare = source.replace(/\\([\s\S])/g, (escape, next: string) => (isAsciiPunctuation(next.charCodeAt(0)) ? next : escape))
   const bytes = new TextEncoder().encode(bare)
   const bareLeaves = leafBlocks(parseChunk(w, bare).children)
