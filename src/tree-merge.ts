@@ -117,6 +117,38 @@ function semantic(value: Value, node = false, paths: readonly string[] = []): Va
   return copy
 }
 
+/** Use neighboring unique anchors to identify one surviving repeated sibling. */
+function matchAnchoredDuplicates(base: readonly Value[], revision: readonly Value[],
+  matches: Map<number, number>, used: Set<number>, signatures: Map<string, number[]>): void {
+  const left: number[] = []
+  const right: number[] = []
+  let anchor = -1
+  for (let at = 0; at < base.length; at++) {
+    left[at] = anchor
+    anchor = matches.get(at) ?? anchor
+  }
+  anchor = revision.length
+  for (let at = base.length - 1; at >= 0; at--) {
+    right[at] = anchor
+    anchor = matches.get(at) ?? anchor
+  }
+  const candidates = new Map<number, number[]>()
+  base.forEach((value, at) => {
+    if (matches.has(at)) return
+    const indexes = signatures.get(JSON.stringify(value))
+    if (indexes?.length !== 1 || used.has(indexes[0]!)) return
+    const revisionAt = indexes[0]!
+    if (left[at]! >= revisionAt || right[at]! <= revisionAt) return
+    const group = candidates.get(revisionAt) ?? []
+    group.push(at)
+    candidates.set(revisionAt, group)
+  })
+  for (const [revisionAt, group] of candidates) if (group.length === 1) {
+    matches.set(group[0]!, revisionAt)
+    used.add(revisionAt)
+  }
+}
+
 function uniqueMatches(base: readonly Value[], revision: readonly Value[]): Map<number, number> {
   const matches = new Map<number, number>()
   const used = new Set<number>()
@@ -135,11 +167,17 @@ function uniqueMatches(base: readonly Value[], revision: readonly Value[]): Map<
     indexes.push(at)
     signatures.set(key, indexes)
   })
+  const baseCounts = signatureCounts(base)
   base.forEach((value, at) => {
     if (matches.has(at)) return
-    const indexes = signatures.get(JSON.stringify(value))
-    if (indexes?.length === 1) { matches.set(at, indexes[0]!); used.add(indexes[0]!) }
+    const key = JSON.stringify(value)
+    const indexes = signatures.get(key)
+    if (baseCounts.get(key) === 1 && indexes?.length === 1 && !used.has(indexes[0]!)) {
+      matches.set(at, indexes[0]!)
+      used.add(indexes[0]!)
+    }
   })
+  matchAnchoredDuplicates(base, revision, matches, used, signatures)
   // Remaining equal-sized runs between anchors have one monotone pairing.
   const anchors = [[-1, -1], ...[...matches].sort((a, b) => a[0] - b[0]), [base.length, revision.length]]
   for (let at = 1; at < anchors.length; at++) {
@@ -340,10 +378,19 @@ class MergePlanner {
     return output
   }
 
+  private mergeAdded(ours: Value | undefined, theirs: Value | undefined, path: string): Value | undefined {
+    if (ours !== undefined && theirs !== undefined && record(ours) && record(theirs)) {
+      return this.mergeFields({}, ours, theirs, path)
+    }
+    this.conflict(path, 'both-changed', undefined)
+    return undefined
+  }
+
   private mergeChanged(base: Value | undefined, ours: Value | undefined,
     theirs: Value | undefined, path: string): Value | undefined {
-    if (base === undefined || ours === undefined || theirs === undefined) {
-      this.conflict(path, ours === undefined || theirs === undefined ? 'delete-edit' : 'both-changed', base)
+    if (base === undefined) return this.mergeAdded(ours, theirs, path)
+    if (ours === undefined || theirs === undefined) {
+      this.conflict(path, 'delete-edit', base)
       return base
     }
     if (Array.isArray(base) && Array.isArray(ours) && Array.isArray(theirs)) return this.mergeArray(base, ours, theirs, path)

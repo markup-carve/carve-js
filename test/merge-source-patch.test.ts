@@ -56,6 +56,23 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
       .toEqual({ type: 'widget', pos: 'authored' })
   })
 
+  it('combines independent additions to an optional extension-data object', () => {
+    const base = parse('a\n')
+    base.extensions = [
+      { name: 'example.ours', version: '1', required: false, slots: [] },
+      { name: 'example.theirs', version: '1', required: false, slots: [] },
+    ]
+    const ours = structuredClone(base)
+    const theirs = structuredClone(base)
+    ours.children[0]!.data = { 'example.ours': { value: 'o' } }
+    theirs.children[0]!.data = { 'example.theirs': { value: 't' } }
+    const result = mergeTree(base, ours, theirs)
+    expect(result.status).toBe('merged')
+    if (result.tree !== null) expect(result.tree.children[0]?.data).toEqual({
+      'example.ours': { value: 'o' }, 'example.theirs': { value: 't' },
+    })
+  })
+
   it('coalesces equal adjacent text runs before merging', () => {
     const base = parse('abc\n')
     const ours = structuredClone(base)
@@ -125,6 +142,17 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     const result = mergeTree(parse('a\n\nb\n\nc\n'), parse('a\n\nc\n'), parse('c\n\na\n\nb\n'))
     expect(result.status).toBe('merged')
     if (result.tree !== null) expect(write(result.tree)).toBe('c\n\na\n')
+  })
+
+  it('does not reuse one surviving duplicate for two base siblings', () => {
+    for (const [ours, theirs, expected] of [
+      ['a\n\nb\n\nc\n', 'a\n\nb\n\na\n\nC\n', 'a\n\nb\n\nC\n'],
+      ['b\n\na\n\nc\n', 'a\n\nb\n\nA\n\nc\n', 'b\n\nA\n\nc\n'],
+    ] as const) {
+      const result = mergeTree(parse('a\n\nb\n\na\n\nc\n'), parse(ours), parse(theirs))
+      expect(result.status).toBe('merged')
+      if (result.tree !== null) expect(write(result.tree)).toBe(expected)
+    }
   })
 
   it('coalesces only the shared copies of equal insertions', () => {

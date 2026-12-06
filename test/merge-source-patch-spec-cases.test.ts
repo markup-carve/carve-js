@@ -32,42 +32,52 @@ function required(id: string): StagedCase {
   return entry
 }
 
-function fixturePatch(entry: StagedCase): SourcePatch {
-  const result: SourcePatch = { version: 2, sourceFingerprint: entry.sourceFingerprint!,
-    sourceBytes: entry.sourceBytes!, targetTreeFingerprint: sourceFingerprint('fixture target'), edits: entry.edits! }
+function requiredFields<K extends keyof StagedCase>(id: string, ...keys: K[]): StagedCase & Required<Pick<StagedCase, K>> {
+  const entry = required(id)
+  for (const key of keys) if (entry[key] === undefined || entry[key] === null) {
+    throw new Error(`${id} is missing ${key}`)
+  }
+  return entry as StagedCase & Required<Pick<StagedCase, K>>
+}
+
+type PatchFixture = StagedCase & Required<Pick<StagedCase, 'sourceFingerprint' | 'sourceBytes' | 'edits'>>
+
+function fixturePatch(entry: PatchFixture): SourcePatch {
+  const result: SourcePatch = { version: 2, sourceFingerprint: entry.sourceFingerprint,
+    sourceBytes: entry.sourceBytes, targetTreeFingerprint: sourceFingerprint('fixture target'), edits: entry.edits }
   if (entry.version !== undefined) Reflect.set(result, 'version', entry.version)
   return result
 }
 
 describe('staged C2-T-063 to C2-T-069 cases with concrete inputs', () => {
   for (let number = 3124; number <= 3129; number++) {
-    const entry = required(`CC-${number}`)
+    const entry = requiredFields(`CC-${number}`, 'input', 'expectedSource')
     it(entry.id, () => {
-      const input = entry.input!
+      const input = entry.input
       const merged = mergeTree(parse(input.base), parse(input.ours), parse(input.theirs))
       expect(merged.status).toBe('merged')
-      if (merged.tree !== null) expect(treesEqual(merged.tree, parse(entry.expectedSource!))).toBe(true)
+      if (merged.tree !== null) expect(treesEqual(merged.tree, parse(entry.expectedSource))).toBe(true)
     })
   }
 
   for (let number = 3151; number <= 3154; number++) {
-    const entry = required(`CC-${number}`)
+    const entry = requiredFields(`CC-${number}`, 'source', 'targetSource', 'expectedEditCount')
     it(entry.id, () => {
-      const source = entry.source!
+      const source = entry.source
       const parsed = parseWithLayout(source)
-      const target = parse(entry.targetSource!)
+      const target = parse(entry.targetSource)
       const result = createSourcePatch({ source, tree: parsed.tree, layout: parsed.layout }, target)
       expect(result.status).toBe('ready')
       if (result.status !== 'ready') return
-      expect(result.patch.edits).toHaveLength(entry.expectedEditCount!)
+      expect(result.patch.edits).toHaveLength(entry.expectedEditCount)
       expect(treesEqual(parse(applySourcePatch(source, result.patch)), target)).toBe(true)
     })
   }
 
   for (let number = 3166; number <= 3179; number++) {
-    const entry = required(`CC-${number}`)
+    const entry = requiredFields(`CC-${number}`, 'sourceFingerprint', 'sourceBytes', 'edits')
     it(entry.id, () => {
-      const input = entry.inputBytes === undefined ? entry.source! : Uint8Array.from(
+      const input = entry.inputBytes === undefined ? requiredFields(entry.id, 'source').source : Uint8Array.from(
         entry.inputBytes.split(' ').map((part) => Number.parseInt(part, 16)))
       const patch = fixturePatch(entry)
       if (entry.expectedError !== undefined && entry.expectedError !== null) {
@@ -83,15 +93,15 @@ describe('staged C2-T-063 to C2-T-069 cases with concrete inputs', () => {
         expect(applySourcePatch(input, patch)).toBe(entry.expectedSource)
       } else {
         expect(applySourcePatch(input, patch)).toEqual(Uint8Array.from(
-          entry.expectedBytes!.split(' ').map((part) => Number.parseInt(part, 16))))
+          requiredFields(entry.id, 'expectedBytes').expectedBytes.split(' ').map((part) => Number.parseInt(part, 16))))
       }
     })
   }
 
   for (const id of ['CC-3180', 'CC-3181']) {
-    const entry = required(id)
+    const entry = requiredFields(id, 'source')
     it(entry.id, () => {
-      const source = entry.source!
+      const source = entry.source
       const result = formatSourcePatch(source)
       expect(result.status).toBe('ready')
       if (result.status !== 'ready') return
