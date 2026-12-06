@@ -2237,17 +2237,37 @@ function djotMediaSurvives(node: object, survival: DjotSurvival): boolean {
   return Array.isArray(label) && label.some(child => djotInlineSurvives(child, false, survival))
 }
 
+/** HTML reads comment spans as plain text; an image alt is not text content of the span. */
+function djotCommentTextSurvives(node: object): boolean {
+  const tag = Reflect.get(node, 'tag')
+  if (tag === 'image') return false
+  if (tag === 'str') return /[^ \t\r\n]/u.test(String(Reflect.get(node, 'text') ?? ''))
+  const children = Reflect.get(node, 'children') as Image['children'] | undefined
+  return Array.isArray(children) && children.some(djotCommentTextSurvives)
+}
+
+function djotSpanSurvives(node: object, survival: DjotSurvival): boolean {
+  const attributes = Reflect.get(node, 'attributes') as Record<string, string> | undefined
+  const classes = djotAttribute(attributes, 'class')
+  const children = Reflect.get(node, 'children') as Image['children'] | undefined
+  if (/^(?:critic-comment|comment-start)(?!\S)/u.test(classes?.trim() ?? '')) {
+    return Array.isArray(children) && children.some(djotCommentTextSurvives)
+  }
+  if (emptyDjotSpanSurvives(attributes)) return true
+  return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true, survival))
+}
+
 function djotInlineSurvives(node: unknown, nested: boolean, survival: DjotSurvival): boolean {
   if (node === null || typeof node !== 'object') return false
   if (survival.claimed?.has(node as object)) return false
   const tag = Reflect.get(node, 'tag') as unknown
+  if (tag === 'span') return djotSpanSurvives(node, survival)
   if (tag === 'soft_break') return nested
   if (DJOT_MEDIA.has(tag)) return djotMediaSurvives(node, survival)
   if (DJOT_KEPT_EMPTY.has(tag)) return true
   const text = Reflect.get(node, 'text') as unknown
   if (tag === 'str') return nested || /[^ \t\r\n]/u.test(String(text ?? ''))
   if (DJOT_MATH.has(tag)) return text !== ''
-  if (tag === 'span' && emptyDjotSpanSurvives(Reflect.get(node, 'attributes') as Record<string, string> | undefined)) return true
   const children = Reflect.get(node, 'children') as unknown
   return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true, survival))
 }
