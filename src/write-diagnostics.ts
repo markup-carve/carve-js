@@ -389,7 +389,7 @@ export function writerDiagnostics(document: DocumentNode, w: DiagnosticWriter, s
 }
 
 /** A marker has no attribute line of its own; a term's line is read as attributes of its list. */
-function markerFieldLosses(document: DocumentNode, w: Writer, diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
+function markerFieldLosses(document: DocumentNode, w: DiagnosticWriter, diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
   const moved = new Set<Diagnostic>()
   w.losses.entries.forEach((entry, at) => {
     const node = w.losses.nodes[at]
