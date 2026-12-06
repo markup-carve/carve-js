@@ -59,7 +59,7 @@ function fault(context: HtmlContext, key: string, read: DefinitionAttrs | undefi
  * C2-H-186, C2-H-225: the definition attributes `node` names for `key`, or undefined when it names none or the carrier
  * is ignored. The first element of each key decides what its rebuilt definition carries.
  */
-export function definitionAttrs(node: Html.Element, key: string, mapped: MappedAttrs, context: HtmlContext):
+function definitionAttrs(node: Html.Element, key: string, mapped: MappedAttrs, context: HtmlContext):
   DefinitionAttrs | undefined {
   const known = context.definitionAttrs ??= new Map()
   const value = attr(node, REF_ATTRS)
@@ -82,14 +82,36 @@ function heldKeys(read: DefinitionAttrs, mapped: MappedAttrs): DefinitionAttrs {
   return { ...read, attrs }
 }
 
-/** The definition attributes each imported reference left out of its own (C2-H-225). */
-const GIVEN = new WeakMap<object, DefinitionAttrs>()
+/** The key and the definition attributes each imported reference left out of its own (C2-H-225). */
+const GIVEN = new WeakMap<object, { key: string, read: DefinitionAttrs }>()
+
+/** The attributes an imported link or image keeps, and what the definition of its key gave it. */
+export interface ReferenceAttrs { own: MappedAttrs, given?: { key: string, read: DefinitionAttrs } }
+
+/** C2-H-186, C2-H-225: the attributes of the element of a reference, or of one that is none, split by their source. */
+export function referenceAttrs(node: Html.Element, ref: { key: string } | undefined, mapped: MappedAttrs,
+  context: HtmlContext): ReferenceAttrs {
+  if (ref === undefined) {
+    if (attr(node, REF_ATTRS) !== undefined) ignoredCarrier(context, node, REF_ATTRS, 'there is no reference key')
+    return { own: mapped }
+  }
+  const read = definitionAttrs(node, ref.key, mapped, context)
+  return read === undefined ? { own: mapped } : { own: ownAttrs(mapped, read), given: { key: ref.key, read } }
+}
 
 /** Records what the definition gave each link or image of `nodes`, for `restoreUnheld`. */
-export function withGiven<T extends Inline>(nodes: T[], read: DefinitionAttrs | undefined): T[] {
-  if (read !== undefined) for (const node of nodes) if (node.type === 'link' || node.type === 'image') GIVEN.set(node, read)
+export function withGiven<T extends Inline>(nodes: T[], { given }: ReferenceAttrs): T[] {
+  if (given === undefined) return nodes
+  for (const node of nodes) if (node.type === 'link' || node.type === 'image') GIVEN.set(node, given)
   return nodes
 }
+
+/** Keeps the record of `original` on a copy that a line-preserving container makes of it. */
+export function copyGiven(original: object, copy: object): void {
+  const given = GIVEN.get(original)
+  if (given !== undefined) GIVEN.set(copy, given)
+}
+
 
 /**
  * C2-H-225: where no definition of a key is rebuilt (C2-H-198, or no element of the key has a destination), the
@@ -97,9 +119,10 @@ export function withGiven<T extends Inline>(nodes: T[], read: DefinitionAttrs | 
  */
 export function restoreUnheld(nodes: unknown, kept: ReadonlySet<string>): void {
   if (typeof nodes !== 'object' || nodes === null) return
-  const read = GIVEN.get(nodes)
-  const node = nodes as { key?: unknown, attrs?: Attrs, lang?: string }
-  if (read !== undefined && typeof node.key === 'string' && !kept.has(node.key)) {
+  const given = GIVEN.get(nodes)
+  const node = nodes as { attrs?: Attrs, lang?: string }
+  if (given !== undefined && !kept.has(given.key)) {
+    const { read } = given
     const attrs = merged(node.attrs ?? {}, read.attrs)
     if (attrs !== undefined) node.attrs = attrs
     if (node.lang === undefined && read.lang !== undefined) node.lang = read.lang
@@ -120,7 +143,7 @@ export function withDefinitionAttrs(definition: LinkReferenceDefinitionNode, con
  * C2-H-225: the attributes the reference keeps, those the merge needs beside the definition's: the definition classes
  * leave the front, and an id, a language and each key equal to the definition's leave too.
  */
-export function ownAttrs(mapped: MappedAttrs, read: DefinitionAttrs | undefined): MappedAttrs {
+function ownAttrs(mapped: MappedAttrs, read: DefinitionAttrs | undefined): MappedAttrs {
   if (read === undefined) return mapped
   const result: MappedAttrs = { ...mapped }
   if (read.lang !== undefined && mapped.lang === read.lang) delete result.lang

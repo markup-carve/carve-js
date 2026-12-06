@@ -608,7 +608,7 @@ export function importHtml(
   const first = foreign.childNodes[0]
   const children = first === undefined ? [] : flow(foreign.childNodes, first, context, documentChild)
   const tail = [...context.footnotes, ...(context.deferred ?? [])]
-  const definitions = inlineBracketKeys([children, tail], rebuiltDefinitions(context, children), context)
+  const definitions = keptDefinitions(context, children, tail)
   const all: DocumentNode['children'] = [...children, ...definitions, ...tail]
   spelledForms(all, context, hooks)
   if (context.figureGroups !== undefined) repairNestedGroups(all, context, context.figureGroups)
@@ -672,20 +672,23 @@ function resolvedHrefs(node: unknown, keys: Set<string>, found: Map<string, stri
  * C2-H-198: no definition is rebuilt for a key whose first `<a>` links `#ID` where the heading lookup of the key
  * (C2-I-084) finds the heading with that id in the imported tree; the tree is resolved without those definitions to see.
  */
+/** C2-H-191, C2-H-198, C2-H-185: the definitions that stay; the carrier attributes of one that goes stay on its references. */
+function keptDefinitions(context: HtmlContext, children: DocumentNode['children'], tail: DocumentNode['children']):
+  LinkReferenceDefinitionNode[] {
+  const definitions = inlineBracketKeys([children, tail], rebuiltDefinitions(context, children), context)
+  if (context.definitionAttrs !== undefined) restoreUnheld([children, tail], new Set(definitions.map(({ key }) => key)))
+  return definitions
+}
+
 function rebuiltDefinitions(context: HtmlContext, children: DocumentNode['children']): LinkReferenceDefinitionNode[] {
   const all = [...context.definitions.values()]
-  const references = [children, context.footnotes, context.deferred]
-  if (context.anchorKeys.size === 0) {
-    if (context.definitionAttrs !== undefined) restoreUnheld(references, new Set(context.definitions.keys()))
-    return all
-  }
+  if (context.anchorKeys.size === 0) return all
   const others = all.filter(definition => !context.anchorKeys.has(definition.key))
   const probe = documentOf(context, structuredClone([...children, ...others, ...context.footnotes]))
   const found = new Map<string, string | undefined>()
   resolvedHrefs(resolveTree(probe).document.children, context.anchorKeys, found)
   const kept = all.filter(definition => !context.anchorKeys.has(definition.key) || found.get(definition.key) !== definition.href)
-  spellAnchors(references, kept)
-  if (context.definitionAttrs !== undefined) restoreUnheld(references, new Set(kept.map(({ key }) => key)))
+  spellAnchors([children, context.footnotes, context.deferred], kept)
   return kept
 }
 

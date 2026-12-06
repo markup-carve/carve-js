@@ -8,7 +8,7 @@ import { writerHasLoss } from '../../src/write.ts'
 import { at, attr, attrs, has, ignoredCarrier, oneLine, report, type HtmlContext } from './html-dom.ts'
 import { altLines, coalesce, isBlockImage, paragraph, safeUrl, spelledUrl, text, withDestination } from './kit.ts'
 import { FALLBACK_SPANS, normalizeBreaks } from './html-inline-whitespace.ts'
-import { definitionAttrs, ownAttrs, withDefinitionAttrs, withGiven } from './html-reference-attrs.ts'
+import { copyGiven, referenceAttrs, withDefinitionAttrs, withGiven } from './html-reference-attrs.ts'
 
 const LINK_FORMS = ['data-carve-ref', 'data-carve-autolink', 'data-carve-xref']
 
@@ -150,6 +150,7 @@ const BRACKET_KEYS = new WeakMap<object, Html.Element>()
 
 /** Keep the source element when a line-preserving container copies an inline node. */
 export function copyReferenceSource(original: object, copy: object): void {
+  copyGiven(original, copy)
   for (const map of [REFERENCE_FORMS, BRACKET_KEYS]) {
     const element = map.get(original)
     if (element !== undefined) map.set(copy, element)
@@ -411,14 +412,14 @@ export function htmlLink(node: Html.Element, children: Inline[], context: HtmlCo
   // C2-M-051: a link that falls back to a span keeps its `title` as an attribute of the span.
   const span = url === undefined && ref === undefined
   const mapped = attrs(context, node, span ? ['href'] : ['href', 'title'])
-  const given = ref === undefined ? undefined : definitionAttrs(node, ref.key, mapped, context)
+  const split = referenceAttrs(node, ref, mapped, context)
   if (ref !== undefined) define(context, ref.key, own, node)
   const safe = resolvedUrl(context, ref?.key, own)
   // C2-H-141: the title of a reference is that of its definition, which HTML does not keep apart.
   const tooltip = ref === undefined && !span ? linkTitle(node, context) : undefined
   return formed(withGiven(withDestination({ type: 'link', children, ...(safe !== undefined ? { href: safe } : {}),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
-    ...ownAttrs(mapped, given) }), given), node, context)
+    ...split.own }), split), node, context)
 }
 
 export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
@@ -428,7 +429,7 @@ export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
   const longSafe = long === undefined ? undefined : safeUrl(context, node.tagName, long, ...at(node))
   const ref = reference(node, context, attr(node, 'alt'))
   const mapped = attrs(context, node, ['src', 'alt', 'title', 'longdesc'])
-  const given = ref === undefined ? undefined : definitionAttrs(node, ref.key, mapped, context)
+  const split = referenceAttrs(node, ref, mapped, context)
   if (ref !== undefined) define(context, ref.key, own, node)
   const safe = resolvedUrl(context, ref?.key, own)
   // C2-M-050: an absent `src` keeps the image; only a denied one falls back to its alt text (C2-M-051).
@@ -438,7 +439,7 @@ export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
   const tooltip = ref === undefined ? linkTitle(node, context) : undefined
   return formed(withGiven([{ type: 'image', ...(safe !== undefined ? { src: safe } : {}), ...spelledAlt(node, context),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
-    ...(longDescription ? { longDescription } : {}), ...ownAttrs(mapped, given) }], given), node, context)
+    ...(longDescription ? { longDescription } : {}), ...split.own }], split), node, context)
 }
 
 /** C2-M-050, C2-A-115: an empty alt is decorative, a missing one leaves the alt text unknown. */

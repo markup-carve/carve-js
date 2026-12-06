@@ -67,6 +67,22 @@ describe('definition attributes carrier (carve#7441)', () => {
     expect(source(html)).toBe('[Intro][]{.c}\n\n{#intro}\n= Intro\n')
   })
 
+  it('C2-H-225: a key no label spells keeps the carrier attributes on its inline link', () => {
+    expect(source('<p><a href="/u" data-carve-ref="a[b" data-carve-ref-attrs="{.c}" class="c">x</a></p>')).toBe('[x](/u){.c}\n')
+  })
+
+  it('C2-H-225: copies of a reference split at line ends keep the carrier attributes', () => {
+    expect(source('<div class="line-block" data-carve-line-block><p><a href="#intro" data-carve-ref="intro" ' +
+      'data-carve-ref-attrs="{.c}" class="c">x<br>y</a></p></div><section data-carve-explicit-id id="intro"><h1>intro</h1></section>'))
+      .toBe('::: |\n[x][intro]{.c}\n[y][intro]{.c}\n:::\n\n{#intro}\n= intro\n')
+  })
+
+  it('C2-H-186: the carrier on an element that is no reference is reported', () => {
+    const html = '<p><a href="/u" data-carve-ref-attrs="{.c}" class="c">x</a></p>'
+    expect(source(html)).toBe('[x](/u){.c}\n')
+    expect(codes(html)).toEqual(['import-carrier-ignored'])
+  })
+
   it('C2-H-195 row 14: an attribute the reference and its definition both give comes back on the definition', () => {
     expect(source(render('[x][r]{k=1}\n\n{k=1}\n[r]: /u', { roundtrip: true }))).toBe('[x][r]\n\n{k=1}\n[r]: /u\n')
   })
