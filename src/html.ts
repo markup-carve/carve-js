@@ -29,9 +29,9 @@ import { type ExtensionRenderHost } from './extensions/types.ts'
 import { append } from './append.ts'
 import { percentageText } from './decimal.ts'
 
-/** Every block type has a writer or an explicit silent entry; internal children may have writers too. */
-type BlockWriters = { [T in keyof NodeOfType]?: ((r: Render, node: NodeOfType[T], level: number) => void) | null }
-type RequiredBlockWriters = { [T in Block['type']]-?: ((r: Render, node: NodeOfType[T], level: number) => void) | null }
+type BlockWriters = { [T in keyof NodeOfType]?: ((r: Render, node: NodeOfType[T], level: number) => void) |
+  (T extends NodeOfType['comment' | 'snippet_use']['type'] ? null : never) }
+type RequiredBlockWriters = { [T in Block['type']]-?: Exclude<BlockWriters[T], undefined> }
 /** A node with children. */
 type Parent = Extract<Node, { children: unknown[] }>
 

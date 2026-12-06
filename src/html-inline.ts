@@ -21,8 +21,9 @@ import { SNIPPET_CARRIERS, SNIPPET_MARKS } from './snippet-marks.ts'
 import { frozenHeadingUse } from './extensions/navigation/common.ts'
 
 type InlineWriter = (node: InlineParent, r: Render) => string
-type InlineWriters = { [T in keyof NodeOfType]?: ((node: NodeOfType[T], r: Render) => string) | null }
-type RequiredInlineWriters = { [T in Inline['type']]-?: ((node: NodeOfType[T], r: Render) => string) | null }
+type InlineWriters = { [T in keyof NodeOfType]?: ((node: NodeOfType[T], r: Render) => string) |
+  (T extends NodeOfType['comment' | 'snippet_use']['type'] ? null : never) }
+type RequiredInlineWriters = { [T in Inline['type']]-?: Exclude<InlineWriters[T], undefined> }
 
 
 /** A space or tab only text, which a comment-only line may hold beside its comments. */
