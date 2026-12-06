@@ -38,6 +38,8 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - Header breaks, caption cross-references, task names, and U-448/U-216 comment-before-image upgrades are preserved (#6256, #6269). Unexpected Djot import errors retain their causes (#6271).
 - HTML import counts replaced figure attributes, validates reference carriers, and joins the text a line break leaves in a table cell at every depth (#6301, markup-carve/carve#7723, #6338).
 - Loading `@markup-carve/carve/import` no longer patches the host's Djot or micromark instances (#6308).
+- Parsing a document without a column-0 `+` costs no more instructions than 0.2.0, and `lint` and `fix` drop a second tree walk and a whole-document bracket scan (#6344, #6345).
+- BBCode import drops an empty `[c]` or `[icode]` on the direct route, as the HTML route does (#6346).
 
 - A list marker without the quote mark below a quoted list in a description or footnote stays a lazy line of the quoted item instead of ending the description or footnote (C2-B-020, markup-carve/carve#7636, #6242).
 - Heading extensions preserve unresolved reference and cross-reference text when a render profile omits the target heading (markup-carve/carve#7562, #6234).
