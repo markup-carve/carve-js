@@ -108,7 +108,7 @@ function semantic(value: Value, node = false, paths: readonly string[] = []): Va
   const type = node ? value['type'] : undefined
   const results = typeof type === 'string' ? AST_RESULTS.get(type) : undefined
   const slots = typeof type === 'string' ? NODE_SLOTS.get(type) ?? [] : paths
-  const copy: Fields = {}
+  const copy = Object.create(null) as Fields
   for (const [key, child] of Object.entries(value)) {
     if (node && omittedNodeField(key, value, results)) continue
     const slot = slotPath(slots, key)
@@ -380,7 +380,7 @@ class MergePlanner {
   }
 
   private mergeFields(base: Fields, ours: Fields, theirs: Fields, path: string): Fields {
-    const output: Fields = {}
+    const output = Object.create(null) as Fields
     for (const key of new Set([...Object.keys(base), ...Object.keys(ours), ...Object.keys(theirs)])) {
       const merged = this.mergeValue(base[key], ours[key], theirs[key], pointer(path, key))
       if (merged !== undefined) output[key] = merged

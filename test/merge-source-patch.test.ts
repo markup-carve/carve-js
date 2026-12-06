@@ -73,6 +73,25 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     })
   })
 
+  it('preserves an authored __proto__ key in opaque extension data', () => {
+    const base = parse('a\n')
+    base.extensions = [{ name: 'example.payload', version: '1', required: false, slots: [] }]
+    base.children[0]!.data = { 'example.payload': {} }
+    const ours = structuredClone(base)
+    const theirs = structuredClone(base)
+    const authored = Object.defineProperty({}, '__proto__', { value: { x: 1 }, enumerable: true })
+    ours.children[0]!.data = { 'example.payload': authored }
+    theirs.children[0]!.data = { 'example.payload': { y: 2 } }
+    const result = mergeTree(base, ours, theirs)
+    expect(result.status).toBe('merged')
+    if (result.tree === null) return
+    const payload = result.tree.children[0]?.data?.['example.payload']
+    if (payload === null || typeof payload !== 'object') throw new Error('test shape')
+    expect(Object.hasOwn(payload, '__proto__')).toBe(true)
+    expect(Object.getOwnPropertyDescriptor(payload, '__proto__')?.value).toEqual({ x: 1 })
+    expect(payload).toHaveProperty('y', 2)
+  })
+
   it('coalesces equal adjacent text runs before merging', () => {
     const base = parse('abc\n')
     const ours = structuredClone(base)
