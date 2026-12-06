@@ -292,7 +292,8 @@ function isBodyLeaf(kind: number): boolean {
 
 /** C2-B-234: a line that does not continue the open label meets it closed. */
 function closeEndedLabel(state: BlockState, matched: number): void {
-  if (isLabel(state.leaf.kind) && !continuesLabel(state, matched)) closeLeaf(state)
+  const leaf = state.leaf
+  if (isLabel(leaf.kind) && !continuesLabel(state, matched)) closeLeaf(state)
 }
 
 
