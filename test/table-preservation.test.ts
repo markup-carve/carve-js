@@ -303,6 +303,8 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       expect(() => assessTablePreservation(tree, 'html', bad as never)).toThrow(CarveOptionError)
       expect(() => renderWithTablePreservation(tree, 'html', bad as never)).toThrow(CarveOptionError)
     }
+    expect(() => assessTablePreservation(tree, 'plain', { maxDiagnostics: null as never })).toThrow(CarveOptionError)
+    expect(() => renderWithTablePreservation(tree, 'plain', { maxDiagnostics: null as never })).toThrow(CarveOptionError)
     expect(() => renderWithTablePreservation(tree, 'markdown', {
       roundtrip: 'yes' as never, strictPreservation: true,
     })).toThrow(CarveOptionError)

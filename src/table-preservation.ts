@@ -377,7 +377,7 @@ export function assessTablePreservation(tree: DocumentNode, target: TableTarget,
   options: TablePreservationOptions = {}): TablePreservationReport {
   if (!TARGETS.includes(target)) throw new CarveOptionError('target', 'unsupported table target')
   validateAssessmentObject(options)
-  const max = options.maxDiagnostics ?? 100
+  const max = options.maxDiagnostics === undefined ? 100 : options.maxDiagnostics
   if (!Number.isSafeInteger(max) || max < 0) throw new CarveOptionError('maxDiagnostics', 'not a count')
   if (options.strictPreservation !== undefined && typeof options.strictPreservation !== 'boolean') {
     throw new CarveOptionError('strictPreservation', 'not a boolean')
