@@ -1,7 +1,6 @@
 # carve-js
 
 [![CI](https://github.com/markup-carve/carve-js/actions/workflows/ci.yml/badge.svg)](https://github.com/markup-carve/carve-js/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 carve-js is the Carve 0.2 reference engine for TypeScript and JavaScript applications and command line users. It parses, renders, formats, and lints Carve; see the [Carve documentation](https://markup-carve.github.io/carve/) for the language.
 
