@@ -8,6 +8,7 @@ import { asciiLower, attr, attrs, CARRIERS, droppedAttribute, elements, has, rep
 import { isBlockElement, treatment } from './html-elements.ts'
 
 import { inlineChildren, reportDroppedBreak } from './html-inline.ts'
+import { coalesceWithSources } from './html-inline-whitespace.ts'
 
 import { gridWidth, resolveAlignments } from './html-table-align.ts'
 
@@ -106,19 +107,28 @@ function declaration<T extends string>(text: string, property: string, set: read
 }
 
 function flattenCellGroup(group: Inline[], pending: Inline[][], dropped: Inline[]): boolean {
-  let changed = false
-  for (let index = 0; index < group.length; index++) {
-    const child = group[index]
-    if (child?.type === 'soft_break' || child?.type === 'hard_break') {
-      dropped.push(child)
-      group[index] = { type: 'text', value: ' ' }
-      changed = true
-    }
-    else if (child?.type === 'image') changed = joinAltLines(child) || changed
-    else if (child?.type === 'ruby') for (const pair of child.pairs) pending.push(pair.base, pair.annotation)
-    else if (child !== undefined && 'children' in child && child.type !== 'citation_group') pending.push(child.children)
+  const replaced = replaceCellBreaks(group, dropped)
+  // C2-M-015: the space a break became joins the text beside it, at every depth of the cell.
+  if (replaced) group.splice(0, group.length, ...coalesceWithSources(group))
+  let changed = replaced
+  for (const child of group) {
+    if (child.type === 'image') changed = joinAltLines(child) || changed
+    else if (child.type === 'ruby') for (const pair of child.pairs) pending.push(pair.base, pair.annotation)
+    else if ('children' in child && child.type !== 'citation_group') pending.push(child.children)
   }
   return changed
+}
+
+function replaceCellBreaks(group: Inline[], dropped: Inline[]): boolean {
+  let replaced = false
+  for (let index = 0; index < group.length; index++) {
+    const child = group[index]
+    if (child?.type !== 'soft_break' && child?.type !== 'hard_break') continue
+    dropped.push(child)
+    group[index] = { type: 'text', value: ' ' }
+    replaced = true
+  }
+  return replaced
 }
 
 function cellInline(node: Html.Element, context: HtmlContext): Inline[] {
