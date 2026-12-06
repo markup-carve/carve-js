@@ -96,7 +96,10 @@ export function referenceAttrs(node: Html.Element, ref: { key: string } | undefi
     return { own: mapped }
   }
   const read = definitionAttrs(node, ref.key, mapped, context)
-  return read === undefined ? { own: mapped } : { own: ownAttrs(mapped, read), given: { key: ref.key, read } }
+  if (read === undefined) return { own: mapped }
+  // Only what the rebuilt definition keeps leaves the element: the first element of the key decides it.
+  const kept = context.definitionAttrs?.get(ref.key) ?? read
+  return { own: ownAttrs(mapped, kept), given: { key: ref.key, read } }
 }
 
 /** Records what the definition gave each link or image of `nodes`, for `restoreUnheld`. */

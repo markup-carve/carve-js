@@ -61,6 +61,10 @@ describe('definition attributes carrier (carve#7441)', () => {
     expect(source('<p><a href="/u" data-carve-ref="b" data-carve-ref-attrs="{k=1 m=2}" m="2">x</a></p>')).toBe('[x][b]\n\n{m=2}\n[b]: /u\n')
   })
 
+  it('C2-H-225: a key the first element does not hold stays on a later element that does', () => {
+    expect(source(render('![a][r] [x][r]\n\n{alt=foo}\n[r]: /u', { roundtrip: true }))).toBe('![a][r] [x][r]{alt=foo}\n\n[r]: /u\n')
+  })
+
   it('C2-H-225: where no definition is rebuilt the carrier attributes stay on the reference', () => {
     expect(source('<p><a data-carve-ref="b" data-carve-ref-attrs="{.c}" class="c d">x</a></p>')).toBe('[x][b]{.c .d}\n')
     const html = render('[Intro][]\n\n{.c}\n[Intro]: #intro\n\n{#intro}\n# Intro', { roundtrip: true })
