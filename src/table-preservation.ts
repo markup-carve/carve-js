@@ -3,9 +3,10 @@ import { forEachSlot, SOURCE_ORDER, type DocumentNode, type Node, type TableCell
 import { validateTree } from './ast-validate.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import { CarveOptionError } from './options.ts'
-import { readOptions, type Profile, type UrlPolicy } from './options.ts'
+import { readOptions, type Profile, type RenderOptions, type UrlPolicy } from './options.ts'
 import { isAuthoredAttributeOmitted, isAuthoredAttributeValueFiltered, keyValue } from './html-attributes.ts'
 import { checkExportOptions } from './export/common.ts'
+import type { AnsiExportOptions, ExportOptions, MarkdownExportOptions, PlainTextExportOptions } from './export/index.ts'
 
 export type TableTarget = 'html' | 'markdown' | 'plain' | 'ansi'
 export type TableField = 'caption-association' | 'caption-short' | 'group-partition' | 'row-order' | 'header-role'
@@ -39,6 +40,12 @@ export interface TablePreservationOptions {
   sourceLines?: boolean
   urlPolicy?: UrlPolicy
 }
+
+type AssessmentOnly = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'>
+export type TableTargetOptions<T extends TableTarget> = [T] extends ['html'] ? AssessmentOnly & RenderOptions
+  : [T] extends ['markdown'] ? AssessmentOnly & MarkdownExportOptions
+    : [T] extends ['ansi'] ? AssessmentOnly & AnsiExportOptions
+      : [T] extends ['plain'] ? AssessmentOnly & PlainTextExportOptions : AssessmentOnly & ExportOptions
 
 export class CarvePreservationError extends Error {
   readonly report: TablePreservationReport
@@ -143,9 +150,9 @@ class Assessment {
 
   private cell(cell: TableCellNode, path: string, firstHeader: boolean, rowHead: boolean,
     columnAlign?: TableCellNode['align']): void {
-    this.attrs(cell, path, rowHead)
+    this.attrs(cell, path, rowHead, cell.span !== undefined)
     cell.children.forEach((child, index) => this.attrs(child, `${path}/children/${index}`, false,
-      child.type === 'cell_paragraph'))
+      cell.span !== undefined || child.type === 'cell_paragraph'))
     if (this.target === 'html' && !this.tableDropped) return
     this.cellStructure(cell, path, firstHeader, rowHead, columnAlign)
     this.cellAssociations(cell, path)
@@ -299,6 +306,8 @@ function validateTargetOptions(target: TableTarget, options: TablePreservationOp
 }
 
 /** Assess the four target table matrix, keeping bounded detail and the full count (C2-T-074). */
+export function assessTablePreservation<T extends TableTarget>(tree: DocumentNode, target: T,
+  options?: TableTargetOptions<NoInfer<T>>): TablePreservationReport
 export function assessTablePreservation(tree: DocumentNode, target: TableTarget,
   options: TablePreservationOptions = {}): TablePreservationReport {
   if (!TARGETS.includes(target)) throw new CarveOptionError('target', 'unsupported table target')

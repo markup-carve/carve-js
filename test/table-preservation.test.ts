@@ -224,6 +224,12 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     delete row.children[0]!.rowspan
     expect(assessTablePreservation(tree, 'html').diagnostics.some(entry => entry.field === 'cell-span')).toBe(true)
     expect(assessTablePreservation(tree, 'plain').diagnostics.some(entry => entry.field === 'cell-span')).toBe(true)
+    const marker = body?.children.find(node => node.type === 'table_row' && node.children.some(cell => cell.span !== undefined))
+    if (marker?.type !== 'table_row') throw new Error('marker row missing')
+    marker.children[0]!.attrs = { id: 'hidden-marker' }
+    expect(assessTablePreservation(tree, 'html').diagnostics.map(entry => entry.path)).toContain(
+      '/children/0/children/0/children/1/children/0/attrs/id',
+    )
   })
 
   it('keeps exact source ranges for HTML render losses', () => {
@@ -236,6 +242,8 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     expect(() => assessTablePreservation(tree, 'html', { profile: 'invalid' as never })).toThrow()
     expect(() => assessTablePreservation(tree, 'html', { sourceLines: 'yes' as never })).toThrow()
     expect(() => assessTablePreservation(tree, 'html', { urlPolicy: { deny: 'https' as never } })).toThrow()
+    expect(assessTablePreservation(tree, 'markdown', { roundtrip: true }).target).toBe('markdown')
+    expect(assessTablePreservation(tree, 'ansi', { useColors: false }).target).toBe('ansi')
   })
 
   it('uses the Markdown delimiter alignment for a first body header', () => {
