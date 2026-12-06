@@ -86,7 +86,7 @@ refuses(() => importFormat('a', { from: 'x' } as never), CarveOptionError, 'impo
 refuses(() => importFormat(1 as never, { from: 'gfm' }), ImportInputError, 'import entry: ImportInputError')
 refuses(() => exportDocument('x', parse('a')), CarveOptionError, 'export entry: CarveOptionError')
 refuses(() => upgrade(1 as never), CarveOptionError, 'upgrade entry: CarveOptionError')
-check(Object.keys(carve).length === 75, `the 0.2 entry exports ${Object.keys(carve).length} values`)
+check(Object.keys(carve).length === 79, `the 0.2 entry exports ${Object.keys(carve).length} values`)
 check(carve.VERSION.length > 0 && carve.SPEC_VERSION.version === '0.2' && carve.NODE_TYPES.inline.includes('text'), 'constants')
 const before = parse('a')
 const after = parse('b')
