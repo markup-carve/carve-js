@@ -136,6 +136,25 @@ The `carve` program of 0.1.x took the commands and flags below, which 0.2 remove
 | `merge`, `portability`, `trace` | none; three-way merge, Djot portability checks and the decision trace are not part of 0.2 |
 | `-h`, `-V` | accepted aliases for `--help`, `--version` |
 
+A first operand that is an existing regular file named `migrate`, `merge`, `portability`, or `trace` is a filename,
+so the default render command opens it. Before the next patch, each bare name was rejected as a removed command.
+For example, with a file named `trace` containing `A word.`:
+
+```text
+# Before
+$ carve trace
+carve[usage]: command trace was removed; the parser trace command was removed in Carve 0.2
+
+# After
+$ carve trace
+<p>A word.</p>
+```
+
+The same before/after rule applies to `migrate`, `merge`, and `portability`. A missing file still gets migration
+guidance. When a file named `merge` exists and three operands follow it (`carve merge BASE OURS THEIRS`), the command
+form wins. That form is reserved for the returning three-way merge command (carve#7665); until it lands, the CLI
+reports the command as removed.
+
 The removed lint switches and output aliases produce a usage error with migration guidance.
 An old Action tag still defaults to npm `latest`: set its `version` input to the matching 0.1 release. From Action
 tag 0.2.1 onward, the default engine version matches the Action tag. For 0.1 source, use `carve upgrade` before
