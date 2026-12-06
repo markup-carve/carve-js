@@ -97,10 +97,13 @@ const diagnostics = lint(prepared)
 ```
 
 For an editor that analyzes repeated edits to one document, keep an `IncrementalLintSession` for that document. Each
-`analyze` call parses the complete new source, returns a fresh prepared handle and returns the same diagnostics as
-`lint(source, options)`. It reuses block-local findings when the block's source and parsed tree are unchanged, checks one
-neighbor on either side of an edit, and recomputes document-wide findings and suppressions. The session keeps its lint
-options; create a new session when they change. Call `reset()` when an external input, such as an included file, changes.
+`analyze` call returns a prepared handle and the same diagnostics as `lint(source, options)`. For a one-line prose edit
+whose block reparses as plain text and cannot change document-wide facts, it reuses unchanged block trees and layout
+records with adjusted offsets. Other edits parse the complete new source. It reuses block-local findings when the
+block's source and parsed tree are unchanged, checks one neighbor on either side of an edit, and recomputes
+document-wide findings and suppressions as needed. Treat returned documents as immutable while the session is in use,
+since unchanged blocks can be shared between results. The session keeps its lint options; create a new session when they
+change. Call `reset()` when an external input, such as an included file, changes.
 
 ```ts
 import { IncrementalLintSession } from '@markup-carve/carve'
