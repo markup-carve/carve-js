@@ -1977,7 +1977,7 @@
     ],
     "outputs": [
       "> quoted\n>\n> - item\n> more\n",
-      "- +\n::: note\n\n  tail\n",
+      "- \\+\n::: note\n\n  tail\n",
       ":: t\n: +\n```\na\n\n  ```\n  c\n",
       "- a\n  - +\n  > b\n"
     ]

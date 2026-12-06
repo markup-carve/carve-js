@@ -18,6 +18,7 @@ import { append } from '../src/append.ts'
 import { DATA_RULE_IDS, runDataRules, startDataWalk } from './data-rules.ts'
 import { DATA_RULES } from './data-tables.ts'
 import { RULE_SCOPES } from './rule-scopes.ts'
+import { active } from './active.ts'
 
 interface Control {
   kind: 'disable-line' | 'disable-next-line' | 'disable' | 'enable'
@@ -57,14 +58,6 @@ function validateOptions(options: unknown): asserts options is LintOptions {
   if (options['headingIds'] !== undefined && !['off', 'keep-case', 'lower', 'ascii', 'ascii-lower', 'ascii-strict', 'ascii-strict-lower'].includes(String(options['headingIds']))) {
     throw new CarveOptionError('headingIds', 'unknown value')
   }
-}
-
-function active(id: RuleId, options: LintOptions): boolean {
-  if ('status' in CATALOG[id] && CATALOG[id].status === 'void') return false
-  if (id.startsWith('platform-')) return options.platforms?.includes('github') === true && options.rules?.[id] !== 'off'
-  const setting = options.rules?.[id] ?? CATALOG[id].default
-  if (setting === 'upgrade') return options.upgrade === true
-  return setting === 'on'
 }
 
 const VERSION_KEY = /^[ \t]*(?:carve|carve-version):[ \t]*(\S+)[ \t]*$/

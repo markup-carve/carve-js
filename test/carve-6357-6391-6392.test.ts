@@ -73,9 +73,10 @@ describe('carve#6357: a plus behind an item marker and a quote mark', () => {
   })
 
   it('reports the item and quote forms of the Expected section', () => {
-    expect(found('- > - +\n').map(([start, end, message]) => [start, end, String(message).includes('indented past')]))
+    // C2-W-163 (carve#7679): one message for every 0.1 plus spelling that reads as text.
+    expect(found('- > - +\n').map(([start, end, message]) => [start, end, String(message).includes('with indentation')]))
       .toEqual([[6, 7, true]])
     expect(found('> - +\n').map(([start, end]) => [start, end])).toEqual([[4, 5]])
-    expect(String(found('> > +\n')[0]?.[2])).toContain('If a block was intended')
+    expect(String(found('> > +\n')[0]?.[2])).toContain('reads as text in 0.2')
   })
 })

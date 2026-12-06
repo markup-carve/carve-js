@@ -74,6 +74,9 @@ A file fails with status 1 and the run goes on with the next file when:
 | `djot-plus-bullet` | `+ item` | `- item` |
 | `heading-closing-hashes` | `# Title ##` | `# Title` |
 | `thematic-break-spelling` | `---` | `***` |
+| `plus-attach` | `- +` above `text` | `- text` |
+
+`plus-attach` (C2-W-162) is on by default and rewrites a column-0 plus (C2-B-240 to C2-B-253) to the plus-free form it reads as. A `+` alone on a line directly below a list item or a quote becomes a blank line, and the block below it is indented by the item's content column or prefixed with the quote mark. `- +` (or `- [ ] +`) is joined with the line below it. The replacement covers the plus line through the last line of the attached block, so `- a`, `+`, ```` ```sh ````, `make`, ```` ``` ```` becomes `- a`, a blank line, then the fence indented by two spaces. A `+` that the parser refuses stays as written; `plus-refused` reports why.
 
 For `snippet-in-heading-id`, the fixer puts an id line above a heading whose generated id depends on a snippet. It uses the heading text without the snippet, and updates links and cross-references to the old id. It leaves the heading alone if the id is taken or a reference cannot be rewritten safely.
 

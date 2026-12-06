@@ -337,18 +337,16 @@ export const CATALOG = {
   ] },
   "deprecated-continuation-marker": { severity: "warning", default: "upgrade", messages: [
     [
-      "The plus continuation marker was removed in 0.2 and is text here. If",
-      " a block was intended, write that block after a blank line.",
+      "This 0.1 plus continuation reads as text in 0.2; write its intended ",
+      "block with indentation.",
     ].join(''),
     [
-      "The plus continuation marker was removed in 0.2 and is text inside t",
-      "his list item. Put the intended block after a blank line, indented p",
-      "ast the list marker so it belongs to this item.",
+      "This 0.1 plus continuation reads as text in 0.2; write its intended ",
+      "block with indentation.",
     ].join(''),
     [
-      "The plus continuation marker was removed in 0.2 and is text here. Pu",
-      "t the intended block after a blank line, indented past the list mark",
-      "er so it belongs to this item.",
+      "This 0.1 plus continuation reads as text in 0.2; write its intended ",
+      "block with indentation.",
     ].join(''),
   ], conditions: [
     "the `+` is a standalone line outside a list item",
@@ -899,6 +897,27 @@ export const CATALOG = {
     ].join(''),
   ], conditions: [
     "",
+  ] },
+  "plus-attach": { severity: "hint", default: "on", messages: [
+    "This `+` attaches a block; write the plus-free form.",
+  ], conditions: [
+    "",
+  ] },
+  "plus-refused": { severity: "hint", default: "on", messages: [
+    "This `+` is text: remove the blank line above it.",
+    "This `+` is text: the next line is blank.",
+    "This `+` is text: the next line is indented and needs no `+`.",
+    [
+      "This `+` is text: a comment cannot stand between the marker and its ",
+      "block.",
+    ].join(''),
+    "This `+` is text: no block can attach here.",
+  ], conditions: [
+    "a blank line precedes the plus",
+    "the next line is blank",
+    "the next line is indented",
+    "a comment intervenes after a marker-line plus",
+    "another condition refuses the plus",
   ] },
   "quote-fence-ends-the-quote-above": { severity: "warning", default: "on", messages: [
     [

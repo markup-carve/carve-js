@@ -4,6 +4,8 @@ import { applyEdits, type Edit, offsetAfter, offsetBefore, selectEdits } from '.
 import { ENGINE_01_VERSION, html01, html02, withUpgradeSession, type Node01 } from './engines.ts'
 import { ENTRIES, needsPerson, recordOf, type ReportRecord } from './report.ts'
 import { rescuePlus } from './plus-rescue.ts'
+import { readWithoutPlusForms } from '../../src/plus.ts'
+import { escapePlusForms } from '../../src/plus-free.ts'
 import { rescueQuote } from './quote-rescue.ts'
 import { rescueFence } from './fence-rescue.ts'
 import { rescueDescription } from './description-rescue.ts'
@@ -815,7 +817,11 @@ function upgradeBase(input: string): UpgradeResult {
 
 /** Rewrite only source forms of the 0.1 host extensions the caller explicitly registered. */
 export function upgrade(input: string, registered: readonly RegisteredExtension[] = []): UpgradeResult {
-  const result = withUpgradeSession(() => upgradeWith(input, registered))
+  // The rules rewrite every 0.1 `+` themselves, so they read 0.2 as it was before the column-0 plus (carve#7679),
+  // and the output keeps no `+` that would attach (C2-B-240 to C2-B-253).
+  const read = withUpgradeSession(() => readWithoutPlusForms(() => upgradeWith(input, registered)))
+  const output = escapePlusForms(read.output)
+  const result = output === read.output ? read : { ...read, output, changed: output !== input }
   nameFiringLints(input, result.records)
   return result
 }
