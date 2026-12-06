@@ -377,7 +377,10 @@ export function writerDiagnostics(document: DocumentNode, w: DiagnosticWriter, s
   suppressSurvivingCaptionParagraphs(w)
   if (w.lineFeedValues) {
     const placed = placedLineFeedLosses(document, w, stats, budget)
-    if (placed !== null) return placed
+    if (placed !== null) {
+      const order: FindingOrder = new Map()
+      return inDocumentOrder(document, markerFieldLosses(document, w, placed, order), order)
+    }
     attributeValueLosses(document, w)
   }
   const order: FindingOrder = new Map()

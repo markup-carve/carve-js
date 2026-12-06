@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { importDocument } from '../public/import.ts'
+import { writeWithDiagnostics, type DocumentNode } from '../src/index.ts'
 
 it('C2-W-011: reports every unspellable field of marker-owned HTML nodes', () => {
   const cases: [string, string][] = [
@@ -12,4 +13,20 @@ it('C2-W-011: reports every unspellable field of marker-owned HTML nodes', () =>
     const losses = result.diagnostics.filter(entry => entry.code === 'field-unspellable').map(entry => entry.path)
     expect(losses.sort()).toEqual([`${path}/attrs`, `${path}/lang`].sort())
   }
+})
+
+it('C2-W-011: marker fields remain attributed with a line-feed value elsewhere', () => {
+  const tree: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    { type: 'paragraph', children: [{ type: 'text', value: 'x' }], attrs: { keyValues: [['title', 'a\nb']] } },
+    { type: 'definition_list', children: [
+      { type: 'definition_term', children: [{ type: 'text', value: 'a' }], lang: 'de',
+        attrs: { keyValues: [['title', 't']] } },
+      { type: 'definition_description', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'b' }] }] },
+    ] },
+  ] }
+  const paths = writeWithDiagnostics(tree).diagnostics.filter(entry => entry.code === 'field-unspellable')
+    .map(entry => entry.path)
+  expect(paths).toContain('/children/1/children/0/attrs')
+  expect(paths).toContain('/children/1/children/0/lang')
+  expect(paths).not.toContain('/children/1')
 })
