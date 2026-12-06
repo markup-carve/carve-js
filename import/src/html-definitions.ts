@@ -43,7 +43,8 @@ function definitionEntries(nodes: Html.ChildNode[], context: HtmlContext, inGrou
       if (term.children.length === 0 && context.commentEmptyTerms === true) term.children.push({ type: 'comment', form: 'line', value: '' })
       children.push(...readers.withContent(term, child, context))
     } else if (isElement(child) && child.nodeName === 'dd') {
-      children.push({ type: 'definition_description', children: readers.bodyBlocks(content(child), child, context), ...attrs(context, child) })
+      children.push({ type: 'definition_description', children: readers.bodyBlocks(content(child), child, context),
+        ...attrs(context, child) })
     } else if (isElement(child) && child.nodeName === 'div' && !inGroup) {
       // C2-M-036: the HTML Standard allows a div around a group of terms and descriptions.
       appendDefinitionGroup(children, child, context, readers)

@@ -1,5 +1,5 @@
 // HTML div and line-block reading.
-import { DIRECTIVE_KINDS, flow, isKind, titled } from './html.ts'
+import { DIRECTIVE_KINDS, isKind, titled } from './html-constructs.ts'
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 
 import type { Block, Inline } from '../../src/index.ts'
@@ -25,7 +25,9 @@ export function lineBlockFault(node: Html.Element): string | undefined {
     : 'the element holds more than paragraphs'
 }
 
-export function divElement(node: Html.Element, context: HtmlContext): Block {
+type FlowReader = (nodes: Html.ChildNode[], host: Html.ChildNode, context: HtmlContext) => Block[]
+
+export function divElement(node: Html.Element, context: HtmlContext, flow: FlowReader): Block {
   const parts = titled(node, context)
   const authored = attrs(context, node, [], true)
   const classes = authored.attrs?.classes

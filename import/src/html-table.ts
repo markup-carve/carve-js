@@ -17,7 +17,7 @@ import { listTable, wantsListTable } from './html-list-table.ts'
 
 import { cell, coalesce, ImportLimitError, row } from './kit.ts'
 
-import { blockChildren, isKind } from './html.ts'
+import { isKind } from './html-constructs.ts'
 
 import { figureCaption, joinAltLines } from './html-figure.ts'
 
@@ -30,7 +30,7 @@ function tableCell(node: Html.Element, context: HtmlContext, inHead: boolean, ro
   }
   const hasBlocks = elements(node).some(child => isBlockElement(child) || treatment(child) === 'div')
   const result: TableCellNode = hasBlocks ? { type: 'table_cell', header: node.tagName === 'th',
-    children: blockChildren(node, context) } : cell(cellInline(node, context), node.tagName === 'th')
+    children: context.readers.blockChildren(node, context) } : cell(cellInline(node, context), node.tagName === 'th')
   // C2-M-038, C2-A-091: a cell whose blocks were all dropped keeps one empty cell paragraph.
   if (result.children.length === 0) {
     result.children.push({ type: 'cell_paragraph', children: [] })

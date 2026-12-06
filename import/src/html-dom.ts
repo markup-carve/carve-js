@@ -1,7 +1,8 @@
 // The parse5 reading shared by the HTML import modules, and the import state of one document.
 import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import type {
-  AbbreviationDefNode, Attrs, Block, FigureGroupNode, FootnoteNode, LinkReferenceDefinitionNode, SnippetDefinitionNode,
+  AbbreviationDefNode, Attrs, Block, FigureGroupNode, FootnoteNode, Inline, LinkReferenceDefinitionNode,
+  SnippetDefinitionNode,
 } from '../../src/index.ts'
 import {
   attrsOf, classNames, finding, isKey, VALUE_REPORTS, type Context, type HtmlImportCode, type ImportDiagnostic,
@@ -58,6 +59,14 @@ export function readsCarrier(node: Html.Element, name: string, heading = false):
 export interface NoteEntry { item: Html.Element, label?: string, inline: boolean }
 
 export interface HtmlContext extends Context {
+  /** Entry reader operations supplied by the importer, below the individual element readers. */
+  readers: {
+    inline(node: Html.ChildNode, context: HtmlContext): Inline[]
+    block(node: Html.ChildNode, context: HtmlContext): Block[]
+    blockChildren(node: Html.Element, context: HtmlContext): Block[]
+    flow(nodes: Html.ChildNode[], host: Html.ChildNode, context: HtmlContext): Block[]
+    table(node: Html.Element, context: HtmlContext): Block
+  }
   labels: Readonly<Record<string, string>>
   notes: Map<string, NoteEntry>
   /** The footnotes the references named, in the order of the section. */

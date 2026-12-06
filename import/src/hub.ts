@@ -32,7 +32,8 @@ import { isUrlAllowed } from '../../src/html-attributes.ts'
 import { commentEmptyItems, documentOf, ensureForeignDepth, ImportInputError, type ImportDiagnostic, type ImportResult,
   withoutHtmlRanges } from './kit.ts'
 import { defaultTreeAdapter, parseFragment as parseHtmlFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { ADMONITION_KINDS, importHtml } from './html.ts'
+import { ADMONITION_KINDS } from './html-constructs.ts'
+import { importHtml } from './html.ts'
 import { CARRIERS, droppedAttribute } from './html-dom.ts'
 import { settleDjotNotes } from './html-notes.ts'
 import { constructRecords, djotConstructs, finishGfmAssessments, GFM_ASSESSMENT_TYPES, gfmAssessment,

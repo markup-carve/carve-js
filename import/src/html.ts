@@ -6,7 +6,7 @@ import { resolveTree } from '../../src/index.ts'
 
 import {
   attr, attrs, CARRIERS, classList, content, directionOf, droppedAttribute, elements, has, ignoredCarrier, isBlank,
-  isComment, isElement, isRawSpan, readsCarrier, SOURCE_LEVEL, isText, oneLine, plain, report, withoutClasses, withoutKeys,
+  isComment, isElement, isRawSpan, readsCarrier, SOURCE_LEVEL, isText, oneLine, report, withoutClasses, withoutKeys,
   type HtmlContext
 } from './html-dom.ts'
 
@@ -36,6 +36,7 @@ import { table } from './html-table.ts'
 
 import { figure } from './html-figure.ts'
 import { divElement, lineBlock, lineBlockFault } from './html-lines.ts'
+import { ADMONITION_KINDS, isKind, titled } from './html-constructs.ts'
 import { definitionList } from './html-definitions.ts'
 
 export { flattenCellBreaks } from './html-table.ts'
@@ -240,7 +241,7 @@ function simpleBlockElement(node: Html.Element, context: HtmlContext): Block[] |
     case 'hr': return [{ type: 'thematic_break', ...attrs(context, node) }]
     case 'blockquote': return [{ type: 'block_quote', children: blockChildren(node, context), ...attrs(context, node) }]
     case 'section': return section(node, context)
-    case 'aside': return admonition(node, context) ?? [divElement(node, context)]
+    case 'aside': return admonition(node, context) ?? [divElement(node, context, flow)]
     default: return undefined
   }
 }
@@ -447,32 +448,6 @@ function footnoteKeyOf(id: string): string {
   return id
 }
 
-export const ADMONITION_KINDS = ['note', 'tip', 'warning', 'danger', 'info', 'success', 'example', 'quote'] as const
-export const DIRECTIVE_KINDS = ['bibliography', 'footnotes', 'glossary', 'index', 'references', 'toc'] as const
-
-export function isKind<T extends string>(kinds: readonly T[], value: string | undefined): value is T {
-  return kinds.some(kind => kind === value)
-}
-
-/** C2-H-154: `<p class="admonition-title">` and `<p class="div-label">` lead the body of a div or admonition. */
-export function titled(node: Html.Element, context: HtmlContext): { title?: Inline[], groupLabel?: string, rest: Html.ChildNode[] } {
-  const nodes = content(node)
-  let index = 0
-  const next = (name: string): Html.Element | undefined => {
-    while (index < nodes.length && isBlank(nodes[index] ?? nodes[0]!)) index++
-    const candidate = nodes[index]
-    if (candidate === undefined || !isElement(candidate) || candidate.tagName !== 'p' || attr(candidate, 'class') !== name) return undefined
-    index++
-    return candidate
-  }
-  const title = next('admonition-title')
-  const label = next('div-label')
-  return { ...(title ? { title: inlineChildren(title, context) } : {}),
-    ...(label ? { groupLabel: plain(label).replace(/[ \t]*(?:\r\n?|\n)[ \t]*/gu, ' ')
-      .replace(/ {2,}/gu, ' ').replace(/^ +| +$/gu, '') } : {}),
-    rest: nodes.slice(index) }
-}
-
 function admonition(node: Html.Element, context: HtmlContext): Block[] | undefined {
   const classes = classList(node)
   const kind = classes[1]
@@ -505,7 +480,7 @@ function containerElement(node: Html.Element, context: HtmlContext): Block[] | u
   if (has(node, 'data-carve-div') && node.attrs.length > 1) {
     ignoredCarrier(context, node, 'data-carve-div', 'the div carries other attributes')
   }
-  return [divElement(node, context)]
+  return [divElement(node, context, flow)]
 }
 
 function onlyInlineContent(node: Html.Element): boolean {
@@ -615,6 +590,7 @@ export function importHtml(
   hooks.prepare?.(foreign.childNodes)
   applyAdapter(foreign, adapter)
   const context: HtmlContext = { format: 'html', input, rawHtml, labels: { ...DEFAULT_LABELS, ...labels }, diagnostics: [], deferred: [],
+    readers: { block, blockChildren, flow, inline, table },
     notes: new Map(), footnotes: [], abbreviations: new Map(), templates: new Map(), definitions: new Map(),
     anchorKeys: new Set(), copyBudget: copyBudget(hooks, input) }
   setNodeBudget(context, parsedNodes, maxNodes)

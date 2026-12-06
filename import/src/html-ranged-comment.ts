@@ -6,7 +6,6 @@ import {
   type HtmlContext,
 } from './html-dom.ts'
 import { isBlockElement, treatment } from './html-elements.ts'
-import { inline } from './html-inline.ts'
 import { carrierOrdinal } from './html-snippets.ts'
 
 const RANGED_KEYS = { 'data-author': 'author', 'data-date': 'datetime' }
@@ -130,7 +129,7 @@ function keepsEmpty(node: Html.Node, index: DocumentIndex, walk: Walk): boolean 
   const element = node as Html.Element
   if (isBlockElement(element) || isTaskBox(element)) return false
   walk.scratch.diagnostics.length = 0
-  if (inline(element, walk.scratch).length > 0) return true
+  if (walk.scratch.readers.inline(element, walk.scratch).length > 0) return true
   walk.scratch.dropped!.add(element)
   return false
 }
