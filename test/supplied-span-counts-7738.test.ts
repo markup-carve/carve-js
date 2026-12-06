@@ -85,6 +85,12 @@ describe('carve#7738: span marks and counts of a supplied table', () => {
     ]))
   })
 
+  it('places the cell after an imported colspan above 1000', () => {
+    const columns = [...Array.from({ length: 1001 }, () => ({ type: 'table_column' })), { type: 'table_column', align: 'right' }]
+    const html = table([body([[cell('wide', { colspan: 1001 }), cell('tail')], [cell('x'), left()]])], columns)
+    expect(html).toContain('<td style="text-align: right;">tail</td>')
+  })
+
   it('joins no rowspan mark across a group (C2-B-174)', () => {
     const head: Cell = { type: 'table_head', children: rows([[cell('h'), cell('i')]]) }
     expect(table([head, body([[up(), cell('b')]])], 2)).toBe(

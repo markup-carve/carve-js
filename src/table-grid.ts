@@ -13,10 +13,8 @@ interface PendingSpan {
   width: number
 }
 
-const MAX_SPAN = 1000
-
 function count(value: number | undefined): number {
-  return value !== undefined && value > 1 ? Math.min(value, MAX_SPAN) : 1
+  return value !== undefined && value > 1 ? value : 1
 }
 
 function hasMark(table: TableNode): boolean {
