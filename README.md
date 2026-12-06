@@ -33,7 +33,3 @@ const localized = lint('= Alpha\n\nSee [a](#alpha).', { headingIds: 'lower' })
 - [Library API](docs/api.md)
 - [Command line](docs/cli.md)
 - [CI and pre-commit](docs/ci.md)
-
-## License
-
-[MIT](LICENSE)
