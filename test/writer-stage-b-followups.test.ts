@@ -19,5 +19,9 @@ describe('Stage B writer repairs', () => {
     expect(treesEqual(parse(longerWritten.source), longer)).toBe(true)
   })
 
+  it('C2-W-125: a text backtick before a code span leaves an unpaired later run bare (#5256)', () => {
+    expect(format('a \\``x` `q')).toBe('a \\``x` `q\n')
+  })
+
 
 })
