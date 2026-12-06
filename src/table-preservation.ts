@@ -68,8 +68,9 @@ function visibleCaptionBlock(node: Node): boolean {
   if (node.type === 'comment' || node.type === 'frontmatter' || DEFINITION_TYPES.includes(node.type)) return false
   if (node.type !== 'paragraph') return true
   const children = node.children
-  return !children.some(child => child.type === 'comment')
+  return children.length > 0 && (!children.some(child => child.type === 'comment')
     || children.some(child => child.type !== 'comment' && child.type !== 'soft_break' && child.type !== 'hard_break')
+  )
 }
 
 function bareCaptionImage(node: Node): boolean {

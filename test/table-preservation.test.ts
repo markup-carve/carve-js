@@ -480,6 +480,19 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     )
   })
 
+  it('counts caption attributes after an empty paragraph hidden by HTML', () => {
+    const tree = parse('|= H |\n| x |\n^ Caption\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table' || table.caption === undefined) throw new Error('table caption missing')
+    const paragraph = table.caption.children[0]
+    if (paragraph?.type !== 'paragraph') throw new Error('caption paragraph missing')
+    table.caption.children.unshift({ type: 'paragraph', children: [] })
+    paragraph.attrs = { id: 'caption-text' }
+    expect(assessTablePreservation(tree, 'html').diagnostics).toContainEqual(
+      expect.objectContaining({ field: 'attributes', path: '/children/0/caption/children/1/attrs/id' }),
+    )
+  })
+
   it('counts language and direction omitted from table output', () => {
     const tree = parse('| a |\n^ Caption\n')
     const table = tree.children[0]
