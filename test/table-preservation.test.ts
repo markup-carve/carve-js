@@ -26,6 +26,17 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     expect(second.unchecked).not.toContain('changed')
   })
 
+  it('leaves a supplied tree unchanged when the renderer resolves columns', () => {
+    const tree = parse('|={>} H |\n| x |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table' || table.columns[0] === undefined) throw new Error('table column missing')
+    delete table.columns[0].resolvedAlign
+    const before = JSON.stringify(tree)
+    const rendered = renderWithTablePreservation(tree, 'html')
+    expect(rendered.output).toContain('<table')
+    expect(JSON.stringify(tree)).toBe(before)
+  })
+
   it('preserves a native table in HTML and matches direct rendering', () => {
     const source = '|= Name |= Qty |\n| Apples | 3 |\n'
     const tree = parse(source)
@@ -483,6 +494,16 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     expect(html.diagnostics.map(entry => entry.path)).toEqual(expect.arrayContaining([
       '/children/0/caption/lang', '/children/0/caption/dir',
     ]))
+  })
+
+  it('counts an HTML language value filtered by the renderer', () => {
+    const tree = parse('| a |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    table.lang = 'javascript:evil'
+    expect(assessTablePreservation(tree, 'html').diagnostics).toContainEqual(
+      expect.objectContaining({ field: 'attributes', path: '/children/0/lang' }),
+    )
   })
 
   it('counts attributes on each paragraph of a flattened caption', () => {

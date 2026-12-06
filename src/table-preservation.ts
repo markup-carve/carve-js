@@ -176,9 +176,10 @@ class Assessment {
   }
 
   private languageAttributes(node: Node, path: string, omitted: boolean, reason: TableReason): void {
-    if (!omitted) return
-    if ('lang' in node && node.lang !== undefined) this.add(`${path}/lang`, 'attributes', reason)
-    if ('dir' in node && node.dir !== undefined) this.add(`${path}/dir`, 'attributes', reason)
+    if ('lang' in node && node.lang !== undefined && (omitted || keyValue('lang', node.lang) !== node.lang)) {
+      this.add(`${path}/lang`, 'attributes', reason)
+    }
+    if (omitted && 'dir' in node && node.dir !== undefined) this.add(`${path}/dir`, 'attributes', reason)
   }
 
   private cell(cell: TableCellNode, path: string, firstHeader: boolean, rowHead: boolean, inHead: boolean,
