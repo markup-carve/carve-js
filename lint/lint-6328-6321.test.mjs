@@ -34,3 +34,24 @@ describe('carve#6328 and carve#6321 pinned lint cases', () => {
     })
   }
 })
+
+describe('inline attribute source boundaries', () => {
+  it('does not warn for braces inside the parsed outer link destination', () => {
+    const source = '[a [b](u)](/dest/[span]{#café}/x](y))'
+    expect(lint(source).filter((finding) => finding.code === 'inline-attribute-as-text')).toEqual([])
+  })
+
+  it('does not pair a bracket across an editorial comment', () => {
+    const source = '{# [x #}]{#café}'
+    expect(lint(source).filter((finding) => finding.code === 'inline-attribute-as-text')).toEqual([])
+  })
+
+  it('does not pair a bracket across inline code', () => {
+    expect(lint('`[x`]{#café}').filter((finding) => finding.code === 'inline-attribute-as-text')).toEqual([])
+  })
+
+  it('still warns after a parsed link with nested label content', () => {
+    const source = '[a [b](u)](dest){#café}'
+    expect(lint(source).filter((finding) => finding.code === 'inline-attribute-as-text')).toHaveLength(1)
+  })
+})

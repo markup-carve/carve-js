@@ -94,14 +94,27 @@ function unquotedBlockEnd(text: string, open: number): number {
 }
 
 /** Prefer the quoted alternative, which can include a closing brace inside a balanced quote. */
-function attributeBlockEnd(text: string, open: number, fallback: number): number {
-  let quote = ''
+function quotedContentEnd(text: string, open: number, quote: string): number {
   for (let at = open + 1; at < text.length; at++) {
     const char = text[at]
     if (char === '\n') break
     if (char === '\\') { if (text[at + 1] === '\n') break; at++; continue }
-    if (quote !== '') { if (char === quote) quote = ''; continue }
-    if (char === '"' || char === "'") { quote = char; continue }
+    if (char === quote) return at + 1
+  }
+  return -1
+}
+
+function attributeBlockEnd(text: string, open: number, fallback: number): number {
+  for (let at = open + 1; at < text.length; at++) {
+    const char = text[at]
+    if (char === '\n') break
+    if (char === '\\') { if (text[at + 1] === '\n') break; at++; continue }
+    if (char === '"' || char === "'") {
+      const end = quotedContentEnd(text, at, char)
+      if (end < 0) return fallback
+      at = end - 1
+      continue
+    }
     if (char === '}') return at + 1
   }
   return fallback
@@ -123,7 +136,10 @@ function attributeBlock(source: string): Matcher {
   })
 }
 
-export const ATTRIBUTE_BLOCK_SOURCE = /(?<block>\{(?:[^}"'\\\n]|"(?:[^"\\\n]|\\[^\n])*"|'(?:[^'\\\n]|\\[^\n])*'|\\[^\n])*\}|\{(?:\\[^\n]|[^}\\\n])*\})/.source
+export const ATTRIBUTE_BLOCK_SOURCE = [
+  String.raw`(?<block>\{(?:[^}"'\\\n]|"(?:[^"\\\n]|\\[^\n])*"|`,
+  String.raw`'(?:[^'\\\n]|\\[^\n])*'|\\[^\n])*\}|\{(?:\\[^\n]|[^}\\\n])*\})`,
+].join('')
 
 /** This exact spec expression is served by the brace scanner instead of RegExp backtracking. */
 export function isAttributeBlockPattern(source: string): boolean {

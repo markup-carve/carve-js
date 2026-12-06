@@ -4,6 +4,8 @@ interface Span { start: number, end: number }
 interface MaskIndex { spans: Span[], maxEnds: number[] }
 
 const maskedSpans = new WeakMap<readonly ModelInline[], MaskIndex>()
+const OPAQUE_INLINE: ReadonlySet<ModelInline['type']> = new Set(['autolink', 'code', 'comment', 'critic_comment', 'footnote_ref', 'image',
+  'literal_inline', 'math', 'raw_inline', 'snippet_use', 'symbol'])
 
 /** The closing parenthesis of a parsed link destination, including nested parentheses. */
 function destinationEnd(text: string, open: number): number {
@@ -26,12 +28,11 @@ function maskSpans(records: readonly ModelInline[]): MaskIndex {
   if (cached !== undefined) return cached
   const spans: Span[] = []
   for (const record of records) {
-    if (record.type === 'snippet_use') { spans.push({ start: record.start, end: record.end }); continue }
-    if (record.type !== 'link' && record.type !== 'image') continue
+    if (OPAQUE_INLINE.has(record.type)) { spans.push({ start: record.start, end: record.end }); continue }
+    if (record.type !== 'link' || record.tail_start === undefined) continue
     const text = record.text
-    const open = text.lastIndexOf('](')
-    if (open < 0) continue
-    spans.push({ start: record.start + open + 2, end: record.start + destinationEnd(text, open + 1) })
+    const open = record.tail_start - record.start - 1
+    spans.push({ start: record.tail_start, end: record.start + destinationEnd(text, open) })
   }
   spans.sort((a, b) => a.start - b.start)
   const maxEnds: number[] = []
@@ -41,9 +42,8 @@ function maskSpans(records: readonly ModelInline[]): MaskIndex {
   return index
 }
 
-/** The line text with parsed destination and snippet characters masked without shifting offsets. */
-export function attributeScanText(text: string, start: number, records: readonly ModelInline[]): string {
-  if (!text.includes('{')) return text
+/** The line text with parsed opaque content masked without shifting offsets. */
+function maskedLineText(text: string, start: number, records: readonly ModelInline[]): string {
   const end = start + text.length
   const chunks: string[] = []
   let cursor = 0
@@ -71,6 +71,10 @@ export function attributeScanText(text: string, start: number, records: readonly
   return chunks.join('')
 }
 
+export function attributeScanText(text: string, start: number, records: readonly ModelInline[]): string {
+  return text.includes('{') ? maskedLineText(text, start, records) : text
+}
+
 const TEXT_LEAVES = new Set(['paragraph', 'caption', 'definition_term', 'heading', 'line', 'table_cell'])
 
 function scanBracketLine(line: { text: string, start: number }, opens: number[]): number[] {
@@ -89,13 +93,14 @@ function scanBracketLine(line: { text: string, start: number }, opens: number[])
 
 /** Bracket pair ends in each text leaf, carrying open brackets across its soft lines. */
 export function bracketPairEndsForLines(lines: readonly { text: string, start: number }[], leafIds: readonly string[],
-  leafTypes: readonly string[]): number[][] {
+  leafTypes: readonly string[], records: readonly ModelInline[]): number[][] {
   const all: number[][] = []
   const opens: number[] = []
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!
     if (leafIds[index] !== leafIds[index - 1]) opens.length = 0
-    all.push(TEXT_LEAVES.has(leafTypes[index] ?? '') ? scanBracketLine(line, opens) : [])
+    all.push(TEXT_LEAVES.has(leafTypes[index] ?? '')
+      ? scanBracketLine({ text: maskedLineText(line.text, line.start, records), start: line.start }, opens) : [])
   }
   return all
 }

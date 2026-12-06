@@ -84,11 +84,12 @@ export interface ModelBlock {
 
 /** An inline record: one node of an inline content, with the leaf block that holds it. */
 export interface ModelInline {
-  type: string
+  type: Node['type'] | 'text_run'
   path: string
   start: number
   end: number
   readonly text: string
+  readonly tail_start?: number | undefined
   leaf: string
   parent: string
   readonly node: Node | undefined
@@ -342,7 +343,8 @@ class LineList {
   }
 
   unformedEnds(index: number): number[] {
-    this.bracketEnds ??= bracketPairEndsForLines(this.context.lines, this.found.id, this.found.type)
+    this.bracketEnds ??= bracketPairEndsForLines(this.context.lines, this.found.id, this.found.type,
+      this.context.dataWalk?.inline ?? [])
     return this.bracketEnds[index] ?? []
   }
 
@@ -620,7 +622,7 @@ const INLINE_LEAVES: ReadonlySet<string> = new Set(['paragraph', 'caption', 'def
 const INLINE_PARENT_TYPES: ReadonlySet<string> = new Set([...INLINE_PARENTS, 'snippet_definition'])
 
 class InlineRecord implements ModelInline {
-  readonly type: string
+  readonly type: Node['type']
   readonly path: string
   readonly start: number
   readonly end: number
@@ -628,6 +630,7 @@ class InlineRecord implements ModelInline {
   readonly parent: string
   readonly node: Node
   private readonly source: string
+  private readonly chars: Uint32Array
   private readonly layouts: LintContext['layouts']
 
   constructor(node: Node, path: string, leaf: string, parent: string, context: LintContext) {
@@ -640,9 +643,17 @@ class InlineRecord implements ModelInline {
     this.leaf = leaf
     this.parent = parent
     this.source = context.source
+    this.chars = context.chars
   }
 
   get text(): string { return this.source.slice(this.start, this.end) }
+  get tail_start(): number | undefined {
+    if (this.node.type !== 'link') return undefined
+    const last = this.node.children.at(-1)
+    const from = last?.pos === undefined ? this.start : (this.chars[last.pos.endOffset] ?? this.start)
+    const close = this.source.indexOf('](', from)
+    return close >= 0 && close < this.end ? close + 2 : undefined
+  }
   get has_attrs(): boolean { return this.node.attrs !== undefined }
 
   /** C2-L-022: the reference of a link or an image, read without the container prefixes of the lines it crosses. */
