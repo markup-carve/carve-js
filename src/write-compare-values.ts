@@ -1,6 +1,6 @@
 // Values and escape requests compared during one writer repair pass.
 import { AST_RESULTS } from './ast-tables.ts'
-import { isRecord, type Node, type TextNode, titleOf } from './ast.ts'
+import { isRecord, type Attrs, type Node, type TextNode, titleOf } from './ast.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { spelledValue } from './write-attributes.ts'
 import { type Check } from './write-check-state.ts'
@@ -11,8 +11,9 @@ const NODE_SLOTS: readonly string[] = ['children', 'caption']
 const IGNORED_DATA = new Set(['carve.source', 'carve.style', 'carve.annotation', 'carve.identity'])
 
 type Fields = Record<string, unknown>
+type ComparedValue = string | number | boolean | object | null | undefined
 
-function sameList(a: readonly unknown[], b: unknown): boolean {
+function sameList(a: readonly ComparedValue[], b: unknown): boolean {
   return Array.isArray(b) && a.length === b.length && a.every((item, at) => sameValue(item, b[at]))
 }
 
@@ -50,7 +51,7 @@ function isCompared(c: Check, node: Node, name: string): boolean {
  * C2-W-136, C2-W-050: the `attrs` of `e` as the parse holds them: without the keys the writer reported and did not
  * write, and with each value in the spelling the writer gave it.
  */
-function writtenAttrs(c: Check, e: Node): unknown {
+function writtenAttrs(c: Check, e: Node): Attrs | Fields | undefined {
   const keys = c.w.lostKeys.get(e)
   const attrs = e.attrs
   if (attrs === undefined) return attrs

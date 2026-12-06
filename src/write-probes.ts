@@ -310,7 +310,7 @@ export function standIn(w: Writer, anchor: Node, role: string, value: string): T
 export function probeKey(c: Check, e: Node, expected: readonly Node[], flags: number, site: ProbeSite): string {
   const w = c.w
   // The comparison reads the form of `e` itself where its content ends early (`closedEarly`).
-  const parts: unknown[] = [site, flags, w.kindRounds, nodeIdOf(w, e), nodeState(c, e)]
+  const parts: (ProbeSite | number | boolean | ProbeState | null)[] = [site, flags, w.kindRounds, nodeIdOf(w, e), nodeState(c, e)]
   for (const node of expected) parts.push(nodeIdOf(w, node))
   const pending = [...expected]
   for (;;) {
@@ -324,7 +324,9 @@ export function probeKey(c: Check, e: Node, expected: readonly Node[], flags: nu
 }
 
 /** What the writer and the comparison `c` hold for `node`, or null where it holds nothing. */
-export function nodeState(c: Check, node: Node): unknown[] | null {
+type ProbeState = [number[] | undefined, [number, boolean][] | undefined, number | undefined, string[] | undefined, boolean]
+
+export function nodeState(c: Check, node: Node): ProbeState | null {
   const w = c.w
   const escapes = node.type === 'text' ? w.escapes.get(node) : undefined
   const marks = node.type === 'text' ? c.marks.get(node) : undefined
