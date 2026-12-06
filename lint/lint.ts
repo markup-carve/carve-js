@@ -2,6 +2,9 @@ import { lintSnippets, reconcileSnippetFootnotes, SNIPPET_RULES } from './snippe
 import { childNodes, forEachSlot, type DocumentNode, type Node, SOURCE_ORDER } from '../src/ast.ts'
 import { NODE_SLOTS } from '../src/ast-tables.ts'
 import { parseWithLayoutForLint } from '../src/api.ts'
+import type { SourceLayout } from '../src/layout.ts'
+import { hasIncludeResolver, parseOptions } from './parse-options.ts'
+import { copyDiagnostic } from './copy-diagnostic.ts'
 import { isCompactEmptyCell } from '../src/ast-table.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { CarveOptionError } from '../src/options.ts'
@@ -599,15 +602,22 @@ export interface PreparedLint {
 }
 
 type LintParse = ReturnType<typeof parseWithLayoutForLint>
-const preparedLint = new WeakMap<object, { source: string, options: LintOptions, parsed: LintParse }>()
+type PreparedState = { source: string, options: LintOptions, parsed: LintParse, cached?: never, layout?: never }
+  | { source: string, options: LintOptions, cached: Diagnostic[], layout: SourceLayout, parsed?: never }
+const preparedLint = new WeakMap<object, PreparedState>()
 
-function copyDiagnostic(entry: Diagnostic): Diagnostic {
-  return { ...entry,
-    ...(entry.range === undefined ? {} : { range: { ...entry.range } }),
-    ...(entry.includedBy === undefined ? {} : { includedBy: entry.includedBy.map((part) => ({ ...part, range: { ...part.range } })) }) }
+export function reusedPreparedLint(source: string, options: LintOptions, document: DocumentNode,
+  layout: SourceLayout, diagnostics: Diagnostic[], findings: Diagnostic[], suppressedDiagnostics: number): PreparedLint {
+  const handle = { document, diagnostics, suppressedDiagnostics }
+  preparedLint.set(handle, { source, options: { ...options }, layout, cached: findings.map(copyDiagnostic) })
+  return handle
 }
 
-/** Parse once, then pass the returned handle to `lint` after using its resolved document. */
+export function preparedLayout(input: PreparedLint): SourceLayout | undefined {
+  const state = preparedLint.get(input)
+  return state?.parsed?.layout ?? state?.layout
+}
+
 export function prepareLint(source: string, options: LintOptions = {}): PreparedLint {
   validateOptions(options)
   const parsed = parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options), false)
@@ -634,6 +644,7 @@ export interface LintReuse {
 export function lintPreparedWithReuse(input: object, reuse?: LintReuse): Diagnostic[] {
   const prepared = preparedLint.get(input)
   if (prepared === undefined) throw new CarveOptionError('lint', 'not a prepared lint handle')
+  if (prepared.cached !== undefined) return prepared.cached.map(copyDiagnostic)
   const { source, options, parsed } = prepared
   const facts: SourceFacts = { includes: true }
   const own = lintSource(source, options, facts, parsed, reuse)
@@ -689,15 +700,6 @@ export function lintPayload(text: string, node: Node, path: string, options: Lin
 }
 
 interface SourceFacts { includes: boolean }
-
-function parseOptions(options: LintOptions): Parameters<typeof parseWithLayoutForLint>[1] {
-  return { ...(options.extensions === undefined ? {} : { extensions: options.extensions }),
-    ...(options.headingIds === undefined ? {} : { headingIds: options.headingIds }) }
-}
-
-function hasIncludeResolver(options: LintOptions): boolean {
-  return options.includes !== undefined && options.includes !== null
-}
 
 function lintSource(source: string, options: LintOptions, facts?: SourceFacts, prepared?: LintParse,
   reuse?: LintReuse): Diagnostic[] {

@@ -1,8 +1,10 @@
-import { type DocumentNode } from '../src/ast.ts'
+import { cloneTree, forEachSlot, type DocumentNode, type Node } from '../src/ast.ts'
+import { parse } from '../src/api.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
-import { ByteCursor } from '../src/positions.ts'
+import { type SourceLayout } from '../src/layout.ts'
+import { ByteCursor, utf8Length } from '../src/positions.ts'
 import { type LintOptions } from './types.ts'
-import { lint, lintPreparedWithReuse, prepareLint, type PreparedLint } from './lint.ts'
+import { lint, lintPreparedWithReuse, prepareLint, preparedLayout, reusedPreparedLint, type PreparedLint } from './lint.ts'
 import { LINE_NUMBER_MESSAGES, RULE_SCOPES } from './rule-scopes.ts'
 
 const scopesByCode: Readonly<Record<string, typeof RULE_SCOPES[keyof typeof RULE_SCOPES] | undefined>> = RULE_SCOPES
@@ -32,6 +34,8 @@ export class IncrementalLintSession {
   #blocks: BlockCache[] = []
   #diagnostics: Diagnostic[] | undefined
   #parseDiagnostics: Diagnostic[] = []
+  #prepared: PreparedLint | undefined
+  #source: string | undefined
 
   constructor(options: LintOptions = {}) { this.#options = options }
 
@@ -39,22 +43,19 @@ export class IncrementalLintSession {
     this.#blocks = []
     this.#diagnostics = undefined
     this.#parseDiagnostics = []
+    this.#prepared = undefined
+    this.#source = undefined
   }
 
   analyze(source: string): IncrementalLintResult {
+    const reused = this.#reusePreparation(source)
+    if (reused !== undefined) return reused
     const prepared = prepareLint(source, this.#options)
     const blocks = blockRecords(source, prepared.document)
     const fast = this.#diagnostics === undefined || this.#options.includes !== undefined
       || this.#options.extensions !== undefined || blocks[0]?.type === 'frontmatter' ? undefined
       : unchangedGlobalFacts(this.#blocks, blocks, this.#diagnostics, this.#parseDiagnostics, prepared, this.#options)
-    if (fast !== undefined) {
-      cacheFindings(blocks, shiftedFindings(this.#blocks, blocks, fast.matches))
-      for (const [index, before] of fast.matches) blocks[index]!.reusable &&= this.#blocks[before]!.reusable
-      this.#blocks = blocks
-      this.#diagnostics = fast.diagnostics.map(copyDiagnostic)
-      this.#parseDiagnostics = prepared.diagnostics.map(copyDiagnostic)
-      return { prepared, diagnostics: fast.diagnostics }
-    }
+    if (fast !== undefined) return this.#acceptFast(source, prepared, blocks, fast)
     const matches = reusableBlocks(this.#blocks, blocks)
     const unchanged = new Set(matches.keys())
     const cached = shiftedFindings(this.#blocks, blocks, matches)
@@ -65,8 +66,142 @@ export class IncrementalLintSession {
     this.#blocks = blocks
     this.#diagnostics = diagnostics.map(copyDiagnostic)
     this.#parseDiagnostics = prepared.diagnostics.map(copyDiagnostic)
+    this.#prepared = prepared
+    this.#source = source
     return { prepared, diagnostics }
   }
+
+  #reusePreparation(source: string): IncrementalLintResult | undefined {
+    if (this.#options.includes !== undefined || this.#options.extensions !== undefined ||
+      this.#prepared === undefined || this.#source === undefined || this.#diagnostics === undefined) return undefined
+    const layout = preparedLayout(this.#prepared)
+    if (layout === undefined) return undefined
+    const patch = patchPlainParagraph(this.#source, source, this.#prepared.document, layout, this.#blocks)
+    if (patch === undefined) return undefined
+    const diagnostics = this.#parseDiagnostics.map((entry) => shiftDiagnostic(entry, patch.after, patch.delta))
+    const candidate: PreparedLint = { document: patch.document, diagnostics,
+      suppressedDiagnostics: this.#prepared.suppressedDiagnostics }
+    const blocks = blockRecords(source, patch.document)
+    const fast = unchangedGlobalFacts(this.#blocks, blocks, this.#diagnostics,
+      this.#parseDiagnostics, candidate, this.#options)
+    if (fast === undefined) return undefined
+    const prepared = reusedPreparedLint(source, this.#options, patch.document, patch.layout, diagnostics,
+      fast.diagnostics, this.#prepared.suppressedDiagnostics)
+    return this.#acceptFast(source, prepared, blocks, fast)
+  }
+
+  #acceptFast(source: string, prepared: PreparedLint, blocks: BlockCache[], fast: FastResult): IncrementalLintResult {
+    cacheFindings(blocks, shiftedFindings(this.#blocks, blocks, fast.matches))
+    for (const [index, before] of fast.matches) blocks[index]!.reusable &&= this.#blocks[before]!.reusable
+    this.#blocks = blocks
+    this.#diagnostics = fast.diagnostics.map(copyDiagnostic)
+    this.#parseDiagnostics = prepared.diagnostics.map(copyDiagnostic)
+    this.#prepared = prepared
+    this.#source = source
+    return { prepared, diagnostics: fast.diagnostics }
+  }
+}
+
+interface PlainPatch {
+  document: DocumentNode
+  layout: SourceLayout
+  after: number
+  delta: number
+}
+
+/** A one-line text block can be reparsed alone; no other block's parse facts change. */
+function patchPlainParagraph(before: string, after: string, document: DocumentNode, layout: SourceLayout,
+  blocks: readonly BlockCache[]): PlainPatch | undefined {
+  if (!reusableDocument(before, after, layout.source, blocks[0]?.type, document.extensions?.length)) return undefined
+  const { head, oldTail } = changedSpan(before, after)
+  const cursor = new ByteCursor(before)
+  for (const [index, block] of blocks.entries()) {
+    if (!block.plainText) continue
+    const from = cursor.stringOffset(block.start)
+    const to = cursor.stringOffset(block.end)
+    if (head < from || oldTail > to) continue
+    const newTo = to + after.length - before.length
+    const body = after.slice(from, newTo)
+    const node = document.children[index]
+    if (!plainParagraphAfter(node, block.body, body)) return undefined
+    return shiftedPlainTree(after, document, layout, index, block.end, utf8Length(body) - utf8Length(block.body), body)
+  }
+  return undefined
+}
+
+function reusableDocument(before: string, after: string, layoutSource: string, first: BlockCache['type'] | undefined,
+  extensions: number | undefined): boolean {
+  return before !== after && layoutSource === before && first !== 'frontmatter' && !before.includes('*[') && !extensions
+}
+
+function changedSpan(before: string, after: string): { head: number, oldTail: number } {
+  let head = 0
+  const limit = Math.min(before.length, after.length)
+  while (head < limit && before.charCodeAt(head) === after.charCodeAt(head)) head++
+  let oldTail = before.length
+  let newTail = after.length
+  while (oldTail > head && newTail > head && before.charCodeAt(oldTail - 1) === after.charCodeAt(newTail - 1)) {
+    oldTail--
+    newTail--
+  }
+  return { head, oldTail }
+}
+
+function plainParagraphAfter(node: Node | undefined, previous: string, body: string): boolean {
+  if (node?.type !== 'paragraph' || node.children.length !== 1 || node.children[0]?.type !== 'text' ||
+    node.children[0].value !== previous || !safeProse(body) || /[\r\n\uD800-\uDFFF]/u.test(body)) return false
+  const parsed = parse(body)
+  const candidate = parsed.children[0]
+  return parsed.children.length === 1 && candidate?.type === 'paragraph' && candidate.children.length === 1 &&
+    candidate.children[0]?.type === 'text' && candidate.children[0].value === body
+}
+
+function shiftedPlainTree(source: string, document: DocumentNode, layout: SourceLayout, index: number,
+  after: number, delta: number, body: string): PlainPatch {
+  const children = document.children.slice()
+  const original = children[index]
+  if (original === undefined) throw new Error('plain paragraph is missing')
+  const changed = cloneTree(original)
+  if (changed.type !== 'paragraph' || changed.children[0]?.type !== 'text') throw new Error('plain paragraph changed type')
+  const columns = [...body].length - [...changed.children[0].value].length
+  changed.children[0].value = body
+  for (const node of [changed, changed.children[0]]) {
+    if (node.pos !== undefined) {
+      node.pos.endOffset += delta
+      node.pos.endColumn += columns
+    }
+  }
+  children[index] = changed
+  for (let at = index + 1; at < children.length; at++) {
+    const old = children[at]
+    if (old === undefined) throw new Error('following block is missing')
+    const shifted = cloneTree(old)
+    shiftNode(shifted, delta)
+    children[at] = shifted
+  }
+  const next: DocumentNode = { ...document, children,
+    ...(document.srcByteLength === undefined ? {} : { srcByteLength: document.srcByteLength + delta }) }
+  const nodes = layout.nodes.map((entry) => {
+    if (entry.path === '') return { ...entry, endByte: entry.endByte + delta }
+    const top = /^\/children\/(\d+)(?:\/|$)/u.exec(entry.path)
+    const at = top === null ? -1 : Number(top[1])
+    if (at < index) return entry
+    return at === index ? { ...entry, endByte: entry.endByte + delta }
+      : { ...entry, startByte: entry.startByte + delta, endByte: entry.endByte + delta }
+  })
+  return { document: next, layout: { ...layout, source, nodes }, after, delta }
+}
+
+function shiftNode(node: Node, delta: number): void {
+  if (node.pos !== undefined) {
+    node.pos.startOffset += delta
+    node.pos.endOffset += delta
+  }
+  for (const segment of node.segments ?? []) {
+    segment.startOffset += delta
+    segment.endOffset += delta
+  }
+  forEachSlot(node, (nodes) => { for (const child of nodes) shiftNode(child, delta) })
 }
 
 function blockRecords(source: string, document: DocumentNode): BlockCache[] {
