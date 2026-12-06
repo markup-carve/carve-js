@@ -283,7 +283,8 @@ function escapeUnpairedBrackets(w: Writer, nodes: readonly Node[], flags: number
   for (const [node, at] of [...unpaired, ...open]) if (node !== null) addEscape(w, node, at)
 }
 
-function textBrackets(w: Writer, node: TextNode, flags: number, open: LabelBracket[], close: (bracket: LabelBracket) => void): void {
+function textBrackets(w: Pick<Writer, 'escapes'>,
+  node: TextNode, flags: number, open: LabelBracket[], close: (bracket: LabelBracket) => void): void {
   const value = node.value
   const escaped = escapeOffsets(w, node, flags)
   for (let at = 0; at < value.length; at++) {

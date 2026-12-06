@@ -200,7 +200,8 @@ function hasFullReference(paragraph: Node): boolean {
   return false
 }
 
-function authoredParagraphSource(w: Writer, document: DocumentNode, from: number, end: number,
+function authoredParagraphSource(w: Pick<Writer, 'authored' | 'facts' | 'linkKeys' | 'abbreviations' | 'extensions'>,
+  document: DocumentNode, from: number, end: number,
   first: boolean): string | null {
   if (!first || from !== 0 || end !== 1 || document.children.length !== 1 ||
     document.children[0]?.type !== 'paragraph' || w.authored === null || w.facts === null ||

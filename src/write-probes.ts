@@ -153,7 +153,7 @@ export function batchProbeBrackets(c: Check, w: Writer, e: Node, expected: reado
 }
 
 /** The candidate source of each skipped round is written without using the real writer's readback stores. */
-export function trialProbeBatch(c: Check, w: Writer, expected: readonly Node[], flags: number,
+export function trialProbeBatch(c: Check, w: Pick<Writer, 'escapes'>, expected: readonly Node[], flags: number,
   candidates: readonly [TextNode, number][], size: number): { trial: Check, probe: Writer, charged: number } | null {
   const parent = isolatedProbeWriter(c.w)
   const probe = probeWriter({ ...c, w: parent }, expected)
@@ -195,7 +195,8 @@ export function fastProbeCharge(c: Check, expected: readonly Node[], flags: numb
 }
 
 /** Forward bracket chains have one bare text opener between each pair of verbatim code nodes. */
-export function forwardProbeOpeners(w: Writer, expected: readonly Node[], [node]: [TextNode, number]): [TextNode, number][] {
+export function forwardProbeOpeners(w: Pick<Writer, 'escapes'>,
+  expected: readonly Node[], [node]: [TextNode, number]): [TextNode, number][] {
   const from = expected.indexOf(node)
   if (from < 0 || node.value !== '[') return []
   const openers: [TextNode, number][] = []
@@ -260,7 +261,7 @@ export function closeProbeNote(probe: Check): void {
   for (const escape of probe.escapes.slice(before)) probe.closers.add(escape)
 }
 
-export function probeKinds(w: Writer, probe: Check, expected: readonly Node[]): void {
+export function probeKinds(w: Pick<Writer, 'kindRounds'>, probe: Check, expected: readonly Node[]): void {
   if (!w.kindRounds) return
   const leaf: Node[] = [{ type: 'paragraph', children: expected } as ParagraphNode]
   escapeKinds(probe, leaf, new Set([...probe.closers, ...probe.readOn]))

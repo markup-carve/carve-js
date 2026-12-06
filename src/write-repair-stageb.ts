@@ -15,7 +15,7 @@ import { hasMarksBelow, pairEscapes, type Asked } from './write-pairs.ts'
 import { groupEqual, readsBack } from './write-plan-readback.ts'
 import { compareGroup, MAX_PAIR_ROUNDS, reportUnread, restoreGroup, saveGroup, type SavedGroup } from './write-repair-group.ts'
 import { dropLinkFallback, groupNodes, refuseRepair, resetLines, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
-import { lose, type Writer } from './write-state.ts'
+import { lose, type RepairWriter, type Writer } from './write-state.ts'
 import type { WriterRun } from './write.ts'
 /** C2-W-088: one bare comparison, one complete candidate and one reported-opener fallback. */
 export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
@@ -71,7 +71,8 @@ function stageBWithinBudget(w: Pick<Writer, 'lines' | 'work' | 'losses'>, group:
   return false
 }
 
-function stageBInitialBlank(w: Writer, bare: Check, group: readonly Node[], lossStart: number): boolean {
+function stageBInitialBlank(w: Pick<Writer, 'lines' | 'parsed' | 'losses'>,
+  bare: Check, group: readonly Node[], lossStart: number): boolean {
   // A literal leading BOM would become the source signature unless a blank line stands before it.
   if (group[0]?.type === 'paragraph' && w.lines[0]?.charCodeAt(0) === 0xfeff) return true
   return group[0]?.type === 'paragraph' && w.parsed?.children[0]?.type !== 'paragraph' &&
@@ -339,7 +340,7 @@ function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, veri
 }
 
 /** A joined backtick run can absorb several code, math and raw siblings in one parse. */
-function reportBacktickLosses(w: Writer, expected: readonly Node[], actual: readonly Node[]): void {
+function reportBacktickLosses(w: RepairWriter, expected: readonly Node[], actual: readonly Node[]): void {
   const pending: [Node, Node][] = []
   for (let at = 0; at < Math.min(expected.length, actual.length); at++) {
     const tree = expected[at]
@@ -364,7 +365,7 @@ function reportBacktickLosses(w: Writer, expected: readonly Node[], actual: read
 }
 
 /** A joined run may skip spans before a later span of the same kind survives. */
-function reportBacktickSlot(w: Writer, expected: readonly Node[], actual: readonly Node[]): void {
+function reportBacktickSlot(w: RepairWriter, expected: readonly Node[], actual: readonly Node[]): void {
   const spans = expected.filter(isBacktickSpan)
   if (spans.length < 2) return
   let at = 0
@@ -388,7 +389,8 @@ function isBacktickSpan(node: Node): node is BacktickSpan {
 }
 
 /** A child loss is reported at that child rather than at its wrapper. */
-function narrowStageBLosses(w: Writer, group: readonly Node[], losses: readonly [Node, string | null][]): [Node, string | null][] {
+function narrowStageBLosses(w: Pick<Writer, 'lost'>,
+  group: readonly Node[], losses: readonly [Node, string | null][]): [Node, string | null][] {
   const parents = new Map<Node, Node>()
   const pending = [...group]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
@@ -423,7 +425,7 @@ function firstOfRepeatedBreaks(group: readonly Node[]): Set<Node> {
 }
 
 /** A final parse that turns several inline siblings into one text node loses each structured sibling. */
-function reportCollapsedInlines(w: Writer, expected: readonly Node[], actual: readonly Node[],
+function reportCollapsedInlines(w: RepairWriter, expected: readonly Node[], actual: readonly Node[],
   survivingBreaks: ReadonlySet<Node>): void {
   const pending: [Node, Node][] = []
   for (let at = 0; at < Math.min(expected.length, actual.length); at++) {
@@ -452,7 +454,8 @@ function reportCollapsedInlines(w: Writer, expected: readonly Node[], actual: re
 }
 
 /** A single parsed text can hide nodes or incompatible fields of adjacent text. */
-function reportCollapsedSlot(w: Writer, owner: Node, children: readonly Node[], survivingBreaks: ReadonlySet<Node>): void {
+function reportCollapsedSlot(w: RepairWriter, owner: Node,
+  children: readonly Node[], survivingBreaks: ReadonlySet<Node>): void {
   if (children.every((child) => child.type === 'text') && children.some(hasTextFields)) {
     const leading = children[0]
     if (leading?.type === 'text' && leading.value.length > 0 && leading.value.trim() === '' &&

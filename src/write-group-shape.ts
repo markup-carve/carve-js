@@ -59,7 +59,8 @@ function joinsGroup(w: Writer, before: Node, node: Node): boolean {
  * separates from it, and what the block before reads differently.
  */
 // `prior` is the block before `at` behind its comments, and `following` the block after the comment lines behind `at`.
-function isBridged(w: Writer, nodes: readonly Node[], prior: Node | undefined, at: number, following: Node | undefined): boolean {
+function isBridged(w: Pick<Writer, 'bareDotLead' | 'lead' | 'facts' | 'extensions'>,
+  nodes: readonly Node[], prior: Node | undefined, at: number, following: Node | undefined): boolean {
   if (prior?.type !== 'list' && prior?.type !== 'definition_list' && prior?.type !== 'footnote') return false
   const node = nodes[at]
   return followingAttributes(w, node?.type === 'comment' ? following : node) !== ''
@@ -180,7 +181,8 @@ export function keepCodeTrial(check: Check): void {
 }
 
 /** C2-W-088 (CC-1568): every opener of each reported kind; a backslash of a C2-W-125 closer repair gives no kind. */
-export function escapeReportedKinds(w: Writer, check: Check, group: readonly Node[]): void {
+export function escapeReportedKinds(w: Pick<Writer, 'closerKinds' | 'pass'>,
+  check: Check, group: readonly Node[]): void {
   // The comparison can reach a missing tree node before it reaches a construct in that
   // node's text. If the read-back parse opened a construct on the trial's text brace,
   // it is a reported opener rather than a C2-W-125 trial.

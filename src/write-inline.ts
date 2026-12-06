@@ -257,7 +257,7 @@ export function writeInline(w: Writer, node: Node, flags: number): string {
 
 /** The source of a list of inline nodes. */
 /** The end of the part that starts at `nodes[at]`: a run of code spans, or the node alone. */
-function partEnd(w: Writer, nodes: readonly Node[], at: number): number {
+function partEnd(w: RepairWriter, nodes: readonly Node[], at: number): number {
   return joinsNextCode(nodes, at) ? codeRunEnd(w, nodes, at) : at + 1
 }
 
@@ -360,7 +360,8 @@ function spanClosingBracket(w: Pick<Writer, 'escapes'>, node: TextNode, before: 
   if (!escapes.includes(closing)) w.escapes.set(node, [...escapes, closing].sort((a, b) => a - b))
 }
 
-function braceBesidePair(w: Writer, node: TextNode, next: Node | undefined, after: Node | undefined, atEnd: boolean,
+function braceBesidePair(w: Pick<Writer, 'kindsBelow' | 'bracedAnyway' | 'forms' | 'escapes'>,
+  node: TextNode, next: Node | undefined, after: Node | undefined, atEnd: boolean,
   flags: number): void {
   if (!node.value.endsWith('{')) return
   // C2-W-069: the text behind the pair can brace it (`markForm`), and a brace before a braced pair opens nothing more.

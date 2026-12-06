@@ -382,7 +382,7 @@ export function withLostContentRead(w: Writer, tree: Node): Node | undefined {
 }
 
 /** C2-A-175: a lost ruby or small caps, which the writer writes as its content. */
-export function hasNoSpelling(w: Writer, node: Node): boolean {
+export function hasNoSpelling(w: Pick<Writer, 'lost'>, node: Node): boolean {
   return (node.type === 'ruby' || node.type === 'small_caps') && w.lost.has(node)
 }
 

@@ -450,7 +450,7 @@ function holdsLoss(lost: ReadonlySet<Node | null>, block: Node): boolean {
  * C2-W-088: the content of a leaf block as authored, from the sidecar's source: its inline nodes' byte range, each line
  * break without the container prefix that follows it and the spaces before it. Null where it cannot be cut out.
  */
-function authoredContent(w: Writer, leaf: Node): string | null {
+function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null {
   const children = childNodes(leaf)
   const range = byteRange(children)
   const source = w.authored
