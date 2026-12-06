@@ -6,6 +6,7 @@ import { CarveOptionError } from './options.ts'
 import { readOptions, type Profile, type RenderOptions, type UrlPolicy } from './options.ts'
 import { isAuthoredAttributeOmitted, isAuthoredAttributeValueFiltered, keyValue } from './html-attributes.ts'
 import { checkExportOptions } from './export/common.ts'
+import { headMarks } from './resolve.ts'
 import type { AnsiExportOptions, ExportOptions, MarkdownExportOptions, PlainTextExportOptions } from './export/index.ts'
 
 export type TableTarget = 'html' | 'markdown' | 'plain' | 'ansi'
@@ -71,6 +72,11 @@ function visibleCaptionBlock(node: Node): boolean {
     || children.some(child => child.type !== 'comment' && child.type !== 'soft_break' && child.type !== 'hard_break')
 }
 
+function bareCaptionImage(node: Node): boolean {
+  if (node.type !== 'paragraph' || node.role !== 'image' || node.dir !== undefined) return false
+  return node.children.some(child => child.type === 'image' && (child.key === undefined || child.src !== undefined))
+}
+
 function cellStructural(node: Node, key: string, rowHead: boolean): boolean {
   if (node.type !== 'table_cell') return false
   return key === 'colspan' || key === 'rowspan'
@@ -92,7 +98,8 @@ function markdownAlignments(table: TableNode): (TableCellNode['align'] | undefin
   const first = rows[0]
   const header = first !== undefined && first.children.length > 0
     && first.children.every(cell => cell.header || cell.span !== undefined)
-  const alignments = table.columns.map(column => column.resolvedAlign ?? column.align)
+  const fromHead = headMarks(table, 'align')
+  const alignments = table.columns.map((column, index) => fromHead[index] ?? column.resolvedAlign ?? column.align)
   if (header) return alignments
   for (const row of rows) {
     row.children.forEach((cell, index) => { alignments[index] ??= cell.align })
@@ -308,9 +315,10 @@ class Assessment {
       this.attrs(table.caption, `${path}/caption`, false, true)
       const visible = table.caption.children.filter(visibleCaptionBlock)
       const single = visible.length === 1 ? visible[0] : undefined
-      const inline = single?.type === 'paragraph' && single.caption === undefined ? single : undefined
+      const inline = single?.type === 'paragraph' && single.caption === undefined && !bareCaptionImage(single)
+        ? single : undefined
       table.caption.children.forEach((child, index) => this.attrs(child, `${path}/caption/children/${index}`,
-        false, child === inline))
+        false, child === inline || !visibleCaptionBlock(child)))
       if (this.target !== 'html' || this.tableDropped) this.add(`${path}/caption`, 'caption-association',
         this.target === 'markdown' ? 'conditional' : 'flattened')
       if (table.caption.short !== undefined) this.add(`${path}/caption/short`, 'caption-short', 'omitted')

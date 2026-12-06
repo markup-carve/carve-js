@@ -163,7 +163,7 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     }
   })
 
-  it('counts a scope key replaced by HTML and a head alignment lost in Markdown', () => {
+  it('counts a scope key replaced by HTML and retains head alignment in Markdown', () => {
     const tree = parse('|= H |\n| x |\n')
     const table = tree.children[0]
     if (table?.type !== 'table') throw new Error('table missing')
@@ -178,7 +178,7 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       expect.objectContaining({ field: 'attributes' }),
     )
     expect(assessTablePreservation(tree, 'markdown').diagnostics.some(entry => entry.field === 'cell-alignment'))
-      .toBe(true)
+      .toBe(false)
   })
 
   it('applies source profile limits and source-line attribute replacement', () => {
@@ -468,5 +468,34 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       expect(paths).toContain('/children/0/caption/children/0/attrs/id')
       expect(paths).toContain('/children/0/caption/children/1/attrs/id')
     }
+  })
+
+  it('uses head-cell alignment when Markdown resolves a supplied tree', () => {
+    const tree = parse('|= H |\n| x |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const head = table.children.find(group => group.type === 'table_head')
+    const cell = head?.children.find(row => row.type === 'table_row')
+    if (cell?.type !== 'table_row' || cell.children[0] === undefined) throw new Error('head cell missing')
+    cell.children[0].align = 'right'
+    delete table.columns[0]?.resolvedAlign
+    expect(assessTablePreservation(tree, 'markdown').diagnostics.some(entry =>
+      entry.field === 'cell-alignment')).toBe(false)
+  })
+
+  it('distinguishes hidden and bare-image caption paragraphs in HTML', () => {
+    const tree = parse('|= H |\n| x |\n^ Caption\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table' || table.caption === undefined) throw new Error('table caption missing')
+    const paragraph = table.caption.children[0]
+    if (paragraph?.type !== 'paragraph') throw new Error('caption paragraph missing')
+    paragraph.attrs = { id: 'caption-id' }
+    paragraph.children = [{ type: 'comment', form: 'line', value: 'hidden' }]
+    expect(assessTablePreservation(tree, 'html').diagnostics.map(entry => entry.path)).toContain(
+      '/children/0/caption/children/0/attrs/id')
+    paragraph.role = 'image'
+    paragraph.children = [{ type: 'image', src: 'image.png', alt: 'x' }]
+    expect(assessTablePreservation(tree, 'html').diagnostics.map(entry => entry.path)).not.toContain(
+      '/children/0/caption/children/0/attrs/id')
   })
 })
