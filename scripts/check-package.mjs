@@ -74,7 +74,9 @@ try {
     },
     files: ['consumer.ts'],
   }))
-  run(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json'], consumer)
+  for (const compiler of ['typescript', 'typescript-5-9']) {
+    run(process.execPath, [join(root, 'node_modules', compiler, 'bin/tsc'), '-p', 'tsconfig.json'], consumer)
+  }
   run(process.execPath, ['out/consumer.js'], consumer)
   // The import hub's linear-time EditMap patch (carve-js#5419) must reach the copy the installed micromark loads.
   writeFileSync(join(consumer, 'edit-map.mjs'), [
