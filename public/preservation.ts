@@ -39,6 +39,8 @@ export function renderWithTablePreservation(sourceOrTree: string | DocumentNode,
 export function renderWithTablePreservation(sourceOrTree: string | DocumentNode, target: 'ansi',
   options?: AnsiPreservationOptions): TablePreservationOutput
 export function renderWithTablePreservation(sourceOrTree: string | DocumentNode, target: TableTarget,
+  options?: TablePreservationOptions): TablePreservationOutput
+export function renderWithTablePreservation(sourceOrTree: string | DocumentNode, target: TableTarget,
   options?: PreservationOptions): TablePreservationOutput {
   const tree = typeof sourceOrTree === 'string' ? parseSource(sourceOrTree, options) : sourceOrTree
   const { maxDiagnostics, strictPreservation, ...renderOptions } = options ?? {}

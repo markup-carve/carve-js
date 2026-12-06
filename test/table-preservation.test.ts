@@ -114,5 +114,22 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     expect(assessTablePreservation(tree, 'plain').diagnostics).toContainEqual(
       expect.objectContaining({ field: 'cell-alignment', path: '/children/0/columns/0' }),
     )
+    table.columns[0]!.resolvedValign = 'middle'
+    expect(assessTablePreservation(tree, 'plain').diagnostics.filter(entry => entry.field === 'cell-alignment')).toHaveLength(2)
+  })
+
+  it('counts reserved HTML attributes and accepts a target selected at runtime', () => {
+    const tree = parse('| a |\n| b |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const body = table.children.find(node => node.type === 'table_body')
+    const row = body?.children.find(node => node.type === 'table_row')
+    if (row?.type !== 'table_row') throw new Error('row missing')
+    row.children[0]!.attrs = { keyValues: [['data-carve-ref', 'lost']] }
+    for (const target of ['html', 'plain'] as const) {
+      expect(renderWithTablePreservation(tree, target).preservation.diagnostics).toContainEqual(
+        expect.objectContaining({ field: 'attributes' }),
+      )
+    }
   })
 })

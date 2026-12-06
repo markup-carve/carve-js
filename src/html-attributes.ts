@@ -456,6 +456,12 @@ function isBlockedName(name: string): boolean {
   return DROPPED_NAMES.includes(name) || DROPPED_PREFIXES.some((prefix) => name.startsWith(prefix))
 }
 
+/** Whether the HTML writer always drops this authored attribute name. */
+export function isAuthoredAttributeOmitted(name: string): boolean {
+  const folded = name.toLowerCase()
+  return isBlockedName(folded) || CARRIERS.has(folded)
+}
+
 function withDeclaration(style: string, declaration: string): string {
   const authored = style.trim()
   if (authored === '') return declaration

@@ -1,9 +1,10 @@
-import { forEachSlot, SOURCE_ORDER, type DocumentNode, type Node, type TableCellNode, type TableNode,
+import { forEachSlot, SOURCE_ORDER, type DocumentNode, type Node, type TableCellNode, type TableColumnNode, type TableNode,
   type TableRowNode } from './ast.ts'
 import { validateTree } from './ast-validate.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import { CarveOptionError } from './options.ts'
 import type { Profile } from './options.ts'
+import { isAuthoredAttributeOmitted } from './html-attributes.ts'
 
 export type TableTarget = 'html' | 'markdown' | 'plain' | 'ansi'
 export type TableField = 'caption-association' | 'caption-short' | 'group-partition' | 'row-order' | 'header-role'
@@ -56,7 +57,7 @@ function htmlOmits(node: Node, name: string): boolean {
   const key = name.toLowerCase()
   return node.type === 'table_column' || node.type === 'table' && TABLE_KEYS.has(key)
     || node.type === 'table_cell' && (key === 'colspan' || key === 'rowspan')
-    || key.startsWith('on') || key === 'formaction' || key === 'srcdoc'
+    || isAuthoredAttributeOmitted(key)
 }
 
 function markdownAlignments(table: TableNode): (TableCellNode['align'] | undefined)[] {
@@ -142,6 +143,9 @@ class Assessment {
       ? cell.align !== columnAlign : cell.align !== 'left')) {
       this.add(path, 'cell-alignment', this.target === 'markdown' ? 'conditional' : 'omitted')
     }
+    if (cell.valign !== undefined && (this.target !== 'html' || this.tableDropped)) {
+      this.add(path, 'cell-alignment', 'omitted')
+    }
   }
 
   private cellAssociations(cell: TableCellNode, path: string): void {
@@ -188,6 +192,23 @@ class Assessment {
     })
   }
 
+  private column(column: TableColumnNode, path: string): void {
+    this.attrs(column, path)
+    if (column.width !== undefined && (this.target !== 'html' || this.tableDropped)) this.add(path, 'column-width',
+      this.target === 'markdown' ? 'conditional' : 'omitted')
+    this.columnAlignment(column, path)
+  }
+
+  private columnAlignment(column: TableColumnNode, path: string): void {
+    if ((column.resolvedAlign ?? column.align) !== undefined && (column.resolvedAlign ?? column.align) !== 'left'
+      && (this.target !== 'html' || this.tableDropped) && this.target !== 'markdown') {
+      this.add(path, 'cell-alignment', 'omitted')
+    }
+    if ((column.resolvedValign ?? column.valign) !== undefined && (this.target !== 'html' || this.tableDropped)) {
+      this.add(path, 'cell-alignment', 'omitted')
+    }
+  }
+
   private table(table: TableNode, path: string): void {
     this.attrs(table, path)
     if (table.caption !== undefined) {
@@ -195,16 +216,7 @@ class Assessment {
         this.target === 'markdown' ? 'conditional' : 'flattened')
       if (table.caption.short !== undefined) this.add(`${path}/caption/short`, 'caption-short', 'omitted')
     }
-    table.columns.forEach((column, index) => {
-      const columnPath = `${path}/columns/${index}`
-      this.attrs(column, columnPath)
-      if (column.width !== undefined && (this.target !== 'html' || this.tableDropped)) this.add(columnPath, 'column-width',
-        this.target === 'markdown' ? 'conditional' : 'omitted')
-      if ((column.resolvedAlign ?? column.align) !== undefined && (column.resolvedAlign ?? column.align) !== 'left'
-        && (this.target !== 'html' || this.tableDropped) && this.target !== 'markdown') {
-        this.add(columnPath, 'cell-alignment', 'omitted')
-      }
-    })
+    table.columns.forEach((column, index) => this.column(column, `${path}/columns/${index}`))
     this.groups(table, path)
     this.finishTable()
   }
