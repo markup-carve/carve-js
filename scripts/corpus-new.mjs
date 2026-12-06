@@ -15,6 +15,7 @@ import { semanticSpan } from '../extensions/inline/semantic-span.ts'
 import { citations } from '../src/extensions/citations.ts'
 import { headingNumbers, headingPermalinks } from '../src/extensions/navigation/headings.ts'
 import { termExtension, termRenderer } from '../src/extensions/glossary.ts'
+import { wikilinks } from '../extensions/inline/wikilinks.ts'
 import { importDocument } from '../import/src/index.ts'
 import { CATALOG } from '../lint/catalog.ts'
 import { corpusResolver, hexBytes } from './corpus.ts'
@@ -26,7 +27,7 @@ import { withSnippetLimits } from '../src/harness-limits.ts'
 const same = (a, b) => isDeepStrictEqual(a, b)
 // C2-X-059: the standard img renderer reports a failed SVG under C2-X-050.
 const citationStandard = citations()
-const standardBundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler()]
+const standardBundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler(), wikilinks()]
 const standardRenderers = { ...Object.assign({}, ...standardBundles.map(bundle => bundle.renderers)),
   'carve.term': termRenderer, ...citationStandard.renderers }
 const catalogRows = Object.freeze(JSON.parse(readFileSync(new URL('../data/lint-rules.json', import.meta.url), 'utf8')).rules)

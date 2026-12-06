@@ -18,6 +18,7 @@ import { spoiler } from '../extensions/blocks/spoiler.ts'
 import { colorSwatchExtension, colorSwatchRenderer } from '../extensions/inline/color-swatch.ts'
 import { citations } from '../src/extensions/citations.ts'
 import { termExtension, termRenderer } from '../src/extensions/glossary.ts'
+import { wikilinks } from '../extensions/inline/wikilinks.ts'
 
 type Plan = number[] | { kind: 'text', lengths: number[] }
 interface Request {
@@ -32,7 +33,7 @@ interface Full extends Digest { blocks: string[] }
 
 const hash = (value: string): string => `sha256:${createHash('sha256').update(value).digest('hex')}`
 const citationStandard = citations()
-const bundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler()]
+const bundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler(), wikilinks()]
 const standardRenderers = { ...Object.assign({}, ...bundles.map(bundle => bundle.renderers)),
   'carve.term': termRenderer, 'carve.colorSwatch': colorSwatchRenderer, ...citationStandard.renderers } as Record<string, unknown>
 
