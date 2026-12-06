@@ -1,7 +1,5 @@
 [
   [
-    "src/api.ts",
-    "src/format.ts",
     "src/write-backtick-kind.ts",
     "src/write-block-departure.ts",
     "src/write-block-fenced.ts",
@@ -42,7 +40,6 @@
     "src/write-repair-group.ts",
     "src/write-repair-stageb.ts",
     "src/write-repair-state.ts",
-    "src/write-source-links.ts",
     "src/write-table.ts",
     "src/write.ts"
   ],

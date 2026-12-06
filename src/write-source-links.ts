@@ -6,7 +6,7 @@ import {
 import { addFinding } from './diagnostics.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { plainText } from './ast-text.ts'
-import { parse } from './api.ts'
+import { readCore } from './core-read.ts'
 import { referenceHeadingKey } from './resolve.ts'
 import { slugify } from './slug.ts'
 import { lose, type Writer } from './write-state.ts'
@@ -122,7 +122,7 @@ function headingHref(targets: ReferenceHrefTargets, key: string): string | undef
     return undefined
   }
   if (!targets.simpleHeadings) {
-    targets.written ??= parse(targets.source)
+    targets.written ??= readCore(targets.source)
     targets.writtenHeadings ??= headingHrefs(targets.written)
   }
   const href = (targets.writtenHeadings ?? targets.headings).get(headingKey)
@@ -134,7 +134,7 @@ function headingHref(targets: ReferenceHrefTargets, key: string): string | undef
 export function referenceHrefLosses(w: Writer, document: DocumentNode, source: string, externalKeys?: ReadonlySet<string>): void {
   if (w.keyedLinkHrefs.size === 0) return
   const lostDefinition = document.children.some((child) => child.type === 'link_reference_definition' && w.lost.has(child))
-  const written = lostDefinition ? parse(source) : null
+  const written = lostDefinition ? readCore(source) : null
   const first = new Map<string, string>()
   for (const child of (written ?? document).children) {
     if (child.type === 'link_reference_definition') {

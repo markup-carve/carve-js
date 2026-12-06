@@ -2,14 +2,13 @@ import { type BlockExtensionNode, captionedFence, captionOf, childNodes,
   type DocumentNode, type Inline, type InlineExtensionNode, type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { isClaimableName } from './ast-validate.ts'
-import { parse } from './api.ts'
-import { format } from './format.ts'
+import { readCore } from './core-read.ts'
 import { buildSource } from './ast-blocks.ts'
 import { readOpenerInfo } from './opener.ts'
 import { NO_SCOPE, scopeOfText, type SourceScope } from './source-scope.ts'
 import { quoted } from './write-attributes.ts'
 import { longestBareRun } from './write-fences.ts'
-import { writeWithLinkKeys } from './write.ts'
+import { write, writeWithLinkKeys } from './write.ts'
 import type { ExtensionSource } from './extensions/types.ts'
 
 const MIN_RUN = 3
@@ -48,14 +47,14 @@ export function sourceSpelling(source: ExtensionSource): string | null {
 /** The tree of `text`, a part of a document that defines `scope`. */
 function readInScope(text: string, scope: SourceScope): DocumentNode {
   const read = scopeOfText(text, scope)
-  return read === NO_SCOPE ? parse(text, { positions: false })
+  return read === NO_SCOPE ? readCore(text, false)
     : buildSource(text, false, read.abbreviations, null, false, read.linkKeys).document
 }
 
 function isCanonicalText(text: string, scope: SourceScope): boolean {
   const read = scopeOfText(text, scope)
   try {
-    return read === NO_SCOPE ? format(text) === text
+    return read === NO_SCOPE ? write(readCore(text, false)) === text
       : writeWithLinkKeys(readInScope(text, read), read.linkKeys, read.abbreviations) === text
   } catch { return false }
 }
