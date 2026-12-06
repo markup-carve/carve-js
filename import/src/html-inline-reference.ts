@@ -166,9 +166,10 @@ function formed<T extends Inline>(nodes: T[], element: Html.Element, context: Ht
 }
 
 function isLoneParagraph(parent: object | undefined): parent is { role?: string } {
-  if (parent === undefined || Reflect.get(parent, 'type') !== 'paragraph' || Reflect.get(parent, 'role') !== undefined) return false
-  const children: unknown = Reflect.get(parent, 'children')
-  return Array.isArray(children) && children.length === 1
+  if (parent === undefined || !('type' in parent) || parent.type !== 'paragraph' ||
+    !('children' in parent) || !Array.isArray(parent.children) ||
+    ('role' in parent && parent.role !== undefined)) return false
+  return parent.children.length === 1
 }
 
 const PLAIN_LABEL = /^[\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*$/u
