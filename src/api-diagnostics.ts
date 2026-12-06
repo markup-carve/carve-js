@@ -6,7 +6,7 @@ import { type Diagnostic, type Findings, locateFindings } from './diagnostics.ts
 import { INCLUDE_CAUSES } from './include-tables.ts'
 import { type Settings } from './options.ts'
 import { utf8Length } from './positions.ts'
-import { type ResolvedTree } from './api.ts'
+import type { ResolvedTree } from './api.ts'
 
 /** A transformed root keeps its source position even when a host inserts or reorders other roots. */
 export function transformedRootOwners(source: DocumentNode, view: DocumentNode): number[] {
