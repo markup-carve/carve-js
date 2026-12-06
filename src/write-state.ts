@@ -88,9 +88,8 @@ export interface Attempt {
   escapes: [TextNode, number][]
 }
 
-export interface Writer {
-  extensions: readonly ExtensionDefinition[]
-  spellClaimed: ClaimSpeller
+/** Lines and placement that the source spelling phase owns. */
+export interface PlanWriter {
   /** The lines of the blocks being written, without their line endings. */
   lines: string[]
   /** What the next line starts with instead of its prefix: the markers of the items it opens (C2-W-027). */
@@ -102,8 +101,48 @@ export interface Writer {
   leadSkip: number
   /** C2-W-044: the bare-dot item marker, with its attributes and space, waiting on this line. */
   bareDotLead: string | null
+  /** Where each paragraph of the group being written starts: its line in `lines` and its column, as one number. */
+  starts: Map<ParagraphNode, number>
+  alignTables: boolean
+  /** C2-W-005: the output starts with one blank line, because its first block reads differently on line 1 (C2-B-161). */
+  blankFirst: boolean
+  prewrittenAttributes: Node | null
+  /** C2-I-118: images write the brackets of their alt text bare, for a group past the depth cap where they are text. */
+  bareAlts: boolean
+  /** The blocks of the document root, each with the one before it: only there does a typed opener open a metadata block (C2-B-232). */
+  topBlocks: ReadonlyMap<Node, Node | undefined>
+  /** C2-W-155: the departures of every run of top-level lists, built once on first use (write-blocks.ts). */
+  openerRuns: OpenerRuns | null
+  /** C2-W-010: the plan is taken without the test of C2-W-088 kinds, after the rounds lost a node it keeps. */
+  planKinds: boolean
+  /** Why the plan left the last group to the repair, or null. */
+  planWhy: string | null
+  /** The plan of the group being written, while the writer plans it (write-plan.ts). */
+  plan: Plan | null
+  /** Source validation is fixed for a node during this write, even when planning rewrites its group. */
+  extensionSources: Map<Node, { canonical: boolean; readsBack?: boolean }>
+  /** Bytes of source parsed into this tree, supplied only by the formatter. */
+  verifiedSourceBytes: Uint8Array | undefined
+  /** The bytes of the sidecar's source, for the authored-block fallback of C2-W-088; null without a sidecar. */
+  authored: Uint8Array | null
+  /** Source lines shared by claimed-node writes, for C2-W-144 controls. */
+  authoredLines: readonly string[] | null
+  /** C2-W-088: the leaf blocks written with their authored content instead of their spelling, while that fallback tries them. */
+  authoredLeaves: Map<Node, string>
+  /** Prototype: the frontmatter that stands first in the document and may use the bare opener (C2-B-161). */
+  leadingFrontmatter: Node | null
+}
+
+/** Choices the repair changes before another spelling attempt. */
+export interface RepairChoices {
   /** C2-W-088: the offsets in the value of a text node that take a backslash, in ascending order. */
   escapes: Map<TextNode, number[]>
+  /** The spelling of a node that has more than one: 0 is the first choice of its clause. */
+  forms: Map<Node, number>
+  /** C2-W-069: the nodes braced only because their bare mark glued to the same mark before them in the last write. */
+  glued: Set<Node>
+  /** What the reparse has tried for a node that did not form: the step it is at, and the escapes of that step. */
+  attempts: Map<Node, Attempt>
   /** While set, each backslash of `escapes` is written as `mark` and listed in `written`, in the order written. */
   escapeTrace: { mark: string, written: [TextNode, number][] } | null
   /**
@@ -115,68 +154,10 @@ export interface Writer {
   reportedBraceKinds: Set<string>
   /** Star escapes placed by a reported C2-W-088 kind, which the final prune must keep. */
   reportedStarEscapes: Map<TextNode, Set<number>>
-  /** The spelling of a node that has more than one: 0 is the first choice of its clause. */
-  forms: Map<Node, number>
-  /** C2-W-069: the nodes braced only because their bare mark glued to the same mark before them in the last write. */
-  glued: Set<Node>
-  /** C2-W-069, C2-W-070: the emphasis and strong nodes braced whatever their form. */
-  bracedAnyway: Set<Node>
   /** C2-W-125 case eight: the links whose caret stays bare behind the escaped closers of a text note. */
   caseEightLinks: Set<Node>
   /** C2-W-123: the colon containers written without their closer, which a comment line ends with their last fence. */
   openColons: Set<Node>
-  /** Where each paragraph of the group being written starts: its line in `lines` and its column, as one number. */
-  starts: Map<ParagraphNode, number>
-  /** What the reparse has tried for a node that did not form: the step it is at, and the escapes of that step. */
-  attempts: Map<Node, Attempt>
-  facts: Map<Node, WriterFacts> | null
-  /**
-   * C2-W-088, C2-W-075: the rounds read every reference from the tree, so this is false while they run; afterwards
-   * a reference takes its verbatim text unless it is in `treeReferences`.
-   */
-  verbatimRefs: boolean
-  treeReferences: Set<Node>
-  /** References whose layout facts carry authored source text. */
-  rawReferences: Set<LinkNode | ImageNode>
-  /** Keyed links with a supplied href, whose target must match the first definition on reread. */
-  keyedLinkHrefs: Set<LinkNode>
-  /** One link per recent key, href and reference form for a cheap successful readback check. */
-  referenceHrefSample: Map<string, LinkNode>
-  /** C2-L-020: the offsets in the value of a text node at which the fragment of a continuation row starts. */
-  wrapPoints: Map<TextNode, number[]> | null
-  /** C2-L-021: the nodes of a cell whose start is the start of the fragment of a continuation row. */
-  wrapStarts: Set<Node> | null
-  alignTables: boolean
-  /** C2-W-005: the output starts with one blank line, because its first block reads differently on line 1 (C2-B-161). */
-  blankFirst: boolean
-  /** C2-W-011: what could not be written, one entry per node. */
-  losses: Findings
-  lost: Set<Node>
-  /** The only block of a caption written as its text (write-flatten.ts), and the source last written for that text. */
-  captionParts: Map<Node, { block: Node, part: string }>
-  /** C2-B-137: the line comments reported because the open container above reads them in. */
-  readComments: Set<Node>
-  /** C2-W-136: the keys of `attrs` of a node that were reported and not written; the reparse check does not ask for them. */
-  lostKeys: Map<Node, string[]>
-  /** C2-W-050: the tree holds a key value with a line feed, which the writer spells with a space. */
-  lineFeedValues: boolean
-  /** What `lose` and `loseKey` added, in order (a key, or null for the node), so a refused round takes it back. */
-  lossLog: [Node, string | null][]
-  /** The longest colon run among the fenced containers below a node (C2-W-039). */
-  colonRuns: Map<Node, number>
-  /** Whether emphasis (1) and strong (2) occur below a node (C2-W-070). */
-  kindsBelow: Map<Node, number>
-  /** The content key of each node `extendClosers` compared, kept for the rounds of one group. */
-  contentKeys: Map<Node, string>
-  /** C2-I-098: the expansion of each term the document defines. */
-  abbreviations: ReadonlyMap<string, string>
-  /** Definition keys of the whole document, used while reparsing one written block. */
-  linkKeys: ReadonlySet<string>
-  /** The parse of the group of blocks as it was last written (C2-W-089). */
-  parsed: DocumentNode | null
-  prewrittenAttributes: Node | null
-  /** C2-I-118: images write the brackets of their alt text bare, for a group past the depth cap where they are text. */
-  bareAlts: boolean
   /** C2-I-118: the escapes the comparison placed at once behind capped openers, in the order the rounds would place them. */
   cappedRuns: [TextNode, number][]
   /** C2-W-088: false while a group is written again by rounds of the reported openers only. */
@@ -198,39 +179,23 @@ export interface Writer {
   trialLog: [TextNode, number][] | null
   /** C2-W-125: true once a `wholeTrials` pass tested its logged trials together, which it does once. */
   trialsRetested: boolean
-  /** The blocks of the document root, each with the one before it: only there does a typed opener open a metadata block (C2-B-232). */
-  topBlocks: ReadonlyMap<Node, Node | undefined>
-  /** C2-W-155: the departures of every run of top-level lists, built once on first use (write-blocks.ts). */
-  openerRuns: OpenerRuns | null
-  /** C2-W-010: the plan is taken without the test of C2-W-088 kinds, after the rounds lost a node it keeps. */
-  planKinds: boolean
-  /** Why the plan left the last group to the repair, or null. */
-  planWhy: string | null
-  /** The plan of the group being written, while the writer plans it (write-plan.ts). */
-  plan: Plan | null
-  /** The parses the writer made, for the test that the planned path makes none. */
-  parses: number
-  /** Parsed short blocks reused when no document-level definitions affect them (write-check.ts `parseChunk`). */
-  parseCache: ParseCache
-  /** Source validation is fixed for a node during this write, even when planning rewrites its group. */
-  extensionSources: Map<Node, { canonical: boolean; readsBack?: boolean }>
-  /** Bytes of source parsed into this tree, supplied only by the formatter. */
-  verifiedSourceBytes: Uint8Array | undefined
-  /** The bytes of the sidecar's source, for the authored-block fallback of C2-W-088; null without a sidecar. */
-  authored: Uint8Array | null
-  /** Source lines shared by claimed-node writes, for C2-W-144 controls. */
-  authoredLines: readonly string[] | null
-  /** C2-W-088: the leaf blocks written with their authored content instead of their spelling, while that fallback tries them. */
-  authoredLeaves: Map<Node, string>
-  /** C2-W-075: the label of a collapsed reference whose content does not fold to its key, by the content written. */
-  collapsedLabels: Map<Node, Map<string, string>>
-  /** C2-W-075: the inline read of each collapsed label candidate inside its brackets, by the candidate. */
-  labelReads: Map<string, Inline[]>
-  /** C2-W-002: the read-back results of the last sources a group wrote (write.ts `readsBack`), by source. */
-  readBacks: Map<string, ReadBack[]>
-  /** C2-W-002: the trees those sources read back as, where the parse reads nothing but its source; shared by all groups. */
-  readTrees: Map<string, DocumentNode>
-  readTreeVersion: number
+}
+
+/** Losses and trace data recorded across repair rounds. */
+export interface RepairWriter {
+  /** C2-W-011: what could not be written, one entry per node. */
+  losses: Findings
+  lost: Set<Node>
+  /** C2-W-136: the keys of `attrs` of a node that were reported and not written; the reparse check does not ask for them. */
+  lostKeys: Map<Node, string[]>
+  /** What `lose` and `loseKey` added, in order (a key, or null for the node), so a refused round takes it back. */
+  lossLog: [Node, string | null][]
+  /** C2-W-069, C2-W-070: the emphasis and strong nodes braced whatever their form. */
+  bracedAnyway: Set<Node>
+  /** What the pass being run read and charged (write-passes.ts), shared with its probes; null outside a pass. */
+  pass: PassTrace | null
+  /** The content key of each node `extendClosers` compared, kept for the rounds of one group. */
+  contentKeys: Map<Node, string>
   /** C2-W-088: the result of each probe of the repair by the state it reads (write-check.ts), and an id of each node it read. */
   probes: Map<string, ProbeResult>
   nodeIds: Map<Node, number>
@@ -240,35 +205,69 @@ export interface Writer {
   lostContent: Set<Node>
   /** Whether a content line written alone opens a block, by its text (write-check.ts). */
   lineOpens: Map<string, boolean>
-  /**
-   * C2-W-133: the characters every parse of the writer read, probes included, which share this record, and its limit.
-   * The repairs of all groups draw on one budget: `spent` is what they read, `source` the length of the document
-   * where the writer has it, `written` the characters of the groups written so far, `rewritten` what the rounds of
-   * all repairs wrote.
-   */
-  work: { chars: number, limit: number, spent: number, source: number, written: number, rewritten: number }
-  /** Prototype: the frontmatter that stands first in the document and may use the bare opener (C2-B-161). */
-  leadingFrontmatter: Node | null
-  /** What the pass being run read and charged (write-passes.ts), shared with its probes; null outside a pass. */
-  pass: PassTrace | null
 }
 
-/** State needed while spelling and placing source lines. */
-export type PlanWriter = Pick<Writer, 'lines' | 'lead' | 'leadSkip' | 'bareDotLead' | 'starts'>
+/** Authored source layout facts used while placing lines. */
+export interface LayoutWriter {
+  /** References whose layout facts carry authored source text. */
+  rawReferences: Set<LinkNode | ImageNode>
+  /** C2-L-020: the offsets in the value of a text node at which the fragment of a continuation row starts. */
+  wrapPoints: Map<TextNode, number[]> | null
+  /** C2-L-021: the nodes of a cell whose start is the start of the fragment of a continuation row. */
+  wrapStarts: Set<Node> | null
+  /** The only block of a caption written as its text (write-flatten.ts), and the source last written for that text. */
+  captionParts: Map<Node, { block: Node, part: string }>
+  /** C2-B-137: the line comments reported because the open container above reads them in. */
+  readComments: Set<Node>
+  /** The longest colon run among the fenced containers below a node (C2-W-039). */
+  colonRuns: Map<Node, number>
+  /** Whether emphasis (1) and strong (2) occur below a node (C2-W-070). */
+  kindsBelow: Map<Node, number>
+}
 
-/** State used when authored layout chooses source placement. */
-export type LayoutWriter = Pick<Writer, 'wrapPoints' | 'wrapStarts' | 'rawReferences'>
+/** Definitions, parse cache, and budget shared by the readback phase. */
+export interface ReadbackState {
+  extensions: readonly ExtensionDefinition[]
+  spellClaimed: ClaimSpeller
+  facts: Map<Node, WriterFacts> | null
+  /** Rounds read references from the tree; other writes may keep their verbatim source. */
+  verbatimRefs: boolean
+  treeReferences: Set<Node>
+  /** C2-I-098: the expansion of each term the document defines. */
+  abbreviations: ReadonlyMap<string, string>
+  /** Definition keys of the whole document, used while reparsing one written block. */
+  linkKeys: ReadonlySet<string>
+  /** The parses the writer made, for the test that the planned path makes none. */
+  parses: number
+  /** Parsed short blocks reused when no document-level definitions affect them. */
+  parseCache: ParseCache
+  /** The trees read back from sources written by prior groups. */
+  readTrees: Map<string, DocumentNode>
+  readTreeVersion: number
+  /** Shared parse budget and charge counters for every group in the document. */
+  work: { chars: number, limit: number, spent: number, source: number, written: number, rewritten: number }
+  /** Keyed links with a supplied href, whose target must match the first definition on reread. */
+  keyedLinkHrefs: Set<LinkNode>
+  /** One link per recent key, href and reference form for a cheap successful readback check. */
+  referenceHrefSample: Map<string, LinkNode>
+  /** C2-W-050: the tree holds a key value with a line feed, which the writer spells with a space. */
+  lineFeedValues: boolean
+  /** The parse of the group of blocks as it was last written (C2-W-089). */
+  parsed: DocumentNode | null
+  /** C2-W-075: the label of a collapsed reference whose content does not fold to its key, by the content written. */
+  collapsedLabels: Map<Node, Map<string, string>>
+  /** C2-W-075: the inline read of each collapsed label candidate inside its brackets, by the candidate. */
+  labelReads: Map<string, Inline[]>
+  /** C2-W-002: the read-back results of the last sources a group wrote (write.ts `readsBack`), by source. */
+  readBacks: Map<string, ReadBack[]>
+}
 
-/** State needed while recording or rolling back a repair loss. */
-export type RepairWriter = Pick<Writer, 'losses' | 'lost' | 'lossLog' | 'lostKeys' | 'bracedAnyway' | 'pass'>
+export interface Writer extends PlanWriter, RepairChoices, RepairWriter, LayoutWriter, ReadbackState {
 
-/** Choices made by the repair before another write attempt. */
-export type RepairChoices = Pick<Writer, 'escapes' | 'forms' | 'glued' | 'attempts'>
+}
 
-/** State needed to reparse source and reuse authored reference spellings. */
-export type ReadbackWriter = Pick<Writer,
-  | 'verbatimRefs' | 'treeReferences' | 'facts' | 'extensions' | 'abbreviations' | 'linkKeys' | 'spellClaimed'
-  | 'parseCache' | 'parses' | 'work' | 'readTrees' | 'readTreeVersion' | 'pass'>
+/** Readback also records parse charges in the active repair pass. */
+export type ReadbackWriter = ReadbackState & Pick<RepairWriter, 'pass'>
 
 /** Whether a source read back as `group`, with the setting the comparison read. */
 export interface ReadBack {

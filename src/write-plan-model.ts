@@ -11,7 +11,7 @@ import { escapeOffsets } from './write-inline-text.ts'
 import {
   BARE_BREAKS, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, joinsNextCode, lineStartBreak, TICKED_CELL, writeInline,
 } from './write-inline.ts'
-import type { Writer } from './write-state.ts'
+import type { RepairWriter, Writer } from './write-state.ts'
 
 /** A unit of a text node. */
 export const TEXT = 0
@@ -264,7 +264,7 @@ function containerUnits<T extends keyof NodeOfType>(w: Writer, leaf: Leaf, type:
   return model !== undefined && model(w, leaf, node, flags)
 }
 
-function breakUnits(w: Writer, leaf: Leaf, node: Node, flags: number, lineStart: boolean): void {
+function breakUnits(w: RepairWriter, leaf: Leaf, node: Node, flags: number, lineStart: boolean): void {
   loseAtomAttributes(w, node)
   if (node.type === 'soft_break') return push(leaf, LF, ATOM, node, -1)
   const previous = leaf.codes[leaf.codes.length - 1]

@@ -133,7 +133,8 @@ function include(w: Writer, node: IncludeNode, prefix: string, flags: number): v
  * C2-W-055, C2-W-117: `*[key]:`, one space and the expansion. A line break of a supplied expansion is written as a
  * space, and spaces and tabs at its end are left out, since they end the line (C2-W-022); both are reported.
  */
-function abbreviationDefinition(w: Writer, node: AbbreviationDefNode, prefix: string): void {
+function abbreviationDefinition(w: PlanWriter & RepairWriter & Pick<Writer, 'prewrittenAttributes'>,
+  node: AbbreviationDefNode, prefix: string): void {
   attributeLine(w, node, prefix)
   const expansion = node.expansion.replaceAll('\n', ' ')
   let end = expansion.length
@@ -283,7 +284,8 @@ function escapeUnpairedBrackets(w: Writer, nodes: readonly Node[], flags: number
   for (const [node, at] of [...unpaired, ...open]) if (node !== null) addEscape(w, node, at)
 }
 
-function textBrackets(w: Writer, node: TextNode, flags: number, open: LabelBracket[], close: (bracket: LabelBracket) => void): void {
+function textBrackets(w: Pick<Writer, 'escapes'>,
+  node: TextNode, flags: number, open: LabelBracket[], close: (bracket: LabelBracket) => void): void {
   const value = node.value
   const escaped = escapeOffsets(w, node, flags)
   for (let at = 0; at < value.length; at++) {
@@ -410,7 +412,8 @@ function definitionList(w: Writer, node: DefinitionListNode, prefix: string, fla
 }
 
 /** A block between an opener and a closer of one colon run. C2-W-032: an empty body is one blank line. */
-function fenced(w: Writer, node: Node, prefix: string, opener: string, blankWhenEmpty: boolean, write: () => void): void {
+function fenced(w: PlanWriter & Pick<Writer, 'facts' | 'colonRuns' | 'openColons'>,
+  node: Node, prefix: string, opener: string, blankWhenEmpty: boolean, write: () => void): void {
   const run = colonRun(w, node)
   emit(w, prefix, run + opener)
   const mark = w.lines.length

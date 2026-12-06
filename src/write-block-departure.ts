@@ -10,9 +10,10 @@ import { commentBlankLines, followingAttributes, isCommentLine } from './write-b
 import type { Writer } from './write-state.ts'
 
 type DepartureSyntax = Pick<Writer, 'facts' | 'forms' | 'topBlocks'>
+type DepartureWriter = DepartureSyntax & Pick<Writer, 'openerRuns' | 'bareDotLead' | 'lead' | 'extensions'>
 
 
-export function keptByDeparture(w: Writer, node: Node): boolean {
+export function keptByDeparture(w: DepartureWriter, node: Node): boolean {
   const departure = openerDeparture(w, node)
   return departure !== null && departure !== REFUSED
 }
@@ -62,7 +63,7 @@ export function isListLike(node: Node | undefined): boolean {
  * C2-W-155, C2-W-005: below a list, description list or footnote the indented block would belong to it (C2-B-025),
  * so the smallest departure is taken in a fixed order. One pass from the top, each run reusing the block above.
  */
-export function openerRuns(w: Writer): OpenerRuns {
+export function openerRuns(w: DepartureWriter): OpenerRuns {
   if (w.openerRuns !== null) return w.openerRuns
   const blocks = [...w.topBlocks.keys()]
   const index = new Map(blocks.map((node, at) => [node, at]))
@@ -107,7 +108,7 @@ export function passedComments(w: Pick<Writer, 'topBlocks'>, blocks: readonly No
 }
 
 /** C2-W-155: how the list above the typed-opener paragraph `node` stays top-level, REFUSED, or null where it does not apply. */
-export function openerDeparture(w: Writer, node: Node): OpenerDeparture | null {
+export function openerDeparture(w: DepartureWriter, node: Node): OpenerDeparture | null {
   const list = w.topBlocks.get(node)
   if (list === undefined || !indentsContainer(w, list, node)) return null
   const runs = openerRuns(w)
@@ -117,7 +118,7 @@ export function openerDeparture(w: Writer, node: Node): OpenerDeparture | null {
 }
 
 /** C2-W-155: whether the top-level block `node` is written one space in for the typed-opener paragraph below its run. */
-export function isIndentedTop(w: Writer, node: Node): boolean {
+export function isIndentedTop(w: DepartureWriter, node: Node): boolean {
   if (!isListLike(node) || !w.topBlocks.has(node)) return false
   const runs = openerRuns(w)
   const at = runs.index.get(node)!
@@ -127,7 +128,7 @@ export function isIndentedTop(w: Writer, node: Node): boolean {
 }
 
 /** C2-W-155: whether the paragraph below the top-level block `node` is written in one group with it. */
-export function joinsIndentedRun(w: Writer, node: Node): boolean {
+export function joinsIndentedRun(w: DepartureWriter, node: Node): boolean {
   if (isIndentedTop(w, node)) return true
   if (!isCommentLine(node) || !w.topBlocks.has(node)) return false
   const runs = openerRuns(w)
@@ -139,7 +140,7 @@ export function joinsIndentedRun(w: Writer, node: Node): boolean {
 export type OpenerDepartures = { readonly indented: ReadonlySet<Node>, readonly columnZero: ReadonlySet<Node> }
 
 /** The top-level blocks of `nodes` that C2-W-155 writes one space in, and those whose attribute line stays at column 0. */
-export function openerDepartures(w: Writer, nodes: readonly Node[]): OpenerDepartures {
+export function openerDepartures(w: DepartureWriter, nodes: readonly Node[]): OpenerDepartures {
   const indented = new Set<Node>()
   const columnZero = new Set<Node>()
   for (const node of nodes) {

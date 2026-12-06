@@ -45,8 +45,11 @@ export function refuseLeafLines(w: RepairWriter, node: Node, depth: number): voi
   for (const child of childNodes(node)) refuseLeafLines(w, child, depth + 1)
 }
 
+type GroupBoundaryWriter = RepairWriter & Pick<Writer,
+  'facts' | 'forms' | 'topBlocks' | 'bareDotLead' | 'lead' | 'extensions' | 'openerRuns' | 'readComments'>
+
 /** Whether `node` is written into one group with the block `before` above it. */
-function joinsGroup(w: Writer, before: Node, node: Node): boolean {
+function joinsGroup(w: GroupBoundaryWriter, before: Node, node: Node): boolean {
   // C2-W-155: an indented block reads back only with the blocks below it down to the typed-opener paragraph.
   if (joinsIndentedRun(w, before)) return true
   // C2-B-016: a description mark reads differently below a description list, also behind a blank line.
@@ -59,13 +62,14 @@ function joinsGroup(w: Writer, before: Node, node: Node): boolean {
  * separates from it, and what the block before reads differently.
  */
 // `prior` is the block before `at` behind its comments, and `following` the block after the comment lines behind `at`.
-function isBridged(w: Writer, nodes: readonly Node[], prior: Node | undefined, at: number, following: Node | undefined): boolean {
+function isBridged(w: Pick<Writer, 'bareDotLead' | 'lead' | 'facts' | 'extensions'>,
+  nodes: readonly Node[], prior: Node | undefined, at: number, following: Node | undefined): boolean {
   if (prior?.type !== 'list' && prior?.type !== 'definition_list' && prior?.type !== 'footnote') return false
   const node = nodes[at]
   return followingAttributes(w, node?.type === 'comment' ? following : node) !== ''
 }
 
-export function groupEnd(w: Writer, nodes: readonly Node[], from: number): number {
+export function groupEnd(w: GroupBoundaryWriter, nodes: readonly Node[], from: number): number {
   let end = from + 1
   // The last block of the group that is no comment, and the first block behind the comment lines after `end`: kept
   // as the group grows, so a run of comments is walked once rather than once per comment.
@@ -180,7 +184,8 @@ export function keepCodeTrial(check: Check): void {
 }
 
 /** C2-W-088 (CC-1568): every opener of each reported kind; a backslash of a C2-W-125 closer repair gives no kind. */
-export function escapeReportedKinds(w: Writer, check: Check, group: readonly Node[]): void {
+export function escapeReportedKinds(w: Pick<Writer, 'closerKinds' | 'pass'>,
+  check: Check, group: readonly Node[]): void {
   // The comparison can reach a missing tree node before it reaches a construct in that
   // node's text. If the read-back parse opened a construct on the trial's text brace,
   // it is a reported opener rather than a C2-W-125 trial.

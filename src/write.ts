@@ -29,7 +29,7 @@ import { resetRewriteCache } from './write-plan-readback.ts'
 import { groupNodes, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
 import { addSpanMarks } from './write-spans.ts'
-import { type AuthoredSource, createWriter, lose, type Writer, type WriterFacts } from './write-state.ts'
+import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
 import { trimLineEnds } from './write-trim.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
@@ -169,7 +169,8 @@ interface RepeatedGroup {
 }
 
 /** A source-identical paragraph has the same tree and layout facts only when all three agree here. */
-function repeatableParagraph(w: Writer, nodes: readonly Node[], from: number, end: number): Node | null {
+function repeatableParagraph(w: Pick<Writer, 'extensions' | 'linkKeys' | 'abbreviations' | 'blankFirst' | 'authored' | 'work'>,
+  nodes: readonly Node[], from: number, end: number): Node | null {
   const node = nodes[from]
   if (end !== from + 1 || node?.type !== 'paragraph' || nodes[from - 1]?.type !== 'paragraph' ||
     nodes[end]?.type !== 'paragraph') return null
@@ -178,7 +179,9 @@ function repeatableParagraph(w: Writer, nodes: readonly Node[], from: number, en
   return node
 }
 
-function repeatedGroupKey(w: Writer, nodes: readonly Node[], from: number, end: number): string | null {
+function repeatedGroupKey(w: Pick<Writer,
+  'extensions' | 'linkKeys' | 'abbreviations' | 'blankFirst' | 'authored' | 'work' | 'facts' | 'lost'>,
+  nodes: readonly Node[], from: number, end: number): string | null {
   const node = repeatableParagraph(w, nodes, from, end)
   const authored = w.authored
   if (node === null || authored === null) return null
@@ -341,7 +344,7 @@ function suppressesBelow(comment: CommentNode, lines: readonly string[] | null):
 }
 
 /** Whether `candidate` reads back as `tree` and gives no control comment a line it did not suppress (`live`). */
-function sameControls(w: Writer, candidate: string, tree: readonly Node[], live: readonly boolean[]): boolean {
+function sameControls(w: ReadbackWriter, candidate: string, tree: readonly Node[], live: readonly boolean[]): boolean {
   const parsed = parseWritten(w, candidate).children
   if (parsed.length !== tree.length || !parsed.every((node, index) => treesEqual(node, tree[index]!))) return false
   const lines = candidate.split('\n')
@@ -351,7 +354,7 @@ function sameControls(w: Writer, candidate: string, tree: readonly Node[], live:
 }
 
 /** C2-W-144: leaves out the blank lines below each control comment of `live` that suppressed a line of the source. */
-function dropBlanksBelow(w: Writer, source: string, tree: readonly Node[], live: readonly boolean[]): string {
+function dropBlanksBelow(w: ReadbackWriter, source: string, tree: readonly Node[], live: readonly boolean[]): string {
   const lines = source.split('\n')
   const below = new Set(controlComments(tree).flatMap((comment, index) =>
     live[index] === true && comment.pos !== undefined ? [comment.pos.endLine] : []))
@@ -378,7 +381,8 @@ function dropBlanksBelow(w: Writer, source: string, tree: readonly Node[], live:
 }
 
 /** C2-W-144: a blank line below each control comment that suppressed nothing in the source and would now. */
-function restoreBlanksBelow(w: Writer, written: string, tree: readonly Node[], live: readonly boolean[]): string {
+function restoreBlanksBelow(w: ReadbackWriter,
+  written: string, tree: readonly Node[], live: readonly boolean[]): string {
   if (live.every((entry) => entry)) return written
   const lines = written.split('\n')
   const at = new Set(controlComments(parseWritten(w, written).children).flatMap((comment, index) =>
@@ -394,7 +398,8 @@ function restoreBlanksBelow(w: Writer, written: string, tree: readonly Node[], l
  * C2-W-144: a control comment that suppressed a line of `original`, the source of the tree, is written directly above
  * the next line, and one that suppressed nothing keeps a blank line below it, where the tree reads back the same.
  */
-function keepControlsAbove(w: Writer, document: DocumentNode, source: string, original: string | null): string {
+function keepControlsAbove(w: ReadbackWriter & Pick<Writer, 'authoredLines'>,
+  document: DocumentNode, source: string, original: string | null): string {
   if (!source.includes('carve-lint-disable-next-line')) return source
   const authored = w.authoredLines ?? original?.split('\n') ?? null
   const live = controlComments(document.children).map((comment) => suppressesBelow(comment, authored))
@@ -462,7 +467,8 @@ function prepareDocumentWriter(w: Writer, document: DocumentNode, layout: WriteO
 }
 
 /** Attach the source once for all claimed nodes in one document. */
-function attachAuthoredSource(w: Writer, source: string | null, shared?: AuthoredSource): void {
+function attachAuthoredSource(w: Pick<Writer, 'authored' | 'authoredLines'>,
+  source: string | null, shared?: AuthoredSource): void {
   if (source === null) return
   w.authored = shared?.bytes ?? new TextEncoder().encode(source)
   w.authoredLines = shared?.lines ?? null

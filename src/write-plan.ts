@@ -464,7 +464,8 @@ function innerPlace(node: Node, place: LeafPlace, before: string | null, followe
   }
 }
 
-function analyze(w: Writer, leaf: Leaf, start: number, flags: number, place: LeafPlace | undefined): Uint8Array {
+function analyze(w: Pick<Writer, 'plan' | 'abbreviations' | 'linkKeys'>,
+  leaf: Leaf, start: number, flags: number, place: LeafPlace | undefined): Uint8Array {
   leaf.inCell = (flags & IN_CELL) !== 0
   const doubled = dropLineEndCrs(leaf)
   const escaped = new Uint8Array(leaf.codes.length)
@@ -599,7 +600,8 @@ function record(plan: Plan, leaf: Leaf, escaped: Uint8Array): void {
 
 /** A leaf of plain words: the model would cover its texts and decide nothing else, so it is recorded so. */
 function recordPlain(
-  w: Writer, plan: Plan, nodes: readonly Node[], flags: number, content: string, end: number, place: LeafPlace | undefined,
+  w: Pick<Writer, 'abbreviations'>, plan: Plan, nodes: readonly Node[], flags: number,
+  content: string, end: number, place: LeafPlace | undefined,
 ): boolean {
   if (end === AS_LINE || (flags & IN_CELL) !== 0 || place === undefined || place.line || w.abbreviations.size > 0 ||
     !plainLeaf(nodes, content)) return false
