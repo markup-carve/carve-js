@@ -13,7 +13,10 @@ import { followsContainerDirectly, openerDepartures } from './write-block-depart
 import { isFenced } from './write-block-fenced.ts'
 import { captionedCode, divName, LIST_BOUNDARY_BLANKS, listAttributes, NONE, usesHardBreakOpener, writeBlock } from './write-blocks.ts'
 import { listMarkers, sameListKind } from './write-lists.ts'
-import { emit, lose, type Writer } from './write-state.ts'
+import { emit, lose, type RepairWriter, type Writer } from './write-state.ts'
+
+type SequenceFacts = Pick<Writer, 'facts'>
+type SequenceChecks = RepairWriter & Pick<Writer, 'facts' | 'forms' | 'readComments'>
 import { tableAttribute } from './write-table.ts'
 
 
@@ -28,7 +31,7 @@ export const OPAQUE: readonly string[] = ['code_block', 'raw_block']
  * Whether a comment-only line directly below `node` would be read into it: as a lazy line of the
  * text leaf it ends in (C2-B-024), or as a child of a table (C2-A-086).
  */
-export function takesLineBelow(w: Writer, node: Node): boolean {
+export function takesLineBelow(w: SequenceFacts, node: Node): boolean {
   const type = node.type
   // C2-B-137, C2-B-138: a comment-only line below a heading is a child of the heading, whatever its indent.
   if (type === 'paragraph' || type === 'heading' || type === 'definition_term' || type === 'table' || hasCaption(node)) {
@@ -42,7 +45,7 @@ export function takesLineBelow(w: Writer, node: Node): boolean {
   return last !== undefined && takesLineBelow(w, last)
 }
 
-export function isOpenContainer(w: Writer, node: Node): boolean {
+export function isOpenContainer(w: SequenceFacts, node: Node): boolean {
   return OPEN_CONTAINERS.includes(node.type) && !isFenced(w, node)
 }
 
@@ -53,7 +56,7 @@ export const OPEN_COLONS: readonly string[] = ['div', 'admonition', 'line_block'
  * The fence that ends the open container `node`, or null, with the colon containers between them in `colons`. A colon
  * container counts only below an open container, whose unowned comment line ends its fence (C2-W-123).
  */
-export function lastFence(w: Writer, node: Node, colons: Node[] = []): Node | null {
+export function lastFence(w: SequenceFacts, node: Node, colons: Node[] = []): Node | null {
   let at = node
   while (isOpenContainer(w, at) || (at !== node && isOpenColon(w, at))) {
     if (!isOpenContainer(w, at)) colons.push(at)
@@ -77,7 +80,7 @@ export function isCaptionedFence(node: Node): node is CodeBlockNode | BlockExten
   return (node.type === 'code_block' || node.type === 'block_extension') && hasCaption(node)
 }
 
-export function isOpenColon(w: Writer, node: Node): boolean {
+export function isOpenColon(w: SequenceFacts, node: Node): boolean {
   if (hasCaption(node)) return false
   return OPEN_COLONS.includes(node.type) || (node.type === 'block_quote' && isFenced(w, node))
 }
@@ -94,13 +97,13 @@ export function commentLinesEnd(nodes: readonly Node[], at: number): number {
 }
 
 /** C2-W-059: the blank lines before the comment `node`, which follows `before`. */
-export function blankLinesBeforeComment(w: Writer, before: Node, node: Node): number {
+export function blankLinesBeforeComment(w: SequenceChecks, before: Node, node: Node): number {
   if (isReadIntoContainer(w, before, node)) loseReadComment(w, node)
   return commentBlankLines(w, before, node)
 }
 
 /** C2-B-138: whether the comment `node` below `before` is read into the container above, so it is lost. */
-export function isReadIntoContainer(w: Writer, before: Node, node: Node): boolean {
+export function isReadIntoContainer(w: SequenceFacts & Pick<Writer, 'readComments' | 'lost'>, before: Node, node: Node): boolean {
   if (isCaptionedFence(before) && node.type === 'comment' && node.form === 'line') return false
   if (isRegionMarker(node) && isOpenContainer(w, before)) return false
   if (isCommentLine(node) && isOpenContainer(w, before)) return lastFence(w, before) === null
@@ -108,7 +111,7 @@ export function isReadIntoContainer(w: Writer, before: Node, node: Node): boolea
 }
 
 /** C2-W-059: the blank lines before the comment `node`, which follows `before`, without reporting anything. */
-export function commentBlankLines(w: Writer, before: Node, node: Node): number {
+export function commentBlankLines(w: SequenceFacts & Pick<Writer, 'forms'>, before: Node, node: Node): number {
   // C2-W-059: a line comment after a code block with a caption stands between its closer and the caption line.
   if (isCaptionedFence(before) && node.type === 'comment' && node.form === 'line') return 0
   // C2-W-034, C2-W-123: a region marker is read into no container, so it ends the one above with the usual blank line,
@@ -123,7 +126,7 @@ export function commentBlankLines(w: Writer, before: Node, node: Node): number {
  * C2-W-155, C2-B-137: per top-level block, the block above it. A line comment below an open container closes nothing,
  * so it is passed over, unless it is a region marker or ends the fence the container ends with (C2-W-123).
  */
-export function topPredecessors(w: Writer, nodes: readonly Node[]): Map<Node, Node | undefined> {
+export function topPredecessors(w: SequenceFacts, nodes: readonly Node[]): Map<Node, Node | undefined> {
   const above = new Map<Node, Node | undefined>()
   let last: Node | undefined
   for (const node of nodes) {
@@ -136,11 +139,11 @@ export function topPredecessors(w: Writer, nodes: readonly Node[]): Map<Node, No
 }
 
 /** C2-B-137: a line comment directly below one that the container above read in is read into it as well. */
-export function followsReadComment(w: Writer, before: Node, node: Node): boolean {
+export function followsReadComment(w: Pick<Writer, 'readComments' | 'lost'>, before: Node, node: Node): boolean {
   return isCommentLine(node) && w.readComments.has(before) && w.lost.has(before) && !isRegionMarker(node)
 }
 
-export function loseReadComment(w: Writer, node: Node): void {
+export function loseReadComment(w: RepairWriter & Pick<Writer, 'readComments'>, node: Node): void {
   lose(w, node, null)
   w.readComments.add(node)
 }
@@ -236,7 +239,7 @@ export function writeTopBlock(w: Writer, node: Node, prefix: string, flags: numb
 }
 
 /** The last top-level block above `node` that is no comment, or null. */
-export function blockAbove(w: Writer, node: Node): Node | null {
+export function blockAbove(w: Pick<Writer, 'topBlocks'>, node: Node): Node | null {
   let above = w.topBlocks.get(node)
   while (above?.type === 'comment') above = w.topBlocks.get(above)
   return above ?? null

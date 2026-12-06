@@ -91,7 +91,7 @@ export function watchRound(w: Writer, chain: Chain): Snapshot | null {
   return chain.last !== null || chain.batch !== null || chain.trail.length > 0 ? snapshot(w) : null
 }
 
-export function startRound(w: Writer): RoundStep {
+export function startRound(w: Pick<Writer, 'work' | 'parses' | 'pass'>): RoundStep {
   return {
     escape: null, source: 0, written: 0, chars: w.work.chars, parses: w.parses, logged: w.pass?.logged.length ?? 0,
     checks: w.pass?.checks.length ?? 0, charges: w.pass?.charges.length ?? 0,
@@ -200,7 +200,7 @@ function startChain(w: Writer, chain: Chain, history: ChainHistory, step: RoundS
 }
 
 /** The logged entries of the round in `step`: whether each holds its escape. */
-function loggedPattern(w: Writer, step: RoundStep): boolean[] {
+function loggedPattern(w: Pick<Writer, 'pass'>, step: RoundStep): boolean[] {
   return (w.pass?.logged.slice(step.logged) ?? []).map((entry) => entry.length === 1)
 }
 
@@ -269,7 +269,7 @@ function takeBack(w: Writer, chain: Chain, history: ChainHistory, batch: Batch):
   chain.batch = null
 }
 
-function addEscapes(w: Writer, added: readonly Escape[]): void {
+function addEscapes(w: Pick<Writer, 'escapes'>, added: readonly Escape[]): void {
   for (const [node, at] of added) {
     const list = w.escapes.get(node) ?? []
     let k = 0

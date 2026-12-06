@@ -62,7 +62,7 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
 }
 
 /** C2-W-133 counts every group parse against the one document repair budget. */
-function stageBWithinBudget(w: Writer, group: readonly Node[], start: number): boolean {
+function stageBWithinBudget(w: Pick<Writer, 'lines' | 'work' | 'losses'>, group: readonly Node[], start: number): boolean {
   const size = w.lines.reduce((total, line) => total + line.length + 1, 0) + 1
   const budget = Math.max(WORK_FLOOR, Math.max(w.work.source, w.work.written + size) * WORK_FACTOR)
   if (w.work.spent + w.work.chars - start + size <= budget) return true
@@ -285,7 +285,7 @@ function depthCapRuns(group: readonly Node[]): Map<TextNode, number[]> {
 }
 
 /** Merge the new and existing offsets in their source order. */
-function addDepthCapRunEscapes(w: Writer, capRuns: ReadonlyMap<TextNode, readonly number[]>): boolean {
+function addDepthCapRunEscapes(w: Pick<Writer, 'escapes'>, capRuns: ReadonlyMap<TextNode, readonly number[]>): boolean {
   let changed = false
   for (const [node, offsets] of capRuns) {
     const old = w.escapes.get(node) ?? []
@@ -476,7 +476,7 @@ function hasTextFields(node: Node): boolean {
 }
 
 /** Case eight moves the escape from a link's leading caret to the early closer of the text note. */
-function dropCaseEightCaret(w: Writer): void {
+function dropCaseEightCaret(w: Pick<Writer, 'caseEightLinks' | 'escapes'>): void {
   for (const link of w.caseEightLinks) {
     if (link.type !== 'link') continue
     const text = link.children[0]
@@ -513,7 +513,7 @@ function finishStageBLint(w: Writer, group: readonly Node[], first: boolean, end
 }
 
 /** Merge only caret escapes the candidate has not already placed. */
-function addMissingCaretEscapes(w: Writer, caret: ReadonlyMap<TextNode, readonly number[]>, asked: Asked): void {
+function addMissingCaretEscapes(w: Pick<Writer, 'escapes'>, caret: ReadonlyMap<TextNode, readonly number[]>, asked: Asked): void {
   for (const [node, offsets] of caret) {
     const missing = offsets.filter((at) => !(w.escapes.get(node) ?? []).includes(at))
     if (missing.length > 0) asked.set(node, [...(asked.get(node) ?? []), ...missing])

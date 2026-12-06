@@ -9,7 +9,9 @@ import { plainText } from './ast-text.ts'
 import { readCore } from './core-read.ts'
 import { referenceHeadingKey } from './resolve.ts'
 import { slugify } from './slug.ts'
-import { lose, type Writer } from './write-state.ts'
+import { lose, type RepairWriter, type Writer } from './write-state.ts'
+
+type SourceLinkWriter = RepairWriter & Pick<Writer, 'keyedLinkHrefs'>
 interface HeadingTargetWalk {
   document: DocumentNode
   found: Map<string, string | undefined>
@@ -65,7 +67,7 @@ function headingHrefs(document: DocumentNode): Map<string, string | undefined> {
 }
 
 /** A simple source has no authored ids or nested headings, so its current heading slugs suffice. */
-function simpleHeadingHrefs(document: DocumentNode, source: string, w: Writer): Map<string, string | undefined> | null {
+function simpleHeadingHrefs(document: DocumentNode, source: string, w: SourceLinkWriter): Map<string, string | undefined> | null {
   if (source.includes('{') || w.losses.entries.length > 0) return null
   const found = new Map<string, string | undefined>()
   const seen = new Set<string>()
@@ -85,7 +87,7 @@ function simpleHeadingHrefs(document: DocumentNode, source: string, w: Writer): 
 interface ReferenceHrefTargets {
   document: DocumentNode
   source: string
-  w: Writer
+  w: SourceLinkWriter
   first: Map<string, string>
   externalKeys: ReadonlySet<string> | undefined
   written: DocumentNode | null
@@ -131,7 +133,7 @@ function headingHref(targets: ReferenceHrefTargets, key: string): string | undef
 }
 
 /** C2-B-085, C2-I-084, C2-W-117: report a supplied href that a keyed link cannot read back. */
-export function referenceHrefLosses(w: Writer, document: DocumentNode, source: string, externalKeys?: ReadonlySet<string>): void {
+export function referenceHrefLosses(w: SourceLinkWriter, document: DocumentNode, source: string, externalKeys?: ReadonlySet<string>): void {
   if (w.keyedLinkHrefs.size === 0) return
   const lostDefinition = document.children.some((child) => child.type === 'link_reference_definition' && w.lost.has(child))
   const written = lostDefinition ? readCore(source) : null
@@ -162,7 +164,7 @@ export function referenceHrefLosses(w: Writer, document: DocumentNode, source: s
  * unknown alt text is reported with `image-alt-unknown` and an unknown `src` with `image-src-unknown`, at the image.
  * Only the ancestors of such images are copied.
  */
-export function withSourceAlts(w: Writer, document: DocumentNode): DocumentNode {
+export function withSourceAlts(w: SourceLinkWriter, document: DocumentNode): DocumentNode {
   const spine = new Set<object>()
   const visit = (item: Node): boolean => {
     let below = item.type === 'image' && unspelledImage(item as unknown as Record<string, unknown>)
@@ -195,7 +197,7 @@ function unspelledImage(fields: Record<string, unknown>): boolean {
 }
 
 /** A copy of the image `fields` with the empty alt and `src` its source spelling reads back as, its losses reported. */
-function sourceImage(w: Writer, fields: Record<string, unknown>): Record<string, unknown> {
+function sourceImage(w: SourceLinkWriter, fields: Record<string, unknown>): Record<string, unknown> {
   const image: Record<string, unknown> = { ...fields }
   if (fields['alt'] === undefined) {
     image['alt'] = ''

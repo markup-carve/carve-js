@@ -17,7 +17,7 @@ import { imageNode } from './write-inline-image.ts'
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
 import { braced, bracedPair, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
 import { textNode } from './write-inline-text.ts'
-import { lose, trimEnd, type Writer } from './write-state.ts'
+import { lose, trimEnd, type RepairWriter, type Writer } from './write-state.ts'
 
 
 /** The content stands in a table cell: a pipe in text takes a backslash (C2-W-098). */
@@ -83,7 +83,7 @@ export function codeSpan(value: string): string {
  * C2-W-077, C2-W-117: C2-I-016 removes a space between a backtick and the run, so a value that starts with a space and a
  * backtick or ends with a backtick and a space has no spelling; it is written unpadded on that side and reported.
  */
-function spanValue(w: Writer, node: Node, value: string, flags: number): string {
+function spanValue(w: RepairWriter, node: Node, value: string, flags: number): string {
   const spelled = cellValue(w, node, value, flags)
   if (spelled.startsWith(' `') || spelled.endsWith('` ')) lose(w, node, 'value')
   return codeSpan(spelled)
@@ -93,7 +93,7 @@ function spanValue(w: Writer, node: Node, value: string, flags: number): string 
  * C2-W-067, C2-I-120: no form crosses a row of a pipe table, so a value with a line feed has no spelling in a cell;
  * a space stands in place of each line feed, and the loss is reported (C2-W-117).
  */
-function cellValue(w: Writer, node: Node, value: string, flags: number): string {
+function cellValue(w: RepairWriter, node: Node, value: string, flags: number): string {
   if ((flags & IN_CELL) === 0 || !value.includes('\n')) return value
   lose(w, node, 'value')
   return value.replaceAll('\n', ' ')
@@ -102,7 +102,7 @@ function cellValue(w: Writer, node: Node, value: string, flags: number): string 
 
 
 /** C2-W-116: an autolink is its target in angle brackets; the text of an email address is the address. */
-function autolinkNode(w: Writer, node: AutolinkNode): string {
+function autolinkNode(w: RepairWriter, node: AutolinkNode): string {
   const href = node.href
   const text = node.text
   if (text === undefined) return `<${href}>`
@@ -110,21 +110,21 @@ function autolinkNode(w: Writer, node: AutolinkNode): string {
   return href.startsWith('mailto:') ? `<${href.slice(7)}>` : `<${href}>`
 }
 
-function mentionNode(w: Writer, node: MentionNode): string {
+function mentionNode(w: RepairWriter, node: MentionNode): string {
   if (node.label !== undefined) lose(w, node, 'label')
   else if (node.kind !== 'user') lose(w, node, 'kind')
   return `@${node.target}`
 }
 
 /** C2-W-022, C2-W-117: a line comment; a value that ends with a space or a tab loses it, and the loss is reported. */
-export function lineCommentText(w: Writer, node: CommentNode, value: string): string {
+export function lineCommentText(w: RepairWriter, node: CommentNode, value: string): string {
   const kept = trimEnd(value)
   if (kept.length !== value.length) lose(w, node, 'value')
   return kept === '' ? '%%' : `%% ${kept}`
 }
 
 /** C2-W-059: the comment forms that inline content holds. */
-function commentNode(w: Writer, node: CommentNode, flags: number): string {
+function commentNode(w: RepairWriter & Pick<Writer, 'forms'>, node: CommentNode, flags: number): string {
   const value = cellValue(w, node, node.value, flags)
   // C2-W-005, C2-A-074: where a padded line reads as a block opener, the value stands glued to the marks,
   // which read the same value where it does not start or end with a space.
@@ -133,7 +133,7 @@ function commentNode(w: Writer, node: CommentNode, flags: number): string {
   return lineCommentText(w, node, value)
 }
 
-function abbreviationNode(w: Writer, node: NodeOfType['abbreviation']): string {
+function abbreviationNode(w: RepairWriter & Pick<Writer, 'abbreviations'>, node: NodeOfType['abbreviation']): string {
   const key = node.key
   // C2-W-117: without a definition of its key the word reads back as text.
   if (!w.abbreviations.has(key)) lose(w, node, null)
@@ -150,7 +150,7 @@ function rubyNode(w: Writer, node: RubyNode, flags: number): string {
 }
 
 /** C2-A-175: records the pair text of the lost `node`, which takes only bracket escapes (write-check.ts). */
-function markLostContent(w: Writer, node: Node): void {
+function markLostContent(w: Pick<Writer, 'lostContent'>, node: Node): void {
   for (const child of writtenInlines(node)) if (child.type === 'text') w.lostContent.add(child)
 }
 
@@ -171,7 +171,7 @@ function hardBreak(_w: Writer, _node: Node, flags: number): string {
   return (flags & BARE_BREAKS) !== 0 ? '\n' : '\\\n'
 }
 
-function citationGroup(w: Writer, node: CitationGroupNode): string {
+function citationGroup(w: RepairWriter, node: CitationGroupNode): string {
   lose(w, node, null)
   return node.raw
 }
@@ -279,13 +279,13 @@ function writePart(w: Writer, nodes: readonly Node[], at: number, end: number, f
 }
 
 /** C2-W-022: a no-break space before a soft break or at the end of the content is written as U+00A0, and reported. */
-function unspelledSpace(w: Writer, node: Node): string {
+function unspelledSpace(w: RepairWriter, node: Node): string {
   lose(w, node, null)
   return '\u00a0'
 }
 
 /** C2-W-069: the braced form of an emphasis or strong `node` whose bare mark cannot pair where it stands. */
-function markForm(w: Writer, node: Node, mark: string, next: Node | undefined, before: number): void {
+function markForm(w: Pick<Writer, 'forms' | 'glued'>, node: Node, mark: string, next: Node | undefined, before: number): void {
   const nextTouchesCloser = braceBlock(node) === ''
   if (nextTouchesCloser && next?.type === 'text' && next.value.startsWith(mark)) w.forms.set(node, 1)
   // C2-I-047, C2-I-048: behind a word character a bare mark cannot open, and before one it cannot close. That depends
@@ -333,7 +333,8 @@ export function lineStartBreak(node: Node, lineStart: boolean): string | null {
   return node.type === 'hard_break' && lineStart ? '\\\n' : null
 }
 
-function braceBeforeCommentCloser(w: Writer, node: TextNode, comment: Node | undefined, after: Node | undefined, flags: number): void {
+function braceBeforeCommentCloser(w: Pick<Writer, 'escapes'>, node: TextNode, comment: Node | undefined,
+  after: Node | undefined, flags: number): void {
   if (comment?.type !== 'comment' || comment.form !== 'line' || after !== undefined || (flags & (IN_NOTE | IN_BRACKET)) === 0) return
   const braces = unclosedBraces(node.value, 0)
   if (braces.length === 0) return
@@ -351,7 +352,7 @@ function unclosedBraces(value: string, start: number): number[] {
   return open.map((entry) => entry.at)
 }
 
-function spanClosingBracket(w: Writer, node: TextNode, before: Node | undefined): void {
+function spanClosingBracket(w: Pick<Writer, 'escapes'>, node: TextNode, before: Node | undefined): void {
   if (before?.type !== 'strong' && before?.type !== 'emphasis') return
   if (!node.value.includes(']') || !before.children.some((child) => child.type === 'text' && /^\^\[[^\]]*\[/.test(child.value))) return
   const closing = node.value.indexOf(']')
@@ -475,7 +476,7 @@ export function writeContent(w: Writer, nodes: readonly Node[], flags: number): 
 }
 
 /** C2-W-112: the end of the run of code spans that starts at `from`. Each span behind the first is reported. */
-function codeRunEnd(w: Writer, nodes: readonly Node[], from: number): number {
+function codeRunEnd(w: RepairWriter, nodes: readonly Node[], from: number): number {
   let end = from + 1
   while (joinsNextCode(nodes, end - 1)) lose(w, nodes[end++]!, null)
   return end

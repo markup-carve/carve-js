@@ -13,7 +13,10 @@ import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial } from './write-
 import { applyChanges } from './write-layout-sidecar.ts'
 import { logTrials, MAX_RETESTED_TRIALS } from './write-passes.ts'
 import { leafBlocks } from './write-prune-scan.ts'
-import { isBracedAnyway, recordedRaw, type Writer } from './write-state.ts'
+import {
+  isBracedAnyway, recordedRaw, type PlanWriter, type ReadbackWriter, type RepairChoices, type RepairWriter,
+  type Writer,
+} from './write-state.ts'
 import { readsBack, writerEqual } from './write-plan-readback.ts'
 import { compareGroup } from './write-repair-group.ts'
 
@@ -122,7 +125,7 @@ function copyAttempts(attempts: Writer['attempts']): Writer['attempts'] {
 }
 
 /** The rounds start from the bare brackets of link text, so the backslashes an earlier write of them added go. */
-export function dropLinkFallback(w: Writer): void {
+export function dropLinkFallback(w: Pick<Writer, 'linkPlaced' | 'escapes'>): void {
   for (const [node, placed] of w.linkPlaced) {
     const current = w.escapes.get(node)
     if (current !== undefined && current.some((at) => placed.has(at))) w.escapes.set(node, current.filter((at) => !placed.has(at)))
@@ -327,7 +330,7 @@ function shapeOf(node: Node): string {
   return `${node.type} ${childNodes(node).length}`
 }
 
-function writtenBraced(w: Writer, node: Node): boolean {
+function writtenBraced(w: RepairWriter & Pick<Writer, 'forms'>, node: Node): boolean {
   return (node.type === 'emphasis' || node.type === 'strong') && (isBracedAnyway(w, node) || (w.forms.get(node) ?? 0) > 0)
 }
 
@@ -359,7 +362,7 @@ export function follow(from: Node, path: readonly number[]): TextNode | null {
   return node?.type === 'text' ? node : null
 }
 
-function recordedReference(w: Writer, node: Node): string | undefined {
+function recordedReference(w: ReadbackWriter, node: Node): string | undefined {
   return recordedRaw(w, node)
 }
 
@@ -418,7 +421,7 @@ function repairKey(w: Writer, ids: Map<Node, number>, nodes: readonly Node[]): s
 }
 
 /** C2-W-133: report a repair loop or exhausted search as a refusal, with the group's path. */
-export function refuseRepair(w: Writer, node: Node): void {
+export function refuseRepair(w: Pick<Writer, 'losses'>, node: Node): void {
   addFinding(w.losses, node, {
     code: 'writer-refused', severity: 'warning', channel: 'render-loss',
     message: 'the writer could not complete its repair for this block',
@@ -479,7 +482,7 @@ export function repeatedRepair(w: Writer, group: readonly Node[], history: Repai
   return false
 }
 
-export function resetLines(w: Writer): void {
+export function resetLines(w: PlanWriter & RepairChoices & Pick<Writer, 'prewrittenAttributes'>): void {
   for (const node of w.glued) if (w.forms.get(node) === 1) w.forms.delete(node)
   w.glued.clear()
   w.lines = []

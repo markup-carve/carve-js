@@ -9,6 +9,8 @@ import { hasColonRun, isLeftOpen } from './write-block-fenced.ts'
 import { commentBlankLines, followingAttributes, isCommentLine } from './write-block-sequence.ts'
 import type { Writer } from './write-state.ts'
 
+type DepartureSyntax = Pick<Writer, 'facts' | 'forms' | 'topBlocks'>
+
 
 export function keptByDeparture(w: Writer, node: Node): boolean {
   const departure = openerDeparture(w, node)
@@ -16,7 +18,7 @@ export function keptByDeparture(w: Writer, node: Node): boolean {
 }
 
 /** C2-W-154: whether the paragraph `node` is written on the line directly below the list, footnote or description list `before`. */
-export function followsContainerDirectly(w: Writer, before: Node, node: Node): boolean {
+export function followsContainerDirectly(w: DepartureSyntax, before: Node, node: Node): boolean {
   return opensTypedBelow(w, before, node) && !leavesNoDirectLine(w, before)
 }
 
@@ -24,7 +26,7 @@ export function followsContainerDirectly(w: Writer, before: Node, node: Node): b
  * C2-W-155: whether the list or description list `before`, which ends in a block that takes a lazy line, is written
  * indented by one space, so the indented first line of the paragraph `node` below it stays outside the item.
  */
-export function indentsContainer(w: Writer, before: Node, node: Node | undefined): boolean {
+export function indentsContainer(w: DepartureSyntax, before: Node, node: Node | undefined): boolean {
   if (before.type !== 'list' && before.type !== 'definition_list') return false
   return node !== undefined && opensTypedBelow(w, before, node) && leavesNoDirectLine(w, before)
 }
@@ -170,12 +172,12 @@ export const LAZY_ENDS: ReadonlySet<string> = new Set([
  * C2-W-154, C2-W-005: whether a column-0 line written directly below `node` fails to stand there as text: it is a lazy
  * line of the block `node` ends in, or a blank line before the comment lines `node` ends with still separates it.
  */
-export function leavesNoDirectLine(w: Writer, node: Node): boolean {
+export function leavesNoDirectLine(w: Pick<Writer, 'facts' | 'forms'>, node: Node): boolean {
   return takesLazyLine(w, node) || blankAmongEndComments(w, node)
 }
 
 /** C2-B-137: whether a blank line stands before or among the comment lines `node` ends with, at any depth. */
-export function blankAmongEndComments(w: Writer, node: Node): boolean {
+export function blankAmongEndComments(w: Pick<Writer, 'facts' | 'forms'>, node: Node): boolean {
   let at = node
   while (LAZY_ENDS.has(at.type) && !hasColonRun(w, at)) {
     const children = childNodes(at)
@@ -191,7 +193,7 @@ export function blankAmongEndComments(w: Writer, node: Node): boolean {
 }
 
 /** Whether a column-0 line directly below `node` would be a lazy line of the block it ends in (C2-B-024). */
-export function takesLazyLine(w: Writer, node: Node): boolean {
+export function takesLazyLine(w: Pick<Writer, 'facts' | 'forms'>, node: Node): boolean {
   let at = node
   while (LAZY_ENDS.has(at.type) && !hasColonRun(w, at)) {
     // C2-B-137: a comment line opens and closes nothing, so the block above it decides.
