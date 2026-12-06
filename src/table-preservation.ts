@@ -78,10 +78,7 @@ function markdownAlignments(table: TableNode): (TableCellNode['align'] | undefin
   const header = first !== undefined && first.children.length > 0
     && first.children.every(cell => cell.header || cell.span !== undefined)
   const alignments = table.columns.map(column => column.resolvedAlign ?? column.align)
-  if (header) {
-    first.children.forEach((cell, index) => { alignments[index] ??= cell.align })
-    return alignments
-  }
+  if (header) return alignments
   for (const row of rows) {
     row.children.forEach((cell, index) => { alignments[index] ??= cell.align })
   }
@@ -147,6 +144,8 @@ class Assessment {
   private cell(cell: TableCellNode, path: string, firstHeader: boolean, rowHead: boolean,
     columnAlign?: TableCellNode['align']): void {
     this.attrs(cell, path, rowHead)
+    cell.children.forEach((child, index) => this.attrs(child, `${path}/children/${index}`, false,
+      child.type === 'cell_paragraph'))
     if (this.target === 'html' && !this.tableDropped) return
     this.cellStructure(cell, path, firstHeader, rowHead, columnAlign)
     this.cellAssociations(cell, path)
@@ -181,21 +180,24 @@ class Assessment {
   private row(row: TableRowNode, path: string, firstHeader: boolean, rowHeadColumns: number,
     aligns: (TableCellNode['align'] | undefined)[], covered: number[]): void {
     this.attrs(row, path)
-    this.markerSpans(row, path, covered)
+    const columns = this.markerSpans(row, path, covered)
     row.children.forEach((cell, index) => {
-      this.cell(cell, `${path}/children/${index}`, firstHeader, index < rowHeadColumns, aligns[index])
+      const column = columns[index]!
+      this.cell(cell, `${path}/children/${index}`, firstHeader, column < rowHeadColumns, aligns[column])
     })
   }
 
-  private markerSpans(row: TableRowNode, path: string, covered: number[]): void {
+  private markerSpans(row: TableRowNode, path: string, covered: number[]): number[] {
     const marked = row.children.some(cell => cell.span !== undefined)
     let column = 0
     let horizontalEnd = 0
+    const columns: number[] = []
     row.children.forEach((cell, index) => {
       if (!marked) while ((covered[column] ?? 0) > 0) {
         covered[column] = covered[column]! - 1
         column++
       }
+      columns.push(column)
       const width = cell.colspan ?? 1
       if (cell.span === 'rowspan') {
         if ((covered[column] ?? 0) === 0) this.add(`${path}/children/${index}`, 'cell-span', 'flattened')
@@ -208,6 +210,7 @@ class Assessment {
       }
       column += marked ? 1 : width
     })
+    return columns
   }
 
   private groupPartition(group: TableNode['children'][number], path: string, total: number): void {
@@ -262,6 +265,7 @@ class Assessment {
   private table(table: TableNode, path: string): void {
     this.attrs(table, path)
     if (table.caption !== undefined) {
+      this.attrs(table.caption, `${path}/caption`, false, true)
       if (this.target !== 'html' || this.tableDropped) this.add(`${path}/caption`, 'caption-association',
         this.target === 'markdown' ? 'conditional' : 'flattened')
       if (table.caption.short !== undefined) this.add(`${path}/caption/short`, 'caption-short', 'omitted')

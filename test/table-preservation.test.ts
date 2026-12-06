@@ -133,7 +133,7 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     }
   })
 
-  it('counts a scope key replaced by HTML and keeps a head alignment in Markdown', () => {
+  it('counts a scope key replaced by HTML and a head alignment lost in Markdown', () => {
     const tree = parse('|= H |\n| x |\n')
     const table = tree.children[0]
     if (table?.type !== 'table') throw new Error('table missing')
@@ -148,7 +148,7 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       expect.objectContaining({ field: 'attributes' }),
     )
     expect(assessTablePreservation(tree, 'markdown').diagnostics.some(entry => entry.field === 'cell-alignment'))
-      .toBe(false)
+      .toBe(true)
   })
 
   it('applies source profile limits and source-line attribute replacement', () => {
@@ -236,5 +236,49 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     expect(() => assessTablePreservation(tree, 'html', { profile: 'invalid' as never })).toThrow()
     expect(() => assessTablePreservation(tree, 'html', { sourceLines: 'yes' as never })).toThrow()
     expect(() => assessTablePreservation(tree, 'html', { urlPolicy: { deny: 'https' as never } })).toThrow()
+  })
+
+  it('uses the Markdown delimiter alignment for a first body header', () => {
+    const tree = parse('| a |\n| b |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const body = table.children.find(node => node.type === 'table_body')
+    const row = body?.children.find(node => node.type === 'table_row')
+    if (row?.type !== 'table_row') throw new Error('row missing')
+    row.children[0]!.header = true
+    row.children[0]!.align = 'right'
+    expect(assessTablePreservation(tree, 'markdown').diagnostics.some(entry => entry.field === 'cell-alignment'))
+      .toBe(true)
+  })
+
+  it('uses physical columns after a count-only rowspan', () => {
+    const tree = parse('| a | b |\n| ^ | c |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const body = table.children.find(node => node.type === 'table_body')
+    if (body?.type !== 'table_body') throw new Error('body missing')
+    const rows = body.children.filter(node => node.type === 'table_row')
+    if (rows[1]?.type !== 'table_row') throw new Error('second row missing')
+    rows[1].children.shift()
+    body.rowHeadColumns = 1
+    expect(assessTablePreservation(tree, 'plain').diagnostics.some(entry =>
+      entry.field === 'header-role' && entry.path.endsWith('/children/1/children/0'))).toBe(false)
+  })
+
+  it('counts table caption and cell paragraph attributes omitted by HTML', () => {
+    const tree = parse('|= H |\n| x |\n^ Caption\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table' || table.caption === undefined) throw new Error('table caption missing')
+    table.caption.attrs = { id: 'caption' }
+    const body = table.children.find(node => node.type === 'table_body')
+    const row = body?.children.find(node => node.type === 'table_row')
+    const paragraph = row?.type === 'table_row' ? row.children[0]?.children[0] : undefined
+    if (paragraph?.type !== 'cell_paragraph') throw new Error('cell paragraph missing')
+    paragraph.attrs = { id: 'cell-text' }
+    const report = assessTablePreservation(tree, 'html')
+    expect(report.diagnostics.map(entry => entry.path)).toContain('/children/0/caption/attrs/id')
+    expect(report.diagnostics.map(entry => entry.path)).toContain(
+      '/children/0/children/1/children/0/children/0/children/0/attrs/id',
+    )
   })
 })
