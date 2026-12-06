@@ -609,8 +609,8 @@ export function importHtml(
   const tail = [...context.footnotes, ...(context.deferred ?? [])]
   const definitions = inlineBracketKeys([children, tail], rebuiltDefinitions(context, children), context)
   const all: DocumentNode['children'] = [...children, ...definitions, ...tail]
-  if (context.figureGroups !== undefined) repairNestedGroups(all, context, context.figureGroups)
   spelledForms(all, context, hooks)
+  if (context.figureGroups !== undefined) repairNestedGroups(all, context, context.figureGroups)
   return complete(context, fillEmptyNotes(hooks.finish ? hooks.finish(all) : all))
 }
 

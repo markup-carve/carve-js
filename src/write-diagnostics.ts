@@ -346,7 +346,7 @@ function survivingCaptionParagraphs(w: DiagnosticWriter): Set<Node> {
     node !== null && w.losses.entries[at]?.code === 'structure-unspellable' ? [node] : []))
   const surviving = new Set<Node>()
   for (const { block, part } of w.captionParts.values()) {
-    if (part.trim() === '' || !lost.has(block)) continue
+    if (/^[ \t\r\n]*$/u.test(part) || !lost.has(block)) continue
     const paragraph = soleCaptionParagraph(block)
     if (paragraph !== null && lost.has(paragraph) && captionParagraphReadsBack(w, paragraph, part)) surviving.add(paragraph)
   }
@@ -377,12 +377,42 @@ export function writerDiagnostics(document: DocumentNode, w: DiagnosticWriter, s
   suppressSurvivingCaptionParagraphs(w)
   if (w.lineFeedValues) {
     const placed = placedLineFeedLosses(document, w, stats, budget)
-    if (placed !== null) return placed
+    if (placed !== null) {
+      const order: FindingOrder = new Map()
+      return inDocumentOrder(document, markerFieldLosses(document, w, placed, order), order)
+    }
     attributeValueLosses(document, w)
   }
   const order: FindingOrder = new Map()
-  const diagnostics = locatedLosses(document, w, order)
+  const diagnostics = markerFieldLosses(document, w, locatedLosses(document, w, order), order)
   return inDocumentOrder(document, check ? reattributeBlankLineLeaves(document, w, diagnostics, order) : diagnostics, order)
+}
+
+/** A marker has no attribute line of its own; a term's line is read as attributes of its list. */
+function markerFieldLosses(document: DocumentNode, w: DiagnosticWriter, diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
+  const moved = new Set<Diagnostic>()
+  w.losses.entries.forEach((entry, at) => {
+    const node = w.losses.nodes[at]
+    if (node?.type === 'definition_list' && node.attrs === undefined &&
+      node.children.some(child => child.type === 'definition_term' && child.attrs !== undefined) &&
+      entry.code === 'field-unspellable' && entry.message.includes('field attrs of a definition_list')) moved.add(entry)
+  })
+  const kept = diagnostics.filter(entry => !moved.has(entry))
+  const paths = new Set(kept.filter(entry => entry.code === 'field-unspellable').map(entry => entry.path))
+  walkPlaces(document, (frame, ordinal) => {
+    const node = frame.node
+    if (node.type !== 'definition_term' && node.type !== 'definition_description' && node.type !== 'caption') return
+    if (!writtenAt(w, frame)) return
+    const place = placeOf(frame, ordinal)
+    for (const field of ['attrs', 'lang', 'dir'] satisfies (keyof typeof node)[]) {
+      if (node[field] === undefined || paths.has(`${place.pointer}/${field}`)) continue
+      const entry: Diagnostic = { code: 'field-unspellable', severity: 'warning', channel: 'render-loss',
+        message: `Carve source cannot spell the field ${field} of a ${node.type} node here` }
+      order.set(entry, placeAt(entry, node, place, `/${field}`))
+      kept.push(entry)
+    }
+  })
+  return kept
 }
 
 function locatedLosses(document: DocumentNode, w: DiagnosticWriter, order: FindingOrder): Diagnostic[] {
