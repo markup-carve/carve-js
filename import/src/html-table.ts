@@ -109,7 +109,7 @@ function declaration<T extends string>(text: string, property: string, set: read
 function flattenCellGroup(group: Inline[], pending: Inline[][], dropped: Inline[]): boolean {
   const replaced = replaceCellBreaks(group, dropped)
   // C2-M-015: the space a break became joins the text beside it, at every depth of the cell.
-  if (replaced) group.splice(0, group.length, ...coalesceWithSources(group))
+  if (replaced) replaceAll(group, coalesceWithSources(group))
   let changed = replaced
   for (const child of group) {
     if (child.type === 'image') changed = joinAltLines(child) || changed
@@ -117,6 +117,12 @@ function flattenCellGroup(group: Inline[], pending: Inline[][], dropped: Inline[
     else if ('children' in child && child.type !== 'citation_group') pending.push(child.children)
   }
   return changed
+}
+
+/** Copies without spreading: a cell may hold more inlines than a call takes arguments. */
+function replaceAll(group: Inline[], joined: Inline[]): void {
+  joined.forEach((child, index) => { group[index] = child })
+  group.length = joined.length
 }
 
 function replaceCellBreaks(group: Inline[], dropped: Inline[]): boolean {

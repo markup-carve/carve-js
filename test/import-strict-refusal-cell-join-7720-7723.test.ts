@@ -100,6 +100,12 @@ describe('carve#7723: the space a cell break becomes joins its text at every dep
     expect(textRuns(result.tree)).toEqual([])
   })
 
+  it('joins a cell with more inlines than a call takes arguments', () => {
+    const html = `<table><tr><td>a<br>b${'<b>x</b>'.repeat(140_000)}</td></tr></table>`
+    const table = importDocument(html, { from: 'html' }).tree.children[0]
+    expect(JSON.stringify(table).includes('{"type":"text","value":"a b"}')).toBe(true)
+  }, 30_000)
+
   it('joins nested BBCode cell text too', () => {
     const result = importAny('[table][tr][td][b]x\ny[/b][/td][/tr][/table]', { from: 'bbcode' })
     expect(textRuns(result.tree)).toEqual([])
