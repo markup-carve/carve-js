@@ -145,10 +145,10 @@ describe('the comparison of section 1', () => {
 })
 
 describe('the report', () => {
-  it('holds the 342 entries of the upgrade map with their classes', () => {
+  it('holds the 343 entries of the upgrade map with their classes', () => {
     const count = (name: string): number => ENTRIES.filter((entry) => entry.class === name).length
     expect([ENTRIES.length, count('rewrite'), count('escape'), count('report'), count('none')]).toEqual([
-      342, 155, 28, 130, 29
+      343, 156, 28, 130, 29
     ])
     // The tool's own entries, for cases the specification does not decide, stand apart.
     expect(EXTENSIONS.map((entry) => entry.id)).toEqual(['X-001', 'X-002', 'X-003'])
