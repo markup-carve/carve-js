@@ -19,7 +19,7 @@ await build({ ...shared, entryPoints: {
 }, outdir: 'dist', splitting: true, chunkNames: 'chunks/[name]-[hash]', platform: 'neutral',
 mainFields: ['module', 'main'],
 // Keep micromark and EditMap inside the import bundle, separate from a host's installed parser packages.
-external: ['parse5', '@djot/djot', 'node:*'] })
+external: ['parse5', '@djot/djot', '@markup-carve/djot-importer', 'node:*'] })
 
 execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'public/tsconfig.build.json'], { stdio: 'inherit' })
 

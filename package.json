@@ -137,6 +137,7 @@
   },
   "dependencies": {
     "@djot/djot": "0.3.2",
+    "@markup-carve/djot-importer": "npm:@djot/djot@0.3.2",
     "micromark": "4.0.3",
     "micromark-core-commonmark": "2.0.4",
     "micromark-extension-directive": "4.0.0",
