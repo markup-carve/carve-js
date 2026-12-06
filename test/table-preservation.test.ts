@@ -55,4 +55,37 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     expect(report.diagnostics.some(entry => entry.field === 'cell-alignment')).toBe(false)
     expect(report.diagnostics.filter(entry => entry.field === 'attributes')).toHaveLength(3)
   })
+
+  it('reports a table removed by the selected profile', () => {
+    const tree = parse('|= H |\n| x |\n')
+    const report = renderWithTablePreservation(tree, 'html', { profile: 'minimal' }).preservation
+    expect(report.diagnostics).toMatchObject([{ field: 'group-partition', reason: 'flattened' }])
+    expect(() => renderWithTablePreservation(tree, 'html', { profile: 'minimal', strictPreservation: true }))
+      .toThrow(CarvePreservationError)
+  })
+
+  it('reports body row headers and column attributes that targets omit', () => {
+    const tree = parse('| a | b |\n| c | d |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const body = table.children.find(node => node.type === 'table_body')
+    if (body?.type !== 'table_body') throw new Error('body missing')
+    body.rowHeadColumns = 1
+    table.columns[0]!.attrs = { id: 'key' }
+    expect(assessTablePreservation(tree, 'markdown').diagnostics.some(entry => entry.field === 'header-role')).toBe(true)
+    expect(assessTablePreservation(tree, 'html').diagnostics).toMatchObject([
+      { path: '/children/0/columns/0/attrs/id', field: 'attributes', reason: 'omitted' },
+    ])
+  })
+
+  it('keeps effective left alignment in plain text', () => {
+    const tree = parse('| a |\n| b |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const body = table.children.find(node => node.type === 'table_body')
+    const row = body?.children.find(node => node.type === 'table_row')
+    if (row?.type !== 'table_row') throw new Error('row missing')
+    row.children[0]!.align = 'left'
+    expect(assessTablePreservation(tree, 'plain').diagnostics.some(entry => entry.field === 'cell-alignment')).toBe(false)
+  })
 })

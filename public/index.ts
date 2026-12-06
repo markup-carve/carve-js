@@ -100,7 +100,8 @@ export { type RegionResult } from '../src/include-source.ts'
 export { type ApplyPatchOptions, CarvePatchError, type PatchOperation } from '../src/tree-patch.ts'
 export { assessTablePreservation, CarvePreservationError, type TableField, type TableFinding,
   type TablePreservationOptions, type TablePreservationReport, type TableReason, type TableTarget } from '../src/table-preservation.ts'
-export { renderWithTablePreservation, type PreservationRenderOptions, type TablePreservationOutput } from './preservation.ts'
+export { renderWithTablePreservation, type HtmlPreservationOptions, type MarkdownPreservationOptions,
+  type PlainPreservationOptions, type AnsiPreservationOptions, type TablePreservationOutput } from './preservation.ts'
 export { format, type FormatOptions, type FormatOutput, formatWithDiagnostics } from '../src/format.ts'
 export { CarveWriteError, type LayoutEntry, type WriteOutput } from '../src/write.ts'
 export { type Diagnostic } from '../src/diagnostics.ts'

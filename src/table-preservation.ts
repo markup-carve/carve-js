@@ -3,6 +3,7 @@ import { forEachSlot, SOURCE_ORDER, type DocumentNode, type Node, type TableCell
 import { validateTree } from './ast-validate.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import { CarveOptionError } from './options.ts'
+import type { Profile } from './options.ts'
 
 export type TableTarget = 'html' | 'markdown' | 'plain' | 'ansi'
 export type TableField = 'caption-association' | 'caption-short' | 'group-partition' | 'row-order' | 'header-role'
@@ -32,6 +33,7 @@ export interface TablePreservationOptions {
   maxDiagnostics?: number
   strictPreservation?: boolean
   extensions?: readonly ExtensionDefinition[]
+  profile?: Profile
 }
 
 export class CarvePreservationError extends Error {
@@ -48,7 +50,7 @@ const CHECKED: readonly TableField[] = ['caption-association', 'caption-short', 
 const UNCHECKED = ['non-table-semantics', 'assets', 'renderer-extensions', 'host-processing'] as const
 const TARGETS: readonly string[] = ['html', 'markdown', 'plain', 'ansi']
 
-function markdownAlignments(table: TableNode): (string | undefined)[] {
+function markdownAlignments(table: TableNode): (TableCellNode['align'] | undefined)[] {
   const rows = table.children.flatMap(group => group.type === 'comment' ? [] : group.children.filter(row => row.type === 'table_row'))
   const first = rows[0]
   const header = first !== undefined && first.children.length > 0
@@ -69,11 +71,13 @@ class Assessment {
   private readonly target: TableTarget
   private readonly max: number
   private readonly declarations: DocumentNode['extensions']
+  private readonly profile: Profile
 
-  constructor(target: TableTarget, max: number, declarations: DocumentNode['extensions']) {
+  constructor(target: TableTarget, max: number, declarations: DocumentNode['extensions'], profile: Profile) {
     this.target = target
     this.max = max
     this.declarations = declarations
+    this.profile = profile
   }
 
   private add(path: string, field: TableField, reason: TableReason): void {
@@ -82,22 +86,24 @@ class Assessment {
   }
 
   private attrs(node: Node, path: string): void {
-    if (this.target === 'html' || node.attrs === undefined) return
+    if (node.attrs === undefined || this.target === 'html' && node.type !== 'table_column') return
     const reason = this.target === 'markdown' ? 'conditional' : 'omitted'
     if (node.attrs.id !== undefined) this.add(`${path}/attrs/id`, 'attributes', reason)
     node.attrs.classes?.forEach((_, index) => this.add(`${path}/attrs/classes/${index}`, 'attributes', reason))
     node.attrs.keyValues?.forEach((_, index) => this.add(`${path}/attrs/keyValues/${index}`, 'attributes', reason))
   }
 
-  private cell(cell: TableCellNode, path: string, firstHeader: boolean, columnAlign?: string): void {
+  private cell(cell: TableCellNode, path: string, firstHeader: boolean, rowHead: boolean,
+    columnAlign?: TableCellNode['align']): void {
     this.attrs(cell, path)
     if (this.target === 'html') return
-    this.cellStructure(cell, path, firstHeader, columnAlign)
+    this.cellStructure(cell, path, firstHeader, rowHead, columnAlign)
     this.cellAssociations(cell, path)
   }
 
-  private cellStructure(cell: TableCellNode, path: string, firstHeader: boolean, columnAlign?: string): void {
-    if (cell.header && (this.target !== 'markdown' || !firstHeader)) this.add(path, 'header-role',
+  private cellStructure(cell: TableCellNode, path: string, firstHeader: boolean, rowHead: boolean,
+    columnAlign?: TableCellNode['align']): void {
+    if ((cell.header || rowHead) && (this.target !== 'markdown' || !firstHeader)) this.add(path, 'header-role',
       this.target === 'markdown' ? 'conditional' : 'flattened')
     if ((cell.colspan ?? 1) > 1 || (cell.rowspan ?? 1) > 1) this.add(path, 'cell-span', 'flattened')
     this.cellAlignment(cell, path, columnAlign)
@@ -106,8 +112,9 @@ class Assessment {
     }
   }
 
-  private cellAlignment(cell: TableCellNode, path: string, columnAlign?: string): void {
-    if (cell.align !== undefined && (this.target !== 'markdown' || cell.align !== columnAlign)) {
+  private cellAlignment(cell: TableCellNode, path: string, columnAlign?: TableCellNode['align']): void {
+    if (cell.align !== undefined && (this.target === 'markdown'
+      ? cell.align !== columnAlign : cell.align !== 'left')) {
       this.add(path, 'cell-alignment', this.target === 'markdown' ? 'conditional' : 'omitted')
     }
   }
@@ -117,10 +124,11 @@ class Assessment {
     if (cell.headerIds !== undefined && cell.headerIds.length > 0) this.add(path, 'header-association', 'omitted')
   }
 
-  private row(row: TableRowNode, path: string, firstHeader: boolean, aligns: (string | undefined)[]): void {
+  private row(row: TableRowNode, path: string, firstHeader: boolean, rowHeadColumns: number,
+    aligns: (TableCellNode['align'] | undefined)[]): void {
     this.attrs(row, path)
     row.children.forEach((cell, index) => {
-      this.cell(cell, `${path}/children/${index}`, firstHeader, aligns[index])
+      this.cell(cell, `${path}/children/${index}`, firstHeader, index < rowHeadColumns, aligns[index])
     })
   }
 
@@ -141,7 +149,8 @@ class Assessment {
         if (row.type !== 'table_row') continue
         const fullHeader = row.children.length > 0 && row.children.every(cell => cell.header || cell.span !== undefined)
         const firstHeader = this.target === 'markdown' && rowsSeen === 0 && !headerSeen && fullHeader
-        this.row(row, `${groupPath}/children/${rowIndex}`, firstHeader, aligns)
+        this.row(row, `${groupPath}/children/${rowIndex}`, firstHeader,
+          group.type === 'table_body' ? group.rowHeadColumns ?? 0 : 0, aligns)
         if (firstHeader) headerSeen = true
         rowsSeen++
       }
@@ -150,6 +159,7 @@ class Assessment {
 
   private table(table: TableNode, path: string): void {
     this.attrs(table, path)
+    if (this.profile === 'comment' || this.profile === 'minimal') this.add(path, 'group-partition', 'flattened')
     if (table.caption !== undefined) {
       if (this.target !== 'html') this.add(`${path}/caption`, 'caption-association',
         this.target === 'markdown' ? 'conditional' : 'flattened')
@@ -194,7 +204,7 @@ export function assessTablePreservation(tree: DocumentNode, target: TableTarget,
     throw new CarveOptionError('strictPreservation', 'not a boolean')
   }
   validateTree(tree, undefined, undefined, options.extensions ?? [])
-  const report = new Assessment(target, max, tree.extensions).walk(tree)
+  const report = new Assessment(target, max, tree.extensions, options.profile ?? 'full').walk(tree)
   if (options.strictPreservation === true && report.totalDiagnostics > 0) throw new CarvePreservationError(report)
   return report
 }

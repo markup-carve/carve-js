@@ -13,7 +13,8 @@ export {
 } from '../src/export/index.ts'
 export { assessTablePreservation, CarvePreservationError, type TableField, type TableFinding,
   type TablePreservationOptions, type TablePreservationReport, type TableReason, type TableTarget } from '../src/table-preservation.ts'
-export { renderWithTablePreservation, type PreservationRenderOptions, type TablePreservationOutput } from './preservation.ts'
+export { renderWithTablePreservation, type HtmlPreservationOptions, type MarkdownPreservationOptions,
+  type PlainPreservationOptions, type AnsiPreservationOptions, type TablePreservationOutput } from './preservation.ts'
 
 function exportWriter(target: ExportTarget): Writer {
   return {
