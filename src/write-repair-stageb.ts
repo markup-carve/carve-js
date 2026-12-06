@@ -89,7 +89,7 @@ interface StageBChoices {
 }
 
 function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): StageBChoices {
-  if (bare.constructs.size > 0) bare.escapes = bare.escapes.filter((escape) => !bare.behind.has(escape))
+  if (bare.constructs.size > 0) dropBehind(bare)
   // A parse that reads on from a tree node's own opener asks for its repair, not a bulk kind.
   for (const opener of bare.readOn) bare.constructs.delete(opener)
   const reported = [...bare.constructs]
@@ -116,6 +116,20 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   addEscapes(w, bare.escapes)
   for (const node of bare.forms) if (!repairedBracketBelow(bare, node)) setForm(w, node)
   return { moved, repairs, reported }
+}
+
+/**
+ * Escapes behind a node give way to the reported kinds, which then may escape the same character; a backtick
+ * behind a reported backtick opener keeps its case-six escape (C2-W-088, C2-W-125).
+ */
+function dropBehind(check: Check): void {
+  const ticks = [...check.constructs].some(([node, at]) => node.value[at] === '`')
+  check.escapes = check.escapes.filter((escape) => {
+    const [node, at] = escape
+    if (!check.behind.has(escape) || (ticks && node.value[at] === '`')) return true
+    check.marks.get(node)?.delete(at)
+    return false
+  })
 }
 
 /** A line comment can erase its containing link before the comparison reaches its text opener. */
