@@ -10,10 +10,11 @@ import { isListMarker, orderedDelimiter } from './lines.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { escapePipes, isLabelSpace, labelLike, rawReference, target } from './write-inline-links.ts'
 import { IN_CELL, TICKED_CELL } from './write-inline.ts'
-import { lose, type Writer } from './write-state.ts'
+import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 
 
-export function imageNode(w: Writer, node: ImageNode, flags: number): string {
+export function imageNode(w: ReadbackWriter & RepairWriter & Pick<Writer, 'forms' | 'bareAlts'>,
+  node: ImageNode, flags: number): string {
   const raw = rawReference(w, node, flags)
   if (raw !== null) return `!${raw}`
   const pipes = (flags & IN_CELL) !== 0

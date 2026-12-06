@@ -411,7 +411,8 @@ function definitionList(w: Writer, node: DefinitionListNode, prefix: string, fla
 }
 
 /** A block between an opener and a closer of one colon run. C2-W-032: an empty body is one blank line. */
-function fenced(w: Writer, node: Node, prefix: string, opener: string, blankWhenEmpty: boolean, write: () => void): void {
+function fenced(w: PlanWriter & Pick<Writer, 'facts' | 'colonRuns' | 'openColons'>,
+  node: Node, prefix: string, opener: string, blankWhenEmpty: boolean, write: () => void): void {
   const run = colonRun(w, node)
   emit(w, prefix, run + opener)
   const mark = w.lines.length
