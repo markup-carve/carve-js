@@ -313,6 +313,10 @@
       "scope": "neighbor"
     },
     {
+      "id": "inline-attribute-as-text",
+      "scope": "block"
+    },
+    {
       "id": "link-definition-indented-line",
       "scope": "neighbor"
     },
@@ -398,6 +402,10 @@
     },
     {
       "id": "sigil-after-letter",
+      "scope": "block"
+    },
+    {
+      "id": "slash-emphasis-across-lines",
       "scope": "block"
     },
     {

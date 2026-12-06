@@ -119,6 +119,7 @@ describe('C2-W-107 parsed leaf ranges', () => {
 })
 
 const CASES = [
+  { id: 'inline-attribute-as-text', trigger: '[x]{#café}', near: '[x]{#ok}', fragment: '{#café}' },
   { id: 'deprecated-continuation-marker', trigger: '- a\n+\nb', near: '- a\n\nb', fragment: '+' },
   { id: 'thematic-break-spelling', trigger: '___', near: '***', fragment: '___' },
   { id: 'setext-heading-underline', trigger: 'A\n---', near: '= A', fragment: '---' },

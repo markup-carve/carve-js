@@ -5,6 +5,7 @@ import { buildModel, DataWalk, type LineModel, linePaths, type ModelBlock, type 
 import { DATA_RULES, type DataRule, useRecords, VERBATIM_LEAVES } from './data-tables.ts'
 import { type LintContext } from './types.ts'
 import { type Node } from '../src/ast.ts'
+import { emptyBlockEnd } from '../src/attributes.ts'
 
 type LineRun = (self: ModelLine, path: string, context: LintContext) => void
 type BlockRun = (self: ModelBlock, path: string, context: LintContext) => void
@@ -43,6 +44,7 @@ const push = <T>(map: Map<string, T[]>, key: string, value: T): void => {
 function addRule(out: Active, rule: DataRule): void {
   for (const type of rule.needs.block) out.needBlocks.add(type)
   for (const type of rule.needs.inline) out.needInline.add(type)
+  if (rule.id === 'inline-attribute-as-text') out.needInline.add('snippet_use')
   if (rule.over === 'line') out.lines.push(rule)
   else if (rule.over === 'inline') for (const type of rule.types ?? []) push(out.inline, type, rule.run)
   else if (rule.over === 'attribute') {
@@ -139,6 +141,8 @@ function runLines(model: LineModel<BlockRun>, walked: readonly Walked[], rules: 
   let paths: string[] | undefined
   let at = 0
   const lineContext: LintContext = { ...context, report: (id, start, end, _path, values, message) => {
+    // C2-I-040 makes an empty inline block valid even though C2-B-090's attribute-line test rejects it.
+    if (id === 'inline-attribute-as-text' && emptyBlockEnd(context.source, start, end) === end) return
     paths ??= linePaths(walked, context, context.lines.length)
     context.report(id, start, end, paths[at]!, values, message)
   } }

@@ -8,6 +8,7 @@ import { type NodeLayout } from '../src/layout.ts'
 import { shapeOf } from './data-shape.ts'
 import { groupOf, pipeTables, rowIndexOf, TableLines } from './data-table.ts'
 import { type Line, type LintContext } from './types.ts'
+import { attributeScanText, bracketPairEndsForLines } from './inline-source-facts.ts'
 
 /** The shared line model of `data/lint-model.json`: one record per source line and per block. */
 export interface ModelLine {
@@ -15,6 +16,8 @@ export interface ModelLine {
   start: number
   end: number
   text: string
+  readonly attribute_scan_text: string
+  readonly unformed_bracket_pair_ends: number[]
   body: string
   body_start: number
   body_end: number
@@ -81,14 +84,16 @@ export interface ModelBlock {
 
 /** An inline record: one node of an inline content, with the leaf block that holds it. */
 export interface ModelInline {
-  type: string
+  type: Node['type'] | 'text_run'
   path: string
   start: number
   end: number
   readonly text: string
+  readonly tail_start?: number | undefined
   leaf: string
   parent: string
   readonly node: Node | undefined
+  readonly has_attrs: boolean
   readonly raw_ref?: string
   readonly key_text?: string | undefined
 }
@@ -307,6 +312,8 @@ class LineRecord {
   get quote_prefix(): boolean { return this.text.slice(0, this.body_start - this.start).includes('>') }
   get shape(): string { return (this.shapeCache ??= shapeOf(this.body)) }
   get lazy(): boolean { return (this.lazyCache ??= isLazy(this, this.context)) }
+  get attribute_scan_text(): string { return attributeScanText(this.text, this.start, this.context.dataWalk?.inline ?? []) }
+  get unformed_bracket_pair_ends(): number[] { return this.model.unformedEnds(this.index) }
   get prev(): ModelLine | undefined { return this.model.at(this.index - 1) }
   get prev2(): ModelLine | undefined { return this.model.at(this.index - 2) }
   get next(): ModelLine | undefined { return this.model.at(this.index + 1) }
@@ -325,6 +332,7 @@ class LineList {
   private readonly found: Leaves
   private readonly context: LintContext
   private readonly tables: TableLines
+  private bracketEnds: number[][] | undefined
 
   constructor(count: number, found: Leaves, context: LintContext, walked: readonly Walked[]) {
     this.made = new Array<ModelLine | undefined>(count)
@@ -332,6 +340,12 @@ class LineList {
     this.found = found
     this.context = context
     this.tables = new TableLines(pipeTables(walked, context), this)
+  }
+
+  unformedEnds(index: number): number[] {
+    this.bracketEnds ??= bracketPairEndsForLines(this.context.lines, this.found.id, this.found.type,
+      this.context.dataWalk?.inline ?? [])
+    return this.bracketEnds[index] ?? []
   }
 
   at(index: number): ModelLine | undefined {
@@ -608,7 +622,7 @@ const INLINE_LEAVES: ReadonlySet<string> = new Set(['paragraph', 'caption', 'def
 const INLINE_PARENT_TYPES: ReadonlySet<string> = new Set([...INLINE_PARENTS, 'snippet_definition'])
 
 class InlineRecord implements ModelInline {
-  readonly type: string
+  readonly type: Node['type']
   readonly path: string
   readonly start: number
   readonly end: number
@@ -616,6 +630,7 @@ class InlineRecord implements ModelInline {
   readonly parent: string
   readonly node: Node
   private readonly source: string
+  private readonly chars: Uint32Array
   private readonly layouts: LintContext['layouts']
 
   constructor(node: Node, path: string, leaf: string, parent: string, context: LintContext) {
@@ -628,9 +643,20 @@ class InlineRecord implements ModelInline {
     this.leaf = leaf
     this.parent = parent
     this.source = context.source
+    this.chars = context.chars
   }
 
   get text(): string { return this.source.slice(this.start, this.end) }
+  get tail_start(): number | undefined {
+    if (this.node.type !== 'link') return undefined
+    const last = this.node.children.at(-1)
+    const from = last?.pos === undefined ? this.start : (this.chars[last.pos.endOffset] ?? this.start)
+    for (let at = from; at + 1 < this.end; at++) {
+      if (this.source[at] === ']' && this.source[at + 1] === '(') return at + 2
+    }
+    return undefined
+  }
+  get has_attrs(): boolean { return this.node.attrs !== undefined }
 
   /** C2-L-022: the reference of a link or an image, read without the container prefixes of the lines it crosses. */
   get raw_ref(): string { return this.layouts.get(this.path)?.rawRef ?? this.text }
@@ -693,6 +719,7 @@ class TextRunRecord implements ModelInline {
   }
 
   get text(): string { return this.source.slice(this.start, this.end) }
+  get has_attrs(): boolean { return false }
 }
 
 /**
