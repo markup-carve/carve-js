@@ -267,7 +267,17 @@ export function createStreamingSession(options: StreamingOptions = {}): Streamin
       return { tree, html, changed }
     },
     snapshot: current,
-    finish() { closed = true; state.tail = new Uint8Array(0); state.retained = []; state.chunks = []; blocks = []; return current() },
+    finish() {
+      closed = true
+      state.tail = new Uint8Array(0)
+      state.retained = []
+      state.chunks = []
+      stable.children = []
+      stable.fragments = []
+      stable.values = []
+      blocks = []
+      return current()
+    },
   }
   return session
 }
