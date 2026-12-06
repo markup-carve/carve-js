@@ -18,6 +18,7 @@ import {
 } from './html-inline.ts'
 
 import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes.ts'
+import { restoreUnheld } from './html-reference-attrs.ts'
 
 import { applyAdapter, type Adapter } from './html-adapter.ts'
 
@@ -673,13 +674,18 @@ function resolvedHrefs(node: unknown, keys: Set<string>, found: Map<string, stri
  */
 function rebuiltDefinitions(context: HtmlContext, children: DocumentNode['children']): LinkReferenceDefinitionNode[] {
   const all = [...context.definitions.values()]
-  if (context.anchorKeys.size === 0) return all
+  const references = [children, context.footnotes, context.deferred]
+  if (context.anchorKeys.size === 0) {
+    if (context.definitionAttrs !== undefined) restoreUnheld(references, new Set(context.definitions.keys()))
+    return all
+  }
   const others = all.filter(definition => !context.anchorKeys.has(definition.key))
   const probe = documentOf(context, structuredClone([...children, ...others, ...context.footnotes]))
   const found = new Map<string, string | undefined>()
   resolvedHrefs(resolveTree(probe).document.children, context.anchorKeys, found)
   const kept = all.filter(definition => !context.anchorKeys.has(definition.key) || found.get(definition.key) !== definition.href)
-  spellAnchors([children, context.footnotes, context.deferred], kept)
+  spellAnchors(references, kept)
+  if (context.definitionAttrs !== undefined) restoreUnheld(references, new Set(kept.map(({ key }) => key)))
   return kept
 }
 

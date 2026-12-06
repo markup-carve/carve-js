@@ -1,7 +1,7 @@
 // C2-H-224, C2-H-225: the attributes a link definition merged into a reference, which a render with `roundtrip`
 // names in `data-carve-ref-attrs` so the import can give them back to the definition.
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
-import type { Attrs, LinkReferenceDefinitionNode } from '../../src/index.ts'
+import type { Attrs, Inline, LinkReferenceDefinitionNode } from '../../src/index.ts'
 import { type AttributeSink, emptyMemo, readAttributeBlock } from '../../src/attributes.ts'
 import { attr, ignoredCarrier, type HtmlContext, type MappedAttrs } from './html-dom.ts'
 
@@ -66,9 +66,46 @@ export function definitionAttrs(node: Html.Element, key: string, mapped: MappedA
   const read = value === undefined ? undefined : readBlock(value)
   const reason = value === undefined ? undefined : fault(context, key, read, mapped)
   if (reason !== undefined) ignoredCarrier(context, node, REF_ATTRS, reason)
-  const accepted = value === undefined || reason !== undefined ? undefined : read
+  const accepted = value === undefined || reason !== undefined || read === undefined ? undefined : heldKeys(read, mapped)
   if (!known.has(key)) known.set(key, accepted ?? null)
   return accepted
+}
+
+/** C2-H-225: a key the element does not hold, as one the render drops (C2-H-116, C2-H-161), is not the definition's. */
+function heldKeys(read: DefinitionAttrs, mapped: MappedAttrs): DefinitionAttrs {
+  const names = new Set((mapped.attrs?.keyValues ?? []).map(([name]) => name.toLowerCase()))
+  const keyValues = read.attrs.keyValues?.filter(([name]) => names.has(name.toLowerCase()))
+  if (keyValues?.length === read.attrs.keyValues?.length) return read
+  const attrs: Attrs = { ...read.attrs }
+  if (keyValues !== undefined && keyValues.length > 0) attrs.keyValues = keyValues
+  else delete attrs.keyValues
+  return { ...read, attrs }
+}
+
+/** The definition attributes each imported reference left out of its own (C2-H-225). */
+const GIVEN = new WeakMap<object, DefinitionAttrs>()
+
+/** Records what the definition gave each link or image of `nodes`, for `restoreUnheld`. */
+export function withGiven<T extends Inline>(nodes: T[], read: DefinitionAttrs | undefined): T[] {
+  if (read !== undefined) for (const node of nodes) if (node.type === 'link' || node.type === 'image') GIVEN.set(node, read)
+  return nodes
+}
+
+/**
+ * C2-H-225: where no definition of a key is rebuilt (C2-H-198, or no element of the key has a destination), the
+ * attributes its carrier named stay on each reference, as without the carrier.
+ */
+export function restoreUnheld(nodes: unknown, kept: ReadonlySet<string>): void {
+  if (typeof nodes !== 'object' || nodes === null) return
+  const read = GIVEN.get(nodes)
+  const node = nodes as { key?: unknown, attrs?: Attrs, lang?: string }
+  if (read !== undefined && typeof node.key === 'string' && !kept.has(node.key)) {
+    const attrs = merged(node.attrs ?? {}, read.attrs)
+    if (attrs !== undefined) node.attrs = attrs
+    if (node.lang === undefined && read.lang !== undefined) node.lang = read.lang
+    GIVEN.delete(nodes)
+  }
+  for (const value of Object.values(nodes)) if (typeof value === 'object') restoreUnheld(value, kept)
 }
 
 /** C2-H-191: the rebuilt definition takes the attributes and the language its first element named. */
@@ -103,4 +140,16 @@ function ownAttributes(element: Attrs, definition: Attrs): Attrs | undefined {
     !given.some(([key, keyValue]) => key.toLowerCase() === name.toLowerCase() && keyValue === value))
   if (keyValues.length > 0) own.keyValues = keyValues
   return Object.keys(own).length > 0 ? own : undefined
+}
+
+/** C2-H-141: the attributes the element held, the definition's first; a class both give is written once (C2-H-009). */
+function merged(own: Attrs, definition: Attrs): Attrs | undefined {
+  const names = new Set((own.keyValues ?? []).map(([name]) => name.toLowerCase()))
+  const keyValues = [...(definition.keyValues ?? []).filter(([name]) => !names.has(name.toLowerCase())), ...own.keyValues ?? []]
+  const classes = uniqueClasses([...definition.classes ?? [], ...own.classes ?? []])
+  const id = own.id ?? definition.id
+  const attrs: Attrs = {
+    ...(id !== undefined ? { id } : {}), ...(classes.length > 0 ? { classes } : {}), ...(keyValues.length > 0 ? { keyValues } : {}),
+  }
+  return Object.keys(attrs).length > 0 ? attrs : undefined
 }

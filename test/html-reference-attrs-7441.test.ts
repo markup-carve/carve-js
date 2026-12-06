@@ -57,6 +57,16 @@ describe('definition attributes carrier (carve#7441)', () => {
       .toBe('[x][b] [y][b]{.c}\n\n[b]: /u\n')
   })
 
+  it('C2-H-225: a key of the carrier the element does not hold is not given to the definition', () => {
+    expect(source('<p><a href="/u" data-carve-ref="b" data-carve-ref-attrs="{k=1 m=2}" m="2">x</a></p>')).toBe('[x][b]\n\n{m=2}\n[b]: /u\n')
+  })
+
+  it('C2-H-225: where no definition is rebuilt the carrier attributes stay on the reference', () => {
+    expect(source('<p><a data-carve-ref="b" data-carve-ref-attrs="{.c}" class="c d">x</a></p>')).toBe('[x][b]{.c .d}\n')
+    const html = render('[Intro][]\n\n{.c}\n[Intro]: #intro\n\n{#intro}\n# Intro', { roundtrip: true })
+    expect(source(html)).toBe('[Intro][]{.c}\n\n{#intro}\n= Intro\n')
+  })
+
   it('C2-H-195 row 14: an attribute the reference and its definition both give comes back on the definition', () => {
     expect(source(render('[x][r]{k=1}\n\n{k=1}\n[r]: /u', { roundtrip: true }))).toBe('[x][r]\n\n{k=1}\n[r]: /u\n')
   })

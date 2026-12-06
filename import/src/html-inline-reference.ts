@@ -8,7 +8,7 @@ import { writerHasLoss } from '../../src/write.ts'
 import { at, attr, attrs, has, ignoredCarrier, oneLine, report, type HtmlContext } from './html-dom.ts'
 import { altLines, coalesce, isBlockImage, paragraph, safeUrl, spelledUrl, text, withDestination } from './kit.ts'
 import { FALLBACK_SPANS, normalizeBreaks } from './html-inline-whitespace.ts'
-import { definitionAttrs, ownAttrs, withDefinitionAttrs } from './html-reference-attrs.ts'
+import { definitionAttrs, ownAttrs, withDefinitionAttrs, withGiven } from './html-reference-attrs.ts'
 
 const LINK_FORMS = ['data-carve-ref', 'data-carve-autolink', 'data-carve-xref']
 
@@ -416,9 +416,9 @@ export function htmlLink(node: Html.Element, children: Inline[], context: HtmlCo
   const safe = resolvedUrl(context, ref?.key, own)
   // C2-H-141: the title of a reference is that of its definition, which HTML does not keep apart.
   const tooltip = ref === undefined && !span ? linkTitle(node, context) : undefined
-  return formed(withDestination({ type: 'link', children, ...(safe !== undefined ? { href: safe } : {}),
+  return formed(withGiven(withDestination({ type: 'link', children, ...(safe !== undefined ? { href: safe } : {}),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
-    ...ownAttrs(mapped, given) }), node, context)
+    ...ownAttrs(mapped, given) }), given), node, context)
 }
 
 export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
@@ -436,9 +436,9 @@ export function htmlImage(node: Html.Element, context: HtmlContext): Inline[] {
   const longDescription = longSafe !== undefined ? [paragraph([{ type: 'link' as const, href: longSafe,
     children: [text(longSafe)] }])] : undefined
   const tooltip = ref === undefined ? linkTitle(node, context) : undefined
-  return formed([{ type: 'image', ...(safe !== undefined ? { src: safe } : {}), ...spelledAlt(node, context),
+  return formed(withGiven([{ type: 'image', ...(safe !== undefined ? { src: safe } : {}), ...spelledAlt(node, context),
     ...(tooltip !== undefined ? { tooltip } : {}), ...(ref ? { key: ref.key, namespace: 'link' as const, refForm: ref.refForm } : {}),
-    ...(longDescription ? { longDescription } : {}), ...ownAttrs(mapped, given) }], node, context)
+    ...(longDescription ? { longDescription } : {}), ...ownAttrs(mapped, given) }], given), node, context)
 }
 
 /** C2-M-050, C2-A-115: an empty alt is decorative, a missing one leaves the alt text unknown. */
