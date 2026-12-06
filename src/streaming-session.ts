@@ -38,6 +38,37 @@ function blockValues(tree: DocumentNode, options: StreamingOptions): string[] {
   return tree.children.map((child, index) => JSON.stringify([child, fragments[index]]))
 }
 
+interface StableBlocks {
+  children: DocumentNode['children']
+  fragments: string[]
+  values: string[]
+}
+
+function plainParagraph(node: Node): boolean {
+  return node.type === 'paragraph' && node.role === undefined && node.attrs === undefined &&
+    node.children.every((child) => child.type === 'text')
+}
+
+/** Closed plain paragraphs have no document-wide resolution or rendering facts. */
+function reusePlainBlocks(raw: DocumentNode, retained: number, cache: StableBlocks):
+  { tree: DocumentNode, html: string, blocks: string[] } | null {
+  if (retained < cache.children.length || !raw.children.every(plainParagraph)) return null
+  const suffixRaw: DocumentNode = { ...raw, children: raw.children.slice(cache.children.length) }
+  const suffix = resolveTree(cloneTree(suffixRaw)).document
+  const fragments = renderBlockFragments(suffix)
+  const values = suffix.children.map((child, index) => JSON.stringify([child, fragments[index]]))
+  const prefix = cloneTree({ ...suffix, children: cache.children }).children
+  const tree: DocumentNode = { ...suffix, children: [...prefix, ...suffix.children] }
+  const added = retained - cache.children.length
+  if (added > 0) {
+    cache.children.push(...cloneTree({ ...suffix, children: suffix.children.slice(0, added) }).children)
+    cache.fragments.push(...fragments.slice(0, added))
+    cache.values.push(...values.slice(0, added))
+  }
+  const allFragments = [...cache.fragments, ...fragments.slice(added)]
+  return { tree, html: allFragments.join('').slice(1), blocks: [...cache.values, ...values.slice(added)] }
+}
+
 function changedIndexes(before: readonly string[], after: readonly string[]): number[] {
   const changed: number[] = []
   for (let index = 0; index < Math.max(before.length, after.length); index++) {
@@ -213,15 +244,22 @@ export function createStreamingSession(options: StreamingOptions = {}): Streamin
   let tree = parse(state.tail, parseOptions)
   let html = render(state.tail, renderOptions)
   let blocks = blockValues(tree, renderOptions)
+  const stable: StableBlocks = { children: [], fragments: [], values: [] }
+  const plainOptions = Object.keys(options).length === 0
   const current = (): StreamingSnapshot => ({ tree, html, changed: [] })
   const session: StreamingSession = {
     append(chunk) {
       if (closed) throw new CarveOptionError('session', 'already finished')
       const added = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : Uint8Array.from(chunk)
       const { raw, source } = advanceSyntax(state, added)
-      const nextTree = source === undefined ? resolveTree(cloneTree(raw), parseOptions).document : parse(source, parseOptions)
-      const nextHtml = source === undefined ? render(cloneTree(raw), renderOptions) : render(source, renderOptions)
-      const nextBlocks = blockValues(nextTree, renderOptions)
+      const reused = plainOptions && source === undefined && !state.globalSyntax
+        ? reusePlainBlocks(raw, state.retained.length, stable) : null
+      if (reused === null) { stable.children = []; stable.fragments = []; stable.values = [] }
+      const nextTree = reused?.tree ?? (source === undefined ? resolveTree(cloneTree(raw), parseOptions).document
+        : parse(source, parseOptions))
+      const nextHtml = reused?.html ?? (source === undefined ? render(cloneTree(raw), renderOptions)
+        : render(source, renderOptions))
+      const nextBlocks = reused?.blocks ?? blockValues(nextTree, renderOptions)
       const changed = changedIndexes(blocks, nextBlocks)
       tree = nextTree
       html = nextHtml
