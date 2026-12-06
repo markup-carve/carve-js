@@ -63,6 +63,7 @@ class BbcodeReader {
   private readonly original: string
   private readonly unknown = new Map<string, number>()
   private byteOffsets?: Uint32Array
+  private asciiOffsets?: boolean
 
   constructor(input: string, original: string, diagnostics: ImportDiagnostic[]) {
     this.input = input
@@ -111,9 +112,12 @@ class BbcodeReader {
   }
 
   private loss(tag: Tag, foreignType: string, message: string): void {
-    this.byteOffsets ??= this.original === this.input ? byteOffsetTable(this.input) : originalOffsets(this.original)
-    const startOffset = this.byteOffsets[tag.start] ?? 0
-    const endOffset = this.byteOffsets[this.input.indexOf(']', tag.start) + 1] ?? startOffset
+    this.asciiOffsets ??= this.original === this.input && /^[\x00-\x7f]*$/u.test(this.input)
+    if (!this.asciiOffsets) this.byteOffsets ??= this.original === this.input
+      ? byteOffsetTable(this.input) : originalOffsets(this.original)
+    const end = this.input.indexOf(']', tag.start) + 1
+    const startOffset = this.asciiOffsets ? tag.start : this.byteOffsets?.[tag.start] ?? 0
+    const endOffset = this.asciiOffsets ? end : this.byteOffsets?.[end] ?? startOffset
     this.diagnostics.push({ code: 'import-attribute-dropped', severity: 'warning', channel: 'render-loss',
       foreignType, message, range: { startOffset, endOffset } })
   }
@@ -122,7 +126,8 @@ class BbcodeReader {
     const open = lastIndexOf(this.stack, name)
     if (open <= 0) { this.text(whole); return }
     while (this.stack.length - 1 > open) this.unwindOne()
-    const closed = this.stack.pop()!
+    const closed = this.stack.pop()
+    if (closed === undefined) return
     closed.end = this.at
     if (PLAIN.has(closed.name)) this.loss(closed, `bbcode:${closed.name}`, `Dropped BBCode ${closed.name} styling`)
     if (closed.name === 'quote' && closed.value !== undefined) {
@@ -150,7 +155,8 @@ class BbcodeReader {
   }
 
   private unwindOne(): void {
-    const open = this.stack.pop()!
+    const open = this.stack.pop()
+    if (open === undefined) return
     if (open.name === '*') return
     const parent = this.top
     parent.children.splice(parent.children.indexOf(open), 1, literalOpen(this.input, open), ...open.children)
