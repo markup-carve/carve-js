@@ -161,12 +161,24 @@ class Summary {
       ...(type ? { nodeType: type } : {}) })
   }
 
-  private matchedChanges(before: Value[], after: Value[], path: string, matches: Match[]): void {
-    let maximum = -1
+  private movingMatches(matches: Match[]): ReadonlySet<number> {
+    let maximum: Match | undefined
+    const moving = new Set<number>()
     for (const match of matches) {
       if (match.duplicate) continue
-      if (match.old < maximum) this.move(match, after, path)
-      maximum = Math.max(maximum, match.old)
+      if (maximum !== undefined && match.old < maximum.old) {
+        const moved = match.old === match.next ? maximum : match
+        if (moved.old !== moved.next) moving.add(moved.next)
+      }
+      if (maximum === undefined || match.old > maximum.old) maximum = match
+    }
+    return moving
+  }
+
+  private matchedChanges(before: Value[], after: Value[], path: string, matches: Match[]): void {
+    const moving = this.movingMatches(matches)
+    for (const match of matches) {
+      if (moving.has(match.next)) this.move(match, after, path)
       if (match.byId) this.compare(before[match.old]!, after[match.next]!, `${path}/${match.next}`, true)
     }
   }

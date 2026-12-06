@@ -282,25 +282,25 @@ export function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocument
 }
 
 /** Create a version 2 patch with serialized inverse operations (C2-T-070). */
-export function createReversibleTreePatch(before: DocumentNode, after: DocumentNode,
+export function createReversibleTreePatch(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode,
   options?: { extensions?: readonly ExtensionDefinition[] }) {
   checkOptions(options, { extensions: 'extensions' })
-  return createReversibleTreePatchImpl(before, after, options)
+  return createReversibleTreePatchImpl(cloneTree(before) as DocumentNode, cloneTree(after) as DocumentNode, options)
 }
 
 /** Replay one direction of a reversible patch with endpoint checks (C2-T-071). */
-export function applyReversibleTreePatch(tree: DocumentNode,
+export function applyReversibleTreePatch(tree: ReadonlyDocumentNode,
   patch: import('../src/reversible-tree-patch.ts').ReversibleTreePatch, direction: 'forward' | 'inverse',
   options?: { extensions?: readonly ExtensionDefinition[] }): DocumentNode {
   checkOptions(options, { extensions: 'extensions' })
-  return applyReversibleTreePatchImpl(tree, patch, direction, options)
+  return applyReversibleTreePatchImpl(cloneTree(tree) as DocumentNode, patch, direction, options)
 }
 
 /** Describe semantic edits without position-only records (C2-T-073). */
-export function summarizeTreeChanges(before: DocumentNode, after: DocumentNode,
+export function summarizeTreeChanges(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode,
   options?: { extensions?: readonly ExtensionDefinition[] }) {
   checkOptions(options, { extensions: 'extensions' })
-  return summarizeTreeChangesImpl(before, after, options)
+  return summarizeTreeChangesImpl(cloneTree(before) as DocumentNode, cloneTree(after) as DocumentNode, options)
 }
 
 /** The options of `fix`: those of `lint` without `includes`, since a fix rewrites only the source it is given. */

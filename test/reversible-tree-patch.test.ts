@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyReversibleTreePatch, CarveReversiblePatchError, createReversibleTreePatch, parse,
-  summarizeTreeChanges, treesEqual, type ReversibleTreePatch } from '../public/index.ts'
+  summarizeTreeChanges, treesEqual, type ReadonlyDocumentNode, type ReversibleTreePatch } from '../public/index.ts'
 
 describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
   it('stores both directions and binds their endpoints', () => {
@@ -211,5 +211,19 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     if (field?.kind !== 'inlines') throw new Error('inline field missing')
     delete field.value[0]?.pos
     expect(summarizeTreeChanges(before, after)).toEqual([])
+  })
+
+  it('attributes a move to a sibling whose path changed', () => {
+    const changes = summarizeTreeChanges(parse('a\n\nb\n\nc\n'), parse('c\n\nb\n'))
+    const moves = changes.filter(change => change.kind === 'moved')
+    expect(moves).toMatchObject([{ beforePath: '/children/2', afterPath: '/children/0' }])
+  })
+
+  it('accepts deeply readonly inputs without changing them', () => {
+    const before: ReadonlyDocumentNode = parse('a\n')
+    const after: ReadonlyDocumentNode = parse('b\n')
+    const patch = createReversibleTreePatch(before, after)
+    expect(summarizeTreeChanges(before, after)).toHaveLength(1)
+    expect(treesEqual(applyReversibleTreePatch(before, patch, 'forward'), after)).toBe(true)
   })
 })
