@@ -44,15 +44,38 @@ interface StableBlocks {
   values: string[]
 }
 
-function plainParagraph(node: Node): boolean {
-  return node.type === 'paragraph' && node.role === undefined && node.attrs === undefined &&
-    node.children.every((child) => child.type === 'text')
+const LOCAL_INLINE_LEAVES: ReadonlySet<Node['type']> = new Set([
+  'text', 'code', 'literal_inline', 'raw_inline', 'soft_break', 'hard_break', 'non_breaking_space',
+])
+const LOCAL_INLINE_PARENTS: ReadonlySet<Node['type']> = new Set([
+  'emphasis', 'strong', 'strike', 'underline', 'highlight', 'subscript', 'superscript', 'small_caps', 'span',
+])
+
+function localInline(node: Node): boolean {
+  if (LOCAL_INLINE_LEAVES.has(node.type)) return true
+  return LOCAL_INLINE_PARENTS.has(node.type) && 'children' in node && node.children.every(localInline)
 }
 
-/** Closed plain paragraphs have no document-wide resolution or rendering facts. */
-function reusePlainBlocks(raw: DocumentNode, retained: number, cache: StableBlocks):
+/** These blocks have no references, numbering, or document-wide render facts. */
+function localBlock(node: Node): boolean {
+  if (node.type === 'paragraph') {
+    return node.role === undefined && node.caption === undefined && node.children.every(localInline)
+  }
+  if (node.type === 'code_block') {
+    return node.caption === undefined && node.title === undefined && node.groupLabel === undefined
+  }
+  if (node.type === 'list' || node.type === 'list_item') return node.children.every(localBlock)
+  if (node.type === 'block_quote' && node.caption === undefined) return node.children.every(localBlock)
+  if (node.type === 'div' && node.title === undefined && node.groupLabel === undefined) {
+    return node.children.every(localBlock)
+  }
+  return node.type === 'raw_block' || node.type === 'thematic_break'
+}
+
+/** Closed locally resolved blocks keep their tree, HTML fragment, and changed-index value. */
+function reuseLocalBlocks(raw: DocumentNode, retained: number, cache: StableBlocks):
   { tree: DocumentNode, html: string, blocks: string[] } | null {
-  if (retained < cache.children.length || !raw.children.every(plainParagraph)) return null
+  if (retained < cache.children.length || !raw.children.every(localBlock)) return null
   const suffixRaw: DocumentNode = { ...raw, children: raw.children.slice(cache.children.length) }
   const suffix = resolveTree(cloneTree(suffixRaw)).document
   const fragments = renderBlockFragments(suffix)
@@ -253,7 +276,7 @@ export function createStreamingSession(options: StreamingOptions = {}): Streamin
       const added = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : Uint8Array.from(chunk)
       const { raw, source } = advanceSyntax(state, added)
       const reused = plainOptions && source === undefined && !state.globalSyntax
-        ? reusePlainBlocks(raw, state.retained.length, stable) : null
+        ? reuseLocalBlocks(raw, state.retained.length, stable) : null
       if (reused === null) { stable.children = []; stable.fragments = []; stable.values = [] }
       const nextTree = reused?.tree ?? (source === undefined ? resolveTree(cloneTree(raw), parseOptions).document
         : parse(source, parseOptions))

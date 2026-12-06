@@ -34,6 +34,37 @@ function checkGeneratedSequence(kind: string, context: (value: string) => string
 }
 
 describe('streaming session snapshots', () => {
+  it('reuses 1000 sequences of locally resolved inline and block families', () => {
+    const firstBlocks = ['*Emphasis* and **strong**.', '`code` and H~2~O.', 'A\\\nB.', '~~Removed~~ and __underlined__.']
+    const middleBlocks = [
+      '```text\nsource\n```', '---', '```js\nconst x = 1\n```', '``\nraw\n``',
+      '- Item one\n- Item two', '> Quoted line', '- Parent\n  - Child', '> Quote\n> - Nested item',
+    ]
+    for (let seed = 0; seed < 1000; seed++) {
+      const session = createStreamingSession()
+      const chunks = [`${firstBlocks[seed % firstBlocks.length]}\n\n`, `${middleBlocks[seed % middleBlocks.length]}\n\nNext.\n\n`,
+        `Tail ${seed}.`]
+      let source = ''
+      let previous = parse('')
+      for (const chunk of chunks) {
+        source += chunk
+        const snapshot = session.append(chunk)
+        const expected = parse(source)
+        const before = renderBlockFragments(previous)
+        const after = renderBlockFragments(expected)
+        const changed: number[] = []
+        for (let index = 0; index < Math.max(previous.children.length, expected.children.length); index++) {
+          if (JSON.stringify([previous.children[index], before[index]]) !==
+              JSON.stringify([expected.children[index], after[index]])) changed.push(index)
+        }
+        expect(snapshot.tree).toEqual(expected)
+        expect(snapshot.html).toBe(render(source))
+        expect(snapshot.changed).toEqual(changed)
+        previous = expected
+      }
+    }
+  })
+
   it('reuses closed plain blocks across 1000 append sequences without sharing mutable snapshots', () => {
     for (let seed = 0; seed < 1000; seed++) {
       const session = createStreamingSession()
