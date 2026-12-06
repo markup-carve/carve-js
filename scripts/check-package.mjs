@@ -58,6 +58,20 @@ function checkReadmeLinks() {
   if (missing.size !== 0) throw new Error(`README links missing from npm package: ${[...missing].join(', ')}`)
   console.log(`All ${targets.length} README link targets resolve in the dry-run package or externally.`)
 }
+
+/** An unused format entry must disappear, while a live format call must stay in the packed browser bundle. */
+async function checkTreeShaking() {
+  const bundle = async (contents) => build({
+    stdin: { contents, resolveDir: consumer, sourcefile: 'shake.mjs' },
+    bundle: true, platform: 'browser', format: 'esm', write: false, metafile: true, logLevel: 'error',
+  })
+  const hasImporter = (result) => Object.values(result.metafile.outputs).some(output =>
+    Object.entries(output.inputs).some(([path, input]) => /\/dist\/import\.js$/u.test(path) && input.bytesInOutput > 0))
+  const unused = await bundle("import '@markup-carve/carve/import'\nimport { render } from '@markup-carve/carve'\nglobalThis.out = render('a')\n")
+  if (hasImporter(unused)) throw new Error('an unused format import remains in the render bundle')
+  const used = await bundle("import { importDocument } from '@markup-carve/carve/import'\nglobalThis.out = importDocument('a ![b](c)', { from: 'djot' }).source\n")
+  if (!hasImporter(used)) throw new Error('a live format import was dropped from the bundle')
+}
 try {
   run('npm', ['run', 'build'])
   checkReadmeLinks()
@@ -125,6 +139,7 @@ try {
     stdin: { contents: "import { render } from '@markup-carve/carve'\nglobalThis.out = render('a')\n", resolveDir: consumer },
     bundle: true, platform: 'browser', format: 'esm', write: false, logLevel: 'error',
   })
+  await checkTreeShaking()
   // The bin carries the 0.1 reader of `carve upgrade` inside its bundle.
   writeFileSync(join(consumer, 'legacy.crv'), '| a | b |\n|---|---|\n| 1 | 2 |\n')
   run(join(consumer, 'node_modules/.bin/carve'), ['--version'], consumer)

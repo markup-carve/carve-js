@@ -2,6 +2,7 @@
   "name": "@markup-carve/carve",
   "version": "0.2.0",
   "type": "module",
+  "sideEffects": false,
   "description": "Reference TypeScript implementation of the Carve markup language",
   "license": "MIT",
   "engines": {
