@@ -10,7 +10,9 @@ import {
 } from './diagnostics.ts'
 import { holdsLineFeed, isKey } from './write-attributes.ts'
 import { parseWritten } from './write-check.ts'
-import { lose, type Writer } from './write-state.ts'
+import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
+
+type DiagnosticWriter = RepairWriter & ReadbackWriter & Pick<Writer, 'alignTables' | 'captionParts' | 'lineFeedValues'>
 
 type LossFrame = { node: Node; path: string; parent: LossFrame | null; inLineBlock: boolean }
 type LineFeedCandidate = { path: string; node: TextNode }
@@ -23,7 +25,7 @@ function hasLostWrapper(frame: LossFrame, lossNodes: ReadonlySet<Node | null>): 
 }
 
 /** Inspect written node slots; expanded includes and metadata text are not written here. */
-function lineFeedCandidates(document: DocumentNode, w: Writer):
+function lineFeedCandidates(document: DocumentNode, w: DiagnosticWriter):
   { text: LineFeedCandidate[]; comments: string[] } {
   const text: LineFeedCandidate[] = []
   const comments: string[] = []
@@ -72,7 +74,7 @@ function suppressLineFeedWrappers(document: DocumentNode, diagnostics: Diagnosti
 }
 
 /** Whether the writer emits a node at this place, including only a lost extension's fallback. */
-function writtenAt(w: Writer, frame: Frame): boolean {
+function writtenAt(w: DiagnosticWriter, frame: Frame): boolean {
   for (let at = frame; at.above !== null; at = at.above) {
     if (!keepsLineFeedLosses(w, at.above.node, at.step)) return false
   }
@@ -80,7 +82,7 @@ function writtenAt(w: Writer, frame: Frame): boolean {
 }
 
 /** A blank line ends an inline verbatim node in the readback, at each occurrence in the tree. */
-function blankLineVerbatimLeaves(document: DocumentNode, w: Writer, order: FindingOrder): Diagnostic[] {
+function blankLineVerbatimLeaves(document: DocumentNode, w: DiagnosticWriter, order: FindingOrder): Diagnostic[] {
   const leaves: Diagnostic[] = []
   walkPlaces(document, (frame, ordinal) => {
     const node = frame.node
@@ -122,7 +124,8 @@ function shortenProbeText(document: DocumentNode): void {
 }
 
 /** C2-W-124: a wrapper's mismatch is due to the unspellable leaf if it vanishes when that leaf reads back. */
-function reattributeBlankLineLeaves(document: DocumentNode, w: Writer, diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
+function reattributeBlankLineLeaves(document: DocumentNode, w: DiagnosticWriter, diagnostics: Diagnostic[],
+  order: FindingOrder): Diagnostic[] {
   if (diagnostics.length === 0) return diagnostics
   const located = blankLineVerbatimLeaves(document, w, order)
   if (located.length === 0) return diagnostics
@@ -162,7 +165,7 @@ function relocateCommentLosses(diagnostics: Diagnostic[], comments: string[]): v
 }
 
 /** C2-W-050, C2-W-117: each key value that holds a line feed is written with spaces and reported at its path. */
-function attributeValueLosses(document: DocumentNode, w: Writer): void {
+function attributeValueLosses(document: DocumentNode, w: DiagnosticWriter): void {
   const pending: Node[] = [document]
   while (pending.length > 0) {
     const node = pending.pop()!
@@ -201,14 +204,14 @@ function keyValueStep(index: number): string {
 }
 
 /** Whether a loss from a descendant written through `step` belongs in the writer result. */
-function keepsLineFeedLosses(w: Writer, parent: Node, step: string): boolean {
+function keepsLineFeedLosses(w: DiagnosticWriter, parent: Node, step: string): boolean {
   if (parent.type === 'include' || step.startsWith('metadata/')) return false
   const fallbackOnly = (parent.type === 'block_extension' || parent.type === 'inline_extension') && w.lost.has(parent)
   return !fallbackOnly || step === 'fallback' || step.startsWith('fallback/')
 }
 
 /** Whether the losses ask `locatedLosses` for the line-feed candidates of the tree. */
-function asksCandidates(w: Writer): boolean {
+function asksCandidates(w: DiagnosticWriter): boolean {
   return w.losses.entries.some((entry, at) => entry.code === 'structure-unspellable' ||
     (entry.code === 'field-unspellable' && w.losses.nodes[at]?.type === 'comment'))
 }
@@ -222,7 +225,7 @@ function asksCandidates(w: Writer): boolean {
  * With `budget`, the line-feed losses come in document order, so those behind the first `keep` are only counted in
  * `stats`, and none is spelled when the import leaves their code out.
  */
-function placedLineFeedLosses(document: DocumentNode, w: Writer, stats: WriterStats, budget?: LossBudget):
+function placedLineFeedLosses(document: DocumentNode, w: DiagnosticWriter, stats: WriterStats, budget?: LossBudget):
   Diagnostic[] | null {
   if (asksCandidates(w)) return null
   const walk: LineFeedWalk = { w, budget, dropsAll: budget?.allowed.has('field-unspellable') === true, dropped: 0,
@@ -254,7 +257,7 @@ function placedLineFeedLosses(document: DocumentNode, w: Writer, stats: WriterSt
 
 /** The state of the walk of `placedLineFeedLosses`. */
 interface LineFeedWalk {
-  w: Writer
+  w: DiagnosticWriter
   budget: LossBudget | undefined
   /** The import leaves the code of the line-feed losses out, so none is spelled or counted. */
   dropsAll: boolean
@@ -327,7 +330,7 @@ function plainCaptionText(paragraph: ParagraphNode): string | null {
 }
 
 /** Whether the emitted caption part reads as the paragraph under the lost wrapper. */
-function captionParagraphReadsBack(w: Writer, paragraph: ParagraphNode, part: string): boolean {
+function captionParagraphReadsBack(w: DiagnosticWriter, paragraph: ParagraphNode, part: string): boolean {
   const plain = w.abbreviations.size === 0 && w.extensions.length === 0 ? plainCaptionText(paragraph) : null
   if (plain !== null) return part === plain
   const source = `![](x)\n^ ${part.replaceAll('\n', '\n  ')}\n`
@@ -338,7 +341,7 @@ function captionParagraphReadsBack(w: Writer, paragraph: ParagraphNode, part: st
 }
 
 /** Paragraphs that read back unchanged beneath a lost caption wrapper. */
-function survivingCaptionParagraphs(w: Writer): Set<Node> {
+function survivingCaptionParagraphs(w: DiagnosticWriter): Set<Node> {
   const lost = new Set(w.losses.nodes.flatMap((node, at) =>
     node !== null && w.losses.entries[at]?.code === 'structure-unspellable' ? [node] : []))
   const surviving = new Set<Node>()
@@ -351,7 +354,7 @@ function survivingCaptionParagraphs(w: Writer): Set<Node> {
 }
 
 /** C2-W-117, C2-W-124: a wrapper is lost, but its unchanged paragraph survives caption flattening. */
-function suppressSurvivingCaptionParagraphs(w: Writer): void {
+function suppressSurvivingCaptionParagraphs(w: DiagnosticWriter): void {
   if (w.captionParts.size === 0) return
   const surviving = survivingCaptionParagraphs(w)
   if (surviving.size === 0) return
@@ -369,7 +372,7 @@ function suppressSurvivingCaptionParagraphs(w: Writer): void {
 }
 
 /** Locate writer losses, moving a line-feed mismatch from a wrapper to its written leaf. */
-export function writerDiagnostics(document: DocumentNode, w: Writer, stats: WriterStats, budget?: LossBudget,
+export function writerDiagnostics(document: DocumentNode, w: DiagnosticWriter, stats: WriterStats, budget?: LossBudget,
   check = true): Diagnostic[] {
   suppressSurvivingCaptionParagraphs(w)
   if (w.lineFeedValues) {
@@ -382,7 +385,7 @@ export function writerDiagnostics(document: DocumentNode, w: Writer, stats: Writ
   return inDocumentOrder(document, check ? reattributeBlankLineLeaves(document, w, diagnostics, order) : diagnostics, order)
 }
 
-function locatedLosses(document: DocumentNode, w: Writer, order: FindingOrder): Diagnostic[] {
+function locatedLosses(document: DocumentNode, w: DiagnosticWriter, order: FindingOrder): Diagnostic[] {
   if (!asksCandidates(w)) {
     const diagnostics = locateFindings(document, w.losses, order)
     rootMetadataLosses(document, diagnostics)
