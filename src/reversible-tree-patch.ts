@@ -57,7 +57,8 @@ function nodeType(value: Value): string | undefined {
 function semantic(value: Value): Value {
   if (Array.isArray(value)) return value.map(semantic)
   if (value === null || typeof value !== 'object') return value
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !POSITION_FIELDS.has(key))
+  const geometry = nodeType(value) !== undefined
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !geometry || !POSITION_FIELDS.has(key))
     .map(([key, child]) => [key, semantic(child)]))
 }
 
@@ -81,19 +82,27 @@ function identityChanges(before: Value[], after: Value[], path: string, out: Tre
   if ([...oldIds, ...newIds].some(id => id === undefined)) return false
   if (new Set(oldIds).size !== before.length || new Set(newIds).size !== after.length) return false
   const oldById = new Map(oldIds.map((id, index) => [id, index]))
-  const newById = new Map(newIds.map((id, index) => [id, index]))
+  if (oldById.size !== newIds.length || newIds.some(id => !oldById.has(id))) return false
   for (let index = 0; index < after.length; index++) {
-    const previous = oldById.get(newIds[index])
-    if (previous === undefined) {
-      out.push({ kind: 'added', path: `${path}/${index}`, nodeType: nodeType(after[index]!)! })
-      continue
-    }
+    const previous = oldById.get(newIds[index])!
     if (previous !== index) out.push({ kind: 'moved', path: `${path}/${index}`, nodeType: nodeType(after[index]!)!,
       beforePath: `${path}/${previous}`, afterPath: `${path}/${index}` })
     fieldChanges(before[previous]!, after[index]!, `${path}/${index}`, out)
   }
-  for (let index = 0; index < before.length; index++) {
-    if (!newById.has(oldIds[index])) out.push({ kind: 'removed', path: `${path}/${index}`, nodeType: nodeType(before[index]!)! })
+  return true
+}
+
+function structuralMoves(before: Value[], after: Value[], path: string, out: TreeChange[]): boolean {
+  if (before.length !== after.length || before.some(value => nodeType(value) === undefined)) return false
+  const oldKeys = before.map(value => JSON.stringify(semantic(value)))
+  const newKeys = after.map(value => JSON.stringify(semantic(value)))
+  if (new Set(oldKeys).size !== before.length || new Set(newKeys).size !== after.length) return false
+  const oldByKey = new Map(oldKeys.map((key, index) => [key, index]))
+  if (newKeys.some(key => !oldByKey.has(key))) return false
+  for (let index = 0; index < after.length; index++) {
+    const previous = oldByKey.get(newKeys[index]!)!
+    if (previous !== index) out.push({ kind: 'moved', path: `${path}/${index}`, nodeType: nodeType(after[index]!)!,
+      beforePath: `${path}/${previous}`, afterPath: `${path}/${index}` })
   }
   return true
 }
@@ -102,7 +111,7 @@ function recordChanges(before: { [key: string]: Value }, after: { [key: string]:
   path: string, out: TreeChange[]): void {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)])
   for (const key of keys) {
-    if (POSITION_FIELDS.has(key) || key === 'type') continue
+    if ((nodeType(after) !== undefined && POSITION_FIELDS.has(key)) || key === 'type') continue
     const old = before[key]
     const next = after[key]
     if (old !== undefined && next !== undefined && (Array.isArray(old) && Array.isArray(next)
@@ -125,12 +134,18 @@ function fieldChanges(before: Value, after: Value, path: string, out: TreeChange
     recordChanges(before, after, path, out)
     return
   }
+  if (nodeType(before) !== undefined && nodeType(after) !== undefined) {
+    out.push({ kind: 'removed', path, nodeType: nodeType(before)! })
+    out.push({ kind: 'added', path, nodeType: nodeType(after)! })
+    return
+  }
   const type = nodeType(after)
-  out.push({ kind: 'changed', path, ...(type ? { nodeType: type } : {}) })
+  out.push({ kind: 'changed', path, ...(type ? { nodeType: type } : {}), field: path.split('/').at(-1) ?? 'value' })
 }
 
 function arrayChanges(before: Value[], after: Value[], path: string, out: TreeChange[]): void {
   if (identityChanges(before, after, path, out)) return
+  if (structuralMoves(before, after, path, out)) return
   let head = 0
   while (head < before.length && head < after.length && equal(before[head]!, after[head]!)) head++
   let tail = 0

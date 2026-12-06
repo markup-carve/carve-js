@@ -53,4 +53,31 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     const patch = createReversibleTreePatch(before, after)
     expect(treesEqual(applyReversibleTreePatch(before, patch, 'forward'), after)).toBe(true)
   })
+
+  it('matches unique structural siblings and keeps identity edits as data changes', () => {
+    const before = parse('a\n\nb\n\nc\n')
+    const after = parse('b\n\na\n\nc\n')
+    expect(summarizeTreeChanges(before, after).map(change => change.kind)).toEqual(['moved', 'moved'])
+
+    const identified = parse('a\n')
+    identified.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
+    identified.children[0]!.data = { 'carve.identity': { id: 'one' } }
+    const edited = structuredClone(identified)
+    edited.children[0]!.data = { 'carve.identity': { id: 'two' } }
+    expect(summarizeTreeChanges(identified, edited)).toMatchObject([
+      { kind: 'changed', path: '/children/0', field: 'data' },
+    ])
+  })
+
+  it('keeps extension data named pos and reports a node-type replacement', () => {
+    const before = parse('a\n')
+    before.extensions = [{ name: 'example.meta', version: '1', required: false, slots: [] }]
+    before.children[0]!.data = { 'example.meta': { pos: 1 } }
+    const after = structuredClone(before)
+    after.children[0]!.data = { 'example.meta': { pos: 2 } }
+    expect(summarizeTreeChanges(before, after)).not.toEqual([])
+
+    const replaced = summarizeTreeChanges(parse('a\n'), parse('# A\n'))
+    expect(replaced.map(change => change.kind)).toEqual(['removed', 'added'])
+  })
 })
