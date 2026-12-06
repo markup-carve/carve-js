@@ -45,7 +45,7 @@ interface StableBlocks {
 }
 
 const LOCAL_INLINE_LEAVES: ReadonlySet<Node['type']> = new Set([
-  'text', 'code', 'literal_inline', 'math', 'raw_inline', 'soft_break', 'hard_break', 'non_breaking_space',
+  'text', 'code', 'literal_inline', 'raw_inline', 'soft_break', 'hard_break', 'non_breaking_space',
 ])
 const LOCAL_INLINE_PARENTS: ReadonlySet<Node['type']> = new Set([
   'emphasis', 'strong', 'strike', 'underline', 'highlight', 'subscript', 'superscript', 'small_caps', 'span',
