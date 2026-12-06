@@ -15,7 +15,7 @@ import { refuseRepair, resetLines } from './write-repair-state.ts'
 const MAX_PRUNE_ROUNDS = 16
 
 /** A backslash placed by a reported brace kind stays even when removing it would still read back. */
-function reportedBraceEscape(w: Writer, source: string, at: number): boolean {
+function reportedBraceEscape(w: Pick<Writer, 'reportedBraceKinds'>, source: string, at: number): boolean {
   if (source[at + 1] !== '{') return false
   return w.reportedBraceKinds.has('{') || w.reportedBraceKinds.has(`{${source[at + 2] ?? ''}`)
 }

@@ -20,15 +20,18 @@ import {
   bracedComment,
   lineCommentText
 } from './write-inline.ts'
-import { emit, lose, type Writer } from './write-state.ts'
+import { emit, lose, type RepairWriter, type Writer } from './write-state.ts'
+
+type FenceFacts = Pick<Writer, 'facts'>
+type ColonRuns = FenceFacts & Pick<Writer, 'colonRuns'>
 
 
-export function isFenced(w: Writer, node: Node): boolean {
+export function isFenced(w: FenceFacts, node: Node): boolean {
   return w.facts?.get(node)?.fenced === true
 }
 
 /** C2-W-039: whether `node` is written with a colon run. */
-export function hasColonRun(w: Writer, node: Node): boolean {
+export function hasColonRun(w: FenceFacts, node: Node): boolean {
   const type = node.type
   if (type === 'block_quote') return isFenced(w, node)
   return type === 'div' || type === 'admonition' || type === 'directive' || type === 'figure_group' || type === 'line_block'
@@ -41,7 +44,7 @@ export function extensionRun(node: BlockExtensionNode): number {
 }
 
 /** The longest colon run among the blocks below `node`, or 0. */
-export function runsBelow(w: Writer, node: Node): number {
+export function runsBelow(w: ColonRuns, node: Node): number {
   const known = w.colonRuns.get(node)
   if (known !== undefined) return known
   let longest = 0
@@ -56,7 +59,7 @@ export function runsBelow(w: Writer, node: Node): number {
 }
 
 /** C2-W-039: the shortest colon run of at least three that is longer than the run of every div inside. */
-export function colonRun(w: Writer, node: Node): string {
+export function colonRun(w: ColonRuns, node: Node): string {
   return ':'.repeat(Math.max(MIN_RUN, runsBelow(w, node) + 1))
 }
 
@@ -65,12 +68,12 @@ export function colonRun(w: Writer, node: Node): string {
  * as a sibling is written without its closer. The comment line then ends the body with the fence
  * (C2-B-111, C2-B-135); behind a closed fence it would be a child of the body (C2-B-138).
  */
-export function isLeftOpen(w: Writer, node: Node): boolean {
+export function isLeftOpen(w: Pick<Writer, 'forms'>, node: Node): boolean {
   return (w.forms.get(node) ?? 0) > 0
 }
 
 /** The lines of a verbatim value. C2-W-033: a value with no final line break is written with one. */
-export function valueLines(w: Writer, node: CodeBlockNode | RawBlockNode | FrontmatterNode): string[] {
+export function valueLines(w: RepairWriter, node: CodeBlockNode | RawBlockNode | FrontmatterNode): string[] {
   const value = node.value
   if (value === '') return []
   const lines = value.split('\n')
@@ -84,7 +87,7 @@ export function valueLines(w: Writer, node: CodeBlockNode | RawBlockNode | Front
  * `spelled` as it stands between the quotes. A field the opener cannot hold is left out.
  */
 export function openerTail(
-  w: Writer, node: CodeBlockNode | DivNode | AdmonitionNode | DirectiveNode, title: string | null, spelled: string,
+  w: RepairWriter, node: CodeBlockNode | DivNode | AdmonitionNode | DirectiveNode, title: string | null, spelled: string,
 ): string {
   let out = ''
   if (title !== null && title.includes('\n')) lose(w, node, 'title')
@@ -97,7 +100,7 @@ export function openerTail(
 }
 
 /** C2-B-120: a title of the opener is text. Other inline nodes, which a supplied tree may hold, are written as their plain text. */
-export function codeTitle(w: Writer, node: CodeBlockNode): string | null {
+export function codeTitle(w: RepairWriter, node: CodeBlockNode): string | null {
   const title = node.title
   if (title === undefined) return null
   if (title.some((part) => part.type !== 'text')) lose(w, node, 'title')
@@ -108,7 +111,7 @@ export function codeTitle(w: Writer, node: CodeBlockNode): string | null {
  * C2-W-037: an info string that holds a backtick has no spelling, since a backtick run with one opens
  * no fence (C2-B-118). A parse never gives one; for a supplied tree it is left out and reported.
  */
-export function spellableInfo(w: Writer, node: CodeBlockNode, field: string, value: string | null): string | null {
+export function spellableInfo(w: RepairWriter, node: CodeBlockNode, field: string, value: string | null): string | null {
   if (value === null || !value.includes('`')) return value
   lose(w, node, field)
   return null
@@ -118,7 +121,7 @@ export function spellableInfo(w: Writer, node: CodeBlockNode, field: string, val
  * C2-W-037, C2-B-117: a language outside the characters of `language_word` reads back as a shorter word and further
  * words, so it has no spelling either: a parse never gives one, and for a supplied tree it is left out and reported.
  */
-export function fenceInfo(w: Writer, node: CodeBlockNode | RawBlockNode): string {
+export function fenceInfo(w: RepairWriter, node: CodeBlockNode | RawBlockNode): string {
   if (node.type === 'raw_block') {
     // C2-B-116: a raw block needs its format, so a format the reader would cut short is written as it is and reported.
     if (!isFenceWord(node.format, true)) lose(w, node, 'format')
@@ -131,7 +134,7 @@ export function fenceInfo(w: Writer, node: CodeBlockNode | RawBlockNode): string
 }
 
 /** How far the lead of the current line reaches past `prefix`: a task box, a label or attributes on a marker line. */
-export function leadIndent(w: Writer, prefix: string): number {
+export function leadIndent(w: Pick<Writer, 'lead' | 'leadSkip'>, prefix: string): number {
   return w.lead === null ? 0 : Math.max(0, columns(w.lead) - w.leadSkip - prefix.length)
 }
 
@@ -152,7 +155,7 @@ export function columns(text: string): number {
  * C2-B-029: an opener behind a lead strips up to its indent from each line. Where a line starts with whitespace, the
  * lines and the closer stand at the opener's column (C2-W-033); otherwise at the content column (C2-W-024).
  */
-export function bodyPrefix(w: Writer, prefix: string, lines: readonly string[]): string {
+export function bodyPrefix(w: Pick<Writer, 'lead' | 'leadSkip'>, prefix: string, lines: readonly string[]): string {
   const indent = leadIndent(w, prefix)
   if (indent === 0 || !lines.some((line) => line.startsWith(' ') || line.startsWith('\t'))) return prefix
   return prefix + ' '.repeat(indent)

@@ -195,7 +195,7 @@ export function settledTerminal(link: LinkNode): boolean {
 }
 
 /** Whether bare text contains another construct opener or an unclosed bracket. */
-export function textCanCross(w: Writer, node: TextNode, flags: number, state: { brackets: number }): boolean {
+export function textCanCross(w: Pick<Writer, 'escapes'>, node: TextNode, flags: number, state: { brackets: number }): boolean {
   const escaped = escapeOffsets(w, node, flags)
   let next = 0
   for (let at = 0; at < node.value.length; at++) {
@@ -219,7 +219,7 @@ export function pushCrossChildren(pending: CrossItem[], node: EmphasisNode | Str
   for (let at = node.children.length - 1; at >= 0; at--) pending.push({ node: node.children[at]!, flags: inside })
 }
 
-export function crossNode(w: Writer, item: CrossItem, pending: CrossItem[], state: { brackets: number }): boolean {
+export function crossNode(w: Pick<Writer, 'escapes'>, item: CrossItem, pending: CrossItem[], state: { brackets: number }): boolean {
   const { node } = item
   if (node.type === 'link') return !settledTerminal(node) || canCrossLinkCloser(w, node.children, item.flags | IN_BRACKET)
   if (node.type === 'text') return textCanCross(w, node, item.flags, state)
@@ -228,7 +228,7 @@ export function crossNode(w: Writer, item: CrossItem, pending: CrossItem[], stat
   return false
 }
 
-export function canCrossLinkCloser(w: Writer, children: readonly Node[], flags: number): boolean {
+export function canCrossLinkCloser(w: Pick<Writer, 'escapes'>, children: readonly Node[], flags: number): boolean {
   const state = { brackets: 0 }
   const pending = children.map((node) => ({ node, flags })).reverse()
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) if (crossNode(w, item, pending, state)) return true

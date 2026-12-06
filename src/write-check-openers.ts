@@ -13,7 +13,9 @@ import { holdsCaretPair } from './write-check-forest.ts'
 import { tableRepair } from './write-check-stageb.ts'
 import { keyIsContent, leadingCaret } from './write-inline-links.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, writeInlines } from './write-inline.ts'
-import { type Attempt, isBracedAnyway, recordedRaw, type Writer } from './write-state.ts'
+import { type Attempt, isBracedAnyway, recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
+
+type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks'>
 
 import { type Check, createCheck } from './write-check-state.ts'
 
@@ -660,7 +662,8 @@ export function earlyLoneNoteBrackets(w: Writer, roots: readonly Node[]): [TextN
  * later bare caret could close a caret pair with it; not a collapsed or shortcut reference, which spells its caret
  * through its key, nor a reference written as authored (C2-W-075). Another node between leaves the case to the rounds.
  */
-export function earlyTextNoteClosers(roots: readonly Node[], w?: Writer, allPairs = false): [TextNode, number][] {
+export function earlyTextNoteClosers(roots: readonly Node[], w?: TextNoteWriter,
+  allPairs = false): [TextNode, number][] {
   const found: [TextNode, number][] = []
   const pending = [...roots]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
@@ -671,7 +674,7 @@ export function earlyTextNoteClosers(roots: readonly Node[], w?: Writer, allPair
   return found
 }
 
-export function scanTextNoteClosers(w: Writer | undefined, children: readonly Node[], found: [TextNode, number][],
+export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: readonly Node[], found: [TextNode, number][],
   allPairs: boolean): void {
   const pair = (child: Node): boolean => child.type === 'link' && (allPairs ? holdsCaretPair(child) : caretText(child))
   if (!children.some(pair)) return
@@ -681,7 +684,7 @@ export function scanTextNoteClosers(w: Writer | undefined, children: readonly No
 }
 
 /** A transparent inline node does not end a text-note opener before a later caret pair. */
-function scanTextNoteChild(w: Writer | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][],
+function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][],
   pair: (node: Node) => boolean): void {
   if (child.type === 'text') { scanTextNote(child, scan); return }
   if (child.type === 'link' && pair(child) && scan.closers.length > 0) {
@@ -708,7 +711,7 @@ export function caretText(link: LinkNode): boolean {
 }
 
 /** C2-W-075: a reference written as authored keeps its caret as spelled, so only a bare one keeps it bare here. */
-export function bareAuthoredCaret(w: Writer | undefined, link: LinkNode): boolean {
+export function bareAuthoredCaret(w: ReadbackWriter | undefined, link: LinkNode): boolean {
   const raw = w === undefined ? undefined : recordedRaw(w, link)
   return raw === undefined || raw.startsWith('[^')
 }
