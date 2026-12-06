@@ -456,7 +456,7 @@ class Summary {
 
 export function semanticTreeChanges(before: DocumentNode, after: DocumentNode): TreeChange[] {
   const summary = new Summary(before, after)
-  const later: Value = JSON.parse(encodeTree(after))
+  const later = JSON.parse(encodeTree(after)) as Value
   const earlier = JSON.parse(encodeTree(before)) as Value
   summary.compare(earlier, later, '', true)
   summary.reconcileCrossParentMoves(earlier, later)
