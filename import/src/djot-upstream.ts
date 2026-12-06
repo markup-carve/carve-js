@@ -115,9 +115,14 @@ export function installDjotUpstreamFixes(): void {
 function patchDjotImageMarker(): void {
   const events = parseDjotEvents('x\ny\n')
   events[Symbol.iterator]().next()
-  const containers = Reflect.get(events, 'containers') as object[]
-  const parser = Reflect.get(containers.at(-1)!, 'inlineParser') as Inline
-  const prototype = Object.getPrototypeOf(parser) as Inline & { carveImageMarker?: true }
+  const containers = Reflect.get(events, 'containers') as readonly object[] | null
+  if (!Array.isArray(containers)) return
+  const container = (containers as readonly object[]).at(-1)
+  if (container === null || typeof container !== 'object') return
+  const parser = Reflect.get(container, 'inlineParser') as Inline | null
+  if (parser === null || typeof parser !== 'object') return
+  const prototype = Object.getPrototypeOf(parser) as (Inline & { carveImageMarker?: true }) | null
+  if (prototype === null) return
   if (prototype.carveImageMarker === true || typeof prototype.addMatch !== 'function') return
   const addMatch = prototype.addMatch
   prototype.addMatch = function (this: Inline, startpos, endpos, annot, matchIndex) {
