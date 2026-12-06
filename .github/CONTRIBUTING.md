@@ -14,6 +14,10 @@ npm test
 If you cloned without `--recurse-submodules`, run `git submodule update --init`.
 The specification lives in `spec/` as a submodule; `data/` holds the tables and
 the conformance corpus copied from it at the commit `data/spec-pin.json` names.
+`src/package-info.ts` is generated from `package.json`, `data/spec-pin.json`
+and `data/ast-schema.json` and committed: `scripts/pin-spec.ts` rewrites it,
+after a version bump run `node scripts/generate-package-info.ts`, and
+`npm run build` fails while it is stale.
 
 The runtime requires Node 20 or newer. For development, use Node 22.18 or newer:
 the scripts and the tools in `import/` and `upgrade/` run their TypeScript
