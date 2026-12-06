@@ -181,6 +181,18 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       .toBe(false)
   })
 
+  it('accepts a scope key whose value equals the generated header scope', () => {
+    const tree = parse('|= H |\n| x |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const head = table.children.find(node => node.type === 'table_head')
+    const row = head?.children.find(node => node.type === 'table_row')
+    if (row?.type !== 'table_row' || row.children[0] === undefined) throw new Error('head row missing')
+    row.children[0].attrs = { keyValues: [['scope', 'col']] }
+    expect(assessTablePreservation(tree, 'html').diagnostics.some(entry =>
+      entry.path.endsWith('/attrs/keyValues/0'))).toBe(false)
+  })
+
   it('applies source profile limits and source-line attribute replacement', () => {
     const source = `|= H |\n| ${'x'.repeat(10_000)} |\n`
     expect(() => renderWithDiagnostics(source, { profile: 'minimal' })).toThrow(CarveInputError)

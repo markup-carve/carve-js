@@ -77,17 +77,26 @@ function bareCaptionImage(node: Node): boolean {
   return node.children.some(child => child.type === 'image' && (child.key === undefined || child.src !== undefined))
 }
 
-function cellStructural(node: Node, key: string, rowHead: boolean): boolean {
-  if (node.type !== 'table_cell') return false
-  return key === 'colspan' || key === 'rowspan'
-    || key === 'scope' && (node.header || rowHead || node.scope !== undefined)
-    || key === 'headers' && node.headerIds !== undefined
+function spanReplaced(count: number | undefined, value: string): boolean {
+  return count === undefined || count <= 1 || value !== String(count)
 }
 
-function htmlOmits(node: Node, name: string, rowHead: boolean, sourceLines: boolean): boolean {
+function cellStructural(node: Node, key: string, value: string, rowHead: boolean, inHead: boolean): boolean {
+  if (node.type !== 'table_cell') return false
+  if (key === 'colspan') return spanReplaced(node.colspan, value)
+  if (key === 'rowspan') return spanReplaced(node.rowspan, value)
+  if (key === 'scope') {
+    const written = node.header || rowHead ? node.scope ?? (inHead ? 'col' : 'row') : node.scope
+    return written !== undefined && value !== written
+  }
+  return key === 'headers' && node.headerIds !== undefined && value !== node.headerIds.join(' ')
+}
+
+function htmlOmits(node: Node, name: string, value: string, rowHead: boolean, inHead: boolean,
+  sourceLines: boolean): boolean {
   const key = name.toLowerCase()
   return node.type === 'table_column' || node.type === 'table' && TABLE_KEYS.has(key)
-    || cellStructural(node, key, rowHead)
+    || cellStructural(node, key, value, rowHead, inHead)
     || key === 'data-source-line' && sourceLines && node.pos !== undefined
       && node.type !== 'table_cell'
     || isAuthoredAttributeOmitted(key)
@@ -149,7 +158,7 @@ class Assessment {
     this.pending.clear()
   }
 
-  private attrs(node: Node, path: string, rowHead = false, omitted = false): void {
+  private attrs(node: Node, path: string, rowHead = false, omitted = false, inHead = false): void {
     const reason = this.target === 'markdown' ? 'conditional' : 'omitted'
     const all = this.target !== 'html' || this.tableDropped || node.type === 'table_column' || omitted
     this.languageAttributes(node, path, all, reason)
@@ -159,7 +168,7 @@ class Assessment {
       if (all || keyValue('class', value) === '') this.add(`${path}/attrs/classes/${index}`, 'attributes', reason)
     })
     node.attrs.keyValues?.forEach(([name, value], index) => {
-      if (all || htmlOmits(node, name, rowHead, this.sourceLines)
+      if (all || htmlOmits(node, name, value, rowHead, inHead, this.sourceLines)
         || isAuthoredAttributeValueFiltered(name, value, this.urlPolicy)) {
         this.add(`${path}/attrs/keyValues/${index}`, 'attributes', reason)
       }
@@ -172,9 +181,9 @@ class Assessment {
     if ('dir' in node && node.dir !== undefined) this.add(`${path}/dir`, 'attributes', reason)
   }
 
-  private cell(cell: TableCellNode, path: string, firstHeader: boolean, rowHead: boolean,
+  private cell(cell: TableCellNode, path: string, firstHeader: boolean, rowHead: boolean, inHead: boolean,
     columnAlign?: TableCellNode['align']): void {
-    this.attrs(cell, path, rowHead, cell.span !== undefined)
+    this.attrs(cell, path, rowHead, cell.span !== undefined, inHead)
     cell.children.forEach((child, index) => this.attrs(child, `${path}/children/${index}`, false,
       cell.span !== undefined || child.type === 'cell_paragraph'))
     if (this.target === 'html' && !this.tableDropped) {
@@ -219,7 +228,7 @@ class Assessment {
     if (cell.headerIds !== undefined && cell.headerIds.length > 0) this.add(path, 'header-association', 'omitted')
   }
 
-  private row(row: TableRowNode, path: string, firstHeader: boolean, rowHeadColumns: number,
+  private row(row: TableRowNode, path: string, firstHeader: boolean, rowHeadColumns: number, inHead: boolean,
     aligns: (TableCellNode['align'] | undefined)[], covered: number[]): void {
     this.attrs(row, path)
     const columns = this.markerSpans(row, path, covered)
@@ -227,7 +236,7 @@ class Assessment {
       const column = columns[index] ?? index
       if (cell.span === undefined && cell.align === undefined) this.columnAlignFallback.add(column)
       if (cell.span === undefined && cell.valign === undefined) this.columnVAlignFallback.add(column)
-      this.cell(cell, `${path}/children/${index}`, firstHeader, column < rowHeadColumns,
+      this.cell(cell, `${path}/children/${index}`, firstHeader, column < rowHeadColumns, inHead,
         aligns[this.target === 'markdown' ? index : column])
     })
   }
@@ -283,7 +292,7 @@ class Assessment {
         const fullHeader = row.children.length > 0 && row.children.every(cell => cell.header || cell.span !== undefined)
         const firstHeader = this.target === 'markdown' && rowsSeen === 0 && !headerSeen && fullHeader
         this.row(row, `${groupPath}/children/${rowIndex}`, firstHeader,
-          group.type === 'table_body' ? group.rowHeadColumns ?? 0 : 0, aligns, covered)
+          group.type === 'table_body' ? group.rowHeadColumns ?? 0 : 0, group.type === 'table_head', aligns, covered)
         if (firstHeader) headerSeen = true
         rowsSeen++
       }
