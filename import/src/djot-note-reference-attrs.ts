@@ -1,19 +1,22 @@
 // Authored attributes on Djot note calls that djot.js renders beside generated role and href attributes.
 import type { AstNode, Attributes, Doc } from '@markup-carve/djot-importer'
-import { childNodes, type DocumentNode, type Node } from '../../src/ast.ts'
+import { forEachSlot, SOURCE_ORDER, type DocumentNode, type Node } from '../../src/ast.ts'
+
+interface AuthoredAttrs { at: number, attributes: Attributes }
 
 export class DjotNoteReferenceAttrs {
-  private readonly byKey = new Map<string, Attributes[]>()
+  private readonly byKey = new Map<string, AuthoredAttrs[]>()
 
   constructor(doc: Doc) {
     for (const node of doc.children) this.capture(node)
     for (const note of Object.values(doc.footnotes)) this.capture(note)
+    for (const entries of this.byKey.values()) entries.sort((a, b) => a.at - b.at)
   }
 
   private capture(node: AstNode): void {
     if (node.tag === 'footnote_reference') {
       const entries = this.byKey.get(node.text) ?? []
-      entries.push(node.attributes ?? {})
+      entries.push({ at: node.pos?.start.offset ?? Number.MAX_SAFE_INTEGER, attributes: node.attributes ?? {} })
       this.byKey.set(node.text, entries)
     }
     // Image alt note calls become text, so they have no footnote_ref node to receive attributes.
@@ -29,7 +32,7 @@ export class DjotNoteReferenceAttrs {
 
   private restore(node: Node): void {
     if (node.type === 'footnote_ref') {
-      const authored = this.byKey.get(node.key)?.shift()
+      const authored = this.byKey.get(node.key)?.shift()?.attributes
       if (authored !== undefined) {
         const keys = ['role', 'href', 'data-footnote-ref'] as const
         const pairs: [string, string][] = keys.flatMap(key => authored[key] === undefined ? [] : [[key, authored[key]!]])
@@ -39,6 +42,6 @@ export class DjotNoteReferenceAttrs {
         }
       }
     }
-    for (const child of childNodes(node)) this.restore(child)
+    forEachSlot(node, children => { for (const child of children) this.restore(child) }, SOURCE_ORDER)
   }
 }

@@ -12,3 +12,10 @@ it('does not assign image-alt note attributes to the next visible note call', ()
   expect(result.source).toBe('![x](u) [^n]{role=outside}\n\n[^n]: note\n')
   expect(result.diagnostics).toEqual([])
 })
+
+it('keeps table-cell and caption note-call attributes in their source order', () => {
+  const input = '| a[^n]{role=cell} |\n^ c[^n]{role=cap}\n\n[^n]: x\n'
+  const result = importDocument(input, { from: 'djot' })
+  expect(result.source).toBe(input)
+  expect(result.diagnostics).toEqual([])
+})

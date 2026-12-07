@@ -419,10 +419,11 @@ function prepareDjot(input: string, sink: Sink): PreparedDjot {
   // Detached footnotes and table captions can reorder code nodes relative to the event stream.
   const hasCodeMark = input.includes('`')
   const notePositions = input.includes('[^') && !singleTerminalDjotNote(input)
+  const hasNoteAttrs = input.includes('[^') && input.includes('{')
   const { value: { parsed, positioned, positions }, dropped } = withDroppedBlockAttributes(() => parseDjotNotes(input, notePositions,
-    sink.constructs !== undefined || (hasCodeMark && (input.includes('[^') || input.includes('|') || input.includes('^')))))
+    sink.constructs !== undefined || hasNoteAttrs || (hasCodeMark && (input.includes('[^') || input.includes('|') || input.includes('^')))))
   const doc = parsed.value
-  if (input.includes('[^') && input.includes('{')) sink.djotNoteAttrs = new DjotNoteReferenceAttrs(doc)
+  if (hasNoteAttrs) sink.djotNoteAttrs = new DjotNoteReferenceAttrs(doc)
   ensureForeignDepth(doc, 'djot')
   const headingRefs = djotHeadingRefs(doc, input)
   sink.djotHeadingRefs = headingRefs
