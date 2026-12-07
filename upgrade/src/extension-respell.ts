@@ -9,7 +9,7 @@ import { compareHtmlExact } from './compare.ts'
 import { applyEdits, selectEdits, type Edit } from './edits.ts'
 import { type Node01, utf16Positions } from './engines.ts'
 import { recordOf, type ReportRecord } from './report.ts'
-import { lineOf, readLines } from './source.ts'
+import { lineOf, readLines, type Lines } from './source.ts'
 import { FORMER_SEMANTIC_NAMES, semanticAttributeKeyEdits, semanticNameFormEnd } from '../../src/semantic-name-form.ts'
 
 export type RegisteredExtension = 'wikilinks' | 'samp'
@@ -123,6 +123,16 @@ function pushSemanticAttributeEdits(source: string, at: number, entry: string, e
   }
 }
 
+function footnoteReports(nodes: readonly Node01[], lines: Lines): ReportRecord[] {
+  return nodes.flatMap(node => {
+    if (node.pos === undefined) return []
+    const start = node.pos.startOffset
+    return [{ entry: 'upgrade-mismatch', class: 'mismatch', line: lineOf(lines, start),
+      range: { startOffset: start, endOffset: node.pos.endOffset },
+      message: 'a leading inline footnote inside a 0.1 semantic extension has no equivalent 0.2 source form' }]
+  })
+}
+
 export function respellExtensions(source: string, registered: readonly RegisteredExtension[]): {
   output: string, records: ReportRecord[]
 } {
@@ -134,14 +144,8 @@ export function respellExtensions(source: string, registered: readonly Registere
     ? nodes.filter(node => typeof node.name === 'string'
       && (FORMER_SEMANTIC_NAMES.has(node.name) || node.name === 'cite') && startsWithInlineFootnote(node)) : []
   const edits: Edit[] = []
-  const records: ReportRecord[] = []
   const lines = readLines(source)
-  for (const node of withheld) {
-    const start = node.pos!.startOffset
-    records.push({ entry: 'upgrade-mismatch', class: 'mismatch', line: lineOf(lines, start),
-      range: { startOffset: start, endOffset: node.pos!.endOffset },
-      message: 'a leading inline footnote inside a 0.1 semantic extension has no equivalent 0.2 source form' })
-  }
+  const records = footnoteReports(withheld, lines)
   for (const node of nodes.filter(candidate => !withheldByFootnote(candidate, withheld))) {
     const start = node.pos!.startOffset
     const end = node.pos!.endOffset
