@@ -40,7 +40,7 @@ function respelling(node: Node01, original: string, registered: readonly Registe
       - node.pos!.startOffset
     const end = semanticNameFormEnd(original, 0, original.length, node.name, bodyEnd, true)
     if (end !== undefined) return { id: node.name === 'samp' ? 'U-425' : 'U-449',
-      text: `[${original.slice(node.name.length + 2, end - 1)}]{${node.name}}`, end }
+      text: `[${original.startsWith('^', node.name.length + 2) ? '\\' : ''}${original.slice(node.name.length + 2, end - 1)}]{${node.name}}`, end }
   }
   return undefined
 }
@@ -63,7 +63,8 @@ export function respellExtensions(source: string, registered: readonly Registere
     if (change === undefined) continue
     if (node.type === 'inline_extension' && typeof node.name === 'string') {
       const openEnd = start + node.name.length + 2
-      edits.push({ start, end: openEnd, text: '[', entry: change.id, sequence: edits.length })
+      edits.push({ start, end: openEnd, text: source[openEnd] === '^' ? '[\\' : '[',
+        entry: change.id, sequence: edits.length })
       edits.push({ start: start + change.end - 1, end: start + change.end,
         text: `]{${node.name}}`, entry: change.id, sequence: edits.length })
     } else edits.push({ start, end: start + change.end, text: change.text, entry: change.id, sequence: edits.length })

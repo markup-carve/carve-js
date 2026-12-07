@@ -37,11 +37,18 @@ describe('candidate 17 host extension respellings', () => {
       [':samp[:kbd[x]]\n', '[[x]{kbd}]{samp}\n'],
       [':abbr[x :kbd[y] z]\n', '[x [y]{kbd} z]{abbr}\n'],
       [':abbr[:cite[ref]]\n', '[[ref]{cite}]{abbr}\n'],
+      [':abbr[:kbd[^x]]\n', '[[\\^x]{kbd}]{abbr}\n'],
     ]
     for (const [source, expected] of cases) {
       const result = upgrade(source, ['samp'])
       expect(result.output, source).toBe(expected)
       expect(result.check, source).toBe('explained')
     }
+  })
+
+  it('U-449 escapes a leading caret in the span body', () => {
+    const result = upgrade(':kbd[^x]\n', ['samp'])
+    expect(result.output).toBe('[\\^x]{kbd}\n')
+    expect(result.check).toBe('explained')
   })
 })

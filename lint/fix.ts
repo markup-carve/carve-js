@@ -88,7 +88,9 @@ const semanticName: Fixer = (bytes, start, end) => {
   const original = decoder.decode(bytes.subarray(start, end))
   const name = original.slice(1, original.indexOf('['))
   if (!FORMER_SEMANTIC_NAMES.has(name) || !original.endsWith(']')) return null
-  return { edits: [{ start, end, text: `[${original.slice(name.length + 2, -1)}]{${name}}` }],
+  const body = original.slice(name.length + 2, -1)
+  const safeBody = body.startsWith('^') ? `\\${body}` : body
+  return { edits: [{ start, end, text: `[${safeBody}]{${name}}` }],
     at: start, node: 'span', starts: true }
 }
 

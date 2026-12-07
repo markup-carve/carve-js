@@ -30,6 +30,11 @@ describe('carve#7781 former semantic name spelling', () => {
     }
   })
 
+  it('escapes a leading caret so the fixed span is not a footnote reference', () => {
+    expect(findings(':kbd[^x]\n')).toHaveLength(1)
+    expect(fix(':kbd[^x]\n', { upgrade: true }).output).toBe('[\\^x]{kbd}\n')
+  })
+
   it('covers 1,008 name, content, container and sibling variants', () => {
     const content = ['x', 'two words', 'é', '*x*', 'a_b', 'Tab', 'x-y']
     const prefixes = ['', 'before ', '> ', '- ']
