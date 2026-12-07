@@ -17,7 +17,8 @@ function count(value: number | undefined): number {
   return value !== undefined && value > 1 ? value : 1
 }
 
-function hasMark(table: TableNode): boolean {
+/** Whether a cell of the table is a span mark. */
+export function hasMark(table: TableNode): boolean {
   for (const group of table.children) {
     if (group.type === 'comment') continue
     for (const row of group.children) {
@@ -33,6 +34,31 @@ function markedColumns(cells: readonly TableCellNode[], at: number): number {
   let marked = 0
   while (cells[at + marked + 1]?.span === 'colspan') marked++
   return marked
+}
+
+/**
+ * In a table without span marks (C2-A-093), moves `column` past the slots a row span from above still covers and uses
+ * up one row of each. Returns the column the next cell starts in.
+ */
+export function skipCovered(covered: number[], column: number): number {
+  let at = column
+  for (let left = covered[at] ?? 0; left > 0; left = covered[at] ?? 0) covered[at++] = left - 1
+  return at
+}
+
+/** Uses up one row of each span right of `column`, which no cell of the row reached; an empty row reaches none. */
+export function ageCovered(covered: number[], column: number): void {
+  for (let at = column; at < covered.length; at++) {
+    const left = covered[at] ?? 0
+    if (left > 0) covered[at] = left - 1
+  }
+}
+
+/** Records that the cell starting at `column` spans its rows below in each of its columns. */
+export function coverBelow(covered: number[], cell: TableCellNode, column: number): number {
+  const colspan = cell.colspan ?? 1
+  for (let more = 0; more < colspan; more++) covered[column + more] = (cell.rowspan ?? 1) - 1
+  return column + colspan
 }
 
 /**
