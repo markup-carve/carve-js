@@ -2125,6 +2125,15 @@ function referenceEvents(input: string, prepared: MarkdownEvents, options: Optio
   return prepared.source === input ? prepared.evidence : prepared.original ?? parsedEvents(input, options)
 }
 
+function recordRecoveredShortcutReferences(sink: Sink, prepared: MarkdownEvents, enableMath: boolean): void {
+  if (prepared.shortcutStarts.size === 0 || sink.references === undefined) return
+  const recovered = gfmReferences(prepared.events, prepared.source, enableMath)
+  sink.references.media.push(...recovered.media.filter(media =>
+    prepared.shortcutStarts.has(prepared.shortcutOffset(media.at)))
+    .map(media => ({ ...media, at: prepared.originalOffset(media.at) })))
+  sink.references.media.sort((a, b) => a.at - b.at)
+}
+
 /** Markdown (CommonMark) or GFM to HTML with micromark. */
 export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Sink, enableMath: boolean,
   highlight = false, superscript = false): string {
@@ -2133,13 +2142,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   recordPreparedMarkdownEvidence(input, format, sink, prepared)
   recordSemanticTags(sink, format, prepared.source, prepared.events)
   recordGfmReferences(sink, format, referenceEvents(input, prepared, options), input, enableMath)
-  if (prepared.shortcutStarts.size > 0 && sink.references !== undefined) {
-    const recovered = gfmReferences(prepared.events, prepared.source, enableMath)
-    sink.references.media.push(...recovered.media.filter(media =>
-      prepared.shortcutStarts.has(prepared.shortcutOffset(media.at)))
-      .map(media => ({ ...media, at: prepared.originalOffset(media.at) })))
-    sink.references.media.sort((a, b) => a.at - b.at)
-  }
+  recordRecoveredShortcutReferences(sink, prepared, enableMath)
   recordTableReferences(sink, prepared, enableMath)
   const email = format === 'gfm' ? escapedGfmEmails(prepared.source, prepared.events)
     : { extension: undefined, restore: (html: string) => html }

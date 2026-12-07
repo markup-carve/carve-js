@@ -6,6 +6,21 @@ import { within } from './gfm-table-links.ts'
 const OPAQUE = new Set(['codeText', 'codeFenced', 'codeIndented', 'htmlFlow', 'htmlText', 'autolink',
   'resourceDestinationString', 'yaml', 'toml', 'mathFlow', 'mathText'])
 
+interface Guards {
+  opaque: (at: number) => boolean
+  insideLink: (at: number) => boolean
+  inlineLinks: ReadonlySet<number>
+  definitions: ReadonlySet<string>
+}
+
+function shortcutCandidate(input: string, open: number, at: number, guards: Guards): boolean {
+  if (open < 0 || guards.opaque(open) || guards.opaque(at) || guards.insideLink(open)
+    || isEscaped(input, open) || isEscaped(input, at) || isEscaped(input, at + 1)
+    || guards.inlineLinks.has(at + 1)) return false
+  const label = input.slice(open + 1, at)
+  return label !== '' && !/[\[\]\r\n]/u.test(label) && guards.definitions.has(normalizeIdentifier(label))
+}
+
 /** An invalid second label must not consume the shortcut reference before it. */
 export function gfmShortcutFollowers(input: string, events: readonly Event[]):
   { input: string, originalOffset: (at: number) => number, starts: Set<number> } {
@@ -20,13 +35,11 @@ export function gfmShortcutFollowers(input: string, events: readonly Event[]):
     .map(([, token, context]) => normalizeIdentifier(context.sliceSerialize(token))))
   const inlineLinks = new Set(events.filter(([kind, token]) => kind === 'enter' && token.type === 'link')
     .map(([, token]) => token.start.offset))
+  const guards: Guards = { opaque, insideLink, inlineLinks, definitions }
   const edits: Edit[] = []
   for (let at = input.indexOf('][['); at >= 0; at = input.indexOf('][[', at + 3)) {
     const open = input.lastIndexOf('[', at)
-    if (open < 0 || opaque(open) || opaque(at) || insideLink(open) || isEscaped(input, open)
-      || isEscaped(input, at) || isEscaped(input, at + 1) || inlineLinks.has(at + 1)) continue
-    const label = input.slice(open + 1, at)
-    if (label === '' || /[\[\]\r\n]/u.test(label) || !definitions.has(normalizeIdentifier(label))) continue
+    if (!shortcutCandidate(input, open, at, guards)) continue
     starts.add(open)
     if (input[open - 1] === '!' && !isEscaped(input, open - 1)) starts.add(open - 1)
     edits.push({ start: at + 1, end: at + 1, text: '\\' })
