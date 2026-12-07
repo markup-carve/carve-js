@@ -30,10 +30,11 @@ class IdentityMove {
   }
 
   node(node: Fields, path: string): void {
+    const isNode = typeof node['type'] === 'string'
     const data = node['data']
-    if (object(data) && data[NAME] !== undefined) this.move(node, data, path)
+    if (isNode && object(data) && data[NAME] !== undefined) this.move(node, data, path)
     for (const [key, value] of Object.entries(node)) {
-      if (OPAQUE.has(key)) continue
+      if (isNode && OPAQUE.has(key)) continue
       if (Array.isArray(value)) value.forEach((item, index) => { if (object(item)) this.node(item, `${path}/${key}/${index}`) })
       else if (object(value)) this.node(value, `${path}/${key}`)
     }
