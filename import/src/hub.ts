@@ -61,6 +61,7 @@ import { orderNotesBySource, rankOf } from './note-order.ts'
 import { codeBlockLines } from './gfm-code-lines.ts'
 import { gfmTableLabels, gfmTablePipeEscapes, gfmTableCodeBackslashes } from './gfm-table-labels.ts'
 import { gfmTableLinks, type TableLinks } from './gfm-table-links.ts'
+import { gfmShortcutFollowers } from './gfm-shortcut-followers.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
 import { authoredDestinations } from './authored-destinations.ts'
 import { cappedGfmQuotes } from './gfm-quote-cap.ts'
@@ -1874,17 +1875,22 @@ function quoteCappedEvents(input: string, events: Event[], options: Options): {
 }
 
 function markdownRecovery(input: string, format: 'markdown' | 'gfm', options: Options, parsed?: Event[]):
-  { source: string, events: Event[], originalOffset: (at: number) => number, transformed: boolean } {
+  { source: string, events: Event[], originalOffset: (at: number) => number,
+    transformed: boolean, shortcut: boolean } {
   const original = parsed ?? parsedEvents(input, options)
-  if (format !== 'gfm') return { source: input, events: original, originalOffset: at => at, transformed: false }
-  const capped = quoteCappedEvents(input, original, options)
+  if (format !== 'gfm') return { source: input, events: original, originalOffset: at => at,
+    transformed: false, shortcut: false }
+  const shortcut = gfmShortcutFollowers(input, original)
+  const capped = quoteCappedEvents(shortcut.input,
+    shortcut.input === input ? original : parsedEvents(shortcut.input, options), options)
   const cappedSource = capped.source
   const cappedEvents = capped.events
   const native = recoverNativeDestinations(cappedSource, cappedEvents)
   const source = native?.source ?? cappedSource
   const events = native === undefined ? cappedEvents : parsedEvents(source, options)
   const toCapped = (at: number): number => native?.originalOffset(at) ?? at
-  return { source, events, originalOffset: at => capped.originalOffset(toCapped(at)), transformed: capped.transformed }
+  return { source, events, originalOffset: at => shortcut.originalOffset(capped.originalOffset(toCapped(at))),
+    transformed: capped.transformed || shortcut.input !== input, shortcut: shortcut.input !== input }
 }
 
 interface MarkdownEvents {
@@ -1898,6 +1904,7 @@ interface MarkdownEvents {
   originalOffset: (at: number) => number
   transformed: boolean
   recovered: boolean
+  shortcut: boolean
 }
 
 interface TablePrepared {
@@ -1939,7 +1946,7 @@ function prepareMarkdownEvents(input: string, format: 'markdown' | 'gfm', option
     || input.includes('`') || input.includes('http'))
     ? original ?? parsedEvents(input, options) : events
   if (table.footnotes !== undefined) sink.tableFootnotes = table.footnotes
-  return { source, events, evidence, original, linkRows: table.links.rows, originalOffset,
+  return { source, events, evidence, original, linkRows: table.links.rows, originalOffset, shortcut: recovered.shortcut,
     transformed: transformed || table.split, recovered: transformed }
 }
 
@@ -2113,6 +2120,7 @@ function finalizedMarkdownHtml(input: string, format: 'markdown' | 'gfm', prepar
 }
 
 function referenceEvents(input: string, prepared: MarkdownEvents, options: Options): Event[] {
+  if (prepared.shortcut) return prepared.events
   return prepared.source === input ? prepared.evidence : prepared.original ?? parsedEvents(input, options)
 }
 
@@ -2123,7 +2131,8 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const prepared = prepareMarkdownEvents(input, format, options, sink)
   recordPreparedMarkdownEvidence(input, format, sink, prepared)
   recordSemanticTags(sink, format, prepared.source, prepared.events)
-  recordGfmReferences(sink, format, referenceEvents(input, prepared, options), input, enableMath)
+  recordGfmReferences(sink, format, referenceEvents(input, prepared, options), prepared.shortcut ? prepared.source : input,
+    enableMath)
   recordTableReferences(sink, prepared, enableMath)
   const email = format === 'gfm' ? escapedGfmEmails(prepared.source, prepared.events)
     : { extension: undefined, restore: (html: string) => html }
