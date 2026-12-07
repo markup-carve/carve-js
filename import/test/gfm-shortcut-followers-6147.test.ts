@@ -47,4 +47,18 @@ describe('carve-js#6147: shortcut before an invalid second label', () => {
     expect(importDocument('![foo][[x] y]\n\n[foo]: /u\n', { from: 'gfm' }).source)
       .toBe('![foo]\\[[x] y]\n\n[foo]: /u\n')
   })
+
+  it('finds the opener when the label contains an escaped bracket', () => {
+    const result = importDocument('[foo\\[bar][[x] y]\n\n[foo\\[bar]: /u\n', { from: 'gfm' })
+    expect(result.tree.children[0]).toMatchObject({ type: 'paragraph', children: [
+      { type: 'link', href: '/u' }, { type: 'text', value: '[[x] y]' },
+    ] })
+  })
+
+  it('accepts a shortcut label across a line break', () => {
+    const result = importDocument('[foo\nbar][[x] y]\n\n[foo bar]: /u\n', { from: 'gfm' })
+    expect(result.tree.children[0]).toMatchObject({ type: 'paragraph', children: [
+      { type: 'link', href: '/u' }, { type: 'text', value: '[[x] y]' },
+    ] })
+  })
 })

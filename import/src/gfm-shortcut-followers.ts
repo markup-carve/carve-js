@@ -18,7 +18,19 @@ function shortcutCandidate(input: string, open: number, at: number, guards: Guar
     || isEscaped(input, open) || isEscaped(input, at) || isEscaped(input, at + 1)
     || guards.inlineLinks.has(at + 1)) return false
   const label = input.slice(open + 1, at)
-  return label !== '' && !/[\[\]\r\n]/u.test(label) && guards.definitions.has(normalizeIdentifier(label))
+  if (label === '' || !guards.definitions.has(normalizeIdentifier(label))) return false
+  for (let cursor = open + 1; cursor < at; cursor++) {
+    if ((input[cursor] === '[' || input[cursor] === ']') && !isEscaped(input, cursor)) return false
+  }
+  return true
+}
+
+function shortcutOpen(input: string, at: number): number {
+  for (let open = at - 1; open >= 0; open--) {
+    if (input[open] === ']' && !isEscaped(input, open)) return -1
+    if (input[open] === '[' && !isEscaped(input, open)) return open
+  }
+  return -1
 }
 
 /** An invalid second label must not consume the shortcut reference before it. */
@@ -38,7 +50,7 @@ export function gfmShortcutFollowers(input: string, events: readonly Event[]):
   const guards: Guards = { opaque, insideLink, inlineLinks, definitions }
   const edits: Edit[] = []
   for (let at = input.indexOf('][['); at >= 0; at = input.indexOf('][[', at + 3)) {
-    const open = input.lastIndexOf('[', at)
+    const open = shortcutOpen(input, at)
     if (!shortcutCandidate(input, open, at, guards)) continue
     starts.add(open)
     if (input[open - 1] === '!' && !isEscaped(input, open - 1)) starts.add(open - 1)
