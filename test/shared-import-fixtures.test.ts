@@ -34,7 +34,7 @@ const supersededImportCases = new Set([
   'test-djot-0ce3f4ccf0', 'test-djot-19e754b42e', 'test-djot-2114437b43', 'test-djot-265ff6a075', 'test-djot-467751025a',
   'test-djot-54133634c0', 'test-djot-7f0145168c', 'test-djot-a512fb4b3f', 'test-djot-ed94dd8faf', 'ticket-carve-php-6594',
 ])
-// Ruled expectations that correct a pinned fixture (markup-carve/carve#7759), until the spec pin moves past that fix.
+// Ruled expectations that correct a pinned fixture (markup-carve/carve#7759, #7762), until the spec pin moves past them.
 const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map([
   ['ticket-carve-js-6190', { losses: [] }],
   ['test-djot-92ab2ea142', { losses: [] }],
