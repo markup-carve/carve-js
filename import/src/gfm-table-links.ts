@@ -105,17 +105,11 @@ function cellEdits(input: string, labels: readonly CellLabel[], scan: Scan, defi
   })
 }
 
-/** 0.1 kept a definition-shaped line inside a paragraph as text. */
-function definitionShaped(input: string, { start, end }: Reference): boolean {
-  return input[end] === ':' && /^[ \t>]*$/u.test(input.slice(input.lastIndexOf('\n', start) + 1, start))
-}
-
 function referenceEdit(input: string, reference: Reference, pipe: Pipe): Edit[] {
   if (reference.full !== undefined) {
     const { token, raw } = reference.full
     return pipeEdits(input, token.start.offset, token.end.offset, pipe(raw))
   }
-  if (definitionShaped(input, reference)) return []
   const key = spelled(reference.label, pipe)
   if (reference.collapsed === undefined) return [{ start: reference.end, end: reference.end, text: `[${key}]` }]
   const at = reference.collapsed.start.offset + 1

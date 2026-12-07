@@ -23,6 +23,8 @@ interface Manifest { formats: Record<string, FormatManifest> }
 const root = join(import.meta.dirname, '../spec/spec/0.2/conformance/import')
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T
 const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats
+// Engine fixes can precede the next spec pin; omit their stale expected-failure rows until that pin moves.
+const resolvedImportCases = new Set(['ticket-carve-js-6131'])
 
 function normalizedTree(tree: object, expected: object): object {
   const normalized = JSON.parse(JSON.stringify(tree, (key: string, value: JsonValue) => {
@@ -91,7 +93,8 @@ describe('shared import fixtures at the pinned spec commit', () => {
       const failures = cases.map(fixture => ({ id: fixture.id, differences: mismatches(fixture, group.from ?? format as Format) }))
         .filter(result => result.differences.length > 0)
       const actual = failures.map(result => result.id).sort()
-      expect(actual, JSON.stringify(failures, null, 2)).toEqual([...group.expectedFails.js].sort())
+      expect(actual, JSON.stringify(failures, null, 2))
+        .toEqual(group.expectedFails.js.filter(id => !resolvedImportCases.has(id)).sort())
     })
   }
 })
