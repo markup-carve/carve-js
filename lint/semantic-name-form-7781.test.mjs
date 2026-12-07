@@ -22,6 +22,14 @@ describe('carve#7781 former semantic name spelling', () => {
     expect(findings('---\ncarve: 0.1\n---\n:kbd[x]\n')).toHaveLength(1)
   })
 
+  it('uses the parsed closing bracket after code and nested links', () => {
+    for (const body of ['`x]y`', '`[x`', 'one [two](url)', '[x]']) {
+      const source = `:kbd[${body}]{title="a"}\n`
+      expect(findings(source)[0]?.range.endOffset, source).toBe(Buffer.byteLength(`:kbd[${body}]`))
+      expect(fix(source, { upgrade: true }).output, source).toBe(`[${body}]{kbd}{title="a"}\n`)
+    }
+  })
+
   it('covers 1,008 name, content, container and sibling variants', () => {
     const content = ['x', 'two words', 'é', '*x*', 'a_b', 'Tab', 'x-y']
     const prefixes = ['', 'before ', '> ', '- ']

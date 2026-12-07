@@ -30,4 +30,17 @@ describe('candidate 17 host extension respellings', () => {
     expect(result.records.filter((record) => record.entry === 'U-449')).toHaveLength(6)
     expect(result.check).toBe('explained')
   })
+
+  it('rewrites nested former names without dropping the inner form', () => {
+    for (const [source, expected] of [
+      [':abbr[:kbd[Tab]]\n', '[[Tab]{kbd}]{abbr}\n'],
+      [':samp[:kbd[x]]\n', '[[x]{kbd}]{samp}\n'],
+      [':abbr[x :kbd[y] z]\n', '[x [y]{kbd} z]{abbr}\n'],
+      [':abbr[:cite[ref]]\n', '[[ref]{cite}]{abbr}\n'],
+    ]) {
+      const result = upgrade(source, ['samp'])
+      expect(result.output, source).toBe(expected)
+      expect(result.check, source).toBe('explained')
+    }
+  })
 })

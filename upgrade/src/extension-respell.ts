@@ -35,7 +35,10 @@ function respelling(node: Node01, original: string, registered: readonly Registe
     return { id: original.includes('|') ? 'U-424' : 'U-423', text: `:wiki[${original.slice(2, -2)}]`, end: original.length }
   }
   if (registered.includes('samp') && node.type === 'inline_extension' && typeof node.name === 'string') {
-    const end = semanticNameFormEnd(original, 0, original.length, node.name, true)
+    const content = (node as Node01 & { content?: Node01[] }).content
+    const bodyEnd = (content?.at(-1)?.pos?.endOffset ?? node.pos!.startOffset + node.name.length + 2)
+      - node.pos!.startOffset
+    const end = semanticNameFormEnd(original, 0, original.length, node.name, bodyEnd, true)
     if (end !== undefined) return { id: node.name === 'samp' ? 'U-425' : 'U-449',
       text: `[${original.slice(node.name.length + 2, end - 1)}]{${node.name}}`, end }
   }
@@ -58,7 +61,12 @@ export function respellExtensions(source: string, registered: readonly Registere
     const original = source.slice(start, end)
     const change = respelling(node, original, registered)
     if (change === undefined) continue
-    edits.push({ start, end: start + change.end, text: change.text, entry: change.id, sequence: edits.length })
+    if (node.type === 'inline_extension' && typeof node.name === 'string') {
+      const openEnd = start + node.name.length + 2
+      edits.push({ start, end: openEnd, text: '[', entry: change.id, sequence: edits.length })
+      edits.push({ start: start + change.end - 1, end: start + change.end,
+        text: `]{${node.name}}`, entry: change.id, sequence: edits.length })
+    } else edits.push({ start, end: start + change.end, text: change.text, entry: change.id, sequence: edits.length })
     records.push(recordOf(change.id, lineOf(lines, start), meaning.get(change.id) ?? 'standard extension source respelled'))
   }
   return { output: applyEdits(source, selectEdits(edits)), records }
