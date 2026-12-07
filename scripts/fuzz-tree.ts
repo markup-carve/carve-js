@@ -91,8 +91,8 @@ const SEEDS: Json[] = [
     ],
   },
   {
-    astVersion: '2.1', extensions: [{ name: 'org.example.y', version: '1', required: false, slots: [] }],
-    document: { type: 'document', astVersion: '2.1', children: [PARAGRAPH] },
+    astVersion: '3.1', extensions: [{ name: 'org.example.y', version: '1', required: false, slots: [] }],
+    document: { type: 'document', astVersion: '3.1', children: [PARAGRAPH] },
   },
   { type: 'document', astVersion: '3.0', extensions: [{ name: 'test.unknown', version: '1', required: false, slots: [] }],
     children: [{ type: 'block_extension', name: 'test.unknown', version: '1', children: [],

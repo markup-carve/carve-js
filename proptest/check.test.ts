@@ -104,7 +104,7 @@ void test('C2-W-134: source-only writer calls refuse an unspellable field', () =
 })
 
 void test('C2-W-134: a source-only write refuses an unspellable structure', () => {
-  const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: [] }, { type: 'paragraph', children: [{ type: 'text', value: 'x' }] },
   ] }
   assert.throws(() => write(document), (error: unknown) => error instanceof CarveWriteError &&
