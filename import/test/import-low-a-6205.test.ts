@@ -22,6 +22,16 @@ it.each(['[:smile:]{.critic-comment}', '[\u00a0]{.critic-comment}', '[\n]{.criti
 )
 
 it.each([
+  ['[\\\n]{.critic-comment}', false],
+  ['[\\\n\\\n]{.critic-comment}', true],
+  ['[\\\n]{.comment-start data-comment-id=x}[]{.comment-end data-comment-id=x}', true],
+])('places a note after a break-only comment when it survives: %j', (span, kept) => {
+  const source = importDocument(`b[^q]\n\n${span}\n\n[^q]: two\n\np\n`, { from: 'djot' }).source
+  if (kept) expect(source.indexOf('[^q]: two')).toBeGreaterThan(source.indexOf('{#'))
+  else expect(source).not.toContain('{#')
+})
+
+it.each([
   ['[ ]{.critic-comment}', '{# #}'],
   ['[`x`]{.critic-comment}', '{#x#}'],
   ['[$`x`]{.critic-comment}', '{#\\(x\\)#}'],

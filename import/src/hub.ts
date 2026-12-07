@@ -2246,12 +2246,22 @@ function djotCommentTextSurvives(node: Image['children'][number]): boolean {
   return false
 }
 
+function djotCommentHardBreaks(node: Image['children'][number]): number {
+  if (node.tag === 'image') return 0
+  if (node.tag === 'hard_break') return 1
+  return 'children' in node ? node.children.reduce((total, child) => total + djotCommentHardBreaks(child), 0) : 0
+}
+
 function djotSpanSurvives(node: object, survival: DjotSurvival): boolean {
   const attributes = Reflect.get(node, 'attributes') as Record<string, string> | undefined
   const classes = djotAttribute(attributes, 'class')
   const children = Reflect.get(node, 'children') as Image['children'] | undefined
-  if (/^(?:critic-comment|comment-start)(?!\S)/u.test(classes?.trim() ?? '')) {
-    return Array.isArray(children) && children.some(djotCommentTextSurvives)
+  const first = classes?.trim().split(/\s+/u)[0]
+  if (first === 'critic-comment' || first === 'comment-start') {
+    if (!Array.isArray(children)) return false
+    if (children.some(djotCommentTextSurvives)) return true
+    const breaks = children.reduce((total, child) => total + djotCommentHardBreaks(child), 0)
+    return breaks >= (first === 'comment-start' ? 1 : 2)
   }
   if (emptyDjotSpanSurvives(attributes)) return true
   return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true, survival))
