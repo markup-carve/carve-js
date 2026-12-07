@@ -1,5 +1,5 @@
 // Keep Djot's selected auto heading across the HTML bridge while Carve allocates its own heading ids.
-import type { Doc, HTMLRenderer, Link } from '@markup-carve/djot-importer'
+import type { Doc, HTMLRenderer, Image, Link } from '@markup-carve/djot-importer'
 import { captionOf, childNodes, titleOf, type DocumentNode, type Node } from '../../src/ast.ts'
 import { resolveTree } from '../../src/index.ts'
 
@@ -44,14 +44,14 @@ function firstAuthoredHeadingKeys(roots: readonly DjotNode[]): Set<string> {
   return authored
 }
 
-/** Record only auto references used by links; an authored definition takes precedence in Djot. */
+/** Record only auto references used by links and images; an authored definition takes precedence in Djot. */
 export function djotHeadingRefs(doc: Doc, input: string): DjotHeadingRefs | undefined {
   if (!input.includes('][') || Object.keys(doc.autoReferences).length === 0) return undefined
   const used = new Map<string, string>()
   const notes = Object.values(doc.footnotes ?? {}) as DjotNode[]
   walkDjot([...(doc.children as DjotNode[]), ...notes], node => {
     const key = node.reference
-    if (node.tag !== 'link' || key === undefined || Object.hasOwn(doc.references, key)) return
+    if ((node.tag !== 'link' && node.tag !== 'image') || key === undefined || Object.hasOwn(doc.references, key)) return
     const destination = doc.autoReferences[key]?.destination
     if (destination?.startsWith('#')) used.set(key, destination.slice(1))
   })
@@ -85,8 +85,8 @@ export function markDjotHeadings(refs: DjotHeadingRefs | undefined): void {
   for (const [marker, { holder }] of refs?.markers ?? []) holder.autoAttributes = { ...holder.autoAttributes, id: marker }
 }
 
-/** Use the marker for this link alone, so an image or explicit link to the same fragment stays as authored. */
-export function renderDjotHeadingLink(node: Link, renderer: HTMLRenderer, refs: DjotHeadingRefs | undefined,
+/** Use the marker for this reference alone, so an explicit destination to the same fragment stays as authored. */
+export function renderDjotHeadingReference(node: Link | Image, renderer: HTMLRenderer, refs: DjotHeadingRefs | undefined,
   render: () => string): string {
   const key = node.reference
   const marker = key === undefined ? undefined : refs?.byKey.get(key)
@@ -139,17 +139,22 @@ function nativeHeadingIds(document: DocumentNode, headingMarkers: ReadonlyMap<nu
   return ids
 }
 
-/** Remove marker ids, allocate native ids, and rewrite just the marked auto reference links. */
+/** Remove marker ids, allocate native ids, and rewrite just the marked auto reference links and images. */
 export function restoreDjotHeadingRefs(children: DocumentNode['children'], refs: DjotHeadingRefs | undefined): void {
   if (refs === undefined) return
   const document: DocumentNode = { type: 'document', astVersion: '2.0', children }
   const nodes = nodesOf(document)
   const headingMarkers = removeHeadingMarkers(nodes, refs)
   const ids = nativeHeadingIds(document, headingMarkers)
+  const target = (destination: string | undefined): string | undefined => {
+    const marker = destination?.startsWith('#') === true ? destination.slice(1) : undefined
+    const old = marker === undefined ? undefined : refs.markers.get(marker)?.oldId
+    return old === undefined ? undefined : `#${ids.get(marker!) ?? old.replaceAll('\0', '�')}`
+  }
   for (const node of nodes) {
-    if (node.type !== 'link' || !node.href?.startsWith('#')) continue
-    const marker = node.href.slice(1)
-    const old = refs.markers.get(marker)?.oldId
-    if (old !== undefined) node.href = `#${ids.get(marker) ?? old.replaceAll('\0', '�')}`
+    const rewritten = node.type === 'link' ? target(node.href) : node.type === 'image' ? target(node.src) : undefined
+    if (rewritten === undefined) continue
+    if (node.type === 'link') node.href = rewritten
+    else if (node.type === 'image') node.src = rewritten
   }
 }

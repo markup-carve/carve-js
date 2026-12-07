@@ -72,7 +72,7 @@ import { gfmMailtoSchemes } from './gfm-mailto-schemes.ts'
 import { commonmarkReferences } from './character-references.ts'
 import { linkedTextEmails } from './gfm-text-emails.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
-import { djotHeadingRefs, markDjotHeadings, renderDjotHeadingLink, restoreDjotHeadingRefs,
+import { djotHeadingRefs, markDjotHeadings, renderDjotHeadingReference, restoreDjotHeadingRefs,
   type DjotHeadingRefs } from './djot-heading-refs.ts'
 import { gfmStrikeFlanks } from './gfm-strike-flanks.ts'
 import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
@@ -2903,7 +2903,7 @@ export function djotHtml(input: string, sink: Sink): string {
     node => node.reference !== undefined && headingRefs?.byKey.has(node.reference) === true)
   sink.djotNestedLinks = nestedLinks
   const link = (node: Link, htmlRenderer: HTMLRenderer): string => nestedLinks.render(node, htmlRenderer,
-    () => renderDjotHeadingLink(node, htmlRenderer, headingRefs,
+    () => renderDjotHeadingReference(node, htmlRenderer, headingRefs,
       () => references.link?.(node, htmlRenderer) ?? htmlRenderer.renderAstNodeDefault(node)))
   const renderer = new HTMLRenderer({ overrides: {
     para: djotParagraph,
@@ -2911,6 +2911,8 @@ export function djotHtml(input: string, sink: Sink): string {
     raw_block: node => `${rawBlockPlaceholder(sink, node.format, node.text)}\n`,
     definition: djotDefinition,
     ...references,
+    image: (node, htmlRenderer) => renderDjotHeadingReference(node, htmlRenderer, headingRefs,
+      () => references.image(node, htmlRenderer)),
     link,
     email: djotEmail,
     superscript: (node, renderer) => {
