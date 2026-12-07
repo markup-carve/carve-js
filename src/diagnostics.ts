@@ -27,6 +27,39 @@ export interface Findings {
   steps?: Map<Diagnostic, string>
 }
 
+// C2-A-173, C2-N-091: the snippet expansion rewrites the render's tree in place, but a path points into the authored
+// tree. A list the expansion changed is walked as it was before, and a node it placed is located at its stand-in.
+const AUTHORED_LISTS = new WeakMap<readonly Node[], readonly Node[]>()
+// A field, not a map entry: the render places one node per copied node, and a map entry costs more per node.
+const STAND_IN = Symbol('stand-in')
+
+/** Keeps `list` as it is now, before its first change by the snippet expansion. */
+export function keepAuthoredList(list: readonly Node[]): void {
+  if (!AUTHORED_LISTS.has(list)) AUTHORED_LISTS.set(list, [...list])
+}
+
+interface Placed {
+  [STAND_IN]?: Node
+}
+
+/** Records the authored node that `node`, a node the snippet expansion placed, stands for (C2-N-093). */
+export function setStandIn(node: Node & Placed, authored: Node): void {
+  node[STAND_IN] = authored
+}
+
+/** The authored node a finding on `node` is located at: `node` itself unless the snippet expansion placed it. */
+export function standIn(node: Node & Placed): Node {
+  return node[STAND_IN] ?? node
+}
+
+// Ranges a renderer found by searching the top-level source, which do not hold for a node of an included file.
+const TOP_LEVEL_RANGES = new WeakSet<Diagnostic>()
+
+/** Marks the range of `entry` as found in the top-level source. */
+export function markTopLevelRange(entry: Diagnostic): void {
+  TOP_LEVEL_RANGES.add(entry)
+}
+
 export function addFinding(findings: Findings, node: Node | null, entry: Diagnostic): void {
   findings.entries.push(entry)
   findings.nodes.push(node)
@@ -66,8 +99,11 @@ function pushList(stack: Frame[], list: readonly Node[] | undefined, above: Fram
   }
 }
 
-/** The fields that hold nodes (C2-A-024), and the columns of a table, which are nodes too. */
-function pushSlots(stack: Frame[], frame: Frame, declarations: readonly ExtensionDeclaration[]): void {
+/**
+ * The fields that hold nodes (C2-A-024), and the columns of a table, which are nodes too. With `authored`, a list the
+ * snippet expansion changed is walked as it was before, as render findings are located.
+ */
+function pushSlots(stack: Frame[], frame: Frame, declarations: readonly ExtensionDeclaration[], authored = false): void {
   const node = frame.node
   const file = node.type === 'include' && node.children !== undefined ? node.file : frame.file
   const include = node.type === 'include' && node.children !== undefined && node.pos !== undefined ? frame : frame.include
@@ -83,7 +119,8 @@ function pushSlots(stack: Frame[], frame: Frame, declarations: readonly Extensio
     slotLists[at] = NO_NODES
     const step = slotNames[at]!
     if (slotSingle[at]) stack.push({ node: nodes[0]!, above: frame, step, file: frame.file, include, pointer: undefined, mark: false })
-    else pushList(stack, nodes, frame, step, step === 'children' ? file : frame.file, include)
+    else pushList(stack, (authored ? AUTHORED_LISTS.get(nodes) : undefined) ?? nodes, frame, step, step === 'children' ? file : frame.file,
+      include)
   }
 }
 
@@ -150,7 +187,7 @@ function pointers(document: DocumentNode, wanted: Set<Node>): Map<Node, Place> {
     const frame = stack.pop()!
     if (wanted.has(frame.node)) found.set(frame.node, placeOf(frame, ordinal))
     ordinal++
-    pushSlots(stack, frame, document.extensions ?? [])
+    pushSlots(stack, frame, document.extensions ?? [], true)
   }
   return found
 }
@@ -178,7 +215,7 @@ export function locateFindings(document: DocumentNode, findings: Findings, order
   const { entries, nodes } = findings
   if (entries.length === 0) return entries
   const wanted = new Set<Node>()
-  for (const node of nodes) if (node !== null) wanted.add(node)
+  for (const node of nodes) if (node !== null) wanted.add(standIn(node))
   return placeFindings(findings, pointers(document, wanted), order === undefined ? undefined : (entry, place) => {
     order.set(entry, place)
   })
@@ -189,7 +226,8 @@ export function placeFindings(findings: Findings, found: ReadonlyMap<Node, Place
   record?: (entry: Diagnostic, place: FindingPlace) => void): Diagnostic[] {
   const { entries, nodes } = findings
   entries.forEach((entry, at) => {
-    const node = nodes[at] ?? null
+    const about = nodes[at] ?? null
+    const node = about === null ? null : standIn(about)
     const place = node === null ? undefined : found.get(node)
     const located = placeAt(entry, node, place, findings.steps?.get(entry) ?? '')
     record?.(entry, located)
@@ -206,6 +244,8 @@ export function placeAt(entry: Diagnostic, node: Node | null, place: Place | und
 }
 
 function placeEntry(entry: Diagnostic, node: Node, place: Place): void {
+  // C2-N-063: a node of an included file is ranged in that file, by its own position.
+  if (place.file !== undefined && TOP_LEVEL_RANGES.has(entry)) delete entry.range
   const pos = node.pos
   if (pos !== undefined && entry.range === undefined) entry.range = { startOffset: pos.startOffset, endOffset: pos.endOffset }
   // C2-N-063: the range is counted in the file of the node, which the include around it names.

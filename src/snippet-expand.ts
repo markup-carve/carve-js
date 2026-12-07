@@ -7,7 +7,7 @@ import {
 } from './ast.ts'
 import { derivedTextBudget } from './derived-text.ts'
 import { harnessLimits } from './harness-limits.ts'
-import { addFinding, type Findings } from './diagnostics.ts'
+import { addFinding, type Findings, keepAuthoredList, setStandIn } from './diagnostics.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { utf8Length } from './positions.ts'
 import {
@@ -189,9 +189,10 @@ function copyField(copy: Copy, field: string, value: unknown, clone: (node: Node
 
 /**
  * C2-N-092: a copy of `nodes` with no positions, no authored ids, no annotation ids and no resolution fields, with
- * its node count and the bytes of its strings (C2-N-094). `authored` maps each copied use to the use it came from.
+ * its node count and the bytes of its strings (C2-N-094). `authored` maps each copied use to the use it came from; a
+ * `placed` copy stands for the nodes it came from (C2-A-173).
  */
-function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>): Copy {
+function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>, placed: boolean): Copy {
   const copy: Copy = { nodes: [], count: 0, bytes: 0 }
   const clone = (node: Node): Node => {
     copy.count++
@@ -201,8 +202,10 @@ function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>): Copy {
       const copied = copyField(copy, field, value, clone)
       if (copied !== undefined) out[field] = copied
     }
-    if (node.type === 'snippet_use') authored.set(out as unknown as Node, authored.get(node) ?? node)
-    return out as unknown as Node
+    const copied = out as unknown as Node
+    if (node.type === 'snippet_use') authored.set(copied, authored.get(node) ?? node)
+    if (placed) setStandIn(copied, node)
+    return copied
   }
   for (const node of nodes) copy.nodes.push(clone(node))
   return copy
@@ -210,7 +213,7 @@ function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>): Copy {
 
 /** C2-N-094: what a copy of `node` costs. */
 export function copyCost(node: Node): number {
-  const { count, bytes } = copyNodes([node], new Map())
+  const { count, bytes } = copyNodes([node], new Map(), false)
   return NODE_COST * count + bytes
 }
 
@@ -251,11 +254,20 @@ const MESSAGES: Record<string, (name: string) => string> = {
     `The copy of the snippet ${name} would pass the snippet node limit of the render; the use is written as its source text`,
 }
 
-/** Writes the use at `list[at]` as its source text and reports `code` at the authored use, or at the text in its place. */
+/** Puts `nodes` in place of the use at `list[at]`. A wrapper or spelled use stands for the authored use (C2-A-173). */
+function replaceUse(pass: Pass, list: Node[], at: number, use: SnippetUseNode, nodes: Node[], copied = false): void {
+  if (pass.settings.origins !== true) {
+    keepAuthoredList(list)
+    if (!copied) for (const node of nodes) setStandIn(node, pass.authored.get(use) ?? use)
+  }
+  list.splice(at, 1, ...nodes)
+}
+
+/** Writes the use at `list[at]` as its source text and reports `code` at the authored use. */
 function refuse(pass: Pass, list: Node[], at: number, use: SnippetUseNode, code: DiagnosticCode, message: string): void {
   const out = spelled(use)
-  list[at] = out
-  addFinding(pass.findings, pass.authored.get(use) ?? out, { code, severity: 'warning', channel: 'render-loss', message })
+  replaceUse(pass, list, at, use, [out])
+  addFinding(pass.findings, out, { code, severity: 'warning', channel: 'render-loss', message })
 }
 
 /** C2-N-093: the use written as its source spelling; an authored use keeps its position for its finding. */
@@ -319,7 +331,7 @@ function admits(pass: Pass, list: Node[], at: number, use: SnippetUseNode, shape
     return true
   }
   if (pass.budget.reported) {
-    list[at] = spelled(use)
+    replaceUse(pass, list, at, use, [spelled(use)])
   } else {
     pass.budget.reported = true
     refuse(pass, list, at, use, 'derived-text-budget',
@@ -363,7 +375,7 @@ function expandUse(pass: Pass, list: Node[], at: number, use: SnippetUseNode): n
     return 1
   }
   const definition = entry!.definition
-  const copy = copyNodes(definition.children, pass.authored)
+  const copy = copyNodes(definition.children, pass.authored, pass.settings.origins !== true)
   const shape = shapeOf(pass, use, definition, copy)
   if (!admits(pass, list, at, use, shape)) return 1
   const n = ++pass.admitted
@@ -372,7 +384,7 @@ function expandUse(pass: Pass, list: Node[], at: number, use: SnippetUseNode): n
   for (const node of placed) COPY_SCOPE.set(node, entry!.include)
   for (const node of pass.ancestors) pass.touched.add(node)
   for (const node of placed) pass.touched.add(node)
-  list.splice(at, 1, ...placed)
+  replaceUse(pass, list, at, use, placed, !shape.wraps)
   pass.stack.push(definition)
   const outer = pass.current
   pass.current = n
