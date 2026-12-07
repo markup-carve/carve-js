@@ -229,9 +229,9 @@ export function unresolvedReferences(root: object, input: string, losses: Import
   return found
 }
 
-/** An unresolved image written as literal reference markup contributes text to an enclosing comment. */
-export function unresolvedImageRendersText(found: WeakMap<object, Reference> | undefined, image: Image): boolean {
-  const reference = found?.get(image)
+/** Literal markup from an unresolved media reference contributes text to an enclosing comment. */
+export function unresolvedMediaRendersText(found: WeakMap<object, Reference> | undefined, node: Link | Image): boolean {
+  const reference = found?.get(node)
   return reference?.literal !== undefined || reference?.suffix !== undefined
 }
 

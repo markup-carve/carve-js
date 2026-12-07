@@ -47,7 +47,7 @@ import { djotBlockAttributeLosses } from './djot-block-attributes.ts'
 import { djotNoteAttributeLosses, mayHaveNoteAttributeLoss } from './djot-note-attributes.ts'
 import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
-import { djotNoteAltText, imageForHtml, needsSourcePositions, repairFullReferenceKeys, unresolvedImageRendersText,
+import { djotNoteAltText, imageForHtml, needsSourcePositions, repairFullReferenceKeys, unresolvedMediaRendersText,
   unresolvedReferenceOverrides, unresolvedReferences } from './djot-unresolved.ts'
 import { djotNestedLinks, type NestedLinks } from './djot-nested-links.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
@@ -2240,7 +2240,10 @@ function djotMediaSurvives(node: object, survival: DjotSurvival): boolean {
 
 /** HTML reads comment spans as plain text; an image alt is not text content of the span. */
 function djotCommentTextSurvives(node: Image['children'][number], survival: DjotSurvival): boolean {
-  if (node.tag === 'image') return unresolvedImageRendersText(survival.unresolved, node)
+  if (node.tag === 'image' || node.tag === 'link') {
+    if (unresolvedMediaRendersText(survival.unresolved, node)) return true
+    if (node.tag === 'image') return false
+  }
   if (node.tag === 'symb' || node.tag === 'non_breaking_space' || node.tag === 'soft_break') return true
   if ('text' in node) return node.text !== ''
   if ('children' in node) return node.children.some(child => djotCommentTextSurvives(child, survival))

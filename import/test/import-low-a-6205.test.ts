@@ -42,6 +42,8 @@ it.each([
 
 it.each([
   ['[![x][foo\\]bar]]{.critic-comment}', '{#![x][foo]bar]#}'],
+  ['[[![](u)][ ]]{.critic-comment}', '{#[][ ]#}'],
+  ['[[![](u)][ ]]{.comment-start data-comment-id=x}[]{.comment-end data-comment-id=x}', '{#[][ ]#}'],
   ['[![][ ]]{.critic-comment}\n\n[ ]: javascript:foo', ''],
   ['[\\\n![](u)]{.critic-comment}', '{#\n#}'],
 ])('places a note by rendered comment content for %j', (span, kept) => {
