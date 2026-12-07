@@ -94,8 +94,19 @@ function maskedLineText(text: string, start: number, records: readonly ModelInli
   return chunks.join('')
 }
 
+interface ScanText { readonly text: string, readonly masked: string }
+const scanTexts = new WeakMap<readonly ModelInline[], Map<number, ScanText>>()
+
+/** The masked line, once per line and walk: a rule reads it for every match, and masking a long line costs its length. */
 export function attributeScanText(text: string, start: number, records: readonly ModelInline[]): string {
-  return text.includes('{') ? maskedLineText(text, start, records) : text
+  if (!text.includes('{')) return text
+  let byStart = scanTexts.get(records)
+  if (byStart === undefined) scanTexts.set(records, byStart = new Map<number, ScanText>())
+  const known = byStart.get(start)
+  if (known?.text === text) return known.masked
+  const masked = maskedLineText(text, start, records)
+  byStart.set(start, { text, masked })
+  return masked
 }
 
 const TEXT_LEAVES = new Set(['paragraph', 'caption', 'definition_term', 'heading', 'line', 'table_cell'])
