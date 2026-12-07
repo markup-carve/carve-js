@@ -47,8 +47,8 @@ import { djotBlockAttributeLosses } from './djot-block-attributes.ts'
 import { djotNoteAttributeLosses, mayHaveNoteAttributeLoss } from './djot-note-attributes.ts'
 import { applyPublishedHeadingIds } from './published-heading-ids.ts'
 import { siteFrontmatter } from './djot-frontmatter.ts'
-import { djotNoteAltText, imageForHtml, needsSourcePositions, repairFullReferenceKeys, unresolvedReferenceOverrides,
-  unresolvedReferences } from './djot-unresolved.ts'
+import { djotNoteAltText, imageForHtml, needsSourcePositions, repairFullReferenceKeys, unresolvedMediaRendersText,
+  unresolvedReferenceOverrides, unresolvedReferences } from './djot-unresolved.ts'
 import { djotNestedLinks, type NestedLinks } from './djot-nested-links.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
 import { djotSpaceMarker, restoreDjotSpaces } from './djot-space.ts'
@@ -2226,7 +2226,8 @@ function djotLinkHasAllowedDestination(node: object): boolean {
   return typeof destination === 'string' && isUrlAllowed(destination)
 }
 
-interface DjotSurvival { claimed: WeakSet<object> | undefined, deniedReferences: ReadonlySet<string> }
+interface DjotSurvival { claimed: WeakSet<object> | undefined, deniedReferences: ReadonlySet<string>,
+  unresolved: ReturnType<typeof unresolvedReferences> | undefined }
 
 function djotMediaSurvives(node: object, survival: DjotSurvival): boolean {
   if (djotLinkHasAllowedDestination(node)) return true
@@ -2237,17 +2238,61 @@ function djotMediaSurvives(node: object, survival: DjotSurvival): boolean {
   return Array.isArray(label) && label.some(child => djotInlineSurvives(child, false, survival))
 }
 
+/** HTML reads comment spans as plain text; an image alt is not text content of the span. */
+function djotCommentTextSurvives(node: Image['children'][number], survival: DjotSurvival): boolean {
+  if (node.tag === 'image' || node.tag === 'link') {
+    if (unresolvedMediaRendersText(survival.unresolved, node)) return true
+    if (node.tag === 'image') return false
+  }
+  if (node.tag === 'symb' || node.tag === 'non_breaking_space' || node.tag === 'soft_break') return true
+  if ('text' in node) return node.text !== ''
+  if ('children' in node) return node.children.some(child => djotCommentTextSurvives(child, survival))
+  return false
+}
+
+function djotCommentHardBreaks(node: Image['children'][number]): number {
+  if (node.tag === 'image') return 0
+  if (node.tag === 'hard_break') return 1
+  return 'children' in node ? node.children.reduce((total, child) => total + djotCommentHardBreaks(child), 0) : 0
+}
+
+/** A following inline keeps a hard break from being trimmed as the comment's final inline. */
+function djotCommentHasNonfinalBreak(children: Image['children']): boolean {
+  let breaks = 0
+  for (const child of children) {
+    if (breaks > 0) return true
+    if (child.tag !== 'image' && 'children' in child && djotCommentHasNonfinalBreak(child.children)) return true
+    breaks += djotCommentHardBreaks(child)
+  }
+  return false
+}
+
+function djotSpanSurvives(node: object, survival: DjotSurvival): boolean {
+  const attributes = Reflect.get(node, 'attributes') as Record<string, string> | undefined
+  const classes = djotAttribute(attributes, 'class')
+  const children = Reflect.get(node, 'children') as Image['children'] | undefined
+  const first = classes?.trim().split(/\s+/u)[0]
+  if (first === 'critic-comment' || first === 'comment-start') {
+    if (!Array.isArray(children)) return false
+    if (children.some(child => djotCommentTextSurvives(child, survival))) return true
+    if (first === 'comment-start') return children.some(child => djotCommentHardBreaks(child) > 0)
+    return djotCommentHasNonfinalBreak(children)
+  }
+  if (emptyDjotSpanSurvives(attributes)) return true
+  return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true, survival))
+}
+
 function djotInlineSurvives(node: unknown, nested: boolean, survival: DjotSurvival): boolean {
   if (node === null || typeof node !== 'object') return false
-  if (survival.claimed?.has(node as object)) return false
+  if (survival.claimed?.has(node)) return false
   const tag = Reflect.get(node, 'tag') as unknown
+  if (tag === 'span') return djotSpanSurvives(node, survival)
   if (tag === 'soft_break') return nested
   if (DJOT_MEDIA.has(tag)) return djotMediaSurvives(node, survival)
   if (DJOT_KEPT_EMPTY.has(tag)) return true
   const text = Reflect.get(node, 'text') as unknown
   if (tag === 'str') return nested || /[^ \t\r\n]/u.test(String(text ?? ''))
   if (DJOT_MATH.has(tag)) return text !== ''
-  if (tag === 'span' && emptyDjotSpanSurvives(Reflect.get(node, 'attributes') as Record<string, string> | undefined)) return true
   const children = Reflect.get(node, 'children') as unknown
   return !Array.isArray(children) || children.some(child => djotInlineSurvives(child, true, survival))
 }
@@ -2307,8 +2352,10 @@ function deniedDjotReferences(root: object): ReadonlySet<string> {
   return denied
 }
 
-function djotSurvival(root: object, blocks: readonly object[], ranges: boolean): DjotSurvival {
-  return { claimed: ranges ? claimedDjotCommentEnds(blocks) : undefined, deniedReferences: deniedDjotReferences(root) }
+function djotSurvival(root: object, blocks: readonly object[], ranges: boolean, input: string): DjotSurvival {
+  const comments = input.includes('critic-comment') || input.includes('comment-start')
+  return { claimed: ranges ? claimedDjotCommentEnds(blocks) : undefined, deniedReferences: deniedDjotReferences(root),
+    unresolved: comments && input.includes('][') ? unresolvedReferences(root, input, []) : undefined }
 }
 
 /** The HTML importer drops an empty paragraph, but keeps the heading that opens a section, as each top-level one does. */
@@ -2326,9 +2373,9 @@ function pushDjotSectionChildren(pending: unknown[], node: object): void {
   if (Array.isArray(inner)) for (let index = inner.length - 1; index >= 0; index--) pending.push(inner[index])
 }
 
-function djotFlowBlocks(root: object, comments: boolean, ranges: boolean): object[] {
+function djotFlowBlocks(root: object, comments: boolean, ranges: boolean, input: string): object[] {
   const blocks = djotTopBlocks(root)
-  const survival = djotSurvival(root, blocks, ranges)
+  const survival = djotSurvival(root, blocks, ranges, input)
   return blocks.filter(block => djotBlockSurvives(block, comments, survival))
 }
 
@@ -2391,15 +2438,16 @@ function djotEventOffsets(root: object, byLabel: Map<string, object>, starts: re
   const blocks = djotTopBlocks(root)
   const state: DjotPairing = { located: { blocks: [], notes: new Map() }, blocks, block: 0,
     notes: byLabel, note: -1, comments: input.includes('{%'),
-    survival: djotSurvival(root, blocks, input.includes('comment-start') && input.includes('comment-end')) }
+    survival: djotSurvival(root, blocks, input.includes('comment-start') && input.includes('comment-end'), input) }
   for (const event of starts) if (!pairDjotEvent(state, event, input)) return undefined
   return state.block === state.blocks.length && state.located.notes.size === state.notes.size ? state.located : undefined
 }
 
 /** Detached Djot notes render at the end; record their place among authored top-level blocks. */
-function djotNotePositions(root: object, byLabel: Map<string, object>, comments: boolean, ranges: boolean, located?: DjotOffsets):
+function djotNotePositions(root: object, byLabel: Map<string, object>, comments: boolean, ranges: boolean,
+  input: string, located?: DjotOffsets):
   { key: string, before: number, at: number }[] {
-  const starts = located?.blocks ?? djotFlowBlocks(root, comments, ranges).map(block => djotStart(block) ?? Infinity)
+  const starts = located?.blocks ?? djotFlowBlocks(root, comments, ranges, input).map(block => djotStart(block) ?? Infinity)
   return [...byLabel.values()].flatMap(note => {
     const at = located !== undefined ? located.notes.get(note) : djotStart(note)
     const key = Reflect.get(note, 'label') as unknown
@@ -2762,15 +2810,18 @@ function parseDjotNotes(input: string, notePositions: boolean, positioned: boole
   const ranges = input.includes('comment-start') && input.includes('comment-end')
   if (notePositions && !positioned) {
     const { value, starts } = withDjotBlockStarts(() => readDjot(input))
+    repairFullReferenceKeys(value, input)
     const byLabel = djotNotesByLabel(djotFootnotes(value))
     const offsets = input.includes('][') && needsSourcePositions(value, input) ? undefined : djotEventOffsets(value, byLabel, starts, input)
     if (offsets !== undefined) {
-      return { parsed: { value, kinds: [] }, positioned, positions: djotNotePositions(value, byLabel, comments, ranges, offsets) }
+      return { parsed: { value, kinds: [] }, positioned, positions: djotNotePositions(value, byLabel, comments, ranges, input, offsets) }
     }
   }
   const { parsed, positioned: located } = parseDjotInput(input, positioned || notePositions, input.includes('`'))
-  return { parsed, positioned: located,
-    positions: notePositions ? djotNotePositions(parsed.value, djotNotesByLabel(djotFootnotes(parsed.value)), comments, ranges) : [] }
+  repairFullReferenceKeys(parsed.value, input)
+  const positions = notePositions
+    ? djotNotePositions(parsed.value, djotNotesByLabel(djotFootnotes(parsed.value)), comments, ranges, input) : []
+  return { parsed, positioned: located, positions }
 }
 
 function djotSpaceSentinel(body: string, input: string, sink: Sink): string | undefined {
@@ -2825,7 +2876,6 @@ export function djotHtml(input: string, sink: Sink): string {
     sink.constructs !== undefined || (hasCodeMark && (input.includes('[^') || input.includes('|') || input.includes('^')))))
   const doc = parsed.value
   ensureForeignDepth(doc, 'djot')
-  repairFullReferenceKeys(doc, input)
   const headingRefs = djotHeadingRefs(doc, input)
   sink.djotHeadingRefs = headingRefs
   const unresolved = djotUnresolved(doc, input, sink)

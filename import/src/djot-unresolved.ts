@@ -229,6 +229,12 @@ export function unresolvedReferences(root: object, input: string, losses: Import
   return found
 }
 
+/** Literal markup from an unresolved media reference contributes text to an enclosing comment. */
+export function unresolvedMediaRendersText(found: WeakMap<object, Reference> | undefined, node: Link | Image): boolean {
+  const reference = found?.get(node)
+  return reference?.literal !== undefined || reference?.suffix !== undefined
+}
+
 /** The carrier markup of an unresolved reference, or undefined to render `node` as djot.js does. */
 function unresolvedReferenceHtml(
   node: object, renderer: HTMLRenderer, found: WeakMap<object, Reference>, altCarrier: string,
