@@ -1922,7 +1922,8 @@ function tablePrepared(input: string, format: 'markdown' | 'gfm', options: Optio
   const links = definitions ? gfmTableLinks(input, codeLines, () => parsed ??= parsedEvents(input, options))
     : { ...unchanged, rows: [] }
   const split = gfmTablePipeEscapes(links.input, codeLines)
-  const labels = definitions && split.input.includes('\\|') ? gfmTableLabels(split.input, codeLines) : undefined
+  const labels = definitions && split.input.includes('\\|')
+    ? gfmTableLabels(split.input, codeLines, () => parsedEvents(split.input, options)) : undefined
   return { source: labels?.input ?? split.input, links, split: split.input !== links.input, footnotes: labels?.footnotes, parsed,
     originalOffset: at => links.originalOffset(split.originalOffset(labels?.originalOffset(at) ?? at)) }
 }

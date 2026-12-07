@@ -70,14 +70,11 @@ function markRawBlocks(lines: Line[]): void {
   }
 }
 
-function footnoteDefinitions(lines: Line[], rows: Set<number>): Label[] {
-  return lines.filter(line => !line.code && !line.raw && !rows.has(line.start)).flatMap(line => {
-    const content = cellLine(line.text)
-    const raw = /^\[\^([^\]\n]+)\]:/u.exec(content)?.[1]
-    if (raw === undefined) return []
-    const start = line.start + line.text.indexOf(content) + 2
-    return [{ raw, start, end: start + raw.length }]
-  })
+function footnoteDefinitions(events: readonly Event[], input: string): Label[] {
+  const shift = input.charCodeAt(0) === 0xFEFF ? 1 : 0
+  return events.filter(([kind, token]) => kind === 'exit' && token.type === 'gfmFootnoteDefinitionLabelString')
+    .map(([, token]) => ({ raw: input.slice(token.start.offset + shift, token.end.offset + shift),
+      start: token.start.offset + shift, end: token.end.offset + shift }))
 }
 
 function tableLine(text: string): string {
@@ -458,14 +455,23 @@ export function applyEdits(input: string, edits: Edit[]): { input: string, origi
 }
 
 /** Match footnote labels after the table cell has decoded its escaped pipes, before micromark resolves definitions. */
-export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>): TableLabels {
+export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>, parse: () => readonly Event[]): TableLabels {
   const lines = linesOf(input, codeLines)
   const allRows = tableRows(lines)
-  const rowStarts = new Set(allRows.map(line => line.start))
-  const footDefs = footnoteDefinitions(lines, rowStarts)
-  if (footDefs.length === 0) return { input, footnotes: new Map(), originalOffset: at => at }
-  const rows = allRows.filter(line => line.text.includes('\\|'))
-  if (rows.length === 0) return { input, footnotes: new Map(), originalOffset: at => at }
+  const unchanged = { input, footnotes: new Map<string, string>(), originalOffset: (at: number): number => at }
+  if (!allRows.some(line => line.text.includes('\\|'))) return unchanged
+  const events = parse()
+  const shift = input.charCodeAt(0) === 0xFEFF ? 1 : 0
+  const tableOffsets = new Set(events.filter(([kind, token]) => kind === 'enter'
+    && (token.type === 'tableRow' || token.type === 'tableDelimiterRow'))
+    .flatMap(([, token]) => allRows.filter(line => line.start <= token.start.offset + shift
+      && token.start.offset + shift <= line.start + line.text.length)
+      .map(line => line.start)))
+  const rows = allRows.filter(line => tableOffsets.has(line.start) && line.text.includes('\\|'))
+  if (rows.length === 0) return unchanged
+  const rowStarts = new Set(rows.map(line => line.start))
+  const footDefs = footnoteDefinitions(events, input)
+  if (footDefs.length === 0) return unchanged
   const state: State = { serial: 0, edits: [], footnotes: new Map(), assigned: new Map() }
   const spans = maskedSpans(input, lines, rowStarts)
   const notes = indexLabels(footDefs)
