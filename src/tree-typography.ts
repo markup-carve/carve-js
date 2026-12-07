@@ -167,7 +167,9 @@ function transformChildren(children: readonly Node[], quotes: Quotes, declaratio
     let start = 0
     for (let at = index; at < end; at++) {
       const finish = at === end - 1 ? value.length : boundaries.output[at - index]!
-      ;(children[at] as Extract<Node, { type: 'text' }>).value = value.slice(start, finish)
+      const text = children[at] as Extract<Node, { type: 'text' }>
+      text.value = value.slice(start, finish)
+      transformSlots(text, quotes, declarations)
       start = finish
     }
     index = end
@@ -198,6 +200,10 @@ function transformNode(node: Node, quotes: Quotes, declarations: DocumentNode['e
   context: QuoteContext, following = '', mask?: UrlMask): void {
   if (node.type === 'text') node.value = prosePunctuation(node.value, quotes, context, following, mask)
   else boundaryAfter(node, context)
+  transformSlots(node, quotes, declarations)
+}
+
+function transformSlots(node: Node, quotes: Quotes, declarations: DocumentNode['extensions']): void {
   forEachSlot(node, (children) => transformChildren(children, quotes, declarations), undefined, declarations ?? [])
 }
 
