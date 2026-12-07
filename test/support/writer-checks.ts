@@ -1016,24 +1016,39 @@ function canonicalAuthoredBlock(block: string): string {
 
 /** Heading marker canonicalization changes only the marker, never the authored leaf. */
 function canonicalHeadingLine(line: string): string {
-  const heading = /^(?<quote>(?:> ?)*)(?<marks>#{1,6}) /u.exec(line)
+  const heading = /^(?<frame>(?:(?:> ?|[-*] |[A-Za-z0-9]+[.)] ))*)(?<marks>#{1,6}) /u.exec(line)
   if (heading === null) return line
-  const quote = heading.groups?.['quote'] ?? ''
+  const frame = heading.groups?.['frame'] ?? ''
   const level = heading.groups?.['marks']?.length ?? 1
-  return `${quote}${'='.repeat(level)} ${line.slice(heading[0].length)}`
+  return `${frame}${'='.repeat(level)} ${line.slice(heading[0].length)}`
 }
 
 /** A lazy continuation gets the list item's content-column indent. */
 function indentLazyListLines(lines: string[]): void {
-  const list = /^(?<quote>(?:> ?)*)(?<marker>[-*]|\d+[.)]) /u.exec(lines[0] ?? '')
-  if (list !== null) {
-    const prefix = list.groups?.['quote'] ?? ''
-    const indent = ' '.repeat((list.groups?.['marker'] ?? '-').length + 1)
-    for (let at = 1; at < lines.length; at++) {
-      if (!lines[at]!.startsWith(prefix) || lines[at]!.startsWith(`${prefix}${indent}`) ||
-        /^(?:[-*]|\d+[.)]) /u.test(lines[at]!.slice(prefix.length))) continue
-      lines[at] = `${prefix}${indent}${lines[at]!.slice(prefix.length)}`
+  let quote = ''
+  let contentColumn = 0
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at] ?? ''
+    const marker = listFrame(line)
+    if (marker !== null) {
+      quote = marker.quote
+      contentColumn = marker.contentColumn
+      continue
     }
+    if (contentColumn === 0 || !line.startsWith(quote)) continue
+    const tail = line.slice(quote.length)
+    const leading = /^ */u.exec(tail)?.[0].length ?? 0
+    if (leading < contentColumn) lines[at] = `${quote}${' '.repeat(contentColumn)}${tail.slice(leading)}`
+  }
+}
+
+/** The quote prefix and content column opened by one list marker. */
+function listFrame(line: string): { quote: string, contentColumn: number } | null {
+  const marker = /^(?<quote>(?:> ?)*)(?<space> *)(?<mark>[-*]|[A-Za-z0-9]+[.)]) /u.exec(line)
+  if (marker === null) return null
+  return {
+    quote: marker.groups?.['quote'] ?? '',
+    contentColumn: (marker.groups?.['space']?.length ?? 0) + (marker.groups?.['mark']?.length ?? 1) + 1,
   }
 }
 

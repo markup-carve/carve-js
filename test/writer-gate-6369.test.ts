@@ -20,6 +20,9 @@ it.each([
   '- a\n``a[\\`a]()a`',
   '- a\n- ``a[\\`a]()a`',
   '1. a\n``a[\\`a]()a`',
+  'a. a\n``a[\\`a]()a`',
+  '- a\n  - b\n``a[\\`a]()a`',
+  '- # ``a[\\`a]()a`',
 ])('C2-W-088: the gate recognizes an authored fallback after block framing in %j', (input) => {
   expect(checkWriter(input)).toBeNull()
 })
