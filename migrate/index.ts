@@ -189,8 +189,8 @@ function unwrapFigure(figure: Fields): Fields[] {
 }
 
 /** Whether `value` is a version of the contract this engine writes (C2-A-019). */
-function current(value: unknown): boolean {
-  return typeof value === 'string' && /^3\.(0|[1-9]\d*)$/.test(value)
+function current(value: string | undefined): boolean {
+  return value !== undefined && /^3\.(0|[1-9]\d*)$/.test(value)
 }
 
 function version(value: Fields, envelope: Fields | undefined): void {
@@ -228,7 +228,7 @@ export function migrateTree(json: unknown, options: MigrateOptions = {}): Migrat
   const layout = (document: unknown): SourceLayout => options.source === undefined ? makeLayout(state, document) :
     parseWithLayout(options.source).layout
   // C2-A-230: a tree of this contract comes back as it is, with an empty record.
-  if (current(given['astVersion'])) {
+  if (current(string(given['astVersion']))) {
     validateTree(value, envelope)
     return { tree: value, ...(envelope === undefined ? {} : { envelope: outputEnvelope(envelope, value) }),
       layout: layout(value), diagnostics: [] }
@@ -238,8 +238,7 @@ export function migrateTree(json: unknown, options: MigrateOptions = {}): Migrat
     try {
       old['astVersion'] = AST_VERSION
       validateTree(old)
-      return { tree: old as unknown as DocumentNode,
-        ...(outer === undefined ? {} : { envelope: outputEnvelope(outer, old as unknown as DocumentNode) }),
+      return { tree: old, ...(outer === undefined ? {} : { envelope: outputEnvelope(outer, old) }),
         layout: layout(old), diagnostics: state.diagnostics }
     } catch { /* C2-A-177: an earlier draft also claimed 2.0. */ }
   }
