@@ -15,7 +15,7 @@ export function imageAlt(value: string | undefined): string | undefined {
   at++
   const height = at
   while (isDigit(value.charCodeAt(at))) at++
-  return at > height && at === value.length ? '' : value
+  return at > height && at === value.length ? undefined : value
 }
 
 function isDigit(code: number): boolean { return code >= 48 && code <= 57 }

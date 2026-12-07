@@ -25,6 +25,8 @@ const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) 
 const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats
 // Engine fixes can precede the next spec pin; omit their stale expected-failure rows until that pin moves.
 const resolvedImportCases = new Set([
+  'ticket-carve-7705-image-size', 'ticket-carve-7705-list-start', 'ticket-carve-7705-spoiler-title',
+  'ticket-carve-7706-list', 'ticket-carve-7706-row', 'ticket-carve-7706-table',
   'ticket-carve-js-6131', 'ticket-carve-js-6164',
   'ticket-carve-js-6094', 'ticket-carve-js-6094-lazy-table',
   'ticket-carve-js-6147',

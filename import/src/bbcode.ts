@@ -95,6 +95,11 @@ class BbcodeReader {
     if (VERBATIM.has(this.top.name) && !(slash && name === this.top.name)) return
     this.text(this.input.slice(this.at, match.index))
     this.at = match.index + whole.length
+    if (!slash && ((name === 'tr' && this.top.name !== 'table') ||
+      ((name === 'td' || name === 'th') && this.top.name !== 'tr'))) {
+      this.text(whole)
+      return
+    }
     if (!KNOWN.has(name)) {
       if (slash) {
         const depth = this.unknown.get(name) ?? 0
@@ -130,6 +135,12 @@ class BbcodeReader {
     if (closed === undefined) return
     closed.end = this.at
     if (PLAIN.has(closed.name)) this.loss(closed, `bbcode:${closed.name}`, `Dropped BBCode ${closed.name} styling`)
+    if (closed.name === 'spoiler' && closed.value !== undefined) {
+      this.loss(closed, 'bbcode:spoiler', 'Dropped BBCode spoiler title')
+    }
+    if (closed.name === 'img' && closed.value !== undefined && imageAlt(closed.value) === undefined) {
+      this.loss(closed, 'bbcode:img', 'Dropped BBCode image dimensions')
+    }
     if (closed.name === 'quote' && closed.value !== undefined) {
       for (const field of readAttribution(closed.value).dropped) {
         this.loss(closed, 'bbcode:quote', `Dropped unsupported quote field ${field.field}`)
@@ -151,7 +162,10 @@ class BbcodeReader {
 
   /** An unclosed tag is literal text again, and its content stays in place. */
   private unwindUnclosed(): void {
-    while (this.stack.length > 1) this.unwindOne()
+    if (this.stack.length <= 1) return
+    const open = this.stack[1]!
+    this.root.children.splice(this.root.children.indexOf(open), 1, this.input.slice(open.start))
+    this.stack.length = 1
   }
 
   private unwindOne(): void {
@@ -273,8 +287,9 @@ function listHtml(tag: Tag): string {
   const items = tag.children.filter(item => isTag(item, '*'))
   const ordered = tag.value !== undefined && tag.value !== ''
   const type = ordered && /^[aAiI]$/u.test(tag.value ?? '') ? ` type="${tag.value}"` : ''
+  const start = ordered && /^[0-9]+$/u.test(tag.value ?? '') ? ` start="${tag.value}"` : ''
   const body = items.map(item => `<li>${itemHtml(item.children)}</li>`).join('')
-  const list = body === '' ? '' : ordered ? `<ol${type}>${body}</ol>` : `<ul>${body}</ul>`
+  const list = body === '' ? '' : ordered ? `<ol${type}${start}>${body}</ol>` : `<ul>${body}</ul>`
   return outside(tag.children, item => isTag(item, '*')) + list
 }
 
