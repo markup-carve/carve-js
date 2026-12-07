@@ -1,8 +1,8 @@
 // Map written paragraph content to readback block openers.
 import { pushAll } from './arrays.ts'
 import {
-  childNodes, captionOf, isBreak, isInlineParent, type CellParagraphNode, type DocumentNode,
-  type Node, type ParagraphNode, type TextNode,
+  childNodes, captionOf, isBreak, isInlineParent, type CellParagraphNode, type CitationDefinitionNode,
+  type DefinitionTermNode, type DocumentNode, type HeadingNode, type LineNode, type Node, type ParagraphNode, type TextNode,
 } from './ast.ts'
 import { unitBytes } from './positions.ts'
 import { writeInline, writeInlines } from './write-inline.ts'
@@ -15,6 +15,16 @@ import { openerShift } from './write-check-forest.ts'
 import { readsIntoCloser } from './write-inline-compare.ts'
 
 const ENCODER = new TextEncoder()
+
+/** A block that directly holds inline content: the unit of a C2-W-088 kind round. */
+export type LeafBlock = ParagraphNode | CellParagraphNode | HeadingNode | DefinitionTermNode | LineNode | CitationDefinitionNode
+
+const LEAF_BLOCKS: ReadonlySet<string> = new Set<LeafBlock['type']>(
+  ['paragraph', 'cell_paragraph', 'heading', 'definition_term', 'line', 'citation_definition'])
+
+export function isLeafBlock(node: Node): node is LeafBlock {
+  return LEAF_BLOCKS.has(node.type)
+}
 
 /** A text of the tree as written in a paragraph: the node holding it and its range in the written content. */
 interface WrittenText { node: TextNode, owner: Node, start: number, end: number, offsets?: Int32Array }
@@ -82,8 +92,12 @@ function asciiContentLines(source: string, start: number, content: string): [num
   for (const part of content.split('\n')) {
     const found = source.indexOf('\n', lineStart)
     const lineEnd = found < 0 ? source.length : found
-    const partStart = lineEnd - part.length
-    if (partStart < lineStart || source.slice(partStart, lineEnd) !== part) return null
+    let partStart = lineEnd - part.length
+    if (partStart < lineStart || source.slice(partStart, lineEnd) !== part) {
+      // A table cell's content stops before the rest of its row.
+      partStart = contentAt === 0 ? source.indexOf(part, Math.max(lineStart, start)) : -1
+      if (partStart < 0 || partStart + part.length > lineEnd) return null
+    }
     lines.push([contentAt, partStart, part, true])
     contentAt += part.length + 1
     lineStart = lineEnd + 1
@@ -101,14 +115,27 @@ function unicodeContentLines(c: Check, start: number, content: string): [number,
     const found = bytes.indexOf(0x0a, lineStart)
     const lineEnd = found < 0 ? bytes.length : found
     const want = ENCODER.encode(part)
-    const partStart = lineEnd - want.length
-    if (partStart < lineStart) return null
-    for (let k = 0; k < want.length; k++) if (bytes[partStart + k] !== want[k]) return null
+    let partStart = lineEnd - want.length
+    if (partStart < lineStart || !bytesAt(bytes, partStart, want)) {
+      partStart = contentAt === 0 ? bytesIndexOf(bytes, want, Math.max(lineStart, start), lineEnd) : -1
+      if (partStart < 0) return null
+    }
     lines.push([contentAt, partStart, part, false])
     contentAt += part.length + 1
     lineStart = lineEnd + 1
   }
   return lines
+}
+
+function bytesAt(bytes: Uint8Array, at: number, want: Uint8Array): boolean {
+  for (let k = 0; k < want.length; k++) if (bytes[at + k] !== want[k]) return false
+  return true
+}
+
+/** The first byte offset from `from` at which `want` ends by `end`; -1 where there is none. */
+function bytesIndexOf(bytes: Uint8Array, want: Uint8Array, from: number, end: number): number {
+  for (let at = from; at + want.length <= end; at++) if (bytesAt(bytes, at, want)) return at
+  return -1
 }
 
 /** The content offset of the source byte `at`, where a line of `contentLines` holds it; -1 otherwise. */
@@ -137,7 +164,7 @@ function toContent(lines: readonly [number, number, string, boolean][], at: numb
  * comparison of the paragraph `e` could not resync (carve#6802). Each inline construct of the parse `a` whose opener
  * lies on a text of the tree behind the node of the stop, where the tree holds no node of its type, reports its opener.
  */
-export function reportUnheld(c: Check, e: ParagraphNode | CellParagraphNode, a: Node): void {
+export function reportUnheld(c: Check, e: LeafBlock, a: Node): void {
   const start = a.pos?.startOffset
   const stop = c.stopNode
   if (c.source === null || start === undefined || !c.stageB &&

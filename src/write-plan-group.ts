@@ -1,5 +1,5 @@
 // Plan groups, pairing, references, and ordered repair attempts.
-import { childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { captionOf, childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
 import { groupEnd } from './write-group-shape.ts'
@@ -552,6 +552,9 @@ export function verbatimReferences(w: ReadbackWriter, group: readonly Node[]): N
   const pending: Node[] = [...group].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if ((node.type === 'link' || node.type === 'image') && recordedRaw(w, node) !== undefined) found.push(node)
+    // A caption is a slot, not a child, and its references take the same rounds.
+    const caption = captionOf(node)
+    if (caption !== undefined) pending.push(caption)
     const children = childNodes(node)
     for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!)
   }
