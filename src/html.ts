@@ -22,7 +22,7 @@ import { attributesAct, includeSource } from './include.ts'
 import { includeMessage } from './expand.ts'
 import { PROFILES } from './render-tables.ts'
 import { hasAuthoredName, headMarks, type Note, type Resolution } from './resolve.ts'
-import type { MarkedTableGrid } from './table-grid.ts'
+import { ageCovered, skipCovered, type MarkedTableGrid } from './table-grid.ts'
 import { LINE_BLOCK_CLASS, TASK_CHECKED, TASK_NO_STATE } from './tree-tables.ts'
 import { NODE_TABLE } from './ast-validate.ts'
 import { writeTree } from './write.ts'
@@ -824,13 +824,6 @@ interface TableLayout {
   row: number
 }
 
-/** Moves `column` past the positions a row span from above covers, and counts each of them down. Returns the new column. */
-function skipCovered(covered: number[], column: number): number {
-  let at = column
-  for (let left = covered[at] ?? 0; left > 0; left = covered[at] ?? 0) covered[at++] = left - 1
-  return at
-}
-
 /**
  * The cells of one row with their columns. A row with span marks holds one cell per column
  * (C2-A-092); a row with counts alone covers the positions its counts give (C2-A-093).
@@ -857,6 +850,7 @@ function rowHtml(r: Render, row: TableRowNode, layout: TableLayout, covered: num
     }
     column += marked ? 1 : colspan
   }
+  if (!marked) ageCovered(covered, column)
   return `<tr${tag(r, row)}>${html}</tr>`
 }
 

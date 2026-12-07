@@ -7,6 +7,7 @@ import { readOptions, type Profile, type RenderOptions, type UrlPolicy } from '.
 import { isAuthoredAttributeOmitted, isAuthoredAttributeValueFiltered, keyValue } from './html-attributes.ts'
 import { checkExportOptions } from './export/common.ts'
 import { headMarks } from './resolve.ts'
+import { MarkedTableGrid } from './table-grid.ts'
 import type { AnsiExportOptions, ExportOptions, MarkdownExportOptions, PlainTextExportOptions } from './export/index.ts'
 
 export type TableTarget = 'html' | 'markdown' | 'plain' | 'ansi'
@@ -110,7 +111,7 @@ function markdownAlignments(table: TableNode): (TableCellNode['align'] | undefin
   const first = rows[0]
   const header = first !== undefined && first.children.length > 0
     && first.children.every(cell => cell.header || cell.span !== undefined)
-  const fromHead = headMarks(table, 'align')
+  const fromHead = headMarks(table, 'align', MarkedTableGrid.of(table))
   const alignments = table.columns.map((column, index) => fromHead[index] ?? column.align ?? column.resolvedAlign)
   if (header) return alignments
   for (const row of rows) {
@@ -345,8 +346,9 @@ class Assessment {
     this.columnAlignFallback.clear()
     this.columnVAlignFallback.clear()
     this.groups(table, path)
-    const headAligns = headMarks(table, 'align')
-    const headValigns = headMarks(table, 'valign')
+    const grid = MarkedTableGrid.of(table)
+    const headAligns = headMarks(table, 'align', grid)
+    const headValigns = headMarks(table, 'valign', grid)
     table.columns.forEach((column, index) => this.column(column, `${path}/columns/${index}`, index,
       headAligns[index], headValigns[index]))
     this.finishTable()
