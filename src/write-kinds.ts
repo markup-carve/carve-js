@@ -3,6 +3,7 @@ import { pushAll, pushReversed } from './arrays.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
 import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
+import { isAttributeLine } from './lines.ts'
 import { isAsciiAlphanumeric, isBoundarySpace, isWordCharacter } from './unicode.ts'
 import { usesHardBreakOpener } from './write-blocks.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
@@ -357,19 +358,16 @@ function braceContext(check: Check, group: readonly Node[], located?: TextStarts
 
 /** Drop proposed brace repairs that the bare parse still holds as literal text. */
 export function dropTextBraceRepairs(check: Check, group: readonly Node[]): void {
-  if (!check.escapes.some((escape) => escape[0].value[escape[1]] === '{' && !check.constructs.has(escape))) return
+  if (!check.escapes.some((escape) => unclaimedAttributeLine(check, escape) && !check.constructs.has(escape))) return
   const context = braceContext(check, group)
-  const owners = groupKindBlocks(check, group)
-  check.escapes = check.escapes.filter((escape) => check.constructs.has(escape) || escape[0].value[escape[1]] !== '{' ||
-    reportedBrace(context, escape[0], escape[1]) || braceReadsIntoMarkup(owners.get(escape[0]), escape[0], escape[1]))
+  check.escapes = check.escapes.filter((escape) => check.constructs.has(escape) ||
+    !unclaimedAttributeLine(check, escape) || reportedBrace(context, escape[0], escape[1]))
 }
 
-/** A brace at the edge of text can open a following inline node even while the bare parse leaves it as text. */
-function braceReadsIntoMarkup(block: KindBlock | undefined, node: TextNode, at: number): boolean {
-  if (block === undefined || at !== node.value.length - 1) return false
-  const index = block.places?.get(node)
-  const next = index === undefined ? undefined : block.leaves[index + 1]
-  return next !== undefined && next.text === null && next.kind === 'markup'
+/** A whole attribute-shaped line of text that the comparison proposed to escape at its start. */
+function unclaimedAttributeLine(check: Check, [node, at]: [TextNode, number]): boolean {
+  return at === 0 && check.lineEscapes.get(node)?.has(0) === true &&
+    isAttributeLine(node.value, 0, node.value.length)
 }
 
 /** Where each text leaf of a group stands in its written source, with the byte offset of each UTF-16 unit. */
