@@ -35,6 +35,7 @@ export const DIAGNOSTIC_CODES = [
   "deprecated-continuation-marker",
   "deprecated-indented-line-under-heading",
   "deprecated-loose-attribute",
+  "deprecated-semantic-name-form",
   "deprecated-separator-row",
   "deprecated-spaced-thematic-break",
   "deprecated-substitution-arrow",

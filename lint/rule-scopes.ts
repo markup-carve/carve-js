@@ -35,6 +35,7 @@ export const RULE_SCOPES: Readonly<Record<RuleId, RuleScope>> = {
   "deprecated-continuation-marker": "block",
   "deprecated-indented-line-under-heading": "neighbor",
   "deprecated-loose-attribute": "block",
+  "deprecated-semantic-name-form": "block",
   "deprecated-separator-row": "block",
   "deprecated-spaced-thematic-break": "block",
   "deprecated-substitution-arrow": "block",

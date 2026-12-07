@@ -8,6 +8,7 @@ import { planHeadingIds } from './fix-heading-ids.ts'
 import { lint } from './lint.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { type LintOptions } from './types.ts'
+import { semanticNameFormEnd } from '../src/semantic-name-form.ts'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -83,8 +84,17 @@ const plusAttach: Fixer = (bytes, start) => {
 
 const thematicBreak: Fixer = (_bytes, start, end) => ({ edits: [{ start, end, text: '***' }], at: start, node: 'thematic_break', starts: true })
 
+const semanticName: Fixer = (bytes, start, end) => {
+  const original = decoder.decode(bytes.subarray(start, end))
+  const name = original.slice(1, original.indexOf('['))
+  if (semanticNameFormEnd(original, 0, original.length, name) !== original.length) return null
+  return { edits: [{ start, end, text: `[${original.slice(name.length + 2, -1)}]{${name}}` }],
+    at: start, node: 'span', starts: true }
+}
+
 /** Each rule whose message names one replacement, and how a finding of it is rewritten. */
 export const FIXES: ReadonlyMap<RuleId, Fixer> = new Map<RuleId, Fixer>([
+  ['deprecated-semantic-name-form', semanticName],
   ['markdown-strong-double-star', pair('**', '**', '*', '*', 'strong')],
   ['markdown-strikethrough-double-tilde', pair('~~', '~~', '{~', '~}', 'strike')],
   ['djot-emphasis-underscore', pair('_', '_', '/', '/', 'emphasis')],

@@ -4,12 +4,12 @@ import { upgrade } from '../src/upgrade.ts'
 
 const rows = (JSON.parse(readFileSync(new URL('../../data/upgrade-map.json', import.meta.url), 'utf8')) as {
   source: { id: string, from: string, to: string }[]
-}).source.filter(row => ['U-423', 'U-424', 'U-425'].includes(row.id))
+}).source.filter(row => ['U-423', 'U-424', 'U-425', 'U-449'].includes(row.id))
 
 describe('candidate 17 host extension respellings', () => {
   for (const row of rows) {
     it(`${row.id}: rewrites only with the registered old host and verifies HTML`, () => {
-      const host = row.id === 'U-425' ? 'samp' : 'wikilinks'
+      const host = ['U-425', 'U-449'].includes(row.id) ? 'samp' : 'wikilinks'
       expect(upgrade(row.from).output).toBe(row.from)
       const result = upgrade(row.from, [host])
       expect(result.output).toBe(row.to)
@@ -20,6 +20,14 @@ describe('candidate 17 host extension respellings', () => {
   it('rewrites several old host forms in one document', () => {
     const result = upgrade('See [[Main Page|home]] and :samp[ls -l].\n', ['wikilinks', 'samp'])
     expect(result.output).toBe('See :wiki[Main Page|home] and [ls -l]{samp}.\n')
+    expect(result.check).toBe('explained')
+  })
+
+  it('U-449 rewrites every former host name and leaves attached attributes', () => {
+    const source = ':abbr[HTML]{title="x"} :time[noon] :kbd[Tab] :var[n] :cite[work] :dfn[word]\n'
+    const result = upgrade(source, ['samp'])
+    expect(result.output).toBe('[HTML]{abbr}{title="x"} [noon]{time} [Tab]{kbd} [n]{var} [work]{cite} [word]{dfn}\n')
+    expect(result.records.filter((record) => record.entry === 'U-449')).toHaveLength(6)
     expect(result.check).toBe('explained')
   })
 })

@@ -374,6 +374,15 @@ export const CATALOG = {
   ], conditions: [
     "",
   ] },
+  "deprecated-semantic-name-form": { severity: "warning", default: "upgrade", messages: [
+    [
+      "The 0.1 spelling :${name}[...] is an inline extension in 0.2 and ren",
+      "ders as a span with the class ext-${name}. Write the span key: [...]",
+      "{${name}}.",
+    ].join(''),
+  ], conditions: [
+    "",
+  ] },
   "deprecated-separator-row": { severity: "warning", default: "upgrade", messages: [
     [
       "The separator row was removed in 0.2 and is a row of dashes here. Ma",

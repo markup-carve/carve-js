@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest'
+import { lint } from './lint.ts'
+import { fix } from '../public/index.ts'
+
+const names = ['abbr', 'time', 'kbd', 'samp', 'var', 'dfn']
+const findings = (source, options = { upgrade: true }) => lint(source, options)
+  .filter((entry) => entry.code === 'deprecated-semantic-name-form')
+
+describe('carve#7781 former semantic name spelling', () => {
+  it('reports the exact form and preserves attached attributes in the fix', () => {
+    const source = 'Press :kbd[Tab] and :abbr[HTML]{title="x"}.\n'
+    expect(findings(source).map((entry) => [entry.range.startOffset, entry.range.endOffset, entry.message])).toEqual([
+      [6, 15, 'The 0.1 spelling :kbd[...] is an inline extension in 0.2 and renders as a span with the class ext-kbd. Write the span key: [...]{kbd}.'],
+      [20, 31, 'The 0.1 spelling :abbr[...] is an inline extension in 0.2 and renders as a span with the class ext-abbr. Write the span key: [...]{abbr}.'],
+    ])
+    expect(fix(source, { upgrade: true }).output).toBe('Press [Tab]{kbd} and [HTML]{abbr}{title="x"}.\n')
+  })
+
+  it('stays off for 0.2 and excludes citations, upper-case names and span keys', () => {
+    expect(findings(':kbd[x]\n', {})).toEqual([])
+    expect(findings(':cite[x] :Kbd[x] [x]{kbd}\n')).toEqual([])
+    expect(findings('---\ncarve: 0.1\n---\n:kbd[x]\n')).toHaveLength(1)
+  })
+
+  it('covers 1,008 name, content, container and sibling variants', () => {
+    const content = ['x', 'two words', 'é', '*x*', 'a_b', 'Tab', 'x-y']
+    const prefixes = ['', 'before ', '> ', '- ']
+    const suffixes = ['', '.', '{title="a"}', ' after', ' :cite[key]', '{.class}']
+    let checked = 0
+    for (const name of names) for (const body of content) for (const prefix of prefixes) for (const suffix of suffixes) {
+      const source = `${prefix}:${name}[${body}]${suffix}\n`
+      const found = findings(source)
+      expect(found, source).toHaveLength(1)
+      expect(found[0].range.endOffset - found[0].range.startOffset, source).toBe(Buffer.byteLength(`:${name}[${body}]`))
+      const output = fix(source, { upgrade: true }).output
+      expect(output, source).toBe(`${prefix}[${body}]{${name}}${suffix}\n`)
+      checked++
+    }
+    expect(checked).toBe(1008)
+  })
+})

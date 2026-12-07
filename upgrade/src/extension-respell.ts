@@ -1,4 +1,4 @@
-/** U-423 to U-425: source forms of 0.1 host extensions, when the caller names those hosts. */
+/** U-423 to U-425 and U-449: source forms of 0.1 host extensions, when the caller names those hosts. */
 import map from '../../data/upgrade-map.json' with { type: 'json' }
 import { carveToHtml, parse as parseOld, semanticSpan as oldSemanticSpan, wikilinks as oldWikilinks } from '../../build/engine-0.1/index.js'
 import { render } from '../../src/index.ts'
@@ -10,10 +10,11 @@ import { applyEdits, selectEdits, type Edit } from './edits.ts'
 import { type Node01, utf16Positions } from './engines.ts'
 import { recordOf, type ReportRecord } from './report.ts'
 import { lineOf, readLines } from './source.ts'
+import { semanticNameFormEnd } from '../../src/semantic-name-form.ts'
 
 export type RegisteredExtension = 'wikilinks' | 'samp'
 
-const meaning = new Map(map.source.filter(row => ['U-423', 'U-424', 'U-425'].includes(row.id))
+const meaning = new Map(map.source.filter(row => ['U-423', 'U-424', 'U-425', 'U-449'].includes(row.id))
   .map(row => [row.id, row.meaning02]))
 
 function walk(node: Node01, found: Node01[]): void {
@@ -29,13 +30,14 @@ function walk(node: Node01, found: Node01[]): void {
 }
 
 // The form-specific predicates below keep unrelated host and core nodes out of the rewrite.
-function respelling(node: Node01, original: string, registered: readonly RegisteredExtension[]): { id: string, text: string } | undefined {
+function respelling(node: Node01, original: string, registered: readonly RegisteredExtension[]): { id: string, text: string, end: number } | undefined {
   if (registered.includes('wikilinks') && node.type === 'link' && original.startsWith('[[') && original.endsWith(']]')) {
-    return { id: original.includes('|') ? 'U-424' : 'U-423', text: `:wiki[${original.slice(2, -2)}]` }
+    return { id: original.includes('|') ? 'U-424' : 'U-423', text: `:wiki[${original.slice(2, -2)}]`, end: original.length }
   }
-  if (registered.includes('samp') && node.type === 'inline_extension' && node.name === 'samp'
-    && original.startsWith(':samp[') && original.endsWith(']')) {
-    return { id: 'U-425', text: `[${original.slice(6, -1)}]{samp}` }
+  if (registered.includes('samp') && node.type === 'inline_extension' && typeof node.name === 'string') {
+    const end = semanticNameFormEnd(original, 0, original.length, node.name, true)
+    if (end !== undefined) return { id: node.name === 'samp' ? 'U-425' : 'U-449',
+      text: `[${original.slice(node.name.length + 2, end - 1)}]{${node.name}}`, end }
   }
   return undefined
 }
@@ -56,7 +58,7 @@ export function respellExtensions(source: string, registered: readonly Registere
     const original = source.slice(start, end)
     const change = respelling(node, original, registered)
     if (change === undefined) continue
-    edits.push({ start, end, text: change.text, entry: change.id, sequence: edits.length })
+    edits.push({ start, end: start + change.end, text: change.text, entry: change.id, sequence: edits.length })
     records.push(recordOf(change.id, lineOf(lines, start), meaning.get(change.id) ?? 'standard extension source respelled'))
   }
   return { output: applyEdits(source, selectEdits(edits)), records }

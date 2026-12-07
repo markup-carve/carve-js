@@ -5,6 +5,7 @@ import { escaped } from '../src/pair-marks.ts'
 import { type AttributeMemo, emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { plainText } from '../src/ast-text.ts'
 import { foldLabel } from '../src/ast-attributes.ts'
+import { semanticNameFormEnd } from '../src/semantic-name-form.ts'
 
 function bounds(node: Node, context: LintContext): [number, number] | null {
   if (node.pos === undefined) return null
@@ -20,6 +21,14 @@ function reportNode(id: Rule['id'], node: Node, path: string, context: LintConte
 function raw(node: Node, context: LintContext): string {
   const range = bounds(node, context)
   return range === null ? '' : context.source.slice(range[0], range[1])
+}
+
+function deprecatedSemanticName(node: Node, path: string, context: LintContext): void {
+  if (node.type !== 'inline_extension') return
+  const range = bounds(node, context)
+  if (range === null) return
+  const end = semanticNameFormEnd(context.source, range[0], range[1], node.name)
+  if (end !== undefined) context.report('deprecated-semantic-name-form', range[0], end, path, { name: node.name })
 }
 
 function substitutionArrow(node: Node, path: string, context: LintContext): void {
@@ -524,6 +533,7 @@ function nodeRule(id: Rule['id'], nodes: readonly Node['type'][] , checkNode: No
 }
 
 export const NODE_RULES: readonly Rule[] = [
+  nodeRule('deprecated-semantic-name-form', ['inline_extension'], deprecatedSemanticName),
                   nodeRule('deprecated-substitution-arrow', ['strike'], substitutionArrow),
   nodeRule('bidi-control-in-source', ['text', 'code', 'code_block', 'math'], bidiControl),
   nodeRule('platform-issue-reference', [...PLATFORM_NODES], (node, path, context) => platformTokens(node, path, context, '#')),
