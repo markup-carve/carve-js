@@ -11,3 +11,12 @@ it.each([
   const expected = `b[^q]\n\n[^q]: two\n\n${kept === '' ? '' : `${kept}\n\n`}a[^1]\n\np\n\n[^1]: one\n\nlast\n`
   expect(importDocument(input, { from: 'djot' }).source).toBe(expected)
 })
+
+it.each([
+  ['[ ]{.critic-comment}', '{# #}'],
+  ['[`x`]{.critic-comment}', '{#x#}'],
+  ['[$`x`]{.critic-comment}', '{#\\(x\\)#}'],
+])('keeps a Djot comment span with text from %j ahead of its note', (span, kept) => {
+  const input = `b[^q]\n\n${span}\n\n[^q]: two\n\np\n`
+  expect(importDocument(input, { from: 'djot' }).source).toBe(`b[^q]\n\n${kept}\n\n[^q]: two\n\np\n`)
+})

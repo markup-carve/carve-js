@@ -2239,9 +2239,10 @@ function djotMediaSurvives(node: object, survival: DjotSurvival): boolean {
 
 /** HTML reads comment spans as plain text; an image alt is not text content of the span. */
 function djotCommentTextSurvives(node: object): boolean {
-  const tag = Reflect.get(node, 'tag')
+  const tag = Reflect.get(node, 'tag') as string | undefined
   if (tag === 'image') return false
-  if (tag === 'str') return /[^ \t\r\n]/u.test(String(Reflect.get(node, 'text') ?? ''))
+  const value = Reflect.get(node, 'text') as string | undefined
+  if (typeof value === 'string' && value !== '') return true
   const children = Reflect.get(node, 'children') as Image['children'] | undefined
   return Array.isArray(children) && children.some(djotCommentTextSurvives)
 }
