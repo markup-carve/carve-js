@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { SMART_QUOTE_LOCALES } from '../extensions/inline/smart-quotes.ts'
+import type { Inline } from '../src/ast-nodes.ts'
 import { parse, render, smartTypographyTree, treesEqual, write, type Block, type DocumentNode, type Node } from '../public/index.ts'
 
 function tree(value: string): DocumentNode {
@@ -217,6 +218,28 @@ describe('smartTypographyTree', () => {
     if (result?.type !== 'paragraph' || result.children[0]?.type !== 'text') throw new Error('missing text')
     expect(result.children[0].value).toBe('“body”')
     expect(result.children[0].metadata?.title).toEqual([{ type: 'text', value: '“Title”…' }])
+  })
+
+  it.each([
+    ['title', { title: [{ type: 'text' as const, value: '"t"...' }] }],
+    ['subtitle', { subtitle: [{ type: 'text' as const, value: 'a--b' }, { type: 'text' as const, value: ' "c"' }] }],
+    ['bibliography title', { bibliography: { title: [{ type: 'text' as const, value: "it's 'q'" }] } }],
+    ['bibliography container title', { bibliography: { containerTitle: [{ type: 'text' as const, value: '"x' }, { type: 'text' as const, value: 'y"' }] } }],
+  ])('transforms the %s slot of every text node in a multi-node run (carve-js#6374)', (_name, metadata) => {
+    const alone = smartTypographyTree({ type: 'document', astVersion: '2.0', children: [
+      { type: 'paragraph', children: [{ type: 'text', value: 'a', metadata }] },
+    ] })
+    const expected = (alone.children[0] as { children: Node[] }).children[0]!.metadata
+    for (const length of [2, 3]) {
+      for (let position = 0; position < length; position++) {
+        const children: Inline[] = Array.from({ length }, (_, at) => ({ type: 'text' as const, value: '"b',
+          ...(at === position ? { metadata } : {}) }))
+        const output = smartTypographyTree({ type: 'document', astVersion: '2.0', children: [
+          { type: 'heading', level: 2, children },
+        ] })
+        expect((output.children[0] as { children: Node[] }).children[position]!.metadata).toEqual(expected)
+      }
+    }
   })
 
   it('accepts a required extension through its registration', () => {
