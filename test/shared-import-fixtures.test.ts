@@ -14,7 +14,7 @@ interface Fixture {
   input: string
   inputParts?: { text: string, repeat: number }[]
   options: Omit<ImportOptions, 'from'>
-  expected: { tree?: Record<string, object>, refusal?: string, carve?: string, losses: Loss[], lossesComplete?: boolean }
+  expected: { tree?: object, refusal?: string, carve?: string, losses: Loss[], lossesComplete?: boolean }
 }
 interface FixtureFile { format: string, cases: Fixture[] }
 interface FormatManifest { from?: Format, files: string[], expectedFails: { js: string[] } }
