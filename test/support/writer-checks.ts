@@ -350,28 +350,50 @@ interface BareText {
   attributed: Set<string>
   /** The bare ranges of the text nodes of each leaf block, the unit of a kind round (C2-W-088). */
   blocks: [number, number][][]
+  /** The bare ranges of the text and the markup of the inline nodes of each leaf block, by the index of `blocks`. */
+  inlines: [number, number][][]
 }
 
-/** The bare ranges of the text nodes below each outermost inline parent of `tree`, block by block. */
-function textBlocks(tree: Node, offsets: Map<number, number>, toBare: (at: number) => number): [number, number][][] {
+/** The bare ranges of the text nodes, and of all inline nodes, below each outermost inline parent of `tree`, block by block. */
+function textBlocks(tree: Node, offsets: Map<number, number>, toBare: (at: number) => number):
+  Pick<BareText, 'blocks' | 'inlines'> {
   const blocks: [number, number][][] = []
-  const collect = (node: Node, out: [number, number][]): void => {
-    if (node.type === 'text' && node.pos !== undefined) {
-      out.push([toBare(offsets.get(node.pos.startOffset) ?? -1), toBare(offsets.get(node.pos.endOffset) ?? -1)])
+  const inlines: [number, number][][] = []
+  const bareRange = (pos: Position): [number, number] =>
+    [toBare(offsets.get(pos.startOffset) ?? -1), toBare(offsets.get(pos.endOffset) ?? -1)]
+  // The markup of a node with children is what stands before its first child and behind its last; a prefix of a
+  // container on a later line of a node spanning lines is no markup of it.
+  const collect = (node: Node, out: [number, number][], all: [number, number][]): void => {
+    for (const child of childNodes(node)) {
+      if (child.pos === undefined) continue
+      const range = bareRange(child.pos)
+      if (child.type === 'text') out.push(range)
+      const inner = childNodes(child).filter((grandchild) => grandchild.pos !== undefined)
+      if (inner.length === 0) all.push(range)
+      else all.push([range[0], bareRange(inner[0]!.pos!)[0]], [bareRange(inner.at(-1)!.pos!)[1], range[1]])
+      collect(child, out, all)
     }
-    for (const child of childNodes(node)) collect(child, out)
   }
-  const visit = (node: Node): void => {
-    if (!isInlineParent(node)) {
-      for (const child of childNodes(node)) visit(child)
+  // A caption is a leaf block of its own (C2-W-088), held in a slot beside the children of its node.
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item)
       return
     }
-    const ranges: [number, number][] = []
-    collect(node, ranges)
-    blocks.push(ranges)
+    if (typeof value !== 'object' || value === null) return
+    const inlineParent = isNode(value) && isInlineParent(value)
+    if (inlineParent) {
+      const ranges: [number, number][] = []
+      const all: [number, number][] = []
+      collect(value, ranges, all)
+      blocks.push(ranges)
+      inlines.push(all)
+    }
+    const record = value as Record<string, unknown>
+    for (const key in record) if (key !== 'pos' && !(inlineParent && key === 'children')) visit(record[key])
   }
   visit(tree)
-  return blocks
+  return { blocks, inlines }
 }
 
 function bareText(written: string): BareText {
@@ -389,7 +411,7 @@ function bareText(written: string): BareText {
   const held = constructEnds(placed, offsets, toBare)
   const startsHeld = new Set([...held.keys()].map((key) => Number(key.slice(key.lastIndexOf('@') + 1))))
   const attributed = new Set(constructEnds(placed.filter(({ node }) => node.attrs !== undefined), offsets, toBare).keys())
-  return { bare, held, startsHeld, attributed, blocks: textBlocks(parse(written), offsets, toBare) }
+  return { bare, held, startsHeld, attributed, ...textBlocks(parse(written), offsets, toBare) }
 }
 
 /** The bare offset the construct asks to escape and whether that escape gives a kind, or null for none. */
@@ -482,13 +504,14 @@ function wrongQuotes(source: BareText, escapes: readonly number[], quotes: reado
 
 /**
  * Whether `at` starts a line of its block: what stands before it on the line is spaces, tabs and the prefix of the
- * containers, none of it text of the block.
+ * containers, none of it inline content of the block, the markup of an inline node included.
  */
 function lineStart(source: BareText, at: number): boolean {
-  const block = source.blocks.find((ranges) => ranges.some(([start, end]) => at >= start && at < end))
+  const index = source.blocks.findIndex((ranges) => ranges.some(([start, end]) => at >= start && at < end))
+  const content = source.inlines[index]
   for (let k = at - 1; k >= 0 && source.bare[k] !== '\n'; k--) {
     if (source.bare[k] === ' ' || source.bare[k] === '\t') continue
-    if (block?.some(([start, end]) => k >= start && k < end) === true) return false
+    if (content?.some(([start, end]) => k >= start && k < end) === true) return false
   }
   return true
 }
@@ -679,6 +702,38 @@ function pairSeeds(form: string, toBare: readonly number[], seeds: readonly numb
   return found
 }
 
+// C2-W-125, case five: the closing mark of each paired node (C2-I-047).
+const PAIRED_CLOSERS: ReadonlyMap<string, string> = new Map([
+  ['emphasis', '/'], ['strong', '*'], ['underline', '_'], ['strike', '~'], ['highlight', '='], ['superscript', '^'],
+  ['subscript', ','], ['insert', '+'], ['delete', '-'],
+])
+
+/**
+ * C2-W-125, case five, in the candidate of the bare parse (C2-W-088): a paired node of the tree that the bare parse
+ * misses, and to which case one does not apply, takes the backslash before the first closing mark in
+ * the text of its content, even where the kinds of the round alone would let it form again (CC-3296). Such a
+ * backslash gives no kind.
+ */
+function bareCloserSeeds(source: BareText): number[] {
+  const seeds: number[] = []
+  const text = source.blocks.flat()
+  const missing = missingConstructs(parse(source.bare), source.bare, [...source.bare, ''].map((_, at) => at), source.held)
+  for (const [key, end] of missing) {
+    const at = key.lastIndexOf('@')
+    const mark = PAIRED_CLOSERS.get(key.slice(0, at))
+    const start = Number(key.slice(at + 1))
+    const u = { ...source, added: seeds }
+    if (mark === undefined || braceInto(u, key, start, end) >= 0) continue
+    const width = source.bare[start] === '{' ? 2 : 1
+    for (let k = start + width; k < end - width; k++) {
+      if (source.bare[k] !== mark || !text.some(([from, to]) => k >= from && k < to)) continue
+      if (!seeds.includes(k)) seeds.push(k)
+      break
+    }
+  }
+  return seeds
+}
+
 /**
  * C2-W-088, C2-W-091, C2-W-125, C2-W-146: the escapes of the procedure, as a slow reference. The text of `written` is
  * taken bare of the escapes of its text nodes and parsed; while the parse holds constructs that
@@ -688,7 +743,7 @@ function pairSeeds(form: string, toBare: readonly number[], seeds: readonly numb
  */
 export function referenceForm(written: string, tree: DocumentNode): ReferenceForm {
   const source = bareText(written)
-  const seeds: number[] = []
+  const seeds = bareCloserSeeds(source)
   for (let restart = 0; restart <= source.bare.length; restart++) {
     const result = runProcedure(source, tree, seeds)
     if ('form' in result) {
