@@ -135,21 +135,28 @@ function bracketEscapes(bytes: Uint8Array, text: Node): Edit[] {
 
 interface SemanticFixContext { brackets: Map<number, Edit[]>, withheld: Set<number> }
 
+function startsWithSemanticFootnote(node: Node): boolean {
+  if (node.type !== 'inline_extension' || node.pos === undefined) return false
+  const first = node.children[0]
+  return first?.type === 'inline_footnote' && first.pos?.startOffset === node.pos.startOffset + node.name.length + 2
+}
+
 function semanticBracketEdits(bytes: Uint8Array): SemanticFixContext {
   const result: SemanticFixContext = { brackets: new Map(), withheld: new Set() }
-  const pending: { node: Node, unresolved: boolean }[] = [{ node: parse(bytes, { positions: true }), unresolved: false }]
+  const pending: { node: Node, withheld: boolean }[] = [{ node: parse(bytes, { positions: true }), withheld: false }]
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
     const { node } = item
-    const unresolved = item.unresolved || (node.type === 'link' && node.refForm !== undefined && node.href === undefined)
+    const withheld = item.withheld || (node.type === 'link' && node.refForm !== undefined && node.href === undefined)
+      || startsWithSemanticFootnote(node)
     if (node.type === 'inline_extension' && node.pos !== undefined) {
-      if (unresolved) result.withheld.add(node.pos.startOffset)
+      if (withheld) result.withheld.add(node.pos.startOffset)
       const edits = node.children.flatMap((_, index) => {
         const text = adjacentSemanticText(node, index, bytes)
         return text === undefined ? [] : bracketEscapes(bytes, text)
       })
       if (edits.length > 0) result.brackets.set(node.pos.startOffset, edits)
     }
-    forEachSlot(node, children => pending.push(...children.map(child => ({ node: child, unresolved }))))
+    forEachSlot(node, children => pending.push(...children.map(child => ({ node: child, withheld }))))
   }
   return result
 }
@@ -567,7 +574,8 @@ interface ClosedPassResult extends FixResult { settled: boolean, findings: reado
 
 function excludeIncomplete(result: RunResult, excluded: Set<string>): boolean {
   const remaining: ReadonlySet<string> = new Set(result.findings.map((finding) => finding.code))
-  const incomplete = new Set([...result.applied.keys()].filter((rule) => rule !== 'snippet-in-heading-id' && remaining.has(rule)))
+  const incomplete = new Set([...result.applied.keys()].filter((rule) => rule !== 'snippet-in-heading-id'
+    && rule !== 'deprecated-semantic-name-form' && remaining.has(rule)))
   let grew = false
   for (const candidate of result.chosen) {
     if (!incomplete.has(candidate.rule) || excluded.has(candidate.key)) continue

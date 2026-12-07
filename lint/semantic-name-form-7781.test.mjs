@@ -58,6 +58,13 @@ describe('carve#7781 former semantic name spelling', () => {
     }
   })
 
+  it('fixes independent forms beside a withheld footnote or unresolved reference', () => {
+    expect(fix(':kbd[x] :kbd[^[n]]\n', { upgrade: true }).output)
+      .toBe('[x]{kbd} :kbd[^[n]]\n')
+    expect(fix('[:kbd[x]][z] :abbr[y]\n', { upgrade: true }).output)
+      .toBe('[:kbd[x]][z] [y]{abbr}\n')
+  })
+
   it('does not turn a literal unresolved reference into a semantic span', () => {
     for (const source of ['[:kbd[x]][z]\n', '[a :kbd[x]][z]\n', '[:kbd[x]][]\n']) {
       expect(fix(source, { upgrade: true }).output).toBe(source)
