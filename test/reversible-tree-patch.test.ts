@@ -370,6 +370,27 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
       nodeType: 'text', field: 'value' })
   })
 
+  it('reports a cross-parent move when the parents swap places', () => {
+    const identity = (id: string) => ({ 'carve.identity': { id } })
+    const before = parse('> a\n\n> b\n')
+    before.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
+    const [first, second] = before.children
+    if (first?.type !== 'block_quote' || second?.type !== 'block_quote') throw new Error('quotes missing')
+    first.data = identity('q0')
+    second.data = identity('q1')
+    const after = structuredClone(before)
+    const [q0, q1] = after.children
+    if (q0?.type !== 'block_quote' || q1?.type !== 'block_quote') throw new Error('quotes missing')
+    q1.children.push(...q0.children.splice(0))
+    after.children = [q1, q0]
+    expect(summarizeTreeChanges(before, after)).toEqual([
+      { kind: 'moved', path: '/children/0/children/1', beforePath: '/children/0/children/0',
+        afterPath: '/children/0/children/1', nodeType: 'paragraph' },
+      { kind: 'moved', path: '/children/1', beforePath: '/children/0', afterPath: '/children/1',
+        nodeType: 'block_quote' },
+    ])
+  })
+
   it('rejects invalid noncloneable trees before cloning', () => {
     const tree = parse('a\n')
     tree.children[0]!.data = { callback: () => true } as never

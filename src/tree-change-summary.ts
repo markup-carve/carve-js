@@ -100,6 +100,8 @@ function canDescend(old: Value | undefined, next: Value | undefined, ast: boolea
 class Summary {
   readonly changes: TreeChange[] = []
   private readonly identity: boolean
+  /** Later-tree path to the earlier-tree path it was compared with. */
+  private readonly paired = new Map<string, string>()
 
   constructor(before: DocumentNode, after: DocumentNode) {
     const declared = (tree: DocumentNode): boolean => tree.extensions?.some(extension =>
@@ -367,6 +369,7 @@ class Summary {
   }
 
   compare(before: Value, after: Value, path: string, ast: boolean, beforePath = path): void {
+    this.paired.set(path, beforePath)
     if (this.equal(before, after, ast)) return
     if (Array.isArray(before) && Array.isArray(after) && ast) {
       if ([...before, ...after].some(value => this.nodeType(value, true) !== undefined)) {
@@ -412,7 +415,9 @@ class Summary {
     if (old === undefined || oldCounts.get(old.key) !== 1 || newCounts.get(old.key) !== 1) return undefined
     const next = newByKey.get(old.key)
     if (next === undefined || next.type !== old.type) return undefined
-    if (old.path.slice(0, old.path.lastIndexOf('/')) === next.path.slice(0, next.path.lastIndexOf('/'))) return undefined
+    const parent = (path: string): string => path.slice(0, path.lastIndexOf('/'))
+    // Compare the paired parents, not their paths: reordered parents can share a path.
+    if (this.paired.get(parent(next.path)) === parent(old.path)) return undefined
     const addition = additions.get(next.path)
     return addition === undefined ? undefined : { old, next, addition }
   }
