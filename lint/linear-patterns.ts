@@ -93,17 +93,15 @@ function unquotedBlockEnd(text: string, open: number): number {
   return -1
 }
 
-/** The end of a quote opened at `open` (-1 when unmatched on its line), and whether an unescaped `}` follows it. */
-function quoteScan(text: string, open: number, quote: string): { close: number, brace: boolean } {
-  let brace = false
+/** The first unescaped `stop` after `open` on its line, or -1. */
+function lineFind(text: string, open: number, stop: string): number {
   for (let at = open + 1; at < text.length; at++) {
     const char = text[at]
     if (char === '\n') break
     if (char === '\\') { if (text[at + 1] === '\n') break; at++; continue }
-    if (char === quote) return { close: at + 1, brace }
-    if (char === '}') brace = true
+    if (char === stop) return at
   }
-  return { close: -1, brace }
+  return -1
 }
 
 /**
@@ -150,7 +148,10 @@ class QuotedBlocks {
   private next(at: number): number {
     const char = this.text[at]
     if (char === '\\') return this.text[at + 1] === '\n' ? -1 : at + 2
-    if (char === '"' || char === "'") return quoteScan(this.text, at, char).close
+    if (char === '"' || char === "'") {
+      const close = lineFind(this.text, at, char)
+      return close < 0 ? -1 : close + 1
+    }
     return char === '\n' || char === '}' ? -1 : at + 1
   }
 
@@ -160,7 +161,7 @@ class QuotedBlocks {
     if (char === '}') return at + 1
     if (char !== '"' && char !== "'") return -1
     // `$` without the m flag: the unmatched quote reaches the end of the text through a `}`.
-    return quoteScan(this.text, at, char).brace && at > this.lastLine ? this.text.length : -1
+    return at > this.lastLine && lineFind(this.text, at, '}') >= 0 ? this.text.length : -1
   }
 }
 
