@@ -97,7 +97,12 @@ function outsideListParagraphs(defs: Label[], ranges: readonly [number, number][
   let next = 0
   let end = 0
   return defs.filter(def => {
-    while (next < ranges.length && ranges[next]![0] <= def.start) end = Math.max(end, ranges[next++]![1])
+    while (next < ranges.length) {
+      const range = ranges[next]
+      if (range === undefined || range[0] > def.start) break
+      end = Math.max(end, range[1])
+      next++
+    }
     return def.start >= end
   })
 }
@@ -107,10 +112,10 @@ function lineStartAt(lines: readonly Line[], offset: number): number {
   let high = lines.length
   while (low + 1 < high) {
     const middle = (low + high) >>> 1
-    if (lines[middle]!.start <= offset) low = middle
+    if ((lines[middle]?.start ?? Infinity) <= offset) low = middle
     else high = middle
   }
-  return lines[low]!.start
+  return lines[low]?.start ?? 0
 }
 
 function tableLine(text: string): string {
