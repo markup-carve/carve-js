@@ -30,3 +30,12 @@ it.each([
 ])('C2-W-088: a non-bracket line of a later container keeps its escape %j', (input, expected) => {
   expect(format(input)).toBe(expected)
 })
+
+it.each([
+  ['x\n\\:::\n\\{.c}\n', 'x\n\\:::\n{.c}\n'],
+  ['> x\n> \\:::\n> \\{.c}\n', '> x\n> \\:::\n> {.c}\n'],
+  ['x\n\\:::\n\\{.c}\nv\n', 'x\n\\:::\n\\{.c}\nv\n'],
+])('C2-W-088: a later brace line takes an escape only when its block claims the line %j', (input, expected) => {
+  expect(format(input)).toBe(expected)
+  expect(treesEqual(parse(expected), parse(input))).toBe(true)
+})

@@ -9,7 +9,7 @@ import { caretLineEscapes } from './write-carets.ts'
 import { repairedBracketBelow } from './write-check-stageb.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { refuseLeafLines } from './write-group-shape.ts'
-import { escapeKinds } from './write-kinds.ts'
+import { dropTextBraceRepairs, escapeKinds } from './write-kinds.ts'
 import { addAsked, addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
 import { hasMarksBelow, pairEscapes, type Asked } from './write-pairs.ts'
 import { groupEqual, readsBack } from './write-plan-readback.ts'
@@ -90,6 +90,9 @@ interface StageBChoices {
 
 function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): StageBChoices {
   if (bare.constructs.size > 0) dropBehind(bare)
+  // A mismatch in an earlier line can ask for a later attribute-shaped line even when the bare parse
+  // still holds its brace as text. Such a line reports no kind and needs no repair of its own.
+  dropTextBraceRepairs(bare, group)
   // A parse that reads on from a tree node's own opener asks for its repair, not a bulk kind.
   for (const opener of bare.readOn) bare.constructs.delete(opener)
   const reported = [...bare.constructs]

@@ -355,6 +355,14 @@ function braceContext(check: Check, group: readonly Node[], located?: TextStarts
   return { bytes, ranges: parsedTextRanges(parsed.children, comments), starts, comments }
 }
 
+/** Drop proposed brace repairs that the bare parse still holds as literal text. */
+export function dropTextBraceRepairs(check: Check, group: readonly Node[]): void {
+  if (!check.escapes.some((escape) => escape[0].value[escape[1]] === '{' && !check.constructs.has(escape))) return
+  const context = braceContext(check, group)
+  check.escapes = check.escapes.filter((escape) => check.constructs.has(escape) || escape[0].value[escape[1]] !== '{' ||
+    reportedBrace(context, escape[0], escape[1]))
+}
+
 /** Where each text leaf of a group stands in its written source, with the byte offset of each UTF-16 unit. */
 export interface TextStarts {
   bytes: Uint32Array
