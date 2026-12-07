@@ -6,17 +6,17 @@
 export function unusedMark(input: string, base: string): string {
   if (!input.includes(base)) return base
   const head = `${base}-x`
-  const runs: string[] = []
+  const runs = new Set<string>()
   for (let at = input.indexOf(head); at !== -1; at = input.indexOf(head, at + 1)) {
     const start = at + head.length
     let end = start
     while (end < input.length && end - start < 20 && input.charCodeAt(end) >= 0x30 && input.charCodeAt(end) <= 0x39) end++
-    runs.push(input.slice(start, end))
+    runs.add(input.slice(start, end))
   }
-  // More numbers of this width than runs, so one is free; each run blocks at most one.
+  // More numbers of this width than distinct runs, so one is free; each run blocks at most one.
   let width = 1
-  while (9 * 10 ** (width - 1) <= runs.length) width++
-  const blocked = new Set(runs.filter(run => run.length >= width).map(run => run.slice(0, width)))
+  while (9 * 10 ** (width - 1) <= runs.size) width++
+  const blocked = new Set([...runs].filter(run => run.length >= width).map(run => run.slice(0, width)))
   let number = 10 ** (width - 1)
   while (blocked.has(String(number))) number++
   return `${head}${number}`

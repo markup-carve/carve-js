@@ -69,6 +69,7 @@ describe('unusedMark', () => {
     expect(unusedMark('m', 'm')).toBe('m-x1')
     expect(unusedMark('m-x m-x1', 'm')).toBe('m-x2')
     expect(unusedMark('m-x9 m-x099', 'm')).toBe('m-x1')
+    expect(unusedMark('m-x1 '.repeat(100000), 'm')).toBe('m-x2')
     expect(unusedMark(`m-x${'1'.repeat(20000)}`, 'm')).toBe('m-x2')
     const crowded = Array.from({ length: 20000 }, (_, index) => 'carve-hub-raw-x' + String(index)).join(' ')
     const mark = unusedMark(crowded, 'carve-hub-raw')
