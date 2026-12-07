@@ -21,6 +21,7 @@ interface StagedCase {
   inputBytes?: string
   expectedBytes?: string
   expectedError?: { type: string, path: string } | null
+  expectedConflict?: { reason: string, path: string }
 }
 
 const cases: readonly StagedCase[] = staged.cases
@@ -52,6 +53,25 @@ function fixturePatch(entry: PatchFixture): SourcePatch {
 describe('staged C2-T-063 to C2-T-069 cases with concrete inputs', () => {
   for (let number = 3124; number <= 3129; number++) {
     const entry = requiredFields(`CC-${number}`, 'input', 'expectedSource')
+    it(entry.id, () => {
+      const input = entry.input
+      const merged = mergeTree(parse(input.base), parse(input.ours), parse(input.theirs))
+      expect(merged.status).toBe('merged')
+      if (merged.tree !== null) expect(treesEqual(merged.tree, parse(entry.expectedSource))).toBe(true)
+    })
+  }
+
+  for (const id of ['CC-3315', 'CC-3316']) {
+    const entry = requiredFields(id, 'input')
+    it(entry.id, () => {
+      const input = entry.input
+      const merged = mergeTree(parse(input.base), parse(input.ours), parse(input.theirs))
+      expect(merged).toEqual({ status: 'conflicted', tree: null, conflicts: [entry.expectedConflict] })
+    })
+  }
+
+  {
+    const entry = requiredFields('CC-3317', 'input', 'expectedSource')
     it(entry.id, () => {
       const input = entry.input
       const merged = mergeTree(parse(input.base), parse(input.ours), parse(input.theirs))

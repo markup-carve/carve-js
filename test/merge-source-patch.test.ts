@@ -144,7 +144,7 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     expect(result.tree.children[0]?.data?.['carve.identity']).toEqual({ id: 'p1' })
   })
 
-  it('keeps an insertion with its matched sibling when another side moves it', () => {
+  it('refuses an insertion whose end anchor another side moves away (carve-php#6788 ruling)', () => {
     const base = parse('a\n\nb\n')
     base.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
     base.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
@@ -152,9 +152,7 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     ours.children.reverse()
     const theirs = structuredClone(base)
     theirs.children.push(parse('c\n').children[0]!)
-    const result = mergeTree(base, ours, theirs)
-    expect(result.status).toBe('merged')
-    if (result.tree !== null) expect(write(result.tree)).toBe('b\n\nc\n\na\n')
+    expect(mergeTree(base, ours, theirs).conflicts).toEqual([{ path: '/children/2', reason: 'concurrent-sequence-edit' }])
   })
 
   it('keeps a move when the other side deletes a different sibling', () => {
@@ -224,6 +222,46 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     theirs.children[2]!.data = { 'carve.identity': { id: 'new' } }
     expect(mergeTree(base, ours, theirs)).toMatchObject({ status: 'conflicted', tree: null,
       conflicts: [{ reason: 'identity-collision' }] })
+  })
+
+  describe('a move across the other side\'s insertion gap (carve#7777)', () => {
+    const blocks = (names: string): string => `${names.split(' ').join('\n\n')}\n`
+    const conflicts = (base: string, ours: string, theirs: string): unknown =>
+      mergeTree(parse(blocks(base)), parse(blocks(ours)), parse(blocks(theirs))).conflicts
+
+    it.each([
+      ['A B C', 'C A B', 'A B X C', '/children/2'],
+      ['A B C', 'A B X C', 'C A B', '/children/2'],
+      ['A B C', 'B C A', 'X A B C', '/children/0'],
+      ['A B C', 'C A B', 'A B C X', '/children/3'],
+      ['A B C D', 'A B D C', 'A B X C D', '/children/2'],
+      ['A B C D', 'A B X C D', 'B A C D', '/children/2'],
+    ])('base %s, ours %s, theirs %s conflicts at %s', (base, ours, theirs, path) => {
+      expect(conflicts(base, ours, theirs)).toEqual([{ path, reason: 'concurrent-sequence-edit' }])
+    })
+
+    it('reports each displaced gap of both sides once, in gap order', () => {
+      expect(conflicts('A B', 'X A Y B', 'B A')).toEqual([
+        { path: '/children/0', reason: 'concurrent-sequence-edit' },
+        { path: '/children/1', reason: 'concurrent-sequence-edit' },
+      ])
+    })
+
+    it.each([
+      ['A B C D', 'D A B C', 'A B X C D', 'D A B X C'],
+      ['A B C', 'B A C', 'B A X C', 'B A X C'],
+      ['A B C', 'A C', 'A B X C', 'A X C'],
+      ['A B C', 'C A B', 'C Y A B', 'C Y A B'],
+    ])('base %s, ours %s, theirs %s merges as %s', (base, ours, theirs, expected) => {
+      const result = mergeTree(parse(blocks(base)), parse(blocks(ours)), parse(blocks(theirs)))
+      expect(result.conflicts).toEqual([])
+      expect(result.tree && write(result.tree)).toBe(blocks(expected))
+    })
+
+    it('checks list items the same way', () => {
+      expect(mergeTree(parse('- A\n- B\n- C\n'), parse('- C\n- A\n- B\n'), parse('- A\n- B\n- X\n- C\n')).conflicts)
+        .toEqual([{ path: '/children/0/children/2', reason: 'concurrent-sequence-edit' }])
+    })
   })
 })
 

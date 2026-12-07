@@ -285,6 +285,39 @@ function additions(revision: readonly Value[], matches: Map<number, number>, bas
   return gaps
 }
 
+const LIST_EDGE = -1
+
+/**
+ * Base gaps of `revision`'s insertions whose anchors `other` separates by a move (C2-T-064). Anchors are the
+ * nearest base siblings both revisions keep, or the list edge; `other`'s order must keep them adjacent.
+ */
+function displacedInsertionGaps(revision: readonly Value[], matches: Map<number, number>,
+  other: Map<number, number>, baseLength: number): number[] {
+  const otherOrder = orderOf(other)
+  if (monotone(otherOrder)) return []
+  const common = otherOrder.filter((index) => matches.has(index))
+  const follower = new Map(common.map((index, at) => [index, common[at + 1] ?? LIST_EDGE]))
+  follower.set(LIST_EDGE, common[0] ?? LIST_EDGE)
+  const reverse = new Map([...matches].map(([base, at]) => [at, base]))
+  const displaced = new Set<number>()
+  let anchor = LIST_EDGE
+  let gap = 0
+  let pending: number[] = []
+  const settle = (next: number): void => {
+    if (follower.get(anchor) !== next) for (const at of pending) displaced.add(at)
+    pending = []
+    anchor = next
+  }
+  revision.forEach((_, at) => {
+    const matched = reverse.get(at)
+    if (matched === undefined) { pending.push(gap); return }
+    gap = Math.min(matched + 1, baseLength)
+    if (other.has(matched)) settle(matched)
+  })
+  settle(LIST_EDGE)
+  return [...displaced]
+}
+
 function insertedIdentities(gaps: Map<number, Value[]>): Map<string, { gap: number, value: Value }> {
   const ids = new Map<string, { gap: number, value: Value }>()
   for (const [gap, values] of gaps) for (const value of values) {
@@ -355,6 +388,12 @@ class MergePlanner {
     const theirsMatches = uniqueMatches(base, theirs)
     if (orderConflict(base, oursMatches, theirsMatches)) {
       this.conflict(path, 'concurrent-sequence-edit', undefined)
+      return base
+    }
+    const displaced = new Set([...displacedInsertionGaps(ours, oursMatches, theirsMatches, base.length),
+      ...displacedInsertionGaps(theirs, theirsMatches, oursMatches, base.length)])
+    if (displaced.size > 0) {
+      for (const gap of [...displaced].sort((a, b) => a - b)) this.conflict(pointer(path, gap), 'concurrent-sequence-edit', undefined)
       return base
     }
     const oursOrder = orderOf(oursMatches)
