@@ -30,19 +30,23 @@ function walk(node: Node01, found: Node01[]): void {
 }
 
 // The form-specific predicates below keep unrelated host and core nodes out of the rewrite.
+function semanticRespelling(node: Node01, original: string,
+  registered: readonly RegisteredExtension[]): { id: string, text: string, end: number } | undefined {
+  if (!registered.includes('samp') || node.type !== 'inline_extension' || typeof node.name !== 'string') return undefined
+  const content = (node as Node01 & { content?: Node01[] }).content
+  const bodyEnd = (content?.at(-1)?.pos?.endOffset ?? node.pos!.startOffset + node.name.length + 2)
+    - node.pos!.startOffset
+  const end = semanticNameFormEnd(original, 0, original.length, node.name, bodyEnd, true)
+  if (end === undefined) return undefined
+  return { id: node.name === 'samp' ? 'U-425' : 'U-449',
+    text: `[${original.startsWith('^', node.name.length + 2) ? '\\' : ''}${original.slice(node.name.length + 2, end - 1)}]{${node.name}}`, end }
+}
+
 function respelling(node: Node01, original: string, registered: readonly RegisteredExtension[]): { id: string, text: string, end: number } | undefined {
   if (registered.includes('wikilinks') && node.type === 'link' && original.startsWith('[[') && original.endsWith(']]')) {
     return { id: original.includes('|') ? 'U-424' : 'U-423', text: `:wiki[${original.slice(2, -2)}]`, end: original.length }
   }
-  if (registered.includes('samp') && node.type === 'inline_extension' && typeof node.name === 'string') {
-    const content = (node as Node01 & { content?: Node01[] }).content
-    const bodyEnd = (content?.at(-1)?.pos?.endOffset ?? node.pos!.startOffset + node.name.length + 2)
-      - node.pos!.startOffset
-    const end = semanticNameFormEnd(original, 0, original.length, node.name, bodyEnd, true)
-    if (end !== undefined) return { id: node.name === 'samp' ? 'U-425' : 'U-449',
-      text: `[${original.startsWith('^', node.name.length + 2) ? '\\' : ''}${original.slice(node.name.length + 2, end - 1)}]{${node.name}}`, end }
-  }
-  return undefined
+  return semanticRespelling(node, original, registered)
 }
 
 export function respellExtensions(source: string, registered: readonly RegisteredExtension[]): {
