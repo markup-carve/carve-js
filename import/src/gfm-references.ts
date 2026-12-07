@@ -167,7 +167,7 @@ function labelExtensions(enableMath: boolean, gfmLabel: boolean): Extension[] {
 
 /** Match the imported link by what its label renders, including emphasis, entities, and image alt text. */
 function renderedLabel(source: string, enableMath: boolean, gfmLabel: boolean): string {
-  if (!/[*_`!&\\<~\n]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
+  if (!/[*_`!&\\<~\n\[]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
   const label = preserveRawLabelTags(source)
   const inline = source.includes('\n')
   const html = micromarkLinear(inline ? `[${label}](#)` : label, {
