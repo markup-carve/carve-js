@@ -48,6 +48,14 @@ export function standIn(node: Node): Node {
   return (node as Node & { [STAND_IN]?: Node })[STAND_IN] ?? node
 }
 
+// Ranges a renderer found by searching the top-level source, which do not hold for a node of an included file.
+const TOP_LEVEL_RANGES = new WeakSet<Diagnostic>()
+
+/** Marks the range of `entry` as found in the top-level source. */
+export function markTopLevelRange(entry: Diagnostic): void {
+  TOP_LEVEL_RANGES.add(entry)
+}
+
 export function addFinding(findings: Findings, node: Node | null, entry: Diagnostic): void {
   findings.entries.push(entry)
   findings.nodes.push(node)
@@ -229,6 +237,8 @@ export function placeAt(entry: Diagnostic, node: Node | null, place: Place | und
 }
 
 function placeEntry(entry: Diagnostic, node: Node, place: Place): void {
+  // C2-N-063: a node of an included file is ranged in that file, by its own position.
+  if (place.file !== undefined && TOP_LEVEL_RANGES.has(entry)) delete entry.range
   const pos = node.pos
   if (pos !== undefined && entry.range === undefined) entry.range = { startOffset: pos.startOffset, endOffset: pos.endOffset }
   // C2-N-063: the range is counted in the file of the node, which the include around it names.

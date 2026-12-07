@@ -3,7 +3,7 @@ import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
   type Block, type BlockExtensionNode, type DocumentNode, type InlineExtensionNode, type ListItemNode, type Node, type ParagraphNode,
 } from './ast.ts'
-import { addFinding, type Findings, standIn } from './diagnostics.ts'
+import { addFinding, type Findings, markTopLevelRange, standIn } from './diagnostics.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'
 import { ByteCursor, utf8Length } from './positions.ts'
@@ -267,6 +267,7 @@ function sourceRange(r: Render, entry: Findings['entries'][number], from: number
   if (start < 0) return
   const startOffset = r.byteCursor.byteOffset(start)
   entry.range = { startOffset, endOffset: startOffset + utf8Length(r.source.slice(start, start + length)) }
+  markTopLevelRange(entry)
 }
 
 type Range = NonNullable<Findings['entries'][number]['range']>
@@ -287,7 +288,9 @@ function nodeRange(r: Render, entry: Findings['entries'][number], node: Node, ne
     ranges.set(key, entry.range)
   }
   const range = ranges.get(key)
-  if (range !== undefined) entry.range = { ...range }
+  if (range === undefined) return
+  entry.range = { ...range }
+  markTopLevelRange(entry)
 }
 
 /** C2-H-132: a render loss on `node`, or on the document when it is null. */
