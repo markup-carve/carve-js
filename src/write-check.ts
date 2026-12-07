@@ -36,7 +36,7 @@ export {
 import { standIn } from './write-probes.ts'
 export { escapeContentConstruct, escapeAcrossCloser } from './write-probes.ts'
 
-import { reportUnheld } from './write-block-openers.ts'
+import { isLeafBlock, reportUnheld } from './write-block-openers.ts'
 export { hasOpenerShape, isPending, escapeOpeners } from './write-block-openers.ts'
 export {
   simpleSpanForest, holdsCaretPair, extendChains, textsBelow, holdsPairingMark, closerOf, noneForms,
@@ -695,8 +695,7 @@ function compareContent(c: Check, e: Node & { children: Node[] }, a: Node, consu
   const outer = c.stopNode
   c.stopNode = null
   compareInlines(c, consumed === 0 ? e.children : e.children.slice(consumed), childNodes(a), e)
-  if ((c.stageB || c.stopNode !== null && c.w.kindRounds) &&
-    (e.type === 'paragraph' || c.stageB && e.type === 'cell_paragraph')) reportUnheld(c, e, a)
+  if ((c.stageB || c.stopNode !== null && c.w.kindRounds) && isLeafBlock(e)) reportUnheld(c, e, a)
   c.stopNode = outer ?? c.stopNode
 }
 
