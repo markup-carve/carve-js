@@ -6,7 +6,7 @@ import { parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 const text = (value: string): Inline => ({ type: 'text', value })
 const emphasis = (children: Inline[]): Inline => ({ type: 'emphasis', children })
 const strong = (children: Inline[]): Inline => ({ type: 'strong', children })
-const documentOf = (block: Block): DocumentNode => ({ type: 'document', astVersion: '2.0', children: [block] })
+const documentOf = (block: Block): DocumentNode => ({ type: 'document', astVersion: '3.0', children: [block] })
 const paragraph = (children: Inline[]): DocumentNode => documentOf({ type: 'paragraph', children })
 const written = (document: DocumentNode): [string, string[]] => {
   const output = writeWithDiagnostics(document)

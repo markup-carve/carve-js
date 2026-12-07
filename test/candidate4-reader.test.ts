@@ -14,16 +14,16 @@ function refusal(value: unknown): string | null {
 }
 
 function inParagraph(...children: unknown[]): unknown {
-  return { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children }] }
+  return { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }] }
 }
 
 function withAttrs(attrs: unknown): unknown {
-  return { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', attrs, children: [{ type: 'text', value: 'a' }] }] }
+  return { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', attrs, children: [{ type: 'text', value: 'a' }] }] }
 }
 
 const cell = (children: unknown[], fields: Record<string, unknown> = {}): unknown => ({ type: 'table_cell', header: false, children, ...fields })
 const text = (value: string): unknown => ({ type: 'cell_paragraph', children: [{ type: 'text', value }] })
-const table = (groups: unknown[]): unknown => ({ type: 'document', astVersion: '2.0', children: [{ type: 'table', columns: [{ type: 'table_column' }], children: groups }] })
+const table = (groups: unknown[]): unknown => ({ type: 'document', astVersion: '3.0', children: [{ type: 'table', columns: [{ type: 'table_column' }], children: groups }] })
 const group = (type: string, cells: unknown[] = [cell([text('a')])]): unknown => ({ type, children: [{ type: 'table_row', children: cells }] })
 
 describe('one encoding of each default', () => {
@@ -36,7 +36,7 @@ describe('one encoding of each default', () => {
 
   it('C2-A-058, C2-X-037: an empty props, slots or payload of an extension node is refused', () => {
     const declared = (fields: Record<string, unknown>): unknown => ({
-      type: 'document', astVersion: '2.0', extensions: [{ name: 'org.example.n', version: '1', required: false, slots: ['s'] }],
+      type: 'document', astVersion: '3.0', extensions: [{ name: 'org.example.n', version: '1', required: false, slots: ['s'] }],
       children: [{ type: 'block_extension', name: 'org.example.n', version: '1', children: [],
         fallback: [{ type: 'paragraph', children: [{ type: 'text', value: 'a' }] }], ...fields }],
     })
@@ -52,7 +52,7 @@ describe('one encoding of each default', () => {
   })
 
   it('C2-A-056, C2-A-058: an ordered marker carries its style and delimiter, and a start of 0 to 999999999', () => {
-    const list = (marker: unknown): unknown => ({ type: 'document', astVersion: '2.0', children: [{ type: 'list', marker, spacing: 'tight',
+    const list = (marker: unknown): unknown => ({ type: 'document', astVersion: '3.0', children: [{ type: 'list', marker, spacing: 'tight',
       children: [{ type: 'list_item', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'a' }] }] }] }] })
     expect(refusal(list({ kind: 'ordered', style: '1' }))).toBe('/children/0/marker/delimiter')
     expect(refusal(list({ kind: 'ordered', style: '1', delimiter: '.', start: -1 }))).toBe('/children/0/marker/start')
@@ -96,7 +96,7 @@ describe('the shapes a reader checks', () => {
   })
 
   it('C2-A-181, C2-N-073: a caption stands only on a code include', () => {
-    const include = (options?: unknown): unknown => ({ type: 'document', astVersion: '2.0', children: [{ type: 'include', path: 'a.txt',
+    const include = (options?: unknown): unknown => ({ type: 'document', astVersion: '3.0', children: [{ type: 'include', path: 'a.txt',
       ...(options === undefined ? {} : { options }), caption: { type: 'caption', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'c' }] }] } }] })
     expect(refusal(include())).toBe('/children/0/caption')
     expect(refusal(include({ lines: '1-2' }))).toBe('/children/0/caption')
@@ -108,7 +108,7 @@ describe('extension nodes', () => {
   const sourced = (source: Record<string, string>, type = 'block_extension'): unknown => {
     const node = { type, name: 'org.example.n', version: '1', children: [], source,
       fallback: type === 'block_extension' ? [{ type: 'paragraph', children: [{ type: 'text', value: 'a' }] }] : [{ type: 'text', value: 'a' }] }
-    return { type: 'document', astVersion: '2.0', extensions: [{ name: 'org.example.n', version: '1', required: false, slots: [] }],
+    return { type: 'document', astVersion: '3.0', extensions: [{ name: 'org.example.n', version: '1', required: false, slots: [] }],
       children: [type === 'block_extension' ? node : { type: 'paragraph', children: [node] }] }
   }
 

@@ -26,7 +26,7 @@ describe('link definitions', () => {
 
   it('C2-W-001, C2-I-013: the writer escapes a backslash of a definition destination that would read as an escape', () => {
     for (const href of ['\\', '/x\\(', '\\\\', '/x\\', 'a\\b']) {
-      const tree = decodeTree(JSON.stringify({ type: 'document', astVersion: '2.0', children: [
+      const tree = decodeTree(JSON.stringify({ type: 'document', astVersion: '3.0', children: [
         { type: 'link_reference_definition', key: 'a', namespace: 'link', href }] }))
       const source = write(tree)
       expect(children(source)).toEqual(tree.children)

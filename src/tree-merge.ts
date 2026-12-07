@@ -38,12 +38,11 @@ function equal(a: Value | undefined, b: Value | undefined): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => equal(a[key], b[key]))
 }
 
+/** C2-A-224: the host id of a node; a resource or other record with an `id` is no node. */
 function id(value: Value): string | undefined {
-  if (!record(value)) return undefined
-  const data = value['data']
-  if (data === undefined || !record(data)) return undefined
-  const identity = data['carve.identity']
-  return identity !== undefined && record(identity) && typeof identity['id'] === 'string' ? identity['id'] : undefined
+  if (!record(value) || typeof value['type'] !== 'string') return undefined
+  const key = value['id']
+  return typeof key === 'string' ? key : undefined
 }
 
 function pointer(path: string, key: string | number): string {

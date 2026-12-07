@@ -85,8 +85,7 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
 
   it('reports an identity-bound sibling reorder as a move', () => {
     const before = parse('a\n\nb\n')
-    before.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
-    before.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
+    before.children.forEach((node, at) => { node.id = `p${at}` })
     const after = structuredClone(before)
     after.children.reverse()
     const changes = summarizeTreeChanges(before, after)
@@ -97,12 +96,11 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
 
   it('uses the old path when a moved identity changes node type', () => {
     const before = parse('a\n\nb\n')
-    before.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
-    before.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
+    before.children.forEach((node, at) => { node.id = `p${at}` })
     const after = structuredClone(before)
     after.children.reverse()
     after.children[0] = parse('# b\n').children[0]!
-    after.children[0]!.data = { 'carve.identity': { id: 'p1' } }
+    after.children[0]!.id = 'p1'
     expect(summarizeTreeChanges(before, after)).toContainEqual({
       kind: 'removed', path: '/children/1', nodeType: 'paragraph',
     })
@@ -114,12 +112,11 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     expect(summarizeTreeChanges(before, after).map(change => change.kind)).toEqual(['moved'])
 
     const identified = parse('a\n')
-    identified.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
-    identified.children[0]!.data = { 'carve.identity': { id: 'one' } }
+    identified.children[0]!.id = 'one'
     const edited = structuredClone(identified)
-    edited.children[0]!.data = { 'carve.identity': { id: 'two' } }
+    edited.children[0]!.id = 'two'
     expect(summarizeTreeChanges(identified, edited)).toMatchObject([
-      { kind: 'changed', path: '/children/0', field: 'data' },
+      { kind: 'changed', path: '/children/0', field: 'id' },
     ])
   })
 
@@ -236,10 +233,9 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
     expect(changes.map(change => change.kind)).toEqual(['removed', 'added'])
   })
 
-  it('does not use an incompatible identity declaration for moves', () => {
+  it('does not use authored ids for moves', () => {
     const before = parse('a\n\nb\n')
-    before.extensions = [{ name: 'carve.identity', version: '2', required: false, slots: [] }]
-    before.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
+    before.children.forEach((node, at) => { node.attrs = { id: `p${at}` } })
     const after = structuredClone(before)
     after.children.reverse()
     for (const node of after.children) {
@@ -351,10 +347,9 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
 
   it('keeps a field edit on an identity-bound cross-parent move', () => {
     const before = parse('> a\n\n> b\n')
-    before.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
     const source = before.children[0]
     if (source?.type !== 'block_quote' || source.children[0]?.type !== 'paragraph') throw new Error('source missing')
-    source.children[0].data = { 'carve.identity': { id: 'moved' } }
+    source.children[0].id = 'moved'
     const after = structuredClone(before)
     const oldParent = after.children[0]
     const newParent = after.children[1]
@@ -371,13 +366,11 @@ describe('reversible tree patches (C2-T-070 to C2-T-073)', () => {
   })
 
   it('reports a cross-parent move when the parents swap places', () => {
-    const identity = (id: string) => ({ 'carve.identity': { id } })
-    const before = parse('> a\n\n> b\n')
-    before.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
+        const before = parse('> a\n\n> b\n')
     const [first, second] = before.children
     if (first?.type !== 'block_quote' || second?.type !== 'block_quote') throw new Error('quotes missing')
-    first.data = identity('q0')
-    second.data = identity('q1')
+    first.id = 'q0'
+    second.id = 'q1'
     const after = structuredClone(before)
     const [q0, q1] = after.children
     if (q0?.type !== 'block_quote' || q1?.type !== 'block_quote') throw new Error('quotes missing')

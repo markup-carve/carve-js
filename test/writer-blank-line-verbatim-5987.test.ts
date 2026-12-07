@@ -34,14 +34,14 @@ it('keeps the loss at the leaf beside a long plain text sibling', () => {
 })
 
 it('keeps an independent wrapper loss beside the leaf', () => {
-  const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'section', children: [{ type: 'paragraph', children: [{ type: 'math', display: false, value: 'a\n\nb' }] }] },
   ] }
   expect(losses(document)).toEqual(['/children/0', '/children/0/children/0/children/0'])
 })
 
 it('does not report a blank-line leaf in an extension slot that writes only its fallback', () => {
-  const document = { type: 'document', astVersion: '2.0',
+  const document = { type: 'document', astVersion: '3.0',
     extensions: [{ name: 'org.example.n', version: '1', required: false, slots: ['s'] }],
     children: [{ type: 'block_extension', name: 'org.example.n', version: '1', children: [],
       slots: { s: [{ type: 'paragraph', children: [{ type: 'math', display: false, value: 'a\n\nb' }] }] },
@@ -52,7 +52,7 @@ it('does not report a blank-line leaf in an extension slot that writes only its 
 })
 
 it('keeps the registered extension available to the attribution probe', () => {
-  const document: DocumentNode = { type: 'document', astVersion: '2.0',
+  const document: DocumentNode = { type: 'document', astVersion: '3.0',
     extensions: [{ name: 'carve.wiki', version: '1', required: true, slots: [] }],
     children: [{ type: 'paragraph', children: [{ type: 'math', display: false, value: 'a\n\nb' }] }],
   }
@@ -62,7 +62,7 @@ it('keeps the registered extension available to the attribution probe', () => {
 })
 
 it('does not infer a readback loss when checking is disabled', () => {
-  const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'section', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'other' }] }] },
     { type: 'paragraph', children: [{ type: 'math', display: false, value: 'a\n\nb' }] },
   ] }
@@ -72,7 +72,7 @@ it('does not infer a readback loss when checking is disabled', () => {
 
 it('also attributes a blank line in code or literal inline to its leaf', () => {
   for (const type of ['code', 'literal_inline'] as const) for (const value of ['a\n\nb', 'a\r\n\r\nb']) {
-    const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [{ type, value }] },
     ] }
     expect(losses(document), `${type} ${JSON.stringify(value)}`).toEqual(['/children/0/children/0'])
@@ -80,7 +80,7 @@ it('also attributes a blank line in code or literal inline to its leaf', () => {
 })
 
 it('finds each leaf when a CRLF value hides another structural mismatch', () => {
-  const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: [
       { type: 'math', display: false, value: 'a\n\nb' },
       { type: 'math', display: false, value: 'c\r\n\r\nd' },
@@ -95,7 +95,7 @@ it('finds each leaf when a CRLF value hides another structural mismatch', () => 
 
 it('attributes every occurrence when the tree reuses one math object', () => {
   const math = { type: 'math' as const, display: false, value: 'a\n\nb' }
-  const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: [math] }, { type: 'paragraph', children: [math] },
   ] }
   expect(losses(document)).toEqual(['/children/0/children/0', '/children/1/children/0'])

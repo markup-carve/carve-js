@@ -1,5 +1,5 @@
 import { required } from './required.ts'
-import { forEachSlot, type DocumentNode, type Node } from './ast.ts'
+import { forEachSlot, holdsNodeId, type DocumentNode, type Node } from './ast.ts'
 import { base64, sourceText } from './byte-source.ts'
 import { encodeTree, treesEqual } from './ast-json.ts'
 import { validateTree } from './ast-validate.ts'
@@ -286,20 +286,13 @@ function checkSnapshot(snapshot: SourceSnapshot, extensions: readonly ExtensionD
 }
 
 function dropIdentity(node: Node): void {
-  if (node.data !== undefined) {
-    delete node.data['carve.identity']
-    if (Object.keys(node.data).length === 0) delete node.data
-  }
+  delete node.id
   forEachSlot(node, (children) => { for (const child of children) dropIdentity(child) })
 }
 
 /** Host ids may be added after parsing, but no other snapshot field may change. */
 function identityFree(document: DocumentNode): DocumentNode {
   const copy = structuredClone(document)
-  if (copy.extensions !== undefined) {
-    copy.extensions = copy.extensions.filter((entry) => entry.name !== 'carve.identity' || entry.version !== '1')
-    if (copy.extensions.length === 0) delete copy.extensions
-  }
   dropIdentity(copy)
   return copy
 }
@@ -383,8 +376,7 @@ function carrySlots(base: readonly Node[], actual: readonly Node[]): void {
 
 function carryNode(base: Node, actual: Node): void {
   if (base.type !== actual.type) return
-  const identity = base.data?.['carve.identity']
-  if (identity !== undefined) actual.data = { ...actual.data, 'carve.identity': structuredClone(identity) }
+  if (base.id !== undefined) actual.id = base.id
   const slots = new Map<string, readonly Node[]>()
   forEachSlot(actual, (children, step) => { slots.set(step, children) })
   forEachSlot(base, (children, step) => {
@@ -395,12 +387,8 @@ function carryNode(base: Node, actual: Node): void {
 
 /** C2-A-227: carry identities only through a matched parent and one-to-one child slots. */
 function carriedTree(snapshot: DocumentNode, actual: DocumentNode): DocumentNode {
-  const identity = snapshot.extensions?.find((entry) => entry.name === 'carve.identity' && entry.version === '1')
-  if (identity === undefined) return actual
+  if (!holdsNodeId(snapshot)) return actual
   const copy = structuredClone(actual)
-  if (identity !== undefined && !copy.extensions?.some((entry) => entry.name === 'carve.identity')) {
-    copy.extensions = [...(copy.extensions ?? []), identity]
-  }
   carryNode(snapshot, copy)
   return copy
 }

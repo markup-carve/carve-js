@@ -118,7 +118,7 @@ describe('the tree', () => {
 
 describe('a start value of more than nine digits', () => {
   const list = (delimiter: '.' | ')'): DocumentNode => ({
-    type: 'document', astVersion: '2.0', children: [{
+    type: 'document', astVersion: '3.0', children: [{
       type: 'list', marker: { kind: 'ordered', style: '1', delimiter, start: 1234567890 }, spacing: 'tight',
       children: [{ type: 'list_item', children: [paragraph(text('a'))] }, { type: 'list_item', children: [paragraph(text('b'))] }],
     }],
@@ -255,7 +255,7 @@ describe('the other clauses of the two commits', () => {
     // C2-B-206: `"a,,b"` is no list of names, so the option is invalid and stands as the source spelled it.
     expect(render('{{ a.crv @cols:"a,,b" }}')).toBe('<p>{{ a.crv @cols:"a,,b" }}</p>')
     const document: DocumentNode = {
-      type: 'document', astVersion: '2.0',
+      type: 'document', astVersion: '3.0',
       // C2-A-181: a reader refuses a range, a region or a syntax outside its shape, so the space and the brace stand in a name.
       children: [{ type: 'include', path: 'a.crv', options: { region: 'r', shift: 1, cols: ['x }y'], code: 'js', lines: '1-2' } }],
     }
@@ -280,7 +280,7 @@ describe('the other clauses of the two commits', () => {
   })
 
   it('C2-W-120: a first class of the shape of a div name names the div, any other stands on the attribute line', () => {
-    const div = (name: string): DocumentNode => ({ type: 'document', astVersion: '2.0', children: [{ type: 'div', attrs: { classes: [name] }, children: [paragraph(text('x'))] }] })
+    const div = (name: string): DocumentNode => ({ type: 'document', astVersion: '3.0', children: [{ type: 'div', attrs: { classes: [name] }, children: [paragraph(text('x'))] }] })
     expect(write(div('my-box'))).toBe('::: my-box\nx\n:::\n')
     expect(write(div('note'))).toBe('{.note}\n:::\nx\n:::\n')
     expect(write(div('a.b'))).toBe('{class="a.b"}\n:::\nx\n:::\n')
@@ -294,7 +294,7 @@ describe('the other clauses of the two commits', () => {
     const item = (blocks: Block[]): ListItemNode => ({ type: 'list_item', children: blocks })
     const list = (blocks: Block[]): ListNode => ({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [item(blocks)] })
     const document: DocumentNode = {
-      type: 'document', astVersion: '2.0',
+      type: 'document', astVersion: '3.0',
       children: [list([paragraph(text('a')), { type: 'code_block', value: 'x\n' }]), { type: 'comment', form: 'line', value: 'c' }, list([paragraph(text('b'))])],
     }
     const output = writeWithDiagnostics(document)
@@ -304,7 +304,7 @@ describe('the other clauses of the two commits', () => {
 
   it('C2-W-124: a frontmatter format that is no format name is reported at the frontmatter as structure-unspellable', () => {
     const document: DocumentNode = {
-      type: 'document', astVersion: '2.0', children: [{ type: 'frontmatter', format: 'Not A Name', value: 'k: v\n' }, paragraph(text('x'))],
+      type: 'document', astVersion: '3.0', children: [{ type: 'frontmatter', format: 'Not A Name', value: 'k: v\n' }, paragraph(text('x'))],
     }
     expect(writeWithDiagnostics(document).diagnostics.map((item) => [item.code, item.path])).toEqual([['structure-unspellable', '/children/0']])
   })

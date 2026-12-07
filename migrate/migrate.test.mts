@@ -7,7 +7,7 @@ describe('stored tree migration', () => {
   it('C2-A-176 upgrades a bare 1.x paragraph and validates it', () => {
     const old = { type: 'document', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'Hi' }] }] }
     const result = migrateTree(old)
-    assert.equal(result.tree.astVersion, '2.0')
+    assert.equal(result.tree.astVersion, '3.0')
     assert.equal(treesEqual(result.tree, parse('Hi')), true)
     assert.doesNotThrow(() => validateTree(result.tree))
   })
@@ -58,9 +58,56 @@ describe('stored tree migration', () => {
     assert.equal(result.layout.nodes.find((entry) => entry.path === '/children/1/children/0')?.rawRef, '[a][]')
   })
 
-  it('C2-A-177 returns an already valid 2.0 tree by identity', () => {
+  it('C2-A-230 returns an already valid 3.0 tree by identity', () => {
     const document = parse('Hi')
     assert.equal(migrateTree(document).tree, document)
+  })
+
+  it('C2-A-229 moves a contract 2 identity to the core id field, once', () => {
+    const old = { type: 'document', astVersion: '2.0',
+      extensions: [{ name: 'carve.identity', version: '1', required: false, slots: [] }],
+      children: [{ type: 'paragraph', data: { 'carve.identity': { id: 'p-17' } },
+        children: [{ type: 'text', value: 'First.' }] }] }
+    const expected = { type: 'document', astVersion: '3.0',
+      children: [{ type: 'paragraph', id: 'p-17', children: [{ type: 'text', value: 'First.' }] }] }
+    const result = migrateTree(JSON.stringify(old))
+    assert.deepEqual(result.tree, expected)
+    assert.deepEqual(result.diagnostics, [])
+    const again = migrateTree(result.tree)
+    assert.equal(again.tree, result.tree)
+    assert.deepEqual(again.diagnostics, [])
+  })
+
+  it('C2-A-229 drops the identity declaration of an envelope and keeps the others', () => {
+    const note = { name: 'org.example.note', version: '1', required: false, slots: [] }
+    const input = { astVersion: '2.0',
+      extensions: [{ name: 'carve.identity', version: '1', required: false, slots: [] }, note],
+      document: { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph',
+        data: { 'carve.identity': { id: 'a' }, 'org.example.note': 1 }, children: [{ type: 'text', value: 'x' }] }] } }
+    const result = migrateTree(input)
+    assert.equal(result.envelope?.astVersion, '3.0')
+    assert.deepEqual(result.envelope?.extensions, [note])
+    assert.equal(result.tree.children[0]?.id, 'a')
+    assert.deepEqual(result.tree.children[0]?.data, { 'org.example.note': 1 })
+    assert.deepEqual(result.diagnostics, [])
+  })
+
+  it('C2-A-229 moves an identity inside a citation locator', () => {
+    const old = { type: 'document', astVersion: '2.0',
+      extensions: [{ name: 'carve.identity', version: '1', required: false, slots: [] }],
+      children: [{ type: 'paragraph', children: [{ type: 'citation_group', raw: 'x', children: [{ type: 'citation',
+        key: 'a', namespace: 'citation', locator: { label: 'page',
+          children: [{ type: 'text', value: '4', data: { 'carve.identity': { id: 'loc' } } }] } }] }] }] }
+    const result = migrateTree(old)
+    const locator = JSON.stringify(result.tree)
+    assert.ok(locator.includes('{"type":"text","value":"4","id":"loc"}'), locator)
+    assert.deepEqual(result.diagnostics, [])
+  })
+
+  it('C2-A-018 refuses an invalid 3.0 tree instead of migrating it', () => {
+    const duplicate = { type: 'document', astVersion: '3.0', children: [
+      { type: 'paragraph', id: 'x', children: [] }, { type: 'paragraph', id: 'x', children: [] }] }
+    assert.throws(() => migrateTree(duplicate), /duplicate node id/)
   })
 
   it('C2-A-180 writes a migrated tree with source layout', () => {

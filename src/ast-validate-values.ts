@@ -249,6 +249,8 @@ export interface TreeFacts {
   registry: ReadonlyMap<string, ExtensionDefinition>
   headerIds: Set<string>
   headerReferences: [string, string][]
+  /** Whether a node carries the core `id` field (C2-A-224), so the duplicate walk of C2-A-225 runs. */
+  nodeIds?: boolean
   sourcePositions: ReadonlyMap<number, readonly [number, number]> | undefined
   /** Each resource id a node names, and the path of the field that names it. */
   references: [string, string][]
@@ -341,7 +343,7 @@ export function checkJson(value: Value, path: string): void {
   visit(value, path)
 }
 
-/** C2-A-014: `major.minor` without a leading zero. C2-A-018, C2-A-019: the major is 2; a higher minor is accepted. */
+/** C2-A-014: `major.minor` without a leading zero. C2-A-018, C2-A-019: the major is 3; a higher minor is accepted. */
 export function checkVersion(value: Value, path: string): void {
   const version = requireString(value, path)
   if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) fail(path, 'not major.minor', 'tree-version')

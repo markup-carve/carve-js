@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { decodeTree, encodeTree, render, treesEqual, validateTree, type DocumentNode } from '../src/index.ts'
 
 function document(fields: NonNullable<NonNullable<DocumentNode['metadata']>['fields']>): DocumentNode {
-  return { type: 'document', astVersion: '2.0', children: [], metadata: { fields } }
+  return { type: 'document', astVersion: '3.0', children: [], metadata: { fields } }
 }
 
 it('C2-A-212: a named metadata field holds a nested map', () => {
@@ -30,7 +30,7 @@ it('C2-A-212: a named metadata field holds a block value', () => {
 })
 
 it('C2-A-213: a supplied unresolved shortcut reference is valid and renders literally', () => {
-  const tree: DocumentNode = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [
     { type: 'link', key: 'missing', namespace: 'link', refForm: 'shortcut', children: [{ type: 'text', value: 'Missing' }] },
   ] }] }
   validateTree(tree)

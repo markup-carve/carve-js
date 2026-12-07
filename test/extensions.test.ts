@@ -87,7 +87,7 @@ describe('the extension interface', () => {
   })
 
   it('C2-X-023: an unknown extension source form is written without a loss when its body is canonical', () => {
-    const bare = { type: 'document', astVersion: '2.0', extensions: [
+    const bare = { type: 'document', astVersion: '3.0', extensions: [
       { name: 'ex.box', version: '1', required: false, slots: ['s'] },
     ], children: [{ type: 'block_extension', name: 'ex.box', version: '1', children: [],
       fallback: [paragraph('f')], source: { form: 'div', name: 'box', body: 'x\n' } }] }
@@ -102,7 +102,7 @@ describe('the extension interface', () => {
   })
 
   it('C2-X-023: a noncanonical source body falls back', () => {
-    const tree = { type: 'document', astVersion: '2.0', extensions: [
+    const tree = { type: 'document', astVersion: '3.0', extensions: [
       { name: 'ex.box', version: '1', required: false, slots: ['s'] },
     ], children: [{ type: 'block_extension', name: 'ex.box', version: '1', children: [],
       fallback: [paragraph('f')], source: { form: 'div', name: 'box', body: 'a\n\n\nb\n' } }] }
@@ -117,7 +117,7 @@ describe('the extension interface', () => {
       child = { type: 'block_extension', name: 'ex.box', version: '1', children: [],
         fallback: [paragraph('f')], ...(child === undefined ? {} : { slots: { s: [child] } }) }
     }
-    const tree = { type: 'document', astVersion: '2.0',
+    const tree = { type: 'document', astVersion: '3.0',
       extensions: [{ name: 'ex.box', version: '1', required: false, slots: ['s'] }], children: [child] }
     expect(() => decodeTree(JSON.stringify(tree))).toThrow(/extension.*deeper than 32/u)
   })
@@ -180,7 +180,7 @@ describe('the extension interface', () => {
   })
 
   it('C2-X-003, C2-X-004, C2-X-012: required unknown names fail and optional unknown names use a fallback', () => {
-    const unknown: DocumentNode = { type: 'document', astVersion: '2.0',
+    const unknown: DocumentNode = { type: 'document', astVersion: '3.0',
       extensions: [{ name: 'test.missing', version: '1', required: false, slots: [] }],
       children: [{ type: 'block_extension', name: 'test.missing', version: '1', children: [], fallback: [paragraph('safe')] }] }
     expect(renderWithDiagnostics(unknown)).toMatchObject({ html: '<p>safe</p>',
@@ -244,7 +244,7 @@ describe('the extension interface', () => {
   })
 
   it('C2-X-034, C2-H-082: the fallback escapes text and applies the URL policy', () => {
-    const document: DocumentNode = { type: 'document', astVersion: '2.0',
+    const document: DocumentNode = { type: 'document', astVersion: '3.0',
       extensions: [{ name: 'test.unknown', version: '1', required: false, slots: [] }],
       children: [{ type: 'block_extension', name: 'test.unknown', version: '1', children: [],
         fallback: [{ type: 'paragraph', children: [
@@ -320,7 +320,7 @@ describe('the extension interface', () => {
   it('C2-X-039, C2-X-040, C2-X-041, C2-X-042, C2-X-045: the worked tree is byte for byte', () => {
     const install = expectedTab('Install', 'Run setup.')
     const use = expectedTab('Use', 'Open the app.')
-    expect(tabsTree()).toEqual({ type: 'document', astVersion: '2.0', srcByteLength: Buffer.byteLength(source),
+    expect(tabsTree()).toEqual({ type: 'document', astVersion: '3.0', srcByteLength: Buffer.byteLength(source),
       extensions: [{ name: 'carve.tab', version: '1', required: false, slots: ['title', 'body'] },
         { name: 'carve.tabs', version: '1', required: false, slots: ['tabs'] }],
       children: [{ type: 'block_extension', name: 'carve.tabs', version: '1', children: [], slots: { tabs: [install, use] },
@@ -392,7 +392,7 @@ describe('the extension interface', () => {
   })
 
   it('C2-A-190 to C2-A-209: declared standard data uses its value schema and placement', () => {
-    const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [paragraph('Draft')],
+    const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [paragraph('Draft')],
       extensions: ['carve.source', 'carve.style', 'carve.annotation']
         .map((name) => ({ name, version: '1', required: false, slots: [] })),
       data: { 'carve.style': { page: { widthPt: 595, heightPt: 842,
@@ -410,7 +410,7 @@ describe('the extension interface', () => {
   })
 
   it('C2-A-192 and C2-A-193: page furniture is silent in HTML and a reported writer loss', () => {
-    const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [],
+    const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [],
       metadata: { headers: [{ placement: 'default', children: [paragraph('Report')] }], footers: [] } }
     expect(renderWithDiagnostics(document)).toEqual({ html: '', diagnostics: [], suppressedDiagnostics: 0 })
     expect(writeWithDiagnostics(document).diagnostics).toMatchObject([

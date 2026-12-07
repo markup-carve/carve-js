@@ -23,7 +23,7 @@ function losses(document: DocumentNode): string[] {
 
 describe('carve#6618: a soft break behind a break', () => {
   it('C2-W-011, C2-W-124: the tree of NOTE: A note. reports each lost soft break, not the document', () => {
-    const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: inlines(3) }] }
+    const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: inlines(3) }] }
     const result = writeWithDiagnostics(document)
     expect(result.source).toBe('Note\n\n\nA note.\n')
     expect(result.diagnostics).toEqual([

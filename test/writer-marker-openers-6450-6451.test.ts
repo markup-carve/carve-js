@@ -11,7 +11,7 @@ const text = (value: string): Inline => ({ type: 'text', value })
 const soft: Inline = { type: 'soft_break' }
 
 function paragraph(...children: Inline[]): DocumentNode {
-  return { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children }] } as DocumentNode
+  return { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }] } as DocumentNode
 }
 
 function wrapped(container: 'bullet' | 'quote', ...children: Inline[]): DocumentNode {
@@ -19,7 +19,7 @@ function wrapped(container: 'bullet' | 'quote', ...children: Inline[]): Document
   const node = container === 'quote'
     ? { type: 'block_quote', children: [block] }
     : { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [{ type: 'list_item', children: [block] }] }
-  return { type: 'document', astVersion: '2.0', children: [node] } as DocumentNode
+  return { type: 'document', astVersion: '3.0', children: [node] } as DocumentNode
 }
 
 function codes(tree: DocumentNode): [string, string[]] {

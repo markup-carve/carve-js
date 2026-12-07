@@ -96,7 +96,7 @@ for (const source of [
 }
 
 it('C2-W-125: a caret at the start of a link label is escaped', () => {
-  const tree: DocumentNode = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [
     { type: 'link', href: '/u', children: [{ type: 'text', value: '^a' }] },
   ] }] }
   const result = writeWithDiagnostics(tree)

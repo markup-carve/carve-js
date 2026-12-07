@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { decodeTree, validateTree, type AnnotationRangeSidecar } from '../public/index.ts'
 
-const tree = { type: 'document', astVersion: '2.0', extensions: [
+const tree = { type: 'document', astVersion: '3.0', extensions: [
   { name: 'carve.annotation', version: '1', required: false, slots: [] },
 ], children: [{ type: 'paragraph', children: [{ type: 'text', value: 'a' }],
   data: { 'carve.annotation': { ids: ['note'] } } }] }
@@ -21,7 +21,7 @@ describe('public annotation sidecar reader option', () => {
     expect(() => validateTree(tree, { annotations: duplicate })).toThrow('/ranges/1/id')
     expect(() => decodeTree(JSON.stringify(tree), { annotations: duplicate })).toThrow('/ranges/1/id')
     try {
-      decodeTree(JSON.stringify({ astVersion: '2.0', document: tree }), { annotations: duplicate })
+      decodeTree(JSON.stringify({ astVersion: '3.0', document: tree }), { annotations: duplicate })
       throw new Error('expected refusal')
     } catch (error) {
       expect(error).toMatchObject({ path: '/ranges/1/id' })

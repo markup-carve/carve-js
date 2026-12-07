@@ -4,7 +4,7 @@ import { CarveTreeError, decodeTree, render, renderWithDiagnostics, resolveTree,
   writeWithDiagnostics, type DocumentNode, type MetadataValue } from '../src/index.ts'
 
 function document(): DocumentNode {
-  return { type: 'document', astVersion: '2.0', children: [], metadata: {
+  return { type: 'document', astVersion: '3.0', children: [], metadata: {
     headers: [{ placement: 'first', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'H' }] }] }],
     footers: [{ placement: 'even', children: [] }], abstract: [{ type: 'paragraph', children: [] }],
     keywords: ['carve'], fields: {
@@ -58,7 +58,7 @@ describe('typed metadata and tree declarations', () => {
   it('C2-A-017, C2-A-025: extension slots walk in declaration order and undeclared names fail', () => {
     const extension: Node = { type: 'block_extension', name: 'demo.widget', version: '1', children: [], fallback: [],
       slots: { second: [{ type: 'paragraph', children: [] }], first: [{ type: 'paragraph', children: [] }] } }
-    const root: DocumentNode = { type: 'document', astVersion: '2.0', children: [extension],
+    const root: DocumentNode = { type: 'document', astVersion: '3.0', children: [extension],
       extensions: [{ name: 'demo.widget', version: '1', required: false, slots: ['first', 'second'] }] }
     expect(refusal(root)).toBeNull()
     const paths: string[] = []
@@ -69,7 +69,7 @@ describe('typed metadata and tree declarations', () => {
   })
 
   it('C2-A-203: a sidecar range must reach the annotated node or its descendant', () => {
-    const root: DocumentNode = { type: 'document', astVersion: '2.0',
+    const root: DocumentNode = { type: 'document', astVersion: '3.0',
       extensions: [{ name: 'carve.annotation', version: '1', required: false, slots: [] }],
       children: [{ type: 'paragraph', children: [{ type: 'text', value: 'x', data: { 'carve.annotation': { ids: ['a'] } } }] }] }
     const anchor = { path: '/children/0/children/0', offset: 0 }
@@ -89,7 +89,7 @@ describe('typed metadata and tree declarations', () => {
   })
 
   it('C2-A-212, C2-H-121: resolution and profiles visit inline nodes inside nested metadata values', () => {
-    const root: DocumentNode = { type: 'document', astVersion: '2.0',
+    const root: DocumentNode = { type: 'document', astVersion: '3.0',
       children: [{ type: 'link_reference_definition', key: 'r', namespace: 'link', href: '/u' }],
       metadata: { fields: { nested: { kind: 'list', value: [{ kind: 'inlines', value: [
         { type: 'link', key: 'r', namespace: 'link', refForm: 'full', children: [{ type: 'text', value: 'x' }] },

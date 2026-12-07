@@ -78,7 +78,7 @@ describe('the include shift', () => {
 describe('the include shift in a supplied tree', () => {
   it('C2-B-205, C2-A-181: a supplied shift of ten digits is refused', () => {
     const include = (shift: number): DocumentNode => ({
-      type: 'document', astVersion: '2.0', children: [{ type: 'include', path: 'a.crv', options: { shift } }],
+      type: 'document', astVersion: '3.0', children: [{ type: 'include', path: 'a.crv', options: { shift } }],
     })
     expect(() => validateTree(include(999_999_999))).not.toThrow()
     expect(() => validateTree(include(1_234_567_890))).toThrow(CarveTreeError)
@@ -147,7 +147,7 @@ describe('the social option', () => {
 
   it('C2-H-126: the name is percent-encoded as UTF-8 except ASCII letters, digits and -_.!~*\'()', () => {
     const document: DocumentNode = {
-      type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [{ type: 'mention', kind: 'user', target: "é a/b-_.!~*'()" }] }],
+      type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [{ type: 'mention', kind: 'user', target: "é a/b-_.!~*'()" }] }],
     }
     expect(render(document, { social: { mentionUrl: '/u/{name}/{name}' } }))
       .toContain('href="/u/%C3%A9%20a%2Fb-_.!~*&apos;()/%C3%A9%20a%2Fb-_.!~*&apos;()"')
@@ -206,7 +206,7 @@ describe('heading lookup by plain text', () => {
   })
 
   it('C2-I-081, C2-A-213: a supplied shortcut never reaches a heading', () => {
-    const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'heading', level: 1, children: [{ type: 'text', value: 'H' }] },
       { type: 'paragraph', children: [{ type: 'link', key: 'H', namespace: 'link', refForm: 'shortcut', children: [{ type: 'text', value: 'H' }] }] },
     ] }

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { type Block, type DocumentNode, writeWithDiagnostics } from '../src/index.ts'
 
-const documentOf = (block: Block): DocumentNode => ({ type: 'document', astVersion: '2.0', children: [block] })
+const documentOf = (block: Block): DocumentNode => ({ type: 'document', astVersion: '3.0', children: [block] })
 
 it('reports a supplied line feed at its text value through paragraph and line hosts', () => {
   const blocks: Block[] = [

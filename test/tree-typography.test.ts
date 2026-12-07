@@ -5,7 +5,7 @@ import type { Inline } from '../src/ast-nodes.ts'
 import { parse, render, smartTypographyTree, treesEqual, write, type Block, type DocumentNode, type Node } from '../public/index.ts'
 
 function tree(value: string): DocumentNode {
-  return { type: 'document', astVersion: '2.0', children: [
+  return { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: [{ type: 'text', value }] },
   ] }
 }
@@ -15,7 +15,7 @@ function variantTree(value: string, index: number): DocumentNode {
     ? { type: 'heading', level: index % 3 + 1, children: [{ type: 'text', value }] }
     : { type: 'paragraph', children: [{ type: 'text', value }] }
   for (let depth = 0; depth < index % 4; depth++) block = { type: 'block_quote', children: [block] }
-  return { type: 'document', astVersion: '2.0', children: [block,
+  return { type: 'document', astVersion: '3.0', children: [block,
     ...(index % 5 === 0 ? [{ type: 'code_block' as const, value: '"code"...\n' }] : []),
   ] }
 }
@@ -60,7 +60,7 @@ describe('smartTypographyTree', () => {
   })
 
   it('protects URLs split across adjacent text nodes', () => {
-    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const input: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [
         { type: 'text', value: 'See ht' },
         { type: 'text', value: 'tps://x.test/a' },
@@ -77,7 +77,7 @@ describe('smartTypographyTree', () => {
     ] })
     const trailing = tree('See https://x.test/a--b...')
     expect(transformedText(smartTypographyTree(trailing))).toBe('See https://x.test/a--b…')
-    const splitTrailing: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const splitTrailing: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [
         { type: 'text', value: 'See https://x.test/a--b' },
         { type: 'text', value: '...' },
@@ -92,7 +92,7 @@ describe('smartTypographyTree', () => {
       [['https://x.test/a', '....'], 'https://x.test/a.…'],
       [["See https://x.test/o", "'clock and ", '"done"'], "See https://x.test/o'clock and “done”"],
     ] as const) {
-      const segmented: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      const segmented: DocumentNode = { type: 'document', astVersion: '3.0', children: [
         { type: 'paragraph', children: parts.map((value) => ({ type: 'text', value })) },
       ] }
       const copy = structuredClone(segmented)
@@ -115,7 +115,7 @@ describe('smartTypographyTree', () => {
     for (const value of ["See https://x.test/o'clock...", 'See https://x.test/a....', 'See "https://x.test/a"...']) {
       const expected = transformedText(smartTypographyTree(tree(value)))
       for (let split = 1; split < value.length; split++) {
-        const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+        const input: DocumentNode = { type: 'document', astVersion: '3.0', children: [
           { type: 'paragraph', children: [
             { type: 'text', value: value.slice(0, split) }, { type: 'text', value: value.slice(split) },
           ] },
@@ -129,7 +129,7 @@ describe('smartTypographyTree', () => {
   })
 
   it('uses a nonbreaking-space node as a quote boundary', () => {
-    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const input: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [
         { type: 'text', value: 'Hello' }, { type: 'non_breaking_space' }, { type: 'text', value: '"world"' },
       ] },
@@ -150,7 +150,7 @@ describe('smartTypographyTree', () => {
   })
 
   it('reads the inline boundary behind a quote and adjacent text', () => {
-    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const input: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [
         { type: 'code', value: 'x' },
         { type: 'text', value: '"done' },
@@ -166,7 +166,7 @@ describe('smartTypographyTree', () => {
   })
 
   it('uses an existing smart quote opener as the next quote boundary', () => {
-    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const input: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [
         { type: 'smart_punctuation', kind: 'left_double_quote', source: '"', glyph: '“' },
         { type: 'text', value: '"abc' },
@@ -181,7 +181,7 @@ describe('smartTypographyTree', () => {
 
   it('keeps quote context across a run of transparent comments', () => {
     const comments = Array.from({ length: 1000 }, () => ({ type: 'comment' as const, form: 'braced' as const, value: '' }))
-    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const input: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [{ type: 'text', value: 'a' }, ...comments, { type: 'text', value: '"b' }] },
     ] }
     const output = smartTypographyTree(input)
@@ -192,7 +192,7 @@ describe('smartTypographyTree', () => {
 
   it('treats only braced comments as transparent to quotes', () => {
     for (const [form, value] of [['braced', '“word'], ['line', '”word'], ['block', '”word']] as const) {
-      const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+      const input: DocumentNode = { type: 'document', astVersion: '3.0', children: [
         { type: 'paragraph', children: [
           { type: 'text', value: ' ' }, { type: 'comment', form, value: 'c' }, { type: 'text', value: '"word' },
         ] },
@@ -226,7 +226,7 @@ describe('smartTypographyTree', () => {
     ['bibliography title', { bibliography: { title: [{ type: 'text' as const, value: "it's 'q'" }] } }],
     ['bibliography container title', { bibliography: { containerTitle: [{ type: 'text' as const, value: '"x' }, { type: 'text' as const, value: 'y"' }] } }],
   ])('transforms the %s slot of every text node in a multi-node run (carve-js#6374)', (_name, metadata) => {
-    const alone = smartTypographyTree({ type: 'document', astVersion: '2.0', children: [
+    const alone = smartTypographyTree({ type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [{ type: 'text', value: 'a', metadata }] },
     ] })
     const expected = (alone.children[0] as { children: Node[] }).children[0]!.metadata
@@ -234,7 +234,7 @@ describe('smartTypographyTree', () => {
       for (let position = 0; position < length; position++) {
         const children: Inline[] = Array.from({ length }, (_, at) => ({ type: 'text' as const, value: '"b',
           ...(at === position ? { metadata } : {}) }))
-        const output = smartTypographyTree({ type: 'document', astVersion: '2.0', children: [
+        const output = smartTypographyTree({ type: 'document', astVersion: '3.0', children: [
           { type: 'heading', level: 2, children },
         ] })
         expect((output.children[0] as { children: Node[] }).children[position]!.metadata).toEqual(expected)
@@ -251,7 +251,7 @@ describe('smartTypographyTree', () => {
   })
 
   it('leaves protected nodes and attributes as supplied', () => {
-    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const input: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', attrs: { id: 'plain--id' }, children: [
         { type: 'text', value: '"yes"...' },
         { type: 'code', value: '"code"...' },
@@ -276,7 +276,7 @@ describe('smartTypographyTree', () => {
   })
 
   it('walks nested prose slots', () => {
-    const input: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const input: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'heading', level: 2, children: [{ type: 'text', value: '"Title"...' }] },
       { type: 'block_quote', children: [{ type: 'paragraph', children: [{ type: 'text', value: '"Nested" -- yes' }] }] },
     ] }

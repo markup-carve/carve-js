@@ -14,7 +14,7 @@ function spans(depth: number, title: string, inner: Inline[] = []): Inline[] {
 }
 
 function paragraph(children: Inline[]): DocumentNode {
-  return { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children }] }
+  return { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }] }
 }
 
 describe('nested spans with a line break in an attribute value (carve#6543)', () => {

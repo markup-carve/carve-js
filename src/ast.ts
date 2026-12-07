@@ -1,4 +1,4 @@
-// The public tree of contract 2.0 (spec/0.2/ast.md). `Node` (ast-nodes.ts) has one interface per
+// The public tree of contract 3.0 (spec/0.2/ast.md). `Node` (ast-nodes.ts) has one interface per
 // node type, told apart by `type`.
 import { type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type DocumentNode, type Inline,
   type InlineExtensionNode, type Node, type NodeOfType } from './ast-nodes.ts'
@@ -7,7 +7,7 @@ import { NODE_SLOTS } from './ast-tables.ts'
 export type * from './ast-nodes.ts'
 export { FIELD_VALUES, isFieldValue } from './ast-nodes.ts'
 
-export const AST_VERSION = '2.0'
+export const AST_VERSION = '3.0'
 
 /** A tree observed without granting permission to mutate its nested records. */
 export type ReadonlyNode<T> = T extends object ? { readonly [K in keyof T]: ReadonlyNode<T[K]> } : T
@@ -257,6 +257,14 @@ export function forEachSlot(node: Node, visit: SlotVisitor, order = SPEC_ORDER,
     if (order === SOURCE_ORDER && path === 'title') continue
     visitSlot(node, path, visit, declarations)
   }
+}
+
+/** Whether `node` or a node in its slots carries a host id (C2-A-224). */
+export function holdsNodeId(node: Node, declarations: readonly ExtensionDeclaration[] = []): boolean {
+  if (node.id !== undefined) return true
+  let found = false
+  forEachSlot(node, (children) => { found ||= children.some((child) => holdsNodeId(child, declarations)) }, SPEC_ORDER, declarations)
+  return found
 }
 
 function ownField(value: unknown, name: string): unknown {

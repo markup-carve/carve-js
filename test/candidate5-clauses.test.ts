@@ -202,7 +202,7 @@ describe('lint of vertical alignment', () => {
 
 describe('the carve-js entries of the fifth fix round', () => {
   it('C2-A-102: a supplied math node with `numberPrefix` and no `number` is read (J1)', () => {
-    const tree = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', role: 'math',
+    const tree = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', role: 'math',
       children: [{ type: 'math', display: true, value: 'x', numberPrefix: 'Eq' }] }] }
     expect(() => decodeTree(JSON.stringify(tree))).not.toThrow()
   })
@@ -236,7 +236,7 @@ describe('the carve-js entries of the fifth fix round', () => {
   })
 
   it('C2-A-058, C2-X-037: an empty `resourceIds` is refused (J6)', () => {
-    const tree = { type: 'document', astVersion: '2.0',
+    const tree = { type: 'document', astVersion: '3.0',
       extensions: [{ name: 'org.example.n', version: '1', required: false, slots: [] }],
       children: [{ type: 'block_extension', name: 'org.example.n', version: '1', children: [], resourceIds: [],
         fallback: [{ type: 'paragraph', children: [{ type: 'text', value: 'x' }] }] }] }

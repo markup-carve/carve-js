@@ -1,4 +1,4 @@
-// The reader side of contract 2.0 (C2-A-167 to C2-A-171): a tree that the tree document refuses
+// The reader side of contract 3.0 (C2-A-167 to C2-A-171): a tree that the tree document refuses
 // fails with a typed error that names what was wrong and the path of the node. This module holds the walk over the
 // nodes; the node table, the value checks, the data checks, the cross-field invariants and the reference checks are
 // in the ast-validate-*.ts modules.
@@ -202,6 +202,10 @@ function slotContent(rule: ExtensionSlot): Content {
 }
 
 const FIELD_CHECKS = new Map<string, FieldCheck>([
+  ['id', (value, path, walk) => {
+    if (typeof value !== 'string' || value.length === 0) fail(path, 'not a nonempty string')
+    walk.tree.nodeIds = true
+  }],
   ['pos', checkPosition],
   ['segments', (value, path, walk) => requireArray(value, path).forEach((range, index) => checkPosition(range, `${path}/${index}`, walk))],
   ['data', checkData],
@@ -368,7 +372,7 @@ function combinedDeclarations(document: Fields, envelope?: Readonly<Record<strin
   return [...root, ...outside]
 }
 
-/** Refuses `document` unless it is a tree of contract 2.0. */
+/** Refuses `document` unless it is a tree of contract 3.0. */
 export function validateTree(
   document: unknown, envelope?: Readonly<Record<string, unknown>>, source?: string,
   extensions: readonly ExtensionDefinition[] = [],
@@ -391,7 +395,7 @@ export function validateTree(
     fail('/srcByteLength', 'the byte count disagrees with the source')
   }
   checkFields(document, 'document', RULES.get('document')!, '', { depth: 0, fallbacks: 0, tree })
-  if (tree.declarations.get('carve.identity')?.version === '1') {
+  if (tree.nodeIds === true) {
     checkIdentityDuplicates(document as unknown as DocumentNode,
       [...tree.declarations].map(([name, entry]) => ({ name, version: entry.version,
         required: entry.required, slots: [...entry.slots] })))

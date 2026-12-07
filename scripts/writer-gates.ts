@@ -90,7 +90,7 @@ function runExtensionExamples(): boolean {
     if (format(once, { extensions }) !== once
       || !treesEqual(parse(once, parseOptions), parse(input, parseOptions))) failures++
   }
-  const unknown: DocumentNode = { type: 'document', astVersion: '2.0',
+  const unknown: DocumentNode = { type: 'document', astVersion: '3.0',
     extensions: [{ name: 'test.unknown', version: '1', required: false, slots: [] }],
     children: [{ type: 'block_extension', name: 'test.unknown', version: '1', children: [],
       fallback: [{ type: 'paragraph', children: [{ type: 'text', value: 'Safe' }] }] }] }

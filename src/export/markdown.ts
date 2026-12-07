@@ -243,7 +243,7 @@ function carrierMarkers(m: MarkdownState, node: Node): { head: string, tail: str
   if (m.admonitionDepth > 0 && node.type !== 'admonition') return undefined
   const bodyless = { ...node, children: [] }
   let source: string
-  try { source = write({ type: 'document', astVersion: '2.0', children: [bodyless] }) } catch { return undefined }
+  try { source = write({ type: 'document', astVersion: '3.0', children: [bodyless] }) } catch { return undefined }
   const lines = source.trimEnd().split('\n')
   const open = lines.findIndex((line) => /^:{3,}(?: |$)/u.test(line))
   let close = -1

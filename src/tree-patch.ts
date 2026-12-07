@@ -271,7 +271,7 @@ export interface ApplyPatchOptions {
 
 /**
  * Applies a JSON Patch to the encoded tree and decodes the result. Refuses with one `CarvePatchError` when the
- * fingerprint differs, an operation fails, or the result is no tree of contract 2.0; `document` is not changed.
+ * fingerprint differs, an operation fails, or the result is no tree of contract 3.0; `document` is not changed.
  */
 export function applyPatch(document: DocumentNode, patch: readonly unknown[], options: ApplyPatchOptions = {}): DocumentNode {
   if (!Array.isArray(patch)) throw new CarvePatchError('', 'the patch is not a list of operations')

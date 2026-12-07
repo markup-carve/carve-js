@@ -25,7 +25,7 @@ describe('C2-B-238 and C2-B-239 leaf extension lines', () => {
 
   it('keeps lazy lines in their paragraph and writes a paragraph opener safely', () => {
     expect(parse('p\n::a[x]\n', { positions: false }).children[0]?.type).toBe('paragraph')
-    const text = { type: 'document' as const, astVersion: '2.0',
+    const text = { type: 'document' as const, astVersion: '3.0',
       children: [{ type: 'paragraph' as const, children: [{ type: 'text' as const, value: '::a[x]' }] }] }
     const output = writeWithDiagnostics(text)
     expect(output.diagnostics).toEqual([])
@@ -49,7 +49,7 @@ describe('C2-B-238 and C2-B-239 leaf extension lines', () => {
   it('accepts nested and escaped label brackets, and reports a line break in a supplied label', () => {
     expect(parse('::a[x [y] \\] z]\n', { positions: false }).children[0]?.type).toBe('leaf_extension')
     expect(parse('::a[x] tail\n', { positions: false }).children[0]?.type).toBe('paragraph')
-    const document = { type: 'document' as const, astVersion: '2.0', children: [
+    const document = { type: 'document' as const, astVersion: '3.0', children: [
       { type: 'leaf_extension' as const, name: 'a', children: [{ type: 'text' as const, value: 'x\ny' }] },
     ] }
     expect(writeWithDiagnostics(document).diagnostics.map((entry) => entry.code)).toContain('field-unspellable')
@@ -60,7 +60,7 @@ describe('C2-B-238 and C2-B-239 leaf extension lines', () => {
   })
 
   it('C2-B-238: pairs label brackets across text nodes and escapes only what would break the line', () => {
-    const leafOf = (children: unknown[]) => ({ type: 'document' as const, astVersion: '2.0',
+    const leafOf = (children: unknown[]) => ({ type: 'document' as const, astVersion: '3.0',
       children: [{ type: 'leaf_extension' as const, name: 'a', children }] }) as never
     const text = (value: string) => ({ type: 'text', value })
     const written = (children: unknown[]) => writeWithDiagnostics(leafOf(children))

@@ -15,7 +15,7 @@ function caseOf(id: string): { input: string, expected: string } {
 }
 
 function paragraph(children: Inline[]): DocumentNode {
-  return { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children }] }
+  return { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }] }
 }
 
 it('C2-W-088 repairs every reported construct from one parse of a capped fence group', () => {

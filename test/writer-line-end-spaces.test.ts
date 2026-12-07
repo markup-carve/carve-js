@@ -6,7 +6,7 @@ import { growthRatio } from './support/growth.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const SOFT: Inline = { type: 'soft_break' }
-const documentOf = (...children: Block[]): DocumentNode => ({ type: 'document', astVersion: '2.0', children })
+const documentOf = (...children: Block[]): DocumentNode => ({ type: 'document', astVersion: '3.0', children })
 const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', children })
 const reports = (document: DocumentNode): string[] =>
   writeWithDiagnostics(document).diagnostics.map((entry) => `${entry.code} ${entry.path ?? ''}`)

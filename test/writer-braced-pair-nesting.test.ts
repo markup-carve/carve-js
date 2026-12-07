@@ -5,7 +5,7 @@ import type { DocumentNode, Inline } from '../src/index.ts'
 function nestedStrong(depth: number, text: string): DocumentNode {
   let node: Inline = { type: 'text', value: 'x' }
   for (let level = 0; level < depth; level++) node = { type: 'strong', children: [{ type: 'text', value: text }, node] }
-  return { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [node] }] }
+  return { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [node] }] }
 }
 
 function cpuMs(work: () => unknown): number {

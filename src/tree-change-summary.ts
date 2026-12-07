@@ -99,15 +99,8 @@ function canDescend(old: Value | undefined, next: Value | undefined, ast: boolea
 
 class Summary {
   readonly changes: TreeChange[] = []
-  private readonly identity: boolean
   /** Later-tree path to the earlier-tree path it was compared with. */
   private readonly paired = new Map<string, string>()
-
-  constructor(before: DocumentNode, after: DocumentNode) {
-    const declared = (tree: DocumentNode): boolean => tree.extensions?.some(extension =>
-      extension.name === 'carve.identity' && extension.version === '1') === true
-    this.identity = declared(before) && declared(after)
-  }
 
   private nodeType(value: Value, ast: boolean): Node['type'] | undefined {
     if (!ast || !record(value)) return undefined
@@ -128,13 +121,10 @@ class Summary {
     return JSON.stringify(this.semantic(before, ast)) === JSON.stringify(this.semantic(after, ast))
   }
 
+  /** C2-A-224: the host id of a node. */
   private hostId(value: Value): string | undefined {
-    if (!this.identity || !record(value)) return undefined
-    const data = value['data']
-    if (data === undefined || !record(data)) return undefined
-    const identity = data['carve.identity']
-    if (identity === undefined || !record(identity)) return undefined
-    const id = identity['id']
+    if (!record(value) || typeof value['type'] !== 'string') return undefined
+    const id = value['id']
     return typeof id === 'string' ? id : undefined
   }
 
@@ -460,7 +450,7 @@ class Summary {
 }
 
 export function semanticTreeChanges(before: DocumentNode, after: DocumentNode): TreeChange[] {
-  const summary = new Summary(before, after)
+  const summary = new Summary()
   const later = JSON.parse(encodeTree(after)) as Value
   const earlier = JSON.parse(encodeTree(before)) as Value
   summary.compare(earlier, later, '', true)

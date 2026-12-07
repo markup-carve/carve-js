@@ -17,7 +17,7 @@ describe('a key a record inherits', () => {
   it('is not compared where the prototype of a node holds it', () => {
     const own = { type: 'text', value: 'a' }
     const inherited = Object.assign(Object.create({ extra: 'b' }) as Record<string, unknown>, own)
-    const tree = (text: object) => ({ type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [text] }] })
+    const tree = (text: object) => ({ type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [text] }] })
     expect(treesEqual(tree(inherited) as never, tree(own) as never)).toBe(true)
     expect(treesEqual(tree(own) as never, tree(inherited) as never)).toBe(true)
   })
@@ -36,7 +36,7 @@ describe('a key a record inherits', () => {
   it('is not read where only one record holds the key as its own', () => {
     Object.defineProperty(Object.prototype, 'extra', { configurable: true, get() { throw new Error('inherited getter read') } })
     try {
-      const tree = (text: object) => ({ type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [text] }] })
+      const tree = (text: object) => ({ type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [text] }] })
       expect(treesEqual(tree({ type: 'text', value: 'x', extra: 1 }) as never, tree({ type: 'text', value: 'x' }) as never)).toBe(false)
     } finally {
       delete (Object.prototype as Record<string, unknown>)['extra']

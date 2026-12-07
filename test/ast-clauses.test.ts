@@ -45,7 +45,7 @@ describe('tree and sidecars', () => {
 describe('root, envelope and versions', () => {
   it('C2-A-008, C2-A-011: the root is a document with children and the version; definitions and frontmatter are children', () => {
     const root = tree('---\na: b\n---\n\ntext\n\n[r]: /u\n[^n]: x\n*[A]: b')
-    expect([root.type, root.astVersion]).toEqual(['document', '2.0'])
+    expect([root.type, root.astVersion]).toEqual(['document', '3.0'])
     expect(types(root.children)).toEqual(['frontmatter', 'paragraph', 'link_reference_definition', 'footnote', 'abbreviation_def'])
   })
 
@@ -66,13 +66,13 @@ describe('root, envelope and versions', () => {
   it('C2-A-012, C2-A-013: an envelope wraps the tree and does not change it', () => {
     const root = tree('a')
     const envelope = JSON.parse(encodeEnvelope(root)) as { astVersion: string, document: DocumentNode }
-    expect(envelope.astVersion).toBe('2.0')
+    expect(envelope.astVersion).toBe('3.0')
     expect(envelope.document).toEqual(root)
     expect(decodeTree(encodeEnvelope(root))).toEqual(root)
   })
 
   it('C2-A-014: the version is major.minor, and a leading zero is refused', () => {
-    expect(refusal({ ...documentOf(), astVersion: '2.01' })).toBe('/astVersion: not major.minor')
+    expect(refusal({ ...documentOf(), astVersion: '3.01' })).toBe('/astVersion: not major.minor')
     expect(refusal({ ...documentOf(), astVersion: '2' })).toBe('/astVersion: not major.minor')
   })
 
@@ -82,14 +82,14 @@ describe('root, envelope and versions', () => {
   })
 
   it('C2-A-018: a higher major version, an unknown required extension, an unknown field and an unknown type are refused', () => {
-    expect(refusal({ ...documentOf(), astVersion: '3.0' })).toBe('/astVersion: major version 3 is not read by this engine')
+    expect(refusal({ ...documentOf(), astVersion: '4.0' })).toBe('/astVersion: major version 4 is not read by this engine')
     expect(refusal({ ...documentOf(), extensions: [{ name: 'org.example.x', version: '1', required: true, slots: [] }] })).toBe('/extensions/0: an unknown required extension')
     expect(refusal(documentOf({ type: 'paragraph', children: [], extra: 1 } as unknown as Block))).toBe('/children/0/extra: not a field of paragraph')
     expect(refusal(documentOf({ type: 'marquee', children: [] } as unknown as Block))).toBe('/children/0: unknown node type marquee')
   })
 
   it('C2-A-019: a higher minor version is accepted', () => {
-    expect(refusal({ ...documentOf(), astVersion: '2.7' })).toBeNull()
+    expect(refusal({ ...documentOf(), astVersion: '3.7' })).toBeNull()
   })
 })
 
@@ -403,9 +403,9 @@ describe('figures and captions', () => {
 
   it('C2-A-082, C2-A-183: a captioned block keeps the attributes of its attribute line, and a caption needs a role', () => {
     expect(block('{#f .w}\n![a](x.png)\n^ Sun')).toMatchObject({ type: 'paragraph', role: 'image', attrs: { id: 'f', classes: ['w'] } })
-    const supplied = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [text('x')], caption: caption('c') }] }
+    const supplied = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [text('x')], caption: caption('c') }] }
     expect(() => decodeTree(JSON.stringify(supplied))).toThrow(CarveTreeError)
-    expect(() => decodeTree(JSON.stringify({ type: 'document', astVersion: '2.0', children: [{ type: 'figure', children: [] }] })))
+    expect(() => decodeTree(JSON.stringify({ type: 'document', astVersion: '3.0', children: [{ type: 'figure', children: [] }] })))
       .toThrow(CarveTreeError)
   })
 
@@ -689,7 +689,7 @@ describe('equality', () => {
 describe('reading a tree', () => {
   it('C2-A-181: a reader refuses a cols list with no name or with an empty name', () => {
     const include = (cols: unknown): unknown => ({
-      type: 'document', astVersion: '2.0',
+      type: 'document', astVersion: '3.0',
       children: [{ type: 'include', path: 'a.csv', options: { cols, code: 'csv' }, attrs: { keyValues: [['table', '']] } }],
     })
     expect(refusal(include([]))).toBe('/children/0/options/cols: a list of names with no name')
@@ -700,7 +700,7 @@ describe('reading a tree', () => {
   it('C2-A-167: a refusal is a typed error that names what was wrong and the path of the node', () => {
     const error = (() => {
       try {
-        decodeTree('{"type":"document","astVersion":"2.0","children":[{"type":"paragraph"}]}')
+        decodeTree('{"type":"document","astVersion":"3.0","children":[{"type":"paragraph"}]}')
       } catch (caught) {
         return caught
       }
@@ -712,10 +712,10 @@ describe('reading a tree', () => {
   })
 
   it('C2-A-168: a root that lacks type, children or the version, or that is no document, is refused', () => {
-    expect(refusal({ astVersion: '2.0', children: [] })).toBe('/type: the root is not a document')
-    expect(refusal({ type: 'document', astVersion: '2.0' })).toBe('/children: the root has no children')
+    expect(refusal({ astVersion: '3.0', children: [] })).toBe('/type: the root is not a document')
+    expect(refusal({ type: 'document', astVersion: '3.0' })).toBe('/children: the root has no children')
     expect(refusal({ type: 'document', children: [] })).toBe('/astVersion: not a string')
-    expect(refusal({ type: 'paragraph', astVersion: '2.0', children: [] })).toBe('/type: the root is not a document')
+    expect(refusal({ type: 'paragraph', astVersion: '3.0', children: [] })).toBe('/type: the root is not a document')
   })
 
   it('C2-A-028, C2-A-167, C2-A-170: an unknown field is refused at any node, at decode', () => {

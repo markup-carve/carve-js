@@ -22,7 +22,7 @@ it.each(cases)('%s: %j is written %j and reads back', (_ticket, source, expected
 
 it('carve#6559: a bare {#id} that reads as an attribute block still reports the kind {', () => {
   const tree: DocumentNode = {
-    type: 'document', astVersion: '2.0', children: [{
+    type: 'document', astVersion: '3.0', children: [{
       type: 'paragraph',
       children: [{ type: 'emphasis', children: [{ type: 'text', value: 'a' }] }, { type: 'text', value: '{#i} {x' }],
     }],

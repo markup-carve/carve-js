@@ -25,7 +25,7 @@ describe('the PHP differential', () => {
   })
 
   it('C2-W-011, C2-M-074: a document lang or dir, which no source spells, is reported', () => {
-    const document: DocumentNode = { type: 'document', astVersion: '2.0', lang: 'de', dir: 'rtl',
+    const document: DocumentNode = { type: 'document', astVersion: '3.0', lang: 'de', dir: 'rtl',
       children: [{ type: 'paragraph', children: [{ type: 'text', value: 'Hallo' }] }] }
     const result = writeWithDiagnostics(document)
     expect(result.source).toBe('Hallo\n')

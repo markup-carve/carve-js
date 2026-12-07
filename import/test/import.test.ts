@@ -281,7 +281,7 @@ describe('Carve 0.2 importers', () => {
     for (const from of ['markdown', 'gfm', 'djot', 'html'] as const) {
       const result = importDocument('<b>Hi</b>', { from })
       validateTree(result.tree)
-      expect(result.tree.astVersion).toBe('2.0')
+      expect(result.tree.astVersion).toBe('3.0')
       expect(format(result.source)).toBe(result.source)
     }
   })

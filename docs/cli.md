@@ -123,7 +123,7 @@ The `carve` program of 0.1.x took the commands and flags below, which 0.2 remove
 | `render --markdown`, `--md` | `carve render --to markdown` |
 | `render --plain`, `--plain-text` | `carve render --to plain` |
 | `render --ansi`, and `carve --ansi FILE` | `carve render --to ansi` |
-| `render --carve` | `carve fmt`; `carve fmt --from-ast` writes a 2.0 tree as source |
+| `render --carve` | `carve fmt`; `carve fmt --from-ast` writes a 3.0 tree as source |
 | `render --json`, `render --ast` | `carve ast` |
 | `render --from-json` | `--from-ast` on `render` and `fmt`; migrate an older tree first with `carve migrate-ast` |
 | `render --no-raw-html`, `render --safe` | the default; `--raw-html` turns raw HTML on |

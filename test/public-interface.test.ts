@@ -19,7 +19,7 @@ describe('the public interface', () => {
     ] as const) {
       expect(typeof engine[name]).toBe('function')
     }
-    expect(engine.AST_VERSION).toBe('2.0')
+    expect(engine.AST_VERSION).toBe('3.0')
   })
 
   it('parse gives a resolved tree with positions, and render takes source or a tree', () => {
@@ -46,7 +46,7 @@ describe('the public interface', () => {
   it('parse refuses a render option, and render refuses a tree that is no tree of contract 2.0', () => {
     const render: Options = { sections: false }
     expect(() => engine.parse('a', render as ParseOptions)).toThrow('option sections: not an option of parse')
-    expect(() => engine.render({ type: 'document', astVersion: '2.0', children: [{ type: 'nope' } as unknown as Block] })).toThrow(engine.CarveTreeError)
+    expect(() => engine.render({ type: 'document', astVersion: '3.0', children: [{ type: 'nope' } as unknown as Block] })).toThrow(engine.CarveTreeError)
   })
 
   it('rendering source builds no positions unless the source lines are asked for', () => {

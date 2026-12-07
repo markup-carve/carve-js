@@ -24,9 +24,9 @@ const TABLE_GROUPS = ['table_head', 'table_body', 'table_foot']
 const DOCUMENT_CHILDREN = [
   ...BLOCKS, 'footnote', 'link_reference_definition', 'abbreviation_def', 'snippet_definition', 'citation_definition', 'frontmatter',
 ]
-export const COMMON = ['type', 'attrs', 'data', 'pos', 'segments', 'metadata', 'dir', 'lang']
+export const COMMON = ['type', 'id', 'attrs', 'data', 'pos', 'segments', 'metadata', 'dir', 'lang']
 // C2-A-027, C2-A-221: a common field holds only as far as the schema definition allows; a snippet use has no attrs, metadata, dir or lang.
-const COMMON_OF = new Map<string, readonly string[]>([['snippet_use', ['type', 'data', 'pos', 'segments']]])
+const COMMON_OF = new Map<string, readonly string[]>([['snippet_use', ['type', 'id', 'data', 'pos', 'segments']]])
 
 /** What the `children` of a node type hold: `blocks`, `inlines`, `none`, or the member types by name. */
 export type Content = 'blocks' | 'inlines' | 'none' | readonly string[]

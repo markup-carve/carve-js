@@ -66,14 +66,14 @@ describe('table keys', () => {
   })
 
   it('C2-W-136: a key is written once, from the fields where attrs holds it too, and the key in attrs is reported', () => {
-    const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [{
+    const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
       type: 'table', columns: [{ type: 'table_column', align: 'left' }], attrs: { keyValues: [['aligns', 'x']] },
       children: [cell('a')],
     }] }
     const output = writeWithDiagnostics(document)
     expect(output.source).toBe('{aligns=left}\n| a |\n')
     expect(output.diagnostics.map((entry) => [entry.code, entry.path])).toEqual([['field-unspellable', '/children/0/attrs/keyValues/0']])
-    const fromAttrs: DocumentNode = { type: 'document', astVersion: '2.0', children: [{
+    const fromAttrs: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
       type: 'table', columns: [{ type: 'table_column' }], attrs: { keyValues: [['aligns', 'x']] }, children: [cell('a')],
     }] }
     expect(writeWithDiagnostics(fromAttrs).source).toBe('{aligns=x}\n| a |\n')

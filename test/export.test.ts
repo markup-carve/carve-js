@@ -145,7 +145,7 @@ describe('the Markdown export', () => {
     const lines = ['a', '- b', '# c', '1. d', '***'].flatMap((value, at) => [
       ...(at === 0 ? [] : [{ type: 'soft_break' as const }]), { type: 'text' as const, value },
     ])
-    const tree: DocumentNode = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: lines }] }
+    const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: lines }] }
     expect(toMarkdown(tree).output).toBe('a\n\\- b\n\\# c\n1\\. d\n\\*\\*\\*\n')
   })
 
@@ -204,7 +204,7 @@ describe('the ANSI export', () => {
   })
 
   it('drops control characters of the author, which a terminal would act on', () => {
-    const tree: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [{ type: 'text', value: `a${ESC}]0;x\u0007b` }] },
     ] }
     expect(toAnsi(tree).output).toBe('a]0;xb\n')

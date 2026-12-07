@@ -216,7 +216,7 @@ export function generateJson(rng: Random, legacy: boolean): string {
 function generateTreeJson(rng: Random): string {
   const text: Record<string, unknown> = { type: 'text', value: String(jsonValue(rng, 0)) }
   const paragraph: Record<string, unknown> = { type: 'paragraph', children: [text] }
-  const document: Record<string, unknown> = { type: 'document', astVersion: '2.0', children: [paragraph] }
+  const document: Record<string, unknown> = { type: 'document', astVersion: '3.0', children: [paragraph] }
   if (rng.int(3) === 0) document['metadata'] = { title: [{ type: 'text', value: 'T' }], authors: ['A'],
     bibliography: { title: [{ type: 'text', value: 'Book' }], authors: ['A'], issued: '2026' },
     headers: [{ placement: 'first', children: [paragraph] }], fields: { note: { kind: 'string', value: 'x' } } }
@@ -231,6 +231,6 @@ function generateTreeJson(rng: Random): string {
     case 3: document['children'] = [paragraph, jsonValue(rng, 0)]; break
     default: break
   }
-  return JSON.stringify(rng.int(4) === 0 ? { astVersion: rng.bool() ? '2.0' : '1.2',
+  return JSON.stringify(rng.int(4) === 0 ? { astVersion: rng.bool() ? '3.0' : '1.2',
     document, vocabulary: {}, extensions: [] } : document)
 }

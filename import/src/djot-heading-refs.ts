@@ -142,7 +142,7 @@ function nativeHeadingIds(document: DocumentNode, headingMarkers: ReadonlyMap<nu
 /** Remove marker ids, allocate native ids, and rewrite just the marked auto reference links and images. */
 export function restoreDjotHeadingRefs(children: DocumentNode['children'], refs: DjotHeadingRefs | undefined): void {
   if (refs === undefined) return
-  const document: DocumentNode = { type: 'document', astVersion: '2.0', children }
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children }
   const nodes = nodesOf(document)
   const headingMarkers = removeHeadingMarkers(nodes, refs)
   const ids = nativeHeadingIds(document, headingMarkers)

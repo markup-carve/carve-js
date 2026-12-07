@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 // carve#6972, C2-X-003: a required extension that `--extensions` registers is known to the tree reader.
 const root = join(import.meta.dirname, '../..')
-const tree = JSON.stringify({ astVersion: '2.0', type: 'document', srcByteLength: 16,
+const tree = JSON.stringify({ astVersion: '3.0', type: 'document', srcByteLength: 16,
   stages: ['includeExpansion', 'referenceResolution', 'tableAlignment'],
   extensions: [{ name: 'carve.wiki', required: true, slots: [], version: '1' }],
   children: [{ type: 'paragraph', children: [{ type: 'text', value: 'See ' }, { type: 'inline_extension', name: 'carve.wiki',

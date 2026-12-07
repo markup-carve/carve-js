@@ -8,7 +8,7 @@ import { firstFrom } from './write-inline-text.ts'
 
 // C2-A-162: positions and the results of resolution are not compared.
 const NODE_SLOTS: readonly string[] = ['children', 'caption']
-const IGNORED_DATA = new Set(['carve.source', 'carve.style', 'carve.annotation', 'carve.identity'])
+const IGNORED_DATA = new Set(['carve.source', 'carve.style', 'carve.annotation'])
 
 type Fields = Record<string, unknown>
 type ComparedValue = string | number | boolean | object | null | undefined
@@ -31,7 +31,10 @@ export function sameValue(a: unknown, b: unknown): boolean {
 /** C2-A-162: only typed nodes have geometry and the generated resolution results. */
 function skipped(node: Fields, name: string, spanMarks: boolean): boolean {
   const type = node['type']
-  if (typeof type !== 'string' || !AST_RESULTS.has(type)) return false
+  if (typeof type !== 'string') return false
+  // C2-A-228: the writer ignores a host node id as it ignores `data`.
+  if (name === 'id') return true
+  if (!AST_RESULTS.has(type)) return false
   if (name === 'pos' || name === 'segments' || name === 'srcByteLength') return true
   const result = AST_RESULTS.get(type)?.find((entry) => entry.field === name)
   if (result === undefined) return false

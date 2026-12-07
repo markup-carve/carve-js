@@ -7,7 +7,7 @@ const ruby = (...pairs: [Inline[], Inline[]][]): Inline =>
   ({ type: 'ruby', pairs: pairs.map(([base, annotation]) => ({ type: 'ruby_pair', base, annotation })) }) as Inline
 const link = (...children: Inline[]): Inline => ({ type: 'link', href: '/u', children }) as Inline
 const doc = (...children: Inline[]): DocumentNode =>
-  ({ type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children }] }) as DocumentNode
+  ({ type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }] }) as DocumentNode
 
 function paths(tree: DocumentNode): string[] {
   return writeWithDiagnostics(tree).diagnostics.map((entry) => `${entry.code} ${entry.path}`)

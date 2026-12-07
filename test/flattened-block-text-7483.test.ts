@@ -47,7 +47,7 @@ describe('carve#7483: what ends a line in a flattened cell', () => {
     const paragraph = { type: 'paragraph', children: [{ type: 'text', value: 'a' }, node, { type: 'text', value: 'b' }] }
     const row = { type: 'table_row', children: [{ type: 'table_cell', header: false, children: [paragraph] }] }
     const table = { type: 'table', columns: [{ type: 'table_column' }], children: [{ type: 'table_body', children: [row] }] }
-    const written = writeWithDiagnostics({ type: 'document', astVersion: '2.0', children: [table] } as DocumentNode)
+    const written = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [table] } as DocumentNode)
     expect(written.source).toBe('| a b |\n')
     const path = '/children/0/children/0/children/0/children/0'
     expect(written.diagnostics.map((entry) => entry.path)).toEqual([path, `${path}/children/0/children/1${field}`])
@@ -78,7 +78,7 @@ describe('carve#7484: the parts of a flattened block', () => {
     ]
     const image = { type: 'paragraph', role: 'image', children: [{ type: 'image', src: 'i', alt: 'x' }],
       caption: { type: 'caption', children: blocks } }
-    const document = { type: 'document', astVersion: '2.0', children: [image] } as DocumentNode
+    const document = { type: 'document', astVersion: '3.0', children: [image] } as DocumentNode
     const before = structuredClone(document)
     const written = writeWithDiagnostics(document)
     expect(document).toEqual(before)

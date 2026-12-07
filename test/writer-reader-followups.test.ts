@@ -111,13 +111,13 @@ describe('the spaces at the end of a line of a reference label', () => {
 describe('the writer follow-ups of the reader fixes', () => {
   /** A supplied tree of one paragraph whose lines are text nodes joined by soft breaks. */
   const lines = (...values: string[]): DocumentNode => decodeTree(JSON.stringify({
-    type: 'document', astVersion: '2.0', children: [{
+    type: 'document', astVersion: '3.0', children: [{
       type: 'paragraph',
       children: values.flatMap((value, at) => at === 0 ? [{ type: 'text', value }] : [{ type: 'soft_break' }, { type: 'text', value }]),
     }],
   }))
   const abbreviation = (expansion: string): DocumentNode => decodeTree(JSON.stringify({
-    type: 'document', astVersion: '2.0', children: [{ type: 'abbreviation_def', key: 'A', namespace: 'abbr', expansion }],
+    type: 'document', astVersion: '3.0', children: [{ type: 'abbreviation_def', key: 'A', namespace: 'abbr', expansion }],
   }))
   const roundTrip = (tree: DocumentNode): string => {
     const out = writeWithDiagnostics(tree)

@@ -17,7 +17,7 @@ const rows = (cells: Cell[][]): Cell[] => cells.map((children) => ({ type: 'tabl
 
 function table(groups: Cell[], columns: number | Cell[]): string {
   const cols = typeof columns === 'number' ? Array.from({ length: columns }, () => ({ type: 'table_column' })) : columns
-  return render({ type: 'document', astVersion: '2.0', children: [{ type: 'table', columns: cols, children: groups }] } as never)
+  return render({ type: 'document', astVersion: '3.0', children: [{ type: 'table', columns: cols, children: groups }] } as never)
 }
 
 const body = (cells: Cell[][], fields: Cell = {}): Cell => ({ type: 'table_body', children: rows(cells), ...fields })

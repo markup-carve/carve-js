@@ -181,7 +181,7 @@ function citationUses(view: DocumentNode): Use[] {
     if (isReferences(node)) return false
     if ((node.type === 'footnote' || node.type === 'inline_footnote') && into === body) {
       const note: Node = node.type === 'footnote' ? node : { type: 'paragraph', children: [node] }
-      walkView({ type: 'document', astVersion: '2.0', children: [note as Block] }, visit(notes))
+      walkView({ type: 'document', astVersion: '3.0', children: [note as Block] }, visit(notes))
       return false
     }
     if (node.type !== 'inline_extension' || node.name !== CITE) return undefined

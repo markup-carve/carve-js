@@ -54,7 +54,7 @@ function decodedGfmEscapes(value: string): string {
 
 /** A formatted expansion follows the same GFM-to-HTML import path as ordinary inline content. */
 function rawAbbreviationSource(line: AbbreviationLine): string {
-  const document = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: line.parts }] } as DocumentNode
+  const document = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: line.parts }] } as DocumentNode
   return writeWithDiagnostics(document).source.trimEnd().replace(/^\\\*/u, '*')
 }
 
