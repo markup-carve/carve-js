@@ -9,6 +9,7 @@ import { lint } from './lint.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { type LintOptions } from './types.ts'
 import { FORMER_SEMANTIC_NAMES, semanticAttributeKeyEdits } from '../src/semantic-name-form.ts'
+import { emptyMemo, readAttributeBlock, type AttributeMemo } from '../src/attributes.ts'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -84,6 +85,28 @@ const plusAttach: Fixer = (bytes, start) => {
 
 const thematicBreak: Fixer = (_bytes, start, end) => ({ edits: [{ start, end, text: '***' }], at: start, node: 'thematic_break', starts: true })
 
+function afterEmptyBlocks(tail: string, at: number, memo: AttributeMemo): number[] {
+  const positions = [at]
+  for (let next = at + 2; tail[next] === '{';) {
+    positions.push(next)
+    const end = readAttributeBlock(tail, next, tail.length, memo, null)
+    if (end < 0 && !tail.startsWith('{}', next)) break
+    next = end < 0 ? next + 2 : end
+  }
+  return positions.length > 1 ? positions : []
+}
+
+function semanticEmptyBoundaries(tail: string): number[] {
+  const memo = emptyMemo()
+  for (let at = 0; tail[at] === '{';) {
+    if (tail.startsWith('{}', at)) return afterEmptyBlocks(tail, at, memo)
+    const end = readAttributeBlock(tail, at, tail.length, memo, null)
+    if (end < 0) return []
+    at = end
+  }
+  return []
+}
+
 const semanticName: Fixer = (bytes, start, end) => {
   const original = decoder.decode(bytes.subarray(start, end))
   const name = original.slice(1, original.indexOf('['))
@@ -107,6 +130,11 @@ const semanticName: Fixer = (bytes, start, end) => {
     edits.push({ start: byteAt, end: keyEnd, text: edit.text })
     charAt = edit.end
     byteAt = keyEnd
+  }
+  for (const boundary of semanticEmptyBoundaries(tail)) {
+    byteAt += encoder.encode(tail.slice(charAt, boundary)).length
+    edits.push({ start: byteAt, end: byteAt, text: '\\' })
+    charAt = boundary
   }
   return { edits,
     at: start, node: 'span', starts: true }
