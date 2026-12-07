@@ -1,6 +1,7 @@
 // Parser fixes of djot.js main that 0.3.2, the last release, lacks. Each patch mirrors one upstream commit on the
 // pinned 0.3.2 internals (the library exports neither its block specs nor its inline matchers), and installs once.
 import { parseEvents as parseDjotEvents } from '@markup-carve/djot-importer'
+import { activeLineEnds } from './djot-line-ends.ts'
 
 interface Match { startpos: number, endpos: number, annot: string }
 interface Opener { startpos: number, endpos: number, annot: string, matchIndex?: number }
@@ -70,7 +71,8 @@ function recordBlockStarts(inner: Events, starts: DjotBlockStart[]): Events {
     const annot = step.value.annot
     const sign = annot.charCodeAt(0)
     if ((depth === 0 && annot !== 'blankline') || annot === 'note_label') {
-      starts.push({ annot, start: step.value.startpos, end: step.value.endpos, depth })
+      const lineEnds = activeLineEnds()
+      starts.push({ annot, start: lineEnds.start(step.value.startpos), end: lineEnds.offset(step.value.endpos), depth })
     }
     if (sign === PLUS) depth++
     else if (sign === MINUS) depth--
@@ -294,7 +296,7 @@ function recordDropped(held: readonly Match[]): void {
     if (event.annot === '+block_attributes') open = event.startpos
     else if (event.annot === '-block_attributes') open = -1
     else if (open >= 0 && (event.annot === 'class' || event.annot === 'id' || event.annot === 'key')) {
-      droppedGroups.add(open)
+      droppedGroups.add(activeLineEnds().offset(open))
       open = -1
     }
   }

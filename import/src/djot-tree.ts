@@ -4,6 +4,7 @@ import { isBlock, isInline, parseEvents } from '@markup-carve/djot-importer'
 import type { Alignment, AstNode, Attributes, Doc, OrderedListStyle, Pos, SmartPunctuationType,
   SourceLoc } from '@markup-carve/djot-importer'
 import { ImportInputError } from './kit.ts'
+import { LineEnds, withLineEnds } from './djot-line-ends.ts'
 import { type BuilderNode as Node, type BlockNode, type CaptionNode, type DocNode, type FootnoteNode, type InlineNode,
   type ItemNode, type ReferenceNode } from './djot-builder-node.ts'
 interface Data {
@@ -686,10 +687,14 @@ export function readDjot(input: string, options: DjotOptions = {}): Doc {
 
 function build(input: string, options: DjotOptions, inherits: boolean): Doc {
   const tree = new Tree(input, options.sourcePositions === true, inherits)
+  const lineEnds = new LineEnds(input)
   let last = 0
-  for (const event of parseEvents(input)) {
-    tree.handle(event)
-    last = event.endpos
-  }
+  withLineEnds(lineEnds, () => {
+    for (const event of parseEvents(lineEnds.read)) {
+      const mapped = lineEnds.event(event)
+      tree.handle(mapped)
+      last = mapped.endpos
+    }
+  })
   return tree.finish(last)
 }

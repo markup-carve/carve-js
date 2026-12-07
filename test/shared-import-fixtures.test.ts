@@ -14,7 +14,7 @@ interface Fixture {
   input: string
   inputParts?: { text: string, repeat: number }[]
   options: Omit<ImportOptions, 'from'>
-  expected: { tree?: Record<string, object>, refusal?: string, carve?: string, losses: Loss[], lossesComplete?: boolean }
+  expected: { tree?: object, refusal?: string, carve?: string, losses: Loss[], lossesComplete?: boolean }
 }
 interface FixtureFile { format: string, cases: Fixture[] }
 interface FormatManifest { from?: Format, files: string[], expectedFails: { js: string[] } }
@@ -33,6 +33,25 @@ const resolvedImportCases = new Set([
 const supersededImportCases = new Set([
   'test-djot-0ce3f4ccf0', 'test-djot-19e754b42e', 'test-djot-2114437b43', 'test-djot-265ff6a075', 'test-djot-467751025a',
   'test-djot-54133634c0', 'test-djot-7f0145168c', 'test-djot-a512fb4b3f', 'test-djot-ed94dd8faf', 'ticket-carve-php-6594',
+])
+// Ruled expectations that correct a pinned fixture (markup-carve/carve#7759, #7762), until the spec pin moves past them.
+const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map([
+  ['ticket-carve-js-6190', { losses: [] }],
+  ['test-djot-92ab2ea142', { losses: [] }],
+  ['test-djot-9e7d7f9cca', {
+    tree: {
+      astVersion: '2.0',
+      type: 'document',
+      children: [{ type: 'block_quote', children: [{
+        type: 'list', marker: { char: '-', kind: 'bullet' }, spacing: 'tight', children: [{ type: 'list_item', children: [{
+          type: 'paragraph',
+          children: [{ type: 'text', value: '{% x' }, { type: 'soft_break' }, { type: 'text', value: '> y %}' }],
+        }] }],
+      }] }],
+    },
+    carve: '> - \\{% x\n>   > y %}\n',
+    losses: [],
+  }],
 ])
 
 function normalizedTree(tree: object, expected: object): object {
@@ -96,7 +115,10 @@ describe('shared import fixtures at the pinned spec commit', () => {
       const cases = group.files.flatMap(file => {
         const fixtureFile = readJson<FixtureFile>(join(root, file))
         expect(fixtureFile.format).toBe(format)
-        return fixtureFile.cases
+        return fixtureFile.cases.map(fixture => {
+          const corrected = correctedExpectations.get(fixture.id)
+          return corrected === undefined ? fixture : { ...fixture, expected: { ...fixture.expected, ...corrected } }
+        })
       })
       expect(new Set(cases.map(fixture => fixture.id)).size).toBe(cases.length)
       const failures = cases.map(fixture => ({ id: fixture.id, differences: mismatches(fixture, group.from ?? format as Format) }))
