@@ -238,8 +238,8 @@ function unheldOpener(map: WrittenMap, lines: readonly [number, number, string, 
 interface Starts {
   paragraphs: Set<number>
   columns: Map<number, Set<number>>
-  /** For the line a paragraph starts on, the line its container starts on, or -1 for the document. */
-  containers: Map<number, number>
+  /** For the line a paragraph starts on, its column and the line its container starts on (-1 for the document). */
+  containers: Map<number, { container: number, column: number }>
 }
 
 /** Records the start of `block`, in a container that starts on the line `container`. */
@@ -248,7 +248,7 @@ function readStart(block: Node, offset: number, container: number, starts: Start
   if (pos === undefined) return
   const line = pos.startLine - offset
   if (block.type === 'paragraph') {
-    starts.containers.set(line, container)
+    starts.containers.set(line, { container, column: pos.startColumn - 1 })
     starts.paragraphs.add(line * PLACE_COLUMNS + pos.startColumn - 1)
     return
   }
@@ -329,7 +329,7 @@ function escapeOpenerLines(c: Check, e: ParagraphNode, place: number, starts: St
       if ('children' in node) visit(node.children)
       if (!isBreak(node)) continue
       line++
-      const opens = opensOn(starts, line, firstLine) && hasOpenerShape(nodes, at + 1)
+      const opens = opensOn(c, starts, line, firstLine) && hasOpenerShape(nodes, at + 1)
       if (opens && !isPending(c, nodes[at + 1])) escapeLineStart(c, nodes, at + 1, e)
       nested(nodes[at + 1])
     }
@@ -340,12 +340,14 @@ function escapeOpenerLines(c: Check, e: ParagraphNode, place: number, starts: St
 /**
  * Whether the parse starts a block on `line` of a paragraph whose first line is `first`. A paragraph there opens nothing
  * where its container holds the first line too: the block above it ended. In a container that starts later it is a
- * line of that container.
+ * line of that container. A line led by a bracket there is no potential opener (C2-W-088): the blocks that start with
+ * one are the definitions, and inside a container those are text (C2-B-081).
  */
-function opensOn(starts: Starts, line: number, first: number): boolean {
+function opensOn(c: Check, starts: Starts, line: number, first: number): boolean {
   if (starts.columns.has(line)) return true
-  const container = starts.containers.get(line)
-  return container !== undefined && container > first
+  const start = starts.containers.get(line)
+  if (start === undefined || start.container <= first) return false
+  return c.w.lines[line]?.[start.column] !== '['
 }
 
 /**
