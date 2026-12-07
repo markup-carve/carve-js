@@ -9,6 +9,10 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-07
+
+This patch release follows the 0.2.1 specification. It renames result fields to `tree`, attaches a block after a column-0 `+`, moves writer escapes to the Stage B procedure, and brings back 0.1 features such as `mergeTree`, reversible patches and BBCode import.
+
 ### Breaking
 
 - Parse, layout, import and migration results now expose their tree as `tree` rather than `document`. Update consumers before moving their engine pin (#6276).
@@ -42,6 +46,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - BBCode import drops an empty `[c]` or `[icode]` on the direct route, as the HTML route does (#6346).
 - A supplied table derives its span counts from its span marks again, and an imported count on a cell that no mark joins stays (markup-carve/carve#7738, #6349).
 - GFM import keeps a shortcut reference when the line after it looks like a definition but continues a paragraph (#6131).
+- GFM import keeps a quoted list loose when a footnote definition takes the blank line between its items (#6164).
 
 - A list marker without the quote mark below a quoted list in a description or footnote stays a lazy line of the quoted item instead of ending the description or footnote (C2-B-020, markup-carve/carve#7636, #6242).
 - Heading extensions preserve unresolved reference and cross-reference text when a render profile omits the target heading (markup-carve/carve#7562, #6234).
@@ -883,7 +888,8 @@ references and external fragment links need manual review. See the
 - Two touching backtick runs, such as adjacent code spans, are separated by an empty comment `{%  %}` (#1818, #1833) in the Carve writer and the HTML importer, instead of merging into one span.
 - The Markdown importer ends a fence in a list item where the item ends (#1823), measures a fence's indent from its item's content column (#1825), and writes a fence on an item's first line as code without converting its body (#1836).
 
-[Unreleased]: https://github.com/markup-carve/carve-js/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/markup-carve/carve-js/compare/0.2.1...HEAD
+[0.2.1]: https://github.com/markup-carve/carve-js/compare/0.2.0...0.2.1
 [0.2.0]: https://github.com/markup-carve/carve-js/compare/0.1.17...0.2.0
 [0.1.17]: https://github.com/markup-carve/carve-js/compare/0.1.16...0.1.17
 [0.1.16]: https://github.com/markup-carve/carve-js/compare/0.1.15...0.1.16
