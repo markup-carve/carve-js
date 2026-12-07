@@ -32,12 +32,13 @@ describe('candidate 17 host extension respellings', () => {
   })
 
   it('rewrites nested former names without dropping the inner form', () => {
-    for (const [source, expected] of [
+    const cases: readonly (readonly [string, string])[] = [
       [':abbr[:kbd[Tab]]\n', '[[Tab]{kbd}]{abbr}\n'],
       [':samp[:kbd[x]]\n', '[[x]{kbd}]{samp}\n'],
       [':abbr[x :kbd[y] z]\n', '[x [y]{kbd} z]{abbr}\n'],
       [':abbr[:cite[ref]]\n', '[[ref]{cite}]{abbr}\n'],
-    ]) {
+    ]
+    for (const [source, expected] of cases) {
       const result = upgrade(source, ['samp'])
       expect(result.output, source).toBe(expected)
       expect(result.check, source).toBe('explained')
