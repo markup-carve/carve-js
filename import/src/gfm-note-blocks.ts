@@ -64,8 +64,12 @@ function exitBlock(scan: Scan, token: Token): void {
   const cr = scan.source.indexOf('\r', token.end.offset)
   const lf = scan.source.indexOf('\n', token.end.offset)
   const end = cr < 0 ? lf : lf < 0 ? cr : Math.min(cr, lf)
-  const lines = scan.source.slice(token.start.offset, end < 0 ? undefined : end).split(/\r\n|\r|\n/u)
-  outer.loose ||= lines.slice(1).some(line => /^[ \t>]*$/u.test(line))
+  const lineEnd = end < 0 ? scan.source.length : end
+  const lines = scan.source.slice(token.start.offset, lineEnd).split(/\r\n|\r|\n/u)
+  const blank = (line: string | undefined): boolean => line !== undefined && /^[ \t>]*$/u.test(line)
+  const rest = scan.source.slice(token.end.offset, lineEnd)
+  outer.loose ||= blank(lines.at(-1)) && rest.trim() === ''
+    || blank(lines.at(-2)) && rest.trim() !== ''
 }
 
 function noteBoundaries(events: readonly Event[], source: string): NoteBoundaries {

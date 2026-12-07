@@ -18,4 +18,10 @@ describe('carve-js#6164: quoted lists after footnotes', () => {
     expect(importDocument('> - a\n>   [^x]: # H\n>   [^y]: # J\n>   b\n> - c\n', { from: 'gfm' }).source)
       .toBe('> - a\n>\n>   b\n> - c\n\n[^x]: = H\n\n[^y]: = J\n')
   })
+
+  it('does not count a blank line inside the note as list spacing', () => {
+    const source = '> - a\n>   [^x]: # H\n>\n>       second\n>   # Outside\n>   b\n> - c\n'
+    expect(importDocument(source, { from: 'gfm' }).source)
+      .toBe('> - a\n>\n>   = Outside\n>\n>   b\n> - c\n\n[^x]: = H\n\n  second\n')
+  })
 })
