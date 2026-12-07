@@ -5,7 +5,6 @@ import { buildModel, DataWalk, type LineModel, linePaths, type ModelBlock, type 
 import { DATA_RULES, type DataRule, useRecords, VERBATIM_LEAVES } from './data-tables.ts'
 import { type LintContext } from './types.ts'
 import { type Node } from '../src/ast.ts'
-import { emptyBlockEnd } from '../src/attributes.ts'
 
 type LineRun = (self: ModelLine, path: string, context: LintContext) => void
 type BlockRun = (self: ModelBlock, path: string, context: LintContext) => void
@@ -141,8 +140,6 @@ function runLines(model: LineModel<BlockRun>, walked: readonly Walked[], rules: 
   let paths: string[] | undefined
   let at = 0
   const lineContext: LintContext = { ...context, report: (id, start, end, _path, values, message) => {
-    // C2-I-040 makes an empty inline block valid even though C2-B-090's attribute-line test rejects it.
-    if (id === 'inline-attribute-as-text' && emptyBlockEnd(context.source, start, end) === end) return
     paths ??= linePaths(walked, context, context.lines.length)
     context.report(id, start, end, paths[at]!, values, message)
   } }

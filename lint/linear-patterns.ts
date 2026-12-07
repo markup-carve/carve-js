@@ -93,52 +93,102 @@ function unquotedBlockEnd(text: string, open: number): number {
   return -1
 }
 
-/** Prefer the quoted alternative, which can include a closing brace inside a balanced quote. */
-function quotedContentEnd(text: string, open: number, quote: string): number {
+/** The first unescaped `stop` after `open` on its line, or -1. */
+function lineFind(text: string, open: number, stop: string): number {
   for (let at = open + 1; at < text.length; at++) {
     const char = text[at]
     if (char === '\n') break
     if (char === '\\') { if (text[at + 1] === '\n') break; at++; continue }
-    if (char === quote) return at + 1
+    if (char === stop) return at
   }
   return -1
 }
 
-function attributeBlockEnd(text: string, open: number, fallback: number): number {
-  for (let at = open + 1; at < text.length; at++) {
-    const char = text[at]
-    if (char === '\n') break
-    if (char === '\\') { if (text[at + 1] === '\n') break; at++; continue }
-    if (char === '"' || char === "'") {
-      const end = quotedContentEnd(text, at, char)
-      if (end < 0) return fallback
-      at = end - 1
-      continue
-    }
-    if (char === '}') return at + 1
+/**
+ * The quoted alternative over one text. Its element loop has no choice point, so a loop that passes an opener as an
+ * element goes on exactly as the loop started at that opener would; the memo keeps a line of `{"}"` linear. Backtracking
+ * tries the loop's last stop first, and a balanced quote earlier in the loop never starts the unmatched-quote branch,
+ * so that stop alone decides the match.
+ */
+class QuotedBlocks {
+  private readonly memo = new Map<number, number>()
+  private readonly text: string
+  private readonly lastLine: number
+
+  constructor(text: string) {
+    this.text = text
+    this.lastLine = text.lastIndexOf('\n')
   }
-  return fallback
+
+  /** The end of the quoted alternative at the opener `open`, or -1 when only the fallback can match. */
+  end(open: number): number {
+    const known = this.memo.get(open)
+    if (known !== undefined) return known
+    const openers = [open]
+    const end = this.scan(open, openers)
+    for (const opener of openers) this.memo.set(opener, end)
+    return end
+  }
+
+  private scan(open: number, openers: number[]): number {
+    for (let at = open + 1; at < this.text.length;) {
+      if (this.text[at] === '{') {
+        const known = this.memo.get(at)
+        if (known !== undefined) return known
+        openers.push(at)
+      }
+      const next = this.next(at)
+      if (next < 0) return this.stopAt(at)
+      at = next
+    }
+    return -1
+  }
+
+  /** The position after the loop element at `at`, or -1 where the loop stops. */
+  private next(at: number): number {
+    const char = this.text[at]
+    if (char === '\\') return this.text[at + 1] === '\n' ? -1 : at + 2
+    if (char === '"' || char === "'") {
+      const close = lineFind(this.text, at, char)
+      return close < 0 ? -1 : close + 1
+    }
+    return char === '\n' || char === '}' ? -1 : at + 1
+  }
+
+  /** The match end when the loop stops at `at`. */
+  private stopAt(at: number): number {
+    const char = this.text[at]
+    if (char === '}') return at + 1
+    if (char !== '"' && char !== "'") return -1
+    // `$` without the m flag: the unmatched quote reaches the end of the text through a `}`.
+    return at > this.lastLine && lineFind(this.text, at, '}') >= 0 ? this.text.length : -1
+  }
 }
 
 function attributeBlock(source: string): Matcher {
-  return new Matcher(source, (text) => (from) => {
-    for (let open = text.indexOf('{', from); open >= 0; open = text.indexOf('{', open + 1)) {
-      const fallback = unquotedBlockEnd(text, open)
-      if (fallback > 0) {
-        const end = attributeBlockEnd(text, open, fallback)
-        return found(text, open, end, { block: [open, end] })
+  return new Matcher(source, (text) => {
+    const quoted = new QuotedBlocks(text)
+    return (from) => {
+      for (let open = text.indexOf('{', from); open >= 0; open = text.indexOf('{', open + 1)) {
+        const fallback = unquotedBlockEnd(text, open)
+        if (fallback > 0) {
+          const quotedEnd = quoted.end(open)
+          const end = quotedEnd < 0 ? fallback : quotedEnd
+          return found(text, open, end, { block: [open, end] })
+        }
+        const nextLine = text.indexOf('\n', open)
+        if (nextLine < 0) break
+        open = nextLine
       }
-      const nextLine = text.indexOf('\n', open)
-      if (nextLine < 0) break
-      open = nextLine
+      return null
     }
-    return null
   })
 }
 
 export const ATTRIBUTE_BLOCK_SOURCE = [
-  String.raw`(?<block>\{(?:[^}"'\\\n]|"(?:[^"\\\n]|\\[^\n])*"|`,
-  String.raw`'(?:[^'\\\n]|\\[^\n])*'|\\[^\n])*\}|\{(?:\\[^\n]|[^}\\\n])*\})`,
+  String.raw`(?<block>\{(?:[^}"'\\\n]|"(?:[^"\\\n]|\\[^\n])*"|'(?:[^'\\\n]|\\[^\n])*'|\\[^\n])*`,
+  String.raw`(?:\}|"(?:[^"}\\\n]|\\[^\n])*\}(?:[^"\\\n]|\\[^\n])*\\?$|'(?:[^'}\\\n]|\\[^\n])*\}(?:[^'\\\n]|\\[^\n])*\\?$)`,
+  String.raw`|\{(?:\\[^\n]|[^}\\\n])*\})`,
 ].join('')
 
 /** This exact spec expression is served by the brace scanner instead of RegExp backtracking. */
