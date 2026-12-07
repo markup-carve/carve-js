@@ -133,6 +133,10 @@
       "scope": "block"
     },
     {
+      "id": "deprecated-semantic-name-form",
+      "scope": "block"
+    },
+    {
       "id": "deprecated-separator-row",
       "scope": "block"
     },

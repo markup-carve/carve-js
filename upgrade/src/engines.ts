@@ -17,6 +17,7 @@ export interface Node01 {
   type: string
   pos?: Pos
   children?: Node01[]
+  content?: string | Node01[]
   items?: Node01[]
   attrs?: Record<string, unknown>
   [field: string]: unknown

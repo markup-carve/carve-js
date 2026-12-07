@@ -1,6 +1,6 @@
 // The fix pass of `carve lint --fix`, `carve fix` and the `fix` call: each lint finding whose catalog message documents
 // one replacement is rewritten to that replacement. Engine behavior, outside the specification (C2-T-003).
-import { sameTree, type Node } from '../src/ast.ts'
+import { forEachSlot, sameTree, type Node } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { parse } from '../src/index.ts'
 import { plusForms, plusFormStart, plusFreeSlice } from '../src/plus-free.ts'
@@ -8,6 +8,8 @@ import { planHeadingIds } from './fix-heading-ids.ts'
 import { lint } from './lint.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { type LintOptions } from './types.ts'
+import { FORMER_SEMANTIC_NAMES, blankAttributeBlockEnd, semanticAttributeKeyEdits } from '../src/semantic-name-form.ts'
+import { emptyMemo, readAttributeBlock, type AttributeMemo } from '../src/attributes.ts'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -83,8 +85,131 @@ const plusAttach: Fixer = (bytes, start) => {
 
 const thematicBreak: Fixer = (_bytes, start, end) => ({ edits: [{ start, end, text: '***' }], at: start, node: 'thematic_break', starts: true })
 
+function afterEmptyBlocks(tail: string, at: number, memo: AttributeMemo): number[] {
+  const positions = [at]
+  for (let next = at + 2; tail[next] === '{';) {
+    positions.push(next)
+    const end = readAttributeBlock(tail, next, tail.length, memo, null)
+    if (end < 0) {
+      const blankEnd = blankAttributeBlockEnd(tail, next)
+      if (blankEnd === undefined && !tail.startsWith('{}', next)) break
+      next = blankEnd ?? next + 2
+    } else next = end
+  }
+  return positions
+}
+
+function semanticEmptyBoundaries(tail: string): number[] {
+  const memo = emptyMemo()
+  for (let at = 0; tail[at] === '{';) {
+    if (tail.startsWith('{}', at)) return afterEmptyBlocks(tail, at, memo)
+    const end = readAttributeBlock(tail, at, tail.length, memo, null)
+    if (end < 0) {
+      const blankEnd = blankAttributeBlockEnd(tail, at)
+      if (blankEnd === undefined) return []
+      at = blankEnd
+    } else at = end
+  }
+  return []
+}
+
+const semanticName: Fixer = (bytes, start, end) => {
+  const original = decoder.decode(bytes.subarray(start, end))
+  const name = original.slice(1, original.indexOf('['))
+  if (!FORMER_SEMANTIC_NAMES.has(name) || !original.endsWith(']')) return null
+  if (original.startsWith('^[', name.length + 2)) return null
+  const openEnd = start + name.length + 2
+  const edits: Edit[] = [{ start, end: openEnd, text: bytes[openEnd] === 0x5e ? '[\\' : '[' },
+    { start: end - 1, end, text: `]{${name}}` }]
+  let before = start - 2
+  while (bytes[before] === 0x5c) before--
+  if (bytes[start - 1] === 0x5e && (start - 2 - before) % 2 === 0) {
+    edits.unshift({ start: start - 1, end: start, text: '\\^' })
+  }
+  const lineEnd = bytes.indexOf(0x0a, end)
+  const tail = decoder.decode(bytes.subarray(end, lineEnd < 0 ? bytes.length : lineEnd))
+  let charAt = 0
+  let byteAt = end
+  for (const edit of semanticAttributeKeyEdits(tail, 0)) {
+    byteAt += encoder.encode(tail.slice(charAt, edit.start)).length
+    const keyEnd = byteAt + encoder.encode(tail.slice(edit.start, edit.end)).length
+    edits.push({ start: byteAt, end: keyEnd, text: edit.text })
+    charAt = edit.end
+    byteAt = keyEnd
+  }
+  for (const boundary of semanticEmptyBoundaries(tail)) {
+    byteAt += encoder.encode(tail.slice(charAt, boundary)).length
+    edits.push({ start: byteAt, end: byteAt, text: '\\' })
+    charAt = boundary
+  }
+  return { edits,
+    at: start, node: 'span', starts: true }
+}
+
+function adjacentSemanticText(node: Node, index: number, bytes: Uint8Array): Node | undefined {
+  if (node.type !== 'inline_extension') return undefined
+  const text = node.children[index]
+  const next = node.children[index + 1]
+  return text?.type === 'text' && text.pos !== undefined && next?.type === 'inline_extension'
+    && next.pos !== undefined && FORMER_SEMANTIC_NAMES.has(next.name)
+    && text.pos.endOffset === next.pos.startOffset && bytes[text.pos.endOffset - 1] === 0x5d ? text : undefined
+}
+
+function bracketEscapes(bytes: Uint8Array, text: Node): Edit[] {
+  if (text.pos === undefined) return []
+  const edits: Edit[] = []
+  for (let at = text.pos.startOffset; at < text.pos.endOffset; at++) {
+    if (bytes[at] !== 0x5b && bytes[at] !== 0x5d) continue
+    let before = at - 1
+    while (bytes[before] === 0x5c) before--
+    if ((at - 1 - before) % 2 === 0) edits.push({ start: at, end: at, text: '\\' })
+  }
+  return edits
+}
+
+interface SemanticFixContext { brackets: Map<number, Edit[]>, withheld: Set<number> }
+
+function startsWithSemanticFootnote(node: Node): boolean {
+  if (node.type !== 'inline_extension' || node.pos === undefined) return false
+  const first = node.children[0]
+  return first?.type === 'inline_footnote' && first.pos?.startOffset === node.pos.startOffset + node.name.length + 2
+}
+
+function footnoteOwners(node: Node, owners: WeakSet<Node>): boolean {
+  let contains = startsWithSemanticFootnote(node)
+  forEachSlot(node, children => {
+    for (const child of children) if (footnoteOwners(child, owners)) contains = true
+  })
+  if (contains && node.type === 'inline_extension') owners.add(node)
+  return contains
+}
+
+function semanticBracketEdits(bytes: Uint8Array): SemanticFixContext {
+  const result: SemanticFixContext = { brackets: new Map(), withheld: new Set() }
+  const root = parse(bytes, { positions: true })
+  const owners = new WeakSet<Node>()
+  footnoteOwners(root, owners)
+  const pending: { node: Node, withheld: boolean }[] = [{ node: root, withheld: false }]
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    const { node } = item
+    const withheld = item.withheld || (node.type === 'link' && node.refForm !== undefined && node.href === undefined)
+      || owners.has(node)
+    if (node.type === 'inline_extension' && node.pos !== undefined) {
+      if (withheld) result.withheld.add(node.pos.startOffset)
+      const edits = node.children.flatMap((_, index) => {
+        const text = adjacentSemanticText(node, index, bytes)
+        return text === undefined ? [] : bracketEscapes(bytes, text)
+      })
+      if (edits.length > 0) result.brackets.set(node.pos.startOffset, edits)
+    }
+    forEachSlot(node, children => pending.push(...children.map(child => ({ node: child, withheld }))))
+  }
+  return result
+}
+
 /** Each rule whose message names one replacement, and how a finding of it is rewritten. */
 export const FIXES: ReadonlyMap<RuleId, Fixer> = new Map<RuleId, Fixer>([
+  ['deprecated-semantic-name-form', semanticName],
   ['markdown-strong-double-star', pair('**', '**', '*', '*', 'strong')],
   ['markdown-strikethrough-double-tilde', pair('~~', '~~', '{~', '~}', 'strike')],
   ['djot-emphasis-underscore', pair('_', '_', '/', '/', 'emphasis')],
@@ -141,6 +266,18 @@ function fixableEntry(entry: Diagnostic): boolean {
     (entry.code === 'snippet-in-heading-id' || FIXES.has(entry.code as RuleId))
 }
 
+function planForEntry(bytes: Uint8Array, entry: Diagnostic, headingPlans: ReadonlyMap<number, Plan>,
+  semanticPlans: SemanticFixContext): Plan | null {
+  if (!fixableEntry(entry) || entry.range === undefined) return null
+  if (entry.code === 'deprecated-semantic-name-form' && semanticPlans.withheld.has(entry.range.startOffset)) return null
+  const plan = entry.code === 'snippet-in-heading-id' ? headingPlans.get(entry.range.startOffset) ?? null
+    : FIXES.get(entry.code as RuleId)!(bytes, entry.range.startOffset, entry.range.endOffset)
+  if (plan !== null && entry.code === 'deprecated-semantic-name-form') {
+    plan.edits.push(...(semanticPlans.brackets.get(entry.range.startOffset) ?? []))
+  }
+  return plan
+}
+
 /** Two rules that report one range with different replacements leave it to the author. */
 function candidates(bytes: Uint8Array, entries: readonly Diagnostic[], settings?: LintOptions): Candidate[] {
   const byRange = new Map<string, Candidate[]>()
@@ -148,12 +285,11 @@ function candidates(bytes: Uint8Array, entries: readonly Diagnostic[], settings?
   const ordinals = new Map<string, number>()
   const headingPlans = entries.some((entry) => entry.code === 'snippet-in-heading-id')
     ? planHeadingIds(bytes, settings) : new Map<number, Plan>()
+  const semanticPlans = entries.some(entry => entry.code === 'deprecated-semantic-name-form')
+    ? semanticBracketEdits(bytes) : { brackets: new Map<number, Edit[]>(), withheld: new Set<number>() }
   for (const entry of entries) {
-    const fixer = FIXES.get(entry.code as RuleId)
-    if (!fixableEntry(entry) || entry.range === undefined) continue
-    const plan = entry.code === 'snippet-in-heading-id' ? headingPlans.get(entry.range.startOffset) ?? null
-      : fixer!(bytes, entry.range.startOffset, entry.range.endOffset)
-    if (plan === null) continue
+    const plan = planForEntry(bytes, entry, headingPlans, semanticPlans)
+    if (plan === null || entry.range === undefined) continue
     const key = `${entry.range.startOffset}:${entry.range.endOffset}`
     const line = lineAt(starts, entry.range.startOffset)
     const group = `${entry.code}:${line}`
@@ -484,7 +620,8 @@ interface ClosedPassResult extends FixResult { settled: boolean, findings: reado
 
 function excludeIncomplete(result: RunResult, excluded: Set<string>): boolean {
   const remaining: ReadonlySet<string> = new Set(result.findings.map((finding) => finding.code))
-  const incomplete = new Set([...result.applied.keys()].filter((rule) => rule !== 'snippet-in-heading-id' && remaining.has(rule)))
+  const incomplete = new Set([...result.applied.keys()].filter((rule) => rule !== 'snippet-in-heading-id'
+    && rule !== 'deprecated-semantic-name-form' && remaining.has(rule)))
   let grew = false
   for (const candidate of result.chosen) {
     if (!incomplete.has(candidate.rule) || excluded.has(candidate.key)) continue

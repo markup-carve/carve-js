@@ -7,7 +7,7 @@ const rows = map.source.filter((row) => Number(row.id.slice(2)) >= 375)
 
 describe('the pinned replay map rows', () => {
   it.each(rows.filter((row) => row.kind === 'rewrite'
-    && !['U-412', 'U-413', 'U-423', 'U-424', 'U-425', 'U-429', 'U-434', 'U-435'].includes(row.id)))
+    && !['U-412', 'U-413', 'U-423', 'U-424', 'U-425', 'U-429', 'U-434', 'U-435', 'U-449'].includes(row.id)))
   ('$id rewrites and preserves the old HTML', (row) => {
     const result = upgrade(row.from)
     expect(result.output).toBe(row.to)
@@ -16,10 +16,10 @@ describe('the pinned replay map rows', () => {
     expect(canWriteUpgrade(result)).toBe(true)
   })
 
-  it.each(rows.filter((row) => ['U-423', 'U-424', 'U-425'].includes(row.id)))
+  it.each(rows.filter((row) => ['U-423', 'U-424', 'U-425', 'U-449'].includes(row.id)))
   ('$id rewrites only with its old host explicitly registered', (row) => {
     expect(upgrade(row.from).output).toBe(row.from)
-    const result = upgrade(row.from, [row.id === 'U-425' ? 'samp' : 'wikilinks'])
+    const result = upgrade(row.from, [['U-425', 'U-449'].includes(row.id) ? 'samp' : 'wikilinks'])
     expect(result.output).toBe(row.to)
     expect(result.check).toBe('explained')
     expect(result.records.some((record) => record.entry === row.id)).toBe(true)

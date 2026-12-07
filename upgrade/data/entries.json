@@ -2220,6 +2220,12 @@
       "name": "braced comments before a block image",
       "class": "rewrite",
       "lint": []
+    },
+    {
+      "id": "U-449",
+      "name": "former semantic name extension source form",
+      "class": "rewrite",
+      "lint": []
     }
   ],
   "extensions": [

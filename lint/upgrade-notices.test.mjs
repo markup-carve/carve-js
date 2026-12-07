@@ -7,8 +7,8 @@ const NOTICES = ['blank-reference-label', 'code-span-padding-kept', 'comment-fen
   'continuation-reading-changed',
   'deprecated-bare-highlight', 'deprecated-bare-strike', 'deprecated-bare-underline', 'deprecated-cell-alignment',
   'deprecated-continuation-marker',
-  'deprecated-indented-line-under-heading', 'deprecated-loose-attribute', 'deprecated-separator-row',
-  'deprecated-spaced-thematic-break', 'deprecated-substitution-arrow', 'deprecated-table-attribute',
+  'deprecated-indented-line-under-heading', 'deprecated-loose-attribute', 'deprecated-semantic-name-form',
+  'deprecated-separator-row', 'deprecated-spaced-thematic-break', 'deprecated-substitution-arrow', 'deprecated-table-attribute',
   'sigil-after-letter', 'thematic-break-spelling', 'tight-list-item-with-blank-line']
 const HEADING = '# a\n b\n'
 const reported = (source, options = {}) => lint(source, options)
