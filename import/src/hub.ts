@@ -57,6 +57,7 @@ import { separateMathFromCode } from './gfm-math-code.ts'
 import { restoreGfmAdmonitionCarriers, restoreGfmAdmonitionFields } from './gfm-admonition-carriers.ts'
 import { restoreGfmDefinitionAttrs, restoreGfmDefinitionCarriers } from './gfm-definition-carriers.ts'
 import { RawPlaceholders, type RawEntry } from './raw-placeholders.ts'
+import { unusedMark } from './unused-mark.ts'
 import { renameNotes, respellNoteKeys } from './note-keys.ts'
 import { orderNotesBySource, rankOf } from './note-order.ts'
 import { codeBlockLines } from './gfm-code-lines.ts'
@@ -2768,9 +2769,7 @@ interface BreakMarks { breaks: WeakSet<object>, mark: string }
 /** The marker is a comment the input does not spell, so no authored raw inline is mistaken for it. */
 function djotBreakMarkTargets(input: string, doc: object): BreakMarks | undefined {
   if (!input.includes('\\')) return undefined
-  let mark = '<!--carve-hub-break-->'
-  for (let index = 0; input.includes(mark); index++) mark = `<!--carve-hub-break-${index}-->`
-  return { breaks: trailingDjotBreaks(doc), mark }
+  return { breaks: trailingDjotBreaks(doc), mark: `<!--${unusedMark(input, 'carve-hub-break')}-->` }
 }
 
 function dropBreakMarks(children: readonly unknown[], mark: string): void {

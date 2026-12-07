@@ -1,6 +1,6 @@
-export interface RawEntry { format: string, value: string }
+import { unusedMark } from './unused-mark.ts'
 
-const BASE = 'carve-hub-raw'
+export interface RawEntry { format: string, value: string }
 
 /**
  * The raw blocks the hub sets aside, each behind a placeholder comment (C2-M-065) it swaps back after the import.
@@ -11,9 +11,7 @@ export class RawPlaceholders {
   readonly #mark: string
 
   constructor(input: string) {
-    let mark = BASE
-    for (let index = 0; input.includes(mark); index++) mark = `${BASE}-x${index}`
-    this.#mark = mark
+    this.#mark = unusedMark(input, 'carve-hub-raw')
   }
 
   get size(): number { return this.entries.length }
