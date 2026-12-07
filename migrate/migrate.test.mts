@@ -92,6 +92,18 @@ describe('stored tree migration', () => {
     assert.deepEqual(result.diagnostics, [])
   })
 
+  it('C2-A-229 moves an identity inside a citation locator', () => {
+    const old = { type: 'document', astVersion: '2.0',
+      extensions: [{ name: 'carve.identity', version: '1', required: false, slots: [] }],
+      children: [{ type: 'paragraph', children: [{ type: 'citation_group', raw: 'x', children: [{ type: 'citation',
+        key: 'a', namespace: 'citation', locator: { label: 'page',
+          children: [{ type: 'text', value: '4', data: { 'carve.identity': { id: 'loc' } } }] } }] }] }] }
+    const result = migrateTree(old)
+    const locator = JSON.stringify(result.tree)
+    assert.ok(locator.includes('{"type":"text","value":"4","id":"loc"}'), locator)
+    assert.deepEqual(result.diagnostics, [])
+  })
+
   it('C2-A-018 refuses an invalid 3.0 tree instead of migrating it', () => {
     const duplicate = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', id: 'x', children: [] }, { type: 'paragraph', id: 'x', children: [] }] }

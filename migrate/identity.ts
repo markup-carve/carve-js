@@ -3,7 +3,7 @@ import { list, loss, object, string, type Fields, type MigrationState } from './
 
 const NAME = 'carve.identity'
 // Opaque values: a host record here is no node, whatever its shape.
-const OPAQUE = new Set(['data', 'props', 'attrs', 'pos', 'segments', 'payload', 'locator', 'resources', 'extensions'])
+const OPAQUE = new Set(['data', 'props', 'attrs', 'pos', 'segments', 'payload', 'resources', 'extensions'])
 
 /** The version of the `carve.identity` declaration on the root or the envelope, if either declares it. */
 function declaredVersion(document: Fields, envelope: Fields | undefined): string | undefined {
