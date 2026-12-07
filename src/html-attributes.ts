@@ -20,6 +20,8 @@ export interface Render {
   usedIds: { ids: Set<string>, prefixes: Set<string>, log: [Set<string>, string][] }
   renderExtension: (node: BlockExtensionNode | InlineExtensionNode, level?: number, claimed?: BlockExtensionNode) => string | null
   failedExtension: BlockExtensionNode | InlineExtensionNode | null
+  /** Writes blocks through the writer of their type: the dispatcher of html-blocks.ts, which the block families call back. */
+  blockWriter: (r: Render, nodes: readonly Node[], level: number) => void
   settings: Settings
   resolution: Resolution
   /** The output: every line with a line break before it, so the first character is cut off at the end. */
