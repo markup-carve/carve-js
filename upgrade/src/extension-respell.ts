@@ -52,17 +52,50 @@ function respelling(node: Node01, original: string,
   return semanticRespelling(node, original, registered)
 }
 
-function bareCaretBefore(source: string, start: number): boolean {
-  if (source[start - 1] !== '^') return false
-  let before = start - 2
+function unescapedAt(source: string, at: number): boolean {
+  let before = at - 1
   while (source[before] === '\\') before--
-  return (start - 2 - before) % 2 === 0
+  return (at - 1 - before) % 2 === 0
+}
+
+function bareCaretBefore(source: string, start: number): boolean {
+  return source[start - 1] === '^' && unescapedAt(source, start - 1)
 }
 
 function coordinateCaretEdits(edits: Edit[]): void {
   const escapedCarets = new Set(edits.filter(edit => edit.text === '\\^').map(edit => edit.start))
   for (const edit of edits) {
     if (edit.text === '[\\' && escapedCarets.has(edit.end)) edit.text = '['
+  }
+}
+
+function adjacentBracketText(content: readonly Node01[], index: number, source: string,
+  converted: ReadonlySet<number>): Node01 | undefined {
+  const text = content[index]
+  const next = content[index + 1]
+  return text?.type === 'text' && text.pos !== undefined && next?.pos !== undefined
+    && text.pos.endOffset === next.pos.startOffset && converted.has(next.pos.startOffset)
+    && source[text.pos.endOffset - 1] === ']' ? text : undefined
+}
+
+function pushBracketEscapes(text: Node01, source: string, edits: Edit[]): void {
+  if (text.pos === undefined) return
+  for (let at = text.pos.startOffset; at < text.pos.endOffset; at++) {
+    if ((source[at] === '[' || source[at] === ']') && unescapedAt(source, at)) {
+      edits.push({ start: at, end: at, text: '\\', entry: 'U-449', sequence: edits.length })
+    }
+  }
+}
+
+function escapeAdjacentTextBrackets(nodes: readonly Node01[], source: string, edits: Edit[]): void {
+  const converted = new Set(edits.filter(edit => edit.text === '[' || edit.text === '[\\').map(edit => edit.start))
+  for (const node of nodes) {
+    if (node.type !== 'inline_extension') continue
+    const content = (node as Node01 & { content?: Node01[] }).content ?? []
+    for (let index = 0; index + 1 < content.length; index++) {
+      const text = adjacentBracketText(content, index, source, converted)
+      if (text !== undefined) pushBracketEscapes(text, source, edits)
+    }
   }
 }
 
@@ -94,6 +127,7 @@ export function respellExtensions(source: string, registered: readonly Registere
     records.push(recordOf(change.id, lineOf(lines, start), meaning.get(change.id) ?? 'standard extension source respelled'))
   }
   coordinateCaretEdits(edits)
+  escapeAdjacentTextBrackets(nodes, source, edits)
   return { output: applyEdits(source, selectEdits(edits)), records }
 }
 

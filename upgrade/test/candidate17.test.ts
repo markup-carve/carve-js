@@ -74,4 +74,15 @@ describe('candidate 17 host extension respellings', () => {
       expect(result.check).toBe('explained')
     }
   })
+
+  it('keeps literal brackets next to a nested semantic form', () => {
+    for (const [source, expected] of [
+      [':kbd[[x]:abbr[y]]\n', '[\\[x\\][y]{abbr}]{kbd}\n'],
+      [':kbd[foo[x]:abbr[y]]\n', '[foo\\[x\\][y]{abbr}]{kbd}\n'],
+    ] as const) {
+      const result = upgrade(source, ['samp'])
+      expect(result.output).toBe(expected)
+      expect(result.check).toBe('explained')
+    }
+  })
 })

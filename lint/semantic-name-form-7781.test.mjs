@@ -49,6 +49,11 @@ describe('carve#7781 former semantic name spelling', () => {
     expect(fix(source, { upgrade: true }).output).toBe(expected)
   })
 
+  it('keeps literal brackets next to a nested semantic form', () => {
+    expect(fix(':kbd[[x]:abbr[y]]\n', { upgrade: true }).output).toBe('[\\[x\\][y]{abbr}]{kbd}\n')
+    expect(fix(':kbd[foo[x]:abbr[y]]\n', { upgrade: true }).output).toBe('[foo\\[x\\][y]{abbr}]{kbd}\n')
+  })
+
   it('covers 1,008 name, content, container and sibling variants', () => {
     const content = ['x', 'two words', 'é', '*x*', 'a_b', 'Tab', 'x-y']
     const prefixes = ['', 'before ', '> ', '- ']

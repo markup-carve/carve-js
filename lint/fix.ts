@@ -1,6 +1,6 @@
 // The fix pass of `carve lint --fix`, `carve fix` and the `fix` call: each lint finding whose catalog message documents
 // one replacement is rewritten to that replacement. Engine behavior, outside the specification (C2-T-003).
-import { sameTree, type Node } from '../src/ast.ts'
+import { forEachSlot, sameTree, type Node } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { parse } from '../src/index.ts'
 import { plusForms, plusFormStart, plusFreeSlice } from '../src/plus-free.ts'
@@ -100,6 +100,43 @@ const semanticName: Fixer = (bytes, start, end) => {
     at: start, node: 'span', starts: true }
 }
 
+function adjacentSemanticText(node: Node, index: number, bytes: Uint8Array): Node | undefined {
+  if (node.type !== 'inline_extension') return undefined
+  const text = node.children[index]
+  const next = node.children[index + 1]
+  return text?.type === 'text' && text.pos !== undefined && next?.type === 'inline_extension'
+    && next.pos !== undefined && FORMER_SEMANTIC_NAMES.has(next.name)
+    && text.pos.endOffset === next.pos.startOffset && bytes[text.pos.endOffset - 1] === 0x5d ? text : undefined
+}
+
+function bracketEscapes(bytes: Uint8Array, text: Node): Edit[] {
+  if (text.pos === undefined) return []
+  const edits: Edit[] = []
+  for (let at = text.pos.startOffset; at < text.pos.endOffset; at++) {
+    if (bytes[at] !== 0x5b && bytes[at] !== 0x5d) continue
+    let before = at - 1
+    while (bytes[before] === 0x5c) before--
+    if ((at - 1 - before) % 2 === 0) edits.push({ start: at, end: at, text: '\\' })
+  }
+  return edits
+}
+
+function semanticBracketEdits(bytes: Uint8Array): Map<number, Edit[]> {
+  const result = new Map<number, Edit[]>()
+  const pending: Node[] = [parse(bytes, { positions: true })]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'inline_extension' && node.pos !== undefined) {
+      const edits = node.children.flatMap((_, index) => {
+        const text = adjacentSemanticText(node, index, bytes)
+        return text === undefined ? [] : bracketEscapes(bytes, text)
+      })
+      if (edits.length > 0) result.set(node.pos.startOffset, edits)
+    }
+    forEachSlot(node, children => pending.push(...children))
+  }
+  return result
+}
+
 /** Each rule whose message names one replacement, and how a finding of it is rewritten. */
 export const FIXES: ReadonlyMap<RuleId, Fixer> = new Map<RuleId, Fixer>([
   ['deprecated-semantic-name-form', semanticName],
@@ -166,12 +203,17 @@ function candidates(bytes: Uint8Array, entries: readonly Diagnostic[], settings?
   const ordinals = new Map<string, number>()
   const headingPlans = entries.some((entry) => entry.code === 'snippet-in-heading-id')
     ? planHeadingIds(bytes, settings) : new Map<number, Plan>()
+  const bracketPlans = entries.some(entry => entry.code === 'deprecated-semantic-name-form')
+    ? semanticBracketEdits(bytes) : new Map<number, Edit[]>()
   for (const entry of entries) {
     const fixer = FIXES.get(entry.code as RuleId)
     if (!fixableEntry(entry) || entry.range === undefined) continue
     const plan = entry.code === 'snippet-in-heading-id' ? headingPlans.get(entry.range.startOffset) ?? null
       : fixer!(bytes, entry.range.startOffset, entry.range.endOffset)
     if (plan === null) continue
+    if (entry.code === 'deprecated-semantic-name-form') {
+      plan.edits.push(...(bracketPlans.get(entry.range.startOffset) ?? []))
+    }
     const key = `${entry.range.startOffset}:${entry.range.endOffset}`
     const line = lineAt(starts, entry.range.startOffset)
     const group = `${entry.code}:${line}`
