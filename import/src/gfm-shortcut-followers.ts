@@ -8,13 +8,13 @@ const OPAQUE = new Set(['codeText', 'codeFenced', 'codeIndented', 'htmlFlow', 'h
 
 interface Guards {
   opaque: (at: number) => boolean
-  insideLink: (at: number) => boolean
+  insideMedia: (at: number) => boolean
   inlineLinks: ReadonlySet<number>
   definitions: ReadonlySet<string>
 }
 
 function shortcutCandidate(input: string, open: number, at: number, guards: Guards): boolean {
-  if (open < 0 || guards.opaque(open) || guards.opaque(at) || guards.insideLink(open)
+  if (open < 0 || guards.opaque(open) || guards.opaque(at) || guards.insideMedia(open)
     || isEscaped(input, open) || isEscaped(input, at) || isEscaped(input, at + 1)
     || guards.inlineLinks.has(at + 1)) return false
   const label = input.slice(open + 1, at)
@@ -41,13 +41,14 @@ export function gfmShortcutFollowers(input: string, events: readonly Event[]):
   const opaque = within(events.filter(([kind, token]) => kind === 'exit'
     && (OPAQUE.has(token.type) || token.type.startsWith('literalAutolink')))
     .map(([, token]): [number, number] => [token.start.offset, token.end.offset]))
-  const insideLink = within(events.filter(([kind, token]) => kind === 'exit' && token.type === 'link')
+  const insideMedia = within(events.filter(([kind, token]) => kind === 'exit'
+    && (token.type === 'link' || token.type === 'image'))
     .map(([, token]): [number, number] => [token.start.offset, token.end.offset]))
   const definitions = new Set(events.filter(([kind, token]) => kind === 'exit' && token.type === 'definitionLabelString')
     .map(([, token, context]) => normalizeIdentifier(context.sliceSerialize(token))))
   const inlineLinks = new Set(events.filter(([kind, token]) => kind === 'enter' && token.type === 'link')
     .map(([, token]) => token.start.offset))
-  const guards: Guards = { opaque, insideLink, inlineLinks, definitions }
+  const guards: Guards = { opaque, insideMedia, inlineLinks, definitions }
   const edits: Edit[] = []
   for (let at = input.indexOf('][['); at >= 0; at = input.indexOf('][[', at + 3)) {
     const open = shortcutOpen(input, at)

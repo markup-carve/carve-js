@@ -61,4 +61,11 @@ describe('carve-js#6147: shortcut before an invalid second label', () => {
       { type: 'link', href: '/u' }, { type: 'text', value: '[[x] y]' },
     ] })
   })
+
+  it('keeps a valid image with bracket text in its alt', () => {
+    const result = importDocument('![a [foo][[x] y]](/v)\n\n[foo]: /u\n', { from: 'gfm' })
+    expect(result.tree.children[0]).toMatchObject({ type: 'paragraph', children: [
+      { type: 'image', src: '/v', alt: 'a [foo][[x] y]' },
+    ] })
+  })
 })
