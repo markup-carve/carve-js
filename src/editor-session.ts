@@ -647,7 +647,6 @@ function previousNodeIds(previous: InternalEditorSnapshot | undefined, ast: AstJ
 /** C2-A-227: carry the host id of a node only to the node its session handle survives into. */
 function carryHostIdentity(ast: AstJsonDocument, previous: AstJsonDocument,
   oldIds: ReadonlyMap<string, string>, ids: ReadonlyMap<string, string>): void {
-  if (!holdsNodeId(previous)) return
   const oldPaths = new Map([...oldIds].map(([path, id]) => [id, path]))
   for (const [path, id] of ids) {
     const oldPath = oldPaths.get(id)
@@ -682,6 +681,8 @@ export function createEditorSessionInternal(
   priorTree?: ReadonlyDocumentNode,
 ): EditorSession {
   if (priorTree) validateTree(priorTree, undefined, undefined, options.extensions ?? [])
+  // Snapshots are frozen, so a node id can only come from the prior tree.
+  const hostIds = priorTree !== undefined && holdsNodeId(priorTree as AstJsonDocument, priorTree.extensions)
   const session = globalThis.crypto?.randomUUID?.() ?? `s${Date.now().toString(36)}-${(++sessionCounter).toString(36)}`
   let nextId = 0
   const pathsByAst = new WeakMap<AstJsonDocument, readonly string[]>()
@@ -701,7 +702,7 @@ export function createEditorSessionInternal(
     const ids = previousNodeIds(previous, ast, nodes, changes, source, paths)
     pathsByAst.set(ast, paths)
     for (const path of paths) if (!ids.has(path)) ids.set(path, `n${nextId++}`)
-    carryPriorIdentity(ast, priorTree as AstJsonDocument | undefined, previous, paths, ids)
+    if (hostIds) carryPriorIdentity(ast, priorTree as AstJsonDocument | undefined, previous, paths, ids)
     freezeDeep(ast)
     const identity = nodeIdentityForPaths(paths, session, ids)
     freezeSnapshotRecords(nodes, identity)
