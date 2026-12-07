@@ -156,9 +156,9 @@ function preserveRawLabelTags(source: string): string {
 function wrappedLabelText(nodes: readonly Html.ChildNode[]): string | undefined {
   const paragraph = nodes.find(node => defaultTreeAdapter.isElementNode(node) && node.tagName === 'p')
   if (paragraph === undefined || !defaultTreeAdapter.isElementNode(paragraph)) return
-  const link = paragraph.childNodes.find(node => defaultTreeAdapter.isElementNode(node) && node.tagName === 'a')
-  if (link === undefined || !defaultTreeAdapter.isElementNode(link)) return
-  return htmlLabelText(link.childNodes).replace(/\n\n/gu, '\n')
+  const span = paragraph.childNodes.find(node => defaultTreeAdapter.isElementNode(node) && node.tagName === 'span')
+  if (span === undefined || !defaultTreeAdapter.isElementNode(span)) return
+  return htmlLabelText(span.childNodes).replace(/\n\n/gu, '\n')
 }
 
 function labelExtensions(enableMath: boolean, gfmLabel: boolean): Extension[] {
@@ -167,10 +167,10 @@ function labelExtensions(enableMath: boolean, gfmLabel: boolean): Extension[] {
 
 /** Match the imported link by what its label renders, including emphasis, entities, and image alt text. */
 function renderedLabel(source: string, enableMath: boolean, gfmLabel: boolean): string {
-  if (!/[*_`!&\\<~\n]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
+  if (!/[*_`!&\\<~\n\[]/u.test(source) && (!enableMath || !source.includes('$'))) return decoded(source)
   const label = preserveRawLabelTags(source)
-  const inline = source.includes('\n')
-  const html = micromarkLinear(inline ? `[${label}](#)` : label, {
+  const inline = source.includes('\n') || source.includes('[')
+  const html = micromarkLinear(inline ? `<span>${label}</span>` : label, {
     extensions: labelExtensions(enableMath, gfmLabel),
     htmlExtensions: enableMath ? [labelMathHtml()] : [], allowDangerousHtml: true })
   const nodes = parseFragment(html).childNodes
