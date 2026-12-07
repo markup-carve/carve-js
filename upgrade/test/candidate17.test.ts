@@ -63,4 +63,15 @@ describe('candidate 17 host extension respellings', () => {
       expect(result.check).toBe('explained')
     }
   })
+
+  it('escapes a caret once when another semantic form starts the body', () => {
+    for (const [source, expected] of [
+      [':kbd[^:abbr[x]]\n', '[\\^[x]{abbr}]{kbd}\n'],
+      [':kbd[^:cite[x]]\n', '[\\^[x]{cite}]{kbd}\n'],
+    ] as const) {
+      const result = upgrade(source, ['samp'])
+      expect(result.output).toBe(expected)
+      expect(result.check).toBe('explained')
+    }
+  })
 })

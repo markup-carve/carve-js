@@ -59,6 +59,13 @@ function bareCaretBefore(source: string, start: number): boolean {
   return (start - 2 - before) % 2 === 0
 }
 
+function coordinateCaretEdits(edits: Edit[]): void {
+  const escapedCarets = new Set(edits.filter(edit => edit.text === '\\^').map(edit => edit.start))
+  for (const edit of edits) {
+    if (edit.text === '[\\' && escapedCarets.has(edit.end)) edit.text = '['
+  }
+}
+
 export function respellExtensions(source: string, registered: readonly RegisteredExtension[]): {
   output: string, records: ReportRecord[]
 } {
@@ -86,6 +93,7 @@ export function respellExtensions(source: string, registered: readonly Registere
     } else edits.push({ start, end: start + change.end, text: change.text, entry: change.id, sequence: edits.length })
     records.push(recordOf(change.id, lineOf(lines, start), meaning.get(change.id) ?? 'standard extension source respelled'))
   }
+  coordinateCaretEdits(edits)
   return { output: applyEdits(source, selectEdits(edits)), records }
 }
 
