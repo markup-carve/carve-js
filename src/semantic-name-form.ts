@@ -9,6 +9,7 @@ export interface AttributeKeyEdit { start: number, end: number, text: string }
 
 /** An original attribute with a semantic key name keeps its attribute meaning in another case (C2-H-075). */
 export function semanticAttributeKeyEdits(source: string, start: number): AttributeKeyEdit[] {
+  if (source[start] !== '{') return []
   const result: AttributeKeyEdit[] = []
   const memo = emptyMemo()
   for (let at = start; source[at] === '{';) {
