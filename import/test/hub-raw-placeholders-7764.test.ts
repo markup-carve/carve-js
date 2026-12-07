@@ -56,7 +56,7 @@ describe('RawPlaceholders', () => {
 
     const authored = new RawPlaceholders('<!--carve-hub-raw-0--> <!--carve-hub-raw-x0-0-->')
     const own = authored.add('html', 'z')
-    expect(own).toBe('<!--carve-hub-raw-x10-0-->')
+    expect(own).toBe('<!--carve-hub-raw-x1-0-->')
     expect(authored.fromComment('<!--carve-hub-raw-0-->', false)).toBeUndefined()
     expect(authored.fromComment('<!--carve-hub-raw-x0-0-->', false)).toBeUndefined()
     expect(authored.fromComment(own, false)?.value).toBe('z')
@@ -64,14 +64,16 @@ describe('RawPlaceholders', () => {
 })
 
 describe('unusedMark', () => {
-  it('returns a mark the input does not contain, in one pass', () => {
+  it('returns a short mark the input does not contain, in one pass', () => {
     expect(unusedMark('text', 'm')).toBe('m')
     expect(unusedMark('m', 'm')).toBe('m-x1')
-    expect(unusedMark('m-x m-x1', 'm')).toBe('m-x10')
-    expect(unusedMark('m-x9 m-x099', 'm')).toBe('m-x1000')
+    expect(unusedMark('m-x m-x1', 'm')).toBe('m-x2')
+    expect(unusedMark('m-x9 m-x099', 'm')).toBe('m-x1')
+    expect(unusedMark('m-x1 '.repeat(100000), 'm')).toBe('m-x2')
+    expect(unusedMark(`m-x${'1'.repeat(20000)}`, 'm')).toBe('m-x2')
     const crowded = Array.from({ length: 20000 }, (_, index) => 'carve-hub-raw-x' + String(index)).join(' ')
     const mark = unusedMark(crowded, 'carve-hub-raw')
     expect(crowded.includes(mark)).toBe(false)
-    expect(mark).toBe('carve-hub-raw-x100000')
+    expect(mark).toBe('carve-hub-raw-x20000')
   })
 })
