@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parse, treesEqual, writeWithDiagnostics, type DocumentNode, type Inline } from '../src/index.ts'
 
 function document(children: Inline[]): DocumentNode {
-  return { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children }] }
+  return { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }] }
 }
 
 function check(children: Inline[], source: string): void {

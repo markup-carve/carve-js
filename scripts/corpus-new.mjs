@@ -178,7 +178,7 @@ function diagnosticFields(actual, expected, source, files) {
 function childrenFields(document, expected) {
   if (expected.children === undefined) return []
   const actual = plain(document).children
-  const shaped = { type: 'document', astVersion: '2.0', children: expected.children }
+  const shaped = { type: 'document', astVersion: '3.0', children: expected.children }
   return same(actual, expected.children) || same(withoutPositions(actual), expected.children)
     || engine.treesEqual(document, shaped) ? [] : ['children']
 }

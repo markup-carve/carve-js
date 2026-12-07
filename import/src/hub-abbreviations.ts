@@ -257,7 +257,7 @@ function resolveAbbreviationsInNode(node: Node, inherited: Map<string, string>, 
 export function resolveImportedAbbreviations(children: DocumentNode['children'], sink: Sink): Map<AbbreviationNode, string> {
   const imported = new Map<AbbreviationNode, string>()
   if (sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) !== true) return imported
-  const document: DocumentNode = { type: 'document', astVersion: '2.0', children }
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children }
   const ctx = {
     src: '', positions: false, abbreviations: new Map() as ReadonlyMap<string, string>,
     abbreviationBytesLeft: derivedTextBudget(document, undefined),

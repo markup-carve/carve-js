@@ -20,11 +20,11 @@ const paragraph = (children: object[]) => ({ type: 'paragraph', children })
 function trees(): DocumentNode[] {
   const out: DocumentNode[] = []
   for (const wrapper of [null, 'span', 'emphasis'] as const) for (const depth of [1, 2, 7, 40]) {
-    out.push({ type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: chain(depth, 'a\nb', wrapper) },
+    out.push({ type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: chain(depth, 'a\nb', wrapper) },
       { type: 'paragraph', children: chain(3, 'c\nd', wrapper) }] })
   }
   const cell = { type: 'table_cell', header: false, children: [paragraph([text('a')]), paragraph([text('b')])] }
-  out.push(decodeTree(JSON.stringify({ type: 'document', astVersion: '2.0', lang: 'de', metadata: { keywords: ['k'] }, children: [
+  out.push(decodeTree(JSON.stringify({ type: 'document', astVersion: '3.0', lang: 'de', metadata: { keywords: ['k'] }, children: [
     { type: 'table', columns: [{ type: 'table_column' }], children: [
       { type: 'table_body', attrs: { id: 'b' }, children: [{ type: 'table_row', children: [cell] }] }] },
     paragraph([{ type: 'span', attrs: { keyValues: [['title', 'x\ny'], ['lang', 'p\nq']] }, children: [text('s')] }]),
@@ -48,7 +48,7 @@ describe('C2-W-158 order from located places (carve-js#5532)', () => {
       children: [{ type: 'paragraph', children: [leaf] }] } as unknown as Node
     const outer = { type: 'include', path: 'a.crv', file: 'a.crv', pos: { startOffset: 0, endOffset: 12 },
       children: [{ type: 'paragraph', children: [text('y')] }, inner] } as unknown as Node
-    const document = { type: 'document', astVersion: '2.0', children: [outer] } as unknown as DocumentNode
+    const document = { type: 'document', astVersion: '3.0', children: [outer] } as unknown as DocumentNode
     const entry: Diagnostic = { code: 'field-unspellable', severity: 'warning', channel: 'render-loss', message: 'm' }
     const findings: Findings = { entries: [entry], nodes: [leaf] }
     const [located] = locateFindings(document, findings)

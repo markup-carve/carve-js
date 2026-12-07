@@ -36,7 +36,7 @@ describe('carve#7460: former blocks in inline content', () => {
     const quote = { type: 'block_quote', children: [text('A'), { type: 'comment', form: 'braced', value: 'k' }, text('B')] }
     const image = { type: 'paragraph', role: 'image', children: [{ type: 'image', src: 'i', alt: 'x' }],
       caption: { type: 'caption', children: [quote] } }
-    expect(writeWithDiagnostics({ type: 'document', astVersion: '2.0', children: [image] } as DocumentNode).source)
+    expect(writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [image] } as DocumentNode).source)
       .toBe('![x](i)\n^ A {% k %} B\n')
   })
 

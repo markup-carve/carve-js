@@ -309,7 +309,7 @@ describe('equality in detail', () => {
     const declared: DocumentNode = { ...documentOf(), extensions: [{ name: 'a.b', version: '1', required: false, slots: [] }] }
     expect(JSON.parse(encodeEnvelope(declared))).toHaveProperty('extensions', declared.extensions)
     expect(JSON.parse(encodeEnvelope(documentOf()))).not.toHaveProperty('extensions')
-    expect(() => decodeTree('{"type":"document","astVersion":"2.0","children":[],"document":{}}')).toThrow('/document: not a field of document')
+    expect(() => decodeTree('{"type":"document","astVersion":"3.0","children":[],"document":{}}')).toThrow('/document: not a field of document')
     expect(() => decodeTree('null')).toThrow(CarveTreeError)
   })
 })

@@ -131,10 +131,9 @@ export function checkAnnotations(sidecar: AnnotationRangeSidecar, tree: TreeFact
 export function checkIdentityDuplicates(document: DocumentNode, declarations: readonly ExtensionDeclaration[]): void {
   const seen = new Set<string>()
   const visit = (node: Node, path: string): void => {
-    const value = node.data?.['carve.identity'] as { id?: string } | undefined
-    if (value?.id !== undefined) {
-      if (seen.has(value.id)) fail(`${path}/data/carve.identity/id`, 'duplicate node identity')
-      seen.add(value.id)
+    if (node.id !== undefined) {
+      if (seen.has(node.id)) fail(`${path}/id`, 'duplicate node id')
+      seen.add(node.id)
     }
     forEachSlot(node, (children, step, single) => {
       children.forEach((child, index) => visit(child, `${path}/${step}${single ? '' : `/${index}`}`))

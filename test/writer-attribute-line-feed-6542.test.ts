@@ -26,7 +26,7 @@ it('reports no value of the attributes or slots that an extension written as its
   const paragraph = (text: string, title: string): unknown =>
     ({ type: 'paragraph', attrs: { keyValues: [['title', title]] }, children: [{ type: 'text', value: text }] })
   const tree = {
-    type: 'document', astVersion: '2.0', extensions: [{ name: 'org.example.n', version: '1', required: false, slots: ['s'] }],
+    type: 'document', astVersion: '3.0', extensions: [{ name: 'org.example.n', version: '1', required: false, slots: ['s'] }],
     children: [{ type: 'block_extension', name: 'org.example.n', version: '1', children: [], attrs: { keyValues: [['k', 'e\nf']] },
       slots: { s: [paragraph('in slot', 'a\nb')] }, fallback: [paragraph('a', 'c\nd')] }],
   } as unknown as Parameters<typeof writeWithDiagnostics>[0]
@@ -38,7 +38,7 @@ it('reports no value of the attributes or slots that an extension written as its
 })
 
 it('gives a node it leaves out only its node loss', () => {
-  const tree = { type: 'document', astVersion: '2.0',
+  const tree = { type: 'document', astVersion: '3.0',
     children: [{ type: 'paragraph', attrs: { keyValues: [['title', 'a\nb']] }, children: [] }] } as unknown as Parameters<typeof writeWithDiagnostics>[0]
   expect(writeWithDiagnostics(tree).diagnostics.map((entry) => [entry.code, entry.path])).toEqual([['structure-unspellable', '/children/0']])
 })

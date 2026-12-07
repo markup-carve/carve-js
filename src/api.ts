@@ -1,4 +1,4 @@
-// The public interface of the 0.2 engine: `parse` gives the tree of contract 2.0, `render` gives HTML.
+// The public interface of the 0.2 engine: `parse` gives the tree of contract 3.0, `render` gives HTML.
 // Both are compositions of three stages: parse (source to tree), resolve (tree to resolved tree) and render.
 import { cloneTree, type DocumentNode, forEachSlot, type ReadonlyDocumentNode, sameTree } from './ast.ts'
 import { buildSource, type ParseFacts, type ParsedTree } from './ast-blocks.ts'

@@ -32,7 +32,7 @@ describe('carve#6876: a definition outside the profile is reported (C2-H-129, C2
   it('reports a citation definition', () => {
     const document: DocumentNode = {
       type: 'document',
-      astVersion: '2.0',
+      astVersion: '3.0',
       children: [{ type: 'citation_definition', key: 'a', namespace: 'citation', children: [{ type: 'text', value: 'A book' }] }],
     }
     expect(renderWithDiagnostics(document, { profile: 'minimal' }).diagnostics.map(entry => [entry.path, entry.message])).toEqual([

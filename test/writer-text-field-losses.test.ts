@@ -5,7 +5,7 @@ import { treesEqual, writeWithDiagnostics } from '../src/index.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const withField = (value: string, name: string, field: unknown): Inline => ({ ...text(value), [name]: field }) as Inline
-const documentOf = (block: Block): DocumentNode => ({ type: 'document', astVersion: '2.0', children: [block] })
+const documentOf = (block: Block): DocumentNode => ({ type: 'document', astVersion: '3.0', children: [block] })
 const paragraph = (children: Inline[]): DocumentNode => documentOf({ type: 'paragraph', children })
 const reports = (document: DocumentNode): string[] =>
   writeWithDiagnostics(document).diagnostics.map((entry) => `${entry.code} ${entry.path ?? ''}`)

@@ -11,7 +11,7 @@ export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { treesEqual } from './ast-json.ts'
 import { validateTree } from './ast-validate.ts'
 import {
-  childNodes, cloneTree, type CommentNode, type DocumentNode, isRecord, type Node, pointerToken, type TextNode,
+  childNodes, cloneTree, type CommentNode, forEachSlot, holdsNodeId, type DocumentNode, isRecord, type Node, pointerToken, type TextNode,
 } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
@@ -108,7 +108,7 @@ export function writerHasLoss(diagnostics: readonly Diagnostic[]): boolean {
 
 /** Spell a claimed node in the scope that the parse supplied to the writer. */
 export const spellClaimedNode: ClaimSpeller = (node, scope, authoredSource) => {
-  const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [node] }
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [node] }
   const read = scopeOfTree(node, scope)
   if (authoredSource === null) return read === NO_SCOPE ? write(document)
     : writeWithLinkKeys(document, read.linkKeys, read.abbreviations)
@@ -481,6 +481,8 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   { output: WriteOutput, stats: WriterStats } {
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
   const run: WriterRun = { path, check, stats }
+  // C2-A-228: host node ids are not written and are no loss.
+  if (holdsNodeId(document, document.extensions)) document = withoutNodeIds(document)
   const layout = options?.layout
   const facts = layout === undefined ? null : new Map<Node, WriterFacts>()
   const w = createWriter(facts, options?.alignTables === true, spellClaimedNode, options?.extensions)
@@ -500,6 +502,16 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
 
 
 /** Writes a tree that is known to be valid. */
+function withoutNodeIds(document: DocumentNode): DocumentNode {
+  const copy = cloneTree(document)
+  const strip = (node: Node): void => {
+    delete node.id
+    forEachSlot(node, (children) => { for (const child of children) strip(child) }, undefined, copy.extensions)
+  }
+  strip(copy)
+  return copy
+}
+
 export function writeTree(document: DocumentNode, options: WriteOptions | undefined, check?: boolean,
   original?: string, verifiedSourceBytes?: Uint8Array): WriteOutput {
   return writeTreeWithStats(document, options, 'plan', check ?? options?.check !== false, undefined, original,

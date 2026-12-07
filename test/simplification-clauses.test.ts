@@ -199,7 +199,7 @@ describe('C2-B-172 to C2-B-174: a span mark that cannot join is literal, and no 
     const cell = (value: string, rowspan?: number): unknown => ({
       type: 'table_cell', header: false, ...(rowspan === undefined ? {} : { rowspan }), children: [{ type: 'cell_paragraph', children: [{ type: 'text', value }] }],
     })
-    const table = (rowspan: number): unknown => ({ type: 'document', astVersion: '2.0', children: [{ type: 'table', columns: [{ type: 'table_column' }], children: [
+    const table = (rowspan: number): unknown => ({ type: 'document', astVersion: '3.0', children: [{ type: 'table', columns: [{ type: 'table_column' }], children: [
       { type: 'table_body', children: [{ type: 'table_row', children: [cell('a', rowspan)] }, { type: 'table_row', children: [] }] },
       { type: 'table_foot', children: [{ type: 'table_row', children: [cell('b')] }] },
     ] }] })

@@ -38,7 +38,7 @@ const PARAGRAPH = { type: 'paragraph', children: [TEXT] }
 // Supplied trees with the node types and fields that no example parses to, so the mutations reach them too.
 const SEEDS: Json[] = [
   {
-    type: 'document', astVersion: '2.0', resources: [{ id: 'r', mediaType: 'image/png', digest: DIGEST, href: 'a.png', size: 3 }],
+    type: 'document', astVersion: '3.0', resources: [{ id: 'r', mediaType: 'image/png', digest: DIGEST, href: 'a.png', size: 3 }],
     extensions: [{ name: 'org.example.x', required: false, version: '1', slots: ['s'] }], metadata: { title: [TEXT] },
     children: [
       {
@@ -94,10 +94,10 @@ const SEEDS: Json[] = [
     astVersion: '2.1', extensions: [{ name: 'org.example.y', version: '1', required: false, slots: [] }],
     document: { type: 'document', astVersion: '2.1', children: [PARAGRAPH] },
   },
-  { type: 'document', astVersion: '2.0', extensions: [{ name: 'test.unknown', version: '1', required: false, slots: [] }],
+  { type: 'document', astVersion: '3.0', extensions: [{ name: 'test.unknown', version: '1', required: false, slots: [] }],
     children: [{ type: 'block_extension', name: 'test.unknown', version: '1', children: [],
       fallback: [PARAGRAPH], props: { title: 'unknown' } }] },
-  { type: 'document', astVersion: '2.0', extensions: [{ name: 'test.nested', version: '1', required: false, slots: [] }],
+  { type: 'document', astVersion: '3.0', extensions: [{ name: 'test.nested', version: '1', required: false, slots: [] }],
     children: [{ type: 'block_extension', name: 'test.nested', version: '1', fallback: [],
       children: [{ type: 'block_extension', name: 'test.nested', version: '1', children: [], fallback: [PARAGRAPH] }] }] },
 ]
@@ -139,7 +139,7 @@ function containers(value: Json, out: Container[]): Container[] {
 function replacement(next: () => number, node: Json, nodes: readonly Json[]): Json {
   const other = pick(next, nodes)
   const values: Json[] = [
-    null, 7, -1, 1.5, 0, true, '', LONG_STRING, 'r', 'javascript:x', '2.0', 'html', [], [null], [{}], [7], ['r'], [node],
+    null, 7, -1, 1.5, 0, true, '', LONG_STRING, 'r', 'javascript:x', '3.0', 'html', [], [null], [{}], [7], ['r'], [node],
     [other], other, {}, { a: null }, { format: 'text/plain', value: null }, [{ format: 'x', value: 'y' }],
     [{ type: 'ruby_pair', base: [other], annotation: [] }], [['k', 'v']], [['id', 'x']], { keyValues: [['k', 7]] },
   ]

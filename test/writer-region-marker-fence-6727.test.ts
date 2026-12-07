@@ -28,7 +28,7 @@ describe('carve#6727: a region marker keeps the closer of the fence above it (C2
   })
 
   it('a supplied fence whose value ends in an empty line keeps it before a region marker, with no loss', () => {
-    const tree: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [{ type: 'list_item', children: [
         { type: 'paragraph', children: [{ type: 'text', value: 'a' }] }, { type: 'code_block', value: 'x\n\n' }] }] },
       { type: 'comment', form: 'line', value: '#endregion' }] }

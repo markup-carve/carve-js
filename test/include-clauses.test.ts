@@ -32,7 +32,7 @@ describe('1. the tree contract', () => {
 
   it('C2-N-017: a reader refuses children without file, and frontmatter that is not the first child', () => {
     const node = (children: unknown[], file?: string): unknown => ({
-      type: 'document', astVersion: '2.0', children: [{ type: 'include', path: 'a', ...(file === undefined ? {} : { file }), children }],
+      type: 'document', astVersion: '3.0', children: [{ type: 'include', path: 'a', ...(file === undefined ? {} : { file }), children }],
     })
     expect(() => validateTree(node([]))).toThrow('an expanded include names its file')
     const frontmatter = { type: 'frontmatter', format: 'yaml', value: '' }

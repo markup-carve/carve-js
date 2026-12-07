@@ -233,7 +233,7 @@ function readBack(nodes: Reference[], defined: ReadonlySet<string>): boolean[] {
     type: 'link_reference_definition', key, namespace: 'link', href: '/',
   }))
   try {
-    const written = writeWithDiagnostics({ type: 'document', astVersion: '2.0', children: [
+    const written = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [
       ...nodes.map((node): Block => ({ type: 'paragraph', children: [{ type: 'text', value: 'a ' }, probeOf(node)] })), ...definitions] })
     const lost = new Set<number>()
     for (const entry of written.diagnostics) {

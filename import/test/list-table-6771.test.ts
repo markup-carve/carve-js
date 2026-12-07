@@ -5,7 +5,7 @@ import { parse, treesEqual } from '../../src/index.ts'
 const listTable = (html: string): { source: string, codes: string[] } => {
   const result = importDocument(html, { from: 'html', listTable: true })
   const back = parse(result.source, { positions: false })
-  const shaped = (children: unknown) => ({ type: 'document', astVersion: '2.0', children }) as never
+  const shaped = (children: unknown) => ({ type: 'document', astVersion: '3.0', children }) as never
   expect(treesEqual(shaped(back.children), shaped(result.tree.children))).toBe(true)
   return { source: result.source, codes: result.diagnostics.map(diagnostic => diagnostic.code) }
 }

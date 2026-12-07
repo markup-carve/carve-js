@@ -12,7 +12,7 @@ const dash = { type: 'smart_punctuation', kind: 'em_dash', glyph: '—', source:
 const typed = { type: 'paragraph', children: [dash, text('yaml'), { type: 'soft_break' }, text('k: v'), { type: 'soft_break' }, dash] } as const
 
 function document(...children: unknown[]): DocumentNode {
-  return JSON.parse(JSON.stringify({ type: 'document', astVersion: '2.0', children })) as DocumentNode
+  return JSON.parse(JSON.stringify({ type: 'document', astVersion: '3.0', children })) as DocumentNode
 }
 
 function paths(tree: DocumentNode): { source: string, paths: string[] } {

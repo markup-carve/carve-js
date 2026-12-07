@@ -9,7 +9,7 @@ const span = (...children: Inline[]): Inline => ({ type: 'span', children }) as 
 const link = (...children: Inline[]): Inline => ({ type: 'link', href: '/u', children }) as Inline
 const smallCaps = (...children: Inline[]): Inline => ({ type: 'small_caps', children }) as Inline
 const doc = (...children: Inline[]): DocumentNode =>
-  ({ type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children }] }) as DocumentNode
+  ({ type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }] }) as DocumentNode
 
 function paths(tree: DocumentNode): string[] {
   return writeWithDiagnostics(tree).diagnostics.map((entry) => entry.path ?? '')

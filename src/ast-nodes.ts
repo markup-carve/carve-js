@@ -7,6 +7,8 @@ import { type ExtensionSource } from './extensions/types.ts'
 
 /** C2-A-027: the fields every node may carry. */
 export interface NodeBase {
+  /** C2-A-224: a host-supplied node id, unique in its tree; never an authored `attrs.id`. */
+  id?: string
   attrs?: Attrs
   data?: Record<string, unknown>
   pos?: Position

@@ -10,7 +10,7 @@ const link = (at: number): Block => ({ type: 'paragraph', children: [
 ] })
 
 const document = (count: number): DocumentNode =>
-  ({ type: 'document', astVersion: '2.0', children: Array.from({ length: count }, (_, at) => link(at)) })
+  ({ type: 'document', astVersion: '3.0', children: Array.from({ length: count }, (_, at) => link(at)) })
 
 describe('writer pass snapshots share the losses of earlier groups', () => {
   it('keeps every group loss through the repair of each later group', () => {

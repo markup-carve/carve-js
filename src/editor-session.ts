@@ -1,4 +1,4 @@
-import type { DocumentNode, ReadonlyDocumentNode, ReadonlyNode } from './ast.ts'
+import { holdsNodeId, type DocumentNode, type ReadonlyDocumentNode, type ReadonlyNode } from './ast.ts'
 import type { ParseOptions } from './options.ts'
 import { parse } from './api.ts'
 import { utf8Length } from './positions.ts'
@@ -644,14 +644,10 @@ function previousNodeIds(previous: InternalEditorSnapshot | undefined, ast: AstJ
   return ids
 }
 
-/** Carry only host identity from nodes whose session handles survive the reparse. */
+/** C2-A-227: carry the host id of a node only to the node its session handle survives into. */
 function carryHostIdentity(ast: AstJsonDocument, previous: AstJsonDocument,
   oldIds: ReadonlyMap<string, string>, ids: ReadonlyMap<string, string>): void {
-  const declaration = previous.extensions?.find(entry => entry.name === 'carve.identity' && entry.version === '1')
-  if (!declaration) return
-  if (!ast.extensions?.some(entry => entry.name === 'carve.identity')) {
-    ast.extensions = [...(ast.extensions ?? []), structuredClone(declaration)]
-  }
+  if (!holdsNodeId(previous)) return
   const oldPaths = new Map([...oldIds].map(([path, id]) => [id, path]))
   for (const [path, id] of ids) {
     const oldPath = oldPaths.get(id)
@@ -659,10 +655,8 @@ function carryHostIdentity(ast: AstJsonDocument, previous: AstJsonDocument,
     const oldNode = nodeAtPointer(previous, oldPath)
     const newNode = nodeAtPointer(ast, path)
     if (!oldNode || !newNode || oldNode.type !== newNode.type) continue
-    if (oldNode === newNode) continue
-    const identity = oldNode.data?.['carve.identity']
-    if (identity === undefined) continue
-    newNode.data = { ...newNode.data, 'carve.identity': structuredClone(identity) }
+    if (oldNode === newNode || oldNode.id === undefined) continue
+    newNode.id = oldNode.id
   }
 }
 

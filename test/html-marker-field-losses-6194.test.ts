@@ -16,7 +16,7 @@ it('C2-W-011: reports every unspellable field of marker-owned HTML nodes', () =>
 })
 
 it('C2-W-011: marker fields remain attributed with a line-feed value elsewhere', () => {
-  const tree: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: [{ type: 'text', value: 'x' }], attrs: { keyValues: [['title', 'a\nb']] } },
     { type: 'definition_list', children: [
       { type: 'definition_term', children: [{ type: 'text', value: 'a' }], lang: 'de',
@@ -33,7 +33,7 @@ it('C2-W-011: marker fields remain attributed with a line-feed value elsewhere',
 
 
 it('C2-W-011: marker fields in expanded include children are not writer losses', () => {
-  const tree: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'include', path: 'x.crv', file: 'x.crv', children: [
       { type: 'definition_list', children: [
         { type: 'definition_term', lang: 'de', children: [{ type: 'text', value: 'a' }] },

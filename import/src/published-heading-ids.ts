@@ -20,7 +20,7 @@ function headingsOf(document: DocumentNode): HeadingNode[] {
 
 /** Gives each imported heading its published id; refuses a list whose length is not the number of headings. */
 export function applyPublishedHeadingIds(children: DocumentNode['children'], ids: readonly string[], format: Format): void {
-  const document: DocumentNode = { type: 'document', astVersion: '2.0', children }
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children }
   const headings = headingsOf(document)
   if (headings.length !== ids.length) {
     throw new ImportInputError(`preserveHeadingIds gives ${ids.length} ids for ${headings.length} headings`, format)

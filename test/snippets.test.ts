@@ -36,7 +36,7 @@ describe('named snippets', () => {
       .toEqual(['/children/1/children/0', '/children/2/children/0/children/0', '/children/3/children/0', '/children/4/children/0'])
   })
   it('C2-A-220, C2-A-221, C2-B-236: a reader refuses a snippet name outside the name syntax', () => {
-    const tree = (name: string): string => JSON.stringify({ astVersion: '2.0', type: 'document', children: [
+    const tree = (name: string): string => JSON.stringify({ astVersion: '3.0', type: 'document', children: [
       { type: 'snippet_definition', name: 'a', children: [{ type: 'snippet_use', mode: 'inline', name }] },
     ] })
     expect(() => decodeTree(tree('2.0'))).toThrow(CarveTreeError)
@@ -45,7 +45,7 @@ describe('named snippets', () => {
   })
 
   it('C2-A-027, C2-A-221: a reader refuses the common fields the schema withholds from a snippet use', () => {
-    const tree = (fields: Record<string, unknown>): string => JSON.stringify({ astVersion: '2.0', type: 'document', children: [
+    const tree = (fields: Record<string, unknown>): string => JSON.stringify({ astVersion: '3.0', type: 'document', children: [
       { type: 'snippet_definition', name: 's', children: [{ type: 'text', value: 'hi' }] },
       { type: 'paragraph', children: [{ type: 'snippet_use', mode: 'inline', name: 's', ...fields }] },
     ] })
@@ -179,7 +179,7 @@ describe('named snippets', () => {
 
   it('C2-N-092, C2-N-093: a node in the metadata of a copy is copied without its position and counted', () => {
     const pos = { startLine: 1, endLine: 1, startColumn: 1, endColumn: 2, startOffset: 0, endOffset: 1 }
-    const tree = { type: 'document', astVersion: '2.0', children: [
+    const tree = { type: 'document', astVersion: '3.0', children: [
       { type: 'snippet_definition', name: 'x', children: [
         { type: 'span', metadata: { title: [{ type: 'text', value: 'T', pos }] }, children: [{ type: 'text', value: 'X' }] }] },
       { type: 'paragraph', children: [{ type: 'snippet_use', name: 'x', mode: 'inline' }] }] } as unknown as DocumentNode
@@ -198,7 +198,7 @@ describe('named snippets', () => {
   })
 
   it('C2-W-159: a break inside an inline container of a supplied definition is written as a space', () => {
-    const tree = { type: 'document', astVersion: '2.0', children: [{ type: 'snippet_definition', name: 'x', children: [
+    const tree = { type: 'document', astVersion: '3.0', children: [{ type: 'snippet_definition', name: 'x', children: [
       { type: 'emphasis', children: [{ type: 'text', value: 'a' }, { type: 'soft_break' }, { type: 'text', value: 'b' }] }] }] }
     const written = writeWithDiagnostics(tree as unknown as DocumentNode)
     expect(written.source).toBe('{$x}: /a b/\n')
@@ -297,7 +297,7 @@ describe('named snippets', () => {
   })
 
   it('C2-W-159: a break in a ruby base of a supplied definition is written as a space', () => {
-    const tree = { type: 'document', astVersion: '2.0', children: [{ type: 'snippet_definition', name: 'x', children: [{ type: 'ruby',
+    const tree = { type: 'document', astVersion: '3.0', children: [{ type: 'snippet_definition', name: 'x', children: [{ type: 'ruby',
       pairs: [{ type: 'ruby_pair', base: [{ type: 'text', value: 'a' }, { type: 'soft_break' }, { type: 'text', value: 'b' }],
         annotation: [{ type: 'text', value: 'c' }] }] }] }] }
     const written = writeWithDiagnostics(tree as unknown as DocumentNode)

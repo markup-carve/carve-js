@@ -73,7 +73,9 @@ export function checkExtensions(value: Value, path: string, walk: Walk): void {
 }
 
 function checkStandardDeclaration(name: string, version: string, required: Value, slots: readonly Value[], path: string): void {
-  if (version === '1' && (name === 'carve.identity' || name === 'carve.range') &&
+  // C2-A-224: node identity is the core `id` field; the contract 2 namespace name is reserved in every version.
+  if (name === 'carve.identity') fail(path, 'carve.identity is reserved; node identity is the core id field')
+  if (version === '1' && name === 'carve.range' &&
     (required !== false || slots.length !== 0)) fail(path, `${name} version 1 must be optional and have no slots`)
 }
 
@@ -157,10 +159,6 @@ function checkStandardData(name: string, value: Value, path: string, node: Field
   if (name === 'carve.style') checkStyle(value, path, node)
   else if (name === 'carve.source') checkSourceData(value, path)
   else if (name === 'carve.annotation') checkAnnotationData(value, path, walk)
-  else if (name === 'carve.identity' && walk.tree.declarations.get(name)?.version === '1') {
-    const identity = closedObject(value, path, ['id'], ['id'])
-    nonempty(identity['id'], `${path}/id`)
-  }
 }
 
 export function checkObject(value: Value, path: string): void {

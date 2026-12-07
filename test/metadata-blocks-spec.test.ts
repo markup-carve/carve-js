@@ -173,7 +173,7 @@ describe('typed metadata blocks, C2-B-231 to C2-W-153', () => {
   })
 
   it('repairs a supplied literal typed opener with the canonical escape', () => {
-    const document = { type: 'document', astVersion: '2.0', children: [
+    const document = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [{ type: 'text', value: 'a' }] },
       { type: 'paragraph', children: [{ type: 'text', value: '---yaml' }] },
     ] } as DocumentNode

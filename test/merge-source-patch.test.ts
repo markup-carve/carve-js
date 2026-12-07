@@ -129,8 +129,7 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
 
   it('preserves host identity across a one-sided move and another edit', () => {
     const base = parse('a\n\nb\n')
-    base.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
-    base.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
+    base.children.forEach((node, at) => { node.id = `p${at}` })
     const ours = structuredClone(base)
     ours.children.reverse()
     const theirs = structuredClone(base)
@@ -141,13 +140,12 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     expect(result.status).toBe('merged')
     if (result.tree === null) return
     expect(write(result.tree)).toBe('b changed\n\na\n')
-    expect(result.tree.children[0]?.data?.['carve.identity']).toEqual({ id: 'p1' })
+    expect(result.tree.children[0]?.id).toBe('p1')
   })
 
   it('refuses an insertion whose end anchor another side moves away (carve-php#6788 ruling)', () => {
     const base = parse('a\n\nb\n')
-    base.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
-    base.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
+    base.children.forEach((node, at) => { node.id = `p${at}` })
     const ours = structuredClone(base)
     ours.children.reverse()
     const theirs = structuredClone(base)
@@ -202,11 +200,8 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     const base = parse('a\n')
     const ours = parse('a\n\nb\n')
     const theirs = parse('a\n\nc\n')
-    for (const tree of [base, ours, theirs]) {
-      tree.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
-    }
-    ours.children[1]!.data = { 'carve.identity': { id: 'new' } }
-    theirs.children[1]!.data = { 'carve.identity': { id: 'new' } }
+    ours.children[1]!.id = 'new'
+    theirs.children[1]!.id = 'new'
     expect(mergeTree(base, ours, theirs)).toMatchObject({ status: 'conflicted', tree: null,
       conflicts: [{ reason: 'identity-collision' }] })
   })
@@ -215,11 +210,8 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     const base = parse('a\n\nb\n')
     const ours = parse('x\n\na\n\nb\n')
     const theirs = parse('a\n\nb\n\ny\n')
-    for (const tree of [base, ours, theirs]) {
-      tree.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
-    }
-    ours.children[0]!.data = { 'carve.identity': { id: 'new' } }
-    theirs.children[2]!.data = { 'carve.identity': { id: 'new' } }
+    ours.children[0]!.id = 'new'
+    theirs.children[2]!.id = 'new'
     expect(mergeTree(base, ours, theirs)).toMatchObject({ status: 'conflicted', tree: null,
       conflicts: [{ reason: 'identity-collision' }] })
   })
@@ -281,8 +273,7 @@ describe('C2-T-066 to C2-T-069 source patches', () => {
     const unchanged = createSourcePatch(original, original.tree)
     expect(unchanged.status).toBe('ready')
     if (unchanged.status === 'ready') expect(unchanged.patch.edits).toEqual([])
-    original.tree.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
-    original.tree.children[0]!.data = { 'carve.identity': { id: 'p1' } }
+    original.tree.children[0]!.id = 'p1'
     const identity = createSourcePatch(original, original.tree)
     expect(identity.status).toBe('ready')
     if (identity.status === 'ready') expect(identity.patch.edits).toEqual([])
@@ -305,8 +296,7 @@ describe('C2-T-066 to C2-T-069 source patches', () => {
   it('carries host identities when two source blocks exchange positions', () => {
     const source = 'a\n\nb\n'
     const original = snapshot(source)
-    original.tree.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
-    original.tree.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
+    original.tree.children.forEach((node, at) => { node.id = `p${at}` })
     const target = structuredClone(original.tree)
     target.children.reverse()
     const result = createSourcePatch(original, target)
@@ -317,8 +307,7 @@ describe('C2-T-066 to C2-T-069 source patches', () => {
   it('carries the only unmatched identity through a move and edit', () => {
     const source = 'a\n\nb\n'
     const original = snapshot(source)
-    original.tree.extensions = [{ name: 'carve.identity', version: '1', required: false, slots: [] }]
-    original.tree.children.forEach((node, at) => { node.data = { 'carve.identity': { id: `p${at}` } } })
+    original.tree.children.forEach((node, at) => { node.id = `p${at}` })
     const target = structuredClone(original.tree)
     target.children.reverse()
     const moved = target.children[0]

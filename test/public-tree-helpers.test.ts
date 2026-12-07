@@ -19,7 +19,7 @@ describe('treesEqual (C2-A-161)', () => {
 })
 
 describe('SMART_PUNCTUATION (C2-A-098)', () => {
-  const treeOf = (node: object) => ({ type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [node] }] })
+  const treeOf = (node: object) => ({ type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [node] }] })
 
   it('lists every kind with the glyph and source a tree reader accepts', () => {
     expect(SMART_PUNCTUATION).toHaveLength(19)

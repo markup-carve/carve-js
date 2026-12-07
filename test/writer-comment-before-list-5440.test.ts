@@ -15,7 +15,7 @@ const line = (value: string) => ({ type: 'comment', form: 'line', value }) as co
 const block = (value: string) => ({ type: 'comment', form: 'block', value }) as const
 
 function written(...children: unknown[]): { source: string, paths: string[] } {
-  const tree = JSON.parse(JSON.stringify({ type: 'document', astVersion: '2.0', children })) as DocumentNode
+  const tree = JSON.parse(JSON.stringify({ type: 'document', astVersion: '3.0', children })) as DocumentNode
   const output = writeWithDiagnostics(tree)
   return { source: output.source, paths: output.diagnostics.map((entry) => `${entry.code} ${entry.path}`) }
 }

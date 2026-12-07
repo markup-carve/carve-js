@@ -38,7 +38,7 @@ const supersededImportCases = new Set([
 const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map([
   ['test-commonmark-b60e13ef95', {
     tree: {
-      astVersion: '2.0',
+      astVersion: '3.0',
       type: 'document',
       children: [
         { type: 'paragraph', children: [{ type: 'text', value: 'x ' }, { type: 'raw_inline', format: 'html', value: '<!--carve-hub-raw-0-->' }] },
@@ -52,7 +52,7 @@ const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> =
   ['test-djot-92ab2ea142', { losses: [] }],
   ['test-djot-9e7d7f9cca', {
     tree: {
-      astVersion: '2.0',
+      astVersion: '3.0',
       type: 'document',
       children: [{ type: 'block_quote', children: [{
         type: 'list', marker: { char: '-', kind: 'bullet' }, spacing: 'tight', children: [{ type: 'list_item', children: [{

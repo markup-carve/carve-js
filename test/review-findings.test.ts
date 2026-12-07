@@ -41,7 +41,7 @@ it('C2-W-002, C2-W-011: an open note-shaped bracket keeps its strong span', () =
 })
 
 function inParagraph(...children: unknown[]): Record<string, unknown> {
-  return { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children }] }
+  return { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }] }
 }
 
 /** C2-A-124: only a qualified extension carries payload, resources and slots, so the node is declared. */
@@ -83,15 +83,15 @@ describe('reading a supplied tree', () => {
   })
 
   it('C2-A-014 to C2-A-019: the envelope is checked before its document', () => {
-    const document = { type: 'document', astVersion: '2.0', children: [] }
-    expect(refusal({ astVersion: '3.0', document })).toBe('/astVersion: major version 3 is not read by this engine')
-    expect(refusal({ astVersion: '2.01', document })).toBe('/astVersion: not major.minor')
+    const document = { type: 'document', astVersion: '3.0', children: [] }
+    expect(refusal({ astVersion: '4.0', document })).toBe('/astVersion: major version 4 is not read by this engine')
+    expect(refusal({ astVersion: '3.01', document })).toBe('/astVersion: not major.minor')
     expect(refusal({ document })).toBe('/astVersion: a required field is missing')
-    expect(refusal({ astVersion: '2.0', extensions: [{ name: 'a.b', version: '1', required: true, slots: [] }], document })).toBe('/extensions/0: an unknown required extension')
-    expect(refusal({ astVersion: '2.0', other: 1, document })).toBe('/other: not a field of the envelope')
-    expect(refusal({ astVersion: '2.3', extensions: [{ name: 'a.b', version: '1', required: false, slots: [] }],
-      document: { ...document, astVersion: '2.3' } })).toBeNull()
-    expect(refusal({ astVersion: '2.0', document: { ...document, astVersion: '3.0' } }))
+    expect(refusal({ astVersion: '3.0', extensions: [{ name: 'a.b', version: '1', required: true, slots: [] }], document })).toBe('/extensions/0: an unknown required extension')
+    expect(refusal({ astVersion: '3.0', other: 1, document })).toBe('/other: not a field of the envelope')
+    expect(refusal({ astVersion: '3.3', extensions: [{ name: 'a.b', version: '1', required: false, slots: [] }],
+      document: { ...document, astVersion: '3.3' } })).toBeNull()
+    expect(refusal({ astVersion: '3.0', document: { ...document, astVersion: '4.0' } }))
       .toBe('/document/astVersion: the document and envelope versions differ')
   })
 
@@ -133,7 +133,7 @@ describe('the attribute filter', () => {
 
   it('C2-H-057: the vertical alignment of a supplied cell is written only as a CSS keyword, so it adds no declaration', () => {
     const table = (valign: string): string => render(decodeTree(JSON.stringify({
-      type: 'document', astVersion: '2.0', children: [{
+      type: 'document', astVersion: '3.0', children: [{
         type: 'table', columns: [{ type: 'table_column' }], children: [{
           type: 'table_body', children: [{ type: 'table_row', children: [{ type: 'table_cell', header: false, valign, children: [{ type: 'cell_paragraph', children: [] }] }] }],
         }],
@@ -146,7 +146,7 @@ describe('the attribute filter', () => {
 
 describe('the title of a code block', () => {
   const titled = JSON.stringify({
-    type: 'document', astVersion: '2.0',
+    type: 'document', astVersion: '3.0',
     children: [{ type: 'code_block', value: 'a\n', title: [{ type: 'emphasis', children: [{ type: 'text', value: 'Hi' }] }, { type: 'text', value: ' there' }] }],
   })
 
@@ -219,7 +219,7 @@ describe('the spelling of an include directive', () => {
 
   /** A supplied tree of one include of `a.crv` with the fields `fields`. */
   const include = (fields: object): DocumentNode => decodeTree(JSON.stringify({
-    type: 'document', astVersion: '2.0', children: [{ type: 'include', path: 'a.crv', ...fields }],
+    type: 'document', astVersion: '3.0', children: [{ type: 'include', path: 'a.crv', ...fields }],
   }))
 
   it('C2-A-181, C2-B-204: a reader refuses a typed value outside its shape, and a quoted one reads back as invalid', () => {
@@ -496,7 +496,7 @@ describe('one walker over every slot that holds nodes', () => {
   const reference = { type: 'link', key: 'r', namespace: 'link', refForm: 'full', children: [{ type: 'text', value: 'x' }] }
   const definition = { type: 'link_reference_definition', key: 'r', namespace: 'link', href: '/u' }
   const supplied = (inline: unknown, ...more: unknown[]): DocumentNode => decodeTree(JSON.stringify({
-    type: 'document', astVersion: '2.0', extensions: [{ name: 'a.b', version: '1', required: false, slots: [] }],
+    type: 'document', astVersion: '3.0', extensions: [{ name: 'a.b', version: '1', required: false, slots: [] }],
     children: [{ type: 'paragraph', children: [inline] }, ...more],
   }))
 
@@ -534,7 +534,7 @@ describe('fields checked against the node type they stand on', () => {
     expect(refusal(inParagraph(link))).toBe('/children/0/children/0/namespace: unknown value "footnote"')
     expect(refusal(inParagraph({ type: 'footnote_ref', key: 'n', namespace: 'link' }))).toBe('/children/0/children/0/namespace: unknown value "link"')
     expect(refusal(inParagraph({ type: 'abbreviation', key: 'A', namespace: 'heading' }))).toBe('/children/0/children/0/namespace: unknown value "heading"')
-    const definition = { type: 'document', astVersion: '2.0', children: [{ type: 'link_reference_definition', key: 'r', namespace: 'abbr', href: '/u' }] }
+    const definition = { type: 'document', astVersion: '3.0', children: [{ type: 'link_reference_definition', key: 'r', namespace: 'abbr', href: '/u' }] }
     expect(refusal(definition)).toBe('/children/0/namespace: unknown value "abbr"')
     expect(refusal(inParagraph({ ...link, namespace: 'link' }))).toBeNull()
   })

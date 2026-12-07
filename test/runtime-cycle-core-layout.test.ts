@@ -29,7 +29,7 @@ it('resets typography when writer readback runs inside a renderer callback', () 
 })
 
 it('preserves an authored numbered list inside an extension source', () => {
-  const tree = decodeTree(JSON.stringify({ type: 'document', astVersion: '2.0', extensions: [
+  const tree = decodeTree(JSON.stringify({ type: 'document', astVersion: '3.0', extensions: [
     { name: 'ex.box', version: '1', required: false, slots: [] },
   ], children: [{ type: 'block_extension', name: 'ex.box', version: '1', children: [], fallback: [],
     source: { form: 'div', name: 'box', body: '1. one\n2. two\n' } }] }))

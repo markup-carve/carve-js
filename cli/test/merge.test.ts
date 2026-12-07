@@ -40,7 +40,7 @@ describe('C2-T-065 carve merge', () => {
     expect(cli(['merge', ...inserted])).toEqual({ status: 0, stdout: 'a\n\nb\n\nc\n', stderr: '' })
     const json = cli(['merge', '--json', ...equal])
     expect(json.status).toBe(0)
-    expect(JSON.parse(json.stdout)).toMatchObject({ status: 'merged', tree: { astVersion: '2.0' }, conflicts: [] })
+    expect(JSON.parse(json.stdout)).toMatchObject({ status: 'merged', tree: { astVersion: '3.0' }, conflicts: [] })
     expect(json.stdout.endsWith('\n')).toBe(true)
   })
 

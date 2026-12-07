@@ -15,7 +15,7 @@ const row = (children: Cell[]): Cell => ({ type: 'table_row', children })
 
 function tree(head: Cell[][], body: Cell[][], width = 2): DocumentNode {
   return {
-    type: 'document', astVersion: '2.0', children: [{
+    type: 'document', astVersion: '3.0', children: [{
       type: 'table', columns: Array.from({ length: width }, () => ({ type: 'table_column' })),
       children: [{ type: 'table_head', children: head.map(row) }, { type: 'table_body', children: body.map(row) }],
     }],

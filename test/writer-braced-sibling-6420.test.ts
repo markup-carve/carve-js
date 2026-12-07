@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { type DocumentNode, type Inline, parse, treesEqual, write } from '../src/index.ts'
 
 function para(...children: Inline[]): DocumentNode {
-  return { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children }] } as DocumentNode
+  return { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }] } as DocumentNode
 }
 
 function span(type: 'emphasis' | 'strong', value: string): Inline {

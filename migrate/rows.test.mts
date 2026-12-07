@@ -5,8 +5,10 @@ import { test } from 'node:test'
 import { migrateTree } from './index.ts'
 
 interface Case { children?: unknown[], root?: Record<string, unknown>, path: string, expected: unknown, source?: string,
-  also?: Record<string, unknown> }
+  also?: Record<string, unknown>, version?: string }
 const text = (value: string): Record<string, unknown> => ({ type: 'text', value })
+const identity = (version: string): Record<string, unknown> =>
+  ({ extensions: [{ name: 'carve.identity', version, required: false, slots: [] }] })
 const paragraph = (...children: unknown[]): Record<string, unknown> => ({ type: 'paragraph', children })
 const item = (...children: unknown[]): Record<string, unknown> => ({ type: 'list_item', children })
 const list = (...items: unknown[]): Record<string, unknown> => ({ type: 'list', ordered: false, items })
@@ -84,7 +86,7 @@ const cases: Record<string, Case> = {
     path: 'tree.children.0.type', expected: 'link_reference_definition' },
   'T-027': { children: [{ type: 'admonition', kind: 'custom', children: [paragraph(text('x'))] }],
     path: 'tree.children.0.attrs.classes', expected: ['custom'] },
-  'T-028': { children: [paragraph(text('x'))], path: 'tree.astVersion', expected: '2.0' },
+  'T-028': { children: [paragraph(text('x'))], path: 'tree.astVersion', expected: '3.0' },
   'T-029': { children: [{ ...paragraph(text('x')), lang: 'en', dir: 'ltr' }],
     path: 'tree.children.0.lang', expected: 'en' },
   'T-030': { children: [{ type: 'footnote', label: '  note ', children: [paragraph(text('x'))] }],
@@ -150,6 +152,17 @@ const cases: Record<string, Case> = {
   'T-053': { children: [{ type: 'table', attrs: { keyValues: [['header-rows', '0']] },
     rows: [{ type: 'table_row', cells: [{ type: 'table_cell', header: false, children: [paragraph(text('a'))] }] }] }],
     path: 'tree.children.0.children.0.headRows', expected: undefined, also: { 'tree.children.0.children.0.type': 'table_body' } },
+  'T-054': { version: '2.0', children: [paragraph(text('x'))], path: 'tree.astVersion', expected: '3.0',
+    also: { diagnostics: [] } },
+  'T-055': { version: '2.0', root: identity('1'),
+    children: [{ ...paragraph(text('x')), data: { 'carve.identity': { id: 'p-1' } } }],
+    path: 'tree.children.0.id', expected: 'p-1', also: { 'tree.children.0.data': undefined } },
+  'T-056': { version: '2.0', root: identity('1'), children: [paragraph(text('x'))],
+    path: 'tree.extensions', expected: undefined, also: { diagnostics: [] } },
+  'T-057': { version: '2.0', root: identity('2'),
+    children: [{ ...paragraph(text('x')), data: { 'carve.identity': { opaque: 1 } } }],
+    path: 'diagnostics.0.path', expected: '/children/0/data/carve.identity',
+    also: { 'diagnostics.0.code': 'migration-loss', 'tree.children.0.data': undefined, 'tree.extensions': undefined } },
 }
 
 const map = JSON.parse(readFileSync(join(import.meta.dirname, '../data/upgrade-map.json'), 'utf8')) as
@@ -160,7 +173,7 @@ for (const row of map.tree) {
   test(`${row.id}: ${row.id === 'T-034' ? 'zero start' : 'specified tree field change'}`, () => {
     const entry = cases[row.id]
     assert.ok(entry)
-    const input = { type: 'document', astVersion: '1.2', children: entry.children ?? [], ...entry.root }
+    const input = { type: 'document', astVersion: entry.version ?? '1.2', children: entry.children ?? [], ...entry.root }
     const actual = migrateTree(input, entry.source === undefined ? {} : { source: entry.source })
     assert.deepEqual(at(actual, entry.path), entry.expected)
     for (const [path, expected] of Object.entries(entry.also ?? {})) assert.deepEqual(at(actual, path), expected)
@@ -186,7 +199,7 @@ test('T-028: an input envelope receives the migrated document and matching versi
   const input = { astVersion: '1.2', vocabulary: { name: 'custom' }, extensions,
     document: { type: 'document', children: [paragraph(text('x'))] } }
   const output = migrateTree(input)
-  assert.equal(at(output, 'envelope.astVersion'), '2.0')
+  assert.equal(at(output, 'envelope.astVersion'), '3.0')
   assert.equal(at(output, 'envelope.document'), output.tree)
   assert.deepEqual(at(output, 'envelope.vocabulary'), { name: 'custom' })
   assert.deepEqual(at(output, 'envelope.extensions'), extensions)

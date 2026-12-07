@@ -428,7 +428,7 @@ describe('a supplied tree', () => {
   })
 
   it('C2-A-135, C2-A-134: the renderer resolves again and reads no result field from the tree', () => {
-    const tree: DocumentNode = { type: 'document', astVersion: '2.0', stages: ['referenceResolution', 'tableAlignment'], children: [
+    const tree: DocumentNode = { type: 'document', astVersion: '3.0', stages: ['referenceResolution', 'tableAlignment'], children: [
       { type: 'heading', level: 1, generatedId: 'custom', children: [text('Title')] },
       paragraph(text('a'), { type: 'footnote_ref', key: 'n', namespace: 'footnote', number: 5 },
         { type: 'link', key: 'zz', namespace: 'link', refForm: 'full', href: '/stale', children: [text('t')] }),

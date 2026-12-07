@@ -52,7 +52,7 @@ export function paragraph(...children: (Inline | string)[]): ParagraphNode {
 
 /** A document that holds `children`. */
 export function documentOf(...children: DocumentChild[]): DocumentNode {
-  return { type: 'document', astVersion: '2.0', children }
+  return { type: 'document', astVersion: '3.0', children }
 }
 
 /** The resolved tree of `src`, without positions, with what resolution returns beside it. */

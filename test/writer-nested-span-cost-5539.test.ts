@@ -11,7 +11,7 @@ function tree(depth: number, title: string, wrapper: 'span' | 'emphasis' | null 
   }
   if (wrapper === 'span') children = [{ type: 'span', attrs: { keyValues: [['title', 'ab']] }, children }]
   if (wrapper === 'emphasis') children = [{ type: 'emphasis', children }]
-  return { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children }] }
+  return { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }] }
 }
 
 describe('nested span import cost (carve-js#5539, carve-js#5532)', () => {
@@ -45,7 +45,7 @@ describe('nested span import cost (carve-js#5539, carve-js#5532)', () => {
       span('ab', [{ type: 'text', value: '[ ' }, span('a\n[b', [{ type: 'text', value: '[ ' }])]),
     ]
     for (const child of cases) {
-      const document: DocumentNode = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [child] }] }
+      const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [child] }] }
       const fast = writeTreeWithStats(document, undefined, 'plan', false)
       const repaired = writeTreeWithStats(document, undefined, 'repair', false)
       expect(fast.output).toEqual(repaired.output)
@@ -60,7 +60,7 @@ describe('nested span import cost (carve-js#5539, carve-js#5532)', () => {
       { type: 'emphasis', children: [] },
       { type: 'text', value: '' },
     ] as Inline[]) {
-      const document: DocumentNode = { type: 'document', astVersion: '2.0',
+      const document: DocumentNode = { type: 'document', astVersion: '3.0',
         children: [{ type: 'paragraph', children: [opener, sibling] }] }
       const planned = writeTreeWithStats(document, undefined, 'plan', false)
       const repaired = writeTreeWithStats(document, undefined, 'repair', false)
@@ -71,7 +71,7 @@ describe('nested span import cost (carve-js#5539, carve-js#5532)', () => {
   it('reports authored fields outside the formable span attributes', () => {
     const children: Inline[] = [{ type: 'span', dir: 'rtl', attrs: { keyValues: [['title', 'ab']] },
       children: [{ type: 'text', value: '[ ' }] }]
-    const document: DocumentNode = { type: 'document', astVersion: '2.0',
+    const document: DocumentNode = { type: 'document', astVersion: '3.0',
       children: [{ type: 'paragraph', children }] }
     const planned = writeTreeWithStats(document, undefined, 'plan', false)
     const repaired = writeTreeWithStats(document, undefined, 'repair', false)
@@ -86,7 +86,7 @@ describe('nested span import cost (carve-js#5539, carve-js#5532)', () => {
       { keyValues: [['ID', 'ab']] as [string, string][] }]) {
       const child: Inline = { type: 'span', ...(attrs === undefined ? {} : { attrs }),
         children: [{ type: 'text', value: '[ ' }] }
-      const document: DocumentNode = { type: 'document', astVersion: '2.0',
+      const document: DocumentNode = { type: 'document', astVersion: '3.0',
         children: [{ type: 'paragraph', children: [child] }] }
       expect(writeTreeWithStats(document, undefined, 'plan', false).output)
         .toEqual(writeTreeWithStats(document, undefined, 'repair', false).output)

@@ -19,7 +19,7 @@ function spans(depth: number, inner: Inline[]): Inline[] {
 /** Three spans around `]` and, behind it, `depth` spans around the text of a brace, a quote and two backslashes. */
 function nested(depth: number): DocumentNode {
   const inner = spans(depth, [{ type: 'text', value: "{'\\\\" }])
-  return { type: 'document', astVersion: '2.0', children: [
+  return { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: spans(3, [{ type: 'text', value: ']' }, ...inner]) },
   ] }
 }

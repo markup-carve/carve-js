@@ -11,8 +11,8 @@ function refusal(value: unknown): string | null {
 
 describe('AST 2.0 reader checks', () => {
   it('C2-A-008, C2-A-013, C2-A-019: envelope and document versions agree, including readable minors', () => {
-    expect(refusal({ astVersion: '2.1', document: { ...documentOf(), astVersion: '2.1' } })).toBeNull()
-    expect(refusal({ astVersion: '2.1', document: documentOf() }))
+    expect(refusal({ astVersion: '3.1', document: { ...documentOf(), astVersion: '3.1' } })).toBeNull()
+    expect(refusal({ astVersion: '3.1', document: documentOf() }))
       .toBe('/document/astVersion: the document and envelope versions differ')
   })
 

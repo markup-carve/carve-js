@@ -7,7 +7,7 @@ const comment = { type: 'comment', form: 'line', value: 'x \t ' }
 const cell = { type: 'table_cell', header: false, children: [{ type: 'cell_paragraph', children: [{ type: 'text', value: 'a' }] }] }
 
 function written(children: unknown[]): { source: string, codes: string[] } {
-  const output = writeWithDiagnostics(decodeTree(JSON.stringify({ type: 'document', astVersion: '2.0', children })))
+  const output = writeWithDiagnostics(decodeTree(JSON.stringify({ type: 'document', astVersion: '3.0', children })))
   return { source: output.source, codes: output.diagnostics.map((entry) => `${entry.code} ${entry.path ?? ''}`) }
 }
 
@@ -30,7 +30,7 @@ describe('line comments', () => {
 })
 
 it('C2-A-193: source metadata does not make the writer report a loss', () => {
-  const document = decodeTree(JSON.stringify({ type: 'document', astVersion: '2.0',
+  const document = decodeTree(JSON.stringify({ type: 'document', astVersion: '3.0',
     extensions: [{ name: 'carve.source', version: '1', required: false, slots: [] }],
     children: [{ type: 'paragraph', data: { 'carve.source': {
       format: 'docx', locator: { part: 'word/document.xml', path: '/document/body/p[1]' },

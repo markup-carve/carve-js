@@ -6,12 +6,12 @@ import { CarveTreeError } from '../src/ast-validate.ts'
 const declared = '"extensions":[{"name":"ex.box","version":"1","required":false,"slots":[]}]'
 
 function boxWithProps(props: string): string {
-  return `{"type":"document","astVersion":"2.0",${declared},"children":[{"type":"block_extension","name":"ex.box","version":"1",`
+  return `{"type":"document","astVersion":"3.0",${declared},"children":[{"type":"block_extension","name":"ex.box","version":"1",`
     + `"children":[],"fallback":[{"type":"paragraph","children":[{"type":"text","value":"f"}]}],"props":${props}}]}`
 }
 
 function metadataNumber(spelling: string): string {
-  return `{"type":"document","astVersion":"2.0","children":[],"metadata":{"fields":{"n":{"kind":"number","value":${spelling}}}}}`
+  return `{"type":"document","astVersion":"3.0","children":[],"metadata":{"fields":{"n":{"kind":"number","value":${spelling}}}}}`
 }
 
 function refusedAt(json: string): string | null {
@@ -51,6 +51,6 @@ describe('C2-A-219: tree numbers are binary64 values', () => {
 
   it('reports the path inside an envelope from its document', () => {
     const tree = metadataNumber('2e-324')
-    expect(refusedAt(`{"astVersion":"2.0","document":${tree}}`)).toBe('/document/metadata/fields/n/value')
+    expect(refusedAt(`{"astVersion":"3.0","document":${tree}}`)).toBe('/document/metadata/fields/n/value')
   })
 })

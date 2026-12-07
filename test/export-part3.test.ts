@@ -15,11 +15,11 @@ describe('released export and rendering behavior, batch three', () => {
     expect(md('foo{-!bar-}baz\n')).toBe('foo<del class="critic-delete">!bar</del>baz\n')
     expect(md('{-foo-}{-bar-}\n')).toBe('<del class="critic-delete">foo</del><del class="critic-delete">bar</del>\n')
     expect(md('a{- b -}c\n')).toBe('a<del class="critic-delete"> b </del>c\n')
-    const empty: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const empty: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [{ type: 'text', value: 'a' }, { type: 'delete', children: [] }, { type: 'text', value: 'b' }] },
     ] }
     expect(toMarkdown(empty).output).toBe('a<del class="critic-delete"></del>b\n')
-    const joined: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const joined: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [
         { type: 'strike', children: [{ type: 'text', value: 'foo' }] },
         { type: 'span', children: [] },
@@ -59,19 +59,19 @@ describe('released export and rendering behavior, batch three', () => {
     const split = '_foo[bar]{}baz_\n'
     expect(md(split)).toBe('\\_foobarbaz\\_\n')
     expect(render(importDocument(md(split), { from: 'gfm' }).source)).toBe('<p>_foobarbaz_</p>')
-    const generated: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const generated: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [
         { type: 'text', value: '_foo' }, { type: 'mention', kind: 'user', target: 'user', label: 'bar_' },
       ] },
     ] }
     expect(toMarkdown(generated).output).toBe('\\_foobar\\_\n')
-    const afterCode: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const afterCode: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [
         { type: 'code', value: 'a' }, { type: 'text', value: '_foo' }, { type: 'text', value: 'bar_' },
       ] },
     ] }
     expect(toMarkdown(afterCode).output).toBe('`a`\\_foobar\\_\n')
-    const ruby: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const ruby: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'paragraph', children: [
         { type: 'text', value: '_a' }, { type: 'text', value: 'b_ ' },
         { type: 'ruby', pairs: [{ type: 'ruby_pair', base: [
@@ -98,7 +98,7 @@ describe('released export and rendering behavior, batch three', () => {
     const tableTree = parse('|= Name |= Price |\n| A | 1 |\n^ Plans\n')
     const table = tableTree.children[0]
     if (table?.type !== 'table' || table.caption === undefined) throw new Error('expected captioned table')
-    const tree: DocumentNode = { type: 'document', astVersion: '2.0', children: [
+    const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
       { type: 'include', path: 'data.csv', file: 'data.csv', options: { code: 'csv' }, children: [table], caption: table.caption },
     ] }
     expect(toMarkdown(tree).output).toBe('| Name | Price |\n| --- | --- |\n| A | 1 |\n\nPlans\n')
@@ -117,7 +117,7 @@ describe('released export and rendering behavior, batch three', () => {
 
   // Port of carve-grammars v0.1.24 tests/interchange-nodes-test.js.
   it('drops attributes of unspellable interchange wrappers (carve#7083)', () => {
-    const tree: DocumentNode = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [
+    const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [
       { type: 'small_caps', attrs: { id: 'agency', classes: ['org'] }, children: [{ type: 'text', value: 'nasa' }] },
     ] }] }
     const written = writeWithDiagnostics(tree)
@@ -133,7 +133,7 @@ describe('released export and rendering behavior, batch three', () => {
       }
     }
 
-    const ruby: DocumentNode = { type: 'document', astVersion: '2.0', children: [{ type: 'paragraph', children: [
+    const ruby: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [
       { type: 'ruby', attrs: { classes: ['furigana'] }, pairs: [{ type: 'ruby_pair', base: [{ type: 'text', value: 'a' }],
         annotation: [{ type: 'text', value: 'b' }] }] },
     ] }] }
@@ -147,7 +147,7 @@ describe('released export and rendering behavior, batch three', () => {
     expect(renderWithDiagnostics(source).diagnostics.map((entry) => entry.code)).toContain('raw-format-dropped')
     const list = '- y\n  ```=latex\n  x\n  ```\n'
     expect(renderWithDiagnostics(list).diagnostics.map((entry) => entry.code)).toContain('raw-format-dropped')
-    const included: DocumentNode = { type: 'document', astVersion: '2.0', children: [{ type: 'block_quote', children: [
+    const included: DocumentNode = { type: 'document', astVersion: '3.0', children: [{ type: 'block_quote', children: [
       { type: 'include', path: 'x.crv', file: 'x.crv', children: [
         { type: 'raw_block', format: 'latex', value: 'x' },
         { type: 'paragraph', children: [{ type: 'text', value: 'y' }] },

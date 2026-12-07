@@ -176,14 +176,14 @@ export function writeWithDiagnostics(document: ReadonlyDocumentNode, options?: W
   return writeWithDiagnosticsImpl(treeForReader(document), options)
 }
 
-/** Reads a tree of contract 2.0, bare or in an envelope, from JSON text (C2-A-188). Refuses with `CarveTreeError`. */
+/** Reads a tree of contract 3.0, bare or in an envelope, from JSON text (C2-A-188). Refuses with `CarveTreeError`. */
 export function decodeTree(json: string, options?: DecodeOptions): DocumentNode {
   checkOptions(options, { extensions: 'extensions', source: 'string', annotations: 'annotations' })
   if (typeof json !== 'string') throw new CarveOptionError('json', 'not a string')
   return decodeTreeImpl(json, options?.source, options?.extensions, options?.annotations)
 }
 
-/** Refuses `document` with `CarveTreeError` unless it is a tree of contract 2.0 (C2-A-188). */
+/** Refuses `document` with `CarveTreeError` unless it is a tree of contract 3.0 (C2-A-188). */
 export function validateTree(document: unknown, options?: ValidateOptions): asserts document is DocumentNode {
   checkOptions(options, { extensions: 'extensions', annotations: 'annotations' })
   if (options?.annotations !== undefined) {
@@ -193,7 +193,7 @@ export function validateTree(document: unknown, options?: ValidateOptions): asse
 }
 
 /**
- * Upgrades the JSON value of a 1.x or draft tree, bare or in an envelope, to contract 2.0 (C2-A-178, C2-A-180).
+ * Upgrades the JSON value of a 1.x or draft tree, bare or in an envelope, to contract 3.0 (C2-A-178, C2-A-180).
  * Refuses a value it cannot read as a tree with `CarveTreeError`.
  */
 export function migrateTree(json: unknown, options?: MigrateOptions): MigrationResult {

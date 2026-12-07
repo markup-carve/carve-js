@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { decodeTree, validateTree, type AnnotationRangeSidecar } from '../public/index.ts'
 
 // C2-A-214, C2-A-029: a range may carry data with qualified, declared keys (carve#6885).
-const tree = { type: 'document', astVersion: '2.0', extensions: [
+const tree = { type: 'document', astVersion: '3.0', extensions: [
   { name: 'x.note', version: '1', required: false, slots: [] },
 ], children: [{ type: 'paragraph', children: [{ type: 'text', value: 'hello' }] }] }
 const sidecar: AnnotationRangeSidecar = { ranges: [{ id: 'r1', start: { path: '/children/0', offset: 0 },
@@ -24,7 +24,7 @@ describe('annotation range data', () => {
 
   it('accepts a declaration on the envelope', () => {
     const { extensions, ...bare } = tree
-    const envelope = { astVersion: '2.0', extensions, document: bare }
+    const envelope = { astVersion: '3.0', extensions, document: bare }
     expect(() => decodeTree(JSON.stringify(envelope), { annotations: sidecar })).not.toThrow()
   })
 

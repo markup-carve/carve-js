@@ -252,7 +252,7 @@ describe('carve process', () => {
   it('C2-A-012 and C2-W-102: AST JSON round trips through render and fmt', () => {
     const tree = cli(['ast', '--no-positions'], 'text').stdout
     expect(cli(['ast', '--positions'], 'text').stdout).toContain('"pos"')
-    expect(JSON.parse(tree)).toMatchObject({ astVersion: '2.0', type: 'document' })
+    expect(JSON.parse(tree)).toMatchObject({ astVersion: '3.0', type: 'document' })
     expect(tree).not.toContain('"pos"')
     const envelope = cli(['ast', '--envelope'], 'text').stdout
     expect(JSON.parse(envelope)).toHaveProperty('document')
@@ -313,7 +313,7 @@ describe('carve process', () => {
     const old = JSON.stringify({ type: 'document', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'Hi' }] }] })
     const result = cli(['migrate-ast'], old)
     expect(result.status).toBe(0)
-    expect(JSON.parse(result.stdout) as unknown).toMatchObject({ astVersion: '2.0', children: [{ type: 'paragraph' }] })
+    expect(JSON.parse(result.stdout) as unknown).toMatchObject({ astVersion: '3.0', children: [{ type: 'paragraph' }] })
     const invalid = cli(['migrate-ast'], '{')
     expect(invalid.status).toBe(2)
     expect(invalid.stderr).toMatch(/^carve\[ast-json-invalid\]:/)
@@ -324,7 +324,7 @@ describe('carve process', () => {
       document: { type: 'document', children: [] } })
     const result = cli(['migrate-ast'], old)
     expect(result.status).toBe(0)
-    expect(JSON.parse(result.stdout) as unknown).toEqual({ astVersion: '2.0', document: { type: 'document', astVersion: '2.0',
+    expect(JSON.parse(result.stdout) as unknown).toEqual({ astVersion: '3.0', document: { type: 'document', astVersion: '3.0',
       children: [] }, extensions: [{ name: 'acme.x', version: '1', required: true, slots: [] }] })
     expect(result.stderr).toBe('<stdin>: warning migration-loss 0.2 has no vocabulary other than the core one in this form\n')
   })

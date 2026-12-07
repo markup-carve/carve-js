@@ -89,9 +89,10 @@ export function planReason(w: Pick<Writer, 'losses' | 'lines'>, group: readonly 
 function withoutStandardData(node: Node): Node {
   const copy = structuredClone(node)
   const visit = (item: Node): void => {
+    delete item.id
     if (isRecord(item.data)) {
       const kept = Object.entries(item.data).filter(([key]) =>
-        key !== 'carve.source' && key !== 'carve.style' && key !== 'carve.annotation' && key !== 'carve.identity')
+        key !== 'carve.source' && key !== 'carve.style' && key !== 'carve.annotation')
       if (kept.length === 0) delete item.data
       else item.data = Object.fromEntries(kept)
     }

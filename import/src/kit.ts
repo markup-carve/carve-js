@@ -204,7 +204,7 @@ export function finding(context: Context, code: ImportCode, foreignType: string,
 }
 
 export function documentOf(context: Context, children: DocumentNode['children']): DocumentNode {
-  return { type: 'document', astVersion: '2.0', children,
+  return { type: 'document', astVersion: '3.0', children,
     ...(context.rootLang ? { lang: context.rootLang } : {}),
     ...(context.rootDir ? { dir: context.rootDir } : {}),
     extensions: [{ name: 'carve.source', version: '1', required: false, slots: [] },

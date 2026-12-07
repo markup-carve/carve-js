@@ -1,5 +1,5 @@
-// C2-A-176 to C2-A-180: stored 1.x and retired draft trees are upgraded outside the reader.
-import { type DocumentNode, type Envelope, type ExtensionDeclaration } from '../src/ast.ts'
+// C2-A-176 to C2-A-180, C2-A-229, C2-A-230: stored 1.x, retired draft and contract 2 trees are upgraded outside the reader.
+import { AST_VERSION, type DocumentNode, type Envelope, type ExtensionDeclaration } from '../src/ast.ts'
 import { parseWithLayout } from '../src/api.ts'
 import { CarveTreeError, validateTree } from '../src/ast-validate.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
@@ -10,6 +10,7 @@ import { coalesceText, fact, list, loss, makeLayout, nodeList, object, record, s
 import { shape } from './shapes.ts'
 import { envelopeDeclarations, extension, oldDeclarations, outputVocabulary, rootDeclarations } from './extensions.ts'
 import { byteOffsetPositions } from './positions.ts'
+import { moveIdentity } from './identity.ts'
 import { type ExtensionDefinition } from '../src/extensions/types.ts'
 
 export interface MigrateOptions {
@@ -38,7 +39,7 @@ function envelopeExtensions(value: unknown): ExtensionDeclaration[] | undefined 
 function outputEnvelope(input: Fields, document: DocumentNode): Envelope {
   const vocabulary = outputVocabulary(input['vocabulary'])
   const extensions = document.extensions ?? envelopeExtensions(input['extensions'])
-  return { astVersion: '2.0', document,
+  return { astVersion: document.astVersion, document,
     ...(vocabulary === undefined ? {} : { vocabulary }),
     ...(extensions === undefined ? {} : { extensions }) }
 }
@@ -105,7 +106,7 @@ function before(node: Fields, old: Fields, state: MigrationState): void {
   if (type === 'line_block') delete node['lines']
   if (type === 'table_row') fact(state, node, 'continuationLines', old['continuationLines'])
   if (type === 'document') {
-    node['astVersion'] = '2.0'
+    node['astVersion'] = AST_VERSION
     if (Array.isArray(node['stages'])) node['stages'] = node['stages'].filter((entry) => entry !== 'blockImagePromotion')
   }
 }
@@ -187,9 +188,14 @@ function unwrapFigure(figure: Fields): Fields[] {
   return [block]
 }
 
+/** Whether `value` is a version of the contract this engine writes (C2-A-019). */
+function current(value: unknown): boolean {
+  return typeof value === 'string' && /^3\.(0|[1-9]\d*)$/.test(value)
+}
+
 function version(value: Fields, envelope: Fields | undefined): void {
   const versionValue = string(value['astVersion']) ?? string(envelope?.['astVersion'])
-  if (versionValue !== undefined && !['0.2', '1.0', '1.1', '1.2', '2.0'].includes(versionValue)) {
+  if (versionValue !== undefined && !['0.2', '1.0', '1.1', '1.2', '2.0'].includes(versionValue) && !current(versionValue)) {
     throw new Error(`unsupported AST version ${versionValue}`)
   }
 }
@@ -214,29 +220,47 @@ export function migrateTree(json: unknown, options: MigrateOptions = {}): Migrat
   const input = migrationInput(json)
   const envelope = object(input) && input['type'] === undefined ? input : undefined
   const value = envelope === undefined ? input : envelope['document']
-  const old = record(value)
-  if (old === undefined || old['type'] !== 'document') throw new Error('migration input is not a document')
-  version(old, envelope)
-  const state: MigrationState = { source: options.source, draft: old['astVersion'] === '2.0' || old['astVersion'] === '0.2',
+  const given = record(value)
+  if (given === undefined || given['type'] !== 'document') throw new Error('migration input is not a document')
+  version(given, envelope)
+  const state: MigrationState = { source: options.source, draft: given['astVersion'] === '2.0' || given['astVersion'] === '0.2',
     diagnostics: [], facts: new Map(), declared: new Map(), used: new Map() }
   const layout = (document: unknown): SourceLayout => options.source === undefined ? makeLayout(state, document) :
     parseWithLayout(options.source).layout
-  if (old['astVersion'] === '2.0') {
+  // C2-A-230: a tree of this contract comes back as it is, with an empty record.
+  if (current(given['astVersion'])) {
+    validateTree(value, envelope)
+    return { tree: value, ...(envelope === undefined ? {} : { envelope: outputEnvelope(envelope, value) }),
+      layout: layout(value), diagnostics: [] }
+  }
+  const [old, outer] = given['astVersion'] === '2.0' ? contract2(given, envelope, state) : [given, envelope]
+  if (given['astVersion'] === '2.0') {
     try {
-      validateTree(value)
-      return { tree: value, ...(envelope === undefined ? {} : { envelope: outputEnvelope(envelope, value) }),
-        layout: layout(value), diagnostics: [] }
+      old['astVersion'] = AST_VERSION
+      validateTree(old)
+      return { tree: old as unknown as DocumentNode,
+        ...(outer === undefined ? {} : { envelope: outputEnvelope(outer, old as unknown as DocumentNode) }),
+        layout: layout(old), diagnostics: state.diagnostics }
     } catch { /* C2-A-177: an earlier draft also claimed 2.0. */ }
   }
-  const document = migrateDocument(old, envelope, state)
+  const document = migrateDocument(old, outer, state)
   return { tree: document, ...(envelope === undefined ? {} : { envelope: migratedEnvelope(envelope, document, state) }),
     layout: layout(document), diagnostics: state.diagnostics }
+}
+
+/** C2-A-229 on a copy: the identity values move before the draft shapes, so a loss names its input path. */
+function contract2(document: Fields, envelope: Fields | undefined, state: MigrationState): [Fields, Fields | undefined] {
+  const copy = structuredClone(document)
+  const outer = envelope === undefined ? undefined : { ...envelope, document: copy,
+    ...(Array.isArray(envelope['extensions']) ? { extensions: structuredClone(envelope['extensions']) } : {}) }
+  moveIdentity(copy, outer, state)
+  return [copy, outer]
 }
 
 function migratedEnvelope(input: Fields, document: DocumentNode, state: MigrationState): Envelope {
   const vocabulary = outputVocabulary(input['vocabulary'])
   const extensions = envelopeDeclarations(state) ?? document.extensions
-  return { astVersion: '2.0', document, ...(vocabulary === undefined ? {} : { vocabulary }),
+  return { astVersion: AST_VERSION, document, ...(vocabulary === undefined ? {} : { vocabulary }),
     ...(extensions === undefined ? {} : { extensions }) }
 }
 
@@ -248,7 +272,7 @@ function migrateDocument(old: Fields, envelope: Fields | undefined, state: Migra
   if (declarations !== undefined && document['extensions'] === undefined) document['extensions'] = declarations
   if (!state.draft) byteOffsetPositions(document, state, envelope === undefined ? '' : '/document')
   const extensions = envelopeDeclarations(state)
-  validateTree(document, envelope === undefined ? undefined : { astVersion: '2.0', document,
+  validateTree(document, envelope === undefined ? undefined : { astVersion: AST_VERSION, document,
     ...(extensions === undefined ? {} : { extensions }) }, undefined, stubs(state))
   return document
 }
