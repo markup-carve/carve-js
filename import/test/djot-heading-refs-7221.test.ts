@@ -15,12 +15,12 @@ describe('Djot auto heading references use native ids (carve#7221)', () => {
     expect(render(source)).toContain('<a href="#a�b-2">a�b</a>')
   })
 
-  it('remaps a nested heading without changing an explicit link or an image reference', () => {
+  it('remaps a nested heading and its image reference without changing an explicit link (carve-js#6356)', () => {
     const input = '# A b\0\n\n> # A-b\0\n>\n> [A-b\0][]\n\n[x](#A-b\0-1)\n\n![A-b\0][]'
     const source = importDocument(input, { from: 'djot' }).source
     expect(source).toContain('[A-b�](#A-b�-2)')
     expect(source).toContain('[x](#A-b�-1)')
-    expect(source).not.toContain('![A-b�](#A-b�-2)')
+    expect(source).toContain('![A-b�](#A-b�-2)')
   })
 
   it('uses the final id after an authored id reserves a generated slug', () => {
