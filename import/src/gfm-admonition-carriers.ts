@@ -1,12 +1,12 @@
 import { defaultTreeAdapter, html as parse5Html, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { childNodes, type Node } from '../../src/ast.ts'
 import { parseTree, type AdmonitionNode } from '../../src/index.ts'
+import type { RawPlaceholders } from './raw-placeholders.ts'
 
 interface Carrier { payload: string, width: number, closer: boolean }
 interface Template { element: Html.Element, fields: AdmonitionNode }
 interface OpenCarrier { marker: Carrier, template: Template, children: Html.ChildNode[] }
 
-const PLACEHOLDER = /^carve-hub-raw-(\d+)$/u
 // Numbered heads belong to other 0.1 carrier forms, not block containers.
 const CARRIER = /^[ \t]*<!-- carve: ([^\r\n]*?) -->[ \t]*$/u
 const FENCE = /^(:{3,})(?: (.*))?$/u
@@ -17,17 +17,16 @@ function closes(found: Carrier | undefined, top: Carrier | undefined): boolean {
 }
 
 /** Only an entire block comment may carry a payload; inline HTML remains inline HTML. */
-function payload(node: Html.ChildNode, raw: readonly { format: string, value: string }[]): string | undefined {
+function payload(node: Html.ChildNode, raw: RawPlaceholders): string | undefined {
   if (!defaultTreeAdapter.isCommentNode(node)) return undefined
-  const index = PLACEHOLDER.exec(node.data)?.[1]
-  const kept = index === undefined ? undefined : raw[Number(index)]
+  const kept = raw.fromCommentData(node.data)
   const value = kept?.format === 'html' ? kept.value : undefined
   const match = value === undefined ? null : CARRIER.exec(value)
   if (match === null) return undefined
   return match[1]!.replace(/--(\\*)\\>/gu, (_match, slashes: string) => `--${slashes}>`)
 }
 
-function marker(node: Html.ChildNode, raw: readonly { format: string, value: string }[]): Carrier | undefined {
+function marker(node: Html.ChildNode, raw: RawPlaceholders): Carrier | undefined {
   const carried = payload(node, raw)
   const fence = carried === undefined ? null : FENCE.exec(carried)
   if (fence === null) return undefined
@@ -62,7 +61,7 @@ function addOpener(found: Carrier, node: Html.ChildNode, open: Carrier[],
   return true
 }
 
-function pairable(nodes: readonly Html.ChildNode[], raw: readonly { format: string, value: string }[]):
+function pairable(nodes: readonly Html.ChildNode[], raw: RawPlaceholders):
   Map<Html.ChildNode, Template> | undefined {
   const open: Carrier[] = []
   const elements = new Map<Html.ChildNode, Template>()
@@ -81,7 +80,7 @@ function pairable(nodes: readonly Html.ChildNode[], raw: readonly { format: stri
 }
 
 /** Attribute carrier lines immediately before an opener travel with that opener. */
-function takePreludes(siblings: Html.ChildNode[], raw: readonly { format: string, value: string }[],
+function takePreludes(siblings: Html.ChildNode[], raw: RawPlaceholders,
   marker: Carrier): AdmonitionNode | undefined {
   const preludes: string[] = []
   let at = siblings.length - 1
@@ -100,14 +99,14 @@ function takePreludes(siblings: Html.ChildNode[], raw: readonly { format: string
   return fields
 }
 
-function applyPreludes(template: Template, siblings: Html.ChildNode[], raw: readonly { format: string, value: string }[],
+function applyPreludes(template: Template, siblings: Html.ChildNode[], raw: RawPlaceholders,
   marker: Carrier): void {
   const fields = takePreludes(siblings, raw, marker)
   if (fields !== undefined) template.fields = fields
 }
 
 /** Reparent a balanced marker pair's HTML siblings under an admonition host. */
-function pairSiblings(nodes: Html.ChildNode[], raw: readonly { format: string, value: string }[],
+function pairSiblings(nodes: Html.ChildNode[], raw: RawPlaceholders,
   fields: Map<string, AdmonitionNode>, token: string): void {
   const elements = pairable(nodes, raw)
   if (elements === undefined || elements.size === 0) return
@@ -136,7 +135,7 @@ function pairSiblings(nodes: Html.ChildNode[], raw: readonly { format: string, v
 }
 
 /** Pair markers at their HTML host, so list items and block quotes retain their actual nesting. */
-export function restoreGfmAdmonitionCarriers(nodes: Html.ChildNode[], raw: readonly { format: string, value: string }[],
+export function restoreGfmAdmonitionCarriers(nodes: Html.ChildNode[], raw: RawPlaceholders,
   input: string): Map<string, AdmonitionNode> {
   let token = 'CARVECARRIER'
   while (input.includes(token)) token += 'X'

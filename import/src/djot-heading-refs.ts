@@ -2,6 +2,7 @@
 import type { Doc, HTMLRenderer, Image, Link } from '@markup-carve/djot-importer'
 import { captionOf, childNodes, titleOf, type DocumentNode, type Node } from '../../src/ast.ts'
 import { resolveTree } from '../../src/index.ts'
+import { unusedMark } from './unused-mark.ts'
 
 interface DjotNode { tag?: string, reference?: string, children?: DjotNode[], caption?: DjotNode,
   text?: string, attributes?: Record<string, string>, autoAttributes?: Record<string, string> }
@@ -57,8 +58,7 @@ export function djotHeadingRefs(doc: Doc, input: string): DjotHeadingRefs | unde
   })
   if (used.size === 0) return undefined
 
-  let prefix = 'carve-djot-heading-ref-'
-  while (input.includes(prefix)) prefix += '-'
+  const prefix = `${unusedMark(input, 'carve-djot-heading-ref')}-`
   const authored = firstAuthoredHeadingKeys(doc.children as DjotNode[])
   const required = new Set([...used].filter(([key]) => !authored.has(key)).map(([, id]) => id))
   const byId = new Map<string, string>()

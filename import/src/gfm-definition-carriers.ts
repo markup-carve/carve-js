@@ -1,12 +1,11 @@
 import { defaultTreeAdapter, html as parse5Html, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { childNodes, type Attrs, type Node } from '../../src/ast.ts'
 import { parseTree } from '../../src/index.ts'
+import type { RawPlaceholders } from './raw-placeholders.ts'
 
-type Raw = readonly { format: string, value: string }[]
 interface Marker { depth: number, kind: 'term' | 'description' | 'closer' }
 interface OpenList { list: Html.Element, description: Html.Element | undefined }
 
-const PLACEHOLDER = /^carve-hub-raw-(\d+)$/u
 // CARVE-P11-063: depth 2 and deeper follows `carve:` directly; only definition-list markers carry one.
 const MARKER = /^[ \t]*<!-- carve:([2-9]|[1-9]\d+)?(?: (::[ \t][^\r\n]*?|:))? -->[ \t]*$/u
 const PRELUDE = /^[ \t]*<!-- carve: (\{[^{}\r\n]*\}) -->[ \t]*$/u
@@ -14,14 +13,13 @@ const SLOT = 'data-carve-gfm-list'
 
 interface Slots { token: string, attrs: Map<string, Attrs> }
 
-function rawComment(node: Html.ChildNode, raw: Raw): string | undefined {
+function rawComment(node: Html.ChildNode, raw: RawPlaceholders): string | undefined {
   if (!defaultTreeAdapter.isCommentNode(node)) return undefined
-  const index = PLACEHOLDER.exec(node.data)?.[1]
-  const kept = index === undefined ? undefined : raw[Number(index)]
+  const kept = raw.fromCommentData(node.data)
   return kept?.format === 'html' ? kept.value : undefined
 }
 
-function marker(node: Html.ChildNode, raw: Raw): Marker | undefined {
+function marker(node: Html.ChildNode, raw: RawPlaceholders): Marker | undefined {
   const value = rawComment(node, raw)
   const match = value === undefined ? null : MARKER.exec(value)
   if (match === null) return undefined
@@ -68,7 +66,7 @@ function describeOrClose(lists: boolean[], seen: Marker): boolean {
  * carrierDepthsPair in 0.1.17: a nested list opens only inside a description of the list one level up. A block between
  * a term's fallback and the next marker has no slot in the list, so the set is not one 0.1 wrote.
  */
-function balanced(nodes: readonly Html.ChildNode[], raw: Raw): boolean {
+function balanced(nodes: readonly Html.ChildNode[], raw: RawPlaceholders): boolean {
   const lists: boolean[] = []
   let found = false
   let afterTerm = false
@@ -104,7 +102,7 @@ function term(list: Html.Element, strong: Html.Element): void {
 }
 
 /** Attribute carrier lines immediately before a list's first term travel with that list, as 0.1 read them. */
-function takePreludes(siblings: Html.ChildNode[], raw: Raw, list: Html.Element, slots: Slots): void {
+function takePreludes(siblings: Html.ChildNode[], raw: RawPlaceholders, list: Html.Element, slots: Slots): void {
   const preludes: string[] = []
   let at = siblings.length - 1
   while (at >= 0) {
@@ -127,7 +125,7 @@ function takePreludes(siblings: Html.ChildNode[], raw: Raw, list: Html.Element, 
 }
 
 /** Rebuild one host's definition lists from balanced 0.1 roundtrip markers; an unbalanced set stays comments. */
-function pairSiblings(nodes: Html.ChildNode[], raw: Raw, slots: Slots): void {
+function pairSiblings(nodes: Html.ChildNode[], raw: RawPlaceholders, slots: Slots): void {
   if (!balanced(nodes, raw)) return
   const host = nodes[0]?.parentNode ?? null
   const result: Html.ChildNode[] = []
@@ -164,7 +162,7 @@ function pairSiblings(nodes: Html.ChildNode[], raw: Raw, slots: Slots): void {
 }
 
 /** Restore 0.1 Markdown roundtrip definition lists at each HTML host before admonition carriers pair. */
-export function restoreGfmDefinitionCarriers(nodes: Html.ChildNode[], raw: Raw, input: string): Map<string, Attrs> {
+export function restoreGfmDefinitionCarriers(nodes: Html.ChildNode[], raw: RawPlaceholders, input: string): Map<string, Attrs> {
   let token = 'CARVELIST'
   while (input.includes(token)) token += 'X'
   const slots: Slots = { token, attrs: new Map() }
