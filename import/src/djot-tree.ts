@@ -240,7 +240,8 @@ class Tree {
     }
     if (annot === '-list_item' && list.data.pendingItem === true) {
       const item = this.top()
-      if (item.children.length === 0 || item.children.some(child => child.tag !== 'bullet_list' && child.tag !== 'ordered_list')) {
+      if (item.children.length === 0 || item.children.some(child => child.tag !== 'bullet_list' &&
+        child.tag !== 'ordered_list' && child.tag !== 'task_list' && child.tag !== 'definition_list')) {
         list.data.tight = false
       } else {
         list.data.nestedGap = true

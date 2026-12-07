@@ -170,6 +170,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
       if (headingIds !== undefined) applyPublishedHeadingIds(finished, headingIds, format)
       if (sink.passThrough !== undefined) passThroughTree(finished)
       respellNotes(finished, sink.noteLabels)
+      sink.djotNoteAttrs?.apply(finished)
       imported = resolveImportedAbbreviations(finished, sink)
       return finished
     } }, headLocation)

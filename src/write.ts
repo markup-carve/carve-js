@@ -522,7 +522,12 @@ export function writeTree(document: DocumentNode, options: WriteOptions | undefi
 export function writeWithDiagnostics(document: DocumentNode, options?: WriteOptions): WriteOutput {
   validateTree(document, undefined, undefined, options?.extensions)
   // Trimming temporarily edits nodes; snapshots and other frozen trees need their own writable copy.
-  return writeTree(Object.isFrozen(document) ? cloneTree(document) : document, options)
+  const writable = Object.isFrozen(document) ? cloneTree(document) : document
+  const { output: first } = writeTreeWithStats(writable, options)
+  const planned = first
+  if (!planned.diagnostics.some(entry => entry.code === 'structure-unspellable')) return planned
+  const repaired = writeTreeWithStats(writable, options, 'repair').output
+  return repaired.diagnostics.some(entry => entry.code === 'structure-unspellable') ? planned : repaired
 }
 
 /**
@@ -532,6 +537,12 @@ export function writeWithDiagnostics(document: DocumentNode, options?: WriteOpti
 export function writeWithLossBudget(document: DocumentNode, budget: LossBudget): { output: WriteOutput, dropped: number } {
   validateTree(document)
   const { output, stats } = writeTreeWithStats(document, undefined, 'plan', true, undefined, undefined, undefined, budget)
+  if (output.diagnostics.some(entry => entry.code === 'structure-unspellable')) {
+    const repaired = writeTreeWithStats(document, undefined, 'repair', true, undefined, undefined, undefined, budget)
+    if (!repaired.output.diagnostics.some(entry => entry.code === 'structure-unspellable')) {
+      return { output: repaired.output, dropped: repaired.stats.droppedLosses ?? 0 }
+    }
+  }
   return { output, dropped: stats.droppedLosses ?? 0 }
 }
 

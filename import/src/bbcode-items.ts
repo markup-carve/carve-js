@@ -2,6 +2,7 @@
 
 export interface Tag { kind: 'tag', name: string, value: string | undefined, children: Item[], start: number, end: number }
 export type Item = string | Tag
+export const MAX_LIST_START = 999_999_999
 
 export const BLOCK = new Set(['quote', 'code', 'list', 'hr', 'table', 'spoiler', 'center', 'left', 'right'])
 export const INLINE: Record<string, string> = { b: 'strong', i: 'em', u: 'u', s: 's', strike: 'del', sup: 'sup', sub: 'sub' }

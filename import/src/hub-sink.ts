@@ -8,6 +8,7 @@ import { type restoreGfmAdmonitionCarriers } from './gfm-admonition-carriers.ts'
 import { type restoreGfmDefinitionCarriers } from './gfm-definition-carriers.ts'
 import { type RawPlaceholders } from './raw-placeholders.ts'
 import { type DjotHeadingRefs } from './djot-heading-refs.ts'
+import { type DjotNoteReferenceAttrs } from './djot-note-reference-attrs.ts'
 import { type GfmReferences } from './gfm-references.ts'
 import { type PassThroughDialect } from './md-dialect.ts'
 
@@ -23,6 +24,7 @@ export interface Sink {
   djotSentinel?: string
   djotAltCarrier?: string
   djotHeadingRefs?: DjotHeadingRefs | undefined
+  djotNoteAttrs?: DjotNoteReferenceAttrs
   raw: RawPlaceholders
   carrierAdmonitions?: ReturnType<typeof restoreGfmAdmonitionCarriers>
   carrierListAttrs?: ReturnType<typeof restoreGfmDefinitionCarriers>

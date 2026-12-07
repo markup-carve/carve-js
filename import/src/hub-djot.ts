@@ -16,6 +16,7 @@ import {
   djotNoteAltText, imageForHtml, needsSourcePositions, repairFullReferenceKeys, unresolvedReferenceOverrides, unresolvedReferences,
 } from './djot-unresolved.ts'
 import { djotNestedLinks } from './djot-nested-links.ts'
+import { DjotNoteReferenceAttrs } from './djot-note-reference-attrs.ts'
 import { repairDjotWordAttributes } from './djot-word-attributes.ts'
 import { djotSpaceMarker } from './djot-space.ts'
 import { mayLoseDjotWhitespace } from './djot-whitespace-loss.ts'
@@ -421,6 +422,7 @@ function prepareDjot(input: string, sink: Sink): PreparedDjot {
   const { value: { parsed, positioned, positions }, dropped } = withDroppedBlockAttributes(() => parseDjotNotes(input, notePositions,
     sink.constructs !== undefined || (hasCodeMark && (input.includes('[^') || input.includes('|') || input.includes('^')))))
   const doc = parsed.value
+  if (input.includes('[^') && input.includes('{')) sink.djotNoteAttrs = new DjotNoteReferenceAttrs(doc)
   ensureForeignDepth(doc, 'djot')
   const headingRefs = djotHeadingRefs(doc, input)
   sink.djotHeadingRefs = headingRefs

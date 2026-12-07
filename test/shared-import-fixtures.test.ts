@@ -28,6 +28,8 @@ const resolvedImportCases = new Set([
   'ticket-carve-7705-image-size', 'ticket-carve-7705-list-start', 'ticket-carve-7705-spoiler-title',
   'ticket-carve-7706-list', 'ticket-carve-7706-row', 'ticket-carve-7706-table',
   'ticket-carve-7475', 'ticket-carve-7602',
+  'ticket-carve-7573',
+  'ticket-carve-rs-5414', 'ticket-carve-rs-5381',
   'ticket-carve-7548',
   'ticket-carve-js-6131', 'ticket-carve-js-6164',
   'ticket-carve-js-6094', 'ticket-carve-js-6094-lazy-table',
