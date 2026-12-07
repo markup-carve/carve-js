@@ -1003,7 +1003,27 @@ function candidateReadsBack(written: string, tree: DocumentNode): boolean {
 /** C2-W-088, C2-W-016, C2-W-022: the leaf blocks of an authored source as the fallback writes them. */
 function authoredBlocks(original: string): Set<string> {
   const text = original.replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '')
-  return new Set(text.split(/\n{2,}/).map((block) => block.replace(/^\n+|\n+$/g, '')))
+  return new Set(text.split(/\n{2,}/).map((block) => canonicalAuthoredBlock(block.replace(/^\n+|\n+$/g, ''))))
+}
+
+/** Canonical block framing leaves the authored leaf bytes intact (C2-W-085, C2-W-088). */
+function canonicalAuthoredBlock(block: string): string {
+  const lines = block.split('\n')
+  const first = lines[0] ?? ''
+  const heading = /^(?<quote>(?:> ?)*)#{1,6} /u.exec(first)
+  if (heading !== null) {
+    const level = first.slice(heading.groups?.['quote']?.length ?? 0).match(/^#+/u)?.[0].length ?? 1
+    lines[0] = `${heading.groups?.['quote'] ?? ''}${'='.repeat(level)} ${first.slice(heading[0].length)}`
+  }
+  const list = /^(?<quote>(?:> ?)*)[-*] /u.exec(first)
+  if (list !== null) {
+    const prefix = list.groups?.['quote'] ?? ''
+    for (let at = 1; at < lines.length; at++) {
+      if (!lines[at]!.startsWith(prefix) || lines[at]!.startsWith(`${prefix}  `)) continue
+      lines[at] = `${prefix}  ${lines[at]!.slice(prefix.length)}`
+    }
+  }
+  return lines.join('\n')
 }
 
 /**
@@ -1014,9 +1034,7 @@ function authoredFallback(written: string, form: string, tree: DocumentNode, ori
   const ours = written.split('\n\n')
   const theirs = form.split('\n\n')
   if (ours.length !== theirs.length || candidateReadsBack(written, tree)) return false
-  // Canonical block framing may change a heading marker or list continuation
-  // while the leaf's authored text remains the fallback (C2-W-085, C2-W-088).
-  const authored = authoredBlocks(format(original))
+  const authored = authoredBlocks(original)
   return ours.every((block, at) => block === theirs[at] || authored.has(block.replace(/\n+$/, '')))
 }
 
