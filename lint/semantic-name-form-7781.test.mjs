@@ -35,6 +35,12 @@ describe('carve#7781 former semantic name spelling', () => {
     expect(fix(':kbd[^x]\n', { upgrade: true }).output).toBe('[\\^x]{kbd}\n')
   })
 
+  it('preserves a bare caret before a form without double escaping an escaped caret', () => {
+    expect(fix('^:kbd[x]\n', { upgrade: true }).output).toBe('\\^[x]{kbd}\n')
+    expect(fix('\\^:kbd[x]\n', { upgrade: true }).output).toBe('\\^[x]{kbd}\n')
+    expect(fix('x^:kbd[x]\n', { upgrade: true }).output).toBe('x\\^[x]{kbd}\n')
+  })
+
   it('fixes nested forms together beyond the fix pass limit', () => {
     const depth = 11
     const source = `${':kbd['.repeat(depth)}x${']'.repeat(depth)}\n`

@@ -38,15 +38,25 @@ function semanticRespelling(node: Node01, original: string,
     - node.pos!.startOffset
   const end = semanticNameFormEnd(original, 0, original.length, node.name, bodyEnd, true)
   if (end === undefined) return undefined
+  const body = original.slice(node.name.length + 2, end - 1)
+  const leadingEscape = original.startsWith('^', node.name.length + 2) ? '\\' : ''
   return { id: node.name === 'samp' ? 'U-425' : 'U-449',
-    text: `[${original.startsWith('^', node.name.length + 2) ? '\\' : ''}${original.slice(node.name.length + 2, end - 1)}]{${node.name}}`, end }
+    text: `[${leadingEscape}${body}]{${node.name}}`, end }
 }
 
-function respelling(node: Node01, original: string, registered: readonly RegisteredExtension[]): { id: string, text: string, end: number } | undefined {
+function respelling(node: Node01, original: string,
+  registered: readonly RegisteredExtension[]): { id: string, text: string, end: number } | undefined {
   if (registered.includes('wikilinks') && node.type === 'link' && original.startsWith('[[') && original.endsWith(']]')) {
     return { id: original.includes('|') ? 'U-424' : 'U-423', text: `:wiki[${original.slice(2, -2)}]`, end: original.length }
   }
   return semanticRespelling(node, original, registered)
+}
+
+function bareCaretBefore(source: string, start: number): boolean {
+  if (source[start - 1] !== '^') return false
+  let before = start - 2
+  while (source[before] === '\\') before--
+  return (start - 2 - before) % 2 === 0
 }
 
 export function respellExtensions(source: string, registered: readonly RegisteredExtension[]): {
@@ -66,6 +76,8 @@ export function respellExtensions(source: string, registered: readonly Registere
     const change = respelling(node, original, registered)
     if (change === undefined) continue
     if (node.type === 'inline_extension' && typeof node.name === 'string') {
+      if (bareCaretBefore(source, start)) edits.push({ start: start - 1, end: start, text: '\\^',
+        entry: change.id, sequence: edits.length })
       const openEnd = start + node.name.length + 2
       edits.push({ start, end: openEnd, text: source[openEnd] === '^' ? '[\\' : '[',
         entry: change.id, sequence: edits.length })

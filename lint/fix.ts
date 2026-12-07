@@ -89,8 +89,14 @@ const semanticName: Fixer = (bytes, start, end) => {
   const name = original.slice(1, original.indexOf('['))
   if (!FORMER_SEMANTIC_NAMES.has(name) || !original.endsWith(']')) return null
   const openEnd = start + name.length + 2
-  return { edits: [{ start, end: openEnd, text: bytes[openEnd] === 0x5e ? '[\\' : '[' },
-    { start: end - 1, end, text: `]{${name}}` }],
+  const edits: Edit[] = [{ start, end: openEnd, text: bytes[openEnd] === 0x5e ? '[\\' : '[' },
+    { start: end - 1, end, text: `]{${name}}` }]
+  let before = start - 2
+  while (bytes[before] === 0x5c) before--
+  if (bytes[start - 1] === 0x5e && (start - 2 - before) % 2 === 0) {
+    edits.unshift({ start: start - 1, end: start, text: '\\^' })
+  }
+  return { edits,
     at: start, node: 'span', starts: true }
 }
 
