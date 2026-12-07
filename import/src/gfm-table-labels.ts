@@ -77,6 +77,17 @@ function footnoteDefinitions(events: readonly Event[], input: string): Label[] {
       start: token.start.offset + shift, end: token.end.offset + shift }))
 }
 
+function lineStartAt(lines: readonly Line[], offset: number): number {
+  let low = 0
+  let high = lines.length
+  while (low + 1 < high) {
+    const middle = (low + high) >>> 1
+    if (lines[middle]!.start <= offset) low = middle
+    else high = middle
+  }
+  return lines[low]!.start
+}
+
 function tableLine(text: string): string {
   return text.replace(/^ {0,3}(?:>[ \t]*)*/u, '').trim()
 }
@@ -462,14 +473,13 @@ export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>, pa
   if (!allRows.some(line => line.text.includes('\\|'))) return unchanged
   const events = parse()
   const shift = input.charCodeAt(0) === 0xFEFF ? 1 : 0
-  const tableOffsets = new Set(events.filter(([kind, token]) => kind === 'enter'
+  const candidateStarts = new Set(allRows.map(line => line.start))
+  const rowStarts = new Set(events.filter(([kind, token]) => kind === 'enter'
     && (token.type === 'tableRow' || token.type === 'tableDelimiterRow'))
-    .flatMap(([, token]) => allRows.filter(line => line.start <= token.start.offset + shift
-      && token.start.offset + shift <= line.start + line.text.length)
-      .map(line => line.start)))
-  const rows = allRows.filter(line => tableOffsets.has(line.start) && line.text.includes('\\|'))
+    .map(([, token]) => lineStartAt(lines, token.start.offset + shift))
+    .filter(start => candidateStarts.has(start)))
+  const rows = allRows.filter(line => rowStarts.has(line.start) && line.text.includes('\\|'))
   if (rows.length === 0) return unchanged
-  const rowStarts = new Set(rows.map(line => line.start))
   const footDefs = footnoteDefinitions(events, input)
   if (footDefs.length === 0) return unchanged
   const state: State = { serial: 0, edits: [], footnotes: new Map(), assigned: new Map() }
