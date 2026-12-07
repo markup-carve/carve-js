@@ -401,7 +401,17 @@ function textBlocks(tree: Node, offsets: Map<number, number>, toBare: (at: numbe
 function bareText(written: string): BareText {
   const offsets = stringOffsets(written)
   const placed = placedNodes(parse(written))
+  // C2-W-075: the key of a collapsed reference is authored text. Its backslashes
+  // are not candidate escapes of C2-W-088, even when its children are text nodes.
+  const protectedRanges = placed.flatMap(({ node }) => {
+    if ((node.type !== 'link' && node.type !== 'image') || node.pos === undefined) return []
+    const start = offsets.get(node.pos.startOffset)
+    const end = offsets.get(node.pos.endOffset)
+    return start !== undefined && end !== undefined && written.slice(start, end).endsWith('][]')
+      ? [[start, end] as const] : []
+  })
   const removed = textEscapes(written, placed, offsets)
+    .filter((at) => !protectedRanges.some(([start, end]) => at >= start && at < end))
   let bare = ''
   let from = 0
   for (const at of removed) {
@@ -1004,7 +1014,9 @@ function authoredFallback(written: string, form: string, tree: DocumentNode, ori
   const ours = written.split('\n\n')
   const theirs = form.split('\n\n')
   if (ours.length !== theirs.length || candidateReadsBack(written, tree)) return false
-  const authored = authoredBlocks(original)
+  // Canonical block framing may change a heading marker or list continuation
+  // while the leaf's authored text remains the fallback (C2-W-085, C2-W-088).
+  const authored = authoredBlocks(format(original))
   return ours.every((block, at) => block === theirs[at] || authored.has(block.replace(/\n+$/, '')))
 }
 
