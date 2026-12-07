@@ -6,3 +6,9 @@ it('keeps authored attributes when a Djot note key needs a Carve spelling', () =
   expect(result.source).toBe('n[^1]{role=note}\n\n[^1]: x\n')
   expect(result.diagnostics).toEqual([])
 })
+
+it('does not assign image-alt note attributes to the next visible note call', () => {
+  const result = importDocument('![x[^n]{role=inside}](u) [^n]{role=outside}\n\n[^n]: note\n', { from: 'djot' })
+  expect(result.source).toBe('![x](u) [^n]{role=outside}\n\n[^n]: note\n')
+  expect(result.diagnostics).toEqual([])
+})

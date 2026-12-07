@@ -15,3 +15,9 @@ it('does not report a nested tag that becomes literal under an unclosed opener',
   ] })
   expect(result.diagnostics).toEqual([])
 })
+
+it('keeps a closed child loss when its unmatched parent becomes literal', () => {
+  const result = importDocument('[quote][i][spoiler=secret]x[/spoiler][/quote]', { from: 'bbcode' })
+  expect(result.source).toContain('::: spoiler')
+  expect(result.diagnostics.map(entry => entry.code)).toEqual(['import-attribute-dropped'])
+})

@@ -62,7 +62,7 @@ class BbcodeReader {
   private readonly diagnostics: ImportDiagnostic[]
   private readonly original: string
   private readonly unknown = new Map<string, number>()
-  private readonly diagnosticsAtOpen = new WeakMap<Tag, number>()
+  private firstOpenDiagnostics = 0
   private byteOffsets?: Uint32Array
   private asciiOffsets?: boolean
 
@@ -175,16 +175,18 @@ class BbcodeReader {
     const raw = match[3] ?? match[4]
     const value = name === 'quote' ? raw : unquote(raw)
     const tag: Tag = { kind: 'tag', name, value, children: [], start: match.index, end: this.at }
-    this.diagnosticsAtOpen.set(tag, this.diagnostics.length)
     this.top.children.push(tag)
-    if (!VOID.has(name) || name === '*') this.stack.push(tag)
+    if (!VOID.has(name) || name === '*') {
+      if (this.stack.length === 1) this.firstOpenDiagnostics = this.diagnostics.length
+      this.stack.push(tag)
+    }
   }
 
   /** An unclosed tag is literal text again, and its content stays in place. */
   private unwindUnclosed(): void {
     if (this.stack.length <= 1) return
     const open = this.stack[1]!
-    this.diagnostics.splice(this.diagnosticsAtOpen.get(open) ?? this.diagnostics.length)
+    this.diagnostics.splice(this.firstOpenDiagnostics)
     this.root.children.splice(this.root.children.indexOf(open), 1, this.input.slice(open.start))
     this.stack.length = 1
   }
@@ -192,7 +194,6 @@ class BbcodeReader {
   private unwindOne(): void {
     const open = this.stack.pop()
     if (open === undefined) return
-    this.diagnostics.splice(this.diagnosticsAtOpen.get(open) ?? this.diagnostics.length)
     if (open.name === '*') return
     const parent = this.top
     parent.children.splice(parent.children.indexOf(open), 1, literalOpen(this.input, open), ...open.children)

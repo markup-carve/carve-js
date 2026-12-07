@@ -16,6 +16,8 @@ export class DjotNoteReferenceAttrs {
       entries.push(node.attributes ?? {})
       this.byKey.set(node.text, entries)
     }
+    // Image alt note calls become text, so they have no footnote_ref node to receive attributes.
+    if (node.tag === 'image') return
     if ('children' in node && Array.isArray(node.children)) {
       for (const child of node.children) this.capture(child)
     }
