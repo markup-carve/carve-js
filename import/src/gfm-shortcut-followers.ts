@@ -4,7 +4,7 @@ import { applyEdits, isEscaped, type Edit } from './gfm-table-labels.ts'
 import { within } from './gfm-table-links.ts'
 
 const OPAQUE = new Set(['codeText', 'codeFenced', 'codeIndented', 'htmlFlow', 'htmlText', 'autolink',
-  'resourceDestinationString', 'yaml', 'toml', 'mathFlow', 'mathText'])
+  'resourceDestinationString', 'definition', 'yaml', 'toml', 'mathFlow', 'mathText'])
 
 interface Guards {
   opaque: (at: number) => boolean

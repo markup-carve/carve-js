@@ -68,4 +68,11 @@ describe('carve-js#6147: shortcut before an invalid second label', () => {
       { type: 'image', src: '/v', alt: 'a [foo][[x] y]' },
     ] })
   })
+
+  it('does not rewrite a definition title', () => {
+    const result = importDocument('[foo]: /u "[foo][[x] y]"\n\n[foo]\n', { from: 'gfm' })
+    expect(result.tree.children[0]).toMatchObject({ type: 'paragraph', children: [
+      { type: 'link', href: '/u', tooltip: '[foo][[x] y]' },
+    ] })
+  })
 })
