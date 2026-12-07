@@ -50,6 +50,7 @@ function enterBlock(scan: Scan, token: Token): void {
     if (block.note) scan.separated.add(token)
     if (block.note && block.loose) scan.loose.add(token)
     block.paragraph = true
+    block.loose = false
   }
 }
 
@@ -60,8 +61,10 @@ function exitBlock(scan: Scan, token: Token): void {
   scan.ended = token
   const outer = scan.open.at(-1)!
   outer.note = outer.paragraph
-  const line = scan.source.slice(scan.source.lastIndexOf('\n', token.end.offset - 1) + 1, token.end.offset)
-  outer.loose = /^[ \t>]*$/u.test(line)
+  const last = Math.max(scan.source.lastIndexOf('\n', token.end.offset - 1),
+    scan.source.lastIndexOf('\r', token.end.offset - 1))
+  const line = scan.source.slice(last + 1, token.end.offset)
+  outer.loose ||= /^[ \t>]*$/u.test(line)
 }
 
 function noteBoundaries(events: readonly Event[], source: string): NoteBoundaries {

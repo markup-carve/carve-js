@@ -6,4 +6,11 @@ describe('carve-js#6164: quoted lists after footnotes', () => {
     expect(importDocument('> - a\n>   [^x]: # H\n>\n>   b\n> - c\n', { from: 'gfm' }).source)
       .toBe('> - a\n>\n>   b\n>\n> - c\n\n[^x]: = H\n')
   })
+
+  it('handles CR-only lines and consecutive notes', () => {
+    const source = '> - a\n>   [^x]: # H\n>\n>   [^y]: # J\n>   b\n> - c\n'
+    const expected = '> - a\n>\n>   b\n>\n> - c\n\n[^x]: = H\n\n[^y]: = J\n'
+    expect(importDocument(source, { from: 'gfm' }).source).toBe(expected)
+    expect(importDocument(source.replaceAll('\n', '\r'), { from: 'gfm' }).source).toBe(expected)
+  })
 })
