@@ -40,6 +40,8 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - Loading `@markup-carve/carve/import` no longer patches the host's Djot or micromark instances (#6308).
 - Parsing a document without a column-0 `+` costs no more instructions than 0.2.0, and `lint` and `fix` drop a second tree walk and a whole-document bracket scan (#6344, #6345).
 - BBCode import drops an empty `[c]` or `[icode]` on the direct route, as the HTML route does (#6346).
+- A supplied table derives its span counts from its span marks again, and an imported count on a cell that no mark joins stays (markup-carve/carve#7738, #6349).
+- GFM import keeps a shortcut reference when the line after it looks like a definition but continues a paragraph (#6131).
 
 - A list marker without the quote mark below a quoted list in a description or footnote stays a lazy line of the quoted item instead of ending the description or footnote (C2-B-020, markup-carve/carve#7636, #6242).
 - Heading extensions preserve unresolved reference and cross-reference text when a render profile omits the target heading (markup-carve/carve#7562, #6234).

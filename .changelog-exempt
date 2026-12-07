@@ -162,3 +162,4 @@
 6339: writer gate test reference and package-info refresh; no runtime change.
 6342: spec pin move to the 0.2.x freeze candidate (src/package-info.ts records the commit) and a corpus harness fix; no behavior change.
 6341: changelog, exemption and migration-guide bookkeeping only.
+6348: README badges only.
