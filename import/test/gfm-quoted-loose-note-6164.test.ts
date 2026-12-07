@@ -13,4 +13,9 @@ describe('carve-js#6164: quoted lists after footnotes', () => {
     expect(importDocument(source, { from: 'gfm' }).source).toBe(expected)
     expect(importDocument(source.replaceAll('\n', '\r'), { from: 'gfm' }).source).toBe(expected)
   })
+
+  it('keeps consecutive notes without a blank line tight', () => {
+    expect(importDocument('> - a\n>   [^x]: # H\n>   [^y]: # J\n>   b\n> - c\n', { from: 'gfm' }).source)
+      .toBe('> - a\n>\n>   b\n> - c\n\n[^x]: = H\n\n[^y]: = J\n')
+  })
 })

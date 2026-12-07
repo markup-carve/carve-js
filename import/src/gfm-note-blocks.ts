@@ -61,10 +61,11 @@ function exitBlock(scan: Scan, token: Token): void {
   scan.ended = token
   const outer = scan.open.at(-1)!
   outer.note = outer.paragraph
-  const last = Math.max(scan.source.lastIndexOf('\n', token.end.offset - 1),
-    scan.source.lastIndexOf('\r', token.end.offset - 1))
-  const line = scan.source.slice(last + 1, token.end.offset)
-  outer.loose ||= /^[ \t>]*$/u.test(line)
+  const cr = scan.source.indexOf('\r', token.end.offset)
+  const lf = scan.source.indexOf('\n', token.end.offset)
+  const end = cr < 0 ? lf : lf < 0 ? cr : Math.min(cr, lf)
+  const lines = scan.source.slice(token.start.offset, end < 0 ? undefined : end).split(/\r\n|\r|\n/u)
+  outer.loose ||= lines.slice(1).some(line => /^[ \t>]*$/u.test(line))
 }
 
 function noteBoundaries(events: readonly Event[], source: string): NoteBoundaries {
