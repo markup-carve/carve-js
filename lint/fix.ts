@@ -99,9 +99,14 @@ const semanticName: Fixer = (bytes, start, end) => {
   }
   const lineEnd = bytes.indexOf(0x0a, end)
   const tail = decoder.decode(bytes.subarray(end, lineEnd < 0 ? bytes.length : lineEnd))
+  let charAt = 0
+  let byteAt = end
   for (const edit of semanticAttributeKeyEdits(tail, 0)) {
-    edits.push({ start: end + encoder.encode(tail.slice(0, edit.start)).length,
-      end: end + encoder.encode(tail.slice(0, edit.end)).length, text: edit.text })
+    byteAt += encoder.encode(tail.slice(charAt, edit.start)).length
+    const keyEnd = byteAt + encoder.encode(tail.slice(edit.start, edit.end)).length
+    edits.push({ start: byteAt, end: keyEnd, text: edit.text })
+    charAt = edit.end
+    byteAt = keyEnd
   }
   return { edits,
     at: start, node: 'span', starts: true }

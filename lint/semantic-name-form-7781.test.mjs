@@ -26,6 +26,12 @@ describe('carve#7781 former semantic name spelling', () => {
     ]) expect(fix(source, { upgrade: true }).output, source).toBe(expected)
   })
 
+  it('keeps a long chain of attached semantic-key attributes in order', () => {
+    const source = `:kbd[x]${'{abbr}'.repeat(512)}\n`
+    const expected = `[x]{kbd}${'{ABBR}'.repeat(512)}\n`
+    expect(fix(source, { upgrade: true }).output).toBe(expected)
+  })
+
   it('stays off for 0.2 and excludes citations, upper-case names and span keys', () => {
     expect(findings(':kbd[x]\n', {})).toEqual([])
     expect(findings(':cite[x] :Kbd[x] [x]{kbd}\n')).toEqual([])

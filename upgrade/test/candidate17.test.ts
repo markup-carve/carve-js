@@ -110,5 +110,7 @@ describe('candidate 17 host extension respellings', () => {
     expect(mixed.output).toBe(':kbd[^[x]] [y]{abbr}\n')
     expect(mixed.check).toBe('mismatch')
     expect(mixed.records.some(record => record.entry === 'U-449')).toBe(true)
+    const shifted = upgrade('~x~ :kbd[^[x]]\n', ['samp'])
+    expect(shifted.records.find(record => record.message.includes('leading inline footnote'))?.range).toBeUndefined()
   })
 })
