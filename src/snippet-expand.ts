@@ -202,9 +202,10 @@ function copyNodes(nodes: readonly Node[], authored: Map<Node, Node>, placed: bo
       const copied = copyField(copy, field, value, clone)
       if (copied !== undefined) out[field] = copied
     }
-    if (node.type === 'snippet_use') authored.set(out as unknown as Node, authored.get(node) ?? node)
-    if (placed) setStandIn(out as unknown as Node, node)
-    return out as unknown as Node
+    const copied = out as unknown as Node
+    if (node.type === 'snippet_use') authored.set(copied, authored.get(node) ?? node)
+    if (placed) setStandIn(copied, node)
+    return copied
   }
   for (const node of nodes) copy.nodes.push(clone(node))
   return copy

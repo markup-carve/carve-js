@@ -38,14 +38,18 @@ export function keepAuthoredList(list: readonly Node[]): void {
   if (!AUTHORED_LISTS.has(list)) AUTHORED_LISTS.set(list, [...list])
 }
 
+interface Placed {
+  [STAND_IN]?: Node
+}
+
 /** Records the authored node that `node`, a node the snippet expansion placed, stands for (C2-N-093). */
-export function setStandIn(node: Node, authored: Node): void {
-  (node as Node & { [STAND_IN]?: Node })[STAND_IN] = authored
+export function setStandIn(node: Node & Placed, authored: Node): void {
+  node[STAND_IN] = authored
 }
 
 /** The authored node a finding on `node` is located at: `node` itself unless the snippet expansion placed it. */
-export function standIn(node: Node): Node {
-  return (node as Node & { [STAND_IN]?: Node })[STAND_IN] ?? node
+export function standIn(node: Node & Placed): Node {
+  return node[STAND_IN] ?? node
 }
 
 // Ranges a renderer found by searching the top-level source, which do not hold for a node of an included file.
