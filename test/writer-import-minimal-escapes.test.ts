@@ -1,16 +1,14 @@
 import { expect, it } from 'vitest'
-import { parseTree, writeWithDiagnostics } from '../src/index.ts'
+import { importDocument } from '../import/src/index.ts'
 
-it('keeps a hyphen bare after an escaped footnote-shaped opener', () => {
-  const tree = parseTree('\\[^x]: - text\n').document
-  const written = writeWithDiagnostics(tree)
-  expect(written.source).toBe('\\[^x]: - text\n')
-  expect(written.diagnostics).toEqual([])
+it('keeps a dash bare after a literal footnote-shaped label in Markdown import', () => {
+  const imported = importDocument('[^x]: - text\n', { from: 'markdown' })
+  expect(imported.source).toBe('\\[^x]: - text\n')
+  expect(imported.diagnostics.filter(entry => entry.code === 'structure-unspellable')).toEqual([])
 })
 
-it('repairs a bracket run that would otherwise read as a link', () => {
-  const tree = parseTree('\\[text]\\[\\[l](u) m] z\n').document
-  const written = writeWithDiagnostics(tree)
-  expect(written.source).toBe('\\[text]\\[\\[l](u) m] z\n')
-  expect(written.diagnostics).toEqual([])
+it('repairs an unresolved nested bracket run in Djot import', () => {
+  const imported = importDocument('[text][[l](u) m] z\n', { from: 'djot' })
+  expect(imported.source).toBe('\\[text]\\[\\[l](u) m] z\n')
+  expect(imported.diagnostics.filter(entry => entry.code === 'structure-unspellable')).toEqual([])
 })

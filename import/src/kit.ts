@@ -1,9 +1,9 @@
 import {
-  CarveRenderError, isUrlAllowed, MAX_TREE_DEPTH, writeWithDiagnostics,
+  CarveRenderError, isUrlAllowed, MAX_TREE_DEPTH,
   type Attrs, type Block, type Diagnostic, type DocumentNode,
   type Inline, type ListNode, type TableCellNode, type TableRowNode,
 } from '../../src/index.ts'
-import { writeWithLossBudget, writerHasLoss } from '../../src/write.ts'
+import { writeForImport, writeWithLossBudget, writerHasLoss } from '../../src/write.ts'
 
 import type { ImportConstruct } from './hub-constructs.ts'
 
@@ -217,8 +217,8 @@ export function complete(context: Context, children: DocumentNode['children']): 
   const document = documentOf(context, children)
   const settings = context.losses
   if (settings === undefined) {
-    // writeWithDiagnostics validates the document before writing it.
-    const written = writeWithDiagnostics(document)
+    // The import writer validates the document before writing it.
+    const written = writeForImport(document)
     return { tree: document, source: written.source, diagnostics: [...context.diagnostics, ...written.diagnostics] }
   }
   // C2-H-204, C2-H-205: what `applyLossSettings` keeps of the writer's losses behind those of the import.
