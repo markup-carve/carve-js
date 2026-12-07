@@ -10,7 +10,7 @@ import { applyEdits, selectEdits, type Edit } from './edits.ts'
 import { type Node01, utf16Positions } from './engines.ts'
 import { recordOf, type ReportRecord } from './report.ts'
 import { lineOf, readLines } from './source.ts'
-import { semanticAttributeKeyEdits, semanticNameFormEnd } from '../../src/semantic-name-form.ts'
+import { FORMER_SEMANTIC_NAMES, semanticAttributeKeyEdits, semanticNameFormEnd } from '../../src/semantic-name-form.ts'
 
 export type RegisteredExtension = 'wikilinks' | 'samp'
 
@@ -34,10 +34,24 @@ function semanticChildren(node: Node01): readonly Node01[] {
   return Array.isArray(node.content) ? node.content : []
 }
 
+function startsWithInlineFootnote(node: Node01): boolean {
+  if (node.type !== 'inline_extension' || typeof node.name !== 'string' || node.pos === undefined) return false
+  const first = semanticChildren(node)[0]
+  return first?.type === 'inline_footnote' && first.pos?.startOffset === node.pos.startOffset + node.name.length + 2
+}
+
+function withheldByFootnote(node: Node01, ranges: readonly Node01[]): boolean {
+  const pos = node.pos
+  if (pos === undefined) return false
+  return ranges.some(parent => parent.pos !== undefined && pos.startOffset >= parent.pos.startOffset
+    && pos.endOffset <= parent.pos.endOffset)
+}
+
 function semanticRespelling(node: Node01, original: string,
   registered: readonly RegisteredExtension[]): { id: string, text: string, end: number } | undefined {
   if (!registered.includes('samp') || node.type !== 'inline_extension' || typeof node.name !== 'string'
     || node.pos === undefined) return undefined
+  if (startsWithInlineFootnote(node)) return undefined
   const bodyEnd = (semanticChildren(node).at(-1)?.pos?.endOffset ?? node.pos.startOffset + node.name.length + 2)
     - node.pos.startOffset
   const end = semanticNameFormEnd(original, 0, original.length, node.name, bodyEnd, true)
@@ -116,10 +130,19 @@ export function respellExtensions(source: string, registered: readonly Registere
   const old = registered.flatMap(name => name === 'wikilinks' ? [oldWikilinks()] : [oldSemanticSpan()])
   const nodes: Node01[] = []
   walk(utf16Positions(source, parseOld(source, { positions: true, extensions: old }) as Node01), nodes)
+  const withheld = registered.includes('samp')
+    ? nodes.filter(node => typeof node.name === 'string'
+      && (FORMER_SEMANTIC_NAMES.has(node.name) || node.name === 'cite') && startsWithInlineFootnote(node)) : []
   const edits: Edit[] = []
   const records: ReportRecord[] = []
   const lines = readLines(source)
-  for (const node of nodes) {
+  for (const node of withheld) {
+    const start = node.pos!.startOffset
+    records.push({ entry: 'upgrade-mismatch', class: 'mismatch', line: lineOf(lines, start),
+      range: { startOffset: start, endOffset: node.pos!.endOffset },
+      message: 'a leading inline footnote inside a 0.1 semantic extension has no equivalent 0.2 source form' })
+  }
+  for (const node of nodes.filter(candidate => !withheldByFootnote(candidate, withheld))) {
     const start = node.pos!.startOffset
     const end = node.pos!.endOffset
     const original = source.slice(start, end)

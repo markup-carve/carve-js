@@ -99,4 +99,12 @@ describe('candidate 17 host extension respellings', () => {
       expect(result.check).toBe('explained')
     }
   })
+
+  it('withholds a leading inline footnote and nested rewrites that depend on its old host', () => {
+    for (const source of [':kbd[^[x]]\n', ':kbd[^[x] :abbr[y]]\n']) {
+      const result = upgrade(source, ['samp'])
+      expect(result.output).toBe(source)
+      expect(result.check).toBe('mismatch')
+    }
+  })
 })

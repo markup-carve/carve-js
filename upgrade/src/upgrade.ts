@@ -831,6 +831,9 @@ function upgradeWith(input: string, registered: readonly RegisteredExtension[]):
   if (registered.length === 0) return base
   const planned = respellExtensions(base.output, registered)
   if (planned.records.length === 0) return base
+  if (planned.records.some(record => record.class === 'mismatch')) {
+    return { ...base, records: [...base.records, ...planned.records], check: 'mismatch' }
+  }
   const verified = base.check !== 'mismatch' && sameExtensionHosts(input, planned.output, registered)
   const records = [...base.records, ...planned.records]
   if (!verified) records.push({ entry: 'upgrade-mismatch', class: 'mismatch', line: 0,

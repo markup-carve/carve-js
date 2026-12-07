@@ -45,6 +45,13 @@ describe('carve#7781 former semantic name spelling', () => {
     expect(fix(':kbd[^x]\n', { upgrade: true }).output).toBe('[\\^x]{kbd}\n')
   })
 
+  it('leaves a leading inline footnote untouched when the span form cannot carry it', () => {
+    for (const source of [':kbd[^[x]]\n', ':kbd[^[x] :abbr[y]]\n']) {
+      expect(findings(source)).not.toEqual([])
+      expect(fix(source, { upgrade: true }).output).toBe(source)
+    }
+  })
+
   it('preserves a bare caret before a form without double escaping an escaped caret', () => {
     expect(fix('^:kbd[x]\n', { upgrade: true }).output).toBe('\\^[x]{kbd}\n')
     expect(fix('\\^:kbd[x]\n', { upgrade: true }).output).toBe('\\^[x]{kbd}\n')
