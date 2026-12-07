@@ -352,6 +352,8 @@ interface BareText {
   blocks: [number, number][][]
   /** The bare ranges of the text and the markup of the inline nodes of each leaf block, by the index of `blocks`. */
   inlines: [number, number][][]
+  /** The kinds the bare parse reports (C2-W-088); no later parse adds one. */
+  kinds: ReadonlySet<string>
 }
 
 /** The bare ranges of the text nodes, and of all inline nodes, below each outermost inline parent of `tree`, block by block. */
@@ -411,7 +413,9 @@ function bareText(written: string): BareText {
   const held = constructEnds(placed, offsets, toBare)
   const startsHeld = new Set([...held.keys()].map((key) => Number(key.slice(key.lastIndexOf('@') + 1))))
   const attributed = new Set(constructEnds(placed.filter(({ node }) => node.attrs !== undefined), offsets, toBare).keys())
-  return { bare, held, startsHeld, attributed, ...textBlocks(parse(written), offsets, toBare) }
+  const source = { bare, held, startsHeld, attributed, ...textBlocks(parse(written), offsets, toBare), kinds: new Set<string>() }
+  const identity = [...bare, ''].map((_, at) => at)
+  return { ...source, kinds: roundEscapes(bare, identity, parse(bare), source, []).kinds }
 }
 
 /** The bare offset the construct asks to escape and whether that escape gives a kind, or null for none. */
@@ -448,8 +452,9 @@ function earlyNoteCloser(text: string, toBare: readonly number[], construct: Con
 }
 
 /** The bare offsets this read-back parse asks to escape, one per unexpected construct. */
-function roundEscapes(text: string, toBare: readonly number[], parsed: Node, source: BareText, added: readonly number[]):
-  { targets: number[], best: Construct | null } {
+function roundEscapes(text: string, toBare: readonly number[], parsed: Node, source: BareText, added: readonly number[],
+  kinds: ReadonlySet<string> | null = null): { targets: number[], best: Construct | null, kinds: Set<string> } {
+  const reported = new Set<string>()
   const unheld = unheldConstructs(parsed, text, toBare, source.held)
   const targets: number[] = []
   const quotes: [number, number][] = []
@@ -467,10 +472,19 @@ function roundEscapes(text: string, toBare: readonly number[], parsed: Node, sou
       continue
     }
     if (!added.includes(target) && !targets.includes(target)) targets.push(target)
-    if (kind) kindTargets(source, added, target, targets)
+    if (kind) addKind(source, added, target, targets, kinds, reported)
   }
   addQuoteNeighbors(source, added, targets, quotes)
-  return { targets, best: unheld[0] ?? null }
+  return { targets, best: unheld[0] ?? null, kinds: reported }
+}
+
+/** The kind of the opener at `target`, where `kinds` admits it: its other openers join `targets` (C2-W-088). */
+function addKind(source: BareText, added: readonly number[], target: number, targets: number[],
+  kinds: ReadonlySet<string> | null, reported: Set<string>): void {
+  const ch = source.bare[target]!
+  if (kinds !== null && !kinds.has(ch)) return
+  reported.add(ch)
+  kindTargets(source, added, target, targets)
 }
 
 /** The neighbor targets of the enclosed quotes that the round's other escapes leave reading the other way. */
@@ -623,12 +637,14 @@ function lengthenedEnd(source: BareText, seeds: readonly number[]): number {
 
 function runProcedure(source: BareText, tree: DocumentNode, seeds: readonly number[]): ProcedureEnd {
   const added = [...seeds].sort((x, y) => x - y)
+  const none: ReadonlySet<string> = new Set()
   let first: number[] | null = null
   for (;;) {
     const { text, toBare } = withEscapes(source.bare, added)
     const parsed = parse(text)
     if (treesEqual(parsed, tree)) return { form: text, toBare }
-    const { targets, best } = roundEscapes(text, toBare, parsed, source, added)
+    // C2-W-088: only the bare parse reports kinds; a failed verify parse escapes the openers it reports, one by one.
+    const { targets, best } = roundEscapes(text, toBare, parsed, source, added, first === null ? source.kinds : none)
     first ??= targets
     if (targets.length === 0) return { text, best, first }
     added.push(...targets)
@@ -710,20 +726,25 @@ const PAIRED_CLOSERS: ReadonlyMap<string, string> = new Map([
 
 /**
  * C2-W-125, case five, in the candidate of the bare parse (C2-W-088): a paired node of the tree that the bare parse
- * misses, and to which case one does not apply, takes the backslash before the first closing mark in
+ * misses, whose opener stands bare, and to which case one does not apply, takes the backslash before the first closing mark in
  * the text of its content, even where the kinds of the round alone would let it form again (CC-3296). Such a
  * backslash gives no kind.
  */
 function bareCloserSeeds(source: BareText): number[] {
   const seeds: number[] = []
   const text = source.blocks.flat()
-  const missing = missingConstructs(parse(source.bare), source.bare, [...source.bare, ''].map((_, at) => at), source.held)
+  const parsed = parse(source.bare)
+  const identity = [...source.bare, ''].map((_, at) => at)
+  const missing = missingConstructs(parsed, source.bare, identity, source.held)
+  // A node whose opener an unheld construct takes is repaired by the escape of that construct's opener.
+  const unheld = unheldConstructs(parsed, source.bare, identity, source.held)
   for (const [key, end] of missing) {
     const at = key.lastIndexOf('@')
     const mark = PAIRED_CLOSERS.get(key.slice(0, at))
     const start = Number(key.slice(at + 1))
     const u = { ...source, added: seeds }
     if (mark === undefined || braceInto(u, key, start, end) >= 0) continue
+    if (unheld.some((construct) => construct.start < start && start < construct.end)) continue
     const width = source.bare[start] === '{' ? 2 : 1
     for (let k = start + width; k < end - width; k++) {
       if (source.bare[k] !== mark || !text.some(([from, to]) => k >= from && k < to)) continue

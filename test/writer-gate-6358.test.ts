@@ -19,6 +19,19 @@ it.each([
   expect(checkWriter(input)).toBeNull()
 })
 
+// C2-W-125 case five does not apply where another construct takes the opener of the missing node, and a construct only
+// the verify parse reports escapes its own opener, with no kind (C2-W-088).
+it.each([
+  ['{//*b\\/\\**/}', '{/\\/{*b/**}/}\n'],
+  ['{_/*\\#\\/\\**_}', '{_\\/{*#\\/**}_}\n'],
+  ['{_\\*~\\_}=*_}', '{_\\*~\\_}=*_}\n'],
+  ['{_\\*]\\_}=*_}', '{_\\*]\\_}=*_}\n'],
+])('C2-W-088, C2-W-125: the gate reference gives the written form of %j', (input, expected) => {
+  const tree = parse(input)
+  expect(format(input)).toBe(expected)
+  expect(referenceForm(expected, tree)).toEqual({ form: expected })
+})
+
 // C2-W-088: a line kind still stands at the start of a later line of a strong that spans lines in a quote.
 it('C2-W-088: a container prefix inside a node that spans lines is no inline markup', () => {
   const input = '> {*a\n> \\# b*}'
