@@ -2239,8 +2239,8 @@ function djotMediaSurvives(node: object, survival: DjotSurvival): boolean {
 
 /** HTML reads comment spans as plain text; an image alt is not text content of the span. */
 function djotCommentTextSurvives(node: Image['children'][number]): boolean {
-  if (node.tag === 'image') return false
-  if (node.tag === 'symb' || node.tag === 'non_breaking_space') return true
+  if (node.tag === 'image') return node.reference === ''
+  if (node.tag === 'symb' || node.tag === 'non_breaking_space' || node.tag === 'soft_break') return true
   if ('text' in node) return node.text !== ''
   if ('children' in node) return node.children.some(djotCommentTextSurvives)
   return false

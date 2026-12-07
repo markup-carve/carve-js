@@ -12,7 +12,8 @@ it.each([
   expect(importDocument(input, { from: 'djot' }).source).toBe(expected)
 })
 
-it.each(['[:smile:]{.critic-comment}', '[\u00a0]{.critic-comment}'])(
+it.each(['[:smile:]{.critic-comment}', '[\u00a0]{.critic-comment}', '[\n]{.critic-comment}',
+  '[![x][ ]]{.critic-comment}'])(
   'keeps text-producing Djot leaf %j ahead of its note', span => {
     const source = importDocument(`b[^q]\n\n${span}\n\n[^q]: two\n\np\n`, { from: 'djot' }).source
     expect(source.indexOf('{#')).toBeGreaterThan(source.indexOf('b[^q]'))
