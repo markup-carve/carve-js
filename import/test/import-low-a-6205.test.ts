@@ -51,3 +51,12 @@ it.each([
   const expected = `b[^q]\n\n${kept === '' ? '' : `${kept}\n\n`}[^q]: two\n\np\n`
   expect(importDocument(input, { from: 'djot' }).source).toBe(expected)
 })
+
+it.each([
+  '[[][{=a=}]]{.critic-comment}',
+  '[[][{=a=}]]{.comment-start data-comment-id=x}[]{.comment-end data-comment-id=x}',
+])('places a note after a repaired unresolved link in %j', span => {
+  const input = `# a\n\nb[^q]\n\n${span}\n\n[^q]: two\n\np\n`
+  expect(importDocument(input, { from: 'djot' }).source)
+    .toBe('= a\n\nb[^q]\n\n{#[][{=a=}]#}\n\n[^q]: two\n\np\n')
+})

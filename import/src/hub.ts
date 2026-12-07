@@ -2810,6 +2810,7 @@ function parseDjotNotes(input: string, notePositions: boolean, positioned: boole
   const ranges = input.includes('comment-start') && input.includes('comment-end')
   if (notePositions && !positioned) {
     const { value, starts } = withDjotBlockStarts(() => readDjot(input))
+    repairFullReferenceKeys(value, input)
     const byLabel = djotNotesByLabel(djotFootnotes(value))
     const offsets = input.includes('][') && needsSourcePositions(value, input) ? undefined : djotEventOffsets(value, byLabel, starts, input)
     if (offsets !== undefined) {
@@ -2817,6 +2818,7 @@ function parseDjotNotes(input: string, notePositions: boolean, positioned: boole
     }
   }
   const { parsed, positioned: located } = parseDjotInput(input, positioned || notePositions, input.includes('`'))
+  repairFullReferenceKeys(parsed.value, input)
   const positions = notePositions
     ? djotNotePositions(parsed.value, djotNotesByLabel(djotFootnotes(parsed.value)), comments, ranges, input) : []
   return { parsed, positioned: located, positions }
@@ -2874,7 +2876,6 @@ export function djotHtml(input: string, sink: Sink): string {
     sink.constructs !== undefined || (hasCodeMark && (input.includes('[^') || input.includes('|') || input.includes('^')))))
   const doc = parsed.value
   ensureForeignDepth(doc, 'djot')
-  repairFullReferenceKeys(doc, input)
   const headingRefs = djotHeadingRefs(doc, input)
   sink.djotHeadingRefs = headingRefs
   const unresolved = djotUnresolved(doc, input, sink)
