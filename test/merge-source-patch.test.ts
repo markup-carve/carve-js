@@ -263,6 +263,16 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
         .toEqual([{ path: '/children/0/children/2', reason: 'concurrent-sequence-edit' }])
     })
   })
+
+  it.each([
+    ['A\n\nB\n\nC\n', 'B\n\nC\n\nA\n', 'B\n\nC\n'],
+    ['A\n\nB\n\nC\n', 'B\n\nC\n', 'B\n\nC\n\nA\n'],
+    ['A\n\nB\n', 'B\n\nA\n', 'B\n'],
+  ])('reports deletion against a move at the base path (carve#7782)', (base, ours, theirs) => {
+    expect(mergeTree(parse(base), parse(ours), parse(theirs))).toEqual({
+      status: 'conflicted', tree: null, conflicts: [{ path: '/children/0', reason: 'delete-edit' }],
+    })
+  })
 })
 
 describe('C2-T-066 to C2-T-069 source patches', () => {
