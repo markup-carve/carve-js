@@ -538,12 +538,20 @@ function lineOpener(source: BareText, at: number): boolean {
   const bare = source.bare
   const digits = ordinalStart(bare, at)
   if (digits < at) return lineStart(source, digits)
-  if (lineStart(source, at)) return true
+  if (lineStart(source, at)) return bare[at] !== '`' || fenceRun(bare, at)
   let gap = at
   while (gap > 0 && (bare[gap - 1] === ' ' || bare[gap - 1] === '\t')) gap--
   if (gap === at || gap === 0) return false
   const marker = '-*+>:'.includes(bare[gap - 1]!) ? gap - 1 : ordinalStart(bare, gap - 1)
   return marker < gap - 1 || '-*+>:'.includes(bare[marker]!) ? lineStart(source, marker) : false
+}
+
+/** C2-B-118: whether the backtick run at `at` could open a fence: three or more backticks, and none later on its line. */
+function fenceRun(bare: string, at: number): boolean {
+  let end = at
+  while (bare[end] === '`') end++
+  const lineEnd = bare.indexOf('\n', end)
+  return end - at >= 3 && !bare.slice(end, lineEnd < 0 ? bare.length : lineEnd).includes('`')
 }
 
 /** The start of the digits or letters before the delimiter `.` or `)` at `at` of an ordered marker, else `at`. */
@@ -576,7 +584,8 @@ function kindTargets(source: BareText, added: readonly number[], at: number, tar
 /** C2-W-088: a potential opener of the kind `ch` at `k`; for `/` and `*` only a delimiter its neighbors let open. */
 function potentialOpener(source: BareText, ch: string, start: number, k: number): boolean {
   const bare = source.bare
-  if (bare[k] !== ch || (k > start && bare[k - 1] === ch) || lineStart(source, k)) return false
+  if (bare[k] !== ch || (k > start && bare[k - 1] === ch)) return false
+  if (lineStart(source, k) && (ch !== '`' || fenceRun(bare, k))) return false
   return (ch !== '/' && ch !== '*') || canOpenDelimiter(bare, k)
 }
 
@@ -639,10 +648,17 @@ function runProcedure(source: BareText, tree: DocumentNode, seeds: readonly numb
   const added = [...seeds].sort((x, y) => x - y)
   const none: ReadonlySet<string> = new Set()
   let first: number[] | null = null
-  for (;;) {
+  let bareOpeners: number[] = []
+  for (let round = 0; ; round++) {
     const { text, toBare } = withEscapes(source.bare, added)
     const parsed = parse(text)
     if (treesEqual(parsed, tree)) return { form: text, toBare }
+    if (round === 0) bareOpeners = reportedOpeners(text, toBare, source)
+    else if (round === 1) {
+      // C2-W-088: after the failed bulk verify, one candidate from the bare text with only the reported openers (carve-js#6360).
+      const fallback = fallbackForm(source, tree, seeds, [...bareOpeners, ...reportedOpeners(text, toBare, source)])
+      if (fallback !== null) return fallback
+    }
     // C2-W-088: only the bare parse reports kinds; a failed verify parse escapes the openers it reports, one by one.
     const { targets, best } = roundEscapes(text, toBare, parsed, source, added, first === null ? source.kinds : none)
     first ??= targets
@@ -650,6 +666,13 @@ function runProcedure(source: BareText, tree: DocumentNode, seeds: readonly numb
     added.push(...targets)
     added.sort((x, y) => x - y)
   }
+}
+
+/** The reported-openers-only candidate of C2-W-088 beside the case backslashes `seeds`, where it reads back as `tree`. */
+function fallbackForm(source: BareText, tree: DocumentNode, seeds: readonly number[], openers: readonly number[]):
+  { form: string, toBare: number[] } | null {
+  const { text, toBare } = withEscapes(source.bare, [...new Set([...seeds, ...openers])].sort((x, y) => x - y))
+  return treesEqual(parse(text), tree) ? { form: text, toBare } : null
 }
 
 /** C2-W-125: find a punctuation escape that restores a node when its missing construct has no simple boundary. */
