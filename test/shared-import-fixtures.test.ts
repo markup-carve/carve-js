@@ -27,6 +27,7 @@ const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats
 const resolvedImportCases = new Set([
   'ticket-carve-js-6131', 'ticket-carve-js-6164',
   'ticket-carve-js-6094', 'ticket-carve-js-6094-lazy-table',
+  'ticket-carve-js-6147',
 ])
 
 function normalizedTree(tree: object, expected: object): object {
