@@ -10,7 +10,7 @@ import { applyEdits, selectEdits, type Edit } from './edits.ts'
 import { type Node01, utf16Positions } from './engines.ts'
 import { recordOf, type ReportRecord } from './report.ts'
 import { lineOf, readLines } from './source.ts'
-import { semanticNameFormEnd } from '../../src/semantic-name-form.ts'
+import { semanticAttributeKeyEdits, semanticNameFormEnd } from '../../src/semantic-name-form.ts'
 
 export type RegisteredExtension = 'wikilinks' | 'samp'
 
@@ -103,6 +103,12 @@ function escapeAdjacentTextBrackets(nodes: readonly Node01[], source: string, ed
   }
 }
 
+function pushSemanticAttributeEdits(source: string, at: number, entry: string, edits: Edit[]): void {
+  for (const edit of semanticAttributeKeyEdits(source, at)) {
+    edits.push({ ...edit, entry, sequence: edits.length })
+  }
+}
+
 export function respellExtensions(source: string, registered: readonly RegisteredExtension[]): {
   output: string, records: ReportRecord[]
 } {
@@ -127,6 +133,7 @@ export function respellExtensions(source: string, registered: readonly Registere
         entry: change.id, sequence: edits.length })
       edits.push({ start: start + change.end - 1, end: start + change.end,
         text: `]{${node.name}}`, entry: change.id, sequence: edits.length })
+      pushSemanticAttributeEdits(source, start + change.end, change.id, edits)
     } else edits.push({ start, end: start + change.end, text: change.text, entry: change.id, sequence: edits.length })
     records.push(recordOf(change.id, lineOf(lines, start), meaning.get(change.id) ?? 'standard extension source respelled'))
   }

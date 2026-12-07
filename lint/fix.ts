@@ -8,7 +8,7 @@ import { planHeadingIds } from './fix-heading-ids.ts'
 import { lint } from './lint.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { type LintOptions } from './types.ts'
-import { FORMER_SEMANTIC_NAMES } from '../src/semantic-name-form.ts'
+import { FORMER_SEMANTIC_NAMES, semanticAttributeKeyEdits } from '../src/semantic-name-form.ts'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -95,6 +95,12 @@ const semanticName: Fixer = (bytes, start, end) => {
   while (bytes[before] === 0x5c) before--
   if (bytes[start - 1] === 0x5e && (start - 2 - before) % 2 === 0) {
     edits.unshift({ start: start - 1, end: start, text: '\\^' })
+  }
+  const lineEnd = bytes.indexOf(0x0a, end)
+  const tail = decoder.decode(bytes.subarray(end, lineEnd < 0 ? bytes.length : lineEnd))
+  for (const edit of semanticAttributeKeyEdits(tail, 0)) {
+    edits.push({ start: end + encoder.encode(tail.slice(0, edit.start)).length,
+      end: end + encoder.encode(tail.slice(0, edit.end)).length, text: edit.text })
   }
   return { edits,
     at: start, node: 'span', starts: true }
