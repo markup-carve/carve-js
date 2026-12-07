@@ -73,21 +73,25 @@ describe('AST 3.0 node id (C2-A-224 to C2-A-230)', () => {
 
   it('C2-A-229: metadata fields named like node-only opaque keys still migrate their nodes', () => {
     for (const key of ['data', 'attrs', 'props', 'pos', 'segments', 'payload', 'resources', 'extensions']) {
-      const source = {
-        type: 'document', astVersion: '2.0',
-        extensions: [{ name: 'carve.identity', version: '1', required: false, slots: [] }],
-        metadata: { fields: { [key]: { kind: 'inlines', value: [
-          { type: 'text', value: key, data: { 'carve.identity': { id: `id-${key}` } } },
-        ] } } }, children: [],
+      for (let variant = 0; variant < 128; variant++) {
+        const id = `id-${key}-${variant}`
+        const value = `${key}-${variant}`
+        const source = {
+          type: 'document', astVersion: '2.0',
+          extensions: [{ name: 'carve.identity', version: '1', required: false, slots: [] }],
+          metadata: { fields: { [key]: { kind: 'inlines', value: [
+            { type: 'text', value, data: { 'carve.identity': { id } } },
+          ] } } }, children: [],
+        }
+        const result = migrateTree(source)
+        expect(result.diagnostics).toEqual([])
+        expect(result.tree).toEqual({ type: 'document', astVersion: '3.0',
+          metadata: { fields: { [key]: { kind: 'inlines', value: [
+            { type: 'text', value, id },
+          ] } } }, children: [],
+        })
+        expect(() => validateTree(result.tree)).not.toThrow()
       }
-      const result = migrateTree(source)
-      expect(result.diagnostics).toEqual([])
-      expect(result.tree).toEqual({ type: 'document', astVersion: '3.0',
-        metadata: { fields: { [key]: { kind: 'inlines', value: [
-          { type: 'text', value: key, id: `id-${key}` },
-        ] } } }, children: [],
-      })
-      expect(() => validateTree(result.tree)).not.toThrow()
     }
   })
 })
