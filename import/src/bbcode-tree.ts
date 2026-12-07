@@ -270,7 +270,7 @@ function list(tag: Tag, context: Context, out: Blocks): void {
   const value = tag.value ?? ''
   const marker: ListNode['marker'] = value === '' ? { kind: 'bullet', char: '-' }
     : { kind: 'ordered', style: value === 'a' || value === 'A' || value === 'i' || value === 'I' ? value : '1', delimiter: '.',
-      ...(/^[0-9]+$/u.test(value) ? { start: Number(value) } : {}) }
+      ...(/^[0-9]+$/u.test(value) && Number(value) !== 1 ? { start: Number(value) } : {}) }
   const spacing = items.length <= 1 ? 'tight' : loose || items.some(item => item.children.filter(child => child.type !== 'list').length > 1)
     ? 'loose' : 'tight'
   emit(out, { type: 'list', children: items, marker, spacing })

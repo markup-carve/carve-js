@@ -287,7 +287,7 @@ function listHtml(tag: Tag): string {
   const items = tag.children.filter(item => isTag(item, '*'))
   const ordered = tag.value !== undefined && tag.value !== ''
   const type = ordered && /^[aAiI]$/u.test(tag.value ?? '') ? ` type="${tag.value}"` : ''
-  const start = ordered && /^[0-9]+$/u.test(tag.value ?? '') ? ` start="${tag.value}"` : ''
+  const start = ordered && /^[0-9]+$/u.test(tag.value ?? '') && Number(tag.value) !== 1 ? ` start="${tag.value}"` : ''
   const body = items.map(item => `<li>${itemHtml(item.children)}</li>`).join('')
   const list = body === '' ? '' : ordered ? `<ol${type}${start}>${body}</ol>` : `<ul>${body}</ul>`
   return outside(tag.children, item => isTag(item, '*')) + list
