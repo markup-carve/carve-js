@@ -27,24 +27,28 @@ interface NoteBoundaries {
   separated: Set<Token>
   /** The notes that end after their line ending, where the next container of the same parent opens. */
   late: Set<Token>
+  /** A removed note ended on a blank line, so its following item paragraph makes the list loose. */
+  loose: Set<Token>
 }
 
 const LINE_ENDINGS = new Set(['lineEnding', 'lineEndingBlank'])
 
 interface Scan extends NoteBoundaries {
   /** Open containers, innermost last, and what the current list item or container holds so far. */
-  open: { paragraph: boolean, note: boolean }[]
+  open: { paragraph: boolean, note: boolean, loose: boolean }[]
   ended: Token | undefined
+  source: string
 }
 
 function enterBlock(scan: Scan, token: Token): void {
   if (scan.ended !== undefined && !LINE_ENDINGS.has(token.type)) scan.late.add(scan.ended)
   scan.ended = undefined
   const block = scan.open.at(-1)!
-  if (token._container === true) scan.open.push({ paragraph: false, note: false })
-  else if (token.type === 'listItemPrefix') block.paragraph = block.note = false
+  if (token._container === true) scan.open.push({ paragraph: false, note: false, loose: false })
+  else if (token.type === 'listItemPrefix') block.paragraph = block.note = block.loose = false
   else if (token.type === 'paragraph') {
     if (block.note) scan.separated.add(token)
+    if (block.note && block.loose) scan.loose.add(token)
     block.paragraph = true
   }
 }
@@ -56,10 +60,13 @@ function exitBlock(scan: Scan, token: Token): void {
   scan.ended = token
   const outer = scan.open.at(-1)!
   outer.note = outer.paragraph
+  const line = scan.source.slice(scan.source.lastIndexOf('\n', token.end.offset - 1) + 1, token.end.offset)
+  outer.loose = /^[ \t>]*$/u.test(line)
 }
 
-function noteBoundaries(events: readonly Event[]): NoteBoundaries {
-  const scan: Scan = { separated: new Set(), late: new Set(), open: [{ paragraph: false, note: false }], ended: undefined }
+function noteBoundaries(events: readonly Event[], source: string): NoteBoundaries {
+  const scan: Scan = { separated: new Set(), late: new Set(), loose: new Set(),
+    open: [{ paragraph: false, note: false, loose: false }], ended: undefined, source }
   for (const [kind, token] of events) (kind === 'enter' ? enterBlock : exitBlock)(scan, token)
   return scan
 }
@@ -68,15 +75,15 @@ function noteBoundaries(events: readonly Event[]): NoteBoundaries {
  * A note renders elsewhere, so micromark's HTML joins what stands around it: the paragraphs of a tight item, which have
  * no tags (carve#7486), and, after a late end, the first two lines of the next block, whose line ending it drops.
  */
-export function noteBoundaryHtml(events: readonly Event[]): HtmlExtension {
-  const { separated, late } = noteBoundaries(events)
+export function noteBoundaryHtml(events: readonly Event[], source: string): HtmlExtension {
+  const { separated, late, loose } = noteBoundaries(events, source)
   const endNote = gfmFootnoteHtml().exit?.['gfmFootnoteDefinition']
   const tight = (context: CompileContext): boolean => context.getData('tightStack')?.at(-1) === true
   return {
     enter: separated.size === 0 ? {} : { paragraph(token) {
       if (!tight(this) || separated.has(token)) {
         this.lineEndingIfNeeded()
-        this.tag(tight(this) ? `<p ${TIGHT_PARAGRAPH}="">` : '<p>')
+        this.tag(tight(this) && !loose.has(token) ? `<p ${TIGHT_PARAGRAPH}="">` : '<p>')
       }
       this.setData('slurpAllLineEndings')
     } },

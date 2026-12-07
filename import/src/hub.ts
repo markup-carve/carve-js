@@ -2057,7 +2057,7 @@ function attachTableUrls(sink: Sink, input: string, prepared: MarkdownEvents, fo
 /** Task boxes and bare URLs end where cmark-gfm ends them. */
 function gfmReachExtensions(source: string, events: readonly Event[], sink: Sink, dialect: boolean): HtmlExtension[] {
   const extensions: HtmlExtension[] = []
-  if (source.includes('[^')) extensions.push(noteBoundaryHtml(events))
+  if (source.includes('[^')) extensions.push(noteBoundaryHtml(events, source))
   if (source.includes('[')) extensions.push(scopedGfmTasks(source))
   // The opt-in dialects join and render data tokens themselves, so bare URLs keep micromark's end there.
   const urls = !dialect && hasGfmLiteralUrlStart(source) && (/[^\P{White_Space}\t\n\v\f\r ]/u.test(source)
