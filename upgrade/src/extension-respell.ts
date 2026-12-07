@@ -30,12 +30,16 @@ function walk(node: Node01, found: Node01[]): void {
 }
 
 // The form-specific predicates below keep unrelated host and core nodes out of the rewrite.
+function semanticChildren(node: Node01): readonly Node01[] {
+  return Array.isArray(node.content) ? node.content : []
+}
+
 function semanticRespelling(node: Node01, original: string,
   registered: readonly RegisteredExtension[]): { id: string, text: string, end: number } | undefined {
-  if (!registered.includes('samp') || node.type !== 'inline_extension' || typeof node.name !== 'string') return undefined
-  const content = (node as Node01 & { content?: Node01[] }).content
-  const bodyEnd = (content?.at(-1)?.pos?.endOffset ?? node.pos!.startOffset + node.name.length + 2)
-    - node.pos!.startOffset
+  if (!registered.includes('samp') || node.type !== 'inline_extension' || typeof node.name !== 'string'
+    || node.pos === undefined) return undefined
+  const bodyEnd = (semanticChildren(node).at(-1)?.pos?.endOffset ?? node.pos.startOffset + node.name.length + 2)
+    - node.pos.startOffset
   const end = semanticNameFormEnd(original, 0, original.length, node.name, bodyEnd, true)
   if (end === undefined) return undefined
   const body = original.slice(node.name.length + 2, end - 1)
@@ -91,7 +95,7 @@ function escapeAdjacentTextBrackets(nodes: readonly Node01[], source: string, ed
   const converted = new Set(edits.filter(edit => edit.text === '[' || edit.text === '[\\').map(edit => edit.start))
   for (const node of nodes) {
     if (node.type !== 'inline_extension') continue
-    const content = (node as Node01 & { content?: Node01[] }).content ?? []
+    const content = semanticChildren(node)
     for (let index = 0; index + 1 < content.length; index++) {
       const text = adjacentBracketText(content, index, source, converted)
       if (text !== undefined) pushBracketEscapes(text, source, edits)

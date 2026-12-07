@@ -28,7 +28,7 @@ function deprecatedSemanticName(node: Node, path: string, context: LintContext):
   const range = bounds(node, context)
   if (range === null) return
   const childEnd = node.children.at(-1)?.pos?.endOffset
-  const bodyEnd = childEnd === undefined ? range[0] + node.name.length + 2 : context.chars[childEnd]!
+  const bodyEnd = childEnd === undefined ? range[0] + node.name.length + 2 : context.chars[childEnd] ?? range[1]
   const end = semanticNameFormEnd(context.source, range[0], range[1], node.name, bodyEnd)
   if (end !== undefined) context.report('deprecated-semantic-name-form', range[0], end, path, { name: node.name })
 }
