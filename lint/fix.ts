@@ -128,18 +128,23 @@ function bracketEscapes(bytes: Uint8Array, text: Node): Edit[] {
   return edits
 }
 
-function semanticBracketEdits(bytes: Uint8Array): Map<number, Edit[]> {
-  const result = new Map<number, Edit[]>()
-  const pending: Node[] = [parse(bytes, { positions: true })]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+interface SemanticFixContext { brackets: Map<number, Edit[]>, withheld: Set<number> }
+
+function semanticBracketEdits(bytes: Uint8Array): SemanticFixContext {
+  const result: SemanticFixContext = { brackets: new Map(), withheld: new Set() }
+  const pending: { node: Node, unresolved: boolean }[] = [{ node: parse(bytes, { positions: true }), unresolved: false }]
+  for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
+    const { node } = item
+    const unresolved = item.unresolved || (node.type === 'link' && node.refForm !== undefined && node.href === undefined)
     if (node.type === 'inline_extension' && node.pos !== undefined) {
+      if (unresolved) result.withheld.add(node.pos.startOffset)
       const edits = node.children.flatMap((_, index) => {
         const text = adjacentSemanticText(node, index, bytes)
         return text === undefined ? [] : bracketEscapes(bytes, text)
       })
-      if (edits.length > 0) result.set(node.pos.startOffset, edits)
+      if (edits.length > 0) result.brackets.set(node.pos.startOffset, edits)
     }
-    forEachSlot(node, children => pending.push(...children))
+    forEachSlot(node, children => pending.push(...children.map(child => ({ node: child, unresolved }))))
   }
   return result
 }
@@ -203,6 +208,18 @@ function fixableEntry(entry: Diagnostic): boolean {
     (entry.code === 'snippet-in-heading-id' || FIXES.has(entry.code as RuleId))
 }
 
+function planForEntry(bytes: Uint8Array, entry: Diagnostic, headingPlans: ReadonlyMap<number, Plan>,
+  semanticPlans: SemanticFixContext): Plan | null {
+  if (!fixableEntry(entry) || entry.range === undefined) return null
+  if (entry.code === 'deprecated-semantic-name-form' && semanticPlans.withheld.has(entry.range.startOffset)) return null
+  const plan = entry.code === 'snippet-in-heading-id' ? headingPlans.get(entry.range.startOffset) ?? null
+    : FIXES.get(entry.code as RuleId)!(bytes, entry.range.startOffset, entry.range.endOffset)
+  if (plan !== null && entry.code === 'deprecated-semantic-name-form') {
+    plan.edits.push(...(semanticPlans.brackets.get(entry.range.startOffset) ?? []))
+  }
+  return plan
+}
+
 /** Two rules that report one range with different replacements leave it to the author. */
 function candidates(bytes: Uint8Array, entries: readonly Diagnostic[], settings?: LintOptions): Candidate[] {
   const byRange = new Map<string, Candidate[]>()
@@ -210,17 +227,11 @@ function candidates(bytes: Uint8Array, entries: readonly Diagnostic[], settings?
   const ordinals = new Map<string, number>()
   const headingPlans = entries.some((entry) => entry.code === 'snippet-in-heading-id')
     ? planHeadingIds(bytes, settings) : new Map<number, Plan>()
-  const bracketPlans = entries.some(entry => entry.code === 'deprecated-semantic-name-form')
-    ? semanticBracketEdits(bytes) : new Map<number, Edit[]>()
+  const semanticPlans = entries.some(entry => entry.code === 'deprecated-semantic-name-form')
+    ? semanticBracketEdits(bytes) : { brackets: new Map<number, Edit[]>(), withheld: new Set<number>() }
   for (const entry of entries) {
-    const fixer = FIXES.get(entry.code as RuleId)
-    if (!fixableEntry(entry) || entry.range === undefined) continue
-    const plan = entry.code === 'snippet-in-heading-id' ? headingPlans.get(entry.range.startOffset) ?? null
-      : fixer!(bytes, entry.range.startOffset, entry.range.endOffset)
-    if (plan === null) continue
-    if (entry.code === 'deprecated-semantic-name-form') {
-      plan.edits.push(...(bracketPlans.get(entry.range.startOffset) ?? []))
-    }
+    const plan = planForEntry(bytes, entry, headingPlans, semanticPlans)
+    if (plan === null || entry.range === undefined) continue
     const key = `${entry.range.startOffset}:${entry.range.endOffset}`
     const line = lineAt(starts, entry.range.startOffset)
     const group = `${entry.code}:${line}`

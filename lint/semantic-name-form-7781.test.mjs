@@ -52,6 +52,14 @@ describe('carve#7781 former semantic name spelling', () => {
     }
   })
 
+  it('does not turn a literal unresolved reference into a semantic span', () => {
+    for (const source of ['[:kbd[x]][z]\n', '[a :kbd[x]][z]\n', '[:kbd[x]][]\n']) {
+      expect(fix(source, { upgrade: true }).output).toBe(source)
+    }
+    expect(fix('[:kbd[x]][z]\n\n[z]: /u\n', { upgrade: true }).output)
+      .toBe('[[x]{kbd}][z]\n\n[z]: /u\n')
+  })
+
   it('preserves a bare caret before a form without double escaping an escaped caret', () => {
     expect(fix('^:kbd[x]\n', { upgrade: true }).output).toBe('\\^[x]{kbd}\n')
     expect(fix('\\^:kbd[x]\n', { upgrade: true }).output).toBe('\\^[x]{kbd}\n')
