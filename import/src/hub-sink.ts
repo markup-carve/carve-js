@@ -53,6 +53,8 @@ export interface Sink {
   djotNotePositions?: { key: string, before: number, at: number }[]
   djotBreakMark?: string | undefined
   djotNestedLinks?: NestedLinks
+  /** Temporary HTML attribute prefix for authored fields on a Djot note reference. */
+  djotNoteRefAttrCarrier?: string
   /** The Djot render holds authored markup that the HTML importer could take for note markup. */
   djotNoteLikeMarkup?: boolean
 }

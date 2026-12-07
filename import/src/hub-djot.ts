@@ -21,6 +21,7 @@ import { djotSpaceMarker } from './djot-space.ts'
 import { mayLoseDjotWhitespace } from './djot-whitespace-loss.ts'
 import { unusedMark } from './unused-mark.ts'
 import { djotHeadingRefs, type DjotHeadingRefs, markDjotHeadings, renderDjotHeadingReference } from './djot-heading-refs.ts'
+import { carryDjotNoteRefAttrs, hasDjotNoteRefAttrs } from './djot-note-ref-attrs.ts'
 import {
   djotCommentFollower, djotEventOffsets, djotFootnotes, djotId, djotNoteKey, djotNotePositions, djotNotesByLabel, encodeDjotDestinations,
   isDjotBreak, pushDjotChildren, singleTerminalDjotNote,
@@ -198,13 +199,16 @@ function carryDjotNoteKeys(renderer: HTMLRenderer, input: string): void {
   }
 }
 
-function watchDjotAttributes(renderer: HTMLRenderer, sink: Sink): void {
+function watchDjotAttributes(renderer: HTMLRenderer, sink: Sink, input: string): void {
   const renderAttributes = renderer.renderAttributes.bind(renderer)
   renderer.renderAttributes = (node, extra) => {
     const reference = 'tag' in node && node.tag === 'footnote_reference'
     // An authored id replaces the generated one, which would otherwise win as the first of two.
     const id = reference ? djotId(node.attributes) : undefined
-    const rendered = renderAttributes(node, id === undefined ? extra : { ...extra, id })
+    const carrier = reference && hasDjotNoteRefAttrs(node)
+      ? sink.djotNoteRefAttrCarrier ??= unusedMark(input, 'data-carve-djot-note-attr') : undefined
+    const carried = carrier === undefined ? node : carryDjotNoteRefAttrs(node, carrier)
+    const rendered = renderAttributes(carried, id === undefined ? extra : { ...extra, id })
     if ((!reference || node.attributes !== undefined) && /footnote|doc-/iu.test(rendered)) {
       sink.djotNoteLikeMarkup = true
     }
@@ -495,6 +499,6 @@ export function djotHtml(input: string, sink: Sink): string {
   const prepared = prepareDjot(input, sink)
   const renderer = djotRenderer(prepared, sink)
   carryDjotNoteKeys(renderer, prepared.input)
-  watchDjotAttributes(renderer, sink)
+  watchDjotAttributes(renderer, sink, input)
   return renderDjot(renderer, prepared.doc)
 }

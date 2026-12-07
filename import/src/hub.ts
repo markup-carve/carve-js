@@ -20,6 +20,7 @@ import { respellNoteKeys } from './note-keys.ts'
 import { orderNotesBySource, rankOf } from './note-order.ts'
 import { rewriteHeadingFragmentCase } from './heading-fragment-case.ts'
 import { restoreDjotHeadingRefs } from './djot-heading-refs.ts'
+import { restoreDjotNoteRefAttrs } from './djot-note-ref-attrs.ts'
 import { restoreGfmReferences } from './gfm-references.ts'
 import { applyPassThrough, type PassThroughDialect, passThroughTree } from './md-dialect.ts'
 import type { HubFormat, Sink } from './hub-sink.ts'
@@ -78,6 +79,7 @@ function finishImportedChildren(
     sink.noteLabels = restoreNoteLabels(all, sink.references, sink.tableFootnotes)
   }
   separateMathFromCode(all, enableMath)
+  restoreDjotNoteRefAttrs(all, sink.djotNoteRefAttrCarrier)
   restoreDjotHeadingRefs(all, sink.djotHeadingRefs)
   appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
   return all
