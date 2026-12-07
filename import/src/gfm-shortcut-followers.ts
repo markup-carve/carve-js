@@ -4,7 +4,7 @@ import { applyEdits, isEscaped, type Edit } from './gfm-table-labels.ts'
 import { within } from './gfm-table-links.ts'
 
 const OPAQUE = new Set(['codeText', 'codeFenced', 'codeIndented', 'htmlFlow', 'htmlText', 'autolink',
-  'resourceDestinationString'])
+  'resourceDestinationString', 'yaml', 'toml', 'mathFlow', 'mathText'])
 
 /** An invalid second label must not consume the shortcut reference before it. */
 export function gfmShortcutFollowers(input: string, events: readonly Event[]):

@@ -22,4 +22,15 @@ describe('carve-js#6147: shortcut before an invalid second label', () => {
     expect(result).toContain('[a|b] [a|b][]')
     expect(result).toContain('[PR #12]\\[[x] y]')
   })
+
+  it('keeps reference forms in source order', () => {
+    expect(importDocument('[foo][[x] y] [foo][]\n\n[foo]: /u\n', { from: 'gfm' }).source)
+      .toBe('[foo]\\[[x] y] [foo][]\n\n[foo]: /u\n')
+  })
+
+  it('leaves frontmatter, math, and code spans unchanged', () => {
+    const source = '---\ntitle: "[foo][[x] y]"\n---\n\n`[foo][[x] y]`\n\n[foo]: /u\n'
+    expect(importDocument(source, { from: 'gfm' }).source).toContain('title: "[foo][[x] y]"')
+    expect(importDocument(source, { from: 'gfm' }).source).toContain('`[foo][[x] y]`')
+  })
 })

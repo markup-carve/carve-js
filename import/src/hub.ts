@@ -2136,7 +2136,9 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   if (prepared.shortcutStarts.size > 0 && sink.references !== undefined) {
     const recovered = gfmReferences(prepared.events, prepared.source, enableMath)
     sink.references.media.push(...recovered.media.filter(media =>
-      prepared.shortcutStarts.has(prepared.shortcutOffset(media.at))))
+      prepared.shortcutStarts.has(prepared.shortcutOffset(media.at)))
+      .map(media => ({ ...media, at: prepared.originalOffset(media.at) })))
+    sink.references.media.sort((a, b) => a.at - b.at)
   }
   recordTableReferences(sink, prepared, enableMath)
   const email = format === 'gfm' ? escapedGfmEmails(prepared.source, prepared.events)
