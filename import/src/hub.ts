@@ -56,6 +56,7 @@ import { mayLoseDjotWhitespace, reportDjotWhitespaceLosses } from './djot-whites
 import { separateMathFromCode } from './gfm-math-code.ts'
 import { restoreGfmAdmonitionCarriers, restoreGfmAdmonitionFields } from './gfm-admonition-carriers.ts'
 import { restoreGfmDefinitionAttrs, restoreGfmDefinitionCarriers } from './gfm-definition-carriers.ts'
+import { RawPlaceholders, type RawEntry } from './raw-placeholders.ts'
 import { renameNotes, respellNoteKeys } from './note-keys.ts'
 import { orderNotesBySource, rankOf } from './note-order.ts'
 import { codeBlockLines } from './gfm-code-lines.ts'
@@ -180,7 +181,7 @@ interface Sink {
   djotSentinel?: string
   djotAltCarrier?: string
   djotHeadingRefs?: DjotHeadingRefs | undefined
-  raw: { format: string, value: string }[]
+  raw: RawPlaceholders
   carrierAdmonitions?: ReturnType<typeof restoreGfmAdmonitionCarriers>
   carrierListAttrs?: ReturnType<typeof restoreGfmDefinitionCarriers>
   /** Set when the caller asks for construct records; the routes then fill it. */
@@ -214,8 +215,6 @@ interface Sink {
   djotNoteLikeMarkup?: boolean
 }
 
-const RAW_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->\n$/u
-const RAW_INLINE_PLACEHOLDER = /^<!--carve-hub-raw-(\d+)-->$/u
 const GFM_COMMENT = /^[ \t]*<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
 const GFM_INLINE_TAG = /^<\/?(?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?\s*>$/iu
 const DEFINITION_LINE = /^(?:[ \t]*>[ \t]?)*[ \t]*\*\[[^\]\r\n]+\]:/u
@@ -376,23 +375,21 @@ function codeTextContinuations(data: Handle | undefined): HtmlExtension {
 
 /** C2-B-010: the value holds line feeds, whatever line endings the input has. */
 function rawBlockPlaceholder(sink: Sink, format: string, value: string): string {
-  sink.raw.push({ format, value: value.replace(/\r\n?/gu, '\n') })
-  return `<!--carve-hub-raw-${sink.raw.length - 1}-->`
+  return sink.raw.add(format, value.replace(/\r\n?/gu, '\n'))
 }
 
 /** The raw content a placeholder node stands for: a block ends in a line ending, inline content drops it. */
-function keptRaw(record: Record<string, unknown>, raw: Sink['raw']): { format: string, value: string } | undefined {
+function keptRaw(record: Record<string, unknown>, raw: RawPlaceholders): RawEntry | undefined {
   const block = record['type'] === 'raw_block'
   // A block in inline position, such as one after text in a tight list item, reaches the tree as inline raw content.
   if ((!block && record['type'] !== 'raw_inline') || typeof record['value'] !== 'string') return undefined
-  const index = (block ? RAW_PLACEHOLDER : RAW_INLINE_PLACEHOLDER).exec(record['value'])?.[1]
-  const kept = index === undefined ? undefined : raw[Number(index)]
+  const kept = raw.fromComment(record['value'], block)
   if (kept === undefined) return undefined
   if (block) return kept.value.endsWith('\n') ? kept : { format: kept.format, value: `${kept.value}\n` }
   return { format: kept.format, value: kept.value.replace(/(?:\r?\n|\r)+$/u, '') }
 }
 
-function nativeGfmComment(record: Record<string, unknown>, raw: Sink['raw'][number] | undefined):
+function nativeGfmComment(record: Record<string, unknown>, raw: RawEntry | undefined):
   { type: 'comment', form: 'line' | 'block' | 'braced', value: string } | undefined {
   // An inline placeholder is a block in a tight item's paragraph (splitBlockPlaceholders).
   if (record['type'] !== 'raw_block' && (record['type'] !== 'raw_inline' || raw === undefined)) return undefined
@@ -404,11 +401,10 @@ function nativeGfmComment(record: Record<string, unknown>, raw: Sink['raw'][numb
   return { type: 'comment', form, value: match[1]!.trim() }
 }
 
-function blockPlaceholder(node: unknown, raw: Sink['raw']): Sink['raw'][number] | undefined {
+function blockPlaceholder(node: unknown, raw: RawPlaceholders): RawEntry | undefined {
   if (node === null || typeof node !== 'object' || Reflect.get(node, 'type') !== 'raw_inline') return undefined
   const value: unknown = Reflect.get(node, 'value')
-  const index = typeof value === 'string' ? RAW_INLINE_PLACEHOLDER.exec(value)?.[1] : undefined
-  return index === undefined ? undefined : raw[Number(index)]
+  return typeof value === 'string' ? raw.fromComment(value, false) : undefined
 }
 
 function isLineBreak(node: unknown): boolean {
@@ -421,7 +417,7 @@ function isLineBreak(node: unknown): boolean {
  * the tree inside the paragraph. The block placeholder splits the paragraph again, as the 0.1 importer wrote it; a GFM
  * comment stays in the paragraph as a line comment.
  */
-function splitBlockPlaceholders(children: unknown[], raw: Sink['raw'], format: HubFormat): unknown[] {
+function splitBlockPlaceholders(children: unknown[], raw: RawPlaceholders, format: HubFormat): unknown[] {
   const lineComment = (node: unknown): boolean => {
     const kept = blockPlaceholder(node, raw)
     return format === 'gfm' && kept !== undefined && nativeGfmComment({ type: 'raw_block' }, kept)?.form === 'line'
@@ -458,7 +454,7 @@ function splitBlockPlaceholders(children: unknown[], raw: Sink['raw'], format: H
   return result
 }
 
-function restoredChildren(record: Record<string, unknown>, raw: Sink['raw'], format: HubFormat): unknown {
+function restoredChildren(record: Record<string, unknown>, raw: RawPlaceholders, format: HubFormat): unknown {
   const own = record['children'] as unknown[]
   const hasBlocks = record['type'] === 'document' || isBlockParent(record as unknown as Node)
   const children = restoreRaw(hasBlocks ? splitBlockPlaceholders(own, raw, format) : own, raw, format)
@@ -469,7 +465,7 @@ function restoredChildren(record: Record<string, unknown>, raw: Sink['raw'], for
   return { ...record, children }
 }
 
-function restoreRaw<T>(value: T, raw: Sink['raw'], format: HubFormat): T {
+function restoreRaw<T>(value: T, raw: RawPlaceholders, format: HubFormat): T {
   if (Array.isArray(value)) return value.map((item: unknown) => restoreRaw(item, raw, format)) as T
   if (value === null || typeof value !== 'object') return value
   const record = value as Record<string, unknown>
@@ -2961,7 +2957,7 @@ function finishImportedChildren(
   fragmentCase: boolean, input: string, fixups: ImportDiagnostic[], enableMath: boolean,
 ): DocumentNode['children'] {
   const hasGfmComment = format === 'gfm' && input.includes('<!--')
-  const restored = sink.raw.length > 0 || hasGfmComment ? restoreRaw(children, sink.raw, format) : children
+  const restored = sink.raw.size > 0 || hasGfmComment ? restoreRaw(children, sink.raw, format) : children
   const mapped = sink.abbreviationParagraphs?.some(entry => entry.lines.some(line => line?.authored === true)) === true
     ? restoreAbbreviationDefinitions(restored, sink.abbreviationParagraphs, sink.references) : restored
   if (sink.djotBreakMark !== undefined) dropBreakMarks(mapped, sink.djotBreakMark)
@@ -3093,8 +3089,8 @@ function applyDialectFlags(sink: Sink, dialect: MarkdownDialectFlags): void {
   if (dialect.abbreviations !== undefined) sink.abbreviations = dialect.abbreviations
 }
 
-function hubSink(format: HubFormat, constructs: boolean): Sink {
-  return { raw: [], ...(constructs ? { constructs: [] } : {}),
+function hubSink(input: string, format: HubFormat, constructs: boolean): Sink {
+  return { raw: new RawPlaceholders(input), ...(constructs ? { constructs: [] } : {}),
     ...(format === 'gfm' ? { assessments: [], paragraphParents: new Map() } : {}) }
 }
 
@@ -3115,7 +3111,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   headingIds?: readonly string[], dialect?: MarkdownDialectFlags): ImportResult {
   // djot.js breaks lines at LF and CRLF only; a lone CR becomes LF as in 0.1, keeping every offset and line number.
   if (format === 'djot' && input.includes('\r')) input = input.replace(/\r(?!\n)/gu, '\n')
-  const sink = hubSink(format, constructs)
+  const sink = hubSink(input, format, constructs)
   if (dialect !== undefined) applyDialectFlags(sink, dialect)
   const html = hubHtml(input, format, sink, enableMath, highlight, superscript)
   const lead: DocumentNode['children'] = sink.format === undefined ? []
