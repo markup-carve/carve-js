@@ -497,6 +497,7 @@ export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>, pa
   const lines = linesOf(input, codeLines)
   const allRows = tableRows(lines)
   if (!allRows.some(line => line.text.includes('\\|'))) return unchanged
+  if (!allRows.some(line => /\[\^[^\]\r\n]*\\\|[^\]\r\n]*\]/u.test(line.text))) return unchanged
   const events = parse()
   const shift = input.charCodeAt(0) === 0xFEFF ? 1 : 0
   const candidateStarts = new Set(allRows.map(line => line.start))
