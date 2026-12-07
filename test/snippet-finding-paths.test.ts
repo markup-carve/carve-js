@@ -1,6 +1,6 @@
 // C2-A-173, C2-N-093: render findings of a snippet-expanded render point into the authored tree (carve-js#6385).
 import { describe, expect, it } from 'vitest'
-import { parse, renderWithDiagnostics } from '../src/index.ts'
+import { type Node, parse, renderView, renderWithDiagnostics, writeWithDiagnostics } from '../src/index.ts'
 
 function at(tree: unknown, path: string): unknown {
   let node = tree
@@ -51,6 +51,19 @@ describe('render findings around snippet copies', () => {
       ['/children/1/children/1/children/0/href', 'c.crv', { startOffset: 25, endOffset: 42 }],
       ['/children/1/children/0/children/0/href', 'c.crv', { startOffset: 6, endOffset: 23 }],
     ])
+  })
+
+  it('leaves the writer walking the render view as it stands', () => {
+    const view = renderView('{$v}: *a* `b` c\n\nx {{ $v }} y\n')
+    const strip = (node: Node): void => {
+      delete (node as { origin?: unknown }).origin
+      for (const child of (node as { children?: Node[] }).children ?? []) strip(child)
+    }
+    strip(view)
+    const copied = (view.children[1] as { children: Node[] }).children[1]!
+    copied.attrs = { keyValues: [['k', 'a\nb']] }
+    expect(writeWithDiagnostics(view).diagnostics.map((entry) => [entry.code, entry.path]))
+      .toEqual([['field-unspellable', '/children/1/children/1/attrs/keyValues/0/1']])
   })
 
   it('gives every render finding a path that resolves in the parsed tree', () => {

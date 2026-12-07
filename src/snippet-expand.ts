@@ -256,8 +256,10 @@ const MESSAGES: Record<string, (name: string) => string> = {
 
 /** Puts `nodes` in place of the use at `list[at]`. A wrapper or spelled use stands for the authored use (C2-A-173). */
 function replaceUse(pass: Pass, list: Node[], at: number, use: SnippetUseNode, nodes: Node[], copied = false): void {
-  keepAuthoredList(list)
-  if (!copied && pass.settings.origins !== true) for (const node of nodes) setStandIn(node, pass.authored.get(use) ?? use)
+  if (pass.settings.origins !== true) {
+    keepAuthoredList(list)
+    if (!copied) for (const node of nodes) setStandIn(node, pass.authored.get(use) ?? use)
+  }
   list.splice(at, 1, ...nodes)
 }
 

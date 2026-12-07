@@ -94,14 +94,16 @@ export interface Frame {
 function pushList(stack: Frame[], list: readonly Node[] | undefined, above: Frame, slot: string, file: string | undefined,
   include: Frame | null): void {
   if (list === undefined) return
-  list = AUTHORED_LISTS.get(list) ?? list
   for (let at = list.length - 1; at >= 0; at--) {
     stack.push({ node: list[at]!, above, step: `${slot}/${at}`, file, include, pointer: undefined, mark: false })
   }
 }
 
-/** The fields that hold nodes (C2-A-024), and the columns of a table, which are nodes too. */
-function pushSlots(stack: Frame[], frame: Frame, declarations: readonly ExtensionDeclaration[]): void {
+/**
+ * The fields that hold nodes (C2-A-024), and the columns of a table, which are nodes too. With `authored`, a list the
+ * snippet expansion changed is walked as it was before, as render findings are located.
+ */
+function pushSlots(stack: Frame[], frame: Frame, declarations: readonly ExtensionDeclaration[], authored = false): void {
   const node = frame.node
   const file = node.type === 'include' && node.children !== undefined ? node.file : frame.file
   const include = node.type === 'include' && node.children !== undefined && node.pos !== undefined ? frame : frame.include
@@ -117,7 +119,8 @@ function pushSlots(stack: Frame[], frame: Frame, declarations: readonly Extensio
     slotLists[at] = NO_NODES
     const step = slotNames[at]!
     if (slotSingle[at]) stack.push({ node: nodes[0]!, above: frame, step, file: frame.file, include, pointer: undefined, mark: false })
-    else pushList(stack, nodes, frame, step, step === 'children' ? file : frame.file, include)
+    else pushList(stack, (authored ? AUTHORED_LISTS.get(nodes) : undefined) ?? nodes, frame, step, step === 'children' ? file : frame.file,
+      include)
   }
 }
 
@@ -184,7 +187,7 @@ function pointers(document: DocumentNode, wanted: Set<Node>): Map<Node, Place> {
     const frame = stack.pop()!
     if (wanted.has(frame.node)) found.set(frame.node, placeOf(frame, ordinal))
     ordinal++
-    pushSlots(stack, frame, document.extensions ?? [])
+    pushSlots(stack, frame, document.extensions ?? [], true)
   }
   return found
 }
