@@ -1015,12 +1015,14 @@ function canonicalAuthoredBlock(block: string): string {
     const level = first.slice(heading.groups?.['quote']?.length ?? 0).match(/^#+/u)?.[0].length ?? 1
     lines[0] = `${heading.groups?.['quote'] ?? ''}${'='.repeat(level)} ${first.slice(heading[0].length)}`
   }
-  const list = /^(?<quote>(?:> ?)*)[-*] /u.exec(first)
+  const list = /^(?<quote>(?:> ?)*)(?<marker>[-*]|\d+[.)]) /u.exec(first)
   if (list !== null) {
     const prefix = list.groups?.['quote'] ?? ''
+    const indent = ' '.repeat((list.groups?.['marker'] ?? '-').length + 1)
     for (let at = 1; at < lines.length; at++) {
-      if (!lines[at]!.startsWith(prefix) || lines[at]!.startsWith(`${prefix}  `)) continue
-      lines[at] = `${prefix}  ${lines[at]!.slice(prefix.length)}`
+      if (!lines[at]!.startsWith(prefix) || lines[at]!.startsWith(`${prefix}${indent}`) ||
+        /^(?:[-*]|\d+[.)]) /u.test(lines[at]!.slice(prefix.length))) continue
+      lines[at] = `${prefix}${indent}${lines[at]!.slice(prefix.length)}`
     }
   }
   return lines.join('\n')
