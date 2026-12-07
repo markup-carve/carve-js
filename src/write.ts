@@ -9,7 +9,7 @@ export {
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { treesEqual } from './ast-json.ts'
-import { parseTree } from './api.ts'
+import { buildSource } from './ast-blocks.ts'
 import { validateTree } from './ast-validate.ts'
 import {
   childNodes, cloneTree, type CommentNode, forEachSlot, holdsNodeId, type DocumentNode, isRecord, type Node, pointerToken, type TextNode,
@@ -533,7 +533,7 @@ function hasNestedBracketText(document: DocumentNode): boolean {
 /** Verify a repaired spelling against the complete tree before replacing a reported loss. */
 function repairReadsBack(document: DocumentNode, output: WriteOutput): boolean {
   try {
-    const children = parseTree(output.source, { positions: false }).document.children
+    const children = buildSource(output.source, false).document.children
     return children.length === document.children.length &&
       children.every((node, at) => treesEqual(node, document.children[at]!))
   } catch {

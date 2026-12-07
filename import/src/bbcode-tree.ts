@@ -3,8 +3,8 @@
 import type { Block, Inline, ListItemNode, ListNode, TableCellNode, TableNode, TableRowNode } from '../../src/index.ts'
 import { readAttribution } from './bbcode-quote.ts'
 import {
-  BLOCK, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, MAX_LIST_START, PARAGRAPH_BREAK, paragraphItem, plainText, type Item,
-  type Tag,
+  BLOCK, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, MAX_LIST_START,
+  PARAGRAPH_BREAK, paragraphItem, plainText, type Item, type Tag,
 } from './bbcode-items.ts'
 import { flattenCellBreaks } from './html.ts'
 import { collapseBreaks, trimEdges } from './html-inline.ts'
