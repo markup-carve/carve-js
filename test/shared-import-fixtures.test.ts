@@ -24,7 +24,10 @@ const root = join(import.meta.dirname, '../spec/spec/0.2/conformance/import')
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T
 const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats
 // Engine fixes can precede the next spec pin; omit their stale expected-failure rows until that pin moves.
-const resolvedImportCases = new Set(['ticket-carve-js-6131', 'ticket-carve-js-6164'])
+const resolvedImportCases = new Set([
+  'ticket-carve-js-6131', 'ticket-carve-js-6164',
+  'ticket-carve-js-6094', 'ticket-carve-js-6094-lazy-table',
+])
 
 function normalizedTree(tree: object, expected: object): object {
   const normalized = JSON.parse(JSON.stringify(tree, (key: string, value: JsonValue) => {

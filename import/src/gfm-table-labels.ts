@@ -80,6 +80,44 @@ function footnoteDefinitions(lines: Line[], rows: Set<number>): Label[] {
   })
 }
 
+/** A definition-shaped lazy line belongs to its list item's paragraph. */
+function listParagraphs(events: readonly Event[], shift: number): [number, number][] {
+  const ranges: [number, number][] = []
+  let lists = 0
+  for (const [kind, token] of events) {
+    if (token.type === 'listOrdered' || token.type === 'listUnordered') lists += kind === 'enter' ? 1 : -1
+    else if (kind === 'exit' && token.type === 'paragraph' && lists > 0) {
+      ranges.push([token.start.offset + shift, token.end.offset + shift])
+    }
+  }
+  return ranges.sort((a, b) => a[0] - b[0])
+}
+
+function outsideListParagraphs(defs: Label[], ranges: readonly [number, number][]): Label[] {
+  let next = 0
+  let end = 0
+  return defs.filter(def => {
+    while (next < ranges.length) {
+      const range = ranges[next]
+      if (range === undefined || range[0] > def.start) break
+      end = Math.max(end, range[1])
+      next++
+    }
+    return def.start >= end
+  })
+}
+
+function lineStartAt(lines: readonly Line[], offset: number): number {
+  let low = 0
+  let high = lines.length
+  while (low + 1 < high) {
+    const middle = (low + high) >>> 1
+    if ((lines[middle]?.start ?? Infinity) <= offset) low = middle
+    else high = middle
+  }
+  return lines[low]?.start ?? 0
+}
+
 function tableLine(text: string): string {
   return text.replace(/^ {0,3}(?:>[ \t]*)*/u, '').trim()
 }
@@ -458,14 +496,24 @@ export function applyEdits(input: string, edits: Edit[]): { input: string, origi
 }
 
 /** Match footnote labels after the table cell has decoded its escaped pipes, before micromark resolves definitions. */
-export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>): TableLabels {
+export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>, parse: () => readonly Event[]): TableLabels {
+  const unchanged = { input, footnotes: new Map<string, string>(), originalOffset: (at: number): number => at }
+  if (!input.includes('[^')) return unchanged
   const lines = linesOf(input, codeLines)
   const allRows = tableRows(lines)
-  const rowStarts = new Set(allRows.map(line => line.start))
-  const footDefs = footnoteDefinitions(lines, rowStarts)
-  if (footDefs.length === 0) return { input, footnotes: new Map(), originalOffset: at => at }
-  const rows = allRows.filter(line => line.text.includes('\\|'))
-  if (rows.length === 0) return { input, footnotes: new Map(), originalOffset: at => at }
+  if (!allRows.some(line => line.text.includes('\\|'))) return unchanged
+  if (!allRows.some(line => /\[\^[^\]\r\n]*\\\|[^\]\r\n]*\]/u.test(line.text))) return unchanged
+  const events = parse()
+  const shift = input.charCodeAt(0) === 0xFEFF ? 1 : 0
+  const candidateStarts = new Set(allRows.map(line => line.start))
+  const rowStarts = new Set(events.filter(([kind, token]) => kind === 'enter'
+    && (token.type === 'tableRow' || token.type === 'tableDelimiterRow'))
+    .map(([, token]) => lineStartAt(lines, token.start.offset + shift))
+    .filter(start => candidateStarts.has(start)))
+  const rows = allRows.filter(line => rowStarts.has(line.start) && line.text.includes('\\|'))
+  if (rows.length === 0) return unchanged
+  const footDefs = outsideListParagraphs(footnoteDefinitions(lines, rowStarts), listParagraphs(events, shift))
+  if (footDefs.length === 0) return unchanged
   const state: State = { serial: 0, edits: [], footnotes: new Map(), assigned: new Map() }
   const spans = maskedSpans(input, lines, rowStarts)
   const notes = indexLabels(footDefs)
