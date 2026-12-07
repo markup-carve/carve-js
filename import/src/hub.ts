@@ -2238,13 +2238,12 @@ function djotMediaSurvives(node: object, survival: DjotSurvival): boolean {
 }
 
 /** HTML reads comment spans as plain text; an image alt is not text content of the span. */
-function djotCommentTextSurvives(node: object): boolean {
-  const tag = Reflect.get(node, 'tag') as string | undefined
-  if (tag === 'image') return false
-  const value = Reflect.get(node, 'text') as string | undefined
-  if (typeof value === 'string' && value !== '') return true
-  const children = Reflect.get(node, 'children') as Image['children'] | undefined
-  return Array.isArray(children) && children.some(djotCommentTextSurvives)
+function djotCommentTextSurvives(node: Image['children'][number]): boolean {
+  if (node.tag === 'image') return false
+  if (node.tag === 'symb' || node.tag === 'non_breaking_space') return true
+  if ('text' in node) return node.text !== ''
+  if ('children' in node) return node.children.some(djotCommentTextSurvives)
+  return false
 }
 
 function djotSpanSurvives(node: object, survival: DjotSurvival): boolean {
