@@ -1009,13 +1009,23 @@ function authoredBlocks(original: string): Set<string> {
 /** Canonical block framing leaves the authored leaf bytes intact (C2-W-085, C2-W-088). */
 function canonicalAuthoredBlock(block: string): string {
   const lines = block.split('\n')
-  const first = lines[0] ?? ''
-  const heading = /^(?<quote>(?:> ?)*)#{1,6} /u.exec(first)
-  if (heading !== null) {
-    const level = first.slice(heading.groups?.['quote']?.length ?? 0).match(/^#+/u)?.[0].length ?? 1
-    lines[0] = `${heading.groups?.['quote'] ?? ''}${'='.repeat(level)} ${first.slice(heading[0].length)}`
-  }
-  const list = /^(?<quote>(?:> ?)*)(?<marker>[-*]|\d+[.)]) /u.exec(first)
+  lines[0] = canonicalHeadingLine(lines[0] ?? '')
+  indentLazyListLines(lines)
+  return lines.join('\n')
+}
+
+/** Heading marker canonicalization changes only the marker, never the authored leaf. */
+function canonicalHeadingLine(line: string): string {
+  const heading = /^(?<quote>(?:> ?)*)(?<marks>#{1,6}) /u.exec(line)
+  if (heading === null) return line
+  const quote = heading.groups?.['quote'] ?? ''
+  const level = heading.groups?.['marks']?.length ?? 1
+  return `${quote}${'='.repeat(level)} ${line.slice(heading[0].length)}`
+}
+
+/** A lazy continuation gets the list item's content-column indent. */
+function indentLazyListLines(lines: string[]): void {
+  const list = /^(?<quote>(?:> ?)*)(?<marker>[-*]|\d+[.)]) /u.exec(lines[0] ?? '')
   if (list !== null) {
     const prefix = list.groups?.['quote'] ?? ''
     const indent = ' '.repeat((list.groups?.['marker'] ?? '-').length + 1)
@@ -1025,7 +1035,6 @@ function canonicalAuthoredBlock(block: string): string {
       lines[at] = `${prefix}${indent}${lines[at]!.slice(prefix.length)}`
     }
   }
-  return lines.join('\n')
 }
 
 /**
