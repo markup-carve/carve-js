@@ -141,13 +141,25 @@ function startsWithSemanticFootnote(node: Node): boolean {
   return first?.type === 'inline_footnote' && first.pos?.startOffset === node.pos.startOffset + node.name.length + 2
 }
 
+function footnoteOwners(node: Node, owners: WeakSet<Node>): boolean {
+  let contains = startsWithSemanticFootnote(node)
+  forEachSlot(node, children => {
+    for (const child of children) if (footnoteOwners(child, owners)) contains = true
+  })
+  if (contains && node.type === 'inline_extension') owners.add(node)
+  return contains
+}
+
 function semanticBracketEdits(bytes: Uint8Array): SemanticFixContext {
   const result: SemanticFixContext = { brackets: new Map(), withheld: new Set() }
-  const pending: { node: Node, withheld: boolean }[] = [{ node: parse(bytes, { positions: true }), withheld: false }]
+  const root = parse(bytes, { positions: true })
+  const owners = new WeakSet<Node>()
+  footnoteOwners(root, owners)
+  const pending: { node: Node, withheld: boolean }[] = [{ node: root, withheld: false }]
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
     const { node } = item
     const withheld = item.withheld || (node.type === 'link' && node.refForm !== undefined && node.href === undefined)
-      || startsWithSemanticFootnote(node)
+      || owners.has(node)
     if (node.type === 'inline_extension' && node.pos !== undefined) {
       if (withheld) result.withheld.add(node.pos.startOffset)
       const edits = node.children.flatMap((_, index) => {
