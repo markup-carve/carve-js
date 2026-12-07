@@ -27,6 +27,27 @@ export interface Findings {
   steps?: Map<Diagnostic, string>
 }
 
+// C2-A-173, C2-N-091: the snippet expansion rewrites the render's tree in place, but a path points into the authored
+// tree. A list the expansion changed is walked as it was before, and a node it placed is located at its stand-in.
+const AUTHORED_LISTS = new WeakMap<readonly Node[], readonly Node[]>()
+// A field, not a map entry: the render places one node per copied node, and a map entry costs more per node.
+const STAND_IN = Symbol('stand-in')
+
+/** Keeps `list` as it is now, before its first change by the snippet expansion. */
+export function keepAuthoredList(list: readonly Node[]): void {
+  if (!AUTHORED_LISTS.has(list)) AUTHORED_LISTS.set(list, [...list])
+}
+
+/** Records the authored node that `node`, a node the snippet expansion placed, stands for (C2-N-093). */
+export function setStandIn(node: Node, authored: Node): void {
+  (node as Node & { [STAND_IN]?: Node })[STAND_IN] = authored
+}
+
+/** The authored node a finding on `node` is located at: `node` itself unless the snippet expansion placed it. */
+export function standIn(node: Node): Node {
+  return (node as Node & { [STAND_IN]?: Node })[STAND_IN] ?? node
+}
+
 export function addFinding(findings: Findings, node: Node | null, entry: Diagnostic): void {
   findings.entries.push(entry)
   findings.nodes.push(node)
@@ -61,6 +82,7 @@ export interface Frame {
 function pushList(stack: Frame[], list: readonly Node[] | undefined, above: Frame, slot: string, file: string | undefined,
   include: Frame | null): void {
   if (list === undefined) return
+  list = AUTHORED_LISTS.get(list) ?? list
   for (let at = list.length - 1; at >= 0; at--) {
     stack.push({ node: list[at]!, above, step: `${slot}/${at}`, file, include, pointer: undefined, mark: false })
   }
@@ -178,7 +200,7 @@ export function locateFindings(document: DocumentNode, findings: Findings, order
   const { entries, nodes } = findings
   if (entries.length === 0) return entries
   const wanted = new Set<Node>()
-  for (const node of nodes) if (node !== null) wanted.add(node)
+  for (const node of nodes) if (node !== null) wanted.add(standIn(node))
   return placeFindings(findings, pointers(document, wanted), order === undefined ? undefined : (entry, place) => {
     order.set(entry, place)
   })
@@ -189,7 +211,8 @@ export function placeFindings(findings: Findings, found: ReadonlyMap<Node, Place
   record?: (entry: Diagnostic, place: FindingPlace) => void): Diagnostic[] {
   const { entries, nodes } = findings
   entries.forEach((entry, at) => {
-    const node = nodes[at] ?? null
+    const about = nodes[at] ?? null
+    const node = about === null ? null : standIn(about)
     const place = node === null ? undefined : found.get(node)
     const located = placeAt(entry, node, place, findings.steps?.get(entry) ?? '')
     record?.(entry, located)

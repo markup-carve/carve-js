@@ -1,0 +1,3 @@
+{$v}: *a* `b` c
+
+x {{ $v }} [y](javascript:c)

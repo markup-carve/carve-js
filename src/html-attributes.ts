@@ -3,7 +3,7 @@ import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
   type Block, type BlockExtensionNode, type DocumentNode, type InlineExtensionNode, type ListItemNode, type Node, type ParagraphNode,
 } from './ast.ts'
-import { addFinding, type Findings } from './diagnostics.ts'
+import { addFinding, type Findings, standIn } from './diagnostics.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'
 import { ByteCursor, utf8Length } from './positions.ts'
@@ -269,6 +269,27 @@ function sourceRange(r: Render, entry: Findings['entries'][number], from: number
   entry.range = { startOffset, endOffset: startOffset + utf8Length(r.source.slice(start, start + length)) }
 }
 
+type Range = NonNullable<Findings['entries'][number]['range']>
+
+// Every copy of a snippet node gives the same range, and the cursor would walk back to the definition for each one.
+const COPY_RANGES = new WeakMap<Node, Map<string, Range | undefined>>()
+
+/** `sourceRange` from the start of `node`, or of the authored node a snippet copy stands for. */
+function nodeRange(r: Render, entry: Findings['entries'][number], node: Node, needle: string, length: number): void {
+  const authored = standIn(node)
+  if (authored.pos === undefined) return
+  if (authored === node) return sourceRange(r, entry, authored.pos.startOffset, needle, length)
+  let ranges = COPY_RANGES.get(authored)
+  if (ranges === undefined) COPY_RANGES.set(authored, ranges = new Map<string, Range | undefined>())
+  const key = `${length}:${needle}`
+  if (!ranges.has(key)) {
+    sourceRange(r, entry, authored.pos.startOffset, needle, length)
+    ranges.set(key, entry.range)
+  }
+  const range = ranges.get(key)
+  if (range !== undefined) entry.range = { ...range }
+}
+
 /** C2-H-132: a render loss on `node`, or on the document when it is null. */
 export function loss(r: Render, node: Node | null, code: DiagnosticCode, message: string, severity: 'error' | 'warning' = 'warning'): void {
   addFinding(r.losses, node, { code, severity, channel: 'render-loss', message })
@@ -347,7 +368,7 @@ export function isDenied(r: Render, url: string, node: Node): boolean {
     r.losses.steps ??= new Map()
     r.losses.steps.set(entry, `/${field}`)
   }
-  if (node.pos !== undefined) sourceRange(r, entry, node.pos.startOffset, url, url.length)
+  nodeRange(r, entry, node, url, url.length)
   return true
 }
 
@@ -566,8 +587,8 @@ function styleValue(value: string, declarations: string, first: boolean): string
 function carrierDropped(r: Render, key: string, value: string, origin: Node | null): void {
   loss(r, origin, 'carrier-attribute-dropped',
     `Dropped the authored attribute ${key}: the name is reserved for roundtrip import`)
-  if (origin?.pos === undefined) return
-  sourceRange(r, r.losses.entries.at(-1)!, origin.pos.startOffset, key, key.length + (value === '' ? 0 : value.length + 1))
+  if (origin === null) return
+  nodeRange(r, r.losses.entries.at(-1)!, origin, key, key.length + (value === '' ? 0 : value.length + 1))
 }
 
 function addKeyValue(

@@ -1,0 +1,8 @@
+{
+  "kind": "diagnostic-bad-path",
+  "clause": "C2-A-173",
+  "id": "ea59a0e032c158c7",
+  "seed": 255775342,
+  "inputJson": "{$v}{c}: []{data-carve-raw=l}\n{{ $v }}",
+  "engineCommit": "fe6cf4f7d457b72037913239e9b0cbdb07d9a234"
+}

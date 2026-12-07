@@ -1,0 +1,7 @@
+{
+  "kind": "diagnostic-bad-path",
+  "clause": "C2-A-173",
+  "id": "carve-js-6385-shifted",
+  "seed": 1,
+  "engineCommit": "baeb015d"
+}
