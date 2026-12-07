@@ -33,4 +33,18 @@ describe('carve-js#6147: shortcut before an invalid second label', () => {
     expect(importDocument(source, { from: 'gfm' }).source).toContain('title: "[foo][[x] y]"')
     expect(importDocument(source, { from: 'gfm' }).source).toContain('`[foo][[x] y]`')
   })
+
+  it('keeps literal URLs and an outer link intact', () => {
+    const url = 'https://ex.org/[foo][[x]y]\n\n[foo]: /u\n'
+    expect(importDocument(url, { from: 'gfm' }).source)
+      .toBe('[https://ex.org/\\[foo\\]\\[[x]y\\]](https://ex.org/%5Bfoo%5D%5B%5Bx%5Dy%5D)\n\n[foo]: /u\n')
+    const outer = '[outer [foo][[x] y]](/v)\n\n[foo]: /u\n'
+    expect(importDocument(outer, { from: 'gfm' }).tree.children[0])
+      .toMatchObject({ type: 'paragraph', children: [{ type: 'link', href: '/v' }] })
+  })
+
+  it('keeps a recovered image in shortcut form', () => {
+    expect(importDocument('![foo][[x] y]\n\n[foo]: /u\n', { from: 'gfm' }).source)
+      .toBe('![foo]\\[[x] y]\n\n[foo]: /u\n')
+  })
 })
