@@ -1876,10 +1876,10 @@ function quoteCappedEvents(input: string, events: Event[], options: Options): {
 
 function markdownRecovery(input: string, format: 'markdown' | 'gfm', options: Options, parsed?: Event[]):
   { source: string, events: Event[], originalOffset: (at: number) => number,
-    transformed: boolean, shortcut: boolean } {
+    transformed: boolean, shortcutStarts: Set<number> } {
   const original = parsed ?? parsedEvents(input, options)
   if (format !== 'gfm') return { source: input, events: original, originalOffset: at => at,
-    transformed: false, shortcut: false }
+    transformed: false, shortcutStarts: new Set() }
   const shortcut = gfmShortcutFollowers(input, original)
   const capped = quoteCappedEvents(shortcut.input,
     shortcut.input === input ? original : parsedEvents(shortcut.input, options), options)
@@ -1890,7 +1890,7 @@ function markdownRecovery(input: string, format: 'markdown' | 'gfm', options: Op
   const events = native === undefined ? cappedEvents : parsedEvents(source, options)
   const toCapped = (at: number): number => native?.originalOffset(at) ?? at
   return { source, events, originalOffset: at => shortcut.originalOffset(capped.originalOffset(toCapped(at))),
-    transformed: capped.transformed || shortcut.input !== input, shortcut: shortcut.input !== input }
+    transformed: capped.transformed || shortcut.input !== input, shortcutStarts: shortcut.starts }
 }
 
 interface MarkdownEvents {
@@ -1904,7 +1904,8 @@ interface MarkdownEvents {
   originalOffset: (at: number) => number
   transformed: boolean
   recovered: boolean
-  shortcut: boolean
+  shortcutStarts: Set<number>
+  shortcutOffset: (at: number) => number
 }
 
 interface TablePrepared {
@@ -1946,7 +1947,8 @@ function prepareMarkdownEvents(input: string, format: 'markdown' | 'gfm', option
     || input.includes('`') || input.includes('http'))
     ? original ?? parsedEvents(input, options) : events
   if (table.footnotes !== undefined) sink.tableFootnotes = table.footnotes
-  return { source, events, evidence, original, linkRows: table.links.rows, originalOffset, shortcut: recovered.shortcut,
+  return { source, events, evidence, original, linkRows: table.links.rows, originalOffset,
+    shortcutStarts: recovered.shortcutStarts, shortcutOffset: recovered.originalOffset,
     transformed: transformed || table.split, recovered: transformed }
 }
 
@@ -2120,7 +2122,6 @@ function finalizedMarkdownHtml(input: string, format: 'markdown' | 'gfm', prepar
 }
 
 function referenceEvents(input: string, prepared: MarkdownEvents, options: Options): Event[] {
-  if (prepared.shortcut) return prepared.events
   return prepared.source === input ? prepared.evidence : prepared.original ?? parsedEvents(input, options)
 }
 
@@ -2131,8 +2132,12 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const prepared = prepareMarkdownEvents(input, format, options, sink)
   recordPreparedMarkdownEvidence(input, format, sink, prepared)
   recordSemanticTags(sink, format, prepared.source, prepared.events)
-  recordGfmReferences(sink, format, referenceEvents(input, prepared, options), prepared.shortcut ? prepared.source : input,
-    enableMath)
+  recordGfmReferences(sink, format, referenceEvents(input, prepared, options), input, enableMath)
+  if (prepared.shortcutStarts.size > 0 && sink.references !== undefined) {
+    const recovered = gfmReferences(prepared.events, prepared.source, enableMath)
+    sink.references.media.push(...recovered.media.filter(media =>
+      prepared.shortcutStarts.has(prepared.shortcutOffset(media.at))))
+  }
   recordTableReferences(sink, prepared, enableMath)
   const email = format === 'gfm' ? escapedGfmEmails(prepared.source, prepared.events)
     : { extension: undefined, restore: (html: string) => html }

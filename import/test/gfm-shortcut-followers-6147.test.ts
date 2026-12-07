@@ -6,4 +6,20 @@ describe('carve-js#6147: shortcut before an invalid second label', () => {
     expect(importDocument('[PR #12][[x] y]\n\n[PR #12]: /u\n', { from: 'gfm' }).source)
       .toBe('[PR #12]\\[[x] y]\n\n[PR #12]: /u\n')
   })
+
+  it('keeps a valid following link and destinations intact', () => {
+    expect(importDocument('[foo][[x] y](url)\n', { from: 'gfm' }).source)
+      .toBe('\\[foo][\\[x\\] y](url)\n')
+    expect(importDocument('[foo][[x] y](url)\n', { from: 'gfm' }).tree.children[0])
+      .toMatchObject({ type: 'paragraph', children: [{ type: 'text', value: '[foo]' }, { type: 'link', href: 'url' }] })
+    expect(importDocument('[a](<https://ex.org/[x][[y]>)\n', { from: 'gfm' }).tree.children[0])
+      .toMatchObject({ type: 'paragraph', children: [{ type: 'link', href: 'https://ex.org/[x][[y]' }] })
+  })
+
+  it('keeps table reference forms when a shortcut follows', () => {
+    const source = '[a|b]: /u\n\n| [a\\|b] |\n|---|\n\n[a|b] [a|b][]\n\n[PR #12][[x] y]\n\n[PR #12]: /v\n'
+    const result = importDocument(source, { from: 'gfm' }).source
+    expect(result).toContain('[a|b] [a|b][]')
+    expect(result).toContain('[PR #12]\\[[x] y]')
+  })
 })
