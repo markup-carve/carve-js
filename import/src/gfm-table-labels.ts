@@ -467,9 +467,10 @@ export function applyEdits(input: string, edits: Edit[]): { input: string, origi
 
 /** Match footnote labels after the table cell has decoded its escaped pipes, before micromark resolves definitions. */
 export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>, parse: () => readonly Event[]): TableLabels {
+  const unchanged = { input, footnotes: new Map<string, string>(), originalOffset: (at: number): number => at }
+  if (!input.includes('[^')) return unchanged
   const lines = linesOf(input, codeLines)
   const allRows = tableRows(lines)
-  const unchanged = { input, footnotes: new Map<string, string>(), originalOffset: (at: number): number => at }
   if (!allRows.some(line => line.text.includes('\\|'))) return unchanged
   const events = parse()
   const shift = input.charCodeAt(0) === 0xFEFF ? 1 : 0
