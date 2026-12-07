@@ -35,6 +35,14 @@ describe('carve#7781 former semantic name spelling', () => {
     expect(fix(':kbd[^x]\n', { upgrade: true }).output).toBe('[\\^x]{kbd}\n')
   })
 
+  it('fixes nested forms together beyond the fix pass limit', () => {
+    const depth = 11
+    const source = `${':kbd['.repeat(depth)}x${']'.repeat(depth)}\n`
+    const expected = `${'['.repeat(depth)}x${']{kbd}'.repeat(depth)}\n`
+    expect(findings(source)).toHaveLength(depth)
+    expect(fix(source, { upgrade: true }).output).toBe(expected)
+  })
+
   it('covers 1,008 name, content, container and sibling variants', () => {
     const content = ['x', 'two words', 'é', '*x*', 'a_b', 'Tab', 'x-y']
     const prefixes = ['', 'before ', '> ', '- ']
