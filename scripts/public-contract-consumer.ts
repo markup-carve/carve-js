@@ -16,7 +16,7 @@ const assert = {
     if (actual !== expected) throw new Error(`expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`)
   },
   deepEqual(actual: object, expected: object): void {
-    if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`public outputs differ: ${JSON.stringify(actual).slice(0, 600)} != ${JSON.stringify(expected).slice(0, 600)}`)
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error('public outputs differ')
   },
   match(actual: string, expected: RegExp): void {
     if (!expected.test(actual)) throw new Error(`unexpected output: ${actual}`)
