@@ -29,12 +29,12 @@ const mutations = [
   { id: 'inline-plain', file: 'inline-scan.ts', from: 'return starts === 0 && !smart ? 1 : 0', to: 'return starts === 0 || !smart ? 1 : 0' },
   { id: 'inline-plain-class', file: 'inline-scan.ts', from: 'ALWAYS_TEXT[code] === 0) return false', to: 'ALWAYS_TEXT[code] === 1) return false' },
   { id: 'inline-bracket-close', file: 'inline-scan.ts', from: 'table[BRACKET_CLOSE] = scanBracketClose', to: 'table[BRACKET_CLOSE] = scanBracketOpen' },
-  { id: 'html-indent', file: 'html.ts', from: 'level < CACHED_LEVELS ? LINE_STARTS[level]!', to: 'level <= CACHED_LEVELS ? LINE_STARTS[level]!' },
-  { id: 'html-comments', file: 'html.ts', from: "if (INVISIBLE.includes(node.type)) return false", to: "if (INVISIBLE.includes(node.type)) return true" },
-  { id: 'html-image', file: 'html.ts', from: "node.type === 'paragraph' && !isBareImage(node)", to: "node.type === 'paragraph' && isBareImage(node)" },
-  { id: 'html-caption', file: 'html.ts', from: "node.type === 'paragraph' && !isBareImage(node) && node.caption === undefined", to: "node.type === 'paragraph' && !isBareImage(node) && node.caption !== undefined" },
-  { id: 'html-comment-break', file: 'html.ts', from: "child.type !== 'soft_break' && child.type !== 'hard_break'", to: "child.type !== 'soft_break' || child.type !== 'hard_break'" },
-  { id: 'html-text-paragraph', file: 'html.ts', from: "node.type !== 'paragraph' || !onlyComments(node.children)", to: "node.type === 'paragraph' || !onlyComments(node.children)" },
+  { id: 'html-indent', file: 'html-block-core.ts', from: 'level < CACHED_LEVELS ? LINE_STARTS[level]!', to: 'level <= CACHED_LEVELS ? LINE_STARTS[level]!' },
+  { id: 'html-comments', file: 'html-block-core.ts', from: "if (INVISIBLE.includes(node.type)) return false", to: "if (INVISIBLE.includes(node.type)) return true" },
+  { id: 'html-image', file: 'html-block-core.ts', from: "node.type === 'paragraph' && !isBareImage(node)", to: "node.type === 'paragraph' && isBareImage(node)" },
+  { id: 'html-caption', file: 'html-block-core.ts', from: "node.type === 'paragraph' && !isBareImage(node) && node.caption === undefined", to: "node.type === 'paragraph' && !isBareImage(node) && node.caption !== undefined" },
+  { id: 'html-comment-break', file: 'html-block-core.ts', from: "child.type !== 'soft_break' && child.type !== 'hard_break'", to: "child.type !== 'soft_break' || child.type !== 'hard_break'" },
+  { id: 'html-text-paragraph', file: 'html-block-core.ts', from: "node.type !== 'paragraph' || !onlyComments(node.children)", to: "node.type === 'paragraph' || !onlyComments(node.children)" },
 ]
 
 async function run(cwd, argv, timeout = 240_000) {
