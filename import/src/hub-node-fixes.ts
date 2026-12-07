@@ -39,10 +39,21 @@ export function attachListComments(children: Node[]): void {
 }
 
 /** A comment after a GFM soft break occupies its own line in the native tree. */
-export function splitLineComments(nodes: Node[], inItem = false): void {
+export function splitLineComments(nodes: Node[], inItem = false, leadingItem = false): void {
+  const siblingItems = nodes.filter(node => node.type === 'list_item').length > 1
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]!
-    if ('children' in node && Array.isArray(node.children)) splitLineComments(node.children as Node[], node.type === 'list_item')
+    if ('children' in node && Array.isArray(node.children)) {
+      splitLineComments(node.children as Node[], node.type === 'list_item', node.type === 'list_item' && siblingItems)
+    }
+    if (node.type === 'paragraph' && leadingItem && at === 0 && node.children[0]?.type === 'comment' &&
+      node.children[1]?.type === 'soft_break' && node.children[0].form === 'line') {
+      const comment = node.children[0]
+      const rest = node.children.slice(2)
+      nodes.splice(at, 1, comment, ...(rest.length > 0 ? [{ ...node, children: rest }] : []))
+      at++
+      continue
+    }
     // A comment that interrupts a tight item's paragraph stays in it (splitBlockPlaceholders).
     if (node.type !== 'paragraph' || inItem) continue
     const last = node.children.at(-1)
