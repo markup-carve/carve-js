@@ -7,6 +7,13 @@ const SEMANTIC_KEYS: ReadonlySet<string> = new Set(['abbr', 'time', 'kbd', 'samp
 
 export interface AttributeKeyEdit { start: number, end: number, text: string }
 
+/** A blank attribute block has no fields but does not end an attached block chain. */
+export function blankAttributeBlockEnd(source: string, start: number): number | undefined {
+  if (source[start] !== '{') return undefined
+  const end = source.indexOf('}', start + 1)
+  return end > start + 1 && /^[ \t]+$/u.test(source.slice(start + 1, end)) ? end + 1 : undefined
+}
+
 /** An original attribute with a semantic key name keeps its attribute meaning in another case (C2-H-075). */
 export function semanticAttributeKeyEdits(source: string, start: number): AttributeKeyEdit[] {
   if (source[start] !== '{') return []
@@ -22,7 +29,12 @@ export function semanticAttributeKeyEdits(source: string, start: number): Attrib
         }
       },
     })
-    if (end < 0) break
+    if (end < 0) {
+      const blankEnd = blankAttributeBlockEnd(source, at)
+      if (blankEnd === undefined) break
+      at = blankEnd
+      continue
+    }
     result.push(...edits)
     at = end
   }

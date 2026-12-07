@@ -8,7 +8,7 @@ import { planHeadingIds } from './fix-heading-ids.ts'
 import { lint } from './lint.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { type LintOptions } from './types.ts'
-import { FORMER_SEMANTIC_NAMES, semanticAttributeKeyEdits } from '../src/semantic-name-form.ts'
+import { FORMER_SEMANTIC_NAMES, blankAttributeBlockEnd, semanticAttributeKeyEdits } from '../src/semantic-name-form.ts'
 import { emptyMemo, readAttributeBlock, type AttributeMemo } from '../src/attributes.ts'
 
 const encoder = new TextEncoder()
@@ -90,10 +90,13 @@ function afterEmptyBlocks(tail: string, at: number, memo: AttributeMemo): number
   for (let next = at + 2; tail[next] === '{';) {
     positions.push(next)
     const end = readAttributeBlock(tail, next, tail.length, memo, null)
-    if (end < 0 && !tail.startsWith('{}', next)) break
-    next = end < 0 ? next + 2 : end
+    if (end < 0) {
+      const blankEnd = blankAttributeBlockEnd(tail, next)
+      if (blankEnd === undefined && !tail.startsWith('{}', next)) break
+      next = blankEnd ?? next + 2
+    } else next = end
   }
-  return positions.length > 1 ? positions : []
+  return positions
 }
 
 function semanticEmptyBoundaries(tail: string): number[] {
@@ -101,8 +104,11 @@ function semanticEmptyBoundaries(tail: string): number[] {
   for (let at = 0; tail[at] === '{';) {
     if (tail.startsWith('{}', at)) return afterEmptyBlocks(tail, at, memo)
     const end = readAttributeBlock(tail, at, tail.length, memo, null)
-    if (end < 0) return []
-    at = end
+    if (end < 0) {
+      const blankEnd = blankAttributeBlockEnd(tail, at)
+      if (blankEnd === undefined) return []
+      at = blankEnd
+    } else at = end
   }
   return []
 }

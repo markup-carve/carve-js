@@ -93,6 +93,7 @@ describe('candidate 17 host extension respellings', () => {
       [':kbd[x]{.foo}{abbr title="z"}\n', '[x]{kbd}{.foo}{ABBR title="z"}\n'],
       [':kbd[x]{title="abbr"}\n', '[x]{kbd}{title="abbr"}\n'],
       [':kbd[x]{cite="z"}\n', '[x]{kbd}{CITE="z"}\n'],
+      [':kbd[x]{  }{abbr}\n', '[x]{kbd}{  }{ABBR}\n'],
     ] as const) {
       const result = upgrade(source, ['samp'])
       expect(result.output).toBe(expected)

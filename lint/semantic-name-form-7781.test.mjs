@@ -34,11 +34,18 @@ describe('carve#7781 former semantic name spelling', () => {
 
   it('keeps a literal empty attribute boundary before later span keys', () => {
     for (const [source, expected] of [
+      [':kbd[x]{}\n', '[x]{kbd}\\{}\n'],
       [':kbd[x]{}{abbr}\n', '[x]{kbd}\\{}\\{abbr}\n'],
       [':kbd[x]{.foo}{}{q}\n', '[x]{kbd}{.foo}\\{}\\{q}\n'],
       [':kbd[x]{abbr}{}{time}\n', '[x]{kbd}{ABBR}\\{}\\{time}\n'],
       [':kbd[x]{}{abbr}{q}\n', '[x]{kbd}\\{}\\{abbr}\\{q}\n'],
     ]) expect(fix(source, { upgrade: true }).output).toBe(expected)
+  })
+
+  it('keeps a semantic key after a whitespace-only attribute block', () => {
+    expect(fix(':kbd[x]{  }{abbr}\n', { upgrade: true }).output).toBe('[x]{kbd}{  }{ABBR}\n')
+    expect(fix(':kbd[x]{ }{q}\n', { upgrade: true }).output).toBe('[x]{kbd}{ }{Q}\n')
+    expect(fix(':kbd[x]{ }{}{abbr}\n', { upgrade: true }).output).toBe('[x]{kbd}{ }\\{}\\{abbr}\n')
   })
 
   it('stays off for 0.2 and excludes citations, upper-case names and span keys', () => {
