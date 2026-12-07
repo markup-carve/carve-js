@@ -17,7 +17,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const FILES = [
-  'src/blocks.ts', 'src/lines.ts', 'src/tree.ts', 'src/attributes.ts', 'src/inline-atoms.ts', 'src/inline-brackets.ts',
+  'src/blocks.ts', 'src/block-containers.ts', 'src/block-interrupts.ts', 'src/block-leaves.ts', 'src/block-stack.ts',
+  'src/block-tables.ts', 'src/lines.ts', 'src/tree.ts', 'src/attributes.ts', 'src/inline-atoms.ts', 'src/inline-brackets.ts',
   'src/inline-delimiters.ts', 'src/inline-emit.ts', 'src/inline-scan.ts', 'src/typography.ts',
   'src/unicode.ts', 'src/ast-abbreviations.ts', 'src/ast-attributes.ts', 'src/ast-blocks.ts', 'src/ast-inline.ts',
   'src/ast-json.ts', 'src/ast-lines.ts', 'src/ast-table.ts', 'src/ast-text.ts', 'src/ast-validate.ts', 'src/positions.ts',
