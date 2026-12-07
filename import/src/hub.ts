@@ -2269,7 +2269,7 @@ function djotSpanSurvives(node: object, survival: DjotSurvival): boolean {
 
 function djotInlineSurvives(node: unknown, nested: boolean, survival: DjotSurvival): boolean {
   if (node === null || typeof node !== 'object') return false
-  if (survival.claimed?.has(node as object)) return false
+  if (survival.claimed?.has(node)) return false
   const tag = Reflect.get(node, 'tag') as unknown
   if (tag === 'span') return djotSpanSurvives(node, survival)
   if (tag === 'soft_break') return nested
