@@ -271,6 +271,25 @@ function orderConflict(base: readonly Value[], ours: Map<number, number>, theirs
   return changedOurs && changedTheirs && !equal(oursOrder, theirsOrder)
 }
 
+/** A deleted node is edited when the survivor moved across a sibling both revisions retain. */
+function movedAgainstDeletion(survivor: Map<number, number>, deleted: Map<number, number>): Set<number> {
+  const order = orderOf(survivor)
+  const before: number[] = []
+  let largest = -1
+  for (const index of order) {
+    before.push(largest)
+    if (deleted.has(index)) largest = Math.max(largest, index)
+  }
+  let smallest = Infinity
+  const moved = new Set<number>()
+  for (let at = order.length - 1; at >= 0; at--) {
+    const index = required(order[at])
+    if (!deleted.has(index) && (required(before[at]) > index || smallest < index)) moved.add(index)
+    if (deleted.has(index)) smallest = Math.min(smallest, index)
+  }
+  return moved
+}
+
 function additions(revision: readonly Value[], matches: Map<number, number>, baseLength: number): Map<number, Value[]> {
   const reverse = new Map([...matches].map(([base, at]) => [at, base]))
   const gaps = new Map<number, Value[]>()
@@ -377,6 +396,30 @@ class MergePlanner {
     }
   }
 
+  private deletedMoves(base: Value[], ours: Map<number, number>, theirs: Map<number, number>, path: string): boolean {
+    const oursMoved = movedAgainstDeletion(ours, theirs)
+    const theirsMoved = movedAgainstDeletion(theirs, ours)
+    let conflicted = false
+    for (let index = 0; index < base.length; index++) {
+      const oursOnly = oursMoved.has(index)
+      const theirsOnly = theirsMoved.has(index)
+      if (!oursOnly && !theirsOnly) continue
+      this.conflict(pointer(path, index), 'delete-edit', base[index])
+      conflicted = true
+    }
+    return conflicted
+  }
+
+  private displacedGaps(baseLength: number, ours: Value[], theirs: Value[],
+    oursMatches: Map<number, number>, theirsMatches: Map<number, number>, path: string): boolean {
+    const displaced = new Set([...displacedInsertionGaps(ours, oursMatches, theirsMatches, baseLength),
+      ...displacedInsertionGaps(theirs, theirsMatches, oursMatches, baseLength)])
+    for (const gap of [...displaced].sort((a, b) => a - b)) {
+      this.conflict(pointer(path, gap), 'concurrent-sequence-edit', undefined)
+    }
+    return displaced.size > 0
+  }
+
   private mergeArray(base: Value[], ours: Value[], theirs: Value[], path: string): Value[] {
     ours = bridgedTextRun(base, ours)
     theirs = bridgedTextRun(base, theirs)
@@ -390,12 +433,8 @@ class MergePlanner {
       this.conflict(path, 'concurrent-sequence-edit', undefined)
       return base
     }
-    const displaced = new Set([...displacedInsertionGaps(ours, oursMatches, theirsMatches, base.length),
-      ...displacedInsertionGaps(theirs, theirsMatches, oursMatches, base.length)])
-    if (displaced.size > 0) {
-      for (const gap of [...displaced].sort((a, b) => a - b)) this.conflict(pointer(path, gap), 'concurrent-sequence-edit', undefined)
-      return base
-    }
+    if (this.displacedGaps(base.length, ours, theirs, oursMatches, theirsMatches, path)) return base
+    if (this.deletedMoves(base, oursMatches, theirsMatches, path)) return base
     const oursOrder = orderOf(oursMatches)
     const theirsOrder = orderOf(theirsMatches)
     const natural = base.map((_, at) => at)

@@ -155,10 +155,10 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     expect(mergeTree(base, ours, theirs).conflicts).toEqual([{ path: '/children/2', reason: 'concurrent-sequence-edit' }])
   })
 
-  it('keeps a move when the other side deletes a different sibling', () => {
+  it('reports delete-edit when a moved sibling crosses the deleted node', () => {
     const result = mergeTree(parse('a\n\nb\n\nc\n'), parse('a\n\nc\n'), parse('c\n\na\n\nb\n'))
-    expect(result.status).toBe('merged')
-    if (result.tree !== null) expect(write(result.tree)).toBe('c\n\na\n')
+    expect(result).toEqual({ status: 'conflicted', tree: null,
+      conflicts: [{ path: '/children/1', reason: 'delete-edit' }] })
   })
 
   it('does not reuse one surviving duplicate for two base siblings', () => {
@@ -261,6 +261,16 @@ describe('C2-T-063 to C2-T-064 tree merge', () => {
     it('checks list items the same way', () => {
       expect(mergeTree(parse('- A\n- B\n- C\n'), parse('- C\n- A\n- B\n'), parse('- A\n- B\n- X\n- C\n')).conflicts)
         .toEqual([{ path: '/children/0/children/2', reason: 'concurrent-sequence-edit' }])
+    })
+  })
+
+  it.each([
+    ['A\n\nB\n\nC\n', 'B\n\nC\n\nA\n', 'B\n\nC\n'],
+    ['A\n\nB\n\nC\n', 'B\n\nC\n', 'B\n\nC\n\nA\n'],
+    ['A\n\nB\n', 'B\n\nA\n', 'B\n'],
+  ])('reports deletion against a move at the base path (carve#7782)', (base, ours, theirs) => {
+    expect(mergeTree(parse(base), parse(ours), parse(theirs))).toEqual({
+      status: 'conflicted', tree: null, conflicts: [{ path: '/children/0', reason: 'delete-edit' }],
     })
   })
 })
