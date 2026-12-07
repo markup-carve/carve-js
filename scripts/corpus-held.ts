@@ -13,7 +13,8 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
 
 /** The field each refused tree is refused at: the field its clauses decide. */
 export const REFUSED_AT: ReadonlyMap<string, string> = new Map([
-  ['major-version', '/astVersion'], ['version-leading-zero', '/astVersion'], ['unknown-required-extension', '/extensions/0'],
+  ['major-version', '/astVersion'], ['earlier-major-version', '/astVersion'], ['identity-declaration', '/extensions'],
+  ['duplicate-node-id', '/children/1/id'], ['empty-node-id', '/children/0/id'], ['version-leading-zero', '/astVersion'], ['unknown-required-extension', '/extensions/0'],
   ['unknown-core-field', '/children/0/color'], ['unknown-core-field-nested', '/children/0/children/0/style'],
   ['unknown-core-type', '/children/0'], ['retired-type-figure', '/children/0'],
   ['extension-without-fallback', '/children/0/children/0/fallback'], ['extension-without-version', '/children/0/version'],
