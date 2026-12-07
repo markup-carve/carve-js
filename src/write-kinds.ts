@@ -3,6 +3,7 @@ import { pushAll, pushReversed } from './arrays.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
 import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
+import { isAttributeLine } from './lines.ts'
 import { isAsciiAlphanumeric, isBoundarySpace, isWordCharacter } from './unicode.ts'
 import { usesHardBreakOpener } from './write-blocks.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
@@ -353,6 +354,20 @@ function braceContext(check: Check, group: readonly Node[], located?: TextStarts
   const comments = new Set<number>()
   const { bytes, starts } = located ?? locateTexts(check, group, source)
   return { bytes, ranges: parsedTextRanges(parsed.children, comments), starts, comments }
+}
+
+/** Drop proposed brace repairs that the bare parse still holds as literal text. */
+export function dropTextBraceRepairs(check: Check, group: readonly Node[]): void {
+  if (!check.escapes.some((escape) => unclaimedAttributeLine(check, escape) && !check.constructs.has(escape))) return
+  const context = braceContext(check, group)
+  check.escapes = check.escapes.filter((escape) => check.constructs.has(escape) ||
+    !unclaimedAttributeLine(check, escape) || reportedBrace(context, escape[0], escape[1]))
+}
+
+/** A whole attribute-shaped line of text that the comparison proposed to escape at its start. */
+function unclaimedAttributeLine(check: Check, [node, at]: [TextNode, number]): boolean {
+  return at === 0 && check.lineEscapes.get(node)?.has(0) === true &&
+    isAttributeLine(node.value, 0, node.value.length)
 }
 
 /** Where each text leaf of a group stands in its written source, with the byte offset of each UTF-16 unit. */
