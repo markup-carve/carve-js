@@ -2,7 +2,7 @@ import { type Attrs, type Block, type BlockExtensionNode, type CodeBlockNode, ty
   type LeafExtensionNode,
   type Inline, type InlineExtensionNode, type Node } from '../ast.ts'
 import { type Mode, type Profile, type UrlPolicy } from '../options.ts'
-import { type ContentOutput, type OutputAttribute, type OutputNode } from './output.ts'
+import type { ContentOutput, OutputAttribute, OutputNode } from './output.ts'
 
 export interface ExtensionSource {
   form: 'inline' | 'leaf' | 'div' | 'fence'

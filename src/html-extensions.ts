@@ -167,7 +167,7 @@ export function callRenderer(r: Render, node: BlockExtensionNode | InlineExtensi
   if (channel === undefined) return null
   const before = checkpoint(r)
   try {
-    const output: unknown = channel(node, rendererHost(r, level, claimed !== undefined))
+    const output = channel(node, rendererHost(r, level, claimed !== undefined))
     checkOutput(output, renderer.trustedRaw === true)
     return serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: node.name.startsWith('carve.imgFence.') })
   } catch (error) {

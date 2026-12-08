@@ -506,15 +506,20 @@ function withDeclaration(style: string, declaration: string): string {
 class AttributeList {
   text = ''
   /** Set when the list collects unprefixed, unescaped pairs for an extension renderer (C2-X-033) instead of text. */
-  readonly pairs: (readonly [string, string | true])[] | null
+  private pairs: (readonly [string, string | true])[] | null = null
   private readonly used = new Set<string>()
   private readonly prefix: string
   private readonly element: string | undefined
 
-  constructor(prefix: string, element?: string, collect = false) {
+  constructor(prefix: string, element?: string) {
     this.prefix = prefix
     this.element = element
-    this.pairs = collect ? [] : null
+  }
+
+  /** Collects the pairs instead of the text from here on, into the list it returns. */
+  collect(): (readonly [string, string | true])[] {
+    this.pairs = []
+    return this.pairs
   }
 
   has(name: string): boolean {
@@ -690,7 +695,9 @@ export function attributes(r: Render, node: Node | null, parts: TagParts): strin
 
 /** C2-X-033: the same attributes as `attributes`, as name and value pairs the host escapes and maps later. */
 export function attributePairs(r: Render, node: Node | null, parts: TagParts): (readonly [string, string | true])[] {
-  const pairs = collectAttributes(r, node, parts, new AttributeList('', parts.element, true)).pairs!
+  const list = new AttributeList('', parts.element)
+  const pairs = list.collect()
+  collectAttributes(r, node, parts, list)
   const carrier = r.snippets && node !== null ? SNIPPET_CARRIERS.get(parts.origin ?? node) : undefined
   if (carrier !== undefined) {
     pairs.push(['data-carve-snippet', `${carrier.n}:${carrier.mode}:$${carrier.name}`])

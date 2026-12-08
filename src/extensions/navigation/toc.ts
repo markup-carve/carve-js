@@ -110,7 +110,7 @@ export function tableOfContents(options: TableOfContentsOptions = {}): Extension
       else view.children.unshift(toc)
       return view
     } },
-  }, { [TOC]: tocRenderers[TOC]! })
+  }, { [TOC]: TOC_RENDERER })
 }
 
 const PLACEMENT = 'carve.tocPlacement'
@@ -248,7 +248,7 @@ export function tocPlacement(): ExtensionBundle {
       rewriteTree(view, rewritePlacement, false, false)
       return view
     } },
-  }, { [PLACEMENT]: tocRenderers[PLACEMENT]! })
+  }, { [PLACEMENT]: PLACEMENT_RENDERER })
 }
 
 function navName(host: ExtensionRenderHost, node: Node): OutputAttribute[] {
@@ -303,7 +303,6 @@ function renderPlacement(node: BlockExtensionNode | InlineExtensionNode, host: E
 }
 
 /** The renderers of `carve.toc` and `carve.tocPlacement`, for both modes (C2-X-052): the output holds no script. */
-export const tocRenderers: Readonly<Record<string, ExtensionRenderer>> = {
-  [TOC]: { version: '1', render: renderToc, buildTime: renderToc },
-  [PLACEMENT]: { version: '1', render: renderPlacement, buildTime: renderPlacement },
-}
+const TOC_RENDERER: ExtensionRenderer = { version: '1', render: renderToc, buildTime: renderToc }
+const PLACEMENT_RENDERER: ExtensionRenderer = { version: '1', render: renderPlacement, buildTime: renderPlacement }
+export const tocRenderers: Readonly<Record<string, ExtensionRenderer>> = { [TOC]: TOC_RENDERER, [PLACEMENT]: PLACEMENT_RENDERER }

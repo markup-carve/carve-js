@@ -1,7 +1,7 @@
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import { detailsExtension } from '../../src/extensions/standard/details.ts'
 import { element, type ElementOutput, type OutputAttribute, type OutputNode, text } from '../../src/extensions/output.ts'
-import type { BlockExtensionNode, ExtensionRenderer, ExtensionRenderHost, Inline, Node } from '../../src/index.ts'
+import type { BlockExtensionNode, ExtensionRenderer, ExtensionRenderHost, Node } from '../../src/index.ts'
 import { authorAttrs, withClass } from '../common/attrs.ts'
 
 /**
@@ -22,8 +22,8 @@ function isBlank(node: Node | undefined): boolean {
 }
 
 /** The title without the whitespace at its two ends, as the summary writes it. */
-export function trimmedTitle(nodes: readonly Node[]): Inline[] {
-  const title = [...nodes] as Inline[]
+export function trimmedTitle(nodes: readonly Node[]): Node[] {
+  const title = [...nodes]
   while (isBlank(title[0])) title.shift()
   while (isBlank(title.at(-1))) title.pop()
   const first = title[0]

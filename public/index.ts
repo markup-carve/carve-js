@@ -46,6 +46,7 @@ import { smartTypographyTree as smartTypographyTreeImpl, type TreeTypographyOpti
 export {
   CarveInputError, CarveRenderError, type LayoutResult, parse, type ParseResult, parseWithDiagnostics, parseWithLayout, render,
   type RenderOutput, renderView, renderWithDiagnostics, renderWithDocumentTransforms, type DocumentTransform,
+  type NamedDocumentTransform,
 } from '../src/api.ts'
 import { renderDiff as renderDiffImpl } from '../src/render-diff.ts'
 export { CarveError } from '../src/error.ts'

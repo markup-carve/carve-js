@@ -205,9 +205,10 @@ function groupOutput(lines: Lines, table: TableData, start: number, end: number,
   if (start >= end) return
   const first = table.rows[start]?.[0]?.item
   const group = new Lines(lines.indent)
-  for (let row = start; row < end; row++) {
+  for (const [offset, cells] of table.rows.slice(start, end).entries()) {
+    const row = start + offset
     group.break('    ')
-    rowOutput(group, table.rows[row]!, row, head, headCols, table.rowHeads[row] ?? false, width, columns, host)
+    rowOutput(group, cells, row, head, headCols, table.rowHeads[row] ?? false, width, columns, host)
   }
   group.break('  ')
   lines.break('  ')
@@ -239,10 +240,8 @@ export const listTableRenderer: ExtensionRenderer = { version: '1', render(node,
   const boundaries = bodyBoundaries(table.rowHeads, head, bodyEnd)
   resolveSpans(table.rows, groupIds(table.rows.length, head, foot, boundaries))
   const indent = '  '.repeat(host.blockDepth)
-  const out: OutputNode[] = []
-  if (table.label !== undefined && table.label !== '') {
-    out.push(element('p', [['class', 'div-label']], [text(table.label)]), text(`\n${indent}`))
-  }
+  const label = table.label === undefined || table.label === '' ? null
+    : [element('p', [['class', 'div-label']], [text(table.label)]), text(`\n${indent}`)]
   const columns = readColumnLists((name) => attrValue(table.attrs, name) ?? null)
   const consumed = ['header-rows', 'header-cols', 'footer-rows', 'aligns', 'valigns', 'widths']
   if (host.sourceLines) consumed.push('data-source-line')
@@ -253,15 +252,14 @@ export const listTableRenderer: ExtensionRenderer = { version: '1', render(node,
   }
   columnsOutput(lines, columns.widths, width)
   groupOutput(lines, table, 0, head, 'thead', head, headCols, width, columns, host)
-  for (let index = 0; index < boundaries.length - 1; index++) {
-    const start = boundaries[index]!
+  for (const [index, start] of boundaries.slice(0, -1).entries()) {
     groupOutput(lines, table, start, boundaries[index + 1] ?? start, 'tbody', head, headCols, width, columns, host)
   }
   groupOutput(lines, table, bodyEnd, table.rows.length, 'tfoot', head, headCols, width, columns, host)
   lines.break()
-  out.push(element('table', [...authorAttrs(table.attrs, consumed), ...host.attributes(node, { block: true, bare: true })],
-    lines.nodes))
-  return out.length === 1 ? out[0]! : fragment(out)
+  const output = element('table', [...authorAttrs(table.attrs, consumed), ...host.attributes(node, { block: true, bare: true })],
+    lines.nodes)
+  return label === null ? output : fragment([...label, output])
 } }
 
 /** `::: list-table` with its renderer, in both channels. */

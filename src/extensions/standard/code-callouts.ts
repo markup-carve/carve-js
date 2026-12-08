@@ -134,6 +134,6 @@ const renderers: Readonly<Record<string, ExtensionRenderer>> = {
 
 /** `<n>` markers that end a code line become callout bubbles, and a following `<n> text` paragraph their list. */
 export function codeCallouts(): ExtensionBundle {
-  const [first, ...rest] = definitions
-  return { extensions: [{ ...first!, documentTransform: transform }, ...rest], renderers }
+  return { extensions: definitions.map((definition, at) => at === 0 ? { ...definition, documentTransform: transform } : definition),
+    renderers }
 }

@@ -308,7 +308,7 @@ function citationsTransform(view: DocumentNode, options: CitationsOptions): Docu
   return view
 }
 
-function citationText(node: InlineExtensionNode, refs: readonly unknown[], mode: CitationsOptions['mode']): OutputNode[] {
+function citationText(node: InlineExtensionNode, refs: readonly Record<string, string>[], mode: CitationsOptions['mode']): OutputNode[] {
   const separator = mode === 'author-date' ? '; ' : ', '
   const out: OutputNode[] = [text(mode === 'author-date' ? '(' : '[')]
   const part = (key: string, before: string, after: string): void => {
@@ -316,8 +316,7 @@ function citationText(node: InlineExtensionNode, refs: readonly unknown[], mode:
     if (value !== undefined) out.push(text(`${before}${value}${after}`))
   }
   part('prefix', '', ' ')
-  refs.forEach((value, at) => {
-    const ref = value as Record<string, string>
+  refs.forEach((ref, at) => {
     const attributes: OutputAttribute[] = ref['id'] === undefined ? [] : [['id', ref['id']]]
     attributes.push(['href', ref['href'] ?? ''], ['data-cite-key', ref['key'] ?? ''])
     if (at > 0) out.push(text(separator))
@@ -334,7 +333,7 @@ function renderCitation(node: BlockExtensionNode | InlineExtensionNode, host: Ex
   if (node.type !== 'inline_extension') throw new TypeError('carve.cite is an inline extension')
   const refs = node.props?.['refs']
   if (!Array.isArray(refs)) return host.inlines(node.fallback ?? [])
-  const cited = citationText(node, refs, mode)
+  const cited = citationText(node, refs as Record<string, string>[], mode)
   const integral = attribute(node, 'mode') === 'author-in-text'
   const attrs = node.attrs
   const own = attrs !== undefined && (attrs.id !== undefined || (attrs.classes?.length ?? 0) > 0 ||

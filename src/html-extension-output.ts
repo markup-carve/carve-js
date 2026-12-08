@@ -1,7 +1,7 @@
 // C2-X-084 and C2-X-085: the host checks the structured output of an extension renderer, then writes it.
-import { type Block, type Inline, type Node } from './ast.ts'
+import { type Inline, isRecord, type Node } from './ast.ts'
 import { NODE_TABLE } from './ast-validate.ts'
-import { type OutputNode } from './extensions/output.ts'
+import type { ContentOutput, ElementOutput, OutputAttribute, OutputNode } from './extensions/output.ts'
 import {
   deniesUrl, escapeAttribute, escapeText, isDroppedAttribute, keyValue, loss, prefixAttribute, type Render, urlListValue,
 } from './html-attributes.ts'
@@ -49,93 +49,98 @@ function fail(message: string): never {
   throw new OutputCheckError(message)
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+// The checks below read output nodes as typed, but a renderer is host code that may return any value at run time, so
+// every field is tested as if untyped.
+
+/** Whether a value typed as a list is one at run time, without narrowing it to `any[]`. */
+function isList<T>(value: readonly T[]): boolean {
+  return Array.isArray(value)
 }
 
-function checkAttributes(value: unknown, element: string): void {
-  if (value === undefined) return
-  if (!Array.isArray(value)) fail(`the attributes of ${element} are not a list`)
-  const pairs = value as readonly unknown[]
-  for (let at = 0; at < pairs.length; at++) {
-    const pair = pairs[at]
-    if (!Array.isArray(pair) || pair.length !== 2) fail(`an attribute of ${element} is not a name and value pair`)
-    const name: unknown = pair[0]
-    const attributeValue: unknown = pair[1]
+function isPair(pair: OutputAttribute): boolean {
+  return isList(pair) && pair.length === 2
+}
+
+function checkAttributes(pairs: readonly OutputAttribute[] | undefined, element: string): void {
+  if (pairs === undefined) return
+  if (!isList(pairs)) fail(`the attributes of ${element} are not a list`)
+  for (const [at, pair] of pairs.entries()) {
+    if (!isPair(pair)) fail(`an attribute of ${element} is not a name and value pair`)
+    const [name, value] = pair
     if (typeof name !== 'string' || !validAttributeName(name)) fail(`invalid attribute name ${String(name)}`)
-    if (typeof attributeValue !== 'string' && attributeValue !== true) fail(`the value of ${name} is not a string or true`)
+    if (typeof value !== 'string' && value !== true) fail(`the value of ${name} is not a string or true`)
     if (at > 0 && repeats(pairs, at, name)) fail(`the attribute ${name} is written twice`)
   }
 }
 
 /** Whether an attribute before `at` has `name`, compared without ASCII case; an element has few attributes. */
-function repeats(pairs: readonly unknown[], at: number, name: string): boolean {
+function repeats(pairs: readonly OutputAttribute[], at: number, name: string): boolean {
   const folded = name.toLowerCase()
   for (let before = 0; before < at; before++) {
-    const other = (pairs[before] as readonly unknown[])[0] as string
-    if (other.length === name.length && other.toLowerCase() === folded) return true
+    const other = pairs[before]?.[0]
+    if (other !== undefined && other.length === name.length && other.toLowerCase() === folded) return true
   }
   return false
 }
 
-function checkChildren(value: unknown, depth: number, trustedRaw: boolean, optional: boolean): void {
-  if (value === undefined && optional) return
-  if (!Array.isArray(value)) fail('children are not a list')
-  const children = value as readonly unknown[]
-  for (let at = 0; at < children.length; at++) checkNode(children[at], depth + 1, trustedRaw)
+function checkChildren(children: readonly OutputNode[] | undefined, depth: number, trustedRaw: boolean, optional: boolean): void {
+  if (children === undefined) {
+    if (optional) return
+    fail('children are not a list')
+  }
+  if (!isList(children)) fail('children are not a list')
+  for (const child of children) checkNode(child, depth + 1, trustedRaw)
 }
 
-function checkElement(node: Readonly<Record<string, unknown>>, depth: number, trustedRaw: boolean): void {
-  const name = node['name']
+function checkElement(node: ElementOutput, depth: number, trustedRaw: boolean): void {
+  const name = node.name
   if (typeof name !== 'string') fail(`invalid element name ${String(name)}`)
   if (!CHECKED_ELEMENTS.has(name)) {
     if (!ELEMENT_NAME.test(name)) fail(`invalid element name ${name}`)
     if (REFUSED_ELEMENTS.has(name.toLowerCase())) fail(`the element ${name} is refused`)
     remember(CHECKED_ELEMENTS, name)
   }
-  checkAttributes(node['attributes'], name)
-  const children = node['children']
-  if (Array.isArray(children) && children.length > 0 && VOID_ELEMENTS.has(name.toLowerCase())) {
+  checkAttributes(node.attributes, name)
+  const children = node.children
+  if (children !== undefined && isList(children) && children.length > 0 && VOID_ELEMENTS.has(name.toLowerCase())) {
     fail(`the void element ${name} has children`)
   }
   checkChildren(children, depth, trustedRaw, true)
 }
 
-function checkContent(node: Readonly<Record<string, unknown>>): void {
-  const block = node['block']
-  if (typeof block !== 'boolean') fail('a content node has no boolean block')
-  const depth = node['depth']
+function checkContent(node: ContentOutput): void {
+  if (typeof node.block !== 'boolean') fail('a content node has no boolean block')
+  const depth = node.depth
   if (depth !== undefined && (typeof depth !== 'number' || !Number.isInteger(depth) || depth < 0)) fail('invalid content depth')
-  const nodes = node['nodes']
-  if (!Array.isArray(nodes)) fail('the nodes of a content node are not a list')
-  const role = block ? BLOCK_TYPES : INLINE_TYPES
-  for (const child of nodes as readonly unknown[]) {
-    if (!isRecord(child) || typeof child['type'] !== 'string' || !role.has(child['type'])) {
-      fail(`a content node holds a node that is not ${block ? 'a block' : 'an inline'}`)
+  if (!isList(node.nodes)) fail('the nodes of a content node are not a list')
+  const role = node.block ? BLOCK_TYPES : INLINE_TYPES
+  for (const child of node.nodes) {
+    if (!isRecord(child) || typeof child.type !== 'string' || !role.has(child.type)) {
+      fail(`a content node holds a node that is not ${node.block ? 'a block' : 'an inline'}`)
     }
   }
 }
 
-function checkNode(node: unknown, depth: number, trustedRaw: boolean): void {
+function checkNode(node: OutputNode, depth: number, trustedRaw: boolean): void {
   if (depth > MAX_OUTPUT_DEPTH) fail(`output nested deeper than ${MAX_OUTPUT_DEPTH}`)
   if (!isRecord(node)) fail('a value is not an output node')
-  switch (node['type']) {
+  switch (node.type) {
     case 'element': return checkElement(node, depth, trustedRaw)
     case 'text':
-      if (typeof node['value'] !== 'string') fail('a text node has no string value')
+      if (typeof node.value !== 'string') fail('a text node has no string value')
       return
-    case 'fragment': return checkChildren(node['children'], depth, trustedRaw, false)
+    case 'fragment': return checkChildren(node.children, depth, trustedRaw, false)
     case 'content': return checkContent(node)
     case 'raw':
-      if (typeof node['html'] !== 'string') fail('a raw node has no string html')
+      if (typeof node.html !== 'string') fail('a raw node has no string html')
       if (!trustedRaw) fail('a raw node from a renderer registered without trustedRaw')
       return
-    default: fail(`unknown output node type ${String(node['type'])}`)
+    default: fail(`no output node type ${String(Reflect.get(node, 'type'))}`)
   }
 }
 
 /** C2-X-084: throws an OutputCheckError for output the host cannot write. */
-export function checkOutput(output: unknown, trustedRaw: boolean): asserts output is OutputNode {
+export function checkOutput(output: OutputNode, trustedRaw: boolean): void {
   checkNode(output, 1, trustedRaw)
 }
 
@@ -188,7 +193,7 @@ function writeAttributes(r: Render, element: string, pairs: readonly (readonly [
 }
 
 /** The core HTML of blocks at `depth`, every line as the core writes it there (a raw HTML line keeps its column). */
-export function blocksHtml(r: Render, nodes: readonly Block[], depth: number): string {
+export function blocksHtml(r: Render, nodes: readonly Node[], depth: number): string {
   const previous = r.out
   const bidi = r.bidi
   const count = r.count
@@ -210,6 +215,10 @@ export function blocksHtml(r: Render, nodes: readonly Block[], depth: number): s
   }
 }
 
+function isInline(node: Node): node is Inline {
+  return INLINE_TYPES.has(node.type)
+}
+
 export function inlinesHtml(r: Render, nodes: readonly Inline[]): string {
   const bidi = r.bidi
   r.bidi = true
@@ -224,8 +233,8 @@ export function serializeOutput(r: Render, output: OutputNode, context: OutputCo
     case 'raw': return output.html
     case 'fragment': return serializeChildren(r, output.children, context)
     case 'content': return output.block
-      ? blocksHtml(r, output.nodes as readonly Block[], output.depth ?? 0)
-      : inlinesHtml(r, output.nodes as readonly Inline[])
+      ? blocksHtml(r, output.nodes, output.depth ?? 0)
+      : inlinesHtml(r, output.nodes.filter(isInline))
     case 'element': {
       const folded = output.name.toLowerCase()
       const open = `<${output.name}${writeAttributes(r, folded, output.attributes, context)}>`

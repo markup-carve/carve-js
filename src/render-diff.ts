@@ -179,9 +179,8 @@ function align<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => b
 function inertOutput(output: OutputNode): OutputNode {
   if (typeof output !== 'object' || output === null) return output
   if (output.type === 'raw' && typeof output.html === 'string') return { type: 'text', value: output.html }
-  if ((output.type === 'element' || output.type === 'fragment') && Array.isArray(output.children)) {
-    return { ...output, children: output.children.map(inertOutput) } as OutputNode
-  }
+  if (output.type === 'element' && Array.isArray(output.children)) return { ...output, children: output.children.map(inertOutput) }
+  if (output.type === 'fragment' && Array.isArray(output.children)) return { ...output, children: output.children.map(inertOutput) }
   return output
 }
 

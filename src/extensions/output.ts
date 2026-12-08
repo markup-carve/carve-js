@@ -1,5 +1,5 @@
 // C2-X-083: the structured output of an extension renderer, which the host checks and serializes.
-import { type Node } from '../ast.ts'
+import type { Node } from '../ast.ts'
 
 /** An attribute of an output element: a string value, or `true` for the bare name. */
 export type OutputAttribute = readonly [name: string, value: string | true]
