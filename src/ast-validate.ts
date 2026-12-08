@@ -141,7 +141,7 @@ export function beyondParserLevels([blocks, inlines]: readonly [number, number])
 /** C2-A-171: refuses a node deeper than the parser makes, by the levels of each kind, counted within its file. */
 function levels(walk: Walk, type: string, path: string): Walk {
   const [blocks, inlines] = nodeLevels(type, walk.blocks ?? 0, walk.inlines ?? 0)
-  if (beyondParserLevels([blocks, inlines])) fail(path, 'the tree is nested deeper than a parser can produce')
+  if (beyondParserLevels([blocks, inlines])) fail(path, 'the tree is nested deeper than a parser can produce', 'tree-depth')
   return { depth: walk.depth, fallbacks: walk.fallbacks, qualified: walk.qualified, coreFallback: walk.coreFallback,
     tree: walk.tree, parent: walk.parent, blocks, inlines }
 }

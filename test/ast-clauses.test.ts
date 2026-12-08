@@ -731,6 +731,24 @@ describe('reading a tree', () => {
     expect(refusal(documentOf(deep))).toMatch(/nested deeper than a parser can produce$/)
   })
 
+  it('C2-A-171: a tree deeper than the parser makes is refused with the tree-depth reason, by block or inline levels', () => {
+    const reason = (document: unknown): string | null => {
+      try {
+        validateTree(document)
+        return null
+      } catch (error) {
+        if (!(error instanceof CarveTreeError)) throw error
+        return error.reason
+      }
+    }
+    let quotes: Block = paragraph('a')
+    for (let level = 0; level < 201; level++) quotes = { type: 'block_quote', children: [quotes] }
+    let strong: Inline = text('a')
+    for (let level = 0; level < 201; level++) strong = { type: 'strong', children: [strong] }
+    expect(reason(documentOf(quotes))).toBe('tree-depth')
+    expect(reason(documentOf(paragraph(strong)))).toBe('tree-depth')
+  })
+
   it('C2-A-142, C2-A-157: pos may name the file it is measured in, and segments holds ranges in the shape of pos', () => {
     const pos = { startLine: 1, endLine: 1, startColumn: 1, endColumn: 2, startOffset: 0, endOffset: 1 }
     expect(refusal(documentOf({ ...paragraph(), pos: { ...pos, file: 'part.crv' }, segments: [pos, pos] }))).toBeNull()
