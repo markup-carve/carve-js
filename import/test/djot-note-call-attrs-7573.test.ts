@@ -19,3 +19,13 @@ it('keeps table-cell and caption note-call attributes in their source order', ()
   expect(result.source).toBe(input)
   expect(result.diagnostics).toEqual([])
 })
+
+it('keeps authored note-call keys interleaved with restored keys', () => {
+  const input = '[^n]{x=1 href=u y=2 role=r}\n\n[^n]: x\n'
+  const result = importDocument(input, { from: 'djot' })
+  expect(result.source).toBe(input)
+  expect(result.diagnostics).toEqual([])
+  expect(result.tree.children[0]).toMatchObject({ type: 'paragraph', children: [
+    { type: 'footnote_ref', attrs: { keyValues: [['x', '1'], ['href', 'u'], ['y', '2'], ['role', 'r']] } },
+  ] })
+})
