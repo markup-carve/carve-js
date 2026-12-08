@@ -128,9 +128,9 @@ function lineTable(src: string): LineTable {
   for (let start = 0; start <= src.length;) {
     const feed = src.indexOf('\n', start)
     const end = feed < 0 ? src.length : feed + 1
-    const [lineBytes, ascii] = lineMeasure(src, start, end)
-    bytes += lineBytes
-    table.ascii.push(ascii)
+    const measure = lineMeasure(src, start, end)
+    bytes += measure[0]
+    table.ascii.push(measure[1])
     if (feed < 0) break
     table.starts.push(end)
     table.bytes.push(bytes)
@@ -211,10 +211,15 @@ function placeNode(cursor: Cursor, node: Node): void {
   const end = pos === undefined ? 0 : pos.endOffset
   if (pos !== undefined) placeStart(cursor, pos)
   const title = titleOf(slots)
-  if (title !== undefined) for (const child of title) placeNode(cursor, child)
-  if (slots.children !== undefined) for (const child of slots.children) placeNode(cursor, child)
+  if (title !== undefined) placeAll(cursor, title)
+  if (slots.children !== undefined) placeAll(cursor, slots.children)
   if (slots.caption !== undefined) placeNode(cursor, slots.caption)
   if (pos !== undefined) placeEnd(cursor, pos, end)
+}
+
+// forEach, not for-of: under an interpreter a for-of allocates an iterator and one result per node.
+function placeAll(cursor: Cursor, nodes: readonly Node[]): void {
+  nodes.forEach((node) => placeNode(cursor, node))
 }
 
 /** Replaces the string offsets the tree builder stored in every `pos` by the six integers of C2-A-140. */

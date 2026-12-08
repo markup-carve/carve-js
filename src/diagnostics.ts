@@ -216,7 +216,9 @@ export function locateFindings(document: DocumentNode, findings: Findings, order
   const { entries, nodes } = findings
   if (entries.length === 0) return entries
   const wanted = new Set<Node>()
-  for (const node of nodes) if (node !== null) wanted.add(standIn(node))
+  nodes.forEach((node) => {
+    if (node !== null) wanted.add(standIn(node))
+  })
   return placeFindings(findings, pointers(document, wanted), order === undefined ? undefined : (entry, place) => {
     order.set(entry, place)
   })

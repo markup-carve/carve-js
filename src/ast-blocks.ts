@@ -249,8 +249,8 @@ function noteSigilWords(ctx: TreeContext, node: BlockNode, out: Node): void {
 }
 
 function abbreviationNode(ctx: TreeContext, node: BlockNode): DocumentChild {
-  const [key, expansion] = abbreviationParts(ctx.src, node)
-  return { type: 'abbreviation_def', expansion, key, namespace: 'abbr' }
+  const parts = abbreviationParts(ctx.src, node)
+  return { type: 'abbreviation_def', expansion: parts[1], key: parts[0], namespace: 'abbr' }
 }
 
 /**
@@ -258,13 +258,14 @@ function abbreviationNode(ctx: TreeContext, node: BlockNode): DocumentChild {
  * colon; the expansion keeps a leading space or tab and drops the spaces and tabs that end the line.
  */
 function abbreviationParts(src: string, node: BlockNode): [string, string] {
-  const [start, end] = definitionLabel(src, node.start)
+  const label = definitionLabel(src, node.start)
+  const end = label[1]
   const from = end + 3
   const spans = node.spans!
   let expansion = src.slice(from, trimEnd(src, from, spans[1]!))
   // C2-B-084: each line below, indented past column 0, is joined on with one space; the block pass skipped its indent.
   for (let at = 2; at < spans.length; at += 2) expansion += ` ${src.slice(spans[at]!, trimEnd(src, spans[at]!, spans[at + 1]!))}`
-  return [src.slice(start, end), expansion]
+  return [src.slice(label[0], end), expansion]
 }
 
 /** C2-B-236, C2-A-220: a snippet definition, its name, its attributes and its value as inline content. */
@@ -598,14 +599,14 @@ function buildChildren<N extends DocumentChild>(
 ): N[] {
   const list: N[] = []
   let host: BlockNode | undefined
-  for (const node of nodes) {
+  nodes.forEach((node) => {
     if (node.kind === CAPTION) {
       attachCaption(list, captionNode(ctx, node, flow), host?.kind === CODE && (host.flags & FLAG_DELIMITED) !== 0)
-      continue
+      return
     }
     if (node.kind !== COMMENT && node.kind !== COMMENT_BLOCK) host = node
     list.push(blockNode(ctx, node, flow, builders.get(node.kind)!))
-  }
+  })
   return list
 }
 
@@ -624,23 +625,23 @@ function descriptionChildren(ctx: TreeContext, nodes: BlockNode[], flow: number)
 /** C2-B-085: the first definition of a term wins. */
 function collectAbbreviations(src: string, root: BlockNode): Map<string, string> {
   const terms = new Map<string, string>()
-  for (const child of root.children!) {
-    if (child.kind !== ABBREVIATION) continue
-    const [key, expansion] = abbreviationParts(src, child)
-    if (!terms.has(key)) terms.set(key, expansion)
-  }
+  root.children!.forEach((child) => {
+    if (child.kind !== ABBREVIATION) return
+    const parts = abbreviationParts(src, child)
+    if (!terms.has(parts[0])) terms.set(parts[0], parts[1])
+  })
   return terms
 }
 
 /** C2-I-125: definition keys are block facts available to the inline pass, even when defined later. */
 function collectLinkKeys(src: string, root: BlockNode): Set<string> | null {
   let keys: Set<string> | null = null
-  for (const child of root.children!) {
-    if (child.kind !== LINK_DEFINITION) continue
-    const [start, end] = definitionLabel(src, child.start)
+  root.children!.forEach((child) => {
+    if (child.kind !== LINK_DEFINITION) return
+    const label = definitionLabel(src, child.start)
     keys ??= new Set()
-    keys.add(foldLabel(src.slice(start, end)))
-  }
+    keys.add(foldLabel(src.slice(label[0], label[1])))
+  })
   return keys
 }
 

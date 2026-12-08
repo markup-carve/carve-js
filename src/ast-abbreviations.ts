@@ -175,9 +175,15 @@ function applyTo(ctx: TreeContext, nodes: Inline[], before: number, after: numbe
       previous = NO_CHARACTER
     }
     if (parts !== null) out ??= nodes.slice(0, at)
-    if (out !== null) for (const part of parts ?? [node]) out.push(part)
+    if (out !== null) appendParts(out, parts, node)
   }
   return out ?? nodes
+}
+
+// forEach, not for-of: under an interpreter a for-of allocates an iterator and one result per node.
+function appendParts(out: Inline[], parts: Inline[] | null, node: Inline): void {
+  if (parts === null) out.push(node)
+  else parts.forEach((part) => out.push(part))
 }
 
 /** Replaces, in place, the defined terms in the text of one content by abbreviation nodes. */
@@ -186,5 +192,5 @@ export function applyAbbreviations(ctx: TreeContext, nodes: Inline[]): void {
   if (result === nodes) return
   // Not a spread: a content may hold more nodes than a call takes arguments.
   nodes.length = 0
-  for (const node of result) nodes.push(node)
+  result.forEach((node) => nodes.push(node))
 }
