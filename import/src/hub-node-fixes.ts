@@ -49,7 +49,7 @@ export function splitLineComments(nodes: Node[], inItem = false, leadingItem = f
     const leading = leadingComment(node, leadingItem && at === 0)
     if (leading !== null) {
       nodes.splice(at, 1, ...leading)
-      at++
+      at += leading.length - 1
       continue
     }
     // A comment that interrupts a tight item's paragraph stays in it (splitBlockPlaceholders).
@@ -62,11 +62,17 @@ export function splitLineComments(nodes: Node[], inItem = false, leadingItem = f
 }
 
 function leadingComment(node: Node, leadingItem: boolean): Node[] | null {
-  if (node.type !== 'paragraph' || !leadingItem || node.children[0]?.type !== 'comment' ||
-    node.children[1]?.type !== 'soft_break' || node.children[0].form !== 'line') return null
-  const comment = node.children[0]
-  const rest = node.children.slice(2)
-  return rest.length > 0 ? [comment, { ...node, children: rest }] : [comment]
+  if (node.type !== 'paragraph' || !leadingItem) return null
+  const comments: CommentNode[] = []
+  let at = 0
+  for (let child = node.children[0]; child?.type === 'comment' && child.form === 'line' &&
+    node.children[at + 1]?.type === 'soft_break'; child = node.children[at]) {
+    comments.push(child)
+    at += 2
+  }
+  if (comments.length === 0) return null
+  const rest = node.children.slice(at)
+  return rest.length > 0 ? [...comments, { ...node, children: rest }] : comments
 }
 
 function trailingComment(node: Node, inItem: boolean): CommentNode | null {

@@ -72,6 +72,22 @@ const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> =
   }],
 ])
 
+// carve#7815: djot.js 0.3.2 reads these outer lists tight; the next spec pin renames the cases to ticket-carve-7815-*.
+const tightOuterList: ReadonlyMap<string, string> = new Map([
+  ['test-djot-3a52bad6ca', '- a\n- - s\n- b\n'],
+  ['test-djot-46a26e0355', '- a\n- . s\n- b\n'],
+  ['test-djot-50b4547290', '- a\n- - s\n- b\n'],
+  ['test-djot-b2606f0f5a', '- a\n- - s\n\n  p\n- b\n'],
+])
+
+function withTightOuterList(fixture: Fixture): Fixture {
+  const carve = tightOuterList.get(fixture.id)
+  if (carve === undefined || fixture.expected.tree === undefined) return fixture
+  const tree = structuredClone(fixture.expected.tree) as { children: { spacing?: string }[] }
+  tree.children[0]!.spacing = 'tight'
+  return { ...fixture, expected: { ...fixture.expected, tree, carve } }
+}
+
 function normalizedTree(tree: object, expected: object): object {
   const normalized = JSON.parse(JSON.stringify(tree, (key: string, value: JsonValue) => {
     if (key === 'pos' || key === 'segments' || key === 'srcByteLength') return undefined
@@ -135,7 +151,7 @@ describe('shared import fixtures at the pinned spec commit', () => {
         expect(fixtureFile.format).toBe(format)
         return fixtureFile.cases.map(fixture => {
           const corrected = correctedExpectations.get(fixture.id)
-          return corrected === undefined ? fixture : { ...fixture, expected: { ...fixture.expected, ...corrected } }
+          return corrected === undefined ? withTightOuterList(fixture) : { ...fixture, expected: { ...fixture.expected, ...corrected } }
         })
       })
       expect(new Set(cases.map(fixture => fixture.id)).size).toBe(cases.length)
