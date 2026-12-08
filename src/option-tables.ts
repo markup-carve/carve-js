@@ -114,7 +114,7 @@ export const COUNT_MAXIMA: ReadonlyMap<string, number> = new Map([
 ])
 
 /** C2-H-204: the codes of the render-loss channel, the values `allowLosses` takes. */
-export const RENDER_LOSS_CODES: readonly string[] = [
+export const RENDER_LOSS_CODES: readonly RenderLossCode[] = [
   "carrier-attribute-dropped", "derived-text-budget", "destination-denied", "extension-fallback-rendered", "extension-renderer-failed",
   "extension-transform-failed", "field-unspellable", "heading-shift-above-6", "image-alt-unknown", "image-src-unknown",
   "import-attribute-dropped", "import-carrier-ignored", "import-destination-denied", "import-element-dropped", "import-element-mapped",
@@ -122,6 +122,40 @@ export const RENDER_LOSS_CODES: readonly string[] = [
   "profile-construct-degraded", "raw-format-dropped", "snippet-cycle", "snippet-depth", "snippet-node-budget", "snippet-scope-loss",
   "snippet-unexpanded-transform", "snippet-unresolved", "structure-unspellable", "writer-refused",
 ]
+export type RenderLossCode =
+  | "carrier-attribute-dropped"
+  | "derived-text-budget"
+  | "destination-denied"
+  | "extension-fallback-rendered"
+  | "extension-renderer-failed"
+  | "extension-transform-failed"
+  | "field-unspellable"
+  | "heading-shift-above-6"
+  | "image-alt-unknown"
+  | "image-src-unknown"
+  | "import-attribute-dropped"
+  | "import-carrier-ignored"
+  | "import-destination-denied"
+  | "import-element-dropped"
+  | "import-element-mapped"
+  | "import-structure-repaired"
+  | "import-whitespace-normalized"
+  | "include-expanded-roundtrip"
+  | "include-unresolved"
+  | "migration-loss"
+  | "profile-construct-degraded"
+  | "raw-format-dropped"
+  | "snippet-cycle"
+  | "snippet-depth"
+  | "snippet-node-budget"
+  | "snippet-scope-loss"
+  | "snippet-unexpanded-transform"
+  | "snippet-unresolved"
+  | "structure-unspellable"
+  | "writer-refused"
+
+/** C2-W-109: the platform names the `platforms` lint option takes. */
+export type LintPlatform = "github"
 
 /** C2-H-125: the English strings the engine writes itself. */
 export const DEFAULT_LABELS: Readonly<Record<string, string>> = {

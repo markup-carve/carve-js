@@ -3,8 +3,7 @@ import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
   type Block, type BlockExtensionNode, type DocumentNode, type InlineExtensionNode, type ListItemNode, type Node, type ParagraphNode,
 } from './ast.ts'
-import { addFinding, type Findings, markTopLevelRange, standIn } from './diagnostics.ts'
-import type { DiagnosticCode } from './diagnostic-codes.ts'
+import { addFinding, type Diagnostic, type Findings, markTopLevelRange, standIn } from './diagnostics.ts'
 import { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'
 import { ByteCursor, utf8Length } from './positions.ts'
 import { type Settings, type UrlPolicy } from './options.ts'
@@ -294,7 +293,8 @@ function nodeRange(r: Render, entry: Findings['entries'][number], node: Node, ne
 }
 
 /** C2-H-132: a render loss on `node`, or on the document when it is null. */
-export function loss(r: Render, node: Node | null, code: DiagnosticCode, message: string, severity: 'error' | 'warning' = 'warning'): void {
+export function loss(r: Render, node: Node | null, code: Diagnostic['code'], message: string,
+  severity: 'error' | 'warning' = 'warning'): void {
   addFinding(r.losses, node, { code, severity, channel: 'render-loss', message })
 }
 

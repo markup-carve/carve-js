@@ -15,18 +15,19 @@ import { type ExtensionDefinition } from '../src/extensions/types.ts'
 import { CarveOptionError, type HeadingIds, type RenderOptions, readOptions } from '../src/options.ts'
 import { slugify } from '../src/slug.ts'
 import { includeRegion as includeRegionImpl, type RegionResult } from '../src/include-source.ts'
-import { FIXABLE_RULES, type FixEdit, fixEditsFor, type FixResult, fixSource } from '../lint/fix.ts'
+import { FIXABLE_RULES, fixEditsFor, type FixResult, fixSource } from '../lint/fix.ts'
 import { type LintOptions } from '../lint/types.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { type ApplyPatchOptions, applyPatch as applyPatchImpl, diffTree as diffTreeImpl, type PatchOperation, sourceFingerprint as
   sourceFingerprintImpl, treeFingerprint as treeFingerprintImpl } from '../src/tree-patch.ts'
 import { applyReversibleTreePatch as applyReversibleTreePatchImpl, createReversibleTreePatch as createReversibleTreePatchImpl,
-  summarizeTreeChanges as summarizeTreeChangesImpl } from '../src/reversible-tree-patch.ts'
+  type PatchDirection, type ReversibleTreePatch, summarizeTreeChanges as summarizeTreeChangesImpl } from '../src/reversible-tree-patch.ts'
 import { type LayoutEntry, write as writeImpl, writeWithDiagnostics as writeWithDiagnosticsImpl, type WriteOutput } from '../src/write.ts'
 import { mergeTree as mergeTreeImpl, type MergeResult } from '../src/tree-merge.ts'
 import { createSourcePatch as createSourcePatchImpl, applySourcePatch as applySourcePatchImpl,
-  formatSourcePatch as formatSourcePatchImpl, type SourcePatch, type SourcePatchResult,
+  formatSourcePatch as formatSourcePatchImpl, type SourceEdit, type SourcePatch, type SourcePatchResult,
   type SourceSnapshot } from '../src/source-patch.ts'
+import { type RuleId } from '../lint/catalog.ts'
 import { checkOptions } from './check.ts'
 import { smartTypographyTree as smartTypographyTreeImpl, type TreeTypographyOptions } from '../src/tree-typography.ts'
 
@@ -40,7 +41,7 @@ export {
   type RenderOutput, renderView, renderWithDiagnostics, renderWithDocumentTransforms, type DocumentTransform,
 } from '../src/api.ts'
 import { renderDiff as renderDiffImpl } from '../src/render-diff.ts'
-export { CarveMergeError, type MergeConflict, type MergeResult } from '../src/tree-merge.ts'
+export { CarveMergeError, type MergeConflict, type MergeConflictReason, type MergeResult } from '../src/tree-merge.ts'
 export { CarveSourcePatchError, type SourceSnapshot, type SourcePatch, type SourceEdit,
   type SourcePatchDiagnostic, type SourcePatchResult } from '../src/source-patch.ts'
 export { type TreeTypographyOptions } from '../src/tree-typography.ts'
@@ -80,7 +81,7 @@ export function smartTypographyTree(document: ReadonlyDocumentNode, options?: Tr
 }
 export {
   AST_VERSION, type Attrs, type BibliographyMetadata, type CitationLocator, type Envelope, type ExtensionDeclaration,
-  type IncludeOptions, type Marker, type Metadata, type MetadataValue, type Position, type ReadonlyDocumentNode,
+  type IncludeOptions, type Marker, type Metadata, type MetadataValue, type Position, type ReadonlyDocumentNode, type ReadonlyNode,
   type Resource, type SnippetOrigin, type Task,
 } from '../src/ast.ts'
 export type * from '../src/ast-nodes.ts'
@@ -93,18 +94,21 @@ export { type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
 export { LAYOUT_VERSION, type NodeLayout, type SourceLayout, type Wrap } from '../src/layout.ts'
 export { CarveLayoutError, validateLayout } from '../src/layout-validate.ts'
 export {
-  CarveOptionError, type HeadingIds, type Mode, type ParseOptions, type Profile, type RenderOptions, type Social, type SocialRequest,
-  type SoftBreak, type UrlPolicy,
+  CarveOptionError, type CodeBlockRenderer, type HeadingIds, type Mode, type ParseOptions, type Profile, type RenderOptions, type Social,
+  type SocialRequest, type SoftBreak, type UrlPolicy,
 } from '../src/options.ts'
+export { type LintPlatform, type RenderLossCode } from '../src/option-tables.ts'
 export { positionOf, stringOffsetOfByte, utf8Length } from '../src/positions.ts'
 export { NODE_TYPES, SPEC_VERSION, VERSION } from '../src/package-info.ts'
 export { type RegionResult } from '../src/include-source.ts'
 export { type ApplyPatchOptions, CarvePatchError, type PatchOperation } from '../src/tree-patch.ts'
 export { assessTablePreservation, CarvePreservationError, type TableField, type TableFinding,
-  type TablePreservationOptions, type TablePreservationReport, type TableReason, type TableTarget } from '../src/table-preservation.ts'
+  type TablePreservationOptions, type TablePreservationReport, type TableReason, type TableTarget, type TableTargetOptions,
+  type TableUncheckedField } from '../src/table-preservation.ts'
 export { renderWithTablePreservation, type HtmlPreservationOptions, type MarkdownPreservationOptions,
   type PlainPreservationOptions, type AnsiPreservationOptions, type TablePreservationOutput } from './preservation.ts'
-export { CarveReversiblePatchError, type ReversibleTreePatch, type ReversiblePatchReason, type TreeChange } from '../src/reversible-tree-patch.ts'
+export { CarveReversiblePatchError, type PatchDirection, type ReversibleTreePatch, type ReversiblePatchReason, type TreeChange,
+} from '../src/reversible-tree-patch.ts'
 export { format, type FormatOptions, type FormatOutput, formatWithDiagnostics } from '../src/format.ts'
 export { CarveWriteError, type LayoutEntry, type WriteOutput } from '../src/write.ts'
 export { type Diagnostic } from '../src/diagnostics.ts'
@@ -116,7 +120,8 @@ export { type IncludeDependency, includeDependencies, type IncludeDependencyOpti
 export { flatten, type Flattened } from '../src/flatten.ts'
 export { lint, prepareLint, type LintOptions, type PreparedLint } from '../lint/lint.ts'
 export { IncrementalLintSession, type IncrementalLintResult } from '../lint/incremental.ts'
-export { type FixEdit, type FixResult } from '../lint/fix.ts'
+export { type FixResult } from '../lint/fix.ts'
+export { type RuleId } from '../lint/catalog.ts'
 export { isUrlAllowed, urlScheme } from '../src/html-attributes.ts'
 export { DEFAULT_DENIED_SCHEMES } from '../src/option-tables.ts'
 /** Provisional (spec/0.2/extensions.md): may change in 0.2.x. */
@@ -292,7 +297,7 @@ export function createReversibleTreePatch(before: ReadonlyDocumentNode, after: R
 
 /** Replay one direction of a reversible patch with endpoint checks (C2-T-071). */
 export function applyReversibleTreePatch(tree: ReadonlyDocumentNode,
-  patch: import('../src/reversible-tree-patch.ts').ReversibleTreePatch, direction: 'forward' | 'inverse',
+  patch: ReversibleTreePatch, direction: PatchDirection,
   options?: { extensions?: readonly ExtensionDefinition[] }): DocumentNode {
   checkOptions(options, { extensions: 'extensions' })
   validateTreeImpl(tree, undefined, undefined, options?.extensions ?? [])
@@ -312,7 +317,7 @@ export function summarizeTreeChanges(before: ReadonlyDocumentNode, after: Readon
 export type FixOptions = Omit<LintOptions, 'includes'>
 
 /** The rules that `fix` and `fixEdits` rewrite, each to the one replacement its lint message names. */
-export const fixableRules: readonly string[] = FIXABLE_RULES
+export const fixableRules: readonly RuleId[] = FIXABLE_RULES
 
 function checkFixOptions(options: unknown): void {
   if (options === undefined) return
@@ -336,7 +341,7 @@ export function fix(source: string, options?: FixOptions): FixResult {
  * or the fix would not hold. Ranges are UTF-8 byte offsets, as in the diagnostic. Unlike `fix`, a finding whose range
  * another rule reports with a different replacement still gets its edits, so an editor can offer each choice.
  */
-export function fixEdits(source: string, diagnostic: Diagnostic): FixEdit[] | null {
+export function fixEdits(source: string, diagnostic: Diagnostic): SourceEdit[] | null {
   if (typeof source !== 'string') throw new CarveOptionError('source', 'not a string')
   if (typeof diagnostic !== 'object' || diagnostic === null) throw new CarveOptionError('diagnostic', 'not a diagnostic')
   return fixEditsFor(source, diagnostic)

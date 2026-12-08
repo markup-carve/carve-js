@@ -14,7 +14,7 @@ describe('prepared lint handle', () => {
   })
 
   it('rejects unprepared handles and options supplied after parsing', () => {
-    expect(() => lint({ document: parse('text') })).toThrowError(CarveOptionError)
+    expect(() => lint({ document: parse('text') } as never)).toThrowError(CarveOptionError)
     expect(() => lint(prepareLint('text'), { upgrade: true })).toThrowError(CarveOptionError)
   })
 

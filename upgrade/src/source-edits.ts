@@ -1,11 +1,10 @@
 // The edits that turn the input of an upgrade into its output, for an editor that offers them one by one. They are
 // read off the two texts, so every path of the upgrade (rules, mapped rows, rescues) gives them alike.
 import { type ReportRecord } from './report.ts'
+import { type SourceEdit } from '../../src/source-patch.ts'
 
-/** One edit: the UTF-8 byte range of the 0.1 source, its replacement, and the upgrade row that asked for it. */
-export interface UpgradeEdit {
-  range: { startOffset: number, endOffset: number }
-  text: string
+/** One edit: the UTF-8 byte range of the 0.1 source and its replacement (C2-T-068), and the upgrade row that asked for it. */
+export interface UpgradeEdit extends SourceEdit {
   entry: string
 }
 
@@ -73,9 +72,9 @@ function narrowed(removed: string, added: string, offset: number, entry: string)
   let tail = 0
   while (tail < removed.length - head && tail < added.length - head
     && removed[removed.length - 1 - tail] === added[added.length - 1 - tail]) tail++
-  const startOffset = offset + bytes(removed.slice(0, head))
-  return { range: { startOffset, endOffset: startOffset + bytes(removed.slice(head, removed.length - tail)) },
-    text: added.slice(head, added.length - tail), entry }
+  const startByte = offset + bytes(removed.slice(0, head))
+  return { startByte, endByte: startByte + bytes(removed.slice(head, removed.length - tail)),
+    replacement: added.slice(head, added.length - tail), entry }
 }
 
 /** The edits from `input` to `output`, in source order and not overlapping; applied together they give `output`. */

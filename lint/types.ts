@@ -5,15 +5,17 @@ import { type RuleId } from './catalog.ts'
 import { type DataWalk } from './data-model.ts'
 import { type ExtensionDefinition } from '../src/extensions/types.ts'
 import { type HeadingIds } from '../src/options.ts'
+import { type IncludeConfig, type IncludeResolver } from '../src/include-settings.ts'
+import { type LintPlatform } from '../src/option-tables.ts'
 import { type ResolvedTree } from '../src/api.ts'
 
 export interface LintOptions {
   rules?: Partial<Record<RuleId, 'on' | 'off'>>
-  platforms?: readonly 'github'[]
+  platforms?: readonly LintPlatform[]
   /** C2-W-156: turns on the migration notices, the rules whose default is `upgrade`. */
   upgrade?: boolean
   /** C2-N-085: a resolver, or the `includes` option of a parse, through which the included files are linted too. */
-  includes?: unknown
+  includes?: IncludeResolver | IncludeConfig | null
   extensions?: readonly ExtensionDefinition[]
   headingIds?: HeadingIds
 }

@@ -530,8 +530,9 @@ type LintSettings = { rules?: Record<string, 'on' | 'off'>, platforms?: string[]
 /** `--fix`: the source with each documented replacement (cli/fix.ts), written back or to the product. */
 function fixed(path: string, display: string, source: string, settings: LintSettings, args: ParsedArgs): string {
   const result = fixSource(source, settings as Parameters<typeof fixSource>[1])
-  if (result.applied.size > 0) {
-    const counts = [...result.applied].map(([rule, count]) => `${rule} ${count}`).join(', ')
+  const applied = Object.entries(result.applied)
+  if (applied.length > 0) {
+    const counts = applied.map(([rule, count]) => `${rule} ${count}`).join(', ')
     process.stderr.write(`${display}: fixed ${counts}\n`)
   }
   if (args.values['write'] !== true) emit(result.output)

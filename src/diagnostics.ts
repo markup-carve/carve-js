@@ -5,7 +5,8 @@ import type { DiagnosticCode } from './diagnostic-codes.ts'
 
 /** C2-A-173: one entry of the diagnostics record. */
 export interface Diagnostic {
-  code: DiagnosticCode
+  /** A known code, or one a later 0.2.x release adds: the code set of each channel grows, so a switch keeps a default. */
+  code: DiagnosticCode | (string & {})
   severity: 'error' | 'warning' | 'hint' | 'info'
   channel: 'parse' | 'render-loss' | 'lint' | 'import-assessment'
   message: string

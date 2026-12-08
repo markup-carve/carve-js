@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { fixSource } from '../lint/fix.ts'
-import { CarveOptionError, type Diagnostic, fix, fixableRules, fixEdits, lint, render } from '../public/index.ts'
+import { CarveOptionError, type Diagnostic, fix, fixableRules, fixEdits, lint, render, type SourceEdit } from '../public/index.ts'
 
 const allFixable = { rules: Object.fromEntries(fixableRules.map((rule) => [rule, 'on'])) } as Parameters<typeof lint>[1]
 
-function applyEdits(source: string, edits: readonly { startOffset: number, endOffset: number, text: string }[]): string {
+function applyEdits(source: string, edits: readonly SourceEdit[]): string {
   const bytes = new TextEncoder().encode(source)
   let output = ''
   let at = 0
-  for (const edit of [...edits].sort((a, b) => a.startOffset - b.startOffset)) {
-    output += new TextDecoder().decode(bytes.subarray(at, edit.startOffset)) + edit.text
-    at = edit.endOffset
+  for (const edit of [...edits].sort((a, b) => a.startByte - b.startByte)) {
+    output += new TextDecoder().decode(bytes.subarray(at, edit.startByte)) + edit.replacement
+    at = edit.endByte
   }
   return output + new TextDecoder().decode(bytes.subarray(at))
 }
@@ -111,7 +111,8 @@ describe('fix', () => {
   it('rewrites as carve lint --fix does', () => {
     const result = fix('**bold** and ~~strike~~\n', { rules: { 'djot-plus-bullet': 'off' } })
     expect(result.output).toBe('*bold* and {~strike~}\n')
-    expect([...result.applied]).toEqual([['markdown-strong-double-star', 1], ['markdown-strikethrough-double-tilde', 1]])
+    expect(result.applied).toEqual({ 'markdown-strong-double-star': 1, 'markdown-strikethrough-double-tilde': 1 })
+    expect(JSON.parse(JSON.stringify(result))).toEqual(result)
   })
 
   it('fixes two-star pairs next to letters even when the replacement stays text', () => {
@@ -134,7 +135,7 @@ describe('fix', () => {
   })
 
   it('keeps a rule off that rules turns off', () => {
-    expect(fix('**a**\n', { rules: { 'markdown-strong-double-star': 'off' } })).toEqual({ output: '**a**\n', applied: new Map() })
+    expect(fix('**a**\n', { rules: { 'markdown-strong-double-star': 'off' } })).toEqual({ output: '**a**\n', applied: {} })
   })
 
   it('refuses includes and bad options', () => {
@@ -155,7 +156,7 @@ describe('fixEdits', () => {
     const source = 'ä **bold**\n'
     const finding = lint(source).find((entry) => entry.code === 'markdown-strong-double-star')!
     const edits = fixEdits(source, finding)
-    expect(edits).toEqual([{ startOffset: 3, endOffset: 5, text: '*' }, { startOffset: 9, endOffset: 11, text: '*' }])
+    expect(edits).toEqual([{ startByte: 3, endByte: 5, replacement: '*' }, { startByte: 9, endByte: 11, replacement: '*' }])
     expect(applyEdits(source, edits!)).toBe('ä *bold*\n')
   })
 

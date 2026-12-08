@@ -2,7 +2,7 @@
 //   node scripts/generate-option-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { wrapJson } from './wrap-literal.ts'
+import { MAX_COLUMNS, wrapJson } from './wrap-literal.ts'
 
 interface RuleRow {
   id: string
@@ -17,6 +17,13 @@ interface OptionRow {
   values?: string[]
   maximum?: number
   default: unknown
+}
+
+/** `export type name = 'a' | 'b'`, one member per line when the union does not fit on one. */
+function unionType(name: string, values: readonly string[]): string[] {
+  const members = values.map((value) => JSON.stringify(value))
+  const flat = `export type ${name} = ${members.join(' | ')}`
+  return flat.length <= MAX_COLUMNS ? [flat] : [`export type ${name} =`, ...members.map((member) => `  | ${member}`)]
 }
 
 /** The text of src/option-tables.ts for the options in `json`. */
@@ -69,7 +76,11 @@ export function generateOptionTables(json: string): string {
     '])',
     '',
     '/** C2-H-204: the codes of the render-loss channel, the values `allowLosses` takes. */',
-    ...wrapJson('export const RENDER_LOSS_CODES: readonly string[] = ', losses.map((rule) => rule.id)),
+    ...wrapJson('export const RENDER_LOSS_CODES: readonly RenderLossCode[] = ', losses.map((rule) => rule.id)),
+    ...unionType('RenderLossCode', losses.map((rule) => rule.id)),
+    '',
+    '/** C2-W-109: the platform names the `platforms` lint option takes. */',
+    ...unionType('LintPlatform', row('platforms').values ?? []),
     '',
     '/** C2-H-125: the English strings the engine writes itself. */',
     `export const DEFAULT_LABELS: Readonly<Record<string, string>> = ${JSON.stringify(row('labels').default, null, 2)}`,

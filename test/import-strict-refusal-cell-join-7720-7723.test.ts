@@ -3,6 +3,7 @@ import { importDocument as importAny } from '../public/formats.ts'
 import { importDocument } from '../public/import.ts'
 import { flattenCellBreaks } from '../import/src/html.ts'
 import { CarveRenderError, type Inline, type Node } from '../src/index.ts'
+import { type RenderLossCode } from '../src/option-tables.ts'
 
 function refusal(run: () => unknown): unknown {
   try { run() } catch (error) { return error }
@@ -44,7 +45,7 @@ describe('carve#7720: a strict import with an unallowed loss refuses (C2-T-006, 
   const fragments = ['<p>a</p>', '<p onclick="x()">a</p>', '<p><img src="x"></p>', '<p><img data-src="x.png" alt="A"></p>',
     '<p><a href="javascript:x">t</a></p>', '<p><blink>b</blink></p>', '<h1 title="t">h</h1>', '<p><img src="i" alt="x"></p>',
     '<ul><li style="color:red">i</li></ul>', '<table><tr><td>a\nb</td></tr></table>']
-  const allowSets: string[][] = [[], ['import-attribute-dropped'], ['image-alt-unknown', 'image-src-unknown'],
+  const allowSets: RenderLossCode[][] = [[], ['import-attribute-dropped'], ['image-alt-unknown', 'image-src-unknown'],
     ['import-destination-denied', 'import-element-dropped', 'import-whitespace-normalized']]
   const inputs: string[] = []
   for (const first of fragments) for (const second of fragments) inputs.push(first + second)

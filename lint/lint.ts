@@ -576,7 +576,7 @@ function positionOrder(context: LintContext, diagnostics: Diagnostic[]): Diagnos
  * C2-W-103, C2-W-109: lint a 0.2 source with catalog messages and byte ranges. C2-N-085: with `includes` the files it
  * includes are linted too, each finding of one with its `file` and a range in that file.
  */
-export function lint(source: string | PreparedLint | Pick<PreparedLint, 'document'>, options?: LintOptions): Diagnostic[] {
+export function lint(source: string | PreparedLint, options?: LintOptions): Diagnostic[] {
   if (typeof source !== 'string') {
     if (options !== undefined) throw new CarveOptionError('lint', 'options belong to prepareLint')
     return lintPrepared(source)

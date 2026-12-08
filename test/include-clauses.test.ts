@@ -81,11 +81,11 @@ describe('2. the option, the resolver interface and the path without a resolver'
   })
 
   it('C2-N-003, C2-N-064, C2-N-065: the option takes a resolver, or a resolver with the document id and lowered limits', () => {
-    expect(() => parse('x', { includes: 'docs' })).toThrow(CarveOptionError)
-    expect(() => parse('x', { includes: { resolver: 1 } })).toThrow('resolver is not a function')
+    expect(() => parse('x', { includes: 'docs' as never })).toThrow(CarveOptionError)
+    expect(() => parse('x', { includes: { resolver: 1 } as never })).toThrow('resolver is not a function')
     expect(() => parse('x', { includes: { resolver: () => ({ error: 'not_found' }), depth: 17 } })).toThrow('may be lowered and not raised')
     expect(() => parse('x', { includes: { resolver: () => ({ error: 'not_found' }), bytes: 8388609 } })).toThrow('may be lowered')
-    expect(() => parse('x', { includes: { resolver: () => ({ error: 'not_found' }), root: '/' } })).toThrow('unknown field root')
+    expect(() => parse('x', { includes: { resolver: () => ({ error: 'not_found' }), root: '/' } as never })).toThrow('unknown field root')
     expect(render('{{ a }}', { includes: () => ({ text: 'A\n', id: 'a' }) })).toBe('<p>A</p>')
   })
 })
@@ -236,7 +236,7 @@ describe('6. the causes the resolver returns', () => {
 
   it('C2-N-007: each error cause gives its code; an answer of another shape is unreadable', () => {
     for (const [error, code] of [['outside_root', 'include-outside-root'], ['unreadable', 'include-unreadable'], ['non_text', 'include-non-text']]) {
-      const output = renderWithDiagnostics('{{ a }}', { includes: () => ({ error }) })
+      const output = renderWithDiagnostics('{{ a }}', { includes: () => ({ error }) as never })
       expect(output.diagnostics[0]!.code).toBe(code)
     }
     expect(renderWithDiagnostics('{{ a }}', { includes: () => 'x' as never }).diagnostics[0]!.code).toBe('include-unreadable')

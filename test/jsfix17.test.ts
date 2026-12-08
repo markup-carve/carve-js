@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lint, parseWithDiagnostics, render, type CodeBlockNode } from '../public/index.ts'
+import { lint, parseWithDiagnostics, render, type CodeBlockNode, type ReadonlyNode } from '../public/index.ts'
 
 const csv = 'Plan,Seats,Price\nStarter,1,"$0"\nTeam,10,"$49 billed yearly\n'
 const source = '{table}\n{{ data/plans.csv @code:csv }}\n\n{{ nope.crv }}\n'
@@ -41,7 +41,7 @@ describe('included diagnostics', () => {
 
 describe('public code block renderer', () => {
   it('offers language, title, attributes and safe fallback for each ordinary code block', () => {
-    const seen: CodeBlockNode[] = []
+    const seen: ReadonlyNode<CodeBlockNode>[] = []
     const input = '{.wide}\n```ts "Example"\nlet a = 1\n```\n\n```plain\n<hi>\n```\n'
     const html = render(input, { codeBlockRenderer(node, defaultHtml) {
       seen.push(node)

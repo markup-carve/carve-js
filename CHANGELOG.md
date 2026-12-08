@@ -17,6 +17,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - The Carve writer and `fmt` place escapes by the shared Stage B procedure, so some backslashes move or disappear; re-check pinned writer output (#6230, #6244, #6282, #6297, #6332).
 - `importDocument` with `strictLosses: true` now throws `CarveRenderError` (`render-loss`) on a loss instead of returning a tree with error diagnostics; `allowLosses` still exempts codes (markup-carve/carve#7720, #6338).
 - Editor snapshots are deeply read-only; copy a value before editing it (#6299). `writeDocument` checks options against the literal target name in TypeScript (#6321).
+- Public types settled for the 0.2.x line: `includes` is `IncludeResolver | IncludeConfig | null`, `allowLosses` and `platforms` take `RenderLossCode` and `LintPlatform`, `fixableRules` is `RuleId[]`, `FixResult.applied` is a plain record, `fixEdits` and upgrade edits return `SourceEdit` (`startByte`, `endByte`, `replacement`; `FixEdit` is removed), upgrade record ranges count UTF-8 bytes, `Diagnostic.code` is open to codes later releases add, and `lint` takes only a string or a `prepareLint` handle. See "Migrating to the settled public types in 0.2.1" in [docs/api.md](docs/api.md) (#6402).
 
 ### Added
 

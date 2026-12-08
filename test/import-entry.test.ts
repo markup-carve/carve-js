@@ -45,7 +45,7 @@ describe('@markup-carve/carve/import', () => {
     expect(lossy.diagnostics.some(entry => entry.code === 'import-element-dropped')).toBe(true)
     expect(importDocument('a<wbr>b', { from: 'html', maxLosses: 0 }).suppressedDiagnostics).toBeGreaterThan(0)
     expect(() => importDocument('a', { from: 'gfm', maxLosses: -1 })).toThrow(CarveOptionError)
-    expect(() => importDocument('a', { from: 'gfm', allowLosses: ['not-a-code'] })).toThrow(CarveOptionError)
+    expect(() => importDocument('a', { from: 'gfm', allowLosses: ['not-a-code'] as never })).toThrow(CarveOptionError)
   })
 
   it('refuses BBCode past its limit with a typed input error', () => {

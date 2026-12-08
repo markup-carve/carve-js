@@ -14,6 +14,8 @@ export type TableTarget = 'html' | 'markdown' | 'plain' | 'ansi'
 export type TableField = 'caption-association' | 'caption-short' | 'group-partition' | 'row-order' | 'header-role'
   | 'cell-span' | 'attributes' | 'column-width' | 'cell-alignment' | 'cell-blocks' | 'header-association'
 export type TableReason = 'omitted' | 'flattened' | 'conditional'
+/** C2-T-074: what the assessment leaves out. */
+export type TableUncheckedField = typeof UNCHECKED[number]
 
 export interface TableFinding {
   code: 'table-field-degraded'
@@ -27,7 +29,7 @@ export interface TablePreservationReport {
   target: TableTarget
   complete: false
   checked: readonly TableField[]
-  unchecked: readonly string[]
+  unchecked: readonly TableUncheckedField[]
   diagnostics: TableFinding[]
   totalDiagnostics: number
   truncated: boolean

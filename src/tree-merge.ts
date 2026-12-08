@@ -7,11 +7,11 @@ import { type ExtensionDefinition } from './extensions/types.ts'
 
 type Value = null | boolean | number | string | Value[] | Fields
 interface Fields { [key: string]: Value }
-type Reason = 'both-changed' | 'delete-edit' | 'concurrent-sequence-edit' | 'identity-collision' | 'result-invalid'
+export type MergeConflictReason = 'both-changed' | 'delete-edit' | 'concurrent-sequence-edit' | 'identity-collision' | 'result-invalid'
 
 export interface MergeConflict {
   path: string
-  reason: Reason
+  reason: MergeConflictReason
   baseNodeId?: string
   oursPath?: string
   theirsPath?: string
@@ -349,7 +349,7 @@ function insertedIdentities(gaps: Map<number, Value[]>): Map<string, { gap: numb
 class MergePlanner {
   readonly conflicts: MergeConflict[] = []
 
-  private conflict(path: string, reason: Reason, base: Value | undefined,
+  private conflict(path: string, reason: MergeConflictReason, base: Value | undefined,
     oursPath?: string, theirsPath?: string): void {
     const entry: MergeConflict = { path, reason }
     const baseNodeId = base === undefined ? undefined : id(base)

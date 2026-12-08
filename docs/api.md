@@ -20,21 +20,47 @@ never loads them.
 
 ## Migrating diagnostic and tree error codes in 0.2.x
 
-In 0.2.0, `Diagnostic.code` (including `ImportDiagnostic.code`) was `string`. In the next patch it is the
-exported `DiagnosticCode` literal union. Match known codes exhaustively and keep a fallback for diagnostics from
-future releases:
+In 0.2.0, `Diagnostic.code` (including `ImportDiagnostic.code`) was `string`. In 0.2.1 it is
+`DiagnosticCode | (string & {})`: editors complete the known codes of the exported `DiagnosticCode` union, and a
+code that a later 0.2.x release adds is still a valid value. The code set of each channel grows in minor releases,
+so a `switch` over `code` keeps a `default` branch:
 
 ```ts
-// Before (0.2.0): Diagnostic['code'] was string.
-type OldDiagnosticCode = string
-// After: Diagnostic['code'] is the exported finite union.
-import type { DiagnosticCode } from '@markup-carve/carve'
-type CurrentDiagnosticCode = DiagnosticCode
+import type { Diagnostic, DiagnosticCode } from '@markup-carve/carve'
+
+function label(entry: Diagnostic): string {
+  switch (entry.code) {
+    case 'duplicate-id': return 'duplicate id'
+    default: return entry.code
+  }
+}
+const known: DiagnosticCode = 'duplicate-id'
 ```
 
-`Diagnostic.code` now has the `DiagnosticCode` union generated from the rule catalog and the import assessment
-codes. `CarveTreeError.code` is a `TreeErrorCode` category. Match a code instead of parsing `reason`; the `path`
+`CarveTreeError.code` is a `TreeErrorCode` category. Match a code instead of parsing `reason`; the `path`
 and `reason` text remain available for display. Existing `CarveTreeError(path, reason)` calls use `tree-schema`.
+
+## Migrating to the settled public types in 0.2.1
+
+0.2.1 is the last release that changes a public type in a breaking way. What moved:
+
+| 0.2.0 | 0.2.1 |
+|---|---|
+| `includes?: unknown` on `ParseOptions`, `RenderOptions` and `LintOptions` | `IncludeResolver \| IncludeConfig \| null` |
+| `allowLosses?: readonly string[]` | `readonly RenderLossCode[]` |
+| `platforms?: readonly string[]` | `readonly LintPlatform[]` |
+| `fixableRules: readonly string[]` | `readonly RuleId[]`; `RuleId` is exported |
+| `FixResult.applied: Map<string, number>` | a frozen record by rule id: `result.applied['markdown-strong-double-star']`, and `JSON.stringify` keeps it |
+| `fixEdits` returns `FixEdit[]` (`startOffset`, `endOffset`, `text`) | `SourceEdit[]` (`startByte`, `endByte`, `replacement`), the edit of source patches (C2-T-068); `FixEdit` is gone |
+| `UpgradeEdit` (`range.startOffset`, `range.endOffset`, `text`, `entry`) | `SourceEdit` and `entry` |
+| `upgrade(...).records[].range` in UTF-16 units | in UTF-8 bytes, as every diagnostic range counts |
+| `lint(source \| PreparedLint \| { document })` | `lint(source \| PreparedLint)`; only a handle of `prepareLint` was ever read |
+| `TablePreservationReport.unchecked: readonly string[]` | `readonly TableUncheckedField[]` |
+| `codeBlockRenderer(node: Readonly<CodeBlockNode>, ...)` | `ReadonlyNode<CodeBlockNode>`, deeply read-only; the callback type is `CodeBlockRenderer` |
+
+New exported names for types that public signatures already used: `MergeConflictReason`, `PatchDirection`,
+`TableTargetOptions`, `ReadonlyNode` and `CodeBlockRenderer` from the root entry, and `RegisteredExtension` from
+`./upgrade`.
 
 ## Migrating to AST 3.0 in 0.2.1
 
@@ -484,8 +510,9 @@ JSON.
 
 `upgrade(source, { edits })` from `@markup-carve/carve/upgrade` rewrites Carve 0.1 source into 0.2, as
 `carve upgrade` does, and returns `output`, `changed`, `records` (the upgrade rows that applied), `check` and
-`engine01`. With `edits: true` it also returns the changes from the input to the output, each with its UTF-8 byte
-range, its replacement and its upgrade row, so an editor can offer them one at a time.
+`engine01`. A record `range` counts UTF-8 bytes of the input. With `edits: true` it also returns the changes from
+the input to the output, each a `SourceEdit` (`startByte`, `endByte`, `replacement`) with its upgrade row `entry`, so
+an editor can offer them one at a time.
 
 ```js
 import { upgrade } from '@markup-carve/carve/upgrade'
@@ -499,10 +526,10 @@ if (result.output !== 'Some {_it_} text.\n' || result.edits?.[0]?.entry !== 'U-0
 `fix(source, options)` applies the fix pass of `carve lint --fix` (see [the CLI guide](cli.md)): each finding of a
 rule in `fixableRules` becomes the one replacement its message names. Every fixable rule is on unless `rules` turns
 it off, and a fix is kept only where its node stands at the finding after the rewrite. `applied` counts the fixes by
-rule. Includes are not read: a fix rewrites only the source it is given, so `includes` is refused.
+rule id, as a frozen record. Includes are not read: a fix rewrites only the source it is given, so `includes` is refused.
 
-`fixEdits(source, diagnostic)` returns the edits for one finding of `lint(source)`: each has `startOffset` and
-`endOffset` (UTF-8 bytes, as in the diagnostic) and the replacement `text`. It returns null where the rule has no
+`fixEdits(source, diagnostic)` returns the edits for one finding of `lint(source)`: each is a `SourceEdit` with
+`startByte` and `endByte` (UTF-8 bytes, as in the diagnostic) and its `replacement`. It returns null where the rule has no
 fix, or where the fix would not hold. Where two rules report one range with different replacements (`~x~` under
 `djot-subscript-tilde` and `deprecated-bare-strike`), `fix` leaves the range as written, while `fixEdits` gives each
 finding its own edits, so an editor can offer both choices.
@@ -511,12 +538,12 @@ finding its own edits, so an editor can offer both choices.
 import { fix, fixEdits, lint } from '@markup-carve/carve'
 
 const result = fix('**bold** and ~~strike~~\n')
-if (result.output !== '*bold* and {~strike~}\n' || result.applied.get('markdown-strong-double-star') !== 1) throw new Error('fix')
+if (result.output !== '*bold* and {~strike~}\n' || result.applied['markdown-strong-double-star'] !== 1) throw new Error('fix')
 
 const source = 'Some **bold** text.\n'
 const finding = lint(source).find((entry) => entry.code === 'markdown-strong-double-star')
 const edits = finding === undefined ? null : fixEdits(source, finding)
-if (edits?.[0]?.text !== '*' || edits[0].startOffset !== 5) throw new Error('fixEdits')
+if (edits?.[0]?.replacement !== '*' || edits[0].startByte !== 5) throw new Error('fixEdits')
 ```
 
 ## Prettier

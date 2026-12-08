@@ -167,8 +167,8 @@ describe('upgrade edits', () => {
       const result = upgrade(source, { edits: true })
       let bytes = new TextEncoder().encode(source)
       for (const edit of [...result.edits!].reverse()) {
-        const text = new TextEncoder().encode(edit.text)
-        bytes = new Uint8Array([...bytes.subarray(0, edit.range.startOffset), ...text, ...bytes.subarray(edit.range.endOffset)])
+        const text = new TextEncoder().encode(edit.replacement)
+        bytes = new Uint8Array([...bytes.subarray(0, edit.startByte), ...text, ...bytes.subarray(edit.endByte)])
         expect(edit.entry).toMatch(/^U-\d+$|^upgrade$/)
       }
       expect(new TextDecoder().decode(bytes), source).toBe(result.output)
