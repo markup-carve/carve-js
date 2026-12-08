@@ -53,11 +53,16 @@ function readInlineToken(input: string, at: number): InlineToken | undefined {
 }
 
 function linkAt(input: string, at: number): { end: number } | undefined {
-  const rest = input.slice(at)
-  const direct = /^\[[A-Za-z0-9 ]+\]\(https?:\/\/[A-Za-z0-9./_-]+\)/u.exec(rest)
-  if (direct !== null) return { end: at + direct[0].length }
-  const reference = /^\[[A-Za-z0-9 ]+\]\[[A-Za-z0-9]+\]/u.exec(rest)
-  return reference === null ? undefined : { end: at + reference[0].length }
+  const labelEnd = input.indexOf(']', at + 1)
+  if (labelEnd < 0 || !/^[A-Za-z0-9 ]+$/u.test(input.slice(at + 1, labelEnd))) return undefined
+  const opener = input[labelEnd + 1]
+  const closer = opener === '(' ? ')' : opener === '[' ? ']' : undefined
+  if (closer === undefined) return undefined
+  const end = input.indexOf(closer, labelEnd + 2)
+  if (end < 0) return undefined
+  const target = input.slice(labelEnd + 2, end)
+  const valid = closer === ')' ? /^https?:\/\/[A-Za-z0-9./_-]+$/u.test(target) : /^[A-Za-z0-9]+$/u.test(target)
+  return valid ? { end: end + 1 } : undefined
 }
 
 function lineSource(input: string, line: number, diagnostics: ImportDiagnostic[]): string | undefined {
@@ -74,10 +79,23 @@ function lineSource(input: string, line: number, diagnostics: ImportDiagnostic[]
   return paragraph(input, line, diagnostics)
 }
 
+/** An unresolved reference is literal GFM text, so the direct link spelling would change it. */
+function hasUnresolvedReference(input: string, lines: readonly string[]): boolean {
+  const definitions = new Set(lines.flatMap((line) => {
+    const match = /^\[([A-Za-z0-9]+)\]: https?:\/\/[A-Za-z0-9./_-]+$/u.exec(line)
+    return match === null ? [] : [match[1]!.toLowerCase()]
+  }))
+  for (const match of input.matchAll(/\]\[([A-Za-z0-9]+)\]/gu)) {
+    if (!definitions.has(match[1]!.toLowerCase())) return true
+  }
+  return false
+}
+
 /** Fast path for one-line GFM headings, prose and references with directly spellable content. */
 export function simpleGfmProse(input: string): ImportResult | undefined {
   if (!input.endsWith('\n') || input.includes('\r') || input.startsWith('\n') || input.includes('\n\n\n')) return undefined
   const lines = input.slice(0, -1).split('\n')
+  if (hasUnresolvedReference(input, lines)) return undefined
   const diagnostics: ImportDiagnostic[] = []
   const output: string[] = []
   for (let at = 0; at < lines.length; at++) {
