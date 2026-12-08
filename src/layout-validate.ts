@@ -24,7 +24,19 @@ export class CarveLayoutError extends CarveError {
 }
 
 type Fields = Record<string, unknown>
-type Check = (value: unknown, path: string) => void
+/** Where a checked object is: a pointer, or the index of a node entry. */
+type Base = string | number
+/** Checks the field `key` of the object at `base`; the pointer of a refused field is only built on failure. */
+type Check = (value: unknown, base: Base, key: string) => void
+
+/** The pointer of the field `key` of the object at `base`. */
+function pointer(base: Base, key: string): string {
+  return typeof base === 'number' ? `/nodes/${base}/${key}` : `${base}/${key}`
+}
+
+/** What `checkEntry` saw among the keys of an entry, so that absent facts are not read again. */
+const HAS_WRAPS = 1
+const HAS_RAW = 2
 
 const ROOT_FIELDS = ['version', 'encoding', 'source', 'lineEndings', 'bom', 'nodes']
 const LINE_ENDINGS = ['none', 'lf', 'crlf', 'cr', 'mixed']
@@ -42,50 +54,58 @@ function hasRawRuns(node: Fields, entry: Fields): boolean {
   return typeof node['type'] === 'string' && RAW_TYPES.has(node['type'])
 }
 
+function isCell(node: Fields): boolean {
+  return node['type'] === 'table_cell'
+}
+
 function fail(path: string, detail: string, reason: LayoutErrorReason = 'invalid-record'): never {
   throw new CarveLayoutError(path, reason, detail)
 }
 
-const checkBoolean: Check = (value, path) => {
-  if (typeof value !== 'boolean') fail(path, 'is not a boolean')
+const checkBoolean: Check = (value, base, key) => {
+  if (typeof value !== 'boolean') fail(pointer(base, key), 'is not a boolean')
 }
 
-const checkString: Check = (value, path) => {
-  if (typeof value !== 'string') fail(path, 'is not a string')
+const checkString: Check = (value, base, key) => {
+  if (typeof value !== 'string') fail(pointer(base, key), 'is not a string')
 }
 
-function checkCount(value: unknown, path: string, minimum = 0): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < minimum) fail(path, `is not an integer of at least ${minimum}`)
+function checkCount(value: unknown, base: Base, key: string, minimum = 0): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < minimum) {
+    fail(pointer(base, key), `is not an integer of at least ${minimum}`)
+  }
   return value
 }
 
+const checkCountField: Check = (value, base, key) => void checkCount(value, base, key)
+
 function oneOf(values: readonly string[]): Check {
-  return (value, path) => {
-    if (typeof value !== 'string' || !values.includes(value)) fail(path, `is not one of ${values.join(', ')}`)
+  return (value, base, key) => {
+    if (typeof value !== 'string' || !values.includes(value)) fail(pointer(base, key), `is not one of ${values.join(', ')}`)
   }
 }
 
 /** C2-L-010: the empty string, or parts that each start with a slash, in which a tilde stands before 0 or 1. */
-const checkPointer: Check = (value, path) => {
-  if (typeof value !== 'string') fail(path, 'is not a string')
-  if (value !== '' && !value.startsWith('/')) fail(path, 'is not a JSON Pointer')
+const checkPointer: Check = (value, base, key) => {
+  if (typeof value !== 'string') fail(pointer(base, key), 'is not a string')
+  if (value !== '' && value.charCodeAt(0) !== 0x2f) fail(pointer(base, key), 'is not a JSON Pointer')
   for (let at = value.indexOf('~'); at >= 0; at = value.indexOf('~', at + 1)) {
-    if (value[at + 1] !== '0' && value[at + 1] !== '1') fail(path, 'is not a JSON Pointer')
+    if (value[at + 1] !== '0' && value[at + 1] !== '1') fail(pointer(base, key), 'is not a JSON Pointer')
   }
 }
 
 /** C2-L-020: each wrap has `line`, `path` and `offset`, and an optional `row` and `col`. */
-const checkWraps: Check = (value, path) => {
-  if (!Array.isArray(value)) fail(path, 'is not a list')
+const checkWraps: Check = (value, base, key) => {
+  if (!Array.isArray(value)) fail(pointer(base, key), 'is not a list')
   value.forEach((wrap: unknown, index) => {
-    const at = `${path}/${index}`
+    const at = `${pointer(base, key)}/${index}`
     if (!isRecord(wrap)) fail(at, 'is not an object')
-    for (const key of Object.keys(wrap)) if (!WRAP_FIELDS.includes(key)) fail(`${at}/${key}`, 'is not a field of a wrap')
-    checkCount(wrap['line'], `${at}/line`, 1)
-    checkPointer(wrap['path'], `${at}/path`)
-    checkCount(wrap['offset'], `${at}/offset`)
-    if (wrap['row'] !== undefined) checkCount(wrap['row'], `${at}/row`)
-    if (wrap['col'] !== undefined) checkCount(wrap['col'], `${at}/col`)
+    for (const field of Object.keys(wrap)) if (!WRAP_FIELDS.includes(field)) fail(`${at}/${field}`, 'is not a field of a wrap')
+    checkCount(wrap['line'], at, 'line', 1)
+    checkPointer(wrap['path'], at, 'path')
+    checkCount(wrap['offset'], at, 'offset')
+    if (wrap['row'] !== undefined) checkCount(wrap['row'], at, 'row')
+    if (wrap['col'] !== undefined) checkCount(wrap['col'], at, 'col')
   })
 }
 
@@ -100,14 +120,14 @@ function checkWrapOrder(wraps: readonly unknown[], index: number, span: number, 
   wraps.forEach((wrap, wrapIndex) => {
     const at = `/nodes/${index}/wraps/${wrapIndex}`
     if (!isRecord(wrap)) return
-    const own = checkCount(wrap['line'], `${at}/line`, 1)
-    const ownRow = wrap['row'] === undefined ? 0 : checkCount(wrap['row'], `${at}/row`)
-    const ownCol = wrap['col'] === undefined ? 0 : checkCount(wrap['col'], `${at}/col`)
+    const own = checkCount(wrap['line'], at, 'line', 1)
+    const ownRow = wrap['row'] === undefined ? 0 : checkCount(wrap['row'], at, 'row')
+    const ownCol = wrap['col'] === undefined ? 0 : checkCount(wrap['col'], at, 'col')
     if (own < line) fail(`${at}/line`, 'is not sorted by line', 'invalid-wraps')
     if (own === line && ownRow < row) fail(`${at}/row`, 'is not sorted by row', 'invalid-wraps')
     if (own === line && ownRow === row && ownCol < col) fail(`${at}/col`, 'is not sorted by col', 'invalid-wraps')
     // Migration without source has a synthetic empty span while the wrap still indexes a text value.
-    if (length > 0 && checkCount(wrap['offset'], `${at}/offset`) > span) {
+    if (length > 0 && checkCount(wrap['offset'], at, 'offset') > span) {
       fail(`${at}/offset`, 'is past the source span of its cell', 'invalid-range')
     }
     line = own
@@ -116,11 +136,12 @@ function checkWrapOrder(wraps: readonly unknown[], index: number, span: number, 
   })
 }
 
-const checkOptionSpelling: Check = (value, path) => {
+const checkOptionSpelling: Check = (value, base, key) => {
+  const path = pointer(base, key)
   if (!isRecord(value)) fail(path, 'is not an object')
   for (const [name, written] of Object.entries(value)) {
     if (!INCLUDE_OPTIONS.has(name)) fail(`${path}/${name}`, 'is not an include option')
-    checkString(written, `${path}/${name}`)
+    checkString(written, path, name)
   }
 }
 
@@ -130,17 +151,17 @@ const FACTS = new Map<string, Check>([
   ['fenced', checkBoolean],
   ['hardBreakOpener', checkBoolean],
   ['wraps', checkWraps],
-  ['continuationLines', (value, path) => void checkCount(value, path)],
+  ['continuationLines', checkCountField],
   ['rawRef', checkString],
   ['optionSpelling', checkOptionSpelling],
   ['sourceFormat', oneOf(['pipe', 'csv', 'tsv'])],
-  ['headerRows', (value, path) => void checkCount(value, path)],
+  ['headerRows', checkCountField],
   ['markerRaw', checkString],
-  ['markerColumn', (value, path) => void checkCount(value, path)],
-  ['contentColumn', (value, path) => void checkCount(value, path)],
+  ['markerColumn', checkCountField],
+  ['contentColumn', checkCountField],
   ['continuationStyle', oneOf(['lazy', 'indent', 'marker_line', 'none'])],
-  ['blankLinesBefore', (value, path) => void checkCount(value, path)],
-  ['blankLinesAfter', (value, path) => void checkCount(value, path)],
+  ['blankLinesBefore', checkCountField],
+  ['blankLinesAfter', checkCountField],
   ['openerRaw', checkString],
   ['closerRaw', checkString],
   ['metadataSeparatorRaw', checkString],
@@ -148,27 +169,38 @@ const FACTS = new Map<string, Check>([
 ])
 
 /** C2-L-027: the two runs come as a pair, and the opener is never empty. */
+function fencePairs(entry: Fields): boolean {
+  const opener = entry['openerRaw']
+  return (opener === undefined) === (entry['closerRaw'] === undefined) && opener !== ''
+}
+
 function checkFence(entry: Fields, path: string): void {
   const opener = entry['openerRaw']
   if ((opener === undefined) !== (entry['closerRaw'] === undefined)) fail(path, 'openerRaw and closerRaw come as a pair', 'unpaired-raw')
   if (opener === '') fail(`${path}/openerRaw`, 'is empty', 'unpaired-raw')
 }
 
-/** Checks one entry and returns its path. `length` is the byte length of the source (C2-L-012). */
-function checkEntry(entry: unknown, path: string, length: number): string {
-  if (!isRecord(entry)) fail(path, 'is not an object')
-  checkPointer(entry['path'], `${path}/path`)
-  const start = checkCount(entry['startByte'], `${path}/startByte`)
-  const end = checkCount(entry['endByte'], `${path}/endByte`)
-  if (start > end) fail(`${path}/startByte`, 'is behind endByte', 'invalid-range')
-  if (end > length) fail(`${path}/endByte`, 'is past the end of the source', 'invalid-range')
+/**
+ * Checks the entry at `index` and returns HAS_WRAPS and HAS_RAW for the facts it has. `length` is the byte length of the
+ * source (C2-L-012).
+ */
+function checkEntry(entry: unknown, index: number, length: number): number {
+  if (!isRecord(entry)) fail(`/nodes/${index}`, 'is not an object')
+  checkPointer(entry['path'], index, 'path')
+  const start = checkCount(entry['startByte'], index, 'startByte')
+  const end = checkCount(entry['endByte'], index, 'endByte')
+  if (start > end) fail(pointer(index, 'startByte'), 'is behind endByte', 'invalid-range')
+  if (end > length) fail(pointer(index, 'endByte'), 'is past the end of the source', 'invalid-range')
+  let seen = 0
   for (const key of Object.keys(entry)) {
     if (key === 'path' || key === 'startByte' || key === 'endByte') continue
     const check = FACTS.get(key)
-    if (check === undefined) fail(`${path}/${key}`, 'is not a field of a node entry')
-    check(entry[key], `${path}/${key}`)
+    if (check === undefined) fail(pointer(index, key), 'is not a field of a node entry')
+    check(entry[key], index, key)
+    if (key === 'wraps') seen |= HAS_WRAPS
+    else if (key === 'openerRaw' || key === 'closerRaw') seen |= HAS_RAW
   }
-  return entry['path'] as string
+  return seen
 }
 
 function checkRoot(record: Fields): void {
@@ -178,10 +210,10 @@ function checkRoot(record: Fields): void {
   if (record['version'] !== LAYOUT_VERSION) {
     fail('/version', `version ${String(record['version'])} is not implemented`, 'unsupported-version')
   }
-  oneOf(ENCODINGS)(record['encoding'], '/encoding')
-  checkString(record['source'], '/source')
-  oneOf(LINE_ENDINGS)(record['lineEndings'], '/lineEndings')
-  checkBoolean(record['bom'], '/bom')
+  oneOf(ENCODINGS)(record['encoding'], '', 'encoding')
+  checkString(record['source'], '', 'source')
+  oneOf(LINE_ENDINGS)(record['lineEndings'], '', 'lineEndings')
+  checkBoolean(record['bom'], '', 'bom')
   if (!Array.isArray(record['nodes'])) fail('/nodes', 'is not a list')
 }
 
@@ -239,9 +271,6 @@ function inputLength(record: Fields): number {
 /** C2-L-011 with C2-X-020: the order of two pointers, where the named slots of an extension node follow its declaration. */
 class SlotOrder {
   readonly #tree: ReadonlyDocumentNode | undefined
-  /** The last path read and its segments, which the next call compares against. */
-  #lastPath = ''
-  #last: readonly string[] = []
   /** The unordered slots already left, by the pointer of the slot. */
   readonly #left = new Set<string>()
 
@@ -254,11 +283,11 @@ class SlotOrder {
    * unless `path` goes back into a slot already left.
    */
   notAfter(path: string, previous: string): boolean {
-    const left = path.split('/')
-    const right = this.#lastPath === previous ? this.#last : previous.split('/')
-    this.#lastPath = path
-    this.#last = left
     if (path === previous) return true
+    const quick = quickOrder(path, previous)
+    if (quick !== null) return quick
+    const left = path.split('/')
+    const right = previous.split('/')
     const length = Math.min(left.length, right.length)
     for (let at = 0; at < length; at++) {
       const a = left[at] ?? ''
@@ -299,28 +328,86 @@ class SlotOrder {
   }
 }
 
-/** The node an entry path names in `tree`, or null where it names none (C2-L-058). */
-class EntryTypes {
-  readonly #tree: ReadonlyDocumentNode
-  /** The nodes of the entry paths already read: entries come in document order, so a parent is usually among them. */
-  readonly #known = new Map<string, Fields>()
+/** The end of the segment of `path` that holds `at`. */
+function segmentEnd(path: string, at: number): number {
+  const end = path.indexOf('/', at)
+  return end < 0 ? path.length : end
+}
 
-  constructor(tree: ReadonlyDocumentNode) {
-    this.#tree = tree
+/** The value of the digits from `start` to `end` of `path`, or -1 where the segment is not a short run of digits. */
+function index(path: string, start: number, end: number): number {
+  if (end === start || end - start > 15) return -1
+  let value = 0
+  for (let at = start; at < end; at++) {
+    const code = path.charCodeAt(at) - 0x30
+    if (code < 0 || code > 9) return -1
+    value = value * 10 + code
   }
+  return value
+}
 
-  nodeAt(path: string): Fields | null {
-    const slot = path.lastIndexOf('/', path.lastIndexOf('/') - 1)
-    const parent = slot < 0 ? undefined : this.#known.get(path.slice(0, slot))
-    let node: unknown = path === '' ? this.#tree : parent ?? this.#tree
-    for (const part of path.slice(parent === undefined ? 0 : slot).split('/').slice(1)) {
-      if (!isRecord(node) && !Array.isArray(node)) return null
-      const token = pointerToken(part)
-      node = Object.hasOwn(node, token) ? Reflect.get(node, token) : undefined
-    }
-    if (!isRecord(node) || typeof node['type'] !== 'string') return null
-    this.#known.set(path, node)
-    return node
+/**
+ * `notAfter` for two different paths without splitting them: the order of the first segment they differ in, or null
+ * where that segment needs the full comparison (a named slot, or two numbers that read the same).
+ */
+/** The order of two paths of which one is an ancestor of the other, or null where neither is. */
+function lineageOrder(path: string, previous: string): boolean | null {
+  // A descendant follows its ancestor, and an ancestor never follows its descendant.
+  if (path.length > previous.length && path.charCodeAt(previous.length) === 0x2f && path.startsWith(previous)) return false
+  if (previous.length > path.length && previous.charCodeAt(path.length) === 0x2f && previous.startsWith(path)) return true
+  return null
+}
+
+/** The start of the first segment in which `path` and `previous` differ: behind the deepest ancestor they share. */
+function divergence(path: string, previous: string): number {
+  let slash = path.lastIndexOf('/')
+  while (slash > 0 && !(previous.charCodeAt(slash) === 0x2f && previous.startsWith(path.slice(0, slash)))) {
+    slash = path.lastIndexOf('/', slash - 1)
+  }
+  return slash + 1
+}
+
+function quickOrder(path: string, previous: string): boolean | null {
+  if (path.charCodeAt(0) !== 0x2f || previous.charCodeAt(0) !== 0x2f) return null
+  const lineage = lineageOrder(path, previous)
+  if (lineage !== null) return lineage
+  const start = divergence(path, previous)
+  const endA = segmentEnd(path, start)
+  const endB = segmentEnd(previous, start)
+  const first = index(path, start, endA)
+  const second = index(previous, start, endB)
+  if (first >= 0 && second >= 0 && first !== second) return first < second
+  const a = path.slice(start, endA)
+  const b = previous.slice(start, endB)
+  if (a === b) return path.length < previous.length
+  // The names below `slots` are ordered by the declaration, which notAfter reads.
+  if (start > 1 && path.startsWith('slots/', path.lastIndexOf('/', start - 2) + 1)) return null
+  const order = compareSegments(a, b)
+  return order === 0 ? null : order < 0
+}
+
+/** The node `path` names in `tree`, or null where it names none (C2-L-058). */
+function nodeAt(tree: ReadonlyDocumentNode, path: string): Fields | null {
+  let node: unknown = tree
+  for (const part of path.split('/').slice(1)) {
+    if (!isRecord(node) && !Array.isArray(node)) return null
+    const token = pointerToken(part)
+    node = Object.hasOwn(node, token) ? Reflect.get(node, token) : undefined
+  }
+  return isRecord(node) && typeof node['type'] === 'string' ? node : null
+}
+
+/**
+ * Runs `check` of a fact that C2-L-058 judges only on some nodes: a refusal stands without a tree, or where the node
+ * `path` names in `tree` has the fact. The node is only looked up for a refusal.
+ */
+function judge(check: () => void, tree: ReadonlyDocumentNode | undefined, path: string, applies: (node: Fields) => boolean): void {
+  try {
+    check()
+  } catch (error) {
+    if (tree === undefined) throw error
+    const node = nodeAt(tree, path)
+    if (node !== null && applies(node)) throw error
   }
 }
 
@@ -337,19 +424,19 @@ export function validateLayout(value: unknown, tree?: ReadonlyDocumentNode): Sou
   if (!isRecord(value)) fail('', 'the record is not an object')
   checkRoot(value)
   const order = new SlotOrder(tree)
-  const types = tree === undefined ? null : new EntryTypes(tree)
   const length = inputLength(value)
   let previous: string | null = null
-  ;(value['nodes'] as unknown[]).forEach((entry, index) => {
-    const path = checkEntry(entry, `/nodes/${index}`, length)
-    if (!isRecord(entry)) return
-    // Without a tree every entry is judged; with one, C2-L-020 only on a cell and C2-L-027 only where hasRawRuns holds.
-    const node = types === null ? undefined : types.nodeAt(path)
-    const wraps = entry['wraps']
-    if (Array.isArray(wraps) && (node === undefined || node?.['type'] === 'table_cell')) {
-      checkWrapOrder(wraps, index, checkCount(entry['endByte'], '') - checkCount(entry['startByte'], ''), length)
+  ;(value['nodes'] as unknown[]).forEach((item, index) => {
+    const seen = checkEntry(item, index, length)
+    const entry = item as Fields
+    const path = entry['path'] as string
+    if ((seen & HAS_WRAPS) !== 0) {
+      const span = (entry['endByte'] as number) - (entry['startByte'] as number)
+      judge(() => checkWrapOrder(entry['wraps'] as unknown[], index, span, length), tree, path, isCell)
     }
-    if (node === undefined || (node !== null && hasRawRuns(node, entry))) checkFence(entry, `/nodes/${index}`)
+    if ((seen & HAS_RAW) !== 0 && !fencePairs(entry)) {
+      judge(() => checkFence(entry, `/nodes/${index}`), tree, path, (node) => hasRawRuns(node, entry))
+    }
     // C2-L-011: in document order, each path once.
     if (previous !== null && order.notAfter(path, previous)) {
       fail(`/nodes/${index}/path`, path === previous ? 'is a duplicate path' : 'is not in document order', 'entry-order')
