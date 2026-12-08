@@ -74,7 +74,7 @@ export {
 } from './include-settings.ts'
 export { type IncludeDependency, includeDependencies } from './include-dependencies.ts'
 export { lint, prepareLint, type LintOptions, type PreparedLint } from "../lint/lint.ts"
-export { IncrementalLintSession, type IncrementalLintResult } from "../lint/incremental.ts"
+export { createIncrementalLintSession, type IncrementalLintResult, type IncrementalLintSession } from "../lint/incremental.ts"
 /** C2-H-173: shared scheme test and default policy data for consumers of URL sinks. */
 export { isUrlAllowed, urlScheme } from './html-attributes.ts'
 export { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'

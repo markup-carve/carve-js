@@ -1,4 +1,4 @@
-import { cloneTree, forEachSlot, type DocumentNode, type Node } from './ast.ts'
+import { cloneTree, forEachSlot, type DocumentNode, type Node, type ReadonlyDocumentNode } from './ast.ts'
 import { parse, parseTree, render, renderBlockFragments, resolveTree } from './api.ts'
 import { buildSource, type OuterScope } from './ast-blocks.ts'
 import { mapPositions, sourceText } from './byte-source.ts'
@@ -6,7 +6,7 @@ import { holdsSnippetUse } from './snippet-expand.ts'
 import { CarveOptionError, type ParseOptions, type RenderOptions } from './options.ts'
 
 export interface StreamingSnapshot {
-  readonly tree: DocumentNode
+  readonly tree: ReadonlyDocumentNode
   readonly html: string
   readonly changed: readonly number[]
 }

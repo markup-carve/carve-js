@@ -6,7 +6,7 @@
  *   `SMART_PUNCTUATION`, `DEFAULT_DENIED_SCHEMES`;
  * - render and tree helpers: `renderWithDocumentTransforms`, `treesEqual`, `validateLayout`, `headingId`,
  *   `includeRegion`, `isUrlAllowed`, `urlScheme`, `stringOffsetOfByte`, `utf8Length`;
- * - lint: `fix`, `fixEdits`, `fixableRules`, `IncrementalLintSession`;
+ * - lint: `fix`, `fixEdits`, `fixableRules`, `createIncrementalLintSession`;
  * - sessions: `createEditorSession` and `EditorChangeError`;
  * - writers: `createWriterRegistry`, `writeDocument`, `RESERVED_WRITER_TARGETS`.
  *
@@ -32,7 +32,7 @@ import { type Diagnostic } from '../src/diagnostics.ts'
 import { type ApplyPatchOptions, applyPatch as applyPatchImpl, diffTree as diffTreeImpl, type PatchOperation, sourceFingerprint as
   sourceFingerprintImpl, treeFingerprint as treeFingerprintImpl } from '../src/tree-patch.ts'
 import { applyReversibleTreePatch as applyReversibleTreePatchImpl, createReversibleTreePatch as createReversibleTreePatchImpl,
-  type PatchDirection, type ReversibleTreePatch, summarizeTreeChanges as summarizeTreeChangesImpl } from '../src/reversible-tree-patch.ts'
+  type PatchDirection, type ReversibleTreePatch, summarizeTreeChanges as summarizeTreeChangesImpl, type TreeChange } from '../src/reversible-tree-patch.ts'
 import { write as writeImpl, writeWithDiagnostics as writeWithDiagnosticsImpl, type WriteOutput } from '../src/write.ts'
 import { mergeTree as mergeTreeImpl, type MergeResult } from '../src/tree-merge.ts'
 import { createSourcePatch as createSourcePatchImpl, applySourcePatch as applySourcePatchImpl,
@@ -61,17 +61,17 @@ export { CarveSourcePatchError, type SourcePatchErrorReason, type SourceSnapshot
 export { type TreeTypographyOptions } from '../src/tree-typography.ts'
 
 /** C2-T-063: combine concurrent changes to one semantic tree. */
-export function mergeTree(base: DocumentNode, ours: DocumentNode, theirs: DocumentNode,
+export function mergeTree(base: ReadonlyDocumentNode, ours: ReadonlyDocumentNode, theirs: ReadonlyDocumentNode,
   options?: { extensions?: readonly ExtensionDefinition[] }): MergeResult {
   checkOptions(options, { extensions: 'extensions' })
-  return mergeTreeImpl(base, ours, theirs, options)
+  return mergeTreeImpl(treeForReader(base), treeForReader(ours), treeForReader(theirs), options)
 }
 
 /** C2-T-066: plan a version 2 patch from one parsed source snapshot. */
-export function createSourcePatch(snapshot: SourceSnapshot, targetTree: DocumentNode,
+export function createSourcePatch(snapshot: SourceSnapshot, targetTree: ReadonlyDocumentNode,
   options?: { extensions?: readonly ExtensionDefinition[] }): SourcePatchResult {
   checkOptions(options, { extensions: 'extensions' })
-  return createSourcePatchImpl(snapshot, targetTree, options)
+  return createSourcePatchImpl(snapshot, treeForReader(targetTree), options)
 }
 
 /** C2-T-068: check and apply UTF-8 byte edits atomically. */
@@ -145,7 +145,7 @@ export {
 } from '../src/include-settings.ts'
 export { type IncludeDependency, includeDependencies, type IncludeDependencyOptions } from '../src/include-dependencies.ts'
 export { lint, prepareLint, type LintOptions, type PreparedLint } from '../lint/lint.ts'
-export { IncrementalLintSession, type IncrementalLintResult } from '../lint/incremental.ts'
+export { createIncrementalLintSession, type IncrementalLintResult, type IncrementalLintSession } from '../lint/incremental.ts'
 export { type FixResult } from '../lint/fix.ts'
 export { type RuleId } from '../lint/catalog.ts'
 export { isUrlAllowed, urlScheme } from '../src/html-attributes.ts'
@@ -327,7 +327,7 @@ export function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocument
 
 /** Create a version 2 patch with serialized inverse operations (C2-T-070). */
 export function createReversibleTreePatch(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode,
-  options?: { extensions?: readonly ExtensionDefinition[] }) {
+  options?: { extensions?: readonly ExtensionDefinition[] }): ReversibleTreePatch {
   checkOptions(options, { extensions: 'extensions' })
   validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
   validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
@@ -345,7 +345,7 @@ export function applyReversibleTreePatch(tree: ReadonlyDocumentNode,
 
 /** Describe semantic edits without position-only records (C2-T-073). */
 export function summarizeTreeChanges(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode,
-  options?: { extensions?: readonly ExtensionDefinition[] }) {
+  options?: { extensions?: readonly ExtensionDefinition[] }): TreeChange[] {
   checkOptions(options, { extensions: 'extensions' })
   validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
   validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])

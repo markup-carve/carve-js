@@ -24,6 +24,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - `validateLayout(layout, tree?)` is an assertion and returns nothing; keep your own reference to the record. With the tree, the named slots of an extension node are ordered by its declaration, and without it two such slots are no longer refused for their order (#6401).
 - The root `importDocument` reads `from: 'bbcode'` as C2-T-005 lists it, and both `importDocument` calls take UTF-8 bytes; ill-formed bytes throw `ImportInputError`. HTML-only options on BBCode throw `CarveOptionError` (#6401).
 - The shipped types no longer declare a global `structuredClone` overload for trees (#6401).
+- Sessions and tree tools settled: `createIncrementalLintSession(options)` replaces `new IncrementalLintSession(options)` and refuses bad options at once, `EditorSnapshot.ast` is now `tree`, the streaming snapshot tree is read-only, and every tree tool takes `ReadonlyDocumentNode`. See "Migrating sessions and tree tools in 0.2.1" in [docs/api.md](docs/api.md) (#6404).
 
 ### Added
 

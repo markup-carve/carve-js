@@ -11,7 +11,7 @@ describe('editor session', () => {
     const session = createEditorSession('one two')
     const update = session.update([{ from: 0, to: 3, insert: '1' }, { from: 4, to: 7, insert: '2' }])
     expect(update.source).toBe('1 2')
-    expect(update.ast).toEqual(parse('1 2'))
+    expect(update.tree).toEqual(parse('1 2'))
     expect(update.revision).toBe(1)
     expect(update.changedPaths).toContain('/children/0')
   })
@@ -27,10 +27,10 @@ describe('editor session', () => {
     const session = createEditorSession('één\n\nMitte\n\n終わり\n')
     const before = session.snapshot()
     const update = session.update([{ from: 5, to: 10, insert: '日本語' }])
-    expect(update.ast).toEqual(parse(update.source))
+    expect(update.tree).toEqual(parse(update.source))
     expect(update.reusedPreviousTree).toBe(true)
-    expect(update.parsedSourceBytes).toBeLessThan(update.ast.srcByteLength!)
-    expect(update.ast.children[0]).toBe(before.ast.children[0])
+    expect(update.parsedSourceBytes).toBeLessThan(update.tree.srcByteLength!)
+    expect(update.tree.children[0]).toBe(before.tree.children[0])
   })
 
   it('keeps unchanged node IDs after a length-changing edit', () => {
@@ -48,7 +48,7 @@ describe('editor session', () => {
     const session = createEditorSession('first\n\nsecond')
     const before = session.snapshot()
     const update = session.update([{ from: 1, to: 2, insert: 'i' }])
-    expect(update.ast).toBe(before.ast)
+    expect(update.tree).toBe(before.tree)
     expect(update.identity).toBe(before.identity)
     expect(update.changedPaths).toEqual([])
     expect(update.parsedSourceBytes).toBe(0)
@@ -59,7 +59,7 @@ describe('editor session', () => {
     for (const insert of ['# Heading', '[ref]: /url', 'first\n\nsecond', '1. item']) {
       const session = createEditorSession('before\n\ntext\n\nafter')
       const update = session.update([{ from: 8, to: 12, insert }])
-      expect(update.ast).toEqual(parse(update.source))
+      expect(update.tree).toEqual(parse(update.source))
       expect(update.reusedPreviousTree).toBe(false)
     }
   })
@@ -70,9 +70,9 @@ describe('editor session', () => {
       const old = session.snapshot().source
       const end = old.indexOf('\n', 7)
       const update = session.update([{ from: 7, to: end, insert: `paragraph ${index} é` }])
-      expect(update.ast).toEqual(parse(update.source))
+      expect(update.tree).toEqual(parse(update.source))
       expect(update.reusedPreviousTree).toBe(true)
-      expect(update.parsedSourceBytes).toBeLessThan(update.ast.srcByteLength!)
+      expect(update.parsedSourceBytes).toBeLessThan(update.tree.srcByteLength!)
     }
   })
 
@@ -82,12 +82,12 @@ describe('editor session', () => {
       const source = entry.input!
       for (let at = 0; at <= source.length; at++) {
         const session = createEditorSession(source)
-        expect(session.update([{ from: at, to: at, insert: 'x' }]).ast, entry.id).toEqual(parse(source.slice(0, at) + 'x' + source.slice(at)))
+        expect(session.update([{ from: at, to: at, insert: 'x' }]).tree, entry.id).toEqual(parse(source.slice(0, at) + 'x' + source.slice(at)))
         edits++
       }
       for (let at = 0; at < source.length; at++) {
         const session = createEditorSession(source)
-        expect(session.update([{ from: at, to: at + 1, insert: '' }]).ast, entry.id).toEqual(parse(source.slice(0, at) + source.slice(at + 1)))
+        expect(session.update([{ from: at, to: at + 1, insert: '' }]).tree, entry.id).toEqual(parse(source.slice(0, at) + source.slice(at + 1)))
         edits++
       }
     }

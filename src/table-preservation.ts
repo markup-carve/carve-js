@@ -1,5 +1,5 @@
 import { CarveError } from './error.ts'
-import { DEFINITION_TYPES, forEachSlot, SOURCE_ORDER, type DocumentNode, type Node, type TableCellNode,
+import { DEFINITION_TYPES, forEachSlot, SOURCE_ORDER, type DocumentNode, type Node, type ReadonlyDocumentNode, type TableCellNode,
   type TableColumnNode, type TableNode, type TableRowNode } from './ast.ts'
 import { validateTree } from './ast-validate.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
@@ -388,10 +388,12 @@ function validateAssessmentObject(options: TablePreservationOptions): void {
 }
 
 /** Assess the four target table matrix, keeping bounded detail and the full count (C2-T-074). */
-export function assessTablePreservation<T extends TableTarget>(tree: DocumentNode, target: T,
+export function assessTablePreservation<T extends TableTarget>(tree: ReadonlyDocumentNode, target: T,
   options?: TableTargetOptions<NoInfer<T>>): TablePreservationReport
-export function assessTablePreservation(tree: DocumentNode, target: TableTarget,
+export function assessTablePreservation(input: ReadonlyDocumentNode, target: TableTarget,
   options: TablePreservationOptions = {}): TablePreservationReport {
+  // The assessment only reads the tree.
+  const tree = input as DocumentNode
   if (!TARGETS.includes(target)) throw new CarveOptionError('target', 'unsupported table target')
   validateAssessmentObject(options)
   const max = options.maxDiagnostics === undefined ? 100 : options.maxDiagnostics

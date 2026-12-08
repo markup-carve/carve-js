@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { IncrementalLintSession, lint } from '../public/index.ts'
+import { createIncrementalLintSession, lint } from '../public/index.ts'
 
 const BEFORE = [
   '= Chapter',
@@ -27,7 +27,7 @@ describe('incremental lint fact reuse', () => {
       const before = [...BEFORE]
       const at = next() % (before.length + 1)
       before.splice(at, 0, PROSE[next() % PROSE.length]!)
-      const session = new IncrementalLintSession({ platforms: ['github'] })
+      const session = createIncrementalLintSession({ platforms: ['github'] })
       const source = `${before.join('\n\n')}\n`
       expect(session.analyze(source).diagnostics).toEqual(lint(source, { platforms: ['github'] }))
       for (let edit = 0; edit < 2; edit++) {
@@ -41,7 +41,7 @@ describe('incremental lint fact reuse', () => {
   })
 
   it('falls back when a paragraph edit introduces a document-wide reference', () => {
-    const session = new IncrementalLintSession()
+    const session = createIncrementalLintSession()
     session.analyze('x= Chapter\n\n[ref]: https://example.test\n')
     const source = 'See [ref][].\n\n[ref]: https://example.test\n'
     expect(session.analyze(source).diagnostics).toEqual(lint(source))

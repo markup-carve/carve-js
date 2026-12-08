@@ -8,9 +8,9 @@ import { exportDocument, toAnsi, toMarkdown, toPlainText } from '../public/expor
 // The compiler must reject mutation throughout the published snapshot view.
 function checkSnapshotTypes(snapshot: EditorSnapshot): void {
   // @ts-expect-error snapshots do not expose mutable AST nodes
-  snapshot.ast.children = []
+  snapshot.tree.children = []
   // @ts-expect-error nested AST positions are read-only
-  snapshot.ast.children[0]!.pos!.startOffset = 0
+  snapshot.tree.children[0]!.pos!.startOffset = 0
   // @ts-expect-error mapped node ranges are read-only
   snapshot.nodes[0]!.start = 0
   // @ts-expect-error token ranges are read-only
@@ -30,10 +30,10 @@ describe('editor snapshots are deeply read-only', () => {
   it('freezes every exposed record and preserves ordinary mutable parse trees', () => {
     const session = createEditorSession('# Heading')
     const snapshot = session.snapshot()
-    expect(Object.isFrozen(snapshot.ast)).toBe(true)
-    expect(Object.isFrozen(snapshot.ast.children)).toBe(true)
-    expect(Object.isFrozen(snapshot.ast.children[0])).toBe(true)
-    expect(Object.isFrozen(snapshot.ast.children[0]!.pos)).toBe(true)
+    expect(Object.isFrozen(snapshot.tree)).toBe(true)
+    expect(Object.isFrozen(snapshot.tree.children)).toBe(true)
+    expect(Object.isFrozen(snapshot.tree.children[0])).toBe(true)
+    expect(Object.isFrozen(snapshot.tree.children[0]!.pos)).toBe(true)
     expect(Object.isFrozen(snapshot.nodes)).toBe(true)
     expect(Object.isFrozen(snapshot.nodes[0])).toBe(true)
     expect(Object.isFrozen(snapshot.nodes[0]!.tokens)).toBe(true)
@@ -50,27 +50,27 @@ describe('editor snapshots are deeply read-only', () => {
 
   it('passes a frozen snapshot tree to every read-only public reader', () => {
     const snapshot = createEditorSession('# Heading').snapshot()
-    const copy = structuredClone(snapshot.ast)
-    expect(render(snapshot.ast)).toContain('Heading')
-    expect(renderWithDiagnostics(snapshot.ast).html).toContain('Heading')
-    expect(renderWithDocumentTransforms(snapshot.ast, []).html).toContain('Heading')
-    expect(renderView(snapshot.ast).children).toHaveLength(1)
-    expect(write(snapshot.ast)).toContain('Heading')
-    expect(writeWithDiagnostics(snapshot.ast).source).toContain('Heading')
-    expect(writeDocument('html', snapshot.ast).output).toContain('Heading')
-    expect(toMarkdown(snapshot.ast).output).toContain('Heading')
-    expect(toPlainText(snapshot.ast).output).toContain('Heading')
-    expect(toAnsi(snapshot.ast).output).toContain('Heading')
-    expect(exportDocument('markdown', snapshot.ast).output).toContain('Heading')
-    expect(encodeTree(snapshot.ast)).toContain('Heading')
-    expect(encodeEnvelope(snapshot.ast)).toContain('Heading')
-    expect(treesEqual(snapshot.ast, copy)).toBe(true)
-    expect(diffTree(snapshot.ast, copy)).toEqual([])
-    expect(applyPatch(snapshot.ast, [])).toEqual(copy)
-    expect(treeFingerprint(snapshot.ast)).toBe(treeFingerprint(copy))
-    expect(renderDiff(snapshot.ast, copy)).toContain('Heading')
-    expect(smartTypographyTree(snapshot.ast).children).toHaveLength(1)
-    expect(createEditorSession('# Heading', {}, snapshot.ast).snapshot().ast).toEqual(copy)
+    const copy = structuredClone(snapshot.tree)
+    expect(render(snapshot.tree)).toContain('Heading')
+    expect(renderWithDiagnostics(snapshot.tree).html).toContain('Heading')
+    expect(renderWithDocumentTransforms(snapshot.tree, []).html).toContain('Heading')
+    expect(renderView(snapshot.tree).children).toHaveLength(1)
+    expect(write(snapshot.tree)).toContain('Heading')
+    expect(writeWithDiagnostics(snapshot.tree).source).toContain('Heading')
+    expect(writeDocument('html', snapshot.tree).output).toContain('Heading')
+    expect(toMarkdown(snapshot.tree).output).toContain('Heading')
+    expect(toPlainText(snapshot.tree).output).toContain('Heading')
+    expect(toAnsi(snapshot.tree).output).toContain('Heading')
+    expect(exportDocument('markdown', snapshot.tree).output).toContain('Heading')
+    expect(encodeTree(snapshot.tree)).toContain('Heading')
+    expect(encodeEnvelope(snapshot.tree)).toContain('Heading')
+    expect(treesEqual(snapshot.tree, copy)).toBe(true)
+    expect(diffTree(snapshot.tree, copy)).toEqual([])
+    expect(applyPatch(snapshot.tree, [])).toEqual(copy)
+    expect(treeFingerprint(snapshot.tree)).toBe(treeFingerprint(copy))
+    expect(renderDiff(snapshot.tree, copy)).toContain('Heading')
+    expect(smartTypographyTree(snapshot.tree).children).toHaveLength(1)
+    expect(createEditorSession('# Heading', {}, snapshot.tree).snapshot().tree).toEqual(copy)
   })
 
   it('writes frozen trees when temporary whitespace normalization is needed', () => {
@@ -105,6 +105,6 @@ describe('editor snapshots are deeply read-only', () => {
       // @ts-expect-error invalid extension supplied to verify the runtime error
       extensions: 'invalid',
     }
-    expect(() => renderDiff(snapshot.ast, parse('beta'), options)).toThrow(CarveOptionError)
+    expect(() => renderDiff(snapshot.tree, parse('beta'), options)).toThrow(CarveOptionError)
   })
 })
