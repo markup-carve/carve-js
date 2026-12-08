@@ -5,7 +5,7 @@
 the same package; [Migrating from 0.1](#migrating-from-01) maps each 0.1 call to its replacement.
 
 Beside the calls of C2-T-005, the root entry holds a fixed set of engine additions that keep their shape through 0.2.x:
-the version and limit constants, `renderWithDocumentTransforms`, `treesEqual`, `validateLayout`, `headingId`,
+the version and limit constants, `renderWithDocumentTransforms`, `treesEqual`, `headingId`,
 `includeRegion`, `isUrlAllowed`, `urlScheme`, `stringOffsetOfByte`, `utf8Length`, the lint fixes, the editor session
 and the writer registry. The header of `public/index.ts` lists them; nothing else of the engine is reachable.
 
@@ -242,6 +242,11 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
   `diagnostics`. Codes listed in `allowLosses` are still exempt.
 - **Editor snapshots** are deeply read-only ([Editor sessions](#editor-sessions)), and `writeDocument` options are
   typed by the literal target name ([Writers](#writers)).
+- **Layout sidecars.** `validateLayout` is gone. `write`, `writeWithDiagnostics` and `writeDocument('carve', ...)`
+  read a supplied `layout` as the reader does and throw `CarveLayoutError` with `path` and `reason` for a record it
+  refuses (C2-W-001, C2-L-058); a malformed `layout` no longer throws `CarveOptionError`. A sidecar that only does
+  not fit the tree is still accepted, and the writer ignores what it cannot use. Replace a `validateLayout(layout, tree)`
+  check with the `write` call itself, or catch `CarveLayoutError` around it.
 
 ## Calls
 
@@ -258,8 +263,8 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `createIncrementalLintSession` | `LintOptions` | a lint session for one document with `analyze` and `reset` | `CarveOptionError` |
 | `format` | source, `{ alignTables, normalize, extensions }` | canonical source | `CarveOptionError`, `CarveWriteError` |
 | `formatWithDiagnostics` | as `format` | `{ source, diagnostics }` | `CarveOptionError` |
-| `write` | a tree, `{ layout, alignTables, extensions, check }` | canonical source | `CarveOptionError`, `CarveTreeError`, `CarveWriteError` |
-| `writeWithDiagnostics` | as `write` | `{ source, diagnostics }` | `CarveOptionError`, `CarveTreeError` |
+| `write` | a tree, `{ layout, alignTables, extensions, check }` | canonical source | `CarveOptionError`, `CarveTreeError`, `CarveLayoutError`, `CarveWriteError` |
+| `writeWithDiagnostics` | as `write` | `{ source, diagnostics }` | `CarveOptionError`, `CarveTreeError`, `CarveLayoutError` |
 | `lint` | source, `{ rules, platforms, upgrade, includes, extensions, headingIds }` | diagnostics | `CarveOptionError` |
 | `prepareLint` | source, lint options | a handle with the resolved `document`, parse `diagnostics` and `suppressedDiagnostics` | `CarveOptionError` |
 | `fix` | source, `{ rules, platforms, extensions }` | `{ output, applied }`, as `carve lint --fix` writes it ([Lint fixes](#lint-fixes)) | `CarveOptionError` |
@@ -282,7 +287,6 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `validateTree` | a value, `{ extensions, annotations }` | nothing | `CarveOptionError`, `CarveTreeError` |
 | `smartTypographyTree` | a valid tree, `{ locale, extensions }` | a fresh tree with literal Unicode quotes, dashes and ellipses | `CarveOptionError`, `CarveTreeError` |
 | `migrateTree` | the JSON value of a 1.x, draft, 2.x or 3.0 tree, `{ source }` | `{ tree, envelope, layout, diagnostics }` | `CarveOptionError`, `CarveTreeError` |
-| `validateLayout` | a sidecar value, optionally its tree | nothing (an assertion); with the tree, extension slots are ordered by their declaration | `CarveLayoutError`, `CarveOptionError` |
 | `writeDocument`, `createWriterRegistry` | a target name and a tree | `{ output, diagnostics }` | `CarveOptionError`, and the errors of the writer |
 
 The `annotations` sidecar is `{ ranges }`; each range has `id`, `start` and `end`, and may carry a `data` object

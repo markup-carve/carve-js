@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyPatch, applySourcePatch, CarveError, decodeTree, format, importDocument, ImportInputError, ImportLimitError,
-  parse, parseWithLayout, render, sourceFingerprint, treeFingerprint, validateLayout,
+  parse, parseWithLayout, render, sourceFingerprint, treeFingerprint, write,
 } from '../public/index.ts'
 
 function thrown(run: () => unknown): Record<string, unknown> {
@@ -85,9 +85,9 @@ describe('the other rows', () => {
   })
 
   it('layout codes name the failing check', () => {
-    const { layout } = parseWithLayout('a\n\nb\n')
+    const { layout, tree } = parseWithLayout('a\n\nb\n')
     const record = layout as unknown as Record<string, unknown> & { nodes: Record<string, unknown>[] }
-    const reason = (value: unknown) => thrown(() => validateLayout(value)).reason
+    const reason = (value: unknown) => thrown(() => write(tree, { layout: value as never })).reason
     expect(reason({ ...record, extra: 1 })).toBe('invalid-record')
     expect(reason({ ...record, version: 99 })).toBe('unsupported-version')
     expect(reason({ ...record, nodes: [...record.nodes].reverse() })).toBe('entry-order')

@@ -1,6 +1,6 @@
 // The reader side of the source-layout record (C2-L-007 to C2-L-012, C2-L-020, C2-L-027): a record
 // that the document refuses fails with a typed error that names the field and what was wrong.
-import { type ExtensionDeclaration, isRecord, type ReadonlyDocumentNode } from './ast.ts'
+import { type ExtensionDeclaration, isRecord, pointerToken, type ReadonlyDocumentNode } from './ast.ts'
 import { CarveError } from './error.ts'
 import { LAYOUT_VERSION, type SourceLayout } from './layout.ts'
 import { utf8Length } from './positions.ts'
@@ -32,6 +32,10 @@ const ENCODINGS = ['utf-8', 'base64']
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const WRAP_FIELDS = ['line', 'path', 'offset', 'row', 'col']
+// C2-L-058: with a tree, C2-L-020 is judged only on a cell entry and C2-L-027 only on the types of its row in C2-L-009.
+const WRAP_TYPES = new Set(['table_cell'])
+const RAW_TYPES = new Set(['code_block', 'div', 'admonition', 'directive', 'line_block', 'block_quote', 'comment', 'raw_block',
+  'frontmatter'])
 
 function fail(path: string, detail: string, reason: LayoutErrorReason = 'invalid-record'): never {
   throw new CarveLayoutError(path, reason, detail)
@@ -65,24 +69,42 @@ const checkPointer: Check = (value, path) => {
   }
 }
 
-/** C2-L-020, C2-L-048: `line`, `path` and `offset`, an optional `row` and `col`, and the list sorted by `line`, `row`, `col`. */
+/** C2-L-020: each wrap has `line`, `path` and `offset`, and an optional `row` and `col`. */
 const checkWraps: Check = (value, path) => {
   if (!Array.isArray(value)) fail(path, 'is not a list')
-  let line = 0
-  let row = 0
-  let col = 0
   value.forEach((wrap: unknown, index) => {
     const at = `${path}/${index}`
     if (!isRecord(wrap)) fail(at, 'is not an object')
     for (const key of Object.keys(wrap)) if (!WRAP_FIELDS.includes(key)) fail(`${at}/${key}`, 'is not a field of a wrap')
-    const own = checkCount(wrap['line'], `${at}/line`, 1)
-    if (own < line) fail(`${at}/line`, 'is not sorted by line', 'invalid-wraps')
+    checkCount(wrap['line'], `${at}/line`, 1)
     checkPointer(wrap['path'], `${at}/path`)
     checkCount(wrap['offset'], `${at}/offset`)
+    if (wrap['row'] !== undefined) checkCount(wrap['row'], `${at}/row`)
+    if (wrap['col'] !== undefined) checkCount(wrap['col'], `${at}/col`)
+  })
+}
+
+/**
+ * C2-L-020, C2-L-048: the wraps of the entry at `index`, already checked by the schema, are sorted by `line`, `row`, `col`,
+ * and none starts past `span`, the byte length of its cell. `length` is the byte length of the source.
+ */
+function checkWrapOrder(wraps: readonly unknown[], index: number, span: number, length: number): void {
+  let line = 0
+  let row = 0
+  let col = 0
+  wraps.forEach((wrap, wrapIndex) => {
+    const at = `/nodes/${index}/wraps/${wrapIndex}`
+    if (!isRecord(wrap)) return
+    const own = checkCount(wrap['line'], `${at}/line`, 1)
     const ownRow = wrap['row'] === undefined ? 0 : checkCount(wrap['row'], `${at}/row`)
     const ownCol = wrap['col'] === undefined ? 0 : checkCount(wrap['col'], `${at}/col`)
+    if (own < line) fail(`${at}/line`, 'is not sorted by line', 'invalid-wraps')
     if (own === line && ownRow < row) fail(`${at}/row`, 'is not sorted by row', 'invalid-wraps')
     if (own === line && ownRow === row && ownCol < col) fail(`${at}/col`, 'is not sorted by col', 'invalid-wraps')
+    // Migration without source has a synthetic empty span while the wrap still indexes a text value.
+    if (length > 0 && checkCount(wrap['offset'], `${at}/offset`) > span) {
+      fail(`${at}/offset`, 'is past the source span of its cell', 'invalid-range')
+    }
     line = own
     row = ownRow
     col = ownCol
@@ -141,7 +163,6 @@ function checkEntry(entry: unknown, path: string, length: number): string {
     if (check === undefined) fail(`${path}/${key}`, 'is not a field of a node entry')
     check(entry[key], `${path}/${key}`)
   }
-  checkFence(entry, path)
   return entry['path'] as string
 }
 
@@ -273,33 +294,56 @@ class SlotOrder {
   }
 }
 
+/** The type of the node an entry path names in `tree`, or null where it names none (C2-L-058). */
+class EntryTypes {
+  readonly #tree: ReadonlyDocumentNode
+  /** The nodes of the entry paths already read: entries come in document order, so a parent is usually among them. */
+  readonly #known = new Map<string, unknown>()
+
+  constructor(tree: ReadonlyDocumentNode) {
+    this.#tree = tree
+  }
+
+  typeAt(path: string): string | null {
+    const slot = path.lastIndexOf('/', path.lastIndexOf('/') - 1)
+    const parent = slot < 0 ? undefined : this.#known.get(path.slice(0, slot))
+    let node: unknown = path === '' ? this.#tree : parent ?? this.#tree
+    for (const part of path.slice(parent === undefined ? 0 : slot).split('/').slice(1)) {
+      if (!isRecord(node) && !Array.isArray(node)) return null
+      const token = pointerToken(part)
+      node = Object.hasOwn(node, token) ? Reflect.get(node, token) : undefined
+    }
+    if (!isRecord(node) || typeof node['type'] !== 'string') return null
+    this.#known.set(path, node)
+    return node['type']
+  }
+}
+
 function unescape(segment: string): string {
   return segment.replaceAll('~1', '/').replaceAll('~0', '~')
 }
 
 /**
  * Returns `value` as a record, or throws a `CarveLayoutError` for a record the document refuses. `tree`, the tree the
- * record belongs to, orders the named slots of an extension node (C2-X-020).
+ * record belongs to, orders the named slots of an extension node (C2-X-020), and C2-L-020 and C2-L-027 are judged only on
+ * an entry whose node in it has a type that defines the fact (C2-L-058); without it, every entry is judged.
  */
 export function validateLayout(value: unknown, tree?: ReadonlyDocumentNode): SourceLayout {
   if (!isRecord(value)) fail('', 'the record is not an object')
   checkRoot(value)
   const order = new SlotOrder(tree)
+  const types = tree === undefined ? null : new EntryTypes(tree)
   const length = inputLength(value)
   let previous: string | null = null
   ;(value['nodes'] as unknown[]).forEach((entry, index) => {
     const path = checkEntry(entry, `/nodes/${index}`, length)
-    const node = entry as Fields
-    if (Array.isArray(node['wraps'])) {
-      for (let wrapIndex = 0; wrapIndex < node['wraps'].length; wrapIndex++) {
-        const wrap = node['wraps'][wrapIndex] as Fields
-        const offset = wrap['offset'] as number
-        // Migration without source has a synthetic empty span while the wrap still indexes a text value.
-        if (length > 0 && offset > (node['endByte'] as number) - (node['startByte'] as number)) {
-          fail(`/nodes/${index}/wraps/${wrapIndex}/offset`, 'is past the source span of its cell', 'invalid-range')
-        }
-      }
+    if (!isRecord(entry)) return
+    const type = types === null ? undefined : types.typeAt(path)
+    const wraps = entry['wraps']
+    if (Array.isArray(wraps) && (type === undefined || (type !== null && WRAP_TYPES.has(type)))) {
+      checkWrapOrder(wraps, index, checkCount(entry['endByte'], '') - checkCount(entry['startByte'], ''), length)
     }
+    if (type === undefined || (type !== null && RAW_TYPES.has(type))) checkFence(entry, `/nodes/${index}`)
     // C2-L-011: in document order, each path once.
     if (previous !== null && order.notAfter(path, previous)) {
       fail(`/nodes/${index}/path`, path === previous ? 'is a duplicate path' : 'is not in document order', 'entry-order')

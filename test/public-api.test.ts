@@ -10,7 +10,7 @@ import {
   createWriterRegistry, decodeTree, DEFAULT_DENIED_SCHEMES, encodeEnvelope, encodeTree, format, formatWithDiagnostics,
   importDocument, ImportInputError, includeDependencies, isUrlAllowed, LAYOUT_VERSION, lint, MAX_TREE_DEPTH, migrateTree,
   parse, parseWithDiagnostics, parseWithLayout, render, renderView, RESERVED_WRITER_TARGETS, renderWithDiagnostics, stringOffsetOfByte,
-  tabsExtensions, tabsRenderer, urlScheme, utf8Length, validateLayout, validateTree, write, writeDocument, type Writer,
+  tabsExtensions, tabsRenderer, urlScheme, utf8Length, validateTree, write, writeDocument, type Writer,
   writeWithDiagnostics,
 } from '../public/index.ts'
 
@@ -41,7 +41,7 @@ describe('the public 0.2 entry', () => {
       'headingId', 'importDocument', 'includeDependencies',
       'includeRegion', 'isUrlAllowed', 'lint', 'mergeTree', 'migrateTree', 'parse', 'parseWithDiagnostics', 'parseWithLayout', 'positionOf', 'prepareLint',
       'render', 'renderDiff', 'renderView', 'renderWithDiagnostics', 'renderWithDocumentTransforms', 'renderWithTablePreservation', 'smartTypographyTree', 'sourceFingerprint', 'stringOffsetOfByte', 'summarizeTreeChanges',
-      'tabsExtensions', 'tabsRenderer', 'treeFingerprint', 'treesEqual', 'urlScheme', 'utf8Length', 'validateLayout', 'validateTree', 'write',
+      'tabsExtensions', 'tabsRenderer', 'treeFingerprint', 'treesEqual', 'urlScheme', 'utf8Length', 'validateTree', 'write',
       'writeDocument', 'writeWithDiagnostics',
     ].sort())
   })
@@ -54,7 +54,7 @@ describe('the public 0.2 entry', () => {
     expect(result.diagnostics.every((entry) => entry.channel === 'parse')).toBe(true)
     const layout = parseWithLayout('- a\n- b\n')
     expect(layout.layout.version).toBe(LAYOUT_VERSION)
-    expect(validateLayout(JSON.parse(JSON.stringify(layout.layout)))).toBeUndefined()
+    expect(write(layout.tree, { layout: JSON.parse(JSON.stringify(layout.layout)) as never })).toBe('- a\n- b\n')
     optionError(() => parse('a', { sourceLines: true } as never), 'sourceLines')
     optionError(() => parse('a', { headingIds: 'upper' } as never), 'headingIds')
   })
@@ -81,10 +81,11 @@ describe('the public 0.2 entry', () => {
     optionError(() => format('a', { headingIds: 'lower' } as never), 'headingIds')
     optionError(() => write(parse('a'), { normalize: true } as never), 'normalize')
     optionError(() => write(parse('a'), { alignTables: 1 } as never), 'alignTables')
-    optionError(() => writeWithDiagnostics(parse('a'), { layout: [] } as never), 'layout')
+    // C2-W-001: the writer reads the sidecar and refuses a malformed one with CarveLayoutError (carve#7849).
+    expect(refusal(() => writeWithDiagnostics(parse('a'), { layout: [] } as never))).toBeInstanceOf(CarveLayoutError)
     for (const nodes of [[null], [{}], ['x'], [{ path: '', wraps: [{}] }], [{ path: '', bare: 'yes' }]]) {
-      optionError(() => write(parse('a'), { layout: { nodes } } as never), 'layout')
-      optionError(() => writeDocument('carve', parse('a'), { layout: { nodes } } as never), 'layout')
+      expect(refusal(() => write(parse('a'), { layout: { nodes } } as never))).toBeInstanceOf(CarveLayoutError)
+      expect(refusal(() => writeDocument('carve', parse('a'), { layout: { nodes } } as never))).toBeInstanceOf(CarveLayoutError)
     }
     const sidecar = parseWithLayout('a\nb\n')
     expect(write(sidecar.tree, { layout: sidecar.layout })).toBe('a\nb\n')
@@ -157,7 +158,7 @@ describe('the public 0.2 entry', () => {
     const invalid = refusal(() => validateTree({ type: 'document', children: [] }))
     expect(invalid).toBeInstanceOf(CarveTreeError)
     optionError(() => validateTree(tree, { extensions: 'none' } as never), 'extensions')
-    expect(refusal(() => validateLayout({}))).toBeInstanceOf(CarveLayoutError)
+    expect(refusal(() => write(tree, { layout: {} as never }))).toBeInstanceOf(CarveLayoutError)
     const migrated = migrateTree({ type: 'document', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'a' }] }] })
     expect(migrated.tree.children.map((node) => node.type)).toEqual(['paragraph'])
     expect(migrated.tree.astVersion).toBe(AST_VERSION)

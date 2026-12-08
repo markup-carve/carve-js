@@ -12,7 +12,7 @@ The conformance gate is the corpus of the specification (`spec/0.2/conformance` 
 
 ## Byte input
 
-`parse`, `parseTree`, `parseWithDiagnostics`, `parseWithLayout`, `render` and `renderWithDiagnostics` take a string or a `Uint8Array`. Bytes are decoded as UTF-8 by the WHATWG decoder: each maximal subpart of an ill-formed sequence reads as one U+FFFD, and every position counts the source bytes (C2-B-218). The layout of bytes that are not well-formed UTF-8 has `encoding: "base64"` and keeps the bytes in `source` (C2-L-056); `validateLayout` accepts it.
+`parse`, `parseTree`, `parseWithDiagnostics`, `parseWithLayout`, `render` and `renderWithDiagnostics` take a string or a `Uint8Array`. Bytes are decoded as UTF-8 by the WHATWG decoder: each maximal subpart of an ill-formed sequence reads as one U+FFFD, and every position counts the source bytes (C2-B-218). The layout of bytes that are not well-formed UTF-8 has `encoding: "base64"` and keeps the bytes in `source` (C2-L-056); `write` accepts it as a sidecar.
 
 ## Formatting API
 
