@@ -19,6 +19,10 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - Every public error extends the new abstract `CarveError`, with `readonly` fields and closed `reason` codes; prose moved to `message`, `CarveTreeError.code` became `reason` and `CarveInputError` keeps `profile` and `limit`. See [Migrating errors in 0.2.1](docs/api.md#migrating-errors-in-0-2-1) (#6400).
 - Editor snapshots are deeply read-only; copy a value before editing it (#6299). `writeDocument` checks options against the literal target name in TypeScript (#6321).
 - Public types settled for the 0.2.x line: `includes` is `IncludeResolver | IncludeConfig | null`, `allowLosses` and `platforms` take `RenderLossCode` and `LintPlatform`, `fixableRules` is `RuleId[]`, `FixResult.applied` is a plain record, `fixEdits` and upgrade edits return `SourceEdit` (`startByte`, `endByte`, `replacement`; `FixEdit` is removed), upgrade record ranges count UTF-8 bytes, `Diagnostic.code` is open to codes later releases add, and `lint` takes only a string or a `prepareLint` handle. See "Migrating to the settled public types in 0.2.1" in [docs/api.md](docs/api.md) (#6402).
+- The root entry drops `tryRenderHtmlStreaming` and `StreamOutcome` (use `render`, or `createStreamingSession` for appended input; markup-carve/carve#7842), `flatten` and `Flattened` (`carve flatten` keeps the feature), `LayoutEntry` (pass the `SourceLayout` of `parseWithLayout` as `layout`) and the `NodeHandlers` type; node types are now an explicit list (#6401).
+- `validateLayout(layout, tree?)` is an assertion and returns nothing; keep your own reference to the record. With the tree, the named slots of an extension node are ordered by its declaration, and without it two such slots are no longer refused for their order (#6401).
+- The root `importDocument` reads `from: 'bbcode'` as C2-T-005 lists it, and both `importDocument` calls take UTF-8 bytes; ill-formed bytes throw `ImportInputError`. HTML-only options on BBCode throw `CarveOptionError` (#6401).
+- The shipped types no longer declare a global `structuredClone` overload for trees (#6401).
 
 ### Added
 

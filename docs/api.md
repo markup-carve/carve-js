@@ -4,6 +4,11 @@
 `spec/0.2/tooling.md` (C2-T-005) and refuses with the typed errors of C2-T-040. It replaces the 0.1 API of
 the same package; [Migrating from 0.1](#migrating-from-01) maps each 0.1 call to its replacement.
 
+Beside the calls of C2-T-005, the root entry holds a fixed set of engine additions that keep their shape through 0.2.x:
+the version and limit constants, `renderWithDocumentTransforms`, `treesEqual`, `validateLayout`, `headingId`,
+`includeRegion`, `isUrlAllowed`, `urlScheme`, `stringOffsetOfByte`, `utf8Length`, the lint fixes, the editor session
+and the writer registry. The header of `public/index.ts` lists them; nothing else of the engine is reachable.
+
 | Entry | Runs in | Holds |
 |---|---|---|
 | `@markup-carve/carve` | browsers, Node, Deno, bundlers (Vite, webpack, Astro, Obsidian) | every call below, the node types and the tabs extension |
@@ -159,9 +164,8 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `prepareLint` | source, lint options | a handle with the resolved `document`, parse `diagnostics` and `suppressedDiagnostics` | `CarveOptionError` |
 | `fix` | source, `{ rules, platforms, extensions }` | `{ output, applied }`, as `carve lint --fix` writes it ([Lint fixes](#lint-fixes)) | `CarveOptionError` |
 | `fixEdits` | source, a diagnostic of `lint` | the edits that fix that finding, or null | `CarveOptionError` |
-| `importDocument` | HTML, `{ from: 'html', rawHtml, labels, adapter, listTable, maxNodes, maxDepth, strictLosses, allowLosses, maxLosses }` | `{ tree, source, diagnostics }` | `CarveOptionError`, `ImportInputError`, `ImportLimitError` |
+| `importDocument` | HTML or BBCode as text or UTF-8 bytes, `{ from: 'html' \| 'bbcode', strictLosses, allowLosses, maxLosses }`; HTML also `rawHtml`, `labels`, `adapter`, `listTable`, `maxNodes`, `maxDepth` | `{ tree, source, diagnostics }` | `CarveOptionError`, `ImportInputError`, `ImportLimitError` |
 | `includeDependencies` | a tree, `{ ranges }` | its include dependencies; with `ranges`, each directive's byte range | |
-| `flatten` | an expanded tree | `{ source, same }`: one Carve file, and whether it renders as the tree does | `CarveTreeError`, `CarveWriteError` |
 | `includeRegion` | file text, a region name, `{ code }` | `{ ok, text, start, end }` or `{ ok: false, reason }` | `CarveOptionError` |
 | `positionOf` | source, a UTF-8 byte offset | `{ line, column }` as the command line counts them (C2-T-041) | `CarveOptionError` |
 | `headingId` | the plain text of a heading, `{ headingIds }` | the id the option generates, or null under `off` | `CarveOptionError` |
@@ -178,7 +182,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `validateTree` | a value, `{ extensions, annotations }` | nothing | `CarveOptionError`, `CarveTreeError` |
 | `smartTypographyTree` | a valid tree, `{ locale, extensions }` | a fresh tree with literal Unicode quotes, dashes and ellipses | `CarveOptionError`, `CarveTreeError` |
 | `migrateTree` | the JSON value of a 1.x, draft, 2.x or 3.0 tree, `{ source }` | `{ tree, envelope, layout, diagnostics }` | `CarveOptionError`, `CarveTreeError` |
-| `validateLayout` | a sidecar value | the sidecar | `CarveLayoutError` |
+| `validateLayout` | a sidecar value, optionally its tree | nothing (an assertion); with the tree, extension slots are ordered by their declaration | `CarveLayoutError`, `CarveOptionError` |
 | `writeDocument`, `createWriterRegistry` | a target name and a tree | `{ output, diagnostics }` | `CarveOptionError`, and the errors of the writer |
 
 The `annotations` sidecar is `{ ranges }`; each range has `id`, `start` and `end`, and may carry a `data` object
@@ -433,22 +437,7 @@ command line does. `root` must be an absolute path: a relative, empty or blank r
 `allowAbsolute: false` refuses an absolute include path with `outside_root`; by default an absolute path is read
 when it lies inside the root (C2-N-012).
 
-`flatten(tree)` writes a tree parsed with a resolver as one Carve file, as `carve flatten` does: each expanded
-include is replaced by the blocks of its file. Its line-1 frontmatter is dropped; later typed metadata blocks remain in source order. An include that did not expand
-keeps its directive, so an editor can write the copy and name what is missing from the parse diagnostics. `same` is
-false where the file renders differently from the tree, because a footnote, link reference or abbreviation key is
-defined in more than one file (C2-N-054, C2-N-055).
-
-```ts
-import { flatten, parse } from '@markup-carve/carve'
-
-const parts: Record<string, string> = { 'intro.crv': '---\ntitle: Intro\n---\nHello.\n' }
-const includes = ({ path }: { path: string }) =>
-  Object.hasOwn(parts, path) ? { text: parts[path]!, id: path } : { error: 'not_found' as const }
-
-const { source, same } = flatten(parse('{{ intro.crv }}\n\n{{ missing.crv }}\n', { includes }))
-if (source !== 'Hello.\n\n{{ missing.crv }}\n' || !same) throw new Error(source)
-```
+`carve flatten` writes a file with its includes expanded as one Carve file; the library has no such call.
 
 `includeRegion(text, name, { code })` gives the region an `@region:name` directive selects, for an editor that jumps
 to it: the text, and its first and last line from 1. Where the directive would report `include-region-invalid`, the
@@ -804,7 +793,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `parseWithProvenance`, `astNodePaths`, `readNodeIdentity`, `toNodeIdentity`, `readAnnotationRanges`, `toAnnotationRanges`, `readProvenance`, `toProvenance`, `toAuthoredProvenance`, `AstSidecarError` | gone | `validateTree` and `decodeTree` accept an optional annotation-range sidecar as `annotations`; the core node `id` field replaces the identity sidecar; a diagnostic names its node by an RFC 6901 `path` |
 | `createEditorSession`, `EditorChangeError` | same names | snapshots hold a deeply read-only 0.2 tree and records; plain paragraph edits reuse unchanged nodes |
 | append-only source chunks | `createStreamingSession` | `append(textOrBytes)` returns `{ tree, html, changed }`; `snapshot()` reads the current result and `finish()` closes the session |
-| `tryRenderHtmlStreaming` | `tryRenderHtmlStreaming` | calls the sink once after rendering the whole HTML document |
+| `tryRenderHtmlStreaming` | `render` | 0.2 has no streaming renderer; use `createStreamingSession` for appended input |
 | `diffAst`, `createAstPatch` | `diffTree` | a JSON Patch over the encoded tree |
 | `applyAstPatch` | `applyPatch` | with `fingerprint` to bind the patch to its tree |
 | `AstPatchError` | `CarvePatchError` | one error with `path` and `reason` |

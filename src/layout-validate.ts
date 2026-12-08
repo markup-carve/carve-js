@@ -1,6 +1,6 @@
 // The reader side of the source-layout record (C2-L-007 to C2-L-012, C2-L-020, C2-L-027): a record
 // that the document refuses fails with a typed error that names the field and what was wrong.
-import { isRecord } from './ast.ts'
+import { type ExtensionDeclaration, isRecord, type ReadonlyDocumentNode } from './ast.ts'
 import { CarveError } from './error.ts'
 import { LAYOUT_VERSION, type SourceLayout } from './layout.ts'
 import { utf8Length } from './positions.ts'
@@ -171,17 +171,6 @@ function compareSegments(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-/** C2-L-011: below 0 when the node at `a` comes before the node at `b` in a walk, a node before the nodes inside it. */
-export function compareDocumentOrder(a: string, b: string): number {
-  const left = a.split('/')
-  const right = b.split('/')
-  for (let at = 0; at < left.length && at < right.length; at++) {
-    const order = compareSegments(left[at]!, right[at]!)
-    if (order !== 0) return order
-  }
-  return left.length - right.length
-}
-
 /** The six bits of the base64 digit at `at` of `text`, or -1 for padding. */
 function digit(text: string, at: number, padding: boolean): number {
   const value = BASE64.indexOf(text[at] ?? '')
@@ -221,10 +210,81 @@ function inputLength(record: Fields): number {
   return bytes.length
 }
 
-/** Returns `value` as a record, or throws a `CarveLayoutError` for a record the document refuses. */
-export function validateLayout(value: unknown): SourceLayout {
+/** C2-L-011 with C2-X-020: the order of two pointers, where the named slots of an extension node follow its declaration. */
+class SlotOrder {
+  readonly #tree: ReadonlyDocumentNode | undefined
+  /** The last path read and its segments, which the next call compares against. */
+  #lastPath = ''
+  #last: readonly string[] = []
+  /** The unordered slots already left, by the pointer of the slot. */
+  readonly #left = new Set<string>()
+
+  constructor(tree: ReadonlyDocumentNode | undefined) {
+    this.#tree = tree
+  }
+
+  /**
+   * Whether `path` does not stand behind `previous`. Two named slots of one node that the tree does not order pass,
+   * unless `path` goes back into a slot already left.
+   */
+  notAfter(path: string, previous: string): boolean {
+    const left = path.split('/')
+    const right = this.#lastPath === previous ? this.#last : previous.split('/')
+    this.#lastPath = path
+    this.#last = left
+    if (path === previous) return true
+    const length = Math.min(left.length, right.length)
+    for (let at = 0; at < length; at++) {
+      const a = left[at] ?? ''
+      const b = right[at] ?? ''
+      if (a === b) continue
+      // The keys below `slots` are the names an extension declares, not fields, so `title` there has no rank.
+      if (at > 1 && left[at - 1] === 'slots') {
+        const order = this.#declared(left.slice(1, at - 1), a, b)
+        return order === null ? this.#reenters(left.slice(0, at + 1).join('/'), right.slice(0, at + 1).join('/')) : order <= 0
+      }
+      const order = compareSegments(a, b)
+      if (order !== 0) return order < 0
+    }
+    return left.length <= right.length
+  }
+
+  /** Without an order for two slots, each slot's entries stand together: a slot once left is not entered again. */
+  #reenters(entering: string, leaving: string): boolean {
+    this.#left.add(leaving)
+    return this.#left.has(entering)
+  }
+
+  /** The declaration order of the slots `a` and `b` of the extension node at `segments`, or null where it is unknown. */
+  #declared(segments: readonly string[], a: string, b: string): number | null {
+    let node: unknown = this.#tree
+    for (const segment of segments) {
+      node = Array.isArray(node) ? node[Number(segment)] : isRecord(node) ? node[unescape(segment)] : undefined
+    }
+    const name = isRecord(node) ? node['name'] : undefined
+    const declarations = this.#tree?.extensions
+    const declaration = Array.isArray(declarations)
+      ? (declarations as readonly ExtensionDeclaration[]).find((entry) => isRecord(entry) && entry.name === name) : undefined
+    const slots = declaration?.slots
+    if (!Array.isArray(slots)) return null
+    const first = slots.indexOf(unescape(a))
+    const second = slots.indexOf(unescape(b))
+    return first < 0 || second < 0 ? null : first - second
+  }
+}
+
+function unescape(segment: string): string {
+  return segment.replaceAll('~1', '/').replaceAll('~0', '~')
+}
+
+/**
+ * Returns `value` as a record, or throws a `CarveLayoutError` for a record the document refuses. `tree`, the tree the
+ * record belongs to, orders the named slots of an extension node (C2-X-020).
+ */
+export function validateLayout(value: unknown, tree?: ReadonlyDocumentNode): SourceLayout {
   if (!isRecord(value)) fail('', 'the record is not an object')
   checkRoot(value)
+  const order = new SlotOrder(tree)
   const length = inputLength(value)
   let previous: string | null = null
   ;(value['nodes'] as unknown[]).forEach((entry, index) => {
@@ -241,7 +301,7 @@ export function validateLayout(value: unknown): SourceLayout {
       }
     }
     // C2-L-011: in document order, each path once.
-    if (previous !== null && compareDocumentOrder(path, previous) <= 0) {
+    if (previous !== null && order.notAfter(path, previous)) {
       fail(`/nodes/${index}/path`, path === previous ? 'is a duplicate path' : 'is not in document order', 'out-of-order')
     }
     previous = path
