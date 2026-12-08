@@ -22,6 +22,23 @@ const REFUSED_ELEMENTS: ReadonlySet<string> = new Set([
   'object', 'plaintext', 'script', 'set', 'style', 'template', 'title', 'xmp',
 ])
 const URL_SINKS: ReadonlySet<string> = new Set(['href', 'xlink:href', 'src', 'action', 'poster', 'cite'])
+const BLOCK_TYPES: ReadonlySet<string> = new Set(NODE_TABLE.BLOCKS)
+const INLINE_TYPES: ReadonlySet<string> = new Set(NODE_TABLE.INLINES)
+/** Names that passed the check once; a renderer writes the same few names again and again. */
+const CHECKED_ELEMENTS = new Set<string>()
+const CHECKED_ATTRIBUTES = new Set<string>()
+const NAME_CACHE_LIMIT = 4096
+
+function remember(cache: Set<string>, name: string): void {
+  if (cache.size < NAME_CACHE_LIMIT) cache.add(name)
+}
+
+function validAttributeName(name: string): boolean {
+  if (CHECKED_ATTRIBUTES.has(name)) return true
+  if (!ATTRIBUTE_NAME.test(name)) return false
+  remember(CHECKED_ATTRIBUTES, name)
+  return true
+}
 
 /** Thrown for output that fails the check; the caller writes the fallback (C2-X-050). */
 export class OutputCheckError extends Error {
@@ -39,32 +56,48 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 function checkAttributes(value: unknown, element: string): void {
   if (value === undefined) return
   if (!Array.isArray(value)) fail(`the attributes of ${element} are not a list`)
-  const seen = new Set<string>()
-  for (const pair of value as readonly unknown[]) {
+  const pairs = value as readonly unknown[]
+  for (let at = 0; at < pairs.length; at++) {
+    const pair = pairs[at]
     if (!Array.isArray(pair) || pair.length !== 2) fail(`an attribute of ${element} is not a name and value pair`)
-    const [name, attributeValue] = pair as readonly unknown[]
-    if (typeof name !== 'string' || !ATTRIBUTE_NAME.test(name)) fail(`invalid attribute name ${String(name)}`)
+    const name: unknown = pair[0]
+    const attributeValue: unknown = pair[1]
+    if (typeof name !== 'string' || !validAttributeName(name)) fail(`invalid attribute name ${String(name)}`)
     if (typeof attributeValue !== 'string' && attributeValue !== true) fail(`the value of ${name} is not a string or true`)
-    const folded = name.toLowerCase()
-    if (seen.has(folded)) fail(`the attribute ${name} is written twice`)
-    seen.add(folded)
+    if (at > 0 && repeats(pairs, at, name)) fail(`the attribute ${name} is written twice`)
   }
+}
+
+/** Whether an attribute before `at` has `name`, compared without ASCII case; an element has few attributes. */
+function repeats(pairs: readonly unknown[], at: number, name: string): boolean {
+  const folded = name.toLowerCase()
+  for (let before = 0; before < at; before++) {
+    const other = (pairs[before] as readonly unknown[])[0] as string
+    if (other.length === name.length && other.toLowerCase() === folded) return true
+  }
+  return false
 }
 
 function checkChildren(value: unknown, depth: number, trustedRaw: boolean, optional: boolean): void {
   if (value === undefined && optional) return
   if (!Array.isArray(value)) fail('children are not a list')
-  for (const child of value as readonly unknown[]) checkNode(child, depth + 1, trustedRaw)
+  const children = value as readonly unknown[]
+  for (let at = 0; at < children.length; at++) checkNode(children[at], depth + 1, trustedRaw)
 }
 
 function checkElement(node: Readonly<Record<string, unknown>>, depth: number, trustedRaw: boolean): void {
   const name = node['name']
-  if (typeof name !== 'string' || !ELEMENT_NAME.test(name)) fail(`invalid element name ${String(name)}`)
-  const folded = name.toLowerCase()
-  if (REFUSED_ELEMENTS.has(folded)) fail(`the element ${name} is refused`)
+  if (typeof name !== 'string') fail(`invalid element name ${String(name)}`)
+  if (!CHECKED_ELEMENTS.has(name)) {
+    if (!ELEMENT_NAME.test(name)) fail(`invalid element name ${name}`)
+    if (REFUSED_ELEMENTS.has(name.toLowerCase())) fail(`the element ${name} is refused`)
+    remember(CHECKED_ELEMENTS, name)
+  }
   checkAttributes(node['attributes'], name)
   const children = node['children']
-  if (VOID_ELEMENTS.has(folded) && Array.isArray(children) && children.length > 0) fail(`the void element ${name} has children`)
+  if (Array.isArray(children) && children.length > 0 && VOID_ELEMENTS.has(name.toLowerCase())) {
+    fail(`the void element ${name} has children`)
+  }
   checkChildren(children, depth, trustedRaw, true)
 }
 
@@ -75,9 +108,9 @@ function checkContent(node: Readonly<Record<string, unknown>>): void {
   if (depth !== undefined && (typeof depth !== 'number' || !Number.isInteger(depth) || depth < 0)) fail('invalid content depth')
   const nodes = node['nodes']
   if (!Array.isArray(nodes)) fail('the nodes of a content node are not a list')
-  const role: readonly string[] = block ? NODE_TABLE.BLOCKS : NODE_TABLE.INLINES
+  const role = block ? BLOCK_TYPES : INLINE_TYPES
   for (const child of nodes as readonly unknown[]) {
-    if (!isRecord(child) || typeof child['type'] !== 'string' || !role.includes(child['type'])) {
+    if (!isRecord(child) || typeof child['type'] !== 'string' || !role.has(child['type'])) {
       fail(`a content node holds a node that is not ${block ? 'a block' : 'an inline'}`)
     }
   }
@@ -141,8 +174,9 @@ function mapped(prefix: string, element: string, name: string, value: string): s
 
 function writeAttributes(r: Render, element: string, pairs: readonly (readonly [string, string | true])[] | undefined,
   context: OutputContext): string {
+  if (pairs === undefined) return ''
   let out = ''
-  for (const [name, value] of pairs ?? []) {
+  for (const [name, value] of pairs) {
     if (value === true) {
       if (!isDroppedAttribute(name.toLowerCase())) out += ` ${name}`
       continue
@@ -188,15 +222,21 @@ export function serializeOutput(r: Render, output: OutputNode, context: OutputCo
   switch (output.type) {
     case 'text': return escapeText(output.value)
     case 'raw': return output.html
-    case 'fragment': return output.children.map((child) => serializeOutput(r, child, context)).join('')
+    case 'fragment': return serializeChildren(r, output.children, context)
     case 'content': return output.block
       ? blocksHtml(r, output.nodes as readonly Block[], output.depth ?? 0)
       : inlinesHtml(r, output.nodes as readonly Inline[])
     case 'element': {
-      const open = `<${output.name}${writeAttributes(r, output.name.toLowerCase(), output.attributes, context)}>`
-      if (VOID_ELEMENTS.has(output.name.toLowerCase())) return open
-      const children = (output.children ?? []).map((child) => serializeOutput(r, child, context)).join('')
-      return `${open}${children}</${output.name}>`
+      const folded = output.name.toLowerCase()
+      const open = `<${output.name}${writeAttributes(r, folded, output.attributes, context)}>`
+      if (VOID_ELEMENTS.has(folded)) return open
+      return `${open}${output.children === undefined ? '' : serializeChildren(r, output.children, context)}</${output.name}>`
     }
   }
+}
+
+function serializeChildren(r: Render, children: readonly OutputNode[], context: OutputContext): string {
+  let out = ''
+  for (const child of children) out += serializeOutput(r, child, context)
+  return out
 }
