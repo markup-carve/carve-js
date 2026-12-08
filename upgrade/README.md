@@ -49,12 +49,12 @@ informational `none` record.
 Each record of the report names a contract entry (`U-001` onward, see `data/entries.json`), its
 class (`rewrite`, `escape`, `report`, or `none`), the line of the input and the 0.2 lint rule where one
 exists. A report whose HTML change has no applicable transformation becomes
-`unverified explanation`; the remaining difference is also reported as `upgrade-mismatch`. The
+`unverified-explanation`; the remaining difference is also reported as `upgrade-mismatch`. The
 self-check adds one
 `U-019` summary line that counts the later paragraphs of list items that gain a paragraph
 element in 0.2.
 An unexplained HTML difference with no mapped upgrade row carries the blocking JSON status
-`no mapped row` and the differing source range.
+`no-mapped-row` and the differing source range, in UTF-8 bytes.
 
 The entries `X-001` and `X-002` are the tool's own `none` entries. The 0.2 engine handles
 bidirectional controls and U+0000 itself (C2-H-172, C2-B-218), so the tool leaves their source unchanged.

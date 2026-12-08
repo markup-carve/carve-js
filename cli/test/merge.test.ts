@@ -22,10 +22,11 @@ function cli(args: readonly string[], input?: string, cwd = root): { status: num
 }
 
 describe('C2-T-065 carve merge', () => {
-  it('renders an existing file named merge unless three merge operands follow', () => {
+  it('C2-T-007: merge is the command whatever files the directory holds; render names a file merge', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'carve-merge-filename-'))
     writeFileSync(join(cwd, 'merge'), 'a\n')
-    expect(cli(['merge'], undefined, cwd)).toEqual({ status: 0, stdout: '<p>a</p>\n', stderr: '' })
+    expect(cli(['merge'], undefined, cwd)).toEqual({ status: 2, stdout: '', stderr: 'carve[usage]: merge takes three file paths\n' })
+    expect(cli(['render', 'merge'], undefined, cwd)).toEqual({ status: 0, stdout: '<p>a</p>\n', stderr: '' })
     const paths = files('a\n', 'b\n', 'a\n')
     expect(cli(['merge', ...paths], undefined, cwd)).toEqual({ status: 0, stdout: 'b\n', stderr: '' })
     expect(cli(['merge', '--json', ...paths], undefined, cwd).status).toBe(0)

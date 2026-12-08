@@ -1,4 +1,5 @@
 import entryTable from '../data/entries.json' with { type: 'json' }
+import { utf8Length } from '../../src/positions.ts'
 
 export type EntryClass = 'rewrite' | 'escape' | 'report' | 'none'
 
@@ -12,13 +13,13 @@ export interface Entry {
 /** One line of the report. `class` is the class of the entry, or what the self-check found. */
 export interface ReportRecord {
   entry: string
-  class: EntryClass | 'summary' | 'unverified explanation' | 'mismatch'
+  class: EntryClass | 'summary' | 'unverified-explanation' | 'mismatch'
   /** Line of the input, from 1. 0 for a record about the whole file. */
   line: number
-  /** UTF-16 source offsets of a construct that needs review. */
+  /** Source offsets of a construct that needs review: UTF-16 inside the tool, UTF-8 bytes in every report (`recordsInBytes`). */
   range?: { startOffset: number; endOffset: number }
   /** A machine-readable reason for a blocked residual difference. */
-  status?: 'no mapped row'
+  status?: 'no-mapped-row'
   message: string
   lint?: string
 }
@@ -49,7 +50,33 @@ export function recordOf(id: string, line: number, message: string): ReportRecor
 
 /** Whether `record` asks for a person: a report entry or an unexplained difference. */
 export function needsPerson(record: ReportRecord): boolean {
-  return record.class === 'report' || record.class === 'unverified explanation' || record.class === 'mismatch'
+  return record.class === 'report' || record.class === 'unverified-explanation' || record.class === 'mismatch'
+}
+
+/** The version of the JSON report of `carve upgrade --json`. */
+export const REPORT_SCHEMA_VERSION = 1
+
+/** U-079: written once per run, because the tool cannot see the render options of a host. */
+export const HOST_OPTIONS_NOTICE = { entry: 'U-079', message: 'render options of the host are not in the document; in 0.2 '
+  + 'rawHtml is off by default (pass --raw-html to keep raw HTML), codeBlockTabWidth is gone, and five roundtrip carrier '
+  + 'names are removed' } as const
+
+/** The records with their UTF-16 ranges into `source` counted in UTF-8 bytes, as diagnostic ranges count (C2-A-173). */
+export function recordsInBytes(source: string, records: readonly ReportRecord[]): ReportRecord[] {
+  const offsets = [...new Set(records.flatMap((record) => record.range === undefined ? [] : [record.range.startOffset,
+    record.range.endOffset]))].sort((a, b) => a - b)
+  const bytes = new Map<number, number>()
+  let unit = 0
+  let byte = 0
+  for (const offset of offsets) {
+    byte += utf8Length(source.slice(unit, offset))
+    unit = Math.max(unit, offset)
+    bytes.set(offset, byte)
+  }
+  const byteAt = (offset: number): number => bytes.get(offset) ?? utf8Length(source.slice(0, offset))
+  return records.map((record) => record.range === undefined ? record : {
+    ...record, range: { startOffset: byteAt(record.range.startOffset), endOffset: byteAt(record.range.endOffset) },
+  })
 }
 
 export function formatRecord(file: string, record: ReportRecord): string {

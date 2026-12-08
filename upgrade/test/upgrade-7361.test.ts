@@ -25,7 +25,7 @@ describe('carve#7361 upgrade rows', () => {
     expect(result.check).toBe('mismatch')
     expect(result.records).toContainEqual(expect.objectContaining({ entry: 'U-447', class: 'report', line: 2,
       range: { startOffset: 5, endOffset: 12 } }))
-    expect(result.records.some((record) => record.status === 'no mapped row')).toBe(false)
+    expect(result.records.some((record) => record.status === 'no-mapped-row')).toBe(false)
     expect(canWriteUpgrade(result)).toBe(false)
   })
 
@@ -34,14 +34,14 @@ describe('carve#7361 upgrade rows', () => {
     const result = upgrade(source)
     expect(result.records).toContainEqual(expect.objectContaining({ entry: 'U-447', class: 'report', line: 4,
       range: { startOffset: 41, endOffset: 45 } }))
-    expect(result.records.some((record) => record.status === 'no mapped row')).toBe(false)
+    expect(result.records.some((record) => record.status === 'no-mapped-row')).toBe(false)
   })
 
   it('reports an opener more than five lines into the old code span', () => {
     const source = 'a `x\nfoo\nfoo\nfoo\nfoo\nfoo\nfoo\n:::note\ny`\n'
     const result = upgrade(source)
     expect(result.records).toContainEqual(expect.objectContaining({ entry: 'U-447', class: 'report', line: 8 }))
-    expect(result.records.some((record) => record.status === 'no mapped row')).toBe(false)
+    expect(result.records.some((record) => record.status === 'no-mapped-row')).toBe(false)
   })
 
   it('reports an opener on a CR-only line in an old code span', () => {
@@ -49,7 +49,7 @@ describe('carve#7361 upgrade rows', () => {
     const result = upgrade(source)
     expect(result.records).toContainEqual(expect.objectContaining({ entry: 'U-447', class: 'report', line: 2,
       range: { startOffset: 5, endOffset: 12 } }))
-    expect(result.records.some((record) => record.status === 'no mapped row')).toBe(false)
+    expect(result.records.some((record) => record.status === 'no-mapped-row')).toBe(false)
   })
 
   it('places the report at the opening marker when its name repeats on the line', () => {

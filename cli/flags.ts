@@ -1,10 +1,9 @@
 // The commands and flags of spec/0.2/tooling.md, read from data/cli.json, and the engine's own (C2-T-003).
 import cli from '../data/cli.json' with { type: 'json' }
 import { resolve } from 'node:path'
-import { statSync } from 'node:fs'
 
-export type Command = 'render' | 'ast' | 'fmt' | 'diagnostics' | 'upgrade' | 'migrate-ast' | 'import' | 'lint' | 'flatten' | 'diff' | 'merge'
-export type ValueKind = 'switch' | 'enum' | 'json' | 'path' | 'code' | 'count' | 'string'
+export type Command = 'render' | 'ast' | 'fmt' | 'diagnostics' | 'upgrade' | 'migrate-ast' | 'import' | 'lint' | 'fix' | 'flatten' | 'diff' | 'merge'
+export type ValueKind = 'switch' | 'enum' | 'json' | 'path' | 'file' | 'code' | 'count' | 'string'
 export interface Flag {
   name: string
   commands: readonly Command[]
@@ -14,56 +13,71 @@ export interface Flag {
   option?: string
   /** Every value is collected, as for `--allow-loss` (C2-T-009). */
   repeatable?: boolean
+  /** The one-letter form, as `-w` for `--write`. */
+  short?: string
 }
 
-export const COMMANDS: readonly (Command | 'fix')[] = ['render', 'ast', 'fmt', 'diagnostics', 'upgrade', 'migrate-ast', 'import', 'lint', 'flatten', 'merge', 'fix']
-/** `diff` is the engine command beyond the pinned CLI catalog. */
+const ALL_COMMANDS: ReadonlySet<string> = new Set<Command>(['render', 'ast', 'fmt', 'diagnostics', 'upgrade', 'migrate-ast', 'import',
+  'lint', 'fix', 'flatten', 'diff', 'merge'])
+
+function isCommand(name: string | undefined): name is Command {
+  return name !== undefined && ALL_COMMANDS.has(name)
+}
+
+/** C2-T-007: the commands of data/cli.json. */
+export const COMMANDS: readonly Command[] = cli.commands.map((row) => row.name).filter(isCommand)
+/** `diff` is the engine command beyond the catalog (C2-T-003). */
 const ENGINE_COMMANDS: readonly Command[] = ['diff']
 
-// C2-T-003: the reference engine also imports Markdown, GFM, Djot and BBCode, and offers the upgrade and diff commands.
-const EXTRA_FROM = ['markdown', 'gfm', 'djot', 'bbcode']
-// The engine's export targets of `render` (`@markup-carve/carve/export`).
-const RENDER_FLAGS: readonly Flag[] = [{ name: 'to', commands: ['render'], kind: 'enum', values: ['html', 'markdown', 'plain', 'ansi'] }]
-const ANSI_FLAGS: readonly Flag[] = [{ name: 'color', commands: ['render'], kind: 'switch' }]
-const UPGRADE_FLAGS: readonly Flag[] = [
+// C2-T-003, C2-T-033: the reference engine also imports Markdown, GFM and Djot.
+const EXTRA_FROM = ['markdown', 'gfm', 'djot']
+/** The flags of the engine commands `upgrade` and `diff`, which the catalog leaves to the engine (C2-T-003). */
+const ENGINE_COMMAND_FLAGS: readonly Flag[] = [
   { name: 'check', commands: ['upgrade'], kind: 'switch' },
-  { name: 'write', commands: ['upgrade'], kind: 'switch' },
-  { name: 'json', commands: ['upgrade'], kind: 'switch' },
+  { name: 'write', commands: ['upgrade'], kind: 'switch', short: '-w' },
+  { name: 'json', commands: ['upgrade', 'diff'], kind: 'switch' },
   { name: 'force', commands: ['upgrade'], kind: 'switch' },
   { name: 'migrate', commands: ['upgrade'], kind: 'switch' },
   { name: 'registered-extension', commands: ['upgrade'], kind: 'enum', values: ['wikilinks', 'samp'], repeatable: true },
-  { name: 'json', commands: ['diff'], kind: 'switch' },
-]
-// C2-T-003: the commands and flags of the 0.1 command line that the reference engine keeps.
-const ENGINE_FLAGS: readonly Flag[] = [
-  { name: 'include-root', commands: ['flatten'], kind: 'path' },
-  { name: 'fix', commands: ['lint'], kind: 'switch' },
-  { name: 'write', commands: ['lint'], kind: 'switch' },
-  { name: 'ignore', commands: ['lint'], kind: 'code', repeatable: true },
-  { name: 'strict', commands: ['render', 'lint'], kind: 'switch' },
-  { name: 'output', commands: ['render', 'fmt', 'import'], kind: 'path' },
-  { name: 'directory', commands: ['import'], kind: 'path' },
-  { name: 'math', commands: ['import'], kind: 'switch' },
-  { name: 'highlight', commands: ['import'], kind: 'switch' },
-  { name: 'superscript', commands: ['import'], kind: 'switch' },
 ]
 
-function specified(row: (typeof cli.flags)[number]): Flag {
-  const flag: Flag = { name: row.name, commands: row.commands as Command[], kind: row.kind as ValueKind }
+type CatalogRow = (typeof cli.flags)[number] | (typeof cli.engine_flags)[number]
+
+/** C2-T-049: a command with `flags_of` takes the flags of that command, except the flag named after itself. */
+function commandsOf(row: CatalogRow): Command[] {
+  const commands: Command[] = row.commands.filter(isCommand)
+  for (const command of cli.commands) {
+    const lender = 'flags_of' in command ? command.flags_of : undefined
+    if (isCommand(lender) && commands.includes(lender) && isCommand(command.name) && command.name !== row.name &&
+      !commands.includes(command.name)) commands.push(command.name)
+  }
+  return commands
+}
+
+function catalogFlag(row: CatalogRow): Flag {
+  const flag: Flag = { name: row.name, commands: commandsOf(row), kind: row.kind as ValueKind }
   if ('values' in row) flag.values = row.name === 'from' ? [...row.values, ...EXTRA_FROM] : row.values
   if ('option' in row) flag.option = row.option
   if ('repeatable' in row && row.repeatable === true) flag.repeatable = true
+  if ('short' in row) flag.short = row.short
   return flag
 }
 
+/** C2-T-003: the further flags of this engine are the `engine_flags` rows that name it. */
+const OWN_ENGINE_FLAGS = cli.engine_flags.filter((row) => row.engines.includes('carve-js'))
+
 /** C2-T-007 to C2-T-010: every flag of every command; `help` and `version` are read before the others. */
 export const FLAGS: readonly Flag[] = [
-  ...cli.flags.filter((row) => row.name !== 'help' && row.name !== 'version').map(specified),
-  ...RENDER_FLAGS,
-  ...ANSI_FLAGS,
-  ...UPGRADE_FLAGS,
-  ...ENGINE_FLAGS,
+  ...cli.flags.filter((row) => row.name !== 'help' && row.name !== 'version').map(catalogFlag),
+  ...OWN_ENGINE_FLAGS.map(catalogFlag),
+  ...ENGINE_COMMAND_FLAGS,
 ]
+
+const SHORT_FLAGS: ReadonlyMap<string, readonly Flag[]> = (() => {
+  const byShort = new Map<string, Flag[]>()
+  for (const flag of FLAGS) if (flag.short !== undefined) byShort.set(flag.short, [...byShort.get(flag.short) ?? [], flag])
+  return byShort
+})()
 
 export interface ParsedArgs {
   command: Command
@@ -151,22 +165,25 @@ function option(args: readonly string[], index: number, parsed: ParsedArgs): num
   return equals >= 0 ? index : index + 1
 }
 
-/** C2-T-030: `-w` is `--write`; `-o FILE` is `--output FILE`. */
+/** The `short` of a catalog row, as `-w` for `--write` and `-o FILE` for `--output FILE` (C2-T-030). */
 function shortFlag(args: readonly string[], index: number, parsed: ParsedArgs): number | null {
-  const arg = args[index]
-  if (arg === '-w' && flagFor(parsed.command, 'write') !== undefined) {
-    parsed.values['write'] = true
+  const arg = args[index] ?? ''
+  const flag = SHORT_FLAGS.get(arg)?.find((entry) => entry.commands.includes(parsed.command))
+  if (flag === undefined) return null
+  if (flag.kind === 'switch') {
+    parsed.values[flag.name] = true
     return index
   }
-  if (arg !== '-o' || flagFor(parsed.command, 'output') === undefined) return null
   const value = args[index + 1]
-  if (value === undefined) throw new UsageError('missing value for -o')
-  parsed.values['output'] = value
+  if (value === undefined) throw new UsageError(`missing value for ${arg}`)
+  setValue(parsed, flag, value)
   return index + 1
 }
 
+const COMMAND_WORDS: ReadonlySet<string> = new Set([...COMMANDS, ...ENGINE_COMMANDS])
+
 function commandAt(arg: string | undefined): Command | undefined {
-  return [...COMMANDS, ...ENGINE_COMMANDS].find((command): command is Command => command !== 'fix' && command === arg)
+  return isCommand(arg) && COMMAND_WORDS.has(arg) ? arg : undefined
 }
 
 /** C2-T-016, C2-T-030, C2-T-033: the combinations a command refuses. */
@@ -180,16 +197,16 @@ function checkFormatCombinations(parsed: ParsedArgs): void {
   }
 }
 
-/** The engine flags (C2-T-003): `--write` of `lint` needs `--fix`, and `--output` takes the place of standard output. */
+/** C2-T-050: `--write` of `lint` needs `--fix`; `fix` is `lint --fix` (C2-T-049). */
 function checkFixCombinations(parsed: ParsedArgs): void {
   const values = parsed.values
-  if (parsed.command !== 'lint') return
+  if (parsed.command !== 'lint' && parsed.command !== 'fix') return
   if (values['llms'] === true && (values['json'] === true || values['fix'] === true)) {
     throw new UsageError('--llms cannot be combined with --json or --fix')
   }
   if (values['write'] === true && values['fix'] !== true) throw new UsageError('--write needs --fix')
   if (values['fix'] === true && values['json'] === true && values['write'] !== true) {
-    throw new UsageError('--fix writes the source on standard output; --json needs --write')
+    throw new UsageError(`${parsed.command === 'fix' ? 'fix' : '--fix'} writes the source on standard output; --json needs --write`)
   }
 }
 
@@ -241,37 +258,19 @@ function checkCombinations(parsed: ParsedArgs, files: readonly string[]): void {
   if (parsed.command === 'import' && values['from'] === undefined) throw new UsageError('import requires --from')
 }
 
-/** C2-T-007, C2-T-008: `carve [COMMAND] [FLAG...] [FILE...]`, `render` without a command, `--` before files only. */
-/** The command of the first argument; `carve fix` is `carve lint --fix` (C2-T-003). */
+/** C2-T-007: the command of the first argument, which is always that command; `render` without one. */
 function commandOf(args: readonly string[]): ParsedArgs {
   const name = args[0] ?? ''
-  if (name === 'merge' && regularFile(name) && !mergeCommandOperands(args)) {
-    return { command: 'render', files: [], values: {}, help: false, version: false }
-  }
   const replacement = Object.hasOwn(REMOVED_COMMANDS, name) ? REMOVED_COMMANDS[name] : undefined
-  if (replacement !== undefined && (!regularFile(name) || mergeCommandOperands(args))) {
-    throw new UsageError(`command ${args[0]} was removed; ${replacement}`)
-  }
-  if (args[0] === 'fix') return { command: 'lint', files: [], values: { fix: true }, help: false, version: false }
-  return { command: commandAt(args[0]) ?? 'render', files: [], values: {}, help: false, version: false }
-}
-
-function regularFile(path: string): boolean {
-  try { return statSync(path).isFile() } catch { return false }
-}
-
-function mergeCommandOperands(args: readonly string[]): boolean {
-  return args[0] === 'merge' && args.slice(1).filter((arg) => !arg.startsWith('-')).length >= 3
-}
-
-function commandOffset(args: readonly string[], command: Command): number {
-  if (args[0] === 'merge' && command === 'render') return 0
-  return args[0] === 'fix' || commandAt(args[0]) !== undefined ? 1 : 0
+  if (replacement !== undefined) throw new UsageError(`command ${name} was removed; ${replacement}`)
+  const command = commandAt(name) ?? 'render'
+  // C2-T-049: `fix` is `lint --fix` with the same flags.
+  return { command, files: [], values: command === 'fix' ? { fix: true } : {}, help: false, version: false }
 }
 
 export function parseArgs(args: readonly string[]): ParsedArgs {
   const parsed = commandOf(args)
-  const start = commandOffset(args, parsed.command)
+  const start = commandAt(args[0]) === undefined ? 0 : 1
   for (let index = start; index < args.length; index++) {
     const arg = args[index] ?? ''
     if (arg === '--help' || arg === '-h') parsed.help = true
@@ -297,13 +296,15 @@ export function help(command: Command): string {
   const lines = [usage, '', command === 'merge' ? 'All three files are required.'
     : 'Use - or omit FILE to read standard input.', '', 'Flags:']
   const shown = new Set<string>()
+  const shorts = ['-h for --help', '-V for --version']
   for (const flag of FLAGS.filter((entry) => entry.commands.includes(command))) {
     if (shown.has(flag.name)) continue
     shown.add(flag.name)
     lines.push(`  --${flag.name}${usageOf(flag)}`)
     if (flag.kind === 'switch') lines.push(`  --no-${flag.name}`)
+    if (flag.short !== undefined) shorts.push(`${flag.short} for --${flag.name}`)
   }
-  lines.push('', 'Compatibility aliases: -h for --help; -V for --version.')
-  lines.push('  --help', '  --version', '', `Commands: ${[...COMMANDS, ...ENGINE_COMMANDS].join(', ')}`)
+  lines.push('  --help', '  --version', '', `Short forms: ${shorts.join('; ')}.`)
+  lines.push('', `Commands: ${[...COMMANDS, ...ENGINE_COMMANDS].join(', ')}`)
   return `${lines.join('\n')}\n`
 }

@@ -50,7 +50,7 @@ describe('replay rows of carve#6164', () => {
     const record = result.records.find((item) => item.entry === id)
     expect(record?.range).toBeDefined()
     expect(source.slice(record!.range!.startOffset, record!.range!.endOffset)).toBe(span)
-    expect(result.records.some((item) => item.status === 'no mapped row')).toBe(false)
+    expect(result.records.some((item) => item.status === 'no-mapped-row')).toBe(false)
   })
 })
 

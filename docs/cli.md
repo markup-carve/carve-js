@@ -59,7 +59,7 @@ A file fails with status 1 and the run goes on with the next file when:
 
 ## `carve fix` and `carve lint --fix`
 
-`carve fix` is `carve lint --fix`, with the same flags. It rewrites the Markdown and Djot habits that Carve 0.2 reads as literal text, each to the replacement that the message of its lint rule names:
+`carve fix` is `carve lint --fix`, with the flags of `lint` except `--fix` itself. It rewrites the Markdown and Djot habits that Carve 0.2 reads as literal text, each to the replacement that the message of its lint rule names:
 
 | Rule | Before | After |
 | --- | --- | --- |
@@ -94,6 +94,21 @@ Without `--write`, the fixed source goes to standard output, and `FILE: fixed RU
 
 `--migrate` is the `fmt --migrate` of 0.1. Before the upgrade reads a 0.1 file, a cross-reference `</#id>` or a reference label that misses its target only by case is respelled to that target, when exactly one target matches it. Each respelled line gets a `case-reference` record of class `rewrite`. A reference with several candidates is left for `lint`.
 
+## `carve upgrade --json`
+
+`--json` writes one report on standard output and nothing on standard error:
+
+```json
+{
+  "schemaVersion": 1,
+  "engine01": "0.1.17",
+  "notices": [{ "entry": "U-079", "message": "render options of the host are not in the document; ..." }],
+  "files": [{ "file": "old.crv", "changed": true, "check": "pass", "records": [] }]
+}
+```
+
+Each record has `entry`, `class`, `line` and `message`, and where they apply `range`, `status` and `lint`. `class` is `rewrite`, `escape`, `report`, `none`, `summary`, `unverified-explanation` or `mismatch`; `status` is `no-mapped-row`. `range` counts UTF-8 bytes of the input, as the ranges of every other report do. The records are those of `upgrade` from `@markup-carve/carve/upgrade` ([API](api.md#upgrade)). Without `--json`, each record is a line on standard error, followed by the `U-079` notice.
+
 ## `carve import --directory`
 
 `carve import --from gfm --directory SOURCE --output TARGET` converts a tree of Markdown files, as `migrate --from markdown --directory` did in 0.1. `--from markdown` reads strict CommonMark instead. Each file is imported as `importDocument` imports it:
@@ -112,6 +127,21 @@ GFM import diagnostics include `import-assessment` records for source constructs
 - `--strict` on `render` and `lint`: a file that wrote any entry ends with status 1, a hint included. `render --strict` still writes the HTML; `--strict-losses` is the flag that withholds it.
 - `--upgrade` on `lint`: turns on the migration notices, the rules that report 0.2 text which 0.1 read differently. A document whose line-1 frontmatter declares `carve: 0.1` gets them without the flag (C2-W-156).
 - `--ignore FILE-ID` on `lint`, repeatable: the entries of that file are dropped. An included file is named by its id, its path from the include root; the entry file by its name as given.
+
+## Migrating the command line in 0.2.1
+
+| 0.2.0 | 0.2.1 |
+| --- | --- |
+| `--version` writes `0.2.0` | writes `carve-js 0.2.1`; take the text after the first space for the version (C2-T-081) |
+| `carve merge`, `carve migrate`, `carve portability`, `carve trace` render a file of that name when one exists | the command word is always the command; write `carve render merge` for such a file |
+| `carve fix --help` prints the usage of `lint`; `carve fix --no-fix` runs a plain lint | `fix` is its own command: its usage names `fix`, and `--fix` and `--no-fix` are refused with `usage` |
+| `upgrade --json`: `range` in UTF-16 code units | in UTF-8 bytes |
+| `upgrade --json`: class `unverified explanation`, status `no mapped row` | `unverified-explanation`, `no-mapped-row` |
+| `upgrade --json`: no version field, the `U-079` notice on standard error | `schemaVersion: 1`, the notice in `notices`; standard error stays empty |
+| `carve[upgrade-force-ignored]:` when `--force` meets a failed HTML check | `carve: --force cannot override the HTML check`; the status is unchanged |
+| a writer refusal also writes `carve[CODE]: MESSAGE` for each entry that is no loss | those entries are diagnostic lines, `FILE: SEVERITY CODE MESSAGE` |
+| an error the program does not expect is `carve[usage]:` with status 2 | `carve: internal error:` with the stack trace and status 70; `CarveReversiblePatchError` is `ast-json-invalid` and `CarvePreservationError` is `render-loss` |
+| `--superscript` and `--highlight` on `import` | unchanged; they are the `engine_flags` rows of `data/cli.json` for `carve-js` |
 
 ## Migrating from the 0.1 command line
 

@@ -117,6 +117,7 @@ patch, source-patch and layout errors. `new CarveOptionError(option, detail, rea
 | `fixEdits` returns `FixEdit[]` (`startOffset`, `endOffset`, `text`) | `SourceEdit[]` (`startByte`, `endByte`, `replacement`), the edit of source patches (C2-T-068); `FixEdit` is gone |
 | `UpgradeEdit` (`range.startOffset`, `range.endOffset`, `text`, `entry`) | `SourceEdit` and `entry` |
 | `upgrade(...).records[].range` in UTF-16 units | in UTF-8 bytes, as every diagnostic range counts |
+| `upgrade(...).records[].class` `'unverified explanation'`, `status` `'no mapped row'` | `'unverified-explanation'`, `'no-mapped-row'` |
 | `lint(source \| PreparedLint \| { document })` | `lint(source \| PreparedLint)`; only a handle of `prepareLint` was ever read |
 | `TablePreservationReport.unchecked: readonly string[]` | `readonly TableUncheckedField[]` |
 | `codeBlockRenderer(node: Readonly<CodeBlockNode>, ...)` | `ReadonlyNode<CodeBlockNode>`, deeply read-only; the callback type is `CodeBlockRenderer` |
