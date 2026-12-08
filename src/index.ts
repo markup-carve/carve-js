@@ -79,7 +79,11 @@ export { createIncrementalLintSession, type IncrementalLintResult, type Incremen
 export { isUrlAllowed, urlScheme } from './html-attributes.ts'
 export { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'
 export { type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost,
-  type ExtensionSlot, type ExtensionSource } from './extensions/types.ts'
+  type ExtensionSlot, type ExtensionSource, type RenderFunction } from './extensions/types.ts'
+export {
+  type ContentOutput, element, type ElementOutput, fragment, type FragmentOutput, type OutputAttribute, type OutputNode, raw,
+  type RawOutput, text, type TextOutput,
+} from './extensions/output.ts'
 export { tabExtension, tabsExtension, tabsExtensions, tabsRenderer, standardTabsRenderer } from './extensions/tabs.ts'
 export { detailsExtension, spoilerExtension, spoilerBlockExtension, spoilerExtensions } from './extensions/standard/details.ts'
 export { wikiExtension, citeExtension } from './extensions/wiki-cite.ts'

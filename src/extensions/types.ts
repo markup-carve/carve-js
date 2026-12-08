@@ -2,6 +2,7 @@ import { type Attrs, type Block, type BlockExtensionNode, type CodeBlockNode, ty
   type LeafExtensionNode,
   type Inline, type InlineExtensionNode, type Node } from '../ast.ts'
 import { type Mode, type Profile, type UrlPolicy } from '../options.ts'
+import { type ContentOutput, type OutputAttribute, type OutputNode } from './output.ts'
 
 export interface ExtensionSource {
   form: 'inline' | 'leaf' | 'div' | 'fence'
@@ -50,33 +51,36 @@ export interface ExtensionDefinition {
   documentTransform?: (view: DocumentNode) => DocumentNode
 }
 
+/** C2-X-033: the render host, with these members and no others. */
 export interface ExtensionRenderHost {
-  /** Render blocks at `depth`, every line as the core writes it there (a raw HTML line keeps its own column). */
-  blocks(nodes: readonly Node[], depth?: number): string
-  inlines(nodes: readonly Node[]): string
+  /** Blocks at `depth`, every line as the core writes it there (a raw HTML line keeps its own column). */
+  blocks(nodes: readonly Node[], depth?: number): ContentOutput
+  inlines(nodes: readonly Node[]): ContentOutput
   plainText(nodes: readonly Node[]): string
-  escapeText(value: string): string
-  escapeAttribute(value: string): string
-  /** Escape an attribute after the C2-H-223 identifier mapping; standard renderers use this for generated HTML. */
-  attribute(name: string, value: string, element?: string): string
-  /** C2-X-033: writes authored attributes and the generated source line of a block element. */
-  attributes(node: Node | null, options?: { block?: boolean; bare?: boolean; style?: string; element?: string }): string
+  /** The attributes of an element for `node`, in core writer order, as pairs to put in `attributes` (C2-X-083). */
+  attributes(node: Node, options?: { readonly block?: boolean, readonly bare?: boolean, readonly style?: string }): OutputAttribute[]
   nextId(prefix: string, writtenSuffixes?: readonly string[]): string
-  labels: Readonly<Record<string, string>>
-  profile: Profile
-  mode: Mode
-  urlPolicy: UrlPolicy
-  sourceLines: boolean
+  readonly labels: Readonly<Record<string, string>>
+  readonly profile: Profile
+  readonly urlPolicy: UrlPolicy
+  readonly mode: Mode
+  readonly sourceLines: boolean
   /** C2-H-042: indentation level of the current block, in two-space units. */
-  blockDepth: number
+  readonly blockDepth: number
   /** C2-X-082: the host writes the output inside the `<figure>` of the caption of the claimed fence. */
-  captioned: boolean
+  readonly captioned: boolean
 }
 
+/** A renderer channel: one output node for an extension node (C2-X-034). */
+export type RenderFunction = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost) => OutputNode
+
 export interface ExtensionRenderer {
-  version: string
-  /** C2-X-034: trusted host code; returned HTML is inserted unchanged. Hosts register trusted renderers for untrusted input. */
-  render?: (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost) => string
+  /** The version of the extension this renderer handles. */
+  readonly version: string
+  /** C2-X-052: the interactive channel. */
+  readonly render?: RenderFunction
   /** C2-X-052: explicitly registered self-contained output for static mode. */
-  buildTime?: (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost) => string
+  readonly buildTime?: RenderFunction
+  /** C2-X-086: the host writes the `raw` output nodes of this renderer unchanged. False by default. */
+  readonly trustedRaw?: boolean
 }

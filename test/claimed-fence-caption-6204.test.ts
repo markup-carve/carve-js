@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { format, parse, render, renderWithDiagnostics, renderWithDocumentTransforms, write } from '../public/index.ts'
+import { element, format, parse, render, renderWithDiagnostics, renderWithDocumentTransforms, write } from '../public/index.ts'
 import { codeCallouts, codeGroup, imgFence, mathBlock, mermaid, presets, withExtensions } from '../public/extensions.ts'
 
 const F = '```'
@@ -68,7 +68,7 @@ describe('the caption of a claimed fence (carve-js#6204)', () => {
         slots: { note: { kind: 'inline' } }, transform: (claim) => claim.form !== 'fence' ? null : {
           type: 'block_extension', name: 'acme.demo', version: '1', children: [], fallback: [claim.node],
           slots: { note: [{ type: 'text', value: 'n' }] } } }],
-      renderers: { 'acme.demo': { version: '1', render: (node, host) => `<b>${host.inlines(node.slots?.['note'] ?? [])}</b>` } },
+      renderers: { 'acme.demo': { version: '1', render: (node, host) => element('b', [], [host.inlines(node.slots?.['note'] ?? [])]) } },
     })
     expect(out).toBe('<figure>\n  <b>n</b>\n  <figcaption>Figure 1: cap</figcaption>\n</figure>')
   })

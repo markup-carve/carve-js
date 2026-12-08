@@ -441,7 +441,8 @@ function renderersValue(value: unknown): Readonly<Record<string, ExtensionRender
   if (!isPlainObject(value)) throw new CarveOptionError('renderers', 'not a map')
   for (const [name, entry] of Object.entries(value)) {
     if (!isPlainObject(entry) || typeof entry['version'] !== 'string' ||
-      (typeof entry['render'] !== 'function' && typeof entry['buildTime'] !== 'function')) {
+      (typeof entry['render'] !== 'function' && typeof entry['buildTime'] !== 'function') ||
+      (entry['trustedRaw'] !== undefined && typeof entry['trustedRaw'] !== 'boolean')) {
       throw new CarveOptionError('renderers', `invalid renderer ${name}`)
     }
   }

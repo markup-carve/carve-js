@@ -1,10 +1,11 @@
 import { pushAll } from '../../arrays.ts'
 import { type Attrs, type Block, type BlockExtensionNode, type DirectiveNode, type DocumentNode, type HeadingNode, type Inline,
-  type ListItemNode, type ListNode, type Node } from '../../ast.ts'
+  type InlineExtensionNode, type ListItemNode, type ListNode, type Node } from '../../ast.ts'
 import { coreFallback } from '../claims.ts'
+import { element, fragment, type OutputAttribute, type OutputNode, text } from '../output.ts'
 import { type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from '../types.ts'
 import { utf8Length } from '../../positions.ts'
-import { declare, derivedInlines, headingId, indentHtml, rewriteTree, visitTree } from './common.ts'
+import { declare, derivedInlines, headingId, rewriteTree, visitTree } from './common.ts'
 
 /** Options of {@link tableOfContents}. */
 export interface TableOfContentsOptions {
@@ -249,50 +250,55 @@ export function tocPlacement(): ExtensionDefinition {
   }
 }
 
-function navName(host: ExtensionRenderHost, node: Node): string {
+function navName(host: ExtensionRenderHost, node: Node): OutputAttribute[] {
   const authored = node.attrs?.keyValues?.some(([key]) => ['aria-label', 'aria-labelledby'].includes(key.toLowerCase()))
   const label = host.labels['tocNav'] ?? 'Table of contents'
-  return authored === true || label === '' ? '' : ` aria-label="${host.escapeAttribute(label)}"`
+  return authored === true || label === '' ? [] : [['aria-label', label]]
 }
 
-function renderToc(node: BlockExtensionNode | { type: 'inline_extension' }, host: ExtensionRenderHost): string {
-  if (node.type !== 'block_extension') return ''
-  const list = indentHtml(host.blocks(node.slots?.['list'] ?? []), host.blockDepth + 1)
-  const close = '  '.repeat(host.blockDepth)
+function renderToc(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode {
+  if (node.type !== 'block_extension') throw new TypeError('carve.toc is a block extension')
+  const list = host.blocks(node.slots?.['list'] ?? [], host.blockDepth + 1)
+  const close = text(`\n${'  '.repeat(host.blockDepth)}`)
+  const attributes = host.attributes(node, { block: true })
   if (node.props?.['collapsible'] === true) {
     const summary = typeof node.props['summary'] === 'string' ? node.props['summary'] : 'Table of Contents'
-    const head = indentHtml(`<summary>${host.escapeText(summary)}</summary>`, host.blockDepth + 1)
-    return `<details${host.attributes(node, { block: true })}${node.props['open'] === true ? ' open' : ''}>\n` +
-      `${head}\n${list}\n${close}</details>`
+    if (node.props['open'] === true) attributes.push(['open', true])
+    return element('details', attributes, [text(`\n${'  '.repeat(host.blockDepth + 1)}`),
+      element('summary', [], [text(summary)]), text('\n'), list, close])
   }
-  return `<nav${host.attributes(node, { block: true })}${navName(host, node)}>\n${list}\n${close}</nav>`
+  return element('nav', [...attributes, ...navName(host, node)], [text('\n'), list, close])
 }
 
-/** The title and label lines of a placed table, and the attribute that names its nav. */
-function placementHead(node: BlockExtensionNode, host: ExtensionRenderHost): { head: string, name: string } {
+/** The title and label lines of a placed table, and the attributes that name its nav. */
+function placementHead(node: BlockExtensionNode, host: ExtensionRenderHost): { head: OutputNode[], name: OutputAttribute[] } {
   const title = node.slots?.['title'] ?? []
   const label = node.props?.['label']
-  let head = ''
+  const head: OutputNode[] = []
   let name = navName(host, node)
   if (title.length > 0) {
-    const id = name === '' ? '' : host.nextId('toc-title')
-    if (id !== '') name = ` aria-labelledby="${host.attribute('aria-labelledby', id)}"`
-    head += `<p class="admonition-title"${id === '' ? '' : ` id="${host.attribute('id', id)}"`}>${host.inlines(title)}</p>\n`
+    const id = name.length === 0 ? '' : host.nextId('toc-title')
+    if (id !== '') name = [['aria-labelledby', id]]
+    const attributes: OutputAttribute[] = id === '' ? [['class', 'admonition-title']] : [['class', 'admonition-title'], ['id', id]]
+    head.push(element('p', attributes, [host.inlines(title)]))
   }
-  if (typeof label === 'string' && label !== '') head += `<p class="div-label">${host.escapeText(label)}</p>\n`
+  if (typeof label === 'string' && label !== '') head.push(element('p', [['class', 'div-label']], [text(label)]))
   return { head, name }
 }
 
-function renderPlacement(node: BlockExtensionNode | { type: 'inline_extension' }, host: ExtensionRenderHost): string {
-  if (node.type !== 'block_extension') return ''
+function renderPlacement(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode {
+  if (node.type !== 'block_extension') throw new TypeError('carve.tocPlacement is a block extension')
   const body = node.slots?.['body'] ?? []
   const list = node.slots?.['list'] ?? []
   const { head, name } = placementHead(node, host)
-  const inner = head + (list.length === 0 ? '' : host.blocks(list))
+  const inner = '  '.repeat(host.blockDepth + 1)
   const close = '  '.repeat(host.blockDepth)
-  const nav = `<nav${host.attributes(node, { block: true })}${name}>` +
-    (inner === '' ? '' : `\n${indentHtml(inner.replace(/\n$/u, ''), host.blockDepth + 1)}\n${close}`) + '</nav>'
-  return body.length === 0 ? nav : `${indentHtml(host.blocks(body), host.blockDepth).trimStart()}\n${close}${nav}`
+  const children: OutputNode[] = head.flatMap((line) => [text(`\n${inner}`), line])
+  if (list.length > 0) children.push(text('\n'), host.blocks(list, host.blockDepth + 1))
+  if (children.length > 0) children.push(text(`\n${close}`))
+  const nav = element('nav', [...host.attributes(node, { block: true }), ...name], children)
+  // The host indents the first line (C2-H-042); the body is written at the depth of the table.
+  return body.length === 0 ? nav : fragment([host.blocks(body, host.blockDepth), text(`\n${close}`), nav])
 }
 
 /** The renderers of `carve.toc` and `carve.tocPlacement`, for both modes (C2-X-052): the output holds no script. */

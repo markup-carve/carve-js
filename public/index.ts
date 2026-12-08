@@ -10,9 +10,9 @@
  * - sessions: `createEditorSession` and `EditorChangeError`;
  * - writers: `createWriterRegistry`, `writeDocument`, `RESERVED_WRITER_TARGETS`.
  *
- * Nothing else of the engine is reachable through this entry. Provisional, and free to change in 0.2.x: the extension
- * surface (`ExtensionDefinition`, `ExtensionRenderer`, the `extensions` and `renderers` options, `tabsExtensions`,
- * `tabsRenderer`), as spec/0.2/extensions.md states.
+ * Nothing else of the engine is reachable through this entry. The extension host contract (`ExtensionDefinition`,
+ * `ExtensionRenderer`, `ExtensionRenderHost`, the structured renderer output types, `tabsExtensions`, `tabsRenderer`) is
+ * frozen as of 0.2.1 (spec/0.2/extensions.md C2-X-033 to C2-X-087).
  */
 import { decodeTree as decodeTreeImpl } from '../src/ast-json.ts'
 import { CarveTreeError, type AnnotationRangeSidecar, validateTree as validateTreeImpl, validateTreeWithAnnotations } from '../src/ast-validate.ts'
@@ -146,12 +146,17 @@ export { type FixResult } from '../lint/fix.ts'
 export { type RuleId } from '../lint/catalog.ts'
 export { isUrlAllowed, urlScheme } from '../src/html-attributes.ts'
 export { DEFAULT_DENIED_SCHEMES } from '../src/option-tables.ts'
-/** Provisional (spec/0.2/extensions.md): may change in 0.2.x. */
+/** The extension host contract of spec/0.2/extensions.md. */
 export {
   type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost, type ExtensionSlot,
-  type ExtensionSource,
+  type ExtensionSource, type RenderFunction,
 } from '../src/extensions/types.ts'
-/** Provisional (spec/0.2/extensions.md): the standard tabs extension and its renderer. */
+/** C2-X-083: the structured output of an extension renderer and its constructors. */
+export {
+  type ContentOutput, element, type ElementOutput, fragment, type FragmentOutput, type OutputAttribute, type OutputNode, raw,
+  type RawOutput, text, type TextOutput,
+} from '../src/extensions/output.ts'
+/** The standard tabs extension and its renderer. */
 export { tabsExtensions, tabsRenderer } from '../src/extensions/tabs.ts'
 export {
   type CoreImportFormat, importDocument, ImportInputError, type ImportInputReason, ImportLimitError, type ImportLimitOption,
@@ -164,7 +169,7 @@ export {
 
 /** The options of `write` and `writeWithDiagnostics` (C2-W-001, C2-W-102). */
 export interface WriteOptions {
-  /** Provisional: the extensions whose nodes the writer spells (C2-X-038). */
+  /** The extensions whose nodes the writer spells (C2-X-038). */
   extensions?: readonly ExtensionDefinition[]
   /** The sidecar of the tree (C2-L-004), as `parseWithLayout` returns it. */
   layout?: SourceLayout
@@ -176,7 +181,7 @@ export interface WriteOptions {
 
 /** The options of `decodeTree` (C2-A-188). */
 export interface DecodeOptions {
-  /** Provisional: the registered standard extensions, read for the tree reader checks (C2-X-038). */
+  /** The registered standard extensions, read for the tree reader checks (C2-X-038). */
   extensions?: readonly ExtensionDefinition[]
   /** The source the tree was parsed from, for the checks of its positions. */
   source?: string
@@ -186,7 +191,7 @@ export interface DecodeOptions {
 
 /** The options of `validateTree` (C2-A-188). */
 export interface ValidateOptions {
-  /** Provisional: the registered standard extensions, read for the tree reader checks (C2-X-038). */
+  /** The registered standard extensions, read for the tree reader checks (C2-X-038). */
   extensions?: readonly ExtensionDefinition[]
   /** Optional annotation-range sidecar checked with the tree (C2-A-203). */
   annotations?: AnnotationRangeSidecar

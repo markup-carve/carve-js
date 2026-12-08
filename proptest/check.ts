@@ -8,6 +8,7 @@ import {
   tabsRenderer, treesEqual, type UrlPolicy, validateLayout, validateTree,
   validateTreeWithAnnotations,
 } from '../src/index.ts'
+import { element, type OutputNode, text } from '../src/extensions/output.ts'
 import { forEachSlot, isRecord, type DocumentNode, type Node } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { type SourceLayout } from '../src/layout.ts'
@@ -502,8 +503,8 @@ function checkExtensions(source: string, rng: Random): Finding | null {
       { type: 'block_extension' as const, name, version: '1', children: [], fallback: claim.body, source: claim.source } : null }
   const renderer = { version: '1', render: () => {
     if (behavior === 0) throw new Error('intentional renderer error')
-    if (behavior === 1) return 42 as unknown as string
-    return behavior === 2 ? 'x'.repeat(100_000) : '<span>ok</span>'
+    if (behavior === 1) return 42 as unknown as OutputNode
+    return behavior === 2 ? text('x'.repeat(100_000)) : element('span', [], [text('ok')])
   } }
   try {
     const result = renderWithDiagnostics(`::: random\n${source}\n:::`, {

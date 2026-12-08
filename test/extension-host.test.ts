@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { render, type ExtensionRenderer } from '../src/index.ts'
+import { element, render, text, type ExtensionRenderer } from '../src/index.ts'
 import { listTableExtension, listTableRenderer } from '../extensions/blocks/list-table.ts'
 
 describe('trusted extension render host', () => {
@@ -7,7 +7,7 @@ describe('trusted extension render host', () => {
     const renderer: ExtensionRenderer = { version: '1', render(node, host) {
       expect(host.sourceLines).toBe(true)
       const row = node.slots?.['rows']?.[0]
-      return `<table${host.attributes(row ?? null, { block: true, bare: true })}></table>`
+      return element('table', row === undefined ? [] : host.attributes(row, { block: true, bare: true }))
     } }
     const html = render('::: list-table\n- - A\n  - B\n:::', {
       sourceLines: true, extensions: [listTableExtension], renderers: { 'carve.listTable': renderer },
@@ -18,7 +18,7 @@ describe('trusted extension render host', () => {
   it('provides the block depth for every continuation line', () => {
     const renderer: ExtensionRenderer = { version: '1', render(_node, host) {
       const indent = '  '.repeat(host.blockDepth)
-      return `<table>\n${indent}  <tbody>\n${indent}  </tbody>\n${indent}</table>`
+      return element('table', [], [text(`\n${indent}  `), element('tbody', [], [text(`\n${indent}  `)]), text(`\n${indent}`)])
     } }
     const html = render('::: wrap\n\n::: list-table\n- - A\n  - B\n:::\n\n:::', {
       extensions: [listTableExtension], renderers: { 'carve.listTable': renderer },

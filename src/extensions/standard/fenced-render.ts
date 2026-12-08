@@ -1,6 +1,7 @@
 import type { Attrs, BlockExtensionNode, CodeBlockNode, InlineExtensionNode, Node } from '../../ast.ts'
 import type { ExtensionClaim, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import { type ExtensionBundle, withExtensions } from './bundle.ts'
+import { element, type OutputAttribute, type OutputNode, raw } from '../output.ts'
 
 /** How a {@link fencedRender} instance places the fence body. */
 export type FencedRenderContentMode = 'text' | 'json'
@@ -94,32 +95,34 @@ export function fencedRender(options: FencedRenderOptions): ExtensionBundle {
   const label = options.label ?? cssClass
   const build = options.build
 
-  const figure = (html: string, host: ExtensionRenderHost): string => options.wrapInFigure === true && !host.captioned
-    ? `<figure class="${host.escapeAttribute(figureClass)}">${html}</figure>` : html
-  const attributes = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): string => {
+  const figure = (output: OutputNode, host: ExtensionRenderHost): OutputNode => options.wrapInFigure === true && !host.captioned
+    ? element('figure', [['class', figureClass]], [output]) : output
+  const attributes = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputAttribute[] => {
     const attrs = namedAttrs(node.attrs, cssClass, label)
     const title = node.source?.title
     if (title === undefined || authored(node.attrs, 'title')) {
       return host.attributes({ ...node, attrs } as Node, { block: true })
     }
-    // The title is plain text, not an authored key for URL filtering. Let the host place it, then fill its escaped value.
+    // The title is plain text, not an authored key for URL filtering. Let the host place it, then give its value.
     attrs.keyValues = [['title', ''], ...(attrs.keyValues ?? [])]
     return host.attributes({ ...node, attrs } as Node, { block: true })
-      .replace(' title=""', ` title="${host.escapeAttribute(title)}"`)
+      .map((pair) => pair[0] === 'title' && pair[1] === '' ? ['title', title] : pair)
   }
 
+  // C2-X-086: the code text, escaped as `&` and `<` only, and the JSON `script` are raw output.
   const renderer: ExtensionRenderer = {
     version: '1',
+    trustedRaw: true,
     render(node, host) {
       const source = sourceOf(node)
-      const body = mode === 'json' ? `<script type="application/json">${guardScriptClose(source)}</script>`
-        : escapeSource(source)
-      return figure(`<${tag}${attributes(node, host)}>${body}</${tag}>`, host)
+      const body = mode === 'json' ? raw(`<script type="application/json">${guardScriptClose(source)}</script>`)
+        : raw(escapeSource(source))
+      return figure(element(tag, attributes(node, host), [body]), host)
     },
     ...(build === undefined ? {} : {
       // A `<div>`, not the interactive tag: the output is a rendered image, not source text.
       buildTime: (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost) =>
-        figure(`<div${attributes(node, host)}>${build(sourceOf(node))}</div>`, host),
+        figure(element('div', attributes(node, host), [raw(build(sourceOf(node)))]), host),
     }),
   }
   const extensions: ExtensionDefinition[] = words.map((word) => ({

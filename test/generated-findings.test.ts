@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { type ExtensionDefinition, parse, parseWithDiagnostics, render, renderWithDiagnostics,
+import { element, type ExtensionDefinition, parse, text, parseWithDiagnostics, render, renderWithDiagnostics,
   tabExtension, tabsExtension, tabsRenderer, validateTree } from '../src/index.ts'
 
 const failureExtension: ExtensionDefinition = {
@@ -61,8 +61,8 @@ describe('generated parser findings', () => {
     expect(rendered.diagnostics.some((entry) => entry.message.includes('test.failure'))).toBe(true)
   })
 
-  it('C2-X-034: a renderer result that is not a string writes the fallback', () => {
-    const renderer = { version: '1', render: () => '<b>ok</b>' }
+  it('C2-X-084: a renderer result that is not an output node writes the fallback', () => {
+    const renderer = { version: '1', render: () => element('b', [], [text('ok')]) }
     Reflect.set(renderer, 'render', () => 42)
     const rendered = renderWithDiagnostics('::: failure\nBody\n:::', {
       extensions: [failureExtension], renderers: { 'test.failure': renderer },
@@ -113,7 +113,7 @@ describe('generated parser findings', () => {
   })
 
   it('C2-X-032: a node the profile degrades is resolved in its fallback, with a renderer registered', () => {
-    const renderers = { 'test.failure': { version: '1', render: () => '<b>own</b>' } }
+    const renderers = { 'test.failure': { version: '1', render: () => element('b', [], [text('own')]) } }
     const rendered = renderWithDiagnostics('# H\n\n::: failure\nSee </#H>.\n:::\n', {
       extensions: [failureExtension], renderers, profile: 'comment',
     })

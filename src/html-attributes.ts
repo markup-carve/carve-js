@@ -410,7 +410,7 @@ function listHasDeniedPrefix(value: string, commas: boolean): boolean {
  * C2-H-159, C2-H-161: the value of a URL list attribute, empty when one of its tokens fails the URL policy. A token that
  * fails is a destination the policy denies, reported as one (C2-H-160).
  */
-function urlListValue(r: Render, name: string, value: string, origin: Node | null): string {
+export function urlListValue(r: Render, name: string, value: string, origin: Node | null): string {
   const commas = URL_LIST_ATTRIBUTES.get(name)
   if (commas === undefined || value === '') return value
   if (!listHas(value, commas, (start, end) => !schemePasses(r, value.slice(start, end)))) return value
@@ -486,14 +486,14 @@ export function isAuthoredAttributeValueFiltered(name: string, value: string, po
 }
 
 /** C2-H-161: event handlers and the injection sinks are not written, whatever their value. */
-function isBlockedName(name: string): boolean {
+export function isDroppedAttribute(name: string): boolean {
   return DROPPED_NAMES.includes(name) || DROPPED_PREFIXES.some((prefix) => name.startsWith(prefix))
 }
 
 /** Whether the HTML writer always drops this authored attribute name. */
 export function isAuthoredAttributeOmitted(name: string): boolean {
   const folded = name.toLowerCase()
-  return isBlockedName(folded) || CARRIERS.has(folded)
+  return isDroppedAttribute(folded) || CARRIERS.has(folded)
 }
 
 function withDeclaration(style: string, declaration: string): string {
@@ -505,13 +505,16 @@ function withDeclaration(style: string, declaration: string): string {
 /** The attributes of one element as they are collected: no name twice, compared without regard to case (C2-H-013). */
 class AttributeList {
   text = ''
+  /** Set when the list collects unprefixed, unescaped pairs for an extension renderer (C2-X-033) instead of text. */
+  readonly pairs: (readonly [string, string | true])[] | null
   private readonly used = new Set<string>()
   private readonly prefix: string
   private readonly element: string | undefined
 
-  constructor(prefix: string, element?: string) {
+  constructor(prefix: string, element?: string, collect = false) {
     this.prefix = prefix
     this.element = element
+    this.pairs = collect ? [] : null
   }
 
   has(name: string): boolean {
@@ -525,7 +528,8 @@ class AttributeList {
   add(name: string, value: string | null): void {
     if (this.has(name)) return
     this.claim(name)
-    if (value === null) this.text += ` ${name}`
+    if (this.pairs !== null) this.pairs.push([name, value ?? true])
+    else if (value === null) this.text += ` ${name}`
     else {
       const written = this.prefix === '' ? value : prefixAttribute(this.prefix, name, value, this.element)
       this.text += ` ${name}="${escapeAttribute(written)}"`
@@ -598,7 +602,7 @@ function addKeyValue(
   r: Render, list: AttributeList, [key, value]: [string, string], parts: TagParts, style: StyleFacts, origin: Node | null,
 ): void {
   const name = key.toLowerCase()
-  if (isBlockedName(name)) return
+  if (isDroppedAttribute(name)) return
   // C2-H-116: reported even when the element already wrote a carrier of that name.
   if (CARRIERS.has(name)) return carrierDropped(r, key, value, origin)
   if (list.has(name)) return
@@ -677,7 +681,27 @@ function addDerived(list: AttributeList, parts: TagParts): void {
 /** C2-H-009: the attributes of one element, each with a leading space. */
 export function attributes(r: Render, node: Node | null, parts: TagParts): string {
   if (isStructuralOnly(r, node, parts)) return structuralText(parts.structural ?? [], r.settings.idPrefix, parts.element)
-  const list = new AttributeList(r.settings.idPrefix, parts.element)
+  const list = collectAttributes(r, node, parts, new AttributeList(r.settings.idPrefix, parts.element))
+  // C2-H-016: the source line stands after the snippet carriers too.
+  const text = list.text + renderCarriers(r, node, parts.origin)
+  const line = sourceLine(r, node, parts)
+  return line === null ? text : `${text} data-source-line="${line}"`
+}
+
+/** C2-X-033: the same attributes as `attributes`, as name and value pairs the host escapes and maps later. */
+export function attributePairs(r: Render, node: Node | null, parts: TagParts): (readonly [string, string | true])[] {
+  const pairs = collectAttributes(r, node, parts, new AttributeList('', parts.element, true)).pairs!
+  const carrier = r.snippets && node !== null ? SNIPPET_CARRIERS.get(parts.origin ?? node) : undefined
+  if (carrier !== undefined) {
+    pairs.push(['data-carve-snippet', `${carrier.n}:${carrier.mode}:$${carrier.name}`])
+    if (carrier.include) pairs.push(['data-carve-snippet-scope', 'include'])
+  }
+  const line = sourceLine(r, node, parts)
+  if (line !== null) pairs.push(['data-source-line', line])
+  return pairs
+}
+
+function collectAttributes(r: Render, node: Node | null, parts: TagParts, list: AttributeList): AttributeList {
   const id = writtenId(node, parts)
   if (parts.idFirst === true && id !== undefined) list.add('id', id)
   if (parts.classFirst === true) addClasses(list, node, parts)
@@ -690,9 +714,7 @@ export function attributes(r: Render, node: Node | null, parts: TagParts): strin
   if (id !== undefined) list.add('id', id)
   addAuthored(r, list, node, parts)
   for (const [name, value] of parts.generated ?? []) list.add(name, value)
-  // C2-H-016: the source line stands after the snippet carriers too.
-  const text = list.text + renderCarriers(r, node, parts.origin)
-  return line === null ? text : `${text} data-source-line="${line}"`
+  return list
 }
 
 // The carriers sit on the authored node; `node` may be a copy with keys taken out.

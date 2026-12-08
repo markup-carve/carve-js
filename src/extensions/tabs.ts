@@ -1,4 +1,5 @@
-import { type Block, type BlockExtensionNode, type DivNode, type Node } from '../ast.ts'
+import { type Block, type BlockExtensionNode, type DivNode, type InlineExtensionNode, type Node } from '../ast.ts'
+import { element, type OutputAttribute, type OutputNode, text } from './output.ts'
 import { plainText } from '../ast-text.ts'
 import { divSource, remainingAttrs } from './claims.ts'
 import { type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
@@ -59,7 +60,7 @@ export function standardTabsRenderer(options: { mode?: 'css' | 'aria' } = {}): E
   return { version: '1', render: (node, host) => renderTabs(node, host, options.mode ?? 'css'), buildTime: renderStaticTabs }
 }
 
-function wrapper(node: BlockExtensionNode, host: ExtensionRenderHost, role: string): string {
+function wrapper(node: BlockExtensionNode, host: ExtensionRenderHost, role: string): OutputAttribute[] {
   const keyValues: [string, string][] = [...(node.attrs?.keyValues ?? [])]
   const authored = (key: string): boolean => keyValues.some(([name]) => name.toLowerCase() === key)
   if (!authored('role')) keyValues.push(['role', role])
@@ -73,60 +74,61 @@ function wrapper(node: BlockExtensionNode, host: ExtensionRenderHost, role: stri
 }
 
 function renderTab(tab: Node, at: number, selected: number, group: string, mode: 'css' | 'aria', host: ExtensionRenderHost): {
-  control: string, panel: string
+  control: OutputNode[], panel: OutputNode[]
 } {
-  if (tab.type !== 'block_extension') return { control: '', panel: '' }
+  if (tab.type !== 'block_extension') return { control: [], panel: [] }
   const title = tab.slots?.['title'] ?? []
   const body = tab.slots?.['body'] ?? []
   const label = title.length === 0 ? `Tab ${at + 1}` : host.plainText(title)
-  const shownTitle = title.length === 0 ? host.escapeText(label) : host.inlines(title)
+  const shownTitle = title.length === 0 ? text(label) : host.inlines(title)
   const id = `${group}-${at}`
-  const mapped = (name: string, value: string): string => host.attribute(name, value)
-  if (mode === 'aria') return {
-    control: `<button type="button" role="tab" id="${mapped('id', id)}" aria-selected="${at === selected}"` +
-      ` aria-controls="${mapped('aria-controls', `${id}-panel`)}"` +
-      `${at === selected ? '' : ' tabindex="-1"'}>${shownTitle}</button>`,
-    panel: `<div class="tab-panel" role="tabpanel" id="${mapped('id', `${id}-panel`)}" aria-labelledby="${mapped('aria-labelledby', id)}"` +
-      `${at === selected ? '' : ' hidden'}>${host.blocks(body)}</div>`,
+  if (mode === 'aria') {
+    const button: OutputAttribute[] = [['type', 'button'], ['role', 'tab'], ['id', id], ['aria-selected', String(at === selected)],
+      ['aria-controls', `${id}-panel`]]
+    const panel: OutputAttribute[] = [['class', 'tab-panel'], ['role', 'tabpanel'], ['id', `${id}-panel`], ['aria-labelledby', id]]
+    if (at !== selected) {
+      button.push(['tabindex', '-1'])
+      panel.push(['hidden', true])
+    }
+    return { control: [element('button', button, [shownTitle])], panel: [element('div', panel, [host.blocks(body)])] }
   }
-  // C2-X-048: the generated radio name shares the id namespace, though it is not an HTML id.
+  // C2-X-048: the host maps the generated radio name as it maps the ids.
+  const input: OutputAttribute[] = [['type', 'radio'], ['name', group], ['id', id]]
+  if (at === selected) input.push(['checked', true])
   return {
-    control: `<input type="radio" name="${mapped('id', group)}" id="${mapped('id', id)}"${at === selected ? ' checked' : ''}>` +
-      `<label for="${mapped('for', id)}">${shownTitle}</label>`,
-    panel: `<div class="tab-panel" role="group" aria-label="${host.escapeAttribute(label)}">${host.blocks(body)}</div>`,
+    control: [element('input', input), element('label', [['for', id]], [shownTitle])],
+    panel: [element('div', [['class', 'tab-panel'], ['role', 'group'], ['aria-label', label]], [host.blocks(body)])],
   }
 }
 
-function renderTabs(node: BlockExtensionNode | { type: 'inline_extension' }, host: ExtensionRenderHost, mode: 'css' | 'aria'): string {
-  if (node.type !== 'block_extension') return ''
+function renderTabs(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost, mode: 'css' | 'aria'): OutputNode {
+  if (node.type !== 'block_extension') throw new TypeError('carve.tabs is a block extension')
   const tabs = node.slots?.['tabs'] ?? []
   const suffixes = tabs.flatMap((_, at) => mode === 'aria' ? [`-${at}`, `-${at}-panel`] : [`-${at}`])
   const group = host.nextId('tabs', suffixes)
   const selected = selectedTab(tabs)
-  let controls = ''
-  let panels = ''
-  for (let at = 0; at < tabs.length; at++) {
-    const tab = tabs[at]
-    if (tab === undefined) continue
+  const controls: OutputNode[] = []
+  const panels: OutputNode[] = []
+  tabs.forEach((tab, at) => {
     const rendered = renderTab(tab, at, selected, group, mode, host)
-    controls += rendered.control
-    panels += rendered.panel
-  }
-  return `<div${wrapper(node, host, mode === 'aria' ? 'tablist' : 'group')}>${controls}${panels}</div>`
+    controls.push(...rendered.control)
+    panels.push(...rendered.panel)
+  })
+  return element('div', wrapper(node, host, mode === 'aria' ? 'tablist' : 'group'), [...controls, ...panels])
 }
 
 /** C2-X-043: static tabs render as self-contained sections without controls or generated ids. */
-function renderStaticTabs(node: BlockExtensionNode | { type: 'inline_extension' }, host: ExtensionRenderHost): string {
-  if (node.type !== 'block_extension') return ''
-  const tabs = node.slots?.['tabs'] ?? []
-  let sections = ''
-  for (const tab of tabs) {
-    if (tab?.type !== 'block_extension') continue
-    const title = tab.slots?.['title'] ?? []
-    const body = tab.slots?.['body'] ?? []
-    sections += `<section class="tabs-panel"><h3 class="tabs-label">${host.inlines(title)}</h3>${host.blocks(body)}</section>`
+function renderStaticTabs(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode {
+  if (node.type !== 'block_extension') throw new TypeError('carve.tabs is a block extension')
+  const sections: OutputNode[] = []
+  for (const tab of node.slots?.['tabs'] ?? []) {
+    if (tab.type !== 'block_extension') continue
+    sections.push(element('section', [['class', 'tabs-panel']], [
+      element('h3', [['class', 'tabs-label']], [host.inlines(tab.slots?.['title'] ?? [])]),
+      host.blocks(tab.slots?.['body'] ?? []),
+    ]))
   }
-  return `<div${wrapper(node, host, 'group')}>${sections}</div>`
+  return element('div', wrapper(node, host, 'group'), sections)
 }
 
 /** C2-X-043 to C2-X-048: both channels keep all panel content. */

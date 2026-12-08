@@ -3,6 +3,7 @@ import type { Attrs, Block, ExtensionClaim, ExtensionDefinition, ExtensionRender
 import { type ColumnLists, readColumnLists } from '../../src/ast-table.ts'
 import { percentageText } from '../../src/decimal.ts'
 import { attrValue, authorAttrs, withStyle } from '../common/attrs.ts'
+import { element, fragment, type OutputAttribute, type OutputNode, text } from '../../src/extensions/output.ts'
 
 interface Cell {
   item: ListItemNode
@@ -147,9 +148,19 @@ function mergeCell(cell: Cell, left: Cell | undefined, up: Cell | undefined, sam
   return cell
 }
 
-function cellContent(item: ListItemNode, host: ExtensionRenderHost): string {
-  if (item.children.length === 1 && item.children[0]?.type === 'paragraph') return host.inlines(item.children[0].children)
-  return item.children.map((block) => host.blocks([block])).join('\n')
+/** Writes the table lines; each line break is followed by the indent of the block (C2-H-042). */
+class Lines {
+  readonly nodes: OutputNode[] = []
+  readonly indent: string
+  constructor(indent: string) { this.indent = indent }
+  break(extra = ''): void { this.nodes.push(text(`\n${this.indent}${extra}`)) }
+}
+
+function cellContent(item: ListItemNode, host: ExtensionRenderHost): OutputNode[] {
+  if (item.children.length === 1 && item.children[0]?.type === 'paragraph') return [host.inlines(item.children[0].children)]
+  // A cell of several blocks writes them at the depth of the table, one line after another.
+  return item.children.flatMap((block, at) => at === 0 ? [host.blocks([block], host.blockDepth)]
+    : [text('\n'), host.blocks([block], host.blockDepth)])
 }
 
 const CELL_ALIGNS = ['left', 'right', 'center']
@@ -169,44 +180,52 @@ function cellStyle(cell: Cell, col: number, columns: ColumnLists): string {
     `${v === undefined ? '' : `vertical-align: ${v};`}`
 }
 
-function cellHtml(cell: Cell, col: number, row: number, head: number, headCols: number, rowHead: boolean,
-  columns: ColumnLists, host: ExtensionRenderHost): string {
-  if (cell.skip) return ''
+function cellOutput(cell: Cell, col: number, row: number, head: number, headCols: number, rowHead: boolean,
+  columns: ColumnLists, host: ExtensionRenderHost): OutputNode[] {
+  if (cell.skip) return []
   const heading = row < head || rowHead || col < headCols || attrValue(cell.item.attrs, 'header') !== undefined
-  const tag = heading ? 'th' : 'td'
-  const scope = heading ? ` scope="${row < head || rowHead ? 'col' : 'row'}"` : ''
-  const spans = `${cell.rowspan > 1 ? ` rowspan="${cell.rowspan}"` : ''}${cell.colspan > 1 ? ` colspan="${cell.colspan}"` : ''}`
-  const attrs = authorAttrs(withStyle(cell.item.attrs, cellStyle(cell, col, columns)), host,
-    ['rowspan', 'colspan', 'scope', 'header', 'header-row', 'align', 'valign'])
-  return `<${tag}${scope}${spans}${attrs}>` +
-    `${cellContent(cell.item, host)}</${tag}>`
+  const attributes: OutputAttribute[] = heading ? [['scope', row < head || rowHead ? 'col' : 'row']] : []
+  if (cell.rowspan > 1) attributes.push(['rowspan', String(cell.rowspan)])
+  if (cell.colspan > 1) attributes.push(['colspan', String(cell.colspan)])
+  attributes.push(...authorAttrs(withStyle(cell.item.attrs, cellStyle(cell, col, columns)),
+    ['rowspan', 'colspan', 'scope', 'header', 'header-row', 'align', 'valign']))
+  return [element(heading ? 'th' : 'td', attributes, cellContent(cell.item, host))]
 }
 
-function rowHtml(cells: Cell[], row: number, head: number, headCols: number, rowHead: boolean, width: number,
-  columns: ColumnLists, host: ExtensionRenderHost): string {
-  const content = cells.map((cell, col) => cellHtml(cell, col, row, head, headCols, rowHead, columns, host)).join('')
-  const padding = Array.from({ length: Math.max(0, width - cells.length) }, () => '<td></td>').join('')
-  const annotation = host.attributes(cells[0]?.item ?? null, { block: true, bare: true })
-  return `    <tr${annotation}>${content}${padding}</tr>`
+function rowOutput(lines: Lines, cells: Cell[], row: number, head: number, headCols: number, rowHead: boolean, width: number,
+  columns: ColumnLists, host: ExtensionRenderHost): void {
+  const content = cells.flatMap((cell, col) => cellOutput(cell, col, row, head, headCols, rowHead, columns, host))
+  for (let at = cells.length; at < width; at++) content.push(element('td'))
+  const annotation = cells[0] === undefined ? [] : host.attributes(cells[0].item, { block: true, bare: true })
+  lines.nodes.push(element('tr', annotation, content))
 }
 
-function groupHtml(table: TableData, start: number, end: number, name: string, head: number, headCols: number,
-  width: number, columns: ColumnLists, host: ExtensionRenderHost): string {
-  if (start >= end) return ''
-  const rendered = table.rows.slice(start, end).map((cells, index) =>
-    rowHtml(cells, start + index, head, headCols, table.rowHeads[start + index] ?? false, width, columns, host)).join('\n')
-  const annotation = host.attributes(table.rows[start]?.[0]?.item ?? null, { block: true, bare: true })
-  return `  <${name}${annotation}>\n${rendered}\n  </${name}>\n`
+function groupOutput(lines: Lines, table: TableData, start: number, end: number, name: string, head: number, headCols: number,
+  width: number, columns: ColumnLists, host: ExtensionRenderHost): void {
+  if (start >= end) return
+  const first = table.rows[start]?.[0]?.item
+  const group = new Lines(lines.indent)
+  for (let row = start; row < end; row++) {
+    group.break('    ')
+    rowOutput(group, table.rows[row]!, row, head, headCols, table.rowHeads[row] ?? false, width, columns, host)
+  }
+  group.break('  ')
+  lines.break('  ')
+  lines.nodes.push(element(name, first === undefined ? [] : host.attributes(first, { block: true, bare: true }), group.nodes))
 }
 
 /** C2-H-152: one `<col>` per column once any column of the table has a width. */
-function columnsHtml(widths: number[] | null, count: number): string {
-  if (widths === null || count === 0) return ''
-  const columns = Array.from({ length: count }, (_, at) => {
+function columnsOutput(lines: Lines, widths: number[] | null, count: number): void {
+  if (widths === null || count === 0) return
+  const group = new Lines(lines.indent)
+  for (let at = 0; at < count; at++) {
     const width = widths[at]
-    return width === undefined ? '    <col>' : `    <col style="width: ${percentageText(width)}%;">`
-  }).join('\n')
-  return `  <colgroup>\n${columns}\n  </colgroup>\n`
+    group.break('    ')
+    group.nodes.push(element('col', width === undefined ? [] : [['style', `width: ${percentageText(width)}%;`]]))
+  }
+  group.break('  ')
+  lines.break('  ')
+  lines.nodes.push(element('colgroup', [], group.nodes))
 }
 
 export const listTableRenderer: ExtensionRenderer = { version: '1', render(node, host) {
@@ -219,21 +238,30 @@ export const listTableRenderer: ExtensionRenderer = { version: '1', render(node,
   const bodyEnd = table.rows.length - foot
   const boundaries = bodyBoundaries(table.rowHeads, head, bodyEnd)
   resolveSpans(table.rows, groupIds(table.rows.length, head, foot, boundaries))
-  const label = table.label === undefined || table.label === '' ? '' :
-    `<p class="div-label">${host.escapeText(table.label)}</p>\n`
-  const caption = table.title.length === 0 ? '' : `  <caption>${host.inlines(table.title)}</caption>\n`
+  const indent = '  '.repeat(host.blockDepth)
+  const out: OutputNode[] = []
+  if (table.label !== undefined && table.label !== '') {
+    out.push(element('p', [['class', 'div-label']], [text(table.label)]), text(`\n${indent}`))
+  }
   const columns = readColumnLists((name) => attrValue(table.attrs, name) ?? null)
   const consumed = ['header-rows', 'header-cols', 'footer-rows', 'aligns', 'valigns', 'widths']
   if (host.sourceLines) consumed.push('data-source-line')
-  const attrs = authorAttrs(table.attrs, host, consumed) + host.attributes(node, { block: true, bare: true })
-  const bodies = boundaries.slice(0, -1).map((start, index) =>
-    groupHtml(table, start, boundaries[index + 1] ?? start, 'tbody', head, headCols, width, columns, host)).join('')
-  const html = `${label}<table${attrs}>\n${caption}${columnsHtml(columns.widths, width)}` +
-    groupHtml(table, 0, head, 'thead', head, headCols, width, columns, host) +
-    bodies +
-    groupHtml(table, bodyEnd, table.rows.length, 'tfoot', head, headCols, width, columns, host) + '</table>'
-  const indent = '  '.repeat(host.blockDepth)
-  return indent === '' ? html : html.replaceAll('\n', `\n${indent}`)
+  const lines = new Lines(indent)
+  if (table.title.length > 0) {
+    lines.break('  ')
+    lines.nodes.push(element('caption', [], [host.inlines(table.title)]))
+  }
+  columnsOutput(lines, columns.widths, width)
+  groupOutput(lines, table, 0, head, 'thead', head, headCols, width, columns, host)
+  for (let index = 0; index < boundaries.length - 1; index++) {
+    const start = boundaries[index]!
+    groupOutput(lines, table, start, boundaries[index + 1] ?? start, 'tbody', head, headCols, width, columns, host)
+  }
+  groupOutput(lines, table, bodyEnd, table.rows.length, 'tfoot', head, headCols, width, columns, host)
+  lines.break()
+  out.push(element('table', [...authorAttrs(table.attrs, consumed), ...host.attributes(node, { block: true, bare: true })],
+    lines.nodes))
+  return out.length === 1 ? out[0]! : fragment(out)
 } }
 
 /** `::: list-table` with its renderer, in both channels. */

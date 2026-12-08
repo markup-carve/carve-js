@@ -1,5 +1,6 @@
 import type { BlockExtensionNode, CodeBlockNode, Inline, InlineExtensionNode, Node, ParagraphNode } from '../../ast.ts'
 import type { DocumentTransform } from '../../api.ts'
+import { element, type OutputNode, text } from '../output.ts'
 import type { ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import type { ExtensionBundle } from './bundle.ts'
 import { bareFallback } from './fenced-render.ts'
@@ -95,31 +96,36 @@ const transform: DocumentTransform = {
   },
 }
 
-function renderCode(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): string {
+function renderCode(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode {
   const value = node.payload?.[0]?.value
   const source = typeof value === 'string' ? value : ''
   const language = node.props?.['language']
-  const body = source.split('\n').map((line) => {
+  const body: OutputNode[] = []
+  source.split('\n').forEach((line, at) => {
+    if (at > 0) body.push(text('\n'))
     const marker = MARKER.exec(line)
-    if (marker === null) return host.escapeText(line)
+    if (marker === null) {
+      body.push(text(line))
+      return
+    }
     const before = line.slice(0, marker.index)
-    const text = before.trimEnd()
     const n = marker[1] ?? ''
-    return `${host.escapeText(text)}${before.slice(text.length)}<b class="callout" data-callout="${n}">${n}</b>`
-  }).join('\n')
-  const code = typeof language === 'string' ? ` class="language-${host.escapeAttribute(language)}"` : ''
-  return `<pre${host.attributes(node, { block: true })}><code${code}>${body}</code></pre>`
+    body.push(text(before), element('b', [['class', 'callout'], ['data-callout', n]], [text(n)]))
+  })
+  const code = element('code', typeof language === 'string' ? [['class', `language-${language}`]] : [], body)
+  return element('pre', host.attributes(node, { block: true }), [code])
 }
 
-function renderList(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): string {
-  const items = lines((node.slots?.['lines'] ?? []) as Inline[]).map((line) => {
+function renderList(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode {
+  const items: OutputNode[] = []
+  for (const line of lines((node.slots?.['lines'] ?? []) as Inline[])) {
     const [head, ...rest] = line
-    if (head?.type !== 'text') return ''
+    if (head?.type !== 'text') continue
     const n = ITEM.exec(head.value)?.[1] ?? ''
-    return `<li value="${n}">${host.inlines([{ ...head, value: head.value.replace(ITEM, '') }, ...rest])}</li>`
-  }).join('')
+    items.push(element('li', [['value', n]], [host.inlines([{ ...head, value: head.value.replace(ITEM, '') }, ...rest])]))
+  }
   const attrs = { ...node.attrs, classes: ['callouts', ...(node.attrs?.classes ?? [])] }
-  return `<ol${host.attributes({ ...node, attrs } as Node, { block: true })}>${items}</ol>`
+  return element('ol', host.attributes({ ...node, attrs } as Node, { block: true }), items)
 }
 
 /** Both channels write the same self-contained HTML (C2-X-052). */

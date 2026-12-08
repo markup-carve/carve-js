@@ -1,65 +1,65 @@
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
-import type { Block, BlockExtensionNode, ExtensionClaim, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost, Inline } from '../../src/index.ts'
+import { detailsExtension } from '../../src/extensions/standard/details.ts'
+import { element, type ElementOutput, type OutputAttribute, type OutputNode, text } from '../../src/extensions/output.ts'
+import type { BlockExtensionNode, ExtensionRenderer, ExtensionRenderHost, Inline, Node } from '../../src/index.ts'
 import { authorAttrs, withClass } from '../common/attrs.ts'
 
-/** C2-X-042 precedent: the title as a `strong` paragraph, then the body. */
-export function titledFallback(title: readonly Inline[], body: readonly Block[]): Block[] {
-  const fallback: Block[] = title.length === 0 ? [] : [{ type: 'paragraph', children: [{ type: 'strong', children: structuredClone([...title]) }] }]
-  return [...fallback, ...structuredClone([...body])]
-}
-
-export function disclosureTransform(name: string) {
-  return (claim: ExtensionClaim): BlockExtensionNode | null => {
-    if (claim.form !== 'div') return null
-    const title = claim.node.title ?? []
-    return { type: 'block_extension', name, version: '1', children: [],
-      slots: { summary: title, body: claim.body }, fallback: titledFallback(title, claim.body) }
-  }
-}
-
-export function disclosureDefinition(name: string, source: string): ExtensionDefinition {
-  return { name, version: '1', matcher: { form: 'div', name: source }, props: {},
-    slots: { summary: { kind: 'inline', optional: true }, body: { kind: 'block' } }, children: 'none',
-    transform: disclosureTransform(name) }
-}
-
-/** Writes structural lines around a body already rendered at its actual depth, its first line indented by the host. */
-export function container(head: string, inner: string, body: string, tail: string, host: ExtensionRenderHost): string {
+/**
+ * A block element whose first child and body stand on lines of their own: the host indents the first line (C2-H-042),
+ * the renderer the later ones.
+ */
+export function container(name: string, attributes: readonly OutputAttribute[], inner: OutputNode, body: readonly Node[],
+  host: ExtensionRenderHost): ElementOutput {
   const indent = '  '.repeat(host.blockDepth)
-  return `${head}\n${indent}  ${inner}` +
-    (body === '' ? '' : `\n${body}`) +
-    `\n${indent}${tail}`
+  const children: OutputNode[] = [text(`\n${indent}  `), inner]
+  if (body.length > 0) children.push(text('\n'), host.blocks(body, host.blockDepth + 1))
+  children.push(text(`\n${indent}`))
+  return element(name, attributes, children)
 }
 
-/** The title of a titled div: `summary` in this bundle's nodes, `title` in the catalog's (C2-X-065). */
-export function disclosureTitle(node: BlockExtensionNode): NonNullable<BlockExtensionNode['slots']>[string] {
-  return node.slots?.['summary'] ?? node.slots?.['title'] ?? []
+function isBlank(node: Node | undefined): boolean {
+  return node?.type === 'soft_break' || (node?.type === 'text' && node.value.trim() === '')
 }
 
-function nodeAttrs(node: BlockExtensionNode, host: ExtensionRenderHost, base?: string): string {
-  return authorAttrs(base === undefined ? node.attrs : withClass(node.attrs, base), host) +
-    host.attributes(node, { block: true, bare: true })
+/** The title without the whitespace at its two ends, as the summary writes it. */
+export function trimmedTitle(nodes: readonly Node[]): Inline[] {
+  const title = [...nodes] as Inline[]
+  while (isBlank(title[0])) title.shift()
+  while (isBlank(title.at(-1))) title.pop()
+  const first = title[0]
+  if (first?.type === 'text') title[0] = { ...first, value: first.value.trimStart() }
+  const last = title.at(-1)
+  if (last?.type === 'text') title[title.length - 1] = { ...last, value: last.value.trimEnd() }
+  return title
+}
+
+/** The title slot of a titled div of the catalog (C2-X-065), or its label when it is empty. */
+export function titleOutput(node: BlockExtensionNode, host: ExtensionRenderHost, label: string): OutputNode {
+  const title = trimmedTitle(node.slots?.['title'] ?? [])
+  return title.length === 0 ? text(label) : host.inlines(title)
+}
+
+export function nodeAttrs(node: BlockExtensionNode, host: ExtensionRenderHost, base?: string): OutputAttribute[] {
+  return [...authorAttrs(base === undefined ? node.attrs : withClass(node.attrs, base)),
+    ...host.attributes(node, { block: true, bare: true })]
 }
 
 /** The disclosure element of a titled div; `open` is added in static mode unless authored. */
-export function renderDisclosure(node: BlockExtensionNode, host: ExtensionRenderHost, label: string, base?: string): string {
-  const summary = disclosureTitle(node)
-  const text = summary.length === 0 ? '' : host.inlines(summary).trim()
+export function renderDisclosure(node: BlockExtensionNode, host: ExtensionRenderHost, label: string, base?: string): ElementOutput {
   const authoredOpen = node.attrs?.keyValues?.some(([key]) => key.toLowerCase() === 'open') === true
-  const open = host.mode === 'static' && !authoredOpen ? ' open' : ''
-  return container(`<details${open}${nodeAttrs(node, host, base)}>`, `<summary>${text === '' ? host.escapeText(label) : text}</summary>`,
-    host.blocks(node.slots?.['body'] ?? [], host.blockDepth + 1), '</details>', host)
+  const open: OutputAttribute[] = host.mode === 'static' && !authoredOpen ? [['open', true]] : []
+  return container('details', [...open, ...nodeAttrs(node, host, base)],
+    element('summary', [], [titleOutput(node, host, label)]), node.slots?.['body'] ?? [], host)
 }
 
-export { nodeAttrs }
-
-export const detailsRenderer: ExtensionRenderer = {
-  version: '1',
-  render: (node, host) => node.type === 'block_extension' ? renderDisclosure(node, host, host.labels['details'] ?? 'Details') : '',
-  buildTime: (node, host) => node.type === 'block_extension' ? renderDisclosure(node, host, host.labels['details'] ?? 'Details') : '',
+function renderDetails(node: Parameters<NonNullable<ExtensionRenderer['render']>>[0], host: ExtensionRenderHost): OutputNode {
+  if (node.type !== 'block_extension') throw new TypeError('carve.details is a block extension')
+  return renderDisclosure(node, host, host.labels['details'] ?? 'Details')
 }
+
+export const detailsRenderer: ExtensionRenderer = { version: '1', render: renderDetails, buildTime: renderDetails }
 
 /** `::: details "Title"` as a native disclosure; static mode writes it expanded. */
 export function details(): ExtensionBundle {
-  return { extensions: [disclosureDefinition('carve.details', 'details')], renderers: { 'carve.details': detailsRenderer } }
+  return { extensions: [detailsExtension], renderers: { 'carve.details': detailsRenderer } }
 }

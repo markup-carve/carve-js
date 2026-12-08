@@ -3,6 +3,7 @@
 import { pushAll } from '../arrays.ts'
 import { type Block, type BlockExtensionNode, type DirectiveNode, type DocumentNode, forEachSlot, type Inline,
   type InlineExtensionNode, type Node } from '../ast.ts'
+import { type ContentOutput, type OutputAttribute, type OutputNode } from './output.ts'
 import { type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
 
 export { type ExtensionBundle } from './standard/bundle.ts'
@@ -115,22 +116,22 @@ export function directiveDefinition(name: string): ExtensionDefinition {
 
 /** The attributes of an inline node with `base` as its first class and without the keys `drop` names. */
 export function inlineAttributes(node: InlineExtensionNode, host: ExtensionRenderHost, base: string,
-  drop: (key: string) => boolean, element?: string): string {
+  drop: (key: string) => boolean): OutputAttribute[] {
   const attrs = node.attrs ?? {}
   const keyValues = attrs.keyValues?.filter(([key]) => !drop(key))
   const copy: InlineExtensionNode = { ...node, attrs: { ...attrs, classes: [base, ...attrs.classes ?? []] } }
   if (keyValues === undefined || keyValues.length === 0) delete copy.attrs?.keyValues
   else if (copy.attrs !== undefined) copy.attrs.keyValues = keyValues
-  return element === undefined ? host.attributes(copy) : host.attributes(copy, { element })
+  return host.attributes(copy)
 }
 
 /** One renderer for both channels: the transform built core content, so static output is the same (C2-X-052). */
 export function slotRenderer(slot: string, wrap?: (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost,
-  html: string) => string): ExtensionRenderer {
-  const write = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): string => {
-    const content = node.slots?.[slot] ?? []
-    const html = node.type === 'block_extension' ? host.blocks(content) : host.inlines(content)
-    return wrap === undefined ? html : wrap(node, host, html)
+  content: ContentOutput) => OutputNode): ExtensionRenderer {
+  const write = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode => {
+    const nodes = node.slots?.[slot] ?? []
+    const content = node.type === 'block_extension' ? host.blocks(nodes) : host.inlines(nodes)
+    return wrap === undefined ? content : wrap(node, host, content)
   }
   return { version: '1', render: write, buildTime: write }
 }

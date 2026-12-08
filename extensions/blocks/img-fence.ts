@@ -1,4 +1,6 @@
-import type { ExtensionClaim, ExtensionDefinition, ExtensionRenderer } from '../../src/index.ts'
+import type { ExtensionClaim, ExtensionDefinition, ExtensionRenderer, RenderFunction } from '../../src/index.ts'
+import { element, type OutputAttribute, type OutputNode, raw } from '../../src/extensions/output.ts'
+import { escapeAttribute } from '../../src/html-attributes.ts'
 import { attrValue, authorAttrs } from '../common/attrs.ts'
 import { sanitizeSvg, type SanitizeSvgOptions } from './svg-sanitize.ts'
 import { bareFallback } from '../../src/extensions/standard/fenced-render.ts'
@@ -39,41 +41,46 @@ function mergeRoot(svg: string, attrs: string): string {
 }
 
 // C2-X-059: the other authored attributes pass the core writer; the structural `src` and `alt` replace authored keys (C2-H-013).
-function imageAttrs(node: ExtensionNode, host: ExtensionHost): string {
+function imageAttrs(node: ExtensionNode, host: ExtensionHost): OutputAttribute[] {
   const keyValues = node.attrs?.keyValues
-  if (keyValues === undefined) return host.attributes(node, { element: 'img' })
+  if (keyValues === undefined) return host.attributes(node)
   const kept = keyValues.filter(([key]) => !STRUCTURAL.has(key.toLowerCase()))
-  return host.attributes(kept.length === keyValues.length ? node : { ...node, attrs: { ...node.attrs, keyValues: kept } },
-    { element: 'img' })
+  return host.attributes(kept.length === keyValues.length ? node : { ...node, attrs: { ...node.attrs, keyValues: kept } })
 }
 
-function failure(node: ExtensionNode, host: ExtensionHost, reportFailure: boolean, message: string): string {
+function failure(node: ExtensionNode, host: ExtensionHost, reportFailure: boolean, message: string): OutputNode {
   if (reportFailure) throw new Error(message)
   return host.blocks(node.fallback ?? [])
+}
+
+/** The authored attributes merged into the root of an inline SVG, as attribute text. */
+function attributeText(pairs: readonly OutputAttribute[]): string {
+  return pairs.map(([name, value]) => value === true ? ` ${name}` : ` ${name}="${escapeAttribute(value)}"`).join('')
 }
 
 export function createImgFence(options: ImgFenceOptions = {}, reportFailure = false): {
   extensions: readonly ExtensionDefinition[], renderers: Record<string, ExtensionRenderer>
 } {
-  const renderImage: NonNullable<ExtensionRenderer['render']> = (node, host) => {
+  const renderImage: RenderFunction = (node, host) => {
     const value = node.payload?.[0]?.value
     const source = typeof value === 'string' ? value : ''
     const sanitized = sanitizeSvg(source, { ...options, urlPolicy: host.urlPolicy })
     if (!sanitized.ok) return failure(node, host, reportFailure, 'the SVG is not a single well-formed safe image')
     if (options.allowInline === true && attrValue(node.attrs, 'inline') !== undefined) {
-      // Inline SVG is an opt-in host renderer output. Its references must keep the IDs in its sanitized payload.
-      const attrs = authorAttrs(node.attrs, host, ['inline', 'alt', 'sandbox', 'src', 'srcset'], undefined, false)
+      // Inline SVG is an opt-in host renderer output (C2-X-086). Its references keep the ids of its sanitized payload.
+      const attrs = attributeText(authorAttrs(node.attrs, ['inline', 'alt', 'sandbox', 'src', 'srcset']))
       const merged = sanitizeSvg(mergeRoot(sanitized.svg, attrs), { ...options, urlPolicy: host.urlPolicy })
       if (!merged.ok) return failure(node, host, reportFailure, 'the SVG attributes cannot be sanitized')
-      return merged.svg
+      return raw(merged.svg)
     }
     const src = `data:image/svg+xml,${encodeURIComponent(sanitized.svg)}`
     if (src.length > 8 * 1024 * 1024) return failure(node, host, reportFailure, 'the sanitized SVG URL is above 8 MiB')
     // C2-X-060: this sink alone admits its own sanitized SVG URL; authored data URLs stay under C2-H-159.
     const alt = attrValue(node.attrs, 'alt') ?? ''
-    return `<img src="${host.escapeAttribute(src)}" alt="${host.escapeAttribute(alt)}"${imageAttrs(node, host)}>`
+    return element('img', [['src', src], ['alt', alt], ...imageAttrs(node, host)])
   }
-  const renderer: ExtensionRenderer = { version: '1', render: renderImage, buildTime: renderImage }
+  const renderer: ExtensionRenderer = { version: '1', render: renderImage, buildTime: renderImage,
+    ...(options.allowInline === true ? { trustedRaw: true } : {}) }
   return { extensions: imgFenceExtensions,
     renderers: { 'carve.imgFence.img': renderer, 'carve.imgFence.image': renderer } }
 }

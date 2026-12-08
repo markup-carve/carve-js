@@ -36,6 +36,24 @@ const plain = value => JSON.parse(JSON.stringify(value))
 const inputOf = entry => entry.inputBytes === undefined ? entry.input : hexBytes(entry.inputBytes)
 const decoded = input => typeof input === 'string' ? input : new TextDecoder().decode(input)
 
+/** The version of the first node named `name` in the tree of `entry`, which a fixed renderer takes. */
+function nodeVersion(value, name) {
+  if (Array.isArray(value)) {
+    for (const item of value) { const found = nodeVersion(item, name); if (found !== undefined) return found }
+    return undefined
+  }
+  if (typeof value !== 'object' || value === null) return undefined
+  if (value.name === name && typeof value.version === 'string' && typeof value.type === 'string') return value.version
+  for (const item of Object.values(value)) { const found = nodeVersion(item, name); if (found !== undefined) return found }
+  return undefined
+}
+
+// conformance/README.md: `{ output, trustedRaw }` is a fixed renderer for both channels, at the version of the node.
+function fixedRenderer(entry, name, { output, trustedRaw }) {
+  const render = () => structuredClone(output)
+  return { version: nodeVersion(entry.tree, name) ?? '1', render, buildTime: render, ...(trustedRaw === true ? { trustedRaw } : {}) }
+}
+
 function optionsOf(entry) {
   const options = { ...entry.options }
   const extensions = options.extensions ?? []
@@ -60,6 +78,7 @@ function optionsOf(entry) {
   if (options.renderers !== undefined) options.renderers = Object.fromEntries(Object.entries(options.renderers).map(([name, value]) =>
     [name, name === 'carve.tabs' && typeof value === 'object' && value?.standard
       ? engine.standardTabsRenderer(value.standard)
+      : value?.output !== undefined ? fixedRenderer(entry, name, value)
       : value === 'standard' ? name === 'carve.tabs' ? engine.tabsRenderer : standardRenderers[name] : value]))
   if (entry.options?.renderers?.['carve.cite'] === 'standard') options.renderers = {
     ...citationStandard.renderers, ...options.renderers,
