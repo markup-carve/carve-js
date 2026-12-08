@@ -35,21 +35,27 @@ interface InlineToken { source: string, end: number, kind?: Kind }
 
 function readInlineToken(input: string, at: number): InlineToken | undefined {
   const mark = input[at]
+  if (mark === '!' && input[at + 1] === '[') return undefined
+  if (mark === ':' && /[A-Za-z]/u.test(input[at + 1] ?? '')) return undefined
+  if (mark === '*' || mark === '`') return readPairedToken(input, at, mark)
+  if (mark === '[') return readLinkToken(input, at)
+  return mark !== undefined && /[A-Za-z0-9 ,.;:!?]/u.test(mark) ? { source: mark, end: at + 1 } : undefined
+}
+
+function readPairedToken(input: string, at: number, mark: '*' | '`'): InlineToken | undefined {
   if (input.startsWith('**', at)) {
     const found = span(input, at, '**')
     return found === undefined ? undefined : { source: `*${found.body}*`, end: found.end, kind: 'strong' }
   }
-  if (mark === '*' || mark === '`') {
-    const found = span(input, at, mark)
-    if (found === undefined) return undefined
-    return { source: mark === '*' ? `/${found.body}/` : input.slice(at, found.end), end: found.end,
-      kind: mark === '*' ? 'emphasis' : 'codeText' }
-  }
-  if (mark === '[') {
-    const link = linkAt(input, at)
-    return link === undefined ? undefined : { source: input.slice(at, link.end), end: link.end, kind: 'link' }
-  }
-  return mark !== undefined && /[A-Za-z0-9 ,.;:!?]/u.test(mark) ? { source: mark, end: at + 1 } : undefined
+  const found = span(input, at, mark)
+  if (found === undefined) return undefined
+  return { source: mark === '*' ? `/${found.body}/` : input.slice(at, found.end), end: found.end,
+    kind: mark === '*' ? 'emphasis' : 'codeText' }
+}
+
+function readLinkToken(input: string, at: number): InlineToken | undefined {
+  const link = linkAt(input, at)
+  return link === undefined ? undefined : { source: input.slice(at, link.end), end: link.end, kind: 'link' }
 }
 
 function linkAt(input: string, at: number): { end: number } | undefined {

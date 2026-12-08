@@ -15,6 +15,9 @@ it.each(cases)('GFM direct prose import keeps the full route result for %j', (in
 })
 
 it('falls back for constructs outside the direct subset', () => {
-  const input = 'A [link](https://example.com/a?q=1) and **strong**.\n'
-  expect(importDocument(input, { from: 'gfm' })).toEqual(importDocument(input, { from: 'gfm', constructs: false }))
+  for (const input of [
+    'A [link](https://example.com/a?q=1) and **strong**.\n',
+    'An ![image](https://example.com/a.png).\n',
+    'A :name[link](https://example.com).\n',
+  ]) expect(importDocument(input, { from: 'gfm' })).toEqual(importDocument(input, { from: 'gfm', constructs: false }))
 })
