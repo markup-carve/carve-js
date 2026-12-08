@@ -21,7 +21,7 @@ function span(input: string, at: number, mark: string): { end: number, body: str
 
 /** A deliberately narrow scan. Any ambiguous GFM punctuation sends the document to the full hub. */
 function paragraph(input: string, line: number, diagnostics: ImportDiagnostic[]): string | undefined {
-  if (input.trim() !== input || /^(?:\d+|[A-Za-z])[.)] /u.test(input) || /www\./iu.test(input)
+  if (input.trim() !== input || /^(?:\.|[A-Za-z0-9]+[.)])(?: |$)/u.test(input) || /www\./iu.test(input)
     || input.includes('...') || input.includes('!`')) return undefined
   let output = ''
   for (let at = 0; at < input.length;) {
@@ -89,9 +89,11 @@ function linkAt(input: string, at: number): { end: number } | undefined {
 function lineSource(input: string, line: number, diagnostics: ImportDiagnostic[]): string | undefined {
   const heading = /^(#{1,6}) ([A-Za-z0-9 ]+)$/u.exec(input)
   if (heading !== null) {
-    if (heading[2]!.trim() !== heading[2] || heading[2]!.includes('  ')) return undefined
+    const marker = heading[1]
+    const title = heading[2]
+    if (marker === undefined || title === undefined || title.trim() !== title || title.includes('  ')) return undefined
     diagnostics.push(assessment('atxHeading', line))
-    return `${'='.repeat(heading[1]!.length)} ${heading[2]}`
+    return `${'='.repeat(marker.length)} ${title}`
   }
   if (/^\[[A-Za-z0-9]+\]: https?:\/\/[A-Za-z0-9./_-]+$/u.test(input)) {
     diagnostics.push(assessment('definition', line))
@@ -107,12 +109,15 @@ function hasUnresolvedReference(input: string, lines: readonly string[]): boolea
   for (const line of lines) {
     const match = /^\[([A-Za-z0-9]+)\]: https?:\/\/[A-Za-z0-9./_-]+$/u.exec(line)
     if (match === null) continue
-    const key = match[1]!.toLowerCase()
-    if (match[1] !== key || definitions.has(key)) return true
-    definitions.set(key, match[1]!)
+    const label = match[1]
+    if (label === undefined) return true
+    const key = label.toLowerCase()
+    if (label !== key || definitions.has(key)) return true
+    definitions.set(key, label)
   }
   for (const match of input.matchAll(/\]\[([A-Za-z0-9]+)\]/gu)) {
-    const label = match[1]!
+    const label = match[1]
+    if (label === undefined) return true
     if (label !== label.toLowerCase() || definitions.get(label) !== label) return true
   }
   return false
@@ -127,7 +132,8 @@ export function simpleGfmProse(input: string): ImportResult | undefined {
   const body: string[] = []
   const definitions: string[] = []
   for (let at = 0; at < blocks.length; at++) {
-    const block = blocks[at]!
+    const block = blocks[at]
+    if (block === undefined) return undefined
     const source = lineSource(block, at * 2 + 1, diagnostics)
     if (source === undefined) return undefined
     if (/^\[[A-Za-z0-9]+\]: https?:\/\//u.test(block)) definitions.push(source)
