@@ -102,6 +102,8 @@ describe('the other rows', () => {
     const input = thrown(() => importDocument(deep, { from: 'html' }))
     expect(input).toBeInstanceOf(ImportInputError)
     expect(fields(input, 'from', 'reason')).toEqual({ from: 'html', reason: 'too-deep' })
+    expect(fields(thrown(() => importDocument(new Uint8Array([0xff]), { from: 'html' })), 'from', 'reason'))
+      .toEqual({ from: 'html', reason: 'invalid-encoding' })
     const limit = thrown(() => importDocument('<p>a</p><p>b</p>', { from: 'html', maxDepth: 0 }))
     expect(limit).toBeInstanceOf(ImportLimitError)
     expect(limit).not.toBeInstanceOf(ImportInputError)
