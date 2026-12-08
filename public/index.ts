@@ -51,7 +51,8 @@ export {
   type RenderOutput, renderView, type DocumentTransform, type NamedDocumentTransform,
 } from '../src/api.ts'
 import {
-  render as renderImpl, renderCopy, renderWithDiagnostics as renderWithDiagnosticsImpl,
+  type DocumentTransform, type RenderOutput, render as renderImpl, renderCopy,
+  renderWithDiagnostics as renderWithDiagnosticsImpl,
   renderWithDocumentTransforms as renderWithDocumentTransformsImpl,
 } from '../src/api.ts'
 import { renderDiff as renderDiffImpl } from '../src/render-diff.ts'
