@@ -15,12 +15,13 @@ function span(input: string, at: number, mark: string): { end: number, body: str
   const end = input.indexOf(mark, at + mark.length)
   if (end < 0) return undefined
   const body = input.slice(at + mark.length, end)
-  return /^[A-Za-z0-9_ ]+$/u.test(body) && !body.startsWith(' ') && !body.endsWith(' ')
+  return /^[A-Za-z0-9 ]+$/u.test(body) && !body.startsWith(' ') && !body.endsWith(' ')
     ? { end: end + mark.length, body } : undefined
 }
 
 /** A deliberately narrow scan. Any ambiguous GFM punctuation sends the document to the full hub. */
 function paragraph(input: string, line: number, diagnostics: ImportDiagnostic[]): string | undefined {
+  if (input.trim() !== input || /^\d+[.)] /u.test(input) || /www\./iu.test(input)) return undefined
   let output = ''
   for (let at = 0; at < input.length;) {
     const token = readInlineToken(input, at)
@@ -87,6 +88,7 @@ function linkAt(input: string, at: number): { end: number } | undefined {
 function lineSource(input: string, line: number, diagnostics: ImportDiagnostic[]): string | undefined {
   const heading = /^(#{1,6}) ([A-Za-z0-9 ]+)$/u.exec(input)
   if (heading !== null) {
+    if (heading[2]!.trim() !== heading[2] || heading[2]!.includes('  ')) return undefined
     diagnostics.push(assessment('atxHeading', line))
     return `${'='.repeat(heading[1]!.length)} ${heading[2]}`
   }
@@ -100,12 +102,17 @@ function lineSource(input: string, line: number, diagnostics: ImportDiagnostic[]
 
 /** An unresolved reference is literal GFM text, so the direct link spelling would change it. */
 function hasUnresolvedReference(input: string, lines: readonly string[]): boolean {
-  const definitions = new Set(lines.flatMap((line) => {
+  const definitions = new Map<string, string>()
+  for (const line of lines) {
     const match = /^\[([A-Za-z0-9]+)\]: https?:\/\/[A-Za-z0-9./_-]+$/u.exec(line)
-    return match === null ? [] : [match[1]!.toLowerCase()]
-  }))
+    if (match === null) continue
+    const key = match[1]!.toLowerCase()
+    if (match[1] !== key || definitions.has(key)) return true
+    definitions.set(key, match[1]!)
+  }
   for (const match of input.matchAll(/\]\[([A-Za-z0-9]+)\]/gu)) {
-    if (!definitions.has(match[1]!.toLowerCase())) return true
+    const label = match[1]!
+    if (label !== label.toLowerCase() || definitions.get(label) !== label) return true
   }
   return false
 }
@@ -113,16 +120,19 @@ function hasUnresolvedReference(input: string, lines: readonly string[]): boolea
 /** Fast path for one-line GFM headings, prose and references with directly spellable content. */
 export function simpleGfmProse(input: string): ImportResult | undefined {
   if (!input.endsWith('\n') || input.includes('\r') || input.startsWith('\n') || input.includes('\n\n\n')) return undefined
-  const lines = input.slice(0, -1).split('\n')
-  if (hasUnresolvedReference(input, lines)) return undefined
+  const blocks = input.replace(/\n+$/u, '').split('\n\n')
+  if (blocks.some((block) => block.includes('\n')) || hasUnresolvedReference(input, blocks)) return undefined
   const diagnostics: ImportDiagnostic[] = []
-  const output: string[] = []
-  for (let at = 0; at < lines.length; at++) {
-    const source = lines[at] === '' ? '' : lineSource(lines[at]!, at + 1, diagnostics)
+  const body: string[] = []
+  const definitions: string[] = []
+  for (let at = 0; at < blocks.length; at++) {
+    const block = blocks[at]!
+    const source = lineSource(block, at * 2 + 1, diagnostics)
     if (source === undefined) return undefined
-    output.push(source)
+    if (/^\[[A-Za-z0-9]+\]: https?:\/\//u.test(block)) definitions.push(source)
+    else body.push(source)
   }
-  const source = `${output.join('\n')}\n`
+  const source = `${body.concat(definitions).join('\n\n')}\n`
   const parsed = parse(source, { positions: false })
   const children = parsed.children.map((node) => {
     if (node.type !== 'heading') return node
