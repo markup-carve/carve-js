@@ -9,10 +9,13 @@ it('C2-W-011: an escaped caret and brace in superscript remain spellable', () =>
   expect(treesEqual(parse(written.source), tree)).toBe(true)
 })
 
-it('C2-W-088: repeated braced openers use authored fallback after the bounded candidate fails', () => {
+it('C2-W-088: repeated braced openers read back through the kind rescue rounds, with or without source', () => {
   const source = String.raw`{^\^\{\^\\{\^\{x\^\{\^\\{\^\{y^}`
   const tree = parse(source)
-  expect(writeWithDiagnostics(tree).diagnostics.map((entry) => entry.code)).toContain('structure-unspellable')
+  // Ruling A+ on carve#7876: the source-less write repeats the requested repairs instead of reporting a loss.
+  const supplied = writeWithDiagnostics(tree)
+  expect(supplied.diagnostics).toEqual([])
+  expect(treesEqual(parse(supplied.source), tree)).toBe(true)
   const written = formatWithDiagnostics(source)
   expect(written.diagnostics).toEqual([])
   expect(treesEqual(parse(written.source), tree)).toBe(true)
