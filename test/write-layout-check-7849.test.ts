@@ -35,6 +35,7 @@ const TABLE = '| a |\n+ b |\n+ c |\n'
 const FENCES: [string, string][] = [
   ['code_block', '```\nx\n```\n'], ['div', ':::\nx\n:::\n'], ['admonition', '::: note\nx\n:::\n'],
   ['block_quote', '::: >\nx\n:::\n'], ['line_block', '::: |\nx\n:::\n'], ['raw_block', '```=html\n<b>\n```\n'],
+  ['comment', '%%%\nx\n%%%\n'],
 ]
 
 describe('write reads a supplied sidecar (carve#7849)', () => {
@@ -91,6 +92,19 @@ describe('write reads a supplied sidecar (carve#7849)', () => {
     expect(write(parse('a'), { layout: onParagraph })).toBe('a\n')
     const empty = sidecar('a', [{ path: '/children/0', startByte: 0, endByte: 1, openerRaw: '', closerRaw: '' }])
     expect(write(parse('a'), { layout: empty })).toBe('a\n')
+    // A quote of `>` lines and a line or braced comment have no runs, so the pair is not judged there.
+    const quote = parseWithLayout('> a\n')
+    const lineQuote = { ...quote.layout, nodes: quote.layout.nodes.map((entry, at) => at === 0 ? { ...entry, openerRaw: '>>>' } : entry) }
+    expect(write(quote.tree, { layout: lineQuote })).toBe('> a\n')
+    const fenced = lineQuote.nodes.map((entry, at) => at === 0 ? { ...entry, fenced: true } : entry)
+    expect(refusedBy(quote.tree, { ...lineQuote, nodes: fenced })).toEqual(['/nodes/0', 'unpaired-raw'])
+    for (const source of ['%% x\n', '{% x %}\n']) {
+      const parsed = parseWithLayout(source)
+      const path = source.startsWith('{') ? '/children/0/children/0' : '/children/0'
+      const nodes = [...parsed.layout.nodes.filter((entry) => entry.path !== path),
+        { path, startByte: 0, endByte: 1, openerRaw: '%%%' }].sort((x, y) => x.path.length - y.path.length)
+      expect(() => write(parsed.tree, { layout: { ...parsed.layout, nodes } }), source).not.toThrow()
+    }
   })
 
   it('checks an entry that names no node only for its shape, order and range (C2-L-058)', () => {

@@ -32,10 +32,15 @@ const ENCODINGS = ['utf-8', 'base64']
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const WRAP_FIELDS = ['line', 'path', 'offset', 'row', 'col']
-// C2-L-058: with a tree, C2-L-020 is judged only on a cell entry and C2-L-027 only on the types of its row in C2-L-009.
-const WRAP_TYPES = new Set(['table_cell'])
-const RAW_TYPES = new Set(['code_block', 'div', 'admonition', 'directive', 'line_block', 'block_quote', 'comment', 'raw_block',
-  'frontmatter'])
+// C2-L-058: with a tree, C2-L-027 is judged only on the nodes of its row in C2-L-009.
+const RAW_TYPES = new Set(['code_block', 'div', 'admonition', 'directive', 'line_block', 'raw_block', 'frontmatter'])
+
+/** Whether the node of `entry` has `openerRaw` and `closerRaw`: one of RAW_TYPES, a fenced quote or a block comment. */
+function hasRawRuns(node: Fields, entry: Fields): boolean {
+  if (node['type'] === 'block_quote') return entry['fenced'] === true
+  if (node['type'] === 'comment') return node['form'] === 'block'
+  return typeof node['type'] === 'string' && RAW_TYPES.has(node['type'])
+}
 
 function fail(path: string, detail: string, reason: LayoutErrorReason = 'invalid-record'): never {
   throw new CarveLayoutError(path, reason, detail)
@@ -294,17 +299,17 @@ class SlotOrder {
   }
 }
 
-/** The type of the node an entry path names in `tree`, or null where it names none (C2-L-058). */
+/** The node an entry path names in `tree`, or null where it names none (C2-L-058). */
 class EntryTypes {
   readonly #tree: ReadonlyDocumentNode
   /** The nodes of the entry paths already read: entries come in document order, so a parent is usually among them. */
-  readonly #known = new Map<string, unknown>()
+  readonly #known = new Map<string, Fields>()
 
   constructor(tree: ReadonlyDocumentNode) {
     this.#tree = tree
   }
 
-  typeAt(path: string): string | null {
+  nodeAt(path: string): Fields | null {
     const slot = path.lastIndexOf('/', path.lastIndexOf('/') - 1)
     const parent = slot < 0 ? undefined : this.#known.get(path.slice(0, slot))
     let node: unknown = path === '' ? this.#tree : parent ?? this.#tree
@@ -315,7 +320,7 @@ class EntryTypes {
     }
     if (!isRecord(node) || typeof node['type'] !== 'string') return null
     this.#known.set(path, node)
-    return node['type']
+    return node
   }
 }
 
@@ -338,12 +343,13 @@ export function validateLayout(value: unknown, tree?: ReadonlyDocumentNode): Sou
   ;(value['nodes'] as unknown[]).forEach((entry, index) => {
     const path = checkEntry(entry, `/nodes/${index}`, length)
     if (!isRecord(entry)) return
-    const type = types === null ? undefined : types.typeAt(path)
+    // Without a tree every entry is judged; with one, C2-L-020 only on a cell and C2-L-027 only where hasRawRuns holds.
+    const node = types === null ? undefined : types.nodeAt(path)
     const wraps = entry['wraps']
-    if (Array.isArray(wraps) && (type === undefined || (type !== null && WRAP_TYPES.has(type)))) {
+    if (Array.isArray(wraps) && (node === undefined || node?.['type'] === 'table_cell')) {
       checkWrapOrder(wraps, index, checkCount(entry['endByte'], '') - checkCount(entry['startByte'], ''), length)
     }
-    if (type === undefined || (type !== null && RAW_TYPES.has(type))) checkFence(entry, `/nodes/${index}`)
+    if (node === undefined || (node !== null && hasRawRuns(node, entry))) checkFence(entry, `/nodes/${index}`)
     // C2-L-011: in document order, each path once.
     if (previous !== null && order.notAfter(path, previous)) {
       fail(`/nodes/${index}/path`, path === previous ? 'is a duplicate path' : 'is not in document order', 'entry-order')
