@@ -198,7 +198,9 @@ export function decodeTree(json: string, source?: string, extensions: readonly E
   try {
     validateTree(document, envelope ?? undefined, source, extensions)
   } catch (error) {
-    if (envelope !== null && error instanceof CarveTreeError) throw new CarveTreeError(`/document${error.path}`, error.reason, treeErrorDetail(error))
+    if (envelope !== null && error instanceof CarveTreeError) {
+      throw new CarveTreeError(`/document${error.path}`, error.reason, treeErrorDetail(error))
+    }
     throw error
   }
   if (annotations !== undefined) validateTreeWithAnnotations(document, annotations, envelope ?? undefined, source, extensions)

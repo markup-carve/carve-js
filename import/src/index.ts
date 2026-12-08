@@ -69,7 +69,9 @@ function checkMaxDepth(options: ImportOptions): void {
 
 function checkHeadingIds(options: ImportOptions): void {
   if (options.preserveHeadingIds === undefined) return
-  if (options.from !== 'markdown' && options.from !== 'gfm') throw new CarveOptionError('preserveHeadingIds', 'Markdown or GFM only', 'not-applicable')
+  if (options.from !== 'markdown' && options.from !== 'gfm') {
+    throw new CarveOptionError('preserveHeadingIds', 'Markdown or GFM only', 'not-applicable')
+  }
 }
 
 /** Parse a foreign document to a Carve 0.2 tree and write its canonical source. */

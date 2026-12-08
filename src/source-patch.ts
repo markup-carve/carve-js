@@ -150,7 +150,9 @@ function checkedEdits(patch: SourcePatch, bytes: Uint8Array): void {
     if (edit === undefined) fail(path, 'edit must be an object')
     checkEditShape(edit, path, bytes.length, allowed)
     if (edit.startByte < end) fail(`${path}/startByte`, 'edits overlap or are out of order', 'out-of-order-or-overlap')
-    if (insertion && edit.startByte === end && edit.startByte === edit.endByte) fail(`${path}/startByte`, 'ambiguous insertion order', 'out-of-order-or-overlap')
+    if (insertion && edit.startByte === end && edit.startByte === edit.endByte) {
+      fail(`${path}/startByte`, 'ambiguous insertion order', 'out-of-order-or-overlap')
+    }
     end = edit.endByte
     insertion = edit.startByte === edit.endByte
   }

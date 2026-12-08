@@ -74,7 +74,8 @@ describe('one error family (carve-js#6400)', () => {
   it('tree patch reasons separate the C2-T-045 cases', () => {
     const tree = parse('a')
     const reason = (patch: unknown[], fingerprint?: string) =>
-      (thrown(() => applyPatch(tree, patch as PatchOperation[], fingerprint === undefined ? {} : { fingerprint })) as CarvePatchError).reason
+      (thrown(() => applyPatch(tree, patch as PatchOperation[], fingerprint === undefined ? {} : { fingerprint })) as CarvePatchError)
+        .reason
     expect(reason([], `sha256:${'0'.repeat(64)}`)).toBe('stale-tree')
     expect(reason([{ op: 'nope', path: '' }])).toBe('invalid-patch')
     expect(reason([{ op: 'remove', path: '/children/9' }])).toBe('missing-target')

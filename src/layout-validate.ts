@@ -149,7 +149,9 @@ function checkRoot(record: Fields): void {
   for (const key of ROOT_FIELDS) if (record[key] === undefined) fail(`/${key}`, 'is missing', 'missing-field')
   for (const key of Object.keys(record)) if (!ROOT_FIELDS.includes(key)) fail(`/${key}`, 'is not a field of the record', 'unknown-field')
   // C2-L-008.
-  if (record['version'] !== LAYOUT_VERSION) fail('/version', `version ${String(record['version'])} is not implemented`, 'unsupported-version')
+  if (record['version'] !== LAYOUT_VERSION) {
+    fail('/version', `version ${String(record['version'])} is not implemented`, 'unsupported-version')
+  }
   oneOf(ENCODINGS)(record['encoding'], '/encoding')
   checkString(record['source'], '/source')
   oneOf(LINE_ENDINGS)(record['lineEndings'], '/lineEndings')

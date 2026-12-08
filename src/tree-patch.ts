@@ -187,7 +187,9 @@ export function diffTree(a: DocumentNode, b: DocumentNode): PatchOperation[] {
 }
 
 function parsePointer(pointer: unknown, at: string): string[] {
-  if (typeof pointer !== 'string' || (pointer !== '' && !pointer.startsWith('/'))) throw new CarvePatchError(at, 'invalid-patch', 'not a JSON pointer')
+  if (typeof pointer !== 'string' || (pointer !== '' && !pointer.startsWith('/'))) {
+    throw new CarvePatchError(at, 'invalid-patch', 'not a JSON pointer')
+  }
   if (!isPatchPointer(pointer)) throw new CarvePatchError(at, 'invalid-patch', 'invalid JSON pointer escape')
   if (pointer === '') return []
   return pointer.slice(1).split('/').map((part) => part.replaceAll('~1', '/').replaceAll('~0', '~'))
@@ -200,7 +202,9 @@ function child(container: Json, key: string, at: string, adding: boolean): Slot 
     if (adding && key === '-') return { container, key: container.length }
     if (!/^(0|[1-9][0-9]*)$/.test(key)) throw new CarvePatchError(at, 'missing-target', `${key} is no index`)
     const index = Number(key)
-    if (index > container.length || (!adding && index === container.length)) throw new CarvePatchError(at, 'missing-target', `index ${key} is out of range`)
+    if (index > container.length || (!adding && index === container.length)) {
+      throw new CarvePatchError(at, 'missing-target', `index ${key} is out of range`)
+    }
     return { container, key: index }
   }
   if (!isObject(container)) throw new CarvePatchError(at, 'missing-target', 'the target has no members')
@@ -287,14 +291,18 @@ export function applyPatch(document: DocumentNode, patch: readonly unknown[], op
   if (!Array.isArray(patch)) throw new CarvePatchError('', 'invalid-patch', 'the patch is not a list of operations')
   if (options.fingerprint !== undefined) {
     const actual = treeFingerprint(document)
-    if (actual !== options.fingerprint) throw new CarvePatchError('', 'stale-tree', `the tree has the fingerprint ${actual}, not ${options.fingerprint}`)
+    if (actual !== options.fingerprint) {
+      throw new CarvePatchError('', 'stale-tree', `the tree has the fingerprint ${actual}, not ${options.fingerprint}`)
+    }
   }
   let root = JSON.parse(encodeTree(document)) as Json
   patch.forEach((operation, index) => { root = applyOperation(root, operation, index) })
   try {
     return decodeTree(JSON.stringify(root), undefined, options.extensions)
   } catch (error) {
-    if (error instanceof CarveTreeError) throw new CarvePatchError(error.path, 'invalid-result', `the result is no tree: ${treeErrorDetail(error)}`)
+    if (error instanceof CarveTreeError) {
+      throw new CarvePatchError(error.path, 'invalid-result', `the result is no tree: ${treeErrorDetail(error)}`)
+    }
     throw error
   }
 }
