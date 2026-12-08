@@ -19,7 +19,7 @@ function check(source: string): void {
   const before = counts(source)
   const result = fix(source)
   const after = counts(result.output)
-  for (const [rule] of result.applied) expect(after.get(rule) ?? 0).toBe(0)
+  for (const rule of Object.keys(result.applied)) expect(after.get(rule) ?? 0).toBe(0)
   for (const [rule, count] of after) expect(count).toBeLessThanOrEqual(before.get(rule) ?? 0)
   expect(fix(result.output).output).toBe(result.output)
 }
@@ -88,8 +88,8 @@ describe('fix output is lint closed', () => {
     const source = '_**_a_**\n'
     const finding = lint(source).find((entry) => entry.code === 'markdown-strong-double-star')!
     expect(fixEdits(source, finding)).toEqual([
-      { startOffset: 1, endOffset: 3, text: '*' },
-      { startOffset: 6, endOffset: 8, text: '*' },
+      { startByte: 1, endByte: 3, replacement: '*' },
+      { startByte: 6, endByte: 8, replacement: '*' },
     ])
     expect(fix(source).output).toBe('_*{/a/}*\n')
   })

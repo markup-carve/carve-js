@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type Attrs, render } from '../public/index.ts'
+import { type Attrs, type ReadonlyNode, render } from '../public/index.ts'
 
 const F = '`'.repeat(3)
 
@@ -15,7 +15,7 @@ describe('C2-H-063: the line options of a captioned code block', () => {
   })
 
   it('reach codeBlockRenderer in attrs, without the attributes of the figure (C2-H-206)', () => {
-    const seen: (Attrs | undefined)[] = []
+    const seen: (ReadonlyNode<Attrs> | undefined)[] = []
     const source = `{#f .x .line-numbers lang=de data-line-start=3 data-y=z}\n${F}ts\nx\n${F}\n^ cap\n`
     const html = render(source, { codeBlockRenderer: (node) => { seen.push(node.attrs); return null } })
     expect(seen).toEqual([{ classes: ['line-numbers'], keyValues: [['data-line-start', '3']] }])

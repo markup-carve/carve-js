@@ -8,6 +8,7 @@ import { planHeadingIds } from './fix-heading-ids.ts'
 import { lint } from './lint.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { type LintOptions } from './types.ts'
+import { type SourceEdit } from '../src/source-patch.ts'
 import { FORMER_SEMANTIC_NAMES, blankAttributeBlockEnd, semanticAttributeKeyEdits } from '../src/semantic-name-form.ts'
 import { emptyMemo, readAttributeBlock, type AttributeMemo } from '../src/attributes.ts'
 
@@ -226,8 +227,8 @@ export const FIXES: ReadonlyMap<RuleId, Fixer> = new Map<RuleId, Fixer>([
 
 export interface FixResult {
   output: string
-  /** The fixes applied, by rule. */
-  applied: Map<string, number>
+  /** The number of fixes applied, by rule; a rule that applied none is absent. */
+  applied: Readonly<Partial<Record<RuleId, number>>>
 }
 
 interface Candidate {
@@ -551,7 +552,10 @@ function sites(entries: readonly Diagnostic[], bytes: Uint8Array): Map<string, n
   return result
 }
 
-interface RunResult extends FixResult { chosen: Candidate[], findings: readonly Diagnostic[] }
+/** A pass counts its fixes in a map; `fixSource` turns the total into the record of `FixResult`. */
+interface PassCounts { output: string, applied: Map<string, number> }
+
+interface RunResult extends PassCounts { chosen: Candidate[], findings: readonly Diagnostic[] }
 
 function runPasses(source: string, settings: LintOptions, excluded: ReadonlySet<string>, original: readonly Diagnostic[]): RunResult {
   const applied = new Map<string, number>()
@@ -616,7 +620,7 @@ function excludeCause(sites: readonly Site[], excluded: Set<string>, chosen: rea
   return grew
 }
 
-interface ClosedPassResult extends FixResult { settled: boolean, findings: readonly Diagnostic[] }
+interface ClosedPassResult extends PassCounts { settled: boolean, findings: readonly Diagnostic[] }
 
 function excludeIncomplete(result: RunResult, excluded: Set<string>): boolean {
   const remaining: ReadonlySet<string> = new Set(result.findings.map((finding) => finding.code))
@@ -668,24 +672,17 @@ export function fixSource(source: string, options: LintOptions): FixResult {
     for (const [rule, count] of result.applied) applied.set(rule, (applied.get(rule) ?? 0) + count)
     if (result.settled) break
   }
-  return { output, applied }
+  return { output, applied: Object.freeze(Object.fromEntries(applied)) }
 }
 
 /** The rules a fix rewrites. */
 export const FIXABLE_RULES: readonly RuleId[] = Object.freeze([...FIXES.keys(), 'snippet-in-heading-id'])
 
-/** One replacement in the source: the UTF-8 byte range it replaces, as the ranges of diagnostics count. */
-export interface FixEdit {
-  startOffset: number
-  endOffset: number
-  text: string
-}
-
 /** The edits that fix one lint finding of `source`, or null where the rule has no fix or the fix would not hold. */
-export function fixEditsFor(source: string, diagnostic: Diagnostic): FixEdit[] | null {
+export function fixEditsFor(source: string, diagnostic: Diagnostic): SourceEdit[] | null {
   const bytes = encoder.encode(source)
   if (diagnostic.range === undefined || diagnostic.range.endOffset > bytes.length) return null
   const found = candidates(bytes, [diagnostic])
   if (found.length === 0 || verified(bytes, found).length === 0) return null
-  return found[0]!.plan.edits.map((edit) => ({ startOffset: edit.start, endOffset: edit.end, text: edit.text }))
+  return found[0]!.plan.edits.map((edit) => ({ startByte: edit.start, endByte: edit.end, replacement: edit.text }))
 }

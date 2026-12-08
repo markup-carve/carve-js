@@ -9,6 +9,7 @@
 import { importDocument as importAny, type ImportResult } from '../import/src/index.ts'
 import { ImportInputError } from '../import/src/kit.ts'
 import { CarveOptionError } from '../src/options.ts'
+import { type RenderLossCode } from '../src/option-tables.ts'
 import { checkOptions } from './check.ts'
 
 export { BBCODE_MAX_INPUT_LENGTH, BbcodeInputTooLargeError } from '../import/src/bbcode.ts'
@@ -53,7 +54,7 @@ export interface ImportOptions {
   /** C2-M-082: HTML and BBCode refuse an unallowed loss with `CarveRenderError`; other formats mark each loss an error. */
   strictLosses?: boolean
   /** C2-H-204: render-loss codes left out of the result. */
-  allowLosses?: readonly string[]
+  allowLosses?: readonly RenderLossCode[]
   /** C2-H-205: the cap on the losses the result keeps; default 100. */
   maxLosses?: number
   /** Markdown, GFM and Djot: adds `constructs`, a record of each construct of the input and whether the tree holds it. */

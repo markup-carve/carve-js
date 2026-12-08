@@ -4,6 +4,7 @@ import { importHtml } from '../import/src/html.ts'
 import { readAdapter, type Adapter } from '../import/src/html-adapter.ts'
 import { ImportInputError, type ImportResult, refuseStrictLosses, runImport } from '../import/src/kit.ts'
 import { CarveOptionError } from '../src/options.ts'
+import { type RenderLossCode } from '../src/option-tables.ts'
 import { checkOptions } from './check.ts'
 
 export { ImportInputError, ImportLimitError, type ImportDiagnostic, type ImportResult } from '../import/src/kit.ts'
@@ -26,7 +27,7 @@ export interface ImportOptions {
   /** C2-M-082: an unallowed loss refuses the import with `CarveRenderError`. */
   strictLosses?: boolean
   /** C2-H-204: render-loss codes left out of the result. */
-  allowLosses?: readonly string[]
+  allowLosses?: readonly RenderLossCode[]
   /** C2-H-205: the cap on the losses the result keeps; default 100. */
   maxLosses?: number
   /** Maximum HTML nodes, including cells produced by column spans. */

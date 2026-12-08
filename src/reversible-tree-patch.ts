@@ -14,6 +14,9 @@ export interface ReversibleTreePatch {
   afterFingerprint: string
 }
 
+/** C2-T-071: the direction `applyReversibleTreePatch` replays. */
+export type PatchDirection = 'forward' | 'inverse'
+
 export type ReversiblePatchReason = 'unsupported-version' | 'invalid-patch' | 'stale-input' | 'replay-refused'
   | 'result-fingerprint-mismatch'
 
@@ -65,7 +68,7 @@ function validPatch(patch: ReversibleTreePatch): void {
 
 /** Replay only after the input digest matches; check the result before returning it. */
 export function applyReversibleTreePatch(tree: DocumentNode, patch: ReversibleTreePatch,
-  direction: 'forward' | 'inverse', options?: { extensions?: readonly ExtensionDefinition[] }): DocumentNode {
+  direction: PatchDirection, options?: { extensions?: readonly ExtensionDefinition[] }): DocumentNode {
   if (direction !== 'forward' && direction !== 'inverse') throw new CarveOptionError('direction', 'forward or inverse required')
   validateTree(tree, undefined, undefined, options?.extensions ?? [])
   validPatch(patch)
