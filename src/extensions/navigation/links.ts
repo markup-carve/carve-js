@@ -1,5 +1,5 @@
 import { type AutolinkNode, type DocumentNode, type Inline, type LinkNode, type Node } from '../../ast.ts'
-import { type ExtensionDefinition } from '../types.ts'
+import { bundleOf, type ExtensionBundle } from '../standard/bundle.ts'
 import { pairOf, removePair, rewriteTree, setPair } from './common.ts'
 
 /** The renderer writes no attributes on an autolink, so a transform that sets one turns it into the link it renders as. */
@@ -29,13 +29,13 @@ export interface ExternalLinksOptions {
 const EXTERNAL = /^https?:\/\//iu
 
 /** Sets `target` and `rel` on each link and autolink to an `http` or `https` URL. */
-export function externalLinks(options: ExternalLinksOptions = {}): ExtensionDefinition {
+export function externalLinks(options: ExternalLinksOptions = {}): ExtensionBundle {
   const target = options.target ?? '_blank'
   const rel = (options.rel ?? 'noopener noreferrer').split(/\s+/u).filter((part) => part !== '')
   if (options.nofollow === true && !rel.includes('nofollow')) rel.push('nofollow')
-  return {
+  return bundleOf({
     name: 'carve.externalLinks', version: '1', props: {}, slots: {},
-    documentTransform(view: DocumentNode): DocumentNode {
+    documentTransform: { transform(view: DocumentNode): DocumentNode {
       rewriteTree(view, (node) => {
         if ((node.type !== 'link' && node.type !== 'autolink') || node.href === undefined || !EXTERNAL.test(node.href)) return undefined
         const link = node.type === 'autolink' ? asLink(node) : node
@@ -45,8 +45,8 @@ export function externalLinks(options: ExternalLinksOptions = {}): ExtensionDefi
         return node === link ? undefined : [link]
       }, true)
       return view
-    },
-  }
+    } },
+  })
 }
 
 /** Options of {@link linkPolicy}. */
@@ -201,12 +201,12 @@ function policyAllows(policy: Policy, input: string): boolean {
  * Applies a link policy to the render view: a link, autolink or image whose URL the policy refuses is written as its
  * text, and each link that stays gets the `rel` values. It narrows the core URL policy (C2-H-159), never widens it.
  */
-export function linkPolicy(options: LinkPolicyOptions = {}): ExtensionDefinition {
+export function linkPolicy(options: LinkPolicyOptions = {}): ExtensionBundle {
   const rel = options.rel ?? []
   const policy = compilePolicy(options)
-  return {
+  return bundleOf({
     name: 'carve.linkPolicy', version: '1', props: {}, slots: {},
-    documentTransform(view: DocumentNode): DocumentNode {
+    documentTransform: { transform(view: DocumentNode): DocumentNode {
       rewriteTree(view, (node) => {
         if (node.type === 'image') {
           if (node.src === undefined || policyAllows(policy, node.src)) return undefined
@@ -225,8 +225,8 @@ export function linkPolicy(options: LinkPolicyOptions = {}): ExtensionDefinition
         return undefined
       }, true)
       return view
-    },
-  }
+    } },
+  })
 }
 
 /** Options of {@link autolink}. */
@@ -246,7 +246,7 @@ function escapeRegExp(text: string): string {
  * Links bare URLs and email addresses in the text of the render view. Angle autolinks `<url>` are core; this extension
  * adds no delimiter (C2-X-013). Trailing sentence punctuation stays outside the link.
  */
-export function autolink(options: AutolinkOptions = {}): ExtensionDefinition {
+export function autolink(options: AutolinkOptions = {}): ExtensionBundle {
   const schemes = options.allowedSchemes ?? ['https', 'http', 'mailto']
   const urlSchemes = schemes.filter((scheme) => scheme !== 'mailto').map(escapeRegExp)
   const parts: string[] = []
@@ -255,17 +255,17 @@ export function autolink(options: AutolinkOptions = {}): ExtensionDefinition {
   }
   if (schemes.includes('mailto')) parts.push(`(?<![\\p{L}\\p{N}._%+-])(?:mailto:)?${EMAIL}`)
   const pattern = parts.length === 0 ? null : new RegExp(parts.join('|'), 'giu')
-  return {
+  return bundleOf({
     name: 'carve.autolink', version: '1', props: {}, slots: {},
-    documentTransform(view: DocumentNode): DocumentNode {
+    documentTransform: { transform(view: DocumentNode): DocumentNode {
       if (pattern === null) return view
       rewriteTree(view, (node, ancestors) => {
         if (node.type !== 'text' || ancestors.some((above) => NOT_LINKED.has(above.type))) return undefined
         return linked(node.value, pattern)
       }, true)
       return view
-    },
-  }
+    } },
+  })
 }
 
 function linked(text: string, pattern: RegExp): Inline[] | undefined {

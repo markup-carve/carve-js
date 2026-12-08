@@ -5,7 +5,7 @@
 //   node scripts/bench-extensions.ts [--sizes 2,8,32,128] [--runs 30] [--only core,all,glossary]
 import { cpus, loadavg } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { render, renderWithDocumentTransforms, type RenderOptions } from '../src/index.ts'
+import { render } from '../src/index.ts'
 import { type DocumentTransform } from '../src/api.ts'
 import { type ExtensionDefinition, type ExtensionRenderer } from '../src/extensions/types.ts'
 import {
@@ -56,14 +56,14 @@ const CONFIGS: readonly (readonly [string, () => Registration])[] = [
   ['glossary', () => registration(glossary())],
   ['index', () => registration(index())],
   ['citations', () => registration(citations())],
-  ['tableOfContents', () => registration(tableOfContents(), tocRenderers)],
-  ['tocPlacement', () => registration(tocPlacement(), tocRenderers)],
-  ['headingNumbers', () => registration(headingNumbers())],
-  ['headingPermalinks', () => registration(headingPermalinks())],
-  ['headingReference', () => registration(headingReference())],
-  ['autolink', () => registration(autolink())],
-  ['externalLinks', () => registration(externalLinks())],
-  ['linkPolicy', () => registration(linkPolicy())],
+  ['tableOfContents', () => registration(tableOfContents().extensions[0]!, tocRenderers)],
+  ['tocPlacement', () => registration(tocPlacement().extensions[0]!, tocRenderers)],
+  ['headingNumbers', () => registration(headingNumbers().extensions[0]!)],
+  ['headingPermalinks', () => registration(headingPermalinks().extensions[0]!)],
+  ['headingReference', () => registration(headingReference().extensions[0]!)],
+  ['autolink', () => registration(autolink().extensions[0]!)],
+  ['externalLinks', () => registration(externalLinks().extensions[0]!)],
+  ['linkPolicy', () => registration(linkPolicy().extensions[0]!)],
 ]
 
 /** Every registration at once; a later registration of a name that is taken already is left out. */
@@ -174,9 +174,7 @@ export function documentOf(kilobytes: number): string {
 
 function run(source: string, entry: Registration | null): string {
   if (entry === null) return render(source)
-  const options: RenderOptions = { extensions: entry.extensions, renderers: entry.renderers }
-  if (entry.transforms.length === 0) return render(source, options)
-  return renderWithDocumentTransforms(source, entry.transforms, options).html
+  return render(source, { extensions: entry.extensions, renderers: entry.renderers })
 }
 
 /** The CPU time of the main thread where Node.js reports it (22.18 and later), else of the process. */

@@ -22,9 +22,9 @@ function refused(source: string): string[] {
 
 describe('carve#7541: a claim is made in the scope of its document', () => {
   it('C2-X-051: links a glossary term that is also an abbreviation', () => {
-    const { extensions, renderers, transforms } = glossary()
+    const { extensions, renderers } = glossary()
     const source = '*[API]: exp\n\nSee :term[API].\n\n::: glossary\n:: API\n: An interface.\n:::\n'
-    const { html, diagnostics } = renderWithDocumentTransforms(source, transforms ?? [], { extensions, renderers })
+    const { html, diagnostics } = renderWithDocumentTransforms(source, [], { extensions, renderers })
     expect(diagnostics).toEqual([])
     expect(html).toBe(`<p>See <a href="#gloss-API" class="term"><abbr title="exp">API</abbr></a>.</p>
 <div class="glossary">

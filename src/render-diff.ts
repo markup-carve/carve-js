@@ -3,6 +3,7 @@ import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inli
   type Node } from './ast.ts'
 import { treesEqual } from './ast-json.ts'
 import { render, renderTree, resolveDiffView, type ResolvedTree } from './api.ts'
+import { type OutputNode } from './extensions/output.ts'
 import { type ExtensionRenderer } from './extensions/types.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
 import { escapeText } from './html-attributes.ts'
@@ -174,12 +175,20 @@ function align<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => b
   return [...first, ...middle, ...last]
 }
 
+/** C2-H-222: in an old-only region the `raw` output of a renderer is written as text. */
+function inertOutput(output: OutputNode): OutputNode {
+  if (typeof output !== 'object' || output === null) return output
+  if (output.type === 'raw' && typeof output.html === 'string') return { type: 'text', value: output.html }
+  if (output.type === 'element' && Array.isArray(output.children)) return { ...output, children: output.children.map(inertOutput) }
+  if (output.type === 'fragment' && Array.isArray(output.children)) return { ...output, children: output.children.map(inertOutput) }
+  return output
+}
+
 function safeRenderer(renderer: ExtensionRenderer): ExtensionRenderer {
+  const { render, buildTime } = renderer
   return { version: renderer.version,
-    ...(renderer.render === undefined ? {} : { render: (node: Parameters<NonNullable<ExtensionRenderer['render']>>[0],
-      host: Parameters<NonNullable<ExtensionRenderer['render']>>[1]) => escapeText(renderer.render!(node, host)) }),
-    ...(renderer.buildTime === undefined ? {} : { buildTime: (node: Parameters<NonNullable<ExtensionRenderer['buildTime']>>[0],
-      host: Parameters<NonNullable<ExtensionRenderer['buildTime']>>[1]) => escapeText(renderer.buildTime!(node, host)) }) }
+    ...(render === undefined ? {} : { render: (node, host) => inertOutput(render(node, host)) }),
+    ...(buildTime === undefined ? {} : { buildTime: (node, host) => inertOutput(buildTime(node, host)) }) } satisfies ExtensionRenderer
 }
 
 function oldOptions(options: RenderOptions | undefined): RenderOptions {

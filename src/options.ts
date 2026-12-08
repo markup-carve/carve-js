@@ -372,7 +372,9 @@ function validQualifiedName(name: string): boolean {
 }
 
 function checkRegistrationFields(entry: Readonly<Record<string, unknown>>): void {
-  if (entry['documentTransform'] !== undefined && typeof entry['documentTransform'] !== 'function') {
+  const transform = entry['documentTransform']
+  if (transform !== undefined && (!isPlainObject(transform) || typeof transform['transform'] !== 'function' ||
+    (transform['appliesTo'] !== undefined && typeof transform['appliesTo'] !== 'function'))) {
     throw new CarveOptionError('extensions', 'an invalid document transform')
   }
   const props = entry['props']
@@ -441,7 +443,8 @@ function renderersValue(value: unknown): Readonly<Record<string, ExtensionRender
   if (!isPlainObject(value)) throw new CarveOptionError('renderers', 'not a map')
   for (const [name, entry] of Object.entries(value)) {
     if (!isPlainObject(entry) || typeof entry['version'] !== 'string' ||
-      (typeof entry['render'] !== 'function' && typeof entry['buildTime'] !== 'function')) {
+      (typeof entry['render'] !== 'function' && typeof entry['buildTime'] !== 'function') ||
+      (entry['trustedRaw'] !== undefined && typeof entry['trustedRaw'] !== 'boolean')) {
       throw new CarveOptionError('renderers', `invalid renderer ${name}`)
     }
   }

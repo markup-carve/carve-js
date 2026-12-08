@@ -1,13 +1,13 @@
 // C2-T-010: `--extensions` and `--extension-options` name the standard extensions of data/extensions.json.
 import catalog from '../data/extensions.json' with { type: 'json' }
-import { type DocumentTransform, type ExtensionDefinition, type ExtensionRenderer } from '../src/index.ts'
+import { type ExtensionDefinition, type ExtensionRenderer } from '../src/index.ts'
 import { type ExtensionBundle } from '../src/extensions/standard/bundle.ts'
 import { type CitationsOptions, citations, citeExtension } from '../src/extensions/citations.ts'
 import { glossary, termExtension, termRenderer } from '../src/extensions/glossary.ts'
 import { index, indexTermExtension, indexTermRenderer } from '../src/extensions/index-terms.ts'
 import { headingNumbers, headingPermalinks, headingReference } from '../src/extensions/navigation/headings.ts'
 import { autolink, externalLinks } from '../src/extensions/navigation/links.ts'
-import { tableOfContents, tocPlacement, tocRenderers } from '../src/extensions/navigation/toc.ts'
+import { tableOfContents, tocPlacement } from '../src/extensions/navigation/toc.ts'
 import { codeCallouts } from '../src/extensions/standard/code-callouts.ts'
 import { codeGroup } from '../src/extensions/standard/code-group.ts'
 import { detailsExtension, spoilerExtensions } from '../src/extensions/standard/details.ts'
@@ -74,13 +74,13 @@ function imgFence(name: string): Standard {
 }
 
 const STANDARD: ReadonlyMap<string, Standard> = new Map<string, Standard>([
-  ['carve.autolink', single(autolink())],
+  ['carve.autolink', bundled(() => autolink())],
   ['carve.cite', { definitions: [citeExtension], render: (options) => citations(options as CitationsOptions) }],
   ['carve.codeCallouts', bundled(codeCallouts)],
   ['carve.codeGroup', { definitions: codeGroup().extensions, render: () => codeGroup() }],
   ['carve.colorSwatch', bundled(() => colorSwatch())],
   ['carve.details', rendered([detailsExtension], details)],
-  ['carve.externalLinks', single(externalLinks())],
+  ['carve.externalLinks', bundled(() => externalLinks())],
   ['carve.fencedRender.abc', fence(abc, 'abc')],
   ['carve.fencedRender.chart', fence(chart, 'chart')],
   ['carve.fencedRender.d2', fence(d2, 'd2')],
@@ -93,9 +93,9 @@ const STANDARD: ReadonlyMap<string, Standard> = new Map<string, Standard>([
   ['carve.fencedRender.wavedrom', fence(wavedrom, 'wavedrom')],
   // C2-X-072: a glossary brings its terms, an index its markers.
   ['carve.glossary', bundled(glossary)],
-  ['carve.headingNumbers', single(headingNumbers())],
-  ['carve.headingPermalinks', single(headingPermalinks())],
-  ['carve.headingReference', single(headingReference())],
+  ['carve.headingNumbers', bundled(() => headingNumbers())],
+  ['carve.headingPermalinks', bundled(() => headingPermalinks())],
+  ['carve.headingReference', bundled(() => headingReference())],
   ['carve.imgFence.image', imgFence('carve.imgFence.image')],
   ['carve.imgFence.img', imgFence('carve.imgFence.img')],
   ['carve.index', bundled(() => index())],
@@ -113,8 +113,8 @@ const STANDARD: ReadonlyMap<string, Standard> = new Map<string, Standard>([
     render: (options) => ({ extensions: tabsExtensions, renderers: { 'carve.tabs': standardTabsRenderer(options) } }),
   }],
   ['carve.term', single(termExtension, termRenderer)],
-  ['carve.toc', single(tableOfContents(), tocRenderers['carve.toc'])],
-  ['carve.tocPlacement', single(tocPlacement(), tocRenderers['carve.tocPlacement'])],
+  ['carve.toc', bundled(() => tableOfContents())],
+  ['carve.tocPlacement', bundled(() => tocPlacement())],
   ['carve.wiki', rendered([wikiExtension], wikilinks)],
 ])
 
@@ -166,12 +166,11 @@ export function extensionOptions(value: unknown, names: readonly string[]): Read
 export interface Registration {
   extensions: ExtensionDefinition[]
   renderers: Record<string, ExtensionRenderer>
-  transforms: DocumentTransform[]
 }
 
-/** Each listed extension once, in the order of the list; `render` adds the standard renderers and their transforms. */
+/** Each listed extension once, in the order of the list; `render` adds the standard renderers. */
 export function registration(names: readonly string[], options: ReadonlyMap<string, Options>, render: boolean): Registration {
-  const result: Registration = { extensions: [], renderers: {}, transforms: [] }
+  const result: Registration = { extensions: [], renderers: {} }
   const seen = new Set<string>()
   for (const name of names) {
     const standard = STANDARD.get(name)
@@ -183,7 +182,6 @@ export function registration(names: readonly string[], options: ReadonlyMap<stri
       result.extensions.push(definition)
     }
     Object.assign(result.renderers, bundle.renderers)
-    result.transforms.push(...(bundle.transforms ?? []))
   }
   return result
 }

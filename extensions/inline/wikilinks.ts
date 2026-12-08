@@ -3,6 +3,7 @@ import { isUrlAllowed } from '../../src/html-attributes.ts'
 import { wikiExtension } from '../../src/extensions/wiki-cite.ts'
 import type { ExtensionRenderer } from '../../src/index.ts'
 import { authorAttrs } from '../common/attrs.ts'
+import { element, text } from '../../src/extensions/output.ts'
 
 export interface WikilinksOptions {
   /** Maps a page name to a URL; the anchor is appended afterwards. Default: a lowercase hyphen slug. */
@@ -55,9 +56,8 @@ export function wikilinks(options: WikilinksOptions = {}): ExtensionBundle {
     const names = new Set(['href', ...generated.map(([name]) => name)])
     const authored = (node.attrs?.keyValues ?? []).filter(([name]) => !names.has(name.toLowerCase()))
     const keyValues: [string, string][] = [generated[0]!, ...authored, ...generated.slice(1)]
-    const attrs = authorAttrs({ ...node.attrs, classes: [...classes, ...(node.attrs?.classes ?? [])], keyValues }, host, [], 'a')
-    const text = linkText(node, host, page, anchor)
-    return `<a href="${host.attribute('href', href, 'a')}"${attrs}>${host.escapeText(text)}</a>`
+    const attrs = authorAttrs({ ...node.attrs, classes: [...classes, ...(node.attrs?.classes ?? [])], keyValues }, ['href'])
+    return element('a', [['href', href], ...attrs], [text(linkText(node, host, page, anchor))])
   }
   return { extensions: [wikiExtension], renderers: { 'carve.wiki': { version: '1', render: link, buildTime: link } } }
 }

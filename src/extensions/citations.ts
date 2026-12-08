@@ -5,6 +5,7 @@ import { type Block, type BlockExtensionNode, type DefinitionListNode, type Defi
 import { plainText } from '../ast-text.ts'
 import { type ExtensionBundle, attribute, claimDirective, coreBlocks, declare, directiveDefinition, freshId,
   inlineAttributes, slotRenderer, viewIds, walkView } from './apparatus.ts'
+import { element, fragment, type OutputAttribute, type OutputNode, text } from './output.ts'
 import { type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
 
 const CITE = 'carve.cite'
@@ -307,36 +308,41 @@ function citationsTransform(view: DocumentNode, options: CitationsOptions): Docu
   return view
 }
 
-function citationText(node: InlineExtensionNode, refs: readonly unknown[], host: ExtensionRenderHost,
-  mode: CitationsOptions['mode']): string {
-  const items = refs.map((value) => {
-    const ref = value as Record<string, string>
-    const id = ref['id'] === undefined ? '' : ` id="${host.attribute('id', ref['id'])}"`
-    return `<a${id} href="${host.attribute('href', ref['href'] ?? '')}" data-cite-key="${host.escapeAttribute(ref['key'] ?? '')}">` +
-      `${host.escapeText(ref['label'] ?? '')}</a>`
-  })
-  const part = (key: string, before: string, after: string): string => {
+function citationText(node: InlineExtensionNode, refs: readonly Record<string, string>[], mode: CitationsOptions['mode']): OutputNode[] {
+  const separator = mode === 'author-date' ? '; ' : ', '
+  const out: OutputNode[] = [text(mode === 'author-date' ? '(' : '[')]
+  const part = (key: string, before: string, after: string): void => {
     const value = attribute(node, key)
-    return value === undefined ? '' : `${before}${host.escapeText(value)}${after}`
+    if (value !== undefined) out.push(text(`${before}${value}${after}`))
   }
-  const inner = `${part('prefix', '', ' ')}${items.join(mode === 'author-date' ? '; ' : ', ')}` +
-    `${part('locator', ', ', '')}${part('suffix', ' ', '')}`
-  return mode === 'author-date' ? `(${inner})` : `[${inner}]`
+  part('prefix', '', ' ')
+  refs.forEach((ref, at) => {
+    const attributes: OutputAttribute[] = ref['id'] === undefined ? [] : [['id', ref['id']]]
+    attributes.push(['href', ref['href'] ?? ''], ['data-cite-key', ref['key'] ?? ''])
+    if (at > 0) out.push(text(separator))
+    out.push(element('a', attributes, [text(ref['label'] ?? '')]))
+  })
+  part('locator', ', ', '')
+  part('suffix', ' ', '')
+  out.push(text(mode === 'author-date' ? ')' : ']'))
+  return out
 }
 
-function renderCitation(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost, mode: CitationsOptions['mode']): string {
-  if (node.type !== 'inline_extension') return ''
+function renderCitation(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost,
+  mode: CitationsOptions['mode']): OutputNode {
+  if (node.type !== 'inline_extension') throw new TypeError('carve.cite is an inline extension')
   const refs = node.props?.['refs']
   if (!Array.isArray(refs)) return host.inlines(node.fallback ?? [])
-  const text = citationText(node, refs, host, mode)
+  const cited = citationText(node, refs as Record<string, string>[], mode)
   const integral = attribute(node, 'mode') === 'author-in-text'
   const attrs = node.attrs
   const own = attrs !== undefined && (attrs.id !== undefined || (attrs.classes?.length ?? 0) > 0 ||
     (attrs.keyValues ?? []).some(([key]) => !OWN.includes(key)))
   // As in 0.1 the citation stands bare unless it is integral or carries attributes of its own.
-  if (!integral && !own) return text
-  return `<span${inlineAttributes(node, host, 'citation', (key) => OWN.includes(key))}${integral ? ' data-cite-mode="integral"' : ''}>` +
-    `${text}</span>`
+  if (!integral && !own) return fragment(cited)
+  const attributes = inlineAttributes(node, host, 'citation', (key) => OWN.includes(key))
+  if (integral) attributes.push(['data-cite-mode', 'integral'])
+  return element('span', attributes, cited)
 }
 
 export const referencesRenderer: ExtensionRenderer = slotRenderer('body')
@@ -346,11 +352,12 @@ export function citations(options: CitationsOptions = {}): ExtensionBundle {
   if (options.mode !== undefined && options.mode !== 'numbered' && options.mode !== 'author-date') {
     throw new Error('invalid citations mode')
   }
-  const render = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): string =>
+  const render = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode =>
     renderCitation(node, host, options.mode)
+  const documentTransform = { appliesTo: hasCitationWork,
+    transform: (view: DocumentNode) => citationsTransform(view, options) }
   return {
-    extensions: [citeExtension, referencesExtension],
+    extensions: [{ ...citeExtension, documentTransform }, referencesExtension],
     renderers: { [CITE]: { version: '1', render, buildTime: render }, [REFERENCES]: referencesRenderer },
-    transforms: [{ name: 'citations', appliesTo: hasCitationWork, transform: (view) => citationsTransform(view, options) }],
   }
 }

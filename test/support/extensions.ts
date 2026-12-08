@@ -1,4 +1,4 @@
-import { type ExtensionDefinition, type ExtensionRenderer } from '../../src/index.ts'
+import { element, type ExtensionDefinition, type ExtensionRenderer, text } from '../../src/index.ts'
 
 export const calloutExtension: ExtensionDefinition = {
   name: 'test.callout', version: '1', matcher: { form: 'inline', name: 'callout' },
@@ -20,11 +20,11 @@ export const diagramExtension: ExtensionDefinition = {
 }
 
 export const calloutRenderer: ExtensionRenderer = {
-  version: '1', render: (node, host) => `<span class="callout">${host.inlines(node.slots?.['label'] ?? [])}</span>`,
+  version: '1', render: (node, host) => element('span', [['class', 'callout']], [host.inlines(node.slots?.['label'] ?? [])]),
 }
 
 export const diagramRenderer: ExtensionRenderer = {
-  version: '1', render: (node, host) => `<figure class="diagram">${host.escapeText(
+  version: '1', render: (node) => element('figure', [['class', 'diagram']], [text(
     node.payload?.[0]?.value === undefined ? '' : String(node.payload[0].value),
-  )}</figure>`,
+  )]),
 }

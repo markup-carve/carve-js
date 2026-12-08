@@ -1,5 +1,5 @@
 import { type DocumentNode, type Inline, type Node } from '../../ast.ts'
-import { type ExtensionDefinition } from '../types.ts'
+import { bundleOf, type ExtensionBundle } from '../standard/bundle.ts'
 import { chrome, copiedTitle, crossReferenceLink, declare, derivedInlines, freezeCrossReferences, freezeReferences, headingId,
   headingReferences, headingTexts, pinId, rewriteTree, visitTree } from './common.ts'
 
@@ -24,11 +24,11 @@ export interface HeadingPermalinksOptions {
 const PERMALINKS = 'carve.headingPermalinks'
 
 /** Adds a link to its own id to each heading that has one. The anchor is a core link, so no renderer is needed. */
-export function headingPermalinks(options: HeadingPermalinksOptions = {}): ExtensionDefinition {
+export function headingPermalinks(options: HeadingPermalinksOptions = {}): ExtensionBundle {
   const levels = options.levels ?? [1, 2, 3, 4, 5, 6]
-  return {
+  return bundleOf({
     name: PERMALINKS, version: '1', props: {}, slots: {},
-    documentTransform(view: DocumentNode): DocumentNode {
+    documentTransform: { transform(view: DocumentNode): DocumentNode {
       declare(view, PERMALINKS)
       freezeReferences(view, PERMALINKS)
       const texts = headingTexts(view)
@@ -51,8 +51,8 @@ export function headingPermalinks(options: HeadingPermalinksOptions = {}): Exten
       }, true)
       freezeCrossReferences(view, texts, PERMALINKS)
       return view
-    },
-  }
+    } },
+  })
 }
 
 /** Options of {@link headingNumbers}. */
@@ -91,13 +91,13 @@ function countHeading(levels: number[], numbers: number[], level: number): strin
  * a cross-reference `</#id>` to a numbered heading as "Section 1.2 - Title". Headings in a quote, with the class
  * `unnumbered` or above `minLevel` take no number.
  */
-export function headingNumbers(options: HeadingNumbersOptions = {}): ExtensionDefinition {
+export function headingNumbers(options: HeadingNumbersOptions = {}): ExtensionBundle {
   const minLevel = options.minLevel ?? 1
   const label = options.label ?? 'Section'
   const crossref = options.crossref ?? 'number-title'
-  return {
+  return bundleOf({
     name: NUMBERS, version: '1', props: {}, slots: {},
-    documentTransform(view: DocumentNode): DocumentNode {
+    documentTransform: { transform(view: DocumentNode): DocumentNode {
       declare(view, NUMBERS)
       freezeReferences(view, NUMBERS)
       const texts = headingTexts(view)
@@ -127,8 +127,8 @@ export function headingNumbers(options: HeadingNumbersOptions = {}): ExtensionDe
       }, true, false)
       freezeCrossReferences(view, texts, NUMBERS)
       return view
-    },
-  }
+    } },
+  })
 }
 
 /** Options of {@link headingReference}. */
@@ -141,16 +141,16 @@ export interface HeadingReferenceOptions {
  * Gives the class `heading-ref` to each reference link that a heading resolves (`[Heading][]`, `[text][Heading]`,
  * C2-H-083). The 0.1 `[[Heading]]` spelling is gone: 0.2 adds no delimiter for it (C2-X-013, C2-X-057).
  */
-export function headingReference(options: HeadingReferenceOptions = {}): ExtensionDefinition {
+export function headingReference(options: HeadingReferenceOptions = {}): ExtensionBundle {
   const classes = (options.cssClass ?? 'heading-ref').split(' ').filter((name) => name !== '')
-  return {
+  return bundleOf({
     name: 'carve.headingReference', version: '1', props: {}, slots: {},
-    documentTransform(view: DocumentNode): DocumentNode {
+    documentTransform: { transform(view: DocumentNode): DocumentNode {
       for (const link of headingReferences(view)) {
         const own = link.attrs?.classes ?? []
         link.attrs = { ...link.attrs, classes: [...own, ...classes.filter((name) => !own.includes(name))] }
       }
       return view
-    },
-  }
+    } },
+  })
 }

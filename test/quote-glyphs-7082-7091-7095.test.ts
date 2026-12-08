@@ -10,7 +10,7 @@ const options = { extensions, renderers, smartTypography: true }
 
 function indexed(source: string): string {
   const bundle = withExtensions(straight, index())
-  return renderWithDocumentTransforms(source, bundle.transforms ?? [],
+  return renderWithDocumentTransforms(source, [],
     { extensions: bundle.extensions, renderers: bundle.renderers, smartTypography: true }).html
 }
 

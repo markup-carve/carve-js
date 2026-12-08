@@ -15,6 +15,8 @@ import {
 } from './snippet-expand.ts'
 import { carrySnippetBudget, carrySnippetMarks } from './snippet-marks.ts'
 import { CarveError } from './error.ts'
+import { type DocumentTransform, type NamedDocumentTransform } from './extensions/types.ts'
+export type { DocumentTransform, NamedDocumentTransform } from './extensions/types.ts'
 import { type ParseOptions, type Profile, readOptions, type RenderOptions, type Settings } from './options.ts'
 import type { Node } from './ast.ts'
 import { utf8Length } from './positions.ts'
@@ -522,13 +524,6 @@ function appendFindings(to: Findings, from: Findings): void {
   for (let at = 0; at < from.entries.length; at++) addFinding(to, from.nodes[at] ?? null, from.entries[at]!)
 }
 
-/** C2-X-053: one host transform of a copy of the resolved document view. */
-export interface DocumentTransform {
-  name: string
-  transform: (view: DocumentNode) => DocumentNode
-  /** A conservative check; false means this transform cannot change the view. */
-  appliesTo?: (view: DocumentNode) => boolean
-}
 
 /** C2-X-055: how often each authored id occurs in one render view. */
 function viewIdCounts(document: DocumentNode): Map<string, number> {
@@ -608,7 +603,7 @@ function adoptRootOwners(owners?: number[], next?: readonly number[]): void {
   if (owners !== undefined && next !== undefined) owners.splice(0, owners.length, ...next)
 }
 
-function applyDocumentTransforms(view: DocumentNode, transforms: readonly DocumentTransform[], extensions: Settings['extensions'],
+function applyDocumentTransforms(view: DocumentNode, transforms: readonly NamedDocumentTransform[], extensions: Settings['extensions'],
   rootOwners?: number[]): {
   view: DocumentNode, failures: Diagnostic[], validated: boolean, changed: boolean
 } {
@@ -655,10 +650,10 @@ function transformedOwners(before: DocumentNode, after: DocumentNode, owners: re
 }
 
 /** C2-X-053: the document transforms of the registered extensions, in registration order. */
-function registeredTransforms(settings: Settings): DocumentTransform[] {
-  const transforms: DocumentTransform[] = []
+function registeredTransforms(settings: Settings): NamedDocumentTransform[] {
+  const transforms: NamedDocumentTransform[] = []
   for (const entry of settings.extensions) {
-    if (entry.documentTransform !== undefined) transforms.push({ name: entry.name, transform: entry.documentTransform })
+    if (entry.documentTransform !== undefined) transforms.push({ ...entry.documentTransform, name: entry.name })
   }
   return transforms
 }
@@ -688,7 +683,7 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
 
 /** C2-X-053 to C2-X-055: transforms run in registration order on a copy, leaving the authored tree intact. */
 export function renderWithDocumentTransforms(
-  input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly DocumentTransform[], options?: RenderOptions,
+  input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly NamedDocumentTransform[], options?: RenderOptions,
 ): RenderOutput {
   const settings = readOptions(options, 'render')
   const all = [...registeredTransforms(settings), ...transforms]
@@ -725,7 +720,7 @@ function markTransformBaseline(input: string | Uint8Array | DocumentNode, view: 
 }
 
 function transformedRender(
-  input: string | Uint8Array | DocumentNode, transforms: readonly DocumentTransform[], settings: Settings, positions = true,
+  input: string | Uint8Array | DocumentNode, transforms: readonly NamedDocumentTransform[], settings: Settings, positions = true,
   prepared?: ReturnType<typeof expandStage>,
 ): RenderOutput {
   const authored = typeof input === 'string' || input instanceof Uint8Array ? input : cloneTree(input)

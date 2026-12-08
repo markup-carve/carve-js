@@ -1,6 +1,7 @@
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import type { ExtensionClaim, ExtensionDefinition, ExtensionRenderer, Inline, Attrs } from '../../src/index.ts'
 import { attrValue, authorAttrs, withClass } from '../common/attrs.ts'
+import { element, type OutputNode, text } from '../../src/extensions/output.ts'
 
 export type SwatchPosition = 'before' | 'after' | 'none'
 export type SwatchShape = 'square' | 'round' | 'ring'
@@ -78,19 +79,17 @@ export const colorSwatchExtension: ExtensionDefinition = {
   props: { value: 'string' }, slots: { value: { kind: 'inline' } }, children: 'none', transform,
 }
 
-function renderSwatch(value: string, attrs: Attrs | undefined, options: ColorSwatchOptions, host: Parameters<NonNullable<ExtensionRenderer['render']>>[1]): string {
+function renderSwatch(value: string, attrs: Attrs | undefined, options: ColorSwatchOptions): OutputNode {
   const position = options.position ?? 'before'
   const shape = options.shape ?? 'square'
   const reveal = options.reveal === true && position !== 'none'
   const tint = options.tint === true
   const chipClass = shape === 'square' ? 'swatch-chip' : `swatch-chip swatch-chip-${shape}`
   const style = shape === 'ring' ? `border-color:${value}` : `background-color:${value}`
-  const chip = `<span class="${chipClass}" style="${host.escapeAttribute(style)}"></span>`
-  const escaped = host.escapeText(value)
-  const outer = authorAttrs(swatchAttrs(value, attrs, position, tint, reveal), host, ['contrast'])
-  const visible = reveal ? `<span class="swatch-val">${escaped}</span>` : escaped
-  const inner = position === 'none' ? chip : position === 'after' ? `${visible} ${chip}` : `${chip} ${visible}`
-  return `<span${outer}>${inner}</span>`
+  const chip = element('span', [['class', chipClass], ['style', style]])
+  const visible = reveal ? element('span', [['class', 'swatch-val']], [text(value)]) : text(value)
+  const inner = position === 'none' ? [chip] : position === 'after' ? [visible, text(' '), chip] : [chip, text(' '), visible]
+  return element('span', authorAttrs(swatchAttrs(value, attrs, position, tint, reveal), ['contrast']), inner)
 }
 
 function withDefault(attrs: Attrs, name: string, value: string): Attrs {
@@ -116,15 +115,15 @@ export function createColorSwatch(options: ColorSwatchOptions = {}): { definitio
     if (safeColor(value) === null) {
       // C2-X-035: the fallback of a node with attributes stands in a span that carries them.
       const fallback = host.inlines(node.type === 'inline_extension' ? node.fallback ?? [] : [])
-      return node.attrs === undefined ? fallback : `<span${authorAttrs(node.attrs, host)}>${fallback}</span>`
+      return node.attrs === undefined ? fallback : element('span', authorAttrs(node.attrs), [fallback])
     }
     const contrast = attrValue(node.attrs, 'contrast') !== undefined
     const contrastColor = contrast ? contrastText(value) : null
     if (contrastColor !== null) {
       const attrs = withDefault(withClass(node.attrs, 'swatch-label'), 'style', `background:${value};color:${contrastColor}`)
-      return `<span${authorAttrs(attrs, host, ['contrast'])}>${host.escapeText(value)}</span>`
+      return element('span', authorAttrs(attrs, ['contrast']), [text(value)])
     }
-    return renderSwatch(value, node.attrs, options, host)
+    return renderSwatch(value, node.attrs, options)
   } }
   return { definition: colorSwatchExtension, renderer }
 }

@@ -8,7 +8,7 @@ const source = '# "Q" it\'s\n\n</#Q-it-s>\n\n- [ ] "q"\n'
 
 function indexed(input: string, smartTypography: boolean): string {
   const bundle = withExtensions(index())
-  return renderWithDocumentTransforms(input, bundle.transforms ?? [],
+  return renderWithDocumentTransforms(input, [],
     { extensions: bundle.extensions, renderers: bundle.renderers, smartTypography }).html
 }
 

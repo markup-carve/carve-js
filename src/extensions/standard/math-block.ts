@@ -1,4 +1,5 @@
 import type { BlockExtensionNode, InlineExtensionNode, Node } from '../../ast.ts'
+import { element, type OutputNode, raw, text } from '../output.ts'
 import type { ExtensionClaim, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import type { ExtensionBundle } from './bundle.ts'
 import { bareFallback, fenceSource } from './fenced-render.ts'
@@ -21,25 +22,26 @@ function tex(node: BlockExtensionNode | InlineExtensionNode): string {
   return typeof value === 'string' ? fenceSource(value) : ''
 }
 
-function open(node: Node, host: ExtensionRenderHost): string {
+function mathElement(node: Node, host: ExtensionRenderHost, content: OutputNode): OutputNode {
   const keyValues: [string, string][] = [
     ...(node.attrs?.keyValues ?? []).filter(([name]) => name.toLowerCase() !== 'role'), ['role', 'math'],
   ]
-  return `<div${host.attributes({ ...node, attrs: { ...node.attrs, classes: ['math', 'display', ...(node.attrs?.classes ?? [])],
-    keyValues } } as Node,
-    { block: true })}>`
+  const attrs = { ...node.attrs, classes: ['math', 'display', ...(node.attrs?.classes ?? [])], keyValues }
+  return element('div', host.attributes({ ...node, attrs } as Node, { block: true }), [content])
 }
 
 /** A `math` fence as `<div class="math display">\[…\]</div>`, the delimiters KaTeX and MathJax read for `$$` math. */
 export function mathBlock(options: MathBlockOptions = {}): ExtensionBundle {
   const language = options.language ?? 'math'
   const build = options.build
+  // C2-X-086: the build output is HTML the host vouches for.
   const renderer: ExtensionRenderer = {
     version: '1',
-    render: (node, host) => `${open(node, host)}\\[${host.escapeText(tex(node))}\\]</div>`,
+    render: (node, host) => mathElement(node, host, text(`\\[${tex(node)}\\]`)),
     ...(build === undefined ? {} : {
       buildTime: (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost) =>
-        `${open(node, host)}${build(tex(node), true)}</div>`,
+        mathElement(node, host, raw(build(tex(node), true))),
+      trustedRaw: true,
     }),
   }
   return {

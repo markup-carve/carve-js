@@ -1,5 +1,5 @@
-import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
-import type { DocumentTransform } from '../../src/api.ts'
+import { bundleOf, type ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
+import type { DocumentTransform } from '../../src/extensions/types.ts'
 import type { Attrs, DocumentNode, Node } from '../../src/ast.ts'
 import { walkView } from './view.ts'
 
@@ -25,7 +25,7 @@ function applyDefaults(node: Node, defaults: Readonly<Record<string, string>>): 
 /** Default attributes per node type, merged under the authored ones in the render view (C2-X-053). */
 export function defaultAttributes(defaults: DefaultAttributesMap): ExtensionBundle {
   const byType = new Map(Object.entries(defaults))
-  const transform: DocumentTransform = { name: 'carve.defaultAttributes', transform(view: DocumentNode) {
+  const transform: DocumentTransform = { transform(view: DocumentNode) {
     walkView(view, (nodes) => {
       for (const node of nodes) {
         const entry = byType.get(node.type)
@@ -34,5 +34,5 @@ export function defaultAttributes(defaults: DefaultAttributesMap): ExtensionBund
     }, view.extensions)
     return view
   } }
-  return { extensions: [], renderers: {}, transforms: [transform] }
+  return bundleOf({ name: 'carve.defaultAttributes', version: '1', props: {}, slots: {}, documentTransform: transform })
 }

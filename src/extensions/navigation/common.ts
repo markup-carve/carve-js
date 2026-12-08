@@ -193,18 +193,6 @@ export function freezeReferences(view: DocumentNode, owner: string): void {
   }
 }
 
-/** Indents each line of `html` by `depth` levels of two spaces, except the content of a `<pre>`. */
-export function indentHtml(html: string, depth: number): string {
-  const pad = '  '.repeat(depth)
-  let pre = false
-  return html.split('\n').map((line) => {
-    const out = pre || line === '' ? line : pad + line
-    if (/<pre[\s>]/u.test(line)) pre = true
-    if (line.includes('</pre>')) pre = false
-    return out
-  }).join('\n')
-}
-
 /** The display text of each heading id, read before a transform edits the headings. */
 export function headingTexts(view: DocumentNode): Map<string, Inline[]> {
   const texts = new Map<string, Inline[]>()

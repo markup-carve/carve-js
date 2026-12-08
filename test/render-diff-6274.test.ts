@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import cases from '../data/conformance/diff-render.json'
-import { parse, render, renderDiff } from '../src/index.ts'
+import { element, fragment, type OutputNode, parse, render, renderDiff, text } from '../src/index.ts'
 import { importDocument } from '../public/index.ts'
 
 interface Case { id: string, before: string, after: string, options: object, expected: { html: string } }
@@ -80,11 +80,11 @@ it('writes the live footnote section once and keeps its ids unique', () => {
 
 it('compares registered document transform views', () => {
   const options = { extensions: [{ name: 'host.suffix', version: '1', props: {}, slots: {},
-    documentTransform: (view: ReturnType<typeof parse>) => {
+    documentTransform: { transform: (view: ReturnType<typeof parse>) => {
       const paragraph = view.children[0]
       if (paragraph?.type === 'paragraph') paragraph.children.push({ type: 'text', value: '!' })
       return view
-    } }] }
+    } } }] }
   expect(renderDiff(parse('Old.'), parse('New.'), options)).toContain('<ins class="carve-diff">New</ins>')
   expect(renderDiff(parse('Same.'), parse('Same.'), options)).toBe(render(parse('Same.'), options))
 })
@@ -209,11 +209,9 @@ it('keeps generated ids unique across host-rendered blocks', () => {
     { type: 'block_extension', name: 'ex.box', version: '1', children: [], fallback: [] },
     { type: 'block_extension', name: 'ex.box', version: '1', children: [], fallback: [] },
   ]
-  const options = { renderers: { 'ex.box': { version: '1', render: (_node: unknown,
-    host: { nextId(prefix: string): string }) => {
-    const id = host.nextId('box')
-    return `<a id="${id}" href="#${id}">box</a>`
-  } } } }
+  const box = (render: (id: string) => OutputNode) => ({ renderers: { 'ex.box': { version: '1',
+    render: (_node: unknown, host: { nextId(prefix: string): string }) => render(host.nextId('box')) } } })
+  const options = box((id) => element('a', [['id', id], ['href', `#${id}`]], [text('box')]))
   const html = renderDiff(parse(''), after, options)
   expect(html.match(/id="box-1"/g)).toHaveLength(1)
   expect(html.match(/id="box-2"/g)).toHaveLength(1)
@@ -222,27 +220,13 @@ it('keeps generated ids unique across host-rendered blocks', () => {
   const withDeletedLink = renderDiff(parse('[gone](https://old.test)\n'), after, options)
   expect(withDeletedLink).toContain('href="https://old.test"')
   expect(withDeletedLink).toContain('href="#box-2"')
-  const singleQuote = { renderers: { 'ex.box': { version: '1', render: (_node: unknown,
-    host: { nextId(prefix: string): string }) => {
-    const id = host.nextId('box')
-    return `<a id='${id}' href='#${id}'>box</a>`
-  } } } }
-  const singleHtml = renderDiff(parse(''), after, singleQuote)
-  expect(singleHtml).toContain("id='box-2' href='#box-2'")
-  const quotedAngle = { renderers: { 'ex.box': { version: '1', render: (_node: unknown,
-    host: { nextId(prefix: string): string }) => {
-    const id = host.nextId('box')
-    return `<a title="x>y" id="${id}" href="#${id}">box</a>`
-  } } } }
+  // C2-X-085: the host serializes the output, so its attributes are always double-quoted.
+  const quotedAngle = box((id) => element('a', [['title', 'x>y'], ['id', id], ['href', `#${id}`]], [text('box')]))
   const angleHtml = renderDiff(parse(''), after, quotedAngle)
   expect(angleHtml.match(/id="box-1"/g)).toHaveLength(1)
   expect(angleHtml.match(/id="box-2"/g)).toHaveLength(1)
-  expect(angleHtml).toContain('title="x>y" id="box-2" href="#box-2"')
-  const withLabel = { renderers: { 'ex.box': { version: '1', render: (_node: unknown,
-    host: { nextId(prefix: string): string }) => {
-    const id = host.nextId('box')
-    return `<label for="${id}">box</label><input id="${id}">`
-  } } } }
+  expect(angleHtml).toContain('title="x&gt;y" id="box-2" href="#box-2"')
+  const withLabel = box((id) => fragment([element('label', [['for', id]], [text('box')]), element('input', [['id', id]])]))
   expect(renderDiff(parse(''), after, withLabel)).toContain('<label for="box-2">box</label><input id="box-2">')
 })
 

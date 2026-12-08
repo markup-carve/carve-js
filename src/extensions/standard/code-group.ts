@@ -1,4 +1,5 @@
 import type { Attrs, Block, BlockExtensionNode, CodeBlockNode, InlineExtensionNode, Node } from '../../ast.ts'
+import { element, type OutputAttribute, type OutputNode, raw, text } from '../output.ts'
 import type { ExtensionClaim, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import type { ExtensionBundle } from './bundle.ts'
 
@@ -75,78 +76,76 @@ export function codeGroup(options: CodeGroupOptions = {}): ExtensionBundle {
   const radioClass = options.radioClass ?? 'code-group-radio'
   const idPrefix = options.idPrefix ?? 'codegroup'
 
-  const wrapper = (node: Node, host: ExtensionRenderHost, role: string): string => {
+  const wrapper = (node: Node, host: ExtensionRenderHost, role: string, children: readonly OutputNode[]): OutputNode => {
     const attrs = node.attrs
     const name = options.groupLabel ?? host.labels['codeGroup'] ?? 'Code examples'
     const keyValues: [string, string][] = [...(attrs?.keyValues ?? [])]
     if (!authored(attrs, 'role')) keyValues.push(['role', role])
     if (name !== '' && !authored(attrs, 'aria-label') && !authored(attrs, 'aria-labelledby')) keyValues.push(['aria-label', name])
     const classes = [wrapperClass, ...(attrs?.classes ?? []).filter((name) => name !== wrapperClass)]
-    return `<div${host.attributes({ ...node, attrs: { ...(attrs?.id === undefined ? {} : { id: attrs.id }), classes, keyValues } } as Node,
-      { block: true })}>`
+    return element('div', host.attributes({ ...node, attrs: { ...(attrs?.id === undefined ? {} : { id: attrs.id }), classes,
+      keyValues } } as Node, { block: true }), children)
   }
-  const code = (panel: Panel, host: ExtensionRenderHost): string => {
+  const code = (panel: Panel, host: ExtensionRenderHost): OutputNode => {
     if (options.highlighter !== undefined) {
-      const html = options.highlighter(panel.block.value.replace(/\n+$/, ''), panel.block.syntax)
+      // C2-X-086: the highlighter is host code whose HTML the host vouches for.
+      const html = raw(options.highlighter(panel.block.value.replace(/\n+$/, ''), panel.block.syntax))
       const caption = panel.block.caption?.children
       if (caption === undefined) return html
       const [only] = caption
       const text = caption.length === 1 && only?.type === 'paragraph' ? host.inlines(only.children) : host.blocks(caption)
-      return `<figure${host.attributes(withoutSelected(panel.node), { block: true })}>${html}` +
-        `<figcaption>${text}</figcaption></figure>`
+      return element('figure', host.attributes(withoutSelected(panel.node), { block: true }),
+        [html, element('figcaption', [], [text])])
     }
     return host.blocks([withoutSelected(panel.node)])
   }
-  const attr = (host: ExtensionRenderHost, value: string): string => host.escapeAttribute(value)
-  // Generated radio names share the id namespace of their controls (C2-H-223).
-  const idAttr = (host: ExtensionRenderHost, value: string): string => host.attribute('id', value)
 
-  const renderCss = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): string => {
+  const renderCss = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode => {
     const panels = panelsOf(node, host)
     const group = host.nextId(idPrefix)
-    let controls = ''
-    let bodies = ''
+    const controls: OutputNode[] = []
+    const bodies: OutputNode[] = []
     for (const [at, panel] of panels.entries()) {
       const id = `${group}-tab-${at + 1}`
-      controls += `<input type="radio" name="${idAttr(host, group)}" id="${idAttr(host, id)}" class="${attr(host, radioClass)}"` +
-        `${panel.selected ? ' checked' : ''}><label for="${host.attribute('for', id)}" class="${attr(host, labelClass)}">` +
-        `${host.escapeText(panel.label)}</label>`
-      bodies += `<div class="${attr(host, panelClass)}" role="group" aria-label="${attr(host, panel.label)}">` +
-        `${code(panel, host)}</div>`
+      // Generated radio names share the id namespace of their controls (C2-H-223).
+      const input: OutputAttribute[] = [['type', 'radio'], ['name', group], ['id', id], ['class', radioClass]]
+      if (panel.selected) input.push(['checked', true])
+      controls.push(element('input', input), element('label', [['for', id], ['class', labelClass]], [text(panel.label)]))
+      bodies.push(element('div', [['class', panelClass], ['role', 'group'], ['aria-label', panel.label]], [code(panel, host)]))
     }
-    return `${wrapper(node, host, 'group')}${controls}${bodies}</div>`
+    return wrapper(node, host, 'group', [...controls, ...bodies])
   }
 
-  const renderAria = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): string => {
+  const renderAria = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode => {
     const panels = panelsOf(node, host)
     const group = host.nextId(idPrefix)
-    let controls = ''
-    let bodies = ''
+    const controls: OutputNode[] = []
+    const bodies: OutputNode[] = []
     for (const [at, panel] of panels.entries()) {
       const tab = `${group}-tab-${at + 1}`
       const body = `${group}-panel-${at + 1}`
       // `type="button"`: a bare button inside a form would submit it.
-      controls += `<button type="button" role="tab" id="${idAttr(host, tab)}" aria-selected="${String(panel.selected)}" ` +
-        `aria-controls="${host.attribute('aria-controls', body)}" class="${attr(host, labelClass)}"` +
-        `${panel.selected ? '' : ' tabindex="-1"'}>` +
-        `${host.escapeText(panel.label)}</button>`
-      bodies += `<div role="tabpanel" id="${idAttr(host, body)}" aria-labelledby="${host.attribute('aria-labelledby', tab)}" ` +
-        `class="${attr(host, panelClass)}"${panel.selected ? '' : ' hidden'}>${code(panel, host)}</div>`
+      const button: OutputAttribute[] = [['type', 'button'], ['role', 'tab'], ['id', tab], ['aria-selected', String(panel.selected)],
+        ['aria-controls', body], ['class', labelClass]]
+      const panelAttributes: OutputAttribute[] = [['role', 'tabpanel'], ['id', body], ['aria-labelledby', tab], ['class', panelClass]]
+      if (!panel.selected) {
+        button.push(['tabindex', '-1'])
+        panelAttributes.push(['hidden', true])
+      }
+      controls.push(element('button', button, [text(panel.label)]))
+      bodies.push(element('div', panelAttributes, [code(panel, host)]))
     }
-    return `${wrapper(node, host, 'tablist')}${controls}${bodies}</div>`
+    return wrapper(node, host, 'tablist', [...controls, ...bodies])
   }
 
   /** C2-X-052: self-contained; one section per panel headed by its label, no controls and no generated ids. */
-  const renderStatic = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): string => {
-    let sections = ''
-    for (const panel of panelsOf(node, host)) {
-      sections += `<section class="${attr(host, panelClass)}"><h3 class="${attr(host, labelClass)}">` +
-        `${host.escapeText(panel.label)}</h3>${code(panel, host)}</section>`
-    }
-    return `${wrapper(node, host, 'group')}${sections}</div>`
-  }
+  const renderStatic = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode =>
+    wrapper(node, host, 'group', panelsOf(node, host).map((panel) => element('section', [['class', panelClass]], [
+      element('h3', [['class', labelClass]], [text(panel.label)]), code(panel, host),
+    ])))
 
-  const renderer: ExtensionRenderer = { version: '1', render: mode === 'aria' ? renderAria : renderCss, buildTime: renderStatic }
+  const renderer: ExtensionRenderer = { version: '1', render: mode === 'aria' ? renderAria : renderCss, buildTime: renderStatic,
+    ...(options.highlighter === undefined ? {} : { trustedRaw: true }) }
   return {
     extensions: [{ name: 'carve.codeGroup', version: '1', matcher: { form: 'div', name: 'code-group' }, props: {},
       slots: { panels: { kind: 'block', minItems: 1 } }, children: 'none', transform }],

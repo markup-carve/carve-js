@@ -114,11 +114,11 @@ describe('streaming session snapshots', () => {
 
   it('tracks earlier HTML changed by a registered document transform', () => {
     const extension: ExtensionDefinition = { name: 'host.context', version: '1', props: {}, slots: {},
-      documentTransform(view) {
+      documentTransform: { transform(view) {
         const first = view.children[0]
         if (first?.type === 'paragraph') first.children.push({ type: 'text', value: String(view.srcByteLength) })
         return view
-      } }
+      } } }
     const options = { extensions: [extension] }
     const session = createStreamingSession(options)
     const before = session.append('A.\n\n')
@@ -140,7 +140,8 @@ describe('streaming session snapshots', () => {
         return view
       },
     ]) {
-      const extension: ExtensionDefinition = { name: 'host.order', version: '1', props: {}, slots: {}, documentTransform }
+      const extension: ExtensionDefinition = { name: 'host.order', version: '1', props: {}, slots: {},
+        documentTransform: { transform: documentTransform } }
       const renderOptions = { extensions: [extension] }
       for (const positions of [true, false]) {
         const session = createStreamingSession({ ...renderOptions, positions })
@@ -162,13 +163,13 @@ describe('streaming session snapshots', () => {
   it('keeps multiple edited roots distinct when positions are disabled', () => {
     for (const reorder of [false, true]) {
       const extension: ExtensionDefinition = { name: 'host.multiEdit', version: '1', props: {}, slots: {},
-        documentTransform(view) {
+        documentTransform: { transform(view) {
           for (const node of view.children) {
             if (node.type === 'paragraph') node.children.push({ type: 'text', value: '!' })
           }
           if (reorder) view.children.reverse()
           return view
-        } }
+        } } }
       const options = { extensions: [extension] }
       const first = 'See </#t>.\n\nStable.\n\n{#t}\n= Foo'
       const session = createStreamingSession({ ...options, positions: false })
@@ -181,12 +182,12 @@ describe('streaming session snapshots', () => {
 
   it('carries source owners through a chain of document transforms', () => {
     const edit: ExtensionDefinition = { name: 'host.edit', version: '1', props: {}, slots: {},
-      documentTransform(view) {
+      documentTransform: { transform(view) {
         for (const node of view.children) if (node.type === 'paragraph') node.children.push({ type: 'text', value: '!' })
         return view
-      } }
+      } } }
     const reorder: ExtensionDefinition = { name: 'host.reorder', version: '1', props: {}, slots: {},
-      documentTransform(view) { view.children.reverse(); return view } }
+      documentTransform: { transform(view) { view.children.reverse(); return view } } }
     const options = { extensions: [edit, reorder] }
     const first = 'See </#t>.\n\nStable.\n\n{#t}\n= Foo'
     const session = createStreamingSession({ ...options, positions: false })
@@ -198,11 +199,11 @@ describe('streaming session snapshots', () => {
 
   it('keeps owners when a transform replaces positionless roots in place', () => {
     const extension: ExtensionDefinition = { name: 'host.replace', version: '1', props: {}, slots: {},
-      documentTransform(view) {
+      documentTransform: { transform(view) {
         view.children = view.children.map((node) => node.type === 'paragraph'
           ? { ...node, children: [...node.children, { type: 'text', value: '!' }] } : node)
         return view
-      } }
+      } } }
     const options = { extensions: [extension] }
     const session = createStreamingSession({ ...options, positions: false })
     session.append('A.\n\nB.\n\n')
@@ -213,11 +214,11 @@ describe('streaming session snapshots', () => {
 
   it('keeps owners when a transform rebuilds and reorders positionless roots', () => {
     const extension: ExtensionDefinition = { name: 'host.rebuildReorder', version: '1', props: {}, slots: {},
-      documentTransform(view) {
+      documentTransform: { transform(view) {
         view.children = view.children.map((node) => node.type === 'paragraph'
           ? { ...node, children: [...node.children, { type: 'text' as const, value: '!' }] } : node).reverse()
         return view
-      } }
+      } } }
     const options = { extensions: [extension] }
     const session = createStreamingSession({ ...options, positions: false })
     session.append('A.\n\nB.\n\n')
@@ -228,17 +229,17 @@ describe('streaming session snapshots', () => {
 
   it('keeps positional owners after a transform with unchanged JSON', () => {
     const swap: ExtensionDefinition = { name: 'host.equalSwap', version: '1', props: {}, slots: {},
-      documentTransform(view) {
+      documentTransform: { transform(view) {
         const [first, second] = view.children
         if (first?.type === 'paragraph' && second?.type === 'paragraph') [view.children[0], view.children[1]] = [second, first]
         return view
-      } }
+      } } }
     const edit: ExtensionDefinition = { name: 'host.firstEdit', version: '1', props: {}, slots: {},
-      documentTransform(view) {
+      documentTransform: { transform(view) {
         const first = view.children[0]
         if (first?.type === 'paragraph') first.children.push({ type: 'text', value: String(view.srcByteLength) })
         return view
-      } }
+      } } }
     const options = { extensions: [swap, edit] }
     const session = createStreamingSession({ ...options, positions: false })
     session.append('A.\n\nA.\n\n')

@@ -6,7 +6,7 @@ import { glossary } from '../src/extensions/glossary.ts'
 import { index } from '../src/extensions/index-terms.ts'
 
 function html(source: string, bundle: ExtensionBundle, options: RenderOptions = {}): string {
-  const result = renderWithDocumentTransforms(source, bundle.transforms ?? [],
+  const result = renderWithDocumentTransforms(source, [],
     { ...options, extensions: bundle.extensions, renderers: bundle.renderers })
   expect(result.diagnostics.filter((entry) => entry.code.startsWith('extension-'))).toEqual([])
   return result.html
@@ -100,7 +100,7 @@ describe('glossary', () => {
     const bundle = glossary()
     const tree = parse(`Use :term[HTTP].\n\n${GLOSS}`, { extensions: bundle.extensions })
     const before = JSON.stringify(tree)
-    renderWithDocumentTransforms(tree, bundle.transforms ?? [], { extensions: bundle.extensions, renderers: bundle.renderers })
+    renderWithDocumentTransforms(tree, [], { extensions: bundle.extensions, renderers: bundle.renderers })
     expect(JSON.stringify(tree)).toBe(before)
   })
 })
@@ -284,7 +284,7 @@ describe('withExtensions', () => {
   it('registers several bundles at once', () => {
     const all = withExtensions(glossary(), index(), citations())
     const result = renderWithDocumentTransforms(`:term[HTTP] :index[x] :cite[doe]\n\n${GLOSS}\n::: index\n:::\n\n${REFS}`,
-      all.transforms ?? [], { extensions: all.extensions, renderers: all.renderers })
+      [], { extensions: all.extensions, renderers: all.renderers })
     expect(result.html).toContain('href="#gloss-HTTP"')
     expect(result.html).toContain('id="idx-x-1"')
     expect(result.html).toContain('href="#ref-doe"')
@@ -303,8 +303,8 @@ describe('citations mode and pool placement (carve#6752, carve#6759)', () => {
     const { registration } = await import('../cli/standard-extensions.ts')
     const bundle = (mode?: string): ExtensionBundle => {
       const options = new Map(mode === undefined ? [] : [['carve.cite', { mode }]])
-      const { extensions, renderers, transforms } = registration(['carve.cite'], options, true)
-      return { extensions, renderers, transforms }
+      const { extensions, renderers } = registration(['carve.cite'], options, true)
+      return { extensions, renderers }
     }
     const numbered = [
       '<p>See [<a href="#ref-doe" data-cite-key="doe">1</a>].</p>',

@@ -81,12 +81,13 @@ describe('migration registration contracts', () => {
     expect(render(deniedUrl, options)).not.toContain('javascript:')
   })
 
-  it('keeps a prototype-named author attribute on an image without changing the data URI', () => {
+  // C2-X-084: an output attribute name starts with an ASCII letter, so the image output fails the check (carve#7839).
+  it('keeps a prototype-named author attribute on the fallback of an image whose output fails the check', () => {
     const source = '{__proto__=x alt=map}\n```img\n<svg/>\n```'
     const html = render(source, options)
     expect(html).toContain('__proto__="x"')
     expect(html).toContain('alt="map"')
-    expect(html).toContain('src="data:image/svg+xml,')
+    expect(html).toContain('<code class="language-img">')
   })
 
   it('retains invalid color and malformed table source without an extension diagnostic', () => {

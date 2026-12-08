@@ -7,7 +7,7 @@ import {
 import { fileSystemResolver } from '@markup-carve/carve/node'
 import { importDocument as importFormat, ImportInputError } from '@markup-carve/carve/import'
 import { exportDocument, toMarkdown } from '@markup-carve/carve/export'
-import { tableOfContents, tocRenderers } from '@markup-carve/carve/extensions'
+import { tableOfContents } from '@markup-carve/carve/extensions'
 import * as prettier from '@markup-carve/carve/prettier'
 import { upgrade } from '@markup-carve/carve/upgrade'
 
@@ -72,7 +72,7 @@ rejects(() => exportDocument('unknown', tree), CarveOptionError, /unknown|target
 const resolver = fileSystemResolver('/')
 assert.equal(typeof resolver, 'function')
 rejects(() => fileSystemResolver('relative'), CarveOptionError, /root/)
-assert.match(render('= Title', { extensions: [tableOfContents()], renderers: tocRenderers }), /^<nav class="toc"/)
+assert.match(render('= Title', tableOfContents()), /^<nav class="toc"/)
 const parsed = prettier.parsers.carve.parse('a')
 assert.equal(prettier.printers['carve-source'].print({ node: parsed }, {}), format('a'))
 assert.equal(upgrade('_word_\n').output, '{_word_}\n')

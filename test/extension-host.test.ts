@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { render, type ExtensionRenderer } from '../src/index.ts'
+import { element, render, renderWithDiagnostics, text, type ExtensionRenderer } from '../src/index.ts'
+import { imgFence, imgFenceExtensions } from '../public/extensions.ts'
 import { listTableExtension, listTableRenderer } from '../extensions/blocks/list-table.ts'
 
 describe('trusted extension render host', () => {
@@ -7,7 +8,7 @@ describe('trusted extension render host', () => {
     const renderer: ExtensionRenderer = { version: '1', render(node, host) {
       expect(host.sourceLines).toBe(true)
       const row = node.slots?.['rows']?.[0]
-      return `<table${host.attributes(row ?? null, { block: true, bare: true })}></table>`
+      return element('table', row === undefined ? [] : host.attributes(row, { block: true, bare: true }))
     } }
     const html = render('::: list-table\n- - A\n  - B\n:::', {
       sourceLines: true, extensions: [listTableExtension], renderers: { 'carve.listTable': renderer },
@@ -18,7 +19,7 @@ describe('trusted extension render host', () => {
   it('provides the block depth for every continuation line', () => {
     const renderer: ExtensionRenderer = { version: '1', render(_node, host) {
       const indent = '  '.repeat(host.blockDepth)
-      return `<table>\n${indent}  <tbody>\n${indent}  </tbody>\n${indent}</table>`
+      return element('table', [], [text(`\n${indent}  `), element('tbody', [], [text(`\n${indent}  `)]), text(`\n${indent}`)])
     } }
     const html = render('::: wrap\n\n::: list-table\n- - A\n  - B\n:::\n\n:::', {
       extensions: [listTableExtension], renderers: { 'carve.listTable': renderer },
@@ -46,5 +47,17 @@ describe('trusted extension render host', () => {
     })
     expect(html).toBe('<div class="wrap">\n  <p class="div-label">inner</p>\n  <table>\n    <tbody>\n' +
       '      <tr><td>A</td><td>B</td></tr>\n    </tbody>\n  </table>\n</div>')
+  })
+})
+
+describe('C2-X-085: the imgFence data URL exception', () => {
+  it('admits the data URL of the standard renderer only, not of a host renderer under the same name', () => {
+    const src = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"/>')}`
+    const host: ExtensionRenderer = { version: '1', render: () => element('img', [['src', src], ['alt', '']]) }
+    const result = renderWithDiagnostics('```img\n<svg/>\n```\n', { extensions: imgFenceExtensions,
+      renderers: { 'carve.imgFence.img': host } })
+    expect(result.html).toBe('<img src="" alt="">')
+    expect(result.diagnostics.map((entry) => entry.code)).toEqual(['destination-denied'])
+    expect(render('```img\n<svg/>\n```\n', imgFence())).toContain('src="data:image/svg+xml,')
   })
 })

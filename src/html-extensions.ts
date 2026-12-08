@@ -6,10 +6,10 @@ import {
 import { plainText } from './ast-text.ts'
 import { NODE_TABLE } from './ast-validate.ts'
 import { type ExtensionRenderHost } from './extensions/types.ts'
-import { attributes, escapeAttribute, escapeText, loss, prefixAttribute, type Render } from './html-attributes.ts'
+import { attributePairs, attributes, loss, type Render } from './html-attributes.ts'
+import { admitsSvgDataSource, checkOutput, serializeOutput } from './html-extension-output.ts'
 import { captionLine, line, NO_CLASSES, tag, writeBlocks, writeBody } from './html-block-core.ts'
 import { captioned, LINE_KEYS, splitAttrs, withAttrs } from './html-figures.ts'
-import { inlineHtml } from './html-inline.ts'
 import { attributesAct } from './include.ts'
 
 /** C2-X-082: the keys of a captioned fence that its renderer reads (C2-X-059), which stay with its output. */
@@ -61,49 +61,12 @@ export function blockExtension(r: Render, node: BlockExtensionNode, level: numbe
   line(r, level, '</div>')
 }
 
-function isBlockNode(node: Node): node is Block {
-  return NODE_TABLE.BLOCKS.includes(node.type)
-}
-
-function isInlineNode(node: Node): node is Inline {
-  return NODE_TABLE.INLINES.includes(node.type)
-}
-
 function rendererHost(r: Render, blockDepth: number, captioned: boolean): ExtensionRenderHost {
   return {
-    blocks: (nodes, depth = 0) => {
-      const previous = r.out
-      const bidi = r.bidi
-      const count = r.count
-      r.bidi = true
-      let html = ''
-      try {
-        for (const node of nodes.filter(isBlockNode)) {
-          r.out = ''
-          writeBlocks(r, [node], depth)
-          if (r.out === '') continue
-          // carve-js#5637: no fixed indent cut; a raw HTML line is written at its own column (C2-H-134).
-          html += (html === '' ? '' : '\n') + r.out.slice(1)
-        }
-        return html
-      } finally {
-        r.out = previous
-        r.bidi = bidi
-        r.count = count
-      }
-    },
-    inlines: (nodes) => {
-      const bidi = r.bidi
-      r.bidi = true
-      try { return inlineHtml(r, nodes.filter(isInlineNode)) }
-      finally { r.bidi = bidi }
-    },
+    blocks: (nodes, depth) => ({ type: 'content', nodes, block: true, ...(depth === undefined ? {} : { depth }) }),
+    inlines: (nodes) => ({ type: 'content', nodes, block: false }),
     plainText: (nodes) => plainText(nodes.filter(isInlineNode)),
-    escapeText,
-    escapeAttribute,
-    attribute: (name, value, element) => escapeAttribute(r.settings.idPrefix === '' ? value :
-      prefixAttribute(r.settings.idPrefix, name, value, element)),
-    attributes: (node, options) => attributes(r, node, options ?? {}),
+    attributes: (node, options) => attributePairs(r, node, options ?? {}),
     nextId: (prefix, writtenSuffixes) => nextExtensionId(r, prefix, writtenSuffixes),
     labels: r.settings.labels,
     profile: r.settings.profile,
@@ -113,6 +76,10 @@ function rendererHost(r: Render, blockDepth: number, captioned: boolean): Extens
     blockDepth,
     captioned,
   }
+}
+
+function isInlineNode(node: Node): node is Inline {
+  return NODE_TABLE.INLINES.includes(node.type)
 }
 
 function useId(used: Render['usedIds'], id: string): void {
@@ -200,9 +167,9 @@ export function callRenderer(r: Render, node: BlockExtensionNode | InlineExtensi
   if (channel === undefined) return null
   const before = checkpoint(r)
   try {
-    const result: unknown = channel(node, rendererHost(r, level, claimed !== undefined))
-    if (typeof result !== 'string') throw new TypeError('renderer returned a value that is not a string')
-    return result
+    const output = channel(node, rendererHost(r, level, claimed !== undefined))
+    checkOutput(output, renderer.trustedRaw === true)
+    return serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
   } catch (error) {
     restore(r, before)
     const detail = error instanceof Error ? error.message : String(error)

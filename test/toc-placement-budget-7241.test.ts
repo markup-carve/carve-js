@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parse, render, renderWithDiagnostics, renderWithDocumentTransforms } from '../public/index.ts'
 import { tocPlacement, tocRenderers } from '../public/extensions.ts'
 
-const options = { extensions: [tocPlacement()], renderers: tocRenderers }
+const options = { extensions: [tocPlacement().extensions[0]!], renderers: tocRenderers }
 const headings = Array.from({ length: 50 }, (_, i) => `# Heading number ${i} with length\n\n`).join('')
 const nav = '<nav class="toc" aria-label="Table of contents">'
 const emptyNav = `${nav}</nav>`
@@ -33,7 +33,7 @@ describe('carve#7241: repeated TOC placements share one output budget', () => {
 
   it('bounds the self-contained fallback when no renderer is registered', () => {
     const input = source(1000)
-    const html = render(input, { extensions: [tocPlacement()] })
+    const html = render(input, { extensions: [tocPlacement().extensions[0]!] })
     expect(count(html, '<div class="toc">')).toBe(1000)
     expect(count(html, '<li><a href="#Heading-number-0-with-length">')).toBeGreaterThan(0)
     expect(Buffer.byteLength(html)).toBeLessThanOrEqual(1_000_000 + 16 * Buffer.byteLength(input))

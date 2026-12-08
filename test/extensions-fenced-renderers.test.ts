@@ -292,7 +292,7 @@ describe('codeGroup', () => {
 })
 
 const callouts = (source: string, mode?: 'static', bundle: ExtensionBundle = codeCallouts()): string =>
-  renderWithDocumentTransforms(source, bundle.transforms ?? [], { extensions: bundle.extensions, renderers: bundle.renderers,
+  renderWithDocumentTransforms(source, [], { extensions: bundle.extensions, renderers: bundle.renderers,
     ...(mode === undefined ? {} : { mode }) }).html
 
 describe('codeCallouts', () => {
@@ -339,7 +339,7 @@ describe('codeCallouts', () => {
     const tree = parse(sample)
     const copy = structuredClone(tree)
     const bundle = codeCallouts()
-    renderWithDocumentTransforms(tree, bundle.transforms ?? [], { extensions: bundle.extensions, renderers: bundle.renderers })
+    renderWithDocumentTransforms(tree, [], { extensions: bundle.extensions, renderers: bundle.renderers })
     expect(tree).toEqual(copy)
   })
 
@@ -352,7 +352,7 @@ describe('the group together', () => {
   it('composes: a diagram fence is no callout candidate and a group panel keeps its code', () => {
     const all = withExtensions(presets(), mathBlock(), codeGroup(), codeCallouts())
     const source = `${FENCE}mermaid\nA <1>\n${FENCE}\n\n${group}\n${FENCE}math\nx\n${FENCE}\n`
-    const output = renderWithDocumentTransforms(source, all.transforms ?? [], { extensions: all.extensions, renderers: all.renderers }).html
+    const output = renderWithDocumentTransforms(source, [], { extensions: all.extensions, renderers: all.renderers }).html
     expect(output).toContain('<pre class="mermaid" role="img" aria-label="mermaid">A &lt;1></pre>')
     expect(output).toContain('<div class="code-group"')
     expect(output).toContain('<div class="math display" role="math">\\[x\\]</div>')
@@ -361,7 +361,7 @@ describe('the group together', () => {
   it('a code group keeps a panel whose code has callouts, and its selection', () => {
     const all = withExtensions(codeGroup(), codeCallouts())
     const source = '::: code-group\n```js\na\n```\n\n{selected}\n```sh\nb <1>\n```\n:::\n'
-    const output = renderWithDocumentTransforms(source, all.transforms ?? [], { extensions: all.extensions, renderers: all.renderers }).html
+    const output = renderWithDocumentTransforms(source, [], { extensions: all.extensions, renderers: all.renderers }).html
     expect(output).toContain('id="codegroup-1-tab-2" class="code-group-radio" checked>')
     expect(output).toContain('<div class="code-group-panel" role="group" aria-label="sh"><pre><code class="language-sh">' +
       'b <b class="callout" data-callout="1">1</b>\n</code></pre></div>')

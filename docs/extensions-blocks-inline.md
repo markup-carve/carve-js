@@ -1,10 +1,10 @@
 # Standard extensions: blocks and inline
 
-`@markup-carve/carve/extensions` holds provisional standard extensions. The core entry never loads them. They follow the
-0.2 extension interface (`spec/0.2/extensions.md`), which may still change in a 0.2.x release.
+`@markup-carve/carve/extensions` holds the standard extensions. The core entry never loads them. They follow the 0.2
+extension interface (`spec/0.2/extensions.md`), frozen as of 0.2.1.
 
 Each factory returns a bundle `{ extensions, renderers }`, the same shape as the
-[fenced renderers](fenced-renderers.md); the document transforms below return `transforms` instead. Merge bundles with
+[fenced renderers](fenced-renderers.md); a document transform rides on its definition. Merge bundles with
 `withExtensions` and pass `extensions` to `parse`, `write` and `lint`, and both to `render`:
 
 ```ts
@@ -31,8 +31,8 @@ fallback and reports `extension-fallback-rendered` (C2-X-035).
 `imgFence()` registers both language words and the standard renderer. Pass its bundle to `render` as options. The
 sanitizer keeps a single well-formed SVG root, drops scripts, foreign content, event handlers and unsafe references,
 and writes its own data URL directly to the image source. An authored data URL still follows the ordinary URL policy.
-If sanitization fails, the source appears as a code block. `imgFenceExtensions` and `imgFenceRenderers` expose the
-registrations separately; `sanitizeSvg` exposes the sanitizer for hosts that need it.
+If sanitization fails, the source appears as a code block. `imgFenceExtensions` exposes the definitions separately and
+`imgFence().renderers` the renderers; `sanitizeSvg` exposes the sanitizer for hosts that need it.
 
 ```ts
 import { render } from '@markup-carve/carve'
@@ -74,26 +74,22 @@ list the locales.
 
 ## Document transforms
 
-Three bundles hold only a document transform, which rewrites the render view (C2-X-053) and leaves the authored tree
-alone. Pass the transforms to `renderWithDocumentTransforms`:
+Three bundles hold one definition with only a document transform, which rewrites the render view (C2-X-053) and leaves
+the authored tree alone. Render with the bundle as options:
 
 ```ts
-import { renderWithDocumentTransforms } from '@markup-carve/carve'
+import { render } from '@markup-carve/carve'
 import { defaultAttributes, inlineFootnotesToParentheses, tabNormalize, withExtensions } from '@markup-carve/carve/extensions'
 
 const bundle = withExtensions(
   defaultAttributes({ table: { class: 'table' }, code_block: { 'data-copy': 'true' } }),
-  tabNormalize(4),
+  tabNormalize({ width: 4 }),
   inlineFootnotesToParentheses(),
 )
-const source = 'A note ^[remember this].\n'
-const { html } = renderWithDocumentTransforms(source, bundle.transforms ?? [], {
-  extensions: bundle.extensions,
-  renderers: bundle.renderers,
-})
+const html = render('A note ^[remember this].\n', bundle)
 ```
 
 - `defaultAttributes(map)` adds attributes per node type under the authored ones: `class` adds classes, `id` sets a
   missing id, any other key a missing pair.
-- `tabNormalize(width = 2)` replaces each tab in code blocks and code spans with `width` spaces.
+- `tabNormalize({ width })` replaces each tab in code blocks and code spans with `width` spaces, 2 by default.
 - `inlineFootnotesToParentheses()` writes each inline footnote `^[note]` as ` (note)` in the text.

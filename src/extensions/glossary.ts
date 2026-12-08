@@ -1,11 +1,12 @@
 // Glossary: `:term[word]` links a use to its entry in a `::: glossary` description list.
-import { type DefinitionTermNode, type DirectiveNode, type DocumentNode, type Inline, type InlineExtensionNode,
+import { type BlockExtensionNode, type DefinitionTermNode, type DirectiveNode, type DocumentNode, type Inline, type InlineExtensionNode,
   type Node } from '../ast.ts'
 import { plainText } from '../ast-text.ts'
 import { slugify } from '../slug.ts'
 import { type ExtensionBundle, claimDirective, coreInlines, declare, directiveDefinition, freshId, inlineAttributes,
   slotRenderer, viewIds, walkView } from './apparatus.ts'
-import { type ExtensionDefinition, type ExtensionRenderer } from './types.ts'
+import { element, type OutputNode } from './output.ts'
+import { type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
 
 const TERM = 'carve.term'
 const GLOSSARY = 'carve.glossary'
@@ -91,17 +92,15 @@ function glossaryTransform(view: DocumentNode): DocumentNode {
   return view
 }
 
-function renderTerm(node: Parameters<NonNullable<ExtensionRenderer['render']>>[0],
-  host: Parameters<NonNullable<ExtensionRenderer['render']>>[1]): string {
-  if (node.type !== 'inline_extension') return ''
+function renderTerm(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode {
+  if (node.type !== 'inline_extension') throw new TypeError('carve.term is an inline extension')
   const text = host.inlines(node.slots?.['text'] ?? [])
   const href = node.props?.['href']
   // The glossary target wins over an authored `href`, so the link has one.
   if (typeof href === 'string') {
-    const attrs = inlineAttributes(node, host, 'term', (key) => key.toLowerCase() === 'href', 'a')
-    return `<a href="${host.attribute('href', href)}"${attrs}>${text}</a>`
+    return element('a', [['href', href], ...inlineAttributes(node, host, 'term', (key) => key.toLowerCase() === 'href')], [text])
   }
-  return `<span${inlineAttributes(node, host, 'term', () => false)}>${text}</span>`
+  return element('span', inlineAttributes(node, host, 'term', () => false), [text])
 }
 
 export const termRenderer: ExtensionRenderer = { version: '1', render: renderTerm, buildTime: renderTerm }
@@ -110,8 +109,7 @@ export const glossaryRenderer: ExtensionRenderer = slotRenderer('body')
 /** The provisional standard glossary extension. */
 export function glossary(): ExtensionBundle {
   return {
-    extensions: [termExtension, glossaryExtension],
+    extensions: [termExtension, { ...glossaryExtension, documentTransform: { transform: glossaryTransform } }],
     renderers: { [TERM]: termRenderer, [GLOSSARY]: glossaryRenderer },
-    transforms: [{ name: 'glossary', transform: glossaryTransform }],
   }
 }

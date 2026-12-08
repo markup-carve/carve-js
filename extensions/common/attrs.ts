@@ -1,47 +1,34 @@
-import { isUrlAllowed, keyValue } from '../../src/html-attributes.ts'
-import { DROPPED_NAMES, URL_LIST_ATTRIBUTES } from '../../src/render-tables.ts'
-import type { Attrs, ExtensionRenderHost } from '../../src/index.ts'
+import { keyValue } from '../../src/html-attributes.ts'
+import type { Attrs } from '../../src/index.ts'
+import type { OutputAttribute } from '../../src/extensions/output.ts'
 import { styleIsDangerous } from '../blocks/svg-sanitize.ts'
 
-const SAFE_NAME = /^[a-z_:][\w:.-]*$/i
-const URL_NAMES = new Set(['href', 'src', 'poster', 'xlink:href'])
+// C2-X-084: an output attribute name; an authored key that is none is not written.
+const SAFE_NAME = /^[A-Za-z][A-Za-z0-9_.:-]*$/
 
 export function attrValue(attrs: Attrs | undefined, name: string): string | undefined {
   return attrs?.keyValues?.find(([key]) => key.toLowerCase() === name)?.[1]
 }
 
-export function authorAttrs(attrs: Attrs | undefined, host: ExtensionRenderHost, consumed: readonly string[] = [],
-  element?: string, mapIdentifiers = true): string {
-  if (attrs === undefined) return ''
-  let result = ''
-  if (attrs.id !== undefined) result += ` id="${mapIdentifiers ? host.attribute('id', attrs.id, element) : host.escapeAttribute(attrs.id)}"`
-  // C2-H-012: a repeated class is written once, at its first place.
-  if (attrs.classes?.length) result += ` class="${host.escapeAttribute(uniqueClasses(attrs.classes).join(' '))}"`
-  for (const [name, value] of attrs.keyValues ?? []) {
-    result += safePair(name, value, host, consumed, element, mapIdentifiers)
+/**
+ * The authored attributes of `attrs` as output pairs. Names that are no HTML attribute names or that `consumed` lists are
+ * left out, and every value passes the filter of C2-H-161; the host applies its own filters and the `idPrefix` mapping.
+ */
+export function authorAttrs(attrs: Attrs | undefined, consumed: readonly string[] = []): OutputAttribute[] {
+  if (attrs === undefined) return []
+  const pairs: OutputAttribute[] = []
+  const used = new Set<string>()
+  const add = (name: string, value: string): void => {
+    const lower = name.toLowerCase()
+    if (!SAFE_NAME.test(name) || used.has(lower) || consumed.includes(lower)) return
+    used.add(lower)
+    pairs.push([name, keyValue(lower, value)])
   }
-  return result
-}
-
-function uniqueClasses(classes: readonly string[]): readonly string[] {
-  return classes.length === 1 ? classes : [...new Set(classes)]
-}
-
-function safePair(name: string, value: string, host: ExtensionRenderHost, consumed: readonly string[], element?: string,
-  mapIdentifiers = true): string {
-  const lower = name.toLowerCase()
-  if (!SAFE_NAME.test(name) || lower.startsWith('on') || DROPPED_NAMES.includes(lower) || consumed.includes(lower)) return ''
-  if (URL_NAMES.has(lower) && !isUrlAllowed(value, host.urlPolicy)) return ` ${name}=""`
-  if (URL_LIST_ATTRIBUTES.has(lower) && !urlListAllowed(value, URL_LIST_ATTRIBUTES.get(lower) === true, host)) return ` ${name}=""`
-  if (lower === 'style' && styleIsDangerous(value)) return ` ${name}=""`
-  // C2-H-161: an authored value passes the filter of the core renderer, whatever the key.
-  const safeValue = keyValue(lower, value)
-  return ` ${name}="${mapIdentifiers ? host.attribute(name, safeValue, element) : host.escapeAttribute(safeValue)}"`
-}
-
-// C2-H-161: every token of a URL list attribute passes the URL policy, or the whole value is written empty.
-function urlListAllowed(value: string, commas: boolean, host: ExtensionRenderHost): boolean {
-  return value.split(commas ? /[\s,]+/ : /\s+/).every((token) => token === '' || isUrlAllowed(token, host.urlPolicy))
+  if (attrs.id !== undefined) add('id', attrs.id)
+  // C2-H-012: a repeated class is written once, at its first place.
+  if (attrs.classes?.length) add('class', [...new Set(attrs.classes)].join(' '))
+  for (const [name, value] of attrs.keyValues ?? []) add(name, value)
+  return pairs
 }
 
 /** C2-H-009: generated declarations join the authored `style` at its place, or follow the authored keys as a new one. */
