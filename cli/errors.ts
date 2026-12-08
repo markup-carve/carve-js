@@ -4,7 +4,7 @@ import { CarveInputError, CarveLayoutError, CarveOptionError, CarveRenderError, 
 import { CarvePatchError } from '../src/tree-patch.ts'
 import { CarveMergeError } from '../src/tree-merge.ts'
 import { CarveSourcePatchError } from '../src/source-patch.ts'
-import { ImportInputError } from '../import/src/index.ts'
+import { ImportInputError, ImportLimitError } from '../import/src/index.ts'
 import { UsageError } from './flags.ts'
 
 const STATUS: ReadonlyMap<string, number> = new Map(cli.categories.map((row) => [row.name, row.status]))
@@ -26,7 +26,7 @@ function categoryOf(error: unknown): string {
   if (error instanceof CarveInputError) return 'input-invalid'
   if (error instanceof CarveTreeError || error instanceof CarveLayoutError || error instanceof CarvePatchError ||
     error instanceof CarveMergeError || error instanceof CarveSourcePatchError) return 'ast-json-invalid'
-  if (error instanceof ImportInputError) return 'import-input-invalid'
+  if (error instanceof ImportInputError || error instanceof ImportLimitError) return 'import-input-invalid'
   if (error instanceof CarveWriteError) return 'writer-refused'
   return error instanceof CarveRenderError ? 'render-loss' : 'usage'
 }

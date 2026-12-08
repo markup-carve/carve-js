@@ -6,6 +6,7 @@ import {
   type SmartPunctuationNode,
 } from '../ast.ts'
 import { type TreeSummary, validateTree } from '../ast-validate.ts'
+import { pointerKey } from '../ast.ts'
 import { type ExtensionDefinition } from '../extensions/types.ts'
 import { derivedTextBudget } from '../derived-text.ts'
 import { capLosses } from '../api.ts'
@@ -14,7 +15,7 @@ import type { DiagnosticCode } from '../diagnostic-codes.ts'
 import { attributeBlockText, isUrlAllowed } from '../html-attributes.ts'
 import {
   CarveOptionError, checkType, extensionQuotes, extensionsValue, type HeadingIds, readOptions, type Profile, type Social, socialValue,
-  type UrlPolicy,
+  type UrlPolicy, unreadOption,
 } from '../options.ts'
 import { admitsType, applyProfile, inlinesText, liveResolution } from '../profile.ts'
 import { COUNT_DEFAULTS } from '../option-tables.ts'
@@ -114,7 +115,8 @@ export interface Exporter {
 function checkPolicy(value: unknown): void {
   if (typeof value !== 'object' || value === null) throw new CarveOptionError('urlPolicy', 'not an object')
   for (const [name, list] of Object.entries(value)) {
-    if (name !== 'deny' && name !== 'allow') throw new CarveOptionError('urlPolicy', `unknown field ${name}`, 'unknown-option')
+    if (name !== 'deny' && name !== 'allow') throw new CarveOptionError('urlPolicy', `unknown field ${name}`,
+      'invalid-value', `/${pointerKey(name)}`)
     if (!Array.isArray(list) || !list.every((item) => typeof item === 'string')) {
       throw new CarveOptionError('urlPolicy', `${name} is not a list of schemes`)
     }
@@ -172,7 +174,7 @@ function checkExportOption(name: string, value: unknown, own: readonly string[],
   }
   if (name === 'headingShift' && target === 'markdown') return checkType(name, value)
   if (name === 'social' && target === 'markdown') return void socialValue({ social: value })
-  throw new CarveOptionError(name, 'unknown option', 'unknown-option')
+  throw unreadOption(name)
 }
 
 /** Validates `document`, then expands and resolves a copy, so the caller's tree is not changed. */

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { describe, expect, it } from 'vitest'
-import { importDocument, ImportInputError, type ImportOptions, type Format } from '../import/src/index.ts'
+import { importDocument, ImportInputError, ImportLimitError, type ImportOptions, type Format } from '../import/src/index.ts'
 import { importDocument as importHtmlDocument, type ImportOptions as HtmlImportOptions } from '../public/import.ts'
 import { CarveRenderError, encodeTree } from '../src/index.ts'
 
@@ -133,6 +133,11 @@ function lossDifferences(expected: Loss[], actual: Loss[], complete: boolean): s
   return differences
 }
 
+/** C2-T-040: both import errors take the category `import-input-invalid`. */
+function isInputRefusal(error: unknown): boolean {
+  return error instanceof ImportInputError || error instanceof ImportLimitError
+}
+
 function mismatches(fixture: Fixture, from: Format): string[] {
   try {
     const input = fixture.inputParts?.map(part => part.text.repeat(part.repeat)).join('') ?? fixture.input
@@ -150,7 +155,7 @@ function mismatches(fixture: Fixture, from: Format): string[] {
       fixture.expected.lossesComplete === true))
     return differences
   } catch (error) {
-    if (error instanceof ImportInputError && fixture.expected.refusal === 'import-input-invalid') return []
+    if (isInputRefusal(error) && fixture.expected.refusal === 'import-input-invalid') return []
     if (error instanceof CarveRenderError && fixture.expected.refusal === 'render-loss') {
       return lossDifferences(fixture.expected.losses, error.diagnostics.filter(diagnostic => diagnostic.channel !== 'import-assessment'), fixture.expected.lossesComplete === true)
     }

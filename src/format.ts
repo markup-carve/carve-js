@@ -24,7 +24,7 @@ function readFormatOptions(options: FormatOptions | undefined): { alignTables: b
   }
   for (const name of Object.keys(given)) {
     if (OPTION_KINDS.get(name) !== 'format' && name !== 'extensions') {
-      throw new CarveOptionError(name, 'not an option of format', 'not-applicable')
+      throw new CarveOptionError(name, 'not an option of format', 'unread-option')
     }
   }
   return { alignTables: given['alignTables'] === true, normalize: given['normalize'] === true,

@@ -38,7 +38,7 @@ export function checkResources(value: Value, path: string): void {
       fail(`${path}/${index}/size`, 'not a non-negative byte count')
     }
     if (!/^sha256:[0-9a-f]{64}$/.test(digest)) fail(`${path}/${index}/digest`, 'not a sha256 digest')
-    if (seen.has(id)) fail(`${path}/${index}/id`, 'a duplicate resource id')
+    if (seen.has(id)) fail(`${path}/${index}/id`, 'a duplicate resource id', 'reader-check')
     seen.add(id)
   })
 }
@@ -47,44 +47,45 @@ export function checkResources(value: Value, path: string): void {
 export function checkExtensions(value: Value, path: string, walk: Walk): void {
   const seen = new Set<string>()
   requireArray(value, path).forEach((entry, index) => {
-    if (!isRecord(entry)) fail(`${path}/${index}`, 'not an extension declaration')
+    if (!isRecord(entry)) fail(`${path}/${index}`, 'not an extension declaration', 'invalid-extension')
     for (const name of Object.keys(entry)) {
-      if (!['name', 'required', 'version', 'slots'].includes(name)) fail(`${path}/${index}/${name}`, 'not a field of extension declaration')
+      if (!['name', 'required', 'version', 'slots'].includes(name)) fail(`${path}/${index}/${name}`, 'not a field of extension declaration',
+        'invalid-extension')
     }
     const name = requireString(entry['name'], `${path}/${index}/name`)
-    if (!validName(name, true)) fail(`${path}/${index}/name`, 'not a qualified name')
-    if (typeof entry['required'] !== 'boolean') fail(`${path}/${index}/required`, 'not a boolean')
+    if (!validName(name, true)) fail(`${path}/${index}/name`, 'not a qualified name', 'invalid-extension')
+    if (typeof entry['required'] !== 'boolean') fail(`${path}/${index}/required`, 'not a boolean', 'invalid-extension')
     const version = requireString(entry['version'], `${path}/${index}/version`)
-    if (version === '') fail(`${path}/${index}/version`, 'an empty version')
+    if (version === '') fail(`${path}/${index}/version`, 'an empty version', 'invalid-extension')
     const slots = requireArray(entry['slots'], `${path}/${index}/slots`)
     const seenSlots = new Set<string>()
     slots.forEach((slot, at) => {
-      if (typeof slot !== 'string' || !validSlotName(slot)) fail(`${path}/${index}/slots/${at}`, 'not a slot name')
-      if (seenSlots.has(slot)) fail(`${path}/${index}/slots/${at}`, 'duplicate slot name')
+      if (typeof slot !== 'string' || !validSlotName(slot)) fail(`${path}/${index}/slots/${at}`, 'not a slot name', 'invalid-extension')
+      if (seenSlots.has(slot)) fail(`${path}/${index}/slots/${at}`, 'duplicate slot name', 'invalid-extension')
       seenSlots.add(slot)
     })
-    if (seen.has(name)) fail(`${path}/${index}/name`, 'a duplicate extension declaration')
+    if (seen.has(name)) fail(`${path}/${index}/name`, 'a duplicate extension declaration', 'invalid-extension')
     checkStandardDeclaration(name, version, entry['required'], slots, path)
     seen.add(name)
     if (entry['required'] === true && walk.tree.registry.get(name)?.version !== version) {
-      fail(`${path}/${index}`, 'an unknown required extension', 'tree-extension')
+      fail(`${path}/${index}`, 'an unknown required extension', 'unknown-required-extension')
     }
   })
 }
 
 function checkStandardDeclaration(name: string, version: string, required: Value, slots: readonly Value[], path: string): void {
   // C2-A-224: node identity is the core `id` field; the contract 2 namespace name is reserved in every version.
-  if (name === 'carve.identity') fail(path, 'carve.identity is reserved; node identity is the core id field')
+  if (name === 'carve.identity') fail(path, 'carve.identity is reserved; node identity is the core id field', 'invalid-extension')
   if (version === '1' && name === 'carve.range' &&
-    (required !== false || slots.length !== 0)) fail(path, `${name} version 1 must be optional and have no slots`)
+    (required !== false || slots.length !== 0)) fail(path, `${name} version 1 must be optional and have no slots`, 'invalid-extension')
 }
 
 export function checkData(value: Value, path: string, walk: Walk, node: Fields): void {
   checkObject(value, path)
   if (!isRecord(value)) return
   for (const name of Object.keys(value)) {
-    if (!validName(name, true)) fail(`${path}/${pointerKey(name)}`, 'not a qualified data name')
-    if (!walk.tree.declarations.has(name)) fail(`${path}/${pointerKey(name)}`, 'an undeclared data name')
+    if (!validName(name, true)) fail(`${path}/${pointerKey(name)}`, 'not a qualified data name', 'reader-check')
+    if (!walk.tree.declarations.has(name)) fail(`${path}/${pointerKey(name)}`, 'an undeclared data name', 'reader-check')
     checkStandardData(name, value[name], `${path}/${pointerKey(name)}`, node, walk)
   }
 }
@@ -102,7 +103,7 @@ function checkStyleDirect(value: Value, path: string, node: Fields): void {
     else if (name.endsWith('Pt')) positiveNumber(item, at, true)
     else if (['pageBreakBefore', 'keepWithNext'].includes(name) && typeof item !== 'boolean') fail(at, 'not a boolean')
     if ((name === 'language' && node['lang'] !== undefined) || (name === 'direction' && node['dir'] !== undefined)) {
-      fail(at, 'the common field already holds this value')
+      fail(at, 'the common field already holds this value', 'reader-check')
     }
   }
 }
@@ -120,7 +121,7 @@ function checkStyle(value: Value, path: string, node: Fields): void {
   const style = closedObject(value, path, [...STYLE_DIRECT, 'namedStyles', 'page'])
   checkStyleDirect(Object.fromEntries(Object.entries(style).filter(([name]) => STYLE_DIRECT.includes(name))), path, node)
   if (node['type'] !== 'document' && (style['namedStyles'] !== undefined || style['page'] !== undefined)) {
-    fail(path, 'named styles and page stand only on the root')
+    fail(path, 'named styles and page stand only on the root', 'reader-check')
   }
   if (style['namedStyles'] !== undefined) {
     if (!isRecord(style['namedStyles'])) fail(`${path}/namedStyles`, 'not an object')
@@ -138,8 +139,8 @@ function checkAnnotationData(value: Value, path: string, walk: Walk): void {
     const seen = new Set<string>()
     for (const [at, id] of ids.entries()) {
       const name = nonempty(id, `${path}/ids/${at}`)
-      if (seen.has(name)) fail(`${path}/ids/${at}`, 'duplicate annotation id')
-      if (walk.tree.annotationIds.has(name)) fail(`${path}/ids/${at}`, 'duplicate annotation id across tree')
+      if (seen.has(name)) fail(`${path}/ids/${at}`, 'duplicate annotation id', 'invalid-annotations')
+      if (walk.tree.annotationIds.has(name)) fail(`${path}/ids/${at}`, 'duplicate annotation id across tree', 'invalid-annotations')
       seen.add(name)
       walk.tree.annotationIds.set(name, path.slice(0, -'/data/carve.annotation'.length))
     }

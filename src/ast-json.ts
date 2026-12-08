@@ -27,7 +27,7 @@ function rejectViewOrigins(root: Node): void {
   const pending: Node[] = [root]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.origin !== undefined) {
-      throw new CarveTreeError(originPath(root, node), 'render-origin', 'render-view origin is not an interchange field')
+      throw new CarveTreeError(originPath(root, node), 'reader-check', 'render-view origin is not an interchange field')
     }
     forEachSlot(node, (nodes) => { pushAll(pending, nodes) }, undefined, root.type === 'document' ? root.extensions : [])
   }
@@ -49,7 +49,7 @@ function canonicalJson(value: unknown, originRoot?: Node): string {
   if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item, originRoot)).join(',')}]`
   const record = value as Record<string, unknown>
   if (originRoot !== undefined && record.origin !== undefined && typeof record.type === 'string' && AST_RESULTS.has(record.type)) {
-    throw new CarveTreeError(originPath(originRoot, value as Node), 'render-origin', 'render-view origin is not an interchange field')
+    throw new CarveTreeError(originPath(originRoot, value as Node), 'reader-check', 'render-view origin is not an interchange field')
   }
   const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort()
   return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key], originRoot)}`).join(',')}}`

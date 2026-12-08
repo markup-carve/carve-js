@@ -23,7 +23,7 @@ export type MergeResult =
   | { status: 'conflicted', tree: null, conflicts: MergeConflict[] }
 
 /** C2-T-063: why a merge state is internally inconsistent; the message carries the detail. */
-export type MergeErrorReason = 'root-removed'
+export type MergeErrorReason = 'inconsistent-state'
 
 export class CarveMergeError extends CarveError {
   override readonly name = 'CarveMergeError'
@@ -518,7 +518,7 @@ export function mergeTree(base: DocumentNode, ours: DocumentNode, theirs: Docume
   const merged = planner.mergeValue(semantic(JSON.parse(encodeTree(base)) as Value, true),
     semantic(JSON.parse(encodeTree(ours)) as Value, true), semantic(JSON.parse(encodeTree(theirs)) as Value, true), '')
   if (planner.conflicts.length > 0) return { status: 'conflicted', tree: null, conflicts: planner.conflicts }
-  if (merged === undefined) throw new CarveMergeError('root-removed', 'the merged root was removed')
+  if (merged === undefined) throw new CarveMergeError('inconsistent-state', 'the merged root was removed')
   try { return { status: 'merged', tree: decodeTree(JSON.stringify(merged), undefined, extensions), conflicts: [] } }
   catch (error) {
     if (error instanceof CarveTreeError) return { status: 'conflicted', tree: null,

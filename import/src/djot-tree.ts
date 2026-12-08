@@ -690,7 +690,7 @@ export function readDjot(input: string, options: DjotOptions = {}): Doc {
     return build(input, options, false)
   } catch (error) {
     if (error instanceof RangeError && error.message.includes('stack')) throw error
-    throw new ImportInputError(error instanceof Error ? error.message : String(error), 'djot', { cause: error })
+    throw new ImportInputError(error instanceof Error ? error.message : String(error), 'djot', 'invalid-input', { cause: error })
   }
 }
 

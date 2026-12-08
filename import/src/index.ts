@@ -8,7 +8,9 @@ import { CarveOptionError, checkType } from '../../src/options.ts'
 import { refuseStrictLosses, runImport, type Format, type ImportResult } from './kit.ts'
 
 export { BBCODE_MAX_INPUT_LENGTH, BbcodeInputTooLargeError } from './bbcode.ts'
-export { ImportInputError, ImportLimitError, type ImportDiagnostic, type ImportResult } from './kit.ts'
+export {
+  ImportInputError, type ImportInputReason, ImportLimitError, type ImportLimitOption, type ImportDiagnostic, type ImportResult,
+} from './kit.ts'
 export type { ImportConstruct } from './hub-constructs.ts'
 export type { Format } from './kit.ts'
 export { ADAPTERS, type Adapter } from './html-adapter.ts'
@@ -55,7 +57,7 @@ function validateDialectOptions(options: ImportOptions): void {
   for (const key of ['math', 'highlight', 'superscript', 'fencedDivs', 'attributes', 'inlineFootnotes', 'abbreviations'] as const) {
     if (options[key] !== undefined && typeof options[key] !== 'boolean') throw new CarveOptionError(key, 'not a boolean')
     if (options[key] !== undefined && options.from !== 'markdown' && options.from !== 'gfm') {
-      throw new CarveOptionError(key, 'Markdown or GFM only', 'not-applicable')
+      throw new CarveOptionError(key, 'Markdown or GFM only', 'unread-option')
     }
   }
 }
@@ -64,13 +66,13 @@ function checkMaxDepth(options: ImportOptions): void {
   const value = options.maxDepth
   if (value === undefined) return
   if (!Number.isSafeInteger(value) || value < 0) throw new CarveOptionError('maxDepth', 'not a count')
-  if (options.from !== 'html') throw new CarveOptionError('maxDepth', 'HTML only', 'not-applicable')
+  if (options.from !== 'html') throw new CarveOptionError('maxDepth', 'HTML only', 'unread-option')
 }
 
 function checkHeadingIds(options: ImportOptions): void {
   if (options.preserveHeadingIds === undefined) return
   if (options.from !== 'markdown' && options.from !== 'gfm') {
-    throw new CarveOptionError('preserveHeadingIds', 'Markdown or GFM only', 'not-applicable')
+    throw new CarveOptionError('preserveHeadingIds', 'Markdown or GFM only', 'unread-option')
   }
 }
 
@@ -83,15 +85,15 @@ export function importDocument(input: string, options: ImportOptions): ImportRes
 export function importRecord(input: string, options: ImportOptions): ImportResult {
   if (options.from === 'bbcode') {
     for (const key of ['rawHtml', 'adapter', 'listTable'] as const) {
-      if (options[key] !== undefined) throw new CarveOptionError(key, 'HTML only', 'not-applicable')
+      if (options[key] !== undefined) throw new CarveOptionError(key, 'HTML only', 'unread-option')
     }
   }
   const adapter = readAdapter(options.adapter)
-  if (adapter !== 'generic' && options.from !== 'html') throw new CarveOptionError('adapter', 'HTML only', 'not-applicable')
+  if (adapter !== 'generic' && options.from !== 'html') throw new CarveOptionError('adapter', 'HTML only', 'unread-option')
   if (options.listTable !== undefined && typeof options.listTable !== 'boolean') throw new CarveOptionError('listTable', 'not a boolean')
-  if (options.listTable === true && options.from !== 'html') throw new CarveOptionError('listTable', 'HTML only', 'not-applicable')
+  if (options.listTable === true && options.from !== 'html') throw new CarveOptionError('listTable', 'HTML only', 'unread-option')
   checkType('maxNodes', options.maxNodes)
-  if (options.maxNodes !== undefined && options.from !== 'html') throw new CarveOptionError('maxNodes', 'HTML only', 'not-applicable')
+  if (options.maxNodes !== undefined && options.from !== 'html') throw new CarveOptionError('maxNodes', 'HTML only', 'unread-option')
   checkMaxDepth(options)
   checkHeadingIds(options)
   validateDialectOptions(options)

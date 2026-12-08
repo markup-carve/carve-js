@@ -731,7 +731,7 @@ describe('reading a tree', () => {
     expect(refusal(documentOf(deep))).toMatch(/nested deeper than a parser can produce$/)
   })
 
-  it('C2-A-171: a tree deeper than the parser makes is refused with the tree-depth reason, by block or inline levels', () => {
+  it('C2-A-171: a tree deeper than the parser makes is refused with the too-deep reason, by block or inline levels', () => {
     const reason = (document: unknown): string | null => {
       try {
         validateTree(document)
@@ -745,8 +745,8 @@ describe('reading a tree', () => {
     for (let level = 0; level < 201; level++) quotes = { type: 'block_quote', children: [quotes] }
     let strong: Inline = text('a')
     for (let level = 0; level < 201; level++) strong = { type: 'strong', children: [strong] }
-    expect(reason(documentOf(quotes))).toBe('tree-depth')
-    expect(reason(documentOf(paragraph(strong)))).toBe('tree-depth')
+    expect(reason(documentOf(quotes))).toBe('too-deep')
+    expect(reason(documentOf(paragraph(strong)))).toBe('too-deep')
   })
 
   it('C2-A-142, C2-A-157: pos may name the file it is measured in, and segments holds ranges in the shape of pos', () => {

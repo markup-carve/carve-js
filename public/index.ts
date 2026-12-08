@@ -23,7 +23,7 @@ import { validateLayout as validateLayoutImpl } from '../src/layout-validate.ts'
 import { type SmartPunctuationNode } from '../src/ast-nodes.ts'
 import { SMART_GLYPHS, SMART_KIND_NAMES, SMART_SOURCES } from '../src/inline-tables.ts'
 import { type ExtensionDefinition } from '../src/extensions/types.ts'
-import { CarveOptionError, type HeadingIds, type RenderOptions, readOptions } from '../src/options.ts'
+import { CarveOptionError, type HeadingIds, type RenderOptions, readOptions, unreadOption } from '../src/options.ts'
 import { slugify } from '../src/slug.ts'
 import { includeRegion as includeRegionImpl, type RegionResult } from '../src/include-source.ts'
 import { FIXABLE_RULES, fixEditsFor, type FixResult, fixSource } from '../lint/fix.ts'
@@ -158,7 +158,8 @@ export {
 /** Provisional (spec/0.2/extensions.md): the standard tabs extension and its renderer. */
 export { tabsExtensions, tabsRenderer } from '../src/extensions/tabs.ts'
 export {
-  type CoreImportFormat, importDocument, ImportInputError, ImportLimitError, type ImportDiagnostic, type ImportOptions, type ImportResult,
+  type CoreImportFormat, importDocument, ImportInputError, type ImportInputReason, ImportLimitError, type ImportLimitOption,
+  type ImportDiagnostic, type ImportOptions, type ImportResult,
 } from './import.ts'
 export {
   createWriterRegistry, RESERVED_WRITER_TARGETS, type Writer, type WriterOptions, type WriterRegistry, type WriterResult,
@@ -245,7 +246,7 @@ export function migrateTree(json: unknown, options?: MigrateOptions): MigrationR
     return migrateTreeImpl(json, options)
   } catch (error) {
     if (error instanceof CarveTreeError || !(error instanceof Error)) throw error
-    throw new CarveTreeError('', 'migration-input', error.message)
+    throw new CarveTreeError('', 'invalid-value', error.message)
   }
 }
 
@@ -360,7 +361,7 @@ export const fixableRules: readonly RuleId[] = FIXABLE_RULES
 function checkFixOptions(options: unknown): void {
   if (options === undefined) return
   if (typeof options !== 'object' || options === null || Array.isArray(options)) throw new CarveOptionError('fix', 'not an object')
-  if ('includes' in options) throw new CarveOptionError('includes', 'unknown option', 'unknown-option')
+  if ('includes' in options) throw unreadOption('includes')
 }
 
 /**

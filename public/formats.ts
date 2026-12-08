@@ -13,7 +13,9 @@ import { checkOptions } from './check.ts'
 import { importText, type ImportOptions as CoreImportOptions } from './import.ts'
 
 export { BBCODE_MAX_INPUT_LENGTH, BbcodeInputTooLargeError } from '../import/src/bbcode.ts'
-export { ImportInputError, ImportLimitError, type ImportDiagnostic, type ImportResult } from '../import/src/kit.ts'
+export {
+  ImportInputError, type ImportInputReason, ImportLimitError, type ImportLimitOption, type ImportDiagnostic, type ImportResult,
+} from '../import/src/kit.ts'
 export type { ImportConstruct } from '../import/src/hub-constructs.ts'
 
 /** The formats this entry reads. */
@@ -56,7 +58,7 @@ export interface ImportOptions extends Omit<CoreImportOptions, 'from'> {
  * unknown option with `CarveOptionError`.
  */
 export function importDocument(input: string | Uint8Array, options: ImportOptions): ImportResult {
-  if (options === undefined) throw new CarveOptionError('from', 'required', 'missing')
+  if (options === undefined) throw new CarveOptionError('from', 'required')
   checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', math: 'boolean', highlight: 'boolean', superscript: 'boolean',
     fencedDivs: 'boolean', attributes: 'boolean', inlineFootnotes: 'boolean', abbreviations: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses',
     constructs: 'boolean', maxNodes: 'count', maxDepth: 'count', preserveHeadingIds: 'ids' })

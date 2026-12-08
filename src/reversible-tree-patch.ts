@@ -81,7 +81,7 @@ export function applyReversibleTreePatch(tree: DocumentNode, patch: ReversibleTr
     result = applyPatch(tree, patch[direction], options?.extensions ? { extensions: options.extensions } : {})
   } catch (error) {
     if (error instanceof CarvePatchError) {
-      const path = error.reason === 'invalid-result' ? `/result${error.path}` : `/${direction}${error.path}`
+      const path = error.reason === 'result-invalid' ? `/result${error.path}` : `/${direction}${error.path}`
       throw new CarveReversiblePatchError(path, 'replay-refused')
     }
     throw error
