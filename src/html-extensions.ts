@@ -7,7 +7,7 @@ import { plainText } from './ast-text.ts'
 import { NODE_TABLE } from './ast-validate.ts'
 import { type ExtensionRenderHost } from './extensions/types.ts'
 import { attributePairs, attributes, loss, type Render } from './html-attributes.ts'
-import { checkOutput, serializeOutput } from './html-extension-output.ts'
+import { admitsSvgDataSource, checkOutput, serializeOutput } from './html-extension-output.ts'
 import { captionLine, line, NO_CLASSES, tag, writeBlocks, writeBody } from './html-block-core.ts'
 import { captioned, LINE_KEYS, splitAttrs, withAttrs } from './html-figures.ts'
 import { attributesAct } from './include.ts'
@@ -169,7 +169,7 @@ export function callRenderer(r: Render, node: BlockExtensionNode | InlineExtensi
   try {
     const output = channel(node, rendererHost(r, level, claimed !== undefined))
     checkOutput(output, renderer.trustedRaw === true)
-    return serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: node.name.startsWith('carve.imgFence.') })
+    return serializeOutput(r, output, { origin: claimed ?? node, svgDataSource: admitsSvgDataSource(renderer) })
   } catch (error) {
     restore(r, before)
     const detail = error instanceof Error ? error.message : String(error)

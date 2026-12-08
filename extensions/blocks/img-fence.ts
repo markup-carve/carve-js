@@ -2,6 +2,7 @@ import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import type { ExtensionClaim, ExtensionDefinition, ExtensionRenderer, RenderFunction } from '../../src/index.ts'
 import { element, type OutputAttribute, type OutputNode, raw } from '../../src/extensions/output.ts'
 import { escapeAttribute } from '../../src/html-attributes.ts'
+import { admitSvgDataSource } from '../../src/html-extension-output.ts'
 import { attrValue, authorAttrs } from '../common/attrs.ts'
 import { sanitizeSvg, type SanitizeSvgOptions } from './svg-sanitize.ts'
 import { bareFallback } from '../../src/extensions/standard/fenced-render.ts'
@@ -78,8 +79,8 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
     const alt = attrValue(node.attrs, 'alt') ?? ''
     return element('img', [['src', src], ['alt', alt], ...imageAttrs(node, host)])
   }
-  const renderer: ExtensionRenderer = { version: '1', render: renderImage, buildTime: renderImage,
-    ...(options.allowInline === true ? { trustedRaw: true } : {}) }
+  const renderer = admitSvgDataSource({ version: '1', render: renderImage, buildTime: renderImage,
+    ...(options.allowInline === true ? { trustedRaw: true } : {}) })
   return { extensions: imgFenceExtensions,
     renderers: { 'carve.imgFence.img': renderer, 'carve.imgFence.image': renderer } }
 }

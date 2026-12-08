@@ -2,6 +2,7 @@
 import { type Inline, isRecord, type Node } from './ast.ts'
 import { NODE_TABLE } from './ast-validate.ts'
 import type { ContentOutput, ElementOutput, OutputAttribute, OutputNode } from './extensions/output.ts'
+import type { ExtensionRenderer } from './extensions/types.ts'
 import {
   deniesUrl, escapeAttribute, escapeText, isDroppedAttribute, keyValue, loss, prefixAttribute, type Render, urlListValue,
 } from './html-attributes.ts'
@@ -38,6 +39,19 @@ function validAttributeName(name: string): boolean {
   if (!ATTRIBUTE_NAME.test(name)) return false
   remember(CHECKED_ATTRIBUTES, name)
   return true
+}
+
+/** C2-X-059, C2-X-085: the standard imgFence renderers, whose image alone passes its sanitized `data:` URL. */
+const SVG_DATA_RENDERERS = new WeakSet<ExtensionRenderer>()
+
+/** Marks a renderer as the standard imgFence renderer; only `extensions/blocks/img-fence.ts` calls this. */
+export function admitSvgDataSource(renderer: ExtensionRenderer): ExtensionRenderer {
+  SVG_DATA_RENDERERS.add(renderer)
+  return renderer
+}
+
+export function admitsSvgDataSource(renderer: ExtensionRenderer): boolean {
+  return SVG_DATA_RENDERERS.has(renderer)
 }
 
 /** Thrown for output that fails the check; the caller writes the fallback (C2-X-050). */

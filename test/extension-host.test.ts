@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { element, render, text, type ExtensionRenderer } from '../src/index.ts'
+import { element, render, renderWithDiagnostics, text, type ExtensionRenderer } from '../src/index.ts'
+import { imgFence, imgFenceExtensions } from '../public/extensions.ts'
 import { listTableExtension, listTableRenderer } from '../extensions/blocks/list-table.ts'
 
 describe('trusted extension render host', () => {
@@ -46,5 +47,17 @@ describe('trusted extension render host', () => {
     })
     expect(html).toBe('<div class="wrap">\n  <p class="div-label">inner</p>\n  <table>\n    <tbody>\n' +
       '      <tr><td>A</td><td>B</td></tr>\n    </tbody>\n  </table>\n</div>')
+  })
+})
+
+describe('C2-X-085: the imgFence data URL exception', () => {
+  it('admits the data URL of the standard renderer only, not of a host renderer under the same name', () => {
+    const src = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"/>')}`
+    const host: ExtensionRenderer = { version: '1', render: () => element('img', [['src', src], ['alt', '']]) }
+    const result = renderWithDiagnostics('```img\n<svg/>\n```\n', { extensions: imgFenceExtensions,
+      renderers: { 'carve.imgFence.img': host } })
+    expect(result.html).toBe('<img src="" alt="">')
+    expect(result.diagnostics.map((entry) => entry.code)).toEqual(['destination-denied'])
+    expect(render('```img\n<svg/>\n```\n', imgFence())).toContain('src="data:image/svg+xml,')
   })
 })
