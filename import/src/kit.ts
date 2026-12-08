@@ -4,7 +4,7 @@ import {
   type Attrs, type Block, type Diagnostic, type DocumentNode,
   type Inline, type ListNode, type TableCellNode, type TableRowNode,
 } from '../../src/index.ts'
-import { writeForImport, writeWithLossBudget, writerHasLoss } from '../../src/write.ts'
+import { writeForImport, writeWithLossBudget } from '../../src/write.ts'
 
 import type { ImportConstruct } from './hub-constructs.ts'
 
@@ -60,8 +60,7 @@ function applyLossSettings(result: ImportResult, settings: LossSettings): Import
   let losses = 0
   // The line-feed losses the writer only counted, as `complete` kept fewer than all (`writeWithLossBudget`).
   let suppressed = DROPPED.get(result) ?? 0
-  const writerRefused = (suppressed > 0 && !allowed.has('field-unspellable')) ||
-    writerHasLoss(result.diagnostics.filter((entry) => !allowed.has(entry.code) && !isDocumentLanguageLoss(entry)))
+  const writerRefused = !allowed.has('writer-refused') && result.diagnostics.some((entry) => entry.code === 'writer-refused')
   for (const entry of result.diagnostics) {
     if (entry.channel !== 'render-loss') kept.push(entry)
     else if (allowed.has(entry.code)) continue
@@ -75,13 +74,11 @@ function applyLossSettings(result: ImportResult, settings: LossSettings): Import
 
 const WRITER_REFUSALS = new WeakMap<ImportResult, boolean>()
 
-/** C2-T-034: the `lang` or `dir` of the document node is reported, but never refuses an import. */
-function isDocumentLanguageLoss(entry: Diagnostic): boolean {
-  return entry.code === 'field-unspellable' && (entry.path === '/lang' || entry.path === '/dir')
-}
-
-/** C2-W-134: the loss cap can hide a writer refusal, but the source-only CLI still needs to know it occurred. */
-export function hasUnallowedWriterLoss(result: ImportResult): boolean {
+/**
+ * C2-T-034: only a `writer-refused` entry of C2-W-133 fails `carve import`; a field or structure the writer could not
+ * spell is reported while the nearest source is written. The loss cap can hide that entry, so it is kept here.
+ */
+export function hasWriterRefusal(result: ImportResult): boolean {
   return WRITER_REFUSALS.get(result) ?? false
 }
 

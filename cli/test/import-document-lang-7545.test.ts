@@ -43,9 +43,9 @@ describe('C2-T-034: a document lang or dir never refuses an import alone (carve#
     }
   })
 
-  it('still refuses a page for another writer loss', () => {
-    const result = cli(`<html lang="de"><body>${scope}</body></html>`)
-    expect([result.status, result.stdout]).toEqual([1, ''])
-    expect(result.stderr).toMatch(/^carve\[writer-refused\]:/)
+  it('C2-T-034 (carve#7524): writes the nearest source for another writer loss too', () => {
+    expect(cli(`<html lang="de"><body>${scope}</body></html>`)).toEqual({ status: 0,
+      stdout: '{body-rows=1 body-header-rows=1}\n| A | B |\n| 1 | 2 |\n', stderr: lost('lang') +
+        '<stdin>: warning field-unspellable Carve source cannot spell the field scope of a table_cell node here\n' })
   })
 })
