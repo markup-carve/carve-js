@@ -266,7 +266,8 @@ const diagnostics = lint(prepared)
 ```
 
 For an editor that analyzes repeated edits to one document, keep one `createIncrementalLintSession(options?)` session
-for that document; it refuses options `lint` refuses with `CarveOptionError` and keeps its own copy of them. Each
+for that document; it refuses options `lint` refuses with `CarveOptionError` and copies the options record, its lists
+and an include config (extension definitions and resolvers are used as given). Each
 `analyze` call returns a prepared handle and the same diagnostics as `lint(source, options)`. For a one-line prose edit
 whose block reparses as plain text and cannot change document-wide facts, it reuses unchanged block trees and layout
 records with adjusted offsets. Other edits parse the complete new source. It reuses block-local findings when the

@@ -39,7 +39,10 @@ export interface IncrementalLintSession {
   reset(): void
 }
 
-/** Refuses options `lint` refuses with `CarveOptionError`, and keeps its own copy of them. */
+/**
+ * Refuses options `lint` refuses with `CarveOptionError`. The session copies the options record, its lists and an include
+ * config; extension definitions and resolvers are host code and are used as given.
+ */
 export function createIncrementalLintSession(options: LintOptions = {}): IncrementalLintSession {
   validateOptions(options)
   readOptions(parseOptions(options), 'parse')
