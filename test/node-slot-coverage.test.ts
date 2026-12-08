@@ -7,7 +7,9 @@ import { describe, expect, it } from 'vitest'
 import { importDocument } from '../public/formats.ts'
 import type { ImportFormat } from '../public/formats.ts'
 import { exportTo } from '../src/export/index.ts'
-import { type Diagnostic, type DocumentNode, parse, render, validateTree, writeWithDiagnostics } from '../src/index.ts'
+import {
+  decodeTree, type Diagnostic, type DocumentNode, encodeTree, parse, render, writeWithDiagnostics,
+} from '../src/index.ts'
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 type JsonObject = { [key: string]: Json }
@@ -18,6 +20,9 @@ interface Sample { tree: JsonObject, at: Step[] }
 
 const DATA = join(import.meta.dirname, '../data')
 const read = (path: string): Json => JSON.parse(readFileSync(join(DATA, path), 'utf8')) as Json
+const asJson = (tree: DocumentNode): Json => JSON.parse(encodeTree(tree)) as Json
+/** C2-A-161: the tree a reader takes from the JSON, refused where it is no valid tree. */
+const asTree = (json: Json): DocumentNode => decodeTree(JSON.stringify(json))
 
 /** The derived slots no writer spells: an expanded include is written as its directive alone (C2-N-080). */
 const NOT_WRITTEN: ReadonlyMap<string, string> = new Map([['include.children', 'C2-N-080']])
@@ -92,7 +97,7 @@ function* corpusTrees(): Generator<JsonObject> {
     const entries = (read(file) as { examples?: Json[], cases?: Json[] })
     for (const entry of entries.examples ?? entries.cases ?? []) {
       if (!isObject(entry) || typeof entry['input'] !== 'string') continue
-      try { yield parse(entry['input'], { positions: false }) as unknown as JsonObject }
+      try { yield asJson(parse(entry['input'], { positions: false })) as JsonObject }
       catch { /* an input the parse refuses has no tree */ }
     }
   }
@@ -100,8 +105,7 @@ function* corpusTrees(): Generator<JsonObject> {
 
 function usable(tree: JsonObject): boolean {
   try {
-    validateTree(tree as unknown as DocumentNode)
-    writeWithDiagnostics(tree as unknown as DocumentNode)
+    writeWithDiagnostics(asTree(tree))
     return true
   } catch { return false }
 }
@@ -142,7 +146,7 @@ function probed(slot: Slot, sample: Sample, value: string): { tree: DocumentNode
   setField(node, slot.path, slot.kind === 'inlines' ? [text] : [{ type: 'paragraph', children: [text] }])
   // C2-X-027: a source record is written in place of the slots, so the slots are probed without it (C2-X-028).
   if (slot.type.endsWith('_extension')) delete node['source']
-  return { tree: tree as unknown as DocumentNode, pointer: sample.at.length === 0 ? '' : `/${sample.at.join('/')}` }
+  return { tree: asTree(tree), pointer: sample.at.length === 0 ? '' : `/${sample.at.join('/')}` }
 }
 
 function textOf(value: Json | undefined): string {
@@ -178,9 +182,8 @@ describe('C2-A-026: the inline and block slots of node-slots.json', () => {
       const sample = SAMPLES.get(key(slot))
       if (sample === undefined) return
       const { tree, pointer } = probed(slot, sample, PROBE)
-      validateTree(tree)
       const written = writeWithDiagnostics(tree)
-      const carried = textOf(parse(written.source) as unknown as Json).includes(PROBE)
+      const carried = textOf(asJson(parse(written.source))).includes(PROBE)
       expect(carried || lostAt(written.diagnostics, pointer), written.source).toBe(true)
       // C2-W-088: every potential opener of a reported kind takes its backslash, in any leaf block as in a paragraph.
       if (carried && !lostAt(written.diagnostics, pointer)) expect(written.source).toContain(PARAGRAPH_SPELLING)
@@ -193,7 +196,7 @@ describe('C2-A-026: the inline and block slots of node-slots.json', () => {
       const html = render(probed(slot, sample, MARKER).tree)
       if (!html.includes(MARKER)) return
       const imported = importDocument(html, { from: 'html' })
-      const carried = textOf(imported.tree as unknown as Json).includes(MARKER)
+      const carried = textOf(asJson(imported.tree)).includes(MARKER)
       expect(carried || imported.diagnostics.some((entry) => entry.channel === 'render-loss'), html).toBe(true)
     })
 
@@ -205,7 +208,7 @@ describe('C2-A-026: the inline and block slots of node-slots.json', () => {
       if (!markdown.includes(MARKER)) return
       for (const from of ['gfm'] as const satisfies readonly ImportFormat[]) {
         const imported = importDocument(markdown, { from })
-        const carried = textOf(imported.tree as unknown as Json).includes(MARKER)
+        const carried = textOf(asJson(imported.tree)).includes(MARKER)
         const handled = carried || imported.diagnostics.some((entry) => entry.channel === 'render-loss')
         const held = HELD_IMPORTS.get(`${from} ${key(slot)}`)
         expect(handled, held ?? markdown).toBe(held === undefined)
