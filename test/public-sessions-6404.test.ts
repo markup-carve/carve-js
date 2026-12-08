@@ -4,6 +4,7 @@ import { assessTablePreservation, CarveOptionError, createEditorSession, createI
   type IncrementalLintSession, type LintOptions, type ReadonlyDocumentNode, type ReversibleTreePatch, type StreamingSnapshot,
   type TreeChange } from '../public/index.ts'
 import * as api from '../public/index.ts'
+import { includes } from './support/includes.ts'
 
 // Session results name their tree `tree` and hand it out read-only.
 function checkSnapshotTrees(streaming: StreamingSnapshot): void {
@@ -41,6 +42,19 @@ describe('incremental lint sessions (carve-js#6404)', () => {
     expect(() => createIncrementalLintSession({ bogus: 1 } as LintOptions)).toThrow(CarveOptionError)
     expect(() => createIncrementalLintSession({ upgrade: 'yes' } as unknown as LintOptions)).toThrow(CarveOptionError)
     expect(() => createIncrementalLintSession(null as unknown as LintOptions)).toThrow(CarveOptionError)
+    expect(() => createIncrementalLintSession({ includes: { depth: 1 } } as unknown as LintOptions)).toThrow(CarveOptionError)
+    expect(() => createIncrementalLintSession({ extensions: [{}] } as unknown as LintOptions)).toThrow(CarveOptionError)
+  })
+
+  it('keep their own copy of an include config', () => {
+    const config = includes({ 'a.crv': '**child**\n' })
+    const source = '{{ a.crv }}\n'
+    const session = createIncrementalLintSession({ includes: config })
+    const before = session.analyze(source).diagnostics
+    expect(before.some((entry) => entry.file === 'a.crv')).toBe(true)
+    config.resolver = includes({ 'a.crv': 'plain\n' }).resolver
+    session.reset()
+    expect(session.analyze(source).diagnostics).toEqual(before)
   })
 
   it('keep their own copy of the options', () => {

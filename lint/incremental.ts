@@ -4,6 +4,9 @@ import { type Diagnostic } from '../src/diagnostics.ts'
 import { type SourceLayout } from '../src/layout.ts'
 import { ByteCursor, utf8Length } from '../src/positions.ts'
 import { type LintOptions } from './types.ts'
+import { parseOptions } from './parse-options.ts'
+import { CarveOptionError, readOptions } from '../src/options.ts'
+import { includeSettings } from '../src/include-settings.ts'
 import { lint, lintPreparedWithReuse, validateOptions, prepareLint, preparedLayout, reusedPreparedLint, type PreparedLint } from './lint.ts'
 import { LINE_NUMBER_MESSAGES, RULE_SCOPES } from './rule-scopes.ts'
 
@@ -39,6 +42,8 @@ export interface IncrementalLintSession {
 /** Refuses options `lint` refuses with `CarveOptionError`, and keeps its own copy of them. */
 export function createIncrementalLintSession(options: LintOptions = {}): IncrementalLintSession {
   validateOptions(options)
+  readOptions(parseOptions(options), 'parse')
+  includeSettings(options.includes, (reason) => new CarveOptionError('includes', reason))
   return new IncrementalLintCache(ownOptions(options))
 }
 
@@ -47,6 +52,7 @@ function ownOptions(options: LintOptions): LintOptions {
   if (options.rules !== undefined) own.rules = { ...options.rules }
   if (options.platforms !== undefined) own.platforms = [...options.platforms]
   if (options.extensions !== undefined) own.extensions = [...options.extensions]
+  if (typeof options.includes === 'object' && options.includes !== null) own.includes = { ...options.includes }
   return own
 }
 
