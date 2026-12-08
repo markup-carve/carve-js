@@ -51,7 +51,7 @@ export {
   type RenderOutput, renderView, type DocumentTransform, type NamedDocumentTransform,
 } from '../src/api.ts'
 import {
-  type DocumentTransform, type RenderOutput, render as renderImpl, renderCopy,
+  type NamedDocumentTransform, type RenderOutput, render as renderImpl, renderCopy,
   renderWithDiagnostics as renderWithDiagnosticsImpl,
   renderWithDocumentTransforms as renderWithDocumentTransformsImpl,
 } from '../src/api.ts'
@@ -343,7 +343,7 @@ export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocum
 
 /** C2-X-053 to C2-X-055: transforms run in registration order on a copy, leaving the supplied tree intact. */
 export function renderWithDocumentTransforms(input: string | Uint8Array | ReadonlyDocumentNode,
-  transforms: readonly DocumentTransform[], options?: RenderOptions): RenderOutput {
+  transforms: readonly NamedDocumentTransform[], options?: RenderOptions): RenderOutput {
   return renderWithDocumentTransformsImpl(renderInput(input, options), transforms, options)
 }
 
