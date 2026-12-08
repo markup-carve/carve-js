@@ -401,7 +401,17 @@ function textBlocks(tree: Node, offsets: Map<number, number>, toBare: (at: numbe
 function bareText(written: string): BareText {
   const offsets = stringOffsets(written)
   const placed = placedNodes(parse(written))
+  // C2-W-075: the key of a collapsed reference is authored text. Its backslashes
+  // are not candidate escapes of C2-W-088, even when its children are text nodes.
+  const protectedRanges = placed.flatMap(({ node }) => {
+    if ((node.type !== 'link' && node.type !== 'image') || node.pos === undefined) return []
+    const start = offsets.get(node.pos.startOffset)
+    const end = offsets.get(node.pos.endOffset)
+    return start !== undefined && end !== undefined && written.slice(start, end).endsWith('][]')
+      ? [[start, end] as const] : []
+  })
   const removed = textEscapes(written, placed, offsets)
+    .filter((at) => !protectedRanges.some(([start, end]) => at >= start && at < end))
   let bare = ''
   let from = 0
   for (const at of removed) {
@@ -993,7 +1003,53 @@ function candidateReadsBack(written: string, tree: DocumentNode): boolean {
 /** C2-W-088, C2-W-016, C2-W-022: the leaf blocks of an authored source as the fallback writes them. */
 function authoredBlocks(original: string): Set<string> {
   const text = original.replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '')
-  return new Set(text.split(/\n{2,}/).map((block) => block.replace(/^\n+|\n+$/g, '')))
+  return new Set(text.split(/\n{2,}/).map((block) => canonicalAuthoredBlock(block.replace(/^\n+|\n+$/g, ''))))
+}
+
+/** Canonical block framing leaves the authored leaf bytes intact (C2-W-085, C2-W-088). */
+function canonicalAuthoredBlock(block: string): string {
+  const lines = block.split('\n')
+  lines[0] = canonicalHeadingLine(lines[0] ?? '')
+  indentLazyListLines(lines)
+  return lines.join('\n')
+}
+
+/** Heading marker canonicalization changes only the marker, never the authored leaf. */
+function canonicalHeadingLine(line: string): string {
+  const heading = /^(?<frame>(?:(?:> ?|[-*] |[A-Za-z0-9]+[.)] ))*)(?<marks>#{1,6}) /u.exec(line)
+  if (heading === null) return line
+  const frame = heading.groups?.['frame'] ?? ''
+  const level = heading.groups?.['marks']?.length ?? 1
+  return `${frame}${'='.repeat(level)} ${line.slice(heading[0].length)}`
+}
+
+/** A lazy continuation gets the list item's content-column indent. */
+function indentLazyListLines(lines: string[]): void {
+  let quote = ''
+  let contentColumn = 0
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at] ?? ''
+    const marker = listFrame(line)
+    if (marker !== null) {
+      quote = marker.quote
+      contentColumn = marker.contentColumn
+      continue
+    }
+    if (contentColumn === 0 || !line.startsWith(quote)) continue
+    const tail = line.slice(quote.length)
+    const leading = /^ */u.exec(tail)?.[0].length ?? 0
+    if (leading < contentColumn) lines[at] = `${quote}${' '.repeat(contentColumn)}${tail.slice(leading)}`
+  }
+}
+
+/** The quote prefix and content column opened by one list marker. */
+function listFrame(line: string): { quote: string, contentColumn: number } | null {
+  const marker = /^(?<quote>(?:> ?)*)(?<space> *)(?<mark>[-*]|[A-Za-z0-9]+[.)]) /u.exec(line)
+  if (marker === null) return null
+  return {
+    quote: marker.groups?.['quote'] ?? '',
+    contentColumn: (marker.groups?.['space']?.length ?? 0) + (marker.groups?.['mark']?.length ?? 1) + 1,
+  }
 }
 
 /**
