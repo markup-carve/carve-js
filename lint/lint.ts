@@ -44,7 +44,7 @@ function validateRuleSettings(rules: unknown): void {
 
 const LINT_OPTIONS: ReadonlySet<string> = new Set(['rules', 'platforms', 'upgrade', 'includes', 'extensions', 'headingIds'])
 
-function validateOptions(options: unknown): asserts options is LintOptions {
+export function validateOptions(options: unknown): asserts options is LintOptions {
   if (!plainRecord(options)) throw new CarveOptionError('lint', 'not an object')
   for (const name of Object.keys(options)) {
     if (!LINT_OPTIONS.has(name)) throw unreadOption(name)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { IncrementalLintSession } from '../lint/incremental.ts'
+import { createIncrementalLintSession } from '../lint/incremental.ts'
 import { lint, prepareLint, preparedLayout } from '../lint/lint.ts'
 
 const TAILS = [
@@ -12,7 +12,7 @@ const TAILS = [
 
 describe('incremental parse preparation', () => {
   it('reuses unchanged block trees and adjusts later byte offsets without mutating an earlier result', () => {
-    const session = new IncrementalLintSession()
+    const session = createIncrementalLintSession()
     const first = session.analyze('= Before\n\nx= Chapter\n\nA <span> tag.\n')
     const oldTree = JSON.stringify(first.prepared.document)
     const source = '= Before\n\nxx= Chapter\n\nA <span> tag.\n'
@@ -33,7 +33,7 @@ describe('incremental parse preparation', () => {
       return seed % limit
     }
     for (let sequence = 0; sequence < 1000; sequence++) {
-      const session = new IncrementalLintSession()
+      const session = createIncrementalLintSession()
       const tail = TAILS[random(TAILS.length)]!
       let body = ['x= Chapter', 'A plain line.', 'Hello, world!', 'Is this okay?'][random(4)]!
       let source = `= Before\n\n${body}\n\n${tail}`
@@ -52,7 +52,7 @@ describe('incremental parse preparation', () => {
   })
 
   it('reparses when a changed plain paragraph could acquire an abbreviation expansion', () => {
-    const session = new IncrementalLintSession()
+    const session = createIncrementalLintSession()
     session.analyze('= Before\n\nx= Chapter\n\n*[NEW]: New Expansion\n')
     const source = '= Before\n\nNEW x= Chapter\n\n*[NEW]: New Expansion\n'
     const actual = session.analyze(source)

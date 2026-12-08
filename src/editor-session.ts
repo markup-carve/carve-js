@@ -46,14 +46,14 @@ export interface EditorSnapshot {
   readonly reusedPreviousTree: boolean
   readonly revision: number
   readonly source: string
-  readonly ast: ReadonlyDocumentNode
+  readonly tree: ReadonlyDocumentNode
   /** Document-space UTF-16 ranges, ready for browser and CodeMirror APIs. */
   readonly nodes: readonly EditorMappedNode[]
   readonly identity: ReadonlyNode<NodeIdentitySidecar>
 }
 export interface EditorUpdate extends EditorSnapshot { readonly changedPaths: readonly string[] }
-type InternalEditorSnapshot = Omit<EditorSnapshot, 'ast' | 'identity'> & {
-  readonly ast: AstJsonDocument
+type InternalEditorSnapshot = Omit<EditorSnapshot, 'tree' | 'identity'> & {
+  readonly tree: AstJsonDocument
   readonly identity: NodeIdentitySidecar
 }
 type MappedNodeDraft = EditorMappedNode & { tokens: EditorToken[] }
@@ -429,25 +429,25 @@ function reparseBlock(source: string, previous: InternalEditorSnapshot, change: 
   const replacement = parseDocument(fragment)
   if (replacement.children.length !== 1 || !reusableParagraphs(fragment, replacement)) return undefined
   const delta = utf8Length(fragment) - (block.pos!.endOffset - block.pos!.startOffset)
-  const children = [...previous.ast.children]
+  const children = [...previous.tree.children]
   const edited = replacement.children[0]!
   shiftParagraph(edited, block.pos!.startOffset, block.pos!.startLine - 1)
   children[index] = edited
   if (!shiftFollowingParagraphs(children, index, delta)) return undefined
-  return { ...previous.ast, children, srcByteLength: utf8Length(source) }
+  return { ...previous.tree, children, srcByteLength: utf8Length(source) }
 }
 
 function reparseParagraph(
   source: string, previous: InternalEditorSnapshot, changes: readonly EditorChange[],
   parseDocument: (source: string) => AstJsonDocument,
 ): AstJsonDocument | undefined {
-  if (!reusableParagraphs(previous.source, previous.ast)) return undefined
-  if (!changes.length) return previous.ast
+  if (!reusableParagraphs(previous.source, previous.tree)) return undefined
+  if (!changes.length) return previous.tree
   if (changes.length !== 1) return undefined
   const change = changes[0]!
   if (!/^[\p{L}\p{N}\p{M} .,!?]*$/u.test(change.insert) || change.insert.includes('\n')) return undefined
   const offsets = byteToUtf16(previous.source)
-  for (const [index, block] of previous.ast.children.entries()) {
+  for (const [index, block] of previous.tree.children.entries()) {
     if (block.type !== 'paragraph' || !block.pos || block.pos.startOffset === undefined ||
       block.pos.endOffset === undefined) return undefined
     const start = offsets[block.pos.startOffset]!, end = offsets[block.pos.endOffset]!
@@ -603,7 +603,7 @@ function matchUnpositionedNodes(previous: InternalEditorSnapshot, ast: AstJsonDo
     const newOwner = newMapped.get(newParent)
     const parentUnchanged = oldOwner !== undefined && newOwner !== undefined &&
       previous.source.slice(oldOwner.start, oldOwner.end) === source.slice(newOwner.start, newOwner.end)
-    const nextPath = matchingUnpositionedPath(previous.ast, ast, parentUnchanged,
+    const nextPath = matchingUnpositionedPath(previous.tree, ast, parentUnchanged,
       oldParent, newParent, oldPath, oldIds, newById)
     if (!nextPath || !newPaths.has(nextPath) || newPositioned.has(nextPath) || ids.has(nextPath)) continue
     const id = oldIds.get(oldPath)!
@@ -659,7 +659,7 @@ function carryHostIdentity(ast: AstJsonDocument, previous: AstJsonDocument,
 
 function carryPriorIdentity(ast: AstJsonDocument, priorTree: AstJsonDocument | undefined,
   previous: InternalEditorSnapshot | undefined, paths: readonly string[], ids: ReadonlyMap<string, string>): void {
-  const prior = previous?.ast ?? priorTree
+  const prior = previous?.tree ?? priorTree
   if (!prior) return
   const oldIds = previous
     ? new Map(previous.identity.nodes.map(entry => [entry.path, entry.id]))
@@ -704,7 +704,7 @@ export function createEditorSessionInternal(
     freezeDeep(ast)
     const identity = nodeIdentityForPaths(paths, session, ids)
     freezeSnapshotRecords(nodes, identity)
-    return Object.freeze({ revision, source, ast, nodes, identity, parsedSourceBytes, reusedPreviousTree })
+    return Object.freeze({ revision, source, tree: ast, nodes, identity, parsedSourceBytes, reusedPreviousTree })
   }
   let current = build(initialSource, 0)
   // A read-only session never needs change signatures. Compute them on its first edit.
@@ -734,14 +734,14 @@ export function createEditorSessionInternal(
         const edited = current.nodes.find(node => /^\/children\/\d+$/u.test(node.path) && node.start <= at && at <= node.end)
         const index = edited === undefined ? -1 : Number(edited.path.slice('/children/'.length))
         const delta = source.length - current.source.length
-        paths = index < 0 ? [''] : ['', ...pathsByAst.get(next.ast)!.filter(path => {
+        paths = index < 0 ? [''] : ['', ...pathsByAst.get(next.tree)!.filter(path => {
           const match = /^\/children\/(\d+)(?:\/|$)/u.exec(path)
           return match !== null && (Number(match[1]) === index || (delta !== 0 && Number(match[1]) > index))
         })]
         signatures = null
       } else {
-        const nextSignatures = nodeSignatures(next.ast, pathsByAst.get(next.ast)!)
-        paths = changedPaths(signatures ?? nodeSignatures(current.ast, pathsByAst.get(current.ast)!), nextSignatures)
+        const nextSignatures = nodeSignatures(next.tree, pathsByAst.get(next.tree)!)
+        paths = changedPaths(signatures ?? nodeSignatures(current.tree, pathsByAst.get(current.tree)!), nextSignatures)
         signatures = nextSignatures
       }
       const update = Object.freeze({ ...next, changedPaths: Object.freeze(paths.sort()) })

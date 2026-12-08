@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { format, parse, parseWithLayout, treesEqual, write } from '../src/index.ts'
 import { mergeTree } from '../src/tree-merge.ts'
 import { applySourcePatch, createSourcePatch, formatSourcePatch, CarveSourcePatchError,
-  type SourcePatch, type SourceSnapshot } from '../src/source-patch.ts'
+  type SourcePatch } from '../src/source-patch.ts'
 import { sourceFingerprint } from '../src/tree-patch.ts'
+import { type DocumentNode } from '../src/ast.ts'
+import { type SourceLayout } from '../src/layout.ts'
 
-function snapshot(source: string): SourceSnapshot {
+/** A snapshot whose tree the test edits in place. */
+function snapshot(source: string): { source: string, tree: DocumentNode, layout: SourceLayout } {
   const parsed = parseWithLayout(source)
   return { source, tree: parsed.tree, layout: parsed.layout }
 }

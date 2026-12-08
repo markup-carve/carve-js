@@ -4,7 +4,10 @@ import { type Diagnostic } from '../src/diagnostics.ts'
 import { type SourceLayout } from '../src/layout.ts'
 import { ByteCursor, utf8Length } from '../src/positions.ts'
 import { type LintOptions } from './types.ts'
-import { lint, lintPreparedWithReuse, prepareLint, preparedLayout, reusedPreparedLint, type PreparedLint } from './lint.ts'
+import { parseOptions } from './parse-options.ts'
+import { CarveOptionError, readOptions } from '../src/options.ts'
+import { includeSettings } from '../src/include-settings.ts'
+import { lint, lintPreparedWithReuse, validateOptions, prepareLint, preparedLayout, reusedPreparedLint, type PreparedLint } from './lint.ts'
 import { LINE_NUMBER_MESSAGES, RULE_SCOPES } from './rule-scopes.ts'
 
 const scopesByCode: Readonly<Record<string, typeof RULE_SCOPES[keyof typeof RULE_SCOPES] | undefined>> = RULE_SCOPES
@@ -24,12 +27,39 @@ interface BlockCache {
 }
 
 export interface IncrementalLintResult {
-  prepared: PreparedLint
-  diagnostics: Diagnostic[]
+  readonly prepared: PreparedLint
+  readonly diagnostics: Diagnostic[]
 }
 
-/** A document's lint cache; callers keep one session per document and call reset when external inputs change. */
-export class IncrementalLintSession {
+/** A document's lint cache: keep one session per document and call `reset` when an external input changes. */
+export interface IncrementalLintSession {
+  /** The findings of `lint` on `source` with the session's options, reusing the work of the previous call. */
+  analyze(source: string): IncrementalLintResult
+  /** Drops the cached work, so the next `analyze` lints from scratch. */
+  reset(): void
+}
+
+/**
+ * Refuses options `lint` refuses with `CarveOptionError`. The session copies the options record, its lists and an include
+ * config; extension definitions and resolvers are host code and are used as given.
+ */
+export function createIncrementalLintSession(options: LintOptions = {}): IncrementalLintSession {
+  validateOptions(options)
+  readOptions(parseOptions(options), 'parse')
+  includeSettings(options.includes, (reason) => new CarveOptionError('includes', reason))
+  return new IncrementalLintCache(ownOptions(options))
+}
+
+function ownOptions(options: LintOptions): LintOptions {
+  const own: LintOptions = { ...options }
+  if (options.rules !== undefined) own.rules = { ...options.rules }
+  if (options.platforms !== undefined) own.platforms = [...options.platforms]
+  if (options.extensions !== undefined) own.extensions = [...options.extensions]
+  if (typeof options.includes === 'object' && options.includes !== null) own.includes = { ...options.includes }
+  return own
+}
+
+class IncrementalLintCache implements IncrementalLintSession {
   readonly #options: LintOptions
   #blocks: BlockCache[] = []
   #diagnostics: Diagnostic[] | undefined

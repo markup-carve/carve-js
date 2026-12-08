@@ -1,6 +1,6 @@
 // Tree diff and patch: a JSON Patch (RFC 6902) over the encoded tree, addressed with RFC 6901 pointers as diagnostics
 // are, and the fingerprints that bind a patch to the tree it was made against.
-import { type DocumentNode } from './ast.ts'
+import { type DocumentNode, type ReadonlyDocumentNode } from './ast.ts'
 import { decodeTree, encodeTree } from './ast-json.ts'
 import { CarveTreeError } from './ast-validate.ts'
 import { treeErrorDetail } from './tree-error.ts'
@@ -83,7 +83,7 @@ export function sourceFingerprint(source: string | Uint8Array): string {
 }
 
 /** The fingerprint of a tree: `sha256:` and the hash of the UTF-8 bytes of `encodeTree(tree)`. */
-export function treeFingerprint(document: DocumentNode): string {
+export function treeFingerprint(document: ReadonlyDocumentNode): string {
   return sourceFingerprint(encodeTree(document))
 }
 

@@ -125,6 +125,25 @@ New exported names for types that public signatures already used: `MergeConflict
 `TableTargetOptions`, `ReadonlyNode` and `CodeBlockRenderer` from the root entry, and `RegisteredExtension` from
 `./upgrade`.
 
+## Migrating sessions and tree tools in 0.2.1
+
+Every session is now made by a factory, and every session result names its tree `tree`:
+
+| 0.2.0 | 0.2.1 |
+|---|---|
+| `new IncrementalLintSession(options)`, refused on the first `analyze` | `createIncrementalLintSession(options)`, refused at once with `CarveOptionError`; `IncrementalLintSession` is an interface, and the session keeps a copy of the options |
+| `EditorSnapshot.ast` | `EditorSnapshot.tree` |
+| `StreamingSnapshot.tree: DocumentNode` | `ReadonlyDocumentNode`; copy it before editing |
+| `mergeTree`, `createSourcePatch`, `SourceSnapshot.tree`, `assessTablePreservation`, `renderWithTablePreservation` take `DocumentNode` | `ReadonlyDocumentNode`, so a frozen snapshot tree needs no cast |
+| `createReversibleTreePatch`, `summarizeTreeChanges` with inferred results | declared `ReversibleTreePatch` and `TreeChange[]` |
+
+```diff
+-const session = new IncrementalLintSession({ platforms: ['github'] })
++const session = createIncrementalLintSession({ platforms: ['github'] })
+-const blocks = editor.snapshot().ast.children
++const blocks = editor.snapshot().tree.children
+```
+
 ## Migrating to AST 3.0 in 0.2.1
 
 Node identity moved from the declared `carve.identity` data namespace to the core `id` field of every node, so the
@@ -182,6 +201,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `renderWithDiagnostics` | as `render` | `{ html, diagnostics, suppressedDiagnostics }` | as `render` |
 | `createEditorSession` | source, `ParseOptions` | a revisioned UTF-16 editor session | `EditorChangeError` for invalid edits |
 | `createStreamingSession` | fixed parse and render options | an append-only session with `append`, `snapshot` and `finish` | `CarveOptionError` after finish |
+| `createIncrementalLintSession` | `LintOptions` | a lint session for one document with `analyze` and `reset` | `CarveOptionError` |
 | `format` | source, `{ alignTables, normalize, extensions }` | canonical source | `CarveOptionError`, `CarveWriteError` |
 | `formatWithDiagnostics` | as `format` | `{ source, diagnostics }` | `CarveOptionError` |
 | `write` | a tree, `{ layout, alignTables, extensions, check }` | canonical source | `CarveOptionError`, `CarveTreeError`, `CarveWriteError` |
@@ -245,7 +265,9 @@ const headings = prepared.document.children.filter((node) => node.type === 'head
 const diagnostics = lint(prepared)
 ```
 
-For an editor that analyzes repeated edits to one document, keep an `IncrementalLintSession` for that document. Each
+For an editor that analyzes repeated edits to one document, keep one `createIncrementalLintSession(options?)` session
+for that document; it refuses options `lint` refuses with `CarveOptionError` and copies the options record, its lists
+and an include config (extension definitions and resolvers are used as given). Each
 `analyze` call returns a prepared handle and the same diagnostics as `lint(source, options)`. For a one-line prose edit
 whose block reparses as plain text and cannot change document-wide facts, it reuses unchanged block trees and layout
 records with adjusted offsets. Other edits parse the complete new source. It reuses block-local findings when the
@@ -255,9 +277,9 @@ since unchanged blocks can be shared between results. The session keeps its lint
 change. Call `reset()` when an external input, such as an included file, changes.
 
 ```ts
-import { IncrementalLintSession } from '@markup-carve/carve'
+import { createIncrementalLintSession } from '@markup-carve/carve'
 
-const session = new IncrementalLintSession()
+const session = createIncrementalLintSession()
 const { prepared, diagnostics } = session.analyze('= Title\n\nSee [missing][].')
 const headings = prepared.document.children.filter((node) => node.type === 'heading')
 ```
@@ -295,9 +317,9 @@ edits parse the whole document again.
 
 When `priorTree` is the tree for the same source, its node `id` values are carried into the
 snapshot. A later update keeps a host id on a uniquely matched node, including a node shifted by a sibling insertion.
-Editor snapshots are deeply read-only. Their AST, mapped nodes, token ranges, and identity records cannot be changed;
+Editor snapshots are deeply read-only. Their `tree`, mapped nodes, token ranges, and identity records cannot be changed;
 copy a value before editing it. Plain `parse` trees remain mutable. Code that assigns to a snapshot member must switch
-to a copied value when upgrading within 0.2.x. Read-only public readers accept the snapshot AST directly.
+to a copied value when upgrading within 0.2.x. Every public call that reads a tree accepts the snapshot tree directly.
 The host supplies new ids; plain `parse` does not generate them. The session's `identity` record remains a separate,
 session-scoped feature. The tree reader checks version 1 values and rejects duplicate ids at the second node in
 structural walk order (C2-A-224 through C2-A-228). `applyPatch` preserves ids on surviving and moved nodes; a
@@ -317,7 +339,7 @@ if (update.source !== 'first\n\nrevised') throw new Error('edit failed')
 byte chunk may end inside a character. Each call returns `{ tree, html, changed }`. The tree and HTML equal `parse`
 and `render` of all bytes received so far. `changed` lists the zero-based top-level block indexes whose resolved
 tree or rendered HTML changed since the preceding append, including removed indexes. A definition appended later
-may change an earlier block. Each returned snapshot remains valid after later appends.
+may change an earlier block. Each returned snapshot remains valid after later appends; its tree is typed read-only.
 
 ```ts
 import { createStreamingSession } from '@markup-carve/carve'

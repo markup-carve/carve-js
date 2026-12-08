@@ -1,6 +1,6 @@
 import { CarveError } from './error.ts'
 import { required } from './required.ts'
-import { forEachSlot, holdsNodeId, type DocumentNode, type Node } from './ast.ts'
+import { forEachSlot, holdsNodeId, type DocumentNode, type Node, type ReadonlyDocumentNode, treeForReader } from './ast.ts'
 import { base64, sourceText } from './byte-source.ts'
 import { encodeTree, treesEqual } from './ast-json.ts'
 import { validateTree } from './ast-validate.ts'
@@ -16,10 +16,13 @@ import { withoutUnpairedSurrogates } from './unicode.ts'
 import { CarveWriteError, writeTree, writerHasLoss } from './write.ts'
 
 export interface SourceSnapshot {
-  source: string | Uint8Array
-  tree: DocumentNode
-  layout: SourceLayout
+  readonly source: string | Uint8Array
+  readonly tree: ReadonlyDocumentNode
+  readonly layout: SourceLayout
 }
+
+/** The planner only reads the snapshot tree. */
+type ReadSnapshot = Omit<SourceSnapshot, 'tree'> & { readonly tree: DocumentNode }
 
 export interface SourceEdit {
   startByte: number
@@ -278,7 +281,7 @@ function unresolved(diagnostics: readonly Diagnostic[]): SourcePatchResult {
   return { status: 'unresolved', diagnostics: patchDiagnostics(diagnostics) }
 }
 
-function checkSnapshot(snapshot: SourceSnapshot, extensions: readonly ExtensionDefinition[]): void {
+function checkSnapshot(snapshot: ReadSnapshot, extensions: readonly ExtensionDefinition[]): void {
   validateTree(snapshot.tree, undefined, undefined, extensions)
   validateLayout(snapshot.layout)
   const expectedSource = snapshot.layout.encoding === 'base64' && snapshot.source instanceof Uint8Array
@@ -405,11 +408,11 @@ function carriedTree(snapshot: DocumentNode, actual: DocumentNode): DocumentNode
 class SourcePlanner {
   private readonly bytes: Uint8Array
   private readonly ranges: Map<string, { startByte: number, endByte: number }>
-  private readonly snapshot: SourceSnapshot
+  private readonly snapshot: ReadSnapshot
   private readonly target: DocumentNode
   private readonly extensions: readonly ExtensionDefinition[]
 
-  constructor(snapshot: SourceSnapshot, target: DocumentNode, extensions: readonly ExtensionDefinition[]) {
+  constructor(snapshot: ReadSnapshot, target: DocumentNode, extensions: readonly ExtensionDefinition[]) {
     this.snapshot = snapshot
     this.target = target
     this.extensions = extensions
@@ -496,8 +499,9 @@ class SourcePlanner {
 }
 
 /** Plan a source edit only after the complete candidate reads back as the target. */
-export function createSourcePatch(snapshot: SourceSnapshot, targetTree: DocumentNode,
+export function createSourcePatch(input: SourceSnapshot, targetTree: DocumentNode,
   options: { extensions?: readonly ExtensionDefinition[] } = {}): SourcePatchResult {
+  const snapshot: ReadSnapshot = { ...input, tree: treeForReader(input.tree) }
   const extensions = options.extensions ?? []
   checkSnapshot(snapshot, extensions)
   validateTree(targetTree, undefined, undefined, extensions)

@@ -1,5 +1,5 @@
 import { parse, renderSourceWithAssessment, renderWithDiagnostics } from '../src/api.ts'
-import { cloneTree, type DocumentNode } from '../src/ast.ts'
+import { cloneTree, type DocumentNode, type ReadonlyDocumentNode, treeForReader } from '../src/ast.ts'
 import type { Diagnostic } from '../src/diagnostics.ts'
 import { toAnsi, toMarkdown, toPlainText, type AnsiExportOptions, type MarkdownExportOptions,
   type PlainTextExportOptions, type ExportOptions } from '../src/export/index.ts'
@@ -63,9 +63,9 @@ function validateRenderOptions(target: TableTarget, options?: PreservationOption
 }
 
 /** Parse or validate once, then assess and render the same tree (C2-T-075). */
-export function renderWithTablePreservation<T extends TableTarget>(sourceOrTree: string | DocumentNode, target: T,
+export function renderWithTablePreservation<T extends TableTarget>(sourceOrTree: string | ReadonlyDocumentNode, target: T,
   options?: OptionsFor<NoInfer<T>>): TablePreservationOutput
-export function renderWithTablePreservation(sourceOrTree: string | DocumentNode, target: TableTarget,
+export function renderWithTablePreservation(sourceOrTree: string | ReadonlyDocumentNode, target: TableTarget,
   options?: PreservationOptions): TablePreservationOutput {
   if (options !== undefined && (options === null || typeof options !== 'object' || Array.isArray(options))) {
     throw new CarveOptionError('options', 'not an object')
@@ -77,7 +77,7 @@ export function renderWithTablePreservation(sourceOrTree: string | DocumentNode,
       tree => assessTablePreservation(tree, target, preservationOptions(options)))
     return { output: rendered.html, diagnostics: rendered.diagnostics, preservation: assessment }
   }
-  const tree = typeof sourceOrTree === 'string' ? parseSource(sourceOrTree, options) : cloneTree(sourceOrTree)
+  const tree = typeof sourceOrTree === 'string' ? parseSource(sourceOrTree, options) : cloneTree(treeForReader(sourceOrTree))
   const preservation = assessTablePreservation(tree, target, preservationOptions(options))
   const rendered = renderTarget(tree, target, options)
   return { ...rendered, preservation }
