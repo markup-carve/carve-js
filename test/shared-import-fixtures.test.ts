@@ -31,6 +31,7 @@ const resolvedImportCases = new Set([
   'ticket-carve-7573',
   'ticket-carve-rs-5414', 'ticket-carve-rs-5381',
   'ticket-carve-7548',
+  'ticket-carve-7872', 'ticket-carve-7872-words',
   'ticket-carve-js-6131', 'ticket-carve-js-6164',
   'ticket-carve-js-6094', 'ticket-carve-js-6094-lazy-table',
   'ticket-carve-js-6147',
