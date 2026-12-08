@@ -1,5 +1,6 @@
 import { importThroughHtml } from './hub.ts'
 import { simpleGfm } from './simple-gfm.ts'
+import { simpleGfmProse } from './simple-gfm-prose.ts'
 import { importBbcode } from './bbcode.ts'
 import { importHtml } from './html.ts'
 import { readAdapter, type Adapter } from './html-adapter.ts'
@@ -101,7 +102,7 @@ function importByFormat(input: string, options: ImportOptions): ImportResult {
     case 'gfm':
       if (options.from === 'gfm' && typeof input === 'string'
         && Object.getPrototypeOf(options) === Object.prototype && Object.keys(options).every(key => key === 'from')) {
-        const simple = simpleGfm(input)
+        const simple = simpleGfm(input) ?? simpleGfmProse(input)
         if (simple !== undefined) return simple
       }
       return importThroughHtml(input, options.from, options.constructs === true, options.math === true,
