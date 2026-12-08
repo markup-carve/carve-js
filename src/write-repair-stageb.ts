@@ -6,7 +6,7 @@ import { isBoundarySpace } from './unicode.ts'
 import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { caretLineEscapes } from './write-carets.ts'
-import { repairedBracketBelow } from './write-check-stageb.ts'
+import { protoRescue, repairedBracketBelow } from './write-check-stageb.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { refuseLeafLines } from './write-group-shape.ts'
 import { dropTextBraceRepairs, escapeKinds } from './write-kinds.ts'
@@ -181,7 +181,8 @@ function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
 function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
   first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number): void {
   const capRuns = depthCapRuns(group)
-  const bulk = capRuns.size === 0 ? null : saveGroup(w, end)
+  const bulkState = saveGroup(w, end)
+  const bulk = capRuns.size === 0 ? null : bulkState
   restoreGroup(w, original)
   dropCaseEightCaret(w)
   const reported = [...choices.reported, ...verified.constructs].filter((escape) => !choices.moved.has(escape))
@@ -196,17 +197,84 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     finishStageBLint(w, group, first && !w.blankFirst, end)
     return
   }
+  const fallbackState = saveGroup(w, end)
+  const fallback = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
+  if (process.env.PROTO_TRACE) console.error('proto fallback', JSON.stringify(w.lines.join('|')), 'verify cons', [...verified.constructs].map(([n, a]) => `${a}:${n.value[a]}`).join(' '), 'verify forms', verified.forms.map((n) => n.type).join(' '), 'fb cons', [...fallback.constructs].map(([n, a]) => `${a}:${n.value[a]}`).join(' '), 'fb esc', fallback.escapes.length, 'fb forms', fallback.forms.map((n) => n.type).join(' '))
   if (w.lines.some((line) => line.includes('"'))) {
     const quoted = quotedAttributeOpeners(group)
     if (quoted.found) {
-      const fallback = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
       if (stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
     }
   }
-  if (!stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) {
-    reportStageBLosses(w, group, bare, verified, lossStart)
-  }
+  if (stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) return
+  if (stageBKindRescue(w, document, group, first, end, start, bulkState, choices, verified, verifiedRepairs, fallback)) return
+  restoreGroup(w, fallbackState)
+  reportStageBLosses(w, group, bare, verified, lossStart)
 }
+
+const PROTO_MODE = process.env.PROTO_7876 ?? 'loop'
+
+/** carve#7872 kind rescue, then carve#7876 repeats the requested repairs and forms (prototype). */
+function stageBKindRescue(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, end: number,
+  start: number, bulk: SavedGroup, choices: StageBChoices, verified: Check, verifiedRepairs: readonly [TextNode, number][],
+  fallback: Check): boolean {
+  if (PROTO_MODE === 'off') return false
+  const saved = saveGroup(w, end)
+  restoreGroup(w, bulk)
+  const kindCheck = fallback
+  const fallbackRepairs = fallback.escapes.filter((escape) => !fallback.constructs.has(escape))
+  kindCheck.escapes = [...choices.reported, ...verified.constructs, ...fallback.constructs].filter((escape) => !choices.moved.has(escape))
+  escapeKinds(kindCheck, group)
+  const added: [TextNode, number][] = [...kindCheck.escapes]
+  if (PROTO_MODE !== 'kind') added.push(...verifiedRepairs, ...fallbackRepairs)
+  addEscapes(w, added)
+  if (PROTO_MODE !== 'kind' && process.env.PROTO_FORMS0 !== '0') for (const node of [...verified.forms, ...fallback.forms]) setForm(w, node)
+  const rounds = PROTO_MODE === 'loop' ? 64 : 1
+  for (let round = 0; round < rounds; round++) {
+    resetLines(w)
+    writeBlocks(w, group, '', 0, false)
+    if (!stageBWithinBudget(w, group, start)) return true
+    w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
+    if (groupEqual(w, group, w.parsed.children)) {
+      if (process.env.PROTO_TRACE) console.error('proto rescue ok round', round)
+      finishStageBLint(w, group, first && !w.blankFirst, end)
+      return true
+    }
+    if (round + 1 >= rounds) break
+    protoRescue.on = PROTO_RELAX
+    const failed = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
+    protoRescue.on = false
+    const before = JSON.stringify([...w.escapes].map(([, at]) => at)) + JSON.stringify([...w.forms.values()])
+    const asked = failed.escapes.filter((escape) => PROTO_OPENERS || !failed.constructs.has(escape))
+    addEscapes(w, asked)
+    for (const node of failed.forms) if (!w.forms.has(node)) setForm(w, node)
+    if (PROTO_ANCESTOR) {
+      const parents = parentMap(group)
+      for (const [lost] of failed.losses) {
+        for (let up = parents.get(lost); up !== undefined; up = parents.get(up)) {
+          if (process.env.PROTO_TRACE) console.error('   up', up.type, w.forms.get(up))
+          if ((up.type === 'emphasis' || up.type === 'strong') && !w.forms.has(up)) { setForm(w, up); break }
+        }
+      }
+    }
+    const after = JSON.stringify([...w.escapes].map(([, at]) => at)) + JSON.stringify([...w.forms.values()])
+    if (process.env.PROTO_TRACE) console.error('proto round', round, JSON.stringify(w.lines.join('|')), 'esc', failed.escapes.map(([n, a]) => `${JSON.stringify(n.value.slice(Math.max(0,a-3), a))}^${n.value[a]}`).join(' '), 'cons', [...failed.constructs].map(([n, a]) => `${a}:${n.value[a]}`).join(' '), 'forms', failed.forms.map((n) => n.type).join(' '), 'losses', failed.losses.map(([n, f]) => `${n.type}.${f}`).join(' '), 'closers', failed.closers.size)
+    if (before === after) break
+  }
+  restoreGroup(w, saved)
+  return false
+}
+const PROTO_ANCESTOR = process.env.PROTO_ANCESTOR === '1'
+function parentMap(group: readonly Node[]): Map<Node, Node> {
+  const parents = new Map<Node, Node>()
+  const pending = [...group]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    for (const child of childNodes(node)) { parents.set(child, node); pending.push(child) }
+  }
+  return parents
+}
+const PROTO_RELAX = process.env.PROTO_RELAX === '1'
+const PROTO_OPENERS = process.env.PROTO_OPENERS === '1'
 
 /** One bounded candidate for a quoted attribute opener or an opener exposed by the fallback. */
 function stageBQuoteRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,

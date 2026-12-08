@@ -15,6 +15,8 @@ import {
   escapeTextNote, hasOtherForm, lastText,
 } from './write-check-openers.ts'
 
+export const protoRescue = { on: false }
+
 /** Apply table case five where a reported construct or a prior repair exposes bracket content. */
 export function repairBracketContent(c: Check, roots: readonly Node[]): void {
   if (!REPAIR_CASES.some((row) => row.name === 'closer_or_bracket_in_node')) return
@@ -70,7 +72,8 @@ export function tableRepair(c: Check, es: readonly Node[], i: number): boolean {
   // C2-W-069 decides a paired node's alternate spelling without another trial parse.
   const alternate = (node.type === 'emphasis' || node.type === 'strong') && hasOtherForm(c, node)
   c.respelled.add(node)
-  for (const row of REPAIR_CASES) if (tableRepairRow(row.name, c, es, i)) return true
+  if (process.env.PROTO_TRACE) console.error('  tableRepair', node.type, 'alt', alternate, 'cons', c.constructs.size)
+  for (const row of REPAIR_CASES) if (tableRepairRow(row.name, c, es, i)) { if (process.env.PROTO_TRACE) console.error('   row', row.name); return true }
   // An unheld construct can be escaped in the fallback and preserve the bare form.
   const parsedConstruct = c.parsed.slice(c.parsedAt).some((parsed) => parsed.type !== 'text' &&
     !isBreak(parsed) && parsed.type !== node.type)
@@ -102,6 +105,7 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
     const node = es[i]
     return escapeBareBraceBeforeNode(c, es, i) || escapeBraceBeforeOwnAttribute(c, es, i) ||
       escapeBraceAtContentTail(c, es, i) || node !== undefined && escapeNestedOpeningBrace(c, node) ||
+      protoRescue.on && node !== undefined && escapeLastContentBrace(c, node) ||
       braceAtContentEnd(c, es, i, { step: 0, escapes: [] }) ||
       contentBraceBeforeStart(c, es, i, { step: 0, escapes: [] })
   },
@@ -120,7 +124,8 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
   closer_or_bracket_in_node: (c, es, i) => {
     const node = es[i]
     return node !== undefined && (escapeBeforeExtension(c, es, i) || escapeCloserBeforeBrace(c, es, i) || escapeUnclosedBrackets(c, node) ||
-      escapeOwnerBrackets(c, es, i) || escapeInContent(c, node) || escapeLoneBracket(c, es, i) || escapeKeyCaret(c, node))
+      escapeOwnerBrackets(c, es, i) || escapeInContent(c, node) || escapeLoneBracket(c, es, i) || escapeKeyCaret(c, node) ||
+      protoRescue.on && escapeOwnerCloserInside(c, node))
   },
   text_lengthens_node: (c, es, i) => {
     const type = es[i]?.type
@@ -186,16 +191,53 @@ function escapeBraceAtContentTail(c: Check, es: readonly Node[], i: number): boo
   return brace >= 0 && text.value.slice(brace + 1).includes('=') && escapeAt(c, text, brace)
 }
 
+/** Rescue rounds: a bare closer of the enclosing pair inside a missing node ends that pair early. */
+function escapeOwnerCloserInside(c: Check, root: Node): boolean {
+  if (process.env.PROTO_TRACE) console.error('   owner', c.owner?.type)
+  const mark = c.owner === null ? undefined : CLOSING_MARKS.get(c.owner.type)
+  if (mark === undefined || mark === ']' || root === c.owner) return false
+  const pending = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'text') {
+      for (let at = node.value.indexOf(mark); at >= 0; at = node.value.indexOf(mark, at + 1)) if (escapeAt(c, node, at)) return true
+      continue
+    }
+    pending.push(...[...childNodes(node)].reverse())
+  }
+  return false
+}
+
+/** Rescue rounds: the last bare brace inside a missing pair's content reads on past its closer. */
+function escapeLastContentBrace(c: Check, root: Node): boolean {
+  if (!CLOSING_MARKS.has(root.type)) return false
+  const texts: TextNode[] = []
+  const pending = [...childNodes(root)].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'text') texts.push(node)
+    else pending.push(...[...childNodes(node)].reverse())
+  }
+  for (let k = texts.length - 1; k >= 0; k--) {
+    const text = texts[k]!
+    for (let at = text.value.lastIndexOf('{'); at >= 0; at = at > 0 ? text.value.lastIndexOf('{', at - 1) : -1) {
+      if (escapeAt(c, text, at)) return true
+    }
+  }
+  return false
+}
+
 /** A brace in preceding text can swallow the opener of the missing tree node. */
 function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number): boolean {
   const node = es[i]
-  if (node === undefined || node.type === 'text' || !c.parsed.every((node) => node.type === 'text')) return false
+  if (node === undefined || node.type === 'text') return false
+  if (process.env.PROTO_TRACE) console.error('   bbn', node.type, protoRescue.on, c.parsedAt, c.parsed.map((n) => n.type).join(','))
+  if (!(protoRescue.on ? c.parsed.slice(c.parsedAt, c.parsedAt + 1) : c.parsed).every((node) => node.type === 'text')) return false
   const after = textAt(es, i + 1)
-  if (after !== null && after.value[0] !== '}' && readsOn(node, after)) return false
+  if (!protoRescue.on && after !== null && after.value[0] !== '}' && readsOn(node, after)) { if (process.env.PROTO_TRACE) console.error('   bbn readsOn'); return false }
   for (let at = i - 1; at >= 0; at--) {
     const node = es[at]
     if (node?.type !== 'text') break
     const brace = node.value.lastIndexOf('{')
+    if (process.env.PROTO_TRACE) console.error('   bbn brace', JSON.stringify(node.value), brace, c.w.lostContent.has(node))
     if (brace >= 0) return escapeAt(c, node, brace)
   }
   return false
