@@ -4,7 +4,7 @@
  *
  * - constants: `AST_VERSION`, `LAYOUT_VERSION`, `MAX_TREE_DEPTH`, `NODE_TYPES`, `SPEC_VERSION`, `VERSION`,
  *   `SMART_PUNCTUATION`, `DEFAULT_DENIED_SCHEMES`;
- * - render and tree helpers: `renderWithDocumentTransforms`, `treesEqual`, `validateLayout`, `headingId`,
+ * - render and tree helpers: `renderWithDocumentTransforms`, `treesEqual`, `headingId`,
  *   `includeRegion`, `isUrlAllowed`, `urlScheme`, `stringOffsetOfByte`, `utf8Length`;
  * - lint: `fix`, `fixEdits`, `fixableRules`, `createIncrementalLintSession`;
  * - sessions: `createEditorSession` and `EditorChangeError`;
@@ -22,7 +22,6 @@ import { CarveTreeError, type AnnotationRangeSidecar, validateTree as validateTr
 import { migrateTree as migrateTreeImpl, type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
 import { cloneTree, type DocumentNode, type ReadonlyDocumentNode, treeForReader } from '../src/ast.ts'
 import { type SourceLayout } from '../src/layout.ts'
-import { validateLayout as validateLayoutImpl } from '../src/layout-validate.ts'
 import { type SmartPunctuationNode } from '../src/ast-nodes.ts'
 import { SMART_GLYPHS, SMART_KIND_NAMES, SMART_SOURCES } from '../src/inline-tables.ts'
 import { type ExtensionDefinition } from '../src/extensions/types.ts'
@@ -36,7 +35,7 @@ import { type ApplyPatchOptions, applyPatch as applyPatchImpl, diffTree as diffT
   sourceFingerprintImpl, treeFingerprint as treeFingerprintImpl } from '../src/tree-patch.ts'
 import { applyReversibleTreePatch as applyReversibleTreePatchImpl, createReversibleTreePatch as createReversibleTreePatchImpl,
   type PatchDirection, type ReversibleTreePatch, summarizeTreeChanges as summarizeTreeChangesImpl, type TreeChange } from '../src/reversible-tree-patch.ts'
-import { write as writeImpl, writeWithDiagnostics as writeWithDiagnosticsImpl, type WriteOutput } from '../src/write.ts'
+import { CarveWriteError, writeReadingLayout, writerHasLoss, type WriteOutput } from '../src/write.ts'
 import { mergeTree as mergeTreeImpl, type MergeResult } from '../src/tree-merge.ts'
 import { createSourcePatch as createSourcePatchImpl, applySourcePatch as applySourcePatchImpl,
   formatSourcePatch as formatSourcePatchImpl, type SourceEdit, type SourcePatch, type SourcePatchResult,
@@ -207,16 +206,21 @@ export interface ValidateOptions {
 
 const WRITE_OPTIONS = { extensions: 'extensions', layout: 'layout', alignTables: 'boolean', check: 'boolean' } as const
 
-/** The canonical Carve source of a tree (C2-W-001). Throws `CarveWriteError` where the writer loses something. */
+/**
+ * The canonical Carve source of a tree (C2-W-001). Throws `CarveLayoutError` for a supplied sidecar a reader refuses
+ * (C2-L-058) and `CarveWriteError` where the writer loses something.
+ */
 export function write(document: ReadonlyDocumentNode, options?: WriteOptions): string {
   checkOptions(options, WRITE_OPTIONS)
-  return writeImpl(treeForReader(document), options)
+  const result = writeReadingLayout(treeForReader(document), options)
+  if (writerHasLoss(result.diagnostics)) throw new CarveWriteError(result.diagnostics)
+  return result.source
 }
 
 /** The canonical Carve source of a tree with the diagnostics of the writer (C2-W-134). */
 export function writeWithDiagnostics(document: ReadonlyDocumentNode, options?: WriteOptions): WriteOutput {
   checkOptions(options, WRITE_OPTIONS)
-  return writeWithDiagnosticsImpl(treeForReader(document), options)
+  return writeReadingLayout(treeForReader(document), options)
 }
 
 /** Reads a tree of contract 3.0, bare or in an envelope, from JSON text (C2-A-188). Refuses with `CarveTreeError`. */
@@ -233,16 +237,6 @@ export function validateTree(document: unknown, options?: ValidateOptions): asse
     validateTreeWithAnnotations(document, options.annotations, undefined, undefined, options?.extensions ?? [])
   }
   else validateTreeImpl(document, undefined, undefined, options?.extensions ?? [])
-}
-
-/**
- * Refuses `layout` with `CarveLayoutError` unless it is a source-layout record of version 2 (C2-L-007, C2-L-058). With
- * `tree`, the tree the record belongs to, the named slots of an extension node are ordered by its declaration (C2-X-020);
- * without it, two such slots of one node are not ordered. The tree is only read, not checked.
- */
-export function validateLayout(layout: unknown, tree?: ReadonlyDocumentNode): asserts layout is SourceLayout {
-  if (tree !== undefined && (typeof tree !== 'object' || tree === null)) throw new CarveOptionError('tree', 'not a tree')
-  validateLayoutImpl(layout, tree)
 }
 
 /**

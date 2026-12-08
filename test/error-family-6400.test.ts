@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyPatch, applySourcePatch, CarveError, CarveInputError, CarveLayoutError, CarveOptionError, CarvePatchError,
   CarveSourcePatchError, CarveTreeError, createEditorSession, decodeTree, EditorChangeError, importDocument,
-  ImportInputError, ImportLimitError, parse, type PatchOperation, render, sourceFingerprint, treeFingerprint, validateLayout,
+  ImportInputError, ImportLimitError, parse, type PatchOperation, render, sourceFingerprint, treeFingerprint, write,
 } from '../public/index.ts'
 
 function thrown(run: () => unknown): unknown {
@@ -26,7 +26,7 @@ describe('one error family (carve-js#6400)', () => {
       thrown(() => render('a', { headingIds: 'upper' } as never)),
       thrown(() => render('x'.repeat(120000), { profile: 'comment' })),
       thrown(() => decodeTree('{')),
-      thrown(() => validateLayout([])),
+      thrown(() => write(parse('a'), { layout: [] as never })),
       thrown(() => applyPatch(parse('a'), [{ op: 'remove', path: '' }])),
       thrown(() => applySourcePatch('a', patchOf('a', [], `sha256:${'0'.repeat(64)}`))),
       thrown(() => createEditorSession('a').update([{ from: 0, to: 9, insert: '' }])),
@@ -91,7 +91,7 @@ describe('one error family (carve-js#6400)', () => {
   it('tree and layout errors carry a code in reason', () => {
     const tree = thrown(() => decodeTree('{')) as CarveTreeError
     expect([tree.path, tree.reason, tree.message]).toEqual(['', 'json-syntax', '/: not JSON'])
-    const layout = thrown(() => validateLayout({ version: 9 })) as CarveLayoutError
+    const layout = thrown(() => write(parse('a'), { layout: { version: 9 } as never })) as CarveLayoutError
     expect(layout.reason).toBe('invalid-record')
   })
 })

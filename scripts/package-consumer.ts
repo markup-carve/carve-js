@@ -6,7 +6,7 @@ import {
   importDocument, ImportInputError, includeDependencies, isUrlAllowed, LAYOUT_VERSION, lint, MAX_TREE_DEPTH, migrateTree,
   parse, parseWithDiagnostics, parseWithLayout, render, renderView, RESERVED_WRITER_TARGETS, renderWithDiagnostics,
   renderWithDocumentTransforms, stringOffsetOfByte,
-  tabsExtensions, tabsRenderer, urlScheme, utf8Length, validateLayout, validateTree, write, writeDocument,
+  tabsExtensions, tabsRenderer, urlScheme, utf8Length, validateTree, write, writeDocument,
   writeWithDiagnostics, type DocumentNode, type IncludeResolver, type Writer,
 } from '@markup-carve/carve'
 import { fileSystemResolver } from '@markup-carve/carve/node'
@@ -38,8 +38,9 @@ const raw = '`x`{=latex}'
 
 check(tree.astVersion === AST_VERSION, 'parse')
 check(parseWithDiagnostics('a').suppressedDiagnostics === 0, 'parseWithDiagnostics')
-const sidecar: unknown = JSON.parse(JSON.stringify(parseWithLayout('a').layout))
-validateLayout(sidecar)
+const parsedLayout = parseWithLayout('a')
+const sidecar = JSON.parse(JSON.stringify(parsedLayout.layout)) as typeof parsedLayout.layout
+check(write(parsedLayout.tree, { layout: sidecar }) === 'a\n', 'write with a sidecar')
 check(sidecar.version === LAYOUT_VERSION, 'parseWithLayout')
 check(render('a /b/') === '<p>a <em>b</em></p>', 'render')
 check(renderView('{$v}: X\n\n{{ $v }}\n').children[1]?.origin?.name === 'v', 'renderView')
@@ -78,7 +79,7 @@ refuses(() => render('a', { headingIds: 'upper' } as never), CarveOptionError, '
 refuses(() => render('x'.repeat(10_001), { profile: 'minimal' }), CarveInputError, 'CarveInputError')
 refuses(() => render(raw, { strictLosses: true }), CarveRenderError, 'CarveRenderError')
 refuses(() => decodeTree('{'), CarveTreeError, 'CarveTreeError')
-refuses(() => validateLayout({}), CarveLayoutError, 'CarveLayoutError')
+refuses(() => write(parse('a'), { layout: {} as never }), CarveLayoutError, 'CarveLayoutError')
 refuses(() => importDocument(1 as never, { from: 'html' }), ImportInputError, 'ImportInputError')
 check(typeof CarveWriteError === 'function', 'CarveWriteError')
 check(typeof fileSystemResolver('/') === 'function', 'fileSystemResolver')
@@ -88,7 +89,7 @@ refuses(() => importFormat('a', { from: 'x' } as never), CarveOptionError, 'impo
 refuses(() => importFormat(1 as never, { from: 'gfm' }), ImportInputError, 'import entry: ImportInputError')
 refuses(() => exportDocument('x', parse('a')), CarveOptionError, 'export entry: CarveOptionError')
 refuses(() => upgrade(1 as never), CarveOptionError, 'upgrade entry: CarveOptionError')
-check(Object.keys(carve).length === 78, `the 0.2 entry exports ${Object.keys(carve).length} values`)
+check(Object.keys(carve).length === 77, `the 0.2 entry exports ${Object.keys(carve).length} values`)
 check(carve.VERSION.length > 0 && carve.SPEC_VERSION.version === '0.2' && carve.NODE_TYPES.inline.includes('text'), 'constants')
 const before = parse('a')
 const after = parse('b')

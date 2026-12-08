@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   AST_VERSION, CarveLayoutError, CarveOptionError, type DocumentNode, importDocument, ImportInputError, LAYOUT_VERSION,
-  type SourceLayout, validateLayout,
+  type SourceLayout,
 } from '../public/index.ts'
+import { validateLayout } from '../src/layout-validate.ts'
 import { importDocument as importAny } from '../public/formats.ts'
 
 const root = join(import.meta.dirname, '..')
@@ -49,9 +50,8 @@ describe('validateLayout', () => {
   })
   const extensionTree = { ...tree, children: [{ type: 'block_extension', name: 'x.pair' }] } as unknown as DocumentNode
 
-  it('asserts and returns nothing', () => {
-    const value: unknown = record('zeta', 'alpha')
-    expect(validateLayout(value)).toBeUndefined()
+  it('accepts a record and refuses an empty object', () => {
+    expect(() => validateLayout(record('zeta', 'alpha'))).not.toThrow()
     expect(refusal(() => validateLayout({}))).toBeInstanceOf(CarveLayoutError)
   })
 
@@ -88,12 +88,6 @@ describe('validateLayout', () => {
       expect(error).toBeInstanceOf(CarveLayoutError)
       expect((error as CarveLayoutError).path).toBe(`/nodes/${paths.length}/path`)
     }
-  })
-
-  it('refuses a tree that is no object', () => {
-    const error = refusal(() => validateLayout(record('zeta', 'alpha'), 'tree' as never))
-    expect(error).toBeInstanceOf(CarveOptionError)
-    expect((error as CarveOptionError).option).toBe('tree')
   })
 })
 

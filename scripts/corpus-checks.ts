@@ -6,8 +6,9 @@ import { CarveTreeError } from '../src/ast-validate.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import {
   decodeTree, encodeTree, format, lint, parse, type ParseOptions, parseTree, parseWithLayout, renderWithDiagnostics, resolveTree,
-  type RenderOptions, validateLayout,
+  type RenderOptions,
 } from '../src/index.ts'
+import { writeReadingLayout } from '../src/write.ts'
 import { isRecord } from '../src/ast.ts'
 import {
   type ClauseCase, type CorpusExample, corpusOptions, corpusResolver, type ExampleTree, hexBytes, type LayoutFixture, type RefusedTree,
@@ -148,9 +149,12 @@ export function exampleTreeMismatches(entry: ExampleTree): Mismatch[] {
   return out
 }
 
-/** Whether `validateLayout` accepts the sidecar of a layout fixture. */
+/** Whether the public `writeWithDiagnostics` of the tree of the fixture's source accepts its sidecar (C2-W-001). */
 export function layoutAccepted(entry: LayoutFixture): boolean {
-  return typeof outcome(() => validateLayout(entry.layout)) !== 'string'
+  const source = isRecord(entry.layout) ? entry.layout['source'] : undefined
+  const input = entry.input === undefined ? (typeof source === 'string' ? source : '') : hexBytes(entry.input)
+  const tree = parseWithLayout(input).tree
+  return typeof outcome(() => writeReadingLayout(tree, { layout: entry.layout as never })) !== 'string'
 }
 
 /**

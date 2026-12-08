@@ -4,7 +4,7 @@ import { CarveRenderError, renderWithDiagnostics } from '../src/api.ts'
 import { type DocumentNode, type ReadonlyDocumentNode } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { CarveOptionError, type RenderOptions } from '../src/options.ts'
-import { CarveWriteError, type WriteOptions, writerHasLoss, writeWithDiagnostics } from '../src/write.ts'
+import { CarveWriteError, type WriteOptions, writeReadingLayout, writerHasLoss } from '../src/write.ts'
 import { checkOptions } from './check.ts'
 
 /** The options every writer reads; a writer also reads its own, and refuses a name it does not know. */
@@ -75,7 +75,7 @@ const carveWriter: Writer = {
   write(document, options) {
     checkOptions(options, { strictLosses: 'boolean', extensions: 'extensions', layout: 'layout', alignTables: 'boolean', check: 'boolean' })
     const { strictLosses, ...rest } = options ?? {}
-    const result = writeWithDiagnostics(document as DocumentNode, rest)
+    const result = writeReadingLayout(document as DocumentNode, rest)
     if (strictLosses === true && writerHasLoss(result.diagnostics)) throw new CarveWriteError(result.diagnostics)
     return { output: result.source, diagnostics: result.diagnostics }
   },

@@ -24,6 +24,7 @@ import { applyPatch, diffTree, sourceFingerprint, treeFingerprint } from '../src
 import { exportTo } from '../src/export/index.ts'
 import { applyReversibleTreePatch } from '../src/reversible-tree-patch.ts'
 import { withSnippetLimits } from '../src/harness-limits.ts'
+import { writeReadingLayout } from '../src/write.ts'
 
 const same = (a, b) => isDeepStrictEqual(a, b)
 // C2-X-059: the standard img renderer reports a failed SVG under C2-X-050.
@@ -367,7 +368,8 @@ function run(entry) {
       ...diagnosticFields(result.diagnostics, expected, input)]
   }
   if (kind === 'write') {
-    const result = engine.writeWithDiagnostics(entry.tree, { ...options, ...(entry.layout ? { layout: entry.layout } : {}) })
+    // C2-W-001: the public write reads the sidecar first.
+    const result = writeReadingLayout(entry.tree, { ...options, ...(entry.layout ? { layout: entry.layout } : {}) })
     if (expected.refusal !== undefined) engine.write(entry.tree, options)
     return [...(expected.carve !== undefined && result.source !== expected.carve ? ['carve'] : []),
       ...diagnosticFields(result.diagnostics, expected)]

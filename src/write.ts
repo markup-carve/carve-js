@@ -25,6 +25,7 @@ import { parseWritten } from './write-check.ts'
 import { writerDiagnostics } from './write-diagnostics.ts'
 import { flattenSlots } from './write-flatten.ts'
 import { groupEnd } from './write-group-shape.ts'
+import { validateLayout } from './layout-validate.ts'
 import { readAbbreviations, readLayout } from './write-layout-sidecar.ts'
 import { clearGroupChoices, writeGroup } from './write-plan-group.ts'
 import { resetRewriteCache } from './write-plan-readback.ts'
@@ -559,6 +560,16 @@ function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput):
 export function writeWithDiagnostics(document: DocumentNode, options?: WriteOptions): WriteOutput {
   validateTree(document, undefined, undefined, options?.extensions)
   // Trimming temporarily edits nodes; snapshots and other frozen trees need their own writable copy.
+  return writeTree(Object.isFrozen(document) ? cloneTree(document) : document, options)
+}
+
+/**
+ * `writeWithDiagnostics` of the public calls: a supplied sidecar is read first as a reader reads it, judged against the
+ * tree, and refused with `CarveLayoutError` (C2-W-001, C2-L-058). The engine's own callers pass partial facts instead.
+ */
+export function writeReadingLayout(document: DocumentNode, options?: WriteOptions): WriteOutput {
+  validateTree(document, undefined, undefined, options?.extensions)
+  if (options?.layout !== undefined) validateLayout(options.layout, document)
   return writeTree(Object.isFrozen(document) ? cloneTree(document) : document, options)
 }
 
