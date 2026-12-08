@@ -1,12 +1,13 @@
 import { parse } from '../../src/api.ts'
 import { documentOf, type ImportDiagnostic, type ImportResult } from './kit.ts'
 
-type Kind = 'atxHeading' | 'paragraph' | 'strong' | 'emphasis' | 'codeText' | 'link' | 'definition'
+type Kind = 'atxHeading' | 'paragraph' | 'strong' | 'emphasis' | 'codeText' | 'link' | 'autolink' | 'definition'
 
 function assessment(kind: Kind, sourceLine: number): ImportDiagnostic {
   return { code: `markdown-${kind === 'atxHeading' ? 'atx-heading' : kind === 'codeText' ? 'code-text' : kind}`,
     channel: 'import-assessment', severity: 'info', message: `${kind} assessed during GFM import`,
-    foreignType: kind, sourceLine, fidelity: kind === 'definition' ? 'normalized' : 'preserved', confidence: 'exact' }
+    foreignType: kind, sourceLine, fidelity: kind === 'definition' || kind === 'autolink' ? 'normalized' : 'preserved',
+    confidence: 'exact' }
 }
 
 /** Return the closing delimiter of one unambiguous inline span. */
@@ -37,25 +38,37 @@ function readInlineToken(input: string, at: number): InlineToken | undefined {
   const mark = input[at]
   if (mark === '!' && input[at + 1] === '[') return undefined
   if (mark === ':' && /[A-Za-z]/u.test(input[at + 1] ?? '')) return undefined
-  if (mark === '*' || mark === '`') return readPairedToken(input, at, mark)
+  if (mark === '*' || mark === '_' || mark === '`') return readPairedToken(input, at, mark)
   if (mark === '[') return readLinkToken(input, at)
+  if (mark === '<') return readAutolinkToken(input, at)
   return mark !== undefined && /[A-Za-z0-9 ,.;:!?]/u.test(mark) ? { source: mark, end: at + 1 } : undefined
 }
 
-function readPairedToken(input: string, at: number, mark: '*' | '`'): InlineToken | undefined {
+function readPairedToken(input: string, at: number, mark: '*' | '_' | '`'): InlineToken | undefined {
   if (input.startsWith('**', at)) {
     const found = span(input, at, '**')
-    return found === undefined ? undefined : { source: `*${found.body}*`, end: found.end, kind: 'strong' }
+    return found === undefined || !safeEmphasisBoundary(input, at, found.end) ? undefined
+      : { source: `*${found.body}*`, end: found.end, kind: 'strong' }
   }
   const found = span(input, at, mark)
-  if (found === undefined) return undefined
-  return { source: mark === '*' ? `/${found.body}/` : input.slice(at, found.end), end: found.end,
-    kind: mark === '*' ? 'emphasis' : 'codeText' }
+  if (found === undefined || mark !== '`' && !safeEmphasisBoundary(input, at, found.end)) return undefined
+  return { source: mark === '`' ? input.slice(at, found.end) : `/${found.body}/`, end: found.end,
+    kind: mark === '`' ? 'codeText' : 'emphasis' }
+}
+
+function safeEmphasisBoundary(input: string, start: number, end: number): boolean {
+  return !/[A-Za-z0-9]/u.test(input[start - 1] ?? '') && !/[A-Za-z0-9]/u.test(input[end] ?? '')
 }
 
 function readLinkToken(input: string, at: number): InlineToken | undefined {
   const link = linkAt(input, at)
   return link === undefined ? undefined : { source: input.slice(at, link.end), end: link.end, kind: 'link' }
+}
+
+function readAutolinkToken(input: string, at: number): InlineToken | undefined {
+  const end = input.indexOf('>', at + 1)
+  if (end < 0 || !/^https?:\/\/[A-Za-z0-9./_-]+$/u.test(input.slice(at + 1, end))) return undefined
+  return { source: input.slice(at, end + 1), end: end + 1, kind: 'autolink' }
 }
 
 function linkAt(input: string, at: number): { end: number } | undefined {
