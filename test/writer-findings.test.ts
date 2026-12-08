@@ -141,3 +141,16 @@ describe('hard-break blocks', () => {
     }
   })
 })
+
+describe('braced comments', () => {
+  it('C2-W-022, C2-W-059, C2-A-074: a braced comment whose value starts with a line break takes no space after its opener', () => {
+    expect(format('a {%\nb%}')).toBe('a {%\nb %}\n')
+    expect(format('> a {%\n>%}')).toBe('> a {%\n> > %}\n')
+    expect(format('a {% x\n%}')).toBe('a {% x\n %}\n')
+    // Proptest seed 1794696020: the escape rounds and the authored fallback now spell the opener alike (C2-W-003).
+    const s = String.fromCharCode(92)
+    const once = format(`> /{=${s}\`{//\`{%\n>%}`)
+    expect(once).toBe(`> /${s}{=${s}\`${s}{${s}//${s}\`{%\n> > %}\n`)
+    expect(format(once)).toBe(once)
+  })
+})

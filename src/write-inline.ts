@@ -63,9 +63,13 @@ function runLengths(value: string, code: number): number[] {
   return lengths
 }
 
-/** C2-W-059: a braced comment, written `{%%}` when its value is empty. */
+/**
+ * C2-W-059: a braced comment, written `{%%}` when its value is empty. C2-W-022: a value that starts with a line break
+ * takes no space after `{%`, which would end the line; the reader removes that space anyway (C2-A-074).
+ */
 export function bracedComment(value: string): string {
-  return value === '' ? '{%%}' : `{% ${value} %}`
+  if (value === '') return '{%%}'
+  return `{%${value.startsWith('\n') ? '' : ' '}${value} %}`
 }
 
 /** C2-W-077: the shortest backtick run that does not occur in `value`, with padding where the ends need it. */
