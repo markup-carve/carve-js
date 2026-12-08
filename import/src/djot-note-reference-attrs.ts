@@ -35,7 +35,10 @@ export class DjotNoteReferenceAttrs {
       const authored = this.byKey.get(node.key)?.shift()?.attributes
       if (authored !== undefined) {
         const keys = ['role', 'href', 'data-footnote-ref'] as const
-        const pairs: [string, string][] = keys.flatMap(key => authored[key] === undefined ? [] : [[key, authored[key]!]])
+        const pairs: [string, string][] = keys.flatMap(key => {
+          const value = authored[key]
+          return value === undefined ? [] : [[key, value]]
+        })
         if (pairs.length > 0 || authored['id'] !== undefined) {
           node.attrs = { ...node.attrs, ...(node.attrs?.id !== undefined || authored['id'] === undefined ? {} : { id: authored['id'] }),
             ...(pairs.length === 0 ? {} : { keyValues: [...node.attrs?.keyValues ?? [], ...pairs] }) }

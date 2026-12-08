@@ -523,7 +523,8 @@ export function writeTree(document: DocumentNode, options: WriteOptions | undefi
 function hasNestedBracketText(document: DocumentNode): boolean {
   const pending: Node[] = [...document.children]
   while (pending.length > 0) {
-    const node = pending.pop()!
+    const node = pending.pop()
+    if (node === undefined) continue
     if (node.type === 'text' && node.value.includes('[[')) return true
     forEachSlot(node, children => pending.push(...children))
   }
@@ -535,7 +536,10 @@ function repairReadsBack(document: DocumentNode, output: WriteOutput): boolean {
   try {
     const children = buildSource(output.source, false).document.children
     return children.length === document.children.length &&
-      children.every((node, at) => treesEqual(node, document.children[at]!))
+      children.every((node, at) => {
+        const original = document.children[at]
+        return original !== undefined && treesEqual(node, original)
+      })
   } catch {
     return false
   }

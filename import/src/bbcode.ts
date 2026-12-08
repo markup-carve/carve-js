@@ -185,7 +185,8 @@ class BbcodeReader {
   /** An unclosed tag is literal text again, and its content stays in place. */
   private unwindUnclosed(): void {
     if (this.stack.length <= 1) return
-    const open = this.stack[1]!
+    const open = this.stack[1]
+    if (open === undefined) return
     this.diagnostics.splice(this.firstOpenDiagnostics)
     this.root.children.splice(this.root.children.indexOf(open), 1, this.input.slice(open.start))
     this.stack.length = 1
