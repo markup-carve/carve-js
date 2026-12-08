@@ -216,12 +216,17 @@ class SlotOrder {
   /** The last path read and its segments, which the next call compares against. */
   #lastPath = ''
   #last: readonly string[] = []
+  /** The unordered slots already left, by the pointer of the slot. */
+  readonly #left = new Set<string>()
 
   constructor(tree: ReadonlyDocumentNode | undefined) {
     this.#tree = tree
   }
 
-  /** Whether `path` does not stand behind `previous`. Two named slots of one node that the tree does not order pass. */
+  /**
+   * Whether `path` does not stand behind `previous`. Two named slots of one node that the tree does not order pass,
+   * unless `path` goes back into a slot already left.
+   */
   notAfter(path: string, previous: string): boolean {
     const left = path.split('/')
     const right = this.#lastPath === previous ? this.#last : previous.split('/')
@@ -233,14 +238,21 @@ class SlotOrder {
       const a = left[at] ?? ''
       const b = right[at] ?? ''
       if (a === b) continue
-      if (at > 1 && left[at - 1] === 'slots' && !SLOT_ORDER.includes(a) && !SLOT_ORDER.includes(b)) {
+      // The keys below `slots` are the names an extension declares, not fields, so `title` there has no rank.
+      if (at > 1 && left[at - 1] === 'slots') {
         const order = this.#declared(left.slice(1, at - 1), a, b)
-        return order !== null && order <= 0
+        return order === null ? this.#reenters(left.slice(0, at + 1).join('/'), right.slice(0, at + 1).join('/')) : order <= 0
       }
       const order = compareSegments(a, b)
       if (order !== 0) return order < 0
     }
     return left.length <= right.length
+  }
+
+  /** Without an order for two slots, each slot's entries stand together: a slot once left is not entered again. */
+  #reenters(entering: string, leaving: string): boolean {
+    this.#left.add(leaving)
+    return this.#left.has(entering)
   }
 
   /** The declaration order of the slots `a` and `b` of the extension node at `segments`, or null where it is unknown. */

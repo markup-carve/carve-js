@@ -69,6 +69,27 @@ describe('validateLayout', () => {
     expect(refusal(() => validateLayout(record('zeta', 'zeta')))).toBeInstanceOf(CarveLayoutError)
   })
 
+  it('orders a named slot called like a node field by the declaration too', () => {
+    const declared = (slots: string[]) => ({ ...extensionTree,
+      extensions: [{ name: 'x.pair', required: false, version: '1', slots }] }) as unknown as DocumentNode
+    expect(() => validateLayout(record('title', 'body'), declared(['title', 'body']))).not.toThrow()
+    expect(refusal(() => validateLayout(record('body', 'title'), declared(['title', 'body'])))).toBeInstanceOf(CarveLayoutError)
+    expect(() => validateLayout(record('body', 'title'))).not.toThrow()
+  })
+
+  it('refuses a path that goes back into a named slot already left', () => {
+    const entries = (...paths: string[]): SourceLayout => ({
+      ...record('a', 'b'), nodes: [{ path: '/children/0', startByte: 0, endByte: 6 },
+        ...paths.map((path, at) => ({ path: `/children/0/slots/${path}`, startByte: at, endByte: at + 1 }))],
+    })
+    expect(() => validateLayout(entries('a/0', 'a/1', 'b/0', 'c/0'))).not.toThrow()
+    for (const paths of [['a/0', 'b/0', 'a/0'], ['a/1', 'b/0', 'a/0'], ['a/0', 'b/0', 'c/0', 'a/1']]) {
+      const error = refusal(() => validateLayout(entries(...paths)))
+      expect(error).toBeInstanceOf(CarveLayoutError)
+      expect((error as CarveLayoutError).path).toBe(`/nodes/${paths.length}/path`)
+    }
+  })
+
   it('refuses a tree that is no object', () => {
     const error = refusal(() => validateLayout(record('zeta', 'alpha'), 'tree' as never))
     expect(error).toBeInstanceOf(CarveOptionError)
