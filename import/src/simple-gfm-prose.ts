@@ -27,6 +27,7 @@ function paragraph(input: string, line: number, diagnostics: ImportDiagnostic[])
   for (let at = 0; at < input.length;) {
     const token = readInlineToken(input, at)
     if (token === undefined) return undefined
+    if (token.kind !== undefined && /[*_`\[<]/u.test(input[token.end] ?? '')) return undefined
     output += token.source
     if (token.kind !== undefined) diagnostics.push(assessment(token.kind, line))
     at = token.end
