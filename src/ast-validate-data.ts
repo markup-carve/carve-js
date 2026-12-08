@@ -46,18 +46,18 @@ export function checkResources(value: Value, path: string): void {
 /** C2-A-017: a qualified name, a boolean `required` and an optional version. */
 export function checkExtensions(value: Value, path: string, walk: Walk): void {
   const seen = new Set<string>()
-  requireArray(value, path).forEach((entry, index) => {
+  requireArray(value, path, 'invalid-extension').forEach((entry, index) => {
     if (!isRecord(entry)) fail(`${path}/${index}`, 'not an extension declaration', 'invalid-extension')
     for (const name of Object.keys(entry)) {
       if (!['name', 'required', 'version', 'slots'].includes(name)) fail(`${path}/${index}/${name}`, 'not a field of extension declaration',
         'invalid-extension')
     }
-    const name = requireString(entry['name'], `${path}/${index}/name`)
+    const name = requireString(entry['name'], `${path}/${index}/name`, 'invalid-extension')
     if (!validName(name, true)) fail(`${path}/${index}/name`, 'not a qualified name', 'invalid-extension')
     if (typeof entry['required'] !== 'boolean') fail(`${path}/${index}/required`, 'not a boolean', 'invalid-extension')
-    const version = requireString(entry['version'], `${path}/${index}/version`)
+    const version = requireString(entry['version'], `${path}/${index}/version`, 'invalid-extension')
     if (version === '') fail(`${path}/${index}/version`, 'an empty version', 'invalid-extension')
-    const slots = requireArray(entry['slots'], `${path}/${index}/slots`)
+    const slots = requireArray(entry['slots'], `${path}/${index}/slots`, 'invalid-extension')
     const seenSlots = new Set<string>()
     slots.forEach((slot, at) => {
       if (typeof slot !== 'string' || !validSlotName(slot)) fail(`${path}/${index}/slots/${at}`, 'not a slot name', 'invalid-extension')

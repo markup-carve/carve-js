@@ -31,6 +31,8 @@ describe('CarveTreeError codes of data/errors.json', () => {
     ['a child that is no object', doc([1]), 'invalid-value'],
     ['an undeclared qualified extension', doc([{ type: 'block_extension', name: 'ex.box', version: '1', children: [],
       fallback: [] }]), 'invalid-extension'],
+    ['a declaration whose name is no string', doc([], { extensions: [{ name: 1, required: false, version: '1', slots: [] }] }),
+      'invalid-extension'],
     ['a version on an unqualified extension', doc([para([{ type: 'inline_extension', name: 'k', version: '1',
       children: [] }])]), 'invalid-extension'],
     ['an autolink whose text is its href', doc([para([{ type: 'autolink', href: 'https://a.example',
@@ -76,6 +78,10 @@ describe('the other rows', () => {
       .toEqual({ option: 'nope', reason: 'unknown-option' })
     expect(fields(thrown(() => render('a', { urlPolicy: { block: [] } } as never)), 'option', 'path', 'reason'))
       .toEqual({ option: 'urlPolicy', path: '/urlPolicy/block', reason: 'invalid-value' })
+    expect(fields(thrown(() => render('a', { urlPolicy: { deny: 1 } } as never)), 'path', 'reason'))
+      .toEqual({ path: '/urlPolicy/deny', reason: 'invalid-value' })
+    expect(fields(thrown(() => render('a', { social: { mentionUrl: 1 } } as never)), 'path', 'reason'))
+      .toEqual({ path: '/social/mentionUrl', reason: 'invalid-value' })
   })
 
   it('layout codes name the failing check', () => {

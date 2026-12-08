@@ -246,7 +246,7 @@ function urlPolicyValue(options: OptionMap): UrlPolicy {
       'invalid-value', `/${pointerKey(name)}`)
     const list = value[name]
     if (!Array.isArray(list) || !list.every((scheme) => typeof scheme === 'string')) {
-      throw new CarveOptionError('urlPolicy', `${name} is not a list of strings`)
+      throw new CarveOptionError('urlPolicy', `${name} is not a list of strings`, 'invalid-value', `/${pointerKey(name)}`)
     }
   }
   if (value['deny'] !== undefined && value['allow'] !== undefined) {
@@ -278,10 +278,15 @@ export function socialValue(options: OptionMap): Social | null {
   for (const [name, field] of Object.entries(value)) {
     const kind = SOCIAL_FIELDS.get(name)
     if (kind === undefined) throw new CarveOptionError('social', `unknown field ${name}`, 'invalid-value', `/${pointerKey(name)}`)
-    if (field !== undefined && kind !== 'any' && typeof field !== kind) throw new CarveOptionError('social', `${name} is not a ${kind}`)
+    if (field !== undefined && kind !== 'any' && typeof field !== kind) {
+      throw new CarveOptionError('social', `${name} is not a ${kind}`, 'invalid-value', `/${pointerKey(name)}`)
+    }
     // C2-H-126, U-341: `{name}` is the only placeholder of a template.
     const other = typeof field === 'string' ? field.match(PLACEHOLDER)?.find((placeholder) => placeholder !== '{name}') : undefined
-    if (other !== undefined) throw new CarveOptionError('social', `${name} holds the placeholder ${other}; {name} is the only one`)
+    if (other !== undefined) {
+      throw new CarveOptionError('social', `${name} holds the placeholder ${other}; {name} is the only one`, 'invalid-value',
+        `/${pointerKey(name)}`)
+    }
   }
   return value
 }

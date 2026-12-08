@@ -118,7 +118,7 @@ function checkPolicy(value: unknown): void {
     if (name !== 'deny' && name !== 'allow') throw new CarveOptionError('urlPolicy', `unknown field ${name}`,
       'invalid-value', `/${pointerKey(name)}`)
     if (!Array.isArray(list) || !list.every((item) => typeof item === 'string')) {
-      throw new CarveOptionError('urlPolicy', `${name} is not a list of schemes`)
+      throw new CarveOptionError('urlPolicy', `${name} is not a list of schemes`, 'invalid-value', `/${pointerKey(name)}`)
     }
   }
 }

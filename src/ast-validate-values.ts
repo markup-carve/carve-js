@@ -18,12 +18,12 @@ export function fail(path: string, detail: string, reason: TreeErrorReason = 'in
   throw new CarveTreeError(path, reason, detail)
 }
 
-export function requireString(value: Value, path: string): string {
-  return typeof value === 'string' ? value : fail(path, 'not a string')
+export function requireString(value: Value, path: string, reason: TreeErrorReason = 'invalid-value'): string {
+  return typeof value === 'string' ? value : fail(path, 'not a string', reason)
 }
 
-export function requireArray(value: Value, path: string): Value[] {
-  return Array.isArray(value) ? value : fail(path, 'not a list')
+export function requireArray(value: Value, path: string, reason: TreeErrorReason = 'invalid-value'): Value[] {
+  return Array.isArray(value) ? value : fail(path, 'not a list', reason)
 }
 
 function isPair(value: Value): boolean {
