@@ -19,3 +19,10 @@ it.each([
   expect(result.source).not.toContain('data-carve-call-at')
   expect(result.diagnostics).toEqual([])
 })
+
+it('keeps an authored attribute that spells the internal call marker', () => {
+  const input = '- [^n]: [^m]{role=inside}\n- after[^m]{role=outside} [x](u){data-carve-call-at=keep}\n\n[^m]: note\n'
+  const result = importDocument(input, { from: 'djot' })
+  expect(result.source).toBe('- %%\n- after[^m]{role=outside} [x](u){data-carve-call-at=keep}\n\n[^n]: [^m]{role=inside}\n\n[^m]: note\n')
+  expect(result.diagnostics).toEqual([])
+})

@@ -253,10 +253,9 @@ function djotImageAlt(node: Image, renderer: HTMLRenderer, altCarrier: string): 
 }
 
 /** Use a carrier name absent from the source, so an authored attribute with that name keeps its own meaning. */
-function djotAltCarrier(input: string): string {
-  const base = 'data-carve-djot-alt'
+function unusedAttributeName(input: string, base: string): string {
   if (!input.toLowerCase().includes(base)) return base
-  const used = new Set((input.match(/data-carve-djot-alt(?:-[0-9]+)?/giu) ?? []).map(name => name.toLowerCase()))
+  const used = new Set((input.match(new RegExp(`${base}(?:-[0-9]+)?`, 'giu')) ?? []).map(name => name.toLowerCase()))
   for (let index = 0; ; index++) {
     const candidate = `${base}-${index}`
     if (!used.has(candidate)) return candidate
@@ -412,7 +411,7 @@ interface PreparedDjot {
 /** Parses `input` with djot.js and repairs the tree before its render, recording what the HTML cannot carry in `sink`. */
 function prepareDjot(input: string, sink: Sink): PreparedDjot {
   const originalInput = input
-  const altCarrier = djotAltCarrier(input)
+  const altCarrier = unusedAttributeName(input, 'data-carve-djot-alt')
   sink.djotAltCarrier = altCarrier
   const envelope = siteFrontmatter(input)
   if (envelope !== undefined) { sink.format = 'yaml'; sink.value = envelope.value; input = envelope.body }
@@ -424,7 +423,7 @@ function prepareDjot(input: string, sink: Sink): PreparedDjot {
   const { value: { parsed, positioned, positions }, dropped } = withDroppedBlockAttributes(() => parseDjotNotes(input, notePositions,
     sink.constructs !== undefined || hasNoteAttrs || (hasCodeMark && (input.includes('[^') || input.includes('|') || input.includes('^')))))
   const doc = parsed.value
-  if (hasNoteAttrs) sink.djotNoteAttrs = new DjotNoteReferenceAttrs(doc)
+  if (hasNoteAttrs) sink.djotNoteAttrs = new DjotNoteReferenceAttrs(doc, unusedAttributeName(input, 'data-carve-call-at'))
   ensureForeignDepth(doc, 'djot')
   const headingRefs = djotHeadingRefs(doc, input)
   sink.djotHeadingRefs = headingRefs
