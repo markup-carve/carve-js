@@ -31,6 +31,7 @@ const resolvedImportCases = new Set([
   'ticket-carve-7573',
   'ticket-carve-rs-5414', 'ticket-carve-rs-5381',
   'ticket-carve-7548',
+  'ticket-carve-7872', 'ticket-carve-7872-words',
   'ticket-carve-js-6131', 'ticket-carve-js-6164',
   'ticket-carve-js-6094', 'ticket-carve-js-6094-lazy-table',
   'ticket-carve-js-6147',
@@ -55,6 +56,10 @@ const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> =
     losses: [],
   }],
   ['ticket-carve-js-6190', { losses: [] }],
+  // carve#7872 (ruling B): the kind rescue of C2-W-088 writes these without loss.
+  ['test-gfm-be97e5eac7', { carve: '\\`\\` [http://a\\`b](http://a`b) `a` `b`\n', losses: [] }],
+  ['test-gfm-c8b3b96188', { carve: '\\| \\[t]\\[a\\|b] \\| c \\|\n\\|-\\--\\|\n\n[a|b]: /u\n', losses: [] }],
+  ['test-gfm-dcf3b7ad5b', { carve: '\\| \\[x]\\[a\\|b] \\|\n\n> \\|-\\--|\n\n[a|b]: /u\n', losses: [] }],
   ['test-djot-92ab2ea142', { losses: [] }],
   ['test-djot-9e7d7f9cca', {
     tree: {

@@ -27,6 +27,7 @@ it.each([...loggedInputs, ...shortest])('checks Stage B input %j with diagnostic
   expect(checkStageBGates(source).failure).toBeNull()
 })
 
-it.each(shortest)('reports a C2-W-117 source-less loss for %j', (source) => {
-  expect(checkStageBGates(source).loss).toContain('structure-unspellable')
+// carve#7872 (ruling B): the kind rescue of C2-W-088 writes the source-less tree without loss.
+it.each(shortest)('writes the source-less tree of %j without loss', (source) => {
+  expect(checkStageBGates(source)).toEqual({ failure: null, loss: null, refused: false })
 })

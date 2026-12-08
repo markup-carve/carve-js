@@ -28,9 +28,12 @@ describe('C2-W-088: the backslashes on a run of text brackets', () => {
     expect(treesEqual(parse(expected), tree)).toBe(true)
   })
 
-  it('reports the unresolved run when a supplied tree has no authored fallback', () => {
-    const source = '\\[\\[\\[x\\](u)\n'
-    const written = writeWithDiagnostics(parse(source))
-    expect(written.diagnostics.map((diagnostic) => diagnostic.code)).toContain('structure-unspellable')
+  // carve#7872 (ruling B): the kind rescue of C2-W-088 resolves the run without an authored fallback.
+  it('writes the run without loss when a supplied tree has no authored fallback', () => {
+    const tree = parse('\\[\\[\\[x\\](u)\n')
+    const written = writeWithDiagnostics(tree)
+    expect(written.diagnostics).toEqual([])
+    expect(written.source).toBe('\\[\\[\\[x](u)\n')
+    expect(treesEqual(parse(written.source), tree)).toBe(true)
   })
 })

@@ -18,7 +18,7 @@ import {
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
-import { repairGroupStageB } from './write-repair-stageb.ts'
+import { deferredKindRescue, dropKindRescue, repairGroupStageB } from './write-repair-stageb.ts'
 import { groupNodes, resetLines } from './write-repair-state.ts'
 import {
   lose, type LossMark, markLosses, recordedRaw, type ReadbackWriter, type RepairChoices, type RepairWriter,
@@ -274,8 +274,11 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
     takeVerbatimReferences(w, run, document.children.slice(from, end), first, references, run.stats.planned > planned)
   }
   if (w.losses.entries.length > mark.entries && (w.facts !== null || w.authored !== null)) {
-    settleLosses(w, document.children.slice(from, end), first && !w.blankFirst, mark, references.length > 0)
+    const settled = document.children.slice(from, end)
+    settleLosses(w, settled, first && !w.blankFirst, mark, references.length > 0)
+    if (w.losses.entries.length > mark.entries && deferredKindRescue(w, settled, first)) rollBackLosses(w, mark)
   }
+  dropKindRescue(w)
   if (w.losses.entries.length > mark.entries) {
     restoreAttributeQuote(w, document.children.slice(from, end), first && !w.blankFirst, mark)
   }

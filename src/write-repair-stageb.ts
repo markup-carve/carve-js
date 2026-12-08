@@ -7,6 +7,7 @@ import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { repairedBracketBelow } from './write-check-stageb.ts'
+import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { refuseLeafLines } from './write-group-shape.ts'
 import { dropTextBraceRepairs, escapeKinds } from './write-kinds.ts'
@@ -181,7 +182,7 @@ function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
 function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
   first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number): void {
   const capRuns = depthCapRuns(group)
-  const bulk = capRuns.size === 0 ? null : saveGroup(w, end)
+  const bulk = saveGroup(w, end)
   restoreGroup(w, original)
   dropCaseEightCaret(w)
   const reported = [...choices.reported, ...verified.constructs].filter((escape) => !choices.moved.has(escape))
@@ -196,16 +197,84 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     finishStageBLint(w, group, first && !w.blankFirst, end)
     return
   }
+  const fallback = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
   if (w.lines.some((line) => line.includes('"'))) {
     const quoted = quotedAttributeOpeners(group)
-    if (quoted.found) {
-      const fallback = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
-      if (stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
-    }
+    if (quoted.found && stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
   }
-  if (!stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) {
-    reportStageBLosses(w, group, bare, verified, lossStart)
+  if (capRuns.size > 0 && stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) return
+  const kinds = [...choices.reported, ...verified.constructs, ...fallback.constructs]
+  if (!stageBKindRescueNowOrLater(w, group, first, end, start, bulk, kinds)) reportStageBLosses(w, group, bare, verified, lossStart)
+}
+
+/**
+ * A form that reads back keeps its bytes (carve#7872): where the authored-block fallback can still take the group,
+ * the kind rescue waits until that fallback has failed. True when the group is settled here.
+ */
+function stageBKindRescueNowOrLater(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
+  bulk: SavedGroup, kinds: readonly [TextNode, number][]): boolean {
+  if (w.authored === null && w.facts === null) return stageBKindRescue(w, group, first, end, start, bulk, kinds) !== 'failed'
+  const host = group[0]
+  if (host !== undefined && kinds.length > 0) deferredKindRescues.set(w, { host, bulk, reported: kinds })
+  return false
+}
+
+interface DeferredKindRescue {
+  host: Node
+  bulk: SavedGroup
+  reported: readonly [TextNode, number][]
+}
+
+const deferredKindRescues = new WeakMap<Writer, DeferredKindRescue>()
+
+/** Drop a kind rescue that the authored-block fallback made unnecessary. */
+export function dropKindRescue(w: Writer): void {
+  deferredKindRescues.delete(w)
+}
+
+/** C2-W-088: the deferred kind rescue of a group whose authored-block fallback did not read back either. */
+export function deferredKindRescue(w: Writer, group: readonly Node[], first: boolean): boolean {
+  const rescue = deferredKindRescues.get(w)
+  deferredKindRescues.delete(w)
+  if (rescue === undefined || rescue.host !== group[0]) return false
+  const start = w.work.chars
+  try {
+    return stageBKindRescue(w, group, first, rescue.bulk.end, start, rescue.bulk, rescue.reported) === 'kept'
+  } finally {
+    w.work.spent += w.work.chars - start
   }
+}
+
+/** Restore a snapshot through a copy, so a rescue that adds escapes leaves the snapshot intact. */
+function restoreCopy(w: Writer, saved: SavedGroup): void {
+  restoreGroup(w, saved)
+  restoreGroup(w, saveGroup(w, saved.end))
+}
+
+/**
+ * C2-W-088: the bulk candidate plus every potential opener of every kind the bare, verify or fallback parse
+ * reported, verified once (carve#7872).
+ */
+function stageBKindRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
+  bulk: SavedGroup, reported: readonly [TextNode, number][]): 'kept' | 'refused' | 'failed' {
+  if (reported.length === 0) return 'failed'
+  const saved = saveGroup(w, end)
+  // A deferred rescue runs after the losses were reported; the caller takes them back only when it reads back.
+  restoreCopy(w, { ...bulk, losses: saved.losses })
+  const kinds = createCheck(w, true)
+  kinds.escapes = [...new Set(reported)]
+  escapeKinds(kinds, group)
+  addEscapes(w, kinds.escapes)
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (!stageBWithinBudget(w, group, start)) return 'refused'
+  w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
+  if (groupEqual(w, group, w.parsed.children)) {
+    finishStageBLint(w, group, first && !w.blankFirst, end)
+    return 'kept'
+  }
+  restoreGroup(w, saved)
+  return 'failed'
 }
 
 /** One bounded candidate for a quoted attribute opener or an opener exposed by the fallback. */
@@ -271,10 +340,9 @@ function quoteBeforeValueBrace(value: string, brace: number): { at: number; brac
 
 /** C2-W-088: one more candidate for literal bracket runs the reader cuts at C2-I-118. */
 function stageBDepthCapRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
-  bulk: SavedGroup | null, capRuns: ReadonlyMap<TextNode, readonly number[]>): boolean {
-  if (bulk === null) return false
+  bulk: SavedGroup, capRuns: ReadonlyMap<TextNode, readonly number[]>): boolean {
   const saved = saveGroup(w, end)
-  restoreGroup(w, bulk)
+  restoreCopy(w, bulk)
   if (!addDepthCapRunEscapes(w, capRuns)) {
     restoreGroup(w, saved)
     return false
