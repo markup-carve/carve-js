@@ -21,7 +21,8 @@ function span(input: string, at: number, mark: string): { end: number, body: str
 
 /** A deliberately narrow scan. Any ambiguous GFM punctuation sends the document to the full hub. */
 function paragraph(input: string, line: number, diagnostics: ImportDiagnostic[]): string | undefined {
-  if (input.trim() !== input || /^\d+[.)] /u.test(input) || /www\./iu.test(input)) return undefined
+  if (input.trim() !== input || /^(?:\d+|[A-Za-z])[.)] /u.test(input) || /www\./iu.test(input)
+    || input.includes('...') || input.includes('!`')) return undefined
   let output = ''
   for (let at = 0; at < input.length;) {
     const token = readInlineToken(input, at)
