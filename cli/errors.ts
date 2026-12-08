@@ -30,18 +30,23 @@ export class CliError extends Error {
 
 export interface CliFailure { category: CliCategory, status: number }
 
-/** C2-T-040: the category of a library error; an error the table does not name has none. */
+type ErrorClass = abstract new (...args: never[]) => Error
+
+/** C2-T-040: the library errors of each category. */
+const CATEGORIES: readonly (readonly [CliCategory, readonly ErrorClass[]])[] = [
+  ['usage', [UsageError, CarveOptionError]],
+  ['input-invalid', [CarveInputError]],
+  ['ast-json-invalid', [CarveTreeError, CarveLayoutError, CarvePatchError, CarveMergeError, CarveSourcePatchError,
+    CarveReversiblePatchError]],
+  ['import-input-invalid', [ImportInputError, ImportLimitError]],
+  ['writer-refused', [CarveWriteError]],
+  ['render-loss', [CarveRenderError, CarvePreservationError]],
+]
+
+/** The category of a failure; an error the table does not name has none. */
 function categoryOf(error: unknown): CliCategory | undefined {
   if (error instanceof CliError) return error.category
-  if (error instanceof UsageError || error instanceof CarveOptionError) return 'usage'
-  if (error instanceof CarveInputError) return 'input-invalid'
-  if (error instanceof CarveTreeError || error instanceof CarveLayoutError || error instanceof CarvePatchError ||
-    error instanceof CarveMergeError || error instanceof CarveSourcePatchError ||
-    error instanceof CarveReversiblePatchError) return 'ast-json-invalid'
-  if (error instanceof ImportInputError || error instanceof ImportLimitError) return 'import-input-invalid'
-  if (error instanceof CarveWriteError) return 'writer-refused'
-  if (error instanceof CarveRenderError || error instanceof CarvePreservationError) return 'render-loss'
-  return undefined
+  return CATEGORIES.find(([, types]) => types.some((type) => error instanceof type))?.[0]
 }
 
 /** C2-W-101 and C2-T-040: the category and status of a failure, or `null` for an internal failure. */
