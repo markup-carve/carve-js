@@ -34,7 +34,7 @@ function optionError(run: () => unknown, option: string): void {
 describe('the public 0.2 entry', () => {
   it('exports exactly the public values', () => {
     expect(Object.keys(api).sort()).toEqual([
-      'AST_VERSION', 'CarveInputError', 'CarveLayoutError', 'CarveMergeError', 'CarveOptionError', 'CarvePatchError', 'CarvePreservationError', 'CarveRenderError', 'CarveReversiblePatchError', 'CarveSourcePatchError', 'CarveTreeError',
+      'AST_VERSION', 'CarveError', 'CarveInputError', 'CarveLayoutError', 'CarveMergeError', 'CarveOptionError', 'CarvePatchError', 'CarvePreservationError', 'CarveRenderError', 'CarveReversiblePatchError', 'CarveSourcePatchError', 'CarveTreeError',
       'CarveWriteError', 'DEFAULT_DENIED_SCHEMES', 'EditorChangeError', 'ImportInputError', 'ImportLimitError', 'IncrementalLintSession', 'LAYOUT_VERSION', 'MAX_TREE_DEPTH', 'NODE_TYPES',
       'RESERVED_WRITER_TARGETS', 'SMART_PUNCTUATION', 'SPEC_VERSION', 'VERSION', 'applyPatch', 'applyReversibleTreePatch', 'applySourcePatch', 'assessTablePreservation', 'createEditorSession', 'createReversibleTreePatch', 'createSourcePatch', 'createStreamingSession', 'createWriterRegistry', 'decodeTree',
       'diffTree', 'encodeEnvelope', 'encodeTree', 'fix', 'fixEdits', 'fixableRules', 'flatten', 'format', 'formatSourcePatch', 'formatWithDiagnostics',

@@ -56,12 +56,17 @@ moved to `message`, which is for display only.
 | `EditorChangeError` | a `RangeError` | a `CarveError` |
 
 ```ts
-// Before (0.2.0)
-if (error instanceof CarveTreeError && error.code === 'tree-depth') retry()
-if (error instanceof CarveSourcePatchError && error.reason === 'stale source fingerprint') reload()
-// After (0.2.1)
-if (error instanceof CarveTreeError && error.reason === 'tree-depth') retry()
-if (error instanceof CarveSourcePatchError && error.reason === 'stale-source') reload()
+import { applySourcePatch, CarveError, CarveSourcePatchError } from '@markup-carve/carve'
+
+const unknown = `sha256:${'0'.repeat(64)}`
+try {
+  applySourcePatch('a', { version: 2, sourceBytes: 1, sourceFingerprint: unknown, targetTreeFingerprint: unknown, edits: [] })
+  throw new Error('accepted')
+} catch (error) {
+  // Before (0.2.0): error.reason === 'stale source fingerprint'; CarveTreeError matched on error.code.
+  if (!(error instanceof CarveSourcePatchError) || error.reason !== 'stale-source') throw error
+  if (!(error instanceof CarveError)) throw error
+}
 ```
 
 The constructors take the code before the prose: `new CarveTreeError(path, reason, detail)`, and likewise for the
