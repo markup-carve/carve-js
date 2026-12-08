@@ -1,5 +1,5 @@
 // Option checks of the public calls that the engine does not check itself (C2-H-137: an unknown option is refused).
-import { CarveOptionError, readOptions } from '../src/options.ts'
+import { CarveOptionError, readOptions, unreadOption } from '../src/options.ts'
 import { NULL_DEFAULTS } from '../src/option-tables.ts'
 
 export type OptionKind = 'boolean' | 'string' | 'count' | 'extensions' | 'extension-names' | 'layout' | 'annotations' | 'losses' | 'labels' | 'ids'
@@ -91,7 +91,7 @@ export function checkOptions(options: unknown, kinds: Readonly<Record<string, Op
   if (!isPlainObject(options)) throw new CarveOptionError('options', 'not an object')
   for (const [name, value] of Object.entries(options)) {
     const kind = kinds[name]
-    if (kind === undefined) throw new CarveOptionError(name, 'unknown option', 'unknown-option')
+    if (kind === undefined) throw unreadOption(name)
     if (value !== undefined) checkValue(name, kind, value)
   }
 }

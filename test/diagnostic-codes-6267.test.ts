@@ -13,12 +13,12 @@ function refusal(run: () => void): CarveTreeError {
 describe('finite public refusal and diagnostic codes', () => {
   it('classifies invalid JSON, roots, fields and inexact numbers', () => {
     expect(refusal(() => decodeTree('{')).reason).toBe('json-syntax')
-    expect(refusal(() => validateTree({})).reason).toBe('tree-root')
-    expect(refusal(() => validateTree({ type: 'document', astVersion: '3.0' })).reason).toBe('tree-root-field')
-    expect(refusal(() => validateTree({ type: 'document', children: [] })).reason).toBe('tree-root-field')
+    expect(refusal(() => validateTree({})).reason).toBe('not-a-tree')
+    expect(refusal(() => validateTree({ type: 'document', astVersion: '3.0' })).reason).toBe('not-a-tree')
+    expect(refusal(() => validateTree({ type: 'document', children: [] })).reason).toBe('not-a-tree')
     expect(refusal(() => validateTree({ type: 'document', astVersion: '3.0', children: [], other: 1 })).reason)
-      .toBe('tree-unknown-field')
-    expect(refusal(() => validateTree({ type: 'document', astVersion: '3.0', children: [null] })).reason).toBe('tree-node-type')
+      .toBe('unknown-field')
+    expect(refusal(() => validateTree({ type: 'document', astVersion: '3.0', children: [null] })).reason).toBe('invalid-value')
     expect(refusal(() => decodeTree('{"type":"document","astVersion":"3.0","children":[],"n":9007199254740993}')).reason)
       .toBe('json-number')
   })

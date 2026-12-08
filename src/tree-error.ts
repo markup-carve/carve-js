@@ -1,10 +1,9 @@
 import { CarveError } from './error.ts'
 
-/** Why a tree reader refuses (C2-A-188); the message carries the detail. */
-export type TreeErrorReason = 'tree-schema' | 'tree-root' | 'tree-root-field' | 'tree-unknown-field'
-  | 'tree-node-type' | 'tree-unknown-node-type' | 'tree-misplaced-node-type' | 'tree-envelope'
-  | 'tree-version' | 'tree-extension' | 'tree-depth' | 'json-syntax' | 'json-number'
-  | 'render-origin' | 'migration-input'
+/** Why a tree reader refuses (C2-A-188, C2-T-080): the codes of `CarveTreeError` in `data/errors.json`. */
+export type TreeErrorReason = 'invalid-annotations' | 'invalid-envelope' | 'invalid-extension' | 'invalid-value'
+  | 'json-number' | 'json-syntax' | 'misplaced-node' | 'not-a-tree' | 'reader-check' | 'too-deep' | 'unknown-field'
+  | 'unknown-node-type' | 'unknown-required-extension' | 'unsupported-version'
 
 const DETAILS = new WeakMap<CarveTreeError, string>()
 

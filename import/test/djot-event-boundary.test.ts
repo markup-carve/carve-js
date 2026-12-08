@@ -16,7 +16,7 @@ it('preserves the upstream cause at the Djot import boundary', () => {
     readDjot('x')
   } catch (error) {
     if (!(error instanceof ImportInputError)) throw error
-    expect(error).toMatchObject({ message: 'upstream event failure', foreignType: 'djot' })
+    expect(error).toMatchObject({ message: 'upstream event failure', from: 'djot', reason: 'invalid-input' })
     expect(error.cause).toBeInstanceOf(Error)
     return
   }

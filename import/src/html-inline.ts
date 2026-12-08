@@ -190,7 +190,7 @@ function lineCopy(item: Parent, children: Inline[], first: boolean): Inline {
 
 function chargeNode(context: HtmlContext): void {
   const budget = context.nodeBudget
-  if (budget !== undefined && ++budget.count > budget.limit) throw new ImportLimitError()
+  if (budget !== undefined && ++budget.count > budget.limit) throw new ImportLimitError('maxNodes', budget.limit)
 }
 
 function elementInline(node: Html.Element, context: HtmlContext): Inline[] {

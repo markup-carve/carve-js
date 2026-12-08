@@ -8,7 +8,9 @@ import { CarveOptionError } from '../src/options.ts'
 import { type RenderLossCode } from '../src/option-tables.ts'
 import { checkOptions } from './check.ts'
 
-export { ImportInputError, ImportLimitError, type ImportDiagnostic, type ImportResult } from '../import/src/kit.ts'
+export {
+  ImportInputError, type ImportInputReason, ImportLimitError, type ImportLimitOption, type ImportDiagnostic, type ImportResult,
+} from '../import/src/kit.ts'
 
 // The formats of the `/import` entry that this entry refuses with a pointer to it.
 const OTHER_FORMATS = ['markdown', 'gfm', 'djot'] as const
@@ -49,7 +51,7 @@ export function importText(input: string | Uint8Array, from: string): string {
   try {
     return STRICT_UTF8.decode(input)
   } catch (error) {
-    throw new ImportInputError('the input bytes are not well-formed UTF-8', from, { cause: error })
+    throw new ImportInputError('the input bytes are not well-formed UTF-8', from, 'invalid-encoding', { cause: error })
   }
 }
 
@@ -66,11 +68,11 @@ function checkFormat(options: ImportOptions): void {
  * option it does not know, or an HTML-only option on BBCode, with `CarveOptionError`.
  */
 export function importDocument(input: string | Uint8Array, options: ImportOptions): ImportResult {
-  if (options === undefined) throw new CarveOptionError('from', 'required', 'missing')
+  if (options === undefined) throw new CarveOptionError('from', 'required')
   checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses', maxNodes: 'count', maxDepth: 'count' })
   checkFormat(options)
   if (options.from === 'bbcode') {
-    for (const key of HTML_ONLY) if (options[key] !== undefined) throw new CarveOptionError(key, 'HTML only', 'not-applicable')
+    for (const key of HTML_ONLY) if (options[key] !== undefined) throw new CarveOptionError(key, 'HTML only', 'unread-option')
     const text = importText(input, 'bbcode')
     return refuseStrictLosses('bbcode', options, runImport('bbcode', options, () => importBbcode(text)))
   }

@@ -20,7 +20,7 @@ function checkRole(node: Fields, path: string): void {
     if (role === 'image' ? kind === 'image' : kind === 'math' && child['display'] === true) found++
     else if (kind !== 'soft_break' && kind !== 'comment') found = 2
   }
-  if (found !== 1) fail(`${path}/children`, `a paragraph with the role ${String(role)} does not have its shape`)
+  if (found !== 1) fail(`${path}/children`, `a paragraph with the role ${String(role)} does not have its shape`, 'reader-check')
 }
 
 /** C2-A-105, C2-A-120 and the other rules that tie two fields of one node together. */
@@ -35,16 +35,17 @@ export function checkDependencies(node: Fields, type: string, path: string, walk
 /** C2-A-102: a display equation may carry `numberPrefix`, and `number` only with it; inline math carries neither. */
 function checkMathNumber(node: Fields, path: string): void {
   for (const name of ['number', 'numberPrefix']) {
-    if (node['display'] !== true && node[name] !== undefined) fail(`${path}/${name}`, 'a number on inline math')
+    if (node['display'] !== true && node[name] !== undefined) fail(`${path}/${name}`, 'a number on inline math', 'reader-check')
   }
-  if (node['number'] !== undefined && node['numberPrefix'] === undefined) fail(`${path}/number`, 'a number without its prefix')
+  if (node['number'] !== undefined && node['numberPrefix'] === undefined) fail(`${path}/number`, 'a number without its prefix',
+    'reader-check')
 }
 
 /** C2-A-098: the glyph and the source are those data/smart-punctuation.json gives the kind. */
 function checkSmartPunctuation(node: Fields, path: string): void {
   const kind = SMART_KIND_NAMES.indexOf(node['kind'] as (typeof SMART_KIND_NAMES)[number])
-  if (node['glyph'] !== SMART_GLYPHS[kind]) fail(`${path}/glyph`, 'not the glyph of its kind')
-  if (node['source'] !== SMART_SOURCES[kind]) fail(`${path}/source`, 'not the source of its kind')
+  if (node['glyph'] !== SMART_GLYPHS[kind]) fail(`${path}/glyph`, 'not the glyph of its kind', 'reader-check')
+  if (node['source'] !== SMART_SOURCES[kind]) fail(`${path}/source`, 'not the source of its kind', 'reader-check')
 }
 
 const GROUP_RANKS: ReadonlyMap<unknown, number> = new Map([['table_head', 0], ['table_body', 1], ['table_foot', 2]])
@@ -56,7 +57,7 @@ function checkTable(node: Fields, path: string): void {
   members(node, 'children').forEach((group, index) => {
     const at = GROUP_RANKS.get(isRecord(group) ? group['type'] : undefined)
     if (at === undefined) return
-    if (at < rank) fail(`${path}/children/${index}`, 'the table groups are out of order')
+    if (at < rank) fail(`${path}/children/${index}`, 'the table groups are out of order', 'reader-check')
     rank = at === 1 ? 1 : at + 0.5
   })
   checkSpanCounts(node, path)
@@ -72,10 +73,10 @@ function isGroup(node: unknown, type: unknown): boolean {
  */
 function checkCellChildren(node: Fields, path: string): void {
   const children = members(node, 'children')
-  if (children.length === 0 && node['span'] === undefined) fail(`${path}/children`, 'a cell with no children')
+  if (children.length === 0 && node['span'] === undefined) fail(`${path}/children`, 'a cell with no children', 'reader-check')
   children.forEach((child, index) => {
     if (children.length > 1 && isGroup(child, 'cell_paragraph')) {
-      fail(`${path}/children/${index}`, 'a cell_paragraph beside another block')
+      fail(`${path}/children/${index}`, 'a cell_paragraph beside another block', 'reader-check')
     }
   })
 }
@@ -84,7 +85,7 @@ function checkCellChildren(node: Fields, path: string): void {
 function checkIncludeCaption(node: Fields, path: string): void {
   const options = node['options']
   if (node['caption'] !== undefined && !(isRecord(options) && options['code'] !== undefined)) {
-    fail(`${path}/caption`, 'a caption on an include without code')
+    fail(`${path}/caption`, 'a caption on an include without code', 'reader-check')
   }
 }
 
@@ -96,24 +97,26 @@ const DEPENDENCIES: ReadonlyMap<string, (node: Fields, path: string) => void> = 
   ['table_cell', checkCellChildren],
   ['include', checkIncludeCaption],
   // C2-A-058, C2-A-120: `normal` is the absent mode.
-  ['citation', (node, path) => { if (node['mode'] === 'normal') fail(`${path}/mode`, 'the default mode is never written') }],
+  ['citation', (node, path) => { if (node['mode'] === 'normal') fail(`${path}/mode`, 'the default mode is never written',
+    'reader-check') }],
   // C2-A-058, C2-A-216: `text` stands only where it differs from `href`.
-  ['autolink', (node, path) => { if (node['text'] === node['href']) fail(`${path}/text`, 'a text equal to the href') }],
+  ['autolink', (node, path) => { if (node['text'] === node['href']) fail(`${path}/text`, 'a text equal to the href', 'reader-check') }],
 ])
 
 function checkLinkFields(node: Fields, type: string, path: string): void {
   const present = ['key', 'namespace', 'refForm'].filter((name) => node[name] !== undefined).length
-  if (present !== 0 && present !== 3) fail(path, 'key, namespace and refForm stand together or not at all')
+  if (present !== 0 && present !== 3) fail(path, 'key, namespace and refForm stand together or not at all', 'reader-check')
   // C2-A-115: alt text, unknown (neither field) or decorative; decorative false needs alt text.
   if (type === 'image' && (node['alt'] === undefined ? node['decorative'] === false : node['decorative'] === true)) {
-    fail(path, 'decorative true requires alt to be absent, and decorative false requires alt')
+    fail(path, 'decorative true requires alt to be absent, and decorative false requires alt', 'reader-check')
   }
 }
 
 function checkExtensionName(node: Fields, type: string, path: string, walk: Walk): void {
   const name = node['name']
-  if (typeof name !== 'string') fail(`${path}/name`, 'not an extension name')
-  if (type === 'leaf_extension' && !isClaimableName('leaf', name, false)) fail(`${path}/name`, 'not a leaf extension name')
+  if (typeof name !== 'string') fail(`${path}/name`, 'not an extension name', 'invalid-extension')
+  if (type === 'leaf_extension' && !isClaimableName('leaf', name, false)) fail(`${path}/name`, 'not a leaf extension name',
+    'invalid-extension')
   checkExtensionIdentity(node, type, path, walk, name)
   if (type === 'leaf_extension') return
   checkExtensionSource(node, type, path)
@@ -123,11 +126,11 @@ function checkExtensionName(node: Fields, type: string, path: string, walk: Walk
 function checkExtensionIdentity(node: Fields, type: string, path: string, walk: Walk, name: string): void {
   const qualified = name.includes('.')
   const unqualifiedSource = type !== 'block_extension' && name.startsWith('_') && validSegment(`a${name.slice(1)}`)
-  if (!validName(name, type === 'block_extension') && !unqualifiedSource) fail(`${path}/name`, 'not an extension name')
-  if (qualified && !walk.tree.declarations.has(name)) fail(`${path}/name`, 'an undeclared extension name')
-  if (qualified && node['fallback'] === undefined) fail(`${path}/fallback`, 'a required field is missing')
+  if (!validName(name, type === 'block_extension') && !unqualifiedSource) fail(`${path}/name`, 'not an extension name', 'invalid-extension')
+  if (qualified && !walk.tree.declarations.has(name)) fail(`${path}/name`, 'an undeclared extension name', 'invalid-extension')
+  if (qualified && node['fallback'] === undefined) fail(`${path}/fallback`, 'a required field is missing', 'invalid-extension')
   if (qualified && node['version'] !== walk.tree.declarations.get(name)?.version) {
-    fail(`${path}/version`, 'version differs from declaration')
+    fail(`${path}/version`, 'version differs from declaration', 'invalid-extension')
   }
   if (!qualified) checkUnqualifiedFields(node, type, path)
   checkEmptyContainers(node, path)
@@ -135,10 +138,11 @@ function checkExtensionIdentity(node: Fields, type: string, path: string, walk: 
 
 /** C2-A-124: an unqualified inline extension carries its name, its children and the common fields only. */
 function checkUnqualifiedFields(node: Fields, type: string, path: string): void {
-  if (node['version'] !== undefined) fail(`${path}/version`, 'an unqualified extension has no version')
+  if (node['version'] !== undefined) fail(`${path}/version`, 'an unqualified extension has no version', 'invalid-extension')
   if (type !== 'inline_extension' && type !== 'leaf_extension') return
   for (const name of Object.keys(node)) {
-    if (name !== 'name' && name !== 'children' && !COMMON.includes(name)) fail(`${path}/${name}`, 'not a field of an unqualified extension')
+    if (name !== 'name' && name !== 'children' && !COMMON.includes(name)) fail(`${path}/${name}`, 'not a field of an unqualified extension',
+      'unknown-field')
   }
 }
 
@@ -147,7 +151,7 @@ function checkEmptyContainers(node: Fields, path: string): void {
   for (const name of ['props', 'slots', 'payload', 'resourceIds']) {
     const value = node[name]
     const empty = Array.isArray(value) ? value.length === 0 : isRecord(value) && Object.keys(value).length === 0
-    if (empty) fail(`${path}/${name}`, `an empty ${name}`)
+    if (empty) fail(`${path}/${name}`, `an empty ${name}`, 'invalid-extension')
   }
 }
 
@@ -155,15 +159,17 @@ function checkExtensionSource(node: Fields, type: string, path: string): void {
   const source = node['source']
   if (source !== undefined && isRecord(source)) {
     const form = source['form']
-    if (form === 'inline' && type !== 'inline_extension') fail(`${path}/source/form`, 'inline source on a block extension')
-    if (form !== 'inline' && type !== 'block_extension') fail(`${path}/source/form`, 'block source on an inline extension')
+    if (form === 'inline' && type !== 'inline_extension') fail(`${path}/source/form`, 'inline source on a block extension',
+      'invalid-extension')
+    if (form !== 'inline' && type !== 'block_extension') fail(`${path}/source/form`, 'block source on an inline extension',
+      'invalid-extension')
     if (form === 'leaf' && (source['title'] !== undefined || source['groupLabel'] !== undefined)) {
-      fail(`${path}/source`, 'a leaf source has no title or group label')
+      fail(`${path}/source`, 'a leaf source has no title or group label', 'invalid-extension')
     }
     const name = source['name']
     const titled = source['title'] !== undefined || source['groupLabel'] !== undefined
     if (typeof name === 'string' && !isClaimableName(form, name, titled)) {
-      fail(`${path}/source/name`, `no ${String(form)} matcher can claim this name`)
+      fail(`${path}/source/name`, `no ${String(form)} matcher can claim this name`, 'invalid-extension')
     }
   }
 }
@@ -182,11 +188,11 @@ export function isClaimableName(form: unknown, name: string, titled: boolean): b
 function checkExtensionDefinition(node: Fields, path: string, walk: Walk, name: string): void {
   const definition = walk.tree.registry.get(name)
   if (definition?.children === 'none' && Array.isArray(node['children']) && node['children'].length > 0) {
-    fail(`${path}/children`, 'extension children must be empty')
+    fail(`${path}/children`, 'extension children must be empty', 'invalid-extension')
   }
   const parent = definition?.parent
   if (parent !== undefined && (parent.name !== walk.parent?.name || parent.slot !== walk.parent.slot)) {
-    fail(path, 'extension stands outside its parent slot')
+    fail(path, 'extension stands outside its parent slot', 'invalid-extension')
   }
   if (definition !== undefined && node['props'] !== undefined && isRecord(node['props'])) checkProps(node['props'], path, definition)
 }
@@ -195,7 +201,7 @@ function checkProps(props: Fields, path: string, definition: ExtensionDefinition
   for (const [key, value] of Object.entries(props)) {
     const kind = definition.props[key]
     const valid = kind === 'array' ? Array.isArray(value) : kind === 'object' ? isRecord(value) : typeof value === kind
-    if (kind === undefined || !valid) fail(`${path}/props/${pointerKey(key)}`, 'invalid extension prop')
+    if (kind === undefined || !valid) fail(`${path}/props/${pointerKey(key)}`, 'invalid extension prop', 'invalid-extension')
   }
 }
 
@@ -234,11 +240,11 @@ function checkSpanCounts(table: Fields, path: string): void {
         if (!isRecord(cell) || cell['span'] !== undefined) return
         const cellPath = `${path}/children/${groupIndex}/children/${rowIndex}/children/${cellIndex}`
         if (typeof cell['rowspan'] === 'number' && rowOffset + cell['rowspan'] > rows.length) {
-          fail(`${cellPath}/rowspan`, 'a row span reaches past the last row of its group')
+          fail(`${cellPath}/rowspan`, 'a row span reaches past the last row of its group', 'reader-check')
         }
         const cols = markRun(cells, cellIndex, 'colspan')
         if (cols > 0 && cell['colspan'] !== undefined && cell['colspan'] !== cols + 1) {
-          fail(`${cellPath}/colspan`, 'a count contradicts its authored span mark')
+          fail(`${cellPath}/colspan`, 'a count contradicts its authored span mark', 'reader-check')
         }
         let rowsBelow = 0
         for (let at = rowOffset + 1; at < following.length; at++) {
@@ -247,7 +253,7 @@ function checkSpanCounts(table: Fields, path: string): void {
           rowsBelow++
         }
         if (rowsBelow > 0 && cell['rowspan'] !== undefined && cell['rowspan'] !== rowsBelow + 1) {
-          fail(`${cellPath}/rowspan`, 'a count contradicts its authored span mark')
+          fail(`${cellPath}/rowspan`, 'a count contradicts its authored span mark', 'reader-check')
         }
       })
     })

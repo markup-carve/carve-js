@@ -1,4 +1,5 @@
 import { CarveError } from '../../src/error.ts'
+import { CarveTreeError } from '../../src/tree-error.ts'
 import {
   CarveRenderError, isUrlAllowed, MAX_TREE_DEPTH,
   type Attrs, type Block, type Diagnostic, type DocumentNode,
@@ -32,22 +33,34 @@ export interface LossSettings {
   maxLosses?: number
 }
 
+/** Why an import refuses its input (C2-M-006, C2-T-078, C2-T-080); the message carries the detail. */
+export type ImportInputReason = 'input-too-long' | 'invalid-encoding' | 'invalid-input' | 'too-deep'
+
 export class ImportInputError extends CarveError {
   override readonly name: string = 'ImportInputError'
-  readonly code = 'import-input-error'
-  readonly foreignType: string
-  constructor(message: string, foreignType: string, options?: ErrorOptions) {
+  /** The `from` value of the import. */
+  readonly from: string
+  readonly reason: ImportInputReason
+  constructor(message: string, from: string, reason: ImportInputReason = 'invalid-input', options?: ErrorOptions) {
     super(message, options)
-    this.foreignType = foreignType
+    this.from = from
+    this.reason = reason
   }
 }
 
-/** A caller's HTML node or depth budget was exhausted before an import result could be returned. */
-export class ImportLimitError extends ImportInputError {
+/** The HTML option whose budget a refused import exhausted. */
+export type ImportLimitOption = 'maxNodes' | 'maxDepth'
+
+/** C2-M-114: a caller's HTML node or depth budget was exhausted before an import result could be returned. */
+export class ImportLimitError extends CarveError {
   override readonly name = 'ImportLimitError'
-  readonly limit: 'nodes' | 'depth'
-  constructor(limit: 'nodes' | 'depth' = 'nodes') {
-    super(`HTML import ${limit} limit exceeded`, 'html')
+  readonly from = 'html'
+  readonly option: ImportLimitOption
+  /** The budget the caller gave. */
+  readonly limit: number
+  constructor(option: ImportLimitOption, limit: number) {
+    super(`HTML import ${option} limit of ${limit} exceeded`)
+    this.option = option
     this.limit = limit
   }
 }
@@ -90,12 +103,13 @@ export function runImport(format: Format, settings: LossSettings, run: () => Imp
   try {
     return applyLossSettings(run(), settings)
   } catch (error) {
-    if (error instanceof ImportInputError) throw error
+    if (error instanceof ImportInputError || error instanceof ImportLimitError) throw error
     if (error instanceof RangeError && error.message.includes('stack')) {
       throw new ImportInputError(`Foreign input exceeds the engine tree depth limit of ${MAX_TREE_DEPTH}`, format,
-        { cause: error })
+        'too-deep', { cause: error })
     }
-    throw new ImportInputError(error instanceof Error ? error.message : String(error), format)
+    const deep = error instanceof CarveTreeError && error.reason === 'too-deep'
+    throw new ImportInputError(error instanceof Error ? error.message : String(error), format, deep ? 'too-deep' : 'invalid-input')
   }
 }
 
@@ -130,7 +144,7 @@ export function ensureForeignDepth(root: unknown, format: Format): void {
     const value = values.pop()
     const depth = depths.pop()!
     if (depth > MAX_TREE_DEPTH) {
-      throw new ImportInputError(`Foreign input exceeds the engine tree depth limit of ${MAX_TREE_DEPTH}`, format)
+      throw new ImportInputError(`Foreign input exceeds the engine tree depth limit of ${MAX_TREE_DEPTH}`, format, 'too-deep')
     }
     if (value === null || typeof value !== 'object') continue
     const children: unknown = Reflect.get(value, 'children') ?? Reflect.get(value, 'childNodes')

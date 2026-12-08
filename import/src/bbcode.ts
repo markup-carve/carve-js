@@ -15,7 +15,7 @@ export const BBCODE_MAX_INPUT_LENGTH = 262144
 export class BbcodeInputTooLargeError extends ImportInputError {
   override readonly name = 'BbcodeInputTooLargeError'
   constructor(length: number) {
-    super(`BBCode input exceeds maximum length of ${BBCODE_MAX_INPUT_LENGTH} bytes (got ${length})`, 'bbcode')
+    super(`BBCode input exceeds maximum length of ${BBCODE_MAX_INPUT_LENGTH} bytes (got ${length})`, 'bbcode', 'input-too-long')
   }
 }
 

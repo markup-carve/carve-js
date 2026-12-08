@@ -49,10 +49,10 @@ export function preflightNodes(root: Html.Document | Html.DocumentFragment, maxN
   while (pending.length > 0) {
     const node = pending.pop()!
     const parent = depths.pop()!
-    if (maxNodes !== undefined && ++count > maxNodes) throw new ImportLimitError()
+    if (maxNodes !== undefined && ++count > maxNodes) throw new ImportLimitError('maxNodes', maxNodes)
     if (!isElement(node)) continue
     const depth = DOCUMENT_FRAME.has(node.tagName) ? parent : parent + 1
-    if (maxDepth !== undefined && depth > maxDepth) throw new ImportLimitError('depth')
+    if (maxDepth !== undefined && depth > maxDepth) throw new ImportLimitError('maxDepth', maxDepth)
     const queued = pending.length
     queueChildren(node, pending)
     for (let at = queued; at < pending.length; at++) depths.push(depth)

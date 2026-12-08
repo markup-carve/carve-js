@@ -7,7 +7,7 @@ import { hasIncludeResolver, parseOptions } from './parse-options.ts'
 import { copyDiagnostic } from './copy-diagnostic.ts'
 import { isCompactEmptyCell } from '../src/ast-table.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
-import { CarveOptionError } from '../src/options.ts'
+import { CarveOptionError, unreadOption } from '../src/options.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { LINE_RULES } from './spelling.ts'
 import { finishStructure, NODE_RULES } from './structure.ts'
@@ -47,7 +47,7 @@ const LINT_OPTIONS: ReadonlySet<string> = new Set(['rules', 'platforms', 'upgrad
 function validateOptions(options: unknown): asserts options is LintOptions {
   if (!plainRecord(options)) throw new CarveOptionError('lint', 'not an object')
   for (const name of Object.keys(options)) {
-    if (!LINT_OPTIONS.has(name)) throw new CarveOptionError(name, 'unknown option', 'unknown-option')
+    if (!LINT_OPTIONS.has(name)) throw unreadOption(name)
   }
   const platforms = options['platforms']
   if (platforms !== undefined && (!Array.isArray(platforms) || !platforms.every((item) => item === 'github'))) {

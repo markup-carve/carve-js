@@ -45,13 +45,13 @@ function checkMetadataFields(value: Value, path: string, walk: Walk, depth: numb
   for (const [name, item] of Object.entries(value)) {
     const at = `${path}/${pointerKey(name)}`
     if (name === '') fail(at, 'empty metadata field name')
-    if (++walk.tree.metadataFields > 256) fail(at, 'more than 256 named metadata fields')
+    if (++walk.tree.metadataFields > 256) fail(at, 'more than 256 named metadata fields', 'reader-check')
     checkMetadataValue(item, at, walk, depth)
   }
 }
 
 function checkMetadataValue(value: Value, path: string, walk: Walk, depth: number): void {
-  if (depth > 64) fail(path, 'metadata values are nested deeper than 64 levels')
+  if (depth > 64) fail(path, 'metadata values are nested deeper than 64 levels', 'too-deep')
   if (!isRecord(value)) fail(path, 'not a metadata value')
   for (const name of Object.keys(value)) if (name !== 'kind' && name !== 'value') fail(`${path}/${name}`, 'unknown metadata value field')
   if (value['kind'] === undefined || value['value'] === undefined) fail(path, 'metadata value needs kind and value')
@@ -141,7 +141,7 @@ export function beyondParserLevels([blocks, inlines]: readonly [number, number])
 /** C2-A-171: refuses a node deeper than the parser makes, by the levels of each kind, counted within its file. */
 function levels(walk: Walk, type: string, path: string): Walk {
   const [blocks, inlines] = nodeLevels(type, walk.blocks ?? 0, walk.inlines ?? 0)
-  if (beyondParserLevels([blocks, inlines])) fail(path, 'the tree is nested deeper than a parser can produce', 'tree-depth')
+  if (beyondParserLevels([blocks, inlines])) fail(path, 'the tree is nested deeper than a parser can produce', 'too-deep')
   return { depth: walk.depth, fallbacks: walk.fallbacks, qualified: walk.qualified, coreFallback: walk.coreFallback,
     tree: walk.tree, parent: walk.parent, blocks, inlines }
 }
@@ -157,13 +157,13 @@ function checkTitle(value: Value, path: string, walk: Walk): void {
 }
 
 function checkSlots(value: Value, path: string, walk: Walk, node: Fields): void {
-  if (!isRecord(value)) fail(path, 'slots is not an object')
+  if (!isRecord(value)) fail(path, 'slots is not an object', 'invalid-extension')
   const name = String(node['name'])
   const definition = walk.tree.registry.get(name)
   const declaration = walk.tree.declarations.get(name)
   for (const slotName of Object.keys(value)) if (validSlotName(slotName) && declaration !== undefined &&
     !declaration.slots.includes(slotName)) {
-    fail(`${path}/${pointerKey(slotName)}`, 'slot absent from extension declaration')
+    fail(`${path}/${pointerKey(slotName)}`, 'slot absent from extension declaration', 'invalid-extension')
   }
   for (const [slotName, slot] of Object.entries(value)) checkSlot(slotName, slot, path, walk, node, definition)
   if (definition !== undefined) checkRequiredSlots(value, path, definition)
@@ -172,15 +172,16 @@ function checkSlots(value: Value, path: string, walk: Walk, node: Fields): void 
 function checkSlot(name: string, slot: Value, path: string, walk: Walk, node: Fields,
   definition: ExtensionDefinition | undefined): void {
   const at = `${path}/${pointerKey(name)}`
-  if (!validSlotName(name)) fail(at, 'not a lowercase slot name')
+  if (!validSlotName(name)) fail(at, 'not a lowercase slot name', 'invalid-extension')
   const rule = definition !== undefined && Object.hasOwn(definition.slots, name) ? definition.slots[name] : undefined
-  if (definition !== undefined && rule === undefined) fail(at, 'unknown extension slot')
+  if (definition !== undefined && rule === undefined) fail(at, 'unknown extension slot', 'invalid-extension')
   const content = rule === undefined ? unknownSlotContent(node) : slotContent(rule)
   checkList(slot, at, content, walk, { name: String(node['name']), slot: name })
-  if (rule?.minItems !== undefined && Array.isArray(slot) && slot.length < rule.minItems) fail(at, 'too few slot items')
+  if (rule?.minItems !== undefined && Array.isArray(slot) && slot.length < rule.minItems) fail(at, 'too few slot items',
+    'invalid-extension')
   if (rule?.name !== undefined && Array.isArray(slot)) {
     const wrong = slot.findIndex((item) => !isRecord(item) || item['name'] !== rule.name)
-    if (wrong >= 0) fail(`${at}/${wrong}`, 'wrong extension in slot')
+    if (wrong >= 0) fail(`${at}/${wrong}`, 'wrong extension in slot', 'invalid-extension')
   }
 }
 
@@ -191,7 +192,7 @@ function unknownSlotContent(node: Fields): Content {
 
 function checkRequiredSlots(value: Fields, path: string, definition: ExtensionDefinition): void {
   for (const [name, rule] of Object.entries(definition.slots)) {
-    if (!rule.optional && value[name] === undefined) fail(`${path}/${name}`, 'a required slot is missing')
+    if (!rule.optional && value[name] === undefined) fail(`${path}/${name}`, 'a required slot is missing', 'invalid-extension')
   }
 }
 
@@ -223,7 +224,7 @@ const FIELD_CHECKS = new Map<string, FieldCheck>([
   ['caption', (value, path, walk, node) => {
     // C2-A-082: a paragraph takes a caption only as a block image or a math block.
     if (node['type'] === 'paragraph' && node['role'] !== 'image' && node['role'] !== 'math') {
-      fail(path, 'a caption needs a paragraph whose role is image or math')
+      fail(path, 'a caption needs a paragraph whose role is image or math', 'reader-check')
     }
     checkNode(value, path, ['caption'], walk)
   }],
@@ -267,7 +268,7 @@ function checkList(value: Value, path: string, content: Content, walk: Walk, par
 function checkField(node: Fields, type: string, rule: Rule, name: string, path: string, walk: Walk): void {
   const value = node[name]
   const at = `${path}/${name}`
-  if (!ruleFields(rule, type).has(name)) fail(at, `not a field of ${type}`, 'tree-unknown-field')
+  if (!ruleFields(rule, type).has(name)) fail(at, `not a field of ${type}`, 'unknown-field')
   if (value === null || value === undefined) fail(at, 'a field without a value')
   if (name === 'attrs') checkAttrs(value, at, type === 'span')
   else if (!checkScalar(type, name, value, at)) FIELD_CHECKS.get(name)?.(value, at, walk, node)
@@ -295,27 +296,28 @@ function checkQualifiedDepth(current: Walk, value: Fields, type: string, path: s
   if ((type !== 'block_extension' && type !== 'inline_extension') ||
     typeof value['name'] !== 'string' || !value['name'].includes('.')) return
   current.qualified = (current.qualified ?? 0) + 1
-  if (current.qualified > 32) fail(path, 'qualified extensions are nested deeper than 32 nodes')
+  if (current.qualified > 32) fail(path, 'qualified extensions are nested deeper than 32 nodes', 'too-deep')
 }
 
 function checkNode(value: Value, path: string, allowed: readonly string[], walk: Walk): void {
-  if (walk.depth > MAX_TREE_DEPTH) fail(path, 'the tree is nested deeper than a parser can produce', 'tree-depth')
-  if (!isRecord(value)) fail(path, 'not a node', 'tree-node-type')
+  if (walk.depth > MAX_TREE_DEPTH) fail(path, 'the tree is nested deeper than a parser can produce', 'too-deep')
+  if (!isRecord(value)) fail(path, 'not a node', 'invalid-value')
   const type = value['type']
-  if (typeof type !== 'string') fail(path, 'a node without a type', 'tree-node-type')
+  if (typeof type !== 'string') fail(path, 'a node without a type', 'invalid-value')
   const rule = RULES.get(type)
   // C2-A-018, C2-A-050: no other core type, the three retired ones included.
-  if (rule === undefined) fail(path, `unknown node type ${type}`, 'tree-unknown-node-type')
+  if (rule === undefined) fail(path, `unknown node type ${type}`, 'unknown-node-type')
   // C2-A-051, C2-A-052: a type that exists only in its container is refused anywhere else.
-  if (!allows(allowed, type)) fail(path, `${type} does not stand here`, 'tree-misplaced-node-type')
+  if (!allows(allowed, type)) fail(path, `${type} does not stand here`, 'misplaced-node')
   if (walk.coreFallback && (type === 'inline_extension' || type === 'block_extension')) {
-    fail(path, 'qualified fallback contains an extension node')
+    fail(path, 'qualified fallback contains an extension node', 'invalid-extension')
   }
   const current: Walk = levels(walk, type, path)
   checkQualifiedDepth(current, value, type, path)
   // C2-X-030: an unqualified inline extension is its own fallback, so its children are the nesting path.
   if (type === 'inline_extension' && typeof value['name'] === 'string' && !value['name'].includes('.')) {
-    if (++current.fallbacks > MAX_FALLBACK_DEPTH) fail(path, 'fallbacks are nested deeper than 32 unqualified inline extension nodes')
+    if (++current.fallbacks > MAX_FALLBACK_DEPTH) fail(path, 'fallbacks are nested deeper than 32 unqualified inline extension nodes',
+      'invalid-extension')
   }
   checkFields(value, type, rule, path, current)
   checkDependencies(value, type, path, current)
@@ -341,13 +343,13 @@ const ENVELOPE_FIELDS = ['astVersion', 'document', 'vocabulary', 'extensions']
  */
 export function validateEnvelope(envelope: Readonly<Record<string, unknown>>, extensions: readonly ExtensionDefinition[] = []): void {
   for (const name of Object.keys(envelope)) {
-    if (!ENVELOPE_FIELDS.includes(name)) fail(`/${name}`, 'not a field of the envelope', 'tree-envelope')
+    if (!ENVELOPE_FIELDS.includes(name)) fail(`/${name}`, 'not a field of the envelope', 'invalid-envelope')
   }
-  if (envelope['astVersion'] === undefined) fail('/astVersion', 'a required field is missing', 'tree-envelope')
+  if (envelope['astVersion'] === undefined) fail('/astVersion', 'a required field is missing', 'invalid-envelope')
   checkVersion(envelope['astVersion'], '/astVersion')
   const document = envelope['document']
   if (isRecord(document) && document['astVersion'] !== envelope['astVersion']) {
-    fail('/document/astVersion', 'the document and envelope versions differ', 'tree-envelope')
+    fail('/document/astVersion', 'the document and envelope versions differ', 'invalid-envelope')
   }
   if (envelope['vocabulary'] !== undefined) checkObject(envelope['vocabulary'], '/vocabulary')
   if (envelope['extensions'] !== undefined) {
@@ -366,7 +368,7 @@ function combinedDeclarations(document: Fields, envelope?: Readonly<Record<strin
     const inner = root.find(([candidate]) => candidate === name)?.[1]
     if (inner !== undefined && (inner.version !== outer.version || inner.required !== outer.required ||
       inner.slots.length !== outer.slots.length || inner.slots.some((slot, index) => slot !== outer.slots[index]))) {
-      fail('/extensions', `the root and envelope declarations of ${name} differ`)
+      fail('/extensions', `the root and envelope declarations of ${name} differ`, 'invalid-extension')
     }
   }
   return [...root, ...outside]
@@ -380,10 +382,10 @@ export function validateTree(
   summary?: TreeSummary,
 ): asserts document is DocumentNode {
   // C2-A-168.
-  if (!isRecord(document)) fail('', 'not a tree', 'tree-root')
-  if (document['type'] !== 'document') fail('/type', 'the root is not a document', 'tree-root')
-  if (document['children'] === undefined) fail('/children', 'the root has no children', 'tree-root-field')
-  if (document['astVersion'] === undefined) fail('/astVersion', 'not a string', 'tree-root-field')
+  if (!isRecord(document)) fail('', 'not a tree', 'not-a-tree')
+  if (document['type'] !== 'document') fail('/type', 'the root is not a document', 'not-a-tree')
+  if (document['children'] === undefined) fail('/children', 'the root has no children', 'not-a-tree')
+  if (document['astVersion'] === undefined) fail('/astVersion', 'not a string', 'not-a-tree')
   checkVersion(document['astVersion'], '/astVersion')
   const declarations = combinedDeclarations(document, envelope)
   const tree: TreeFacts = { resourceReferences: 0, metadataFields: 0, annotationIds: new Map(), references: [], snippetUses: false,
@@ -392,7 +394,7 @@ export function validateTree(
     headerIds: new Set(), headerReferences: [], sourcePositions: source === undefined ? undefined : sourcePositions(source) }
   if (summary !== undefined) tree.headings = []
   if (source !== undefined && document['srcByteLength'] !== undefined && document['srcByteLength'] !== utf8Length(source)) {
-    fail('/srcByteLength', 'the byte count disagrees with the source')
+    fail('/srcByteLength', 'the byte count disagrees with the source', 'reader-check')
   }
   checkFields(document, 'document', RULES.get('document')!, '', { depth: 0, fallbacks: 0, tree })
   if (tree.nodeIds === true) {

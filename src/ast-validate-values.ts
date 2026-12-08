@@ -14,16 +14,16 @@ import { BOOLEAN_SET, ENUMS_BY_FIELD, INTEGER_SET, ORDERED_STYLES, POSITION_FIEL
 export type Value = unknown
 export type Fields = Record<string, Value>
 
-export function fail(path: string, detail: string, reason: TreeErrorReason = 'tree-schema'): never {
+export function fail(path: string, detail: string, reason: TreeErrorReason = 'invalid-value'): never {
   throw new CarveTreeError(path, reason, detail)
 }
 
-export function requireString(value: Value, path: string): string {
-  return typeof value === 'string' ? value : fail(path, 'not a string')
+export function requireString(value: Value, path: string, reason: TreeErrorReason = 'invalid-value'): string {
+  return typeof value === 'string' ? value : fail(path, 'not a string', reason)
 }
 
-export function requireArray(value: Value, path: string): Value[] {
-  return Array.isArray(value) ? value : fail(path, 'not a list')
+export function requireArray(value: Value, path: string, reason: TreeErrorReason = 'invalid-value'): Value[] {
+  return Array.isArray(value) ? value : fail(path, 'not a list', reason)
 }
 
 function isPair(value: Value): boolean {
@@ -122,7 +122,7 @@ function checkKeyValues(value: Value, path: string, span: boolean): void {
     // C2-A-035: a key occurs once, compared without ASCII letter case, and is a key by C2-I-030.
     if (!isAttributeKey(key)) fail(`${path}/${index}/0`, `${JSON.stringify(key)} is no key`)
     const name = keyIdentity(key, span)
-    if (seen?.has(name) === true) fail(path, `the key ${key} occurs twice`)
+    if (seen?.has(name) === true) fail(path, `the key ${key} occurs twice`, 'reader-check')
     seen?.add(name)
     if (name === 'ordinary:id' || name === 'ordinary:class') fail(path, `the key ${key} folds into the id or the classes`)
   }
@@ -133,7 +133,7 @@ export function checkPosition(value: Value, path: string, walk?: Walk): void {
   if (!isRecord(value)) fail(path, 'pos is not an object')
   checkPositionFields(value, path)
   if (value['file'] !== undefined) requireString(value['file'], `${path}/file`)
-  if ((value['startOffset'] as number) > (value['endOffset'] as number)) fail(path, 'the start lies behind the end')
+  if ((value['startOffset'] as number) > (value['endOffset'] as number)) fail(path, 'the start lies behind the end', 'reader-check')
   if (walk?.tree.sourcePositions !== undefined && value['file'] === undefined) {
     checkPositionSource(value, path, walk.tree.sourcePositions)
   }
@@ -159,7 +159,7 @@ function checkPositionSource(value: Fields, path: string, source: ReadonlyMap<nu
   for (const end of ['start', 'end']) {
     const position = source.get(value[`${end}Offset`] as number)
     if (position === undefined || position[0] !== value[`${end}Line`] || position[1] !== value[`${end}Column`]) {
-      fail(path, `${end} coordinates disagree with the source`)
+      fail(path, `${end} coordinates disagree with the source`, 'reader-check')
     }
   }
 }
@@ -346,9 +346,9 @@ export function checkJson(value: Value, path: string): void {
 /** C2-A-014: `major.minor` without a leading zero. C2-A-018, C2-A-019: the major is 3; a higher minor is accepted. */
 export function checkVersion(value: Value, path: string): void {
   const version = requireString(value, path)
-  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) fail(path, 'not major.minor', 'tree-version')
+  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) fail(path, 'not major.minor', 'unsupported-version')
   if (version.split('.')[0] !== AST_VERSION.split('.')[0]) {
-    fail(path, `major version ${version.split('.')[0]!} is not read by this engine`, 'tree-version')
+    fail(path, `major version ${version.split('.')[0]!} is not read by this engine`, 'unsupported-version')
   }
 }
 

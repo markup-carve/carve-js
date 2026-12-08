@@ -8,7 +8,7 @@ import { CarveOptionError } from '../src/options.ts'
 
 function limitOf(run: () => unknown): string {
   try { run() } catch (error) {
-    if (error instanceof ImportLimitError) return error.limit
+    if (error instanceof ImportLimitError) return error.option === 'maxDepth' ? 'depth' : 'nodes'
     throw error
   }
   return 'none'

@@ -20,15 +20,17 @@ export function checkSnippet(value: Fields, type: string, path: string, allowed:
   if (typeof value['name'] === 'string' && !SNIPPET_NAME.test(value['name'])) fail(`${path}/name`, 'not a snippet name')
   if (type === 'snippet_definition') {
     const attrs = value['attrs']
-    if (isRecord(attrs) && attrs['id'] !== undefined) fail(`${path}/attrs/id`, 'a snippet definition holds no id')
+    if (isRecord(attrs) && attrs['id'] !== undefined) fail(`${path}/attrs/id`, 'a snippet definition holds no id', 'reader-check')
     // C2-A-220: the value is never empty.
-    if (Array.isArray(value['children']) && value['children'].length === 0) fail(`${path}/children`, 'a snippet definition with no value')
+    if (Array.isArray(value['children']) && value['children'].length === 0) fail(`${path}/children`, 'a snippet definition with no value',
+      'reader-check')
     return
   }
   walk.tree.snippetUses = true
   const mode = allowed.includes('text') ? 'inline' : 'block'
   const slot = mode === 'inline' ? 'inline nodes' : 'blocks'
-  if (value['mode'] !== mode) fail(`${path}/mode`, `a snippet use in a list of ${slot} has the mode ${String(value['mode'])}`)
+  if (value['mode'] !== mode) fail(`${path}/mode`, `a snippet use in a list of ${slot} has the mode ${String(value['mode'])}`,
+    'reader-check')
 }
 
 export function checkCellReferences(value: Fields, path: string, walk: Walk): void {
@@ -42,9 +44,9 @@ export function checkCellReferences(value: Fields, path: string, walk: Walk): vo
 /** C2-A-131: every id a node names is that of an entry of the manifest. */
 export function checkReferences(document: Fields, tree: TreeFacts): void {
   const ids = new Set(((document['resources'] ?? []) as Fields[]).map((entry) => entry['id'] as string))
-  for (const [id, path] of tree.references) if (!ids.has(id)) fail(path, `no resource has the id ${JSON.stringify(id)}`)
+  for (const [id, path] of tree.references) if (!ids.has(id)) fail(path, `no resource has the id ${JSON.stringify(id)}`, 'reader-check')
   for (const [id, path] of tree.headerReferences) {
-    if (!tree.headerIds.has(id)) fail(path, `no header cell has the id ${JSON.stringify(id)}`)
+    if (!tree.headerIds.has(id)) fail(path, `no header cell has the id ${JSON.stringify(id)}`, 'reader-check')
   }
 }
 
@@ -58,10 +60,10 @@ function checkRangeData(value: Value, path: string, tree: TreeFacts): void {
   checkObject(value, path)
   if (!isRecord(value)) return
   for (const name of Object.keys(value)) {
-    if (!validName(name, true)) fail(`${path}/${pointerKey(name)}`, 'not a qualified data name')
-    if (!tree.declarations.has(name)) fail(`${path}/${pointerKey(name)}`, 'an undeclared data name')
+    if (!validName(name, true)) fail(`${path}/${pointerKey(name)}`, 'not a qualified data name', 'invalid-annotations')
+    if (!tree.declarations.has(name)) fail(`${path}/${pointerKey(name)}`, 'an undeclared data name', 'invalid-annotations')
     if (name === 'carve.range' && tree.declarations.get(name)?.version === '1' && !validRangeValue(value[name])) {
-      fail(`${path}/carve.range`, 'invalid carve.range version 1 value')
+      fail(`${path}/carve.range`, 'invalid carve.range version 1 value', 'invalid-annotations')
     }
   }
 }
@@ -100,30 +102,32 @@ function validRevisionRange(value: Fields): boolean {
 
 export function checkAnnotations(sidecar: AnnotationRangeSidecar, tree: TreeFacts): void {
   if (!isRecord(sidecar) || Object.keys(sidecar).some((key) => key !== 'ranges') || !Array.isArray(sidecar.ranges)) {
-    fail('', 'not an annotation-range sidecar with ranges')
+    fail('', 'not an annotation-range sidecar with ranges', 'invalid-annotations')
   }
   sidecar.ranges.forEach((range, index) => {
     if (!isRecord(range) || Object.keys(range).some((key) => !['id', 'start', 'end', 'data'].includes(key)) ||
-      typeof range.id !== 'string' || range.id.length === 0) fail(`/ranges/${index}`, 'invalid annotation range')
+      typeof range.id !== 'string' || range.id.length === 0) fail(`/ranges/${index}`, 'invalid annotation range', 'invalid-annotations')
     for (const side of ['start', 'end'] as const) {
       const endpoint = range[side]
       if (!isRecord(endpoint) || Object.keys(endpoint).some((key) => !['path', 'offset'].includes(key)) ||
         typeof endpoint.path !== 'string' || !/^(?:|\/(?:[^~/]|~[01])*)*$/.test(endpoint.path) ||
-        !Number.isInteger(endpoint.offset) || endpoint.offset < 0) fail(`/ranges/${index}/${side}`, 'invalid annotation endpoint')
+        !Number.isInteger(endpoint.offset) || endpoint.offset < 0) fail(`/ranges/${index}/${side}`, 'invalid annotation endpoint',
+          'invalid-annotations')
     }
     // C2-A-214: range data follows the node data rules of C2-A-029.
     if (range.data !== undefined) checkRangeData(range.data, `/ranges/${index}/data`, tree)
   })
   const ranges = new Map<string, AnnotationRangeSidecar['ranges'][number]>()
   sidecar.ranges.forEach((range, index) => {
-    if (ranges.has(range.id)) fail(`/ranges/${index}/id`, 'duplicate annotation range id')
+    if (ranges.has(range.id)) fail(`/ranges/${index}/id`, 'duplicate annotation range id', 'invalid-annotations')
     ranges.set(range.id, range)
   })
   for (const [id, path] of tree.annotationIds) {
     const range = ranges.get(id)
-    if (range === undefined) fail(`${path}/data/carve.annotation`, `annotation ${JSON.stringify(id)} has no range`)
+    if (range === undefined) fail(`${path}/data/carve.annotation`, `annotation ${JSON.stringify(id)} has no range`, 'invalid-annotations')
     const attached = [range.start.path, range.end.path].some((endpoint) => endpoint === path || endpoint.startsWith(`${path}/`))
-    if (!attached) fail(`${path}/data/carve.annotation`, `annotation ${JSON.stringify(id)} has no endpoint on this node or its descendants`)
+    if (!attached) fail(`${path}/data/carve.annotation`, `annotation ${JSON.stringify(id)} has no endpoint on this node or its descendants`,
+      'invalid-annotations')
   }
 }
 
@@ -132,7 +136,7 @@ export function checkIdentityDuplicates(document: DocumentNode, declarations: re
   const seen = new Set<string>()
   const visit = (node: Node, path: string): void => {
     if (node.id !== undefined) {
-      if (seen.has(node.id)) fail(`${path}/id`, 'duplicate node id')
+      if (seen.has(node.id)) fail(`${path}/id`, 'duplicate node id', 'reader-check')
       seen.add(node.id)
     }
     forEachSlot(node, (children, step, single) => {
@@ -152,12 +156,12 @@ export function checkRangeOffsets(document: DocumentNode, sidecar: AnnotationRan
       const endpoint = range[side]
       const at = `/ranges/${index}/${side}`
       const node = nodeAtPointer(document, endpoint.path)
-      if (node === null) fail(`${at}/path`, 'names no node of the tree')
+      if (node === null) fail(`${at}/path`, 'names no node of the tree', 'invalid-annotations')
       const text = annotationText(node, declarations)
       const offset = endpoint.offset
       const past = !Number.isInteger(offset) || offset < 0 || offset > utf8Length(text)
-      if (past) fail(`${at}/offset`, 'is past the annotation text of its node')
-      if (!isCharacterBoundary(text, offset)) fail(`${at}/offset`, 'falls inside the bytes of one character')
+      if (past) fail(`${at}/offset`, 'is past the annotation text of its node', 'invalid-annotations')
+      if (!isCharacterBoundary(text, offset)) fail(`${at}/offset`, 'falls inside the bytes of one character', 'invalid-annotations')
     }
   })
 }

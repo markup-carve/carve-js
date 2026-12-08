@@ -27,7 +27,7 @@ function tableCell(node: Html.Element, context: HtmlContext, inHead: boolean, ro
   const budget = context.nodeBudget
   if (budget !== undefined) {
     budget.count += extraCellCount(node, rowsLeft)
-    if (budget.count > budget.limit) throw new ImportLimitError()
+    if (budget.count > budget.limit) throw new ImportLimitError('maxNodes', budget.limit)
   }
   const hasBlocks = elements(node).some(child => isBlockElement(child) || treatment(child) === 'div')
   const result: TableCellNode = hasBlocks ? { type: 'table_cell', header: node.tagName === 'th',

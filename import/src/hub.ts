@@ -4,7 +4,8 @@
 import { withScopedEditMap } from './micromark-edit-map.ts'
 import { type DocumentNode } from '../../src/index.ts'
 import { type AbbreviationNode, childNodes, type Node } from '../../src/ast.ts'
-import { commentEmptyItems, documentOf, type ImportDiagnostic, ImportInputError, type ImportResult, withoutHtmlRanges } from './kit.ts'
+import { commentEmptyItems, documentOf, type ImportDiagnostic, ImportInputError, ImportLimitError, type ImportResult,
+  withoutHtmlRanges } from './kit.ts'
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { importHtml } from './html.ts'
 import { settleDjotNotes } from './html-notes.ts'
@@ -139,7 +140,7 @@ function hubHtml(input: string, format: HubFormat, sink: Sink, enableMath: boole
     return format === 'djot' ? djotHtml(input, sink)
       : withScopedEditMap(() => markdownHtml(input, format, sink, enableMath, highlight, superscript))
   } catch (error) {
-    if (error instanceof ImportInputError) throw error
+    if (error instanceof ImportInputError || error instanceof ImportLimitError) throw error
     throw new ImportInputError(error instanceof Error ? error.message : String(error), format)
   }
 }

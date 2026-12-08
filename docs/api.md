@@ -47,18 +47,43 @@ const known: DiagnosticCode = 'duplicate-id'
 Every error carve-js throws on purpose extends the exported abstract `CarveError`, so one
 `error instanceof CarveError` separates a Carve refusal from a defect. All fields are `readonly`. Errors that point
 at a place carry `path` (RFC 6901, the empty pointer for the root) and `reason`, a closed kebab-case code; the prose
-moved to `message`, which is for display only.
+moved to `message`, which is for display only. The fields and codes are those of the error table of the
+specification (`data/errors.json`, C2-T-080), so a host reads the same fields from every engine. A later contract may
+add a code, so a `switch` over `reason` keeps a `default` branch.
 
 | Error | 0.2.0 | 0.2.1 |
 |---|---|---|
-| `CarveTreeError` | `code: TreeErrorCode`, prose `reason` | `reason: TreeErrorReason` (the same codes); `TreeErrorCode` is gone |
+| `CarveTreeError` | `code: TreeErrorCode`, prose `reason` | `reason: TreeErrorReason` (codes below); `TreeErrorCode` is gone |
 | `CarvePatchError` | prose `reason` | `reason: PatchErrorReason` |
 | `CarveSourcePatchError` | prose `reason` | `reason: SourcePatchErrorReason` |
 | `CarveLayoutError` | prose `reason` | `reason: LayoutErrorReason` |
-| `CarveMergeError` | message only | `reason: MergeErrorReason` |
-| `CarveOptionError` | `option`, `path` | also `reason: OptionErrorReason` |
+| `CarveMergeError` | message only | `reason: MergeErrorReason` (`inconsistent-state`) |
+| `CarveOptionError` | `option`, `path` | also `reason: OptionErrorReason`; a nested value's `path` points below the option |
 | `CarveInputError` | message only | `profile` and `limit` |
+| `ImportInputError` | `foreignType`, `code: 'import-input-error'` | `from` (the `from` of the import) and `reason: ImportInputReason` |
+| `ImportLimitError` | extends `ImportInputError`; `limit: 'nodes' \| 'depth'` | extends `CarveError`; `from: 'html'`, `option: 'maxNodes' \| 'maxDepth'`, `limit`: the budget the caller gave |
 | `EditorChangeError` | a `RangeError` | a `CarveError` |
+
+The 0.2.0 tree codes map to the 0.2.1 codes as follows. A refusal that 0.2.0 reported as `tree-schema` now names
+`invalid-extension`, `invalid-annotations`, `reader-check` or `too-deep` where one of those fits, and `invalid-value`
+otherwise.
+
+| 0.2.0 `code` | 0.2.1 `reason` |
+|---|---|
+| `tree-schema`, `tree-node-type` | `invalid-value`, or the more specific code above |
+| `tree-root`, `tree-root-field` | `not-a-tree` |
+| `tree-unknown-field` | `unknown-field` |
+| `tree-unknown-node-type` | `unknown-node-type` |
+| `tree-misplaced-node-type` | `misplaced-node` |
+| `tree-envelope` | `invalid-envelope` |
+| `tree-version` | `unsupported-version` |
+| `tree-extension` | `unknown-required-extension` |
+| `tree-depth` | `too-deep` |
+| `json-syntax`, `json-number` | unchanged |
+
+A refused option name says `unread-option` when the catalog has the option but the call does not read it
+(`alignTables` on `render`), and `unknown-option` when no option has that name. Before the error table, these codes
+were `not-applicable` and `unknown-option`; a missing `from` is now `invalid-value`.
 
 ```ts
 import { applySourcePatch, CarveError, CarveSourcePatchError } from '@markup-carve/carve'
@@ -75,7 +100,8 @@ try {
 ```
 
 The constructors take the code before the prose: `new CarveTreeError(path, reason, detail)`, and likewise for the
-patch, source-patch and layout errors. `new CarveOptionError(option, detail, reason?)` defaults to `invalid-value`.
+patch, source-patch and layout errors. `new CarveOptionError(option, detail, reason?, below?)` defaults to
+`invalid-value`; `below` is the pointer into a nested value.
 
 ## Migrating to the settled public types in 0.2.1
 
@@ -392,19 +418,19 @@ prose for display.
 
 | Error | Thrown when | Fields | Command line category |
 |---|---|---|---|
-| `CarveOptionError` | an option has an unknown name or a bad value | `option`, `path`, `reason`: `unknown-option`, `not-applicable`, `missing`, `invalid-value` | `usage` |
+| `CarveOptionError` | an option has an unknown name or a bad value | `option`, `path`, `reason`: `invalid-value`, `unknown-option`, `unread-option`, `unsupported-option` | `usage` |
 | `CarveInputError` | the source is longer than its profile accepts | `profile`, `limit` (UTF-8 bytes) | `input-invalid` |
 | `CarveRenderError` | a render or import lost content under `strictLosses` | `diagnostics` | `render-loss` |
 | `CarveWriteError` | the writer cannot spell the tree | `diagnostics` | `writer-refused` |
-| `CarveTreeError` | a tree is not one of contract 3.0 | `path`, `reason`: a `TreeErrorReason` | `ast-json-invalid` |
-| `CarveLayoutError` | a sidecar is not valid | `path`, `reason`: `invalid-value`, `unknown-field`, `missing-field`, `out-of-order`, `out-of-range`, `unsupported-version`, `stale-layout` | `ast-json-invalid` |
-| `CarvePatchError` | `applyPatch` refuses (C2-T-045) | `path`, `reason`: `stale-tree`, `invalid-patch`, `missing-target`, `invalid-operation`, `test-failed`, `invalid-result` | `ast-json-invalid` |
-| `CarveSourcePatchError` | `applySourcePatch` refuses (C2-T-068) | `path`, `reason`: `invalid-patch`, `unsupported-version`, `invalid-fingerprint`, `stale-source`, `out-of-bounds`, `out-of-order-or-overlap`, `invalid-utf8-boundary` | `ast-json-invalid` |
+| `CarveTreeError` | a tree is not one of contract 3.0 | `path`, `reason`: `invalid-annotations`, `invalid-envelope`, `invalid-extension`, `invalid-value`, `json-number`, `json-syntax`, `misplaced-node`, `not-a-tree`, `reader-check`, `too-deep`, `unknown-field`, `unknown-node-type`, `unknown-required-extension`, `unsupported-version` | `ast-json-invalid` |
+| `CarveLayoutError` | a sidecar is not valid | `path`, `reason`: `entry-order`, `invalid-encoding`, `invalid-range`, `invalid-record`, `invalid-wraps`, `tree-mismatch`, `unpaired-raw`, `unsupported-version` | `ast-json-invalid` |
+| `CarvePatchError` | `applyPatch` refuses (C2-T-045) | `path`, `reason`: `invalid-operation`, `invalid-patch`, `missing-member`, `result-invalid`, `stale-tree`, `test-failed` | `ast-json-invalid` |
+| `CarveSourcePatchError` | `applySourcePatch` refuses (C2-T-068) | `path`, `reason`: `ambiguous-insertion`, `invalid-fingerprint`, `invalid-patch`, `invalid-utf8-boundary`, `out-of-bounds`, `out-of-order-or-overlap`, `stale-source`, `unsupported-version` | `ast-json-invalid` |
 | `CarveReversiblePatchError` | a reversible patch is refused (C2-T-072) | `path`, `reason`: `unsupported-version`, `invalid-patch`, `stale-input`, `replay-refused`, `result-fingerprint-mismatch` | `ast-json-invalid` |
-| `CarveMergeError` | a merge state is inconsistent (C2-T-063) | `reason`: `root-removed` | `ast-json-invalid` |
+| `CarveMergeError` | a merge state is inconsistent (C2-T-063) | `reason`: `inconsistent-state` | `ast-json-invalid` |
 | `CarvePreservationError` | strict table preservation lost a field (C2-T-074) | `report` | `render-loss` |
-| `ImportInputError` | the importer cannot read the input | `foreignType` | `import-input-invalid` |
-| `ImportLimitError` | an HTML node or depth budget ran out | `foreignType`, `limit`: `nodes` or `depth` | `import-input-invalid` |
+| `ImportInputError` | the importer cannot read the input | `from`, `reason`: `input-too-long`, `invalid-encoding`, `invalid-input`, `too-deep` | `import-input-invalid` |
+| `ImportLimitError` | an HTML node or depth budget ran out | `from`, `option` (`maxNodes` or `maxDepth`), `limit` (the budget given) | `import-input-invalid` |
 | `EditorChangeError` | an editor change does not fit the session source | none | none (outside C2-T-006) |
 | `CarveExportError` | an export lost something under `strictLosses` | `diagnostics`, `suppressedDiagnostics` | none (outside C2-T-006) |
 
@@ -777,7 +803,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `ProfileViolationError` | `CarveRenderError`, `CarveInputError` | a profile loss under `strictLosses`, or a source over the profile length |
 | `SourceUnspellableError` | `CarveWriteError` |  |
 | `htmlToAst`, `htmlToCarve`, `migrateHtml` | `importDocument(html, { from: 'html' })` | `tree` and `source` of the result |
-| `HtmlImportLimitError` | `ImportLimitError` | Pass the former `maxNodes` and `maxDepth` as `importDocument(html, { from: 'html', maxNodes, maxDepth })`; the typed error has `limit: 'nodes'` or `limit: 'depth'`. |
+| `HtmlImportLimitError` | `ImportLimitError` | Pass the former `maxNodes` and `maxDepth` as `importDocument(html, { from: 'html', maxNodes, maxDepth })`; the typed error has `option: 'maxNodes'` or `option: 'maxDepth'` and the budget in `limit`. |
 | `lintCarve`, `lintAccessibility` | `lint` | accessibility rules are lint rules (`a11y/image-alt`) |
 | `lintIncludes` | `lint(source, { includes })` |  |
 | `expandIncludes` | `parse(source, { includes })` | a resolver; `fileSystemResolver` from `./node` reads files |

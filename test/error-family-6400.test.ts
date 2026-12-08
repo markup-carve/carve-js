@@ -39,8 +39,10 @@ describe('one error family (carve-js#6400)', () => {
     for (const error of errors) expect(error).toBeInstanceOf(CarveError)
     expect(errors[6]).toBeInstanceOf(EditorChangeError)
     expect(errors[6]).not.toBeInstanceOf(RangeError)
-    expect(errors[8]).toBeInstanceOf(ImportInputError)
-    expect((errors[8] as ImportLimitError).limit).toBe('nodes')
+    expect(errors[7]).toMatchObject({ from: 'html', reason: 'invalid-input' })
+    expect(errors[7]).toBeInstanceOf(ImportInputError)
+    expect(errors[8]).toMatchObject({ from: 'html', option: 'maxNodes', limit: 1 })
+    expect(errors[8]).toBeInstanceOf(ImportLimitError)
   })
 
   it('the input error keeps the profile and its limit', () => {
@@ -66,7 +68,7 @@ describe('one error family (carve-js#6400)', () => {
     expect(reason([{ startByte: 1, endByte: 2, replacement: '' }, { startByte: 0, endByte: 1, replacement: '' }]))
       .toBe('out-of-order-or-overlap')
     expect(reason([{ startByte: 1, endByte: 1, replacement: '' }], 'é')).toBe('invalid-utf8-boundary')
-    expect(reason([{ startByte: -1, endByte: 0, replacement: '' }])).toBe('invalid-patch')
+    expect(reason([{ startByte: -1, endByte: 0, replacement: '' }])).toBe('out-of-bounds')
     expect((thrown(() => applySourcePatch('a', { ...patchOf('a', []), version: 3 as 2 })) as CarveSourcePatchError).reason)
       .toBe('unsupported-version')
   })
@@ -77,12 +79,12 @@ describe('one error family (carve-js#6400)', () => {
       (thrown(() => applyPatch(tree, patch as PatchOperation[], fingerprint === undefined ? {} : { fingerprint })) as CarvePatchError)
         .reason
     expect(reason([], `sha256:${'0'.repeat(64)}`)).toBe('stale-tree')
-    expect(reason([{ op: 'nope', path: '' }])).toBe('invalid-patch')
-    expect(reason([{ op: 'remove', path: '/children/9' }])).toBe('missing-target')
+    expect(reason([{ op: 'nope', path: '' }])).toBe('invalid-operation')
+    expect(reason([{ op: 'remove', path: '/children/9' }])).toBe('missing-member')
     expect(reason([{ op: 'remove', path: '' }])).toBe('invalid-operation')
     expect(reason([{ op: 'test', path: '/type', value: 'x' }])).toBe('test-failed')
     const result = thrown(() => applyPatch(tree, [{ op: 'add', path: '/other', value: 1 }])) as CarvePatchError
-    expect([result.path, result.reason]).toEqual(['/other', 'invalid-result'])
+    expect([result.path, result.reason]).toEqual(['/other', 'result-invalid'])
     expect(result.message).toBe('/other: the result is no tree: not a field of document')
   })
 
@@ -90,6 +92,6 @@ describe('one error family (carve-js#6400)', () => {
     const tree = thrown(() => decodeTree('{')) as CarveTreeError
     expect([tree.path, tree.reason, tree.message]).toEqual(['', 'json-syntax', '/: not JSON'])
     const layout = thrown(() => validateLayout({ version: 9 })) as CarveLayoutError
-    expect(layout.reason).toBe('missing-field')
+    expect(layout.reason).toBe('invalid-record')
   })
 })
