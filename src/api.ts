@@ -23,7 +23,7 @@ import { utf8Length } from './positions.ts'
 import { admitsType, applyProfile, liveResolution } from './profile.ts'
 import { type ProfileRule, PROFILES } from './render-tables.ts'
 import { type Resolution, resolve, xrefDisplayText } from './resolve.ts'
-import { applyExtensions, declareExtensions } from './extensions/claims.ts'
+import { applyExtensions, declareExtensions, holdsClaimable } from './extensions/claims.ts'
 import { base64, mapPositions, type SourceText, sourceText } from './byte-source.ts'
 import { append } from './append.ts'
 import { denseListHtml } from './fast-dense-list.ts'
@@ -152,13 +152,20 @@ function withExtensionSnippets(parsed: ParsedTree, transformed: boolean): Parsed
  * Without one every include is reported, and a source without includes is returned as it was parsed.
  */
 function parseSource(src: string, settings: Settings, positions: boolean, trace: LayoutTrace | null = null,
-  byteLength: number | null = null): ParsedTree {
+  byteLength: number | null = null, built: { positions: boolean } = { positions: false }): ParsedTree {
   const names = settings.extensions.length > 0
   const parse = (text: string, outer: ParseFacts['scope'] | null, forced = false, frontmatterOpens = true,
-    bytes: number | null = null): ParsedTree => withExtensionSnippets(applyExtensions({
-    ...buildSource(text, positions || forced || names, null, outer === null ? trace : null, names, null, outer, frontmatterOpens,
-      bytes), source: text,
-  }, settings.extensions, spellClaimedNode), names)
+    bytes: number | null = null): ParsedTree => {
+    const build = (withPositions: boolean): ParsedTree => {
+      built.positions ||= withPositions
+      return buildSource(text, withPositions, null, outer === null ? trace : null, names, null, outer, frontmatterOpens, bytes)
+    }
+    let tree = build(positions || forced)
+    // C2-X-026: a claimed node is spelled from its authored source, which needs positions.
+    if (names && !positions && !forced &&
+      holdsClaimable(tree.document, settings.extensions, tree.facts?.sourceNames ?? null)) tree = build(true)
+    return withExtensionSnippets(applyExtensions({ ...tree, source: text }, settings.extensions, spellClaimedNode), names)
+  }
   const parsed = parse(src, null, false, true, byteLength)
   const facts = parsed.facts
   const includes = settings.includes
@@ -179,12 +186,14 @@ function parseSource(src: string, settings: Settings, positions: boolean, trace:
 /** C2-B-218: the parse of a string or of bytes; the positions of bytes count the source bytes. */
 function parseInput(source: SourceText, settings: Settings, positions: boolean, trace: LayoutTrace | null = null): ParsedTree {
   const bytes = source.bytes
-  const parsed = parseSource(source.text, settings, positions, trace, bytes?.length ?? null)
+  const built = { positions: false }
+  const parsed = parseSource(source.text, settings, positions, trace, bytes?.length ?? null, built)
   if (bytes !== null) {
     mapPositions(source, parsed.document)
     parsed.document.srcByteLength = bytes.length
   }
-  if (!positions && settings.extensions.length > 0) {
+  // A `delete` turns every node into a slow dictionary object, so the strip runs only over a tree built with positions.
+  if (!positions && built.positions && settings.extensions.length > 0) {
     const pending: Node[] = [parsed.document]
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
       delete node.pos
