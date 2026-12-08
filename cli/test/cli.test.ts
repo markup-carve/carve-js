@@ -142,16 +142,15 @@ describe('carve process', () => {
     expect(result.stderr).toMatch(/^carve\[render-loss\]:/)
   })
 
-  it('C2-W-134: importing a writer refusal exits with a named category', () => {
-    // C2-W-134: blocks in a table cell have no spelling; HTML keeps them as they stand (C2-M-074). An empty item no
-    // longer serves, since C2-M-116 fills it; nor does the C2-W-016 example, since the HTML parser normalizes a CR in code.
+  it('C2-T-034 (carve#7524): an unspellable structure is reported while the import writes the nearest source', () => {
+    // C2-W-134: blocks in a table cell have no spelling; HTML keeps them as they stand (C2-M-074).
     const result = cli(['import', '--from=html'], '<table><tr><td><ul><li>a</li></ul></td></tr></table>\n')
-    expect(result.status).toBe(1)
-    expect(result.stderr).toMatch(/^carve\[writer-refused\]:/)
+    expect([result.status, result.stdout]).toEqual([0, '| a |\n'])
+    expect(result.stderr).not.toMatch(/carve\[/)
     expect(result.stderr).toMatch(/structure-unspellable/)
   })
 
-  it('C2-T-025, C2-T-026, C2-T-034: an allowed writer code is no loss, so the import writes the source', () => {
+  it('C2-T-025, C2-T-026, C2-T-034: an allowed writer code is no loss, so the import writes the source silently', () => {
     const cases = [
       ['<table><tr><td>a</td><td rowspan="2">r</td></tr><tr><td colspan="2">w</td></tr></table>', '| a | r |\n| w | < |\n'],
       ['<table><thead><tr><th>a</th><th rowspan="2">r</th></tr><tr><th colspan="2">w</th></tr></thead></table>',
@@ -164,9 +163,9 @@ describe('carve process', () => {
         '| a | r |\n| w | < |\n'],
     ]
     for (const [html, source] of cases) {
-      const refused = cli(['import', '--from=html'], html)
-      expect([refused.status, refused.stdout], html).toEqual([1, ''])
-      expect(refused.stderr).toMatch(/^carve\[writer-refused\]: <stdin>: the import lost content\n/)
+      const reported = cli(['import', '--from=html'], html)
+      expect([reported.status, reported.stdout], html).toEqual([0, source])
+      expect(reported.stderr, html).toMatch(/warning field-unspellable /)
       for (const strict of [[], ['--strict-losses']]) {
         const result = cli(['import', '--from=html', '--allow-loss', 'field-unspellable', ...strict], html)
         expect([result.status, result.stdout, result.stderr], html).toEqual([0, source, ''])

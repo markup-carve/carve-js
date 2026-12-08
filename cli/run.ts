@@ -12,7 +12,7 @@ import { encodeRenderView } from '../src/ast-json.ts'
 import { canWriteUpgrade, ENGINE_01_VERSION, formatRecord, needsAttention, type ReportRecord, upgrade } from '../upgrade/src/index.ts'
 import { decodeUpgradeBytes } from '../upgrade/src/bytes.ts'
 import { importRecord, type Adapter, type Format, type ImportOptions } from '../import/src/index.ts'
-import { hasUnallowedWriterLoss } from '../import/src/kit.ts'
+import { hasWriterRefusal } from '../import/src/kit.ts'
 import { migrateTree, type MigrationResult } from '../migrate/index.ts'
 import lintRules from '../data/lint-rules.json' with { type: 'json' }
 import { lintSummary, type SummaryFinding } from './lint-summary.ts'
@@ -616,8 +616,8 @@ function importFile(display: string, bytes: Uint8Array, args: ParsedArgs): FileR
   const totalSuppressed = suppressed + (result.suppressedDiagnostics ?? 0)
   const file: FileResult = { status: 0, losses: { file: display, diagnostics: located(html, retained), suppressed: totalSuppressed } }
   const others = result.diagnostics.filter((entry) => entry.channel !== 'render-loss' && entry.channel !== 'import-assessment')
-  // An allowed code is no loss (C2-T-025), so only the writer entries left after --allow-loss refuse the file.
-  const failure = strict && losses.length + totalSuppressed > 0 ? 'render-loss' : hasUnallowedWriterLoss(result) ? 'writer-refused' : null
+  // C2-T-034: without --strict-losses only a writer-refused entry (C2-W-133) left after --allow-loss fails the file.
+  const failure = strict && losses.length + totalSuppressed > 0 ? 'render-loss' : hasWriterRefusal(result) ? 'writer-refused' : null
   if (failure !== null) process.stderr.write(`carve[${failure}]: ${display}: the import lost content\n`)
   process.stderr.write(lines(display, html, [...others, ...retained]))
   if (failure !== null) return { ...file, status: 1 }

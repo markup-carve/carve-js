@@ -11,15 +11,15 @@ function cli(args: string[], input: string): { status: number | null, stdout: st
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
-it('C2-H-205, C2-W-134, C2-T-034: suppressed writer losses still refuse a source-only import', () => {
+it('C2-H-205, C2-T-034: suppressed writer losses are counted while the import writes the nearest source', () => {
   const html = '<!--x-->'.repeat(101) + '<!doctype html><html lang="en" dir="ltr"><body>' +
     '<table><tr><th>A</th><th scope="row">B</th></tr><tr><td>1</td><td>2</td></tr></table></body></html>'
   const dir = mkdtempSync(join(tmpdir(), 'carve-import-loss-'))
   try {
     const path = join(dir, 'report.json')
     const result = cli(['--report-losses', path], html)
-    expect([result.status, result.stdout]).toEqual([1, ''])
-    expect(result.stderr).toMatch(/^carve\[writer-refused\]:/)
+    expect([result.status, result.stdout]).toEqual([0, '{body-rows=1 body-header-rows=1}\n| A | B |\n| 1 | 2 |\n'])
+    expect(result.stderr).not.toMatch(/carve\[/)
     const report = JSON.parse(readFileSync(path, 'utf8')) as {
       files: { diagnostics: { code: string }[], suppressed: number }[]
     }
