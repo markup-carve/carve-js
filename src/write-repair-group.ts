@@ -573,9 +573,9 @@ function escapeTableCloser(w: Pick<Writer, 'escapes'>, check: Check,
 }
 
 export function compareGroup(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean,
-  stageB = false, parsedGroup?: DocumentNode): Check {
+  stageB = false, parsedGroup?: DocumentNode, rescueRound = false): Check {
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
-  const check = createCheck(w, stageB)
+  const check = createCheck(w, stageB, rescueRound)
   check.source = source
   const parsed = parsedGroup ?? parseChunk(w, source)
   w.parsed = parsed

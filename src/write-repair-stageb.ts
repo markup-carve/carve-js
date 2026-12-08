@@ -203,8 +203,13 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     if (quoted.found && stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
   }
   if (capRuns.size > 0 && stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) return
-  const kinds = [...choices.reported, ...verified.constructs, ...fallback.constructs]
-  if (!stageBKindRescueNowOrLater(w, group, first, end, start, bulk, kinds)) reportStageBLosses(w, group, bare, verified, lossStart)
+  const rescue: KindRescue = {
+    host: group[0], document, bulk,
+    reported: [...choices.reported, ...verified.constructs, ...fallback.constructs],
+    repairs: [...verifiedRepairs, ...fallback.escapes.filter((escape) => !fallback.constructs.has(escape))],
+    forms: [...new Set([...verified.forms, ...fallback.forms])],
+  }
+  if (!stageBKindRescueNowOrLater(w, group, first, end, start, rescue)) reportStageBLosses(w, group, bare, verified, lossStart)
 }
 
 /**
@@ -212,20 +217,30 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
  * the kind rescue waits until that fallback has failed. True when the group is settled here.
  */
 function stageBKindRescueNowOrLater(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
-  bulk: SavedGroup, kinds: readonly [TextNode, number][]): boolean {
-  if (w.authored === null && w.facts === null) return stageBKindRescue(w, group, first, end, start, bulk, kinds) !== 'failed'
-  const host = group[0]
-  if (host !== undefined && kinds.length > 0) deferredKindRescues.set(w, { host, bulk, reported: kinds })
+  rescue: KindRescue): boolean {
+  if (w.authored === null && w.facts === null) return stageBKindRescue(w, group, first, end, start, rescue) !== 'failed'
+  if (!emptyRescue(rescue)) deferredKindRescues.set(w, rescue)
   return false
 }
 
-interface DeferredKindRescue {
-  host: Node
+/** What the kind rescue of C2-W-088 starts from: the bulk candidate and what the failed parses reported or asked for. */
+interface KindRescue {
+  host: Node | undefined
+  document: DocumentNode
   bulk: SavedGroup
+  /** The reported openers, whose kinds are escaped everywhere in their leaf block. */
   reported: readonly [TextNode, number][]
+  /** The C2-W-125 repairs the failed verify and fallback parses asked for (carve#7876). */
+  repairs: readonly [TextNode, number][]
+  /** The braced forms (C2-W-069, C2-W-070) those parses asked for (carve#7876). */
+  forms: readonly Node[]
 }
 
-const deferredKindRescues = new WeakMap<Writer, DeferredKindRescue>()
+const deferredKindRescues = new WeakMap<Writer, KindRescue>()
+
+function emptyRescue(rescue: KindRescue): boolean {
+  return rescue.reported.length === 0 && rescue.repairs.length === 0 && rescue.forms.length === 0
+}
 
 /** Drop a kind rescue that the authored-block fallback made unnecessary. */
 export function dropKindRescue(w: Writer): void {
@@ -236,10 +251,10 @@ export function dropKindRescue(w: Writer): void {
 export function deferredKindRescue(w: Writer, group: readonly Node[], first: boolean): boolean {
   const rescue = deferredKindRescues.get(w)
   deferredKindRescues.delete(w)
-  if (rescue === undefined || rescue.host !== group[0]) return false
+  if (rescue === undefined || rescue.host === undefined || rescue.host !== group[0]) return false
   const start = w.work.chars
   try {
-    return stageBKindRescue(w, group, first, rescue.bulk.end, start, rescue.bulk, rescue.reported) === 'kept'
+    return stageBKindRescue(w, group, first, rescue.bulk.end, start, rescue) === 'kept'
   } finally {
     w.work.spent += w.work.chars - start
   }
@@ -253,28 +268,48 @@ function restoreCopy(w: Writer, saved: SavedGroup): void {
 
 /**
  * C2-W-088: the bulk candidate plus every potential opener of every kind the bare, verify or fallback parse
- * reported, verified once (carve#7872).
+ * reported (carve#7872), with the repairs and braced forms those parses asked for. Each failed parse adds what it
+ * asks for, until the candidate reads back or a round asks for nothing new (carve#7876).
  */
 function stageBKindRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
-  bulk: SavedGroup, reported: readonly [TextNode, number][]): 'kept' | 'refused' | 'failed' {
-  if (reported.length === 0) return 'failed'
+  rescue: KindRescue): 'kept' | 'refused' | 'failed' {
+  if (emptyRescue(rescue)) return 'failed'
   const saved = saveGroup(w, end)
   // A deferred rescue runs after the losses were reported; the caller takes them back only when it reads back.
-  restoreCopy(w, { ...bulk, losses: saved.losses })
+  restoreCopy(w, { ...rescue.bulk, losses: saved.losses })
   const kinds = createCheck(w, true)
-  kinds.escapes = [...new Set(reported)]
+  kinds.escapes = [...new Set(rescue.reported)]
   escapeKinds(kinds, group)
-  addEscapes(w, kinds.escapes)
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
-  if (!stageBWithinBudget(w, group, start)) return 'refused'
-  w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
-  if (groupEqual(w, group, w.parsed.children)) {
-    finishStageBLint(w, group, first && !w.blankFirst, end)
-    return 'kept'
+  addEscapes(w, [...kinds.escapes, ...rescue.repairs])
+  for (const node of rescue.forms) setForm(w, node)
+  const lead = first && !w.blankFirst
+  for (;;) {
+    resetLines(w)
+    writeBlocks(w, group, '', 0, false)
+    if (!stageBWithinBudget(w, group, start)) return 'refused'
+    w.parsed = parseChunk(w, `${lead ? '' : '\n'}${w.lines.join('\n')}\n`)
+    if (groupEqual(w, group, w.parsed.children)) {
+      finishStageBLint(w, group, lead, end)
+      return 'kept'
+    }
+    const failed = compareGroup(w, rescue.document, group, lead, true, w.parsed, true)
+    if (!addRequested(w, failed)) break
   }
   restoreGroup(w, saved)
   return 'failed'
+}
+
+/** Add the repairs and forms a failed rescue parse asks for; false where it asks for nothing the candidate lacks. */
+function addRequested(w: Writer, failed: Check): boolean {
+  const escapes = failed.escapes.filter((escape) => !failed.constructs.has(escape) && !holdsEscape(w, escape))
+  const forms = failed.forms.filter((node) => !w.forms.has(node))
+  addEscapes(w, escapes)
+  for (const node of new Set(forms)) setForm(w, node)
+  return escapes.length > 0 || forms.length > 0
+}
+
+function holdsEscape(w: Writer, [text, at]: [TextNode, number]): boolean {
+  return w.escapes.get(text)?.includes(at) === true
 }
 
 /** One bounded candidate for a quoted attribute opener or an opener exposed by the fallback. */

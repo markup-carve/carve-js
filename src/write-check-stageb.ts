@@ -102,6 +102,7 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
     const node = es[i]
     return escapeBareBraceBeforeNode(c, es, i) || escapeBraceBeforeOwnAttribute(c, es, i) ||
       escapeBraceAtContentTail(c, es, i) || node !== undefined && escapeNestedOpeningBrace(c, node) ||
+      c.rescueRound && node !== undefined && escapeLastContentBrace(c, node) ||
       braceAtContentEnd(c, es, i, { step: 0, escapes: [] }) ||
       contentBraceBeforeStart(c, es, i, { step: 0, escapes: [] })
   },
@@ -120,7 +121,8 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
   closer_or_bracket_in_node: (c, es, i) => {
     const node = es[i]
     return node !== undefined && (escapeBeforeExtension(c, es, i) || escapeCloserBeforeBrace(c, es, i) || escapeUnclosedBrackets(c, node) ||
-      escapeOwnerBrackets(c, es, i) || escapeInContent(c, node) || escapeLoneBracket(c, es, i) || escapeKeyCaret(c, node))
+      escapeOwnerBrackets(c, es, i) || escapeInContent(c, node) || escapeLoneBracket(c, es, i) || escapeKeyCaret(c, node) ||
+      c.rescueRound && escapeOwnerCloserInside(c, node))
   },
   text_lengthens_node: (c, es, i) => {
     const type = es[i]?.type
@@ -186,12 +188,47 @@ function escapeBraceAtContentTail(c: Check, es: readonly Node[], i: number): boo
   return brace >= 0 && text.value.slice(brace + 1).includes('=') && escapeAt(c, text, brace)
 }
 
+/** C2-W-088 rescue rounds: a bare closer of the enclosing pair inside a missing node ends that pair early. */
+function escapeOwnerCloserInside(c: Check, root: Node): boolean {
+  const mark = c.owner === null ? undefined : CLOSING_MARKS.get(c.owner.type)
+  if (mark === undefined || mark === ']' || root === c.owner) return false
+  for (const text of textsIn([root])) {
+    for (let at = text.value.indexOf(mark); at >= 0; at = text.value.indexOf(mark, at + 1)) if (escapeAt(c, text, at)) return true
+  }
+  return false
+}
+
+/** C2-W-088 rescue rounds: the last bare brace inside a missing pair's content reads on past its closer. */
+function escapeLastContentBrace(c: Check, root: Node): boolean {
+  if (!CLOSING_MARKS.has(root.type)) return false
+  for (const text of textsIn(childNodes(root)).reverse()) {
+    for (let at = text.value.lastIndexOf('{'); at >= 0; at = at > 0 ? text.value.lastIndexOf('{', at - 1) : -1) {
+      if (escapeAt(c, text, at)) return true
+    }
+  }
+  return false
+}
+
+/** The text nodes below `roots`, in document order. */
+function textsIn(roots: readonly Node[]): TextNode[] {
+  const texts: TextNode[] = []
+  const pending = [...roots].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'text') texts.push(node)
+    else pending.push(...[...childNodes(node)].reverse())
+  }
+  return texts
+}
+
 /** A brace in preceding text can swallow the opener of the missing tree node. */
 function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number): boolean {
   const node = es[i]
-  if (node === undefined || node.type === 'text' || !c.parsed.every((node) => node.type === 'text')) return false
+  if (node === undefined || node.type === 'text') return false
+  // A rescue round looks at the parse of this node only and also reaches a node that reads on.
+  const parsed = c.rescueRound ? c.parsed.slice(c.parsedAt, c.parsedAt + 1) : c.parsed
+  if (!parsed.every((node) => node.type === 'text')) return false
   const after = textAt(es, i + 1)
-  if (after !== null && after.value[0] !== '}' && readsOn(node, after)) return false
+  if (!c.rescueRound && after !== null && after.value[0] !== '}' && readsOn(node, after)) return false
   for (let at = i - 1; at >= 0; at--) {
     const node = es[at]
     if (node?.type !== 'text') break
