@@ -2,6 +2,7 @@
 
 export interface Tag { kind: 'tag', name: string, value: string | undefined, children: Item[], start: number, end: number }
 export type Item = string | Tag
+export const MAX_LIST_START = 999_999_999
 
 export const BLOCK = new Set(['quote', 'code', 'list', 'hr', 'table', 'spoiler', 'center', 'left', 'right'])
 export const INLINE: Record<string, string> = { b: 'strong', i: 'em', u: 'u', s: 's', strike: 'del', sup: 'sup', sub: 'sub' }
@@ -15,7 +16,7 @@ export function imageAlt(value: string | undefined): string | undefined {
   at++
   const height = at
   while (isDigit(value.charCodeAt(at))) at++
-  return at > height && at === value.length ? '' : value
+  return at > height && at === value.length ? undefined : value
 }
 
 function isDigit(code: number): boolean { return code >= 48 && code <= 57 }

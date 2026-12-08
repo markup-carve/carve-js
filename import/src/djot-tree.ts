@@ -15,6 +15,8 @@ interface Data {
   isimage?: boolean
   styles?: readonly string[]
   blanklines?: boolean
+  pendingItem?: boolean
+  nestedGap?: boolean
   tight?: boolean
   firstMarker?: string
   definitionList?: boolean
@@ -231,7 +233,21 @@ class Tree {
   trackTight(annot: string): void {
     const list = this.list()
     if (list === undefined) return
-    if (annot === '+list_item' && list.data.blanklines === true) list.data.tight = false
+    if (annot === '+list_item' && list.data.nestedGap === true) list.data.tight = false
+    if (annot === '+list_item' && list.data.blanklines === true) {
+      list.data.pendingItem = true
+      list.data.blanklines = false
+    }
+    if (annot === '-list_item' && list.data.pendingItem === true) {
+      const item = this.top()
+      if (item.children.length === 0 || item.children.some(child => child.tag !== 'bullet_list' &&
+        child.tag !== 'ordered_list' && child.tag !== 'task_list' && child.tag !== 'definition_list')) {
+        list.data.tight = false
+      } else {
+        list.data.nestedGap = true
+      }
+      list.data.pendingItem = false
+    }
     if (!/^[+-]list/u.test(annot) && list.data.blanklines === true) list.data.tight = false
     if (!/^[-+]list_item$/u.test(annot)) list.data.blanklines = false
   }

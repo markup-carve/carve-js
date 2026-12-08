@@ -169,6 +169,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
       const finished = finishImportedChildren(children, sink, lead, format, fragments, input, fixups, enableMath)
       if (headingIds !== undefined) applyPublishedHeadingIds(finished, headingIds, format)
       if (sink.passThrough !== undefined) passThroughTree(finished)
+      sink.djotNoteAttrs?.apply(finished)
       respellNotes(finished, sink.noteLabels)
       imported = resolveImportedAbbreviations(finished, sink)
       return finished

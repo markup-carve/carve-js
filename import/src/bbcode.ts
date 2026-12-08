@@ -4,8 +4,8 @@ import { byteOffsetTable, commentEmptyItems, ImportInputError, type ImportDiagno
 import { importHtml } from './html.ts'
 import { readAttribution } from './bbcode-quote.ts'
 import {
-  BLOCK, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, PARAGRAPH_BREAK, paragraphItem, plainText, type Item,
-  type Tag,
+  BLOCK, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, MAX_LIST_START,
+  PARAGRAPH_BREAK, paragraphItem, plainText, type Item, type Tag,
 } from './bbcode-items.ts'
 import { importBbcodeItems, needsHtmlRoute } from './bbcode-tree.ts'
 
@@ -62,6 +62,7 @@ class BbcodeReader {
   private readonly diagnostics: ImportDiagnostic[]
   private readonly original: string
   private readonly unknown = new Map<string, number>()
+  private firstOpenDiagnostics = 0
   private byteOffsets?: Uint32Array
   private asciiOffsets?: boolean
 
@@ -95,20 +96,33 @@ class BbcodeReader {
     if (VERBATIM.has(this.top.name) && !(slash && name === this.top.name)) return
     this.text(this.input.slice(this.at, match.index))
     this.at = match.index + whole.length
+    if (!slash && this.strayStructure(name)) {
+      this.text(whole)
+      return
+    }
     if (!KNOWN.has(name)) {
-      if (slash) {
-        const depth = this.unknown.get(name) ?? 0
-        if (depth === 0) this.text(whole)
-        else this.unknown.set(name, depth - 1)
-      } else {
-        this.unknown.set(name, (this.unknown.get(name) ?? 0) + 1)
-        this.diagnostics.push({ code: 'import-element-mapped', severity: 'warning', channel: 'render-loss',
-          foreignType: `bbcode:${name}`, message: `BBCode tag [${name}] has no counterpart; its content is kept` })
-      }
+      this.unknownTag(name, Boolean(slash), whole)
       return
     }
     if (slash) this.close(name, whole)
     else this.open(name, match, whole)
+  }
+
+  private strayStructure(name: string): boolean {
+    return (name === 'tr' && this.top.name !== 'table') ||
+      ((name === 'td' || name === 'th') && this.top.name !== 'tr')
+  }
+
+  private unknownTag(name: string, closing: boolean, whole: string): void {
+    if (closing) {
+      const depth = this.unknown.get(name) ?? 0
+      if (depth === 0) this.text(whole)
+      else this.unknown.set(name, depth - 1)
+      return
+    }
+    this.unknown.set(name, (this.unknown.get(name) ?? 0) + 1)
+    this.diagnostics.push({ code: 'import-element-mapped', severity: 'warning', channel: 'render-loss',
+      foreignType: `bbcode:${name}`, message: `BBCode tag [${name}] has no counterpart; its content is kept` })
   }
 
   private loss(tag: Tag, foreignType: string, message: string): void {
@@ -129,11 +143,27 @@ class BbcodeReader {
     const closed = this.stack.pop()
     if (closed === undefined) return
     closed.end = this.at
+    this.closedLosses(closed)
+  }
+
+  private closedLosses(closed: Tag): void {
     if (PLAIN.has(closed.name)) this.loss(closed, `bbcode:${closed.name}`, `Dropped BBCode ${closed.name} styling`)
-    if (closed.name === 'quote' && closed.value !== undefined) {
-      for (const field of readAttribution(closed.value).dropped) {
-        this.loss(closed, 'bbcode:quote', `Dropped unsupported quote field ${field.field}`)
-      }
+    if (closed.name === 'spoiler' && closed.value !== undefined) {
+      this.loss(closed, 'bbcode:spoiler', 'Dropped BBCode spoiler title')
+    }
+    if (closed.name === 'img' && closed.value !== undefined && imageAlt(closed.value) === undefined) {
+      this.loss(closed, 'bbcode:img', 'Dropped BBCode image dimensions')
+    }
+    if (closed.name === 'list' && closed.value !== undefined && /^[0-9]+$/u.test(closed.value) &&
+      Number(closed.value) > MAX_LIST_START) {
+      this.loss(closed, 'bbcode:list', 'Dropped BBCode list start outside the supported range')
+    }
+    if (closed.name === 'quote' && closed.value !== undefined) this.quoteLosses(closed)
+  }
+
+  private quoteLosses(closed: Tag): void {
+    for (const field of readAttribution(closed.value ?? '').dropped) {
+      this.loss(closed, 'bbcode:quote', `Dropped unsupported quote field ${field.field}`)
     }
   }
 
@@ -146,12 +176,20 @@ class BbcodeReader {
     const value = name === 'quote' ? raw : unquote(raw)
     const tag: Tag = { kind: 'tag', name, value, children: [], start: match.index, end: this.at }
     this.top.children.push(tag)
-    if (!VOID.has(name) || name === '*') this.stack.push(tag)
+    if (!VOID.has(name) || name === '*') {
+      if (this.stack.length === 1) this.firstOpenDiagnostics = this.diagnostics.length
+      this.stack.push(tag)
+    }
   }
 
   /** An unclosed tag is literal text again, and its content stays in place. */
   private unwindUnclosed(): void {
-    while (this.stack.length > 1) this.unwindOne()
+    if (this.stack.length <= 1) return
+    const open = this.stack[1]
+    if (open === undefined) return
+    this.diagnostics.splice(this.firstOpenDiagnostics)
+    this.root.children.splice(this.root.children.indexOf(open), 1, this.input.slice(open.start))
+    this.stack.length = 1
   }
 
   private unwindOne(): void {
@@ -273,8 +311,10 @@ function listHtml(tag: Tag): string {
   const items = tag.children.filter(item => isTag(item, '*'))
   const ordered = tag.value !== undefined && tag.value !== ''
   const type = ordered && /^[aAiI]$/u.test(tag.value ?? '') ? ` type="${tag.value}"` : ''
+  const start = ordered && /^[0-9]+$/u.test(tag.value ?? '') && Number(tag.value) <= MAX_LIST_START &&
+    Number(tag.value) !== 1 ? ` start="${tag.value}"` : ''
   const body = items.map(item => `<li>${itemHtml(item.children)}</li>`).join('')
-  const list = body === '' ? '' : ordered ? `<ol${type}>${body}</ol>` : `<ul>${body}</ul>`
+  const list = body === '' ? '' : ordered ? `<ol${type}${start}>${body}</ol>` : `<ul>${body}</ul>`
   return outside(tag.children, item => isTag(item, '*')) + list
 }
 

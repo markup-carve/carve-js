@@ -9,6 +9,7 @@ export {
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { treesEqual } from './ast-json.ts'
+import { buildSource } from './ast-blocks.ts'
 import { validateTree } from './ast-validate.ts'
 import {
   childNodes, cloneTree, type CommentNode, forEachSlot, holdsNodeId, type DocumentNode, isRecord, type Node, pointerToken, type TextNode,
@@ -518,11 +519,58 @@ export function writeTree(document: DocumentNode, options: WriteOptions | undefi
     verifiedSourceBytes).output
 }
 
+/** Nested link-shaped text can make the planner report a false unspellable loss. */
+function hasNestedBracketText(document: DocumentNode): boolean {
+  const pending: Node[] = [...document.children]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === undefined) continue
+    if (node.type === 'text' && node.value.includes('[[')) return true
+    forEachSlot(node, children => pending.push(...children))
+  }
+  return false
+}
+
+/** Verify a repaired spelling against the complete tree before replacing a reported loss. */
+function repairReadsBack(document: DocumentNode, output: WriteOutput): boolean {
+  try {
+    const children = buildSource(output.source, false).document.children
+    return children.length === document.children.length &&
+      children.every((node, at) => {
+        const original = document.children[at]
+        return original !== undefined && treesEqual(node, original)
+      })
+  } catch {
+    return false
+  }
+}
+
+/** Once the footnote label is literal, a following dash cannot open a list on that line. */
+function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput): WriteOutput {
+  if (!output.source.includes('\\[^')) return output
+  const source = output.source.replace(/^(\\\[\^[^\]\n]+\]: )\\-/gmu, '$1-')
+  if (source === output.source) return output
+  const candidate = { ...output, source }
+  return repairReadsBack(document, candidate) ? candidate : output
+}
+
 /** The canonical Carve source of a tree, with what could not be written (C2-W-011). The tree is validated first. */
 export function writeWithDiagnostics(document: DocumentNode, options?: WriteOptions): WriteOutput {
   validateTree(document, undefined, undefined, options?.extensions)
   // Trimming temporarily edits nodes; snapshots and other frozen trees need their own writable copy.
   return writeTree(Object.isFrozen(document) ? cloneTree(document) : document, options)
+}
+
+/** An importer can retry false nested-bracket losses without changing the public writer's spelling. */
+export function writeForImport(document: DocumentNode): WriteOutput {
+  const first = writeWithDiagnostics(document)
+  if (!first.diagnostics.some(entry => entry.code === 'structure-unspellable') || !hasNestedBracketText(document)) {
+    return bareDashAfterLiteralLabel(document, first)
+  }
+  const repaired = writeTreeWithStats(document, undefined, 'repair').output
+  const preferred = repaired.diagnostics.some(entry => entry.code === 'structure-unspellable') || !repairReadsBack(document, repaired)
+    ? first : repaired
+  return bareDashAfterLiteralLabel(document, preferred)
 }
 
 /**
@@ -532,7 +580,14 @@ export function writeWithDiagnostics(document: DocumentNode, options?: WriteOpti
 export function writeWithLossBudget(document: DocumentNode, budget: LossBudget): { output: WriteOutput, dropped: number } {
   validateTree(document)
   const { output, stats } = writeTreeWithStats(document, undefined, 'plan', true, undefined, undefined, undefined, budget)
-  return { output, dropped: stats.droppedLosses ?? 0 }
+  if (output.diagnostics.some(entry => entry.code === 'structure-unspellable') && hasNestedBracketText(document)) {
+    const repaired = writeTreeWithStats(document, undefined, 'repair', true, undefined, undefined, undefined, budget)
+    if (!repaired.output.diagnostics.some(entry => entry.code === 'structure-unspellable') &&
+      repairReadsBack(document, repaired.output)) {
+      return { output: bareDashAfterLiteralLabel(document, repaired.output), dropped: repaired.stats.droppedLosses ?? 0 }
+    }
+  }
+  return { output: bareDashAfterLiteralLabel(document, output), dropped: stats.droppedLosses ?? 0 }
 }
 
 /**

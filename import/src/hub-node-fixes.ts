@@ -39,18 +39,42 @@ export function attachListComments(children: Node[]): void {
 }
 
 /** A comment after a GFM soft break occupies its own line in the native tree. */
-export function splitLineComments(nodes: Node[], inItem = false): void {
+export function splitLineComments(nodes: Node[], inItem = false, leadingItem = false): void {
+  const siblingItems = nodes.filter(node => node.type === 'list_item').length > 1
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]!
-    if ('children' in node && Array.isArray(node.children)) splitLineComments(node.children as Node[], node.type === 'list_item')
+    if ('children' in node && Array.isArray(node.children)) {
+      splitLineComments(node.children as Node[], node.type === 'list_item', node.type === 'list_item' && siblingItems)
+    }
+    const leading = leadingComment(node, leadingItem && at === 0)
+    if (leading !== null) {
+      nodes.splice(at, 1, ...leading)
+      at++
+      continue
+    }
     // A comment that interrupts a tight item's paragraph stays in it (splitBlockPlaceholders).
-    if (node.type !== 'paragraph' || inItem) continue
-    const last = node.children.at(-1)
-    if (last?.type !== 'comment' || node.children.at(-2)?.type !== 'soft_break') continue
-    node.children.splice(-2)
-    nodes.splice(at + 1, 0, { ...last, form: 'line' })
-    at++
+    const trailing = trailingComment(node, inItem)
+    if (trailing !== null) {
+      nodes.splice(at + 1, 0, trailing)
+      at++
+    }
   }
+}
+
+function leadingComment(node: Node, leadingItem: boolean): Node[] | null {
+  if (node.type !== 'paragraph' || !leadingItem || node.children[0]?.type !== 'comment' ||
+    node.children[1]?.type !== 'soft_break' || node.children[0].form !== 'line') return null
+  const comment = node.children[0]
+  const rest = node.children.slice(2)
+  return rest.length > 0 ? [comment, { ...node, children: rest }] : [comment]
+}
+
+function trailingComment(node: Node, inItem: boolean): CommentNode | null {
+  if (node.type !== 'paragraph' || inItem) return null
+  const last = node.children.at(-1)
+  if (last?.type !== 'comment' || node.children.at(-2)?.type !== 'soft_break') return null
+  node.children.splice(-2)
+  return { ...last, form: 'line' }
 }
 
 export function gfmNoteKey(tableFootnotes: Map<string, string> | undefined): (key: string) => string {

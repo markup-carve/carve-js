@@ -3,8 +3,8 @@
 import type { Block, Inline, ListItemNode, ListNode, TableCellNode, TableNode, TableRowNode } from '../../src/index.ts'
 import { readAttribution } from './bbcode-quote.ts'
 import {
-  BLOCK, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, PARAGRAPH_BREAK, paragraphItem, plainText, type Item,
-  type Tag,
+  BLOCK, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, MAX_LIST_START,
+  PARAGRAPH_BREAK, paragraphItem, plainText, type Item, type Tag,
 } from './bbcode-items.ts'
 import { flattenCellBreaks } from './html.ts'
 import { collapseBreaks, trimEdges } from './html-inline.ts'
@@ -269,7 +269,8 @@ function list(tag: Tag, context: Context, out: Blocks): void {
   })
   const value = tag.value ?? ''
   const marker: ListNode['marker'] = value === '' ? { kind: 'bullet', char: '-' }
-    : { kind: 'ordered', style: value === 'a' || value === 'A' || value === 'i' || value === 'I' ? value : '1', delimiter: '.' }
+    : { kind: 'ordered', style: value === 'a' || value === 'A' || value === 'i' || value === 'I' ? value : '1', delimiter: '.',
+      ...(/^[0-9]+$/u.test(value) && Number(value) <= MAX_LIST_START && Number(value) !== 1 ? { start: Number(value) } : {}) }
   const spacing = items.length <= 1 ? 'tight' : loose || items.some(item => item.children.filter(child => child.type !== 'list').length > 1)
     ? 'loose' : 'tight'
   emit(out, { type: 'list', children: items, marker, spacing })

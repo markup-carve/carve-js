@@ -200,8 +200,10 @@ function keepBrackets(node: DjotNode, reference: Reference, input: string, nextS
   reference.suffix = `][${reference.collapsed ? '' : reference.key}]${attachedAttributes(node, input, nextStart)}`
 }
 
-function reportUnresolvedLoss(node: DjotNode, carried: boolean, losses: ImportDiagnostic[]): void {
+function reportUnresolvedLoss(node: DjotNode, carried: boolean, losses: ImportDiagnostic[], reference: Reference | undefined): void {
   if (node.tag === 'image' && !carried) return
+  // Djot reads a link-shaped key in an unresolved full reference as text; there is no link element to lose.
+  if (node.tag === 'link' && reference?.suffix !== undefined && /\[[^\]\n]+\]\([^)\n]+\)/u.test(node.reference ?? '')) return
   losses.push({ code: 'structure-unspellable', severity: 'warning', channel: 'render-loss', foreignType: 'djot',
     message: node.tag === 'image' ? 'An unresolved Djot image reference loses its image element.'
       : 'An unresolved Djot reference loses its link element.' })
@@ -217,7 +219,7 @@ export function unresolvedReferences(root: object, input: string, losses: Import
     const reference = spelling(node, input)
     if (reference !== undefined) keepBrackets(node, reference, input, nextStart)
     const carried = reference !== undefined && (reference.suffix !== undefined || foldLabel(reference.key) === reference.key)
-    reportUnresolvedLoss(node, carried, losses)
+    reportUnresolvedLoss(node, carried, losses, reference)
     if (carried && reference !== undefined) {
       if (node.tag === 'link') {
         headings ??= nativeHeadingTexts(root)

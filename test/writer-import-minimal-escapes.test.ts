@@ -1,0 +1,14 @@
+import { expect, it } from 'vitest'
+import { importDocument } from '../import/src/index.ts'
+
+it('keeps a dash bare after a literal footnote-shaped label in Markdown import', () => {
+  const imported = importDocument('[^x]: - text\n', { from: 'markdown' })
+  expect(imported.source).toBe('\\[^x]: - text\n')
+  expect(imported.diagnostics.filter(entry => entry.code === 'structure-unspellable')).toEqual([])
+})
+
+it('repairs an unresolved nested bracket run in Djot import', () => {
+  const imported = importDocument('[text][[l](u) m] z\n', { from: 'djot' })
+  expect(imported.source).toBe('\\[text]\\[\\[l](u) m] z\n')
+  expect(imported.diagnostics.filter(entry => entry.code === 'structure-unspellable')).toEqual([])
+})
