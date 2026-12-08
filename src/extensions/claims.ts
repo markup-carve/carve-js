@@ -112,12 +112,7 @@ interface Pass {
 
 function createPass(definitions: readonly ExtensionDefinition[], sourceNames: ReadonlyMap<Node, string> | null,
   findings: Findings): Pass {
-  const claimants = new Map<string, ExtensionDefinition[]>()
-  for (const definition of definitions) {
-    if (definition.transform === undefined || definition.matcher === undefined) continue
-    const key = `${definition.matcher.form}:${definition.matcher.name}`
-    claimants.set(key, [...claimants.get(key) ?? [], definition])
-  }
+  const claimants = claimantsByKey(definitions)
   const declarations = definitions.map((entry) => ({ name: entry.name, version: entry.version,
     required: false, slots: Object.keys(entry.slots) }))
   const validate = fragmentValidator(declarations)
@@ -125,19 +120,46 @@ function createPass(definitions: readonly ExtensionDefinition[], sourceNames: Re
     captioned: new Map() }
 }
 
+/** The definitions with a transform, by `form:name` of their matcher, in registration order. */
+function claimantsByKey(definitions: readonly ExtensionDefinition[]): Map<string, ExtensionDefinition[]> {
+  const claimants = new Map<string, ExtensionDefinition[]>()
+  for (const definition of definitions) {
+    if (definition.transform === undefined || definition.matcher === undefined) continue
+    const key = `${definition.matcher.form}:${definition.matcher.name}`
+    claimants.set(key, [...claimants.get(key) ?? [], definition])
+  }
+  return claimants
+}
+
 const NO_CLAIMANTS: readonly ExtensionDefinition[] = []
 
 /** The definitions that can claim `node`: only a div, a fence or an inline extension with a matcher name is claimed. */
-function claimantsOf(node: Node, pass: Pass): readonly ExtensionDefinition[] {
-  if (pass.claimants.size === 0) return NO_CLAIMANTS
+function claimantsOf(node: Node, claimants: ReadonlyMap<string, readonly ExtensionDefinition[]>,
+  sourceNames: ReadonlyMap<Node, string> | null): readonly ExtensionDefinition[] {
+  if (claimants.size === 0) return NO_CLAIMANTS
   let key: string | undefined
   if (node.type === 'inline_extension') key = `inline:${node.name}`
   else if (node.type === 'leaf_extension') key = `leaf:${node.name}`
   else if (node.type === 'div' || node.type === 'code_block') {
-    const name = pass.sourceNames?.get(node)
+    const name = sourceNames?.get(node)
     if (name !== undefined) key = `${node.type === 'div' ? 'div' : 'fence'}:${name}`
   }
-  return key === undefined ? NO_CLAIMANTS : pass.claimants.get(key) ?? NO_CLAIMANTS
+  return key === undefined ? NO_CLAIMANTS : claimants.get(key) ?? NO_CLAIMANTS
+}
+
+/** Whether a node of a parsed tree is one that `definitions` can claim, so the claim pass may spell it. */
+export function holdsClaimable(document: DocumentNode, definitions: readonly ExtensionDefinition[],
+  sourceNames: ReadonlyMap<Node, string> | null): boolean {
+  const claimants = claimantsByKey(definitions)
+  if (claimants.size === 0) return false
+  const pending: Node[] = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (claimantsOf(node, claimants, sourceNames).length > 0) return true
+    forEachSlot(node, (children) => {
+      for (const child of children) pending.push(child)
+    })
+  }
+  return false
 }
 
 function registryFor(definition: ExtensionDefinition, pass: Pass, parent: ParentSlot | undefined): readonly ExtensionDefinition[] {
@@ -254,7 +276,7 @@ function coreFallbacks(node: BlockExtensionNode | InlineExtensionNode): void {
 
 function replace(node: Node, pass: Pass, parent?: ParentSlot): Node {
   const { sourceNames, findings } = pass
-  for (const definition of claimantsOf(node, pass)) {
+  for (const definition of claimantsOf(node, pass.claimants, sourceNames)) {
     let input: ExtensionClaim | null
     let transformed: BlockExtensionNode | InlineExtensionNode | null
     try {
