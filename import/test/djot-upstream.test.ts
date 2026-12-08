@@ -29,6 +29,15 @@ describe('Djot import reads with the upstream djot.js fixes that 0.3.2 lacks', (
     expect(source('$`x`\n')).toBe('$`x`\n')
   })
 
+  it('opens no insert, highlight or delete after an escaped brace (carve#7868, djot.js#192)', () => {
+    expect(source('\\{+b+\n')).toBe('{+b+\n')
+    expect(source('\\{+b+ \\{=a= \\{-c- \\{--\n')).toBe('{+b+ {\\=a= {-c- {\u2013\n')
+    expect(source('\\{---\n')).toBe('{\u2014\n')
+    expect(source('\\{--}\n')).toBe('{-\\-}\n')
+    expect(source('\\\\{+b+}\n')).toBe('\\\\{+b+}\n')
+    expect(source('{+b+} {=a=} {-c-}\n')).toBe('{+b+} {=a=} {-c-}\n')
+  })
+
   it('opens display math after an even backslash run (carve-js#5590)', () => {
     expect(source('\\\\$$`e=mc^2`\n')).toBe('\\\\$$`e=mc^2`\n')
     expect(source('a \\\\\\\\$$`x` b\n')).toBe('a \\\\\\\\$$`x` b\n')

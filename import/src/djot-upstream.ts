@@ -356,11 +356,47 @@ function patchInline(parser: Inline): void {
     if (matcher === undefined) continue
     const delimiter: Matcher = QUOTE_DEFAULTS.has(fallback) ? keepQuoteDefault(matcher, fallback) : matcher
     matchers[code] = (self, pos, endpos) => {
+      if (BRACED.has(c) && escapedBrace(self, pos)) return c === '-' ? dashes(self, pos, endpos) : text(self, pos)
       // C_HYPHEN builds its delete matcher only for a brace-adjacent `-`; any other `-` is a dash.
       if (c === '-' && self.subject[pos - 1] !== '{' && self.subject[pos + 1] !== '}') return matcher(self, pos, endpos)
       return closesAcrossLink(self, pos, endpos, c, fallback) ?? delimiter(self, pos, endpos)
     }
   }
+}
+
+const BRACED = new Set(['+', '=', '-'])
+
+/**
+ * jgm/djot.js#192 (open): an escaped `{` is text, so `+`, `=` and `-` after it open nothing. 0.3.2 takes any `{` byte
+ * before them for the brace; only an `open_marker` match right before counts.
+ */
+function escapedBrace(self: Inline, pos: number): boolean {
+  if (self.subject[pos - 1] !== '{' || self.subject[pos + 1] === '}') return false
+  const last = self.matches.at(-1)
+  return !(last?.annot === 'open_marker' && last.endpos === pos - 1)
+}
+
+function text(self: Inline, pos: number): number {
+  self.addMatch(pos, pos, 'str')
+  return pos + 1
+}
+
+/** The smart-hyphen run of the 0.3.2 `-` matcher, which it reaches only when no brace is next to the run. */
+function dashes(self: Inline, pos: number, endpos: number): number {
+  let end = pos
+  while (end <= endpos && self.subject[end] === '-') end++
+  let hyphens = end - pos - (self.subject[end] === '}' ? 1 : 0)
+  const allEm = hyphens % 3 === 0
+  const allEn = hyphens % 2 === 0
+  let at = pos
+  while (hyphens > 0) {
+    const em = allEm || (!allEn && hyphens >= 3 && (hyphens % 2 !== 0 || hyphens > 4))
+    const width = em ? 3 : hyphens >= 2 ? 2 : 1
+    self.addMatch(at, at + width - 1, width === 3 ? 'em_dash' : width === 2 ? 'en_dash' : 'str')
+    at += width
+    hyphens -= width
+  }
+  return at
 }
 
 /** A nested bracket invalidates a Djot note label, leaving its opener available to the link parser. */
