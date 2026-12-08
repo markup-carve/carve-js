@@ -17,7 +17,7 @@ import { migrateTree, type MigrationResult } from '../migrate/index.ts'
 import lintRules from '../data/lint-rules.json' with { type: 'json' }
 import { lintSummary, type SummaryFinding } from './lint-summary.ts'
 import { FLAGS, type ParsedArgs, UsageError } from './flags.ts'
-import { cliIncludes } from './include-fs.ts'
+import { cliIncludes, includeRootProblem } from './include-fs.ts'
 import { extensionNames, extensionOptions, type Registration, registration } from './standard-extensions.ts'
 import { lint } from '../lint/lint.ts'
 import { fixSource } from './fix.ts'
@@ -799,6 +799,9 @@ export function run(args: ParsedArgs): number {
   if (args.command === 'merge') return mergeFiles(args)
   if (args.command === 'diff') return diffFiles(args)
   if (args.command === 'import' && typeof args.values['directory'] === 'string') return importDirectory(args)
+  const root = args.values['include-root']
+  const problem = typeof root === 'string' ? includeRootProblem(root) : null
+  if (problem !== null) throw new CliError('usage', problem)
   const files = args.files.length === 0 ? ['-'] : args.files
   includedTexts.clear()
   rawHtmlEscaped = false
