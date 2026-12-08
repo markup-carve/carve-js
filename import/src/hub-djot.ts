@@ -209,7 +209,8 @@ function watchDjotAttributes(renderer: HTMLRenderer, sink: Sink): void {
     if ((!reference || node.attributes !== undefined) && /footnote|doc-/iu.test(rendered)) {
       sink.djotNoteLikeMarkup = true
     }
-    return rendered.replaceAll(` ${PROTO_ATTRIBUTE}="`, ' __proto__="')
+    const marker = reference ? sink.djotNoteAttrs?.marker(node) ?? '' : ''
+    return rendered.replaceAll(` ${PROTO_ATTRIBUTE}="`, ' __proto__="') + marker
   }
 }
 
