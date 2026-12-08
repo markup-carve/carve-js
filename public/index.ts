@@ -17,7 +17,7 @@
 import { decodeTree as decodeTreeImpl } from '../src/ast-json.ts'
 import { CarveTreeError, type AnnotationRangeSidecar, validateTree as validateTreeImpl, validateTreeWithAnnotations } from '../src/ast-validate.ts'
 import { migrateTree as migrateTreeImpl, type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
-import { cloneTree, type DocumentNode, type ReadonlyDocumentNode } from '../src/ast.ts'
+import { cloneTree, type DocumentNode, type ReadonlyDocumentNode, treeForReader } from '../src/ast.ts'
 import { type SourceLayout } from '../src/layout.ts'
 import { validateLayout as validateLayoutImpl } from '../src/layout-validate.ts'
 import { type SmartPunctuationNode } from '../src/ast-nodes.ts'
@@ -42,10 +42,6 @@ import { type RuleId } from '../lint/catalog.ts'
 import { checkOptions } from './check.ts'
 import { smartTypographyTree as smartTypographyTreeImpl, type TreeTypographyOptions } from '../src/tree-typography.ts'
 
-/** Internal readers accept mutable node types but do not modify their tree arguments. */
-function treeForReader(document: ReadonlyDocumentNode): DocumentNode {
-  return document as DocumentNode
-}
 
 export {
   CarveInputError, CarveRenderError, type LayoutResult, parse, type ParseResult, parseWithDiagnostics, parseWithLayout, render,

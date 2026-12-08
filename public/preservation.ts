@@ -1,5 +1,5 @@
 import { parse, renderSourceWithAssessment, renderWithDiagnostics } from '../src/api.ts'
-import { cloneTree, type DocumentNode, type ReadonlyDocumentNode } from '../src/ast.ts'
+import { cloneTree, type DocumentNode, type ReadonlyDocumentNode, treeForReader } from '../src/ast.ts'
 import type { Diagnostic } from '../src/diagnostics.ts'
 import { toAnsi, toMarkdown, toPlainText, type AnsiExportOptions, type MarkdownExportOptions,
   type PlainTextExportOptions, type ExportOptions } from '../src/export/index.ts'
@@ -77,7 +77,7 @@ export function renderWithTablePreservation(sourceOrTree: string | ReadonlyDocum
       tree => assessTablePreservation(tree, target, preservationOptions(options)))
     return { output: rendered.html, diagnostics: rendered.diagnostics, preservation: assessment }
   }
-  const tree = typeof sourceOrTree === 'string' ? parseSource(sourceOrTree, options) : cloneTree(sourceOrTree as DocumentNode)
+  const tree = typeof sourceOrTree === 'string' ? parseSource(sourceOrTree, options) : cloneTree(treeForReader(sourceOrTree))
   const preservation = assessTablePreservation(tree, target, preservationOptions(options))
   const rendered = renderTarget(tree, target, options)
   return { ...rendered, preservation }

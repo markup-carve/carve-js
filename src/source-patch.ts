@@ -1,6 +1,6 @@
 import { CarveError } from './error.ts'
 import { required } from './required.ts'
-import { forEachSlot, holdsNodeId, type DocumentNode, type Node, type ReadonlyDocumentNode } from './ast.ts'
+import { forEachSlot, holdsNodeId, type DocumentNode, type Node, type ReadonlyDocumentNode, treeForReader } from './ast.ts'
 import { base64, sourceText } from './byte-source.ts'
 import { encodeTree, treesEqual } from './ast-json.ts'
 import { validateTree } from './ast-validate.ts'
@@ -501,7 +501,7 @@ class SourcePlanner {
 /** Plan a source edit only after the complete candidate reads back as the target. */
 export function createSourcePatch(input: SourceSnapshot, targetTree: DocumentNode,
   options: { extensions?: readonly ExtensionDefinition[] } = {}): SourcePatchResult {
-  const snapshot = input as ReadSnapshot
+  const snapshot: ReadSnapshot = { ...input, tree: treeForReader(input.tree) }
   const extensions = options.extensions ?? []
   checkSnapshot(snapshot, extensions)
   validateTree(targetTree, undefined, undefined, extensions)

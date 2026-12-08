@@ -469,3 +469,8 @@ function sameObject(a: Record<string, unknown>, b: Record<string, unknown>): boo
   }
   return true
 }
+
+/** For an internal reader whose types are mutable but which does not modify the tree it is given. */
+export function treeForReader(document: ReadonlyDocumentNode): DocumentNode {
+  return document as DocumentNode
+}
