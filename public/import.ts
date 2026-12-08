@@ -41,7 +41,7 @@ export interface ImportOptions {
  * importer cannot read with `ImportInputError` (C2-M-006) and an option it does not know with `CarveOptionError`.
  */
 export function importDocument(input: string, options: ImportOptions): ImportResult {
-  if (options === undefined) throw new CarveOptionError('from', 'required')
+  if (options === undefined) throw new CarveOptionError('from', 'required', 'missing')
   checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses', maxNodes: 'count', maxDepth: 'count' })
   if (options.from !== 'html') {
     const routed = (OTHER_FORMATS as readonly unknown[]).includes(options.from)

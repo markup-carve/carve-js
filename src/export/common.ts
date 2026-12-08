@@ -1,5 +1,6 @@
 // What the Markdown, plain-text and ANSI exports share: the resolved copy of the tree, the loss record and the text
 // of the nodes whose output does not depend on the target.
+import { CarveError } from '../error.ts'
 import {
   type DocumentNode, type FootnoteNode, type ImageNode, type IncludeNode, type Inline, type LinkNode, type Node, type NodeHandlers,
   type SmartPunctuationNode,
@@ -59,15 +60,15 @@ export interface ExportResult {
  * Thrown under `strictLosses` when the export lost something. `diagnostics` holds the losses `maxLosses` keeps and
  * `suppressedDiagnostics` counts the others, so the total is their sum.
  */
-export class CarveExportError extends Error {
-  diagnostics: Diagnostic[]
-  suppressedDiagnostics: number
+export class CarveExportError extends CarveError {
+  override readonly name = 'CarveExportError'
+  readonly diagnostics: readonly Diagnostic[]
+  readonly suppressedDiagnostics: number
 
-  constructor(diagnostics: Diagnostic[], suppressedDiagnostics = 0) {
+  constructor(diagnostics: readonly Diagnostic[], suppressedDiagnostics = 0) {
     const total = diagnostics.length + suppressedDiagnostics
     const codes = diagnostics.map((entry) => entry.code).join(', ')
     super(`the export lost ${total} construct${total === 1 ? '' : 's'}${codes === '' ? '' : `: ${codes}`}`)
-    this.name = 'CarveExportError'
     this.diagnostics = diagnostics
     this.suppressedDiagnostics = suppressedDiagnostics
   }
@@ -113,7 +114,7 @@ export interface Exporter {
 function checkPolicy(value: unknown): void {
   if (typeof value !== 'object' || value === null) throw new CarveOptionError('urlPolicy', 'not an object')
   for (const [name, list] of Object.entries(value)) {
-    if (name !== 'deny' && name !== 'allow') throw new CarveOptionError('urlPolicy', `unknown field ${name}`)
+    if (name !== 'deny' && name !== 'allow') throw new CarveOptionError('urlPolicy', `unknown field ${name}`, 'unknown-option')
     if (!Array.isArray(list) || !list.every((item) => typeof item === 'string')) {
       throw new CarveOptionError('urlPolicy', `${name} is not a list of schemes`)
     }
@@ -171,7 +172,7 @@ function checkExportOption(name: string, value: unknown, own: readonly string[],
   }
   if (name === 'headingShift' && target === 'markdown') return checkType(name, value)
   if (name === 'social' && target === 'markdown') return void socialValue({ social: value })
-  throw new CarveOptionError(name, 'unknown option')
+  throw new CarveOptionError(name, 'unknown option', 'unknown-option')
 }
 
 /** Validates `document`, then expands and resolves a copy, so the caller's tree is not changed. */

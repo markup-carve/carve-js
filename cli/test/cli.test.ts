@@ -72,8 +72,8 @@ describe('carve process', () => {
     const cases = [
       [new CarveOptionError('mode', 'bad'), 'usage', 2],
       [new CarveInputError('minimal', 1), 'input-invalid', 2],
-      [new CarveTreeError('/children', 'bad'), 'ast-json-invalid', 2],
-      [new CarveLayoutError('/nodes', 'bad'), 'ast-json-invalid', 2],
+      [new CarveTreeError('/children', 'tree-schema', 'bad'), 'ast-json-invalid', 2],
+      [new CarveLayoutError('/nodes', 'invalid-value', 'bad'), 'ast-json-invalid', 2],
       [new CarveRenderError([]), 'render-loss', 1],
       [new CarveWriteError([]), 'writer-refused', 1],
     ] as const

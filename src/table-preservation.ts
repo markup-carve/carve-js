@@ -1,3 +1,4 @@
+import { CarveError } from './error.ts'
 import { DEFINITION_TYPES, forEachSlot, SOURCE_ORDER, type DocumentNode, type Node, type TableCellNode,
   type TableColumnNode, type TableNode, type TableRowNode } from './ast.ts'
 import { validateTree } from './ast-validate.ts'
@@ -51,11 +52,11 @@ export type TableTargetOptions<T extends TableTarget> = [T] extends ['html'] ? A
     : [T] extends ['ansi'] ? AssessmentOnly & AnsiExportOptions
       : [T] extends ['plain'] ? AssessmentOnly & PlainTextExportOptions : AssessmentOnly & ExportOptions
 
-export class CarvePreservationError extends Error {
+export class CarvePreservationError extends CarveError {
+  override readonly name = 'CarvePreservationError'
   readonly report: TablePreservationReport
   constructor(report: TablePreservationReport) {
     super(`table structure loses ${report.totalDiagnostics} field(s) in ${report.target}`)
-    this.name = 'CarvePreservationError'
     this.report = report
   }
 }

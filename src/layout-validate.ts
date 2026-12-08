@@ -1,18 +1,23 @@
 // The reader side of the source-layout record (C2-L-007 to C2-L-012, C2-L-020, C2-L-027): a record
 // that the document refuses fails with a typed error that names the field and what was wrong.
 import { isRecord } from './ast.ts'
+import { CarveError } from './error.ts'
 import { LAYOUT_VERSION, type SourceLayout } from './layout.ts'
 import { utf8Length } from './positions.ts'
 import { INCLUDE_OPTIONS } from './render-tables.ts'
 
-/** A record that a reader refuses. `path` is an RFC 6901 pointer to the field inside the record. */
-export class CarveLayoutError extends Error {
-  path: string
-  reason: string
+/** Why a reader refuses a source-layout record; the message carries the detail. */
+export type LayoutErrorReason = 'invalid-value' | 'unknown-field' | 'missing-field' | 'out-of-order' | 'out-of-range'
+  | 'unsupported-version' | 'stale-layout'
 
-  constructor(path: string, reason: string) {
-    super(`${path === '' ? '/' : path}: ${reason}`)
-    this.name = 'CarveLayoutError'
+/** A record that a reader refuses. `path` is an RFC 6901 pointer to the field inside the record. */
+export class CarveLayoutError extends CarveError {
+  override readonly name = 'CarveLayoutError'
+  readonly path: string
+  readonly reason: LayoutErrorReason
+
+  constructor(path: string, reason: LayoutErrorReason, detail: string) {
+    super(`${path === '' ? '/' : path}: ${detail}`)
     this.path = path
     this.reason = reason
   }
@@ -28,8 +33,8 @@ const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
 const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const WRAP_FIELDS = ['line', 'path', 'offset', 'row', 'col']
 
-function fail(path: string, reason: string): never {
-  throw new CarveLayoutError(path, reason)
+function fail(path: string, detail: string, reason: LayoutErrorReason = 'invalid-value'): never {
+  throw new CarveLayoutError(path, reason, detail)
 }
 
 const checkBoolean: Check = (value, path) => {
@@ -69,15 +74,15 @@ const checkWraps: Check = (value, path) => {
   value.forEach((wrap: unknown, index) => {
     const at = `${path}/${index}`
     if (!isRecord(wrap)) fail(at, 'is not an object')
-    for (const key of Object.keys(wrap)) if (!WRAP_FIELDS.includes(key)) fail(`${at}/${key}`, 'is not a field of a wrap')
+    for (const key of Object.keys(wrap)) if (!WRAP_FIELDS.includes(key)) fail(`${at}/${key}`, 'is not a field of a wrap', 'unknown-field')
     const own = checkCount(wrap['line'], `${at}/line`, 1)
-    if (own < line) fail(`${at}/line`, 'is not sorted by line')
+    if (own < line) fail(`${at}/line`, 'is not sorted by line', 'out-of-order')
     checkPointer(wrap['path'], `${at}/path`)
     checkCount(wrap['offset'], `${at}/offset`)
     const ownRow = wrap['row'] === undefined ? 0 : checkCount(wrap['row'], `${at}/row`)
     const ownCol = wrap['col'] === undefined ? 0 : checkCount(wrap['col'], `${at}/col`)
-    if (own === line && ownRow < row) fail(`${at}/row`, 'is not sorted by row')
-    if (own === line && ownRow === row && ownCol < col) fail(`${at}/col`, 'is not sorted by col')
+    if (own === line && ownRow < row) fail(`${at}/row`, 'is not sorted by row', 'out-of-order')
+    if (own === line && ownRow === row && ownCol < col) fail(`${at}/col`, 'is not sorted by col', 'out-of-order')
     line = own
     row = ownRow
     col = ownCol
@@ -87,7 +92,7 @@ const checkWraps: Check = (value, path) => {
 const checkOptionSpelling: Check = (value, path) => {
   if (!isRecord(value)) fail(path, 'is not an object')
   for (const [name, written] of Object.entries(value)) {
-    if (!INCLUDE_OPTIONS.has(name)) fail(`${path}/${name}`, 'is not an include option')
+    if (!INCLUDE_OPTIONS.has(name)) fail(`${path}/${name}`, 'is not an include option', 'unknown-field')
     checkString(written, `${path}/${name}`)
   }
 }
@@ -128,12 +133,12 @@ function checkEntry(entry: unknown, path: string, length: number): string {
   checkPointer(entry['path'], `${path}/path`)
   const start = checkCount(entry['startByte'], `${path}/startByte`)
   const end = checkCount(entry['endByte'], `${path}/endByte`)
-  if (start > end) fail(`${path}/startByte`, 'is behind endByte')
-  if (end > length) fail(`${path}/endByte`, 'is past the end of the source')
+  if (start > end) fail(`${path}/startByte`, 'is behind endByte', 'out-of-range')
+  if (end > length) fail(`${path}/endByte`, 'is past the end of the source', 'out-of-range')
   for (const key of Object.keys(entry)) {
     if (key === 'path' || key === 'startByte' || key === 'endByte') continue
     const check = FACTS.get(key)
-    if (check === undefined) fail(`${path}/${key}`, 'is not a field of a node entry')
+    if (check === undefined) fail(`${path}/${key}`, 'is not a field of a node entry', 'unknown-field')
     check(entry[key], `${path}/${key}`)
   }
   checkFence(entry, path)
@@ -141,10 +146,12 @@ function checkEntry(entry: unknown, path: string, length: number): string {
 }
 
 function checkRoot(record: Fields): void {
-  for (const key of ROOT_FIELDS) if (record[key] === undefined) fail(`/${key}`, 'is missing')
-  for (const key of Object.keys(record)) if (!ROOT_FIELDS.includes(key)) fail(`/${key}`, 'is not a field of the record')
+  for (const key of ROOT_FIELDS) if (record[key] === undefined) fail(`/${key}`, 'is missing', 'missing-field')
+  for (const key of Object.keys(record)) if (!ROOT_FIELDS.includes(key)) fail(`/${key}`, 'is not a field of the record', 'unknown-field')
   // C2-L-008.
-  if (record['version'] !== LAYOUT_VERSION) fail('/version', `version ${String(record['version'])} is not implemented`)
+  if (record['version'] !== LAYOUT_VERSION) {
+    fail('/version', `version ${String(record['version'])} is not implemented`, 'unsupported-version')
+  }
   oneOf(ENCODINGS)(record['encoding'], '/encoding')
   checkString(record['source'], '/source')
   oneOf(LINE_ENDINGS)(record['lineEndings'], '/lineEndings')
@@ -229,13 +236,13 @@ export function validateLayout(value: unknown): SourceLayout {
         const offset = wrap['offset'] as number
         // Migration without source has a synthetic empty span while the wrap still indexes a text value.
         if (length > 0 && offset > (node['endByte'] as number) - (node['startByte'] as number)) {
-          fail(`/nodes/${index}/wraps/${wrapIndex}/offset`, 'is past the source span of its cell')
+          fail(`/nodes/${index}/wraps/${wrapIndex}/offset`, 'is past the source span of its cell', 'out-of-range')
         }
       }
     }
     // C2-L-011: in document order, each path once.
     if (previous !== null && compareDocumentOrder(path, previous) <= 0) {
-      fail(`/nodes/${index}/path`, path === previous ? 'is a duplicate path' : 'is not in document order')
+      fail(`/nodes/${index}/path`, path === previous ? 'is a duplicate path' : 'is not in document order', 'out-of-order')
     }
     previous = path
   })

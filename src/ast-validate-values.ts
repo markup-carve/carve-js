@@ -8,14 +8,14 @@ import { TASK_STATUS } from './tree-tables.ts'
 import { isAttributeKey } from './attributes.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
 import { keyIdentity } from './ast-attributes.ts'
-import { CarveTreeError, type TreeErrorCode } from './tree-error.ts'
+import { CarveTreeError, type TreeErrorReason } from './tree-error.ts'
 import { BOOLEAN_SET, ENUMS_BY_FIELD, INTEGER_SET, ORDERED_STYLES, POSITION_FIELDS, STAGES, STRING_SET } from './ast-validate-schema.ts'
 
 export type Value = unknown
 export type Fields = Record<string, Value>
 
-export function fail(path: string, reason: string, code: TreeErrorCode = 'tree-schema'): never {
-  throw new CarveTreeError(path, reason, code)
+export function fail(path: string, detail: string, reason: TreeErrorReason = 'tree-schema'): never {
+  throw new CarveTreeError(path, reason, detail)
 }
 
 export function requireString(value: Value, path: string): string {

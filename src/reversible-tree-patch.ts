@@ -1,4 +1,5 @@
 import type { DocumentNode } from './ast.ts'
+import { CarveError } from './error.ts'
 import { validateTree } from './ast-validate.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
 import { CarveOptionError } from './options.ts'
@@ -20,12 +21,12 @@ export type PatchDirection = 'forward' | 'inverse'
 export type ReversiblePatchReason = 'unsupported-version' | 'invalid-patch' | 'stale-input' | 'replay-refused'
   | 'result-fingerprint-mismatch'
 
-export class CarveReversiblePatchError extends Error {
+export class CarveReversiblePatchError extends CarveError {
+  override readonly name = 'CarveReversiblePatchError'
   readonly path: string
   readonly reason: ReversiblePatchReason
   constructor(path: string, reason: ReversiblePatchReason) {
     super(`${path || '/'}: ${reason}`)
-    this.name = 'CarveReversiblePatchError'
     this.path = path
     this.reason = reason
   }
@@ -80,7 +81,7 @@ export function applyReversibleTreePatch(tree: DocumentNode, patch: ReversibleTr
     result = applyPatch(tree, patch[direction], options?.extensions ? { extensions: options.extensions } : {})
   } catch (error) {
     if (error instanceof CarvePatchError) {
-      const path = error.reason.startsWith('the result is no tree') ? `/result${error.path}` : `/${direction}${error.path}`
+      const path = error.reason === 'invalid-result' ? `/result${error.path}` : `/${direction}${error.path}`
       throw new CarveReversiblePatchError(path, 'replay-refused')
     }
     throw error

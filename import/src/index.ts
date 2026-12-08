@@ -55,7 +55,7 @@ function validateDialectOptions(options: ImportOptions): void {
   for (const key of ['math', 'highlight', 'superscript', 'fencedDivs', 'attributes', 'inlineFootnotes', 'abbreviations'] as const) {
     if (options[key] !== undefined && typeof options[key] !== 'boolean') throw new CarveOptionError(key, 'not a boolean')
     if (options[key] !== undefined && options.from !== 'markdown' && options.from !== 'gfm') {
-      throw new CarveOptionError(key, 'Markdown or GFM only')
+      throw new CarveOptionError(key, 'Markdown or GFM only', 'not-applicable')
     }
   }
 }
@@ -64,12 +64,14 @@ function checkMaxDepth(options: ImportOptions): void {
   const value = options.maxDepth
   if (value === undefined) return
   if (!Number.isSafeInteger(value) || value < 0) throw new CarveOptionError('maxDepth', 'not a count')
-  if (options.from !== 'html') throw new CarveOptionError('maxDepth', 'HTML only')
+  if (options.from !== 'html') throw new CarveOptionError('maxDepth', 'HTML only', 'not-applicable')
 }
 
 function checkHeadingIds(options: ImportOptions): void {
   if (options.preserveHeadingIds === undefined) return
-  if (options.from !== 'markdown' && options.from !== 'gfm') throw new CarveOptionError('preserveHeadingIds', 'Markdown or GFM only')
+  if (options.from !== 'markdown' && options.from !== 'gfm') {
+    throw new CarveOptionError('preserveHeadingIds', 'Markdown or GFM only', 'not-applicable')
+  }
 }
 
 /** Parse a foreign document to a Carve 0.2 tree and write its canonical source. */
@@ -81,15 +83,15 @@ export function importDocument(input: string, options: ImportOptions): ImportRes
 export function importRecord(input: string, options: ImportOptions): ImportResult {
   if (options.from === 'bbcode') {
     for (const key of ['rawHtml', 'adapter', 'listTable'] as const) {
-      if (options[key] !== undefined) throw new CarveOptionError(key, 'HTML only')
+      if (options[key] !== undefined) throw new CarveOptionError(key, 'HTML only', 'not-applicable')
     }
   }
   const adapter = readAdapter(options.adapter)
-  if (adapter !== 'generic' && options.from !== 'html') throw new CarveOptionError('adapter', 'HTML only')
+  if (adapter !== 'generic' && options.from !== 'html') throw new CarveOptionError('adapter', 'HTML only', 'not-applicable')
   if (options.listTable !== undefined && typeof options.listTable !== 'boolean') throw new CarveOptionError('listTable', 'not a boolean')
-  if (options.listTable === true && options.from !== 'html') throw new CarveOptionError('listTable', 'HTML only')
+  if (options.listTable === true && options.from !== 'html') throw new CarveOptionError('listTable', 'HTML only', 'not-applicable')
   checkType('maxNodes', options.maxNodes)
-  if (options.maxNodes !== undefined && options.from !== 'html') throw new CarveOptionError('maxNodes', 'HTML only')
+  if (options.maxNodes !== undefined && options.from !== 'html') throw new CarveOptionError('maxNodes', 'HTML only', 'not-applicable')
   checkMaxDepth(options)
   checkHeadingIds(options)
   validateDialectOptions(options)

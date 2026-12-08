@@ -50,17 +50,18 @@ export {
 export type * from './ast-nodes.ts'
 export { decodeTree, encodeEnvelope, encodeTree, treesEqual } from './ast-json.ts'
 export { renderDiff } from './render-diff.ts'
-export { mergeTree, CarveMergeError, type MergeConflict, type MergeResult } from './tree-merge.ts'
-export { createSourcePatch, applySourcePatch, formatSourcePatch, CarveSourcePatchError,
+export { CarveError } from './error.ts'
+export { mergeTree, CarveMergeError, type MergeConflict, type MergeErrorReason, type MergeResult } from './tree-merge.ts'
+export { createSourcePatch, applySourcePatch, formatSourcePatch, CarveSourcePatchError, type SourcePatchErrorReason,
   type SourceSnapshot, type SourcePatch, type SourceEdit, type SourcePatchDiagnostic, type SourcePatchResult } from './source-patch.ts'
 export {
-  type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, type TreeErrorCode, validateTree, validateTreeWithAnnotations,
+  type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, type TreeErrorReason, validateTree, validateTreeWithAnnotations,
 } from './ast-validate.ts'
 export { migrateTree } from "../migrate/index.ts"
 export { LAYOUT_VERSION, type NodeLayout, type SourceLayout, type Wrap } from './layout.ts'
-export { CarveLayoutError, validateLayout } from './layout-validate.ts'
+export { CarveLayoutError, type LayoutErrorReason, validateLayout } from './layout-validate.ts'
 export {
-  CarveOptionError, type HeadingIds, type Mode, type Options, type ParseOptions, type Profile, type RenderOptions,
+  CarveOptionError, type HeadingIds, type Mode, type OptionErrorReason, type Options, type ParseOptions, type Profile, type RenderOptions,
   type Social, type SocialRequest, type UrlPolicy,
 } from './options.ts'
 export { positionOf, stringOffsetOfByte, utf8Length } from './positions.ts'

@@ -8,6 +8,7 @@ export {
   repairGroup, restoreGroup, saveGroup, writeOrdinaryGroup, writeSimpleSpanForest
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
+import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
 import { buildSource } from './ast-blocks.ts'
 import { validateTree } from './ast-validate.ts'
@@ -91,12 +92,12 @@ export interface WriteOutput {
 }
 
 /** C2-W-133, C2-W-134: a source-only writer cannot return a result that needs a loss report. */
-export class CarveWriteError extends Error {
+export class CarveWriteError extends CarveError {
+  override readonly name = 'CarveWriteError'
   readonly diagnostics: readonly Diagnostic[]
 
   constructor(diagnostics: readonly Diagnostic[]) {
     super('the writer cannot return this source without a loss report')
-    this.name = 'CarveWriteError'
     this.diagnostics = diagnostics
   }
 }
