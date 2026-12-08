@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  diffTree, type DocumentNode, flatten, type IncludeResolver, parse, parseWithDiagnostics, SMART_PUNCTUATION, treesEqual, validateTree,
+  diffTree, type DocumentNode, type IncludeResolver, parse, parseWithDiagnostics, SMART_PUNCTUATION, treesEqual, validateTree,
 } from '../public/index.ts'
+import { flatten } from '../src/flatten.ts'
 
 describe('treesEqual (C2-A-161)', () => {
   it('ignores positions and coalesces adjacent text, where diffTree compares the JSON', () => {

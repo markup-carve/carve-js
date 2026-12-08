@@ -12,10 +12,6 @@ const INLINE_TYPES: ReadonlySet<string> = new Set(NODE_TABLE.INLINES)
 type AstJsonDocument = DocumentNode
 type AstJsonBlock = DocumentNode['children'][number]
 export interface NodeIdentitySidecar { version: 1; session: string; nodes: { id: string; path: string }[] }
-// A structured clone of a snapshot tree is a new, mutable document.
-declare global {
-  function structuredClone(value: ReadonlyDocumentNode): AstJsonDocument
-}
 const astNodePaths = (ast: DocumentNode): string[] => {
   const paths: string[] = []
   const visit = (value: unknown, path: string): void => {

@@ -1,5 +1,6 @@
-// The call `importDocument` of C2-T-005. The public entry imports HTML only: the Markdown, GFM and Djot importers of
-// the reference engine are outside the specification (C2-T-003) and stay on the command line.
+// The call `importDocument` of C2-T-005: HTML and BBCode (C2-T-076). The Markdown, GFM and Djot importers of the
+// reference engine are outside the specification (C2-T-003) and live in `@markup-carve/carve/import`.
+import { importBbcode } from '../import/src/bbcode.ts'
 import { importHtml } from '../import/src/html.ts'
 import { readAdapter, type Adapter } from '../import/src/html-adapter.ts'
 import { ImportInputError, type ImportResult, refuseStrictLosses, runImport } from '../import/src/kit.ts'
@@ -10,19 +11,24 @@ import { checkOptions } from './check.ts'
 export { ImportInputError, ImportLimitError, type ImportDiagnostic, type ImportResult } from '../import/src/kit.ts'
 
 // The formats of the `/import` entry that this entry refuses with a pointer to it.
-const OTHER_FORMATS = ['markdown', 'gfm', 'djot', 'bbcode'] as const
+const OTHER_FORMATS = ['markdown', 'gfm', 'djot'] as const
+const HTML_ONLY = ['rawHtml', 'labels', 'adapter', 'listTable', 'maxNodes', 'maxDepth'] as const
+const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
-/** The options of `importDocument` (C2-M-001, C2-M-066, C2-M-082). */
+/** The formats of the root `importDocument` (C2-T-005). */
+export type CoreImportFormat = 'html' | 'bbcode'
+
+/** The options of the root `importDocument` (C2-M-001, C2-M-066, C2-M-082, C2-T-076). */
 export interface ImportOptions {
   /** The input format. */
-  from: 'html'
-  /** C2-M-065, C2-M-066: keeps comments and raw elements of HTML as raw nodes. */
+  from: CoreImportFormat
+  /** HTML only (C2-M-065, C2-M-066): keeps comments and raw elements as raw nodes. */
   rawHtml?: boolean
-  /** C2-M-101: the label map used when the HTML was rendered. */
+  /** HTML only (C2-M-101): the label map used when the HTML was rendered. */
   labels?: Readonly<Record<string, string>>
-  /** C2-M-102: the editor that wrote the HTML; default `generic`. */
+  /** HTML only (C2-M-102): the editor that wrote the HTML; default `generic`. */
   adapter?: Adapter
-  /** C2-M-112: a table with a cell of blocks becomes a list table. */
+  /** HTML only (C2-M-112): a table with a cell of blocks becomes a list table. */
   listTable?: boolean
   /** C2-M-082: an unallowed loss refuses the import with `CarveRenderError`. */
   strictLosses?: boolean
@@ -30,26 +36,46 @@ export interface ImportOptions {
   allowLosses?: readonly RenderLossCode[]
   /** C2-H-205: the cap on the losses the result keeps; default 100. */
   maxLosses?: number
-  /** Maximum HTML nodes, including cells produced by column spans. */
+  /** HTML only: maximum HTML nodes, including cells produced by column spans. */
   maxNodes?: number | null
-  /** The deepest element nesting the HTML may have, the body's top level being 1; deeper throws `ImportLimitError`. */
+  /** HTML only: the deepest element nesting, the body's top level being 1; deeper throws `ImportLimitError`. */
   maxDepth?: number
 }
 
+/** The text of an import input: a string as it is, bytes decoded as UTF-8; ill-formed bytes throw `ImportInputError`. */
+export function importText(input: string | Uint8Array, from: string): string {
+  if (typeof input === 'string') return input
+  if (!(input instanceof Uint8Array)) throw new ImportInputError('the input is not text or bytes', from)
+  try {
+    return STRICT_UTF8.decode(input)
+  } catch (error) {
+    throw new ImportInputError('the input bytes are not well-formed UTF-8', from, { cause: error })
+  }
+}
+
+function checkFormat(options: ImportOptions): void {
+  if (options.from === 'html' || options.from === 'bbcode') return
+  const routed = (OTHER_FORMATS as readonly unknown[]).includes(options.from)
+  throw new CarveOptionError('from', routed ? `${JSON.stringify(options.from)} is read by @markup-carve/carve/import`
+    : `unknown value ${JSON.stringify(options.from)}`)
+}
+
 /**
- * Imports an HTML document as a Carve 0.2 tree and writes its canonical source (C2-M-001). Refuses an input the
- * importer cannot read with `ImportInputError` (C2-M-006) and an option it does not know with `CarveOptionError`.
+ * Imports an HTML or BBCode document, as text or UTF-8 bytes, as a Carve 0.2 tree and writes its canonical source
+ * (C2-M-001, C2-T-076). Refuses an input the importer cannot read with `ImportInputError` (C2-M-006, C2-T-078) and an
+ * option it does not know, or an HTML-only option on BBCode, with `CarveOptionError`.
  */
-export function importDocument(input: string, options: ImportOptions): ImportResult {
+export function importDocument(input: string | Uint8Array, options: ImportOptions): ImportResult {
   if (options === undefined) throw new CarveOptionError('from', 'required', 'missing')
   checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses', maxNodes: 'count', maxDepth: 'count' })
-  if (options.from !== 'html') {
-    const routed = (OTHER_FORMATS as readonly unknown[]).includes(options.from)
-    throw new CarveOptionError('from', routed ? `${JSON.stringify(options.from)} is read by @markup-carve/carve/import`
-      : `unknown value ${JSON.stringify(options.from)}`)
+  checkFormat(options)
+  if (options.from === 'bbcode') {
+    for (const key of HTML_ONLY) if (options[key] !== undefined) throw new CarveOptionError(key, 'HTML only', 'not-applicable')
+    const text = importText(input, 'bbcode')
+    return refuseStrictLosses('bbcode', options, runImport('bbcode', options, () => importBbcode(text)))
   }
   const adapter = readAdapter(options.adapter)
-  if (typeof input !== 'string') throw new ImportInputError('the input is not text', 'html')
+  const text = importText(input, 'html')
   return refuseStrictLosses('html', options, runImport('html', options,
-    () => importHtml(input, options.rawHtml === true, {}, true, options.labels, adapter, options)))
+    () => importHtml(text, options.rawHtml === true, {}, true, options.labels, adapter, options)))
 }

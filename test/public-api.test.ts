@@ -37,11 +37,11 @@ describe('the public 0.2 entry', () => {
       'AST_VERSION', 'CarveError', 'CarveInputError', 'CarveLayoutError', 'CarveMergeError', 'CarveOptionError', 'CarvePatchError', 'CarvePreservationError', 'CarveRenderError', 'CarveReversiblePatchError', 'CarveSourcePatchError', 'CarveTreeError',
       'CarveWriteError', 'DEFAULT_DENIED_SCHEMES', 'EditorChangeError', 'ImportInputError', 'ImportLimitError', 'IncrementalLintSession', 'LAYOUT_VERSION', 'MAX_TREE_DEPTH', 'NODE_TYPES',
       'RESERVED_WRITER_TARGETS', 'SMART_PUNCTUATION', 'SPEC_VERSION', 'VERSION', 'applyPatch', 'applyReversibleTreePatch', 'applySourcePatch', 'assessTablePreservation', 'createEditorSession', 'createReversibleTreePatch', 'createSourcePatch', 'createStreamingSession', 'createWriterRegistry', 'decodeTree',
-      'diffTree', 'encodeEnvelope', 'encodeTree', 'fix', 'fixEdits', 'fixableRules', 'flatten', 'format', 'formatSourcePatch', 'formatWithDiagnostics',
+      'diffTree', 'encodeEnvelope', 'encodeTree', 'fix', 'fixEdits', 'fixableRules', 'format', 'formatSourcePatch', 'formatWithDiagnostics',
       'headingId', 'importDocument', 'includeDependencies',
       'includeRegion', 'isUrlAllowed', 'lint', 'mergeTree', 'migrateTree', 'parse', 'parseWithDiagnostics', 'parseWithLayout', 'positionOf', 'prepareLint',
       'render', 'renderDiff', 'renderView', 'renderWithDiagnostics', 'renderWithDocumentTransforms', 'renderWithTablePreservation', 'smartTypographyTree', 'sourceFingerprint', 'stringOffsetOfByte', 'summarizeTreeChanges',
-      'tabsExtensions', 'tabsRenderer', 'treeFingerprint', 'treesEqual', 'tryRenderHtmlStreaming', 'urlScheme', 'utf8Length', 'validateLayout', 'validateTree', 'write',
+      'tabsExtensions', 'tabsRenderer', 'treeFingerprint', 'treesEqual', 'urlScheme', 'utf8Length', 'validateLayout', 'validateTree', 'write',
       'writeDocument', 'writeWithDiagnostics',
     ].sort())
   })
@@ -54,7 +54,7 @@ describe('the public 0.2 entry', () => {
     expect(result.diagnostics.every((entry) => entry.channel === 'parse')).toBe(true)
     const layout = parseWithLayout('- a\n- b\n')
     expect(layout.layout.version).toBe(LAYOUT_VERSION)
-    expect(validateLayout(JSON.parse(JSON.stringify(layout.layout)))).toEqual(layout.layout)
+    expect(validateLayout(JSON.parse(JSON.stringify(layout.layout)))).toBeUndefined()
     optionError(() => parse('a', { sourceLines: true } as never), 'sourceLines')
     optionError(() => parse('a', { headingIds: 'upper' } as never), 'headingIds')
   })

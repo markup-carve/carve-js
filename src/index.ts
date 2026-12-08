@@ -32,7 +32,6 @@ export { acquireInlineState, type InlineState, releaseInlineState } from './inli
 export { type Attributes, foldLabel } from './ast-attributes.ts'
 export { SMART_GLYPHS, SMART_KIND_NAMES, SMART_SOURCES } from './inline-tables.ts'
 export { type DelimitedTable, readDelimitedTable } from './delimited.ts'
-export { tryRenderHtmlStreaming, type StreamOutcome } from './stream.ts'
 export { createStreamingSession, type StreamingOptions, type StreamingSession, type StreamingSnapshot } from './streaming-session.ts'
 export {
   createEditorSession, EditorChangeError, type EditorChange, type EditorSession, type EditorSnapshot, type EditorUpdate,

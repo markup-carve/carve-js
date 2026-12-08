@@ -1,14 +1,25 @@
 /**
- * The public API of Carve 0.2 (`@markup-carve/carve`). Every call of spec/0.2/tooling.md C2-T-005 is here, with the
- * typed errors of C2-T-040; nothing else of the engine is reachable through this entry.
+ * The public API of Carve 0.2 (`@markup-carve/carve`): every call of spec/0.2/tooling.md C2-T-005 and the typed errors
+ * of C2-T-006, the tree and layout types, and these engine additions, which keep their shape through 0.2.x:
  *
- * Provisional, and free to change in 0.2.x: the extension surface (`ExtensionDefinition`, `ExtensionRenderer`, the
- * `extensions` and `renderers` options, `tabsExtensions`, `tabsRenderer`), as spec/0.2/extensions.md states.
+ * - constants: `AST_VERSION`, `LAYOUT_VERSION`, `MAX_TREE_DEPTH`, `NODE_TYPES`, `SPEC_VERSION`, `VERSION`,
+ *   `SMART_PUNCTUATION`, `DEFAULT_DENIED_SCHEMES`;
+ * - render and tree helpers: `renderWithDocumentTransforms`, `treesEqual`, `validateLayout`, `headingId`,
+ *   `includeRegion`, `isUrlAllowed`, `urlScheme`, `stringOffsetOfByte`, `utf8Length`;
+ * - lint: `fix`, `fixEdits`, `fixableRules`, `IncrementalLintSession`;
+ * - sessions: `createEditorSession` and `EditorChangeError`;
+ * - writers: `createWriterRegistry`, `writeDocument`, `RESERVED_WRITER_TARGETS`.
+ *
+ * Nothing else of the engine is reachable through this entry. Provisional, and free to change in 0.2.x: the extension
+ * surface (`ExtensionDefinition`, `ExtensionRenderer`, the `extensions` and `renderers` options, `tabsExtensions`,
+ * `tabsRenderer`), as spec/0.2/extensions.md states.
  */
 import { decodeTree as decodeTreeImpl } from '../src/ast-json.ts'
 import { CarveTreeError, type AnnotationRangeSidecar, validateTree as validateTreeImpl, validateTreeWithAnnotations } from '../src/ast-validate.ts'
 import { migrateTree as migrateTreeImpl, type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
 import { cloneTree, type DocumentNode, type ReadonlyDocumentNode } from '../src/ast.ts'
+import { type SourceLayout } from '../src/layout.ts'
+import { validateLayout as validateLayoutImpl } from '../src/layout-validate.ts'
 import { type SmartPunctuationNode } from '../src/ast-nodes.ts'
 import { SMART_GLYPHS, SMART_KIND_NAMES, SMART_SOURCES } from '../src/inline-tables.ts'
 import { type ExtensionDefinition } from '../src/extensions/types.ts'
@@ -22,7 +33,7 @@ import { type ApplyPatchOptions, applyPatch as applyPatchImpl, diffTree as diffT
   sourceFingerprintImpl, treeFingerprint as treeFingerprintImpl } from '../src/tree-patch.ts'
 import { applyReversibleTreePatch as applyReversibleTreePatchImpl, createReversibleTreePatch as createReversibleTreePatchImpl,
   type PatchDirection, type ReversibleTreePatch, summarizeTreeChanges as summarizeTreeChangesImpl } from '../src/reversible-tree-patch.ts'
-import { type LayoutEntry, write as writeImpl, writeWithDiagnostics as writeWithDiagnosticsImpl, type WriteOutput } from '../src/write.ts'
+import { write as writeImpl, writeWithDiagnostics as writeWithDiagnosticsImpl, type WriteOutput } from '../src/write.ts'
 import { mergeTree as mergeTreeImpl, type MergeResult } from '../src/tree-merge.ts'
 import { createSourcePatch as createSourcePatchImpl, applySourcePatch as applySourcePatchImpl,
   formatSourcePatch as formatSourcePatchImpl, type SourceEdit, type SourcePatch, type SourcePatchResult,
@@ -87,15 +98,28 @@ export {
   type IncludeOptions, type Marker, type Metadata, type MetadataValue, type Position, type ReadonlyDocumentNode, type ReadonlyNode,
   type Resource, type SnippetOrigin, type Task,
 } from '../src/ast.ts'
-export type * from '../src/ast-nodes.ts'
+/** The node types of the tree. test/public-api.test.ts keeps this list equal to the generated src/ast-nodes.ts. */
+export type {
+  AbbreviationDefNode, AbbreviationNode, AdmonitionNode, AutolinkNode, Block, BlockExtensionNode, BlockQuoteNode,
+  CaptionNode, CaptionNumberNode, CellParagraphNode, CitationDefinitionNode, CitationGroupNode, CitationNode,
+  CodeBlockNode, CodeNode, CommentNode, CriticCommentNode, DefinitionDescriptionNode, DefinitionListNode,
+  DefinitionTermNode, DeleteNode, DirectiveNode, DivNode, DocumentNode, EmphasisNode, FigureGroupNode, FootnoteNode,
+  FootnoteRefNode, FrontmatterNode, HardBreakNode, HeadingNode, HighlightNode, ImageNode, IncludeNode, Inline,
+  InlineExtensionNode, InlineFootnoteNode, InsertNode, LeafExtensionNode, LineBlockNode, LineNode, LinkNode,
+  LinkReferenceDefinitionNode, ListItemNode, ListNode, LiteralInlineNode, MathNode, MentionNode, Node, NodeBase,
+  NodeOfType, NonBreakingSpaceNode, ParagraphNode, RawBlockNode, RawInlineNode, RubyNode, RubyPairNode, SectionNode,
+  SmallCapsNode, SmartPunctuationNode, SnippetDefinitionNode, SnippetUseNode, SoftBreakNode, SpanNode, StrikeNode,
+  StrongNode, SubscriptNode, SuperscriptNode, SymbolNode, TableBodyNode, TableCellNode, TableColumnNode,
+  TableFootNode, TableHeadNode, TableNode, TableRowNode, TagNode, TextNode, ThematicBreakNode, UnderlineNode,
+  XrefNode,
+} from '../src/ast-nodes.ts'
 export { encodeEnvelope, encodeTree, treesEqual } from '../src/ast-json.ts'
-export { tryRenderHtmlStreaming, type StreamOutcome } from '../src/stream.ts'
 export { createStreamingSession, type StreamingOptions, type StreamingSession, type StreamingSnapshot } from '../src/streaming-session.ts'
 export { createEditorSession, EditorChangeError, type EditorChange, type EditorSession, type EditorSnapshot, type EditorUpdate, type EditorRange, type EditorMappedNode, type EditorToken, type NodeIdentitySidecar } from '../src/editor-session.ts'
 export { type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, type TreeErrorReason } from '../src/ast-validate.ts'
 export { type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
 export { LAYOUT_VERSION, type NodeLayout, type SourceLayout, type Wrap } from '../src/layout.ts'
-export { CarveLayoutError, type LayoutErrorReason, validateLayout } from '../src/layout-validate.ts'
+export { CarveLayoutError, type LayoutErrorReason } from '../src/layout-validate.ts'
 export {
   CarveOptionError, type CodeBlockRenderer, type HeadingIds, type Mode, type OptionErrorReason, type ParseOptions, type Profile,
   type RenderOptions, type Social, type SocialRequest, type SoftBreak, type UrlPolicy,
@@ -113,14 +137,13 @@ export { renderWithTablePreservation, type HtmlPreservationOptions, type Markdow
 export { CarveReversiblePatchError, type PatchDirection, type ReversibleTreePatch, type ReversiblePatchReason, type TreeChange,
 } from '../src/reversible-tree-patch.ts'
 export { format, type FormatOptions, type FormatOutput, formatWithDiagnostics } from '../src/format.ts'
-export { CarveWriteError, type LayoutEntry, type WriteOutput } from '../src/write.ts'
+export { CarveWriteError, type WriteOutput } from '../src/write.ts'
 export { type Diagnostic } from '../src/diagnostics.ts'
 export { type DiagnosticCode } from '../src/diagnostic-codes.ts'
 export {
   type IncludeAnswer, type IncludeConfig, type IncludeError, type IncludeRequest, type IncludeResolver,
 } from '../src/include-settings.ts'
 export { type IncludeDependency, includeDependencies, type IncludeDependencyOptions } from '../src/include-dependencies.ts'
-export { flatten, type Flattened } from '../src/flatten.ts'
 export { lint, prepareLint, type LintOptions, type PreparedLint } from '../lint/lint.ts'
 export { IncrementalLintSession, type IncrementalLintResult } from '../lint/incremental.ts'
 export { type FixResult } from '../lint/fix.ts'
@@ -134,7 +157,9 @@ export {
 } from '../src/extensions/types.ts'
 /** Provisional (spec/0.2/extensions.md): the standard tabs extension and its renderer. */
 export { tabsExtensions, tabsRenderer } from '../src/extensions/tabs.ts'
-export { importDocument, ImportInputError, ImportLimitError, type ImportDiagnostic, type ImportOptions, type ImportResult } from './import.ts'
+export {
+  type CoreImportFormat, importDocument, ImportInputError, ImportLimitError, type ImportDiagnostic, type ImportOptions, type ImportResult,
+} from './import.ts'
 export {
   createWriterRegistry, RESERVED_WRITER_TARGETS, type Writer, type WriterOptions, type WriterRegistry, type WriterResult,
   writeDocument,
@@ -144,8 +169,8 @@ export {
 export interface WriteOptions {
   /** Provisional: the extensions whose nodes the writer spells (C2-X-038). */
   extensions?: readonly ExtensionDefinition[]
-  /** The sidecar of the tree (C2-L-004). Only its node entries are read. */
-  layout?: { nodes: readonly LayoutEntry[] }
+  /** The sidecar of the tree (C2-L-004), as `parseWithLayout` returns it. */
+  layout?: SourceLayout
   /** C2-W-068: pads the cells of each column of a pipe table to one display width. */
   alignTables?: boolean
   /** C2-W-002: reads each written group of blocks back and compares it with the tree. On unless `false`. */
@@ -198,6 +223,16 @@ export function validateTree(document: unknown, options?: ValidateOptions): asse
     validateTreeWithAnnotations(document, options.annotations, undefined, undefined, options?.extensions ?? [])
   }
   else validateTreeImpl(document, undefined, undefined, options?.extensions ?? [])
+}
+
+/**
+ * Refuses `layout` with `CarveLayoutError` unless it is a source-layout record of version 2 (C2-L-007, C2-L-058). With
+ * `tree`, the tree the record belongs to, the named slots of an extension node are ordered by its declaration (C2-X-020);
+ * without it, two such slots of one node are not ordered. The tree is only read, not checked.
+ */
+export function validateLayout(layout: unknown, tree?: ReadonlyDocumentNode): asserts layout is SourceLayout {
+  if (tree !== undefined && (typeof tree !== 'object' || tree === null)) throw new CarveOptionError('tree', 'not a tree')
+  validateLayoutImpl(layout, tree)
 }
 
 /**
