@@ -236,6 +236,11 @@ export function checkType(name: string, value: unknown): void {
   if (reason !== null) throw new CarveOptionError(name, reason)
 }
 
+/** A URL policy as the `urlPolicy` option reads it, for a call that takes one outside the options. */
+export function checkUrlPolicy(policy: UrlPolicy | undefined): UrlPolicy {
+  return urlPolicyValue({ urlPolicy: policy })
+}
+
 /** C2-H-128: a deny list or an allow list of schemes, each a list of strings. An absent policy is the default deny list. */
 function urlPolicyValue(options: OptionMap): UrlPolicy {
   const value = options['urlPolicy']

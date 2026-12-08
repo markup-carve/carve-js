@@ -86,7 +86,8 @@ export function generateOptionTables(json: string): string {
     `export const DEFAULT_LABELS: Readonly<Record<string, string>> = ${JSON.stringify(row('labels').default, null, 2)}`,
     '',
     '/** C2-H-128: the schemes the default URL policy denies. */',
-    ...wrapJson('export const DEFAULT_DENIED_SCHEMES: readonly string[] = ', (row('urlPolicy').default as { deny: string[] }).deny),
+    ...wrapJson('export const DEFAULT_DENIED_SCHEMES: readonly string[] = Object.freeze(',
+      (row('urlPolicy').default as { deny: string[] }).deny, ')'),
     '',
   ]
   return lines.join('\n')

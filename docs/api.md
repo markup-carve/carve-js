@@ -248,11 +248,11 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 |---|---|---|---|
 | `parse` | source (string or UTF-8 bytes), `ParseOptions` | the resolved tree (`DocumentNode`) | `CarveOptionError` |
 | `parseWithDiagnostics` | as `parse` | `{ tree, diagnostics, suppressedDiagnostics }` | `CarveOptionError` |
-| `parseWithLayout` | as `parse` | the same and `layout`, the source-layout sidecar | `CarveOptionError` |
-| `render` | source or a tree, `RenderOptions` | HTML | `CarveOptionError`, `CarveInputError`, `CarveRenderError`, `CarveTreeError` |
+| `parseWithLayout` | as `parse` | the same and `layout`, the source-layout sidecar; the tree is the `parse` tree for the same options, so `positions: false` drops `pos` | `CarveOptionError` |
+| `render` | source or a tree, `RenderOptions` | HTML; a supplied tree is validated and resolved on a copy, never in place | `CarveOptionError`, `CarveInputError`, `CarveRenderError`, `CarveTreeError` |
 | `renderDiff` | two trees, `RenderOptions` | readable HTML with `ins` and `del` for changes | as `render` |
 | `renderWithDiagnostics` | as `render` | `{ html, diagnostics, suppressedDiagnostics }` | as `render` |
-| `createEditorSession` | source, `ParseOptions` | a revisioned UTF-16 editor session | `EditorChangeError` for invalid edits |
+| `createEditorSession` | source, `ParseOptions` | a revisioned UTF-16 editor session | `CarveOptionError` (also for `positions: false`), `EditorChangeError` for invalid edits |
 | `createStreamingSession` | fixed parse and render options | an append-only session with `append`, `snapshot` and `finish` | `CarveOptionError` after finish |
 | `createIncrementalLintSession` | `LintOptions` | a lint session for one document with `analyze` and `reset` | `CarveOptionError` |
 | `format` | source, `{ alignTables, normalize, extensions }` | canonical source | `CarveOptionError`, `CarveWriteError` |
@@ -264,7 +264,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `fix` | source, `{ rules, platforms, extensions }` | `{ output, applied }`, as `carve lint --fix` writes it ([Lint fixes](#lint-fixes)) | `CarveOptionError` |
 | `fixEdits` | source, a diagnostic of `lint` | the edits that fix that finding, or null | `CarveOptionError` |
 | `importDocument` | HTML or BBCode as text or UTF-8 bytes, `{ from: 'html' \| 'bbcode', strictLosses, allowLosses, maxLosses }`; HTML also `rawHtml`, `labels`, `adapter`, `listTable`, `maxNodes`, `maxDepth` | `{ tree, source, diagnostics }` | `CarveOptionError`, `ImportInputError`, `ImportLimitError` |
-| `includeDependencies` | a tree, `{ ranges }` | its include dependencies; with `ranges`, each directive's byte range | |
+| `includeDependencies` | a tree, `{ ranges }` | its include dependencies; with `ranges`, each directive's byte range | `CarveOptionError`, `CarveTreeError` |
 | `includeRegion` | file text, a region name, `{ code }` | `{ ok, text, start, end }` or `{ ok: false, reason }` | `CarveOptionError` |
 | `positionOf` | source, a UTF-8 byte offset | `{ line, column }` as the command line counts them (C2-T-041) | `CarveOptionError` |
 | `headingId` | the plain text of a heading, `{ headingIds }` | the id the option generates, or null under `off` | `CarveOptionError` |
@@ -276,7 +276,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `applySourcePatch` | source and version 2 patch | patched text or bytes | `CarveSourcePatchError` |
 | `formatSourcePatch` | source and formatter options | ready patch or unresolved diagnostics | `CarveOptionError` |
 | `sourceFingerprint`, `treeFingerprint` | source, or a tree | `sha256:` and a hex hash | `CarveOptionError`, `CarveTreeError` |
-| `encodeTree`, `encodeEnvelope` | a tree | JSON text; `encodeTree` uses JSON Canonicalization Scheme key order | |
+| `encodeTree`, `encodeEnvelope` | a tree | JSON text; `encodeTree` uses JSON Canonicalization Scheme key order | `CarveTreeError` |
 | `decodeTree` | JSON text, `{ extensions, source, annotations }` | the tree | `CarveOptionError`, `CarveTreeError` |
 | `validateTree` | a value, `{ extensions, annotations }` | nothing | `CarveOptionError`, `CarveTreeError` |
 | `smartTypographyTree` | a valid tree, `{ locale, extensions }` | a fresh tree with literal Unicode quotes, dashes and ellipses | `CarveOptionError`, `CarveTreeError` |
@@ -338,8 +338,10 @@ const headings = prepared.document.children.filter((node) => node.type === 'head
 ```
 
 Helpers: `fixableRules` lists the lint rules that `fix` rewrites. `isUrlAllowed` and `urlScheme` test a URL against a
-URL policy (for an extension renderer that writes a link), `DEFAULT_DENIED_SCHEMES` is the default deny list, `utf8Length` and `stringOffsetOfByte` turn the byte
-ranges of diagnostics and positions into string offsets. `AST_VERSION`, `LAYOUT_VERSION` and `MAX_TREE_DEPTH` are
+URL policy (for an extension renderer that writes a link); the policy is read as the `urlPolicy` option, so one with
+both lists throws `CarveOptionError`. `DEFAULT_DENIED_SCHEMES` is the default deny list, frozen. `utf8Length` and
+`stringOffsetOfByte` turn the byte ranges of diagnostics and positions into string offsets; an offset outside the
+source throws `CarveOptionError`, as `positionOf` does. `AST_VERSION`, `LAYOUT_VERSION` and `MAX_TREE_DEPTH` are
 the contract constants. `VERSION` is the package version, `SPEC_VERSION` is `{ version: '0.2', commit }` with the
 commit of the specification the engine pins, `SMART_PUNCTUATION` lists each `smart_punctuation` kind with its
 `glyph` and `source` (C2-A-098), and `NODE_TYPES` holds the `block` and `inline` node type lists of the

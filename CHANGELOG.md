@@ -25,6 +25,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - The root `importDocument` reads `from: 'bbcode'` as C2-T-005 lists it, and both `importDocument` calls take UTF-8 bytes; ill-formed bytes throw `ImportInputError`. HTML-only options on BBCode throw `CarveOptionError` (#6401).
 - The shipped types no longer declare a global `structuredClone` overload for trees (#6401).
 - Sessions and tree tools settled: `createIncrementalLintSession(options)` replaces `new IncrementalLintSession(options)` and refuses bad options at once, `EditorSnapshot.ast` is now `tree`, the streaming snapshot tree is read-only, and every tree tool takes `ReadonlyDocumentNode`. See "Migrating sessions and tree tools in 0.2.1" in [docs/api.md](docs/api.md) (#6404).
+- Public calls check their arguments and leave caller values unchanged (#6403). `render`, `renderWithDiagnostics`, `renderWithDocumentTransforms` and `renderDiff` resolve a copy of an unfrozen tree instead of filling in its ids and destinations, and `renderDiff` always checks its options and trees. `parseWithLayout` honors `positions: false`; `createEditorSession` refuses it. `stringOffsetOfByte` refuses an offset outside the source, `isUrlAllowed` refuses a policy the `urlPolicy` option refuses, `encodeTree`, `encodeEnvelope` and `includeDependencies` validate the tree, and `DEFAULT_DENIED_SCHEMES` is frozen. Migration: read resolution fields from `parse` or `renderView` rather than from a tree after `render`, and pass offsets in `0..utf8Length(source)`.
 
 ### Added
 

@@ -205,7 +205,7 @@ function inputStage(input: string | Uint8Array | DocumentNode, settings: Setting
     // C2-H-016: only the source lines need positions.
     return parseInput(source, settings, settings.sourceLines || diagnostics)
   }
-  if (!validated) validateTree(input, undefined, undefined, settings.extensions)
+  if (!validated && !RENDER_COPIES.has(input)) validateTree(input, undefined, undefined, settings.extensions)
   return { document: input, facts: null }
 }
 
@@ -368,11 +368,22 @@ export function parse(src: string | Uint8Array, options?: ParseOptions): Documen
 
 /**
  * The resolved tree of `src` with its diagnostics and its source-layout record (spec/0.2/source-layout.md).
- * The tree is the one `parse` gives (C2-L-003). Positions are always built, since the record states its ranges in them.
+ * The tree is the one `parse` gives for the same options (C2-T-005, C2-L-003): the record states its ranges in
+ * positions, so they are built and then dropped from the tree under `positions: false`.
  */
 export function parseWithLayout(src: string | Uint8Array, options?: ParseOptions): LayoutResult {
   const { tree, diagnostics, suppressedDiagnostics, layout } = parseWithLayoutCore(src, options, false)
+  if (options?.positions === false) dropPositions(tree)
   return { tree, diagnostics, suppressedDiagnostics, layout }
+}
+
+function dropPositions(document: DocumentNode): void {
+  const pending: Node[] = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    delete node.pos
+    delete node.segments
+    forEachSlot(node, (children) => { for (const child of children) pending.push(child) }, undefined, document.extensions)
+  }
 }
 
 /** The lint caller owns this tree and never exposes or mutates its inert table children. */
@@ -418,7 +429,7 @@ function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutT
 export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderOutput {
   const settings = readOptions(options, 'render')
   const registered = registeredTransforms(settings)
-  if (registered.length > 0) return transformedRender(internalInput(input), registered, settings)
+  if (registered.length > 0) return transformedRender(input, registered, settings)
   const authored = writableRenderInput(input, settings)
   const plain = plainParagraph(authored, settings)
   if (plain !== undefined) return { html: plain, diagnostics: [], suppressedDiagnostics: 0 }
@@ -484,7 +495,7 @@ function expandStage(input: string | Uint8Array | DocumentNode, parsed: ParsedTr
     return { parsed, findings }
   }
   if (!hasExpandableUse(parsed)) return { parsed, findings }
-  const own = isSupplied(input) ? { ...parsed, document: cloneTree(parsed.document) } : parsed
+  const own = isCallerTree(input) ? { ...parsed, document: cloneTree(parsed.document) } : parsed
   const touched = expandSnippets(own.document, findings, expansionSettings(settings, parsed.source, origins),
     parsed.document)
   const leaves = own.facts?.resolvableLeaves as Set<Node> | undefined
@@ -494,12 +505,10 @@ function expandStage(input: string | Uint8Array | DocumentNode, parsed: ParsedTr
 
 /** C2-T-054: the resolved view before document transforms and HTML, with provenance on admitted snippet copies. */
 export function renderView(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): DocumentNode {
-  const authored = internalInput(input)
   const settings = readOptions(options, 'render')
-  // A supplied tree belongs to the caller. Source input is parsed with positions even when HTML does not need them.
-  if (isSupplied(authored)) validateTree(authored, undefined, undefined, settings.extensions)
-  const own = isSupplied(authored) ? cloneTree(authored) : authored
-  const expanded = expandStage(own, inputStage(own, settings, true, isSupplied(own)), settings, false, true)
+  // Source input is parsed with positions even when HTML does not need them.
+  const own = isCallerTree(input) ? renderCopy(input, settings.extensions) : internalInput(input)
+  const expanded = expandStage(own, inputStage(own, settings, true), settings, false, true)
   return shiftedResolve(expanded.parsed, settings, false, settings.headingShift).document
 }
 
@@ -509,7 +518,7 @@ function plainRender(input: string | Uint8Array | DocumentNode, settings: Settin
   prepared?: ReturnType<typeof expandStage>): RenderOutput {
   const expanded = prepared ?? expandStage(input, inputStage(input, settings, true, validated), settings, transformed)
   const parsed = expanded.parsed
-  const resolved = shiftedResolve(parsed, settings, isSupplied(input) && parsed.document === input, shift)
+  const resolved = shiftedResolve(parsed, settings, isCallerTree(input) && parsed.document === input, shift)
   appendFindings(resolved.losses, expanded.findings)
   const rendered = renderStage(resolved, reportShift)
   const diagnostics = [...parseDiagnostics(resolved, parsed), ...locateFindings(resolved.document, rendered.losses)]
@@ -689,7 +698,7 @@ export function renderWithDocumentTransforms(
   const all = [...registeredTransforms(settings), ...transforms]
   // With no transform the shift runs in place, as in renderWithDiagnostics.
   if (all.length === 0 && settings.headingShift !== 0) return plainRender(writableRenderInput(input, settings), settings)
-  return transformedRender(internalInput(input), all, settings)
+  return transformedRender(input, all, settings)
 }
 
 /** Reuse the resolved view when no transform changed it and its output has no positional loss. */
@@ -720,10 +729,10 @@ function markTransformBaseline(input: string | Uint8Array | DocumentNode, view: 
 }
 
 function transformedRender(
-  input: string | Uint8Array | DocumentNode, transforms: readonly NamedDocumentTransform[], settings: Settings, positions = true,
+  input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly NamedDocumentTransform[], settings: Settings, positions = true,
   prepared?: ReturnType<typeof expandStage>,
 ): RenderOutput {
-  const authored = typeof input === 'string' || input instanceof Uint8Array ? input : cloneTree(input)
+  const authored = internalInput(isCallerTree(input) ? cloneTree(input) : input)
   const expanded = prepared ?? expandStage(authored, inputStage(authored, settings, positions), settings)
   const parsed = expanded.parsed
   const resolved = resolveStage(parsed, settings)
@@ -737,7 +746,7 @@ function transformedRender(
     reportShiftAboveSix(resolved.document, settings.headingShift, shiftLosses)
   }
   const shiftDiagnostics = settings.allowLosses.has(HEADING_SHIFT_CODE) ? [] : locateFindings(resolved.document, shiftLosses)
-  markTransformBaseline(input, resolved.document)
+  markTransformBaseline(authored, resolved.document)
   const { view, failures, validated, changed } = withRenderText(settings, () =>
     applyDocumentTransforms(resolved.document, transforms, settings.extensions))
   if (!changed) {
@@ -767,15 +776,29 @@ function transformedRender(
  */
 function writableRenderInput(input: string | Uint8Array | ReadonlyDocumentNode, settings: Settings):
   string | Uint8Array | DocumentNode {
-  if (typeof input === 'string' || input instanceof Uint8Array) return input
-  if (!Object.isFrozen(input)) return internalInput(input)
-  validateTree(input, undefined, undefined, settings.extensions)
-  return cloneTree(input)
+  // The staged API resolves an unfrozen tree in place; the public calls pass a `renderCopy`.
+  if (!isCallerTree(input) || !Object.isFrozen(input)) return internalInput(input)
+  return renderCopy(input, settings.extensions)
 }
 
 /** Internal render stages only inspect a supplied tree until their own copy is made. */
 function internalInput(input: string | Uint8Array | ReadonlyDocumentNode): string | Uint8Array | DocumentNode {
   return input as string | Uint8Array | DocumentNode
+}
+
+/** The validated copies of a caller's tree that a render may resolve in place without checking them again. */
+const RENDER_COPIES = new WeakSet<object>()
+
+/** A validated copy of a caller's tree for a render call, which never writes to the caller's tree (C2-T-055). */
+export function renderCopy(input: ReadonlyDocumentNode, extensions: Settings['extensions']): DocumentNode {
+  validateTree(input, undefined, undefined, extensions)
+  const copy = cloneTree(input)
+  RENDER_COPIES.add(copy)
+  return copy
+}
+
+function isCallerTree<T extends ReadonlyDocumentNode>(input: string | Uint8Array | T): input is T {
+  return typeof input !== 'string' && !(input instanceof Uint8Array) && !RENDER_COPIES.has(input)
 }
 
 export function render(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): string {
@@ -789,14 +812,14 @@ export function render(input: string | Uint8Array | ReadonlyDocumentNode, option
   }
   const registered = registeredTransforms(settings)
   if (registered.length > 0) {
-    const output = transformedRender(internalInput(input), registered, settings, false)
+    const output = transformedRender(input, registered, settings, false)
     const lost = output.diagnostics.filter((entry) => entry.channel === 'render-loss')
     if (settings.strictLosses && lost.length > 0) throw new CarveRenderError(lost)
     return output.html
   }
   const authored = writableRenderInput(input, settings)
   const expanded = expandStage(authored, inputStage(authored, settings), settings)
-  const resolved = shiftedResolve(expanded.parsed, settings, isSupplied(authored) && expanded.parsed.document === authored,
+  const resolved = shiftedResolve(expanded.parsed, settings, isCallerTree(authored) && expanded.parsed.document === authored,
     settings.headingShift)
   appendFindings(resolved.losses, expanded.findings)
   return renderTree(resolved)

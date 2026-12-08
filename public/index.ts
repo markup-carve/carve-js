@@ -14,7 +14,10 @@
  * `ExtensionRenderer`, `ExtensionRenderHost`, the structured renderer output types, `tabsExtensions`, `tabsRenderer`) is
  * frozen as of 0.2.1 (spec/0.2/extensions.md C2-X-033 to C2-X-087).
  */
-import { decodeTree as decodeTreeImpl } from '../src/ast-json.ts'
+import { decodeTree as decodeTreeImpl, encodeEnvelope as encodeEnvelopeImpl, encodeTree as encodeTreeImpl } from '../src/ast-json.ts'
+import { isUrlAllowed as isUrlAllowedImpl } from '../src/html-attributes.ts'
+import { includeDependencies as includeDependenciesImpl, type IncludeDependency, type IncludeDependencyOptions } from '../src/include-dependencies.ts'
+import { stringOffsetOfByte as stringOffsetOfByteImpl, utf8Length } from '../src/positions.ts'
 import { CarveTreeError, type AnnotationRangeSidecar, validateTree as validateTreeImpl, validateTreeWithAnnotations } from '../src/ast-validate.ts'
 import { migrateTree as migrateTreeImpl, type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
 import { cloneTree, type DocumentNode, type ReadonlyDocumentNode, treeForReader } from '../src/ast.ts'
@@ -23,7 +26,7 @@ import { validateLayout as validateLayoutImpl } from '../src/layout-validate.ts'
 import { type SmartPunctuationNode } from '../src/ast-nodes.ts'
 import { SMART_GLYPHS, SMART_KIND_NAMES, SMART_SOURCES } from '../src/inline-tables.ts'
 import { type ExtensionDefinition } from '../src/extensions/types.ts'
-import { CarveOptionError, type HeadingIds, type RenderOptions, readOptions, unreadOption } from '../src/options.ts'
+import { CarveOptionError, checkUrlPolicy, type HeadingIds, type RenderOptions, readOptions, unreadOption, type UrlPolicy } from '../src/options.ts'
 import { slugify } from '../src/slug.ts'
 import { includeRegion as includeRegionImpl, type RegionResult } from '../src/include-source.ts'
 import { FIXABLE_RULES, fixEditsFor, type FixResult, fixSource } from '../lint/fix.ts'
@@ -44,9 +47,13 @@ import { smartTypographyTree as smartTypographyTreeImpl, type TreeTypographyOpti
 
 
 export {
-  CarveInputError, CarveRenderError, type LayoutResult, parse, type ParseResult, parseWithDiagnostics, parseWithLayout, render,
-  type RenderOutput, renderView, renderWithDiagnostics, renderWithDocumentTransforms, type DocumentTransform,
-  type NamedDocumentTransform,
+  CarveInputError, CarveRenderError, type LayoutResult, parse, type ParseResult, parseWithDiagnostics, parseWithLayout,
+  type RenderOutput, renderView, type DocumentTransform, type NamedDocumentTransform,
+} from '../src/api.ts'
+import {
+  type NamedDocumentTransform, type RenderOutput, render as renderImpl, renderCopy,
+  renderWithDiagnostics as renderWithDiagnosticsImpl,
+  renderWithDocumentTransforms as renderWithDocumentTransformsImpl,
 } from '../src/api.ts'
 import { renderDiff as renderDiffImpl } from '../src/render-diff.ts'
 export { CarveError } from '../src/error.ts'
@@ -110,7 +117,7 @@ export type {
   TableFootNode, TableHeadNode, TableNode, TableRowNode, TagNode, TextNode, ThematicBreakNode, UnderlineNode,
   XrefNode,
 } from '../src/ast-nodes.ts'
-export { encodeEnvelope, encodeTree, treesEqual } from '../src/ast-json.ts'
+export { treesEqual } from '../src/ast-json.ts'
 export { createStreamingSession, type StreamingOptions, type StreamingSession, type StreamingSnapshot } from '../src/streaming-session.ts'
 export { createEditorSession, EditorChangeError, type EditorChange, type EditorSession, type EditorSnapshot, type EditorUpdate, type EditorRange, type EditorMappedNode, type EditorToken, type NodeIdentitySidecar } from '../src/editor-session.ts'
 export { type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, type TreeErrorReason } from '../src/ast-validate.ts'
@@ -122,7 +129,7 @@ export {
   type RenderOptions, type Social, type SocialRequest, type SoftBreak, type UrlPolicy,
 } from '../src/options.ts'
 export { type LintPlatform, type RenderLossCode } from '../src/option-tables.ts'
-export { positionOf, stringOffsetOfByte, utf8Length } from '../src/positions.ts'
+export { positionOf, utf8Length } from '../src/positions.ts'
 export { NODE_TYPES, SPEC_VERSION, VERSION } from '../src/package-info.ts'
 export { type RegionResult } from '../src/include-source.ts'
 export { type ApplyPatchOptions, CarvePatchError, type PatchErrorReason, type PatchOperation } from '../src/tree-patch.ts'
@@ -140,12 +147,12 @@ export { type DiagnosticCode } from '../src/diagnostic-codes.ts'
 export {
   type IncludeAnswer, type IncludeConfig, type IncludeError, type IncludeRequest, type IncludeResolver,
 } from '../src/include-settings.ts'
-export { type IncludeDependency, includeDependencies, type IncludeDependencyOptions } from '../src/include-dependencies.ts'
+export { type IncludeDependency, type IncludeDependencyOptions } from '../src/include-dependencies.ts'
 export { lint, prepareLint, type LintOptions, type PreparedLint } from '../lint/lint.ts'
 export { createIncrementalLintSession, type IncrementalLintResult, type IncrementalLintSession } from '../lint/incremental.ts'
 export { type FixResult } from '../lint/fix.ts'
 export { type RuleId } from '../lint/catalog.ts'
-export { isUrlAllowed, urlScheme } from '../src/html-attributes.ts'
+export { urlScheme } from '../src/html-attributes.ts'
 export { DEFAULT_DENIED_SCHEMES } from '../src/option-tables.ts'
 /** The extension host contract of spec/0.2/extensions.md. */
 export {
@@ -317,14 +324,72 @@ export function treeFingerprint(document: ReadonlyDocumentNode): string {
   return treeFingerprintImpl(treeForReader(document))
 }
 
+/** A render reads a supplied tree and resolves its own copy of it (C2-T-055). */
+function renderInput(input: string | Uint8Array | ReadonlyDocumentNode, options: RenderOptions | undefined):
+  string | Uint8Array | DocumentNode {
+  if (typeof input === 'string' || input instanceof Uint8Array) return input
+  return renderCopy(input, readOptions(options, 'render').extensions)
+}
+
+/** The HTML of Carve source or of a tree (spec/0.2/html.md). Under `strictLosses` a render loss throws. */
+export function render(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): string {
+  return renderImpl(renderInput(input, options), options)
+}
+
+/** The HTML of Carve source or of a tree with the diagnostics of the run (C2-A-173). */
+export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderOutput {
+  return renderWithDiagnosticsImpl(renderInput(input, options), options)
+}
+
+/** C2-X-053 to C2-X-055: transforms run in registration order on a copy, leaving the supplied tree intact. */
+export function renderWithDocumentTransforms(input: string | Uint8Array | ReadonlyDocumentNode,
+  transforms: readonly NamedDocumentTransform[], options?: RenderOptions): RenderOutput {
+  return renderWithDocumentTransformsImpl(renderInput(input, options), transforms, options)
+}
+
 /** HTML of the change between two trees, without changing either input. */
 export function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode, options?: RenderOptions): string {
-  if (Object.isFrozen(before) || Object.isFrozen(after)) readOptions(options, 'render')
-  if (Object.isFrozen(before)) validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
-  if (Object.isFrozen(after)) validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
-  const oldTree = Object.isFrozen(before) ? treeForReader(cloneTree(before)) : treeForReader(before)
-  const nextTree = Object.isFrozen(after) ? treeForReader(cloneTree(after)) : treeForReader(after)
-  return renderDiffImpl(oldTree, nextTree, options)
+  readOptions(options, 'render')
+  validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
+  validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
+  return renderDiffImpl(cloneTree(before), cloneTree(after), options)
+}
+
+/** The bare tree as JSON, every field included (C2-A-165). The tree is validated first. */
+export function encodeTree(document: ReadonlyDocumentNode): string {
+  validateTreeImpl(document)
+  return encodeTreeImpl(document)
+}
+
+/** The tree inside its envelope, for a storage or process boundary (C2-A-012, C2-A-013). The tree is validated first. */
+export function encodeEnvelope(document: ReadonlyDocumentNode): string {
+  validateTreeImpl(document)
+  return encodeEnvelopeImpl(document)
+}
+
+/** The include nodes of a tree in tree order, each with its including file (C2-N-083, C2-N-084). */
+export function includeDependencies(document: ReadonlyDocumentNode, options?: IncludeDependencyOptions): IncludeDependency[] {
+  checkOptions(options, { ranges: 'boolean' })
+  validateTreeImpl(document)
+  return includeDependenciesImpl(treeForReader(document), options)
+}
+
+/**
+ * The string offset of the UTF-8 byte offset `byte` of `src`. An offset inside a character gives the offset of that
+ * character; an offset outside the source is refused, as `positionOf` refuses it.
+ */
+export function stringOffsetOfByte(src: string, byte: number): number {
+  if (typeof src !== 'string') throw new CarveOptionError('source', 'not text')
+  if (!Number.isSafeInteger(byte) || byte < 0 || byte > utf8Length(src)) {
+    throw new CarveOptionError('offset', `${String(byte)} is no offset into ${utf8Length(src)} bytes`)
+  }
+  return stringOffsetOfByteImpl(src, byte)
+}
+
+/** Whether a URL passes the scheme test of the HTML renderer under `policy`, which is read as the `urlPolicy` option. */
+export function isUrlAllowed(url: string, policy?: UrlPolicy): boolean {
+  if (typeof url !== 'string') throw new CarveOptionError('url', 'not a string')
+  return isUrlAllowedImpl(url, checkUrlPolicy(policy))
 }
 
 /** Create a version 2 patch with serialized inverse operations (C2-T-070). */
