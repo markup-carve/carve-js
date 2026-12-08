@@ -22,6 +22,7 @@ import { corpusResolver, hexBytes } from './corpus.ts'
 import { withoutPositions } from './corpus-checks.ts'
 import { applyPatch, diffTree, sourceFingerprint, treeFingerprint } from '../src/tree-patch.ts'
 import { exportTo } from '../src/export/index.ts'
+import { applyReversibleTreePatch } from '../src/reversible-tree-patch.ts'
 import { withSnippetLimits } from '../src/harness-limits.ts'
 
 const same = (a, b) => isDeepStrictEqual(a, b)
@@ -309,6 +310,15 @@ function run(entry) {
       : treeFingerprint(engine.parse(entry.fingerprintOf, { positions: false }))
     const result = applyPatch(tree, entry.patch, { fingerprint })
     return childrenFields(result, expected)
+  }
+  // conformance/README.md: both kinds state only a refusal.
+  if (kind === 'source-patch') {
+    engine.applySourcePatch(input, entry.sourcePatch)
+    return []
+  }
+  if (kind === 'reversible-patch') {
+    applyReversibleTreePatch(engine.parse(input, { positions: false }), entry.reversiblePatch, entry.direction)
+    return []
   }
   if (kind === 'import') {
     const result = withSnippetLimits(entry.host?.limits, () => importDocument(entry.html, { from: 'html', ...options }))
