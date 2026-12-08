@@ -131,6 +131,15 @@ export function fileResolver(root: string, hooks: ResolverHooks = {}, options: F
   }
 }
 
+/** C2-T-018: why a named root is refused before any document is read, or `null` when it names a directory. */
+export function includeRootProblem(root: string): string | null {
+  if (root === '') return 'the include root is empty'
+  let directory: boolean
+  try { directory = statSync(resolve(root)).isDirectory() }
+  catch (error) { return `the include root cannot be read: ${String(error)}` }
+  return directory ? null : `the include root is not a directory: ${root}`
+}
+
 /**
  * C2-N-004, C2-N-014: the includes of one entry of the command line: the root is the directory of the entry file, or
  * the root named, as a canonical path. With the entry on standard input and no root named, nothing is expanded.

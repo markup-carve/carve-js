@@ -187,3 +187,27 @@ describe('carve and includes', () => {
     expect(tree2.children[0]!.children![0]!.pos?.file).toBe('a.crv')
   })
 })
+
+describe('an include root that is empty or names no directory', () => {
+  it.each([
+    [['ast', '--include-root=', 'a.crv'], ''],
+    [['ast', '--include-root', 'a.crv', 'a.crv'], ''],
+    [['render', '--include-root', 'nodir', 'a.crv'], ''],
+    [['lint', '--include-root', 'a.crv'], 'b\n'],
+    [['flatten', '--include-root', 'a.crv', 'a.crv'], ''],
+    [['diagnostics', '--include-root', '', 'a.crv'], ''],
+    [['render', '--no-includes', '--include-root=', 'a.crv'], ''],
+  ])('C2-T-018: %j is refused with usage, also without an include', (args, input) => {
+    const root = tree({ 'a.crv': 'a\n' })
+    const result = cli(args, root, input)
+    expect(result.status).toBe(2)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toMatch(/^carve\[usage\]: the include root /)
+  })
+
+  it('C2-T-018: the root is refused before a missing entry file is read', () => {
+    const result = cli(['render', '--include-root=', 'missing.crv'], tree({}))
+    expect(result.status).toBe(2)
+    expect(result.stderr).toBe('carve[usage]: the include root is empty\n')
+  })
+})

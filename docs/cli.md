@@ -141,6 +141,7 @@ GFM import diagnostics include `import-assessment` records for source constructs
 | `carve[upgrade-force-ignored]:` when `--force` meets a failed HTML check | `carve: --force cannot override the HTML check`; the status is unchanged |
 | a writer refusal also writes `carve[CODE]: MESSAGE` for each entry that is no loss | those entries are diagnostic lines, `FILE: SEVERITY CODE MESSAGE` |
 | an error the program does not expect is `carve[usage]:` with status 2 | `carve: internal error:` with the stack trace and status 70; `CarveReversiblePatchError` is `ast-json-invalid` and `CarvePreservationError` is `render-loss` |
+| `--include-root=` (empty) or `--include-root FILE` runs, and a missing entry file is reported before the root | refused with `usage`, status 2, before any document is read, also without an include (C2-T-018, carve#7871) |
 | `--superscript` and `--highlight` on `import` | unchanged; they are the `engine_flags` rows of `data/cli.json` for `carve-js` |
 
 ## Migrating from the 0.1 command line
