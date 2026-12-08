@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../public/formats.ts'
 
-function imported(html: string): { source: string, losses: unknown[] } {
+function imported(html: string): { source: string, losses: ReturnType<typeof importDocument>['diagnostics'] } {
   const result = importDocument(html, { from: 'html' })
   return { source: result.source, losses: result.diagnostics.filter((entry) => entry.channel === 'render-loss') }
 }
