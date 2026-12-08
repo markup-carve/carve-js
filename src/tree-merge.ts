@@ -1,3 +1,4 @@
+import { CarveError } from './error.ts'
 import { required } from './required.ts'
 import { type DocumentNode } from './ast.ts'
 import { decodeTree, encodeTree } from './ast-json.ts'
@@ -21,8 +22,16 @@ export type MergeResult =
   | { status: 'merged', tree: DocumentNode, conflicts: [] }
   | { status: 'conflicted', tree: null, conflicts: MergeConflict[] }
 
-export class CarveMergeError extends Error {
-  constructor(message: string) { super(message); this.name = 'CarveMergeError' }
+/** C2-T-063: why a merge state is internally inconsistent; the message carries the detail. */
+export type MergeErrorReason = 'root-removed'
+
+export class CarveMergeError extends CarveError {
+  override readonly name = 'CarveMergeError'
+  readonly reason: MergeErrorReason
+  constructor(reason: MergeErrorReason, detail: string) {
+    super(detail)
+    this.reason = reason
+  }
 }
 
 function record(value: Value): value is Fields {
@@ -509,7 +518,7 @@ export function mergeTree(base: DocumentNode, ours: DocumentNode, theirs: Docume
   const merged = planner.mergeValue(semantic(JSON.parse(encodeTree(base)) as Value, true),
     semantic(JSON.parse(encodeTree(ours)) as Value, true), semantic(JSON.parse(encodeTree(theirs)) as Value, true), '')
   if (planner.conflicts.length > 0) return { status: 'conflicted', tree: null, conflicts: planner.conflicts }
-  if (merged === undefined) throw new CarveMergeError('the merged root was removed')
+  if (merged === undefined) throw new CarveMergeError('root-removed', 'the merged root was removed')
   try { return { status: 'merged', tree: decodeTree(JSON.stringify(merged), undefined, extensions), conflicts: [] } }
   catch (error) {
     if (error instanceof CarveTreeError) return { status: 'conflicted', tree: null,

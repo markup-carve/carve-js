@@ -37,8 +37,35 @@ function label(entry: Diagnostic): string {
 const known: DiagnosticCode = 'duplicate-id'
 ```
 
-`CarveTreeError.code` is a `TreeErrorCode` category. Match a code instead of parsing `reason`; the `path`
-and `reason` text remain available for display. Existing `CarveTreeError(path, reason)` calls use `tree-schema`.
+## Migrating errors in 0.2.1
+
+Every error carve-js throws on purpose extends the exported abstract `CarveError`, so one
+`error instanceof CarveError` separates a Carve refusal from a defect. All fields are `readonly`. Errors that point
+at a place carry `path` (RFC 6901, the empty pointer for the root) and `reason`, a closed kebab-case code; the prose
+moved to `message`, which is for display only.
+
+| Error | 0.2.0 | 0.2.1 |
+|---|---|---|
+| `CarveTreeError` | `code: TreeErrorCode`, prose `reason` | `reason: TreeErrorReason` (the same codes); `TreeErrorCode` is gone |
+| `CarvePatchError` | prose `reason` | `reason: PatchErrorReason` |
+| `CarveSourcePatchError` | prose `reason` | `reason: SourcePatchErrorReason` |
+| `CarveLayoutError` | prose `reason` | `reason: LayoutErrorReason` |
+| `CarveMergeError` | message only | `reason: MergeErrorReason` |
+| `CarveOptionError` | `option`, `path` | also `reason: OptionErrorReason` |
+| `CarveInputError` | message only | `profile` and `limit` |
+| `EditorChangeError` | a `RangeError` | a `CarveError` |
+
+```ts
+// Before (0.2.0)
+if (error instanceof CarveTreeError && error.code === 'tree-depth') retry()
+if (error instanceof CarveSourcePatchError && error.reason === 'stale source fingerprint') reload()
+// After (0.2.1)
+if (error instanceof CarveTreeError && error.reason === 'tree-depth') retry()
+if (error instanceof CarveSourcePatchError && error.reason === 'stale-source') reload()
+```
+
+The constructors take the code before the prose: `new CarveTreeError(path, reason, detail)`, and likewise for the
+patch, source-patch and layout errors. `new CarveOptionError(option, detail, reason?)` defaults to `invalid-value`.
 
 ## Migrating to the settled public types in 0.2.1
 
@@ -351,15 +378,26 @@ try {
 }
 ```
 
-| Error | Thrown when | Command line category |
-|---|---|---|
-| `CarveOptionError` | an option has an unknown name or a bad value | `usage` |
-| `CarveInputError` | the source is longer than its profile accepts | `input-invalid` |
-| `CarveRenderError` | a render or import lost content under `strictLosses`; `diagnostics` holds the losses | `render-loss` |
-| `CarveWriteError` | the writer cannot spell the tree; `diagnostics` holds the losses | `writer-refused` |
-| `CarveTreeError` | a tree is not one of contract 3.0; `path` and `reason` say where | `ast-json-invalid` |
-| `CarveLayoutError` | a sidecar is not valid | `ast-json-invalid` |
-| `ImportInputError` | the importer cannot read the HTML | `import-input-invalid` |
+Every error below extends `CarveError`, and its fields are `readonly`. A `reason` is a closed code; `message` is
+prose for display.
+
+| Error | Thrown when | Fields | Command line category |
+|---|---|---|---|
+| `CarveOptionError` | an option has an unknown name or a bad value | `option`, `path`, `reason`: `unknown-option`, `not-applicable`, `missing`, `invalid-value` | `usage` |
+| `CarveInputError` | the source is longer than its profile accepts | `profile`, `limit` (UTF-8 bytes) | `input-invalid` |
+| `CarveRenderError` | a render or import lost content under `strictLosses` | `diagnostics` | `render-loss` |
+| `CarveWriteError` | the writer cannot spell the tree | `diagnostics` | `writer-refused` |
+| `CarveTreeError` | a tree is not one of contract 3.0 | `path`, `reason`: a `TreeErrorReason` | `ast-json-invalid` |
+| `CarveLayoutError` | a sidecar is not valid | `path`, `reason`: `invalid-value`, `unknown-field`, `missing-field`, `out-of-order`, `out-of-range`, `unsupported-version`, `stale-layout` | `ast-json-invalid` |
+| `CarvePatchError` | `applyPatch` refuses (C2-T-045) | `path`, `reason`: `stale-tree`, `invalid-patch`, `missing-target`, `invalid-operation`, `test-failed`, `invalid-result` | `ast-json-invalid` |
+| `CarveSourcePatchError` | `applySourcePatch` refuses (C2-T-068) | `path`, `reason`: `invalid-patch`, `unsupported-version`, `invalid-fingerprint`, `stale-source`, `out-of-bounds`, `out-of-order-or-overlap`, `invalid-utf8-boundary` | `ast-json-invalid` |
+| `CarveReversiblePatchError` | a reversible patch is refused (C2-T-072) | `path`, `reason`: `unsupported-version`, `invalid-patch`, `stale-input`, `replay-refused`, `result-fingerprint-mismatch` | `ast-json-invalid` |
+| `CarveMergeError` | a merge state is inconsistent (C2-T-063) | `reason`: `root-removed` | `ast-json-invalid` |
+| `CarvePreservationError` | strict table preservation lost a field (C2-T-074) | `report` | `render-loss` |
+| `ImportInputError` | the importer cannot read the input | `foreignType` | `import-input-invalid` |
+| `ImportLimitError` | an HTML node or depth budget ran out | `foreignType`, `limit`: `nodes` or `depth` | `import-input-invalid` |
+| `EditorChangeError` | an editor change does not fit the session source | none | none (outside C2-T-006) |
+| `CarveExportError` | an export lost something under `strictLosses` | `diagnostics`, `suppressedDiagnostics` | none (outside C2-T-006) |
 
 A diagnostic is plain data: `code`, `severity` (`error`, `warning`, `hint` or `info`), `channel` (`parse`,
 `render-loss`, `lint` or `import-assessment`), `message`, and where
@@ -475,7 +513,7 @@ const html = renderDiff(before, after)
 
 `diffTree(a, b)` returns the JSON Patch (RFC 6902) that turns `encodeTree(a)` into `encodeTree(b)`. Its paths are
 RFC 6901 pointers, as the `path` of a diagnostic is. `applyPatch(tree, patch, { fingerprint })` applies a patch and
-decodes the result. It throws one `CarvePatchError`, with `path` and `reason`, when `fingerprint` is not
+decodes the result. It throws one `CarvePatchError`, with `path` and a `reason` code, when `fingerprint` is not
 `treeFingerprint(tree)`, an operation fails (the path points into the patch), or the result is no tree (the path
 points into the result). `sourceFingerprint` hashes a source the same way, so a host can bind a patch to the text it
 came from. `carve diff [--json] a.crv b.crv` writes the patch
@@ -738,7 +776,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `toAstJson` | `encodeTree` |  |
 | `toAstEnvelope` | `encodeEnvelope` |  |
 | `fromAstJson`, `fromAstEnvelope` | `decodeTree` | reads a bare tree and an envelope |
-| `AstJsonDepthError`, `AstJsonRootError`, `AstJsonRootFieldError`, `AstJsonUnknownFieldError`, `AstJsonMisplacedNodeTypeError`, `AstJsonUnknownNodeTypeError`, `AstJsonNodeTypeError`, `AstJsonPartitionError`, `AstJsonSchemaError`, `AstEnvelopeShapeError`, `AstEnvelopeVersionError`, `AstEnvelopeExtensionError`, `AstEnvelopeVocabularyError` | `CarveTreeError` | one error with `path`, `reason`, and a stable `TreeErrorCode` in `code` |
+| `AstJsonDepthError`, `AstJsonRootError`, `AstJsonRootFieldError`, `AstJsonUnknownFieldError`, `AstJsonMisplacedNodeTypeError`, `AstJsonUnknownNodeTypeError`, `AstJsonNodeTypeError`, `AstJsonPartitionError`, `AstJsonSchemaError`, `AstEnvelopeShapeError`, `AstEnvelopeVersionError`, `AstEnvelopeExtensionError`, `AstEnvelopeVocabularyError` | `CarveTreeError` | one error with `path` and a stable `TreeErrorReason` in `reason` |
 | `MAX_AST_JSON_DEPTH`, `MAX_RENDER_DEPTH` | `MAX_TREE_DEPTH` |  |
 | `AST_CONTRACT_VERSION` | `AST_VERSION` |  |
 | `RenderLossError` | `CarveRenderError` | thrown under `strictLosses` |

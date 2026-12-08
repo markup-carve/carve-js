@@ -41,8 +41,11 @@ export {
   type RenderOutput, renderView, renderWithDiagnostics, renderWithDocumentTransforms, type DocumentTransform,
 } from '../src/api.ts'
 import { renderDiff as renderDiffImpl } from '../src/render-diff.ts'
-export { CarveMergeError, type MergeConflict, type MergeConflictReason, type MergeResult } from '../src/tree-merge.ts'
-export { CarveSourcePatchError, type SourceSnapshot, type SourcePatch, type SourceEdit,
+export { CarveError } from '../src/error.ts'
+export {
+  CarveMergeError, type MergeConflict, type MergeConflictReason, type MergeErrorReason, type MergeResult,
+} from '../src/tree-merge.ts'
+export { CarveSourcePatchError, type SourcePatchErrorReason, type SourceSnapshot, type SourcePatch, type SourceEdit,
   type SourcePatchDiagnostic, type SourcePatchResult } from '../src/source-patch.ts'
 export { type TreeTypographyOptions } from '../src/tree-typography.ts'
 
@@ -89,19 +92,19 @@ export { encodeEnvelope, encodeTree, treesEqual } from '../src/ast-json.ts'
 export { tryRenderHtmlStreaming, type StreamOutcome } from '../src/stream.ts'
 export { createStreamingSession, type StreamingOptions, type StreamingSession, type StreamingSnapshot } from '../src/streaming-session.ts'
 export { createEditorSession, EditorChangeError, type EditorChange, type EditorSession, type EditorSnapshot, type EditorUpdate, type EditorRange, type EditorMappedNode, type EditorToken, type NodeIdentitySidecar } from '../src/editor-session.ts'
-export { type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, type TreeErrorCode } from '../src/ast-validate.ts'
+export { type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, type TreeErrorReason } from '../src/ast-validate.ts'
 export { type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
 export { LAYOUT_VERSION, type NodeLayout, type SourceLayout, type Wrap } from '../src/layout.ts'
-export { CarveLayoutError, validateLayout } from '../src/layout-validate.ts'
+export { CarveLayoutError, type LayoutErrorReason, validateLayout } from '../src/layout-validate.ts'
 export {
-  CarveOptionError, type CodeBlockRenderer, type HeadingIds, type Mode, type ParseOptions, type Profile, type RenderOptions, type Social,
-  type SocialRequest, type SoftBreak, type UrlPolicy,
+  CarveOptionError, type CodeBlockRenderer, type HeadingIds, type Mode, type OptionErrorReason, type ParseOptions, type Profile,
+  type RenderOptions, type Social, type SocialRequest, type SoftBreak, type UrlPolicy,
 } from '../src/options.ts'
 export { type LintPlatform, type RenderLossCode } from '../src/option-tables.ts'
 export { positionOf, stringOffsetOfByte, utf8Length } from '../src/positions.ts'
 export { NODE_TYPES, SPEC_VERSION, VERSION } from '../src/package-info.ts'
 export { type RegionResult } from '../src/include-source.ts'
-export { type ApplyPatchOptions, CarvePatchError, type PatchOperation } from '../src/tree-patch.ts'
+export { type ApplyPatchOptions, CarvePatchError, type PatchErrorReason, type PatchOperation } from '../src/tree-patch.ts'
 export { assessTablePreservation, CarvePreservationError, type TableField, type TableFinding,
   type TablePreservationOptions, type TablePreservationReport, type TableReason, type TableTarget, type TableTargetOptions,
   type TableUncheckedField } from '../src/table-preservation.ts'
@@ -207,7 +210,7 @@ export function migrateTree(json: unknown, options?: MigrateOptions): MigrationR
     return migrateTreeImpl(json, options)
   } catch (error) {
     if (error instanceof CarveTreeError || !(error instanceof Error)) throw error
-    throw new CarveTreeError('', error.message, 'migration-input')
+    throw new CarveTreeError('', 'migration-input', error.message)
   }
 }
 
@@ -322,7 +325,7 @@ export const fixableRules: readonly RuleId[] = FIXABLE_RULES
 function checkFixOptions(options: unknown): void {
   if (options === undefined) return
   if (typeof options !== 'object' || options === null || Array.isArray(options)) throw new CarveOptionError('fix', 'not an object')
-  if ('includes' in options) throw new CarveOptionError('includes', 'unknown option')
+  if ('includes' in options) throw new CarveOptionError('includes', 'unknown option', 'unknown-option')
 }
 
 /**

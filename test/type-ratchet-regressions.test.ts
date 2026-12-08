@@ -18,6 +18,6 @@ describe('checked source patch access', () => {
     const source = Uint8Array.from([0x61])
     const edits = new Array<SourcePatch['edits'][number]>(1)
     expect(() => applySourcePatch(source, patch(source, edits)))
-      .toThrow(new CarveSourcePatchError('/edits/0', 'edit must be an object'))
+      .toThrow(new CarveSourcePatchError('/edits/0', 'invalid-patch', 'edit must be an object'))
   })
 })

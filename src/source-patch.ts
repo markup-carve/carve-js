@@ -1,3 +1,4 @@
+import { CarveError } from './error.ts'
 import { required } from './required.ts'
 import { forEachSlot, holdsNodeId, type DocumentNode, type Node } from './ast.ts'
 import { base64, sourceText } from './byte-source.ts'
@@ -46,12 +47,16 @@ export type SourcePatchResult =
   | { status: 'ready', patch: SourcePatch, diagnostics?: SourcePatchDiagnostic[] }
   | { status: 'unresolved', diagnostics: SourcePatchDiagnostic[] }
 
-export class CarveSourcePatchError extends Error {
+/** C2-T-068: the stable reason a version 2 source patch is refused; the message carries the detail. */
+export type SourcePatchErrorReason = 'invalid-patch' | 'unsupported-version' | 'invalid-fingerprint' | 'stale-source'
+  | 'out-of-bounds' | 'out-of-order-or-overlap' | 'invalid-utf8-boundary'
+
+export class CarveSourcePatchError extends CarveError {
+  override readonly name = 'CarveSourcePatchError'
   readonly path: string
-  readonly reason: string
-  constructor(path: string, reason: string) {
-    super(`${path || '/'}: ${reason}`)
-    this.name = 'CarveSourcePatchError'
+  readonly reason: SourcePatchErrorReason
+  constructor(path: string, reason: SourcePatchErrorReason, detail: string) {
+    super(`${path || '/'}: ${detail}`)
     this.path = path
     this.reason = reason
   }
@@ -61,8 +66,8 @@ const encoder = new TextEncoder()
 const strictDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const fingerprintPattern = /^sha256:[0-9a-f]{64}$/
 
-function fail(path: string, reason: string): never {
-  throw new CarveSourcePatchError(path, reason)
+function fail(path: string, detail: string, reason: SourcePatchErrorReason = 'invalid-patch'): never {
+  throw new CarveSourcePatchError(path, reason, detail)
 }
 
 function isCount(value: number): boolean {
@@ -71,12 +76,12 @@ function isCount(value: number): boolean {
 
 function checkPatch(patch: SourcePatch, bytes: Uint8Array): void {
   if (patch === null || typeof patch !== 'object') fail('', 'patch must be an object')
-  if (patch.version !== 2) fail('/version', 'unsupported source patch version')
+  if (patch.version !== 2) fail('/version', 'unsupported source patch version', 'unsupported-version')
   if (!isCount(patch.sourceBytes)) fail('/sourceBytes', 'invalid byte count')
-  if (patch.sourceBytes !== bytes.length) fail('', 'stale source byte count')
-  if (!fingerprintPattern.test(patch.sourceFingerprint)) fail('/sourceFingerprint', 'invalid fingerprint')
-  if (patch.sourceFingerprint !== sourceFingerprint(bytes)) fail('', 'stale source fingerprint')
-  if (!fingerprintPattern.test(patch.targetTreeFingerprint)) fail('/targetTreeFingerprint', 'invalid fingerprint')
+  if (patch.sourceBytes !== bytes.length) fail('', 'stale source byte count', 'stale-source')
+  if (!fingerprintPattern.test(patch.sourceFingerprint)) fail('/sourceFingerprint', 'invalid fingerprint', 'invalid-fingerprint')
+  if (patch.sourceFingerprint !== sourceFingerprint(bytes)) fail('', 'stale source fingerprint', 'stale-source')
+  if (!fingerprintPattern.test(patch.targetTreeFingerprint)) fail('/targetTreeFingerprint', 'invalid fingerprint', 'invalid-fingerprint')
   if (!Array.isArray(patch.edits)) fail('/edits', 'edits must be a list')
   const fields = ['version', 'sourceFingerprint', 'sourceBytes', 'targetTreeFingerprint', 'edits']
   for (const key of Object.keys(patch)) if (!fields.includes(key)) fail(`/${key}`, 'unknown patch field')
@@ -126,12 +131,13 @@ function checkEditShape(edit: SourceEdit, path: string, length: number, allowed:
     if (!['startByte', 'endByte', 'replacement'].includes(key)) fail(`${path}/${key}`, 'unknown edit field')
   }
   if (!isCount(edit.startByte)) fail(`${path}/startByte`, 'invalid start')
-  if (!isCount(edit.endByte) || edit.endByte < edit.startByte || edit.endByte > length) fail(`${path}/endByte`, 'invalid end')
+  if (!isCount(edit.endByte)) fail(`${path}/endByte`, 'invalid end')
+  if (edit.endByte < edit.startByte || edit.endByte > length) fail(`${path}/endByte`, 'invalid end', 'out-of-bounds')
   if (typeof edit.replacement !== 'string' || strictDecoder.decode(encoder.encode(edit.replacement)) !== edit.replacement) {
     fail(`${path}/replacement`, 'invalid UTF-8 replacement')
   }
-  if (allowed[edit.startByte] !== 1) fail(`${path}/startByte`, 'invalid UTF-8 boundary')
-  if (allowed[edit.endByte] !== 1) fail(`${path}/endByte`, 'invalid UTF-8 boundary')
+  if (allowed[edit.startByte] !== 1) fail(`${path}/startByte`, 'invalid UTF-8 boundary', 'invalid-utf8-boundary')
+  if (allowed[edit.endByte] !== 1) fail(`${path}/endByte`, 'invalid UTF-8 boundary', 'invalid-utf8-boundary')
 }
 
 function checkedEdits(patch: SourcePatch, bytes: Uint8Array): void {
@@ -143,8 +149,8 @@ function checkedEdits(patch: SourcePatch, bytes: Uint8Array): void {
     const path = `/edits/${index}`
     if (edit === undefined) fail(path, 'edit must be an object')
     checkEditShape(edit, path, bytes.length, allowed)
-    if (edit.startByte < end) fail(`${path}/startByte`, 'edits overlap or are out of order')
-    if (insertion && edit.startByte === end && edit.startByte === edit.endByte) fail(`${path}/startByte`, 'ambiguous insertion order')
+    if (edit.startByte < end) fail(`${path}/startByte`, 'edits overlap or are out of order', 'out-of-order-or-overlap')
+    if (insertion && edit.startByte === end && edit.startByte === edit.endByte) fail(`${path}/startByte`, 'ambiguous insertion order', 'out-of-order-or-overlap')
     end = edit.endByte
     insertion = edit.startByte === edit.endByte
   }
@@ -276,12 +282,12 @@ function checkSnapshot(snapshot: SourceSnapshot, extensions: readonly ExtensionD
   const expectedSource = snapshot.layout.encoding === 'base64' && snapshot.source instanceof Uint8Array
     ? base64(snapshot.source) : withoutUnpairedSurrogates(sourceText(snapshot.source).text)
   if (snapshot.layout.source !== expectedSource) {
-    throw new CarveLayoutError('/source', 'does not describe the snapshot source')
+    throw new CarveLayoutError('/source', 'stale-layout', 'does not describe the snapshot source')
   }
   const parsed = parseWithLayout(snapshot.source, { extensions })
   if (!treesEqual(parsed.tree, identityFree(snapshot.tree)) ||
     JSON.stringify(parsed.layout) !== JSON.stringify(snapshot.layout)) {
-    throw new CarveLayoutError('', 'does not describe the snapshot tree and source')
+    throw new CarveLayoutError('', 'stale-layout', 'does not describe the snapshot tree and source')
   }
 }
 
@@ -412,7 +418,7 @@ class SourcePlanner {
   private blockEdit(index: number): SourceEdit | null {
     const path = `/children/${index}`
     const entry = this.ranges.get(path)
-    if (entry === undefined) throw new CarveLayoutError(path, 'has no source range')
+    if (entry === undefined) throw new CarveLayoutError(path, 'stale-layout', 'has no source range')
     const [first, last] = lineIsland(this.bytes, entry.startByte, entry.endByte)
     const isolated: DocumentNode = { ...this.target, children: [required(this.target.children[index])] }
     delete isolated.srcByteLength
@@ -433,7 +439,7 @@ class SourcePlanner {
   private range(index: number): [number, number] {
     const path = `/children/${index}`
     const entry = this.ranges.get(path)
-    if (entry === undefined) throw new CarveLayoutError(path, 'has no source range')
+    if (entry === undefined) throw new CarveLayoutError(path, 'stale-layout', 'has no source range')
     return lineIsland(this.bytes, entry.startByte, entry.endByte)
   }
 

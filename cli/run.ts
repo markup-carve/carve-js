@@ -4,7 +4,7 @@ import { CarveInputError, CarveTreeError, CarveWriteError,
   decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderView, renderWithDiagnostics,
   renderWithDocumentTransforms,
   includeDependencies, type Diagnostic,
-  type DocumentNode, type FormatOptions, type RenderOptions, write } from '../src/index.ts'
+  type DocumentNode, type FormatOptions, type Profile, type RenderOptions, write } from '../src/index.ts'
 import { writerHasLoss } from '../src/write.ts'
 import { forEachSlot, type Node } from '../src/ast.ts'
 import { pushAll } from '../src/arrays.ts'
@@ -369,7 +369,7 @@ function exportSettings(args: ParsedArgs, target: ExportTarget): MarkdownExportO
 
 /** A source-profile limit applies before parsing, including for a non-HTML export. */
 function checkExportProfileLength(source: string, args: ParsedArgs): void {
-  const profile = args.values['profile'] as string | undefined
+  const profile = args.values['profile'] as Profile | undefined
   if (profile === undefined) return
   const limit = PROFILES.get(profile)?.maxLength ?? -1
   if (limit >= 0 && utf8Length(source) > limit) throw new CarveInputError(profile, limit)

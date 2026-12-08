@@ -14,7 +14,8 @@ import {
   expandSnippets, markDefinitions, holdsSnippetNode, holdsSnippetUse, refuseTransformSnippets,
 } from './snippet-expand.ts'
 import { carrySnippetBudget, carrySnippetMarks } from './snippet-marks.ts'
-import { type ParseOptions, readOptions, type RenderOptions, type Settings } from './options.ts'
+import { CarveError } from './error.ts'
+import { type ParseOptions, type Profile, readOptions, type RenderOptions, type Settings } from './options.ts'
 import type { Node } from './ast.ts'
 import { utf8Length } from './positions.ts'
 import { admitsType, applyProfile, liveResolution } from './profile.ts'
@@ -66,21 +67,28 @@ export interface RenderOutput {
 }
 
 /** C2-H-130: a render under `strictLosses` that lost something returns no output. */
-export class CarveRenderError extends Error {
-  diagnostics: Diagnostic[]
+export class CarveRenderError extends CarveError {
+  override readonly name = 'CarveRenderError'
+  readonly diagnostics: readonly Diagnostic[]
 
-  constructor(diagnostics: Diagnostic[]) {
+  constructor(diagnostics: readonly Diagnostic[]) {
     super(`the render lost content: ${diagnostics.map((entry) => entry.code).join(', ')}`)
-    this.name = 'CarveRenderError'
     this.diagnostics = diagnostics
   }
 }
 
 /** C2-H-163: an input longer than the profile accepts. It is refused before it is parsed. */
-export class CarveInputError extends Error {
-  constructor(profile: string, limit: number) {
+export class CarveInputError extends CarveError {
+  override readonly name = 'CarveInputError'
+  /** The profile whose length limit the input exceeds. */
+  readonly profile: Profile
+  /** The most UTF-8 bytes the profile accepts. */
+  readonly limit: number
+
+  constructor(profile: Profile, limit: number) {
     super(`the input is longer than the ${limit} bytes the profile ${profile} accepts`)
-    this.name = 'CarveInputError'
+    this.profile = profile
+    this.limit = limit
   }
 }
 

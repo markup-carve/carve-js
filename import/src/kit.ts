@@ -1,3 +1,4 @@
+import { CarveError } from '../../src/error.ts'
 import {
   CarveRenderError, isUrlAllowed, MAX_TREE_DEPTH,
   type Attrs, type Block, type Diagnostic, type DocumentNode,
@@ -31,22 +32,22 @@ export interface LossSettings {
   maxLosses?: number
 }
 
-export class ImportInputError extends Error {
+export class ImportInputError extends CarveError {
+  override readonly name: string = 'ImportInputError'
   readonly code = 'import-input-error'
   readonly foreignType: string
   constructor(message: string, foreignType: string, options?: ErrorOptions) {
     super(message, options)
-    this.name = 'ImportInputError'
     this.foreignType = foreignType
   }
 }
 
 /** A caller's HTML node or depth budget was exhausted before an import result could be returned. */
 export class ImportLimitError extends ImportInputError {
+  override readonly name = 'ImportLimitError'
   readonly limit: 'nodes' | 'depth'
   constructor(limit: 'nodes' | 'depth' = 'nodes') {
     super(`HTML import ${limit} limit exceeded`, 'html')
-    this.name = 'ImportLimitError'
     this.limit = limit
   }
 }

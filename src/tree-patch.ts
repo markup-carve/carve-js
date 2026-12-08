@@ -3,6 +3,8 @@
 import { type DocumentNode } from './ast.ts'
 import { decodeTree, encodeTree } from './ast-json.ts'
 import { CarveTreeError } from './ast-validate.ts'
+import { treeErrorDetail } from './tree-error.ts'
+import { CarveError } from './error.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
@@ -13,14 +15,22 @@ export type PatchOperation =
   | { op: 'remove', path: string }
   | { op: 'move' | 'copy', from: string, path: string }
 
-/** A patch that cannot be applied: `path` points into the patch, or into the tree the patch gave (C2-A-167). */
-export class CarvePatchError extends Error {
-  path: string
-  reason: string
+/**
+ * C2-T-045: why `applyPatch` refuses. `stale-tree`: the fingerprint differs; `invalid-patch`: the patch or an operation
+ * is malformed; `missing-target`: a pointer names no member; `invalid-operation`: a well-formed operation that cannot
+ * apply (removing the root, moving a value into itself); `test-failed`; `invalid-result`: the result is no tree.
+ */
+export type PatchErrorReason = 'stale-tree' | 'invalid-patch' | 'missing-target' | 'invalid-operation' | 'test-failed'
+  | 'invalid-result'
 
-  constructor(path: string, reason: string) {
-    super(`${path === '' ? '/' : path}: ${reason}`)
-    this.name = 'CarvePatchError'
+/** A patch that cannot be applied: `path` points into the patch, or into the tree the patch gave (C2-A-167). */
+export class CarvePatchError extends CarveError {
+  override readonly name = 'CarvePatchError'
+  readonly path: string
+  readonly reason: PatchErrorReason
+
+  constructor(path: string, reason: PatchErrorReason, detail: string) {
+    super(`${path === '' ? '/' : path}: ${detail}`)
     this.path = path
     this.reason = reason
   }
@@ -177,8 +187,8 @@ export function diffTree(a: DocumentNode, b: DocumentNode): PatchOperation[] {
 }
 
 function parsePointer(pointer: unknown, at: string): string[] {
-  if (typeof pointer !== 'string' || (pointer !== '' && !pointer.startsWith('/'))) throw new CarvePatchError(at, 'not a JSON pointer')
-  if (!isPatchPointer(pointer)) throw new CarvePatchError(at, 'invalid JSON pointer escape')
+  if (typeof pointer !== 'string' || (pointer !== '' && !pointer.startsWith('/'))) throw new CarvePatchError(at, 'invalid-patch', 'not a JSON pointer')
+  if (!isPatchPointer(pointer)) throw new CarvePatchError(at, 'invalid-patch', 'invalid JSON pointer escape')
   if (pointer === '') return []
   return pointer.slice(1).split('/').map((part) => part.replaceAll('~1', '/').replaceAll('~0', '~'))
 }
@@ -188,13 +198,13 @@ type Slot = { container: Json[] | { [key: string]: Json }, key: string | number 
 function child(container: Json, key: string, at: string, adding: boolean): Slot {
   if (Array.isArray(container)) {
     if (adding && key === '-') return { container, key: container.length }
-    if (!/^(0|[1-9][0-9]*)$/.test(key)) throw new CarvePatchError(at, `${key} is no index`)
+    if (!/^(0|[1-9][0-9]*)$/.test(key)) throw new CarvePatchError(at, 'missing-target', `${key} is no index`)
     const index = Number(key)
-    if (index > container.length || (!adding && index === container.length)) throw new CarvePatchError(at, `index ${key} is out of range`)
+    if (index > container.length || (!adding && index === container.length)) throw new CarvePatchError(at, 'missing-target', `index ${key} is out of range`)
     return { container, key: index }
   }
-  if (!isObject(container)) throw new CarvePatchError(at, 'the target has no members')
-  if (!adding && !Object.hasOwn(container, key)) throw new CarvePatchError(at, `no member ${key}`)
+  if (!isObject(container)) throw new CarvePatchError(at, 'missing-target', 'the target has no members')
+  if (!adding && !Object.hasOwn(container, key)) throw new CarvePatchError(at, 'missing-target', `no member ${key}`)
   return { container, key }
 }
 
@@ -218,7 +228,7 @@ function insert(root: Json, parts: readonly string[], value: Json, at: string, r
 }
 
 function remove(root: Json, parts: readonly string[], at: string): Json {
-  if (parts.length === 0) throw new CarvePatchError(at, 'the root cannot be removed')
+  if (parts.length === 0) throw new CarvePatchError(at, 'invalid-operation', 'the root cannot be removed')
   const target = child(walk(root, parts.slice(0, -1), at), parts.at(-1)!, at, false)
   if (Array.isArray(target.container)) target.container.splice(target.key as number, 1)
   else delete target.container[target.key as string]
@@ -230,7 +240,7 @@ function transfer(root: Json, entry: Record<string, unknown>, path: readonly str
   const moved = structuredClone(walk(root, from, `${at}/from`))
   if (entry['op'] === 'move') {
     if (path.length > from.length && from.every((part, i) => path[i] === part)) {
-      throw new CarvePatchError(`${at}/path`, 'a value cannot move into itself')
+      throw new CarvePatchError(`${at}/path`, 'invalid-operation', 'a value cannot move into itself')
     }
     root = remove(root, from, `${at}/from`)
   }
@@ -239,12 +249,12 @@ function transfer(root: Json, entry: Record<string, unknown>, path: readonly str
 
 function applyOperation(root: Json, operation: unknown, index: number): Json {
   const at = `/${index}`
-  if (!isObject(operation as Json)) throw new CarvePatchError(at, 'not an operation')
+  if (!isObject(operation as Json)) throw new CarvePatchError(at, 'invalid-patch', 'not an operation')
   const entry = operation as Record<string, unknown>
   const path = parsePointer(entry['path'], `${at}/path`)
   const needsValue = entry['op'] === 'add' || entry['op'] === 'replace' || entry['op'] === 'test'
-  if (needsValue && !Object.hasOwn(entry, 'value')) throw new CarvePatchError(`${at}/value`, 'missing')
-  if (needsValue && !isJson(entry['value'])) throw new CarvePatchError(`${at}/value`, 'not a JSON value')
+  if (needsValue && !Object.hasOwn(entry, 'value')) throw new CarvePatchError(`${at}/value`, 'invalid-patch', 'missing')
+  if (needsValue && !isJson(entry['value'])) throw new CarvePatchError(`${at}/value`, 'invalid-patch', 'not a JSON value')
   const value = structuredClone(entry['value']) as Json
   switch (entry['op']) {
     case 'add': return insert(root, path, value, `${at}/path`, false)
@@ -253,11 +263,11 @@ function applyOperation(root: Json, operation: unknown, index: number): Json {
       return insert(root, path, value, `${at}/path`, true)
     case 'remove': return remove(root, path, `${at}/path`)
     case 'test':
-      if (!same(walk(root, path, `${at}/path`), value)) throw new CarvePatchError(`${at}/value`, 'the test failed')
+      if (!same(walk(root, path, `${at}/path`), value)) throw new CarvePatchError(`${at}/value`, 'test-failed', 'the test failed')
       return root
     case 'move':
     case 'copy': return transfer(root, entry, path, at)
-    default: throw new CarvePatchError(`${at}/op`, `unknown operation ${JSON.stringify(entry['op'])}`)
+    default: throw new CarvePatchError(`${at}/op`, 'invalid-patch', `unknown operation ${JSON.stringify(entry['op'])}`)
   }
 }
 
@@ -274,17 +284,17 @@ export interface ApplyPatchOptions {
  * fingerprint differs, an operation fails, or the result is no tree of contract 3.0; `document` is not changed.
  */
 export function applyPatch(document: DocumentNode, patch: readonly unknown[], options: ApplyPatchOptions = {}): DocumentNode {
-  if (!Array.isArray(patch)) throw new CarvePatchError('', 'the patch is not a list of operations')
+  if (!Array.isArray(patch)) throw new CarvePatchError('', 'invalid-patch', 'the patch is not a list of operations')
   if (options.fingerprint !== undefined) {
     const actual = treeFingerprint(document)
-    if (actual !== options.fingerprint) throw new CarvePatchError('', `the tree has the fingerprint ${actual}, not ${options.fingerprint}`)
+    if (actual !== options.fingerprint) throw new CarvePatchError('', 'stale-tree', `the tree has the fingerprint ${actual}, not ${options.fingerprint}`)
   }
   let root = JSON.parse(encodeTree(document)) as Json
   patch.forEach((operation, index) => { root = applyOperation(root, operation, index) })
   try {
     return decodeTree(JSON.stringify(root), undefined, options.extensions)
   } catch (error) {
-    if (error instanceof CarveTreeError) throw new CarvePatchError(error.path, `the result is no tree: ${error.reason}`)
+    if (error instanceof CarveTreeError) throw new CarvePatchError(error.path, 'invalid-result', `the result is no tree: ${treeErrorDetail(error)}`)
     throw error
   }
 }

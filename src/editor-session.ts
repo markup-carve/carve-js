@@ -1,3 +1,4 @@
+import { CarveError } from './error.ts'
 import { holdsNodeId, type DocumentNode, type ReadonlyDocumentNode, type ReadonlyNode } from './ast.ts'
 import type { ParseOptions } from './options.ts'
 import { parse } from './api.ts'
@@ -65,8 +66,9 @@ export interface EditorSession {
   update(changes: readonly EditorChange[]): EditorUpdate
 }
 
-export class EditorChangeError extends RangeError {
-  constructor(message: string) { super(message); this.name = 'EditorChangeError' }
+/** A change list that does not fit the session's current source. */
+export class EditorChangeError extends CarveError {
+  override readonly name = 'EditorChangeError'
 }
 
 type Positioned = { type?: unknown; attrs?: unknown; pos?: { startOffset?: unknown; endOffset?: unknown } }

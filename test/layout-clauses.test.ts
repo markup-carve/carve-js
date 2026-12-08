@@ -36,7 +36,7 @@ function refusal(record: unknown): string | null {
     return null
   } catch (error) {
     if (!(error instanceof CarveLayoutError)) throw error
-    return `${error.path}: ${error.reason}`
+    return error.message
   }
 }
 
@@ -118,7 +118,7 @@ describe('shape', () => {
     expect(refusal(recordWith((changed) => {
       changed['encoding'] = 'utf-16'
     }))).toBe('/encoding: is not one of utf-8, base64')
-    expect(refusal([])).toBe(': the record is not an object')
+    expect(refusal([])).toBe('/: the record is not an object')
   })
 
   it('C2-L-008: a reader refuses a version it does not implement', () => {

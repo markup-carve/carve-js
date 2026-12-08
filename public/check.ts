@@ -91,7 +91,7 @@ export function checkOptions(options: unknown, kinds: Readonly<Record<string, Op
   if (!isPlainObject(options)) throw new CarveOptionError('options', 'not an object')
   for (const [name, value] of Object.entries(options)) {
     const kind = kinds[name]
-    if (kind === undefined) throw new CarveOptionError(name, 'unknown option')
+    if (kind === undefined) throw new CarveOptionError(name, 'unknown option', 'unknown-option')
     if (value !== undefined) checkValue(name, kind, value)
   }
 }

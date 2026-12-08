@@ -47,7 +47,7 @@ const LINT_OPTIONS: ReadonlySet<string> = new Set(['rules', 'platforms', 'upgrad
 function validateOptions(options: unknown): asserts options is LintOptions {
   if (!plainRecord(options)) throw new CarveOptionError('lint', 'not an object')
   for (const name of Object.keys(options)) {
-    if (!LINT_OPTIONS.has(name)) throw new CarveOptionError(name, 'unknown option')
+    if (!LINT_OPTIONS.has(name)) throw new CarveOptionError(name, 'unknown option', 'unknown-option')
   }
   const platforms = options['platforms']
   if (platforms !== undefined && (!Array.isArray(platforms) || !platforms.every((item) => item === 'github'))) {

@@ -71,7 +71,7 @@ export interface ImportOptions {
  * `CarveOptionError`.
  */
 export function importDocument(input: string, options: ImportOptions): ImportResult {
-  if (options === undefined) throw new CarveOptionError('from', 'required')
+  if (options === undefined) throw new CarveOptionError('from', 'required', 'missing')
   checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', math: 'boolean', highlight: 'boolean', superscript: 'boolean',
     fencedDivs: 'boolean', attributes: 'boolean', inlineFootnotes: 'boolean', abbreviations: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses',
     constructs: 'boolean', maxNodes: 'count', maxDepth: 'count', preserveHeadingIds: 'ids' })

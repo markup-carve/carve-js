@@ -206,7 +206,7 @@ function run(all: Input[]): void {
       equalBytes += Number(writing === 'equal')
       equalTreeBytes += Number(writing === 'equal' && equal)
     } catch (error) {
-      if (error instanceof CarveTreeError && error.reason === 'the tree is nested deeper than a parser can produce') {
+      if (error instanceof CarveTreeError && error.reason === 'tree-depth') {
         migrationRefusals++
         migrationRefusalCases.push(input.name)
       } else { migrationErrors++; add(findings, `error/${String(error).slice(0, 140)}`, input) }

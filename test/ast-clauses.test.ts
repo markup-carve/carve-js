@@ -16,7 +16,7 @@ function refusal(document: unknown): string | null {
     return null
   } catch (error) {
     if (!(error instanceof CarveTreeError)) throw error
-    return `${error.path}: ${error.reason}`
+    return error.message
   }
 }
 

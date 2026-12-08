@@ -19,11 +19,11 @@ function readFormatOptions(options: FormatOptions | undefined): { alignTables: b
   extensions: NonNullable<Options['extensions']> } {
   const given = (options ?? {}) as Readonly<Record<string, unknown>>
   for (const name of Object.keys(given)) {
-    if (!OPTION_KINDS.has(name)) throw new CarveOptionError(name, 'unknown option')
+    if (!OPTION_KINDS.has(name)) throw new CarveOptionError(name, 'unknown option', 'unknown-option')
     checkType(name, given[name])
   }
   for (const name of Object.keys(given)) {
-    if (OPTION_KINDS.get(name) !== 'format' && name !== 'extensions') throw new CarveOptionError(name, 'not an option of format')
+    if (OPTION_KINDS.get(name) !== 'format' && name !== 'extensions') throw new CarveOptionError(name, 'not an option of format', 'not-applicable')
   }
   return { alignTables: given['alignTables'] === true, normalize: given['normalize'] === true,
     extensions: options?.extensions ?? [] }

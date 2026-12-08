@@ -24,7 +24,7 @@ import {
   checkReferences, checkSnippet,
 } from './ast-validate-references.ts'
 import { checkDependencies } from './ast-validate-invariants.ts'
-export { CarveTreeError, type TreeErrorCode } from './tree-error.ts'
+export { CarveTreeError, type TreeErrorReason } from './tree-error.ts'
 export { type Content, MAX_TREE_DEPTH, NODE_TABLE, type Rule } from './ast-validate-schema.ts'
 export { isClaimableName } from './ast-validate-invariants.ts'
 export { type AnnotationRangeSidecar } from './ast-validate-references.ts'

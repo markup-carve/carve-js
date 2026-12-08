@@ -1,4 +1,5 @@
 // The 31 options of C2-H-137. An option this engine does not offer is refused, not ignored.
+import { CarveError } from './error.ts'
 import {
   BOOLEAN_DEFAULTS, COUNT_DEFAULTS, COUNT_MAXIMA, DEFAULT_DENIED_SCHEMES, DEFAULT_LABELS, ENUM_DEFAULTS, ENUM_VALUES, NULL_DEFAULTS,
   type LintPlatform, OPTION_KINDS, OPTION_TYPES, RENDER_LOSS_CODES, type RenderLossCode,
@@ -123,15 +124,24 @@ export interface Settings {
 export const CORE_SEMANTIC_KEYS: readonly (readonly [string, string | null])[] = [['abbr', 'title'], ['time', 'datetime'], ['kbd', null]]
 
 /** An option that has an unknown name or value, or that this engine does not offer. */
-export class CarveOptionError extends Error {
-  option: string
-  path: string
+/**
+ * Why an option is refused: `unknown-option` names no option or field, `not-applicable` is an option of another call
+ * or input format, `missing` is a required option left out, `invalid-value` has a value the option does not take.
+ */
+export type OptionErrorReason = 'unknown-option' | 'not-applicable' | 'missing' | 'invalid-value'
 
-  constructor(option: string, message: string) {
-    super(`option ${option}: ${message}`)
-    this.name = 'CarveOptionError'
+export class CarveOptionError extends CarveError {
+  override readonly name = 'CarveOptionError'
+  readonly option: string
+  /** RFC 6901 pointer to the option in the options object. */
+  readonly path: string
+  readonly reason: OptionErrorReason
+
+  constructor(option: string, detail: string, reason: OptionErrorReason = 'invalid-value') {
+    super(`option ${option}: ${detail}`)
     this.option = option
     this.path = `/${option.replaceAll('~', '~0').replaceAll('/', '~1')}`
+    this.reason = reason
   }
 }
 
@@ -227,7 +237,7 @@ function urlPolicyValue(options: OptionMap): UrlPolicy {
   if (value === undefined) return {}
   if (!isPlainObject(value)) throw new CarveOptionError('urlPolicy', 'not an object with a deny list or an allow list')
   for (const name of Object.keys(value)) {
-    if (name !== 'deny' && name !== 'allow') throw new CarveOptionError('urlPolicy', `unknown field ${name}`)
+    if (name !== 'deny' && name !== 'allow') throw new CarveOptionError('urlPolicy', `unknown field ${name}`, 'unknown-option')
     const list = value[name]
     if (!Array.isArray(list) || !list.every((scheme) => typeof scheme === 'string')) {
       throw new CarveOptionError('urlPolicy', `${name} is not a list of strings`)
@@ -261,7 +271,7 @@ export function socialValue(options: OptionMap): Social | null {
   if (!isPlainObject(value)) throw new CarveOptionError('social', 'not an object')
   for (const [name, field] of Object.entries(value)) {
     const kind = SOCIAL_FIELDS.get(name)
-    if (kind === undefined) throw new CarveOptionError('social', `unknown field ${name}`)
+    if (kind === undefined) throw new CarveOptionError('social', `unknown field ${name}`, 'unknown-option')
     if (field !== undefined && kind !== 'any' && typeof field !== kind) throw new CarveOptionError('social', `${name} is not a ${kind}`)
     // C2-H-126, U-341: `{name}` is the only placeholder of a template.
     const other = typeof field === 'string' ? field.match(PLACEHOLDER)?.find((placeholder) => placeholder !== '{name}') : undefined
@@ -278,7 +288,7 @@ function checkValues(given: OptionMap, names: readonly string[], stage: 'parse' 
     } else if (name === 'codeBlockRenderer') {
       if (given[name] != null && typeof given[name] !== 'function') throw new CarveOptionError(name, 'not a function')
     } else if (OPTION_KINDS.has(name)) checkType(name, given[name])
-    else throw new CarveOptionError(name, 'unknown option')
+    else throw new CarveOptionError(name, 'unknown option', 'unknown-option')
   }
 }
 
@@ -289,7 +299,7 @@ function checkNames(given: OptionMap, stage: 'parse' | 'render'): void {
   for (const name of names) {
     const kind = OPTION_KINDS.get(name)
     if (kind === 'format' || kind === 'lint' || kind === 'import' || (stage === 'parse' && kind === 'render')) {
-      throw new CarveOptionError(name, `not an option of ${stage}`)
+      throw new CarveOptionError(name, `not an option of ${stage}`, 'not-applicable')
     }
   }
 }
