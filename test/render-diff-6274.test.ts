@@ -80,11 +80,11 @@ it('writes the live footnote section once and keeps its ids unique', () => {
 
 it('compares registered document transform views', () => {
   const options = { extensions: [{ name: 'host.suffix', version: '1', props: {}, slots: {},
-    documentTransform: (view: ReturnType<typeof parse>) => {
+    documentTransform: { transform: (view: ReturnType<typeof parse>) => {
       const paragraph = view.children[0]
       if (paragraph?.type === 'paragraph') paragraph.children.push({ type: 'text', value: '!' })
       return view
-    } }] }
+    } } }] }
   expect(renderDiff(parse('Old.'), parse('New.'), options)).toContain('<ins class="carve-diff">New</ins>')
   expect(renderDiff(parse('Same.'), parse('Same.'), options)).toBe(render(parse('Same.'), options))
 })

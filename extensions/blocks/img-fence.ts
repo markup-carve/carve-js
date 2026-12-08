@@ -1,3 +1,4 @@
+import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import type { ExtensionClaim, ExtensionDefinition, ExtensionRenderer, RenderFunction } from '../../src/index.ts'
 import { element, type OutputAttribute, type OutputNode, raw } from '../../src/extensions/output.ts'
 import { escapeAttribute } from '../../src/html-attributes.ts'
@@ -58,9 +59,7 @@ function attributeText(pairs: readonly OutputAttribute[]): string {
   return pairs.map(([name, value]) => value === true ? ` ${name}` : ` ${name}="${escapeAttribute(value)}"`).join('')
 }
 
-export function createImgFence(options: ImgFenceOptions = {}, reportFailure = false): {
-  extensions: readonly ExtensionDefinition[], renderers: Record<string, ExtensionRenderer>
-} {
+export function createImgFence(options: ImgFenceOptions = {}, reportFailure = false): ExtensionBundle {
   const renderImage: RenderFunction = (node, host) => {
     const value = node.payload?.[0]?.value
     const source = typeof value === 'string' ? value : ''
@@ -88,4 +87,4 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
 export const imgFenceRenderers = createImgFence().renderers
 
 /** The standard img and image fence registrations, with their trusted renderer. */
-export const imgFence = () => createImgFence({}, true)
+export const imgFence = (options: ImgFenceOptions = {}): ExtensionBundle => createImgFence(options, true)

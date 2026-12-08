@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parse, render, renderWithDiagnostics } from '../public/index.ts'
-import { imgFence, imgFenceExtensions, imgFenceRenderers, sanitizeSvg } from '../public/extensions.ts'
+import { imgFence, imgFenceExtensions, sanitizeSvg } from '../public/extensions.ts'
+const imgFenceRenderers = imgFence().renderers
 
 const fence = (svg: string, language = 'img', attrs = '') => `${attrs === '' ? '' : `${attrs}\n`}${'```'}${language}\n${svg}\n${'```'}\n`
 const decoded = (html: string) => decodeURIComponent(/src="data:image\/svg\+xml,([^"]*)"/.exec(html)?.[1] ?? '')

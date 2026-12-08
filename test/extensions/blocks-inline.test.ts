@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { newCaseMismatches } from '../../scripts/corpus-new.mjs'
-import { element, lint, parse, render, renderWithDiagnostics, renderWithDocumentTransforms, write } from '../../public/index.ts'
+import { lint, parse, render, renderWithDiagnostics, renderWithDocumentTransforms, write } from '../../public/index.ts'
 import {
-  colorSwatch, defaultAttributes, details, inlineFootnotesToParentheses, isSmartQuoteLocaleSupported, listTable, semanticSpan,
+  colorSwatch, defaultAttributes, element, details, inlineFootnotesToParentheses, isSmartQuoteLocaleSupported, listTable, semanticSpan,
   SMART_QUOTE_LOCALES, smartQuoteLocales, smartQuotes, spoiler, tabNormalize, wikilinks, withExtensions, type ExtensionBundle,
 } from '../../public/extensions.ts'
 
@@ -13,10 +13,6 @@ function use(...bundles: ExtensionBundle[]) {
   return { extensions, renderers }
 }
 
-/** The document transforms of bundles. */
-function transforms(...bundles: ExtensionBundle[]) {
-  return withExtensions(...bundles).transforms ?? []
-}
 
 describe('details', () => {
   const options = use(details())
@@ -295,26 +291,26 @@ describe('listTable and colorSwatch', () => {
 describe('document transforms', () => {
   it('applies default attributes under the authored ones', () => {
     const bundle = defaultAttributes({ heading: { class: 'h', id: 'x', 'data-a': '1' }, code_block: { class: 'c' } })
-    const result = renderWithDocumentTransforms('{#own data-a=2}\n# H\n\n```\nx\n```\n', transforms(bundle), { sections: false })
+    const result = renderWithDocumentTransforms('{#own data-a=2}\n# H\n\n```\nx\n```\n', [], { ...use(bundle), sections: false })
     expect(result.html).toBe('<h1 id="own" class="h" data-a="2">H</h1>\n<pre class="c"><code>x\n</code></pre>')
   })
 
   it('normalizes tabs in code only', () => {
-    const html = renderWithDocumentTransforms('a\tb `c\td`\n\n```\n\tx\n```\n', transforms(tabNormalize(4))).html
+    const html = renderWithDocumentTransforms('a\tb `c\td`\n\n```\n\tx\n```\n', [], use(tabNormalize({ width: 4 }))).html
     expect(html).toBe('<p>a\tb <code>c    d</code></p>\n<pre><code>    x\n</code></pre>')
-    expect(renderWithDocumentTransforms('```\n\tx\n```\n', transforms(tabNormalize())).html).toBe('<pre><code>  x\n</code></pre>')
-    expect(() => tabNormalize(-1)).toThrow(RangeError)
+    expect(renderWithDocumentTransforms('```\n\tx\n```\n', [], use(tabNormalize())).html).toBe('<pre><code>  x\n</code></pre>')
+    expect(() => tabNormalize({ width: -1 })).toThrow(RangeError)
   })
 
   it('writes inline footnotes in parentheses', () => {
-    expect(renderWithDocumentTransforms('a^[two *b*] c\n', transforms(inlineFootnotesToParentheses())).html).toBe(
+    expect(renderWithDocumentTransforms('a^[two *b*] c\n', [], use(inlineFootnotesToParentheses())).html).toBe(
       '<p>a (two <strong>b</strong>) c</p>')
   })
 
   it('leaves the authored tree alone', () => {
     const tree = parse('a^[n]\n')
     const before = JSON.stringify(tree)
-    renderWithDocumentTransforms(tree, transforms(inlineFootnotesToParentheses()))
+    renderWithDocumentTransforms(tree, [], use(inlineFootnotesToParentheses()))
     expect(JSON.stringify(tree)).toBe(before)
   })
 })

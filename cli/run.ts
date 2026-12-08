@@ -2,7 +2,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { CarveInputError, CarveTreeError, CarveWriteError,
   decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderView, renderWithDiagnostics,
-  renderWithDocumentTransforms,
   includeDependencies, type Diagnostic,
   type DocumentNode, type FormatOptions, type Profile, type RenderOptions, write } from '../src/index.ts'
 import { writerHasLoss } from '../src/write.ts'
@@ -272,7 +271,7 @@ class FileFailure extends Error {
   }
 }
 
-const NO_EXTENSIONS: Registration = { extensions: [], renderers: {}, transforms: [] }
+const NO_EXTENSIONS: Registration = { extensions: [], renderers: {} }
 
 /** The standard extensions of `--extensions` for the run (C2-T-010). */
 let standard = NO_EXTENSIONS
@@ -409,8 +408,7 @@ function renderFile(path: string, display: string, bytes: Uint8Array, args: Pars
   const source = fromAst ? '' : lenientText(bytes)
   // C2-T-026: the allow list is applied before strictLosses, so the gate is the command's.
   const unlimited = { ...settings, strictLosses: false, maxLosses: Number.MAX_SAFE_INTEGER }
-  const result = standard.transforms.length > 0 ? renderWithDocumentTransforms(input, standard.transforms, unlimited)
-    : renderWithDiagnostics(input, unlimited)
+  const result = renderWithDiagnostics(input, unlimited)
   const { losses, retained, suppressed } = lossesOf(args, result.diagnostics)
   const strict = strictEntries(result.diagnostics, retained)
   const file: FileResult = { status: 0, losses: { file: display,

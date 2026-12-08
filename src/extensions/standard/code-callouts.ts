@@ -1,7 +1,6 @@
 import type { BlockExtensionNode, CodeBlockNode, Inline, InlineExtensionNode, Node, ParagraphNode } from '../../ast.ts'
-import type { DocumentTransform } from '../../api.ts'
 import { element, type OutputNode, text } from '../output.ts'
-import type { ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
+import type { DocumentTransform, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import type { ExtensionBundle } from './bundle.ts'
 import { bareFallback } from './fenced-render.ts'
 
@@ -83,7 +82,6 @@ function visit(value: unknown): void {
 
 /** C2-X-053, C2-X-054: inserts only the two declared callout nodes, each with its core node as fallback. */
 const transform: DocumentTransform = {
-  name: 'carve.codeCallouts',
   transform(view) {
     visit(view.children)
     const declared = view.extensions ?? []
@@ -136,5 +134,6 @@ const renderers: Readonly<Record<string, ExtensionRenderer>> = {
 
 /** `<n>` markers that end a code line become callout bubbles, and a following `<n> text` paragraph their list. */
 export function codeCallouts(): ExtensionBundle {
-  return { extensions: definitions, renderers, transforms: [transform] }
+  const [first, ...rest] = definitions
+  return { extensions: [{ ...first!, documentTransform: transform }, ...rest], renderers }
 }

@@ -355,9 +355,10 @@ export function citations(options: CitationsOptions = {}): ExtensionBundle {
   }
   const render = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode =>
     renderCitation(node, host, options.mode)
+  const documentTransform = { appliesTo: hasCitationWork,
+    transform: (view: DocumentNode) => citationsTransform(view, options) }
   return {
-    extensions: [citeExtension, referencesExtension],
+    extensions: [{ ...citeExtension, documentTransform }, referencesExtension],
     renderers: { [CITE]: { version: '1', render, buildTime: render }, [REFERENCES]: referencesRenderer },
-    transforms: [{ name: 'citations', appliesTo: hasCitationWork, transform: (view) => citationsTransform(view, options) }],
   }
 }

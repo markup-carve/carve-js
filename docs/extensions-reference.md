@@ -1,28 +1,25 @@
 # Reference apparatus extensions: glossary, index, citations
 
-Provisional standard extensions of Carve 0.2. They may change in a 0.2.x release, as `spec/0.2/extensions.md`
-states. They live in their own entry point and the core entry never loads them:
+Standard extensions of Carve 0.2 (`spec/0.2/extensions.md`). They live in their own entry point and the core entry
+never loads them:
 
 ```ts
-import { renderWithDocumentTransforms } from '@markup-carve/carve'
+import { render } from '@markup-carve/carve'
 import { citations, withExtensions, glossary, index } from '@markup-carve/carve/extensions'
 
 const registered = withExtensions(glossary(), index(), citations())
 const source = 'Use :term[HTTP] for pages.\n\n::: glossary\n:: HTTP\n: HyperText Transfer Protocol.\n:::\n'
-const { html } = renderWithDocumentTransforms(source, registered.transforms, {
-  extensions: registered.extensions,
-  renderers: registered.renderers,
-})
+const html = render(source, registered)
 ```
 
-Each factory returns a bundle with three parts:
+Each factory returns a bundle with two parts:
 
 - `extensions`: the inline matcher (`:term`, `:index` or `:cite`, C2-X-006) and the schema of the node that claims
-  the directive. Pass them as the `extensions` option of `parse`, `render`, `write` and `lint`.
+  the directive. One of them carries the document transform (C2-X-053) that reads the whole document, claims the
+  directive and resolves each use; it runs on `render`. Pass them as the `extensions` option of `parse`, `render`,
+  `write` and `lint`.
 - `renderers`: one renderer per node, registered for both channels, so `mode: 'static'` writes the same HTML
   (C2-X-052).
-- `transforms`: the document transform (C2-X-053) that reads the whole document, claims the directive and resolves
-  each use. Pass them to `renderWithDocumentTransforms`.
 
 `withExtensions` merges several bundles in registration order; two claims of one name fail at registration
 (C2-X-014).

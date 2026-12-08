@@ -1,11 +1,10 @@
 # Fenced renderers: diagrams, math, code groups and callouts
 
-Provisional standard extensions from `@markup-carve/carve/extensions`. They follow the 0.2 extension interface
-(`spec/0.2/extensions.md`) and may change in a 0.2.x release. The core entry never loads them: a host registers each
-one it wants.
+Standard extensions from `@markup-carve/carve/extensions`. They follow the 0.2 extension interface
+(`spec/0.2/extensions.md`), frozen as of 0.2.1. The core entry never loads them: a host registers each one it wants.
 
-Each factory returns a bundle `{ extensions, renderers }`; `codeCallouts()` adds `transforms`. Spread a bundle into the
-render options, or merge several with `withExtensions`:
+Each factory returns a bundle `{ extensions, renderers }`. Spread a bundle into the render options, or merge several
+with `withExtensions`:
 
 ```ts
 import { render } from '@markup-carve/carve'
@@ -95,16 +94,15 @@ language)` replaces the HTML of each panel's code. The extension is `carve.codeG
 
 A `<n>` at the end of a code line becomes a `<b class="callout">` bubble, and a paragraph right after the code
 block whose every line starts with `<n> ` becomes `<ol class="callouts">`. Callouts apply to code blocks of every
-language, so no fence matcher can claim them: `codeCallouts()` is a document transform (C2-X-053) and renders through
-`renderWithDocumentTransforms`.
+language, so no fence matcher can claim them: `codeCallouts()` is a document transform (C2-X-053) on its definition,
+which runs on `render`.
 
 ```ts
-import { renderWithDocumentTransforms } from '@markup-carve/carve'
+import { render } from '@markup-carve/carve'
 import { codeCallouts } from '@markup-carve/carve/extensions'
 
-const { extensions, renderers, transforms } = codeCallouts()
 const source = '```js\nlet a = 1 <1>\n```\n<1> The answer\n'
-const { html } = renderWithDocumentTransforms(source, transforms ?? [], { extensions, renderers })
+const html = render(source, codeCallouts())
 if (!html.includes('<ol class="callouts"><li value="1">The answer</li></ol>')) throw new Error(html)
 ```
 

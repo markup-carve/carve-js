@@ -122,17 +122,17 @@ describe('C2-X-053 to C2-X-055: document transforms', () => {
 
   it('runs the document transforms registered in extensions, in registration order', () => {
     const suffix = (name: string, text: string): ExtensionDefinition => ({ name, version: '1', props: {}, slots: {},
-      documentTransform: (view) => {
+      documentTransform: { transform: (view) => {
         const paragraph = view.children[0]
         if (paragraph?.type === 'paragraph') paragraph.children.push({ type: 'text', value: text })
         return view
-      } })
+      } } })
     const options = { extensions: [suffix('host.first', '1'), suffix('host.second', '2')] }
     expect(render('a', options)).toBe('<p>a12</p>')
     expect(renderWithDiagnostics('a', options).html).toBe('<p>a12</p>')
     expect(renderWithDocumentTransforms('a', [{ name: 'third', transform: (view) => view }], options).html).toBe('<p>a12</p>')
     const failing: ExtensionDefinition = { name: 'host.broken', version: '1', props: {}, slots: {},
-      documentTransform: () => { throw new Error('boom') } }
+      documentTransform: { transform: () => { throw new Error('boom') } } }
     const result = renderWithDiagnostics('a', { extensions: [failing] })
     expect(result.html).toBe('<p>a</p>')
     expect(result.diagnostics[0]?.message).toBe('The document transform host.broken failed: boom')

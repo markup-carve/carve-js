@@ -4,7 +4,7 @@ import { render, renderWithDocumentTransforms, standardTabsRenderer, tabsExtensi
   type DocumentNode, type RenderOptions } from '../src/index.ts'
 import { prefixAttribute } from '../src/html-attributes.ts'
 import { abc, chart, codeCallouts, codeGroup, colorSwatch, d2, details, graphviz, imgFence, imgFenceExtensions,
-  imgFenceRenderers, listTable, mathBlock, mermaid, plantuml, spoiler, vegaLite, wavedrom, wikilinks } from '../public/extensions.ts'
+  listTable, mathBlock, mermaid, plantuml, spoiler, vegaLite, wavedrom, wikilinks } from '../public/extensions.ts'
 import { createImgFence } from '../extensions/blocks/img-fence.ts'
 
 interface PrefixCase {
@@ -29,7 +29,7 @@ function optionsOf(entry: PrefixCase, prefix: string | undefined): RenderOptions
   }
   if (entry.options.extensions?.includes('carve.imgFence.img') === true) {
     options.extensions = imgFenceExtensions
-    options.renderers = imgFenceRenderers
+    options.renderers = imgFence().renderers
   }
   return options
 }
@@ -135,7 +135,7 @@ describe('C2-H-223 staged idPrefix cases', () => {
   it('prefixes authored identifiers in code callouts', () => {
     const bundle = codeCallouts()
     const source = '{#one aria-labelledby=ref}\n```js\nx <1>\n```\n'
-    const html = renderWithDocumentTransforms(source, bundle.transforms ?? [],
+    const html = renderWithDocumentTransforms(source, [],
       { extensions: bundle.extensions, renderers: bundle.renderers, idPrefix: 'u-' }).html
     expect(html).toContain('id="u-one"')
     expect(html).toContain('aria-labelledby="u-ref"')

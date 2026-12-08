@@ -1,24 +1,22 @@
 # Standard extensions: navigation
 
-`@markup-carve/carve/extensions` holds the standard extensions of Carve 0.2. They are provisional and may change in
-0.2.x (`spec/0.2/extensions.md`). The core entry loads none of them: a host registers each one in the `extensions`
-option of `render` or `renderWithDiagnostics`, and adds `tocRenderers` to `renderers` where a table of contents needs
-its `<nav>`.
+`@markup-carve/carve/extensions` holds the standard extensions of Carve 0.2 (`spec/0.2/extensions.md`). The core entry
+loads none of them. Each factory returns an `ExtensionBundle`, `{ extensions, renderers }`, which is itself valid render
+options; `withExtensions` merges several. The bundles of `tableOfContents()` and `tocPlacement()` carry the renderer
+that writes the `<nav>`.
 
 ## Navigation
 
-These extensions work on the render view as document transforms (C2-X-053 to C2-X-055). Each one is a factory that
-returns an `ExtensionDefinition` with a `documentTransform`; the transforms run in registration order on a copy of the
-resolved document, so the authored tree, `parse` and the Carve writer never see them.
+These extensions work on the render view as document transforms (C2-X-053 to C2-X-055). The definition in each bundle
+carries a `documentTransform`; the transforms run in registration order on a copy of the resolved document, so the
+authored tree, `parse` and the Carve writer never see them.
 
 ```ts
 import { render } from '@markup-carve/carve'
-import { headingNumbers, headingPermalinks, tableOfContents, tocRenderers } from '@markup-carve/carve/extensions'
+import { headingNumbers, headingPermalinks, tableOfContents, withExtensions } from '@markup-carve/carve/extensions'
 
-const html = render('= Intro\n\n== Usage\n\nSee </#Usage>.\n', {
-  extensions: [headingNumbers(), headingPermalinks(), tableOfContents()],
-  renderers: tocRenderers,
-})
+const html = render('= Intro\n\n== Usage\n\nSee </#Usage>.\n',
+  withExtensions(headingNumbers(), headingPermalinks(), tableOfContents()))
 if (!html.startsWith('<nav class="toc" aria-label="Table of contents">')) throw new Error(html)
 if (!html.includes('<a href="#Usage">Section 1.1 - Usage</a>')) throw new Error(html)
 ```
@@ -38,7 +36,7 @@ The core render option `headingShift` (C2-H-208) shifts the headings before the 
 `minLevel`, `maxLevel` and `levels` name the shifted levels: with `headingShift: 1`, `headingPermalinks({ levels: [1] })`
 matches no heading. The 0.1 `headingLevelShift()` extension is gone; use the option.
 
-Without `tocRenderers`, a table of contents writes its fallback, the same list in a `<div>`, and the render reports
+Registered without its renderer (`tableOfContents().extensions` alone), a table of contents writes its fallback, the same list in a `<div>`, and the render reports
 `extension-fallback-rendered`. Without `tocPlacement()`, a `::: toc` directive stays the core `<div class="toc">`.
 Both renderers write the same HTML in `static` mode, since it holds no script.
 

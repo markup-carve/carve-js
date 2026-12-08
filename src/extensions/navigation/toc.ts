@@ -3,7 +3,8 @@ import { type Attrs, type Block, type BlockExtensionNode, type DirectiveNode, ty
   type InlineExtensionNode, type ListItemNode, type ListNode, type Node } from '../../ast.ts'
 import { coreFallback } from '../claims.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from '../output.ts'
-import { type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from '../types.ts'
+import { bundleOf, type ExtensionBundle } from '../standard/bundle.ts'
+import { type ExtensionRenderer, type ExtensionRenderHost } from '../types.ts'
 import { utf8Length } from '../../positions.ts'
 import { declare, derivedInlines, headingId, rewriteTree, visitTree } from './common.ts'
 
@@ -79,7 +80,7 @@ const TOC = 'carve.toc'
  * A table of contents of the top-level headings, inserted at the top or bottom of the render view (C2-X-053). Its
  * fallback is the list of links; `tocRenderer` writes it inside a named `<nav>`.
  */
-export function tableOfContents(options: TableOfContentsOptions = {}): ExtensionDefinition {
+export function tableOfContents(options: TableOfContentsOptions = {}): ExtensionBundle {
   const minLevel = clampLevel(options.minLevel, 1)
   const maxLevel = clampLevel(options.maxLevel, 6)
   const ordered = options.listType === 'ol'
@@ -89,10 +90,10 @@ export function tableOfContents(options: TableOfContentsOptions = {}): Extension
     props['summary'] = options.summary ?? 'Table of Contents'
     if (options.open === true) props['open'] = true
   }
-  return {
+  return bundleOf({
     name: TOC, version: '1', props: { collapsible: 'boolean', summary: 'string', open: 'boolean' },
     slots: { list: { kind: 'block' } }, children: 'none',
-    documentTransform(view: DocumentNode): DocumentNode {
+    documentTransform: { transform(view: DocumentNode): DocumentNode {
       const entries: Entry[] = []
       for (const node of view.children) {
         if (node.type !== 'heading' || node.level < minLevel || node.level > maxLevel) continue
@@ -108,8 +109,8 @@ export function tableOfContents(options: TableOfContentsOptions = {}): Extension
       if (options.position === 'bottom') view.children.push(toc)
       else view.children.unshift(toc)
       return view
-    },
-  }
+    } },
+  }, { [TOC]: tocRenderers[TOC]! })
 }
 
 const PLACEMENT = 'carve.tocPlacement'
@@ -203,11 +204,11 @@ function placementPlan(entries: readonly Entry[], minLevel: number, maxLevel: nu
  * Writes a table of contents at each `toc` directive: the directive is claimed (C2-X-053) and its headings window comes
  * from `{depth=N}` or `{from=X to=Y}`. Without this extension the directive stays the core `<div class="toc">`.
  */
-export function tocPlacement(): ExtensionDefinition {
-  return {
+export function tocPlacement(): ExtensionBundle {
+  return bundleOf({
     name: PLACEMENT, version: '1', props: { label: 'string' }, children: 'none',
     slots: { title: { kind: 'inline', optional: true }, body: { kind: 'block' }, list: { kind: 'block' } },
-    documentTransform(view: DocumentNode): DocumentNode {
+    documentTransform: { transform(view: DocumentNode): DocumentNode {
       const entries: Entry[] = []
       let directives = 0
       visitTree(view, (node, ancestors) => {
@@ -246,8 +247,8 @@ export function tocPlacement(): ExtensionDefinition {
       }
       rewriteTree(view, rewritePlacement, false, false)
       return view
-    },
-  }
+    } },
+  }, { [PLACEMENT]: tocRenderers[PLACEMENT]! })
 }
 
 function navName(host: ExtensionRenderHost, node: Node): OutputAttribute[] {

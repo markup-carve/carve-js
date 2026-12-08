@@ -131,8 +131,8 @@ export const indexRenderer: ExtensionRenderer = slotRenderer('body')
 export function index(options: IndexOptions = {}): ExtensionBundle {
   const backrefLabel = options.backrefLabel ?? DEFAULT_LABELS['indexBackref'] ?? 'Back to'
   return {
-    extensions: [indexTermExtension, indexExtension],
+    extensions: [indexTermExtension, { ...indexExtension,
+      documentTransform: { transform: (view: DocumentNode) => indexTransform(view, backrefLabel) } }],
     renderers: { [MARKER]: indexTermRenderer, [INDEX]: indexRenderer },
-    transforms: [{ name: 'index', transform: (view) => indexTransform(view, backrefLabel) }],
   }
 }

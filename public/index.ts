@@ -151,10 +151,10 @@ export {
   type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost, type ExtensionSlot,
   type ExtensionSource, type RenderFunction,
 } from '../src/extensions/types.ts'
-/** C2-X-083: the structured output of an extension renderer and its constructors. */
+/** C2-X-083: the structured output of an extension renderer; `./extensions` has its constructors. */
 export {
-  type ContentOutput, element, type ElementOutput, fragment, type FragmentOutput, type OutputAttribute, type OutputNode, raw,
-  type RawOutput, text, type TextOutput,
+  type ContentOutput, type ElementOutput, type FragmentOutput, type OutputAttribute, type OutputNode, type RawOutput,
+  type TextOutput,
 } from '../src/extensions/output.ts'
 /** The standard tabs extension and its renderer. */
 export { tabsExtensions, tabsRenderer } from '../src/extensions/tabs.ts'

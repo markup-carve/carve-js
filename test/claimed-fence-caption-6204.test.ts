@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { element, format, parse, render, renderWithDiagnostics, renderWithDocumentTransforms, write } from '../public/index.ts'
-import { codeCallouts, codeGroup, imgFence, mathBlock, mermaid, presets, withExtensions } from '../public/extensions.ts'
+import { format, parse, render, renderWithDiagnostics, renderWithDocumentTransforms, write } from '../public/index.ts'
+import { codeCallouts, element, codeGroup, imgFence, mathBlock, mermaid, presets, withExtensions } from '../public/extensions.ts'
 
 const F = '```'
 const standard = withExtensions(presets(), mathBlock())
@@ -75,7 +75,7 @@ describe('the caption of a claimed fence (carve-js#6204)', () => {
 
   it('keeps the caption of a code block with callouts', () => {
     const bundle = codeCallouts()
-    const out = renderWithDocumentTransforms(`{#c .line-numbers}\n${F}php\nfoo(); <1>\n${F}\n^ Listing #: code\n`, bundle.transforms ?? [],
+    const out = renderWithDocumentTransforms(`{#c .line-numbers}\n${F}php\nfoo(); <1>\n${F}\n^ Listing #: code\n`, [],
       { extensions: bundle.extensions, renderers: bundle.renderers })
     expect(out.html).toBe(`<figure id="c">
   <pre class="line-numbers"><code class="language-php">foo(); <b class="callout" data-callout="1">1</b>

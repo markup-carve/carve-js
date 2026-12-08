@@ -109,8 +109,7 @@ export const glossaryRenderer: ExtensionRenderer = slotRenderer('body')
 /** The provisional standard glossary extension. */
 export function glossary(): ExtensionBundle {
   return {
-    extensions: [termExtension, glossaryExtension],
+    extensions: [termExtension, { ...glossaryExtension, documentTransform: { transform: glossaryTransform } }],
     renderers: { [TERM]: termRenderer, [GLOSSARY]: glossaryRenderer },
-    transforms: [{ name: 'glossary', transform: glossaryTransform }],
   }
 }

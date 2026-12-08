@@ -372,7 +372,9 @@ function validQualifiedName(name: string): boolean {
 }
 
 function checkRegistrationFields(entry: Readonly<Record<string, unknown>>): void {
-  if (entry['documentTransform'] !== undefined && typeof entry['documentTransform'] !== 'function') {
+  const transform = entry['documentTransform']
+  if (transform !== undefined && (!isPlainObject(transform) || typeof transform['transform'] !== 'function' ||
+    (transform['appliesTo'] !== undefined && typeof transform['appliesTo'] !== 'function'))) {
     throw new CarveOptionError('extensions', 'an invalid document transform')
   }
   const props = entry['props']

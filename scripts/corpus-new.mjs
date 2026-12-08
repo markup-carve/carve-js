@@ -72,8 +72,8 @@ function optionsOf(entry) {
     ...(extensions.includes('carve.spoiler') ? [engine.spoilerExtension] : []),
     ...(extensions.includes('carve.spoilerBlock') ? [engine.spoilerBlockExtension] : []),
     ...(extensions.includes('carve.semanticSpan') ? semanticSpan().extensions : []),
-    ...(extensions.includes('carve.headingNumbers') ? [headingNumbers()] : []),
-    ...(extensions.includes('carve.headingPermalinks') ? [headingPermalinks()] : []),
+    ...(extensions.includes('carve.headingNumbers') ? [headingNumbers().extensions[0]] : []),
+    ...(extensions.includes('carve.headingPermalinks') ? [headingPermalinks().extensions[0]] : []),
   ]
   if (options.renderers !== undefined) options.renderers = Object.fromEntries(Object.entries(options.renderers).map(([name, value]) =>
     [name, name === 'carve.tabs' && typeof value === 'object' && value?.standard
