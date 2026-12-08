@@ -671,10 +671,13 @@ function isStructuralOnly(r: Render, node: Node | null, parts: TagParts): boolea
 /** The structural attributes as they stand. An element names none of them twice. */
 function structuralText(pairs: Pair[], prefix: string, element?: string): string {
   let text = ''
-  for (const [name, value] of pairs) {
+  // No for-of and no destructuring: under an interpreter each allocates an iterator and its results.
+  pairs.forEach((pair) => {
+    const name = pair[0]
+    const value = pair[1]
     if (value === null) text += ` ${name}`
     else text += ` ${name}="${escapeAttribute(prefix === '' ? value : prefixAttribute(prefix, name, value, element))}"`
-  }
+  })
   return text
 }
 

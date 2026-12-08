@@ -34,6 +34,7 @@ export function writeBlock<T extends keyof NodeOfType>(r: Render, type: T, node:
   const start = r.longDescriptions.length
   if (isCaptionedBlock(node)) captioned(r, node, level, NO_CLASSES)
   else BLOCKS[type]?.(r, node, level)
+  if (r.longDescriptions.length === start) return
   const descriptions = r.longDescriptions.splice(start)
   for (const blocks of descriptions) dispatchBlocks(r, blocks, level)
 }

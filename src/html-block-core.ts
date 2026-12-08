@@ -75,8 +75,7 @@ export function onlyComments(nodes: readonly Node[]): boolean {
 
 /** C2-N-075: the blocks of `nodes` with each expanded include read as its children, recursively. */
 export function expandedBlocks(nodes: readonly Node[]): readonly Node[] {
-  for (const node of nodes) if (node.type === 'include' && node.children !== undefined) return nodes.flatMap(expandedNode)
-  return nodes
+  return nodes.some((node) => node.type === 'include' && node.children !== undefined) ? nodes.flatMap(expandedNode) : nodes
 }
 
 export function expandedNode(node: Node): readonly Node[] {

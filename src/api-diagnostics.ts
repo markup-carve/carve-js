@@ -167,10 +167,10 @@ export function capIncludeDiagnostics(diagnostics: Diagnostic[], max: number): {
   const retained: Diagnostic[] = []
   let suppressedDiagnostics = 0
   let kept = 0
-  for (const entry of diagnostics) {
+  diagnostics.forEach((entry) => {
     if (CAUSE_CODES.has(entry.code) && kept++ >= max) suppressedDiagnostics++
     else retained.push(entry)
-  }
+  })
   return { diagnostics: retained, suppressedDiagnostics }
 }
 
@@ -184,12 +184,12 @@ export function capLosses(diagnostics: Diagnostic[], settings: Pick<Settings, 'a
   const retained: Diagnostic[] = []
   let suppressedDiagnostics = 0
   let kept = 0
-  for (const entry of diagnostics) {
+  diagnostics.forEach((entry) => {
     if (entry.channel !== 'render-loss') retained.push(entry)
-    else if (settings.allowLosses.has(entry.code)) continue
+    else if (settings.allowLosses.has(entry.code)) return
     else if (kept++ >= settings.maxLosses) suppressedDiagnostics++
     else retained.push(entry)
-  }
+  })
   return { diagnostics: retained, suppressedDiagnostics }
 }
 

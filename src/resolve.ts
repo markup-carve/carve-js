@@ -429,12 +429,17 @@ function visitChildren(walk: Walk, node: Node): void {
   const shape = slotShape(node)
   if (shape === NO_SLOTS) return
   if (shape === CHILDREN_ONLY) {
-    for (const child of childNodes(node)) if (child.type !== 'text') visit(walk, child, node)
+    visitAll(walk, childNodes(node), node)
     return
   }
-  forEachSlot(node, (nodes) => {
-    for (const child of nodes) if (child.type !== 'text') visit(walk, child, node)
-  }, SOURCE_ORDER, walk.declarations)
+  forEachSlot(node, (nodes) => visitAll(walk, nodes, node), SOURCE_ORDER, walk.declarations)
+}
+
+// forEach, not for-of: under an interpreter a for-of allocates an iterator and one result per node.
+function visitAll(walk: Walk, nodes: readonly Node[], parent: Node): void {
+  nodes.forEach((child) => {
+    if (child.type !== 'text') visit(walk, child, parent)
+  })
 }
 
 /** The slots of a node that may carry a title or a caption (C2-A-025); a caption that owns a number counts the figures below it. */
@@ -622,13 +627,13 @@ function footnoteDuplicate(facts: ParseFacts | null): (node: FootnoteNode) => st
 function collectDefinitions(document: DocumentNode, walk: Walk, facts: ParseFacts | null): void {
   const abbreviations = walk.scope.abbreviations
   const definitions = walk.resolution.definitions
-  for (const child of document.children) {
+  document.children.forEach((child) => {
     if (child.type === 'link_reference_definition') define(walk, definitions, child, 'duplicate-link-reference-definition', LINK_DUPLICATE)
     else if (child.type === 'footnote') define(walk, walk.footnotes, child, 'duplicate-footnote-definition', footnoteDuplicate(facts))
     else if (child.type === 'abbreviation_def') {
       define(walk, abbreviations, child, 'duplicate-abbreviation-definition', ABBREVIATION_DUPLICATE)
     }
-  }
+  })
 }
 
 function headingId(heading: HeadingNode): string | undefined {
@@ -1044,10 +1049,10 @@ function visitSnippetDefinition(walk: Walk, definition: Node): void {
 }
 
 function visitUnwritten(walk: Walk, children: readonly Node[], scope: Scope): void {
-  for (const child of children) {
+  children.forEach((child) => {
     if (child.type === 'include') visitUnwritten(walk, child.children ?? [], walk.scopes.get(child) ?? scope)
     if (child.type === 'footnote' && !walk.resolution.noteOf.has(child)) resolveUnwrittenFootnote(walk, child, scope)
-  }
+  })
 }
 
 function newWalk(
