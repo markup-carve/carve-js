@@ -1,6 +1,7 @@
 import { required } from '../src/required.ts'
 import { readFileSync } from 'node:fs'
-import { parse, write } from '../src/index.ts'
+import { CarveWriteError, parse, write } from '../src/index.ts'
+import { writerHasLoss } from '../src/write.ts'
 import { diffTree, type PatchOperation } from '../src/tree-patch.ts'
 import { mergeTree } from '../src/tree-merge.ts'
 import { CliError } from './errors.ts'
@@ -27,6 +28,17 @@ export function diffFiles(args: ParsedArgs): number {
   return patch.length === 0 ? 0 : 1
 }
 
+/**
+ * C2-W-134: the merged tree has no positions, so the entries of a refusal are written as C2-T-019 lines without a range,
+ * named after OURS, the file the merge result replaces.
+ */
+function mergeRefusal(ours: string, error: CarveWriteError): string {
+  const losses = error.diagnostics.filter((entry) => writerHasLoss([entry])).map((entry) => `${entry.code} at ${entry.path || '/'}`)
+  const others = error.diagnostics.filter((entry) => !writerHasLoss([entry]))
+  return [`carve[writer-refused]: ${ours}: ${losses.join(', ')}\n`,
+    ...others.map((entry) => `${ours}: ${entry.severity} ${entry.code} ${entry.message}\n`)].join('')
+}
+
 /** C2-T-065: buffer both the result and its source before writing either stream. */
 export function mergeFiles(args: ParsedArgs): number {
   if (args.files.length !== 3 || args.files.includes('-')) throw new UsageError('merge takes three file paths')
@@ -37,7 +49,13 @@ export function mergeFiles(args: ParsedArgs): number {
     process.stderr.write('carve[merge-conflict]: tree changes conflict\n')
     return 1
   }
-  const output = args.values['json'] === true ? `${JSON.stringify(result)}\n` : write(result.tree)
+  let output: string
+  try { output = args.values['json'] === true ? `${JSON.stringify(result)}\n` : write(result.tree) }
+  catch (error) {
+    if (!(error instanceof CarveWriteError)) throw error
+    process.stderr.write(mergeRefusal(args.files[1] ?? '', error))
+    return 1
+  }
   process.stdout.write(output)
   return 0
 }

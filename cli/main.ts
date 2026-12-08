@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs, help } from './flags.ts'
-import { classifyCliError, run } from './run.ts'
+import { classifyCliError, INTERNAL_STATUS, run } from './run.ts'
 import { CarveWriteError } from '../src/index.ts'
 import { writerHasLoss } from '../src/write.ts'
 import { CARVE_VERSION } from './version.ts'
@@ -12,27 +12,23 @@ function errorMessage(error: unknown): string {
   return `${error.message}: ${losses}`
 }
 
-function writeSecondaryDiagnostics(error: unknown): void {
-  if (!(error instanceof CarveWriteError)) return
-  for (const entry of error.diagnostics) {
-    if (!writerHasLoss([entry])) process.stderr.write(`carve[${entry.code}]: ${entry.message}\n`)
-  }
-}
-
 function main(): number {
   try {
     const args = parseArgs(process.argv.slice(2))
     if (args.help) { process.stdout.write(help(args.command)); return 0 }
-    if (args.version) {
-      process.stdout.write(`${CARVE_VERSION}\n`)
-      return 0
-    }
+    // C2-T-081: the name of the engine, a space and its version.
+    if (args.version) { process.stdout.write(`carve-js ${CARVE_VERSION}\n`); return 0 }
     return run(args)
   } catch (error) {
-    const { category, status } = classifyCliError(error)
-    process.stderr.write(`carve[${category}]: ${errorMessage(error)}\n`)
-    writeSecondaryDiagnostics(error)
-    return status
+    const failure = classifyCliError(error)
+    if (failure !== null) {
+      process.stderr.write(`carve[${failure.category}]: ${errorMessage(error)}\n`)
+      return failure.status
+    }
+    // C2-T-039 reserves the bracket prefix for the categories of C2-T-040; a defect of the program has none.
+    const detail = error instanceof Error ? error.stack ?? error.message : String(error)
+    process.stderr.write(`carve: internal error: ${detail}\n`)
+    return INTERNAL_STATUS
   }
 }
 

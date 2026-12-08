@@ -61,7 +61,7 @@ function report(id: string, src: string, node: Node01, message = meaning(id)): R
 }
 
 function unmapped(src: string, node: Node01, message: string): ReportRecord {
-  return { entry: 'upgrade-mismatch', class: 'mismatch', status: 'no mapped row', range: rangeOf(node),
+  return { entry: 'upgrade-mismatch', class: 'mismatch', status: 'no-mapped-row', range: rangeOf(node),
     line: lineOf(readLines(src), node.pos!.startOffset), message }
 }
 

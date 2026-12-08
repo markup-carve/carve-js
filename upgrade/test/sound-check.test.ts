@@ -106,7 +106,7 @@ describe('C2-W-100: the upgrade self-check', () => {
     const plain = upgrade('- {{ e }}')
     expect(plain.check).toBe('pass')
     expect(needsAttention(plain)).toBe(false)
-    expect(plain.records.some((record) => record.class === 'unverified explanation')).toBe(false)
+    expect(plain.records.some((record) => record.class === 'unverified-explanation')).toBe(false)
     const cited = upgrade('[a][a]{.c}{#i}\n')
     expect(cited.check).toBe('explained')
     expect(cited.records.find((record) => record.entry === 'U-036')?.class).toBe('report')
@@ -128,7 +128,7 @@ describe('C2-W-100: the upgrade self-check', () => {
   it('C2-I-068: a wrapped link title has no local HTML transformation', () => {
     const result = upgrade('[a](/u "t\nu")')
     expect(result.check).toBe('mismatch')
-    expect(result.records.find((record) => record.entry === 'U-221')?.class).toBe('unverified explanation')
+    expect(result.records.find((record) => record.entry === 'U-221')?.class).toBe('unverified-explanation')
     expect(result.records.map((record) => record.entry)).toContain('upgrade-mismatch')
   })
 

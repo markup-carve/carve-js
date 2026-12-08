@@ -39,12 +39,14 @@ function parserVariants(command: Command, flag: Flag): string[][] {
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 
 describe('carve process', () => {
-  it('renders files named after retired commands, including merge through render', () => {
+  it('C2-T-007: a retired command is refused whatever files the directory holds; render names such a file', () => {
     const cwd = temp()
     for (const name of ['migrate', 'portability', 'trace']) {
       writeFileSync(join(cwd, name), 'A word.\n')
-      expect(cli([name], '', cwd)).toEqual({ status: 0, stdout: '<p>A word.</p>\n', stderr: '' })
-      expect(cli([name, '--help'], '', cwd).status).toBe(0)
+      const refused = cli([name], '', cwd)
+      expect([refused.status, refused.stdout], name).toEqual([2, ''])
+      expect(refused.stderr, name).toMatch(new RegExp(`^carve\\[usage\\]: command ${name} was removed; `))
+      expect(cli(['render', name], '', cwd)).toEqual({ status: 0, stdout: '<p>A word.</p>\n', stderr: '' })
     }
     writeFileSync(join(cwd, 'merge'), 'A word.\n')
     expect(cli(['render', 'merge'], '', cwd)).toEqual({
@@ -292,8 +294,10 @@ describe('carve process', () => {
     writeFileSync(path, 'Some text\n# Heading\n')
     expect(cli(['upgrade', '--check', path]).status).toBe(1)
     const report = cli(['upgrade', '--json', path])
-    expect(JSON.parse(report.stdout) as unknown).toMatchObject({ engine01: '0.1.17', files: [{ records: [{ entry: 'U-001' }] }] })
-    expect(report.stderr).toContain('U-079')
+    expect(JSON.parse(report.stdout)).toMatchObject({ schemaVersion: 1, engine01: '0.1.17',
+      notices: [{ entry: 'U-079' }], files: [{ records: [{ entry: 'U-001' }] }] })
+    expect(report.stderr).toBe('')
+    expect(cli(['upgrade', '--check', path]).stderr).toContain('U-079')
     expect(cli(['upgrade', '--force'], 'a').status).toBe(0)
     cli(['upgrade', '--write', path])
     expect(readFileSync(path, 'utf8')).toContain('Some text\n\n# Heading')
@@ -301,11 +305,11 @@ describe('carve process', () => {
 
   it('C2-W-101: version and command help exit 0', () => {
     const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }
-    expect(cli(['--version']).stdout).toBe(`${version}\n`)
+    for (const spelling of ['--version', '-V']) expect(cli([spelling]).stdout).toBe(`carve-js ${version}\n`)
     for (const command of ['render', 'ast', 'fmt', 'diagnostics', 'upgrade', 'migrate-ast', 'import']) {
       expect(cli([command, '--help']).status).toBe(0)
     }
-    expect(cli(['--help']).stdout).toContain('migrate-ast, import')
+    expect(cli(['--help']).stdout).toContain('migrate-ast, render, upgrade, diff')
   })
 
   it('C2-A-176: migrate-ast upgrades stored JSON and reports invalid input with status 2', () => {

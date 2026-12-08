@@ -8,7 +8,8 @@ import { writerHasLoss } from '../src/write.ts'
 import { forEachSlot, type Node } from '../src/ast.ts'
 import { pushAll } from '../src/arrays.ts'
 import { encodeRenderView } from '../src/ast-json.ts'
-import { canWriteUpgrade, ENGINE_01_VERSION, formatRecord, needsAttention, type ReportRecord, upgrade } from '../upgrade/src/index.ts'
+import { canWriteUpgrade, ENGINE_01_VERSION, formatRecord, HOST_OPTIONS_NOTICE, needsAttention, recordsInBytes,
+  REPORT_SCHEMA_VERSION, type ReportRecord, upgrade } from '../upgrade/src/index.ts'
 import { decodeUpgradeBytes } from '../upgrade/src/bytes.ts'
 import { importRecord, type Adapter, type Format, type ImportOptions } from '../import/src/index.ts'
 import { hasWriterRefusal } from '../import/src/kit.ts'
@@ -30,10 +31,10 @@ import { utf8Length } from '../src/positions.ts'
 import { PROFILES } from '../src/render-tables.ts'
 import { type IncludeAnswer, type IncludeConfig, type IncludeRequest } from '../src/include-settings.ts'
 
-import { CliError } from './errors.ts'
+import { CliError, type CliCategory } from './errors.ts'
 import { diffFiles, mergeFiles } from './tree-commands.ts'
 import { importDirectory } from './import-command.ts'
-export { CliError, classifyCliError, type CliFailure } from './errors.ts'
+export { CliError, classifyCliError, type CliCategory, type CliFailure, INTERNAL_STATUS } from './errors.ts'
 
 /** C2-T-027: the codes of the render-loss channel, which `--allow-loss` takes. */
 const LOSS_CODES: ReadonlySet<string> = new Set(lintRules.rules.filter((rule) => rule.channel === 'render-loss').map((rule) => rule.id))
@@ -260,15 +261,26 @@ interface FileResult {
 
 /** A failure of status 1 ends its file and the run goes on (C2-T-017). */
 class FileFailure extends Error {
-  readonly category: string
+  readonly category: CliCategory
   readonly result: FileResult
   readonly details: string
-  constructor(category: string, message: string, result: FileResult, details = '') {
+  constructor(category: CliCategory, message: string, result: FileResult, details = '') {
     super(message)
     this.category = category
     this.result = result
     this.details = details
   }
+}
+
+/**
+ * C2-W-134: a writer refusal ends its file; the entries of the refusal that are no loss follow the category line as
+ * C2-T-019 lines.
+ */
+function writerRefusal(display: string, bytes: Uint8Array, error: CarveWriteError): FileFailure {
+  const losses = error.diagnostics.filter((entry) => writerHasLoss([entry])).map((entry) => `${entry.code} at ${entry.path || '/'}`)
+  const others = error.diagnostics.filter((entry) => !writerHasLoss([entry]))
+  return new FileFailure('writer-refused', `${display}: ${losses.join(', ')}`, { status: 1 },
+    lines(display, lenientText(bytes), others, bytes))
 }
 
 const NO_EXTENSIONS: Registration = { extensions: [], renderers: {} }
@@ -494,8 +506,7 @@ function fmtFile(path: string, display: string, bytes: Uint8Array, args: ParsedA
   try { result = formatted(path, bytes, args) }
   catch (error) {
     if (!(error instanceof CarveWriteError)) throw error
-    const losses = error.diagnostics.filter((entry) => writerHasLoss([entry])).map((entry) => `${entry.code} at ${entry.path || '/'}`)
-    throw new FileFailure('writer-refused', `${display}: ${losses.join(', ')}`, { status: 1 })
+    throw writerRefusal(display, bytes, error)
   }
   return { status: fmtOutput(path, display, result.before, result.after, args) }
 }
@@ -567,8 +578,7 @@ function flattenFile(path: string, display: string, bytes: Uint8Array, args: Par
   try { flat = flatten(result.tree) }
   catch (error) {
     if (!(error instanceof CarveWriteError)) throw error
-    const losses = error.diagnostics.filter((entry) => writerHasLoss([entry])).map((entry) => `${entry.code} at ${entry.path || '/'}`)
-    throw new FileFailure('writer-refused', `${display}: ${losses.join(', ')}`, { status: 1 })
+    throw writerRefusal(display, bytes, error)
   }
   if (!flat.same) {
     throw new FileFailure('flatten-changed', `${display}: one file would render differently; a footnote, reference or abbreviation key is defined in more than one file`, { status: 1 })
@@ -657,10 +667,51 @@ function caseReferences(source: string): { source: string, records: ReportRecord
   return { source: respelled, records }
 }
 
+/** The line starts of `text`, in UTF-16 units. */
+function lineStarts(text: string): number[] {
+  const starts = [0]
+  for (let index = text.indexOf('\n'); index >= 0; index = text.indexOf('\n', index + 1)) starts.push(index + 1)
+  return starts
+}
+
+/**
+ * `--migrate` respells within lines, so a range into the respelled source maps back to the input line by line: exactly on
+ * a line it left alone, and to the whole line on a line it respelled.
+ */
+function rangesInInput(original: string, respelled: string, records: readonly ReportRecord[]): ReportRecord[] {
+  if (original === respelled) return [...records]
+  const from = lineStarts(respelled)
+  const to = lineStarts(original)
+  const lineOf = (offset: number): number => {
+    let low = 0
+    let high = from.length - 1
+    while (low < high) {
+      const middle = (low + high + 1) >> 1
+      if ((from[middle] ?? 0) <= offset) low = middle
+      else high = middle - 1
+    }
+    return low
+  }
+  const lineText = (text: string, starts: readonly number[], line: number): string =>
+    text.slice(starts[line] ?? text.length, (starts[line + 1] ?? text.length + 1) - 1)
+  const map = (offset: number, end: boolean): number => {
+    const line = lineOf(offset)
+    const start = to[line] ?? original.length
+    if (offset === from[line]) return start
+    const text = lineText(original, to, line)
+    if (lineText(respelled, from, line) === text) return start + offset - (from[line] ?? 0)
+    return end ? start + text.length : start
+  }
+  return records.map((record) => record.range === undefined ? record : {
+    ...record, range: { startOffset: map(record.range.startOffset, false), endOffset: map(record.range.endOffset, true) },
+  })
+}
+
 function upgraded(original: string, args: ParsedArgs): ReturnType<typeof upgrade> {
   const migrated = args.values['migrate'] === true ? caseReferences(original) : { source: original, records: [] }
   const result = upgrade(migrated.source, (args.values['registered-extension'] as ('wikilinks' | 'samp')[] | undefined) ?? [])
-  return { ...result, changed: result.output !== original, records: [...migrated.records, ...result.records] }
+  const records = recordsInBytes(original, rangesInInput(original, migrated.source, result.records))
+  return { ...result, changed: result.output !== original, records: [...migrated.records, ...records] }
 }
 
 /** The upgrade command of the reference engine (C2-T-003, UPGRADING.md). */
@@ -668,7 +719,7 @@ function upgradeFile(path: string, display: string, bytes: Uint8Array, args: Par
   const result = upgraded(upgradeSource(display, bytes), args)
   const blocked = !canWriteUpgrade(result)
   if (blocked && args.values['force'] === true && args.values['check'] !== true) {
-    process.stderr.write('carve[upgrade-force-ignored]: --force cannot override the HTML check\n')
+    process.stderr.write('carve: --force cannot override the HTML check\n')
   }
   if (args.values['write'] === true && result.changed && !blocked) writeOut(path, result.output)
   else if (args.values['write'] !== true && args.values['check'] !== true && args.values['json'] !== true) emit(result.output)
@@ -688,7 +739,8 @@ function executeFile(path: string, args: ParsedArgs): FileResult {
     case 'ast': return astFile(path, display, bytes, args)
     case 'fmt': return fmtFile(path, display, bytes, args)
     case 'diagnostics': return diagnosticsFile(path, display, bytes, args)
-    case 'lint': return lintFile(path, display, bytes, args)
+    case 'lint':
+    case 'fix': return lintFile(path, display, bytes, args)
     case 'upgrade': return upgradeFile(path, display, bytes, args)
     case 'migrate-ast': return migrateFile(path, display, bytes)
     case 'import': return importFile(display, bytes, args)
@@ -731,13 +783,14 @@ function finishRun(args: ParsedArgs, collected: Collected, fileCount: number): v
   report(args.values['report-includes'], { files: collected.includes })
   report(args.values['report-losses'], { files: collected.losses })
   if (rawHtmlEscaped) process.stderr.write('carve: raw HTML escaped; pass --raw-html to allow it\n')
-  if (args.command === 'upgrade') {
-    process.stderr.write('U-079 report: review host render options; rawHtml is off by default (pass --raw-html to keep raw HTML).\n')
-    process.stderr.write(`read with the 0.1 engine ${ENGINE_01_VERSION}\n`)
+  if (args.command === 'upgrade' && args.values['json'] !== true) {
+    process.stderr.write(`${HOST_OPTIONS_NOTICE.entry} report: ${HOST_OPTIONS_NOTICE.message}\nread with the 0.1 engine ${ENGINE_01_VERSION}\n`)
   }
   if (args.command === 'lint' && args.values['llms'] === true) emitLintSummary(collected, fileCount)
   if (args.values['json'] !== true) return
-  const output = args.command === 'upgrade' ? { engine01: ENGINE_01_VERSION, files: collected.diagnostics } : { files: collected.diagnostics }
+  const output = args.command === 'upgrade'
+    ? { schemaVersion: REPORT_SCHEMA_VERSION, engine01: ENGINE_01_VERSION, notices: [HOST_OPTIONS_NOTICE], files: collected.diagnostics }
+    : { files: collected.diagnostics }
   emit(`${JSON.stringify(output, null, 2)}\n`)
 }
 

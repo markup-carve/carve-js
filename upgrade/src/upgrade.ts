@@ -456,7 +456,7 @@ function applyExtraHtml(input: string, done: Rewritten, old: string, next: strin
 function markUnusedReports(records: ReportRecord[], applied: Set<string>): void {
   for (const record of records) {
     if ((record.class === 'report' || record.entry === 'U-019') && record.range === undefined && !applied.has(record.entry)) {
-      record.class = 'unverified explanation'
+      record.class = 'unverified-explanation'
     }
   }
 }
@@ -505,7 +505,7 @@ function classifyDifference(input: string, done: Rewritten, old: string, next: s
   const message = `${owner}: the HTML still differs after cited transformations: `
     + `left ${JSON.stringify(expected)}, 0.2 ${JSON.stringify(actual)}`
   records.push({ entry: 'upgrade-mismatch', class: 'mismatch', line: sourceLine, range, message,
-    ...(rows.length === 0 ? { status: 'no mapped row' as const } : {}) })
+    ...(rows.length === 0 ? { status: 'no-mapped-row' as const } : {}) })
   return 'mismatch'
 }
 
@@ -549,7 +549,7 @@ function rescueMismatch(input: string, output: string, mismatch: ReportRecord, r
   edits: Edit[], context: Context, outputLine = 0): { output: string; record: ReportRecord } | null {
   // U-430 and U-431 leave a line that only report rows cite to a person (carve#6163).
   const onLine = records.filter((record) => record.line === mismatch.line || record.line === 0)
-  const reported = onLine.some((record) => record.class === 'report' || record.class === 'unverified explanation')
+  const reported = onLine.some((record) => record.class === 'report' || record.class === 'unverified-explanation')
     && !onLine.some((record) => record.class === 'rewrite' || record.class === 'escape')
   let site: Site | undefined
   const near = (): Site => site ??= rescueSite(input, output, edits)
