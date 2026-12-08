@@ -667,12 +667,51 @@ function caseReferences(source: string): { source: string, records: ReportRecord
   return { source: respelled, records }
 }
 
+/** The line starts of `text`, in UTF-16 units. */
+function lineStarts(text: string): number[] {
+  const starts = [0]
+  for (let index = text.indexOf('\n'); index >= 0; index = text.indexOf('\n', index + 1)) starts.push(index + 1)
+  return starts
+}
+
+/**
+ * `--migrate` respells within lines, so a range into the respelled source maps back to the input line by line: exactly on
+ * a line it left alone, and to the whole line on a line it respelled.
+ */
+function rangesInInput(original: string, respelled: string, records: readonly ReportRecord[]): ReportRecord[] {
+  if (original === respelled) return [...records]
+  const from = lineStarts(respelled)
+  const to = lineStarts(original)
+  const lineOf = (offset: number): number => {
+    let low = 0
+    let high = from.length - 1
+    while (low < high) {
+      const middle = (low + high + 1) >> 1
+      if ((from[middle] ?? 0) <= offset) low = middle
+      else high = middle - 1
+    }
+    return low
+  }
+  const lineText = (text: string, starts: readonly number[], line: number): string =>
+    text.slice(starts[line] ?? text.length, (starts[line + 1] ?? text.length + 1) - 1)
+  const map = (offset: number, end: boolean): number => {
+    const line = lineOf(offset)
+    const start = to[line] ?? original.length
+    if (offset === from[line]) return start
+    const text = lineText(original, to, line)
+    if (lineText(respelled, from, line) === text) return start + offset - (from[line] ?? 0)
+    return end ? start + text.length : start
+  }
+  return records.map((record) => record.range === undefined ? record : {
+    ...record, range: { startOffset: map(record.range.startOffset, false), endOffset: map(record.range.endOffset, true) },
+  })
+}
+
 function upgraded(original: string, args: ParsedArgs): ReturnType<typeof upgrade> {
   const migrated = args.values['migrate'] === true ? caseReferences(original) : { source: original, records: [] }
   const result = upgrade(migrated.source, (args.values['registered-extension'] as ('wikilinks' | 'samp')[] | undefined) ?? [])
-  // Ranges count the bytes of the source the upgrade read, which `--migrate` may have respelled.
-  return { ...result, changed: result.output !== original,
-    records: [...migrated.records, ...recordsInBytes(migrated.source, result.records)] }
+  const records = recordsInBytes(original, rangesInInput(original, migrated.source, result.records))
+  return { ...result, changed: result.output !== original, records: [...migrated.records, ...records] }
 }
 
 /** The upgrade command of the reference engine (C2-T-003, UPGRADING.md). */

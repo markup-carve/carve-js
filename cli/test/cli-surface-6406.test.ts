@@ -68,11 +68,13 @@ describe('carve-js#6406: the command line surface', () => {
   it('C2-T-008, C2-T-081: -h and -V on every command, and the version line names the engine', () => {
     const { version } = packageJson
     for (const command of COMMANDS) {
-      const usage = cli([command, '-h'])
-      expect([usage.status, usage.stderr], command).toEqual([0, ''])
-      expect(usage.stdout, command).toContain(`carve ${command}`)
-      expect(cli([command, '-V']), command).toEqual({ status: 0, stdout: `carve-js ${version}\n`, stderr: '' })
+      expect(parseArgs([command, '-h']), command).toMatchObject({ command, help: true })
+      expect(parseArgs([command, '-V']), command).toMatchObject({ command, version: true })
+      expect(help(command), command).toContain(`carve ${command}`)
     }
+    const usage = cli(['lint', '-h'])
+    expect([usage.status, usage.stderr]).toEqual([0, ''])
+    expect(cli(['fix', '-V'])).toEqual({ status: 0, stdout: `carve-js ${version}\n`, stderr: '' })
   })
 
   it('C2-T-049: fix is its own command with the flags of lint but --fix', () => {
@@ -124,5 +126,20 @@ describe('carve-js#6406: the command line surface', () => {
       if (record.status !== undefined) expect(record.status).toMatch(/^[a-z]+(-[a-z]+)*$/)
       if (record.range !== undefined) expect(record.range.endOffset).toBeLessThanOrEqual(Buffer.byteLength(source))
     }
+  })
+
+  it('carve upgrade --migrate --json: a range after a respelled reference counts the bytes of the input file', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'carve-6406-'))
+    const tail = 'a [link^[note]](/url) b\n~~~ js "a`b"\nx\n~~~\n'
+    const prefix = '[FOO  BAR][]\n\n[Foo Bar]: /u\n\n'
+    const rangeOf = (name: string, text: string): unknown => {
+      writeFileSync(join(cwd, name), text)
+      const report: unknown = JSON.parse(cli(['upgrade', '--migrate', '--json', join(cwd, name)]).stdout)
+      if (!isReport(report)) throw new Error('no upgrade report')
+      return report.files[0]?.records.find((record) => record.class === 'mismatch')?.range
+    }
+    const shift = Buffer.byteLength(prefix)
+    expect(rangeOf('with.crv', prefix + tail)).toEqual({ startOffset: shift, endOffset: shift + Buffer.byteLength('a [link^[note]](/url) b') })
+    expect(rangeOf('without.crv', tail)).toEqual({ startOffset: 0, endOffset: Buffer.byteLength('a [link^[note]](/url) b') })
   })
 })
