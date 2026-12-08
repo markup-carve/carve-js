@@ -48,10 +48,12 @@ interface Groups {
   ranges: Map<GroupRows, [number, number]>
   /** The comments behind the last row, which are children of the table (C2-B-138, C2-A-086). */
   trailing: CommentNode[]
+  /** The source start of each comment in `trailing`, which holds no position under `positions: false`. */
+  trailingStarts: number[]
 }
 
 function emptyGroups(): Groups {
-  return { head: [], body: [], foot: [], bodies: null, bodyOf: [], width: 0, ranges: new Map(), trailing: [] }
+  return { head: [], body: [], foot: [], bodies: null, bodyOf: [], width: 0, ranges: new Map(), trailing: [], trailingStarts: [] }
 }
 
 /** C2-B-230: splits the body of `groups` as `partition` says. */
@@ -275,6 +277,7 @@ function flushTrailing(groups: Groups, cursor: RowCursor, rowStart: number): voi
   for (const pending of groups.trailing) cursor.group.push(pending)
   extend(groups, cursor.group, rowStart, cursor.trailingEnd)
   groups.trailing = []
+  groups.trailingStarts = []
 }
 
 function addRow(ctx: TreeContext, groups: Groups, cursor: RowCursor, child: BlockNode): void {
@@ -296,6 +299,7 @@ function addRow(ctx: TreeContext, groups: Groups, cursor: RowCursor, child: Bloc
   if (marker < 0) return
   // C2-A-086: the comment takes the place of a comment-only line directly below the row.
   groups.trailing.push(rowComment(ctx, end, marker, lineEnd))
+  groups.trailingStarts.push(end)
   cursor.trailingEnd = lineEnd
 }
 
@@ -321,11 +325,13 @@ function sortRows(ctx: TreeContext, node: BlockNode, comment: CommentBuilder, at
     const out = comment(ctx, child)
     if (ctx.trace !== null) ctx.trace.blocks.set(out, child)
     groups.trailing.push(out)
+    groups.trailingStarts.push(child.start)
     cursor.trailingEnd = child.end
   }
   // C2-A-086, C2-A-145: a comment before a continuation row of the last row is not below that row.
   const range = groups.ranges.get(cursor.group)
-  while (range !== undefined && (groups.trailing[0]?.pos?.startOffset ?? range[1]) < range[1]) {
+  while (range !== undefined && (groups.trailingStarts[0] ?? range[1]) < range[1]) {
+    groups.trailingStarts.shift()
     const comment = groups.trailing.shift()
     if (comment !== undefined) cursor.group.push(comment)
   }

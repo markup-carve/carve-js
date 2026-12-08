@@ -65,6 +65,14 @@ describe('carve-js#6403: positions: false', () => {
     }
   })
 
+  it('CC-055, CC-056: positions do not move a comment before a continuation row', () => {
+    for (const source of ['| a |\n%% x\n+ b |\n', '| a | %% x\n+ b |\n', '> | a |\n> %% x\n> + b |\n']) {
+      const positioned = JSON.stringify(parse(source), (key, value: unknown) => key === 'pos' ? undefined : value)
+      expect(JSON.stringify(parse(source, { positions: false }))).toBe(positioned)
+      expect(parseWithLayout(source, { positions: false }).tree).toEqual(parse(source, { positions: false }))
+    }
+  })
+
   it('parseWithLayout keeps positions by default', () => {
     expect(parseWithLayout('a\n').tree).toEqual(parse('a\n'))
   })
