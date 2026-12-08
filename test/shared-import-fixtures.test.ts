@@ -70,6 +70,21 @@ const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> =
     carve: '> - \\{% x\n>   > y %}\n',
     losses: [],
   }],
+  // carve-js#6397 (auto-ruled): a comment that opens a one-item list leaves the paragraph, as with sibling items.
+  ['test-gfm-26bf1c9a4c', {
+    tree: {
+      astVersion: '3.0',
+      type: 'document',
+      children: [{
+        type: 'list', marker: { char: '-', kind: 'bullet' }, spacing: 'tight', children: [{ type: 'list_item', children: [
+          { type: 'comment', form: 'line', value: 'x' },
+          { type: 'paragraph', children: [{ type: 'text', value: 'b' }] },
+        ] }],
+      }],
+    },
+    carve: '- %% x\n\n  b\n',
+    losses: [],
+  }],
 ])
 
 // carve#7815: djot.js 0.3.2 reads these outer lists tight; the next spec pin renames the cases to ticket-carve-7815-*.

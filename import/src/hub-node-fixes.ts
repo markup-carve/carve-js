@@ -38,15 +38,15 @@ export function attachListComments(children: Node[]): void {
   }
 }
 
-/** A comment after a GFM soft break occupies its own line in the native tree. */
-export function splitLineComments(nodes: Node[], inItem = false, leadingItem = false): void {
-  const siblingItems = nodes.filter(node => node.type === 'list_item').length > 1
+/**
+ * A comment after a GFM soft break occupies its own line in the native tree. A run of line comments that opens a
+ * paragraph of an item leaves it, wherever the paragraph sits in the item (C2-B-138, C2-W-002).
+ */
+export function splitLineComments(nodes: Node[], inItem = false): void {
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]!
-    if ('children' in node && Array.isArray(node.children)) {
-      splitLineComments(node.children as Node[], node.type === 'list_item', node.type === 'list_item' && siblingItems)
-    }
-    const leading = leadingComment(node, leadingItem && at === 0)
+    if ('children' in node && Array.isArray(node.children)) splitLineComments(node.children as Node[], node.type === 'list_item')
+    const leading = leadingComment(node, inItem)
     if (leading !== null) {
       nodes.splice(at, 1, ...leading)
       at += leading.length - 1
@@ -61,12 +61,12 @@ export function splitLineComments(nodes: Node[], inItem = false, leadingItem = f
   }
 }
 
-function leadingComment(node: Node, leadingItem: boolean): Node[] | null {
-  if (node.type !== 'paragraph' || !leadingItem) return null
+function leadingComment(node: Node, inItem: boolean): Node[] | null {
+  if (node.type !== 'paragraph' || !inItem) return null
   const comments: CommentNode[] = []
   let at = 0
   for (let child = node.children[0]; child?.type === 'comment' && child.form === 'line' &&
-    node.children[at + 1]?.type === 'soft_break'; child = node.children[at]) {
+    (node.children[at + 1] === undefined || node.children[at + 1]?.type === 'soft_break'); child = node.children[at]) {
     comments.push(child)
     at += 2
   }
