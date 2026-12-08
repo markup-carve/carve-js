@@ -1,6 +1,6 @@
 import { CarveError } from './error.ts'
 import { holdsNodeId, type DocumentNode, type ReadonlyDocumentNode, type ReadonlyNode } from './ast.ts'
-import type { ParseOptions } from './options.ts'
+import { CarveOptionError, type ParseOptions } from './options.ts'
 import { parse } from './api.ts'
 import { utf8Length } from './positions.ts'
 import { NODE_TABLE } from './ast-validate.ts'
@@ -678,6 +678,7 @@ export function createEditorSessionInternal(
   allowParagraphReuse = false,
   priorTree?: ReadonlyDocumentNode,
 ): EditorSession {
+  if (options.positions === false) throw new CarveOptionError('positions', 'an editor session maps its snapshots through positions')
   if (priorTree) validateTree(priorTree, undefined, undefined, options.extensions ?? [])
   // Snapshots are frozen, so a node id can only come from the prior tree.
   const hostIds = priorTree !== undefined && holdsNodeId(priorTree as AstJsonDocument, priorTree.extensions)
