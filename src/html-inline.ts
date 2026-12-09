@@ -321,6 +321,9 @@ function autolink(node: AutolinkNode, r: Render): string {
 
 function xref(node: XrefNode, r: Render): string {
   const href = node.href
+  // C2-H-177: outside the profile, inside a link written as text, it writes its link text, which the profile pass charged.
+  const fits = r.derived.decided?.get(node)
+  if (fits !== undefined) return escapeText(fits ? xrefDisplayText(r.resolution, node, r.settings.xrefDisplay) : node.key)
   // C2-H-086: unresolved, the characters as typed.
   if (href === undefined || r.resolution.goneTargets?.has(href) === true) return escapeText(`</#${node.key}>`)
   // C2-H-096: the generated text is plain text.

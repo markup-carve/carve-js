@@ -359,8 +359,7 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
       changed = true
       continue
     } else if (filter.writesAsText(node)) {
-      // A text-only link writes no nested references, so they cannot keep notes live.
-      noteGone(filter, node)
+      keepTextLink(filter, node)
     } else {
       filterNode(filter, node, depth + containerLevel(node))
     }
@@ -371,6 +370,13 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
   filter.undo.push([list, [...list]])
   list.length = 0
   for (const node of kept) list.push(node)
+}
+
+function keepTextLink(filter: Filter, node: Node): void {
+  // A text-only link writes no nested references, so they cannot keep notes live.
+  noteGone(filter, node)
+  // C2-H-201: its cross-reference labels draw on the budget here, in output order, and the render reuses the result.
+  if (chargeXref !== undefined && isInlineParent(node)) inlinesText(node.children)
 }
 
 function rememberRoot(filter: Filter, list: Node[], index: number, count: number): void {

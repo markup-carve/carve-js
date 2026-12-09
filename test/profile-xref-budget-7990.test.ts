@@ -21,6 +21,15 @@ describe('a degraded resolved cross-reference draws on the derived-text budget (
     expect(run('[</#h> </#h>](javascript:x)', 'comment', 3)).toEqual({ html: '<p># ABC</p>\n<p>ABC h</p>', budget: 1 })
   })
 
+  it('charges a link written as text in output order, before a later reference', () => {
+    expect(run('[</#h>](javascript:x) </#h>', 'comment', 3)).toEqual({ html: '<p># ABC</p>\n<p>ABC h</p>', budget: 1 })
+  })
+
+  it('writes the link text of a reference inside a text-only link nested in a link (C2-H-177)', () => {
+    expect(run('[a [</#h>](javascript:y) b](/u) </#h>', 'comment', 3))
+      .toEqual({ html: '<p># ABC</p>\n<p><a href="/u" rel="nofollow ugc">a ABC b</a> h</p>', budget: 1 })
+  })
+
   it('charges nothing for a note that is not written', () => {
     expect(run('a[^n] </#h>\n\n[^n]: </#h>', 'comment', 3)).toEqual({ html: '<p># ABC</p>\n<p>a[^n] ABC</p>', budget: 0 })
   })

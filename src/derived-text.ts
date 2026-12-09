@@ -29,12 +29,15 @@ export interface DerivedBudget {
   budget: number
   left: number
   reported: boolean
+  /** The cross-references the profile pass charged, with whether each fit; the render reuses these and charges no more. */
+  decided?: Map<Node, boolean>
 }
 
 /** The budget a render starts from: what the snippet copies left (C2-N-094), or the whole budget. */
 export function startDerivedBudget(document: DocumentNode): DerivedBudget {
   const snippets = SNIPPET_BUDGETS.get(document)
-  return snippets === undefined ? { budget: -1, left: 0, reported: false } : { ...snippets }
+  if (snippets === undefined) return { budget: -1, left: 0, reported: false }
+  return { budget: snippets.budget, left: snippets.left, reported: snippets.reported }
 }
 
 /**
@@ -61,7 +64,7 @@ export function chargeDerived(
   return false
 }
 
-/** Draws `text`, escaped for HTML, on the budget of the render (C2-H-201). */
+/** Draws `text`, escaped for HTML, on the budget of the render (C2-H-201), unless the profile pass already did. */
 export function drawDerivedText(r: Render, node: Node, text: string, knownCost?: number): boolean {
-  return chargeDerived(r.derived, r.losses, node, knownCost ?? utf8Length(text), r.document, r.source)
+  return r.derived.decided?.get(node) ?? chargeDerived(r.derived, r.losses, node, knownCost ?? utf8Length(text), r.document, r.source)
 }

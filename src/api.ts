@@ -282,8 +282,13 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   }
   // C2-H-201: a degraded cross-reference draws on the budget where its text stands; the render goes on from what it left.
   const derived = startDerivedBudget(document)
-  const charge = (node: Node, text: string): boolean =>
-    chargeDerived(derived, losses, node, utf8Length(escapeText(text)), document, resolved.source)
+  const decided = new Map<Node, boolean>()
+  derived.decided = decided
+  const charge = (node: Node, text: string): boolean => {
+    const fits = chargeDerived(derived, losses, node, utf8Length(escapeText(text)), document, resolved.source)
+    decided.set(node, fits)
+    return fits
+  }
   const run = applyProfile(document, settings.profile, rule, losses, xrefTexts, settings, fragments !== undefined, false, charge)
   try {
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
