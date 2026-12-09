@@ -13,6 +13,10 @@ it.each([
   // A later line opens the block; the comparison reports its kind before it goes on below.
   ['x #a\\-é\n\\::: n\nx #a\\-é\n\\: d\n', 'x #a\\-é\n\\::: n\nx #a\\-é\n\\: d\n'],
   ['x @a\\-b\n\\::: n\nx @a\\-b\n\\: d\n', 'x @a\\-b\n\\::: n\nx @a\\-b\n\\: d\n'],
+  // C2-W-125 row one: a construct on another line of the paragraph does not keep the brace before a tag from its row.
+  ['x \\{#a} z\n\\# h #b\\-c\n', 'x \\{#a} z\n# h #b\\-c\n'],
+  ['x \\{#a} z\n\\[^a]: n\nx \\{#a} z\n\\# h\n', 'x \\{#a} z\n\\[^a]: n\nx \\{#a} z\n# h\n'],
+  ['\\# h\nx \\{#a} z\n\\# h #b\\-c\n', '\\# h\nx \\{#a} z\n\\# h #b\\-c\n'],
 ])('writes %j as %j', (input, expected) => {
   expect(format(input)).toBe(expected)
   expect(write(parse(input))).toBe(expected)

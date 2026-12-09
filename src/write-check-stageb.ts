@@ -289,7 +289,7 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number, acr
   const node = es[i]
   if (node === undefined || node.type === 'text') return false
   // A rescue round looks at the parse of this node only and also reaches a node that reads on.
-  const parsed = c.rescueRound ? c.parsed.slice(c.parsedAt, c.parsedAt + 1) : c.parsed
+  const parsed = c.rescueRound ? c.parsed.slice(c.parsedAt, c.parsedAt + 1) : parsedOnLines(c, es, i)
   const after = textAt(es, i + 1)
   if (!c.rescueRound && after !== null && after.value[0] !== '}' && readsOn(node, after)) return false
   if (!parsed.every((node) => node.type === 'text' || acrossBreaks && isBreak(node))) return escapeGluedBrace(c, es, i)
@@ -300,6 +300,22 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number, acr
     if (brace >= 0) return escapeAt(c, node, brace)
   }
   return false
+}
+
+/**
+ * The parse of the lines the tree node `es[i]` spans. The brace it looks for stands on its first line, as a break ends
+ * the text before the node, so a construct on another line takes no part.
+ */
+function parsedOnLines(c: Check, es: readonly Node[], i: number): readonly Node[] {
+  const first = c.parsed[0]?.pos?.startLine
+  if (first === undefined) return c.parsed
+  const start = first + breaksIn(c, es.slice(0, i))
+  const end = start + breaksIn(c, es.slice(i, i + 1))
+  return c.parsed.filter((node) => node.pos === undefined || node.pos.startLine <= end && node.pos.endLine >= start)
+}
+
+function breaksIn(c: Check, nodes: readonly Node[]): number {
+  return nodes.reduce((total, node) => total + nodeBreaks(c, node), 0)
 }
 
 /** A brace glued to another brace before the node reads on into it whatever the rest of the parse holds. */
