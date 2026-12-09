@@ -334,12 +334,14 @@ export function resumeLeafLine(c: Check, e: Node | undefined, as: readonly Node[
   return false
 }
 
-/** C2-W-088: the same for a paragraph whose parse `a` ended on an earlier line, as a block opener interrupted it. */
-export function resumeEndedLeaf(c: Check, e: Node | undefined, a: Node | undefined, behind: readonly Node[]): void {
+/** C2-W-088: the same for a paragraph whose parse `as[at]` ended on an earlier line, as a block opener interrupted it. */
+export function resumeEndedLeaf(c: Check, e: Node | undefined, as: readonly Node[], at: number): void {
+  const a = as[at]
   const pos = a?.pos
-  if (e !== undefined && pos !== undefined && a?.type === 'paragraph' && behind.length > 0) {
-    resumeLines(c, e, pos.startLine, pos.endLine + 1, behind)
-  }
+  if (e === undefined || pos === undefined || a?.type !== 'paragraph' || at + 1 >= as.length) return
+  // Only a parse with fewer lines than the tree paragraph's breaks ended early; others need no walk.
+  if (childNodes(e).filter(isBreak).length <= pos.endLine - pos.startLine) return
+  resumeLines(c, e, pos.startLine, pos.endLine + 1, as.slice(at + 1))
 }
 
 /**
@@ -348,7 +350,7 @@ export function resumeEndedLeaf(c: Check, e: Node | undefined, a: Node | undefin
  */
 function resumeLines(c: Check, e: Node, base: number, min: number, roots: readonly Node[]): void {
   if (!c.stageB || e.type !== 'paragraph') return
-  const lines = new LineStarts(parsedBlocks(roots))
+  const lines = new LineStarts(roots)
   const children = e.children
   let line = base
   for (const [k, node] of children.entries()) {
@@ -366,30 +368,22 @@ function escapeOpenedLine(c: Check, nodes: readonly Node[], from: number, owner:
   if (first?.type === 'text' && !isEscaped(c, first, 0)) escapeLineStart(c, nodes, from, owner)
 }
 
-/** The blocks in `roots`, in document order, without descending into leaf blocks. */
-function parsedBlocks(roots: readonly Node[]): Node[] {
-  const found: Node[] = []
-  const pending = [...roots].reverse()
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    found.push(node)
-    if (!isLeafBlock(node)) pending.push(...[...childNodes(node)].reverse())
-  }
-  return found
-}
-
 /** What the parsed blocks hold at the start of each line, asked for in growing line order with one forward pass. */
 class LineStarts {
-  private readonly blocks: readonly Node[]
-  private block = 0
+  /** The blocks still to visit, in reverse document order; leaf blocks are not entered. */
+  private readonly pending: Node[]
+  private block: Node | undefined
   private child = 0
 
-  constructor(blocks: readonly Node[]) {
-    this.blocks = blocks
+  constructor(roots: readonly Node[]) {
+    this.pending = [...roots].reverse()
+    this.block = this.pending.pop()
+    this.enter()
   }
 
   /** The inlines of a paragraph from the start of `line` on, 'opener' where another block starts there, or null. */
   at(line: number): readonly Node[] | 'opener' | null {
-    for (let block = this.blocks[this.block]; block !== undefined; block = this.next()) {
+    for (let block = this.block; block !== undefined; block = this.next()) {
       const pos = block.pos
       if (pos === undefined || pos.startLine > line) return null
       if (pos.startLine === line) return this.starting(block)
@@ -399,9 +393,14 @@ class LineStarts {
   }
 
   private next(): Node | undefined {
-    this.block++
+    this.block = this.pending.pop()
     this.child = 0
-    return this.blocks[this.block]
+    this.enter()
+    return this.block
+  }
+
+  private enter(): void {
+    if (this.block !== undefined && !isLeafBlock(this.block)) this.pending.push(...[...childNodes(this.block)].reverse())
   }
 
   private starting(block: Node): readonly Node[] | 'opener' {
