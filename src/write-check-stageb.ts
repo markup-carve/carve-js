@@ -127,7 +127,8 @@ export function tableRepair(c: Check, es: readonly Node[], i: number): boolean {
     changeForm(c, node)
     return true
   }
-  return false
+  // Row one across the lines of the leaf block, where no row placed a backslash on this line.
+  return escapeBareBraceBeforeNode(c, es, i, true)
 }
 
 /** A bracket repair inside a pair may restore its bare spelling before a form change is needed. */
@@ -283,14 +284,14 @@ function textsIn(roots: readonly Node[]): TextNode[] {
 }
 
 /** A brace in preceding text can swallow the opener of the missing tree node. */
-function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number): boolean {
+function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number, acrossBreaks = false): boolean {
   const node = es[i]
   if (node === undefined || node.type === 'text') return false
   // A rescue round looks at the parse of this node only and also reaches a node that reads on.
   const parsed = c.rescueRound ? c.parsed.slice(c.parsedAt, c.parsedAt + 1) : c.parsed
-  if (!parsed.every((node) => node.type === 'text')) return false
   const after = textAt(es, i + 1)
   if (!c.rescueRound && after !== null && after.value[0] !== '}' && readsOn(node, after)) return false
+  if (!parsed.every((node) => node.type === 'text' || acrossBreaks && isBreak(node))) return escapeGluedBrace(c, es, i)
   for (let at = i - 1; at >= 0; at--) {
     const node = es[at]
     if (node?.type !== 'text') break
@@ -298,4 +299,10 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number): bo
     if (brace >= 0) return escapeAt(c, node, brace)
   }
   return false
+}
+
+/** A brace glued to another brace before the node reads on into it whatever the rest of the parse holds. */
+function escapeGluedBrace(c: Check, es: readonly Node[], i: number): boolean {
+  const before = textAt(es, i - 1)
+  return before !== null && before.value.endsWith('{{') && escapeAt(c, before, before.value.length - 1)
 }
