@@ -2,7 +2,7 @@
 import { childNodes, isBreak, type Node, type TextNode } from './ast.ts'
 import { writeInlines } from './write-inline.ts'
 import type { Check } from './write-check-state.ts'
-import { changeForm, escapeAt } from './write-compare-values.ts'
+import { changeForm, escapeAt, isEscaped } from './write-compare-values.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { CLASS_KEY_REST } from './inline-tables.ts'
 import { REPAIR_CASES } from './write-repair-tables.ts'
@@ -27,6 +27,55 @@ export function repairBracketContent(c: Check, roots: readonly Node[]): void {
     }
     for (const child of childNodes(node)) pending.push(child)
   }
+}
+
+/**
+ * C2-W-088 applies row five to the nodes the bulk escapes change: an opener escape from `since` on can free the
+ * owner's closer it paired with, which then ends the owner early.
+ */
+export function repairExposedOwnerClosers(c: Check, roots: readonly Node[], since: number): void {
+  const added = new Map<TextNode, Set<number>>()
+  for (const [text, at] of c.escapes.slice(since)) {
+    if (text.value[at] === '{') added.set(text, (added.get(text) ?? new Set<number>()).add(at))
+  }
+  if (added.size === 0) return
+  const pending = [...roots]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const mark = CLOSING_MARKS.get(node.type)
+    for (const child of childNodes(node)) {
+      if (child.type !== 'text') pending.push(child)
+      else if (mark !== undefined && mark !== ']') escapeFreedClosers(c, child, mark, added.get(child))
+    }
+  }
+}
+
+function escapeFreedClosers(c: Check, text: TextNode, mark: string, added: ReadonlySet<number> | undefined): void {
+  if (added === undefined) return
+  const before = new Set(ownerClosers(text, mark, (at) => isEscaped(c, text, at) && !added.has(at)))
+  for (const at of ownerClosers(text, mark, (at) => isEscaped(c, text, at))) {
+    if (!before.has(at) && escapeAt(c, text, at)) {
+      const last = c.escapes.at(-1)
+      if (last !== undefined) c.closers.add(last)
+    }
+  }
+}
+
+/** The bare `mark}` closers in `text` that no bare `{mark` opener before them takes. */
+function ownerClosers(text: TextNode, mark: string, escaped: (at: number) => boolean): number[] {
+  const value = text.value
+  const closers: number[] = []
+  let depth = 0
+  for (let at = 0; at + 1 < value.length; at++) {
+    if (value[at] === '{' && value[at + 1] === mark && !escaped(at)) {
+      depth++
+      at++
+    } else if (value[at] === mark && value[at + 1] === '}' && !escaped(at)) {
+      if (depth > 0) depth--
+      else closers.push(at)
+      at++
+    }
+  }
+  return closers
 }
 
 /** Table case five: an inner node can expose the braced closer of its paired owner. */
