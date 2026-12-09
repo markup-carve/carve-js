@@ -23,6 +23,7 @@ export { type Check, createCheck } from './write-check-state.ts'
 
 import { differingField, changeForm, isEscaped, escapeAt } from './write-compare-values.ts'
 export { isEscaped, escapeAt } from './write-compare-values.ts'
+import { resumeEndedLeaf, resumeLeafLine } from './write-check-stageb.ts'
 export { repairBracketContent, repairNestedClosers } from './write-check-stageb.ts'
 
 import { contentClosers, BRACKETED } from './write-check-openers.ts'
@@ -306,7 +307,7 @@ function writtenBreaks(c: Check, es: readonly Node[], end: number): number {
 }
 
 /** Count the line endings of the node's actual spelling, including attributes and continuation wraps. */
-function nodeBreaks(c: Check, node: Node): number {
+export function nodeBreaks(c: Check, node: Node): number {
   const spelled = writeInline(c.w, node, c.flags)
   let breaks = 0
   for (let at = spelled.indexOf('\n'); at >= 0; at = spelled.indexOf('\n', at + 1)) breaks++
@@ -744,7 +745,8 @@ function compareInOrder(c: Check, es: readonly Node[], as: readonly Node[], abso
   for (let at = 0; at < es.length && read < as.length; at++) {
     // A lost block that reads as the last block of the one above is reported once, not with every container it joined.
     const takes = at === es.length - 1 ? absorbed : es.length - at > as.length - read && c.w.lost.has(es[at + 1]!)
-    if (!compareBlock(c, es[at]!, as[read++]!, takes)) return false
+    if (!compareBlock(c, es[at]!, as[read++]!, takes)) return resumeLeafLine(c, es[at], as, read - 1)
+    resumeEndedLeaf(c, es[at], as, read - 1)
     // Such lost blocks take no block of the parse, so the blocks behind them meet their own parse (C2-B-137).
     while (takes && es.length - at - 1 > as.length - read && c.w.lost.has(es[at + 1]!)) at++
   }

@@ -3,13 +3,14 @@ import { childNodes, isBreak, type Node, type TextNode } from './ast.ts'
 import { writeInlines } from './write-inline.ts'
 import type { Check } from './write-check-state.ts'
 import { changeForm, escapeAt, isEscaped } from './write-compare-values.ts'
+import { isLeafBlock } from './write-block-openers.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { BRACED_MARKS, CLASS_KEY_REST } from './inline-tables.ts'
 import { REPAIR_CASES } from './write-repair-tables.ts'
-import { escapeUnclosedBrackets } from './write-check.ts'
+import { compareInlines, escapeUnclosedBrackets, nodeBreaks } from './write-check.ts'
 import { escapeOpeningBrace, escapeSmartNeighbor, sigilBracket, readsOn, textAt } from './write-inline-compare.ts'
 import {
-  BRACKETED, CLOSING_MARKS, braceAtContentEnd, contentBraceBeforeStart, escapeAfter,
+  BRACKETED, CLOSING_MARKS, braceAtContentEnd, escapeLineStart, contentBraceBeforeStart, escapeAfter,
   escapeAttributeKey, escapeBefore, escapeBeforeExtension, escapeCloserBeforeBrace, escapeInContent,
   escapeKeyCaret, escapeLoneBracket, escapeLoneClosers, escapeNoteCaret, escapeOwnerBrackets,
   escapeTextNote, hasOtherForm, lastText,
@@ -288,7 +289,7 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number, acr
   const node = es[i]
   if (node === undefined || node.type === 'text') return false
   // A rescue round looks at the parse of this node only and also reaches a node that reads on.
-  const parsed = c.rescueRound ? c.parsed.slice(c.parsedAt, c.parsedAt + 1) : c.parsed
+  const parsed = c.rescueRound ? c.parsed.slice(c.parsedAt, c.parsedAt + 1) : parsedOnLines(c, es, i)
   const after = textAt(es, i + 1)
   if (!c.rescueRound && after !== null && after.value[0] !== '}' && readsOn(node, after)) return false
   if (!parsed.every((node) => node.type === 'text' || acrossBreaks && isBreak(node))) return escapeGluedBrace(c, es, i)
@@ -301,8 +302,120 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number, acr
   return false
 }
 
+/**
+ * The parse of the lines the tree node `es[i]` spans. The brace it looks for stands on its first line, as a break ends
+ * the text before the node, so a construct on another line takes no part.
+ */
+function parsedOnLines(c: Check, es: readonly Node[], i: number): readonly Node[] {
+  const first = c.parsed[0]?.pos?.startLine
+  if (first === undefined) return c.parsed
+  const start = first + breaksIn(c, es.slice(0, i))
+  const end = start + breaksIn(c, es.slice(i, i + 1))
+  return c.parsed.filter((node) => node.pos === undefined || node.pos.startLine <= end && node.pos.endLine >= start)
+}
+
+function breaksIn(c: Check, nodes: readonly Node[]): number {
+  return nodes.reduce((total, node) => total + nodeBreaks(c, node), 0)
+}
+
 /** A brace glued to another brace before the node reads on into it whatever the rest of the parse holds. */
 function escapeGluedBrace(c: Check, es: readonly Node[], i: number): boolean {
   const before = textAt(es, i - 1)
   return before !== null && before.value.endsWith('{{') && escapeAt(c, before, before.value.length - 1)
+}
+
+/**
+ * C2-W-088: behind a paragraph whose first line read as another block, the comparison goes on from the next line of
+ * the paragraph that a parsed paragraph starts or continues too. Always false: the blocks behind are not compared.
+ */
+export function resumeLeafLine(c: Check, e: Node | undefined, as: readonly Node[], from: number): false {
+  const base = as[from]?.pos?.startLine
+  if (e !== undefined && base !== undefined) resumeLines(c, e, base, base + 1, as.slice(from))
+  return false
+}
+
+/** C2-W-088: the same for a paragraph whose parse `as[at]` ended on an earlier line, as a block opener interrupted it. */
+export function resumeEndedLeaf(c: Check, e: Node | undefined, as: readonly Node[], at: number): void {
+  const a = as[at]
+  const pos = a?.pos
+  if (e === undefined || pos === undefined || a?.type !== 'paragraph' || at + 1 >= as.length) return
+  // Only a parse with fewer lines than the tree paragraph's breaks ended early; others need no walk.
+  if (childNodes(e).filter(isBreak).length <= pos.endLine - pos.startLine) return
+  resumeLines(c, e, pos.startLine, pos.endLine + 1, as.slice(at + 1))
+}
+
+/**
+ * Compare the inlines of paragraph `e` from its first line at or below `min` that a paragraph of `roots` reads too.
+ * A line of `e` where `roots` opens another block reports its opener first (C2-W-092).
+ */
+function resumeLines(c: Check, e: Node, base: number, min: number, roots: readonly Node[]): void {
+  if (!c.stageB || e.type !== 'paragraph') return
+  const lines = new LineStarts(roots)
+  const children = e.children
+  let line = base
+  for (const [k, node] of children.entries()) {
+    line += nodeBreaks(c, node)
+    if (!isBreak(node) || line < min || k + 1 === children.length) continue
+    const found = lines.at(line)
+    if (found === 'opener') escapeOpenedLine(c, children, k + 1, e)
+    else if (found !== null) return compareInlines(c, children.slice(k + 1), found, e)
+  }
+}
+
+/** The line at `nodes[from]` opened a block in the parse; its opener takes the escape unless it holds one. */
+function escapeOpenedLine(c: Check, nodes: readonly Node[], from: number, owner: Node): void {
+  const first = nodes[from]
+  if (first?.type === 'text' && !isEscaped(c, first, 0)) escapeLineStart(c, nodes, from, owner)
+}
+
+/** What the parsed blocks hold at the start of each line, asked for in growing line order with one forward pass. */
+class LineStarts {
+  /** The blocks still to visit, in reverse document order; leaf blocks are not entered. */
+  private readonly pending: Node[]
+  private block: Node | undefined
+  private child = 0
+
+  constructor(roots: readonly Node[]) {
+    this.pending = [...roots].reverse()
+    this.block = this.pending.pop()
+    this.enter()
+  }
+
+  /** The inlines of a paragraph from the start of `line` on, 'opener' where another block starts there, or null. */
+  at(line: number): readonly Node[] | 'opener' | null {
+    for (let block = this.block; block !== undefined; block = this.next()) {
+      const pos = block.pos
+      if (pos === undefined || pos.startLine > line) return null
+      if (pos.startLine === line) return this.starting(block)
+      if (block.type === 'paragraph' && pos.endLine >= line) return this.continuing(block.children, line)
+    }
+    return null
+  }
+
+  private next(): Node | undefined {
+    this.block = this.pending.pop()
+    this.child = 0
+    this.enter()
+    return this.block
+  }
+
+  private enter(): void {
+    if (this.block !== undefined && !isLeafBlock(this.block)) this.pending.push(...[...childNodes(this.block)].reverse())
+  }
+
+  private starting(block: Node): readonly Node[] | 'opener' {
+    if (block.type === 'paragraph') return block.children
+    this.next()
+    return 'opener'
+  }
+
+  /** The inlines of a paragraph that continues on `line`, from its start on. */
+  private continuing(kids: readonly Node[], line: number): readonly Node[] | null {
+    for (; this.child + 1 < kids.length; this.child++) {
+      const next = kids[this.child + 1]?.pos?.startLine
+      if (next !== undefined && next > line) return null
+      if (isBreak(kids[this.child]) && next === line) return kids.slice(this.child + 1)
+    }
+    return null
+  }
 }
