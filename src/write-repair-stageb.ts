@@ -6,7 +6,7 @@ import { isBoundarySpace } from './unicode.ts'
 import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { caretLineEscapes } from './write-carets.ts'
-import { repairedBracketBelow } from './write-check-stageb.ts'
+import { repairedBracketBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { refuseLeafLines } from './write-group-shape.ts'
@@ -111,7 +111,9 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
     (caseEight.length > 0 || bare.earlyCloser) && node.value[at] === '[' &&
     (node.value[at - 1] === '^' || (at === 0 && splitNotes.has(node)))))
   const noKind = new Set([...moved, ...bare.closers, ...bare.escapes.filter((escape) => !bare.constructs.has(escape))])
+  const bulkFrom = bare.escapes.length
   escapeKinds(bare, group, noKind)
+  repairExposedOwnerClosers(bare, group, bulkFrom)
   repairBracketContent(bare, group)
   repairNestedClosers(bare, group)
   const noteTexts = caseEight.length === 0 ? new Set<TextNode>() : textsInsideNotes(group)
