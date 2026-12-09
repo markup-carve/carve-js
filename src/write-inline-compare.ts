@@ -229,7 +229,7 @@ export function parseEndsInText(c: Check, es: readonly Node[], at: Cursor, owner
   }
   // C2-W-093: the node before took this text into its content, its mark closing the node in place of the node's own.
   if (at.vi === 0 && at.i > 0 && startsWithCloser(es[at.i - 1]!, es[at.i]) && escapeAt(c, es[at.i] as TextNode, 0)) {
-    c.behind.add(c.escapes[c.escapes.length - 1]!)
+    c.behind.set(c.escapes[c.escapes.length - 1]!, es[at.i - 1]!)
     return false
   }
   // C2-W-026, C2-W-092: the content ended at the start of a line, which opened a block.
@@ -630,7 +630,7 @@ export function escapeSmartSideAfterConstruct(c: Check, es: readonly Node[], i: 
   const prior = textAt(es, i - 1)
   if (prior !== null && (prior.value.endsWith('"') || prior.value.endsWith("'")) &&
     [...c.constructs].some(([node, at]) => node === prior && at === prior.value.length - 1)) {
-    for (const escape of c.escapes.slice(before)) c.behind.add(escape)
+    for (const escape of c.escapes.slice(before)) c.behind.set(escape, prior)
   }
   return changed
 }
