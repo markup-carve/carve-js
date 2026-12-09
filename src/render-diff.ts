@@ -5,10 +5,13 @@ import { treesEqual } from './ast-json.ts'
 import { render, renderTree, resolveDiffView, type ResolvedTree } from './api.ts'
 import { type OutputNode } from './extensions/output.ts'
 import { type ExtensionRenderer } from './extensions/types.ts'
+import { align, type Step } from './diff-align.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
 import { escapeText } from './html-attributes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
-import { profiledNotes } from './profile.ts'
+import { indentHtml } from './render-diff-layout.ts'
+import { reconcileLiveAttributes } from './render-diff-live.ts'
+import { profiledBlocks, profiledNotes } from './profile.ts'
 import { inRanges, isLetter, isMark, isNumber } from './unicode.ts'
 
 const OPEN_INS = '<ins class="carve-diff">'
@@ -17,9 +20,6 @@ const CLOSE_INS = '</ins>'
 const CLOSE_DEL = '</del>'
 const IGNORED = new Set(['pos', 'segments', 'srcByteLength', 'generatedId'])
 const CHILD_KEYS = new Set(['children', 'fallback', 'title', 'short', 'prefix', 'suffix'])
-
-type Kind = 'same' | 'pair' | 'old' | 'new'
-interface Step<T> { kind: Kind, old?: T, next?: T }
 
 function normalized(value: unknown, fields: ReadonlySet<string> = IGNORED): unknown {
   if (Array.isArray(value)) return value.map((part) => normalized(part, fields))
@@ -40,140 +40,6 @@ function compatible(a: Node, b: Node): boolean {
   const omit = new Set([...IGNORED, ...CHILD_KEYS])
   if (a.type === 'text') omit.add('value')
   return treesEqual(normalized(a, omit) as Node, normalized(b, omit) as Node)
-}
-
-function scores<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): Uint32Array {
-  const width = next.length + 1
-  const score = new Uint32Array((old.length + 1) * width)
-  for (let i = old.length - 1; i >= 0; i--) {
-    for (let j = next.length - 1; j >= 0; j--) {
-      score[i * width + j] = same(old[i]!, next[j]!) ? 1 + score[(i + 1) * width + j + 1]!
-        : Math.max(score[(i + 1) * width + j]!, score[i * width + j + 1]!)
-    }
-  }
-  return score
-}
-
-function nextAnchor<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean,
-  score: Uint32Array, i: number, j: number): [number, number] | null {
-  const width = next.length + 1
-  const left = score[i * width + j]!
-  for (let oi = i; oi < old.length; oi++) {
-    if (score[oi * width + j]! < left) break
-    for (let nj = j; nj < next.length; nj++) {
-      if (same(old[oi]!, next[nj]!) && score[(oi + 1) * width + nj + 1]! === left - 1) return [oi, nj]
-    }
-  }
-  return null
-}
-
-/** LCS with the earliest old sequence, then the earliest new sequence. */
-function matrixAnchors<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): [number, number][] {
-  const score = scores(old, next, same)
-  const result: [number, number][] = []
-  let i = 0
-  let j = 0
-  while (score[i * (next.length + 1) + j]! > 0) {
-    const pair = nextAnchor(old, next, same, score, i, j)
-    if (pair === null) break
-    result.push(pair)
-    i = pair[0] + 1
-    j = pair[1] + 1
-  }
-  return result
-}
-
-/** Two direction bits per cell and two score rows keep long alignments within practical memory. */
-function packedDirections<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): Uint8Array {
-  const width = next.length
-  const directions = new Uint8Array(Math.ceil(old.length * width / 4))
-  let following = new Uint32Array(width + 1)
-  let current = new Uint32Array(width + 1)
-  for (let i = old.length - 1; i >= 0; i--) {
-    let canMatchRight = false
-    for (let j = width - 1; j >= 0; j--) {
-      const diagonal = same(old[i]!, next[j]!)
-      const value = diagonal ? following[j + 1]! + 1 : Math.max(following[j]!, current[j + 1]!)
-      current[j] = value
-      const canMatch: boolean = diagonal || (value === current[j + 1]! && canMatchRight)
-      const at = i * width + j
-      directions[at >> 2] = (directions[at >> 2] ?? 0) |
-        ((diagonal ? 2 : canMatch ? 1 : 0) << ((at & 3) * 2))
-      canMatchRight = canMatch
-    }
-    const swap = following
-    following = current
-    current = swap
-  }
-  return directions
-}
-
-function readPackedAnchors(directions: Uint8Array, oldLength: number, width: number): [number, number][] {
-  const result: [number, number][] = []
-  let i = 0
-  let j = 0
-  while (i < oldLength && j < width) {
-    const at = i * width + j
-    const direction = (directions[at >> 2]! >> ((at & 3) * 2)) & 3
-    if (direction === 2) { result.push([i, j]); i++; j++ }
-    else if (direction === 1) j++
-    else i++
-  }
-  return result
-}
-
-function packedAnchors<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): [number, number][] {
-  return readPackedAnchors(packedDirections(old, next, same), old.length, next.length)
-}
-
-function anchors<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): [number, number][] {
-  return old.length * next.length > 4_000_000 ? packedAnchors(old, next, same) : matrixAnchors(old, next, same)
-}
-
-/** Pair compatible nodes in each gap; leave incompatible nodes as whole-node changes. */
-function gap<T>(old: readonly T[], next: readonly T[], canPair: (a: T, b: T) => boolean): Step<T>[] {
-  const out: Step<T>[] = []
-  let search = 0
-  const paired = new Set<number>()
-  for (let i = 0; i < old.length; i++) {
-    let match = -1
-    for (let j = search; j < next.length; j++) if (!paired.has(j) && canPair(old[i]!, next[j]!)) { match = j; break }
-    if (match < 0) { out.push({ kind: 'old', old: old[i]! }); continue }
-    for (let j = search; j < match; j++) out.push({ kind: 'new', next: next[j]! })
-    out.push({ kind: 'pair', old: old[i]!, next: next[match]! })
-    paired.add(match)
-    search = match + 1
-  }
-  for (let j = search; j < next.length; j++) if (!paired.has(j)) out.push({ kind: 'new', next: next[j]! })
-  return out
-}
-
-function alignCore<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean,
-  canPair: (a: T, b: T) => boolean): Step<T>[] {
-  const out: Step<T>[] = []
-  let oi = 0
-  let ni = 0
-  for (const [o, n] of anchors(old, next, same)) {
-    out.push(...gap(old.slice(oi, o), next.slice(ni, n), canPair))
-    out.push({ kind: 'same', old: old[o]!, next: next[n]! })
-    oi = o + 1; ni = n + 1
-  }
-  out.push(...gap(old.slice(oi), next.slice(ni), canPair))
-  return out
-}
-
-function align<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean,
-  canPair: (a: T, b: T) => boolean): Step<T>[] {
-  let head = 0
-  while (head < old.length && head < next.length && same(old[head]!, next[head]!)) head++
-  let tail = 0
-  while (tail < old.length - head && tail < next.length - head &&
-    same(old[old.length - 1 - tail]!, next[next.length - 1 - tail]!)) tail++
-  const first = old.slice(0, head).map((item, index) => ({ kind: 'same' as const, old: item, next: next[index]! }))
-  const middle = alignCore(old.slice(head, old.length - tail), next.slice(head, next.length - tail), same, canPair)
-  const last = old.slice(old.length - tail).map((item, index) =>
-    ({ kind: 'same' as const, old: item, next: next[next.length - tail + index]! }))
-  return [...first, ...middle, ...last]
 }
 
 /** C2-H-222: in an old-only region the `raw` output of a renderer is written as text. */
@@ -355,13 +221,7 @@ function blockMarker(kind: 'old' | 'new', html: string): string {
   if (html === '') return ''
   const open = kind === 'old' ? OPEN_DEL : OPEN_INS
   const close = kind === 'old' ? CLOSE_DEL : CLOSE_INS
-  const content = html.split('\n').map((line) => /^\s*</.test(line) && !line.startsWith('</code>') ? `  ${line}` : line).join('\n')
-  return `${open}\n${content}\n${close}`
-}
-
-function indentHtml(html: string, level: number): string {
-  return html.split('\n').map((line) => /^\s*</.test(line) && !line.startsWith('</code>')
-    ? '  '.repeat(level) + line : line).join('\n')
+  return `${open}\n${indentHtml(html, 1)}\n${close}`
 }
 
 function cellInlines(node: Node | undefined): Inline[] | null {
@@ -536,8 +396,8 @@ function definitionElement(list: DefinitionListNode, child: DefinitionListNode['
   deleted = false): string {
   const html = fragment(document, { ...list, children: [child] }, options, deleted)
   const tag = child.type === 'definition_term' ? 'dt' : child.type === 'definition_description' ? 'dd' : null
-  if (tag === null) return html.slice(html.indexOf('>') + 1, html.lastIndexOf('</dl>')).trim()
-  return new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`).exec(html)?.[0] ?? ''
+  if (tag === null) return indentHtml(html.slice(html.indexOf('>') + 1, html.lastIndexOf('</dl>')).trim(), -1)
+  return indentHtml(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`).exec(html)?.[0] ?? '', -1)
 }
 
 function markedDefinition(html: string, kind: 'old' | 'new'): string {
@@ -556,8 +416,11 @@ function pairedDefinition(a: DefinitionListNode['children'][number], b: Definiti
   options: RenderOptions | undefined): string[] {
   const oldText = definitionInlines(a)
   const nextText = definitionInlines(b)
-  if (oldText !== null && nextText !== null && !nextHtml.includes('<p')) {
+  if (oldText !== null && nextText !== null && !/<p[\s>]/.test(nextHtml)) {
     return [withInside(nextHtml, inlineDiff(oldText, nextText, oldDoc, nextDoc, options))]
+  }
+  if (a.type === 'definition_description' && b.type === 'definition_description') {
+    return [nestedBlocksDiff(a.children, b.children, nextHtml, oldDoc, nextDoc, options)]
   }
   return [markedDefinition(oldHtml, 'old'), markedDefinition(nextHtml, 'new')]
 }
@@ -608,7 +471,8 @@ function listItemHtml(list: Node, item: Node, document: ResolvedTree, options: R
   const html = fragment(document, { ...list, children: [item] }, options, deleted)
   const start = html.indexOf('<li')
   const end = html.lastIndexOf('</li>') + 5
-  return start < 0 || end < 5 ? '' : html.slice(start, end)
+  // The item is kept relative to its own `<li>` column; `listDiff` places it.
+  return start < 0 || end < 5 ? '' : indentHtml(html.slice(start, end), -1)
 }
 
 function markedItem(html: string, kind: 'old' | 'new'): string {
@@ -622,14 +486,29 @@ function pairedItem(oldHtml: string, nextHtml: string): string {
   return withInside(nextHtml, markInline('old', inside(oldHtml)) + markInline('new', inside(nextHtml)))
 }
 
-function nestedItemDiff(a: ListItemNode, b: ListItemNode, nextHtml: string, oldDoc: ResolvedTree,
+/**
+ * The blocks of an item or description as render lays them out: tight first text on the opening line, the other
+ * blocks one step in, the closing tag on its own line.
+ */
+function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], nextHtml: string, oldDoc: ResolvedTree,
   nextDoc: ResolvedTree, options: RenderOptions | undefined): string {
-  let content = blockSteps(a.children, b.children, oldDoc, nextDoc, options)
-  if (!nextHtml.includes('<p')) content = content.replace(/^<p\b[^>]*>([\s\S]*?)<\/p>/, '$1')
-  const control = /<input\b[^>]*>/.exec(nextHtml)?.[0]
-  if (control !== undefined) content = content.startsWith('<p')
-    ? content.replace(/^(<p\b[^>]*>)/, `$1${control} `) : `${control} ${content}`
-  return withInside(nextHtml, indentHtml(content, 1))
+  const open = /^<(li|dd)\b[^>]*>/.exec(nextHtml)
+  if (open === null) return nextHtml
+  const control = /^<input\b[^>]*>/.exec(nextHtml.slice(open[0].length))?.[0]
+  const lead = nextHtml.slice(open[0].length + (control?.length ?? 0)).replace(/^ /, '')
+  const tight = b[0]?.type === 'paragraph' && !lead.startsWith('\n') && !/^<p[\s>]/.test(lead)
+  let rest = blockSteps(a, b, oldDoc, nextDoc, options)
+  let first = ''
+  const paragraph = tight ? /^<p\b[^>]*>([\s\S]*?)<\/p>(?:\n|$)/.exec(rest) : null
+  if (paragraph !== null) {
+    first = paragraph[1] ?? ''
+    rest = rest.slice(paragraph[0].length)
+  }
+  if (control !== undefined) {
+    if (first !== '' || !rest.startsWith('<p')) first = `${control} ${first}`
+    else rest = rest.replace(/^(<p\b[^>]*>)/, `$1${control} `)
+  }
+  return `${open[0]}${first}${rest === '' ? '' : `\n${indentHtml(rest, 1)}\n`}</${open[1]}>`
 }
 
 function replaceItemText(html: string, value: string): string {
@@ -657,7 +536,7 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
   }
   if (!a || !b) return []
   if (a.children.length > 1 || b.children.length > 1) {
-    return [nestedItemDiff(a, b, listItemHtml(next, b, nextDoc, options), oldDoc, nextDoc, options)]
+    return [nestedBlocksDiff(a.children, b.children, listItemHtml(next, b, nextDoc, options), oldDoc, nextDoc, options)]
   }
   const oldText = itemText(a)
   const newText = itemText(b)
@@ -697,8 +576,7 @@ function listDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolved
   const tail = html.lastIndexOf('</li>') + 5
   if (head < 0 || tail < 5) return html
   const items = listItemsHtml(old, next, oldDoc, nextDoc, options)
-  return html.slice(0, head) + items.map((item) => item.split('\n').map((line) => `  ${line}`).join('\n')).join('\n')
-    + html.slice(tail)
+  return html.slice(0, head) + items.map((item) => indentHtml(item, 1)).join('\n') + html.slice(tail)
 }
 
 function replaceQuoteBody(html: string, body: string): string {
@@ -719,7 +597,7 @@ function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolve
   const a = old.children[0]
   const b = next.children[0]
   if (old.children.length === 1 && next.children.length === 1 &&
-    a?.type === 'paragraph' && b?.type === 'paragraph' && !html.includes('\n')) {
+    a?.type === 'paragraph' && b?.type === 'paragraph' && /^<blockquote\b[^>]*><p\b/.test(html)) {
     return replaceTextElement(html, inlineDiff(a.children, b.children, oldDoc, nextDoc, options))
   }
   const oldInner: ResolvedTree = { ...oldDoc, settings: { ...oldDoc.settings, sections: false } }
@@ -756,7 +634,7 @@ function headingSection(html: string): { open: string, heading: string } | null 
   const first = html.indexOf('\n')
   const last = html.lastIndexOf('\n')
   if (first < 0 || last <= first || !html.endsWith('</section>')) return null
-  const heading = html.slice(first + 1, last).split('\n').map((line) => line.startsWith('  ') ? line.slice(2) : line).join('\n')
+  const heading = indentHtml(html.slice(first + 1, last), -1)
   return { open: html.slice(0, first), heading }
 }
 
@@ -849,82 +727,28 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
     blockMarker('new', fragment(nextDoc, next, options))
 }
 
-const HTML_TAG_START = /<\/?[A-Za-z]/g
-const IDENTITY_ATTR = new RegExp(
-  String.raw`(\s)(id|name|href|for|aria-labelledby|aria-describedby|` +
-  String.raw`aria-controls|aria-owns|headers)=(?:"([^"]*)"|'([^']*)'|([^\s>]+))`, 'gi')
-const LIVE_ATTRIBUTES = ['id', 'name', 'href', 'for', 'aria-labelledby', 'aria-describedby', 'aria-controls', 'aria-owns',
-  'headers']
-
-function htmlTagEnd(html: string, start: number): number {
-  let quote = ''
-  for (let at = start; at < html.length; at++) {
-    const char = html[at]!
-    if (quote !== '') { if (char === quote) quote = ''; continue }
-    if (char === '"' || char === "'") quote = char
-    else if (char === '>') return at + 1
-  }
-  return -1
-}
-
-function mapTag(tag: string, deleted: boolean[], visit: (tag: string) => string): string {
-  if (/^<\/del\b/.test(tag)) { deleted.pop(); return tag }
-  const hidden = deleted.at(-1) ?? false
-  if (!/^<del\b/.test(tag)) return hidden ? tag : visit(tag)
-  const generated = tag.includes('class="carve-diff"')
-  deleted.push(hidden || generated)
-  return hidden || generated ? tag : visit(tag)
-}
-
-function mapLiveTags(html: string, visit: (tag: string) => string): string {
-  const deleted: boolean[] = []
-  const output: string[] = []
-  let last = 0
-  for (let match = HTML_TAG_START.exec(html); match !== null; match = HTML_TAG_START.exec(html)) {
-    const end = htmlTagEnd(html, match.index)
-    if (end < 0) break
-    output.push(html.slice(last, match.index), mapTag(html.slice(match.index, end), deleted, visit))
-    last = end
-    HTML_TAG_START.lastIndex = end
-  }
-  HTML_TAG_START.lastIndex = 0
-  output.push(html.slice(last))
-  return output.join('')
-}
-
-function identityValues(html: string): Map<string, string[]> {
-  const values = new Map<string, string[]>(LIVE_ATTRIBUTES.map((name): [string, string[]] => [name, []]))
-  mapLiveTags(html, (tag) => {
-    for (const attr of tag.matchAll(IDENTITY_ATTR)) values.get(attr[2]!.toLowerCase())!.push(attr[3] ?? attr[4] ?? attr[5]!)
-    return tag
-  })
-  return values
-}
-
-/** Use the after render's live targets when independent fragments reset a host renderer's allocator. */
-function reconcileLiveAttributes(html: string, canonical: string): string {
-  const expected = identityValues(canonical)
-  const actual = identityValues(html)
-  const seen = new Map<string, number>(LIVE_ATTRIBUTES.map((name): [string, number] => [name, 0]))
-  return mapLiveTags(html, (tag) => tag.replace(IDENTITY_ATTR, (whole, space: string, name: string) => {
-    const key = name.toLowerCase()
-    const at = seen.get(key)!
-    seen.set(key, at + 1)
-    if (expected.get(key)!.length !== actual.get(key)!.length) return whole
-    const quote = whole.includes('="') ? '"' : whole.includes("='") ? "'" : ''
-    return `${space}${name}=${quote}${expected.get(key)![at]}${quote}`
-  }))
-}
-
 /** Write the change from two trees as an HTML fragment under ordinary render options. */
 export function renderDiff(before: DocumentNode, after: DocumentNode, options?: RenderOptions): string {
   const oldResolved = resolveDiffView(before, options)
   const next = resolveDiffView(after, options)
   if (equal(oldResolved.document, next.document)) return render(after, options)
-  const nextResolved: ResolvedTree = { ...next, resolution: profiledNotes(next.document, next.resolution, next.settings) }
-  const oldDoc: ResolvedTree = { ...oldResolved, settings: readOptions(oldOptions(options), 'render'),
-    resolution: profiledNotes(oldResolved.document, oldResolved.resolution, oldResolved.settings) }
-  const blocks = documentSteps(oldResolved.document.children, nextResolved.document.children, oldDoc, nextResolved, options)
-  const notes = nextResolved.document.children.some(notesDirective) ? '' : diffNotes(oldDoc, nextResolved)
-  return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), render(after, options))
+  const canonical = render(after, options)
+  const nextNotes = profiledNotes(next.document, next.resolution, next.settings)
+  const oldNotes = profiledNotes(oldResolved.document, oldResolved.resolution, oldResolved.settings)
+  const notes = next.document.children.some(notesDirective) ? ''
+    : diffNotes({ ...oldResolved, settings: readOptions(oldOptions(options), 'render'), resolution: oldNotes },
+      { ...next, resolution: nextNotes })
+  // C2-H-219: the blocks are compared in the form the profile writes them (C2-H-165).
+  const oldForm = profiledBlocks(oldResolved.document, oldResolved.resolution, oldResolved.settings)
+  const nextForm = profiledBlocks(next.document, next.resolution, next.settings)
+  try {
+    const nextResolved: ResolvedTree = { ...next, resolution: nextNotes, taskLabels: nextForm.taskLabels }
+    const oldDoc: ResolvedTree = { ...oldResolved, settings: readOptions(oldOptions(options), 'render'), resolution: oldNotes,
+      taskLabels: oldForm.taskLabels }
+    const blocks = documentSteps(oldResolved.document.children, next.document.children, oldDoc, nextResolved, options)
+    return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), canonical)
+  } finally {
+    nextForm.restore()
+    oldForm.restore()
+  }
 }

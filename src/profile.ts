@@ -32,6 +32,8 @@ interface Filter {
   writesAsText: (node: Node) => boolean
   rootOwners?: number[]
   rootList?: DocumentNode['children']
+  /** Leaves inline lists alone: only blocks are degraded. */
+  blocksOnly?: boolean
 }
 
 /** What a profile did to a tree for one render. */
@@ -327,6 +329,7 @@ function filterUnwritten(filter: Filter, node: Node, block: boolean, depth: numb
  * `degrade` gives the nodes that replace one outside the profile; `block` names the axis of the list.
  */
 function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, depth: number, degrade: (node: N) => N[]): void {
+  if (!block && filter.blocksOnly === true) return
   const kept: N[] = []
   let changed = false
   for (const [index, node] of list.entries()) {
@@ -413,7 +416,7 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
  */
 export function applyProfile(
   document: DocumentNode, name: string, rule: ProfileRule, findings: Findings, texts: ReadonlyMap<Node, string>,
-  policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>, captureRootOwners = false,
+  policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>, captureRootOwners = false, blocksOnly = false,
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
   const collectTasks = (node: Node): void => {
@@ -423,7 +426,7 @@ export function applyProfile(
   collectTasks(document)
   const filter: Filter = {
     name, rule, findings, declarations: document.extensions ?? [], undo: [], gone: new Set(), goneTargets: new Set(),
-    writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy),
+    writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy), blocksOnly,
     ...(captureRootOwners ? { rootOwners: [], rootList: document.children } : {}),
   }
   const outerTypography = smartTypography
@@ -524,4 +527,15 @@ export function profiledNotes(document: DocumentNode, resolution: Resolution, se
   } finally {
     run.restore()
   }
+}
+
+/**
+ * Degrades the blocks of `document` in place as its render does; inline nodes are left to the render. The run keeps
+ * the task labels of the authored items, which a later render of the degraded tree cannot see.
+ */
+export function profiledBlocks(document: DocumentNode, resolution: Resolution, settings: Settings):
+  Pick<ProfileRun, 'restore' | 'taskLabels'> {
+  const rule = PROFILES.get(settings.profile)
+  if (rule === undefined || settings.profile === 'full') return { restore: () => undefined, taskLabels: new Map() }
+  return applyProfile(document, settings.profile, rule, { entries: [], nodes: [] }, resolution.xrefText, settings, false, true)
 }
