@@ -65,7 +65,8 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
 
 /**
  * C2-W-069, C2-W-088: the bare text carries the braced forms its own parse asks for, so the kinds come from the
- * parse of that text (carve#7900). A form after which the parse asks for nothing is not kept. Null when refused.
+ * parse of that text (carve#7900). A form is kept only where that parse reads back or still reports a kind or a form.
+ * Null when refused.
  */
 function bareWithForms(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, end: number, start: number,
   bare: Check): Check | null {
@@ -76,7 +77,7 @@ function bareWithForms(w: Writer, document: DocumentNode, group: readonly Node[]
   writeBlocks(w, group, '', 0, false)
   if (!stageBWithinBudget(w, group, start)) return null
   const formed = compareGroup(w, document, group, first, true)
-  if (formed.readsBack || formed.constructs.size > 0 || formed.escapes.length > 0 || formed.forms.length > 0) return formed
+  if (formed.readsBack || formed.constructs.size > 0 || formed.forms.length > 0) return formed
   restoreGroup(w, unformed)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
