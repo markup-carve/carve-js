@@ -229,7 +229,9 @@ export function parseEndsInText(c: Check, es: readonly Node[], at: Cursor, owner
   }
   // C2-W-093: the node before took this text into its content, its mark closing the node in place of the node's own.
   if (at.vi === 0 && at.i > 0 && startsWithCloser(es[at.i - 1]!, es[at.i]) && escapeAt(c, es[at.i] as TextNode, 0)) {
-    c.behind.set(c.escapes[c.escapes.length - 1]!, es[at.i - 1]!)
+    const placed = c.escapes.at(-1)
+    const owner = es[at.i - 1]
+    if (placed !== undefined && owner !== undefined) c.behind.set(placed, owner)
     return false
   }
   // C2-W-026, C2-W-092: the content ended at the start of a line, which opened a block.
