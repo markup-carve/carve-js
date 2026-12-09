@@ -3,7 +3,6 @@ import { pushAll, pushReversed } from './arrays.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
 import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
-import { isAttributeLine } from './lines.ts'
 import { isAsciiAlphanumeric, isBoundarySpace, isWordCharacter } from './unicode.ts'
 import { usesHardBreakOpener } from './write-blocks.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
@@ -396,16 +395,24 @@ function braceContext(check: Check, group: readonly Node[], located?: TextStarts
 
 /** Drop proposed brace repairs that the bare parse still holds as literal text. */
 export function dropTextBraceRepairs(check: Check, group: readonly Node[]): void {
-  if (!check.escapes.some((escape) => unclaimedAttributeLine(check, escape) && !check.constructs.has(escape))) return
+  if (!check.escapes.some((escape) => unclaimedBraceLine(check, escape) && !check.constructs.has(escape))) return
   const context = braceContext(check, group)
   check.escapes = check.escapes.filter((escape) => check.constructs.has(escape) ||
-    !unclaimedAttributeLine(check, escape) || reportedBrace(context, escape[0], escape[1]))
+    !unclaimedBraceLine(check, escape) || !wholeLine(check, context, escape[0]) || reportedBrace(context, escape[0], escape[1]))
 }
 
-/** A whole attribute-shaped line of text that the comparison proposed to escape at its start. */
-function unclaimedAttributeLine(check: Check, [node, at]: [TextNode, number]): boolean {
-  return at === 0 && check.lineEscapes.get(node)?.has(0) === true &&
-    isAttributeLine(node.value, 0, node.value.length)
+/** A line-start brace of text that the comparison proposed to escape. */
+function unclaimedBraceLine(check: Check, [node, at]: [TextNode, number]): boolean {
+  return at === 0 && node.value.startsWith('{') && check.lineEscapes.get(node)?.has(0) === true
+}
+
+/** The text leaf fills its written line, so no inline node beside it can change how the line reads. */
+function wholeLine(check: Check, context: BraceContext | null, node: TextNode): boolean {
+  const located = context?.starts.get(node)
+  const source = check.source
+  if (located === undefined || source === null) return false
+  const end = located[0] + node.value.length + located[1].length
+  return end === source.length || source[end] === '\n' || source[end] === '\r'
 }
 
 /** Where each text leaf of a group stands in its written source, with the byte offset of each UTF-16 unit. */
