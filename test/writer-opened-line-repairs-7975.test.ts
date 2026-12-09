@@ -16,6 +16,7 @@ it.each([
   ['\\::: h #b\\-c\nx \\{#a} z\n\\: d\n'],
   // A later line opens a heading below an attribute line.
   ['\\# h\n\\{#a}\n\\# h #b\\-c\n'],
+  ['\\{#a}\n\\# h #b\\-c\n\\# h #b\\-c\n'],
   // There its opener gives no kind: once the div opener is escaped the line continues the paragraph.
   ['\\::: h\n\\{#a}\n# h #b\\-c\n'],
   // carve#7976

@@ -447,6 +447,12 @@ function escapeOpenedLine(c: Check, nodes: readonly Node[], from: number, owner:
   if (first?.type === 'text' && !isEscaped(c, first, 0)) escapeLineStart(c, nodes, from, owner)
 }
 
+/** The line where a leaf below attribute lines starts its content, and its opener stands too, or 0. */
+function contentLine(block: Node): number {
+  const content = isLeafBlock(block) ? childNodes(block)[0]?.pos?.startLine ?? 0 : 0
+  return content > (block.pos?.startLine ?? content) ? content : 0
+}
+
 /** What the parsed blocks hold at the start of each line, asked for in growing line order with one forward pass. */
 class LineStarts {
   /** The blocks still to visit, in reverse document order; leaf blocks are not entered. */
@@ -475,6 +481,10 @@ class LineStarts {
       if (pos === undefined || pos.startLine > line) return null
       if (pos.startLine === line) return this.starting(block)
       if (block.type === 'paragraph' && pos.endLine >= line) return this.continuing(block.children, line)
+      if (contentLine(block) === line) {
+        this.next()
+        return 'content'
+      }
     }
     return null
   }
@@ -492,9 +502,7 @@ class LineStarts {
 
   private starting(block: Node): readonly Node[] | 'opener' {
     if (block.type === 'paragraph') return block.children
-    // A leaf below attribute lines opens on the line of its content, where its opener stands too.
-    const content = isLeafBlock(block) ? childNodes(block)[0]?.pos?.startLine ?? 0 : 0
-    this.contentLine = content > (block.pos?.startLine ?? content) ? content : 0
+    this.contentLine = contentLine(block)
     this.opened = block
     this.next()
     return 'opener'
