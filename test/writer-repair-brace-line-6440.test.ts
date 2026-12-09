@@ -21,6 +21,9 @@ describe('an unclosed brace line below an escaped fence', () => {
     ['- x\n  \\::::\n  \\{ .c\n', '- x\n  \\::::\n  { .c\n'],
     ['x\n\\:::\n\\{#id\n', 'x\n\\:::\n{#id\n'],
     ['x\n\\:::\n\\{#id x\n', 'x\n\\:::\n{#id x\n'],
+    ['x\n\\::: c\n\\:::\n\\{.c\n', 'x\n\\::: c\n\\:::\n{.c\n'],
+    ['x\n\\::: c\n\\:::\n\\{.c}\n', 'x\n\\::: c\n\\:::\n{.c}\n'],
+    ['> x\n> \\::: c\n> \\:::\n> \\{%c\n', '> x\n> \\::: c\n> \\:::\n> {%c\n'],
   ]
   it.each(cases)('writes %j bare on the plan and the repair path', (input, expected) => {
     expect(format(input)).toBe(expected)
