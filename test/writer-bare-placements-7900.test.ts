@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../public/formats.ts'
 import { parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
+import { writeTreeWithStats } from '../src/write.ts'
 
 // carve#7900 (ruling B): the bare round of C2-W-088 reaches every C2-W-125 placement and the C2-W-069 forms its own
 // parse asks for, so these trees read back without the kind rescue, in the bytes carve-rs writes.
@@ -38,5 +39,13 @@ describe('C2-W-088: the bare round reaches every C2-W-125 placement (carve#7900)
     if (emphasis?.type !== 'emphasis') throw new Error('emphasis expected')
     emphasis.children = [{ type: 'text', value: 'Note' }, { type: 'soft_break' }, { type: 'soft_break' }, { type: 'text', value: 'x.' }]
     expect(writeWithDiagnostics(tree).source).toBe('A /Note\n\nx./\n')
+  })
+})
+
+describe('C2-W-088: a group that reads back through its bare form round counts as repaired (carve#7900)', () => {
+  it('reports the repair in the writer statistics', () => {
+    const { stats } = writeTreeWithStats(parse('*[\\*\n}*}'), undefined)
+    expect(stats.repaired).toBe(1)
+    expect(stats.work).toHaveLength(1)
   })
 })
