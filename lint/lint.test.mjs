@@ -327,7 +327,9 @@ describe('C2-W-106 catalog rules', () => {
       // Later clause cases carry the latest catalog range when an older case predates a ruling.
       // A held case (scripts/corpus-held.ts) is one this engine does not pass yet, so it is no trigger here.
       const cases = CLAUSE_CASES.filter((entry) => !HELD.has(entry.id))
-      const positive = cases.findLast((entry) => entry.expected.diagnostics?.some((finding) => finding.code === id))
+      // A finding in an included file is counted in that file, not in the input this test lints.
+      const positive = cases.findLast((entry) => entry.expected.diagnostics?.some((finding) =>
+        finding.code === id && finding.file === undefined))
       const miss = cases.find((entry) => entry.expected.notReported?.includes(id))
       const own = [...CASES, ...CORPUS_CASES].find((entry) => entry.id === id)
       const trigger = positive?.input ?? own?.trigger
@@ -335,8 +337,8 @@ describe('C2-W-106 catalog rules', () => {
       const options = positive ? clauseOptions(positive) : { ...own?.options, rules: { ...own?.options?.rules, [id]: 'on' } }
       expect(trigger).toBeDefined()
       expect(near).toBeDefined()
-      const expected = positive?.expected.diagnostics.find((finding) => finding.code === id)
-      const matches = lint(trigger, options).filter((entry) => entry.code === id)
+      const expected = positive?.expected.diagnostics.find((finding) => finding.code === id && finding.file === undefined)
+      const matches = lint(trigger, options).filter((entry) => entry.code === id && entry.file === undefined)
       expect(matches.length).toBeGreaterThan(0)
       const finding = matches.find((entry) => expected?.messageWhen === undefined ||
         messageMatches(CATALOG[id].messages[CATALOG[id].conditions.indexOf(expected.messageWhen)], entry.message))
