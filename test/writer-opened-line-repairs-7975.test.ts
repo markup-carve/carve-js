@@ -17,7 +17,11 @@ it.each([
   // A later line opens a heading below an attribute line.
   ['\\# h\n\\{#a}\n\\# h #b\\-c\n'],
   ['\\{#a}\n\\# h #b\\-c\n\\# h #b\\-c\n'],
-  // There its opener gives no kind: once the div opener is escaped the line continues the paragraph.
+  ['\\{.c}\n\\## h #b\\-c\n\\# h #b\\-c\n'],
+  ['\\{#a}\n\\::: h #b\\-c\nx \\{#a} z\n\\: d\n'],
+  // A div below the paragraph's first line, an attribute line, reports its opener: no closer escape on the last line.
+  ['\\{#a}\n\\::: x \\{#a} z\n\\{#a}\n'],
+  // Inside the div that line one opened, its opener gives no kind: once that line is escaped it continues the paragraph.
   ['\\::: h\n\\{#a}\n# h #b\\-c\n'],
   // carve#7976
   ['\\{#a}\n\\: d\n\\{#a}\n', '\\{#a}\n: d\n\\{#a}\n'],

@@ -368,10 +368,18 @@ export function repairOpenedLine(c: Check, nodes: readonly Node[], owner: Node, 
   probe.flags = c.flags
   probe.source = source
   compareInlines(probe, line, block.children, owner)
-  for (const escape of probe.escapes) {
-    if (!escapeAt(c, escape[0], escape[1])) continue
-    if (report && probe.constructs.has(escape)) c.constructs.add(c.escapes.at(-1)!)
+  for (const escape of probe.escapes) c.openedLines.push({ escape, construct: report && probe.constructs.has(escape) })
+}
+
+/**
+ * Place the escapes `repairOpenedLine` found. They wait for the line openers of the round (`escapeOpeners`), which a
+ * repair placed on the same text first would keep from the line.
+ */
+export function placeOpenedLineEscapes(c: Check): void {
+  for (const { escape: [text, at], construct } of c.openedLines) {
+    if (escapeAt(c, text, at) && construct) c.constructs.add(c.escapes.at(-1)!)
   }
+  c.openedLines = []
 }
 
 /**
@@ -379,9 +387,11 @@ export function repairOpenedLine(c: Check, nodes: readonly Node[], owner: Node, 
  * reported construct; its repairs are read behind the escape a bulk kind or a verify parse would give it.
  */
 function repairContentLine(c: Check, nodes: readonly Node[], from: number, owner: Node): void {
+  const line = nodes.slice(from)
   const proposed = createCheck(c.w, true)
-  escapeLineStart(proposed, nodes, from, owner)
-  repairOpenedLine(c, nodes.slice(from), owner, null, proposed)
+  // The line alone: its own opener takes the escape, not the attribute lines above it.
+  escapeLineStart(proposed, line, 0, owner)
+  repairOpenedLine(c, line, owner, null, proposed)
 }
 
 /** The block `opened` holds the inlines of its first line in a leaf, as a heading does. */
@@ -426,7 +436,7 @@ export function resumeEndedLeaf(c: Check, e: Node | undefined, as: readonly Node
  */
 function resumeLines(c: Check, e: Node, base: number, min: number, roots: readonly Node[]): void {
   if (!c.stageB || e.type !== 'paragraph') return
-  const lines = new LineStarts(roots)
+  const lines = new LineStarts(roots, c.source?.split('\n') ?? [])
   const children = e.children
   let line = base
   for (const [k, node] of children.entries()) {
@@ -447,10 +457,20 @@ function escapeOpenedLine(c: Check, nodes: readonly Node[], from: number, owner:
   if (first?.type === 'text' && !isEscaped(c, first, 0)) escapeLineStart(c, nodes, from, owner)
 }
 
-/** The line where a leaf below attribute lines starts its content, and its opener stands too, or 0. */
-function contentLine(block: Node): number {
-  const content = isLeafBlock(block) ? childNodes(block)[0]?.pos?.startLine ?? 0 : 0
-  return content > (block.pos?.startLine ?? content) ? content : 0
+/**
+ * The line below attribute lines where `block` has its own opener, or 0: the first of its lines in `source` that is no
+ * attribute line. A container whose first child starts on that line leaves it to the walk into that child.
+ */
+function openerLine(block: Node, source: readonly string[]): number {
+  const pos = block.pos
+  if (pos === undefined || block.type === 'paragraph') return 0
+  let line = pos.startLine
+  for (; line < pos.endLine; line++) {
+    const text = (source[line - 1] ?? '').slice(pos.startColumn - 1).replace(/[ \t]+$/u, '')
+    if (!isAttributeLine(text, 0, text.length)) break
+  }
+  if (line === pos.startLine) return 0
+  return !isLeafBlock(block) && childNodes(block)[0]?.pos?.startLine === line ? 0 : line
 }
 
 /** What the parsed blocks hold at the start of each line, asked for in growing line order with one forward pass. */
@@ -461,27 +481,31 @@ class LineStarts {
   private child = 0
   /** The block that opened at the line last asked for. */
   opened: Node | null = null
-  /** The line below its attribute lines where the leaf block that last opened starts its content, or 0. */
-  private contentLine = 0
+  /** The line below its attribute lines where the block that last opened has its own opener, or 0. */
+  private openerBelow = 0
 
-  constructor(roots: readonly Node[]) {
+  /** The lines of the written source the blocks were parsed from. */
+  private readonly source: readonly string[]
+
+  constructor(roots: readonly Node[], source: readonly string[]) {
+    this.source = source
     this.pending = [...roots].reverse()
     this.block = this.pending.pop()
     this.enter()
   }
 
   /**
-   * The inlines of a paragraph from the start of `line` on, 'opener' where another block starts there, 'content' where
-   * a leaf below attribute lines starts its content, or null.
+   * The inlines of a paragraph from the start of `line` on, 'opener' where another block starts there, 'content' where a
+   * block has its own opener there below attribute lines, or null.
    */
   at(line: number): readonly Node[] | 'opener' | 'content' | null {
-    if (line === this.contentLine) return 'content'
+    if (line === this.openerBelow) return 'content'
     for (let block = this.block; block !== undefined; block = this.next()) {
       const pos = block.pos
       if (pos === undefined || pos.startLine > line) return null
       if (pos.startLine === line) return this.starting(block)
       if (block.type === 'paragraph' && pos.endLine >= line) return this.continuing(block.children, line)
-      if (contentLine(block) === line) {
+      if (openerLine(block, this.source) === line) {
         this.next()
         return 'content'
       }
@@ -502,7 +526,7 @@ class LineStarts {
 
   private starting(block: Node): readonly Node[] | 'opener' {
     if (block.type === 'paragraph') return block.children
-    this.contentLine = contentLine(block)
+    this.openerBelow = openerLine(block, this.source)
     this.opened = block
     this.next()
     return 'opener'

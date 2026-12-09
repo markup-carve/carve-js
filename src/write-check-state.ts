@@ -44,6 +44,8 @@ export interface Check {
   ownEscapes: Map<TextNode, Set<number>>
   /** The text whose start the parse read as a task box (`escapeTaskBox`). */
   boxed: TextNode | null
+  /** C2-W-088: the escapes a line that opened a block asks for, placed after the round's line openers. */
+  openedLines: { escape: [TextNode, number], construct: boolean }[]
   /** A delimiter inside the content under comparison took a backslash because it closed the content early. */
   cut: boolean
   /**
@@ -114,7 +116,7 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
     misaligned: false, losses: [], flags: 0,
     spanMarks: false, owner: null, chains: [], source: null, bytes: null, ascii: null,
     lineEscapes: new Map(), ownEscapes: new Map(),
-    boxed: null,
+    boxed: null, openedLines: [],
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), readOn: new Set(), earlyClosers: [], around: [],
     reported: new Set(), bareRows: new Set(), inTitle: false,
     constructs: new Set(), behind: new Map(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],

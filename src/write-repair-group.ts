@@ -28,6 +28,7 @@ import {
   verbatimReferences,
 } from './write-plan-group.ts'
 import { groupEqual, readsBack, roundSources, writerEqual } from './write-plan-readback.ts'
+import { placeOpenedLineEscapes } from './write-check-stageb.ts'
 import { pruneGroupEscapes } from './write-prune-rounds.ts'
 import { matchesGroup } from './write-prune-scan.ts'
 import {
@@ -588,6 +589,7 @@ export function compareGroup(w: Writer, document: DocumentNode, group: readonly 
   if (escapeTableCloser(w, check, group, parsed)) return check
   compareBlocks(check, group, parsed.children, document)
   escapeOpeners(check, parsed, first ? 1 : 2)
+  placeOpenedLineEscapes(check)
   assertCounterGroup(w, group, parsed, first, check)
   return check
 }
