@@ -438,6 +438,12 @@ function pairedDefinition(a: DefinitionListNode['children'][number], b: Definiti
   return [markedDefinition(oldHtml, 'old'), markedDefinition(nextHtml, 'new')]
 }
 
+function wholeDefinition(kind: 'old' | 'new', node: DefinitionListNode['children'][number] | undefined, html: string,
+  document: ResolvedTree, options: RenderOptions | undefined): string {
+  return node?.type === 'definition_description'
+    ? markedBlocks(kind, node.children, html, document, options) : markedDefinition(html, kind)
+}
+
 function definitionStep(step: Step<DefinitionListNode['children'][number]>, old: DefinitionListNode,
   next: DefinitionListNode, oldDoc: ResolvedTree, nextDoc: ResolvedTree, options: RenderOptions | undefined): string[] {
   const a = step.old
@@ -449,8 +455,8 @@ function definitionStep(step: Step<DefinitionListNode['children'][number]>, old:
     const before = definitionElement(old, a, liveOld(oldDoc, options), options)
     return sameRendered(before, nextHtml) ? [nextHtml] : pairedDefinition(a, b, oldHtml, nextHtml, oldDoc, nextDoc, options)
   }
-  if (step.kind === 'old') return [markedDefinition(oldHtml, 'old')]
-  if (step.kind === 'new') return [markedDefinition(nextHtml, 'new')]
+  if (step.kind === 'old') return [wholeDefinition('old', a, oldHtml, oldDoc, options)]
+  if (step.kind === 'new') return [wholeDefinition('new', b, nextHtml, nextDoc, options)]
   return a !== undefined && b !== undefined
     ? pairedDefinition(a, b, oldHtml, nextHtml, oldDoc, nextDoc, options) : []
 }
@@ -486,17 +492,6 @@ function listItemHtml(list: Node, item: Node, document: ResolvedTree, options: R
   const end = html.lastIndexOf('</li>') + 5
   // The item is kept relative to its own `<li>` column; `listDiff` places it.
   return start < 0 || end < 5 ? '' : indentHtml(html.slice(start, end), -1)
-}
-
-function markedItem(html: string, kind: 'old' | 'new'): string {
-  const start = html.indexOf('>') + 1
-  const end = html.lastIndexOf('</li>')
-  if (start < 1 || end < start) return html
-  return html.slice(0, start) + markInline(kind, html.slice(start, end)) + html.slice(end)
-}
-
-function pairedItem(oldHtml: string, nextHtml: string): string {
-  return withInside(nextHtml, markInline('old', inside(oldHtml)) + markInline('new', inside(nextHtml)))
 }
 
 /** Headings below the document level render without a section wrapper. */
@@ -551,6 +546,27 @@ function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], nextHtml: stri
   return `${open[0]}${first}${rest === '' ? '' : `\n${indentHtml(rest, 1)}\n`}</${open[1]}>`
 }
 
+/** A whole inserted or deleted item or description, marked block by block in render's layout (carve#7966). */
+function markedBlocks(kind: 'old' | 'new', children: readonly Node[], html: string, document: ResolvedTree,
+  options: RenderOptions | undefined): string {
+  const open = /^<(li|dd)\b[^>]*>/.exec(html)
+  if (open === null) return withInside(html, markInline(kind, inside(html)))
+  const control = /^<input\b[^>]*>/.exec(html.slice(open[0].length))?.[0]
+  const lead = html.slice(open[0].length + (control?.length ?? 0)).replace(/^ /, '')
+  const inner = withoutSections(document)
+  const deleted = kind === 'old'
+  const found = children[0]?.type === 'paragraph' && lead !== '' && !lead.startsWith('\n')
+    ? LEAD_PARAGRAPH.exec(fragment(inner, children[0], options, deleted)) : null
+  const checkbox = control === undefined ? '' : `${control} `
+  let first = ''
+  if (found === null) first = markInline(kind, checkbox)
+  else if (/^<p[\s>]/.test(lead)) first = `${markInline(kind, checkbox)}${found[1]!}${markInline(kind, found[2]!)}</p>`
+  else first = markInline(kind, `${checkbox}${found[2]!}`)
+  const rest = children.slice(found === null ? 0 : 1)
+    .map((child) => blockMarker(kind, fragment(inner, child, options, deleted))).filter(Boolean).join('\n')
+  return `${open[0]}${first}${rest === '' ? '' : `\n${indentHtml(rest, 1)}\n`}</${open[1]}>`
+}
+
 function replaceItemText(html: string, value: string): string {
   const head = /^<li\b[^>]*>(?:<input\b[^>]*>)?\s*(<p\b[^>]*>)?/.exec(html)
   if (head === null) return replaceTextElement(html, value)
@@ -563,24 +579,20 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
   options: RenderOptions | undefined): string[] {
   const a = step.old
   const b = step.next
-  if (step.kind === 'old' && a) return [markedItem(listItemHtml(old, a, oldDoc, options, true), 'old')]
-  if (step.kind === 'new' && b) return [markedItem(listItemHtml(next, b, nextDoc, options), 'new')]
+  if (step.kind === 'old' && a) return [markedBlocks('old', a.children, listItemHtml(old, a, oldDoc, options, true), oldDoc, options)]
+  if (step.kind === 'new' && b) return [markedBlocks('new', b.children, listItemHtml(next, b, nextDoc, options), nextDoc, options)]
   if (step.kind === 'same' && a && b) {
     const before = listItemHtml(old, a, liveOld(oldDoc, options), options)
     const after = listItemHtml(next, b, nextDoc, options)
     if (sameRendered(before, after)) return [after]
   }
   if (!a || !b) return []
-  if (a.children.length > 1 || b.children.length > 1) {
-    return [nestedBlocksDiff(a.children, b.children, listItemHtml(next, b, nextDoc, options), oldDoc, nextDoc, options)]
-  }
   const oldText = itemText(a)
   const newText = itemText(b)
-  const html = listItemHtml(next, b, nextDoc, options)
-  if (oldText !== null && newText !== null) {
-    return [replaceItemText(html, inlineDiff(oldText, newText, oldDoc, nextDoc, options))]
+  if (a.children.length > 1 || b.children.length > 1 || oldText === null || newText === null) {
+    return [nestedBlocksDiff(a.children, b.children, listItemHtml(next, b, nextDoc, options), oldDoc, nextDoc, options)]
   }
-  return [pairedItem(listItemHtml(old, a, oldDoc, options, true), html)]
+  return [replaceItemText(listItemHtml(next, b, nextDoc, options), inlineDiff(oldText, newText, oldDoc, nextDoc, options))]
 }
 
 function listItemsHtml(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
