@@ -137,7 +137,8 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   const moved = new Set([...bare.constructs].filter(([node, at]) =>
     (caseEight.length > 0 || bare.earlyCloser) && node.value[at] === '[' &&
     (node.value[at - 1] === '^' || (at === 0 && splitNotes.has(node)))))
-  const noKind = new Set([...moved, ...bare.closers, ...bare.escapes.filter((escape) => !bare.constructs.has(escape))])
+  const noKind = new Set([...moved, ...bare.closers,
+    ...bare.escapes.filter((escape) => !bare.constructs.has(escape) && !isLineEscape(bare, escape))])
   const bulkFrom = bare.escapes.length
   escapeKinds(bare, group, noKind)
   repairExposedOwnerClosers(bare, group, bulkFrom)
@@ -152,6 +153,11 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   addEscapes(w, bare.escapes)
   for (const node of bare.forms) if (!repairedBracketBelow(bare, node)) setForm(w, node)
   return { moved, repairs, reported, kinds }
+}
+
+/** C2-W-088: a block opener at the start of a line reports its line kind. */
+function isLineEscape(check: Check, [node, at]: [TextNode, number]): boolean {
+  return check.lineEscapes.get(node)?.has(at) === true
 }
 
 /**

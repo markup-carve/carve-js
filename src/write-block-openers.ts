@@ -273,6 +273,8 @@ interface Starts {
   columns: Map<number, Set<number>>
   /** For the line a paragraph starts on, its column and the line its container starts on (-1 for the document). */
   containers: Map<number, { container: number, column: number }>
+  /** The first line on which the parse starts a div. */
+  firstDiv: number
 }
 
 /** Records the start of `block`, in a container that starts on the line `container`. */
@@ -288,6 +290,7 @@ function readStart(block: Node, offset: number, container: number, starts: Start
   const columns = starts.columns.get(line) ?? new Set<number>()
   columns.add(pos.startColumn - 1)
   starts.columns.set(line, columns)
+  if (block.type === 'div') starts.firstDiv = Math.min(starts.firstDiv, line)
 }
 
 /** The starts of the blocks below the parse `node`. */
@@ -362,7 +365,8 @@ function escapeOpenerLines(c: Check, e: ParagraphNode, place: number, starts: St
       if ('children' in node) visit(node.children)
       if (!isBreak(node)) continue
       line++
-      const opens = opensOn(c, starts, line, firstLine) && hasOpenerShape(nodes, at + 1)
+      const opens = (opensOn(c, starts, line, firstLine) || laterDivFence(starts, line, nodes[at + 1])) &&
+        hasOpenerShape(nodes, at + 1)
       if (opens && !isPending(c, nodes[at + 1])) escapeLineStart(c, nodes, at + 1, e)
       nested(nodes[at + 1])
     }
@@ -379,8 +383,19 @@ function escapeOpenerLines(c: Check, e: ParagraphNode, place: number, starts: St
 function opensOn(c: Check, starts: Starts, line: number, first: number): boolean {
   if (starts.columns.has(line)) return true
   const start = starts.containers.get(line)
-  if (start === undefined || start.container <= first) return false
+  if (start === undefined) return false
+  // Every later colon fence takes its escape in this round, so a line below the first div is a line of that div.
+  const belowDiv = starts.firstDiv > first && line > starts.firstDiv
+  if (start.container <= first && !belowDiv) return false
   return c.w.lines[line]?.[start.column] !== '['
+}
+
+/**
+ * A colon fence line at or below the first div of the parse is escaped in the same round as the div's opener, so the
+ * reported openers alone keep the fence pair text (carve#7936, as carve-rs does).
+ */
+function laterDivFence(starts: Starts, line: number, node: Node | undefined): boolean {
+  return line >= starts.firstDiv && node?.type === 'text' && node.value.startsWith(':::')
 }
 
 /**
@@ -391,7 +406,7 @@ function opensOn(c: Check, starts: Starts, line: number, first: number): boolean
  */
 export function escapeOpeners(c: Check, parsed: DocumentNode, offset: number): void {
   if (!c.misaligned) return
-  const starts: Starts = { paragraphs: new Set(), columns: new Map(), containers: new Map() }
+  const starts: Starts = { paragraphs: new Set(), columns: new Map(), containers: new Map(), firstDiv: Infinity }
   readStarts(parsed, offset, starts)
   for (const [node, place] of c.w.starts) {
     if (node.attrs === undefined && node.lang === undefined) escapeOpenerLines(c, node, place, starts)
