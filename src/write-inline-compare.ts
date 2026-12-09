@@ -12,7 +12,8 @@ import {
   type Node, type StrongNode, type TextNode,
 } from './ast.ts'
 import { BACKSLASH, BRACKET_CLOSE, BRACKET_OPEN, CARET } from './chars.ts'
-import { BRACED_MARKS } from './inline-tables.ts'
+import { BRACED_MARKS, CHARACTER_CLASSES, CLASS_MENTION } from './inline-tables.ts'
+import { codePointAt, isMark, isWordCharacter } from './unicode.ts'
 import { utf8Length } from './positions.ts'
 import { spelledEnd } from './write-inline-text.ts'
 import { writeInline, writeInlines } from './write-inline.ts'
@@ -689,8 +690,15 @@ export function moveSigilEscape(c: Check, next: TextNode): boolean {
 export function readsOn(node: Node, next: TextNode): boolean {
   if (node.attrs !== undefined) return false
   if (node.type === 'link' || node.type === 'image') return node.refForm === 'shortcut' && /^[([]/u.test(next.value)
-  if (node.type === 'mention' || node.type === 'tag') return true
+  if (node.type === 'mention' || node.type === 'tag') return continuesName(next.value)
   return (node.type === 'code' || node.type === 'literal_inline' || node.type === 'math') && next.value.startsWith('`')
+}
+
+/** C2-I-092: a name character, a dot, a word character or a mark behind a name makes it longer or unformed. */
+function continuesName(value: string): boolean {
+  const code = codePointAt(value, 0, value.length)
+  return code >= 0 && code < 128 && (CHARACTER_CLASSES[code]! & CLASS_MENTION) !== 0 || code === 0x2e ||
+    isWordCharacter(code) || isMark(code)
 }
 
 export function textAt(nodes: readonly Node[], at: number): TextNode | null {
