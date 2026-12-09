@@ -150,7 +150,7 @@ type RepairRowName = (typeof REPAIR_CASES)[number]['name']
 const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
   bare_brace_before_node: (c, es, i) => {
     const node = es[i]
-    return escapeBareBraceBeforeNode(c, es, i) || escapeBraceBeforeOwnAttribute(c, es, i) ||
+    return escapeBareBraceBeforeNode(c, es, i, true) || escapeBraceBeforeOwnAttribute(c, es, i) ||
       escapeBraceAtContentTail(c, es, i) || node !== undefined && escapeNestedOpeningBrace(c, node) ||
       node !== undefined && escapeLastContentBrace(c, node) ||
       braceAtContentEnd(c, es, i, { step: 0, escapes: [] }) ||
