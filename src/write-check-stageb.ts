@@ -1,6 +1,7 @@
 // Ordered Stage B repairs for missing writer nodes.
 import { childNodes, isBreak, type Node, type TextNode } from './ast.ts'
 import { writeInlines } from './write-inline.ts'
+import { isAttributeLine } from './lines.ts'
 import type { Check } from './write-check-state.ts'
 import { changeForm, escapeAt, isEscaped } from './write-compare-values.ts'
 import { isLeafBlock } from './write-block-openers.ts'
@@ -293,11 +294,23 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number, acr
   const after = textAt(es, i + 1)
   if (!c.rescueRound && after !== null && after.value[0] !== '}' && readsOn(node, after)) return false
   if (!parsed.every((node) => node.type === 'text' || acrossBreaks && isBreak(node))) return escapeGluedBrace(c, es, i)
+  return escapeNearestBrace(c, es, i)
+}
+
+/** Row one: the nearest brace before `es[i]` on its line. */
+function escapeNearestBrace(c: Check, es: readonly Node[], i: number): boolean {
+  let crossed = false
   for (let at = i - 1; at >= 0; at--) {
     const node = es[at]
-    if (node?.type !== 'text') break
+    if (node === undefined || isBreak(node)) break
+    if (node.type !== 'text') {
+      crossed = true
+      continue
+    }
     const brace = node.value.lastIndexOf('{')
-    if (brace >= 0) return escapeAt(c, node, brace)
+    if (brace < 0) continue
+    // Past another node, only a brace this round already escaped reads on into both: one overlapping stretch.
+    return crossed ? isEscaped(c, node, brace) : escapeAt(c, node, brace)
   }
   return false
 }
@@ -418,4 +431,49 @@ class LineStarts {
     }
     return null
   }
+}
+
+/**
+ * C2-W-088, C2-W-125: the bare parse read the leading lines of paragraph `e` as attribute lines of its parse `a`, the
+ * first of them holding an inline node. On a line that holds one, the line-start brace reads on into it and takes the
+ * row-one backslash, which gives no kind; the first line of plain text reports its line kind `{`. Returns the number of
+ * children those lines span, which the comparison skips.
+ */
+export function escapeAttributeLines(c: Check, e: Node, a: Node): number {
+  const lines = c.stageB && e.type === 'paragraph' ? attributeLineCount(a) : 0
+  if (lines <= 0) return 0
+  const children = childNodes(e)
+  let start = 0
+  let kind = false
+  for (let at = 0, line = 0; at < children.length && line < lines; at++) {
+    if (!isBreak(children[at])) continue
+    const first = children[start]
+    if (first?.type !== 'text' || !isBraceLine(c, first, children.slice(start, at))) return 0
+    if (at === start + 1 && !kind) kind = reportBraceLine(c, children, start, e)
+    else escapeAt(c, first, 0)
+    start = at + 1
+    line++
+  }
+  return start
+}
+
+/** The lines above the first inline of the parsed paragraph `a`, which its attribute lines fill. */
+function attributeLineCount(a: Node): number {
+  const first = childNodes(a)[0]?.pos?.startLine
+  const start = a.pos?.startLine
+  return first === undefined || start === undefined ? 0 : first - start
+}
+
+/** The line `line`, led by the text `first`, is written as an attribute line. */
+function isBraceLine(c: Check, first: TextNode, line: readonly Node[]): boolean {
+  const text = writeInlines(c.w, line, c.flags).replace(/[ \t]+$/u, '')
+  return first.value.startsWith('{') && isAttributeLine(text, 0, text.length)
+}
+
+/** The brace line at `nodes[from]` reports its line kind `{`. */
+function reportBraceLine(c: Check, nodes: readonly Node[], from: number, owner: Node): true {
+  escapeLineStart(c, nodes, from, owner)
+  const last = c.escapes.at(-1)
+  if (last !== undefined && last[0] === nodes[from]) c.constructs.add(last)
+  return true
 }
