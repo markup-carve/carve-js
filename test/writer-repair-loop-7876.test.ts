@@ -13,9 +13,10 @@ describe('C2-W-088: the kind rescue repeats the requested repairs and forms (car
     expect(result.losses).toEqual([])
   })
 
-  it('takes the braced strong, then escapes the slash its failed parse closes the emphasis at', () => {
+  // carve#7900 (ruling B): row five escapes the slash in the bulk candidate, so the strong keeps its bare form.
+  it('escapes the slash the bare parse closes the emphasis at, in the bulk candidate', () => {
     const result = imported('<p><em><strong>&lt;/#h&gt;a</strong></em> b</p>')
-    expect(result.source).toBe('/{*\\<\\/\\#h>a*}/ b\n')
+    expect(result.source).toBe('/*\\<\\/\\#h>a*/ b\n')
     expect(result.losses).toEqual([])
   })
 
@@ -27,13 +28,15 @@ describe('C2-W-088: the kind rescue repeats the requested repairs and forms (car
 
   it('escapes the last brace inside an emphasis that reads on past its closer', () => {
     const result = imported('<p><em>_a_{t=“</em>”{.c} b*{t=c/}</p>')
-    expect(result.source).toBe('{/\\_a_\\{t=“/}”{.c} b*{t=c/}\n')
+    // carve#7900 (ruling B): row one places this backslash in the bulk candidate, so the emphasis stays bare.
+    expect(result.source).toBe('/\\_a_\\{t=“/”{.c} b*{t=c/}\n')
     expect(result.losses).toEqual([])
   })
 
   it('writes a braced strong around a closer on both lines', () => {
     const result = imported('<p><strong>a*/</strong> b*/\n<strong>a*/</strong> b*/</p>')
-    expect(result.source).toBe('{*a*\\/*} b*/\n{*a*\\/*} b*/\n')
+    // carve#7900 (ruling B): the braced form comes before the kinds, so the slash needs no backslash.
+    expect(result.source).toBe('{*a*/*} b*/\n{*a*/*} b*/\n')
     expect(result.losses).toEqual([])
   })
 })

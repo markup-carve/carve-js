@@ -4,7 +4,7 @@ import { writeInlines } from './write-inline.ts'
 import type { Check } from './write-check-state.ts'
 import { changeForm, escapeAt, isEscaped } from './write-compare-values.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
-import { CLASS_KEY_REST } from './inline-tables.ts'
+import { BRACED_MARKS, CLASS_KEY_REST } from './inline-tables.ts'
 import { REPAIR_CASES } from './write-repair-tables.ts'
 import { escapeUnclosedBrackets } from './write-check.ts'
 import { escapeOpeningBrace, escapeSmartNeighbor, sigilBracket, readsOn, textAt } from './write-inline-compare.ts'
@@ -151,7 +151,7 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
     const node = es[i]
     return escapeBareBraceBeforeNode(c, es, i) || escapeBraceBeforeOwnAttribute(c, es, i) ||
       escapeBraceAtContentTail(c, es, i) || node !== undefined && escapeNestedOpeningBrace(c, node) ||
-      c.rescueRound && node !== undefined && escapeLastContentBrace(c, node) ||
+      node !== undefined && escapeLastContentBrace(c, node) ||
       braceAtContentEnd(c, es, i, { step: 0, escapes: [] }) ||
       contentBraceBeforeStart(c, es, i, { step: 0, escapes: [] })
   },
@@ -171,7 +171,7 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
     const node = es[i]
     return node !== undefined && (escapeBeforeExtension(c, es, i) || escapeCloserBeforeBrace(c, es, i) || escapeUnclosedBrackets(c, node) ||
       escapeOwnerBrackets(c, es, i) || escapeInContent(c, node) || escapeLoneBracket(c, es, i) || escapeKeyCaret(c, node) ||
-      c.rescueRound && escapeOwnerCloserInside(c, node))
+      escapeOwnerCloserInside(c, node))
   },
   text_lengthens_node: (c, es, i) => {
     const type = es[i]?.type
@@ -247,15 +247,21 @@ function escapeOwnerCloserInside(c: Check, root: Node): boolean {
   return false
 }
 
-/** C2-W-088 rescue rounds: the last bare brace inside a missing pair's content reads on past its closer. */
+/** Row one: the last bare brace inside a missing pair's content reads on past its closer. */
 function escapeLastContentBrace(c: Check, root: Node): boolean {
   if (!CLOSING_MARKS.has(root.type)) return false
   for (const text of textsIn(childNodes(root)).reverse()) {
     for (let at = text.value.lastIndexOf('{'); at >= 0; at = at > 0 ? text.value.lastIndexOf('{', at - 1) : -1) {
-      if (escapeAt(c, text, at)) return true
+      if ((c.rescueRound || braceOpens(text.value, at)) && escapeAt(c, text, at)) return true
     }
   }
   return false
+}
+
+/** A brace that starts a braced opener or an attribute block, so it can read on past the closer behind it. */
+function braceOpens(value: string, at: number): boolean {
+  const next = value[at + 1]
+  return next !== undefined && (BRACED_MARKS.includes(next) || /^[.#][^\s{}]|^[A-Za-z_][\w:.-]*=/u.test(value.slice(at + 1)))
 }
 
 /** The text nodes below `roots`, in document order. */

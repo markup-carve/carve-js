@@ -342,7 +342,6 @@ function resyncRescueLine(c: Check, es: readonly Node[], as: readonly Node[], at
 }
 
 function resyncNextConstructLine(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
-  if (es[at.i]?.type === 'text') return false
   const i = nextBreak(es, at.i + 1)
   const j = nextBreak(as, at.j)
   if (i === es.length || j === as.length || es[i]?.type !== as[j]?.type) return false

@@ -21,11 +21,12 @@ it.each(['``!`a`', '``$`a`', '``$$`a`'])('keeps bare text backticks before a sig
   expect(treesEqual(parse(result.source), tree)).toBe(true)
 })
 
-it('keeps a requested braced form alongside an inner closer escape', () => {
+it('writes a requested braced form before any closer escape', () => {
   const tree = parse('*[\\*\n}*}')
   const result = writeWithDiagnostics(tree)
 
-  expect(result.source).toBe('{*[*\n\\}*}\\}\n')
+  // carve#7900 (ruling B): the bare text carries the braced form before any repair, and reads back without one.
+  expect(result.source).toBe('{*[*\n}*}}\n')
   expect(result.diagnostics).toEqual([])
   expect(treesEqual(parse(result.source), tree)).toBe(true)
 })
@@ -35,6 +36,7 @@ it('keeps the bare form when escaping a reported opener repairs it', () => {
   expect(format(source)).toBe(`${source}\n`)
 })
 
-it('keeps a reported slash escape beside a repaired strong form', () => {
-  expect(format(' {*a*/*} b*/\n')).toBe('{*a*\\/*} b*/\n')
+it('writes the braced strong before the kinds, so its slash takes no escape', () => {
+  // carve#7900 (ruling B): the braced form comes before the kinds, so no slash kind is reported.
+  expect(format(' {*a*/*} b*/\n')).toBe('{*a*/*} b*/\n')
 })
