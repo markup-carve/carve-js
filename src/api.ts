@@ -1,6 +1,6 @@
 // The public interface of the 0.2 engine: `parse` gives the tree of contract 3.0, `render` gives HTML.
 // Both are compositions of three stages: parse (source to tree), resolve (tree to resolved tree) and render.
-import { cloneTree, type DocumentNode, forEachSlot, type ReadonlyDocumentNode, sameTree } from './ast.ts'
+import { cloneTree, type DocumentNode, forEachSlot, type ListItemNode, type ReadonlyDocumentNode, sameTree } from './ast.ts'
 import { buildSource, type ParseFacts, type ParsedTree } from './ast-blocks.ts'
 import { withTextTypography } from './ast-text.ts'
 import { expandTree, reportNoResolver } from './expand.ts'
@@ -59,6 +59,8 @@ export interface ResolvedTree {
   readonly bidi: boolean
   /** C2-H-201: the source of a parsed tree, or its byte length. */
   readonly source?: string | number
+  /** The labels of task items whose blocks a profile degraded before the render, read from the authored items. */
+  readonly taskLabels?: ReadonlyMap<ListItemNode, string>
 }
 
 export interface RenderOutput {
@@ -279,7 +281,9 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   const run = applyProfile(document, settings.profile, rule, losses, xrefTexts, settings, fragments !== undefined)
   try {
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
-    return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, run.taskLabels, fragments,
+    const labels = resolved.taskLabels
+    const taskLabels = labels === undefined || labels.size === 0 ? run.taskLabels : new Map([...run.taskLabels, ...labels])
+    return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, taskLabels, fragments,
       run.rootOwners?.map((index) => sourceOwners?.[index] ?? index))
   } finally {
     run.restore()
