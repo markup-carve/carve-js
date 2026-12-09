@@ -349,6 +349,9 @@ export function repairOpenedLine(c: Check, nodes: readonly Node[], owner: Node, 
   opener: Check = c): void {
   if (!c.stageB || c.rescueRound || owner.type !== 'paragraph') return
   const line = lineNodes(nodes)
+  const leaf = opened === null ? null : lineLeaf(opened)
+  // Plain text on both sides: the leaf already read the line's content as the tree holds it.
+  if (leaf !== null && [...line, ...lineNodes(childNodes(leaf))].every((node) => node.type === 'text')) return
   const texts = line.filter((node): node is TextNode => node.type === 'text')
   const probeWriter = isolatedProbeWriter(c.w)
   // The probe's escapes stay out of the writer's own.
@@ -364,7 +367,7 @@ export function repairOpenedLine(c: Check, nodes: readonly Node[], owner: Node, 
   const block = parsed[0]
   if (parsed.length !== 1 || block?.type !== 'paragraph') return
   const probe = createCheck(c.w, true)
-  const report = opener === c && opened !== null && holdsLine(opened)
+  const report = opener === c && leaf !== null
   probe.flags = c.flags
   probe.source = source
   compareInlines(probe, line, block.children, owner)
@@ -394,14 +397,14 @@ function repairContentLine(c: Check, nodes: readonly Node[], from: number, owner
   repairOpenedLine(c, line, owner, null, proposed)
 }
 
-/** The block `opened` holds the inlines of its first line in a leaf, as a heading does. */
-function holdsLine(opened: Node): boolean {
+/** The leaf of `opened` that holds the inlines of its first line, as a heading does, or null. */
+function lineLeaf(opened: Node): Node | null {
   const line = opened.pos?.startLine
   for (let node: Node | undefined = opened; node !== undefined && node.pos?.startLine === line;
     node = childNodes(node)[0]) {
-    if (isLeafBlock(node)) return childNodes(node)[0]?.pos?.startLine === line
+    if (isLeafBlock(node)) return childNodes(node)[0]?.pos?.startLine === line ? node : null
   }
-  return false
+  return null
 }
 
 /** The nodes of `nodes` before its first break. */
