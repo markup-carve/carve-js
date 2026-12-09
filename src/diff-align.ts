@@ -2,105 +2,116 @@
 export type Kind = 'same' | 'pair' | 'old' | 'new'
 export interface Step<T> { kind: Kind, old?: T, next?: T }
 
-function scores<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): Uint32Array {
-  const width = next.length + 1
-  const score = new Uint32Array((old.length + 1) * width)
-  for (let i = old.length - 1; i >= 0; i--) {
-    for (let j = next.length - 1; j >= 0; j--) {
-      score[i * width + j] = same(old[i]!, next[j]!) ? 1 + score[(i + 1) * width + j + 1]!
-        : Math.max(score[(i + 1) * width + j]!, score[i * width + j + 1]!)
+/** C2-H-220: the most old by new item pairs between the common leading and trailing runs that are aligned. */
+export const PAIR_BUDGET = 4_000_000
+
+export interface Matcher<T> {
+  same: (a: T, b: T) => boolean
+  /** Equal for every two items `same` accepts. */
+  key: (item: T) => string
+  canPair: (a: T, b: T) => boolean
+  /** Equal for every two items `canPair` accepts; without it every pair is tried. */
+  pairKey?: (item: T) => string
+}
+
+/** Class numbers: two items get one number exactly when `same` accepts them. */
+function classify<T>(old: readonly T[], next: readonly T[], matcher: Matcher<T>): [Int32Array, Int32Array] {
+  const buckets = new Map<string, { item: T, id: number }[]>()
+  let count = 0
+  const idOf = (item: T): number => {
+    const key = matcher.key(item)
+    let bucket = buckets.get(key)
+    if (bucket === undefined) { bucket = []; buckets.set(key, bucket) }
+    const found = bucket.find((entry) => matcher.same(entry.item, item))
+    if (found !== undefined) return found.id
+    bucket.push({ item, id: count })
+    return count++
+  }
+  return [Int32Array.from(old, idOf), Int32Array.from(next, idOf)]
+}
+
+/**
+ * Old and new ids with a common leading run of `head` and trailing run of `tail` items. The LCS length of the suffixes
+ * from `i` and `j` is the middle table plus `tail` while both stand before the trailing run, and otherwise the shorter
+ * length: a suffix inside the trailing run is a suffix of the other side.
+ */
+class Alignment {
+  private readonly score: Uint32Array
+  private readonly width: number
+  private readonly old: Int32Array
+  private readonly next: Int32Array
+  private readonly oldEnd: number
+  private readonly nextEnd: number
+  private readonly head: number
+
+  constructor(old: Int32Array, next: Int32Array, oldEnd: number, nextEnd: number, head: number) {
+    this.old = old
+    this.next = next
+    this.oldEnd = oldEnd
+    this.nextEnd = nextEnd
+    this.head = head
+    this.width = nextEnd - head + 1
+    this.score = new Uint32Array((oldEnd - head + 1) * this.width)
+    const tail = old.length - oldEnd
+    for (let i = oldEnd - 1; i >= head; i--) {
+      const row = (i - head) * this.width
+      for (let j = nextEnd - 1; j >= head; j--) {
+        const at = row + j - head
+        this.score[at] = old[i] === next[j] ? 1 + this.score[at + this.width + 1]!
+          : Math.max(this.score[at + this.width]!, this.score[at + 1]!)
+      }
     }
+    if (tail > 0) for (let at = 0; at < this.score.length; at++) this.score[at] = this.score[at]! + tail
   }
-  return score
-}
 
-function nextAnchor<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean,
-  score: Uint32Array, i: number, j: number): [number, number] | null {
-  const width = next.length + 1
-  const left = score[i * width + j]!
-  for (let oi = i; oi < old.length; oi++) {
-    if (score[oi * width + j]! < left) break
-    for (let nj = j; nj < next.length; nj++) {
-      if (same(old[oi]!, next[nj]!) && score[(oi + 1) * width + nj + 1]! === left - 1) return [oi, nj]
+  lcs(i: number, j: number): number {
+    if (i < this.oldEnd && j < this.nextEnd) return this.score[(i - this.head) * this.width + j - this.head]!
+    return Math.min(this.old.length - i, this.next.length - j)
+  }
+
+  /** The anchor after `(i, j)` with the earliest old index, then the earliest new index. */
+  nextAnchor(i: number, j: number): [number, number] | null {
+    const left = this.lcs(i, j)
+    if (left === 0) return null
+    for (let oi = i; oi < this.old.length; oi++) {
+      if (this.lcs(oi, j) < left) break
+      const nj = this.firstMatch(oi, j, left - 1)
+      if (nj >= 0) return [oi, nj]
     }
+    return null
   }
-  return null
-}
 
-/** LCS with the earliest old sequence, then the earliest new sequence. */
-function matrixAnchors<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): [number, number][] {
-  const score = scores(old, next, same)
-  const result: [number, number][] = []
-  let i = 0
-  let j = 0
-  while (score[i * (next.length + 1) + j]! > 0) {
-    const pair = nextAnchor(old, next, same, score, i, j)
-    if (pair === null) break
-    result.push(pair)
-    i = pair[0] + 1
-    j = pair[1] + 1
+  private firstMatch(oi: number, j: number, rest: number): number {
+    const id = this.old[oi]
+    // lcs(oi + 1, nj + 1) is at most next.length - nj - 1.
+    const scanEnd = Math.min(oi < this.oldEnd ? this.nextEnd : this.next.length, this.next.length - rest)
+    for (let nj = j; nj < scanEnd; nj++) if (this.next[nj] === id && this.lcs(oi + 1, nj + 1) === rest) return nj
+    // Before the trailing run, a match inside it leaves rest = next.length - nj - 1: only one place can.
+    const nj = this.next.length - 1 - rest
+    return nj >= scanEnd && nj >= j && this.next[nj] === id ? nj : -1
   }
-  return result
 }
 
-/** Two direction bits per cell and two score rows keep long alignments within practical memory. */
-function packedDirections<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): Uint8Array {
-  const width = next.length
-  const directions = new Uint8Array(Math.ceil(old.length * width / 4))
-  let following = new Uint32Array(width + 1)
-  let current = new Uint32Array(width + 1)
-  for (let i = old.length - 1; i >= 0; i--) {
-    let canMatchRight = false
-    for (let j = width - 1; j >= 0; j--) {
-      const diagonal = same(old[i]!, next[j]!)
-      const value = diagonal ? following[j + 1]! + 1 : Math.max(following[j]!, current[j + 1]!)
-      current[j] = value
-      const canMatch: boolean = diagonal || (value === current[j + 1]! && canMatchRight)
-      const at = i * width + j
-      directions[at >> 2] = (directions[at >> 2] ?? 0) |
-        ((diagonal ? 2 : canMatch ? 1 : 0) << ((at & 3) * 2))
-      canMatchRight = canMatch
-    }
-    const swap = following
-    following = current
-    current = swap
+/** The earliest new item from `search` on that is not paired yet and pairs with `item`, or -1. */
+function pairable<T>(item: T, next: readonly T[], keys: readonly string[] | null, search: number,
+  paired: ReadonlySet<number>, matcher: Matcher<T>): number {
+  const key = keys === null ? null : matcher.pairKey!(item)
+  for (let j = search; j < next.length; j++) {
+    if (!paired.has(j) && (keys === null || keys[j] === key) && matcher.canPair(item, next[j]!)) return j
   }
-  return directions
+  return -1
 }
 
-function readPackedAnchors(directions: Uint8Array, oldLength: number, width: number): [number, number][] {
-  const result: [number, number][] = []
-  let i = 0
-  let j = 0
-  while (i < oldLength && j < width) {
-    const at = i * width + j
-    const direction = (directions[at >> 2]! >> ((at & 3) * 2)) & 3
-    if (direction === 2) { result.push([i, j]); i++; j++ }
-    else if (direction === 1) j++
-    else i++
-  }
-  return result
-}
-
-function packedAnchors<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): [number, number][] {
-  return readPackedAnchors(packedDirections(old, next, same), old.length, next.length)
-}
-
-function anchors<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean): [number, number][] {
-  return old.length * next.length > 4_000_000 ? packedAnchors(old, next, same) : matrixAnchors(old, next, same)
-}
-
-/** Pair compatible nodes in each gap; leave incompatible nodes as whole-node changes. */
-function gap<T>(old: readonly T[], next: readonly T[], canPair: (a: T, b: T) => boolean): Step<T>[] {
+function gap<T>(old: readonly T[], next: readonly T[], matcher: Matcher<T>): Step<T>[] {
   const out: Step<T>[] = []
+  const keys = matcher.pairKey === undefined ? null : next.map(matcher.pairKey)
   let search = 0
   const paired = new Set<number>()
-  for (let i = 0; i < old.length; i++) {
-    let match = -1
-    for (let j = search; j < next.length; j++) if (!paired.has(j) && canPair(old[i]!, next[j]!)) { match = j; break }
-    if (match < 0) { out.push({ kind: 'old', old: old[i]! }); continue }
+  for (const item of old) {
+    const match = pairable(item, next, keys, search, paired, matcher)
+    if (match < 0) { out.push({ kind: 'old', old: item }); continue }
     for (let j = search; j < match; j++) out.push({ kind: 'new', next: next[j]! })
-    out.push({ kind: 'pair', old: old[i]!, next: next[match]! })
+    out.push({ kind: 'pair', old: item, next: next[match]! })
     paired.add(match)
     search = match + 1
   }
@@ -108,30 +119,39 @@ function gap<T>(old: readonly T[], next: readonly T[], canPair: (a: T, b: T) => 
   return out
 }
 
-function alignCore<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean,
-  canPair: (a: T, b: T) => boolean): Step<T>[] {
+function sameRun<T>(old: readonly T[], next: readonly T[], from: number, to: number, shift: number): Step<T>[] {
   const out: Step<T>[] = []
-  let oi = 0
-  let ni = 0
-  for (const [o, n] of anchors(old, next, same)) {
-    out.push(...gap(old.slice(oi, o), next.slice(ni, n), canPair))
-    out.push({ kind: 'same', old: old[o]!, next: next[n]! })
-    oi = o + 1; ni = n + 1
-  }
-  out.push(...gap(old.slice(oi), next.slice(ni), canPair))
+  for (let i = from; i < to; i++) out.push({ kind: 'same', old: old[i]!, next: next[i + shift]! })
   return out
 }
 
-export function align<T>(old: readonly T[], next: readonly T[], same: (a: T, b: T) => boolean,
-  canPair: (a: T, b: T) => boolean): Step<T>[] {
+/** C2-H-220, C2-H-221: align by LCS, or past the pair budget delete the middle and insert the new one. */
+export function align<T>(old: readonly T[], next: readonly T[], matcher: Matcher<T>): Step<T>[] {
+  const [oldIds, nextIds] = classify(old, next, matcher)
   let head = 0
-  while (head < old.length && head < next.length && same(old[head]!, next[head]!)) head++
+  while (head < old.length && head < next.length && oldIds[head] === nextIds[head]) head++
   let tail = 0
   while (tail < old.length - head && tail < next.length - head &&
-    same(old[old.length - 1 - tail]!, next[next.length - 1 - tail]!)) tail++
-  const first = old.slice(0, head).map((item, index) => ({ kind: 'same' as const, old: item, next: next[index]! }))
-  const middle = alignCore(old.slice(head, old.length - tail), next.slice(head, next.length - tail), same, canPair)
-  const last = old.slice(old.length - tail).map((item, index) =>
-    ({ kind: 'same' as const, old: item, next: next[next.length - tail + index]! }))
-  return [...first, ...middle, ...last]
+    oldIds[old.length - 1 - tail] === nextIds[next.length - 1 - tail]) tail++
+  const oldEnd = old.length - tail
+  const nextEnd = next.length - tail
+  if ((oldEnd - head) * (nextEnd - head) > PAIR_BUDGET) {
+    return [...sameRun(old, next, 0, head, 0),
+      ...old.slice(head, oldEnd).map((item) => ({ kind: 'old' as const, old: item })),
+      ...next.slice(head, nextEnd).map((item) => ({ kind: 'new' as const, next: item })),
+      ...sameRun(old, next, oldEnd, old.length, nextEnd - oldEnd)]
+  }
+  const table = new Alignment(oldIds, nextIds, oldEnd, nextEnd, head)
+  const out = sameRun(old, next, 0, head, 0)
+  let oi = head
+  let ni = head
+  for (let pair = table.nextAnchor(oi, ni); pair !== null; pair = table.nextAnchor(oi, ni)) {
+    const [o, n] = pair
+    out.push(...gap(old.slice(oi, o), next.slice(ni, n), matcher))
+    out.push({ kind: 'same', old: old[o]!, next: next[n]! })
+    oi = o + 1; ni = n + 1
+    if (table.lcs(oi, ni) === 0) break
+  }
+  out.push(...gap(old.slice(oi), next.slice(ni), matcher))
+  return out
 }

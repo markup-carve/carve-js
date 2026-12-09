@@ -365,3 +365,18 @@ export function treesEqual(a: ReadonlyNode<Node>, b: ReadonlyNode<Node>): boolea
     ownKeysOnly = outer
   }
 }
+
+/** A string two trees share whenever `treesEqual` holds for them: it reads the fields that comparison reads. */
+export function treeKey(node: ReadonlyNode<Node>): string {
+  return keyOf(node, false)
+}
+
+function keyOf(value: unknown, spanMarks: boolean): string {
+  if (Array.isArray(value)) return `[${coalesced(value).map((item) => keyOf(item, spanMarks)).join(',')}]`
+  if (!isRecord(value)) return JSON.stringify(value) ?? 'u'
+  const inner = value['type'] === 'table' ? hasSpanMarks(value) : spanMarks
+  const results = resultsOf(value)
+  const names = Object.keys(value)
+    .filter((name) => value[name] !== undefined && comparedField(value, results, name, inner)).sort()
+  return `{${names.map((name) => `${JSON.stringify(name)}:${keyOf(value[name], inner)}`).join(',')}}`
+}
