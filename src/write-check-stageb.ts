@@ -51,9 +51,9 @@ export function repairExposedOwnerClosers(c: Check, roots: readonly Node[], sinc
 
 function escapeFreedClosers(c: Check, text: TextNode, mark: string, added: ReadonlySet<number> | undefined): void {
   if (added === undefined) return
-  const before = ownerClosers(text, mark, (at) => isEscaped(c, text, at) && !added.has(at))
+  const before = new Set(ownerClosers(text, mark, (at) => isEscaped(c, text, at) && !added.has(at)))
   for (const at of ownerClosers(text, mark, (at) => isEscaped(c, text, at))) {
-    if (!before.includes(at) && escapeAt(c, text, at)) {
+    if (!before.has(at) && escapeAt(c, text, at)) {
       const last = c.escapes.at(-1)
       if (last !== undefined) c.closers.add(last)
     }
