@@ -289,11 +289,35 @@ export function escapeKindsBeside(check: Check, group: readonly Node[], noKind: 
   return every.length !== kept.length || every.some(([block, key], at) => kept[at]![0] !== block || kept[at]![1] !== key)
 }
 
+/** The kinds of the openers a parse reported, each once per block (C2-W-088). */
+export type ReportedKinds = readonly (readonly [KindBlock, string])[]
+
+/**
+ * The kinds of the constructs `check` reports, read while its parse is the writer's current one: a braced comment
+ * and a line opener take their kind from that parse, so a later round cannot rebuild them from the openers alone.
+ */
+export function constructKinds(check: Check, group: readonly Node[]): ReportedKinds {
+  return reportedKinds(check, group, new Set(), undefined, [...check.constructs])
+}
+
+/** C2-W-088, kind rescue: escapes every potential opener of each of the kinds, once per block and kind. */
+export function escapeReportedKinds(check: Check, reported: readonly ReportedKinds[]): void {
+  const done = new Map<KindBlock, Set<string>>()
+  const kinds: [KindBlock, string][] = []
+  for (const [block, key] of reported.flat()) {
+    const keys = done.get(block) ?? new Set<string>()
+    if (keys.has(key)) continue
+    done.set(block, keys.add(key))
+    kinds.push([block, key])
+  }
+  addKinds(check, kinds)
+}
+
 /** The kinds the escapes of `check` report, each once per block, in the order of the first escape that reports it. */
 function reportedKinds(check: Check, group: readonly Node[], noKind: ReadonlySet<[TextNode, number]>,
-  starts?: TextStarts): [KindBlock, string][] {
+  starts?: TextStarts, escapes: readonly [TextNode, number][] = check.escapes): [KindBlock, string][] {
   const trials = new Set(check.trials)
-  const candidates = check.escapes.filter((escape) => check.ownEscapes.get(escape[0])?.has(escape[1]) !== true &&
+  const candidates = escapes.filter((escape) => check.ownEscapes.get(escape[0])?.has(escape[1]) !== true &&
     !trials.has(escape) && !noKind.has(escape) && !check.lengthening.has(escape))
   const braces = candidates.some(([node, at]) => node.value[at] === '{') ? braceContext(check, group, starts) : null
   const reported = candidates.filter(([node, at]) => reportedBrace(braces, node, at))
