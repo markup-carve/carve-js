@@ -293,11 +293,25 @@ export function escapeKindsBeside(check: Check, group: readonly Node[], noKind: 
 export type ReportedKinds = readonly (readonly [KindBlock, string])[]
 
 /**
- * The kinds of the constructs `check` reports, read while its parse is the writer's current one: a braced comment
- * and a line opener take their kind from that parse, so a later round cannot rebuild them from the openers alone.
+ * The kinds of the constructs `check` reports, for the kind rescue. A braced comment takes its mark from the parse
+ * that reported it, so this runs while that parse is the writer's current one. The rescue gives no line kind
+ * (carve-rs keeps line openers out of its constructs for the same reason).
  */
 export function constructKinds(check: Check, group: readonly Node[]): ReportedKinds {
-  return reportedKinds(check, group, new Set(), undefined, [...check.constructs])
+  const openers = [...check.constructs]
+  if (openers.length === 0) return []
+  const braces = openers.some(([node, at]) => node.value[at] === '{') ? braceContext(check, group) : null
+  const owners = groupKindBlocks(check, group)
+  const kinds: [KindBlock, string][] = []
+  for (const [node, at] of openers) {
+    const block = owners.get(node)
+    if (block === undefined) continue
+    const index = block.places?.get(node) ?? -1
+    const inline = commentKind(braces, node, at) ?? kindKey(block, index, at, false)
+    const line = at === 0 && (block.leaves[index] as { lineStart?: boolean })?.lineStart === true && inline === '{'
+    kinds.push([block, line ? kindKey(block, index, at, true) : inline])
+  }
+  return kinds
 }
 
 /** C2-W-088, kind rescue: escapes every potential opener of each of the kinds, once per block and kind. */
@@ -315,9 +329,9 @@ export function escapeReportedKinds(check: Check, reported: readonly ReportedKin
 
 /** The kinds the escapes of `check` report, each once per block, in the order of the first escape that reports it. */
 function reportedKinds(check: Check, group: readonly Node[], noKind: ReadonlySet<[TextNode, number]>,
-  starts?: TextStarts, escapes: readonly [TextNode, number][] = check.escapes): [KindBlock, string][] {
+  starts?: TextStarts): [KindBlock, string][] {
   const trials = new Set(check.trials)
-  const candidates = escapes.filter((escape) => check.ownEscapes.get(escape[0])?.has(escape[1]) !== true &&
+  const candidates = check.escapes.filter((escape) => check.ownEscapes.get(escape[0])?.has(escape[1]) !== true &&
     !trials.has(escape) && !noKind.has(escape) && !check.lengthening.has(escape))
   const braces = candidates.some(([node, at]) => node.value[at] === '{') ? braceContext(check, group, starts) : null
   const reported = candidates.filter(([node, at]) => reportedBrace(braces, node, at))
