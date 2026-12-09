@@ -88,6 +88,20 @@ const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> =
     carve: '- %% x\n\n  b\n',
     losses: [],
   }],
+  // carve#7853 (auto-ruled): a block tag in a cell stays a block; the writer reports the cell it cannot spell.
+  ['test-bbcode-92383c6739', {
+    tree: {
+      astVersion: '3.0',
+      type: 'document',
+      children: [{
+        type: 'table', columns: [{ type: 'table_column' }], children: [{ type: 'table_body', children: [{ type: 'table_row', children: [{
+          type: 'table_cell', header: false, children: [{ type: 'code_block', value: 'x\n' }],
+        }] }] }],
+      }],
+    },
+    carve: '| x |\n',
+    losses: [{ code: 'structure-unspellable', path: '/children/0/children/0/children/0/children/0' }],
+  }],
 ])
 
 // carve#7815: djot.js 0.3.2 reads these outer lists tight; the next spec pin renames the cases to ticket-carve-7815-*.

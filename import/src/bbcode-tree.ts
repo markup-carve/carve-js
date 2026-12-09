@@ -3,7 +3,7 @@
 import type { Block, Inline, ListItemNode, ListNode, TableCellNode, TableNode, TableRowNode } from '../../src/index.ts'
 import { readAttribution } from './bbcode-quote.ts'
 import {
-  BLOCK, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, MAX_LIST_START,
+  BLOCK, cellHasBlocks, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, MAX_LIST_START,
   PARAGRAPH_BREAK, paragraphItem, plainText, type Item, type Tag,
 } from './bbcode-items.ts'
 import { flattenCellBreaks } from './html.ts'
@@ -277,9 +277,15 @@ function list(tag: Tag, context: Context, out: Blocks): void {
 }
 
 function cell(tag: Tag, context: Context): TableCellNode {
+  const header = tag.name === 'th'
+  if (cellHasBlocks(tag.children)) {
+    const blocks = blocksOf(tag.children, context).blocks
+    // An empty list or table makes no block; the cell still needs its paragraph (C2-A-091).
+    return { type: 'table_cell', header, children: blocks.length > 0 ? blocks : [{ type: 'cell_paragraph', children: [] }] }
+  }
   const children = edgeInline(trimmed(nodesOf(tag.children)), context)
   flattenCellBreaks(children)
-  return { type: 'table_cell', header: tag.name === 'th', children: [{ type: 'cell_paragraph', children: coalesce(children) }] }
+  return { type: 'table_cell', header, children: [{ type: 'cell_paragraph', children: coalesce(children) }] }
 }
 
 function row(cells: Tag[], context: Context): TableRowNode {

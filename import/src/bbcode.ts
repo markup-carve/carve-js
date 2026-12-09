@@ -4,7 +4,7 @@ import { byteOffsetTable, commentEmptyItems, ImportInputError, type ImportDiagno
 import { importHtml } from './html.ts'
 import { readAttribution } from './bbcode-quote.ts'
 import {
-  BLOCK, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, MAX_LIST_START,
+  BLOCK, cellHasBlocks, codeLanguage, codeValue, imageAlt, INLINE, isTag, itemHasBlocks, MAX_LIST_START,
   PARAGRAPH_BREAK, paragraphItem, plainText, type Item, type Tag,
 } from './bbcode-items.ts'
 import { importBbcodeItems, needsHtmlRoute } from './bbcode-tree.ts'
@@ -322,6 +322,10 @@ function itemHtml(items: Item[]): string {
   return itemHasBlocks(items) ? blocksHtml(items) : inlineHtml(items).trim()
 }
 
+function cellHtml(items: Item[]): string {
+  return cellHasBlocks(items) ? blocksHtml(items) : inlineHtml(items).trim()
+}
+
 /** Rows of `[tr]` with `[td]` and `[th]` cells; a first row of header cells only is the table head. */
 function tableHtml(tag: Tag): string {
   const rowTags = tag.children.filter(row => isTag(row, 'tr'))
@@ -329,7 +333,7 @@ function tableHtml(tag: Tag): string {
     rowTags.map(row => outside(row.children, item => isTag(item, 'td', 'th'))).join('')
   const rows = rowTags.map(row => row.children.filter(cell => isTag(cell, 'td', 'th')))
   const rowHtml = (cells: Tag[]): string =>
-    `<tr>${cells.map(cell => `<${cell.name}>${inlineHtml(cell.children).trim()}</${cell.name}>`).join('')}</tr>`
+    `<tr>${cells.map(cell => `<${cell.name}>${cellHtml(cell.children)}</${cell.name}>`).join('')}</tr>`
   const first = rows[0]
   const head = first !== undefined && first.length > 0 && first.every(cell => cell.name === 'th')
   const body = (head ? rows.slice(1) : rows).map(rowHtml).join('')
