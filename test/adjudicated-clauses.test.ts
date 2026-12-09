@@ -320,6 +320,16 @@ describe('C2-H-051: the carrier of a raw span stands only around the escaped pay
 })
 
 describe('C2-I-118: the open entries of both stacks count when an opener is read', () => {
+  it('C2-I-089, C2-I-118: a note that turns out unclosed does not reopen depth room (carve#7922)', () => {
+    const units = (count: number): string => render(`${'^[*'.repeat(count)}x*`)
+    // Unit 101 reads its star with 200 entries open, so it and the final star are text.
+    const capped = units(101)
+    expect(capped.match(/<strong>/g)).toHaveLength(50)
+    expect(capped).toBe(`<p>${'^[<strong>^[</strong>'.repeat(50)}^[*x*</p>`)
+    expect(units(100).match(/<strong>/g)).toHaveLength(50)
+    expect(units(103).match(/<strong>/g)).toHaveLength(51)
+  })
+
   it('C2-I-089, C2-I-118: an unclosed note keeps its depth through later note passes', () => {
     const input = Array(150).fill('[a ^[b *c*').join('\n')
     const lines = render(input).split('\n')

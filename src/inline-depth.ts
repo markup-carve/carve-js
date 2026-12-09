@@ -12,6 +12,8 @@ const SLASH_MARK = BRACED_MARKS.indexOf(BARE_MARKS[0]!)
 const BARE_CLASS = BRACED_MARKS.length
 const FLOOR = BARE_CLASS + BARE_MARKS.length
 const DEAD = FLOOR + 1
+// The `^[` of an unclosed note that a later pass reads as text: it bounds the entries above it as it did when pushed.
+const NOTE_FLOOR = DEAD + 1
 
 /** Whether an opener read now is text: 200 entries are open. */
 export function atDepthCap(state: InlineState): boolean {
@@ -64,20 +66,36 @@ function leave(state: InlineState, at: number): void {
   trim(state)
 }
 
-export function enterBracket(state: InlineState): void {
-  push(state, FLOOR, state.depthFloor)
+export function enterBracket(state: InlineState, floorClass = FLOOR): void {
+  push(state, floorClass, state.depthFloor)
   state.depthFloor = state.depthLength - 1
   state.depthLastSlash = NONE
   state.depthLastStar = NONE
 }
 
-/** C2-I-006, C2-I-007: a construct removes the entries inside it; a pair that forms none bounds nothing. */
-export function leaveBracket(state: InlineState, formed: boolean): void {
+/** C2-I-118: an unclosed note read as text still bounds what was read inside it while it was pushed. */
+export function enterTextNote(state: InlineState): void {
+  state.depthTextNotes++
+  enterBracket(state, NOTE_FLOOR)
+}
+
+function unwindFloor(state: InlineState): number {
   const at = state.depthFloor
-  if (at === NONE) return
   state.depthFloor = state.depthToken[at]!
   state.depthLastSlash = state.depthSlash[at]!
   state.depthLastStar = state.depthStar[at]!
+  return at
+}
+
+/** C2-I-006, C2-I-007: a construct removes the entries inside it; a pair that forms none bounds nothing. */
+export function leaveBracket(state: InlineState, formed: boolean): void {
+  // A text note inside the closing bracket ends with it.
+  while (state.depthFloor !== NONE && state.depthClass[state.depthFloor] === NOTE_FLOOR) state.depthClass[unwindFloor(state)] = DEAD
+  if (state.depthFloor === NONE) {
+    trim(state)
+    return
+  }
+  const at = unwindFloor(state)
   if (formed) {
     closeWithAbove(state, at)
     return

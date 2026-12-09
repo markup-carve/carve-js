@@ -10,7 +10,7 @@ import {
   ATTRIBUTE_BLOCK, BRACKET_SPAN, CODE_SPAN, ESCAPE, FLAG_COLLAPSED, FLAG_SHORTCUT, FOOTNOTE_REF, IMAGE, INLINE_EXTENSION,
   INLINE_FOOTNOTE, LABEL, LINK, LITERAL, MATH, RAW_INLINE,
 } from './inline-kinds.ts'
-import { atDepthCap, enterBracket, leaveBracket } from './inline-depth.ts'
+import { atDepthCap, enterBracket, enterTextNote, leaveBracket } from './inline-depth.ts'
 import {
   closerMissing, type InlineState, NONE, OPEN_FOOTNOTE, OPEN_IMAGE, OPEN_PLAIN, pushToken, TOKEN_A, TOKEN_B, TOKEN_C,
   TOKEN_CLOSE, TOKEN_END, TOKEN_OPEN, TOKEN_START, TOKEN_TAIL, TOKEN_TEXT, TOKEN_WIDTH,
@@ -107,7 +107,7 @@ export function scanFootnoteOpen(state: InlineState, pos: number): number {
     return pos + 1
   }
   if (state.textNotes?.has(pos) === true) {
-    if (state.textNotes.wasUnclosed(pos)) state.depthTextNotes++
+    if (state.textNotes.wasUnclosed(pos)) enterTextNote(state)
     return pos + 2
   }
   return openBracket(state, pos, pos + 2, OPEN_FOOTNOTE)
