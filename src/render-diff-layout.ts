@@ -1,4 +1,4 @@
-// renderDiff: moving fragment HTML to the depth render writes it at.
+// renderDiff: moving fragment HTML to the depth render writes it at, and filling an element's text slot.
 /** Elements whose content lines are all block lines. */
 const BLOCK_PARENTS = new Set(['blockquote', 'colgroup', 'details', 'div', 'dl', 'figure', 'aside', 'nav', 'ol', 'section',
   'table', 'tbody', 'tfoot', 'thead', 'tr', 'ul'])
@@ -39,4 +39,37 @@ export function indentHtml(html: string, level: number): string {
     if (!block) return line
     return level > 0 ? '  '.repeat(level) + line : line.slice(Math.min(-2 * level, line.length - line.trimStart().length))
   }).join('\n')
+}
+
+export function inside(html: string): string {
+  const start = html.indexOf('>') + 1
+  const end = html.lastIndexOf('</')
+  return start > 0 && end >= start ? html.slice(start, end) : html
+}
+
+export function withInside(html: string, value: string): string {
+  const start = html.indexOf('>') + 1
+  const end = html.lastIndexOf('</')
+  return start > 0 && end >= start ? html.slice(0, start) + value + html.slice(end) : html
+}
+
+export function replaceTextElement(html: string, value: string): string {
+  const match = /<(p|h[1-6]|li|dt|dd)\b[^>]*>/.exec(html)
+  if (match === null) return withInside(html, value)
+  const start = match.index + match[0].length
+  const end = html.indexOf(`</${match[1]}>`, start)
+  return end < 0 ? html : html.slice(0, start) + value + html.slice(end)
+}
+
+/** The checkbox `render` writes first in a task item; raw HTML in an ordinary item is content (carve-js#6461). */
+export function taskCheckbox(html: string, at: number, task: boolean): string | undefined {
+  return task ? /^<input\b[^>]*>/.exec(html.slice(at))?.[0] : undefined
+}
+
+export function replaceItemText(html: string, value: string, task: boolean): string {
+  const head = (task ? /^<li\b[^>]*>(?:<input\b[^>]*>)?\s*(<p\b[^>]*>)?/ : /^<li\b[^>]*>\s*(<p\b[^>]*>)?/).exec(html)
+  if (head === null) return replaceTextElement(html, value)
+  const paragraphEnd = head[1] === undefined ? -1 : html.indexOf('</p>', head[0].length)
+  const end = paragraphEnd < 0 ? html.lastIndexOf('</li>') : paragraphEnd
+  return end < head[0].length ? html : html.slice(0, head[0].length) + value + html.slice(end)
 }

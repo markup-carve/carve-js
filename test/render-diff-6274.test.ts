@@ -372,3 +372,26 @@ describe('renderDiff notes under a profile (#6452)', () => {
     expect(count(live, /doc-backlink/g)).toBe(count(rendered, /doc-backlink/g))
   })
 })
+
+describe('renderDiff: a raw input in an ordinary item is content, not a checkbox (#6461)', () => {
+  const raw = '`<input>`{=html}'
+  const live = (html: string): string => html.replace(/<del class="carve-diff">[\s\S]*?<\/del>/g, '')
+  it.each<[string, string]>([
+    [`- old ${raw} tail\n`, `- new ${raw} tail\n`],
+    [`- ${raw} old\n`, `- ${raw} new\n`],
+    [`- ${raw} old\n\n  para\n`, `- ${raw} new\n\n  para\n`],
+    ['- a\n', `- a\n- ${raw} b\n`],
+    ['- a\n', `- a\n- ${raw} b\n\n  para\n`],
+    [`- ${raw}\n`, `- ${raw}\n  - x\n`],
+    [`- [ ] ${raw} old\n`, `- [ ] ${raw} new\n`],
+    [`:: t\n: ${raw} a\n`, `:: t\n: ${raw} a\n\n  para\n`],
+  ])('writes each input render() writes: %j to %j', (before, after) => {
+    const diff = renderDiff(parse(before), parse(after), { rawHtml: true })
+    const count = (html: string): number => (html.match(/<input\b/g) ?? []).length
+    expect(count(live(diff))).toBe(count(render(parse(after), { rawHtml: true })))
+  })
+  it('marks only the changed text around an equal raw input', () => {
+    expect(renderDiff(parse(`- old ${raw} tail\n`), parse(`- new ${raw} tail\n`), { rawHtml: true }))
+      .toBe('<ul>\n  <li><del class="carve-diff">old</del><ins class="carve-diff">new</ins> <input> tail</li>\n</ul>')
+  })
+})
