@@ -2,12 +2,13 @@
 // each line of an attachment region behind the host prefix of C2-B-251 without building that line.
 import { CR, GREATER, PAREN_CLOSE, PLUS, STAR } from './chars.ts'
 import {
-  BULLET_LIST, DIV, FLAG_ALPHA, FLAG_PAREN, FLAG_ROMAN, FLAG_STAR, FLAG_UPPER, isIndentContainer, isOpaqueLeaf, isTextLeaf,
-  ITEM, ORDERED_LIST, PARAGRAPH, QUOTE, TABLE,
+  BULLET_LIST, DIV, FLAG_ALPHA, FLAG_PAREN, FLAG_ROMAN, FLAG_STAR, FLAG_UPPER, isIndentContainer, isLabel, isList,
+  isOpaqueLeaf, isTextLeaf, ITEM, ORDERED_LIST, PARAGRAPH, QUOTE, TABLE,
 } from './kinds.ts'
+import { continuesLabel } from './block-interrupts.ts'
 import {
   bulletMarkerEnd, captionContentStart, continuationClosingPipe, isAttributeLine, isLineComment, isListMarker, orderedDelimiter,
-  orderedMarkerEnd, rowClosingPipe,
+  orderedMarkerEnd, romanLetterValue, rowClosingPipe,
 } from './lines.ts'
 import { isRegionMarkerLine } from './include-source.ts'
 import { isSpaceOrTab, lineEndAt } from './source.ts'
@@ -131,7 +132,11 @@ export function continuesList(state: BlockState, index: number, end: number): bo
   if ((src.charCodeAt(delimiter) === PAREN_CLOSE) !== ((style & FLAG_PAREN) !== 0)) return false
   const letters = delimiter > pos && !isDigit(src.charCodeAt(pos))
   if (letters !== ((style & (FLAG_ALPHA | FLAG_ROMAN)) !== 0)) return false
-  return !letters || (src.charCodeAt(pos) < 97) === ((style & FLAG_UPPER) !== 0)
+  if (!letters) return true
+  const first = src.charCodeAt(pos)
+  if ((first < 97) !== ((style & FLAG_UPPER) !== 0)) return false
+  // As the block pass picks a letter marker's style: a Roman list takes Roman letters, an alphabetic list one letter.
+  return (style & FLAG_ROMAN) !== 0 ? romanLetterValue(first) > 0 : delimiter - pos === 1
 }
 
 function isDigit(code: number): boolean {
@@ -282,7 +287,9 @@ export function regionTakes(state: BlockState, lineStart: number, end: number): 
   if (continuesHostList(state, lineStart, end)) return false
   plus.virtual = true
   const matched = state.plus.reads.matchBehindPrefix(state, lineStart, end)
-  return state.cursor.pos < end && (captionTakes(state, matched, end) || memberOfTarget(state, matched, end))
+  // C2-B-249: a line of only quote marks reads as a blank line of the deepest quote it matches.
+  if (state.cursor.pos >= end) return !isBlank(state.src, lineStart, end) && matched > plus.host + 1
+  return captionTakes(state, matched, end) || memberOfTarget(state, matched, end)
 }
 
 /** C2-B-248: an open fence, comment or div body of the region takes its lines first, blank lines and its closer included. */
@@ -333,18 +340,32 @@ function memberOfTarget(state: BlockState, matched: number, end: number): boolea
   const target = state.plus.host + 1
   const depth = state.containers.depth
   if (isComment(src, pos, end)) return isTextLeaf(leaf.kind) || depth > target
-  if (isTextLeaf(leaf.kind) && !state.plus.reads.interruptsLeaf(state, matched, -1, end)) return true
+  if (continuesTextLeaf(state, matched, end)) return true
   if (leaf.kind === TABLE && matched === depth && (rowClosingPipe(src, pos, end) >= 0 || continuationClosingPipe(src, pos, end) >= 0)) {
     return true
   }
   return stillInside(state, matched, end) > target
 }
 
-/** The stack depth left once the line closes the containers that do not own it (C2-B-026). */
+/** The line continues the open text leaf as the block pass reads it: a label only past its marker (C2-B-234). */
+function continuesTextLeaf(state: BlockState, matched: number, end: number): boolean {
+  const kind = state.leaf.kind
+  if (!isTextLeaf(kind)) return false
+  if (isLabel(kind) && !continuesLabel(state, matched)) return false
+  return !state.plus.reads.interruptsLeaf(state, matched, -1, end)
+}
+
+/**
+ * The stack depth left once the line closes the containers that do not own it (C2-B-026). Below a marker the list
+ * stays open only for a sibling; another kind or style closes it (C2-B-050).
+ */
 function stillInside(state: BlockState, matched: number, end: number): number {
   const containers = state.containers
   if (matched >= containers.depth) return containers.depth
-  return containers.kind[matched] !== ITEM || isListMarker(state.src, state.cursor.pos, end) ? matched : matched - 1
+  if (containers.kind[matched] !== ITEM) return matched
+  if (!isListMarker(state.src, state.cursor.pos, end)) return matched - 1
+  const list = matched - 1
+  return isList(containers.kind[list] ?? 0) && !continuesList(state, list, end) ? list : matched
 }
 
 /** C2-B-246, C2-B-247, C2-B-250: before the target opens, a blank line or a region marker that closes the host ends the region. */
