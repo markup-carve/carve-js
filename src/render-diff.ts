@@ -111,7 +111,7 @@ function diffNotes(old: ResolvedTree, next: ResolvedTree): string {
   const before = noteSection(old)
   const after = noteSection(next)
   if (before === after) return after
-  return [blockMarker('old', inert(before)), blockMarker('new', after)].filter(Boolean).join('\n')
+  return replacedBlock(inert(before), after)
 }
 
 function inside(html: string): string {
@@ -215,6 +215,11 @@ function otherInlineSlotsDiffer(a: Inline, b: Inline): boolean {
 function inlineDiff(old: readonly Inline[], next: readonly Inline[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
   return align(old, next, equal, compatible).map((step) => inlineStep(step, oldDoc, nextDoc, options)).join('')
+}
+
+/** An empty side (a block that renders nothing) writes no line. */
+function replacedBlock(before: string, after: string): string {
+  return [blockMarker('old', before), blockMarker('new', after)].filter(Boolean).join('\n')
 }
 
 function blockMarker(kind: 'old' | 'new', html: string): string {
@@ -619,7 +624,7 @@ function renderBlockStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: Resolv
     const after = fragment(nextDoc, step.next, options)
     if (sameRendered(before, after)) return after
     return recursiveBlock(step.next.type) ? pairedBlock(step.old, step.next, oldDoc, nextDoc, options)
-      : blockMarker('old', fragment(oldDoc, step.old, options, true)) + '\n' + blockMarker('new', after)
+      : replacedBlock(fragment(oldDoc, step.old, options, true), after)
   }
   return step.old && step.next ? pairedBlock(step.old, step.next, oldDoc, nextDoc, options) : ''
 }
@@ -699,8 +704,7 @@ function nestedBlockChange(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc:
   options: RenderOptions | undefined): string | null {
   if (next.type !== 'table' && next.type !== 'definition_list') return null
   if (!containsNestedType(old, next.type) && !containsNestedType(next, next.type)) return null
-  return blockMarker('old', fragment(oldDoc, old, options, true)) + '\n' +
-    blockMarker('new', fragment(nextDoc, next, options))
+  return replacedBlock(fragment(oldDoc, old, options, true), fragment(nextDoc, next, options))
 }
 
 function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -717,14 +721,13 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
     (next.type === 'paragraph' || next.type === 'heading' || next.type === 'cell_paragraph')) {
     const html = fragment(nextDoc, next, options)
     if ((html.startsWith('<figure') || html.startsWith('<img')) && !equal(old.children, next.children)) {
-      return blockMarker('old', fragment(oldDoc, old, options, true)) + '\n' + blockMarker('new', html)
+      return replacedBlock(fragment(oldDoc, old, options, true), html)
     }
     const body = html.startsWith('<figure') ? html : replaceTextElement(html,
       inlineDiff(old.children as Inline[], next.children as Inline[], oldDoc, nextDoc, options))
     return captionSlotDiff(body, old, next, oldDoc, nextDoc, options)
   }
-  return blockMarker('old', fragment(oldDoc, old, options, true)) + '\n' +
-    blockMarker('new', fragment(nextDoc, next, options))
+  return replacedBlock(fragment(oldDoc, old, options, true), fragment(nextDoc, next, options))
 }
 
 /** Write the change from two trees as an HTML fragment under ordinary render options. */
