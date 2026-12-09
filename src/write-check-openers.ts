@@ -113,10 +113,10 @@ function escapeLeadingLineMarkup(c: Check, nodes: readonly Node[], from: number,
   if (escapeAttributeLinesAbove(c, nodes, from, owner)) return true
   if (!escapeLeadingOpener(c, leadingTexts(nodes, from), owner.type === 'line')) return false
   // C2-W-088: a line opener of the paragraph reports its line kind on every line. A line that starts inside an
-  // inline node takes its own escape; a later attribute-shaped line is left to `dropTextBraceRepairs` (CC-3339).
+  // inline node takes its own escape; a later brace line is left to `dropTextBraceRepairs` (CC-3339).
   if (c.stageB && owner.type === 'paragraph' && nodes === childNodes(owner)) {
     const last = c.escapes.at(-1)
-    if (last !== undefined && (from === 0 || !isAttributeLine(last[0].value, 0, last[0].value.length))) c.constructs.add(last)
+    if (last !== undefined && (from === 0 || last[0].value[last[1]] !== '{')) c.constructs.add(last)
   }
   return true
 }
