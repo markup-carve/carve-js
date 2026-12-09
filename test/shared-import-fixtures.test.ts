@@ -31,6 +31,9 @@ const resolvedImportCases = new Set([
   'ticket-carve-7573',
   'ticket-carve-rs-5414', 'ticket-carve-rs-5381',
   'ticket-carve-7548',
+  'test-bbcode-92383c6739', 'ticket-carve-7853-code-in-header-cell', 'ticket-carve-7853-hr-in-cell',
+  'ticket-carve-7853-list-in-cell', 'ticket-carve-7853-quote-in-cell', 'ticket-carve-7853-strict',
+  'ticket-carve-7853-strict-allowed', 'ticket-carve-7853-text-around-block',
   'ticket-carve-7876-strong-closer', 'ticket-carve-7876-emphasis-strong', 'ticket-carve-7876-emphasis-strong-lines',
   'ticket-carve-7876-tag-brace', 'ticket-carve-7876-tag-brace-lines', 'ticket-carve-7876-content-brace',
   'ticket-carve-7876-strong-slash', 'ticket-carve-7876-brace-strong',
@@ -87,20 +90,6 @@ const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> =
     },
     carve: '- %% x\n\n  b\n',
     losses: [],
-  }],
-  // carve#7853 (auto-ruled): a block tag in a cell stays a block; the writer reports the cell it cannot spell.
-  ['test-bbcode-92383c6739', {
-    tree: {
-      astVersion: '3.0',
-      type: 'document',
-      children: [{
-        type: 'table', columns: [{ type: 'table_column' }], children: [{ type: 'table_body', children: [{ type: 'table_row', children: [{
-          type: 'table_cell', header: false, children: [{ type: 'code_block', value: 'x\n' }],
-        }] }] }],
-      }],
-    },
-    carve: '| x |\n',
-    losses: [{ code: 'structure-unspellable', path: '/children/0/children/0/children/0/children/0' }],
   }],
 ])
 
