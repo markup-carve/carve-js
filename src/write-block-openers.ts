@@ -5,12 +5,12 @@ import {
   type DefinitionTermNode, type DocumentNode, type HeadingNode, type LineNode, type Node, type ParagraphNode, type TextNode,
 } from './ast.ts'
 import { unitBytes } from './positions.ts'
-import { writeInline, writeInlines } from './write-inline.ts'
+import { AT_PAIRED_END, writeInline, writeInlines } from './write-inline.ts'
 import { PLACE_COLUMNS } from './write-state.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
 import type { Check } from './write-check-state.ts'
 import { escapeAt } from './write-compare-values.ts'
-import { BRACKETED, leadingTexts, joinedValue, openerOffsets, escapeLineStart } from './write-check-openers.ts'
+import { BRACKETED, contentFlag, leadingTexts, joinedValue, openerOffsets, escapeLineStart } from './write-check-openers.ts'
 import { openerShift } from './write-check-forest.ts'
 import { readsIntoCloser } from './write-inline-compare.ts'
 
@@ -41,10 +41,10 @@ interface WrittenMap {
 const MAP_DEPTH = 64
 
 function mapWritten(c: Check, owner: Node, nodes: readonly Node[], content: string, from: number, to: number, depth: number,
-  map: WrittenMap): void {
+  map: WrittenMap, flags = c.flags): void {
   let at = from
   for (const node of nodes) {
-    const spelled = writeInline(c.w, node, c.flags)
+    const spelled = writeInline(c.w, node, flags)
     if (spelled === '') continue
     const start = content.indexOf(spelled, at)
     if (start < 0 || start + spelled.length > to) return
@@ -54,9 +54,16 @@ function mapWritten(c: Check, owner: Node, nodes: readonly Node[], content: stri
     if (node.type === 'text') map.texts.push({ node, owner, start, end })
     else if (!isBreak(node)) {
       map.held.add(`${node.type} ${start}`)
-      if (depth < MAP_DEPTH && isInlineParent(node)) mapWritten(c, node, node.children, content, start, end, depth + 1, map)
+      if (depth < MAP_DEPTH && isInlineParent(node)) {
+        mapWritten(c, node, node.children, content, start, end, depth + 1, map, pairFlags(node, flags))
+      }
     }
   }
+}
+
+/** C2-W-069, C2-W-070: an emphasis or strong inside a pair of its kind is braced, so its content is written with that pair's flags. */
+function pairFlags(node: Node, flags: number): number {
+  return node.type === 'emphasis' || node.type === 'strong' ? (flags & ~AT_PAIRED_END) | contentFlag(node.type) : flags
 }
 
 /** The offset in the value of `t` of the character its spelling holds at content offset `at`; -1 for an added backslash. */
@@ -169,15 +176,28 @@ export function reportUnheld(c: Check, e: LeafBlock, a: Node): void {
   const stop = c.stopNode
   if (c.source === null || start === undefined || !c.stageB &&
     (stop === null || !opensFrom(childNodes(a), c.stopByte))) return
-  const content = writeInlines(c.w, e.children, c.flags)
+  const children = writtenChildren(e)
+  const content = writeInlines(c.w, children, c.flags)
   const lines = contentLines(c, start, content)
   if (lines === null) return
   const map: WrittenMap = { texts: [], held: new Set(), spans: new Map() }
-  mapWritten(c, e, e.children, content, 0, content.length, 0, map)
+  mapWritten(c, e, children, content, 0, content.length, 0, map)
   const span = stop === null ? undefined : map.spans.get(stop)
   if (!c.stageB && span === undefined) return
   const behind = c.stageB ? 0 : (span?.[1] ?? 0)
   reportUnheldNodes(c, map, lines, content, behind, a)
+}
+
+/** C2-B-024: the line comments that end a line of a line block are written as lazy lines below its content. */
+function writtenChildren(e: LeafBlock): readonly Node[] {
+  if (e.type !== 'line') return e.children
+  let end = e.children.length
+  while (end > 1 && isLineComment(e.children[end - 1])) end--
+  return end === e.children.length ? e.children : e.children.slice(0, end)
+}
+
+function isLineComment(node: Node | undefined): boolean {
+  return node?.type === 'comment' && node.form === 'line'
 }
 
 /** Visit all nested constructs in Stage B, including those past the first mismatch. */

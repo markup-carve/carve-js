@@ -10,7 +10,7 @@ import { repairedBracketBelow } from './write-check-stageb.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { refuseLeafLines } from './write-group-shape.ts'
-import { dropTextBraceRepairs, escapeKinds } from './write-kinds.ts'
+import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
 import { addAsked, addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
 import { hasMarksBelow, pairEscapes, type Asked } from './write-pairs.ts'
 import { groupEqual, readsBack } from './write-plan-readback.ts'
@@ -87,6 +87,8 @@ interface StageBChoices {
   moved: Set<[TextNode, number]>
   repairs: [TextNode, number][]
   reported: [TextNode, number][]
+  /** The kinds of the reported openers, read from the bare parse for the kind rescue. */
+  kinds: ReportedKinds
 }
 
 function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): StageBChoices {
@@ -97,6 +99,7 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   // A parse that reads on from a tree node's own opener asks for its repair, not a bulk kind.
   for (const opener of bare.readOn) bare.constructs.delete(opener)
   const reported = [...bare.constructs]
+  const kinds = constructKinds(bare, group)
   const caseEight = earlyTextNoteClosers(group, w, true)
   repairBracketContent(bare, group)
   repairNestedClosers(bare, group)
@@ -119,7 +122,7 @@ function stageBBareChoices(w: Writer, bare: Check, group: readonly Node[]): Stag
   dropCaseEightCaret(w)
   addEscapes(w, bare.escapes)
   for (const node of bare.forms) if (!repairedBracketBelow(bare, node)) setForm(w, node)
-  return { moved, repairs, reported }
+  return { moved, repairs, reported, kinds }
 }
 
 /**
@@ -182,6 +185,7 @@ function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
 function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
   first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number): void {
   const capRuns = depthCapRuns(group)
+  const verifiedKinds = constructKinds(verified, group)
   const bulk = saveGroup(w, end)
   restoreGroup(w, original)
   dropCaseEightCaret(w)
@@ -198,6 +202,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     return
   }
   const fallback = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
+  const fallbackKinds = constructKinds(fallback, group)
   if (w.lines.some((line) => line.includes('"'))) {
     const quoted = quotedAttributeOpeners(group)
     if (quoted.found && stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
@@ -206,6 +211,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   const rescue: KindRescue = {
     host: group[0], document, bulk,
     reported: [...choices.reported, ...verified.constructs, ...fallback.constructs],
+    kinds: [choices.kinds, verifiedKinds, fallbackKinds],
     repairs: [...verifiedRepairs, ...fallback.escapes.filter((escape) => !fallback.constructs.has(escape))],
     forms: [...new Set([...verified.forms, ...fallback.forms])],
   }
@@ -230,6 +236,8 @@ interface KindRescue {
   bulk: SavedGroup
   /** The reported openers, whose kinds are escaped everywhere in their leaf block. */
   reported: readonly [TextNode, number][]
+  /** Their kinds, each read from the parse that reported it, so a braced comment keeps its mark. */
+  kinds: readonly ReportedKinds[]
   /** The C2-W-125 repairs the failed verify and fallback parses asked for (carve#7876). */
   repairs: readonly [TextNode, number][]
   /** The braced forms (C2-W-069, C2-W-070) those parses asked for (carve#7876). */
@@ -279,7 +287,7 @@ function stageBKindRescue(w: Writer, group: readonly Node[], first: boolean, end
   restoreCopy(w, { ...rescue.bulk, losses: saved.losses })
   const kinds = createCheck(w, true)
   kinds.escapes = [...new Set(rescue.reported)]
-  escapeKinds(kinds, group)
+  escapeReportedKinds(kinds, rescue.kinds)
   addEscapes(w, [...kinds.escapes, ...rescue.repairs])
   for (const node of rescue.forms) setForm(w, node)
   const lead = first && !w.blankFirst
@@ -293,15 +301,22 @@ function stageBKindRescue(w: Writer, group: readonly Node[], first: boolean, end
       return 'kept'
     }
     const failed = compareGroup(w, rescue.document, group, lead, true, w.parsed, true)
-    if (!addRequested(w, failed)) break
+    if (!addRequested(w, group, failed)) break
   }
   restoreGroup(w, saved)
   return 'failed'
 }
 
-/** Add the repairs and forms a failed rescue parse asks for; false where it asks for nothing the candidate lacks. */
-function addRequested(w: Writer, failed: Check): boolean {
-  const escapes = failed.escapes.filter((escape) => !failed.constructs.has(escape) && !holdsEscape(w, escape))
+/**
+ * Add the repairs, forms and kinds a failed rescue parse asks for; false where it asks for nothing the candidate
+ * lacks. A kind it reports newly is escaped at every potential opener of its leaf block, as in the first round.
+ */
+function addRequested(w: Writer, group: readonly Node[], failed: Check): boolean {
+  const kinds = createCheck(w, true)
+  kinds.escapes = [...failed.constructs]
+  escapeReportedKinds(kinds, [constructKinds(failed, group)])
+  const repairs = failed.escapes.filter((escape) => !failed.constructs.has(escape))
+  const escapes = [...kinds.escapes, ...repairs].filter((escape) => !holdsEscape(w, escape))
   const forms = failed.forms.filter((node) => !w.forms.has(node))
   addEscapes(w, escapes)
   for (const node of new Set(forms)) setForm(w, node)
