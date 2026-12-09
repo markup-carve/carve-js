@@ -97,6 +97,38 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
     super.onItemPop(node, isTop)
   }
 
+  // C2-M-081: parse5 sets `currentToken` only for tags, so an element popped by text, a comment or the end of
+  // the input took its end from the last tag. Every token handler records its token for `onItemPop`.
+  override onCharacter(token: Token.CharacterToken): void {
+    this.currentToken = token
+    super.onCharacter(token)
+  }
+
+  override onNullCharacter(token: Token.CharacterToken): void {
+    this.currentToken = token
+    super.onNullCharacter(token)
+  }
+
+  override onWhitespaceCharacter(token: Token.CharacterToken): void {
+    this.currentToken = token
+    super.onWhitespaceCharacter(token)
+  }
+
+  override onComment(token: Token.CommentToken): void {
+    this.currentToken = token
+    super.onComment(token)
+  }
+
+  override onDoctype(token: Token.DoctypeToken): void {
+    this.currentToken = token
+    super.onDoctype(token)
+  }
+
+  override onEof(token: Token.EOFToken): void {
+    this.currentToken = token
+    super.onEof(token)
+  }
+
   override _startTagOutsideForeignContent(token: TagToken): void {
     // In table text the token is reprocessed in the original mode after the pending text, so the rules wait for that.
     if (this.selects > 0 && SELECT_RULES.has(token.tagID) && this.insertionMode !== IN_TABLE_TEXT
