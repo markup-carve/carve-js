@@ -271,7 +271,10 @@ function linkHtml(node: LinkNode, r: Render): string {
   if (key !== undefined && isUnresolvedLink(r, href, definition)) return `[${children(r, node)}]${unresolvedLabel(node, key)}`
   // C2-H-081: a link inside link text writes its content and no element.
   if (r.linkDepth > 0) return children(r, node)
-  if (isDroppedLink(r, href ?? '', node)) return escapeText(inlinesText(node.children, r.resolution.xrefText))
+  if (isDroppedLink(r, href ?? '', node)) {
+    const charge = (xref: Node, text: string): boolean => drawDerivedText(r, xref, escapeText(text))
+    return escapeText(inlinesText(node.children, r.resolution.xrefText, undefined, charge))
+  }
   const title = node.tooltip ?? definition?.tooltip
   const structural: Pair[] = [['href', destination(r, href ?? '', node)]]
   if (title !== undefined) structural.push(['title', title])

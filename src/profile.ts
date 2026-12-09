@@ -5,7 +5,7 @@ import {
   type Block, type BlockQuoteNode, type CaptionNode, captionOf, DEFINITION_TYPES, type DocumentNode, type ExtensionDeclaration,
   forEachSlot, type HeadingNode, type Inline,
   isBlockParent, isInlineParent, type ListItemNode, type Node, type NodeHandlers, type NodeOfType, type ParagraphNode, type TableCellNode,
-  type TableNode, type TableRowNode, titleOf,
+  type TableNode, type TableRowNode, titleOf, type XrefNode,
 } from './ast.ts'
 import { isIndexEntry, plainText, sourcePlainText, taskText } from './ast-text.ts'
 import { NODE_TABLE } from './ast-validate.ts'
@@ -57,6 +57,10 @@ const NO_TEXTS: ReadonlyMap<Node, string> = new Map()
 // The link text of each resolved cross-reference (C2-H-096), for the render that degrades.
 let xrefTexts = NO_TEXTS
 let smartTypography = true
+let chargeXref: XrefCharge | undefined
+
+/** C2-H-201: draws the label of a degraded resolved cross-reference on the render's budget; false writes its key. */
+export type XrefCharge = (node: XrefNode, text: string) => boolean
 
 function profilePlainText(nodes: readonly Inline[]): string {
   return smartTypography ? plainText(nodes) : sourcePlainText(nodes)
@@ -68,8 +72,14 @@ const LEAF_TEXT: NodeHandlers<string> = {
   comment: () => '',
   critic_comment: () => '',
   symbol: (node) => `:${node.name}:`,
-  xref: (node) => (node.href === undefined ? `</#${node.key}>` : xrefTexts.get(node) ?? ''),
+  xref: resolvedXrefText,
   raw_inline: (node) => node.value,
+}
+
+function resolvedXrefText(node: XrefNode): string {
+  if (node.href === undefined) return `</#${node.key}>`
+  const text = xrefTexts.get(node) ?? ''
+  return chargeXref === undefined || chargeXref(node, text) ? text : node.key
 }
 
 function leafText<T extends keyof NodeOfType>(type: T, node: NodeOfType[T]): string | undefined {
@@ -92,11 +102,15 @@ function viewOf(node: Inline & { children: Inline[] }): readonly Inline[] {
 }
 
 /** The block-level text of `nodes`; `texts` gives the link texts of the cross-references where the caller has them. */
-export function inlinesText(nodes: readonly Inline[], texts?: ReadonlyMap<Node, string>, typography?: boolean): string {
+export function inlinesText(
+  nodes: readonly Inline[], texts?: ReadonlyMap<Node, string>, typography?: boolean, charge?: XrefCharge,
+): string {
   const outer = xrefTexts
   const outerTypography = smartTypography
+  const outerCharge = chargeXref
   if (texts !== undefined) xrefTexts = texts
   if (typography !== undefined) smartTypography = typography
+  if (charge !== undefined) chargeXref = charge
   try {
     let out = ''
     for (const node of nodes) out += inlineText(node)
@@ -104,6 +118,7 @@ export function inlinesText(nodes: readonly Inline[], texts?: ReadonlyMap<Node, 
   } finally {
     xrefTexts = outer
     smartTypography = outerTypography
+    chargeXref = outerCharge
   }
 }
 
@@ -417,6 +432,7 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
 export function applyProfile(
   document: DocumentNode, name: string, rule: ProfileRule, findings: Findings, texts: ReadonlyMap<Node, string>,
   policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>, captureRootOwners = false, blocksOnly = false,
+  charge?: XrefCharge,
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
   const collectTasks = (node: Node): void => {
@@ -432,11 +448,13 @@ export function applyProfile(
   const outerTypography = smartTypography
   xrefTexts = texts
   smartTypography = policy.smartTypography
+  chargeXref = charge
   try {
     filterNode(filter, document, 0)
   } finally {
     xrefTexts = NO_TEXTS
     smartTypography = outerTypography
+    chargeXref = undefined
   }
   return {
     taskLabels,
