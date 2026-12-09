@@ -501,7 +501,7 @@ function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], nextHtml: stri
   let first = ''
   const paragraph = tight ? /^<p\b[^>]*>([\s\S]*?)<\/p>(?:\n|$)/.exec(rest) : null
   if (paragraph !== null) {
-    first = paragraph[1]!
+    first = paragraph[1] ?? ''
     rest = rest.slice(paragraph[0].length)
   }
   if (control !== undefined) {

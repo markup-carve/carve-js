@@ -17,10 +17,10 @@ function isBlockLine(line: string, parent: string | undefined): boolean {
 
 /** Follows the open elements through `line`; the generated `<ins>` and `<del>` markers belong to their parent. */
 function trackElements(line: string, open: string[]): void {
-  for (const match of line.matchAll(TAG)) {
-    const name = match[2]!.toLowerCase()
-    if (name === 'ins' || name === 'del' || VOID_ELEMENTS.has(name) || match[3] === '/') continue
-    if (match[1] === '') { open.push(name); continue }
+  for (const [, closing, tag, selfClosing] of line.matchAll(TAG)) {
+    const name = (tag ?? '').toLowerCase()
+    if (name === 'ins' || name === 'del' || VOID_ELEMENTS.has(name) || selfClosing === '/') continue
+    if (closing === '') { open.push(name); continue }
     const at = open.lastIndexOf(name)
     if (at >= 0) open.length = at
   }
@@ -37,6 +37,6 @@ export function indentHtml(html: string, level: number): string {
     const block = isBlockLine(line, open.at(-1))
     trackElements(line, open)
     if (!block) return line
-    return level > 0 ? '  '.repeat(level) + line : line.slice(Math.min(-2 * level, /^ */.exec(line)![0].length))
+    return level > 0 ? '  '.repeat(level) + line : line.slice(Math.min(-2 * level, line.length - line.trimStart().length))
   }).join('\n')
 }
