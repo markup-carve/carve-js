@@ -1,0 +1,11 @@
+{
+  "kind": "format-not-idempotent",
+  "detail": "normalize=false",
+  "seed": 169889261,
+  "engineCommit": "e965aec471f9c2a6ea2f2f735c584bbfe53de3ab",
+  "inputJson": "||\n+2\\ |",
+  "originalBytes": 35,
+  "minimizedBytes": 8,
+  "clause": "C2-W-003",
+  "id": "4920e99caef790ad"
+}
