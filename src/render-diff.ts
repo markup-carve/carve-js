@@ -1,11 +1,11 @@
 // C2-H-219 to C2-H-222: a readable HTML change view over two resolved trees.
 import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inline, type ListItemNode, type ListNode,
   type Node } from './ast.ts'
-import { treesEqual } from './ast-json.ts'
+import { treeKey, treesEqual } from './ast-json.ts'
 import { render, renderTree, resolveDiffView, type ResolvedTree } from './api.ts'
 import { type OutputNode } from './extensions/output.ts'
 import { type ExtensionRenderer } from './extensions/types.ts'
-import { align, type Step } from './diff-align.ts'
+import { align, type Matcher, type Step } from './diff-align.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
 import { escapeText } from './html-attributes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
@@ -35,12 +35,20 @@ function equal(a: unknown, b: unknown, fields: ReadonlySet<string> = IGNORED): b
   return JSON.stringify(normalized(a, fields)) === JSON.stringify(normalized(b, fields))
 }
 
-function compatible(a: Node, b: Node): boolean {
-  if (a.type !== b.type) return false
-  const omit = new Set([...IGNORED, ...CHILD_KEYS])
-  if (a.type === 'text') omit.add('value')
-  return treesEqual(normalized(a, omit) as Node, normalized(b, omit) as Node)
+const PAIR_IGNORED = new Set([...IGNORED, ...CHILD_KEYS])
+const TEXT_PAIR_IGNORED = new Set([...PAIR_IGNORED, 'value'])
+
+/** The fields C2-H-220 pairs on: all but child lists and the value of a text. */
+function pairShape(node: Node): Node {
+  return normalized(node, node.type === 'text' ? TEXT_PAIR_IGNORED : PAIR_IGNORED) as Node
 }
+
+function compatible(a: Node, b: Node): boolean {
+  return a.type === b.type && treesEqual(pairShape(a), pairShape(b))
+}
+
+const NODES: Matcher<Node> = { same: equal, key: treeKey, canPair: compatible, pairKey: (node) => treeKey(pairShape(node)) }
+const TOKENS: Matcher<string> = { same: (a, b) => a === b, key: (token) => token, canPair: () => false }
 
 /** C2-H-222: in an old-only region the `raw` output of a renderer is written as text. */
 function inertOutput(output: OutputNode): OutputNode {
@@ -158,7 +166,7 @@ function markInline(kind: 'old' | 'new', html: string): string {
 
 function textDiff(old: string, next: string, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
-  const steps = align(tokens(old), tokens(next), (a, b) => a === b, () => false)
+  const steps = align(tokens(old), tokens(next), TOKENS)
   let out = ''
   let pendingOld = ''
   let pendingNew = ''
@@ -214,7 +222,7 @@ function otherInlineSlotsDiffer(a: Inline, b: Inline): boolean {
 
 function inlineDiff(old: readonly Inline[], next: readonly Inline[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
-  return align(old, next, equal, compatible).map((step) => inlineStep(step, oldDoc, nextDoc, options)).join('')
+  return align(old, next, NODES).map((step) => inlineStep(step, oldDoc, nextDoc, options)).join('')
 }
 
 /** An empty side (a block that renders nothing) writes no line. */
@@ -293,7 +301,7 @@ function pairedRowHtml(old: Node, next: Node, oldTable: Node, nextTable: Node, o
   let oi = 0
   let ni = 0
   const cells: string[] = []
-  for (const step of align(left, right, equal, compatible)) {
+  for (const step of align(left, right, NODES)) {
     const oldHtml = step.old === undefined ? '' : oldParts[oi++]!
     const nextHtml = step.next === undefined ? '' : nextParts[ni++]!
     cells.push(...cellStep(step, oldHtml, nextHtml, oldDoc, nextDoc, options))
@@ -319,7 +327,7 @@ function groupRows(oldTable: Node, nextTable: Node, oldGroup: Node, nextGroup: N
   const a = 'children' in oldGroup ? oldGroup.children as Node[] : []
   const b = 'children' in nextGroup ? nextGroup.children as Node[] : []
   const result: string[] = []
-  for (const step of align(a, b, equal, compatible)) {
+  for (const step of align(a, b, NODES)) {
     if (step.kind === 'old' && step.old) result.push(markRowCells(
       rowHtml(oldTable, oldGroup, step.old, oldDoc, options, true), 'old'))
     else if (step.kind === 'new' && step.next) result.push(markRowCells(
@@ -451,7 +459,7 @@ function definitionDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Re
   options: RenderOptions | undefined): string {
   const html = fragment(nextDoc, next, options)
   if (old.type !== 'definition_list' || next.type !== 'definition_list') return html
-  const body = align(old.children, next.children, equal, compatible)
+  const body = align(old.children, next.children, NODES)
     .flatMap((step) => definitionStep(step, old, next, oldDoc, nextDoc, options))
   return withInside(html, `\n${body.map((item) => indentHtml(item, 1)).join('\n')}\n`)
 }
@@ -558,7 +566,7 @@ function listItemsHtml(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Res
   const result: string[] = []
   let liveIndex = 0
   let removed = false
-  for (const step of align(old.children, next.children, equal, compatible)) {
+  for (const step of align(old.children, next.children, NODES)) {
     const items = listItemStep(step, old, next, oldDoc, nextDoc, options)
     if (step.kind === 'old') removed = true
     if (step.next !== undefined) {
@@ -631,7 +639,7 @@ function renderBlockStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: Resolv
 
 function blockSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
-  return align(old, next, equal, compatible)
+  return align(old, next, NODES)
     .map((step) => renderBlockStep(step, oldDoc, nextDoc, options)).filter(Boolean).join('\n')
 }
 
@@ -667,7 +675,7 @@ function appendHeadingStep(step: Step<Node>, oldDoc: ResolvedTree, nextDoc: Reso
 
 function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
-  const steps = align(old, next, equal, compatible)
+  const steps = align(old, next, NODES)
   const noteHost = oldDoc.resolution.notes.length > 0 || nextDoc.resolution.notes.length > 0
     ? next.find(notesDirective) : undefined
   const atNoteHost = (step: Step<Node>): string => {
