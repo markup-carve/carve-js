@@ -24,6 +24,7 @@ const CASES = [
   '[table][tr][td][quote]x[/quote][/td][td]a[list][*]b[*]c[/list]d[/td][/tr][/table]', '[table][tr][th][code]x[/code][/th][/tr][/table]',
   '[table][tr][td][hr][center]c[/center][/td][td][table][tr][td]n[/td][/tr][/table][/td][/tr][/table]',
   '[table][tr][td]a\n\nb[spoiler]s[/spoiler][/td][/tr][/table]',
+  '[table][tr][td][list][/list][/td][td][table][/table][/td][td][quote][/quote][/td][td] [list][/list] [/td][/tr][/table]',
   '[spoiler]hidden[/spoiler] [center]c[/center] [left]l[/left] [right]r[/right]', '[hr]', 'a [hr] b',
   '[b]unclosed and [/i] stray', '[unknown]kept[/unknown]', '[*] outside a list', ' nbsp  and ﻿',
   'a\n\n\n\nb', '& < > " \' [', 'é 中文 😀 \ud800',

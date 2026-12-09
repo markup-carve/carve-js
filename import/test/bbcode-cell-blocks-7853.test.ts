@@ -34,3 +34,11 @@ it('leaves an inline-only cell a cell paragraph with no loss (carve#7853)', () =
   expect(losses('[table][tr][td][b]x[/b] y[/td][/tr][/table]')).toEqual([])
   expect(losses('[table][tr][td]a\n\nb[/td][/tr][/table]')).toEqual([])
 })
+
+it('keeps an empty cell paragraph when the cell blocks make no node (carve#7853)', () => {
+  for (const block of ['[list][/list]', '[table][/table]', ' [list][/list] ']) {
+    const imported = importDocument(`[table][tr][td]${block}[/td][/tr][/table]`, { from: 'bbcode' })
+    expect(imported.source).toBe('| |\n')
+    expect(imported.diagnostics).toEqual([])
+  }
+})

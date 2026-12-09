@@ -278,7 +278,11 @@ function list(tag: Tag, context: Context, out: Blocks): void {
 
 function cell(tag: Tag, context: Context): TableCellNode {
   const header = tag.name === 'th'
-  if (cellHasBlocks(tag.children)) return { type: 'table_cell', header, children: blocksOf(tag.children, context).blocks }
+  if (cellHasBlocks(tag.children)) {
+    const blocks = blocksOf(tag.children, context).blocks
+    // An empty list or table makes no block; the cell still needs its paragraph (C2-A-091).
+    return { type: 'table_cell', header, children: blocks.length > 0 ? blocks : [{ type: 'cell_paragraph', children: [] }] }
+  }
   const children = edgeInline(trimmed(nodesOf(tag.children)), context)
   flattenCellBreaks(children)
   return { type: 'table_cell', header, children: [{ type: 'cell_paragraph', children: coalesce(children) }] }
