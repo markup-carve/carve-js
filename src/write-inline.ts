@@ -403,6 +403,17 @@ function inlinePart(w: Writer, nodes: readonly Node[], at: number, end: number, 
   return gluedPart(w, nodes, at, end, flags, last)
 }
 
+/** C2-L-021: the joining space before a fragment is the line break; a hard break before it already ended the line. */
+function fragmentStart(out: string): string {
+  const joined = out.endsWith(' ') ? out.slice(0, -1) : out
+  return joined.endsWith('\n') ? joined : `${joined}\n`
+}
+
+/** The same for a wrap inside a text node: in a cell its line break follows the line ending of a hard break. */
+function afterLineEnd(part: string, flags: number, last: number): string {
+  return (flags & IN_CELL) !== 0 && last === 10 && part.charCodeAt(0) === 10 ? part.slice(1) : part
+}
+
 export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): string {
   let out = ''
   // Whether `out` is empty or ends a line. Asking the string itself would flatten it once per node.
@@ -418,13 +429,13 @@ export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): 
     }
     // C2-L-021: a fragment of a continuation row starts at this node; the joining space is the line break.
     if ((flags & IN_CELL) !== 0 && w.wrapStarts?.has(node) === true) {
-      out = `${out.endsWith(' ') ? out.slice(0, -1) : out}\n`
+      out = fragmentStart(out)
       lineStart = true
       last = 10
     }
     const end = partEnd(w, nodes, at)
     placeEscapes(w, nodes, at, end, flags, last === EXCLAMATION && out.charCodeAt(out.length - 2) !== BACKSLASH)
-    const part = inlinePart(w, nodes, at, end, flags, last, lineStart)
+    const part = afterLineEnd(inlinePart(w, nodes, at, end, flags, last, lineStart), flags, last)
     out += part
     last = part === '' ? last : part.charCodeAt(part.length - 1)
     lineStart = last === 10 || (lineStart && part === '')
