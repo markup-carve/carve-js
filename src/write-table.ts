@@ -3,7 +3,7 @@
 import { pushAll } from './arrays.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import {
-  childNodes, type CommentNode, type TableBodyNode, type TableCellNode, type TableColumnNode, type TableNode, type TableRowNode,
+  childNodes, type CommentNode, type Node, type TableBodyNode, type TableCellNode, type TableColumnNode, type TableNode, type TableRowNode,
 } from './ast.ts'
 import { type BlockParts, braceBlock } from './write-attributes.ts'
 import { IN_CELL, lineCommentText, TICKED_CELL, writeInlines } from './write-inline.ts'
@@ -230,8 +230,16 @@ function cellContent(w: Writer, cell: TableCellNode, flags: number): string {
     planLeaf(w, children, inCell, writeInlines(w, children, inCell), AS_INLINES, AFTER_MARK)
   // C2-W-063: a cell whose content is only a span mark and that is no span takes an escape.
   // A cell holding only a hard break has no first line to break from. Write the joined form on the first pass.
-  const stable = children.length === 1 && children[0]?.type === 'hard_break' ? '\\ ' : content
+  const stable = children.length === 1 && children[0]?.type === 'hard_break' ? '\\ ' : breakAtEnd(children, content)
   return stable === '^' || stable === '<' ? `\\${stable}` : stable
+}
+
+/**
+ * C2-I-102: a hard break that ends the cell is its backslash before the closing pad; its line ending is no line of the
+ * cell, which would put a continuation row where the record has none (C2-W-067).
+ */
+function breakAtEnd(children: readonly Node[], content: string): string {
+  return children[children.length - 1]?.type === 'hard_break' && content.endsWith('\\\n') ? `${content.slice(0, -1)} ` : content
 }
 
 /**
