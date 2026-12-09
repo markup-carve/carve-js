@@ -23,7 +23,7 @@ export { type Check, createCheck } from './write-check-state.ts'
 
 import { differingField, changeForm, isEscaped, escapeAt } from './write-compare-values.ts'
 export { isEscaped, escapeAt } from './write-compare-values.ts'
-import { resumeEndedLeaf, resumeLeafLine } from './write-check-stageb.ts'
+import { escapeAttributeLines, resumeEndedLeaf, resumeLeafLine } from './write-check-stageb.ts'
 export { repairBracketContent, repairNestedClosers } from './write-check-stageb.ts'
 
 import { contentClosers, BRACKETED } from './write-check-openers.ts'
@@ -651,9 +651,11 @@ function consumedAttributePrefix(children: readonly Node[]): number {
 function reportConsumedAttributeLine(c: Check, e: Node, a: Node): number {
   // C2-W-088: a literal attribute line consumed as attributes of the following paragraph is a
   // reported block opener. Give it a line kind so every matching line of this leaf is escaped.
-  if (e.type !== 'paragraph' || a.type !== 'paragraph' || e.attrs !== undefined || a.attrs === undefined ||
-    e.children[0]?.type !== 'text' || e.children[1]?.type !== 'soft_break' ||
-    !isAttributeLine(e.children[0].value, 0, e.children[0].value.length)) return 0
+  if (e.type !== 'paragraph' || a.type !== 'paragraph' || e.attrs !== undefined || a.attrs === undefined) return 0
+  const first = e.children[0]
+  if (first?.type !== 'text' || e.children[1]?.type !== 'soft_break' || !isAttributeLine(first.value, 0, first.value.length)) {
+    return escapeAttributeLines(c, e, a)
+  }
   escapeLineStart(c, e.children, 0, e)
   // These text and break nodes became block attributes in the parse. Comparing them with the
   // paragraph's first remaining text would mistake a key character for a missing inline opener.
