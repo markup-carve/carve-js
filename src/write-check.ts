@@ -313,6 +313,34 @@ function nodeBreaks(c: Check, node: Node): number {
   return breaks
 }
 
+/** The line ends written before node `upto` of one list, counted forward so that the list is walked once. */
+interface LineCount {
+  upto: number
+  breaks: number
+}
+
+/**
+ * C2-W-088, a repeated round of the kind rescue: the comparison goes on behind the first break of the list at whose
+ * written line the parse holds a break of the list too, so that both start the same line again.
+ */
+function resyncRescueLine(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, lines: LineCount): boolean {
+  const first = as[0]?.pos
+  if (first === undefined) return false
+  let i = nextBreak(es, at.i)
+  let j = nextBreak(as, at.j)
+  while (i < es.length && j < as.length) {
+    const actual = as[j]!.pos
+    if (actual === undefined) return false
+    const parsedLine = actual.startLine - first.startLine
+    for (; lines.upto < i; lines.upto++) lines.breaks += nodeBreaks(c, es[lines.upto]!)
+    const writtenLine = lines.breaks
+    if (writtenLine === parsedLine && es[i]!.type === as[j]!.type) return resumeAt(at, i + 1, j + 1)
+    if (writtenLine < parsedLine) i = nextBreak(es, i + 1)
+    else j = nextBreak(as, j + 1)
+  }
+  return false
+}
+
 function resyncNextConstructLine(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
   if (es[at.i]?.type === 'text') return false
   const i = nextBreak(es, at.i + 1)
@@ -438,17 +466,29 @@ function stepOverBox(es: readonly Node[], at: Cursor): void {
 
 const BOX_LENGTH = 3
 
+/**
+ * Moves the cursor behind a difference to where the lists can be compared again. False where there is no such place.
+ * C2-W-125: behind a content that ended early a text difference asks for nothing in this list, even where the lists
+ * align again; the procedure runs again from the backslash that round placed. A repeated round of the kind rescue asks
+ * again where they align, so that one round repairs every place (C2-W-088, carve#7899).
+ */
+function resumeBehind(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, lines: LineCount): boolean {
+  if (!resync(c, es, as, at) && !stepOverLostText(c, es, as, at) &&
+    !(c.rescueRound && resyncRescueLine(c, es, as, at, lines)) && !resyncNextConstructLine(c, es, as, at)) return false
+  if (c.rescueRound) c.cut = false
+  return true
+}
+
 function compareWritten(c: Check, es: readonly Node[], as: readonly Node[], owner: Node): void {
   const at: Cursor = { i: 0, vi: 0, j: 0, aj: 0, anchor: -1, anchorByte: 0 }
+  const lines: LineCount = { upto: 0, breaks: 0 }
   if (c.boxed !== null && es[0] === c.boxed) stepOverBox(es, at)
   while (at.i < es.length) {
-    setAnchor(es, as, at)
+    // Behind a content that ended early both cursors can stand at a node start without standing at the same byte.
+    if (!(c.rescueRound && c.cut)) setAnchor(es, as, at)
     const e = es[at.i]!
     const more = e.type === 'text' ? matchText(c, e, es, as, at, owner) : matchNode(c, e, es, as, at, owner)
-    if (!more && !resync(c, es, as, at) && !stepOverLostText(c, es, as, at) &&
-      !resyncNextConstructLine(c, es, as, at)) return noteStop(c, e, as, at)
-    // C2-W-125: behind a content that ended early a text difference asks for nothing in this list, even where the
-    // lists align again; the procedure runs again from the backslash that round placed.
+    if (!more && !resumeBehind(c, es, as, at, lines)) return noteStop(c, e, as, at)
   }
   if (at.j >= as.length) return
   // C2-W-005, C2-W-069: the content read on past its end, as its closer paired later, so the node takes the braced form
