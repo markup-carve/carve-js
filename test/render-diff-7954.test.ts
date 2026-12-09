@@ -74,7 +74,7 @@ describe('renderDiff keeps code content and the render layout (carve#7954)', () 
   for (const [index, wrap] of wraps.entries()) {
     it(`code blocks in container shape ${index} keep their content under every edit`, () => {
       for (const body of bodies) {
-        for (const profile of [undefined, 'comment', 'minimal']) {
+        for (const profile of [undefined, 'comment', 'minimal'] as const) {
           const options = profile === undefined ? undefined : { profile }
           const before = wrap((indent) => fence(indent, body))
           check(before.replace('T', 'old'), before.replace('T', 'new'), options)
@@ -108,7 +108,7 @@ describe('renderDiff compares the blocks a profile writes (carve#7955)', () => {
 
   const shapes = [':: t\n: T\n', ':: t\n: T\n:: u\n: v\n', '- a\n\n  :: t\n  : T\n', '> :: t\n> : T\n', '|= h |= k |\n| T | 2 |\n',
     '- T\n  - deep\n    - deeper\n      - deepest\n', '> > > T\n', '# T\n\npara\n', '::: note\nT\n:::\n', ':: t\n: - T\n  - b\n']
-  for (const profile of ['comment', 'minimal', 'article']) {
+  for (const profile of ['comment', 'minimal', 'article'] as const) {
     it(`blocks the ${profile} profile degrades diff as render writes them`, () => {
       for (const shape of shapes) {
         check(shape.replace('T', 'old'), shape.replace('T', 'new'), { profile })
