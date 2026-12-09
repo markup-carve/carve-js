@@ -11,6 +11,7 @@ import {
 } from './write-check.ts'
 import { escapeReportedKinds, groupTree, isAsked, keepCodeTrial } from './write-group-shape.ts'
 import { applyChanges } from './write-layout-sidecar.ts'
+import { dropTextBraceRepairs } from './write-kinds.ts'
 import { logTrials, MAX_RETESTED_TRIALS } from './write-passes.ts'
 import { leafBlocks } from './write-prune-scan.ts'
 import {
@@ -26,6 +27,7 @@ export function settle(w: Writer, document: DocumentNode, group: readonly Node[]
   // C2-W-125 tries to form a missing node separately from the constructs C2-W-088 found in the
   // read-back parse. A lone ineffective trial takes no escape. Multiple trials can work together.
   dropEarlyTrials(check)
+  dropTextBraceRepairs(check, group)
   logTrials(w, check.trials)
   let dropped = dropIdleTrial(w, check, group, first)
   dropped = dropIdleLeads(w, group, first, check) || dropped
