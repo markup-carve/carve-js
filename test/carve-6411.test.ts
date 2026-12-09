@@ -24,7 +24,8 @@ describe('the nested escape probe of carve#6411', () => {
     const source = '^{^{^{^{^^}\\{^^{^^}^{^^}{^^^^{^^}\\{^{^^^}^}^}^}^}^}\n'
     // The Stage B nested-kind report also escapes the caret exposed inside this braced span.
     const written = format(source)
-    expect(written).toBe('^{^{^{^\\{\\^\\^}\\{^^\\{^\\^}^\\{^\\^}{^^^^\\{^\\^}\\{^{^^^}^}^}^}^}^}\n')
+    // carve#7900 (ruling B): row one places the brace escape in the bare round, so the caret behind it stays bare.
+    expect(written).toBe('^{^{^{^\\{^\\^}\\{^^\\{^\\^}^\\{^\\^}{^^^^\\{^\\^}\\{^{^^^}^}^}^}^}^}\n')
     expect(treesEqual(parse(written), parse(source))).toBe(true)
   })
 })

@@ -1112,6 +1112,11 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-2430', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
   ['CC-2431', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
   ['CC-2432', 'carve#6848: the authored-block fallback of CC-2323; without the sidecar the tree keeps the loss (C2-W-117)'],
+  ['CC-3453', 'carve-rs#5681 (pinned by carve#7916): the gate reference spells the kind rescue of the glued comment line differently'],
+  ['CC-3454', 'carve-rs#5681 (pinned by carve#7916): the gate reference spells the kind rescue of the glued comment line differently'],
+  ['CC-3455', 'carve-rs#5681 (pinned by carve#7916): with the record the gate reference places no backslash before the second backtick'],
+  ['CC-3473', 'carve#7898: passes with the sidecar; without it the tree keeps the loss of the hard break (C2-W-117)'],
+  ['CC-3474', 'carve#7898: passes with the sidecar; without it the tree keeps the loss of the hard break (C2-W-117)'],
 ])
 
 /** The result of the checks on one source: null, a failure, or `refused` (C2-W-016, C2-W-133). */

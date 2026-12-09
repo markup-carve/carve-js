@@ -125904,8 +125904,8 @@
    "C2-W-125",
    "C2-W-069"
   ],
-  "why": "C2-W-088: Otherwise compare its failed parse with the tree, add the C2-W-125 repairs and braced forms that this parse asks for, keep every escape and form already placed, and verify the complete candidate again. Repeat until the candidate reads back or a failed parse asks for no backslash or form that the candidate does not already hold; the remaining loss then stands.",
-  "summary": "an emphasis around a strong around `</#h>a`: the kind rescue takes the braced strong, its failed parse closes the emphasis at the slash of `</`, and the next round escapes that slash (carve#7876)",
+  "why": "C2-W-088: Every row places here what it places in a round of the kind rescue; no placement waits for a later round.",
+  "summary": "an emphasis around a strong around `</#h>a`: the bare parse closes the emphasis at the slash of `</`, row five escapes that slash in the bulk candidate, and the strong keeps its bare form (carve#7876, carve#7900)",
   "kind": "write",
   "tree": {
    "type": "document",
@@ -125964,7 +125964,7 @@
   },
   "options": {},
   "expected": {
-   "carve": "/{*\\<\\/\\#h>a*}/ b\n",
+   "carve": "/*\\<\\/\\#h>a*/ b\n",
    "diagnostics": [],
    "diagnosticsComplete": true
   },
@@ -126075,8 +126075,8 @@
    "C2-W-088",
    "C2-W-125"
   ],
-  "why": "C2-W-088: Otherwise compare its failed parse with the tree, add the C2-W-125 repairs and braced forms that this parse asks for, keep every escape and form already placed, and verify the complete candidate again. Repeat until the candidate reads back or a failed parse asks for no backslash or form that the candidate does not already hold; the remaining loss then stands.",
-  "summary": "a bare brace inside an emphasis reads on past its closer; a repeated round escapes the last brace inside the construct (row one) (carve#7876)",
+  "why": "C2-W-088: Every row places here what it places in a round of the kind rescue; no placement waits for a later round.",
+  "summary": "a bare brace inside an emphasis reads on past its closer; the bulk candidate escapes the last brace inside the construct (row one), and the emphasis keeps its bare form (carve#7876, carve#7900)",
   "kind": "write",
   "tree": {
    "type": "document",
@@ -126146,7 +126146,7 @@
   },
   "options": {},
   "expected": {
-   "carve": "{/\\_a_\\{t=“/}”{.c} b*{t=c/}\n{/\\_a_\\{t=“/}”{.c} b*{t=c/}\n",
+   "carve": "/\\_a_\\{t=“/”{.c} b*{t=c/}\n/\\_a_\\{t=“/”{.c} b*{t=c/}\n",
    "diagnostics": [],
    "diagnosticsComplete": true
   },
@@ -126331,6 +126331,481 @@
    ],
    "diagnosticsComplete": true,
    "diagnosticsOrdered": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-3446",
+  "clauses": [
+   "C2-W-022",
+   "C2-A-074",
+   "C2-W-059"
+  ],
+  "why": "C2-W-022: No space or tab is written at the end of a line outside verbatim content or a delimited table body (C2-W-066), and the output ends with one line ending. C2-A-074: `value` of a braced comment is its text without the one space after `{%` and the one space before `%}`, when there are such spaces",
+  "summary": "a braced comment whose value starts with a line break takes no space after its opener (carve#7902)",
+  "kind": "format",
+  "input": "a {%\nb%}",
+  "options": {},
+  "expected": {
+   "carve": "a {%\nb %}\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-3447",
+  "clauses": [
+   "C2-W-022",
+   "C2-A-074",
+   "C2-W-059"
+  ],
+  "why": "C2-W-022: No space or tab is written at the end of a line outside verbatim content or a delimited table body (C2-W-066), and the output ends with one line ending. C2-A-074: `value` of a braced comment is its text without the one space after `{%` and the one space before `%}`, when there are such spaces",
+  "summary": "in a quote, a braced comment whose value starts with a line break takes no space after its opener (carve#7902)",
+  "kind": "format",
+  "input": "> a {%\n>%}",
+  "options": {},
+  "expected": {
+   "carve": "> a {%\n> > %}\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-3448",
+  "clauses": [
+   "C2-W-088",
+   "C2-W-125"
+  ],
+  "why": "C2-W-088: Each such comparison covers the whole group: where a node of the tree ends early or reads on in the failed parse, the comparison goes on from the next place where the failed parse and the candidate start a node at the same byte again, or start the same line of the leaf block again, and a round adds what the parse asks for at every such place.",
+  "summary": "five lines that each hold a strong around `a </#x*}> b`: one repeated round of the kind rescue adds the row-five backslash on every line that still lacks it, so the rounds do not grow with the lines (carve#7899)",
+  "kind": "write",
+  "tree": {
+   "type": "document",
+   "astVersion": "3.0",
+   "children": [
+    {
+     "type": "paragraph",
+     "children": [
+      {
+       "type": "strong",
+       "children": [
+        {
+         "type": "text",
+         "value": "a </#x*}> b"
+        }
+       ]
+      },
+      {
+       "type": "soft_break"
+      },
+      {
+       "type": "strong",
+       "children": [
+        {
+         "type": "text",
+         "value": "a </#x*}> b"
+        }
+       ]
+      },
+      {
+       "type": "soft_break"
+      },
+      {
+       "type": "strong",
+       "children": [
+        {
+         "type": "text",
+         "value": "a </#x*}> b"
+        }
+       ]
+      },
+      {
+       "type": "soft_break"
+      },
+      {
+       "type": "strong",
+       "children": [
+        {
+         "type": "text",
+         "value": "a </#x*}> b"
+        }
+       ]
+      },
+      {
+       "type": "soft_break"
+      },
+      {
+       "type": "strong",
+       "children": [
+        {
+         "type": "text",
+         "value": "a </#x*}> b"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "extensions": [
+    {
+     "name": "carve.source",
+     "version": "1",
+     "required": false,
+     "slots": []
+    },
+    {
+     "name": "carve.style",
+     "version": "1",
+     "required": false,
+     "slots": []
+    }
+   ],
+   "data": {
+    "carve.source": {
+     "format": "html",
+     "locator": {
+      "part": "input"
+     },
+     "importer": {
+      "name": "carve-import",
+      "version": "0.0.0"
+     }
+    }
+   }
+  },
+  "options": {},
+  "expected": {
+   "carve": "{*a \\</\\#x\\*}> b*}\n{*a \\</\\#x\\*}> b*}\n{*a \\</\\#x\\*}> b*}\n{*a \\</\\#x\\*}> b*}\n{*a \\</\\#x\\*}> b*}\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-3449",
+  "clauses": [
+   "C2-W-088",
+   "C2-W-125"
+  ],
+  "why": "C2-W-088: Each such comparison covers the whole group: where a node of the tree ends early or reads on in the failed parse, the comparison goes on from the next place where the failed parse and the candidate start a node at the same byte again, or start the same line of the leaf block again, and a round adds what the parse asks for at every such place.",
+  "summary": "one line of four strongs around `a </#x*}> b` with spaces between: the repeated round goes on behind each strong that ends early and repairs all of them at once (carve#7899)",
+  "kind": "write",
+  "tree": {
+   "type": "document",
+   "astVersion": "3.0",
+   "children": [
+    {
+     "type": "paragraph",
+     "children": [
+      {
+       "type": "strong",
+       "children": [
+        {
+         "type": "text",
+         "value": "a </#x*}> b"
+        }
+       ]
+      },
+      {
+       "type": "text",
+       "value": " "
+      },
+      {
+       "type": "strong",
+       "children": [
+        {
+         "type": "text",
+         "value": "a </#x*}> b"
+        }
+       ]
+      },
+      {
+       "type": "text",
+       "value": " "
+      },
+      {
+       "type": "strong",
+       "children": [
+        {
+         "type": "text",
+         "value": "a </#x*}> b"
+        }
+       ]
+      },
+      {
+       "type": "text",
+       "value": " "
+      },
+      {
+       "type": "strong",
+       "children": [
+        {
+         "type": "text",
+         "value": "a </#x*}> b"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "extensions": [
+    {
+     "name": "carve.source",
+     "version": "1",
+     "required": false,
+     "slots": []
+    },
+    {
+     "name": "carve.style",
+     "version": "1",
+     "required": false,
+     "slots": []
+    }
+   ],
+   "data": {
+    "carve.source": {
+     "format": "html",
+     "locator": {
+      "part": "input"
+     },
+     "importer": {
+      "name": "carve-import",
+      "version": "0.0.0"
+     }
+    }
+   }
+  },
+  "options": {},
+  "expected": {
+   "carve": "{*a \\</\\#x\\*}> b*} {*a \\</\\#x\\*}> b*} {*a \\</\\#x\\*}> b*} {*a \\</\\#x\\*}> b*}\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-3452",
+  "clauses": [
+   "C2-W-159",
+   "C2-W-088"
+  ],
+  "why": "C2-W-159: `}: ` and its children as the inline content of that line ... A line break in its children is written as one space, as for an abbreviation expansion, and reported with `structure-unspellable`. C2-W-088: Text written from the tree rather than verbatim reference text (C2-W-075) takes one ordered escape procedure",
+  "summary": "a bracket in a snippet definition's text is escaped and written without a loss (carve#7847)",
+  "kind": "write",
+  "tree": {
+   "type": "document",
+   "astVersion": "3.0",
+   "children": [
+    {
+     "type": "snippet_definition",
+     "name": "v",
+     "children": [
+      {
+       "type": "text",
+       "value": "a [d]{e}"
+      }
+     ]
+    }
+   ]
+  },
+  "options": {},
+  "expected": {
+   "carve": "{$v}: a \\[d]{e}\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-3470",
+  "clauses": [
+   "C2-W-067",
+   "C2-I-102",
+   "C2-W-003"
+  ],
+  "why": "C2-W-067: Continuation rows are written at the places the sidecar records (C2-L-019, C2-L-020). C2-I-102: A backslash at the end of a line is a hard break, also where the space behind it that C2-I-002 keeps ends the line. So is a backslash at the end of the content, which includes the end of a table cell. C2-W-003: For every document `x`, `fmt(fmt(x)) == fmt(x)`, byte for byte.",
+  "summary": "a continuation fragment ending in a hard break keeps its rows and is formatted once (carve#7898)",
+  "kind": "format",
+  "input": "|= a |\n+ | ba|= a |\n+ | ba\\  \\  |\n",
+  "options": {},
+  "expected": {
+   "carve": "|= a |= |= |\n+ | ba | = a |\n+ | ba\\  \\  | |\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-3471",
+  "clauses": [
+   "C2-W-067",
+   "C2-I-102",
+   "C2-W-003"
+  ],
+  "why": "C2-W-067: Continuation rows are written at the places the sidecar records (C2-L-019, C2-L-020). C2-I-102: A backslash at the end of a line is a hard break, also where the space behind it that C2-I-002 keeps ends the line. So is a backslash at the end of the content, which includes the end of a table cell. C2-W-003: For every document `x`, `fmt(fmt(x)) == fmt(x)`, byte for byte.",
+  "summary": "a cell whose only fragment ends in a hard break stays on its continuation row (carve#7898)",
+  "kind": "format",
+  "input": "|= a |\n+ | ba\\  |\n",
+  "options": {},
+  "expected": {
+   "carve": "|= a |= |\n+ | ba\\  |\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-3472",
+  "clauses": [
+   "C2-W-067",
+   "C2-I-102",
+   "C2-W-003"
+  ],
+  "why": "C2-W-067: Continuation rows are written at the places the sidecar records (C2-L-019, C2-L-020). C2-I-102: A backslash at the end of a line is a hard break, also where the space behind it that C2-I-002 keeps ends the line. So is a backslash at the end of the content, which includes the end of a table cell. C2-W-003: For every document `x`, `fmt(fmt(x)) == fmt(x)`, byte for byte.",
+  "summary": "a hard break that ends the last of two fragments adds no continuation row (carve#7898)",
+  "kind": "format",
+  "input": "| a | |\n+ | c |\n+ | d\\ |\n",
+  "options": {},
+  "expected": {
+   "carve": "| a | |\n+ | c |\n+ | d\\  |\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-3473",
+  "clauses": [
+   "C2-W-067",
+   "C2-I-102",
+   "C2-W-003"
+  ],
+  "why": "C2-W-067: Continuation rows are written at the places the sidecar records (C2-L-019, C2-L-020). C2-I-102: A backslash at the end of a line is a hard break, also where the space behind it that C2-I-002 keeps ends the line. So is a backslash at the end of the content, which includes the end of a table cell. C2-W-003: For every document `x`, `fmt(fmt(x)) == fmt(x)`, byte for byte.",
+  "summary": "a hard break before another fragment of its cell adds no continuation row (carve#7898)",
+  "kind": "format",
+  "input": "| a | b |\n+ | c\\ |\n+ | d |\n",
+  "options": {},
+  "expected": {
+   "carve": "| a | b |\n+ | c\\ |\n+ | d |\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-3474",
+  "clauses": [
+   "C2-W-067",
+   "C2-I-102",
+   "C2-W-003"
+  ],
+  "why": "C2-W-067: Continuation rows are written at the places the sidecar records (C2-L-019, C2-L-020). C2-I-102: A backslash at the end of a line is a hard break, also where the space behind it that C2-I-002 keeps ends the line. So is a backslash at the end of the content, which includes the end of a table cell. C2-W-003: For every document `x`, `fmt(fmt(x)) == fmt(x)`, byte for byte.",
+  "summary": "in a quote, a fragment ending in a hard break keeps its row (carve#7898)",
+  "kind": "format",
+  "input": "> | a | b |\n> +  z\\  \\  |\n> + ba |\n",
+  "options": {},
+  "expected": {
+   "carve": "> | a | b |\n> + z\\  \\ | |\n> + ba | |\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+ {
+  "id": "CC-3475",
+  "clauses": [
+   "C2-W-106",
+   "C2-I-088"
+  ],
+  "why": "C2-W-106: Every code is an entry of one catalog, `data/lint-rules.json`. C2-I-088: A footnote reference with no definition renders its brackets, the caret and its label as literal text (C2-I-085).",
+  "summary": "a footnote reference in a used snippet definition with no definition is reported (carve-rs#5680)",
+  "kind": "lint",
+  "input": "{$s}: [^n]\n\n{{ $s }}\n",
+  "options": {},
+  "expected": {
+   "diagnostics": [
+    {
+     "code": "unresolved-footnote",
+     "line": 1,
+     "column": 7,
+     "channel": "lint",
+     "severity": "warning"
+    }
+   ]
+  },
+  "from": []
+ },
+ {
+  "id": "CC-3476",
+  "clauses": [
+   "C2-W-106",
+   "C2-I-088"
+  ],
+  "why": "C2-W-106: Every code is an entry of one catalog, `data/lint-rules.json`. C2-I-088: A footnote reference with no definition renders its brackets, the caret and its label as literal text (C2-I-085).",
+  "summary": "a footnote reference in a used snippet definition with a definition is not reported (carve-rs#5680)",
+  "kind": "lint",
+  "input": "{$s}: [^n]\n\n{{ $s }}\n\n[^n]: Note\n",
+  "options": {},
+  "expected": {
+   "notReported": [
+    "unresolved-footnote"
+   ]
+  },
+  "from": []
+ },
+  {
+  "id": "CC-3453",
+  "clauses": [
+   "C2-W-003",
+   "C2-W-088"
+  ],
+  "why": "C2-W-003: For every document `x`, `fmt(fmt(x)) == fmt(x)`, byte for byte. C2-W-088: Replace its spelling with its authored source from the sidecar's `source` and byte range (C2-L-007, C2-L-012), keeping every earlier replacement, and take the first cumulative state whose emitted whole output reads back as the tree",
+  "summary": "in a quote, a braced comment line glued to its quote marker fails the authored fallback and takes the kind rescue (carve-rs#5681)",
+  "kind": "format",
+  "input": "> /{=\\`{//`{%\n>%}",
+  "options": {},
+  "expected": {
+   "carve": "> /\\{=\\`\\{\\//\\`{%\n> > %}\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-3454",
+  "clauses": [
+   "C2-W-003",
+   "C2-W-088"
+  ],
+  "why": "C2-W-003: For every document `x`, `fmt(fmt(x)) == fmt(x)`, byte for byte. C2-W-088: Replace its spelling with its authored source from the sidecar's `source` and byte range (C2-L-007, C2-L-012), keeping every earlier replacement, and take the first cumulative state whose emitted whole output reads back as the tree",
+  "summary": "the kind rescue form of a braced comment in a quote formats to itself (carve-rs#5681)",
+  "kind": "format",
+  "input": "> /\\{=\\`\\{\\//\\`{%\n> > %}\n",
+  "options": {},
+  "expected": {
+   "carve": "> /\\{=\\`\\{\\//\\`{%\n> > %}\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-3455",
+  "clauses": [
+   "C2-W-003",
+   "C2-W-088"
+  ],
+  "why": "C2-W-003: For every document `x`, `fmt(fmt(x)) == fmt(x)`, byte for byte. C2-W-088: Replace its spelling with its authored source from the sidecar's `source` and byte range (C2-L-007, C2-L-012), keeping every earlier replacement, and take the first cumulative state whose emitted whole output reads back as the tree",
+  "summary": "in a quote, a braced comment line that keeps a quote mark of its own reads back through the authored fallback (carve-rs#5681)",
+  "kind": "format",
+  "input": "> /{=\\`{//`{%\n> >%}\n",
+  "options": {},
+  "expected": {
+   "carve": "> /{=\\`{//`{%\n> >%}\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
   },
   "from": []
  }

@@ -31,9 +31,12 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
   writeBlocks(w, group, '', 0, false)
   if (w.lines.length === 0) return end
   if (!stageBWithinBudget(w, group, start)) return end
-  const bare = compareGroup(w, document, group, first, true)
+  const unformed = compareGroup(w, document, group, first, true)
+  const bare = bareWithForms(w, document, group, first, end, start, unformed)
+  if (bare === null) return end
   if (bare.readsBack) {
     finishStageBLint(w, group, first, end)
+    if (bare !== unformed) countRepaired(w, run, start)
     return end
   }
   // C2-W-005: when line one alone changes the block and the bare comparison asks for no
@@ -47,19 +50,43 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
   const verified = compareGroup(w, document, group, first && !w.blankFirst, true)
   if (verified.readsBack) {
     finishStageBLint(w, group, first && !w.blankFirst, end)
-    run.stats.repaired++
-    run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
+    countRepaired(w, run, start)
     return end
   }
   if (stageBWithinBudget(w, group, start)) {
     stageBFallback(w, document, bare, verified, original, group, first, end, lossStart, choices, start)
   }
-  run.stats.repaired++
-  run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
+  countRepaired(w, run, start)
   return end
   } finally {
     w.work.spent += w.work.chars - start
   }
+}
+
+function countRepaired(w: Writer, run: WriterRun, start: number): void {
+  run.stats.repaired++
+  run.stats.work.push([w.lines.join('\n').length, w.work.chars - start])
+}
+
+/**
+ * C2-W-069, C2-W-088: the bare text carries the braced forms its own parse asks for, so the kinds come from the
+ * parse of that text (carve#7900). A form is kept only where that parse reads back or still reports a kind or a form.
+ * Null when refused.
+ */
+function bareWithForms(w: Writer, document: DocumentNode, group: readonly Node[], first: boolean, end: number, start: number,
+  bare: Check): Check | null {
+  if (bare.readsBack || bare.forms.length === 0) return bare
+  const unformed = saveGroup(w, end)
+  for (const node of bare.forms) if (!repairedBracketBelow(bare, node)) setForm(w, node)
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (!stageBWithinBudget(w, group, start)) return null
+  const formed = compareGroup(w, document, group, first, true)
+  if (formed.readsBack || formed.constructs.size > 0 || formed.forms.length > 0) return formed
+  restoreGroup(w, unformed)
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  return bare
 }
 
 /** C2-W-133 counts every group parse against the one document repair budget. */

@@ -68,6 +68,8 @@ export interface Check {
   reported: Set<[TextNode, number]>
   /** The escapes of the openers of constructs the parse holds and the tree does not (C2-W-088). */
   constructs: Set<[TextNode, number]>
+  /** Escapes C2-W-125 rows one and five place in the bare round (carve#7900): a construct reported there keeps its kind. */
+  bareRows: Set<[TextNode, number]>
   /** Escapes of a closing mark at the start of the text behind a node that took that text into its content (C2-W-093). */
   behind: Set<[TextNode, number]>
   /** C2-W-125, case six: escapes of a text character directly behind a node that would lengthen it; they give no kind (C2-W-088). */
@@ -111,7 +113,7 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
     lineEscapes: new Map(), ownEscapes: new Map(),
     boxed: null,
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), readOn: new Set(), earlyClosers: [], around: [],
-    reported: new Set(), inTitle: false,
+    reported: new Set(), bareRows: new Set(), inTitle: false,
     constructs: new Set(), behind: new Set(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
     earlyCloser: false, notesDone: new Map(), note: null,
     parsed: [], parsedAt: 0, formsAround: false, stopNode: null, stopByte: 0, breakPrefix: null, noteScan: null,

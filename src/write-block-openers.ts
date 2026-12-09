@@ -214,9 +214,22 @@ function reportUnheldNodes(c: Check, map: WrittenMap, lines: readonly [number, n
     const [text, offset] = opener
     // In Stage B, a nested construct on literal bracket content reports its kind; a case-five repair alone does not.
     if (!c.stageB && text.node.value[offset] === '[' && BRACKETED.has(text.owner.type)) continue
-    if (readsIntoCloser(text.owner, [text.node, offset]) || !escapeAt(c, text.node, offset)) continue
-    c.constructs.add(c.escapes[c.escapes.length - 1]!)
+    const place = constructEscape(c, text.owner, text.node, offset)
+    if (place !== undefined) c.constructs.add(place)
   }
+}
+
+/** The escape that reports the construct opening at `offset`, if that opener takes or already holds one. */
+function constructEscape(c: Check, owner: Node, node: TextNode, offset: number): [TextNode, number] | undefined {
+  if (readsIntoCloser(owner, [node, offset])) return undefined
+  return escapeAt(c, node, offset) ? c.escapes.at(-1) : rowEscape(c, node, offset)
+}
+
+/** C2-W-088: a row backslash of the bare round (carve#7900) does not cancel the kind of the construct reported there. */
+function rowEscape(c: Check, node: TextNode, at: number): [TextNode, number] | undefined {
+  if (!c.stageB) return undefined
+  for (const place of c.bareRows) if (place[0] === node && place[1] === at) return place
+  return undefined
 }
 
 /** Whether a construct of the parse `nodes` starts at the byte `from` or later. */
