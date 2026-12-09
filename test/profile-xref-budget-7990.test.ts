@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parse, renderWithDiagnostics } from '../src/api.ts'
 import { withSnippetLimits } from '../src/harness-limits.ts'
+import { documentOf, paragraph } from './support/tree.ts'
 
 function run(body: string, profile: string, limit: number): { html: string, budget: number } {
   const out = withSnippetLimits({ derivedTextBytes: limit },
@@ -40,6 +41,20 @@ describe('a degraded resolved cross-reference draws on the derived-text budget (
     const out = withSnippetLimits({ derivedTextBytes: 3 }, () => renderWithDiagnostics(tree, { profile: 'comment' }))
     expect(out.html).toBe('<p># ABC</p>\n<p>ABC</p>')
     expect(out.diagnostics.map((entry) => entry.code)).not.toContain('derived-text-budget')
+  })
+
+  it('writes and charges the xrefDisplay form inside a link written as text', () => {
+    const tree = documentOf(
+      {
+        type: 'paragraph', role: 'image', attrs: { id: 'fig' }, children: [{ type: 'image', src: 'x', alt: 'x' }],
+        caption: { type: 'caption', children: [paragraph('Figure ', { type: 'caption_number' }, ': Long title')] },
+      },
+      paragraph({ type: 'link', href: 'javascript:x', children: [{ type: 'xref', key: 'fig', namespace: 'heading', display: 'title' }] }),
+    )
+    const html = (limit: number): string => withSnippetLimits({ derivedTextBytes: limit },
+      () => renderWithDiagnostics(tree, { profile: 'comment', xrefDisplay: true })).html
+    expect(html(10)).toContain('<p>Long title</p>')
+    expect(html(9)).toContain('<p>fig</p>')
   })
 
   it('leaves a render within the budget as it was', () => {

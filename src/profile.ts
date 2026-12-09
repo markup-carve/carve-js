@@ -53,7 +53,10 @@ export interface ProfileRun {
 // A node of these types renders nothing, so it has no degraded form and stays as it is.
 const UNWRITTEN = ['comment', 'frontmatter', ...DEFINITION_TYPES]
 
-const NO_TEXTS: ReadonlyMap<Node, string> = new Map()
+/** The link text of each resolved cross-reference, as the render writes it. */
+export type XrefTexts = Pick<ReadonlyMap<Node, string>, 'get'>
+
+const NO_TEXTS: XrefTexts = new Map()
 // The link text of each resolved cross-reference (C2-H-096), for the render that degrades.
 let xrefTexts = NO_TEXTS
 let smartTypography = true
@@ -103,7 +106,7 @@ function viewOf(node: Inline & { children: Inline[] }): readonly Inline[] {
 
 /** The block-level text of `nodes`; `texts` gives the link texts of the cross-references where the caller has them. */
 export function inlinesText(
-  nodes: readonly Inline[], texts?: ReadonlyMap<Node, string>, typography?: boolean, charge?: XrefCharge,
+  nodes: readonly Inline[], texts?: XrefTexts, typography?: boolean, charge?: XrefCharge,
 ): string {
   const outer = xrefTexts
   const outerTypography = smartTypography
