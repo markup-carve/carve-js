@@ -411,9 +411,21 @@ function readAsSameText(context: BraceContext | null, text: TextNode): boolean {
   const located = context?.starts.get(text)
   if (context === null || located === undefined) return false
   const [start, escapes] = located
-  const from = context.bytes[start]
-  const to = context.bytes[start + text.value.length + escapes.length]
-  return context.ranges.some(([low, high]) => low === from && high === to)
+  const from = context.bytes[start]!
+  const range = context.ranges[rangeAfter(context.ranges, from) - 1]
+  return range !== undefined && range[0] === from && range[1] === context.bytes[start + text.value.length + escapes.length]
+}
+
+/** The index of the first sorted range that starts after `byte`. */
+function rangeAfter(ranges: readonly [number, number][], byte: number): number {
+  let low = 0
+  let high = ranges.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (ranges[middle]![0] <= byte) low = middle + 1
+    else high = middle
+  }
+  return low
 }
 
 /** Where each text leaf of a group stands in its written source, with the byte offset of each UTF-16 unit. */
@@ -517,13 +529,7 @@ function byteOffsets(source: string): Uint32Array {
 function reportedBrace(context: BraceContext | null, text: TextNode, at: number): boolean {
   const byte = text.value[at] === '{' ? braceByte(context, text, at) : undefined
   if (byte === undefined || context === null) return true
-  let low = 0
-  let high = context.ranges.length
-  while (low < high) {
-    const middle = (low + high) >>> 1
-    if (context.ranges[middle]![0] <= byte) low = middle + 1
-    else high = middle
-  }
+  const low = rangeAfter(context.ranges, byte)
   return low === 0 || byte >= context.ranges[low - 1]![1]
 }
 
