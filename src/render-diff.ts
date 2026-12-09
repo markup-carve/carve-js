@@ -499,9 +499,39 @@ function pairedItem(oldHtml: string, nextHtml: string): string {
   return withInside(nextHtml, markInline('old', inside(oldHtml)) + markInline('new', inside(nextHtml)))
 }
 
+/** Headings below the document level render without a section wrapper. */
+function withoutSections(document: ResolvedTree): ResolvedTree {
+  return { ...document, settings: { ...document.settings, sections: false } }
+}
+
+const LEAD_PARAGRAPH = /^(<p\b[^>]*>)([\s\S]*?)<\/p>(?:\n|$)/
+
 /**
- * The blocks of an item or description as render lays them out: tight first text on the opening line, the other
- * blocks one step in, the closing tag on its own line.
+ * Lifts the first paragraph of `b` onto the opening line, as text or (`element`) as its `<p>`, whatever steps come
+ * before it. A lead with no old paragraph (inserted, or paired with another block) is marked inline; that old block
+ * stays a deleted block (carve#7965).
+ */
+function liftedLead(a: readonly Node[], b: readonly Node[], element: boolean, oldDoc: ResolvedTree,
+  nextDoc: ResolvedTree, options: RenderOptions | undefined): { first: string, rest: string } {
+  const steps = align(a, b, NODES)
+  const lead = steps.find((step) => step.next === b[0])
+  const blocks = (skip?: Step<Node>, kept = ''): string => steps
+    .map((step) => step === skip ? kept : renderBlockStep(step, oldDoc, nextDoc, options)).filter(Boolean).join('\n')
+  const lifted = (open: string, text: string): string => element ? `${open}${text}</p>` : text
+  if (lead?.next === undefined) return { first: '', rest: blocks() }
+  if (lead.old?.type === 'paragraph') {
+    const found = LEAD_PARAGRAPH.exec(renderBlockStep(lead, oldDoc, nextDoc, options))
+    return found === null ? { first: '', rest: blocks() } : { first: lifted(found[1]!, found[2]!), rest: blocks(lead) }
+  }
+  const found = LEAD_PARAGRAPH.exec(fragment(nextDoc, lead.next, options))
+  if (found === null) return { first: '', rest: blocks() }
+  const kept = lead.old === undefined ? '' : blockMarker('old', fragment(oldDoc, lead.old, options, true))
+  return { first: lifted(found[1]!, markInline('new', found[2]!)), rest: blocks(lead, kept) }
+}
+
+/**
+ * The blocks of an item or description as render lays them out: the first paragraph on the opening line when render
+ * puts it there, the other blocks one step in, the closing tag on its own line.
  */
 function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], nextHtml: string, oldDoc: ResolvedTree,
   nextDoc: ResolvedTree, options: RenderOptions | undefined): string {
@@ -509,31 +539,24 @@ function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], nextHtml: stri
   if (open === null) return nextHtml
   const control = /^<input\b[^>]*>/.exec(nextHtml.slice(open[0].length))?.[0]
   const lead = nextHtml.slice(open[0].length + (control?.length ?? 0)).replace(/^ /, '')
-  const tight = b[0]?.type === 'paragraph' && !lead.startsWith('\n') && !/^<p[\s>]/.test(lead)
-  let rest = blockSteps(a, b, oldDoc, nextDoc, options)
-  let first = ''
-  const paragraph = tight ? /^<p\b[^>]*>([\s\S]*?)<\/p>(?:\n|$)/.exec(rest) : null
-  if (paragraph !== null) {
-    first = paragraph[1] ?? ''
-    rest = rest.slice(paragraph[0].length)
-  }
+  const onLine = b[0]?.type === 'paragraph' && lead !== '' && !lead.startsWith('\n')
+  const oldInner = withoutSections(oldDoc)
+  const nextInner = withoutSections(nextDoc)
+  let { first, rest } = onLine ? liftedLead(a, b, /^<p[\s>]/.test(lead), oldInner, nextInner, options)
+    : { first: '', rest: blockSteps(a, b, oldInner, nextInner, options) }
   if (control !== undefined) {
-    if (first !== '' || !rest.startsWith('<p')) first = `${control} ${first}`
+    if (first !== '' || !/^<p[\s>]/.test(rest)) first = `${control} ${first}`
     else rest = rest.replace(/^(<p\b[^>]*>)/, `$1${control} `)
   }
   return `${open[0]}${first}${rest === '' ? '' : `\n${indentHtml(rest, 1)}\n`}</${open[1]}>`
 }
 
 function replaceItemText(html: string, value: string): string {
-  const control = /<input\b[^>]*>/.exec(html)
-  if (control === null) return replaceTextElement(html, value)
-  const start = control.index + control[0].length
-  const paragraphEnd = html.indexOf('</p>', start)
-  const itemEnd = html.lastIndexOf('</li>')
-  const end = paragraphEnd < 0 ? itemEnd : Math.min(paragraphEnd, itemEnd)
-  if (end < start) return html
-  const spacing = /^\s*/.exec(html.slice(start, end))?.[0] ?? ''
-  return html.slice(0, start) + spacing + value + html.slice(end)
+  const head = /^<li\b[^>]*>(?:<input\b[^>]*>)?\s*(<p\b[^>]*>)?/.exec(html)
+  if (head === null) return replaceTextElement(html, value)
+  const paragraphEnd = head[1] === undefined ? -1 : html.indexOf('</p>', head[0].length)
+  const end = paragraphEnd < 0 ? html.lastIndexOf('</li>') : paragraphEnd
+  return end < head[0].length ? html : html.slice(0, head[0].length) + value + html.slice(end)
 }
 
 function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -613,9 +636,8 @@ function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolve
     a?.type === 'paragraph' && b?.type === 'paragraph' && /^<blockquote\b[^>]*><p\b/.test(html)) {
     return replaceTextElement(html, inlineDiff(a.children, b.children, oldDoc, nextDoc, options))
   }
-  const oldInner: ResolvedTree = { ...oldDoc, settings: { ...oldDoc.settings, sections: false } }
-  const nextInner: ResolvedTree = { ...nextDoc, settings: { ...nextDoc.settings, sections: false } }
-  return replaceQuoteBody(html, blockSteps(old.children, next.children, oldInner, nextInner, options))
+  return replaceQuoteBody(html, blockSteps(old.children, next.children, withoutSections(oldDoc),
+    withoutSections(nextDoc), options))
 }
 
 function recursiveBlock(type: Node['type']): boolean {
