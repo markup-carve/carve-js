@@ -82,5 +82,4 @@ export const HELD_REFUSED: Holds = new Map()
 
 /** The example inputs the planned writer (C2-W-010, C2-W-089 in test/writer-plan.test.ts) does not pass yet, each with its ticket. */
 export const WRITER_PLAN_HELD: Holds = new Map([
-  ['CC-3339', 'carve-js#6413: the repair path escapes the unclaimed brace line the plan leaves bare'],
 ])
