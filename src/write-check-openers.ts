@@ -397,7 +397,8 @@ export function escapeAfter(c: Check, es: readonly Node[], i: number): boolean {
   if (next === null || !escapeAt(c, next, 0)) return false
   // Stage B drops these when the bare parse reports a kind, whose bulk escape repairs the node (carve#7701).
   const placed = c.escapes.at(-1)
-  if (placed !== undefined) c.behind.add(placed)
+  const node = es[i]
+  if (placed !== undefined && node !== undefined) c.behind.set(placed, node)
   return true
 }
 

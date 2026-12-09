@@ -9,7 +9,8 @@ it.each([
   ['x\n\\{#id .c}\n', 'x\n\\{#id .c}\n'],
   ['x \\{#id .c}\n', 'x \\{#id .c}\n'],
   ['x\n\\{#id .c} z\n', 'x\n\\{#id .c} z\n'],
-  ['x\n\\{#id}\n', 'x\n{#id\\}\n'],
+  // carve#7959: row one applies below a line break too (the carve#7935 ruling, CC-3507).
+  ['x\n\\{#id}\n', 'x\n\\{#id}\n'],
   ['- x\n  \\* * *\n  \\{#id .c}\n', '- x\n  \\* \\* *\n  \\{#id .c}\n'],
   ['{\\{#i} a\n{\\{#i} a\n', '{\\{#i} a\n{\\{#i} a\n'],
   [':\n\\:::\n(\n', '\\:\n\\:::\n\\(\n'],

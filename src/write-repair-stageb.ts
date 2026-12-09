@@ -161,17 +161,31 @@ function isLineEscape(check: Check, [node, at]: [TextNode, number]): boolean {
 }
 
 /**
- * Escapes behind a node give way to the reported kinds, which then may escape the same character; a backtick
- * behind a reported backtick opener keeps its case-six escape (C2-W-088, C2-W-125).
+ * Escapes behind a node give way to a reported kind that opens inside that node, whose bulk escape repairs it
+ * (carve#7701); a kind reported elsewhere, such as a line kind on another line, leaves the node missing, so its
+ * case-six escape stays (carve-js#6456). A backtick behind a reported backtick opener keeps its escape too
+ * (C2-W-088, C2-W-125).
  */
 function dropBehind(check: Check): void {
   const ticks = [...check.constructs].some(([node, at]) => node.value[at] === '`')
+  const reportedIn = new Set([...check.constructs].map(([node]) => node))
   check.escapes = check.escapes.filter((escape) => {
     const [node, at] = escape
-    if (!check.behind.has(escape) || (ticks && node.value[at] === '`')) return true
+    const owner = check.behind.get(escape)
+    if (owner === undefined || (ticks && node.value[at] === '`') || !holdsText(owner, reportedIn)) return true
     check.marks.get(node)?.delete(at)
     return false
   })
+}
+
+/** True when `root` is one of `texts` or holds one. */
+function holdsText(root: Node, texts: ReadonlySet<TextNode>): boolean {
+  const pending = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'text' && texts.has(node)) return true
+    pending.push(...childNodes(node))
+  }
+  return false
 }
 
 /** A line comment can erase its containing link before the comparison reaches its text opener. */
