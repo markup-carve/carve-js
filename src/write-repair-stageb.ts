@@ -214,6 +214,7 @@ function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
 function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
   first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number): void {
   const capRuns = depthCapRuns(group)
+  dropTextBraceRepairs(verified, group)
   const verifiedKinds = constructKinds(verified, group)
   const bulk = saveGroup(w, end)
   restoreGroup(w, original)
@@ -231,6 +232,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     return
   }
   const fallback = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
+  dropTextBraceRepairs(fallback, group)
   const fallbackKinds = constructKinds(fallback, group)
   if (w.lines.some((line) => line.includes('"'))) {
     const quoted = quotedAttributeOpeners(group)
@@ -341,6 +343,7 @@ function stageBKindRescue(w: Writer, group: readonly Node[], first: boolean, end
  * lacks. A kind it reports newly is escaped at every potential opener of its leaf block, as in the first round.
  */
 function addRequested(w: Writer, group: readonly Node[], failed: Check): boolean {
+  dropTextBraceRepairs(failed, group)
   const kinds = createCheck(w, true)
   kinds.escapes = [...failed.constructs]
   escapeReportedKinds(kinds, [constructKinds(failed, group)])

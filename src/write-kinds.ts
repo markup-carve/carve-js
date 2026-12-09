@@ -3,7 +3,6 @@ import { pushAll, pushReversed } from './arrays.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
 import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
-import { isAttributeLine } from './lines.ts'
 import { isAsciiAlphanumeric, isBoundarySpace, isWordCharacter } from './unicode.ts'
 import { usesHardBreakOpener } from './write-blocks.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
@@ -396,16 +395,37 @@ function braceContext(check: Check, group: readonly Node[], located?: TextStarts
 
 /** Drop proposed brace repairs that the bare parse still holds as literal text. */
 export function dropTextBraceRepairs(check: Check, group: readonly Node[]): void {
-  if (!check.escapes.some((escape) => unclaimedAttributeLine(check, escape) && !check.constructs.has(escape))) return
+  if (!check.escapes.some((escape) => unclaimedBraceLine(check, escape) && !check.constructs.has(escape))) return
   const context = braceContext(check, group)
   check.escapes = check.escapes.filter((escape) => check.constructs.has(escape) ||
-    !unclaimedAttributeLine(check, escape) || reportedBrace(context, escape[0], escape[1]))
+    !unclaimedBraceLine(check, escape) || !readAsSameText(context, escape[0]))
 }
 
-/** A whole attribute-shaped line of text that the comparison proposed to escape at its start. */
-function unclaimedAttributeLine(check: Check, [node, at]: [TextNode, number]): boolean {
-  return at === 0 && check.lineEscapes.get(node)?.has(0) === true &&
-    isAttributeLine(node.value, 0, node.value.length)
+/** A line-start brace of text that the comparison proposed to escape. */
+function unclaimedBraceLine(check: Check, [node, at]: [TextNode, number]): boolean {
+  return at === 0 && node.value.startsWith('{') && check.lineEscapes.get(node)?.has(0) === true
+}
+
+/** The parse holds the leaf as one text node of exactly its written span, so nothing beside it changed how it reads. */
+function readAsSameText(context: BraceContext | null, text: TextNode): boolean {
+  const located = context?.starts.get(text)
+  if (context === null || located === undefined) return false
+  const [start, escapes] = located
+  const from = context.bytes[start]!
+  const range = context.ranges[rangeAfter(context.ranges, from) - 1]
+  return range !== undefined && range[0] === from && range[1] === context.bytes[start + text.value.length + escapes.length]
+}
+
+/** The index of the first sorted range that starts after `byte`. */
+function rangeAfter(ranges: readonly [number, number][], byte: number): number {
+  let low = 0
+  let high = ranges.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (ranges[middle]![0] <= byte) low = middle + 1
+    else high = middle
+  }
+  return low
 }
 
 /** Where each text leaf of a group stands in its written source, with the byte offset of each UTF-16 unit. */
@@ -509,13 +529,7 @@ function byteOffsets(source: string): Uint32Array {
 function reportedBrace(context: BraceContext | null, text: TextNode, at: number): boolean {
   const byte = text.value[at] === '{' ? braceByte(context, text, at) : undefined
   if (byte === undefined || context === null) return true
-  let low = 0
-  let high = context.ranges.length
-  while (low < high) {
-    const middle = (low + high) >>> 1
-    if (context.ranges[middle]![0] <= byte) low = middle + 1
-    else high = middle
-  }
+  const low = rangeAfter(context.ranges, byte)
   return low === 0 || byte >= context.ranges[low - 1]![1]
 }
 
