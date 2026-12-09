@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import cases from '../data/conformance/diff-render.json'
-import { element, fragment, type OutputNode, parse, render, renderDiff, text } from '../src/index.ts'
+import { element, fragment, type OutputNode, parse, type Profile, render, renderDiff, text } from '../src/index.ts'
 import { importDocument } from '../public/index.ts'
 
 interface Case { id: string, before: string, after: string, options: object, expected: { html: string } }
@@ -348,4 +348,27 @@ it('does not mark an unchanged block when its source line shifts', () => {
   expect(html).toContain('<pre data-source-line="3"><code>a')
   expect(html).toContain('<ins class="carve-diff">')
   expect(html).not.toContain('<del class="carve-diff">')
+})
+
+describe('renderDiff notes under a profile (#6452)', () => {
+  it('writes no endnotes when the profile degrades every reference', () => {
+    const before = parse('{$a}: x\n\n{{ $a }}\n')
+    const after = parse('{$s}: [^n]\n\n{{ $s }} and {{ $s }}.\n\n[^n]: Note\n')
+    expect(renderDiff(before, after, { profile: 'comment' })).toBe('<p><ins class="carve-diff">[^n]</ins>' +
+      '<del class="carve-diff">x</del><ins class="carve-diff"> and </ins><ins class="carve-diff">[^n]</ins>' +
+      '<ins class="carve-diff">.</ins></p>')
+  })
+  it.each<[Profile, string]>([
+    ['comment', '# H[^n]\n\nP[^n].\n\n[^n]: Note\n'],
+    ['minimal', '> q[^n]\n\n# T[^n]\n\n[^n]: Note\n'],
+    ['minimal', '# H[^n]\n\n[^n]: Note[^m]\n\nP[^m]\n\n[^m]: Inner\n'],
+    ['article', '# H[^n]\n\nP[^n].\n\n[^n]: Note\n'],
+  ])('writes the notes and backlinks render() writes under %s', (profile, after) => {
+    const count = (html: string, pattern: RegExp): number => (html.match(pattern) ?? []).length
+    const diff = renderDiff(parse('x\n'), parse(after), { profile })
+    const live = diff.replace(/<del class="carve-diff">[\s\S]*?<\/del>/g, '')
+    const rendered = render(parse(after), { profile })
+    expect(count(live, /doc-endnotes/g)).toBe(count(rendered, /doc-endnotes/g))
+    expect(count(live, /doc-backlink/g)).toBe(count(rendered, /doc-backlink/g))
+  })
 })

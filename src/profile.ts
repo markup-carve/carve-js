@@ -13,7 +13,7 @@ import { addFinding, type Findings } from './diagnostics.ts'
 import { passesPolicy } from './html-attributes.ts'
 import { includeSource } from './include.ts'
 import { type Settings } from './options.ts'
-import { type ProfileRule } from './render-tables.ts'
+import { type ProfileRule, PROFILES } from './render-tables.ts'
 import { type Note, type Resolution } from './resolve.ts'
 import { append } from './append.ts'
 
@@ -512,4 +512,16 @@ export function liveResolution(resolution: Resolution, gone: ReadonlySet<Node>, 
     if (id !== undefined) goneIds.add(id)
   }
   return { ...resolution, notes: writtenNotes(resolution, goneIds), goneTargets }
+}
+
+/** The resolution with the notes the whole document writes under its profile; a lone fragment cannot see which references degrade. */
+export function profiledNotes(document: DocumentNode, resolution: Resolution, settings: Settings): Resolution {
+  const rule = PROFILES.get(settings.profile)
+  if (rule === undefined || settings.profile === 'full') return resolution
+  const run = applyProfile(document, settings.profile, rule, { entries: [], nodes: [] }, resolution.xrefText, settings)
+  try {
+    return { ...resolution, notes: liveResolution(resolution, run.gone, new Set()).notes }
+  } finally {
+    run.restore()
+  }
 }

@@ -8,6 +8,7 @@ import { type ExtensionRenderer } from './extensions/types.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
 import { escapeText } from './html-attributes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
+import { profiledNotes } from './profile.ts'
 import { inRanges, isLetter, isMark, isNumber } from './unicode.ts'
 
 const OPEN_INS = '<ins class="carve-diff">'
@@ -918,9 +919,11 @@ function reconcileLiveAttributes(html: string, canonical: string): string {
 /** Write the change from two trees as an HTML fragment under ordinary render options. */
 export function renderDiff(before: DocumentNode, after: DocumentNode, options?: RenderOptions): string {
   const oldResolved = resolveDiffView(before, options)
-  const nextResolved = resolveDiffView(after, options)
-  if (equal(oldResolved.document, nextResolved.document)) return render(after, options)
-  const oldDoc: ResolvedTree = { ...oldResolved, settings: readOptions(oldOptions(options), 'render') }
+  const next = resolveDiffView(after, options)
+  if (equal(oldResolved.document, next.document)) return render(after, options)
+  const nextResolved: ResolvedTree = { ...next, resolution: profiledNotes(next.document, next.resolution, next.settings) }
+  const oldDoc: ResolvedTree = { ...oldResolved, settings: readOptions(oldOptions(options), 'render'),
+    resolution: profiledNotes(oldResolved.document, oldResolved.resolution, oldResolved.settings) }
   const blocks = documentSteps(oldResolved.document.children, nextResolved.document.children, oldDoc, nextResolved, options)
   const notes = nextResolved.document.children.some(notesDirective) ? '' : diffNotes(oldDoc, nextResolved)
   return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), render(after, options))
