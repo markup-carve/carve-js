@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renderWithDiagnostics } from '../src/api.ts'
+import { parse, renderWithDiagnostics } from '../src/api.ts'
 import { withSnippetLimits } from '../src/harness-limits.ts'
 
 function run(body: string, profile: string, limit: number): { html: string, budget: number } {
@@ -32,6 +32,14 @@ describe('a degraded resolved cross-reference draws on the derived-text budget (
 
   it('charges nothing for a note that is not written', () => {
     expect(run('a[^n] </#h>\n\n[^n]: </#h>', 'comment', 3)).toEqual({ html: '<p># ABC</p>\n<p>a[^n] ABC</p>', budget: 0 })
+  })
+
+  it('charges nothing for a cross-reference in metadata, which is not written', () => {
+    const tree = parse('{#h}\n= ABC\n\n</#h>\n')
+    tree.metadata = { title: [{ type: 'xref', key: 'h', namespace: 'heading' }] }
+    const out = withSnippetLimits({ derivedTextBytes: 3 }, () => renderWithDiagnostics(tree, { profile: 'comment' }))
+    expect(out.html).toBe('<p># ABC</p>\n<p>ABC</p>')
+    expect(out.diagnostics.map((entry) => entry.code)).not.toContain('derived-text-budget')
   })
 
   it('leaves a render within the budget as it was', () => {

@@ -418,16 +418,30 @@ function isBlockSlot(node: Node, step: string, nodes: readonly Node[]): boolean 
 
 function filterNode(filter: Filter, node: Node, depth: number): void {
   forEachSlot(node, (nodes, step, single) => {
-    // The slots are the node's own lists; the walk hands them on read-only, and the filter edits them in place.
-    const list = nodes as Node[]
-    if (step === 'children') filterChildren(filter, node, depth)
-    else if (single) filterNode(filter, list[0]!, depth + containerLevel(list[0]!))
-    else if (step === 'pairs' || step === 'columns') for (const child of list) filterNode(filter, child, depth + containerLevel(child))
-    else if (isBlockSlot(node, step, nodes)) {
-      filterList<Block>(filter, list as Block[], true, depth, degradedBlocks)
-    }
-    else filterList<Inline>(filter, list as Inline[], false, depth, degradedInline)
+    // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget.
+    if (step.startsWith('metadata/')) withoutCharge(() => filterSlot(filter, node, depth, nodes as Node[], step, single))
+    else filterSlot(filter, node, depth, nodes as Node[], step, single)
   }, undefined, filter.declarations)
+}
+
+function withoutCharge(run: () => void): void {
+  const outer = chargeXref
+  chargeXref = undefined
+  try {
+    run()
+  } finally {
+    chargeXref = outer
+  }
+}
+
+function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], step: string, single: boolean): void {
+  if (step === 'children') filterChildren(filter, node, depth)
+  else if (single) filterNode(filter, list[0]!, depth + containerLevel(list[0]!))
+  else if (step === 'pairs' || step === 'columns') for (const child of list) filterNode(filter, child, depth + containerLevel(child))
+  else if (isBlockSlot(node, step, list)) {
+    filterList<Block>(filter, list as Block[], true, depth, degradedBlocks)
+  }
+  else filterList<Inline>(filter, list as Inline[], false, depth, degradedInline)
 }
 
 /**
