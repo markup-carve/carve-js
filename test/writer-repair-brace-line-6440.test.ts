@@ -8,7 +8,7 @@ function formatBy(source: string, path: WriterPath): string {
   return writeTreeWithStats(parsed.tree, { layout: parsed.layout }, path, false).output.source
 }
 
-// carve-js#6440 (C2-I-035, C2-W-088): a brace line of text that is not a whole attribute line takes no escape either.
+// carve-js#6440 (C2-I-035, C2-W-088): a line-start brace the round's parse reads back as the same text takes no escape.
 describe('an unclosed brace line below an escaped fence', () => {
   const cases: [string, string][] = [
     ['x\n\\:::\n\\{.c\n', 'x\n\\:::\n{.c\n'],
@@ -19,6 +19,8 @@ describe('an unclosed brace line below an escaped fence', () => {
     ['x\n\\:::\n\\{%c\n', 'x\n\\:::\n{%c\n'],
     ['> x\n> \\::: c\n> \\{k=v\n', '> x\n> \\::: c\n> {k=v\n'],
     ['- x\n  \\::::\n  \\{ .c\n', '- x\n  \\::::\n  { .c\n'],
+    ['x\n\\:::\n\\{#id\n', 'x\n\\:::\n{#id\n'],
+    ['x\n\\:::\n\\{#id x\n', 'x\n\\:::\n{#id x\n'],
   ]
   it.each(cases)('writes %j bare on the plan and the repair path', (input, expected) => {
     expect(format(input)).toBe(expected)
@@ -27,8 +29,7 @@ describe('an unclosed brace line below an escaped fence', () => {
     expect(treesEqual(parse(expected), parse(input))).toBe(true)
   })
 
-  it('keeps the escape where the brace line shares its line with an inline node', () => {
-    const input = 'x\n\\:::\n\\{#id}\n'
+  it.each(['x\n\\:::\n\\{#id}\n', 'x\n\\:::\n\\{#id}{\n'])('keeps the escape where the bare brace would take the tag into its text %j', (input) => {
     expect(format(input)).toBe(input)
     expect(formatBy(input, 'repair')).toBe(input)
   })

@@ -398,7 +398,7 @@ export function dropTextBraceRepairs(check: Check, group: readonly Node[]): void
   if (!check.escapes.some((escape) => unclaimedBraceLine(check, escape) && !check.constructs.has(escape))) return
   const context = braceContext(check, group)
   check.escapes = check.escapes.filter((escape) => check.constructs.has(escape) ||
-    !unclaimedBraceLine(check, escape) || !wholeLine(check, context, escape[0]) || reportedBrace(context, escape[0], escape[1]))
+    !unclaimedBraceLine(check, escape) || !readAsSameText(context, escape[0]))
 }
 
 /** A line-start brace of text that the comparison proposed to escape. */
@@ -406,13 +406,14 @@ function unclaimedBraceLine(check: Check, [node, at]: [TextNode, number]): boole
   return at === 0 && node.value.startsWith('{') && check.lineEscapes.get(node)?.has(0) === true
 }
 
-/** The text leaf fills its written line, so no inline node beside it can change how the line reads. */
-function wholeLine(check: Check, context: BraceContext | null, node: TextNode): boolean {
-  const located = context?.starts.get(node)
-  const source = check.source
-  if (located === undefined || source === null) return false
-  const end = located[0] + node.value.length + located[1].length
-  return end === source.length || source[end] === '\n' || source[end] === '\r'
+/** The parse holds the leaf as one text node of exactly its written span, so nothing beside it changed how it reads. */
+function readAsSameText(context: BraceContext | null, text: TextNode): boolean {
+  const located = context?.starts.get(text)
+  if (context === null || located === undefined) return false
+  const [start, escapes] = located
+  const from = context.bytes[start]
+  const to = context.bytes[start + text.value.length + escapes.length]
+  return context.ranges.some(([low, high]) => low === from && high === to)
 }
 
 /** Where each text leaf of a group stands in its written source, with the byte offset of each UTF-16 unit. */
