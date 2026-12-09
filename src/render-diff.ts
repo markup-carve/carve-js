@@ -9,7 +9,7 @@ import { align, type Matcher, type Step } from './diff-align.ts'
 import { DIFF_PUNCTUATION_RANGES } from './diff-punctuation.ts'
 import { escapeText } from './html-attributes.ts'
 import { readOptions, type RenderOptions } from './options.ts'
-import { indentHtml } from './render-diff-layout.ts'
+import { indentHtml, inside, replaceItemText, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
 import { profiledBlocks, profiledNotes } from './profile.ts'
 import { inRanges, isLetter, isMark, isNumber } from './unicode.ts'
@@ -120,18 +120,6 @@ function diffNotes(old: ResolvedTree, next: ResolvedTree): string {
   const after = noteSection(next)
   if (before === after) return after
   return replacedBlock(inert(before), after)
-}
-
-function inside(html: string): string {
-  const start = html.indexOf('>') + 1
-  const end = html.lastIndexOf('</')
-  return start > 0 && end >= start ? html.slice(start, end) : html
-}
-
-function withInside(html: string, value: string): string {
-  const start = html.indexOf('>') + 1
-  const end = html.lastIndexOf('</')
-  return start > 0 && end >= start ? html.slice(0, start) + value + html.slice(end) : html
 }
 
 function inlineFragment(document: ResolvedTree, node: Inline, options: RenderOptions | undefined, deleted = false): string {
@@ -433,7 +421,7 @@ function pairedDefinition(a: DefinitionListNode['children'][number], b: Definiti
     return [withInside(nextHtml, inlineDiff(oldText, nextText, oldDoc, nextDoc, options))]
   }
   if (a.type === 'definition_description' && b.type === 'definition_description') {
-    return [nestedBlocksDiff(a.children, b.children, nextHtml, oldDoc, nextDoc, options)]
+    return [nestedBlocksDiff(a.children, b.children, false, nextHtml, oldDoc, nextDoc, options)]
   }
   return [markedDefinition(oldHtml, 'old'), markedDefinition(nextHtml, 'new')]
 }
@@ -441,7 +429,7 @@ function pairedDefinition(a: DefinitionListNode['children'][number], b: Definiti
 function wholeDefinition(kind: 'old' | 'new', node: DefinitionListNode['children'][number] | undefined, html: string,
   document: ResolvedTree, options: RenderOptions | undefined): string {
   return node?.type === 'definition_description'
-    ? markedBlocks(kind, node.children, html, document, options) : markedDefinition(html, kind)
+    ? markedBlocks(kind, node.children, false, html, document, options) : markedDefinition(html, kind)
 }
 
 function definitionStep(step: Step<DefinitionListNode['children'][number]>, old: DefinitionListNode,
@@ -468,14 +456,6 @@ function definitionDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Re
   const body = align(old.children, next.children, NODES)
     .flatMap((step) => definitionStep(step, old, next, oldDoc, nextDoc, options))
   return withInside(html, `\n${body.map((item) => indentHtml(item, 1)).join('\n')}\n`)
-}
-
-function replaceTextElement(html: string, value: string): string {
-  const match = /<(p|h[1-6]|li|dt|dd)\b[^>]*>/.exec(html)
-  if (match === null) return withInside(html, value)
-  const start = match.index + match[0].length
-  const end = html.indexOf(`</${match[1]}>`, start)
-  return end < 0 ? html : html.slice(0, start) + value + html.slice(end)
 }
 
 function itemText(node: Node | undefined): Inline[] | null {
@@ -528,11 +508,11 @@ function liftedLead(a: readonly Node[], b: readonly Node[], element: boolean, ol
  * The blocks of an item or description as render lays them out: the first paragraph on the opening line when render
  * puts it there, the other blocks one step in, the closing tag on its own line.
  */
-function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], nextHtml: string, oldDoc: ResolvedTree,
+function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], task: boolean, nextHtml: string, oldDoc: ResolvedTree,
   nextDoc: ResolvedTree, options: RenderOptions | undefined): string {
   const open = /^<(li|dd)\b[^>]*>/.exec(nextHtml)
   if (open === null) return nextHtml
-  const control = /^<input\b[^>]*>/.exec(nextHtml.slice(open[0].length))?.[0]
+  const control = taskCheckbox(nextHtml, open[0].length, task)
   const lead = nextHtml.slice(open[0].length + (control?.length ?? 0)).replace(/^ /, '')
   const onLine = b[0]?.type === 'paragraph' && lead !== '' && !lead.startsWith('\n')
   const oldInner = withoutSections(oldDoc)
@@ -547,11 +527,11 @@ function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], nextHtml: stri
 }
 
 /** A whole inserted or deleted item or description, marked block by block in render's layout (carve#7966). */
-function markedBlocks(kind: 'old' | 'new', children: readonly Node[], html: string, document: ResolvedTree,
-  options: RenderOptions | undefined): string {
+function markedBlocks(kind: 'old' | 'new', children: readonly Node[], task: boolean, html: string,
+  document: ResolvedTree, options: RenderOptions | undefined): string {
   const open = /^<(li|dd)\b[^>]*>/.exec(html)
   if (open === null) return withInside(html, markInline(kind, inside(html)))
-  const control = /^<input\b[^>]*>/.exec(html.slice(open[0].length))?.[0]
+  const control = taskCheckbox(html, open[0].length, task)
   const lead = html.slice(open[0].length + (control?.length ?? 0)).replace(/^ /, '')
   const inner = withoutSections(document)
   const deleted = kind === 'old'
@@ -567,20 +547,16 @@ function markedBlocks(kind: 'old' | 'new', children: readonly Node[], html: stri
   return `${open[0]}${first}${rest === '' ? '' : `\n${indentHtml(rest, 1)}\n`}</${open[1]}>`
 }
 
-function replaceItemText(html: string, value: string): string {
-  const head = /^<li\b[^>]*>(?:<input\b[^>]*>)?\s*(<p\b[^>]*>)?/.exec(html)
-  if (head === null) return replaceTextElement(html, value)
-  const paragraphEnd = head[1] === undefined ? -1 : html.indexOf('</p>', head[0].length)
-  const end = paragraphEnd < 0 ? html.lastIndexOf('</li>') : paragraphEnd
-  return end < head[0].length ? html : html.slice(0, head[0].length) + value + html.slice(end)
-}
-
 function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string[] {
   const a = step.old
   const b = step.next
-  if (step.kind === 'old' && a) return [markedBlocks('old', a.children, listItemHtml(old, a, oldDoc, options, true), oldDoc, options)]
-  if (step.kind === 'new' && b) return [markedBlocks('new', b.children, listItemHtml(next, b, nextDoc, options), nextDoc, options)]
+  if (step.kind === 'old' && a) {
+    return [markedBlocks('old', a.children, a.task !== undefined, listItemHtml(old, a, oldDoc, options, true), oldDoc, options)]
+  }
+  if (step.kind === 'new' && b) {
+    return [markedBlocks('new', b.children, b.task !== undefined, listItemHtml(next, b, nextDoc, options), nextDoc, options)]
+  }
   if (step.kind === 'same' && a && b) {
     const before = listItemHtml(old, a, liveOld(oldDoc, options), options)
     const after = listItemHtml(next, b, nextDoc, options)
@@ -590,9 +566,11 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
   const oldText = itemText(a)
   const newText = itemText(b)
   if (a.children.length > 1 || b.children.length > 1 || oldText === null || newText === null) {
-    return [nestedBlocksDiff(a.children, b.children, listItemHtml(next, b, nextDoc, options), oldDoc, nextDoc, options)]
+    return [nestedBlocksDiff(a.children, b.children, b.task !== undefined, listItemHtml(next, b, nextDoc, options), oldDoc,
+      nextDoc, options)]
   }
-  return [replaceItemText(listItemHtml(next, b, nextDoc, options), inlineDiff(oldText, newText, oldDoc, nextDoc, options))]
+  return [replaceItemText(listItemHtml(next, b, nextDoc, options), inlineDiff(oldText, newText, oldDoc, nextDoc, options),
+    b.task !== undefined)]
 }
 
 function listItemsHtml(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
