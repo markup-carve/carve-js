@@ -46,6 +46,11 @@ export function itemHasBlocks(items: Item[]): boolean {
   return items.some(item => typeof item === 'string' ? BLANK_LINE.test(item.trim()) : BLOCK.has(item.name))
 }
 
+/** A cell holding a block tag keeps its blocks (C2-A-091); the writer reports what a pipe table cannot spell. */
+export function cellHasBlocks(items: Item[]): boolean {
+  return items.some(item => typeof item !== 'string' && BLOCK.has(item.name))
+}
+
 /** A leading `=` would make the fence a raw block (`[code= =html]`), so it is cut, as in 0.1. */
 export function codeLanguage(tag: Tag): string | undefined {
   return tag.value?.trim().toLowerCase().replace(/^=+/u, '').trimStart()
