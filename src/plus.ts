@@ -8,7 +8,7 @@ import {
 import { continuesLabel } from './block-interrupts.ts'
 import {
   bulletMarkerEnd, captionContentStart, continuationClosingPipe, isAttributeLine, isLineComment, isListMarker, orderedDelimiter,
-  orderedMarkerEnd, rowClosingPipe,
+  orderedMarkerEnd, romanLetterValue, rowClosingPipe,
 } from './lines.ts'
 import { isRegionMarkerLine } from './include-source.ts'
 import { isSpaceOrTab, lineEndAt } from './source.ts'
@@ -132,7 +132,11 @@ export function continuesList(state: BlockState, index: number, end: number): bo
   if ((src.charCodeAt(delimiter) === PAREN_CLOSE) !== ((style & FLAG_PAREN) !== 0)) return false
   const letters = delimiter > pos && !isDigit(src.charCodeAt(pos))
   if (letters !== ((style & (FLAG_ALPHA | FLAG_ROMAN)) !== 0)) return false
-  return !letters || (src.charCodeAt(pos) < 97) === ((style & FLAG_UPPER) !== 0)
+  if (!letters) return true
+  const first = src.charCodeAt(pos)
+  if ((first < 97) !== ((style & FLAG_UPPER) !== 0)) return false
+  // As the block pass picks a letter marker's style: a Roman list takes Roman letters, an alphabetic list one letter.
+  return (style & FLAG_ROMAN) !== 0 ? romanLetterValue(first) > 0 : delimiter - pos === 1
 }
 
 function isDigit(code: number): boolean {
