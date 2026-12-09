@@ -242,7 +242,7 @@ function escapeOwnerCloserInside(c: Check, root: Node): boolean {
   const mark = c.owner === null ? undefined : CLOSING_MARKS.get(c.owner.type)
   if (mark === undefined || mark === ']' || root === c.owner) return false
   for (const text of textsIn([root])) {
-    for (let at = text.value.indexOf(mark); at >= 0; at = text.value.indexOf(mark, at + 1)) if (escapeAt(c, text, at)) return true
+    for (let at = text.value.indexOf(mark); at >= 0; at = text.value.indexOf(mark, at + 1)) if (escapeAt(c, text, at)) return bareRow(c)
   }
   return false
 }
@@ -252,10 +252,17 @@ function escapeLastContentBrace(c: Check, root: Node): boolean {
   if (!CLOSING_MARKS.has(root.type)) return false
   for (const text of textsIn(childNodes(root)).reverse()) {
     for (let at = text.value.lastIndexOf('{'); at >= 0; at = at > 0 ? text.value.lastIndexOf('{', at - 1) : -1) {
-      if ((c.rescueRound || braceOpens(text.value, at)) && escapeAt(c, text, at)) return true
+      if ((c.rescueRound || braceOpens(text.value, at)) && escapeAt(c, text, at)) return bareRow(c)
     }
   }
   return false
+}
+
+/** Records the escape just placed when a row places it in the bare round. */
+function bareRow(c: Check): true {
+  const last = c.escapes.at(-1)
+  if (!c.rescueRound && last !== undefined) c.bareRows.add(last)
+  return true
 }
 
 /** A brace that starts a braced opener or an attribute block, so it can read on past the closer behind it. */
