@@ -46,7 +46,7 @@ const supersededImportCases = new Set([
   'test-djot-0ce3f4ccf0', 'test-djot-19e754b42e', 'test-djot-2114437b43', 'test-djot-265ff6a075', 'test-djot-467751025a',
   'test-djot-54133634c0', 'test-djot-7f0145168c', 'test-djot-a512fb4b3f', 'test-djot-ed94dd8faf', 'ticket-carve-php-6594',
 ])
-// Ruled expectations that correct a pinned fixture (markup-carve/carve#7759, #7762, #7764), until the spec pin moves past them.
+// Ruled expectations that correct a pinned fixture (markup-carve/carve#7759, #7762, #7764, #7975), until the spec pin moves past them.
 const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map([
   ['test-commonmark-b60e13ef95', {
     tree: {
@@ -91,6 +91,9 @@ const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> =
     carve: '- %% x\n\n  b\n',
     losses: [],
   }],
+  // carve#7975: the dash runs on the line that opened the table report their kind in the bare round, so the bulk
+  // candidate reads back and line one keeps its `|` line escape, as in 0.2.0.
+  ['test-gfm-7433b3af55', { carve: '\\| a | b\n\\| -\\-- | -\\-- |\n' }],
 ])
 
 // carve#7815: djot.js 0.3.2 reads these outer lists tight; the next spec pin renames the cases to ticket-carve-7815-*.

@@ -23,7 +23,7 @@ export { type Check, createCheck } from './write-check-state.ts'
 
 import { differingField, changeForm, isEscaped, escapeAt } from './write-compare-values.ts'
 export { isEscaped, escapeAt } from './write-compare-values.ts'
-import { escapeAttributeLines, resumeEndedLeaf, resumeLeafLine } from './write-check-stageb.ts'
+import { repairOpenedLine, escapeAttributeLines, resumeEndedLeaf, resumeLeafLine } from './write-check-stageb.ts'
 export { repairBracketContent, repairNestedClosers } from './write-check-stageb.ts'
 
 import { contentClosers, BRACKETED } from './write-check-openers.ts'
@@ -747,7 +747,10 @@ function compareInOrder(c: Check, es: readonly Node[], as: readonly Node[], abso
   for (let at = 0; at < es.length && read < as.length; at++) {
     // A lost block that reads as the last block of the one above is reported once, not with every container it joined.
     const takes = at === es.length - 1 ? absorbed : es.length - at > as.length - read && c.w.lost.has(es[at + 1]!)
-    if (!compareBlock(c, es[at]!, as[read++]!, takes)) return resumeLeafLine(c, es[at], as, read - 1)
+    if (!compareBlock(c, es[at]!, as[read++]!, takes)) {
+      if (as[read - 1]!.type !== 'paragraph') repairOpenedLine(c, childNodes(es[at]!), es[at]!, as[read - 1]!)
+      return resumeLeafLine(c, es[at], as, read - 1)
+    }
     resumeEndedLeaf(c, es[at], as, read - 1)
     // Such lost blocks take no block of the parse, so the blocks behind them meet their own parse (C2-B-137).
     while (takes && es.length - at - 1 > as.length - read && c.w.lost.has(es[at + 1]!)) at++
