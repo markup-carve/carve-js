@@ -259,7 +259,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     const quoted = quotedAttributeOpeners(group)
     if (quoted.found && stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
   }
-  if (capRuns.size > 0 && stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) return
+  if (stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) return
   const rescue: KindRescue = {
     host: group[0], document, bulk,
     reported: [...choices.reported, ...verified.constructs, ...fallback.constructs],
@@ -442,18 +442,35 @@ function quoteBeforeValueBrace(value: string, brace: number): { at: number; brac
   return { at: quote, brace: value[at] === '{' }
 }
 
-/** C2-W-088: one more candidate for literal bracket runs the reader cuts at C2-I-118. */
+/**
+ * C2-W-088: one more candidate for the text the reader cuts at C2-I-118: literal bracket runs, and the text openers
+ * still open where a bracket of the tree would be read at the cap, most recent first.
+ */
 function stageBDepthCapRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
   bulk: SavedGroup, capRuns: ReadonlyMap<TextNode, readonly number[]>): boolean {
   const saved = saveGroup(w, end)
   restoreCopy(w, bulk)
-  if (!addDepthCapRunEscapes(w, capRuns)) {
+  const runs = addDepthCapRunEscapes(w, capRuns)
+  resetLines(w)
+  const found: [TextNode, number][] = []
+  w.capOpeners = found
+  try {
+    writeBlocks(w, group, '', 0, false)
+  } finally {
+    w.capOpeners = null
+  }
+  if (!stageBWithinBudget(w, group, start)) return true
+  const openers = found.filter((escape) => !holdsEscape(w, escape))
+  addEscapes(w, openers)
+  if (!runs && openers.length === 0) {
     restoreGroup(w, saved)
     return false
   }
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
-  if (!stageBWithinBudget(w, group, start)) return true
+  if (openers.length > 0) {
+    resetLines(w)
+    writeBlocks(w, group, '', 0, false)
+    if (!stageBWithinBudget(w, group, start)) return true
+  }
   w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
   if (groupEqual(w, group, w.parsed.children)) {
     finishStageBLint(w, group, first && !w.blankFirst, end)

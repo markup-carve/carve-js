@@ -72,6 +72,12 @@ interface Stack {
   fullAt: number
   /** The most entries open at once. */
   peak: number
+  /** C2-I-118: per token, 1 where it is a mark of text; null unless openers are freed at the cap. */
+  freeable: Uint8Array | null
+  /** The units of the text openers freed so that an opener of the tree stays below the cap. */
+  freed: number[]
+  /** Text openers the cap kept closed, in order: an escape before one of them gives it the room. */
+  refused: number[]
 }
 
 function depth(s: Stack): number {
@@ -202,16 +208,29 @@ function scanAt(tokens: Token[], leaf: Leaf, at: number, escaped: Uint8Array): n
   return at + 1
 }
 
-/** The delimiter tokens of the leaf. An escaped unit and the body of an atom are text. */
-function scan(leaf: Leaf, escaped: Uint8Array): Token[] {
+/**
+ * The delimiter tokens of the leaf. An escaped unit and the body of an atom are text. With `images`, an image counts
+ * as the bracket it opens, from its first unit to its last.
+ */
+function scan(leaf: Leaf, escaped: Uint8Array, images = false): Token[] {
   const tokens: Token[] = []
   for (let at = 0; at < leaf.codes.length;) {
     const kind = leaf.kinds[at]
-    if (kind === ESCAPE) at += 2
+    if (images && kind === ATOM && leaf.owners[at]?.type === 'image') at = imageTokens(tokens, leaf, at)
+    else if (kind === ESCAPE) at += 2
     else if (kind === ATOM || escaped[at] !== 0 || leaf.opaque?.[at] === 1) at++
     else at = scanAt(tokens, leaf, at, escaped)
   }
   return tokens
+}
+
+function imageTokens(tokens: Token[], leaf: Leaf, at: number): number {
+  const owner = leaf.owners[at]
+  let end = at + 1
+  while (end < leaf.codes.length && leaf.kinds[end] === ATOM && leaf.owners[end] === owner) end++
+  addToken(tokens, ENTER, at, at + 1, -1, 0)
+  addToken(tokens, LEAVE, end - 1, end, -1, 0)
+  return end
 }
 
 function push(s: Stack, token: number, cls: number, below: number): number {
@@ -242,6 +261,7 @@ function pop(s: Stack): void {
 
 function closeEntry(s: Stack, at: number, token: number): void {
   const opener = s.entries[at]!.token
+  dropRefused(s, opener)
   removeAbove(s, at)
   unlink(s, at)
   pop(s)
@@ -268,8 +288,8 @@ function bareDelimiter(s: Stack, token: number): void {
     else s.lastStar = token
   } else if ((t.flags & CAN_CLOSE) !== 0 && top > s.floor) {
     closeBare(s, top, token, slash ? s.lastSlash : s.lastStar)
-  } else if ((t.flags & CAN_OPEN) !== 0 && depth(s) < DEPTH_CAP) {
-    s.top[cls] = push(s, token, cls, top)
+  } else if ((t.flags & CAN_OPEN) !== 0) {
+    open(s, token, cls, top)
   }
 }
 
@@ -293,6 +313,7 @@ function bracedCloser(s: Stack, token: number): void {
 }
 
 function enter(s: Stack, token: number): void {
+  makeRoom(s, token)
   if (depth(s) >= DEPTH_CAP) {
     s.demoted = true
     return
@@ -305,6 +326,7 @@ function enter(s: Stack, token: number): void {
 function leave(s: Stack): void {
   const at = s.floor
   if (at < 0) return
+  dropRefused(s, s.entries[at]!.token)
   removeAbove(s, at)
   const entry = s.entries[at]!
   s.floor = entry.below
@@ -316,13 +338,51 @@ function leave(s: Stack): void {
 
 function braceOpener(s: Stack, token: number): void {
   const mark = s.tokens[token]!.mark
-  if (depth(s) < DEPTH_CAP) s.top[mark] = push(s, token, mark, s.top[mark]!)
+  open(s, token, mark, s.top[mark]!)
 }
 
-function pairAll(tokens: Token[]): Stack {
+function open(s: Stack, token: number, cls: number, below: number): void {
+  makeRoom(s, token)
+  if (depth(s) < DEPTH_CAP) s.top[cls] = push(s, token, cls, below)
+  else if (s.freeable?.[token] === 1) s.refused.push(token)
+}
+
+/** Refused openers behind `token` that a closer removes with it no longer need room. */
+function dropRefused(s: Stack, token: number): void {
+  while (s.refused.length > 0 && s.refused[s.refused.length - 1]! > token) s.refused.pop()
+}
+
+/** An opener of the tree read at the cap frees text openers where they are counted (`cappedTextOpeners`). */
+function makeRoom(s: Stack, token: number): void {
+  if (depth(s) >= DEPTH_CAP && s.freeable !== null && s.freeable[token] !== 1) freeTextOpeners(s, s.freeable)
+}
+
+/** C2-W-088: the text openers still open take a backslash, most recent first, until the bracket is below the cap. */
+function freeTextOpeners(s: Stack, freeable: Uint8Array): void {
+  for (let at = s.entries.length - 1; at >= 0 && depth(s) >= DEPTH_CAP; at--) {
+    const entry = s.entries[at]!
+    // Only the top entry of its mark unlinks without walking the chain below it.
+    if (entry.cls >= BARRIER || freeable[entry.token] !== 1 || s.top[entry.cls] !== at) continue
+    unlink(s, at)
+    entry.cls = DEAD
+    // The refused openers behind it would take the room it leaves.
+    while (s.refused.length > 0 && s.refused[s.refused.length - 1]! > entry.token) freeToken(s, s.refused.pop()!)
+    freeToken(s, entry.token)
+  }
+  while (s.entries.length > 0 && s.entries[s.entries.length - 1]!.cls === DEAD) s.entries.length--
+}
+
+function freeToken(s: Stack, at: number): void {
+  const token = s.tokens[at]!
+  s.freed.push(token.start)
+  // Behind an escaped brace a slash or a star is a bare delimiter that could open in turn.
+  if (token.kind === BRACED_OPEN && (MARKS[token.mark] === '/' || MARKS[token.mark] === '*')) s.freed.push(token.start + 1)
+}
+
+function pairAll(tokens: Token[], freeable: Uint8Array | null = null): Stack {
   const s: Stack = {
     tokens, entries: [], top: new Array<number>(BARRIER).fill(-1), floor: -1, lastSlash: -1, lastStar: -1,
-    live: 0, demoted: false, fullAt: -1, peak: 0,
+    live: 0, demoted: false, fullAt: -1, peak: 0, freeable, freed: [], refused: [],
   }
   for (let at = 0; at < tokens.length; at++) {
     const kind = tokens[at]!.kind
@@ -481,4 +541,19 @@ export function checkPairs(leaf: Leaf, escaped: Uint8Array): void {
     if (leaf.codes[at] === BRACE_OPEN) return undecide(leaf, 'mark of the tree does not pair')
     respell(leaf, at, owner)
   }
+}
+
+/**
+ * C2-I-118, C2-W-088: the units of the text openers to escape so that no bracket of the tree is read at the cap. The
+ * openers text leaves open across nodes are counted as the reader counts them.
+ */
+export function cappedTextOpeners(leaf: Leaf): number[] {
+  const tokens = scan(leaf, new Uint8Array(leaf.codes.length), true)
+  const freeable = new Uint8Array(tokens.length)
+  for (let at = 0; at < tokens.length; at++) {
+    const token = tokens[at]!
+    if (token.kind !== ENTER && token.kind !== LEAVE && leaf.kinds[token.start] === TEXT &&
+      ownerOf(leaf, token.start, token.end) === null) freeable[at] = 1
+  }
+  return pairAll(tokens, freeable).freed
 }
