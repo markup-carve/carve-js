@@ -38,6 +38,7 @@ export const AT_PAIRED_END = 128
 export const TICKED_CELL = 256
 
 const EXCLAMATION = 33
+const CLOSE_PAREN = 41
 const TAB = 9
 const BACKTICK = 96
 const BRACE = 123
@@ -437,7 +438,10 @@ export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): 
     placeEscapes(w, nodes, at, end, flags, last === EXCLAMATION && out.charCodeAt(out.length - 2) !== BACKSLASH)
     const part = afterLineEnd(inlinePart(w, nodes, at, end, flags, last, lineStart), flags, last)
     out += part
-    last = part === '' ? last : part.charCodeAt(part.length - 1)
+    // A plain link ends with its destination's `)`. Inspecting its complete spelling here
+    // flattens the nested label string at every link depth in V8.
+    last = part === '' ? last : node.type === 'link' && node.key === undefined && braceBlock(node) === ''
+      ? CLOSE_PAREN : part.charCodeAt(part.length - 1)
     lineStart = last === 10 || (lineStart && part === '')
     at = end
   }
