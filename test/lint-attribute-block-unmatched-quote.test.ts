@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ATTRIBUTE_BLOCK_SOURCE, attributeBlockPattern } from '../lint/linear-patterns.ts'
+import { perfIt } from './helpers/scaling.ts'
 
 function spans(match: RegExpExecArray): object {
   return { index: match.index, text: match[0], groups: { ...match.indices?.groups } }
@@ -29,7 +30,7 @@ describe('attribute block matcher: an unmatched quote runs to the line end (carv
     }
   })
 
-  it('stays linear on 64 KiB lines that make the RegExp quadratic', () => {
+  perfIt('stays linear on 64 KiB lines that make the RegExp quadratic', () => {
     const size = 64 * 1024
     for (const unit of ['{"a', '{"}"', "{'}'", '{"}"{', '{\'"}', '{"a}', '{\\"}']) {
       const line = unit.repeat(Math.ceil(size / unit.length)).slice(0, size)

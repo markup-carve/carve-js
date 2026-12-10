@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { carveToHtml } from '../../build/engine-0.1/index.js'
 import { upgrade } from '../src/index.ts'
+import { perfIt } from '../../test/helpers/scaling.ts'
 
 const lazyTwice = (depth: number): string => '> '.repeat(depth) + 'a\nb\n' + '> '.repeat(depth) + 'c\nd\n'
 
@@ -24,7 +25,7 @@ describe('carve-js#5520: lazy lines below deep quotes', () => {
     expect(carveToHtml('> > a\n> b\nc\n')).toBe('<blockquote>\n  <blockquote><p>a\nb\nc</p></blockquote>\n</blockquote>')
   })
 
-  it('renders eight times the depth in about eight times the time, not sixty-four', () => {
+  perfIt('renders eight times the depth in about eight times the time, not sixty-four', () => {
     carveToHtml(lazyTwice(200))
     const small = fastest(() => carveToHtml(lazyTwice(200)))
     const large = fastest(() => carveToHtml(lazyTwice(1600)))

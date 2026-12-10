@@ -82,5 +82,10 @@ switch (gate) {
       node('proptest/run.ts', '--target', target, '--seed', seed, '--count', count, '--minutes', bounds.minutes, '--max-bytes', 4096)
     }
     break
+  // Timing assertions stay out of pull requests; main pushes and the nightly run them one file at a time.
+  case 'scaling':
+    if (smoke) throw new Error('the scaling gate has no smoke mode')
+    npm('test:perf')
+    break
   default: throw new Error(`unknown gate: ${gate}`)
 }
