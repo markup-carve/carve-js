@@ -19,7 +19,7 @@ import { compareGroup, dropEscapes, MAX_PAIR_ROUNDS, reportUnread, restoreGroup,
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import { dropLinkFallback, groupNodes, refuseRepair, resetLines, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
-import { fieldLossHidesStructure, sameStructure } from './write-structure.ts'
+import { fieldOnlyStructureLoss, sameStructure } from './write-structure.ts'
 import type { WriterRun } from './write.ts'
 /** C2-W-088: one bare comparison, one complete candidate and one reported-opener fallback. */
 export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
@@ -595,8 +595,9 @@ function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, veri
   reportCollapsedInlines(w, group, w.parsed?.children ?? [], survivingBreaks)
   const proposed = (verified.losses.length > 0 ? verified.losses : bare.losses)
     .filter(([node]) => !survivingBreaks.has(node))
-  if (fieldLossHidesStructure(group, w.parsed?.children ?? [], proposed)) {
-    if (w.losses.entries.length === lossStart) reportUnread(w, group)
+  const changedNode = fieldOnlyStructureLoss(group, w.parsed?.children ?? [], proposed)
+  if (changedNode !== null) {
+    if (w.losses.entries.length === lossStart) lose(w, changedNode, null)
     return
   }
   const losses = narrowStageBLosses(w, group, proposed)

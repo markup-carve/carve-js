@@ -90,4 +90,18 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
       expect(written.diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable'])
     })
   }
+
+  it('locates a changed sibling after an earlier surviving text field', () => {
+    const written = writeWithDiagnostics({ astVersion: '3.0', type: 'document', children: [
+      { type: 'snippet_definition', name: 'x', children: [
+        { type: 'emphasis', children: [{ type: 'text', value: 'Hello', dir: 'rtl' }] },
+        { type: 'text', value: '/*/' },
+        { type: 'strong', children: [{ type: 'text', value: '/', lang: 'de' }] },
+      ] },
+      { type: 'snippet_use', name: 'x', mode: 'block' },
+    ] } as unknown as DocumentNode)
+    expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+      ['structure-unspellable', '/children/0/children/2/children/0'],
+    ])
+  })
 })
