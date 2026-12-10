@@ -16,7 +16,7 @@ it('takes a split capped bracket run in a few read-back parses', () => {
 })
 
 it('writes the fuzz-sized bracket runs without a repair refusal', () => {
-  const input = `${brackets(2000)}\n${brackets(2000)}[a](x)`
+  const input = `${brackets(12000)}\n${brackets(12000)}[a](x)`
   const imported = importDocument(input, { from: 'gfm' })
   expect(imported.diagnostics.map(({ code }) => code)).not.toContain('writer-refused')
   expect(imported.source).toContain('\\[[a](x)')
