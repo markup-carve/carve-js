@@ -1,12 +1,15 @@
 // C2-W-088: the chains of braced closers and openers that one repeated round of the kind rescue escapes
 // (carve#8014, carve#8023, carve-js#6499).
-import { forEachSlot, type DocumentNode, type Node, type TextNode } from './ast.ts'
+import { childNodes, forEachSlot, type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
 import type { Check } from './write-check-state.ts'
 import { isEscaped } from './write-compare-values.ts'
 import { spelledBytes } from './write-inline-text.ts'
+import { locateTexts, type TextStarts } from './write-text-locations.ts'
 
 type Escape = [TextNode, number]
+type TextChains = Map<TextNode, number[]>
+type OwnerChains = Map<Node, Map<string, TextChains>>
 
 const OPEN_BRACE = 0x7b
 const CLOSE_BRACE = 0x7d
@@ -14,30 +17,92 @@ const BRACED_MARKS: ReadonlySet<string> = new Set([...CLOSING_MARKS.values()].fi
 const ENCODER = new TextEncoder()
 
 /**
- * Behind an escaped braced closer `m}`, each later `m}` of its text node ends the same node early once the one before
- * it is escaped, so the round escapes them all, up to the first `{m` of that text that opens a node in the failed parse.
+ * Behind an escaped braced closer `m}`, each later `m}` in its owner's direct text children ends that node early once
+ * the one before it is escaped. One round takes the chain up to the first `{m` that opens in the failed parse.
  */
-export function laterClosers(failed: Check, parsed: DocumentNode | null): Escape[] {
-  const chains = new Map<TextNode, Map<string, number[]>>()
-  for (const [text, at] of failed.closers) {
+export function laterClosers(failed: Check, parsed: DocumentNode | null, group: readonly Node[]): Escape[] {
+  const owners = textOwners(group)
+  const chains: OwnerChains = new Map()
+  const unowned = new Map<TextNode, Map<string, number[]>>()
+  const closers = closerOffsets(failed)
+  for (const [text, at] of [...failed.closers, ...failed.escapes]) {
     const mark = text.value.charAt(at)
     if (text.value.charCodeAt(at + 1) !== CLOSE_BRACE || !BRACED_MARKS.has(mark)) continue
-    const byMark = chains.get(text) ?? new Map<string, number[]>()
-    chains.set(text, byMark)
-    byMark.set(mark, [...(byMark.get(mark) ?? []), at])
+    const owner = owners.get(text)
+    if (owner === undefined || CLOSING_MARKS.get(owner.type) !== mark) {
+      if (!closers.get(text)?.has(at)) continue
+      addUnowned(unowned, text, mark, at)
+      continue
+    }
+    addOwned(chains, owner, text, mark, at)
   }
   const openers = new ParsedOpeners(parsed)
+  const locator = new TextLocator(failed, group)
   const later: Escape[] = []
-  for (const [text, byMark] of chains) {
-    for (const [mark, starts] of byMark) new Chain(failed, openers, text, mark).walk(starts.sort((a, b) => a - b), later)
+  for (const [owner, byMark] of chains) for (const [mark, starts] of byMark) {
+    walkChildren(failed, openers, locator, owner, mark, starts, later)
+  }
+  for (const [text, byMark] of unowned) {
+    for (const [mark, starts] of byMark) new Chain(failed, openers, locator, text, mark).walk(starts.sort((a, b) => a - b), later)
   }
   return later
+}
+
+function closerOffsets(failed: Check): Map<TextNode, Set<number>> {
+  const closers = new Map<TextNode, Set<number>>()
+  for (const [text, at] of failed.closers) {
+    const offsets = closers.get(text) ?? new Set<number>()
+    offsets.add(at)
+    closers.set(text, offsets)
+  }
+  return closers
+}
+
+function addUnowned(chains: Map<TextNode, Map<string, number[]>>, text: TextNode, mark: string, at: number): void {
+  const byMark = chains.get(text) ?? new Map<string, number[]>()
+  chains.set(text, byMark)
+  byMark.set(mark, [...(byMark.get(mark) ?? []), at])
+}
+
+function addOwned(chains: OwnerChains, owner: Node, text: TextNode, mark: string, at: number): void {
+  const byMark = chains.get(owner) ?? new Map<string, TextChains>()
+  chains.set(owner, byMark)
+  const byText = byMark.get(mark) ?? new Map<TextNode, number[]>()
+  byMark.set(mark, byText)
+  byText.set(text, [...(byText.get(text) ?? []), at])
+}
+
+function walkChildren(failed: Check, openers: ParsedOpeners, locator: TextLocator, owner: Node, mark: string,
+  starts: TextChains, later: Escape[]): void {
+  let active = false
+  for (const child of childNodes(owner)) {
+    if (child.type !== 'text') continue
+    const offsets = starts.get(child) ?? []
+    if (!active && offsets.length === 0) continue
+    active = new Chain(failed, openers, locator, child, mark).walk(offsets.sort((a, b) => a - b), later, active)
+  }
+}
+
+/** Direct owners of text in the supplied tree, excluding texts inside nested inline siblings. */
+function textOwners(group: readonly Node[]): Map<TextNode, Node> {
+  const owners = new Map<TextNode, Node>()
+  const pending = [...group]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    forEachSlot(node, (children) => {
+      for (const child of children) {
+        if (child.type === 'text') owners.set(child, node)
+        else pending.push(child)
+      }
+    })
+  }
+  return owners
 }
 
 /** The chains of one mark in one text node: each from an escaped closer up to the first `{m` that opens a node. */
 class Chain {
   private readonly failed: Check
   private readonly openers: ParsedOpeners
+  private readonly locator: TextLocator
   private readonly text: TextNode
   private readonly mark: string
   private readonly value: string
@@ -46,9 +111,10 @@ class Chain {
   /** The byte offset of each unescaped `{m` of the text in the failed source, where the text could be placed there. */
   private spelled: Map<number, number> | null = null
 
-  constructor(failed: Check, openers: ParsedOpeners, text: TextNode, mark: string) {
+  constructor(failed: Check, openers: ParsedOpeners, locator: TextLocator, text: TextNode, mark: string) {
     this.failed = failed
     this.openers = openers
+    this.locator = locator
     this.text = text
     this.mark = mark
     this.value = text.value
@@ -56,9 +122,10 @@ class Chain {
     this.closer = `${mark}}`
   }
 
-  walk(starts: readonly number[], later: Escape[]): void {
-    let reach = -1
+  walk(starts: readonly number[], later: Escape[], active = false): boolean {
+    let reach = active ? this.scan(0, later) : -1
     for (const at of starts) if (at + 2 > reach) reach = this.scan(at + 2, later)
+    return reach === this.value.length
   }
 
   /** Escapes the closers from `from` on up to the first opening `{m`; returns where the scan stopped. */
@@ -86,7 +153,7 @@ class Chain {
   private spell(): Map<number, number> {
     const start = this.failed.textStarts.get(this.text)
     const spelled = new Map<number, number>()
-    if (start === undefined) return spelled
+    if (start === undefined) return this.locator.spell(this.text, this.opener)
     const wanted: number[] = []
     for (let k = this.value.indexOf(this.opener); k >= 0; k = this.value.indexOf(this.opener, k + 1)) wanted.push(k)
     const bytes = spelledBytes(this.failed.w, this.text, wanted, start.flags)
@@ -98,6 +165,34 @@ class Chain {
       if (source[byte] === OPEN_BRACE && source[byte + 1] === markByte) spelled.set(wanted[index] ?? -1, byte)
     })
     return spelled
+  }
+}
+
+/** Locates later direct text children only when a possible opener needs to be checked. */
+class TextLocator {
+  private readonly failed: Check
+  private readonly group: readonly Node[]
+  private located: TextStarts | null = null
+
+  constructor(failed: Check, group: readonly Node[]) {
+    this.failed = failed
+    this.group = group
+  }
+
+  spell(text: TextNode, opener: string): Map<number, number> {
+    this.located ??= locateTexts(this.failed, this.group, this.failed.source ?? '')
+    const found = new Map<number, number>()
+    const located = this.located.starts.get(text)
+    if (located === undefined) return found
+    const [start, escapes] = located
+    const source = this.failed.source ?? ''
+    let before = 0
+    for (let at = text.value.indexOf(opener); at >= 0; at = text.value.indexOf(opener, at + 1)) {
+      while (escapes[before] !== undefined && escapes[before]! < at) before++
+      const sourceAt = start + at + before
+      if (source.startsWith(opener, sourceAt)) found.set(at, this.located.bytes[sourceAt]!)
+    }
+    return found
   }
 }
 
