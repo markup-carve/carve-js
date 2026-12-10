@@ -40,6 +40,16 @@ describe('the 0.2.1 public API contract', () => {
     expect(() => tabNormalize({ width: -1 })).toThrow(CarveOptionError)
     expect(() => linkPolicy({ allowedSchemes: ['https'] } as never)).toThrow(CarveOptionError)
     expect(linkPolicy({ allow: ['https'] }).extensions).toHaveLength(1)
+    for (const [options, path] of [[{ allow: [1] }, '/allow'], [{ deny: false }, '/deny'],
+      [{ allow: ['https'], deny: ['file'] }, '/allow']] as const) {
+      try {
+        linkPolicy(options as never)
+        throw new Error('an invalid scheme option was accepted')
+      } catch (error) {
+        expect(error).toBeInstanceOf(CarveOptionError)
+        expect((error as CarveOptionError).path).toBe(path)
+      }
+    }
     expect(render('[x](file:///tmp/x)\n', { urlPolicy: { allow: ['file'] }, ...linkPolicy({ allow: ['file'] }) }))
       .toBe('<p><a href="file:///tmp/x">x</a></p>')
   })

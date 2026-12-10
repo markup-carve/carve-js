@@ -2,7 +2,7 @@ import { type AutolinkNode, type DocumentNode, type Inline, type LinkNode, type 
 import { bundleOf, type ExtensionBundle } from '../standard/bundle.ts'
 import { pairOf, removePair, rewriteTree, setPair } from './common.ts'
 import { DEFAULT_DENIED_SCHEMES } from '../../option-tables.ts'
-import { CarveOptionError, checkUrlPolicy, type UrlPolicy } from '../../options.ts'
+import { CarveOptionError, type UrlPolicy } from '../../options.ts'
 
 /** The renderer writes no attributes on an autolink, so a transform that sets one turns it into the link it renders as. */
 function asLink(node: AutolinkNode): LinkNode {
@@ -214,12 +214,21 @@ function checkLinkPolicyFields(options: LinkPolicyOptions): void {
   }
 }
 
+function checkSchemeList(name: 'allow' | 'deny', value: readonly string[] | undefined): void {
+  if (value !== undefined && (!Array.isArray(value) || !value.every((scheme) => typeof scheme === 'string'))) {
+    throw new CarveOptionError(name, 'not a list of strings')
+  }
+}
+
 function checkLinkPolicyOptions(options: LinkPolicyOptions): void {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new CarveOptionError('options', 'not an object')
   }
-  checkUrlPolicy({ ...(options.allow === undefined ? {} : { allow: options.allow }),
-    ...(options.deny === undefined ? {} : { deny: options.deny }) })
+  checkSchemeList('allow', options.allow)
+  checkSchemeList('deny', options.deny)
+  if (options.allow !== undefined && options.deny !== undefined) {
+    throw new CarveOptionError('allow', 'cannot be combined with deny')
+  }
   const keys = new Set(['allow', 'deny', 'allowedDomains', 'deniedDomains', 'allowExternal', 'allowInternal', 'rel', 'baseHost'])
   for (const key of Object.keys(options)) if (!keys.has(key)) throw new CarveOptionError(key, 'unknown option', 'unknown-option')
   checkLinkPolicyFields(options)
