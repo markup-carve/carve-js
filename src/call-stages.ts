@@ -20,6 +20,8 @@ export const CALL_STAGES = {
   format: { stages: ['format'] },
   /** A tree, its sidecar, `alignTables` and `extensions`: the writer does not normalize. */
   write: { stages: ['tree'], also: ['alignTables'] },
+  /** The `carve` target of `writeDocument` and a writer registry; every writer reads `strictLosses`. */
+  writeDocument: { stages: ['tree'], also: ['alignTables', 'strictLosses'] },
   lint: { stages: ['lint', 'parse'] },
   importDocument: { stages: ['import'] },
   tree: TREE,

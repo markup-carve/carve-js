@@ -23,7 +23,7 @@ const CALLS: readonly [string, Call, (options: Record<string, unknown>) => unkno
   ['format', 'format', (options) => format('a', options)],
   ['formatSourcePatch', 'format', (options) => formatSourcePatch('a', options)],
   ['write', 'write', (options) => write(tree, options)],
-  ['writeDocument carve', 'write', (options) => writeDocument('carve', tree, options)],
+  ['writeDocument carve', 'writeDocument', (options) => writeDocument('carve', tree, options)],
   ['lint', 'lint', (options) => lint('a', options)],
   ['importDocument', 'importDocument', (options) => importDocument('<p>a</p>', { from: 'html', ...options })],
   ['decodeTree', 'tree', (options) => decodeTree(json, options)],
@@ -48,6 +48,10 @@ describe('options per call follow read_by (C2-T-005)', () => {
       expect(wrong).toEqual([])
     })
   }
+
+  it('keeps strictLosses on the carve writer', () => {
+    expect(writeDocument('carve', tree, { strictLosses: true }).output).toBe('a\n')
+  })
 
   it('refuses includes on renderDiff, which runs no parse', () => {
     expect(() => renderDiff(tree, tree, { includes: null })).toThrow(CarveOptionError)
