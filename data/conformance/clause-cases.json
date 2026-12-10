@@ -93108,6 +93108,55 @@
   "from": []
  },
  {
+  "id": "CC-3550",
+  "clauses": [
+   "C2-X-032",
+   "C2-I-081"
+  ],
+  "why": "C2-X-032: Resolution visits one view of an extension node: its `children` and named slots when a renderer is registered in the selected mode's channel (C2-X-033, C2-X-052) for its name and version or for an extension node whose slots hold it, and the profile admits the node (C2-H-163), and its fallback otherwise. C2-I-081: The stored key of a full or collapsed link reference is looked up first in the link definitions, where it matches a key that is the same string.",
+  "summary": "a reference link in a claimed div resolves against a definition outside it, in the view resolution visits (carve-php#7150)",
+  "kind": "lint",
+  "input": "::: details\na [link][k]\n:::\n\n[k]: /out\n",
+  "options": {
+   "extensions": [
+    "carve.details"
+   ]
+  },
+  "expected": {
+   "diagnostics": []
+  },
+  "from": []
+ },
+ {
+  "id": "CC-3551",
+  "clauses": [
+   "C2-X-032",
+   "C2-I-081",
+   "C2-I-085"
+  ],
+  "why": "C2-X-032: Resolution visits one view of an extension node: its `children` and named slots when a renderer is registered in the selected mode's channel (C2-X-033, C2-X-052) for its name and version or for an extension node whose slots hold it, and the profile admits the node (C2-H-163), and its fallback otherwise. C2-I-081: The stored key of a full or collapsed link reference is looked up first in the link definitions, where it matches a key that is the same string. C2-I-085: An unresolved reference renders its brackets and its label as literal text",
+  "summary": "an unresolved reference link in a claimed div is reported once, though the node holds its source in its fallback and its slots (carve-php#7150)",
+  "kind": "lint",
+  "input": "::: details\na [link][k]\n:::\n",
+  "options": {
+   "extensions": [
+    "carve.details"
+   ]
+  },
+  "expected": {
+   "diagnostics": [
+    {
+     "code": "unresolved-reference-link",
+     "line": 2,
+     "column": 3,
+     "channel": "lint",
+     "severity": "warning"
+    }
+   ]
+  },
+  "from": []
+ },
+ {
   "id": "CC-2342",
   "clauses": [
    "C2-B-119",
@@ -128964,7 +129013,7 @@
    "C2-W-088",
    "C2-W-010"
   ],
-  "why": "C2-W-088: Inside one text node the same holds for a chain of closers: where the failed parse ends a node of the tree early at a braced closer `m}` that stands in a text node, the round escapes that closer and every later unescaped `m}` of the same mark in that text node, up to the first `{m` opener of that mark in it, since each of them ends the same node early once the one before it is escaped.",
+  "why": "C2-W-088: Inside one text node the same holds for a chain of closers: where the failed parse ends a node of the tree early at a braced closer `m}` that stands in a text node, the round escapes that closer and every later unescaped `m}` of the same mark in that text node, up to the first `{m` of that mark in it that opens a node in the failed parse, since each of them ends the same node early once the one before it is escaped.",
   "summary": "a superscript holding a superscript of `^}` and then six `^}` in one text node (Djot import): one repeated round of the kind rescue escapes every later `^}` of the text node at once (carve#8014)",
   "kind": "write",
   "tree": {
@@ -129036,7 +129085,7 @@
    "C2-W-088",
    "C2-W-010"
   ],
-  "why": "C2-W-088: Inside one text node the same holds for a chain of closers: where the failed parse ends a node of the tree early at a braced closer `m}` that stands in a text node, the round escapes that closer and every later unescaped `m}` of the same mark in that text node, up to the first `{m` opener of that mark in it, since each of them ends the same node early once the one before it is escaped.",
+  "why": "C2-W-088: Inside one text node the same holds for a chain of closers: where the failed parse ends a node of the tree early at a braced closer `m}` that stands in a text node, the round escapes that closer and every later unescaped `m}` of the same mark in that text node, up to the first `{m` of that mark in it that opens a node in the failed parse, since each of them ends the same node early once the one before it is escaped.",
   "summary": "the same chain with 256 `^}` in the text node: the bytes follow the same pattern and the rounds do not grow with the closers (carve#8014)",
   "kind": "write",
   "tree": {
@@ -129108,7 +129157,7 @@
    "C2-W-088",
    "C2-W-010"
   ],
-  "why": "C2-W-088: Inside one text node the same holds for a chain of closers: where the failed parse ends a node of the tree early at a braced closer `m}` that stands in a text node, the round escapes that closer and every later unescaped `m}` of the same mark in that text node, up to the first `{m` opener of that mark in it, since each of them ends the same node early once the one before it is escaped.",
+  "why": "C2-W-088: Inside one text node the same holds for a chain of closers: where the failed parse ends a node of the tree early at a braced closer `m}` that stands in a text node, the round escapes that closer and every later unescaped `m}` of the same mark in that text node, up to the first `{m` of that mark in it that opens a node in the failed parse, since each of them ends the same node early once the one before it is escaped.",
   "summary": "a list item whose superscript text holds a chain of `^}` up to a `{^`: the chain is escaped in one round, and the final `{^` of the item keeps its caret bare (carve#8014)",
   "kind": "write",
   "tree": {
@@ -129192,6 +129241,254 @@
   "options": {},
   "expected": {
    "carve": "- ,{^{^\\^}w^}w\\^}\\^}\\^}\\^}w\\^}\\{^w^}\\{^\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+ {
+  "id": "CC-3538",
+  "clauses": [
+   "C2-W-088",
+   "C2-W-092"
+  ],
+  "why": "C2-W-088: In text written by this procedure, a backslash it does not place is a defect, and so is a missing one; C2-W-125 and C2-W-146 name the few it adds.",
+  "summary": "a list marker on a later line of a paragraph whose first line the bare parse reads as a line block opener stays bare: the line-block line opens nothing, and a list marker on a later line of a top-level paragraph is text (markup-carve/carve#7983)",
+  "kind": "format",
+  "input": "\\::: |\n- x\n",
+  "options": {},
+  "expected": {
+   "carve": "\\::: |\n- x\n"
+  },
+  "from": []
+ },
+ {
+  "id": "CC-3539",
+  "clauses": [
+   "C2-W-088",
+   "C2-W-092"
+  ],
+  "why": "C2-W-088: In text written by this procedure, a backslash it does not place is a defect, and so is a missing one; C2-W-125 and C2-W-146 name the few it adds.",
+  "summary": "an imported line block whose first line reads as a line block opener: only that opener and the comment openers take a backslash, the list markers of the later lines stay bare (markup-carve/carve#7983)",
+  "kind": "import",
+  "html": "<div class=\"line-block\">\n  <p>::: |<br>\n- %% empty<br>\n- not a list<br>\n%% text, not a comment</p>\n</div>",
+  "options": {},
+  "expected": {
+   "carve": "::: line-block\n\\::: |\\\n- \\%% empty\\\n- not a list\\\n\\%% text, not a comment\n:::\n"
+  },
+  "from": []
+ },
+ {
+  "id": "CC-3540",
+  "clauses": [
+   "C2-W-088"
+  ],
+  "why": "C2-W-088: A kind keeps the mark the reporting parse gives it: a brace that parse holds as a braced comment reports `{%`, not every brace.",
+  "summary": "an imported line block whose code span runs pair across lines and whose braced comment openers `{%` are reported: every `{%` takes a backslash and no other brace, so `{}}` and the `{*` behind `{%` stay bare (markup-carve/carve#7984)",
+  "kind": "import",
+  "html": "<div class=\"line-block\">\n  <p>{}}<br>\n``}`*`{%{*%}<br>\n``}`*`{%{*%}</p>\n</div>",
+  "options": {},
+  "expected": {
+   "carve": "::: line-block\n{}}\\\n\\`\\`}\\`\\*\\`\\{%{\\*%}\\\n\\`\\`}\\`\\*\\`\\{%{\\*%}\n:::\n"
+  },
+  "from": []
+ },
+ {
+  "id": "CC-3541",
+  "clauses": [
+   "C2-W-088"
+  ],
+  "why": "C2-W-088: A kind keeps the mark the reporting parse gives it: a brace that parse holds as a braced comment reports `{%`, not every brace.",
+  "summary": "an imported line block whose first line opens a code span and holds a braced comment: the kind rescue escapes the backticks and the `{%`, and the `{*` of the next line stays bare (markup-carve/carve#7984)",
+  "kind": "import",
+  "html": "<div class=\"line-block\"><p>`a`{%{*%}<br>{*</p></div>",
+  "options": {},
+  "expected": {
+   "carve": "::: line-block\n\\`a\\`\\{%{*%}\\\n{*\n:::\n"
+  },
+  "from": []
+ },
+ {
+  "id": "CC-3552",
+  "clauses": [
+   "C2-W-088",
+   "C2-W-010",
+   "C2-I-061"
+  ],
+  "why": "C2-W-088: A `{m` that opens nothing there, such as an escaped one or one glued to its own closer (C2-I-061), does not end the chain, and the closer glued to it is text and is not escaped.",
+  "summary": "a superscript holding a superscript of `^}` and then `^}x{^^}` three times in one text node: each `{^^}` is glued and opens nothing, so the chain goes on past it and leaves its closer bare (carve#8023)",
+  "kind": "write",
+  "tree": {
+   "type": "document",
+   "astVersion": "3.0",
+   "children": [
+    {
+     "type": "paragraph",
+     "children": [
+      {
+       "type": "superscript",
+       "children": [
+        {
+         "type": "superscript",
+         "children": [
+          {
+           "type": "text",
+           "value": "^}"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "value": "^}x{^^}^}x{^^}^}x{^^}"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "options": {},
+  "expected": {
+   "carve": "{^{^\\^}^}\\^}x{^^}\\^}x{^^}\\^}x{^^}^}\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+ {
+  "id": "CC-3553",
+  "clauses": [
+   "C2-W-088",
+   "C2-W-010",
+   "C2-I-061"
+  ],
+  "why": "C2-W-088: A `{m` that opens nothing there, such as an escaped one or one glued to its own closer (C2-I-061), does not end the chain, and the closer glued to it is text and is not escaped.",
+  "summary": "a superscript holding a superscript of `^}` and then `^}x{^^}` 256 times in one text node: the chain goes on past every glued `{^^}`, so one repeated round escapes every `^}` behind it (carve#8023)",
+  "kind": "write",
+  "tree": {
+   "type": "document",
+   "astVersion": "3.0",
+   "children": [
+    {
+     "type": "paragraph",
+     "children": [
+      {
+       "type": "superscript",
+       "children": [
+        {
+         "type": "superscript",
+         "children": [
+          {
+           "type": "text",
+           "value": "^}"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "value": "^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}^}x{^^}"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "options": {},
+  "expected": {
+   "carve": "{^{^\\^}^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}\\^}x{^^}^}\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+ {
+  "id": "CC-3554",
+  "clauses": [
+   "C2-W-088",
+   "C2-W-010"
+  ],
+  "why": "C2-W-088: A `{m` that opens nothing there, such as an escaped one or one glued to its own closer (C2-I-061), does not end the chain, and the closer glued to it is text and is not escaped.",
+  "summary": "a superscript holding a superscript of `^}` and then `^}{^x^}` three times in one text node: each `{^` is written escaped and opens nothing, so the chain goes on past it (carve#8023)",
+  "kind": "write",
+  "tree": {
+   "type": "document",
+   "astVersion": "3.0",
+   "children": [
+    {
+     "type": "paragraph",
+     "children": [
+      {
+       "type": "superscript",
+       "children": [
+        {
+         "type": "superscript",
+         "children": [
+          {
+           "type": "text",
+           "value": "^}"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "value": "^}{^x^}^}{^x^}^}{^x^}"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "options": {},
+  "expected": {
+   "carve": "{^{^\\^}^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}^}\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+ {
+  "id": "CC-3555",
+  "clauses": [
+   "C2-W-088",
+   "C2-W-010"
+  ],
+  "why": "C2-W-088: A `{m` that opens nothing there, such as an escaped one or one glued to its own closer (C2-I-061), does not end the chain, and the closer glued to it is text and is not escaped.",
+  "summary": "a superscript holding a superscript of `^}` and then `^}{^x^}` 256 times in one text node: the chain goes on past every escaped `{^`, so one repeated round escapes every `^}` behind it (carve#8023)",
+  "kind": "write",
+  "tree": {
+   "type": "document",
+   "astVersion": "3.0",
+   "children": [
+    {
+     "type": "paragraph",
+     "children": [
+      {
+       "type": "superscript",
+       "children": [
+        {
+         "type": "superscript",
+         "children": [
+          {
+           "type": "text",
+           "value": "^}"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "value": "^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}^}{^x^}"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "options": {},
+  "expected": {
+   "carve": "{^{^\\^}^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}\\^}\\{^x\\^}^}\n",
    "diagnostics": [],
    "diagnosticsComplete": true
   },

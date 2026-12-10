@@ -132,6 +132,27 @@ export function spelledEnd(w: TextEscapes, node: TextNode, from: number, bytes: 
   return rest === 0 ? at : -1
 }
 
+/** The UTF-8 byte offset, in the spelling of the text `node`, of each of the ascending offsets `wanted` of its value. */
+export function spelledBytes(w: TextEscapes, node: TextNode, wanted: readonly number[], flags: number): number[] {
+  const value = node.value
+  const escapes = w.escapes.get(node) ?? []
+  const out: number[] = []
+  const cursor: BraceQuoteCursor = { at: 0, brace: false, quote: 0 }
+  let next = 0
+  let bytes = 0
+  for (let at = 0, index = 0; index < wanted.length && at < value.length; at++) {
+    const asked = next < escapes.length && escapes[next] === at
+    if (asked) next++
+    const slash = asked || alwaysEscaped(value, at, flags, cursor) ? 1 : 0
+    if (at === wanted[index]) {
+      out.push(bytes + slash)
+      index++
+    }
+    bytes += unitBytes(value, at) + slash
+  }
+  return out
+}
+
 export function textNode(w: TextWriter, node: TextNode, flags: number): string {
   const value = node.value
   const points = (flags & IN_CELL) !== 0 ? w.wrapPoints?.get(node) : undefined

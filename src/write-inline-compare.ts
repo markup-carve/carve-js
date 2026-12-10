@@ -239,9 +239,20 @@ export function parseEndsInText(c: Check, es: readonly Node[], at: Cursor, owner
   }
   // C2-W-026, C2-W-092: the content ended at the start of a line, which opened a block.
   if (at.vi === 0 && at.i > 0 && isBreak(es[at.i - 1])) escapeLineStart(c, es, openerLine(es, at.i), owner)
-  else if (CLOSING_MARKS.has(owner.type)) closedEarly(c, es, at.i, at.vi, owner)
+  else if (CLOSING_MARKS.has(owner.type)) closedEarlyInText(c, es, at, owner)
   else c.losses.push([owner, null])
   return false
+}
+
+/** `closedEarly`, keeping where the text starts in the parse when its own closer took the backslash (C2-W-088). */
+function closedEarlyInText(c: Check, es: readonly Node[], at: Cursor, owner: Node): void {
+  const placed = c.escapes.length
+  closedEarly(c, es, at.i, at.vi, owner)
+  const escape = c.escapes.at(-1)
+  const text = es[at.i]
+  if (c.escapes.length > placed && escape !== undefined && escape[0] === text && c.closers.has(escape) && at.anchor === at.i) {
+    c.textStarts.set(escape[0], { byte: at.anchorByte, flags: c.flags })
+  }
 }
 
 /**
