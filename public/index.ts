@@ -21,7 +21,7 @@ import { stringOffsetOfByte as stringOffsetOfByteImpl, utf8Length } from '../src
 import { CarveTreeError, type AnnotationRangeSidecar, validateTree as validateTreeImpl, validateTreeWithAnnotations } from '../src/ast-validate.ts'
 import { migrateTree as migrateTreeImpl, type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
 import { cloneTree, type DocumentNode, type ReadonlyDocumentNode, treeForReader } from '../src/ast.ts'
-import { type SourceLayout } from '../src/layout.ts'
+import { type WriteOptions } from './write-options.ts'
 import { type SmartPunctuationNode } from '../src/ast-nodes.ts'
 import { SMART_GLYPHS, SMART_KIND_NAMES, SMART_SOURCES } from '../src/inline-tables.ts'
 import { type ExtensionDefinition } from '../src/extensions/types.ts'
@@ -173,18 +173,7 @@ export {
   createWriterRegistry, RESERVED_WRITER_TARGETS, type Writer, type WriterOptions, type WriterRegistry, type WriterResult,
   writeDocument,
 } from './writers.ts'
-
-/** The options of `write` and `writeWithDiagnostics` (C2-W-001, C2-W-102). */
-export interface WriteOptions {
-  /** The extensions whose nodes the writer spells (C2-X-038). */
-  extensions?: readonly ExtensionDefinition[]
-  /** The sidecar of the tree (C2-L-004), as `parseWithLayout` returns it. */
-  layout?: SourceLayout
-  /** C2-W-068: pads the cells of each column of a pipe table to one display width. */
-  alignTables?: boolean
-  /** C2-W-002: reads each written group of blocks back and compares it with the tree. On unless `false`. */
-  check?: boolean
-}
+export { type WriteOptions } from './write-options.ts'
 
 /** The options of `decodeTree` (C2-A-188). */
 export interface DecodeOptions {
