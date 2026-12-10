@@ -45,7 +45,7 @@ describe('render findings around snippet copies', () => {
 
   it('C2-N-063: ranges a finding in an included definition in that file, not in the top-level source', () => {
     const files: Record<string, string> = { 'c.crv': '{$v}: [x](javascript:a)\n\n[d](javascript:a)\n' }
-    const includes = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not_found' as const }
+    const includes = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not-found' as const }
     const { diagnostics } = renderWithDiagnostics('hello javascript:a\n\n{{ c.crv }}\n\n{{ $v }} javascript:a\n', { includes })
     expect(diagnostics.map((entry) => [entry.path, entry.file, entry.range])).toEqual([
       ['/children/1/children/1/children/0/href', 'c.crv', { startOffset: 25, endOffset: 42 }],

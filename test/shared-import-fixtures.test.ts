@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { importDocument, ImportInputError, ImportLimitError, type ImportOptions, type Format } from '../import/src/index.ts'
-import { importDocument as importHtmlDocument, type ImportOptions as HtmlImportOptions } from '../public/import.ts'
+import { importDocument as importHtmlDocument, type CoreImportOptions as HtmlImportOptions } from '../public/import.ts'
 import { CarveRenderError, encodeTree } from '../src/index.ts'
 import { type Holds, judgeHolds } from '../scripts/holds.ts'
 
@@ -31,7 +31,10 @@ const resolvedImportCases = new Set([
   'ticket-carve-7876-strong-slash', 'ticket-carve-7876-brace-strong',
 ])
 // Pinned cases whose expected output a later ruling replaced, dropped from the ratchet until the next pin updates them.
-const supersededImportCases: ReadonlySet<string> = new Set<string>()
+const supersededImportCases: ReadonlySet<string> = new Set<string>([
+  // carve#8042: this pinned Rust-origin row expects success for the misspelled core key tabGroup.
+  'test-html-c0df670900',
+])
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
 const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>()
 
@@ -144,7 +147,7 @@ describe('the overrides of the pinned import fixtures are not stale', () => {
   it('names only superseded cases that still fail their pinned expectation', () => {
     const results = allFixtures.filter(entry => supersededImportCases.has(entry.fixture.id))
       .map(entry => [entry.fixture.id, mismatches(entry.fixture, entry.from).join(', ') || null] as const)
-    expect(judgeHolds(results, holdsOf(supersededImportCases, 'carve-js#6356')).stale).toEqual([])
+    expect(judgeHolds(results, holdsOf(supersededImportCases, 'carve#8042 labels ruling')).stale).toEqual([])
   })
 
   it('replaces only pinned expectations that the engine fails', () => {

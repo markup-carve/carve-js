@@ -55,8 +55,8 @@ describe('write reads a supplied sidecar (carve#7849)', () => {
     expect(refusedBy(tree, 5 as never)).toEqual(['', 'invalid-record'])
     expect(refusedBy(tree, { ...sidecar('a', []), version: 1 } as never)).toEqual(['/version', 'unsupported-version'])
     expect(refusedBy(tree, { ...sidecar('a', []), extra: 1 } as never)).toEqual(['/extra', 'invalid-record'])
-    expect(refusedBy(tree, sidecar('a', [{ path: '/children/0', startByte: 0, endByte: 2 }]))).toEqual(['/nodes/0/endByte', 'invalid-range'])
-    expect(refusedBy(tree, sidecar('a', [{ path: '/children/0', startByte: 0, endByte: 1, bare: 'yes' }])))
+    expect(refusedBy(tree, sidecar('a', [{ path: '/children/0', startOffset: 0, endOffset: 2 }]))).toEqual(['/nodes/0/endOffset', 'invalid-range'])
+    expect(refusedBy(tree, sidecar('a', [{ path: '/children/0', startOffset: 0, endOffset: 1, bare: 'yes' }])))
       .toEqual(['/nodes/0/bare', 'invalid-record'])
   })
 
@@ -69,7 +69,7 @@ describe('write reads a supplied sidecar (carve#7849)', () => {
       .toEqual([`/nodes/${parsed.layout.nodes.indexOf(cell)}/wraps/1/line`, 'invalid-wraps'])
     const paragraph = parseWithLayout('a')
     const wraps = [{ line: 2, path: '/children/0/children/0', offset: 0 }, { line: 1, path: '/children/0/children/0', offset: 0 }]
-    const onParagraph = sidecar('a', [{ path: '/children/0', startByte: 0, endByte: 1, wraps }])
+    const onParagraph = sidecar('a', [{ path: '/children/0', startOffset: 0, endOffset: 1, wraps }])
     expect(write(paragraph.tree, { layout: onParagraph })).toBe('a\n')
     const onRow = parsed.layout.nodes.map((entry) => entry.path === cell.path.replace(/\/children\/\d+$/u, '')
       ? { ...entry, wraps } : entry)
@@ -88,9 +88,9 @@ describe('write reads a supplied sidecar (carve#7849)', () => {
       })
       expect(refusedBy(parsed.tree, { ...parsed.layout, nodes }), type).toEqual([`/nodes/${index}`, 'unpaired-raw'])
     }
-    const onParagraph = sidecar('a', [{ path: '/children/0', startByte: 0, endByte: 1, openerRaw: '```' }])
+    const onParagraph = sidecar('a', [{ path: '/children/0', startOffset: 0, endOffset: 1, openerRaw: '```' }])
     expect(write(parse('a'), { layout: onParagraph })).toBe('a\n')
-    const empty = sidecar('a', [{ path: '/children/0', startByte: 0, endByte: 1, openerRaw: '', closerRaw: '' }])
+    const empty = sidecar('a', [{ path: '/children/0', startOffset: 0, endOffset: 1, openerRaw: '', closerRaw: '' }])
     expect(write(parse('a'), { layout: empty })).toBe('a\n')
     // A quote of `>` lines and a line or braced comment have no runs, so the pair is not judged there.
     const quote = parseWithLayout('> a\n')
@@ -102,7 +102,7 @@ describe('write reads a supplied sidecar (carve#7849)', () => {
       const parsed = parseWithLayout(source)
       const path = source.startsWith('{') ? '/children/0/children/0' : '/children/0'
       const nodes = [...parsed.layout.nodes.filter((entry) => entry.path !== path),
-        { path, startByte: 0, endByte: 1, openerRaw: '%%%' }].sort((x, y) => x.path.length - y.path.length)
+        { path, startOffset: 0, endOffset: 1, openerRaw: '%%%' }].sort((x, y) => x.path.length - y.path.length)
       expect(() => write(parsed.tree, { layout: { ...parsed.layout, nodes } }), source).not.toThrow()
     }
   })
@@ -110,12 +110,12 @@ describe('write reads a supplied sidecar (carve#7849)', () => {
   it('checks an entry that names no node only for its shape, order and range (C2-L-058)', () => {
     const tree = parse('a')
     for (const path of ['/children/3', '/children/0/children/0/value', '/children/0/x~1y', '/constructor']) {
-      expect(write(tree, { layout: sidecar('a', [{ path, startByte: 0, endByte: 1, openerRaw: '```' }]) }), path).toBe('a\n')
-      expect(refusedBy(tree, sidecar('a', [{ path, startByte: 0, endByte: 1, headerRows: -1 }])), path)
+      expect(write(tree, { layout: sidecar('a', [{ path, startOffset: 0, endOffset: 1, openerRaw: '```' }]) }), path).toBe('a\n')
+      expect(refusedBy(tree, sidecar('a', [{ path, startOffset: 0, endOffset: 1, headerRows: -1 }])), path)
         .toEqual(['/nodes/0/headerRows', 'invalid-record'])
-      expect(refusedBy(tree, sidecar('a', [{ path, startByte: 0, endByte: 2 }])), path).toEqual(['/nodes/0/endByte', 'invalid-range'])
+      expect(refusedBy(tree, sidecar('a', [{ path, startOffset: 0, endOffset: 2 }])), path).toEqual(['/nodes/0/endOffset', 'invalid-range'])
     }
-    const twice = sidecar('a', [{ path: '/children/3', startByte: 0, endByte: 1 }, { path: '/children/3', startByte: 0, endByte: 1 }])
+    const twice = sidecar('a', [{ path: '/children/3', startOffset: 0, endOffset: 1 }, { path: '/children/3', startOffset: 0, endOffset: 1 }])
     expect(refusedBy(tree, twice)).toEqual(['/nodes/1/path', 'entry-order'])
   })
 

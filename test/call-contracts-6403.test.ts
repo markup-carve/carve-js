@@ -78,7 +78,7 @@ describe('carve-js#6403: positions: false', () => {
   })
 
   it('createEditorSession refuses positions: false instead of overriding it', () => {
-    expect(refusedWith(() => createEditorSession('a\n', { positions: false }), CarveOptionError))
+    expect(refusedWith(() => createEditorSession('a\n', { positions: false } as never), CarveOptionError))
       .toMatchObject({ option: 'positions' })
     expect(createEditorSession('a\n', { positions: true }).snapshot().source).toBe('a\n')
   })

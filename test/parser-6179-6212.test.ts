@@ -63,7 +63,7 @@ describe('carve-js#6212: references in extension views', () => {
   it('keeps the definition scope of a snippet copied into the inactive view', () => {
     const source = '[r]: /outer\n\n{{ a }}\n\n::: details\n{{ $s }}\n:::\n'
     const includes = ({ path }: { path: string }) => path === 'a'
-      ? { text: '[r]: /inner\n\n{$s}: [x][r]\n', id: path } : { error: 'not_found' as const }
+      ? { text: '[r]: /inner\n\n{$s}: [x][r]\n', id: path } : { error: 'not-found' as const }
     const parsed = parseTree(source, { extensions, includes, positions: false })
     const resolved = resolveTree(parsed, { extensions })
     const extension = resolved.document.children[2] as BlockExtensionNode

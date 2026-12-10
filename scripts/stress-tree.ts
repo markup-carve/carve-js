@@ -155,7 +155,7 @@ export const INCLUDE_SHAPES: readonly Shape[] = [
 
 function includesOf(files: Readonly<Record<string, string>>): { includes: { resolver: (request: { path: string }) => unknown } } {
   return { includes: { resolver: (request) => (Object.hasOwn(files, request.path) ? { text: files[request.path], id: request.path }
-    : { error: 'not_found' }) } }
+    : { error: 'not-found' }) } }
 }
 
 // carve-php 0.1.17 needed three times the memory of 0.1.16 on one document. Bytes per byte of

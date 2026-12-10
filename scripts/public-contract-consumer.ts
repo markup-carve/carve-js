@@ -1,12 +1,12 @@
 // Run against the installed package, not the source tree. Both supported TypeScript versions compile this file.
 import {
-  CarveInputError, CarveOptionError, CarveRenderError, CarveTreeError, decodeTree, encodeTree, format,
+  CarveInputError, CarveOptionError, CarveRenderError, CarveTreeError, createWriterRegistry, decodeTree, encodeTree, format,
   formatWithDiagnostics, importDocument, lint, parse, parseWithDiagnostics, render, renderWithDiagnostics,
   validateTree, write, writeWithDiagnostics, treesEqual,
 } from '@markup-carve/carve'
 import { fileSystemResolver } from '@markup-carve/carve/node'
 import { importDocument as importFormat, ImportInputError } from '@markup-carve/carve/import'
-import { exportDocument, toMarkdown } from '@markup-carve/carve/export'
+import { registerExports, toMarkdown } from '@markup-carve/carve/export'
 import { tableOfContents } from '@markup-carve/carve/extensions'
 import * as prettier from '@markup-carve/carve/prettier'
 import { upgrade } from '@markup-carve/carve/upgrade'
@@ -65,8 +65,9 @@ rejects(() => importFormat(1 as never, { from: 'html' }), ImportInputError, /inp
 assert.equal(importFormat('# Title', { from: 'gfm' }).source, '= Title\n')
 
 // Export calls agree with the registry route for the same target.
-assert.equal(exportDocument('markdown', tree).output, toMarkdown(tree).output)
-rejects(() => exportDocument('unknown', tree), CarveOptionError, /unknown|target/i)
+const writers = registerExports(createWriterRegistry())
+assert.equal(writers.write('markdown', tree).output, toMarkdown(tree).output)
+rejects(() => writers.write('unknown', tree), CarveOptionError, /unknown|target/i)
 
 // Node, extension, Prettier and upgrade subpaths have executable public contracts too.
 const resolver = fileSystemResolver('/')

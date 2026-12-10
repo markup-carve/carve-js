@@ -130,13 +130,13 @@ describe('shape', () => {
     }))).toBe('/version: version 3 is not implemented')
   })
 
-  it('C2-L-009: an entry has path, startByte and endByte, the facts, and no other field', () => {
+  it('C2-L-009: an entry has path, startOffset and endOffset, the facts, and no other field', () => {
     expect(refusal(recordWith((_record, node) => {
       node['column'] = 1
     }))).toBe('/nodes/0/column: is not a field of a node entry')
     expect(refusal(recordWith((_record, node) => {
-      delete node['startByte']
-    }))).toBe('/nodes/0/startByte: is not an integer of at least 0')
+      delete node['startOffset']
+    }))).toBe('/nodes/0/startOffset: is not an integer of at least 0')
     expect(refusal(recordWith((_record, node) => {
       node['bare'] = 'yes'
     }))).toBe('/nodes/0/bare: is not a boolean')
@@ -183,15 +183,15 @@ describe('shape', () => {
     const item = result.layout.nodes.find((node) => node.path === '/children/1/children/0')!
     const { pos } = ofType(childrenOf(result.tree.children[1])[0], 'list_item')
     if (pos === undefined) throw new Error('the item has no position')
-    expect([item.startByte, item.endByte]).toEqual([pos.startOffset, pos.endOffset])
-    expect([item.startByte, item.endByte]).toEqual([9, 13])
+    expect([item.startOffset, item.endOffset]).toEqual([pos.startOffset, pos.endOffset])
+    expect([item.startOffset, item.endOffset]).toEqual([9, 13])
     expect(refusal(recordWith((_record, node) => {
-      node['endByte'] = 5
-    }))).toBe('/nodes/0/endByte: is past the end of the source')
+      node['endOffset'] = 5
+    }))).toBe('/nodes/0/endOffset: is past the end of the source')
     expect(refusal(recordWith((_record, node) => {
-      node['startByte'] = 3
-      node['endByte'] = 2
-    }))).toBe('/nodes/0/startByte: is behind endByte')
+      node['startOffset'] = 3
+      node['endOffset'] = 2
+    }))).toBe('/nodes/0/startOffset: is behind endOffset')
     // The wrap offset counts bytes of the value too: `é ` is three bytes.
     expect(entry('| é |\n+ ü |\n', CELL)!.wraps![0]!.offset).toBe(3)
   })
@@ -200,17 +200,17 @@ describe('shape', () => {
     const result = parseWithLayout('| a |\n+ b |\n')
     const cell = ofType(asNode(resolvePointer(result.tree, CELL)), 'table_cell')
     expect(cell.pos).toBeUndefined()
-    expect(result.layout.nodes.find((node) => node.path === CELL)).toMatchObject({ startByte: 1, endByte: 10 })
+    expect(result.layout.nodes.find((node) => node.path === CELL)).toMatchObject({ startOffset: 1, endOffset: 10 })
     // A cell that spans rows runs to its fragment in the continuation row of the row below.
-    expect(entry('| a | b |\n| ^ | c |\n+ z | y |\n', CELL)).toMatchObject({ startByte: 1, endByte: 24 })
+    expect(entry('| a | b |\n| ^ | c |\n+ z | y |\n', CELL)).toMatchObject({ startOffset: 1, endOffset: 24 })
   })
 
   it('C2-L-014: an entry stands only where a fact was measured, and an absent fact is no value', () => {
     const nodes = layoutOf('a *b* `c`\n').nodes
     expect(nodes.map((node) => node.path)).toEqual([FIRST])
-    expect(Object.keys(nodes[0]!)).toEqual(['path', 'startByte', 'endByte', 'blankLinesBefore', 'blankLinesAfter'])
+    expect(Object.keys(nodes[0]!)).toEqual(['path', 'startOffset', 'endOffset', 'blankLinesBefore', 'blankLinesAfter'])
     expect(refusal({ version: 2, encoding: 'utf-8', source: 'a', lineEndings: 'none', bom: false, nodes: [] })).toBeNull()
-    expect(refusal({ version: 2, encoding: 'utf-8', source: 'a', lineEndings: 'none', bom: false, nodes: [{ path: '', startByte: 0, endByte: 1 }] })).toBeNull()
+    expect(refusal({ version: 2, encoding: 'utf-8', source: 'a', lineEndings: 'none', bom: false, nodes: [{ path: '', startOffset: 0, endOffset: 1 }] })).toBeNull()
   })
 
   it('C2-L-015: a record never reports a default as what the author wrote', () => {
@@ -225,9 +225,9 @@ describe('shape', () => {
     const record = layoutOf('. a\n. b\n')
     expect(record).toMatchObject({ version: 2, encoding: 'utf-8', source: '. a\n. b\n', lineEndings: 'lf', bom: false })
     expect(record.nodes).toEqual(expect.arrayContaining([
-      expect.objectContaining({ path: '/children/0', startByte: 0, endByte: 7, bare: true }),
-      expect.objectContaining({ path: '/children/0/children/0', startByte: 0, endByte: 3, markerRaw: '.', markerColumn: 0, contentColumn: 2 }),
-      expect.objectContaining({ path: '/children/0/children/1', startByte: 4, endByte: 7, markerRaw: '.', markerColumn: 0, contentColumn: 2 }),
+      expect.objectContaining({ path: '/children/0', startOffset: 0, endOffset: 7, bare: true }),
+      expect.objectContaining({ path: '/children/0/children/0', startOffset: 0, endOffset: 3, markerRaw: '.', markerColumn: 0, contentColumn: 2 }),
+      expect.objectContaining({ path: '/children/0/children/1', startOffset: 4, endOffset: 7, markerRaw: '.', markerColumn: 0, contentColumn: 2 }),
     ]))
   })
 })
@@ -331,10 +331,10 @@ describe('facts moved out of the tree', () => {
   it('the second example of the document: the facts it shows are in the record, which holds more', () => {
     const record = layoutOf('| a |\n+ b |\n')
     expect(record.nodes).toEqual([
-      expect.objectContaining({ path: '/children/0', startByte: 0, endByte: 11, sourceFormat: 'pipe' }),
-      { path: '/children/0/children/0/children/0', startByte: 0, endByte: 11, continuationLines: 1 },
+      expect.objectContaining({ path: '/children/0', startOffset: 0, endOffset: 11, sourceFormat: 'pipe' }),
+      { path: '/children/0/children/0/children/0', startOffset: 0, endOffset: 11, continuationLines: 1 },
       {
-        path: '/children/0/children/0/children/0/children/0', startByte: 1, endByte: 10,
+        path: '/children/0/children/0/children/0/children/0', startOffset: 1, endOffset: 10,
         wraps: [{ line: 1, path: '/children/0/children/0/children/0/children/0/children/0/children/0', offset: 2 }],
       },
     ])
@@ -404,9 +404,9 @@ describe('measured facts', () => {
     }))).toBe('/nodes/0/attachment: is not one of preceding, none')
   })
 
-  it('C2-L-025: continuationStyle has one value, in the order lazy, indent, marker_line, none', () => {
+  it('C2-L-025: continuationStyle has one value, in the order lazy, indent, marker-line, none', () => {
     const item = `${FIRST}/children/0`
-    expect(entry('- a\n', item)!.continuationStyle).toBe('marker_line')
+    expect(entry('- a\n', item)!.continuationStyle).toBe('marker-line')
     expect(entry('- a\n  b\n', item)!.continuationStyle).toBe('indent')
     expect(entry('- a\n\n  b\n', item)!.continuationStyle).toBe('indent')
     expect(entry('- a\nb\n', item)!.continuationStyle).toBe('lazy')
@@ -473,7 +473,7 @@ describe('measured facts', () => {
   it('C2-L-028: no value for a continuation marker, and no fact for a leading or a trailing pipe', () => {
     expect(refusal(recordWith((_record, node) => {
       node['continuationStyle'] = 'explicit'
-    }))).toBe('/nodes/0/continuationStyle: is not one of lazy, indent, marker_line, none')
+    }))).toBe('/nodes/0/continuationStyle: is not one of lazy, indent, marker-line, none')
     expect(refusal(recordWith((_record, node) => {
       node['attachment'] = 'continuation'
     }))).toBe('/nodes/0/attachment: is not one of preceding, none')
@@ -508,7 +508,7 @@ describe('defaults, from the side of the record', () => {
 
   it('C2-L-032: the bullet character is in the tree, and no fact holds it', () => {
     expect(ofType(parse('* a\n').children[0], 'list').marker).toEqual({ kind: 'bullet', char: '*' })
-    expect(Object.keys(entry('* a\n', FIRST)!)).toEqual(['path', 'startByte', 'endByte', 'blankLinesBefore', 'blankLinesAfter'])
+    expect(Object.keys(entry('* a\n', FIRST)!)).toEqual(['path', 'startOffset', 'endOffset', 'blankLinesBefore', 'blankLinesAfter'])
   })
 
   it('C2-L-033: quote lines are the form a record states with fenced false', () => {
@@ -620,8 +620,8 @@ describe('every example of the specification', () => {
         const value = resolvePointer(result.tree, node.path)
         const target = isNode(value) ? value : undefined
         expect(target, `${label} ${node.path}`).toHaveProperty('type')
-        expect(node.endByte, `${label} ${node.path}`).toBeLessThanOrEqual(length)
-        if (target?.pos !== undefined) expect([node.startByte, node.endByte], `${label} ${node.path}`).toEqual([target.pos.startOffset, target.pos.endOffset])
+        expect(node.endOffset, `${label} ${node.path}`).toBeLessThanOrEqual(length)
+        if (target?.pos !== undefined) expect([node.startOffset, node.endOffset], `${label} ${node.path}`).toEqual([target.pos.startOffset, target.pos.endOffset])
         for (const wrap of node.wraps ?? []) expect(resolvePointer(result.tree, wrap.path), `${label} ${wrap.path}`).toHaveProperty('type')
       }
     }

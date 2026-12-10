@@ -11,7 +11,7 @@
  * - writers: `createWriterRegistry`, `writeDocument`, `RESERVED_WRITER_TARGETS`.
  *
  * Nothing else of the engine is reachable through this entry. The extension host contract (`ExtensionDefinition`,
- * `ExtensionRenderer`, `ExtensionRenderHost`, the structured renderer output types, `tabsExtensions`, `tabsRenderer`) is
+ * `ExtensionRenderer`, `ExtensionRenderHost`, the structured renderer output types) is
  * frozen as of 0.2.1 (spec/0.2/extensions.md C2-X-033 to C2-X-087).
  */
 import { decodeTree as decodeTreeImpl, encodeEnvelope as encodeEnvelopeImpl, encodeTree as encodeTreeImpl } from '../src/ast-json.ts'
@@ -47,10 +47,10 @@ import { smartTypographyTree as smartTypographyTreeImpl, type TreeTypographyOpti
 
 export {
   CarveInputError, CarveRenderError, type LayoutResult, parse, type ParseResult, parseWithDiagnostics, parseWithLayout,
-  type RenderOutput, renderView, type DocumentTransform, type NamedDocumentTransform,
+  type RenderResult, renderView, type DocumentTransform, type NamedDocumentTransform,
 } from '../src/api.ts'
 import {
-  type NamedDocumentTransform, type RenderOutput, render as renderImpl, renderCopy,
+  type NamedDocumentTransform, type RenderResult, render as renderImpl, renderCopy,
   renderWithDiagnostics as renderWithDiagnosticsImpl,
   renderWithDocumentTransforms as renderWithDocumentTransformsImpl,
 } from '../src/api.ts'
@@ -122,13 +122,14 @@ export type {
 } from '../src/ast-nodes.ts'
 export { treesEqual } from '../src/ast-json.ts'
 export { createStreamingSession, type StreamingOptions, type StreamingSession, type StreamingSnapshot } from '../src/streaming-session.ts'
-export { createEditorSession, EditorChangeError, type EditorChange, type EditorSession, type EditorSnapshot, type EditorUpdate, type EditorRange, type EditorMappedNode, type EditorToken } from '../src/editor-session.ts'
+export { createEditorSession, EditorChangeError, type EditorChange, type EditorSession, type EditorSessionOptions, type EditorSnapshot, type EditorUpdate, type EditorRange, type EditorMappedNode, type EditorToken } from '../src/editor-session.ts'
 export { type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, type TreeErrorReason } from '../src/ast-validate.ts'
 export { type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
 export { LAYOUT_VERSION, type NodeLayout, type SourceLayout, type Wrap } from '../src/layout.ts'
 export { CarveLayoutError, type LayoutErrorReason } from '../src/layout-validate.ts'
 export {
-  CarveOptionError, type CodeBlockRenderer, type HeadingIds, type Mode, type OptionErrorReason, type ParseOptions, type Profile,
+  CarveOptionError, type CodeBlockRenderer, type HeadingIds, type Labels, type Mode, type OptionErrorReason, type Options,
+  type ParseOptions, type Profile,
   type RenderOptions, type Social, type SocialRequest, type SoftBreak, type UrlPolicy,
 } from '../src/options.ts'
 export { type LintPlatform, type RenderLossCode } from '../src/option-tables.ts'
@@ -137,16 +138,19 @@ export { NODE_TYPES, SPEC_VERSION, VERSION } from '../src/package-info.ts'
 export { type RegionResult } from '../src/include-source.ts'
 export { type ApplyPatchOptions, CarvePatchError, type PatchErrorReason, type PatchOperation } from '../src/tree-patch.ts'
 export { assessTablePreservation, CarvePreservationError, type TableField, type TableFinding,
-  type TablePreservationOptions, type TablePreservationReport, type TableReason, type TableTarget, type TableTargetOptions,
+  type TableAssessmentOptions, type TablePreservationOptions, type TablePreservationReport, type TableReason,
+  type TableTarget, type TableTargetOptions,
   type TableUncheckedField } from '../src/table-preservation.ts'
 export { renderWithTablePreservation, type HtmlPreservationOptions, type MarkdownPreservationOptions,
-  type PlainPreservationOptions, type AnsiPreservationOptions, type TablePreservationOutput } from './preservation.ts'
+  type PlainPreservationOptions, type AnsiPreservationOptions, type TablePreservationOutput,
+  type CommonPreservationOptions, type PreservationOptions, type PreservationOptionsFor } from './preservation.ts'
 export { CarveReversiblePatchError, type PatchDirection, type ReversibleTreePatch, type ReversiblePatchReason, type TreeChange,
 } from '../src/reversible-tree-patch.ts'
 export { format, type FormatOptions, type FormatOutput, formatWithDiagnostics } from '../src/format.ts'
 export { CarveWriteError, type WriteOutput } from '../src/write.ts'
 export { type Diagnostic } from '../src/diagnostics.ts'
 export { type DiagnosticCode } from '../src/diagnostic-codes.ts'
+export { type ByteRange } from '../src/byte-range.ts'
 export {
   type IncludeAnswer, type IncludeConfig, type IncludeError, type IncludeRequest, type IncludeResolver,
 } from '../src/include-settings.ts'
@@ -168,13 +172,13 @@ export {
   type TextOutput,
 } from '../src/extensions/output.ts'
 /** The standard tabs extension and its renderer. */
-export { tabsExtensions, tabsRenderer } from '../src/extensions/tabs.ts'
 export {
   type CoreImportFormat, importDocument, ImportInputError, type ImportInputReason, ImportLimitError, type ImportLimitOption,
-  type ImportDiagnostic, type ImportOptions, type ImportResult,
+  type ImportDiagnostic, type Adapter, type CoreImportOptions, type ImportResult,
 } from './import.ts'
 export {
-  createWriterRegistry, RESERVED_WRITER_TARGETS, type Writer, type WriterOptions, type WriterRegistry, type WriterResult,
+  createWriterRegistry, RESERVED_WRITER_TARGETS, type BuiltInWriterOptions, type OptionsForTarget,
+  type BuiltInWriterTarget, type WriterTarget, type Writer, type WriterOptions, type WriterRegistry, type WriterResult,
   writeDocument,
 } from './writers.ts'
 export { type WriteOptions } from './write-options.ts'
@@ -272,7 +276,7 @@ export interface IncludeRegionOptions {
 
 /**
  * The region `name` of the file text `text`, as an include directive with `@region:name` selects it (C2-N-037 to
- * C2-N-043): its text and its first and last line, from 1. Where the directive reports `region_invalid`, `ok` is false
+ * C2-N-043): its text and its first and last line, from 1. Where the directive reports `region-invalid`, `ok` is false
  * and `reason` says why.
  */
 export function includeRegion(text: string, name: string, options?: IncludeRegionOptions): RegionResult {
@@ -324,13 +328,13 @@ export function render(input: string | Uint8Array | ReadonlyDocumentNode, option
 }
 
 /** The HTML of Carve source or of a tree with the diagnostics of the run (C2-A-173). */
-export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderOutput {
+export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderResult {
   return renderWithDiagnosticsImpl(renderInput(input, options), options)
 }
 
 /** C2-X-053 to C2-X-055: transforms run in registration order on a copy, leaving the supplied tree intact. */
 export function renderWithDocumentTransforms(input: string | Uint8Array | ReadonlyDocumentNode,
-  transforms: readonly NamedDocumentTransform[], options?: RenderOptions): RenderOutput {
+  transforms: readonly NamedDocumentTransform[], options?: RenderOptions): RenderResult {
   return renderWithDocumentTransformsImpl(renderInput(input, options), transforms, options)
 }
 

@@ -32,7 +32,7 @@ export function virtualResolver(files: Readonly<Record<string, string | Uint8Arr
   return (request: IncludeRequest): IncludeAnswer => {
     calls.push(request)
     const text = Object.hasOwn(files, request.path) ? files[request.path] : undefined
-    return text === undefined ? { error: 'not_found' } : { text, id: request.path }
+    return text === undefined ? { error: 'not-found' } : { text, id: request.path }
   }
 }
 

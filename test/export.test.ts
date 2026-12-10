@@ -11,7 +11,7 @@ import { format } from '../src/format.ts'
 import { type DocumentNode, type Node } from '../src/ast.ts'
 import { CarveOptionError } from '../src/options.ts'
 import {
-  CarveExportError, EXPORT_TARGETS, exportDocument, exportTargets, exportWriters, registerExports, toAnsi, toMarkdown, toPlainText,
+  CarveExportError, EXPORT_TARGETS, exportWriters, registerExports, toAnsi, toMarkdown, toPlainText,
 } from '../public/export.ts'
 import { createWriterRegistry, RESERVED_WRITER_TARGETS, type Writer } from '../public/writers.ts'
 
@@ -102,10 +102,10 @@ describe('the writer registry', () => {
   })
 
   it('writes by target name, and refuses an unknown target with the list of known ones', () => {
-    expect(exportTargets()).toEqual(['html', 'carve', 'markdown', 'plain', 'ansi'])
-    expect(exportDocument('plain', parse('*a*')).output).toBe('a\n')
-    expect(exportDocument('html', parse('a')).output).toBe('<p>a</p>')
-    expect(() => exportDocument('pdf', parse('a'))).toThrow(/known targets: html, carve, markdown, plain, ansi/u)
+    const writers = registerExports(createWriterRegistry())
+    expect(writers.targets()).toEqual(['html', 'carve', 'markdown', 'plain', 'ansi'])
+    expect(toPlainText(parse('*a*')).output).toBe('a\n')
+    expect(() => writers.write('pdf', parse('a'))).toThrow(/known targets: html, carve, markdown, plain, ansi/u)
   })
 })
 

@@ -4,7 +4,7 @@ import { parse } from '../src/api.ts'
 import { lint } from './lint.ts'
 
 const resolver = (files) => (request) => Object.hasOwn(files, request.path)
-  ? { text: files[request.path], id: request.path } : { error: 'not_found' }
+  ? { text: files[request.path], id: request.path } : { error: 'not-found' }
 
 describe('lint and includes', () => {
   it('C2-N-054, C2-N-055: a child uses its parent link and note definitions', () => {

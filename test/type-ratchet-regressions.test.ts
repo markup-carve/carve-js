@@ -10,7 +10,7 @@ function patch(source: Uint8Array, edits: SourcePatch['edits']): SourcePatch {
 describe('checked source patch access', () => {
   it('keeps an incomplete UTF-8 suffix outside the edit', () => {
     const source = Uint8Array.from([0x61, 0xe2, 0x82])
-    const result = applySourcePatch(source, patch(source, [{ startByte: 0, endByte: 1, replacement: 'b' }]))
+    const result = applySourcePatch(source, patch(source, [{ startOffset: 0, endOffset: 1, replacement: 'b' }]))
     expect(result).toEqual(Uint8Array.from([0x62, 0xe2, 0x82]))
   })
 

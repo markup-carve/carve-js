@@ -72,8 +72,8 @@ function narrowed(removed: string, added: string, offset: number, entry: string)
   let tail = 0
   while (tail < removed.length - head && tail < added.length - head
     && removed[removed.length - 1 - tail] === added[added.length - 1 - tail]) tail++
-  const startByte = offset + bytes(removed.slice(0, head))
-  return { startByte, endByte: startByte + bytes(removed.slice(head, removed.length - tail)),
+  const startOffset = offset + bytes(removed.slice(0, head))
+  return { startOffset, endOffset: startOffset + bytes(removed.slice(head, removed.length - tail)),
     replacement: added.slice(head, added.length - tail), entry }
 }
 

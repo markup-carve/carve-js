@@ -1,6 +1,8 @@
 import { type AutolinkNode, type DocumentNode, type Inline, type LinkNode, type Node } from '../../ast.ts'
 import { bundleOf, type ExtensionBundle } from '../standard/bundle.ts'
 import { pairOf, removePair, rewriteTree, setPair } from './common.ts'
+import { DEFAULT_DENIED_SCHEMES } from '../../option-tables.ts'
+import { CarveOptionError, type UrlPolicy } from '../../options.ts'
 
 /** The renderer writes no attributes on an autolink, so a transform that sets one turns it into the link it renders as. */
 function asLink(node: AutolinkNode): LinkNode {
@@ -50,11 +52,7 @@ export function externalLinks(options: ExternalLinksOptions = {}): ExtensionBund
 }
 
 /** Options of {@link linkPolicy}. */
-export interface LinkPolicyOptions {
-  /** Schemes a link may use; `null` allows every scheme that is not denied. Default `null`. */
-  allowedSchemes?: string[] | null
-  /** Schemes a link may not use. Default `javascript`, `vbscript`, `data` and `file`. */
-  deniedSchemes?: string[]
+export interface LinkPolicyOptions extends UrlPolicy {
   /** Hosts an `http` or `https` link may point to, with their subdomains; `null` allows all. Default `null`. */
   allowedDomains?: string[] | null
   /** Hosts, with their subdomains, a link may not point to. Default none. */
@@ -149,8 +147,8 @@ function compilePolicy(options: LinkPolicyOptions): Policy {
   return {
     allowExternal: options.allowExternal ?? true,
     allowInternal: options.allowInternal ?? true,
-    denied: lower(options.deniedSchemes ?? ['javascript', 'vbscript', 'data', 'file']),
-    allowed: options.allowedSchemes === undefined || options.allowedSchemes === null ? null : lower(options.allowedSchemes),
+    denied: lower(options.deny ?? (options.allow === undefined ? DEFAULT_DENIED_SCHEMES : [])),
+    allowed: options.allow === undefined ? null : lower(options.allow),
     allowedDomains: options.allowedDomains === undefined || options.allowedDomains === null
       ? null : options.allowedDomains.map(canonicalHost),
     deniedDomains: (options.deniedDomains ?? []).map(canonicalHost),
@@ -201,7 +199,43 @@ function policyAllows(policy: Policy, input: string): boolean {
  * Applies a link policy to the render view: a link, autolink or image whose URL the policy refuses is written as its
  * text, and each link that stays gets the `rel` values. It narrows the core URL policy (C2-H-159), never widens it.
  */
+function checkLinkPolicyFields(options: LinkPolicyOptions): void {
+  for (const [name, value] of Object.entries({ allowedDomains: options.allowedDomains, deniedDomains: options.deniedDomains,
+    rel: options.rel })) {
+    if (value !== undefined && value !== null && (!Array.isArray(value) || !value.every((item) => typeof item === 'string'))) {
+      throw new CarveOptionError(name, 'not a list of strings')
+    }
+  }
+  for (const [name, value] of Object.entries({ allowExternal: options.allowExternal, allowInternal: options.allowInternal })) {
+    if (value !== undefined && typeof value !== 'boolean') throw new CarveOptionError(name, 'not a boolean')
+  }
+  if (options.baseHost !== undefined && typeof options.baseHost !== 'string') {
+    throw new CarveOptionError('baseHost', 'not a string')
+  }
+}
+
+function checkSchemeList(name: 'allow' | 'deny', value: readonly string[] | undefined): void {
+  if (value !== undefined && (!Array.isArray(value) || !value.every((scheme) => typeof scheme === 'string'))) {
+    throw new CarveOptionError(name, 'not a list of strings')
+  }
+}
+
+function checkLinkPolicyOptions(options: LinkPolicyOptions): void {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new CarveOptionError('options', 'not an object')
+  }
+  checkSchemeList('allow', options.allow)
+  checkSchemeList('deny', options.deny)
+  if (options.allow !== undefined && options.deny !== undefined) {
+    throw new CarveOptionError('allow', 'cannot be combined with deny')
+  }
+  const keys = new Set(['allow', 'deny', 'allowedDomains', 'deniedDomains', 'allowExternal', 'allowInternal', 'rel', 'baseHost'])
+  for (const key of Object.keys(options)) if (!keys.has(key)) throw new CarveOptionError(key, 'unknown option', 'unknown-option')
+  checkLinkPolicyFields(options)
+}
+
 export function linkPolicy(options: LinkPolicyOptions = {}): ExtensionBundle {
+  checkLinkPolicyOptions(options)
   const rel = options.rel ?? []
   const policy = compilePolicy(options)
   return bundleOf({

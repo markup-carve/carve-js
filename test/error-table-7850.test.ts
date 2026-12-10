@@ -56,9 +56,9 @@ describe('the other rows', () => {
     const source = 'ab'
     const patch = { version: 2 as const, sourceBytes: 2, sourceFingerprint: sourceFingerprint(source),
       targetTreeFingerprint: treeFingerprint(parse(source)),
-      edits: [{ startByte: 1, endByte: 1, replacement: 'x' }, { startByte: 1, endByte: 1, replacement: 'y' }] }
+      edits: [{ startOffset: 1, endOffset: 1, replacement: 'x' }, { startOffset: 1, endOffset: 1, replacement: 'y' }] }
     expect(fields(thrown(() => applySourcePatch(source, patch)), 'path', 'reason'))
-      .toEqual({ path: '/edits/1/startByte', reason: 'ambiguous-insertion' })
+      .toEqual({ path: '/edits/1/startOffset', reason: 'ambiguous-insertion' })
   })
 
   it('tree patch codes: invalid-patch, invalid-operation, missing-member, result-invalid', () => {
@@ -93,7 +93,7 @@ describe('the other rows', () => {
     expect(reason({ ...record, nodes: [...record.nodes].reverse() })).toBe('entry-order')
     expect(reason({ ...record, encoding: 'base64', source: '*' })).toBe('invalid-encoding')
     const first = record.nodes[0]!
-    expect(reason({ ...record, nodes: [{ ...first, startByte: 99, endByte: 100 }, ...record.nodes.slice(1)] }))
+    expect(reason({ ...record, nodes: [{ ...first, startOffset: 99, endOffset: 100 }, ...record.nodes.slice(1)] }))
       .toBe('invalid-range')
   })
 

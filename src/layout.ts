@@ -10,6 +10,7 @@ import { cellRange, cellWraps, continuationRows, type TableRows, tableRows } fro
 import { contentSource, type LayoutTrace } from './ast-inline.ts'
 import { type BlockNode } from './tree.ts'
 import { ByteCursor } from './positions.ts'
+import { type ByteRange } from './byte-range.ts'
 import { withoutUnpairedSurrogates } from './unicode.ts'
 
 export const LAYOUT_VERSION = 2
@@ -24,10 +25,8 @@ export interface Wrap {
 }
 
 /** C2-L-009: the entry of one node. Every fact is optional, and an absent fact means unknown (C2-L-014). */
-export interface NodeLayout {
+export interface NodeLayout extends ByteRange {
   path: string
-  startByte: number
-  endByte: number
   bare?: boolean
   fenced?: boolean
   hardBreakOpener?: boolean
@@ -41,7 +40,7 @@ export interface NodeLayout {
   markerRaw?: string
   markerColumn?: number
   contentColumn?: number
-  continuationStyle?: 'lazy' | 'indent' | 'marker_line' | 'none'
+  continuationStyle?: 'lazy' | 'indent' | 'marker-line' | 'none'
   blankLinesBefore?: number
   blankLinesAfter?: number
   openerRaw?: string
@@ -108,8 +107,8 @@ function addEntry(walk: Walk, node: Node, path: string, start: number, end: numb
   const pos = node.pos
   walk.nodes.push({
     path,
-    startByte: pos === undefined ? walk.bytes(start) : pos.startOffset,
-    endByte: pos === undefined ? walk.bytes(end) : pos.endOffset,
+    startOffset: pos === undefined ? walk.bytes(start) : pos.startOffset,
+    endOffset: pos === undefined ? walk.bytes(end) : pos.endOffset,
     ...facts,
   })
 }

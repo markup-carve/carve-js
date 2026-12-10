@@ -74,18 +74,18 @@ The Markdown target is CommonMark with the GFM tables, task lists, strikethrough
 ## The writer registry
 
 The exports register on the writer registry under the reserved targets `markdown`, `plain` and `ansi`. No other
-writer may take those names. `exportDocument` writes by target name, which is what the command line uses
-(`carve render --to markdown|plain|ansi`), and refuses an unknown target with a message that lists the known ones.
-`EXPORT_TARGETS` lists the three export targets, `exportWriters` holds their writers, and `exportTargets()`
-returns every target `exportDocument` accepts.
+writer may take those names. `toMarkdown`, `toPlainText` and `toAnsi` are the direct export calls.
+For a dynamic target, `registerExports(createWriterRegistry())` gives the writer registry the three exports,
+and its `write` call refuses an unknown target with a message listing the known ones. The command line uses
+those same targets (`carve render --to markdown|plain|ansi`). `EXPORT_TARGETS` lists the three export formats.
 
 ```ts
 import { createWriterRegistry, parse } from '@markup-carve/carve'
-import { exportDocument, registerExports } from '@markup-carve/carve/export'
+import { registerExports, toPlainText } from '@markup-carve/carve/export'
 
 const writers = registerExports(createWriterRegistry())
 if (writers.targets().join() !== 'html,carve,markdown,plain,ansi') throw new Error(writers.targets().join())
-if (exportDocument('plain', parse('*a*')).output !== 'a\n') throw new Error('plain')
+if (toPlainText(parse('*a*')).output !== writers.write('plain', parse('*a*')).output) throw new Error('plain')
 ```
 
 ## Differences to the 0.1 writers

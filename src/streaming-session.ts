@@ -22,7 +22,7 @@ export interface StreamingSession {
 /** @experimental Staged (C2-T-060): the shape may change in a 0.2.x minor. */
 export type StreamingOptions = ParseOptions & RenderOptions
 
-function appendBytes(left: Uint8Array, right: Uint8Array): Uint8Array {
+function appendOffsets(left: Uint8Array, right: Uint8Array): Uint8Array {
   const result = new Uint8Array(left.length + right.length)
   result.set(left)
   result.set(right, left.length)
@@ -228,7 +228,7 @@ function reconcileScope(state: SyntaxState, parsed: DocumentNode): DocumentNode 
 function advanceSyntax(state: SyntaxState, added: Uint8Array): { raw: DocumentNode, source?: Uint8Array } {
   state.chunks.push(added)
   state.sourceLength += added.length
-  state.tail = appendBytes(state.tail, added)
+  state.tail = appendOffsets(state.tail, added)
   const started = performance.now()
   const canRetain = state.plain && !state.globalSyntax
   const boundary = canRetain ? closedParagraph(state.tail, state.retainedBytes === 0, state.scope) : null

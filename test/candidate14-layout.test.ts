@@ -10,6 +10,6 @@ it('C2-L-020, C2-L-058: a wrap offset cannot pass the cell source span', () => {
 
 it('C2-L-011: a table child precedes a table column in document order', () => {
   const layout = parseWithLayout('| a |\n').layout
-  layout.nodes.push({ path: '/children/0/columns/0', startByte: 0, endByte: 5 })
+  layout.nodes.push({ path: '/children/0/columns/0', startOffset: 0, endOffset: 5 })
   expect(() => validateLayout(layout)).not.toThrow()
 })

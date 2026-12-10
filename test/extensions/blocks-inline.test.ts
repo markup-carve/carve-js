@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { newCaseMismatches } from '../../scripts/corpus-new.mjs'
-import { lint, parse, render, renderWithDiagnostics, renderWithDocumentTransforms, write } from '../../public/index.ts'
+import { CarveOptionError, lint, parse, render, renderWithDiagnostics, renderWithDocumentTransforms, write } from '../../public/index.ts'
 import {
   colorSwatch, defaultAttributes, element, details, inlineFootnotesToParentheses, isSmartQuoteLocaleSupported, listTable, semanticSpan,
   SMART_QUOTE_LOCALES, smartQuoteLocales, smartQuotes, spoiler, tabNormalize, wikilinks, withExtensions, type ExtensionBundle,
@@ -299,7 +299,7 @@ describe('document transforms', () => {
     const html = renderWithDocumentTransforms('a\tb `c\td`\n\n```\n\tx\n```\n', [], use(tabNormalize({ width: 4 }))).html
     expect(html).toBe('<p>a\tb <code>c    d</code></p>\n<pre><code>    x\n</code></pre>')
     expect(renderWithDocumentTransforms('```\n\tx\n```\n', [], use(tabNormalize())).html).toBe('<pre><code>  x\n</code></pre>')
-    expect(() => tabNormalize({ width: -1 })).toThrow(RangeError)
+    expect(() => tabNormalize({ width: -1 })).toThrow(CarveOptionError)
   })
 
   it('writes inline footnotes in parentheses', () => {

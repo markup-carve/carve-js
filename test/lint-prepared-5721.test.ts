@@ -21,7 +21,7 @@ describe('prepared lint handle', () => {
   it('keeps included-file diagnostics', () => {
     const source = '{{ child.crv }}\n'
     const options = { includes: (request: { path: string }) => request.path === 'child.crv'
-      ? { text: '[x]()\n', id: request.path } : { error: 'not_found' as const } }
+      ? { text: '[x]()\n', id: request.path } : { error: 'not-found' as const } }
     expect(lint(prepareLint(source, options))).toEqual(lint(source, options))
   })
 })

@@ -5,12 +5,13 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import * as api from '../public/index.ts'
 import { fileSystemResolver } from '../public/node.ts'
+import { tabs } from '../public/extensions.ts'
 import {
   AST_VERSION, CarveInputError, CarveLayoutError, CarveOptionError, CarveRenderError, CarveTreeError, CarveWriteError,
   createWriterRegistry, decodeTree, DEFAULT_DENIED_SCHEMES, encodeEnvelope, encodeTree, format, formatWithDiagnostics,
   importDocument, ImportInputError, includeDependencies, isUrlAllowed, LAYOUT_VERSION, lint, MAX_TREE_DEPTH, migrateTree,
   parse, parseWithDiagnostics, parseWithLayout, render, renderView, RESERVED_WRITER_TARGETS, renderWithDiagnostics, stringOffsetOfByte,
-  tabsExtensions, tabsRenderer, urlScheme, utf8Length, validateTree, write, writeDocument, type Writer,
+  urlScheme, utf8Length, validateTree, write, writeDocument, type Writer,
   writeWithDiagnostics,
 } from '../public/index.ts'
 
@@ -41,7 +42,7 @@ describe('the public 0.2 entry', () => {
       'headingId', 'importDocument', 'includeDependencies',
       'includeRegion', 'isUrlAllowed', 'lint', 'mergeTree', 'migrateTree', 'parse', 'parseWithDiagnostics', 'parseWithLayout', 'positionOf', 'prepareLint',
       'render', 'renderDiff', 'renderView', 'renderWithDiagnostics', 'renderWithDocumentTransforms', 'renderWithTablePreservation', 'smartTypographyTree', 'sourceFingerprint', 'stringOffsetOfByte', 'summarizeTreeChanges',
-      'tabsExtensions', 'tabsRenderer', 'treeFingerprint', 'treesEqual', 'urlScheme', 'utf8Length', 'validateTree', 'write',
+      'treeFingerprint', 'treesEqual', 'urlScheme', 'utf8Length', 'validateTree', 'write',
       'writeDocument', 'writeWithDiagnostics',
     ].sort())
   })
@@ -126,7 +127,7 @@ describe('the public 0.2 entry', () => {
   it('expands includes through a resolver and lists the dependencies', () => {
     const files: Record<string, string> = { 'part.crv': 'Included.\n' }
     const resolver = ({ path }: { path: string }) =>
-      Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not_found' as const }
+      Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not-found' as const }
     expect(render('{{ part.crv }}', { includes: resolver })).toContain('Included.')
     const tree = parse('{{ part.crv }}\n\n{{ gone.crv }}', { includes: { resolver, file: 'main.crv' } })
     expect(includeDependencies(tree).map((entry) => [entry.path, entry.read])).toEqual([['part.crv', true], ['gone.crv', false]])
@@ -141,8 +142,8 @@ describe('the public 0.2 entry', () => {
     writeFileSync(join(dir, 'docs/part.crv'), 'From disk.\n')
     const resolver = fileSystemResolver(dir)
     expect(render('{{ docs/part.crv }}', { includes: resolver })).toContain('From disk.')
-    expect(resolver({ path: '../outside.crv', options: {} })).toEqual({ error: 'outside_root' })
-    expect(resolver({ path: 'docs/none.crv', options: {} })).toEqual({ error: 'not_found' })
+    expect(resolver({ path: '../outside.crv', options: {} })).toEqual({ error: 'outside-root' })
+    expect(resolver({ path: 'docs/none.crv', options: {} })).toEqual({ error: 'not-found' })
   })
 
   it('encodes, decodes, validates and migrates trees', () => {
@@ -181,7 +182,7 @@ describe('the public 0.2 entry', () => {
 
   it('renders the provisional tabs extension', () => {
     const source = ':::: tabs\n::: tab "Install"\nRun.\n:::\n::::\n'
-    const html = render(source, { extensions: tabsExtensions, renderers: { 'carve.tabs': tabsRenderer } })
+    const html = render(source, tabs())
     expect(html).toContain('Install')
     optionError(() => render('a', { renderers: { x: { render: () => '' } } } as never), 'renderers')
   })
@@ -193,7 +194,7 @@ describe('writers', () => {
     expect(writeDocument('carve', parse('a')).output).toBe('a\n')
     expect(writeDocument('html', parse('`x`{=latex}')).diagnostics.map((entry) => entry.code)).toEqual(['raw-format-dropped'])
     expect(refusal(() => writeDocument('html', parse('`x`{=latex}'), { strictLosses: true }))).toBeInstanceOf(CarveRenderError)
-    optionError(() => writeDocument('markdown', parse('a')), 'target')
+    optionError(() => writeDocument('markdown' as never, parse('a')), 'target')
     optionError(() => writeDocument('html', parse('a'), { alignTables: true } as never), 'alignTables')
     optionError(() => writeDocument('carve', parse('a'), { headingIds: 'lower' } as never), 'headingIds')
     optionError(() => writeDocument('carve', parse('a'), { strictLosses: 1 } as never), 'strictLosses')
@@ -215,7 +216,7 @@ describe('writers', () => {
     expect(writers.write('stub', parse('= a\n\nb'), { strictLosses: true }).output).toBe('heading,paragraph')
     expect(calls).toEqual([{ strictLosses: true }])
     expect(createWriterRegistry().has('stub')).toBe(false)
-    expect(refusal(() => writeDocument('stub', parse('a')))).toBeInstanceOf(CarveOptionError)
+    expect(refusal(() => writeDocument('stub' as never, parse('a')))).toBeInstanceOf(CarveOptionError)
   })
 
   it('refuses taken, reserved and malformed targets', () => {

@@ -11,7 +11,7 @@ and the writer registry. The header of `public/index.ts` lists them; nothing els
 
 | Entry | Runs in | Holds |
 |---|---|---|
-| `@markup-carve/carve` | browsers, Node, Deno, bundlers (Vite, webpack, Astro, Obsidian) | every call below, the node types and the tabs extension |
+| `@markup-carve/carve` | browsers, Node, Deno, bundlers (Vite, webpack, Astro, Obsidian) | every core call below and the node types |
 | `@markup-carve/carve/node` | Node | `fileSystemResolver` and its `FileResolverOptions`, the include resolver that reads files |
 | `@markup-carve/carve/extensions` | browsers, Node, bundlers | the standard extensions, their option types and the renderer output constructors ([Extensions](#extensions)) |
 | `@markup-carve/carve/import` | browsers, Node, bundlers | `importDocument` for Markdown, GFM, Djot, BBCode and HTML, `BbcodeInputTooLargeError`, `BBCODE_MAX_INPUT_LENGTH` ([import.md](import.md)) |
@@ -25,10 +25,9 @@ never loads them.
 
 ## Migrating diagnostic and tree error codes in 0.2.x
 
-In 0.2.0, `Diagnostic.code` (including `ImportDiagnostic.code`) was `string`. In 0.2.1 it is
-`DiagnosticCode | (string & {})`: editors complete the known codes of the exported `DiagnosticCode` union, and a
-code that a later 0.2.x release adds is still a valid value. The code set of each channel grows in minor releases,
-so a `switch` over `code` keeps a `default` branch:
+In 0.2.0, `Diagnostic.code` (including `ImportDiagnostic.code`) was `string`. In 0.2.1 it is the exported
+`DiagnosticCode` union. An unknown code is a type error; update to the latest engine declarations when new codes ship.
+Keep a `default` branch when switching over codes to handle values received from a newer engine:
 
 ```ts
 import type { Diagnostic, DiagnosticCode } from '@markup-carve/carve'
@@ -105,6 +104,32 @@ patch, source-patch and layout errors. `new CarveOptionError(option, detail, rea
 
 ## Migrating to the settled public types in 0.2.1
 
+The public API uses one `ByteRange` (`startOffset`, `endOffset`) for every UTF-8 source span. `Position`,
+`Diagnostic.range`, `NodeLayout`, `SourceEdit`, `SourcePatchDiagnostic`, `fixEdits` and upgrade edits share those
+names. Include resolver causes and layout `continuationStyle` values use kebab-case.
+
+| Before (0.2.0) | After (0.2.1) |
+|---|---|
+| `layout.nodes[0].startByte`, `patch.edits[0].endByte` | `layout.nodes[0].startOffset`, `patch.edits[0].endOffset` |
+| `{ error: 'not_found' }`, `continuationStyle: 'marker_line'` | `{ error: 'not-found' }`, `continuationStyle: 'marker-line'` |
+| `render(source, { labels: { footnoteBacklinnk: 'Back' } })` silently ignores the typo | `CarveOptionError` points to `/labels/footnoteBacklinnk`; the 15 core names are typed by `Labels` |
+| `labels: { details: 'Details' }` for a standard extension | `labels: { 'carve.details': 'Details' }`; an untitled block spoiler uses `'carve.spoilerBlock'` |
+| `tabsExtensions` plus a separately keyed `tabsRenderer` | `tabs()` from `./extensions` returns one bundle; `tabs({ mode: 'aria' })` selects ARIA output |
+| root `ImportOptions` and `./import` `ImportOptions` | root `CoreImportOptions` for HTML/BBCode; `./import` keeps `ImportOptions` for all formats |
+| invalid factory mode or option throws `Error` or `RangeError` | `CarveOptionError` with the option name and path |
+| `linkPolicy({ allowedSchemes: ['https'] })` | `linkPolicy({ allow: ['https'] })`; the scheme fields share `UrlPolicy` |
+| `createEditorSession(source, { positions: false })` compiles, then throws | `EditorSessionOptions` only permits `positions: true`; every snapshot has positions |
+| `RenderOutput` returned by `renderWithDiagnostics` | `RenderResult`, with the same `html`, `diagnostics` and `suppressedDiagnostics` fields |
+
+```ts
+import { parseWithLayout, render } from '@markup-carve/carve'
+import { tabs } from '@markup-carve/carve/extensions'
+
+const layout = parseWithLayout('a').layout
+const firstByte = layout.nodes[0]!.startOffset
+const html = render(':::: tabs\n::: tab "A"\nBody\n:::\n::::\n', tabs({ mode: 'aria' }))
+```
+
 0.2.1 is the last release that changes a public type in a breaking way. What moved:
 
 | 0.2.0 | 0.2.1 |
@@ -114,7 +139,7 @@ patch, source-patch and layout errors. `new CarveOptionError(option, detail, rea
 | `platforms?: readonly string[]` | `readonly LintPlatform[]` |
 | `fixableRules: readonly string[]` | `readonly RuleId[]`; `RuleId` is exported |
 | `FixResult.applied: Map<string, number>` | a frozen record by rule id: `result.applied['markdown-strong-double-star']`, and `JSON.stringify` keeps it |
-| `fixEdits` returns `FixEdit[]` (`startOffset`, `endOffset`, `text`) | `SourceEdit[]` (`startByte`, `endByte`, `replacement`), the edit of source patches (C2-T-068); `FixEdit` is gone |
+| `fixEdits` returns `FixEdit[]` (`startOffset`, `endOffset`, `text`) | `SourceEdit[]` (`startOffset`, `endOffset`, `replacement`), the edit of source patches (C2-T-068); `FixEdit` is gone |
 | `UpgradeEdit` (`range.startOffset`, `range.endOffset`, `text`, `entry`) | `SourceEdit` and `entry` |
 | `upgrade(...).records[].range` in UTF-16 units | in UTF-8 bytes, as every diagnostic range counts |
 | `upgrade(...).records[].class` `'unverified explanation'`, `status` `'no mapped row'` | `'unverified-explanation'`, `'no-mapped-row'` |
@@ -540,15 +565,15 @@ known `path` (an RFC 6901 pointer into the tree), `range` (UTF-8 byte offsets) a
 ## Includes
 
 A parse expands include directives only when the `includes` option gives a resolver. The resolver is a function of
-the request (`path`, `section`, `options`, `from`) that returns the text with an id, or one error: `not_found`,
-`outside_root`, `unreadable` or `non_text`.
+the request (`path`, `section`, `options`, `from`) that returns the text with an id, or one error: `not-found`,
+`outside-root`, `unreadable` or `non-text`.
 
 ```ts
 import { includeDependencies, parse, render } from '@markup-carve/carve'
 
 const files: Record<string, string> = { 'chapter.crv': '= Chapter\n\nBody.\n' }
 const resolver = ({ path }: { path: string }) =>
-  Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not_found' as const }
+  Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not-found' as const }
 
 const html = render('{{ chapter.crv }}', { includes: resolver })
 if (!html.includes('Body.')) throw new Error(html)
@@ -559,7 +584,7 @@ if (includeDependencies(tree)[0]?.file !== 'chapter.crv') throw new Error('no de
 On Node, `fileSystemResolver(root, options)` from `@markup-carve/carve/node` reads files below `root`, as the
 command line does. `root` must be an absolute path: a relative, empty or blank root is refused with
 `CarveOptionError`, so expansion stays off until the host names a root (C2-N-014). `maxFileBytes` makes a larger file `unreadable` (it can lower the 8 MiB cap, not raise it), and
-`allowAbsolute: false` refuses an absolute include path with `outside_root`; by default an absolute path is read
+`allowAbsolute: false` refuses an absolute include path with `outside-root`; by default an absolute path is read
 when it lies inside the root (C2-N-012).
 
 `carve flatten` writes a file with its includes expanded as one Carve file; the library has no such call.
@@ -670,7 +695,7 @@ JSON.
 `upgrade(source, { edits })` from `@markup-carve/carve/upgrade` rewrites Carve 0.1 source into 0.2, as
 `carve upgrade` does, and returns `output`, `changed`, `records` (the upgrade rows that applied), `check` and
 `engine01`. A record `range` counts UTF-8 bytes of the input. With `edits: true` it also returns the changes from
-the input to the output, each a `SourceEdit` (`startByte`, `endByte`, `replacement`) with its upgrade row `entry`, so
+the input to the output, each a `SourceEdit` (`startOffset`, `endOffset`, `replacement`) with its upgrade row `entry`, so
 an editor can offer them one at a time.
 
 ```js
@@ -688,7 +713,7 @@ it off, and a fix is kept only where its node stands at the finding after the re
 rule id, as a frozen record. Includes are not read: a fix rewrites only the source it is given, so `includes` is refused.
 
 `fixEdits(source, diagnostic)` returns the edits for one finding of `lint(source)`: each is a `SourceEdit` with
-`startByte` and `endByte` (UTF-8 bytes, as in the diagnostic) and its `replacement`. It returns null where the rule has no
+`startOffset` and `endOffset` (UTF-8 bytes, as in the diagnostic) and its `replacement`. It returns null where the rule has no
 fix, or where the fix would not hold. Where two rules report one range with different replacements (`~x~` under
 `djot-subscript-tilde` and `deprecated-bare-strike`), `fix` leaves the range as written, while `fixEdits` gives each
 finding its own edits, so an editor can offer both choices.
@@ -702,7 +727,7 @@ if (result.output !== '*bold* and {~strike~}\n' || result.applied['markdown-stro
 const source = 'Some **bold** text.\n'
 const finding = lint(source).find((entry) => entry.code === 'markdown-strong-double-star')
 const edits = finding === undefined ? null : fixEdits(source, finding)
-if (edits?.[0]?.replacement !== '*' || edits[0].startByte !== 5) throw new Error('fixEdits')
+if (edits?.[0]?.replacement !== '*' || edits[0].startOffset !== 5) throw new Error('fixEdits')
 ```
 
 ## Prettier
@@ -773,7 +798,7 @@ A definition may carry a `documentTransform`, `{ transform, appliesTo? }`, which
 registration order (C2-X-053); a failure is reported under the extension's name. `renderWithDocumentTransforms` runs
 further `NamedDocumentTransform`s after the registered ones.
 
-`tabsExtensions` and `tabsRenderer` are the standard tabs extension. `standardTabsRenderer({ mode: 'aria' })` selects
+`tabs()` from `@markup-carve/carve/extensions` is the standard tabs bundle. `tabs({ mode: 'aria' })` selects
 ARIA buttons and panels; the host must supply the script that switches panels in that mode. `mode: 'css'` is the
 default. More standard extensions come from `@markup-carve/carve/extensions`. Every factory there returns an
 `ExtensionBundle`, `{ extensions, renderers }`, which is itself valid render options; `withExtensions(...bundles)`
@@ -788,10 +813,11 @@ and `referencesRenderer`. `fencedRenderName(word)` gives the extension name of a
 (`carve.fencedRender.mermaid`), the key of its renderer.
 
 ```ts
-import { render, tabsExtensions, tabsRenderer } from '@markup-carve/carve'
+import { render } from '@markup-carve/carve'
+import { tabs } from '@markup-carve/carve/extensions'
 
 const source = ':::: tabs\n::: tab "Install"\nRun.\n:::\n::::\n'
-const html = render(source, { extensions: tabsExtensions, renderers: { 'carve.tabs': tabsRenderer } })
+const html = render(source, tabs())
 if (!html.includes('Install')) throw new Error(html)
 
 // A host renderer: one element around the node's inline content.
@@ -816,8 +842,8 @@ The option and helper types of the extensions moved with their factories, under 
 `QuoteCharacters`, `SanitizeResult`, `SanitizeSvgOptions`, `SmartQuotesOptions`, `SwatchPosition`, `SwatchShape`,
 `TableOfContentsOptions` and `WikilinksOptions`.
 
-`DefaultAttributesOptions`, `TabsOptions` and `TabsMode` are gone. `defaultAttributes` takes a
-`DefaultAttributesMap`, `imgFence(options)` takes `ImgFenceOptions`, and `standardTabsRenderer({ mode: 'aria' })` selects the tab
+`DefaultAttributesOptions` is gone. `defaultAttributes` takes a `DefaultAttributesMap`, `imgFence(options)` takes
+`ImgFenceOptions`, and `tabs({ mode: 'aria' })` takes `TabsOptions` with `TabsMode` to select the tab
 mode. `HeadingLevelShiftOptions` became the `headingShift` render option.
 
 ### Removed types
@@ -860,7 +886,7 @@ The types of the calls:
 | `ReversibleAstPatch`, `Change`, `ChangeKind` | `ReversibleTreePatch`, `TreeChange` | use `createReversibleTreePatch` and `summarizeTreeChanges`; version 1 patches cannot be replayed |
 | `MergeConflict`, `MergeOptions`, `MergeResolution`, `MergeResult`, `SourceEdit`, `SourcePatch`, `SourceSuggestion` | `MergeConflict`, `MergeResult`, `SourceEdit`, `SourcePatch` | use the typed tree merge and version 2 source patch calls |
 | `CarveRenderOptions`, `CarveConversionResult`, `ConversionDiagnostic`, `ConversionDiagnostics` | `WriteOptions`, `WriteOutput`, `Diagnostic` |  |
-| `RenderResult`, `CheckedRenderOptions`, `RenderLoss`, `RenderLossCode` | `RenderOutput`, `RenderOptions`, `Diagnostic` | a loss is a diagnostic of the `render-loss` channel; `strictLosses` is a render option |
+| `RenderResult`, `CheckedRenderOptions`, `RenderLoss`, `RenderLossCode` | `RenderResult`, `RenderOptions`, `Diagnostic` | the 0.2.0 name `RenderOutput` became `RenderResult` in 0.2.1; a loss is a diagnostic of the `render-loss` channel |
 | `RenderDocumentOptions`, `RenderTarget`, `DocumentRenderTarget` | `WriterOptions`, the writer target string | `writeDocument` and `createWriterRegistry` |
 | `MarkdownRenderOptions`, `PlainTextRenderOptions`, `AnsiRenderOptions` | `MarkdownExportOptions`, `PlainTextExportOptions`, `AnsiExportOptions` | from `@markup-carve/carve/export` |
 | `ProfileOptions`, `ProfileFilterResult`, `ProfileViolation`, `DisallowedAction` | `Profile`, `Diagnostic` | the `profile` option; a profile loss is a diagnostic |
@@ -944,7 +970,7 @@ old and new host HTML. The command line spelling is `carve upgrade --registered-
 | `LinkPolicy` | the `urlPolicy` option | `isUrlAllowed` tests one URL; `linkPolicy({ baseHost })` from `@markup-carve/carve/extensions` takes the domain and host rules |
 | `smartQuotes` | the `smartTypography` option with `smartQuotes` from `@markup-carve/carve/extensions` | `smartQuotes(options)` sets the quote glyphs of a locale |
 | `details`, `spoiler`, `semanticSpan`, `listTable`, `colorSwatch`, `wikilinks`, `smartQuoteLocales`, `isSmartQuoteLocaleSupported`, `SMART_QUOTE_LOCALES`, `defaultAttributes`, `tabNormalize` | same names from `@markup-carve/carve/extensions` | see [blocks and inline extensions](extensions-blocks-inline.md) |
-| `tabs` | `tabsExtensions`, `tabsRenderer` |  |
+| `tabs` | `tabs` (`@markup-carve/carve/extensions`) | one bundle for the definitions and renderer |
 | `fencedRender`, `mermaid`, `d2`, `graphviz`, `wavedrom`, `abc`, `plantuml`, `vegaLite`, `chart`, `presets`, `mathBlock`, `codeGroup`, `codeCallouts` | same names from `@markup-carve/carve/extensions` | each returns `{ extensions, renderers }`, see [fenced renderers](fenced-renderers.md) |
 | `glossary`, `index`, `citations` | same names from `@markup-carve/carve/extensions` | each returns `{ extensions, renderers }`, see [glossary, index and citations](extensions-reference.md) |
 | `tableOfContents`, `tocPlacement`, `headingPermalinks`, `headingNumbers`, `externalLinks`, `autolink` | `@markup-carve/carve/extensions` | each returns `{ extensions, renderers }`, see [Standard extensions: navigation](extensions-navigation.md) |

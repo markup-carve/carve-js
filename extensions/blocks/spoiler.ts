@@ -25,11 +25,11 @@ const blockRenderer: ExtensionRenderer = {
   version: '1',
   render(node, host) {
     if (node.type !== 'block_extension') throw new TypeError('carve.spoilerBlock is a block extension')
-    return renderDisclosure(node, host, host.labels['spoiler'] ?? 'Spoiler', 'spoiler')
+    return renderDisclosure(node, host, host.labels['carve.spoilerBlock'] ?? 'Spoiler', 'spoiler')
   },
   buildTime(node, host) {
     if (node.type !== 'block_extension') throw new TypeError('carve.spoilerBlock is a block extension')
-    const heading = element('h3', [['class', 'spoiler-title']], [titleOutput(node, host, host.labels['spoiler'] ?? 'Spoiler')])
+    const heading = element('h3', [['class', 'spoiler-title']], [titleOutput(node, host, host.labels['carve.spoilerBlock'] ?? 'Spoiler')])
     const base = { ...node, attrs: withClass(node.attrs, 'spoiler-revealed') }
     return container('section', nodeAttrs(base, host, 'spoiler'), heading, node.slots?.['body'] ?? [], host)
   },

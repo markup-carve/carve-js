@@ -43,9 +43,9 @@ describe('validateLayout', () => {
   const record = (first: string, second: string): SourceLayout => ({
     version: LAYOUT_VERSION, encoding: 'utf-8', source: 'abcdef', lineEndings: 'none', bom: false,
     nodes: [
-      { path: '/children/0', startByte: 0, endByte: 6 },
-      { path: `/children/0/slots/${first}/0`, startByte: 1, endByte: 2 },
-      { path: `/children/0/slots/${second}/0`, startByte: 3, endByte: 4 },
+      { path: '/children/0', startOffset: 0, endOffset: 6 },
+      { path: `/children/0/slots/${first}/0`, startOffset: 1, endOffset: 2 },
+      { path: `/children/0/slots/${second}/0`, startOffset: 3, endOffset: 4 },
     ],
   })
   const extensionTree = { ...tree, children: [{ type: 'block_extension', name: 'x.pair' }] } as unknown as DocumentNode
@@ -79,8 +79,8 @@ describe('validateLayout', () => {
 
   it('refuses a path that goes back into a named slot already left', () => {
     const entries = (...paths: string[]): SourceLayout => ({
-      ...record('a', 'b'), nodes: [{ path: '/children/0', startByte: 0, endByte: 6 },
-        ...paths.map((path, at) => ({ path: `/children/0/slots/${path}`, startByte: at, endByte: at + 1 }))],
+      ...record('a', 'b'), nodes: [{ path: '/children/0', startOffset: 0, endOffset: 6 },
+        ...paths.map((path, at) => ({ path: `/children/0/slots/${path}`, startOffset: at, endOffset: at + 1 }))],
     })
     expect(() => validateLayout(entries('a/0', 'a/1', 'b/0', 'c/0'))).not.toThrow()
     for (const paths of [['a/0', 'b/0', 'a/0'], ['a/1', 'b/0', 'a/0'], ['a/0', 'b/0', 'c/0', 'a/1']]) {

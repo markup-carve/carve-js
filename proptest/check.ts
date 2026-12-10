@@ -310,8 +310,8 @@ function delimitedBodyRanges(source: string, layout: SourceLayout): { start: num
   const bytes = Buffer.from(source)
   for (const entry of layout.nodes) {
     if (entry.sourceFormat !== 'csv' && entry.sourceFormat !== 'tsv') continue
-    const lines = bytes.subarray(entry.startByte, entry.endByte).toString('utf8').split('\n')
-    let offset = entry.startByte
+    const lines = bytes.subarray(entry.startOffset, entry.endOffset).toString('utf8').split('\n')
+    let offset = entry.startOffset
     let opener: string | null = null
     let bodyStart = -1
     for (const line of lines) {

@@ -59,7 +59,7 @@ function readCapped(fd: number, cap: number): Uint8Array | null {
   let length = 0
   for (let read = 1; read > 0 && length < limit; length += read) read = readSync(fd, buffer, length, limit - length, null)
   if (length <= INCLUDE_BYTES) return buffer.subarray(0, length)
-  // Trap: a cut inside a character makes the prefix read as non_text instead of past the cap.
+  // Trap: a cut inside a character makes the prefix read as non-text instead of past the cap.
   let lead = length - 1
   while (lead > INCLUDE_BYTES && ((buffer[lead] ?? 0) & 0xc0) === 0x80) lead--
   return buffer.subarray(0, lead + sequenceLength(buffer[lead] ?? 0) <= length ? length : lead)
@@ -83,12 +83,12 @@ function readTested(root: string, wanted: string, target: string, cap: number): 
     fd = openSync(target, constants.O_RDONLY | constants.O_NONBLOCK)
   } catch (error) {
     const code = errorCode(error)
-    return { error: code === 'ENOENT' || code === 'ENOTDIR' ? 'not_found' : 'unreadable' }
+    return { error: code === 'ENOENT' || code === 'ENOTDIR' ? 'not-found' : 'unreadable' }
   }
   try {
     const opened = fstatSync(fd)
     const again = canonical(wanted)
-    if (!inside(root, again)) return { error: 'outside_root' }
+    if (!inside(root, again)) return { error: 'outside-root' }
     const there = statSync(again)
     if (there.dev !== opened.dev || there.ino !== opened.ino || !opened.isFile()) return { error: 'unreadable' }
     const text = readCapped(fd, cap)
@@ -109,7 +109,7 @@ export interface ResolverHooks {
 export interface FileResolverOptions {
   /** A file larger than this many bytes is `unreadable`. It may lower the size cap of C2-N-065, not raise it. */
   maxFileBytes?: number
-  /** Off: an absolute path is `outside_root` even inside the root. On by default, as C2-N-012 allows it. */
+  /** Off: an absolute path is `outside-root` even inside the root. On by default, as C2-N-012 allows it. */
   allowAbsolute?: boolean
 }
 
@@ -120,12 +120,12 @@ export interface FileResolverOptions {
 export function fileResolver(root: string, hooks: ResolverHooks = {}, options: FileResolverOptions = {}): IncludeResolver {
   const cap = Math.min(options.maxFileBytes ?? INCLUDE_BYTES, INCLUDE_BYTES)
   return (request: IncludeRequest): IncludeAnswer => {
-    if (hasScheme(request.path)) return { error: 'outside_root' }
-    if (options.allowAbsolute === false && isAbsolute(request.path)) return { error: 'outside_root' }
+    if (hasScheme(request.path)) return { error: 'outside-root' }
+    if (options.allowAbsolute === false && isAbsolute(request.path)) return { error: 'outside-root' }
     const base = request.from === undefined ? root : dirname(join(root, request.from))
     const wanted = resolve(base, request.path)
     const target = canonical(wanted)
-    if (!inside(root, target)) return { error: 'outside_root' }
+    if (!inside(root, target)) return { error: 'outside-root' }
     hooks.afterTest?.()
     return readTested(root, wanted, target, cap)
   }

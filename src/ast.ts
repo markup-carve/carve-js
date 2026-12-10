@@ -3,6 +3,7 @@
 import { type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type DocumentNode, type Inline,
   type InlineExtensionNode, type Node, type NodeOfType } from './ast-nodes.ts'
 import { NODE_SLOTS } from './ast-tables.ts'
+import { type ByteRange } from './byte-range.ts'
 
 export type * from './ast-nodes.ts'
 export { FIELD_VALUES, isFieldValue } from './ast-nodes.ts'
@@ -14,13 +15,11 @@ export type ReadonlyNode<T> = T extends object ? { readonly [K in keyof T]: Read
 export type ReadonlyDocumentNode = ReadonlyNode<DocumentNode>
 
 /** C2-A-140, C2-A-141: lines and columns from 1, columns in code points, offsets in UTF-8 bytes, ends exclusive. */
-export interface Position {
+export interface Position extends ByteRange {
   startLine: number
   endLine: number
   startColumn: number
   endColumn: number
-  startOffset: number
-  endOffset: number
   file?: string
 }
 

@@ -70,7 +70,7 @@ function rendererValues(values: Record<string, unknown>): StreamingOptions['rend
 function virtualResolver(files: Request['files']): (request: { path: string }) => object {
   return ({ path }) => {
     const file = files[path]
-    if (file === undefined) return { error: 'not_found' }
+    if (file === undefined) return { error: 'not-found' }
     if (typeof file === 'string') return { text: file, id: path }
     if (file.error !== undefined) return { error: file.error }
     if (file.text !== undefined) return { text: file.text, id: path }

@@ -168,7 +168,7 @@ describe('upgrade edits', () => {
       let bytes = new TextEncoder().encode(source)
       for (const edit of [...result.edits!].reverse()) {
         const text = new TextEncoder().encode(edit.replacement)
-        bytes = new Uint8Array([...bytes.subarray(0, edit.startByte), ...text, ...bytes.subarray(edit.endByte)])
+        bytes = new Uint8Array([...bytes.subarray(0, edit.startOffset), ...text, ...bytes.subarray(edit.endOffset)])
         expect(edit.entry).toMatch(/^U-\d+$|^upgrade$/)
       }
       expect(new TextDecoder().decode(bytes), source).toBe(result.output)
@@ -227,7 +227,7 @@ describe('includeRegion', () => {
     expect(includeRegion('%% #region e\n%% #endregion\n', 'e')).toEqual({ ok: true, text: '', start: 2, end: 1 })
   })
 
-  it('gives the reason where the directive reports region_invalid', () => {
+  it('gives the reason where the directive reports region-invalid', () => {
     expect(includeRegion(text, 'missing')).toEqual({ ok: false, reason: 'is not opened in the file' })
     expect(includeRegion('// #region r\ny\n', 'r', { code: true })).toMatchObject({ ok: false })
   })
@@ -235,7 +235,7 @@ describe('includeRegion', () => {
 
 describe('includeDependencies ranges and the file resolver', () => {
   it('gives the byte range of each directive site', () => {
-    const tree = parse('é\n\n{{ x.crv }}\n', { includes: () => ({ error: 'not_found' }) })
+    const tree = parse('é\n\n{{ x.crv }}\n', { includes: () => ({ error: 'not-found' }) })
     expect(includeDependencies(tree, { ranges: true })[0]?.range).toEqual({ startOffset: 4, endOffset: 15 })
     expect(includeDependencies(tree)[0]).not.toHaveProperty('range')
   })
@@ -246,7 +246,7 @@ describe('includeDependencies ranges and the file resolver', () => {
     expect(fileSystemResolver(dir, { maxFileBytes: 3 })(request('a.crv'))).toEqual({ error: 'unreadable' })
     expect(fileSystemResolver(dir, { maxFileBytes: 4 })(request('a.crv'))).toHaveProperty('text')
     expect(fileSystemResolver(dir)(request(join(dir, 'a.crv')))).toHaveProperty('text')
-    expect(fileSystemResolver(dir, { allowAbsolute: false })(request(join(dir, 'a.crv')))).toEqual({ error: 'outside_root' })
+    expect(fileSystemResolver(dir, { allowAbsolute: false })(request(join(dir, 'a.crv')))).toEqual({ error: 'outside-root' })
     expect(() => fileSystemResolver(dir, { maxFileBytes: -1 })).toThrow(CarveOptionError)
   })
 })

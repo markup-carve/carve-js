@@ -234,7 +234,7 @@ const CHANGES: Readonly<Record<string, Change>> = {
       fmt: '{{ a.crv }}\n\nSee and here:\n\n{{ "c d.crv" @shift:auto }}\n', dependencies: [READ('a.crv'), READ('c d.crv')],
     },
   },
-  // C2-N-061: without a resolver no_resolver, rank 1, is the cause that is reported.
+  // C2-N-061: without a resolver no-resolver, rank 1, is the cause that is reported.
   'i12-fmt-invalid-option-preserved': { clauses: ['C2-N-003', 'C2-N-061', 'C2-H-133'], expected: {
     html: '<p>{{ chapter.crv @bogus:1 }}</p>', warnings: UNEXPANDED('include-no-resolver'), dependencies: [UNREAD('chapter.crv')] } },
   'i12-fmt-lines-preserved': { clauses: ['C2-N-003', 'C2-H-133'], expected: {

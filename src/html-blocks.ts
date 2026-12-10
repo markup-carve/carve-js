@@ -198,7 +198,9 @@ function admonitionName(r: Render, node: AdmonitionNode, id: string | null): Pai
   if (id !== null) return [['aria-labelledby', id]]
   if (hasAuthoredName(node)) return []
   const kind = capitalized(node.kind)
-  return [['aria-label', r.settings.labels[`admonition${kind}`] ?? kind]]
+  const keys = { note: 'admonitionNote', tip: 'admonitionTip', warning: 'admonitionWarning', danger: 'admonitionDanger',
+    info: 'admonitionInfo', success: 'admonitionSuccess', example: 'admonitionExample', quote: 'admonitionQuote' } as const
+  return [['aria-label', r.settings.labels[keys[node.kind]] ?? kind]]
 }
 
 /** C2-H-154: an admonition is `<aside>` with the classes `admonition` and its kind. */

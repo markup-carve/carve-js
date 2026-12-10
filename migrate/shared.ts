@@ -100,7 +100,7 @@ function entry(state: MigrationState, node: Fields, path: string): NodeLayout | 
   const end = state.source === undefined ? 0 : integer(pos?.['endOffset']) ?? start
   const wraps = facts.wraps?.map((wrap) => wrap.path === '$' ?
     { ...wrap, path: `${path}/children/0/children/0` } : wrap)
-  return { path, startByte: start, endByte: end, ...facts, ...(wraps === undefined ? {} : { wraps }) }
+  return { path, startOffset: start, endOffset: end, ...facts, ...(wraps === undefined ? {} : { wraps }) }
 }
 
 export function makeLayout(state: MigrationState, document: unknown): SourceLayout {

@@ -32,6 +32,8 @@ interface AbbreviationNode extends NodeBase {
   origin?: SnippetOrigin
 }
 
+type Adapter = typeof ADAPTERS[number]
+
 interface AdmonitionNode extends NodeBase {
   type: "admonition"
   children: Block[]
@@ -138,6 +140,18 @@ interface BlockQuoteNode extends NodeBase {
   dir?: "ltr" | "rtl" | "auto"
   lang?: string
   origin?: SnippetOrigin
+}
+
+interface BuiltInWriterOptions {
+  html: RenderOptions
+  carve: WriteOptions & Pick<WriterOptions, 'strictLosses'>
+}
+
+type BuiltInWriterTarget = 'html' | 'carve'
+
+interface ByteRange {
+  startOffset: number
+  endOffset: number
 }
 
 interface CaptionNode extends NodeBase {
@@ -441,6 +455,8 @@ interface CommentNode extends NodeBase {
   origin?: SnippetOrigin
 }
 
+type CommonPreservationOptions = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'> & ExportOptions
+
 interface ContentOutput {
   readonly type: 'content'
   readonly nodes: readonly Node[]
@@ -450,7 +466,20 @@ interface ContentOutput {
 
 type CoreImportFormat = 'html' | 'bbcode'
 
-function createEditorSession(source: string, options?: ParseOptions, priorTree?: ReadonlyDocumentNode): EditorSession
+interface CoreImportOptions {
+  from: CoreImportFormat
+  rawHtml?: boolean
+  labels?: Readonly<Labels>
+  adapter?: Adapter
+  listTable?: boolean
+  strictLosses?: boolean
+  allowLosses?: readonly RenderLossCode[]
+  maxLosses?: number
+  maxNodes?: number | null
+  maxDepth?: number | null
+}
+
+function createEditorSession(source: string, options?: EditorSessionOptions, priorTree?: ReadonlyDocumentNode): EditorSession
 
 function createIncrementalLintSession(options?: LintOptions): IncrementalLintSession
 
@@ -544,14 +573,14 @@ interface DeleteNode extends NodeBase {
 }
 
 interface Diagnostic {
-  code: DiagnosticCode | (string & {})
+  code: DiagnosticCode
   severity: 'error' | 'warning' | 'hint' | 'info'
   channel: 'parse' | 'render-loss' | 'lint' | 'import-assessment'
   message: string
   path?: string
-  range?: { startOffset: number, endOffset: number }
+  range?: ByteRange
   file?: string
-  includedBy?: { file?: string, range: { startOffset: number, endOffset: number } }[]
+  includedBy?: { file?: string, range: ByteRange }[]
 }
 
 type DiagnosticCode = typeof DIAGNOSTIC_CODES[number]
@@ -652,6 +681,13 @@ interface EditorSession {
   update(changes: readonly EditorChange[]): EditorUpdate
 }
 
+interface EditorSessionOptions extends Omit<ParseOptions, "positions"> {
+  positions?: true
+  extensions?: readonly ExtensionDefinition[]
+  includes?: IncludeResolver | IncludeConfig | null
+  headingIds?: HeadingIds
+}
+
 interface EditorSnapshot {
   readonly parsedSourceBytes: number
   readonly reusedPreviousTree: boolean
@@ -743,7 +779,7 @@ interface ExtensionRenderHost {
   plainText(nodes: readonly Node[]): string
   attributes(node: Node, options?: { readonly block?: boolean, readonly bare?: boolean, readonly style?: string }): OutputAttribute[]
   nextId(prefix: string, writtenSuffixes?: readonly string[]): string
-  readonly labels: Readonly<Record<string, string>>
+  readonly labels: Readonly<Labels>
   readonly profile: Profile
   readonly urlPolicy: UrlPolicy
   readonly mode: Mode
@@ -938,7 +974,7 @@ interface ImageNode extends NodeBase {
 
 type ImportDiagnostic = Diagnostic & { foreignType?: string sourceLine?: number fidelity?: 'preserved' | 'normalized' | 'degraded' | 'dropped' confidence?: 'exact' | 'inferred' | 'fallback' }
 
-function importDocument(input: string | Uint8Array, options: ImportOptions): ImportResult
+function importDocument(input: string | Uint8Array, options: CoreImportOptions): ImportResult
 
 class ImportInputError extends CarveError {
   constructor(message: string, from: string, reason?: ImportInputReason, options?: ErrorOptions)
@@ -970,19 +1006,6 @@ class ImportLimitError extends CarveError {
 }
 
 type ImportLimitOption = 'maxNodes' | 'maxDepth'
-
-interface ImportOptions {
-  from: CoreImportFormat
-  rawHtml?: boolean
-  labels?: Readonly<Record<string, string>>
-  adapter?: Adapter
-  listTable?: boolean
-  strictLosses?: boolean
-  allowLosses?: readonly RenderLossCode[]
-  maxLosses?: number
-  maxNodes?: number | null
-  maxDepth?: number | null
-}
 
 interface ImportResult {
   tree: DocumentNode
@@ -1016,7 +1039,7 @@ interface IncludeDependencyOptions {
   ranges?: boolean
 }
 
-type IncludeError = 'not_found' | 'outside_root' | 'unreadable' | 'non_text'
+type IncludeError = 'not-found' | 'outside-root' | 'unreadable' | 'non-text'
 
 interface IncludeNode extends NodeBase {
   type: "include"
@@ -1126,6 +1149,25 @@ interface InsertNode extends NodeBase {
 }
 
 function isUrlAllowed(url: string, policy?: UrlPolicy): boolean
+
+interface Labels {
+  footnoteBacklink?: string
+  indexBackref?: string
+  tabsGroup?: string
+  codeGroup?: string
+  endnotes?: string
+  tocNav?: string
+  task?: string
+  admonitionNote?: string
+  admonitionTip?: string
+  admonitionWarning?: string
+  admonitionDanger?: string
+  admonitionInfo?: string
+  admonitionSuccess?: string
+  admonitionExample?: string
+  admonitionQuote?: string
+  [key: `${string}.${string}`]: string
+}
 
 const LAYOUT_VERSION: 2
 
@@ -1389,10 +1431,8 @@ interface NodeBase {
   origin?: SnippetOrigin
 }
 
-interface NodeLayout {
+interface NodeLayout extends ByteRange {
   path: string
-  startByte: number
-  endByte: number
   bare?: boolean
   fenced?: boolean
   hardBreakOpener?: boolean
@@ -1405,13 +1445,15 @@ interface NodeLayout {
   markerRaw?: string
   markerColumn?: number
   contentColumn?: number
-  continuationStyle?: 'lazy' | 'indent' | 'marker_line' | 'none'
+  continuationStyle?: 'lazy' | 'indent' | 'marker-line' | 'none'
   blankLinesBefore?: number
   blankLinesAfter?: number
   openerRaw?: string
   closerRaw?: string
   metadataSeparatorRaw?: string
   attachment?: 'preceding' | 'none'
+  startOffset: number
+  endOffset: number
 }
 
 interface NodeOfType {
@@ -1508,6 +1550,38 @@ interface NonBreakingSpaceNode extends NodeBase {
 
 type OptionErrorReason = 'invalid-value' | 'unknown-option' | 'unread-option' | 'unsupported-option'
 
+interface Options {
+  extensions?: readonly ExtensionDefinition[]
+  includes?: IncludeResolver | IncludeConfig | null
+  headingIds?: HeadingIds
+  mode?: Mode
+  renderers?: Readonly<Record<string, ExtensionRenderer>>
+  codeBlockRenderer?: CodeBlockRenderer | null
+  symbols?: Readonly<Record<string, string>>
+  labels?: Readonly<Labels>
+  social?: Social | null
+  sourceLines?: boolean
+  sections?: boolean
+  smartTypography?: boolean
+  roundtrip?: boolean
+  xrefDisplay?: boolean
+  rawHtml?: boolean
+  urlPolicy?: UrlPolicy
+  profile?: Profile
+  strictLosses?: boolean
+  allowLosses?: readonly RenderLossCode[]
+  maxLosses?: number
+  softBreak?: SoftBreak
+  headingShift?: number
+  idPrefix?: string
+  alignTables?: boolean
+  normalize?: boolean
+  rules?: Readonly<Record<string, 'on' | 'off'>>
+  platforms?: readonly LintPlatform[]
+}
+
+type OptionsForTarget<T extends string> = T extends keyof BuiltInWriterOptions ? BuiltInWriterOptions[T] : object
+
 type OutputAttribute = readonly [name: string, value: string | true]
 
 type OutputNode = ElementOutput | TextOutput | FragmentOutput | ContentOutput | RawOutput
@@ -1555,14 +1629,14 @@ type PatchOperation = | { op: 'add' | 'replace' | 'test', path: string, value: u
 
 type PlainPreservationOptions = TablePreservationOptions & PlainTextExportOptions
 
-interface Position {
+interface Position extends ByteRange {
   startLine: number
   endLine: number
   startColumn: number
   endColumn: number
+  file?: string
   startOffset: number
   endOffset: number
-  file?: string
 }
 
 function positionOf(source: string | Uint8Array, offset: number): { line: number, column: number }
@@ -1574,6 +1648,10 @@ interface PreparedLint {
 }
 
 function prepareLint(source: string, options?: LintOptions): PreparedLint
+
+type PreservationOptions = HtmlPreservationOptions | MarkdownPreservationOptions | PlainPreservationOptions | AnsiPreservationOptions
+
+type PreservationOptionsFor<T extends TableTarget> = [T] extends ['html'] ? HtmlPreservationOptions : [T] extends ['markdown'] ? MarkdownPreservationOptions : [T] extends ['ansi'] ? AnsiPreservationOptions : [T] extends ['plain'] ? PlainPreservationOptions : CommonPreservationOptions
 
 type Profile = 'full' | 'article' | 'comment' | 'minimal'
 
@@ -1628,7 +1706,7 @@ type RenderLossCode = | "carrier-attribute-dropped" | "derived-text-budget" | "d
 
 type RenderOptions = Omit<Options, 'alignTables' | 'normalize' | 'rules' | 'platforms'>
 
-interface RenderOutput {
+interface RenderResult {
   html: string
   diagnostics: Diagnostic[]
   suppressedDiagnostics: number
@@ -1636,13 +1714,13 @@ interface RenderOutput {
 
 function renderView(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): DocumentNode
 
-function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderOutput
+function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderResult
 
-function renderWithDocumentTransforms(input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly NamedDocumentTransform[], options?: RenderOptions): RenderOutput
+function renderWithDocumentTransforms(input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly NamedDocumentTransform[], options?: RenderOptions): RenderResult
 
-function renderWithTablePreservation<T extends TableTarget>(sourceOrTree: string | ReadonlyDocumentNode, target: T, options?: OptionsFor<NoInfer<T>>): TablePreservationOutput
+function renderWithTablePreservation<T extends TableTarget>(sourceOrTree: string | ReadonlyDocumentNode, target: T, options?: PreservationOptionsFor<NoInfer<T>>): TablePreservationOutput
 
-const RESERVED_WRITER_TARGETS: readonly string[]
+const RESERVED_WRITER_TARGETS: readonly ExportTarget[]
 
 interface Resource {
   id: string
@@ -1815,10 +1893,10 @@ interface SoftBreakNode extends NodeBase {
   origin?: SnippetOrigin
 }
 
-interface SourceEdit {
-  startByte: number
-  endByte: number
+interface SourceEdit extends ByteRange {
   replacement: string
+  startOffset: number
+  endOffset: number
 }
 
 function sourceFingerprint(source: string | Uint8Array): string
@@ -1840,12 +1918,12 @@ interface SourcePatch {
   edits: SourceEdit[]
 }
 
-interface SourcePatchDiagnostic {
+interface SourcePatchDiagnostic extends Partial<ByteRange> {
   code: Diagnostic['code']
   path: string
-  startByte?: number
-  endByte?: number
   message: string
+  startOffset?: number
+  endOffset?: number
 }
 
 type SourcePatchErrorReason = 'invalid-patch' | 'unsupported-version' | 'invalid-fingerprint' | 'stale-source' | 'out-of-bounds' | 'out-of-order-or-overlap' | 'ambiguous-insertion' | 'invalid-utf8-boundary'
@@ -1964,6 +2042,8 @@ interface SymbolNode extends NodeBase {
   lang?: string
   origin?: SnippetOrigin
 }
+
+type TableAssessmentOptions = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'>
 
 interface TableBodyNode extends NodeBase {
   type: "table_body"
@@ -2118,13 +2198,9 @@ interface TableRowNode extends NodeBase {
 
 type TableTarget = 'html' | 'markdown' | 'plain' | 'ansi'
 
-type TableTargetOptions<T extends TableTarget> = [T] extends ['html'] ? AssessmentOnly & RenderOptions : [T] extends ['markdown'] ? AssessmentOnly & MarkdownExportOptions : [T] extends ['ansi'] ? AssessmentOnly & AnsiExportOptions : [T] extends ['plain'] ? AssessmentOnly & PlainTextExportOptions : AssessmentOnly & ExportOptions
+type TableTargetOptions<T extends TableTarget> = [T] extends ['html'] ? TableAssessmentOptions & RenderOptions : [T] extends ['markdown'] ? TableAssessmentOptions & MarkdownExportOptions : [T] extends ['ansi'] ? TableAssessmentOptions & AnsiExportOptions : [T] extends ['plain'] ? TableAssessmentOptions & PlainTextExportOptions : TableAssessmentOptions & ExportOptions
 
 type TableUncheckedField = typeof UNCHECKED[number]
-
-const tabsExtensions: readonly ExtensionDefinition[]
-
-const tabsRenderer: ExtensionRenderer
 
 interface TagNode extends NodeBase {
   type: "tag"
@@ -2232,7 +2308,7 @@ interface Wrap {
 
 function write(document: ReadonlyDocumentNode, options?: WriteOptions): string
 
-function writeDocument<T extends string>(target: T, document: ReadonlyDocumentNode, options?: OptionsForTarget<T>): WriterResult
+function writeDocument<T extends BuiltInWriterTarget>(target: T, document: ReadonlyDocumentNode, options?: OptionsForTarget<T>): WriterResult
 
 interface WriteOptions {
   extensions?: readonly ExtensionDefinition[]
@@ -2267,6 +2343,8 @@ interface WriterResult {
   output: string
   diagnostics: Diagnostic[]
 }
+
+type WriterTarget = BuiltInWriterTarget | ExportTarget
 
 function writeWithDiagnostics(document: ReadonlyDocumentNode, options?: WriteOptions): WriteOutput
 
@@ -2308,10 +2386,12 @@ interface AutolinkOptions {
 
 const chart: (options?: PresetOptions) => ExtensionBundle
 
+type CitationMode = 'numbered' | 'author-date'
+
 function citations(options?: CitationsOptions): ExtensionBundle
 
 interface CitationsOptions {
-  mode?: 'numbered' | 'author-date'
+  mode?: CitationMode
   bibliography?: readonly CslEntry[]
 }
 
@@ -2322,7 +2402,7 @@ function codeCallouts(): ExtensionBundle
 function codeGroup(options?: CodeGroupOptions): ExtensionBundle
 
 interface CodeGroupOptions {
-  mode?: 'css' | 'aria'
+  mode?: TabsMode
   wrapperClass?: string
   panelClass?: string
   labelClass?: string
@@ -2468,15 +2548,15 @@ function isSmartQuoteLocaleSupported(locale: string): boolean
 
 function linkPolicy(options?: LinkPolicyOptions): ExtensionBundle
 
-interface LinkPolicyOptions {
-  allowedSchemes?: string[] | null
-  deniedSchemes?: string[]
+interface LinkPolicyOptions extends UrlPolicy {
   allowedDomains?: string[] | null
   deniedDomains?: string[]
   allowExternal?: boolean
   allowInternal?: boolean
   rel?: string[]
   baseHost?: string
+  deny?: readonly string[]
+  allow?: readonly string[]
 }
 
 function listTable(): ExtensionBundle
@@ -2545,8 +2625,6 @@ const spoilerExtension: ExtensionDefinition
 
 const spoilerExtensions: readonly ExtensionDefinition[]
 
-function standardTabsRenderer(options?: { mode?: 'css' | 'aria' }): ExtensionRenderer
-
 type SwatchPosition = 'before' | 'after' | 'none'
 
 type SwatchShape = 'square' | 'round' | 'ring'
@@ -2568,6 +2646,14 @@ function tabNormalize(options?: TabNormalizeOptions): ExtensionBundle
 
 interface TabNormalizeOptions {
   width?: number
+}
+
+function tabs(options?: TabsOptions): ExtensionBundle
+
+type TabsMode = 'css' | 'aria'
+
+interface TabsOptions {
+  mode?: TabsMode
 }
 
 const termExtension: ExtensionDefinition
@@ -2595,6 +2681,8 @@ interface WikilinksOptions {
 function withExtensions(...bundles: readonly ExtensionBundle[]): ExtensionBundle
 
 == ./import
+
+type Adapter = typeof ADAPTERS[number]
 
 const BBCODE_MAX_INPUT_LENGTH: 262144
 
@@ -2655,7 +2743,7 @@ class ImportLimitError extends CarveError {
 
 type ImportLimitOption = 'maxNodes' | 'maxDepth'
 
-interface ImportOptions extends Omit<ImportOptions, "from"> {
+interface ImportOptions extends Omit<CoreImportOptions, "from"> {
   from: ImportFormat
   math?: boolean
   highlight?: boolean
@@ -2666,7 +2754,7 @@ interface ImportOptions extends Omit<ImportOptions, "from"> {
   abbreviations?: boolean
   preserveHeadingIds?: readonly string[]
   constructs?: boolean
-  labels?: Readonly<Record<string, string>>
+  labels?: Readonly<Labels>
   rawHtml?: boolean
   strictLosses?: boolean
   allowLosses?: readonly RenderLossCode[]
@@ -2726,9 +2814,9 @@ class CarvePreservationError extends CarveError {
   cause?: unknown
 }
 
-const EXPORT_TARGETS: readonly ExportTarget[]
+type CommonPreservationOptions = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'> & ExportOptions
 
-function exportDocument<T extends string>(target: T, document: ReadonlyDocumentNode, options?: T extends keyof ExportWriterOptions ? ExportWriterOptions[T] : object): WriterResult
+const EXPORT_TARGETS: readonly ['markdown', 'plain', 'ansi']
 
 interface ExportOptions {
   smartTypography?: boolean
@@ -2745,9 +2833,7 @@ interface ExportResult {
   suppressedDiagnostics: number
 }
 
-type ExportTarget = 'markdown' | 'plain' | 'ansi'
-
-function exportTargets(): string[]
+type ExportTarget = typeof EXPORT_TARGETS[number]
 
 const exportWriters: readonly Writer[]
 
@@ -2767,13 +2853,23 @@ interface MarkdownExportOptions extends ExportOptions, MarkdownSocialOptions {
 
 type MarkdownPreservationOptions = TablePreservationOptions & MarkdownExportOptions
 
+interface MarkdownSocialOptions {
+  social?: Social | null
+}
+
 type PlainPreservationOptions = TablePreservationOptions & PlainTextExportOptions
 
 type PlainTextExportOptions = ExportOptions
 
+type PreservationOptions = HtmlPreservationOptions | MarkdownPreservationOptions | PlainPreservationOptions | AnsiPreservationOptions
+
+type PreservationOptionsFor<T extends TableTarget> = [T] extends ['html'] ? HtmlPreservationOptions : [T] extends ['markdown'] ? MarkdownPreservationOptions : [T] extends ['ansi'] ? AnsiPreservationOptions : [T] extends ['plain'] ? PlainPreservationOptions : CommonPreservationOptions
+
 function registerExports(registry: WriterRegistry): WriterRegistry
 
-function renderWithTablePreservation<T extends TableTarget>(sourceOrTree: string | ReadonlyDocumentNode, target: T, options?: OptionsFor<NoInfer<T>>): TablePreservationOutput
+function renderWithTablePreservation<T extends TableTarget>(sourceOrTree: string | ReadonlyDocumentNode, target: T, options?: PreservationOptionsFor<NoInfer<T>>): TablePreservationOutput
+
+type TableAssessmentOptions = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'>
 
 type TableField = 'caption-association' | 'caption-short' | 'group-partition' | 'row-order' | 'header-role' | 'cell-span' | 'attributes' | 'column-width' | 'cell-alignment' | 'cell-blocks' | 'header-association'
 
@@ -2823,6 +2919,11 @@ function toPlainText(document: ReadonlyDocumentNode, options?: PlainTextExportOp
 
 == ./prettier
 
+interface CarveSource {
+  type: 'carve-source'
+  source: string
+}
+
 const defaultOptions: {}
 
 const languages: Array<{ name: string; parsers: Array<string>; extensions: Array<string>; vscodeLanguageIds: Array<string>; }>
@@ -2833,27 +2934,35 @@ const parsers: { carve: { astFormat: string; parse: (text: string) => CarveSourc
 
 const printers: { 'carve-source': { print: (path: { node: CarveSource; }, options: PrintOptions) => string; }; }
 
+interface PrintOptions {
+  carveAlignTables?: boolean
+  carveNormalize?: boolean
+  [key: string]: unknown
+}
+
 == ./upgrade
+
+type EntryClass = 'rewrite' | 'escape' | 'report' | 'none'
 
 type RegisteredExtension = 'wikilinks' | 'samp'
 
-interface ReportRecord extends Omit<ReportRecord, "range"> {
-  range?: { startOffset: number, endOffset: number }
-  line: number
-  lint?: string
+interface ReportRecord {
   entry: string
   class: EntryClass | 'summary' | 'unverified-explanation' | 'mismatch'
+  line: number
+  range?: ByteRange
   status?: 'no-mapped-row'
   message: string
+  lint?: string
 }
 
 function upgrade(source: string, options?: UpgradeOptions): UpgradeResult
 
 interface UpgradeEdit extends SourceEdit {
   entry: string
-  startByte: number
-  endByte: number
   replacement: string
+  startOffset: number
+  endOffset: number
 }
 
 interface UpgradeOptions {
@@ -2861,103 +2970,11 @@ interface UpgradeOptions {
   registeredExtensions?: readonly RegisteredExtension[]
 }
 
-interface UpgradeResult extends Omit<UpgradeResult, "records"> {
+interface UpgradeResult {
+  output: string
+  changed: boolean
   records: ReportRecord[]
+  check: 'pass' | 'explained' | 'mismatch'
+  engine01: string
   edits?: UpgradeEdit[]
-  changed: boolean
-  output: string
-  check: 'pass' | 'explained' | 'mismatch'
-  engine01: string
 }
-
-== reachable from a public signature, not exported
-
-type Adapter (import/src/html-adapter.ts) = typeof ADAPTERS[number]
-
-type AssessmentOnly (src/table-preservation.ts) = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'>
-
-interface CarveSource (public/prettier.ts) {
-  type: 'carve-source'
-  source: string
-}
-
-interface ExportWriterOptions (public/export.ts) extends BuiltInWriterOptions {
-  markdown: MarkdownExportOptions
-  plain: PlainTextExportOptions
-  ansi: AnsiExportOptions
-  html: RenderOptions
-  carve: WriteOptions & Pick<WriterOptions, 'strictLosses'>
-}
-
-interface MarkdownSocialOptions (src/export/common.ts) {
-  social?: Social | null
-}
-
-interface Options (src/options.ts) {
-  extensions?: readonly ExtensionDefinition[]
-  includes?: IncludeResolver | IncludeConfig | null
-  headingIds?: HeadingIds
-  mode?: Mode
-  renderers?: Readonly<Record<string, ExtensionRenderer>>
-  codeBlockRenderer?: CodeBlockRenderer | null
-  symbols?: Readonly<Record<string, string>>
-  labels?: Readonly<Record<string, string>>
-  social?: Social | null
-  sourceLines?: boolean
-  sections?: boolean
-  smartTypography?: boolean
-  roundtrip?: boolean
-  xrefDisplay?: boolean
-  rawHtml?: boolean
-  urlPolicy?: UrlPolicy
-  profile?: Profile
-  strictLosses?: boolean
-  allowLosses?: readonly RenderLossCode[]
-  maxLosses?: number
-  softBreak?: SoftBreak
-  headingShift?: number
-  idPrefix?: string
-  alignTables?: boolean
-  normalize?: boolean
-  rules?: Readonly<Record<string, 'on' | 'off'>>
-  platforms?: readonly LintPlatform[]
-}
-
-type OptionsFor (public/preservation.ts)<T extends TableTarget> = [T] extends ['html'] ? HtmlPreservationOptions : [T] extends ['markdown'] ? MarkdownPreservationOptions : [T] extends ['ansi'] ? AnsiPreservationOptions : [T] extends ['plain'] ? PlainPreservationOptions : CommonPreservationOptions
-
-type OptionsForTarget (public/writers.ts)<T extends string> = T extends keyof BuiltInWriterOptions ? BuiltInWriterOptions[T] : object
-
-type PreservationOptions (public/preservation.ts) = HtmlPreservationOptions | MarkdownPreservationOptions | PlainPreservationOptions | AnsiPreservationOptions
-
-interface PrintOptions (public/prettier.ts) {
-  carveAlignTables?: boolean
-  carveNormalize?: boolean
-  [key: string]: unknown
-}
-
-interface ReportRecord (upgrade/src/report.ts) {
-  entry: string
-  class: EntryClass | 'summary' | 'unverified-explanation' | 'mismatch'
-  line: number
-  range?: { startOffset: number; endOffset: number }
-  status?: 'no-mapped-row'
-  message: string
-  lint?: string
-}
-
-interface UpgradeResult (upgrade/src/upgrade.ts) {
-  output: string
-  changed: boolean
-  records: ReportRecord[]
-  check: 'pass' | 'explained' | 'mismatch'
-  engine01: string
-}
-
-interface BuiltInWriterOptions (public/writers.ts) {
-  html: RenderOptions
-  carve: WriteOptions & Pick<WriterOptions, 'strictLosses'>
-}
-
-type CommonPreservationOptions (public/preservation.ts) = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'> & ExportOptions
-
-type EntryClass (upgrade/src/report.ts) = 'rewrite' | 'escape' | 'report' | 'none'

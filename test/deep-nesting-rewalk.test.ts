@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { formatWithDiagnostics, lint, parse, render, treesEqual } from '../src/index.ts'
-import { exportDocument } from '../public/export.ts'
+import { toMarkdown } from '../public/export.ts'
 
 // Nested `::: c` fences, each shorter than the one before, as the fuzz round found them: a document nested to
 // the block depth cap, where every line asked its ancestors once per rule.
@@ -48,8 +48,8 @@ describe('deep nesting without a walk per level', () => {
 
   it('exports a line with 80 KB of inner spaces and tabs to Markdown about as fast as plain text', () => {
     const source = `a${' \t'.repeat(40000)}b\n`
-    expectNearPlain(source, (input) => exportDocument('markdown', parse(input)).output)
-    expect(exportDocument('markdown', parse(source)).output.startsWith('a ')).toBe(true)
+    expectNearPlain(source, (input) => toMarkdown(parse(input)).output)
+    expect(toMarkdown(parse(source)).output.startsWith('a ')).toBe(true)
   }, 120_000)
 
   // The linear scan of link-gap-before-destination reports what the pattern it replaced matched.

@@ -743,6 +743,11 @@ export function createEditorSessionInternal(
 }
 
 /** Create a source-authoritative editor session backed by the 0.2 parser. */
-export function createEditorSession(source: string, options: ParseOptions = {}, priorTree?: ReadonlyDocumentNode): EditorSession {
+export interface EditorSessionOptions extends Omit<ParseOptions, 'positions'> {
+  /** Editor snapshots always carry positions; false is rejected. */
+  positions?: true
+}
+
+export function createEditorSession(source: string, options: EditorSessionOptions = {}, priorTree?: ReadonlyDocumentNode): EditorSession {
   return createEditorSessionInternal(source, (text, parseOptions) => parse(text, parseOptions), options, true, priorTree)
 }

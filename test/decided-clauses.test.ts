@@ -54,7 +54,7 @@ describe('the byte-order mark', () => {
   it('C2-B-165: the columns of the layout record do not count the mark', () => {
     const { layout } = parseWithLayout('\uFEFF- a\n- b')
     const first = layout.nodes.find((entry) => entry.path === '/children/0/children/0')!
-    expect(first).toMatchObject({ startByte: 3, markerColumn: 0, contentColumn: 2 })
+    expect(first).toMatchObject({ startOffset: 3, markerColumn: 0, contentColumn: 2 })
   })
 })
 
@@ -311,8 +311,8 @@ describe('the other clauses of the two commits', () => {
 
   it('C2-L-047: every block has blankLinesBefore and blankLinesAfter, 0 included; an inline node only with a fact', () => {
     expect(layoutOf('a *b*\n\nc')).toEqual([
-      { path: '/children/0', startByte: 0, endByte: 5, blankLinesBefore: 0, blankLinesAfter: 1 },
-      { path: '/children/1', startByte: 7, endByte: 8, blankLinesBefore: 1, blankLinesAfter: 0 },
+      { path: '/children/0', startOffset: 0, endOffset: 5, blankLinesBefore: 0, blankLinesAfter: 1 },
+      { path: '/children/1', startOffset: 7, endOffset: 8, blankLinesBefore: 1, blankLinesAfter: 0 },
     ])
   })
 
@@ -346,8 +346,8 @@ describe('the other clauses of the two commits', () => {
     const src = '- a\n  b\n- c\nlazy\n\n:: t\n: d\n\n[^n]: x'
     expect(entry(src, '/children/0/children/0')!['continuationStyle']).toBe('indent')
     expect(entry(src, '/children/0/children/1')!['continuationStyle']).toBe('lazy')
-    expect(entry(src, '/children/1/children/1')!['continuationStyle']).toBe('marker_line')
-    expect(entry(src, '/children/2')!['continuationStyle']).toBe('marker_line')
+    expect(entry(src, '/children/1/children/1')!['continuationStyle']).toBe('marker-line')
+    expect(entry(src, '/children/2')!['continuationStyle']).toBe('marker-line')
   })
 
   it('C2-L-053: blank lines with the mark of a quote count inside it, a blank line without the mark after it', () => {

@@ -29,7 +29,7 @@ if (!html.includes('<a href="#Usage">Section 1.1 - Usage</a>')) throw new Error(
 | `headingNumbers()` | Numbers the top-level headings in a `<span class="section-number">` by depth, so a skipped level gives no duplicate (`= A`, `=== C`, `== B` is 1, 1.1, 1.2), and writes `</#id>` as "Section 1.2 - Title" | `minLevel`, `label`, `crossref` (`number`, `number-title`, `title`) |
 | `headingReference()` | Gives a class to each reference link that a heading resolves, such as `[Setup][]` | `cssClass` (default `heading-ref`) |
 | `externalLinks()` | Sets `target` and `rel` on links to `http` and `https` URLs | `target` (`''` removes it), `rel`, `nofollow` |
-| `linkPolicy()` | Writes a link, autolink or image whose URL the policy refuses as its text, and adds `rel` to the others | `allowedSchemes`, `deniedSchemes`, `allowedDomains`, `deniedDomains`, `allowExternal`, `allowInternal`, `rel`, `baseHost` |
+| `linkPolicy()` | Writes a link, autolink or image whose URL the policy refuses as its text, and adds `rel` to the others | `allow`, `deny` from `UrlPolicy`, plus `allowedDomains`, `deniedDomains`, `allowExternal`, `allowInternal`, `rel`, `baseHost` |
 | `autolink()` | Links bare URLs and email addresses in text | `allowedSchemes` (default `https`, `http`, `mailto`) |
 
 The core render option `headingShift` (C2-H-208) shifts the headings before the first of these transforms runs, so
@@ -46,6 +46,8 @@ numbered cross-reference. A cross-reference inside a title these transforms copy
 with that heading's plain title, so a title that cites itself or the next heading copies no title again.
 
 `linkPolicy()` narrows the core `urlPolicy` option and never widens it: a URL the core refuses stays refused.
+In 0.2.1 its scheme fields are `allow` and `deny`, the same names and validation as `UrlPolicy`.
+For example, replace `linkPolicy({ allowedSchemes: ['https'] })` with `linkPolicy({ allow: ['https'] })`.
 
 ### Changes from 0.1
 

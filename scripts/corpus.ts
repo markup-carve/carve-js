@@ -118,7 +118,7 @@ export function corpusResolver(files: Readonly<Record<string, CorpusFile | strin
   return (request: IncludeRequest): IncludeAnswer => {
     calls.push(request)
     const file = Object.hasOwn(files, request.path) ? files[request.path] : undefined
-    if (file === undefined) return { error: 'not_found' }
+    if (file === undefined) return { error: 'not-found' }
     // C2-N-007: a corpus file may state the resolver's error cause instead of a text.
     return typeof file === 'object' && 'error' in file ? { error: file.error } : { text: fileContent(file), id: request.path }
   }

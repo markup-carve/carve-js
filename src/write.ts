@@ -205,7 +205,7 @@ function repeatedGroupKey(w: Pick<Writer,
   const facts = below.map((part) => w.facts?.get(part) ?? null)
   const tree = JSON.stringify(node, (key: string, value: unknown) => key === 'pos' ? undefined : value)
   const layout = JSON.stringify(facts, (key: string, value: unknown) =>
-    key === 'path' || key === 'startByte' || key === 'endByte' ? undefined : value)
+    key === 'path' || key === 'startOffset' || key === 'endOffset' ? undefined : value)
   return `${source}\0${tree}\0${layout}`
 }
 

@@ -2,10 +2,12 @@ import type { Attrs, Block, BlockExtensionNode, CodeBlockNode, InlineExtensionNo
 import { element, type OutputAttribute, type OutputNode, raw, text } from '../output.ts'
 import type { ExtensionClaim, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import type { ExtensionBundle } from './bundle.ts'
+import { type TabsMode } from '../tabs.ts'
+import { CarveOptionError } from '../../options.ts'
 
 export interface CodeGroupOptions {
   /** `css` (default): radio inputs, no script. `aria`: tab roles, needs a script to switch panels. */
-  mode?: 'css' | 'aria'
+  mode?: TabsMode
   wrapperClass?: string
   panelClass?: string
   labelClass?: string
@@ -66,89 +68,125 @@ function authored(attrs: Attrs | undefined, name: string): boolean {
   return attrs?.keyValues?.some(([key]) => key.toLowerCase() === name) === true
 }
 
-/** `::: code-group` of code blocks as one switcher with a panel per block. */
-export function codeGroup(options: CodeGroupOptions = {}): ExtensionBundle {
-  const mode = options.mode ?? 'css'
-  if (mode !== 'css' && mode !== 'aria') throw new Error(`codeGroup: unknown mode ${String(mode)}`)
-  const wrapperClass = options.wrapperClass ?? 'code-group'
-  const panelClass = options.panelClass ?? 'code-group-panel'
-  const labelClass = options.labelClass ?? 'code-group-label'
-  const radioClass = options.radioClass ?? 'code-group-radio'
-  const idPrefix = options.idPrefix ?? 'codegroup'
+/** The rendering state of one configured code group. */
+class CodeGroupRendering {
+  private readonly options: CodeGroupOptions
+  private readonly mode: TabsMode
+  private readonly wrapperClass: string
+  private readonly panelClass: string
+  private readonly labelClass: string
+  private readonly radioClass: string
+  private readonly idPrefix: string
 
-  const wrapper = (node: Node, host: ExtensionRenderHost, role: string, children: readonly OutputNode[]): OutputNode => {
+  constructor(options: CodeGroupOptions) {
+    this.options = options
+    this.mode = options.mode ?? 'css'
+    this.wrapperClass = options.wrapperClass ?? 'code-group'
+    this.panelClass = options.panelClass ?? 'code-group-panel'
+    this.labelClass = options.labelClass ?? 'code-group-label'
+    this.radioClass = options.radioClass ?? 'code-group-radio'
+    this.idPrefix = options.idPrefix ?? 'codegroup'
+  }
+
+  private wrapper(node: Node, host: ExtensionRenderHost, role: string, children: readonly OutputNode[]): OutputNode {
     const attrs = node.attrs
-    const name = options.groupLabel ?? host.labels['codeGroup'] ?? 'Code examples'
+    const name = this.options.groupLabel ?? host.labels['codeGroup'] ?? 'Code examples'
     const keyValues: [string, string][] = [...(attrs?.keyValues ?? [])]
     if (!authored(attrs, 'role')) keyValues.push(['role', role])
     if (name !== '' && !authored(attrs, 'aria-label') && !authored(attrs, 'aria-labelledby')) keyValues.push(['aria-label', name])
-    const classes = [wrapperClass, ...(attrs?.classes ?? []).filter((name) => name !== wrapperClass)]
+    const classes = [this.wrapperClass, ...(attrs?.classes ?? []).filter((name) => name !== this.wrapperClass)]
     return element('div', host.attributes({ ...node, attrs: { ...(attrs?.id === undefined ? {} : { id: attrs.id }), classes,
       keyValues } } as Node, { block: true }), children)
   }
-  const code = (panel: Panel, host: ExtensionRenderHost): OutputNode => {
-    if (options.highlighter !== undefined) {
-      // C2-X-086: the highlighter is host code whose HTML the host vouches for.
-      const html = raw(options.highlighter(panel.block.value.replace(/\n+$/, ''), panel.block.syntax))
+
+  private code(panel: Panel, host: ExtensionRenderHost): OutputNode {
+    if (this.options.highlighter !== undefined) {
+      const html = raw(this.options.highlighter(panel.block.value.replace(/\n+$/, ''), panel.block.syntax))
       const caption = panel.block.caption?.children
       if (caption === undefined) return html
       const [only] = caption
-      const text = caption.length === 1 && only?.type === 'paragraph' ? host.inlines(only.children) : host.blocks(caption)
+      const content = caption.length === 1 && only?.type === 'paragraph' ? host.inlines(only.children) : host.blocks(caption)
       return element('figure', host.attributes(withoutSelected(panel.node), { block: true }),
-        [html, element('figcaption', [], [text])])
+        [html, element('figcaption', [], [content])])
     }
     return host.blocks([withoutSelected(panel.node)])
   }
 
-  const renderCss = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode => {
+  private renderCss(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode {
     const panels = panelsOf(node, host)
-    const group = host.nextId(idPrefix)
+    const group = host.nextId(this.idPrefix)
     const controls: OutputNode[] = []
     const bodies: OutputNode[] = []
     for (const [at, panel] of panels.entries()) {
       const id = `${group}-tab-${at + 1}`
-      // Generated radio names share the id namespace of their controls (C2-H-223).
-      const input: OutputAttribute[] = [['type', 'radio'], ['name', group], ['id', id], ['class', radioClass]]
+      const input: OutputAttribute[] = [['type', 'radio'], ['name', group], ['id', id], ['class', this.radioClass]]
       if (panel.selected) input.push(['checked', true])
-      controls.push(element('input', input), element('label', [['for', id], ['class', labelClass]], [text(panel.label)]))
-      bodies.push(element('div', [['class', panelClass], ['role', 'group'], ['aria-label', panel.label]], [code(panel, host)]))
+      controls.push(element('input', input), element('label', [['for', id], ['class', this.labelClass]], [text(panel.label)]))
+      bodies.push(element('div', [['class', this.panelClass], ['role', 'group'], ['aria-label', panel.label]],
+        [this.code(panel, host)]))
     }
-    return wrapper(node, host, 'group', [...controls, ...bodies])
+    return this.wrapper(node, host, 'group', [...controls, ...bodies])
   }
 
-  const renderAria = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode => {
+  private renderAria(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode {
     const panels = panelsOf(node, host)
-    const group = host.nextId(idPrefix)
+    const group = host.nextId(this.idPrefix)
     const controls: OutputNode[] = []
     const bodies: OutputNode[] = []
     for (const [at, panel] of panels.entries()) {
       const tab = `${group}-tab-${at + 1}`
       const body = `${group}-panel-${at + 1}`
-      // `type="button"`: a bare button inside a form would submit it.
       const button: OutputAttribute[] = [['type', 'button'], ['role', 'tab'], ['id', tab], ['aria-selected', String(panel.selected)],
-        ['aria-controls', body], ['class', labelClass]]
-      const panelAttributes: OutputAttribute[] = [['role', 'tabpanel'], ['id', body], ['aria-labelledby', tab], ['class', panelClass]]
+        ['aria-controls', body], ['class', this.labelClass]]
+      const panelAttributes: OutputAttribute[] = [['role', 'tabpanel'], ['id', body], ['aria-labelledby', tab],
+        ['class', this.panelClass]]
       if (!panel.selected) {
         button.push(['tabindex', '-1'])
         panelAttributes.push(['hidden', true])
       }
       controls.push(element('button', button, [text(panel.label)]))
-      bodies.push(element('div', panelAttributes, [code(panel, host)]))
+      bodies.push(element('div', panelAttributes, [this.code(panel, host)]))
     }
-    return wrapper(node, host, 'tablist', [...controls, ...bodies])
+    return this.wrapper(node, host, 'tablist', [...controls, ...bodies])
   }
 
-  /** C2-X-052: self-contained; one section per panel headed by its label, no controls and no generated ids. */
-  const renderStatic = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode =>
-    wrapper(node, host, 'group', panelsOf(node, host).map((panel) => element('section', [['class', panelClass]], [
-      element('h3', [['class', labelClass]], [text(panel.label)]), code(panel, host),
-    ])))
-
-  const renderer: ExtensionRenderer = { version: '1', render: mode === 'aria' ? renderAria : renderCss, buildTime: renderStatic,
-    ...(options.highlighter === undefined ? {} : { trustedRaw: true }) }
-  return {
-    extensions: [{ name: 'carve.codeGroup', version: '1', matcher: { form: 'div', name: 'code-group' }, props: {},
-      slots: { panels: { kind: 'block', minItems: 1 } }, children: 'none', transform }],
-    renderers: { 'carve.codeGroup': renderer },
+  private renderStatic(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode {
+    return this.wrapper(node, host, 'group', panelsOf(node, host).map((panel) => element('section',
+      [['class', this.panelClass]], [element('h3', [['class', this.labelClass]], [text(panel.label)]), this.code(panel, host)])))
   }
+
+  bundle(): ExtensionBundle {
+    const renderer: ExtensionRenderer = {
+      version: '1',
+      render: (node, host) => this.mode === 'aria' ? this.renderAria(node, host) : this.renderCss(node, host),
+      buildTime: (node, host) => this.renderStatic(node, host),
+      ...(this.options.highlighter === undefined ? {} : { trustedRaw: true }),
+    }
+    return {
+      extensions: [{ name: 'carve.codeGroup', version: '1', matcher: { form: 'div', name: 'code-group' }, props: {},
+        slots: { panels: { kind: 'block', minItems: 1 } }, children: 'none', transform }],
+      renderers: { 'carve.codeGroup': renderer },
+    }
+  }
+}
+
+/** `::: code-group` of code blocks as one switcher with a panel per block. */
+export function codeGroup(options: CodeGroupOptions = {}): ExtensionBundle {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new CarveOptionError('options', 'not an object')
+  }
+  const mode = options.mode ?? 'css'
+  if (mode !== 'css' && mode !== 'aria') throw new CarveOptionError('mode', `unknown code group mode ${String(mode)}`)
+  const keys = new Set(['mode', 'wrapperClass', 'panelClass', 'labelClass', 'radioClass', 'idPrefix', 'groupLabel', 'highlighter'])
+  for (const key of Object.keys(options)) if (!keys.has(key)) {
+    throw new CarveOptionError(key, 'unknown code group option', 'unknown-option')
+  }
+  for (const [name, value] of Object.entries({ wrapperClass: options.wrapperClass, panelClass: options.panelClass,
+    labelClass: options.labelClass, radioClass: options.radioClass, idPrefix: options.idPrefix, groupLabel: options.groupLabel })) {
+    if (value !== undefined && typeof value !== 'string') throw new CarveOptionError(name, 'not a string')
+  }
+  if (options.highlighter !== undefined && typeof options.highlighter !== 'function') {
+    throw new CarveOptionError('highlighter', 'not a function')
+  }
+  return new CodeGroupRendering(options).bundle()
 }

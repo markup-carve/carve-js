@@ -9,7 +9,7 @@ describe('the layout source of a string with an unpaired surrogate', () => {
     const { layout } = parseWithLayout('a\uD800b\n')
     expect(layout.encoding).toBe('utf-8')
     expect(layout.source).toBe('a�b\n')
-    expect(layout.nodes.map((entry) => [entry.path, entry.startByte, entry.endByte])).toEqual([['/children/0', 0, 5]])
+    expect(layout.nodes.map((entry) => [entry.path, entry.startOffset, entry.endOffset])).toEqual([['/children/0', 0, 5]])
   })
 
   for (const [name, input, source] of [
@@ -22,8 +22,8 @@ describe('the layout source of a string with an unpaired surrogate', () => {
     it(`gives ${name} as well-formed text whose bytes the ranges count`, () => {
       const { tree: document, layout } = parseWithLayout(input)
       expect(layout.source).toBe(source)
-      expect(Math.max(...layout.nodes.map((entry) => entry.endByte))).toBeLessThanOrEqual(utf8(layout.source))
-      expect(layout.nodes[0]?.endByte).toBe(document.children[0]?.pos?.endOffset)
+      expect(Math.max(...layout.nodes.map((entry) => entry.endOffset))).toBeLessThanOrEqual(utf8(layout.source))
+      expect(layout.nodes[0]?.endOffset).toBe(document.children[0]?.pos?.endOffset)
       expect(() => validateLayout(JSON.parse(JSON.stringify(layout)))).not.toThrow()
     })
   }

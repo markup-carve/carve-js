@@ -120,7 +120,7 @@ function chosenRecords(node: IncludeNode, records: FileRecords, range: LineRange
   const all = records.rows.map((_, at) => at)
   if (rows === undefined) return all.filter((at) => records.starts[at]! >= range.from && records.starts[at]! < range.to)
   const [first, last] = rangeBounds(rows)
-  if (first > records.rows.length) return { cause: 'rows_past_end' }
+  if (first > records.rows.length) return { cause: 'rows-past-end' }
   return all.slice(first - 1, last)
 }
 
@@ -147,7 +147,7 @@ function cellName(cell: TableCellNode): string {
 }
 
 function colsInvalid(reason: string): Failure {
-  return { cause: 'cols_invalid', values: { reason } }
+  return { cause: 'cols-invalid', values: { reason } }
 }
 
 /** C2-N-047: the column of each name in the first head record, or why the names select none. */
@@ -163,7 +163,7 @@ function namedColumns(table: TableNode, names: readonly string[]): number[] | Fa
     columns.push(at)
   }
   const twice = names.find((name, at) => names.indexOf(name) !== at)
-  return twice === undefined ? columns : { cause: 'cols_duplicate', values: { name: twice } }
+  return twice === undefined ? columns : { cause: 'cols-duplicate', values: { name: twice } }
 }
 
 function hasNoHead(node: IncludeNode): boolean {

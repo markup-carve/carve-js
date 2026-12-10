@@ -232,7 +232,7 @@ export type RegionResult = { ok: true, text: string, start: number, end: number 
  * C2-N-037 to C2-N-043: region `name` of `text` as an include directive selects it. A code include gets its payload,
  * one line feed after each line, and a Carve include gets the lines as they stand. `start` and `end` are the first and
  * last selected line; an empty region has `end` one less than `start`. Where the directive would report
- * `region_invalid`, `reason` is its reason.
+ * `region-invalid`, `reason` is its reason.
  */
 export function includeRegion(text: string, name: string, code: boolean): RegionResult {
   const lines = fileLines(text)

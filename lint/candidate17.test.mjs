@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { lint } from './lint.ts'
 
 const files = { 'outer.crv': '{{ child.crv }}\n', 'child.crv': 'See [x][missing].\n' }
-const resolver = request => files[request.path] ? { id: request.path, text: files[request.path] } : { error: 'not_found' }
+const resolver = request => files[request.path] ? { id: request.path, text: files[request.path] } : { error: 'not-found' }
 
 describe('candidate 17 diagnostic ancestry', () => {
   it('records outermost-first include directive ranges', () => {

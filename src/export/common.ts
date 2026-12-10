@@ -12,6 +12,7 @@ import { derivedTextBudget } from '../derived-text.ts'
 import { capLosses } from '../api.ts'
 import { type Diagnostic, type Findings, locateFindings } from '../diagnostics.ts'
 import type { DiagnosticCode } from '../diagnostic-codes.ts'
+import { type ExportTarget } from '../target-names.ts'
 import { attributeBlockText, isUrlAllowed } from '../html-attributes.ts'
 import {
   CarveOptionError, checkType, extensionQuotes, extensionsValue, type HeadingIds, readOptions, type Profile, type Social, socialValue,
@@ -75,10 +76,10 @@ export class CarveExportError extends CarveError {
   }
 }
 
-export type ExportTarget = 'markdown' | 'plain' | 'ansi'
+export { type ExportTarget } from '../target-names.ts'
 
 /** The loss codes only the exports report, beside the render-loss codes of the catalog they share with HTML. */
-export const EXPORT_LOSS_CODES: readonly string[] = [
+export const EXPORT_LOSS_CODES: readonly DiagnosticCode[] = [
   'markdown-container-flattened', 'markdown-caption-flattened', 'markdown-attributes-dropped', 'fence-title-dropped', 'raw-html-escaped',
   'table-header-row-demoted', 'table-header-cell-demoted', 'list-style-dropped', 'table-span-flattened', 'ruby-flattened',
   'editorial-comment-flattened',
@@ -260,7 +261,7 @@ export function finishExport(x: Exporter, output: string, options: ExportOptions
   return { output, diagnostics, suppressedDiagnostics }
 }
 
-const NO_ALLOWED_LOSSES: ReadonlySet<string> = new Set()
+const NO_ALLOWED_LOSSES: ReadonlySet<DiagnosticCode> = new Set()
 const MAX_LOSSES_DEFAULT = COUNT_DEFAULTS.get('maxLosses')!
 
 export function loss(x: Exporter, node: Node | null, code: DiagnosticCode, message: string,

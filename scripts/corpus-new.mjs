@@ -16,6 +16,7 @@ import { citations } from '../src/extensions/citations.ts'
 import { headingNumbers, headingPermalinks } from '../src/extensions/navigation/headings.ts'
 import { termExtension, termRenderer } from '../src/extensions/glossary.ts'
 import { wikilinks } from '../extensions/inline/wikilinks.ts'
+import { colorSwatch } from '../extensions/inline/color-swatch.ts'
 import { importDocument } from '../public/import.ts'
 import { CATALOG } from '../lint/catalog.ts'
 import { corpusResolver, hexBytes } from './corpus.ts'
@@ -29,7 +30,7 @@ import { writeReadingLayout } from '../src/write.ts'
 const same = (a, b) => isDeepStrictEqual(a, b)
 // C2-X-059: the standard img renderer reports a failed SVG under C2-X-050.
 const citationStandard = citations()
-const standardBundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler(), wikilinks()]
+const standardBundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler(), wikilinks(), colorSwatch()]
 const standardRenderers = { ...Object.assign({}, ...standardBundles.map(bundle => bundle.renderers)),
   'carve.term': termRenderer, ...citationStandard.renderers }
 const catalogRows = Object.freeze(JSON.parse(readFileSync(new URL('../data/lint-rules.json', import.meta.url), 'utf8')).rules)
@@ -76,6 +77,7 @@ function optionsOf(entry) {
     ...(extensions.includes('carve.semanticSpan') ? semanticSpan().extensions : []),
     ...(extensions.includes('carve.headingNumbers') ? [headingNumbers().extensions[0]] : []),
     ...(extensions.includes('carve.headingPermalinks') ? [headingPermalinks().extensions[0]] : []),
+    ...(extensions.includes('carve.colorSwatch') ? colorSwatch().extensions : []),
   ]
   if (options.renderers !== undefined) options.renderers = Object.fromEntries(Object.entries(options.renderers).map(([name, value]) =>
     [name, name === 'carve.tabs' && typeof value === 'object' && value?.standard

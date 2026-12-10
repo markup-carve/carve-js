@@ -12,10 +12,10 @@ export type HtmlPreservationOptions = TablePreservationOptions & RenderOptions
 export type MarkdownPreservationOptions = TablePreservationOptions & MarkdownExportOptions
 export type PlainPreservationOptions = TablePreservationOptions & PlainTextExportOptions
 export type AnsiPreservationOptions = TablePreservationOptions & AnsiExportOptions
-type PreservationOptions = HtmlPreservationOptions | MarkdownPreservationOptions
+export type PreservationOptions = HtmlPreservationOptions | MarkdownPreservationOptions
   | PlainPreservationOptions | AnsiPreservationOptions
-type CommonPreservationOptions = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'> & ExportOptions
-type OptionsFor<T extends TableTarget> = [T] extends ['html'] ? HtmlPreservationOptions
+export type CommonPreservationOptions = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'> & ExportOptions
+export type PreservationOptionsFor<T extends TableTarget> = [T] extends ['html'] ? HtmlPreservationOptions
   : [T] extends ['markdown'] ? MarkdownPreservationOptions
     : [T] extends ['ansi'] ? AnsiPreservationOptions
       : [T] extends ['plain'] ? PlainPreservationOptions : CommonPreservationOptions
@@ -64,7 +64,7 @@ function validateRenderOptions(target: TableTarget, options?: PreservationOption
 
 /** Parse or validate once, then assess and render the same tree (C2-T-075). */
 export function renderWithTablePreservation<T extends TableTarget>(sourceOrTree: string | ReadonlyDocumentNode, target: T,
-  options?: OptionsFor<NoInfer<T>>): TablePreservationOutput
+  options?: PreservationOptionsFor<NoInfer<T>>): TablePreservationOutput
 export function renderWithTablePreservation(sourceOrTree: string | ReadonlyDocumentNode, target: TableTarget,
   options?: PreservationOptions): TablePreservationOutput {
   if (options !== undefined && (options === null || typeof options !== 'object' || Array.isArray(options))) {

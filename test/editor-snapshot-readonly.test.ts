@@ -3,7 +3,7 @@ import { applyPatch, CarveOptionError, CarveTreeError, createEditorSession, diff
   renderView, renderWithDiagnostics, renderWithDocumentTransforms, smartTypographyTree, treeFingerprint, treesEqual,
   write, writeDocument,
   writeWithDiagnostics, type DocumentNode, type EditorSnapshot, type RenderOptions, type Writer } from '../public/index.ts'
-import { exportDocument, toAnsi, toMarkdown, toPlainText } from '../public/export.ts'
+import { toAnsi, toMarkdown, toPlainText } from '../public/export.ts'
 
 // The compiler must reject mutation throughout the published snapshot view.
 function checkSnapshotTypes(snapshot: EditorSnapshot): void {
@@ -55,7 +55,7 @@ describe('editor snapshots are deeply read-only', () => {
     expect(toMarkdown(snapshot.tree).output).toContain('Heading')
     expect(toPlainText(snapshot.tree).output).toContain('Heading')
     expect(toAnsi(snapshot.tree).output).toContain('Heading')
-    expect(exportDocument('markdown', snapshot.tree).output).toContain('Heading')
+    expect(toMarkdown(snapshot.tree).output).toContain('Heading')
     expect(encodeTree(snapshot.tree)).toContain('Heading')
     expect(encodeEnvelope(snapshot.tree)).toContain('Heading')
     expect(treesEqual(snapshot.tree, copy)).toBe(true)

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { sourceOrder } from '../lint/entry-order.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
+import { type DiagnosticCode } from '../src/diagnostic-codes.ts'
 
 const entry = (code: string, start: number | undefined, end = start, chain: number[] = []): Diagnostic => ({
-  code, severity: 'warning', channel: 'lint', message: '',
+  code: code as DiagnosticCode, severity: 'warning', channel: 'lint', message: '',
   ...(start === undefined ? {} : { range: { startOffset: start, endOffset: end ?? start } }),
   ...(chain.length === 0 ? {} : { file: 'b.crv', includedBy: chain.map((at) => ({ range: { startOffset: at, endOffset: at + 1 } })) }),
 })
