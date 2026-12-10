@@ -1,0 +1,2966 @@
+== .
+
+interface AbbreviationDefNode extends NodeBase {
+  type: "abbreviation_def"
+  expansion: string
+  key: string
+  namespace: "abbr"
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface AbbreviationNode extends NodeBase {
+  type: "abbreviation"
+  key: string
+  namespace: "abbr"
+  expansion?: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface AdmonitionNode extends NodeBase {
+  type: "admonition"
+  children: Block[]
+  kind: "note" | "tip" | "warning" | "danger" | "info" | "success" | "example" | "quote"
+  title?: Inline[]
+  groupLabel?: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface AnnotationRangeSidecar {
+  ranges: { id: string, start: { path: string, offset: number }, end: { path: string, offset: number }, data?: Record<string, unknown> }[]
+}
+
+type AnsiPreservationOptions = TablePreservationOptions & AnsiExportOptions
+
+function applyPatch(document: ReadonlyDocumentNode, patch: readonly PatchOperation[], options?: ApplyPatchOptions): DocumentNode
+
+interface ApplyPatchOptions {
+  fingerprint?: string
+  extensions?: readonly ExtensionDefinition[]
+}
+
+function applyReversibleTreePatch(tree: ReadonlyDocumentNode, patch: ReversibleTreePatch, direction: PatchDirection, options?: { extensions?: readonly ExtensionDefinition[] }): DocumentNode
+
+function applySourcePatch(source: string, patch: SourcePatch): string
+function applySourcePatch(source: Uint8Array, patch: SourcePatch): Uint8Array
+
+function assessTablePreservation<T extends TableTarget>(tree: ReadonlyDocumentNode, target: T, options?: TableTargetOptions<NoInfer<T>>): TablePreservationReport
+
+const AST_VERSION: "3.0"
+
+interface Attrs {
+  id?: string
+  classes?: string[]
+  keyValues?: [string, string][]
+}
+
+interface AutolinkNode extends NodeBase {
+  type: "autolink"
+  href: string
+  text?: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface BibliographyMetadata {
+  title?: Inline[]
+  containerTitle?: Inline[]
+  authors?: string[]
+  issued?: string
+  doi?: string
+  url?: string
+}
+
+type Block = | AdmonitionNode | BlockExtensionNode | BlockQuoteNode | CodeBlockNode | CommentNode | DefinitionListNode | DirectiveNode | DivNode | FigureGroupNode | HeadingNode | IncludeNode | LeafExtensionNode | LineBlockNode | ListNode | ParagraphNode | RawBlockNode | SectionNode | SnippetUseNode | TableNode | ThematicBreakNode
+
+interface BlockExtensionNode extends NodeBase {
+  type: "block_extension"
+  children: Block[]
+  name: string
+  version: string
+  fallback: Block[]
+  props?: Record<string, unknown>
+  slots?: Record<string, Node[]>
+  payload?: { format: string, value: unknown }[]
+  resourceIds?: string[]
+  source?: ExtensionSource
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface BlockQuoteNode extends NodeBase {
+  type: "block_quote"
+  children: Block[]
+  caption?: CaptionNode
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface CaptionNode extends NodeBase {
+  type: "caption"
+  children: Block[]
+  short?: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface CaptionNumberNode extends NodeBase {
+  type: "caption_number"
+  n?: number
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+class CarveError extends Error {
+  constructor(message?: string)
+  constructor(message?: string, options?: ErrorOptions)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: string
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+class CarveInputError extends CarveError {
+  constructor(profile: Profile, limit: number)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "CarveInputError"
+  readonly profile: Profile
+  readonly limit: number
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+class CarveLayoutError extends CarveError {
+  constructor(path: string, reason: LayoutErrorReason, detail: string)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "CarveLayoutError"
+  readonly path: string
+  readonly reason: LayoutErrorReason
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+class CarveMergeError extends CarveError {
+  constructor(reason: MergeErrorReason, detail: string)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "CarveMergeError"
+  readonly reason: MergeErrorReason
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+class CarveOptionError extends CarveError {
+  constructor(option: string, detail: string, reason?: OptionErrorReason, below?: string)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "CarveOptionError"
+  readonly option: string
+  readonly path: string
+  readonly reason: OptionErrorReason
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+class CarvePatchError extends CarveError {
+  constructor(path: string, reason: PatchErrorReason, detail: string)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "CarvePatchError"
+  readonly path: string
+  readonly reason: PatchErrorReason
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+class CarvePreservationError extends CarveError {
+  constructor(report: TablePreservationReport)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "CarvePreservationError"
+  readonly report: TablePreservationReport
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+class CarveRenderError extends CarveError {
+  constructor(diagnostics: readonly Diagnostic[])
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "CarveRenderError"
+  readonly diagnostics: readonly Diagnostic[]
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+class CarveReversiblePatchError extends CarveError {
+  constructor(path: string, reason: ReversiblePatchReason)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "CarveReversiblePatchError"
+  readonly path: string
+  readonly reason: ReversiblePatchReason
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+class CarveSourcePatchError extends CarveError {
+  constructor(path: string, reason: SourcePatchErrorReason, detail: string)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "CarveSourcePatchError"
+  readonly path: string
+  readonly reason: SourcePatchErrorReason
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+class CarveTreeError extends CarveError {
+  constructor(path: string, reason: TreeErrorReason, detail: string)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "CarveTreeError"
+  readonly path: string
+  readonly reason: TreeErrorReason
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+class CarveWriteError extends CarveError {
+  constructor(diagnostics: readonly Diagnostic[])
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "CarveWriteError"
+  readonly diagnostics: readonly Diagnostic[]
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+interface CellParagraphNode extends NodeBase {
+  type: "cell_paragraph"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface CitationDefinitionNode extends NodeBase {
+  type: "citation_definition"
+  children: Inline[]
+  key: string
+  namespace: "citation"
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface CitationGroupNode extends NodeBase {
+  type: "citation_group"
+  children: CitationNode[]
+  raw: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface CitationLocator {
+  label?: string
+  children: Inline[]
+}
+
+interface CitationNode extends NodeBase {
+  type: "citation"
+  key: string
+  namespace: "citation"
+  prefix?: Inline[]
+  locator?: CitationLocator
+  suffix?: Inline[]
+  mode?: "normal" | "author-in-text" | "suppress-author"
+  number?: number
+  useIndex?: boolean
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface CodeBlockNode extends NodeBase {
+  type: "code_block"
+  value: string
+  syntax?: string
+  title?: Inline[]
+  groupLabel?: string
+  caption?: CaptionNode
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+type CodeBlockRenderer = (node: ReadonlyNode<CodeBlockNode>, defaultHtml: string) => string | null | undefined
+
+interface CodeNode extends NodeBase {
+  type: "code"
+  value: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface CommentNode extends NodeBase {
+  type: "comment"
+  form: "block" | "line" | "braced"
+  value: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface ContentOutput {
+  readonly type: 'content'
+  readonly nodes: readonly Node[]
+  readonly block: boolean
+  readonly depth?: number
+}
+
+type CoreImportFormat = 'html' | 'bbcode'
+
+function createEditorSession(source: string, options?: ParseOptions, priorTree?: ReadonlyDocumentNode): EditorSession
+
+function createIncrementalLintSession(options?: LintOptions): IncrementalLintSession
+
+function createReversibleTreePatch(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode, options?: { extensions?: readonly ExtensionDefinition[] }): ReversibleTreePatch
+
+function createSourcePatch(snapshot: SourceSnapshot, targetTree: ReadonlyDocumentNode, options?: { extensions?: readonly ExtensionDefinition[] }): SourcePatchResult
+
+function createStreamingSession(options?: StreamingOptions): StreamingSession
+  @experimental
+
+function createWriterRegistry(): WriterRegistry
+
+interface CriticCommentNode extends NodeBase {
+  type: "critic_comment"
+  value: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface DecodeOptions {
+  extensions?: readonly ExtensionDefinition[]
+  source?: string
+  annotations?: AnnotationRangeSidecar
+}
+
+function decodeTree(json: string, options?: DecodeOptions): DocumentNode
+
+const DEFAULT_DENIED_SCHEMES: readonly string[]
+
+interface DefinitionDescriptionNode extends NodeBase {
+  type: "definition_description"
+  children: Block[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface DefinitionListNode extends NodeBase {
+  type: "definition_list"
+  children: (DefinitionTermNode | DefinitionDescriptionNode | CommentNode)[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface DefinitionTermNode extends NodeBase {
+  type: "definition_term"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface DeleteNode extends NodeBase {
+  type: "delete"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface Diagnostic {
+  code: DiagnosticCode | (string & {})
+  severity: 'error' | 'warning' | 'hint' | 'info'
+  channel: 'parse' | 'render-loss' | 'lint' | 'import-assessment'
+  message: string
+  path?: string
+  range?: { startOffset: number, endOffset: number }
+  file?: string
+  includedBy?: { file?: string, range: { startOffset: number, endOffset: number } }[]
+}
+
+type DiagnosticCode = typeof DIAGNOSTIC_CODES[number]
+
+function diffTree(a: ReadonlyDocumentNode, b: ReadonlyDocumentNode): PatchOperation[]
+
+interface DirectiveNode extends NodeBase {
+  type: "directive"
+  children: Block[]
+  kind: "bibliography" | "footnotes" | "glossary" | "index" | "references" | "toc"
+  title?: Inline[]
+  groupLabel?: string
+  tocTarget?: "headings" | "figures" | "tables" | "listings"
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface DivNode extends NodeBase {
+  type: "div"
+  children: Block[]
+  title?: Inline[]
+  groupLabel?: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface DocumentNode extends NodeBase {
+  type: "document"
+  children: ( | Block | FootnoteNode | LinkReferenceDefinitionNode | AbbreviationDefNode | SnippetDefinitionNode | CitationDefinitionNode | FrontmatterNode )[]
+  astVersion: string
+  srcByteLength?: number
+  extensions?: ExtensionDeclaration[]
+  stages?: ("includeExpansion" | "referenceResolution" | "tableAlignment")[]
+  resources?: Resource[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface DocumentTransform {
+  transform(view: DocumentNode): DocumentNode
+  appliesTo?(view: DocumentNode): boolean
+}
+
+interface EditorChange {
+  from: number
+  to: number
+  insert: string
+}
+
+class EditorChangeError extends CarveError {
+  constructor(message?: string)
+  constructor(message?: string, options?: ErrorOptions)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "EditorChangeError"
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+interface EditorMappedNode extends EditorRange {
+  readonly path: string
+  readonly type?: string
+  readonly tokens: readonly EditorToken[]
+  readonly start: number
+  readonly end: number
+}
+
+interface EditorRange {
+  readonly start: number
+  readonly end: number
+}
+
+interface EditorSession {
+  snapshot(): EditorSnapshot
+  update(changes: readonly EditorChange[]): EditorUpdate
+}
+
+interface EditorSnapshot {
+  readonly parsedSourceBytes: number
+  readonly reusedPreviousTree: boolean
+  readonly revision: number
+  readonly source: string
+  readonly tree: ReadonlyDocumentNode
+  readonly nodes: readonly EditorMappedNode[]
+}
+
+interface EditorToken extends EditorRange {
+  readonly role: 'block-marker' | 'open-marker' | 'close-marker' | 'destination' | 'attribute' | 'fence-open' | 'fence-close' | 'table-marker'
+  readonly start: number
+  readonly end: number
+}
+
+interface EditorUpdate extends EditorSnapshot {
+  readonly changedPaths: readonly string[]
+  readonly parsedSourceBytes: number
+  readonly reusedPreviousTree: boolean
+  readonly revision: number
+  readonly source: string
+  readonly tree: ReadonlyDocumentNode
+  readonly nodes: readonly EditorMappedNode[]
+}
+
+interface ElementOutput {
+  readonly type: 'element'
+  readonly name: string
+  readonly attributes?: readonly OutputAttribute[]
+  readonly children?: readonly OutputNode[]
+}
+
+interface EmphasisNode extends NodeBase {
+  type: "emphasis"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+function encodeEnvelope(document: ReadonlyDocumentNode): string
+
+function encodeTree(document: ReadonlyDocumentNode): string
+
+interface Envelope {
+  astVersion: string
+  document: DocumentNode
+  vocabulary?: Record<string, unknown>
+  extensions?: ExtensionDeclaration[]
+}
+
+type ExtensionClaim = | { form: 'div', name: string, title?: string, label?: string, attrs?: Attrs, body: Block[], node: DivNode, source: ExtensionSource, sourceName: (node: Block) => string | undefined } | { form: 'fence', name: string, title?: string, label?: string, attrs?: Attrs, value: string, node: CodeBlockNode, source: ExtensionSource } | { form: 'inline', name: string, attrs?: Attrs, children: Inline[], node: InlineExtensionNode, source: ExtensionSource } | { form: 'leaf', name: string, attrs?: Attrs, children: Inline[], node: LeafExtensionNode, source: ExtensionSource }
+
+interface ExtensionDeclaration {
+  name: string
+  required: boolean
+  version: string
+  slots: string[]
+}
+
+interface ExtensionDefinition {
+  name: string
+  version: string
+  matcher?: { form: ExtensionSource['form'], name: string }
+  props: Readonly<Record<string, 'string' | 'number' | 'boolean' | 'object' | 'array'>>
+  slots: Readonly<Record<string, ExtensionSlot>>
+  children?: 'none'
+  transform?: (claim: ExtensionClaim) => BlockExtensionNode | InlineExtensionNode | null
+  parent?: { name: string, slot: string }
+  semanticKeys?: readonly (readonly [string, string | null])[]
+  quotes?: readonly [string, string, string, string]
+  apostrophe?: string
+  documentTransform?: DocumentTransform
+}
+
+interface ExtensionRenderer {
+  readonly version: string
+  readonly render?: RenderFunction
+  readonly buildTime?: RenderFunction
+  readonly trustedRaw?: boolean
+}
+
+interface ExtensionRenderHost {
+  blocks(nodes: readonly Node[], depth?: number): ContentOutput
+  inlines(nodes: readonly Node[]): ContentOutput
+  plainText(nodes: readonly Node[]): string
+  attributes(node: Node, options?: { readonly block?: boolean, readonly bare?: boolean, readonly style?: string }): OutputAttribute[]
+  nextId(prefix: string, writtenSuffixes?: readonly string[]): string
+  readonly labels: Readonly<Record<string, string>>
+  readonly profile: Profile
+  readonly urlPolicy: UrlPolicy
+  readonly mode: Mode
+  readonly sourceLines: boolean
+  readonly blockDepth: number
+  readonly captioned: boolean
+}
+
+interface ExtensionSlot {
+  kind: 'block' | 'inline' | 'block_extension' | 'inline_extension'
+  name?: string
+  optional?: boolean
+  minItems?: number
+}
+
+interface ExtensionSource {
+  form: 'inline' | 'leaf' | 'div' | 'fence'
+  name: string
+  body: string
+  title?: string
+  groupLabel?: string
+}
+
+interface FigureGroupNode extends NodeBase {
+  type: "figure_group"
+  children: Block[]
+  caption?: CaptionNode
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+function fix(source: string, options?: FixOptions): FixResult
+
+const fixableRules: readonly RuleId[]
+
+function fixEdits(source: string, diagnostic: Diagnostic): SourceEdit[] | null
+
+type FixOptions = Omit<LintOptions, 'includes'>
+
+interface FixResult {
+  output: string
+  applied: Readonly<Partial<Record<RuleId, number>>>
+}
+
+interface FootnoteNode extends NodeBase {
+  type: "footnote"
+  children: Block[]
+  key: string
+  namespace: "footnote"
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface FootnoteRefNode extends NodeBase {
+  type: "footnote_ref"
+  key: string
+  namespace: "footnote"
+  number?: number
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+function format(source: string, options?: FormatOptions): string
+
+type FormatOptions = Pick<Options, 'alignTables' | 'normalize' | 'extensions'>
+
+interface FormatOutput {
+  source: string
+  diagnostics: Diagnostic[]
+}
+
+function formatSourcePatch(source: string | Uint8Array, options?: { alignTables?: boolean, normalize?: boolean, extensions?: readonly ExtensionDefinition[] }): SourcePatchResult
+
+function formatWithDiagnostics(source: string, options?: FormatOptions): FormatOutput
+
+interface FragmentOutput {
+  readonly type: 'fragment'
+  readonly children: readonly OutputNode[]
+}
+
+interface FrontmatterNode extends NodeBase {
+  type: "frontmatter"
+  format: string
+  value: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface HardBreakNode extends NodeBase {
+  type: "hard_break"
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+function headingId(text: string, options?: HeadingIdOptions): string | null
+
+interface HeadingIdOptions {
+  headingIds?: HeadingIds
+}
+
+type HeadingIds = 'off' | 'keep-case' | 'lower' | 'ascii' | 'ascii-lower' | 'ascii-strict' | 'ascii-strict-lower'
+
+interface HeadingNode extends NodeBase {
+  type: "heading"
+  children: Inline[]
+  level: number
+  generatedId?: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface HighlightNode extends NodeBase {
+  type: "highlight"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+type HtmlPreservationOptions = TablePreservationOptions & RenderOptions
+
+interface ImageNode extends NodeBase {
+  type: "image"
+  src?: string
+  alt?: string
+  decorative?: boolean
+  tooltip?: string
+  targetKind?: "url" | "wiki" | "doc" | "xref"
+  key?: string
+  namespace?: "link"
+  resourceId?: string
+  refForm?: "full" | "collapsed" | "shortcut"
+  longDescription?: Block[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+type ImportDiagnostic = Diagnostic & { foreignType?: string sourceLine?: number fidelity?: 'preserved' | 'normalized' | 'degraded' | 'dropped' confidence?: 'exact' | 'inferred' | 'fallback' }
+
+function importDocument(input: string | Uint8Array, options: ImportOptions): ImportResult
+
+class ImportInputError extends CarveError {
+  constructor(message: string, from: string, reason?: ImportInputReason, options?: ErrorOptions)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: string
+  readonly from: string
+  readonly reason: ImportInputReason
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+type ImportInputReason = 'input-too-long' | 'invalid-encoding' | 'invalid-input' | 'too-deep'
+
+class ImportLimitError extends CarveError {
+  constructor(option: ImportLimitOption, limit: number)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "ImportLimitError"
+  readonly from: "html"
+  readonly option: ImportLimitOption
+  readonly limit: number
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+type ImportLimitOption = 'maxNodes' | 'maxDepth'
+
+interface ImportOptions {
+  from: CoreImportFormat
+  rawHtml?: boolean
+  labels?: Readonly<Record<string, string>>
+  adapter?: Adapter
+  listTable?: boolean
+  strictLosses?: boolean
+  allowLosses?: readonly RenderLossCode[]
+  maxLosses?: number
+  maxNodes?: number | null
+  maxDepth?: number
+}
+
+interface ImportResult {
+  tree: DocumentNode
+  source: string
+  diagnostics: ImportDiagnostic[]
+  suppressedDiagnostics?: number
+  constructs?: ImportConstruct[]
+}
+
+type IncludeAnswer = { text: string | Uint8Array, id: string } | { error: IncludeError }
+
+interface IncludeConfig {
+  resolver: IncludeResolver
+  file?: string
+  depth?: number
+  bytes?: number
+  maxDiagnostics?: number
+}
+
+function includeDependencies(document: ReadonlyDocumentNode, options?: IncludeDependencyOptions): IncludeDependency[]
+
+interface IncludeDependency {
+  path: string
+  from?: string
+  file?: string
+  read: boolean
+  range?: { startOffset: number, endOffset: number }
+}
+
+interface IncludeDependencyOptions {
+  ranges?: boolean
+}
+
+type IncludeError = 'not_found' | 'outside_root' | 'unreadable' | 'non_text'
+
+interface IncludeNode extends NodeBase {
+  type: "include"
+  children?: ( | Block | FootnoteNode | LinkReferenceDefinitionNode | AbbreviationDefNode | SnippetDefinitionNode | CitationDefinitionNode | FrontmatterNode )[]
+  path: string
+  section?: string
+  options?: IncludeOptions
+  invalid?: string[]
+  file?: string
+  caption?: CaptionNode
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface IncludeOptions {
+  lines?: string
+  region?: string
+  rows?: string
+  cols?: string | string[]
+  shift?: number | 'auto'
+  code?: string | true
+}
+
+function includeRegion(text: string, name: string, options?: IncludeRegionOptions): RegionResult
+
+interface IncludeRegionOptions {
+  code?: boolean
+}
+
+interface IncludeRequest {
+  path: string
+  section?: string
+  options: IncludeOptions
+  from?: string
+}
+
+type IncludeResolver = (request: IncludeRequest) => IncludeAnswer
+
+interface IncrementalLintResult {
+  readonly prepared: PreparedLint
+  readonly diagnostics: Diagnostic[]
+}
+
+interface IncrementalLintSession {
+  analyze(source: string): IncrementalLintResult
+  reset(): void
+}
+
+type Inline = | AbbreviationNode | AutolinkNode | CaptionNumberNode | CitationGroupNode | CodeNode | CommentNode | CriticCommentNode | DeleteNode | EmphasisNode | FootnoteRefNode | HardBreakNode | HighlightNode | ImageNode | InlineExtensionNode | InlineFootnoteNode | InsertNode | LinkNode | LiteralInlineNode | MathNode | MentionNode | NonBreakingSpaceNode | RawInlineNode | RubyNode | SmallCapsNode | SmartPunctuationNode | SnippetUseNode | SoftBreakNode | SpanNode | StrikeNode | StrongNode | SubscriptNode | SuperscriptNode | SymbolNode | TagNode | TextNode | UnderlineNode | XrefNode
+
+interface InlineExtensionNode extends NodeBase {
+  type: "inline_extension"
+  children: Inline[]
+  name: string
+  props?: Record<string, unknown>
+  slots?: Record<string, Node[]>
+  payload?: { format: string, value: unknown }[]
+  resourceIds?: string[]
+  source?: ExtensionSource
+  version?: string
+  fallback?: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface InlineFootnoteNode extends NodeBase {
+  type: "inline_footnote"
+  children: Inline[]
+  number?: number
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface InsertNode extends NodeBase {
+  type: "insert"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+function isUrlAllowed(url: string, policy?: UrlPolicy): boolean
+
+const LAYOUT_VERSION: 2
+
+type LayoutErrorReason = 'entry-order' | 'invalid-encoding' | 'invalid-range' | 'invalid-record' | 'invalid-wraps' | 'tree-mismatch' | 'unpaired-raw' | 'unsupported-version'
+
+interface LayoutResult extends ParseResult {
+  layout: SourceLayout
+  tree: DocumentNode
+  diagnostics: Diagnostic[]
+  suppressedDiagnostics: number
+}
+
+interface LeafExtensionNode extends NodeBase {
+  type: "leaf_extension"
+  children: Inline[]
+  name: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface LineBlockNode extends NodeBase {
+  type: "line_block"
+  children: (LineNode | CommentNode)[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface LineNode extends NodeBase {
+  type: "line"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface LinkNode extends NodeBase {
+  type: "link"
+  children: Inline[]
+  href?: string
+  tooltip?: string
+  targetKind?: "url" | "wiki" | "doc" | "xref"
+  key?: string
+  namespace?: "link"
+  refForm?: "full" | "collapsed" | "shortcut"
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface LinkReferenceDefinitionNode extends NodeBase {
+  type: "link_reference_definition"
+  href: string
+  key: string
+  namespace: "link"
+  tooltip?: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+function lint(source: string | PreparedLint, options?: LintOptions): Diagnostic[]
+
+interface LintOptions {
+  rules?: Partial<Record<RuleId, 'on' | 'off'>>
+  platforms?: readonly LintPlatform[]
+  upgrade?: boolean
+  includes?: IncludeResolver | IncludeConfig | null
+  extensions?: readonly ExtensionDefinition[]
+  headingIds?: HeadingIds
+}
+
+type LintPlatform = "github"
+
+interface ListItemNode extends NodeBase {
+  type: "list_item"
+  children: Block[]
+  task?: Task
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface ListNode extends NodeBase {
+  type: "list"
+  children: ListItemNode[]
+  marker: Marker
+  spacing: "tight" | "loose"
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface LiteralInlineNode extends NodeBase {
+  type: "literal_inline"
+  value: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+type MarkdownPreservationOptions = TablePreservationOptions & MarkdownExportOptions
+
+interface Marker {
+  kind: "bullet" | "ordered"
+  char?: "-" | "*"
+  style?: "1" | "a" | "A" | "i" | "I"
+  delimiter?: "." | ")"
+  start?: number
+}
+
+interface MathNode extends NodeBase {
+  type: "math"
+  display: boolean
+  value: string
+  number?: number
+  numberPrefix?: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+const MAX_TREE_DEPTH: number
+
+interface MentionNode extends NodeBase {
+  type: "mention"
+  target: string
+  kind: string
+  label?: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface MergeConflict {
+  path: string
+  reason: MergeConflictReason
+  baseNodeId?: string
+  oursPath?: string
+  theirsPath?: string
+}
+
+type MergeConflictReason = 'both-changed' | 'delete-edit' | 'concurrent-sequence-edit' | 'identity-collision' | 'result-invalid'
+
+type MergeErrorReason = 'inconsistent-state'
+
+type MergeResult = | { status: 'merged', tree: DocumentNode, conflicts: [] } | { status: 'conflicted', tree: null, conflicts: MergeConflict[] }
+
+function mergeTree(base: ReadonlyDocumentNode, ours: ReadonlyDocumentNode, theirs: ReadonlyDocumentNode, options?: { extensions?: readonly ExtensionDefinition[] }): MergeResult
+
+interface Metadata {
+  title?: Inline[]
+  subtitle?: Inline[]
+  authors?: string[]
+  date?: string
+  bibliography?: BibliographyMetadata
+  headers?: { placement: 'default' | 'first' | 'even', children: Block[] }[]
+  footers?: { placement: 'default' | 'first' | 'even', children: Block[] }[]
+  abstract?: Block[]
+  keywords?: string[]
+  fields?: Record<string, MetadataValue>
+}
+
+type MetadataValue = | { kind: 'string', value: string } | { kind: 'boolean', value: boolean } | { kind: 'number', value: number } | { kind: 'inlines', value: Inline[] } | { kind: 'blocks', value: Block[] } | { kind: 'list', value: MetadataValue[] } | { kind: 'map', value: Record<string, MetadataValue> }
+
+interface MigrateOptions {
+  source?: string
+}
+
+function migrateTree(json: unknown, options?: MigrateOptions): MigrationResult
+
+interface MigrationResult {
+  tree: DocumentNode
+  envelope?: Envelope
+  layout: SourceLayout
+  diagnostics: Diagnostic[]
+}
+
+type Mode = 'interactive' | 'static'
+
+interface NamedDocumentTransform extends DocumentTransform {
+  readonly name: string
+  transform(view: DocumentNode): DocumentNode
+  appliesTo?(view: DocumentNode): boolean
+}
+
+type Node = | AbbreviationNode | AbbreviationDefNode | AdmonitionNode | AutolinkNode | BlockExtensionNode | BlockQuoteNode | CaptionNode | CaptionNumberNode | CellParagraphNode | CitationNode | CitationDefinitionNode | CitationGroupNode | CodeNode | CodeBlockNode | CommentNode | CriticCommentNode | DefinitionDescriptionNode | DefinitionListNode | DefinitionTermNode | DeleteNode | DirectiveNode | DivNode | DocumentNode | EmphasisNode | FigureGroupNode | FootnoteNode | FootnoteRefNode | FrontmatterNode | HardBreakNode | HeadingNode | HighlightNode | ImageNode | IncludeNode | InlineExtensionNode | LeafExtensionNode | InlineFootnoteNode | InsertNode | LineNode | LineBlockNode | LinkNode | LinkReferenceDefinitionNode | ListNode | ListItemNode | LiteralInlineNode | MathNode | MentionNode | NonBreakingSpaceNode | ParagraphNode | RawBlockNode | RawInlineNode | RubyNode | RubyPairNode | SectionNode | SmallCapsNode | SmartPunctuationNode | SnippetDefinitionNode | SnippetUseNode | SoftBreakNode | SpanNode | StrikeNode | StrongNode | SubscriptNode | SuperscriptNode | SymbolNode | TableNode | TableBodyNode | TableCellNode | TableColumnNode | TableFootNode | TableHeadNode | TableRowNode | TagNode | TextNode | ThematicBreakNode | UnderlineNode | XrefNode
+
+const NODE_TYPES: { readonly block: readonly string[], readonly inline: readonly string[] }
+
+interface NodeBase {
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface NodeLayout {
+  path: string
+  startByte: number
+  endByte: number
+  bare?: boolean
+  fenced?: boolean
+  hardBreakOpener?: boolean
+  wraps?: Wrap[]
+  continuationLines?: number
+  rawRef?: string
+  optionSpelling?: Record<string, string>
+  sourceFormat?: 'pipe' | 'csv' | 'tsv'
+  headerRows?: number
+  markerRaw?: string
+  markerColumn?: number
+  contentColumn?: number
+  continuationStyle?: 'lazy' | 'indent' | 'marker_line' | 'none'
+  blankLinesBefore?: number
+  blankLinesAfter?: number
+  openerRaw?: string
+  closerRaw?: string
+  metadataSeparatorRaw?: string
+  attachment?: 'preceding' | 'none'
+}
+
+interface NodeOfType {
+  abbreviation: AbbreviationNode
+  abbreviation_def: AbbreviationDefNode
+  admonition: AdmonitionNode
+  autolink: AutolinkNode
+  block_extension: BlockExtensionNode
+  block_quote: BlockQuoteNode
+  caption: CaptionNode
+  caption_number: CaptionNumberNode
+  cell_paragraph: CellParagraphNode
+  citation: CitationNode
+  citation_definition: CitationDefinitionNode
+  citation_group: CitationGroupNode
+  code: CodeNode
+  code_block: CodeBlockNode
+  comment: CommentNode
+  critic_comment: CriticCommentNode
+  definition_description: DefinitionDescriptionNode
+  definition_list: DefinitionListNode
+  definition_term: DefinitionTermNode
+  delete: DeleteNode
+  directive: DirectiveNode
+  div: DivNode
+  document: DocumentNode
+  emphasis: EmphasisNode
+  figure_group: FigureGroupNode
+  footnote: FootnoteNode
+  footnote_ref: FootnoteRefNode
+  frontmatter: FrontmatterNode
+  hard_break: HardBreakNode
+  heading: HeadingNode
+  highlight: HighlightNode
+  image: ImageNode
+  include: IncludeNode
+  inline_extension: InlineExtensionNode
+  leaf_extension: LeafExtensionNode
+  inline_footnote: InlineFootnoteNode
+  insert: InsertNode
+  line: LineNode
+  line_block: LineBlockNode
+  link: LinkNode
+  link_reference_definition: LinkReferenceDefinitionNode
+  list: ListNode
+  list_item: ListItemNode
+  literal_inline: LiteralInlineNode
+  math: MathNode
+  mention: MentionNode
+  non_breaking_space: NonBreakingSpaceNode
+  paragraph: ParagraphNode
+  raw_block: RawBlockNode
+  raw_inline: RawInlineNode
+  ruby: RubyNode
+  ruby_pair: RubyPairNode
+  section: SectionNode
+  small_caps: SmallCapsNode
+  smart_punctuation: SmartPunctuationNode
+  snippet_definition: SnippetDefinitionNode
+  snippet_use: SnippetUseNode
+  soft_break: SoftBreakNode
+  span: SpanNode
+  strike: StrikeNode
+  strong: StrongNode
+  subscript: SubscriptNode
+  superscript: SuperscriptNode
+  symbol: SymbolNode
+  table: TableNode
+  table_body: TableBodyNode
+  table_cell: TableCellNode
+  table_column: TableColumnNode
+  table_foot: TableFootNode
+  table_head: TableHeadNode
+  table_row: TableRowNode
+  tag: TagNode
+  text: TextNode
+  thematic_break: ThematicBreakNode
+  underline: UnderlineNode
+  xref: XrefNode
+}
+
+interface NonBreakingSpaceNode extends NodeBase {
+  type: "non_breaking_space"
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+type OptionErrorReason = 'invalid-value' | 'unknown-option' | 'unread-option' | 'unsupported-option'
+
+type OutputAttribute = readonly [name: string, value: string | true]
+
+type OutputNode = ElementOutput | TextOutput | FragmentOutput | ContentOutput | RawOutput
+
+interface ParagraphNode extends NodeBase {
+  type: "paragraph"
+  children: Inline[]
+  role?: "image" | "math"
+  caption?: CaptionNode
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+function parse(src: string | Uint8Array, options?: ParseOptions): DocumentNode
+
+interface ParseOptions extends Pick<Options, "extensions" | "includes" | "headingIds"> {
+  positions?: boolean
+  extensions?: readonly ExtensionDefinition[]
+  includes?: IncludeResolver | IncludeConfig | null
+  headingIds?: HeadingIds
+}
+
+interface ParseResult {
+  tree: DocumentNode
+  diagnostics: Diagnostic[]
+  suppressedDiagnostics: number
+}
+
+function parseWithDiagnostics(src: string | Uint8Array, options?: ParseOptions): ParseResult
+
+function parseWithLayout(src: string | Uint8Array, options?: ParseOptions): LayoutResult
+
+type PatchDirection = 'forward' | 'inverse'
+
+type PatchErrorReason = 'invalid-operation' | 'invalid-patch' | 'missing-member' | 'result-invalid' | 'stale-tree' | 'test-failed'
+
+type PatchOperation = | { op: 'add' | 'replace' | 'test', path: string, value: unknown } | { op: 'remove', path: string } | { op: 'move' | 'copy', from: string, path: string }
+
+type PlainPreservationOptions = TablePreservationOptions & PlainTextExportOptions
+
+interface Position {
+  startLine: number
+  endLine: number
+  startColumn: number
+  endColumn: number
+  startOffset: number
+  endOffset: number
+  file?: string
+}
+
+function positionOf(source: string | Uint8Array, offset: number): { line: number, column: number }
+
+interface PreparedLint {
+  readonly document: DocumentNode
+  readonly diagnostics: Diagnostic[]
+  readonly suppressedDiagnostics: number
+}
+
+function prepareLint(source: string, options?: LintOptions): PreparedLint
+
+type Profile = 'full' | 'article' | 'comment' | 'minimal'
+
+interface RawBlockNode extends NodeBase {
+  type: "raw_block"
+  format: string
+  value: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface RawInlineNode extends NodeBase {
+  type: "raw_inline"
+  format: string
+  value: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface RawOutput {
+  readonly type: 'raw'
+  readonly html: string
+}
+
+type ReadonlyDocumentNode = ReadonlyNode<DocumentNode>
+
+type ReadonlyNode<T> = T extends object ? { readonly [K in keyof T]: ReadonlyNode<T[K]> } : T
+
+type RegionResult = { ok: true, text: string, start: number, end: number } | { ok: false, reason: string }
+
+function render(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): string
+
+function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode, options?: RenderOptions): string
+
+type RenderFunction = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost) => OutputNode
+
+type RenderLossCode = | "carrier-attribute-dropped" | "derived-text-budget" | "destination-denied" | "extension-fallback-rendered" | "extension-renderer-failed" | "extension-transform-failed" | "field-unspellable" | "heading-shift-above-6" | "image-alt-unknown" | "image-src-unknown" | "import-attribute-dropped" | "import-carrier-ignored" | "import-destination-denied" | "import-element-dropped" | "import-element-mapped" | "import-structure-repaired" | "import-whitespace-normalized" | "include-expanded-roundtrip" | "include-unresolved" | "migration-loss" | "profile-construct-degraded" | "raw-format-dropped" | "snippet-cycle" | "snippet-depth" | "snippet-node-budget" | "snippet-scope-loss" | "snippet-unexpanded-transform" | "snippet-unresolved" | "structure-unspellable" | "writer-refused"
+
+type RenderOptions = Omit<Options, 'alignTables' | 'normalize' | 'rules' | 'platforms'>
+
+interface RenderOutput {
+  html: string
+  diagnostics: Diagnostic[]
+  suppressedDiagnostics: number
+}
+
+function renderView(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): DocumentNode
+
+function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderOutput
+
+function renderWithDocumentTransforms(input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly NamedDocumentTransform[], options?: RenderOptions): RenderOutput
+
+function renderWithTablePreservation<T extends TableTarget>(sourceOrTree: string | ReadonlyDocumentNode, target: T, options?: OptionsFor<NoInfer<T>>): TablePreservationOutput
+
+const RESERVED_WRITER_TARGETS: readonly string[]
+
+interface Resource {
+  id: string
+  mediaType: string
+  digest: string
+  href?: string
+  size?: number
+}
+
+type ReversiblePatchReason = 'unsupported-version' | 'invalid-patch' | 'stale-input' | 'replay-refused' | 'result-fingerprint-mismatch'
+
+interface ReversibleTreePatch {
+  version: 2
+  forward: PatchOperation[]
+  inverse: PatchOperation[]
+  beforeFingerprint: string
+  afterFingerprint: string
+}
+
+interface RubyNode extends NodeBase {
+  type: "ruby"
+  pairs: RubyPairNode[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface RubyPairNode extends NodeBase {
+  type: "ruby_pair"
+  base: Inline[]
+  annotation: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+type RuleId = keyof typeof CATALOG
+
+interface SectionNode extends NodeBase {
+  type: "section"
+  children: Block[]
+  level?: number
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface SmallCapsNode extends NodeBase {
+  type: "small_caps"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+const SMART_PUNCTUATION: readonly Readonly<SmartPunctuationKind>[]
+
+interface SmartPunctuationKind {
+  kind: SmartPunctuationNode['kind']
+  glyph: string
+  source: string
+}
+
+interface SmartPunctuationNode extends NodeBase {
+  type: "smart_punctuation"
+  kind: | "apostrophe" | "ellipsis" | "em_dash" | "en_dash" | "greater_than_or_equal" | "left_double_quote" | "left_right_arrow" | "left_right_double_arrow" | "left_single_quote" | "leftwards_arrow" | "leftwards_double_arrow" | "less_than_or_equal" | "not_equal" | "plus_minus" | "right_double_quote" | "right_single_quote" | "rightwards_arrow" | "rightwards_double_arrow" | "trademark"
+  source: string
+  glyph: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+function smartTypographyTree(document: ReadonlyDocumentNode, options?: TreeTypographyOptions): DocumentNode
+  @experimental
+
+interface SnippetDefinitionNode extends NodeBase {
+  type: "snippet_definition"
+  children: Inline[]
+  name: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface SnippetOrigin {
+  kind: 'snippet'
+  name: string
+  use: Position | null
+  parent?: SnippetOrigin
+}
+
+interface SnippetUseNode extends NodeBase {
+  type: "snippet_use"
+  name: string
+  mode: "inline" | "block"
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface Social {
+  mentionUrl?: string
+  tagUrl?: string
+  resolveMention?: (request: SocialRequest) => string | null | undefined
+  resolveTag?: (request: SocialRequest) => string | null | undefined
+  context?: unknown
+}
+
+interface SocialRequest {
+  kind: 'mention' | 'tag'
+  name: string
+  context?: unknown
+}
+
+type SoftBreak = 'newline' | 'space' | 'br'
+
+interface SoftBreakNode extends NodeBase {
+  type: "soft_break"
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface SourceEdit {
+  startByte: number
+  endByte: number
+  replacement: string
+}
+
+function sourceFingerprint(source: string | Uint8Array): string
+
+interface SourceLayout {
+  version: 2
+  encoding: 'utf-8' | 'base64'
+  source: string
+  lineEndings: 'none' | 'lf' | 'crlf' | 'cr' | 'mixed'
+  bom: boolean
+  nodes: NodeLayout[]
+}
+
+interface SourcePatch {
+  version: 2
+  sourceFingerprint: string
+  sourceBytes: number
+  targetTreeFingerprint: string
+  edits: SourceEdit[]
+}
+
+interface SourcePatchDiagnostic {
+  code: Diagnostic['code']
+  path: string
+  startByte?: number
+  endByte?: number
+  message: string
+}
+
+type SourcePatchErrorReason = 'invalid-patch' | 'unsupported-version' | 'invalid-fingerprint' | 'stale-source' | 'out-of-bounds' | 'out-of-order-or-overlap' | 'ambiguous-insertion' | 'invalid-utf8-boundary'
+
+type SourcePatchResult = | { status: 'ready', patch: SourcePatch, diagnostics?: SourcePatchDiagnostic[] } | { status: 'unresolved', diagnostics: SourcePatchDiagnostic[] }
+
+interface SourceSnapshot {
+  readonly source: string | Uint8Array
+  readonly tree: ReadonlyDocumentNode
+  readonly layout: SourceLayout
+}
+
+interface SpanNode extends NodeBase {
+  type: "span"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+const SPEC_VERSION: { readonly version: string, readonly commit: string }
+
+type StreamingOptions = ParseOptions & RenderOptions
+  @experimental
+
+interface StreamingSession {
+  append(chunk: string | Uint8Array): StreamingSnapshot
+  snapshot(): StreamingSnapshot
+  finish(): StreamingSnapshot
+}
+  @experimental
+
+interface StreamingSnapshot {
+  readonly tree: ReadonlyDocumentNode
+  readonly html: string
+  readonly changed: readonly number[]
+}
+  @experimental
+
+interface StrikeNode extends NodeBase {
+  type: "strike"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+function stringOffsetOfByte(src: string, byte: number): number
+
+interface StrongNode extends NodeBase {
+  type: "strong"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface SubscriptNode extends NodeBase {
+  type: "subscript"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+function summarizeTreeChanges(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode, options?: { extensions?: readonly ExtensionDefinition[] }): TreeChange[]
+
+interface SuperscriptNode extends NodeBase {
+  type: "superscript"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface SymbolNode extends NodeBase {
+  type: "symbol"
+  name: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface TableBodyNode extends NodeBase {
+  type: "table_body"
+  children: (TableRowNode | CommentNode)[]
+  rowHeadColumns?: number
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface TableCellNode extends NodeBase {
+  type: "table_cell"
+  children: (Block | CellParagraphNode)[]
+  header: boolean
+  span?: "rowspan" | "colspan"
+  colspan?: number
+  rowspan?: number
+  align?: "left" | "right" | "center"
+  valign?: "top" | "middle" | "bottom" | "baseline"
+  scope?: "row" | "col" | "rowgroup" | "colgroup"
+  headerIds?: string[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface TableColumnNode extends NodeBase {
+  type: "table_column"
+  align?: "left" | "right" | "center"
+  valign?: "top" | "middle" | "bottom" | "baseline"
+  width?: number
+  resolvedAlign?: "left" | "right" | "center"
+  resolvedValign?: "top" | "middle" | "bottom" | "baseline"
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+type TableField = 'caption-association' | 'caption-short' | 'group-partition' | 'row-order' | 'header-role' | 'cell-span' | 'attributes' | 'column-width' | 'cell-alignment' | 'cell-blocks' | 'header-association'
+
+interface TableFinding {
+  code: 'table-field-degraded'
+  path: string
+  field: TableField
+  reason: TableReason
+}
+
+interface TableFootNode extends NodeBase {
+  type: "table_foot"
+  children: (TableRowNode | CommentNode)[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface TableHeadNode extends NodeBase {
+  type: "table_head"
+  children: (TableRowNode | CommentNode)[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface TableNode extends NodeBase {
+  type: "table"
+  children: (TableHeadNode | TableBodyNode | TableFootNode | CommentNode)[]
+  columns: TableColumnNode[]
+  caption?: CaptionNode
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface TablePreservationOptions {
+  maxDiagnostics?: number
+  strictPreservation?: boolean
+  extensions?: readonly ExtensionDefinition[]
+  profile?: Profile
+  sourceLines?: boolean
+  urlPolicy?: UrlPolicy
+}
+
+interface TablePreservationOutput {
+  output: string
+  diagnostics: Diagnostic[]
+  preservation: TablePreservationReport
+}
+
+interface TablePreservationReport {
+  assessment: 'table-structure-v2'
+  target: TableTarget
+  complete: false
+  checked: readonly TableField[]
+  unchecked: readonly TableUncheckedField[]
+  diagnostics: TableFinding[]
+  totalDiagnostics: number
+  truncated: boolean
+  maxDiagnostics: number
+}
+
+type TableReason = 'omitted' | 'flattened' | 'conditional'
+
+interface TableRowNode extends NodeBase {
+  type: "table_row"
+  children: TableCellNode[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+type TableTarget = 'html' | 'markdown' | 'plain' | 'ansi'
+
+type TableTargetOptions<T> = [T] extends ['html'] ? AssessmentOnly & RenderOptions : [T] extends ['markdown'] ? AssessmentOnly & MarkdownExportOptions : [T] extends ['ansi'] ? AssessmentOnly & AnsiExportOptions : [T] extends ['plain'] ? AssessmentOnly & PlainTextExportOptions : AssessmentOnly & ExportOptions
+
+type TableUncheckedField = typeof UNCHECKED[number]
+
+const tabsExtensions: readonly ExtensionDefinition[]
+
+const tabsRenderer: ExtensionRenderer
+
+interface TagNode extends NodeBase {
+  type: "tag"
+  name: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface Task {
+  mark: " " | "x" | "_" | "-" | "/" | "!" | ">" | "?"
+}
+
+interface TextNode extends NodeBase {
+  type: "text"
+  value: string
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface TextOutput {
+  readonly type: 'text'
+  readonly value: string
+}
+
+interface ThematicBreakNode extends NodeBase {
+  type: "thematic_break"
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+type TreeChange = | { kind: 'added' | 'removed', path: string, nodeType?: Node['type'] } | { kind: 'moved', path: string, nodeType?: Node['type'], beforePath: string, afterPath: string } | { kind: 'changed', path: string, nodeType?: Node['type'], field: string }
+
+type TreeErrorReason = 'invalid-annotations' | 'invalid-envelope' | 'invalid-extension' | 'invalid-value' | 'json-number' | 'json-syntax' | 'misplaced-node' | 'not-a-tree' | 'reader-check' | 'too-deep' | 'unknown-field' | 'unknown-node-type' | 'unknown-required-extension' | 'unsupported-version'
+
+function treeFingerprint(document: ReadonlyDocumentNode): string
+
+function treesEqual(a: ReadonlyNode<Node>, b: ReadonlyNode<Node>): boolean
+
+interface TreeTypographyOptions {
+  locale?: string
+  extensions?: readonly ExtensionDefinition[]
+}
+  @experimental
+
+interface UnderlineNode extends NodeBase {
+  type: "underline"
+  children: Inline[]
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+interface UrlPolicy {
+  deny?: readonly string[]
+  allow?: readonly string[]
+}
+
+function urlScheme(url: string): string
+
+function utf8Length(src: string): number
+
+interface ValidateOptions {
+  extensions?: readonly ExtensionDefinition[]
+  annotations?: AnnotationRangeSidecar
+}
+
+function validateTree(document: unknown, options?: ValidateOptions): asserts document is DocumentNode
+
+const VERSION: "0.2.0"
+
+interface Wrap {
+  line: number
+  path: string
+  offset: number
+  row?: number
+  col?: number
+}
+
+function write(document: ReadonlyDocumentNode, options?: WriteOptions): string
+
+function writeDocument<T extends string>(target: T, document: ReadonlyDocumentNode, options?: OptionsForTarget<T>): WriterResult
+
+interface WriteOptions {
+  extensions?: readonly ExtensionDefinition[]
+  layout?: SourceLayout
+  alignTables?: boolean
+  check?: boolean
+}
+
+interface WriteOutput {
+  source: string
+  diagnostics: Diagnostic[]
+}
+
+interface Writer {
+  readonly target: string
+  write: (document: ReadonlyDocumentNode, options?: WriterOptions) => WriterResult
+}
+
+interface WriterOptions {
+  strictLosses?: boolean
+  [key: string]: unknown
+}
+
+interface WriterRegistry {
+  register(writer: Writer): void
+  has(target: string): boolean
+  targets(): string[]
+  write<T extends string>(target: T, document: ReadonlyDocumentNode, options?: OptionsForTarget<T>): WriterResult
+}
+
+interface WriterResult {
+  output: string
+  diagnostics: Diagnostic[]
+}
+
+function writeWithDiagnostics(document: ReadonlyDocumentNode, options?: WriteOptions): WriteOutput
+
+interface XrefNode extends NodeBase {
+  type: "xref"
+  key: string
+  namespace: "link" | "footnote" | "citation" | "abbr" | "heading"
+  href?: string
+  display?: "number" | "page" | "title" | "full"
+  id?: string
+  attrs?: Attrs
+  data?: Record<string, unknown>
+  pos?: Position
+  segments?: Position[]
+  metadata?: Metadata
+  dir?: "ltr" | "rtl" | "auto"
+  lang?: string
+  origin?: SnippetOrigin
+}
+
+== ./node
+
+interface FileResolverOptions {
+  maxFileBytes?: number
+  allowAbsolute?: boolean
+}
+
+function fileSystemResolver(root: string, options?: FileResolverOptions): IncludeResolver
+
+== ./extensions
+
+const abc: (options?: PresetOptions) => ExtensionBundle
+
+function autolink(options?: AutolinkOptions): ExtensionBundle
+
+interface AutolinkOptions {
+  allowedSchemes?: string[]
+}
+
+const chart: (options?: PresetOptions) => ExtensionBundle
+
+function citations(options?: CitationsOptions): ExtensionBundle
+
+interface CitationsOptions {
+  mode?: 'numbered' | 'author-date'
+  bibliography?: readonly CslEntry[]
+}
+
+const citeExtension: ExtensionDefinition
+
+function codeCallouts(): ExtensionBundle
+
+function codeGroup(options?: CodeGroupOptions): ExtensionBundle
+
+interface CodeGroupOptions {
+  mode?: 'css' | 'aria'
+  wrapperClass?: string
+  panelClass?: string
+  labelClass?: string
+  radioClass?: string
+  idPrefix?: string
+  groupLabel?: string
+  highlighter?: (code: string, language: string | undefined) => string
+}
+
+function colorSwatch(options?: ColorSwatchOptions): ExtensionBundle
+
+interface ColorSwatchOptions {
+  position?: SwatchPosition
+  shape?: SwatchShape
+  tint?: boolean
+  reveal?: boolean
+}
+
+interface CslEntry {
+  id: string
+  author?: CslName[]
+  issued?: { 'date-parts'?: number[][], literal?: string }
+  title?: string
+  [key: string]: unknown
+}
+
+interface CslName {
+  family?: string
+  given?: string
+  literal?: string
+}
+
+const d2: (options?: PresetOptions) => ExtensionBundle
+
+function defaultAttributes(defaults: DefaultAttributesMap): ExtensionBundle
+
+type DefaultAttributesMap<Record<string, Readonly<Record<string, string>>>> = Readonly<Record<string, Readonly<Record<string, string>>>>
+
+function details(): ExtensionBundle
+
+const detailsExtension: ExtensionDefinition
+
+type DiagramBuilder = (source: string) => string
+
+function element(name: string, attributes?: readonly OutputAttribute[], children?: readonly OutputNode[]): ElementOutput
+
+interface ExtensionBundle {
+  readonly extensions: readonly ExtensionDefinition[]
+  readonly renderers: Readonly<Record<string, ExtensionRenderer>>
+}
+
+function externalLinks(options?: ExternalLinksOptions): ExtensionBundle
+
+interface ExternalLinksOptions {
+  target?: string
+  rel?: string
+  nofollow?: boolean
+}
+
+function fencedRender(options: FencedRenderOptions): ExtensionBundle
+
+type FencedRenderContentMode = 'text' | 'json'
+
+function fencedRenderName(word: string): string
+
+interface FencedRenderOptions {
+  language: string | readonly string[]
+  cssClass?: string
+  tag?: 'pre' | 'div'
+  contentMode?: FencedRenderContentMode
+  wrapInFigure?: boolean
+  figureClass?: string
+  label?: string
+  build?: DiagramBuilder
+}
+
+function fragment(children: readonly OutputNode[]): FragmentOutput
+
+function glossary(): ExtensionBundle
+
+const glossaryExtension: ExtensionDefinition
+
+const glossaryRenderer: ExtensionRenderer
+
+const graphviz: (options?: PresetOptions) => ExtensionBundle
+
+function headingNumbers(options?: HeadingNumbersOptions): ExtensionBundle
+
+interface HeadingNumbersOptions {
+  minLevel?: number
+  label?: string
+  crossref?: 'number' | 'number-title' | 'title'
+}
+
+function headingPermalinks(options?: HeadingPermalinksOptions): ExtensionBundle
+
+interface HeadingPermalinksOptions {
+  symbol?: string
+  cssClass?: string
+  ariaLabel?: string
+  levels?: number[]
+  prepend?: boolean
+  showOnHover?: boolean
+  copyToClipboard?: boolean
+}
+
+function headingReference(options?: HeadingReferenceOptions): ExtensionBundle
+
+interface HeadingReferenceOptions {
+  cssClass?: string
+}
+
+const imgFence: (options?: ImgFenceOptions) => ExtensionBundle
+
+const imgFenceExtensions: readonly ExtensionDefinition[]
+
+interface ImgFenceOptions extends SanitizeSvgOptions {
+  allowInline?: boolean
+  urlPolicy?: UrlPolicy
+  allowStyle?: boolean
+  allowLinks?: boolean
+  allowAnimation?: boolean
+  allowExternalImages?: boolean
+}
+
+function index(options?: IndexOptions): ExtensionBundle
+
+const indexExtension: ExtensionDefinition
+
+interface IndexOptions {
+  backrefLabel?: string
+}
+
+const indexRenderer: ExtensionRenderer
+
+const indexTermExtension: ExtensionDefinition
+
+const indexTermRenderer: ExtensionRenderer
+
+function inlineFootnotesToParentheses(): ExtensionBundle
+
+function isSmartQuoteLocaleSupported(locale: string): boolean
+
+function linkPolicy(options?: LinkPolicyOptions): ExtensionBundle
+
+interface LinkPolicyOptions {
+  allowedSchemes?: string[] | null
+  deniedSchemes?: string[]
+  allowedDomains?: string[] | null
+  deniedDomains?: string[]
+  allowExternal?: boolean
+  allowInternal?: boolean
+  rel?: string[]
+  baseHost?: string
+}
+
+function listTable(): ExtensionBundle
+
+function mathBlock(options?: MathBlockOptions): ExtensionBundle
+
+interface MathBlockOptions {
+  language?: string
+  build?: (tex: string, display: boolean) => string
+}
+
+const mermaid: (options?: PresetOptions) => ExtensionBundle
+
+const plantuml: (options?: PresetOptions) => ExtensionBundle
+
+type PresetBuilders<Record<"mermaid" | "d2" | "graphviz" | "wavedrom" | "abc" | "plantuml" | "vega-lite" | "chart", DiagramBuilder>> = Partial<Record<'mermaid' | 'd2' | 'graphviz' | 'wavedrom' | 'abc' | 'plantuml' | 'vega-lite' | 'chart', DiagramBuilder>>
+
+type PresetOptions = Omit<FencedRenderOptions, 'language' | 'contentMode'>
+
+function presets(builders?: PresetBuilders): ExtensionBundle
+
+type QuoteCharacters = readonly [string, string, string, string]
+
+function raw(html: string): RawOutput
+
+const referencesExtension: ExtensionDefinition
+
+const referencesRenderer: ExtensionRenderer
+
+interface SanitizeResult {
+  svg: string
+  ok: boolean
+}
+
+function sanitizeSvg(source: string, opts?: SanitizeSvgOptions): SanitizeResult
+
+interface SanitizeSvgOptions {
+  urlPolicy?: UrlPolicy
+  allowStyle?: boolean
+  allowLinks?: boolean
+  allowAnimation?: boolean
+  allowExternalImages?: boolean
+}
+
+function semanticSpan(): ExtensionBundle
+
+const SMART_QUOTE_LOCALES: Readonly<Record<string, QuoteCharacters>>
+
+function smartQuoteLocales(): string[]
+
+function smartQuotes(options?: SmartQuotesOptions): ExtensionBundle
+
+interface SmartQuotesOptions {
+  locale?: string
+  openDoubleQuote?: string
+  closeDoubleQuote?: string
+  openSingleQuote?: string
+  closeSingleQuote?: string
+}
+
+function spoiler(): ExtensionBundle
+
+const spoilerBlockExtension: ExtensionDefinition
+
+const spoilerExtension: ExtensionDefinition
+
+const spoilerExtensions: readonly ExtensionDefinition[]
+
+function standardTabsRenderer(options?: { mode?: 'css' | 'aria' }): ExtensionRenderer
+
+type SwatchPosition = 'before' | 'after' | 'none'
+
+type SwatchShape = 'square' | 'round' | 'ring'
+
+function tableOfContents(options?: TableOfContentsOptions): ExtensionBundle
+
+interface TableOfContentsOptions {
+  minLevel?: number
+  maxLevel?: number
+  listType?: 'ul' | 'ol'
+  cssClass?: string
+  position?: 'top' | 'bottom'
+  collapsible?: boolean
+  summary?: string
+  open?: boolean
+}
+
+function tabNormalize(options?: TabNormalizeOptions): ExtensionBundle
+
+interface TabNormalizeOptions {
+  width?: number
+}
+
+const termExtension: ExtensionDefinition
+
+const termRenderer: ExtensionRenderer
+
+function text(value: string): TextOutput
+
+function tocPlacement(): ExtensionBundle
+
+const tocRenderers: Readonly<Record<string, ExtensionRenderer>>
+
+const vegaLite: (options?: PresetOptions) => ExtensionBundle
+
+const wavedrom: (options?: PresetOptions) => ExtensionBundle
+
+function wikilinks(options?: WikilinksOptions): ExtensionBundle
+
+interface WikilinksOptions {
+  urlGenerator?: (page: string) => string
+  cssClass?: string
+  newWindow?: boolean
+}
+
+function withExtensions(...bundles: readonly ExtensionBundle[]): ExtensionBundle
+
+== ./import
+
+const BBCODE_MAX_INPUT_LENGTH: 262144
+
+class BbcodeInputTooLargeError extends ImportInputError {
+  constructor(length: number)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "BbcodeInputTooLargeError"
+  readonly from: string
+  readonly reason: ImportInputReason
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+interface ImportConstruct {
+  construct: string
+  node: string
+  status: 'preserved' | 'unverified'
+  range: { startOffset: number, endOffset: number }
+}
+
+type ImportDiagnostic = Diagnostic & { foreignType?: string sourceLine?: number fidelity?: 'preserved' | 'normalized' | 'degraded' | 'dropped' confidence?: 'exact' | 'inferred' | 'fallback' }
+
+function importDocument(input: string | Uint8Array, options: ImportOptions): ImportResult
+
+type ImportFormat = 'markdown' | 'gfm' | 'djot' | 'bbcode' | 'html'
+
+class ImportInputError extends CarveError {
+  constructor(message: string, from: string, reason?: ImportInputReason, options?: ErrorOptions)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: string
+  readonly from: string
+  readonly reason: ImportInputReason
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+type ImportInputReason = 'input-too-long' | 'invalid-encoding' | 'invalid-input' | 'too-deep'
+
+class ImportLimitError extends CarveError {
+  constructor(option: ImportLimitOption, limit: number)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "ImportLimitError"
+  readonly from: "html"
+  readonly option: ImportLimitOption
+  readonly limit: number
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+type ImportLimitOption = 'maxNodes' | 'maxDepth'
+
+interface ImportOptions extends Omit<ImportOptions, "from"> {
+  from: ImportFormat
+  math?: boolean
+  highlight?: boolean
+  superscript?: boolean
+  fencedDivs?: boolean
+  attributes?: boolean
+  inlineFootnotes?: boolean
+  abbreviations?: boolean
+  preserveHeadingIds?: readonly string[]
+  constructs?: boolean
+  labels?: Readonly<Record<string, string>>
+  rawHtml?: boolean
+  strictLosses?: boolean
+  allowLosses?: readonly RenderLossCode[]
+  maxLosses?: number
+  maxNodes?: number | null
+  maxDepth?: number
+  adapter?: Adapter
+  listTable?: boolean
+}
+
+interface ImportResult {
+  tree: DocumentNode
+  source: string
+  diagnostics: ImportDiagnostic[]
+  suppressedDiagnostics?: number
+  constructs?: ImportConstruct[]
+}
+
+== ./export
+
+interface AnsiExportOptions extends ExportOptions {
+  useColors?: boolean
+  smartTypography?: boolean
+  strictLosses?: boolean
+  maxLosses?: number
+  urlPolicy?: UrlPolicy
+  profile?: Profile
+  extensions?: readonly ExtensionDefinition[]
+}
+
+type AnsiPreservationOptions = TablePreservationOptions & AnsiExportOptions
+
+function assessTablePreservation<T extends TableTarget>(tree: ReadonlyDocumentNode, target: T, options?: TableTargetOptions<NoInfer<T>>): TablePreservationReport
+
+class CarveExportError extends CarveError {
+  constructor(diagnostics: readonly Diagnostic[], suppressedDiagnostics?: number)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "CarveExportError"
+  readonly diagnostics: readonly Diagnostic[]
+  readonly suppressedDiagnostics: number
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+class CarvePreservationError extends CarveError {
+  constructor(report: TablePreservationReport)
+  static captureStackTrace(targetObject: object, constructorOpt?: Function): void
+  static prepareStackTrace(err: Error, stackTraces: NodeJS.CallSite[]): any
+  static stackTraceLimit: number
+  readonly name: "CarvePreservationError"
+  readonly report: TablePreservationReport
+  message: string
+  stack?: string
+  cause?: unknown
+}
+
+const EXPORT_TARGETS: readonly ExportTarget[]
+
+function exportDocument<T extends string>(target: T, document: ReadonlyDocumentNode, options?: T extends keyof ExportWriterOptions ? ExportWriterOptions[T] : object): WriterResult
+
+interface ExportOptions {
+  smartTypography?: boolean
+  strictLosses?: boolean
+  maxLosses?: number
+  urlPolicy?: UrlPolicy
+  profile?: Profile
+  extensions?: readonly ExtensionDefinition[]
+}
+
+interface ExportResult {
+  output: string
+  diagnostics: Diagnostic[]
+  suppressedDiagnostics: number
+}
+
+type ExportTarget = 'markdown' | 'plain' | 'ansi'
+
+function exportTargets(): string[]
+
+const exportWriters: readonly Writer[]
+
+type HtmlPreservationOptions = TablePreservationOptions & RenderOptions
+
+interface MarkdownExportOptions extends ExportOptions, MarkdownSocialOptions {
+  headingShift?: number
+  roundtrip?: boolean
+  smartTypography?: boolean
+  strictLosses?: boolean
+  maxLosses?: number
+  urlPolicy?: UrlPolicy
+  profile?: Profile
+  extensions?: readonly ExtensionDefinition[]
+  social?: Social | null
+}
+
+type MarkdownPreservationOptions = TablePreservationOptions & MarkdownExportOptions
+
+type PlainPreservationOptions = TablePreservationOptions & PlainTextExportOptions
+
+type PlainTextExportOptions = ExportOptions
+
+function registerExports(registry: WriterRegistry): WriterRegistry
+
+function renderWithTablePreservation<T extends TableTarget>(sourceOrTree: string | ReadonlyDocumentNode, target: T, options?: OptionsFor<NoInfer<T>>): TablePreservationOutput
+
+type TableField = 'caption-association' | 'caption-short' | 'group-partition' | 'row-order' | 'header-role' | 'cell-span' | 'attributes' | 'column-width' | 'cell-alignment' | 'cell-blocks' | 'header-association'
+
+interface TableFinding {
+  code: 'table-field-degraded'
+  path: string
+  field: TableField
+  reason: TableReason
+}
+
+interface TablePreservationOptions {
+  maxDiagnostics?: number
+  strictPreservation?: boolean
+  extensions?: readonly ExtensionDefinition[]
+  profile?: Profile
+  sourceLines?: boolean
+  urlPolicy?: UrlPolicy
+}
+
+interface TablePreservationOutput {
+  output: string
+  diagnostics: Diagnostic[]
+  preservation: TablePreservationReport
+}
+
+interface TablePreservationReport {
+  assessment: 'table-structure-v2'
+  target: TableTarget
+  complete: false
+  checked: readonly TableField[]
+  unchecked: readonly TableUncheckedField[]
+  diagnostics: TableFinding[]
+  totalDiagnostics: number
+  truncated: boolean
+  maxDiagnostics: number
+}
+
+type TableReason = 'omitted' | 'flattened' | 'conditional'
+
+type TableTarget = 'html' | 'markdown' | 'plain' | 'ansi'
+
+function toAnsi(document: ReadonlyDocumentNode, options?: AnsiExportOptions): ExportResult
+
+function toMarkdown(document: ReadonlyDocumentNode, options?: MarkdownExportOptions): ExportResult
+
+function toPlainText(document: ReadonlyDocumentNode, options?: PlainTextExportOptions): ExportResult
+
+== ./prettier
+
+const defaultOptions: {}
+
+const languages: Array<{ name: string; parsers: Array<string>; extensions: Array<string>; vscodeLanguageIds: Array<string>; }>
+
+const options: { carveAlignTables: { type: "boolean"; default: boolean; category: string; description: string; }; carveNormalize: { type: "boolean"; default: boolean; category: string; description: string; }; }
+
+const parsers: { carve: { astFormat: string; parse: (text: string) => CarveSource; locStart: () => number; locEnd: (node: CarveSource) => number; }; }
+
+const printers: { 'carve-source': { print: (path: { node: CarveSource; }, options: PrintOptions) => string; }; }
+
+== ./upgrade
+
+type RegisteredExtension = 'wikilinks' | 'samp'
+
+interface ReportRecord extends Omit<ReportRecord, "range"> {
+  range?: { startOffset: number, endOffset: number }
+  line: number
+  lint?: string
+  entry: string
+  class: EntryClass | 'summary' | 'unverified-explanation' | 'mismatch'
+  status?: 'no-mapped-row'
+  message: string
+}
+
+function upgrade(source: string, options?: UpgradeOptions): UpgradeResult
+
+interface UpgradeEdit extends SourceEdit {
+  entry: string
+  startByte: number
+  endByte: number
+  replacement: string
+}
+
+interface UpgradeOptions {
+  edits?: boolean
+  registeredExtensions?: readonly RegisteredExtension[]
+}
+
+interface UpgradeResult extends Omit<UpgradeResult, "records"> {
+  records: ReportRecord[]
+  edits?: UpgradeEdit[]
+  changed: boolean
+  output: string
+  check: 'pass' | 'explained' | 'mismatch'
+  engine01: string
+}
+
+== reachable from a public signature, not exported
+
+type Adapter (import/src/html-adapter.ts) = typeof ADAPTERS[number]
+
+type AssessmentOnly (src/table-preservation.ts) = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'>
+
+interface CarveSource (public/prettier.ts) {
+  type: 'carve-source'
+  source: string
+}
+
+interface ExportWriterOptions (public/export.ts) extends BuiltInWriterOptions {
+  markdown: MarkdownExportOptions
+  plain: PlainTextExportOptions
+  ansi: AnsiExportOptions
+  html: RenderOptions
+  carve: WriteOptions & Pick<WriterOptions, 'strictLosses'>
+}
+
+interface MarkdownSocialOptions (src/export/common.ts) {
+  social?: Social | null
+}
+
+interface Options (src/options.ts) {
+  extensions?: readonly ExtensionDefinition[]
+  includes?: IncludeResolver | IncludeConfig | null
+  headingIds?: HeadingIds
+  mode?: Mode
+  renderers?: Readonly<Record<string, ExtensionRenderer>>
+  codeBlockRenderer?: CodeBlockRenderer | null
+  symbols?: Readonly<Record<string, string>>
+  labels?: Readonly<Record<string, string>>
+  social?: Social | null
+  sourceLines?: boolean
+  sections?: boolean
+  smartTypography?: boolean
+  roundtrip?: boolean
+  xrefDisplay?: boolean
+  rawHtml?: boolean
+  urlPolicy?: UrlPolicy
+  profile?: Profile
+  strictLosses?: boolean
+  allowLosses?: readonly RenderLossCode[]
+  maxLosses?: number
+  softBreak?: SoftBreak
+  headingShift?: number
+  idPrefix?: string
+  alignTables?: boolean
+  normalize?: boolean
+  rules?: Readonly<Record<string, 'on' | 'off'>>
+  platforms?: readonly LintPlatform[]
+}
+
+type OptionsFor (public/preservation.ts)<T> = [T] extends ['html'] ? HtmlPreservationOptions : [T] extends ['markdown'] ? MarkdownPreservationOptions : [T] extends ['ansi'] ? AnsiPreservationOptions : [T] extends ['plain'] ? PlainPreservationOptions : CommonPreservationOptions
+
+type OptionsForTarget (public/writers.ts)<T> = T extends keyof BuiltInWriterOptions ? BuiltInWriterOptions[T] : object
+
+type PreservationOptions (public/preservation.ts) = HtmlPreservationOptions | MarkdownPreservationOptions | PlainPreservationOptions | AnsiPreservationOptions
+
+interface PrintOptions (public/prettier.ts) {
+  carveAlignTables?: boolean
+  carveNormalize?: boolean
+  [key: string]: unknown
+}
+
+interface ReportRecord (upgrade/src/report.ts) {
+  entry: string
+  class: EntryClass | 'summary' | 'unverified-explanation' | 'mismatch'
+  line: number
+  range?: { startOffset: number; endOffset: number }
+  status?: 'no-mapped-row'
+  message: string
+  lint?: string
+}
+
+interface UpgradeResult (upgrade/src/upgrade.ts) {
+  output: string
+  changed: boolean
+  records: ReportRecord[]
+  check: 'pass' | 'explained' | 'mismatch'
+  engine01: string
+}
+
+interface BuiltInWriterOptions (public/writers.ts) {
+  html: RenderOptions
+  carve: WriteOptions & Pick<WriterOptions, 'strictLosses'>
+}
+
+type CommonPreservationOptions (public/preservation.ts) = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'> & ExportOptions
+
+type EntryClass (upgrade/src/report.ts) = 'rewrite' | 'escape' | 'report' | 'none'
