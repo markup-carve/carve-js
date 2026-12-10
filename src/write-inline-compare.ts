@@ -19,7 +19,7 @@ import { braceBlock } from './write-attributes.ts'
 import { spelledEnd } from './write-inline-text.ts'
 import { writeInline, writeInlines } from './write-inline.ts'
 import { textQuoteKind } from './write-plan-smart.ts'
-import { sameStructure } from './write-structure.ts'
+import { intactStructure } from './write-structure.ts'
 import { changes, type Check } from './write-check-state.ts'
 import { changeForm, differingField, escapeAt, isEscaped, mark, sameValue } from './write-compare-values.ts'
 import {
@@ -291,9 +291,7 @@ function extendedTextFieldLoss(c: Check, node: Node | undefined, read: Node | un
   if (!aligned || node?.type !== 'text' || read?.type !== 'text') return false
   const suffix = braceBlock(node)
   if (suffix === '' || read.value.slice(offset) !== suffix) return false
-  if (c.group === null) return false
-  if (c.structureMatches === null) c.structureMatches = sameStructure(c.group, c.readback ?? [])
-  if (!c.structureMatches) return false
+  if (!intactStructure(c)) return false
   c.losses.push([node, 'value'])
   return true
 }
@@ -380,11 +378,14 @@ export function matchText(c: Check, e: TextNode, es: readonly Node[], as: readon
   if (a.type !== 'text') return skipConstruct(c, e, es, a, at, owner)
   const aligned = at.vi === 0 && at.aj === 0 && at.anchor === at.i
   if (!matchCharacters(c, e, a, at, es, owner)) return false
-  if (aligned && value.length > 0 && at.vi === value.length && at.aj === 0) {
-    const field = differingField(c, e, a)
-    if (field !== null) c.losses.push([e, field])
-  }
+  reportMatchedTextField(c, e, a, at, aligned)
   return at.vi < value.length || afterTextNode(c, es, as, at, owner, aligned)
+}
+/** Compare fields only after the entire text node has matched in a surviving slot. */
+function reportMatchedTextField(c: Check, expected: TextNode, actual: TextNode, at: Cursor, aligned: boolean): void {
+  if (!aligned || expected.value.length === 0 || at.vi !== expected.value.length || at.aj !== 0 || !intactStructure(c)) return
+  const field = differingField(c, expected, actual)
+  if (field !== null) c.losses.push([expected, field])
 }
 
 /**
@@ -796,5 +797,4 @@ export function extentDiffers(c: Check, e: Node, a: Node): boolean {
   const own = spelling(c, [e])
   return pos !== undefined && !own.includes('\n') && pos.endOffset - pos.startOffset !== utf8Length(own)
 }
-
 export const VERBATIM: ReadonlySet<string> = new Set(['code', 'literal_inline', 'math', 'raw_inline'])

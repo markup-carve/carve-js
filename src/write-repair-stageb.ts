@@ -19,7 +19,7 @@ import { compareGroup, dropEscapes, MAX_PAIR_ROUNDS, reportUnread, restoreGroup,
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import { dropLinkFallback, groupNodes, refuseRepair, resetLines, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
-import { fieldOnlyStructureLoss, sameStructure } from './write-structure.ts'
+import { attributedTextStructureLoss, insideNode, sameStructure } from './write-structure.ts'
 import type { WriterRun } from './write.ts'
 /** C2-W-088: one bare comparison, one complete candidate and one reported-opener fallback. */
 export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
@@ -595,15 +595,18 @@ function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, veri
   reportCollapsedInlines(w, group, w.parsed?.children ?? [], survivingBreaks)
   const proposed = (verified.losses.length > 0 ? verified.losses : bare.losses)
     .filter(([node]) => !survivingBreaks.has(node))
-  const changedNode = fieldOnlyStructureLoss(group, w.parsed?.children ?? [], proposed)
-  if (changedNode !== null) {
-    if (w.losses.entries.length === lossStart) lose(w, changedNode, null)
-    return
-  }
-  const losses = narrowStageBLosses(w, group, proposed)
-  for (const [node, field] of losses) lose(w, node, field)
+  const lossCount = reportStageBFields(w, group, proposed)
   reportBacktickLosses(w, group, w.parsed?.children ?? [])
-  if (losses.length === 0 && w.losses.entries.length === lossStart) reportUnread(w, group)
+  if (lossCount === 0 && w.losses.entries.length === lossStart) reportUnread(w, group)
+}
+
+/** Keep independent fields when a changed inline needs a structural diagnostic. */
+function reportStageBFields(w: Writer, group: readonly Node[], proposed: readonly [Node, string | null][]): number {
+  const changed = attributedTextStructureLoss(group, w.parsed?.children ?? [], proposed)
+  const losses = narrowStageBLosses(w, group, proposed)
+  for (const [node, field] of losses) if (changed === null || !insideNode(changed, node)) lose(w, node, field)
+  if (changed !== null && !w.lost.has(changed)) lose(w, changed, null)
+  return losses.length
 }
 
 /** A joined backtick run can absorb several code, math and raw siblings in one parse. */

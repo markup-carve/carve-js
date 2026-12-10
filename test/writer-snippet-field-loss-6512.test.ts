@@ -101,6 +101,7 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
       { type: 'snippet_use', name: 'x', mode: 'block' },
     ] } as unknown as DocumentNode)
     expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+      ['field-unspellable', '/children/0/children/0/children/0/dir'],
       ['structure-unspellable', '/children/0/children/2/children/0'],
     ])
   })

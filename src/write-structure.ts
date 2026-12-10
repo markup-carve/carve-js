@@ -1,5 +1,7 @@
 // Structural readback checks used before a text-field loss can end a repair round.
-import { forEachSlot, type Node } from './ast.ts'
+import { childNodes, forEachSlot, type Node } from './ast.ts'
+import { braceBlock } from './write-attributes.ts'
+import type { Check } from './write-check-state.ts'
 
 /** The first supplied node whose type or child slot changed, disregarding fields on surviving nodes. */
 export function firstStructureMismatch(expected: readonly Node[], actual: readonly Node[], owner: Node | null = null): Node | null {
@@ -27,9 +29,26 @@ export function sameStructure(expected: readonly Node[], actual: readonly Node[]
   return firstStructureMismatch(expected, actual) === null
 }
 
-/** A field-only report cannot describe a readback that changed the node structure. */
-export function fieldOnlyStructureLoss(expected: readonly Node[], actual: readonly Node[],
+/** Cache the shape check across the inline comparisons in one writer round. */
+export function intactStructure(check: Check): boolean {
+  if (check.group === null) return false
+  if (check.structureMatches === null) check.structureMatches = sameStructure(check.group, check.readback ?? [])
+  return check.structureMatches
+}
+
+/** Promote an absorbed text attribute to a structural loss only if its readback changed a node. */
+export function attributedTextStructureLoss(expected: readonly Node[], actual: readonly Node[],
   losses: readonly [Node, string | null][]): Node | null {
-  return losses.length > 0 && losses.every(([, field]) => field !== null)
-    ? firstStructureMismatch(expected, actual) : null
+  const absorbed = losses.some(([node, field]) => node.type === 'text' && field === 'value' && braceBlock(node) !== '')
+  return absorbed ? firstStructureMismatch(expected, actual) : null
+}
+
+/** Whether a loss lies on a node that the readback did not preserve. */
+export function insideNode(root: Node, target: Node): boolean {
+  const pending = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node === target) return true
+    pending.push(...childNodes(node))
+  }
+  return false
 }
