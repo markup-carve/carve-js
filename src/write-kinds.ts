@@ -2,6 +2,7 @@
 import { pushAll } from './arrays.ts'
 import { locateTexts, writtenNodes, type TextStarts } from './write-text-locations.ts'
 export { locateTexts, writtenTextStarts } from './write-text-locations.ts'
+export type { TextStarts } from './write-text-locations.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
 import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
