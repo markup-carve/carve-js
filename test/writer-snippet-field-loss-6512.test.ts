@@ -91,6 +91,19 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
     })
   }
 
+  it('reports a changed sibling structure beside an unspellable direction', () => {
+    const written = writeWithDiagnostics({ astVersion: '3.0', type: 'document', children: [
+      { type: 'snippet_definition', name: 'x', children: [
+        { type: 'text', value: '/*/' },
+        { type: 'emphasis', children: [{ type: 'text', value: 'a/]]', dir: 'rtl' }] },
+      ] },
+      { type: 'snippet_use', name: 'x', mode: 'block' },
+    ] } as unknown as DocumentNode)
+    expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+      ['structure-unspellable', '/children/0/children/1'],
+    ])
+  })
+
   it('locates a changed sibling after an earlier surviving text field', () => {
     const written = writeWithDiagnostics({ astVersion: '3.0', type: 'document', children: [
       { type: 'snippet_definition', name: 'x', children: [

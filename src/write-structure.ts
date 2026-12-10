@@ -39,7 +39,8 @@ export function intactStructure(check: Check): boolean {
 /** Promote an absorbed text attribute to a structural loss only if its readback changed a node. */
 export function attributedTextStructureLoss(expected: readonly Node[], actual: readonly Node[],
   losses: readonly [Node, string | null][]): Node | null {
-  const absorbed = losses.some(([node, field]) => node.type === 'text' && field === 'value' && braceBlock(node) !== '')
+  const absorbed = losses.some(([node, field]) => node.type === 'text' &&
+    (field === 'dir' || (field === 'value' && braceBlock(node) !== '')))
   return absorbed ? firstStructureMismatch(expected, actual) : null
 }
 
