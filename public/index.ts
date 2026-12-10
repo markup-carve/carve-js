@@ -66,14 +66,14 @@ export { type TreeTypographyOptions } from '../src/tree-typography.ts'
 /** C2-T-063: combine concurrent changes to one semantic tree. */
 export function mergeTree(base: ReadonlyDocumentNode, ours: ReadonlyDocumentNode, theirs: ReadonlyDocumentNode,
   options?: { extensions?: readonly ExtensionDefinition[] }): MergeResult {
-  checkOptions(options, { extensions: 'extensions' })
+  checkOptions(options, { extensions: 'extensions' }, 'tree')
   return mergeTreeImpl(treeForReader(base), treeForReader(ours), treeForReader(theirs), options)
 }
 
 /** C2-T-066: plan a version 2 patch from one parsed source snapshot. */
 export function createSourcePatch(snapshot: SourceSnapshot, targetTree: ReadonlyDocumentNode,
   options?: { extensions?: readonly ExtensionDefinition[] }): SourcePatchResult {
-  checkOptions(options, { extensions: 'extensions' })
+  checkOptions(options, { extensions: 'extensions' }, 'tree')
   return createSourcePatchImpl(snapshot, treeForReader(targetTree), options)
 }
 
@@ -87,7 +87,7 @@ export function applySourcePatch(source: string | Uint8Array, patch: SourcePatch
 /** C2-T-069: return the formatter's output as a source patch. */
 export function formatSourcePatch(source: string | Uint8Array, options?: { alignTables?: boolean, normalize?: boolean,
   extensions?: readonly ExtensionDefinition[] }): SourcePatchResult {
-  checkOptions(options, { alignTables: 'boolean', normalize: 'boolean', extensions: 'extensions' })
+  checkOptions(options, { alignTables: 'boolean', normalize: 'boolean', extensions: 'extensions' }, 'format')
   return formatSourcePatchImpl(source, options)
 }
 
@@ -97,7 +97,7 @@ export function formatSourcePatch(source: string | Uint8Array, options?: { align
  * @experimental Staged (C2-T-061): the shape may change in a 0.2.x minor.
  */
 export function smartTypographyTree(document: ReadonlyDocumentNode, options?: TreeTypographyOptions): DocumentNode {
-  checkOptions(options, { locale: 'string', extensions: 'extensions' })
+  checkOptions(options, { locale: 'string', extensions: 'extensions' }, 'tree')
   return smartTypographyTreeImpl(treeForReader(document), options)
 }
 export {
@@ -204,7 +204,7 @@ const WRITE_OPTIONS = { extensions: 'extensions', layout: 'layout', alignTables:
  * (C2-L-058) and `CarveWriteError` where the writer loses something.
  */
 export function write(document: ReadonlyDocumentNode, options?: WriteOptions): string {
-  checkOptions(options, WRITE_OPTIONS)
+  checkOptions(options, WRITE_OPTIONS, 'write')
   const result = writeReadingLayout(treeForReader(document), options)
   if (writerHasLoss(result.diagnostics)) throw new CarveWriteError(result.diagnostics)
   return result.source
@@ -212,20 +212,20 @@ export function write(document: ReadonlyDocumentNode, options?: WriteOptions): s
 
 /** The canonical Carve source of a tree with the diagnostics of the writer (C2-W-134). */
 export function writeWithDiagnostics(document: ReadonlyDocumentNode, options?: WriteOptions): WriteOutput {
-  checkOptions(options, WRITE_OPTIONS)
+  checkOptions(options, WRITE_OPTIONS, 'write')
   return writeReadingLayout(treeForReader(document), options)
 }
 
 /** Reads a tree of contract 3.0, bare or in an envelope, from JSON text (C2-A-188). Refuses with `CarveTreeError`. */
 export function decodeTree(json: string, options?: DecodeOptions): DocumentNode {
-  checkOptions(options, { extensions: 'extensions', source: 'string', annotations: 'annotations' })
+  checkOptions(options, { extensions: 'extensions', source: 'string', annotations: 'annotations' }, 'tree')
   if (typeof json !== 'string') throw new CarveOptionError('json', 'not a string')
   return decodeTreeImpl(json, options?.source, options?.extensions, options?.annotations)
 }
 
 /** Refuses `document` with `CarveTreeError` unless it is a tree of contract 3.0 (C2-A-188). */
 export function validateTree(document: unknown, options?: ValidateOptions): asserts document is DocumentNode {
-  checkOptions(options, { extensions: 'extensions', annotations: 'annotations' })
+  checkOptions(options, { extensions: 'extensions', annotations: 'annotations' }, 'tree')
   if (options?.annotations !== undefined) {
     validateTreeWithAnnotations(document, options.annotations, undefined, undefined, options?.extensions ?? [])
   }
@@ -294,7 +294,7 @@ export function diffTree(a: ReadonlyDocumentNode, b: ReadonlyDocumentNode): Patc
  * `reason`) when `fingerprint` is not that of `document`, an operation fails, or the result does not decode.
  */
 export function applyPatch(document: ReadonlyDocumentNode, patch: readonly PatchOperation[], options?: ApplyPatchOptions): DocumentNode {
-  checkOptions(options, { fingerprint: 'string', extensions: 'extensions' })
+  checkOptions(options, { fingerprint: 'string', extensions: 'extensions' }, 'tree')
   validateTreeImpl(document, undefined, undefined, options?.extensions ?? [])
   return applyPatchImpl(treeForReader(document), patch, options)
 }
@@ -336,7 +336,7 @@ export function renderWithDocumentTransforms(input: string | Uint8Array | Readon
 
 /** HTML of the change between two trees, without changing either input. */
 export function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode, options?: RenderOptions): string {
-  readOptions(options, 'render')
+  readOptions(options, 'renderDiff')
   validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
   validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
   return renderDiffImpl(cloneTree(before), cloneTree(after), options)
@@ -382,7 +382,7 @@ export function isUrlAllowed(url: string, policy?: UrlPolicy): boolean {
 /** Create a version 2 patch with serialized inverse operations (C2-T-070). */
 export function createReversibleTreePatch(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode,
   options?: { extensions?: readonly ExtensionDefinition[] }): ReversibleTreePatch {
-  checkOptions(options, { extensions: 'extensions' })
+  checkOptions(options, { extensions: 'extensions' }, 'tree')
   validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
   validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
   return createReversibleTreePatchImpl(treeForReader(cloneTree(before)), treeForReader(cloneTree(after)), options)
@@ -392,7 +392,7 @@ export function createReversibleTreePatch(before: ReadonlyDocumentNode, after: R
 export function applyReversibleTreePatch(tree: ReadonlyDocumentNode,
   patch: ReversibleTreePatch, direction: PatchDirection,
   options?: { extensions?: readonly ExtensionDefinition[] }): DocumentNode {
-  checkOptions(options, { extensions: 'extensions' })
+  checkOptions(options, { extensions: 'extensions' }, 'tree')
   validateTreeImpl(tree, undefined, undefined, options?.extensions ?? [])
   return applyReversibleTreePatchImpl(treeForReader(cloneTree(tree)), patch, direction, options)
 }
@@ -400,7 +400,7 @@ export function applyReversibleTreePatch(tree: ReadonlyDocumentNode,
 /** Describe semantic edits without position-only records (C2-T-073). */
 export function summarizeTreeChanges(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode,
   options?: { extensions?: readonly ExtensionDefinition[] }): TreeChange[] {
-  checkOptions(options, { extensions: 'extensions' })
+  checkOptions(options, { extensions: 'extensions' }, 'tree')
   validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
   validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])
   return summarizeTreeChangesImpl(treeForReader(cloneTree(before)), treeForReader(cloneTree(after)), options)

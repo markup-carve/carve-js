@@ -69,7 +69,7 @@ function checkFormat(options: ImportOptions): void {
  */
 export function importDocument(input: string | Uint8Array, options: ImportOptions): ImportResult {
   if (options === undefined) throw new CarveOptionError('from', 'required')
-  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses', maxNodes: 'count', maxDepth: 'count' })
+  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses', maxNodes: 'count', maxDepth: 'count' }, 'importDocument')
   checkFormat(options)
   if (options.from === 'bbcode') {
     for (const key of HTML_ONLY) if (options[key] !== undefined) throw new CarveOptionError(key, 'HTML only', 'unread-option')

@@ -35,6 +35,43 @@ export const OPTION_KINDS: ReadonlyMap<string, string> = new Map([
   ["xrefDisplay", "render"],
 ])
 
+/** C2-T-005, C2-H-137: the stages that read each option (`read_by`); a call accepts an option one of its stages reads. */
+export const OPTION_STAGES: ReadonlyMap<string, readonly OptionStage[]> = new Map([
+  ["adapter", ["import"]],
+  ["alignTables", ["format"]],
+  ["allowLosses", ["import","render"]],
+  ["codeBlockRenderer", ["render"]],
+  ["extensions", ["format","lint","parse","tree"]],
+  ["headingIds", ["lint","resolve"]],
+  ["headingShift", ["export-markdown","render"]],
+  ["idPrefix", ["render"]],
+  ["includes", ["parse"]],
+  ["labels", ["import","render"]],
+  ["listTable", ["import"]],
+  ["maxLosses", ["import","render"]],
+  ["maxNodes", ["import"]],
+  ["mode", ["render"]],
+  ["normalize", ["format"]],
+  ["platforms", ["lint"]],
+  ["profile", ["render"]],
+  ["rawHtml", ["import","render"]],
+  ["renderers", ["render"]],
+  ["roundtrip", ["render"]],
+  ["rules", ["lint"]],
+  ["sections", ["render"]],
+  ["smartTypography", ["render"]],
+  ["social", ["render"]],
+  ["softBreak", ["render"]],
+  ["sourceLines", ["render"]],
+  ["strictLosses", ["import","render"]],
+  ["symbols", ["render"]],
+  ["upgrade", ["lint"]],
+  ["urlPolicy", ["render"]],
+  ["xrefDisplay", ["render"]],
+])
+
+export type OptionStage = "export-markdown" | "format" | "import" | "lint" | "parse" | "render" | "resolve" | "tree"
+
 /** C2-H-137: the declared type of each option, checked before anything else is read of it. */
 export const OPTION_TYPES: ReadonlyMap<string, string> = new Map([
   ["adapter", "enum"],

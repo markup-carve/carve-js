@@ -2,6 +2,7 @@
 import { parseWithLayout } from './api.ts'
 import { CarveOptionError, checkType, type Options } from './options.ts'
 import { OPTION_KINDS } from './option-tables.ts'
+import { callReads } from './call-stages.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { CarveWriteError, writeTree, writerHasLoss } from './write.ts'
 
@@ -23,7 +24,7 @@ function readFormatOptions(options: FormatOptions | undefined): { alignTables: b
     checkType(name, given[name])
   }
   for (const name of Object.keys(given)) {
-    if (OPTION_KINDS.get(name) !== 'format' && name !== 'extensions') {
+    if (!callReads('format', name)) {
       throw new CarveOptionError(name, 'not an option of format', 'unread-option')
     }
   }

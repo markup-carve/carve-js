@@ -1,6 +1,7 @@
 // Option checks of the public calls that the engine does not check itself (C2-H-137: an unknown option is refused).
 import { CarveOptionError, readOptions, unreadOption } from '../src/options.ts'
-import { NULL_DEFAULTS } from '../src/option-tables.ts'
+import { NULL_DEFAULTS, OPTION_STAGES } from '../src/option-tables.ts'
+import { type Call, callReads } from '../src/call-stages.ts'
 
 export type OptionKind = 'boolean' | 'string' | 'count' | 'extensions' | 'extension-names' | 'layout' | 'annotations' | 'losses' | 'labels' | 'ids'
 
@@ -56,11 +57,15 @@ function checkValue(name: string, kind: OptionKind, value: unknown): void {
   }
 }
 
-/** Refuses an options value that is not an object, an unknown name, or a value of the wrong kind. */
-export function checkOptions(options: unknown, kinds: Readonly<Record<string, OptionKind>>): void {
+/**
+ * Refuses an options value that is not an object, an unknown name, or a value of the wrong kind. With `call`, an
+ * option of data/options.json is refused unless a stage of that call reads it (C2-T-005); `kinds` gives the value check.
+ */
+export function checkOptions(options: unknown, kinds: Readonly<Record<string, OptionKind>>, call?: Call): void {
   if (options === undefined) return
   if (!isPlainObject(options)) throw new CarveOptionError('options', 'not an object')
   for (const [name, value] of Object.entries(options)) {
+    if (call !== undefined && OPTION_STAGES.has(name) && !callReads(call, name)) throw unreadOption(name, `not an option of ${call}`)
     const kind = kinds[name]
     if (kind === undefined) throw unreadOption(name)
     if (value !== undefined) checkValue(name, kind, value)
