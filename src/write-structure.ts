@@ -6,8 +6,9 @@ import type { Check } from './write-check-state.ts'
 /** The first supplied node whose type or child slot changed, disregarding fields on surviving nodes. */
 export function firstStructureMismatch(expected: readonly Node[], actual: readonly Node[], owner: Node | null = null): Node | null {
   for (let at = 0; at < Math.min(expected.length, actual.length); at++) {
-    const node = expected[at]!
-    const read = actual[at]!
+    const node = expected[at]
+    const read = actual[at]
+    if (node === undefined || read === undefined) return node ?? owner
     if (read.type !== node.type) return node
     const slots = new Map<string, readonly Node[]>()
     forEachSlot(read, (children, path) => { slots.set(path, children) })
