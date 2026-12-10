@@ -1,17 +1,22 @@
 // C2-I-118, C2-W-088: take several identical capped-opener kind rescue rounds per parse.
-import { forEachSlot, type DocumentNode, type Node, type TextNode } from './ast.ts'
-import { writeBlocks } from './write-block-sequence.ts'
+import { forEachSlot, type Node, type TextNode } from './ast.ts'
 import type { Check } from './write-check.ts'
-import { parseChunk } from './write-check.ts'
-import { addEscapes } from './write-layout-sidecar.ts'
-import { groupEqual } from './write-plan-readback.ts'
-import { compareGroup, dropEscapes, restoreGroup, saveGroup } from './write-repair-group.ts'
-import { resetLines } from './write-repair-state.ts'
+import type { SavedGroup } from './write-repair-group.ts'
 import type { Writer } from './write-state.ts'
 
 type Escape = [TextNode, number]
 type Jump = 'kept' | 'moved' | 'stayed' | 'refused'
-type Trial = { readsBack: true } | { readsBack: false, failed: Check }
+export type CappedTrial = { readsBack: true } | { readsBack: false, failed: Check }
+
+/** Writer operations supplied by Stage B, keeping the jump algorithm outside its runtime import cycle. */
+export interface CappedOps {
+  save(): SavedGroup
+  restore(saved: SavedGroup): void
+  add(escapes: readonly Escape[]): void
+  drop(escapes: readonly Escape[]): void
+  trial(): CappedTrial | null
+  addRequested(failed: Check): boolean
+}
 
 /** The bracket positions that successive rounds could ask for in each reported capped run. */
 class CappedRuns {
@@ -54,25 +59,24 @@ class CappedRuns {
     return escapes
   }
 
-  place(w: Writer, from: number, to: number): void {
+  place(ops: CappedOps, from: number, to: number): void {
     const moved: Escape[] = []
     for (let at = Math.min(from, to); at < Math.max(from, to); at++) moved.push(...this.round(at))
-    if (to > from) addEscapes(w, moved)
-    else dropEscapes(w, moved)
+    if (to > from) ops.add(moved)
+    else ops.drop(moved)
   }
 
   /** The trial must ask for precisely round `at`, including what adding its request actually places. */
-  asksRound(w: Writer, group: readonly Node[], failed: Check, at: number,
-    addRequested: (failed: Check) => boolean): boolean {
+  asksRound(w: Writer, group: readonly Node[], failed: Check, at: number, ops: CappedOps): boolean {
     const wanted = this.round(at)
     if (wanted.length === 0 || failed.escapes.length !== wanted.length ||
       failed.forms.length + failed.retracted.length > 0 ||
       !failed.escapes.every(([node, offset]) => wanted.some(([other, at]) => node === other && offset === at))) return false
-    const saved = saveGroup(w, group.length)
+    const saved = ops.save()
     const before = escapeCount(w, group)
-    addRequested(failed)
+    ops.addRequested(failed)
     const exact = escapeCount(w, group) === before + wanted.length
-    restoreGroup(w, saved)
+    ops.restore(saved)
     return exact
   }
 }
@@ -92,20 +96,13 @@ export class CappedKindRescue {
   private wait = 0
   private backoff = 1
   private readonly w: Writer
-  private readonly document: DocumentNode
   private readonly group: readonly Node[]
-  private readonly lead: boolean
-  private readonly withinBudget: () => boolean
-  private readonly addRequested: (failed: Check) => boolean
+  private readonly ops: CappedOps
 
-  constructor(w: Writer, document: DocumentNode, group: readonly Node[], lead: boolean,
-    withinBudget: () => boolean, addRequested: (failed: Check) => boolean) {
+  constructor(w: Writer, group: readonly Node[], ops: CappedOps) {
     this.w = w
-    this.document = document
     this.group = group
-    this.lead = lead
-    this.withinBudget = withinBudget
-    this.addRequested = addRequested
+    this.ops = ops
   }
 
   ahead(failed: Check): Jump {
@@ -115,50 +112,37 @@ export class CappedKindRescue {
     }
     const runs = CappedRuns.from(this.w, failed)
     if (runs === null || runs.longest < 2) return 'stayed'
-    const saved = saveGroup(this.w, this.group.length)
+    const saved = this.ops.save()
     let good = 0
     let step = 2
     while (good + 2 <= runs.longest) {
       const to = Math.min(good + step, runs.longest)
       if (to < good + 2) break
-      runs.place(this.w, good, to)
-      const trial = this.trial()
+      runs.place(this.ops, good, to)
+      const trial = this.ops.trial()
       if (trial === null) return 'refused'
       if (trial.readsBack) {
         const result = this.settle(runs, good, to)
         if (result !== 'stayed') return result
         break
       }
-      if (runs.asksRound(this.w, this.group, trial.failed, to, this.addRequested)) {
+      if (runs.asksRound(this.w, this.group, trial.failed, to, this.ops)) {
         good = to
         step *= 2
         continue
       }
-      runs.place(this.w, to, good)
+      runs.place(this.ops, to, good)
       step = Math.floor((to - good) / 2)
     }
     if (good === 0) {
-      restoreGroup(this.w, saved)
+      this.ops.restore(saved)
       this.wait = this.backoff
       this.backoff *= 2
       return 'stayed'
     }
-    runs.place(this.w, good, good + 1)
+    runs.place(this.ops, good, good + 1)
     this.backoff = 1
     return 'moved'
-  }
-
-  private trial(): Trial | null {
-    resetLines(this.w)
-    writeBlocks(this.w, this.group, '', 0, false)
-    if (!this.withinBudget()) return null
-    const source = `${this.lead ? '' : '\n'}${this.w.lines.join('\n')}\n`
-    const parsed = parseChunk(this.w, source)
-    if (groupEqual(this.w, this.group, parsed.children)) {
-      this.w.parsed = parsed
-      return { readsBack: true }
-    }
-    return { readsBack: false, failed: compareGroup(this.w, this.document, this.group, this.lead, true, parsed, true) }
   }
 
   /** A successful large jump is bisected to the first round that reads back. */
@@ -168,22 +152,22 @@ export class CappedKindRescue {
     let placed = to
     while (low < high) {
       const middle = low + Math.floor((high - low) / 2)
-      runs.place(this.w, placed, middle)
+      runs.place(this.ops, placed, middle)
       placed = middle
-      const trial = this.trial()
+      const trial = this.ops.trial()
       if (trial === null) return 'refused'
       if (trial.readsBack) high = middle
       else low = middle + 1
     }
-    runs.place(this.w, placed, low)
-    const exact = this.trial()
+    runs.place(this.ops, placed, low)
+    const exact = this.ops.trial()
     if (exact === null) return 'refused'
     if (exact.readsBack) return 'kept'
-    runs.place(this.w, low, to)
-    const all = this.trial()
+    runs.place(this.ops, low, to)
+    const all = this.ops.trial()
     if (all === null) return 'refused'
     if (all.readsBack) return 'kept'
-    runs.place(this.w, to, good)
+    runs.place(this.ops, to, good)
     return 'stayed'
   }
 }

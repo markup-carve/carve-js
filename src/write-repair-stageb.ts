@@ -15,8 +15,8 @@ import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds,
 import { addAsked, addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
 import { hasMarksBelow, pairEscapes, type Asked } from './write-pairs.ts'
 import { groupEqual, readsBack } from './write-plan-readback.ts'
-import { compareGroup, MAX_PAIR_ROUNDS, reportUnread, restoreGroup, saveGroup, type SavedGroup } from './write-repair-group.ts'
-import { CappedKindRescue } from './write-stageb-capped.ts'
+import { compareGroup, dropEscapes, MAX_PAIR_ROUNDS, reportUnread, restoreGroup, saveGroup, type SavedGroup } from './write-repair-group.ts'
+import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import { dropLinkFallback, groupNodes, refuseRepair, resetLines, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 import type { WriterRun } from './write.ts'
@@ -344,8 +344,12 @@ function stageBKindRescue(w: Writer, group: readonly Node[], first: boolean, end
   addEscapes(w, [...kinds.escapes, ...rescue.repairs])
   for (const node of rescue.forms) setForm(w, node)
   const lead = first && !w.blankFirst
-  const capped = new CappedKindRescue(w, rescue.document, group, lead,
-    () => stageBWithinBudget(w, group, start), (failed) => addRequested(w, group, failed))
+  const capped = new CappedKindRescue(w, group, {
+    save: () => saveGroup(w, end), restore: (saved) => { restoreGroup(w, saved) },
+    add: (escapes) => addEscapes(w, escapes), drop: (escapes) => dropEscapes(w, escapes),
+    trial: () => cappedKindTrial(w, rescue.document, group, lead, start),
+    addRequested: (failed) => addRequested(w, group, failed),
+  })
   for (;;) {
     const result = kindRescueRound(w, rescue, group, lead, end, start, capped)
     if (result === 'next') continue
@@ -354,6 +358,20 @@ function stageBKindRescue(w: Writer, group: readonly Node[], first: boolean, end
   }
   restoreGroup(w, saved)
   return 'failed'
+}
+
+/** Probe one candidate with Stage B's parse budget and comparison. */
+function cappedKindTrial(w: Writer, document: DocumentNode, group: readonly Node[], lead: boolean,
+  start: number): CappedTrial | null {
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (!stageBWithinBudget(w, group, start)) return null
+  const parsed = parseChunk(w, `${lead ? '' : '\n'}${w.lines.join('\n')}\n`)
+  if (groupEqual(w, group, parsed.children)) {
+    w.parsed = parsed
+    return { readsBack: true }
+  }
+  return { readsBack: false, failed: compareGroup(w, document, group, lead, true, parsed, true) }
 }
 
 /** One ordinary round, or a proven jump over capped-opener rounds. */
