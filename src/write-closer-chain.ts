@@ -5,7 +5,7 @@ import { CLOSING_MARKS } from './write-closing-marks.ts'
 import type { Check } from './write-check-state.ts'
 import { isEscaped } from './write-compare-values.ts'
 import { spelledBytes } from './write-inline-text.ts'
-import { locateTexts, type TextStarts } from './write-kinds.ts'
+import { locateTexts, type TextStarts } from './write-text-locations.ts'
 
 type Escape = [TextNode, number]
 type TextChains = Map<TextNode, number[]>

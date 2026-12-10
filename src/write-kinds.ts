@@ -1,13 +1,13 @@
 // C2-W-088: a round escapes every potential opener of each kind its parse reports in a leaf block.
-import { pushAll, pushReversed } from './arrays.ts'
+import { pushAll } from './arrays.ts'
+import { locateTexts, writtenNodes, type TextStarts } from './write-text-locations.ts'
+export { locateTexts, writtenTextStarts } from './write-text-locations.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
 import { childNodes, inlineTitleOf, isBreak, isInlineParent, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
 import { isAsciiAlphanumeric, isBoundarySpace, isWordCharacter } from './unicode.ts'
 import { usesHardBreakOpener } from './write-blocks.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
-import { escapeOffsets } from './write-inline-text.ts'
-import { IN_CELL } from './write-inline.ts'
 
 /** One leaf of the inline content of a block: a text node, a break, or the markup of another inline node. */
 type Leaf = { text: TextNode, lineStart: boolean }
@@ -21,14 +21,6 @@ interface KindBlock {
   places?: Map<TextNode, number>
   /** Each hyphen's zero-based run position, capped at two. */
   hyphenFollowers?: (Uint8Array | undefined)[]
-}
-
-/** The title, the children and the caption of `node`, in the order of the source. */
-function writtenNodes(node: Node): readonly Node[] {
-  const title = inlineTitleOf(node)
-  const caption = writtenCaption(node)
-  if (title === undefined && caption === undefined) return childNodes(node)
-  return [...title ?? [], ...childNodes(node), ...caption === undefined ? [] : [caption]]
 }
 
 /** Puts the text nodes of the inline content `nodes` into `owners` with their block. */
@@ -428,79 +420,6 @@ function rangeAfter(ranges: readonly [number, number][], byte: number): number {
   return low
 }
 
-/** Where each text leaf of a group stands in its written source, with the byte offset of each UTF-16 unit. */
-export interface TextStarts {
-  bytes: Uint32Array
-  starts: Map<TextNode, [number, readonly number[]]>
-}
-
-export function writtenTextStarts(check: Check, group: readonly Node[], source: string): Map<TextNode, [number, readonly number[]]> {
-  return locateTexts(check, group, source).starts
-}
-
-export function locateTexts(check: Check, group: readonly Node[], source: string): TextStarts {
-  const starts = new Map<TextNode, [number, readonly number[]]>()
-  const bytes = byteOffsets(source)
-  const inert = inertRanges(check.w.parsed?.children ?? [])
-  const pending = [...group].reverse().map(node => ({ node, inCell: false }))
-  let cursor = 0
-  for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
-    const { node } = entry
-    if (node.type !== 'text') {
-      pushReversed(pending, writtenNodes(node).map(child => ({ node: child, inCell: entry.inCell || node.type === 'table_cell' })))
-      continue
-    }
-    const escapes = escapeOffsets(check.w, node, entry.inCell ? IN_CELL : 0)
-    let written = ''
-    let from = 0
-    let last = -1
-    for (const at of escapes) {
-      if (at <= last || at >= node.value.length) break
-      written += node.value.slice(from, at) + '\\'
-      from = last = at
-    }
-    written += node.value.slice(from)
-    let start = nextTextPlace(source, written, cursor, bytes, inert)
-    let length = written.length
-    if (start < 0) { start = nextTextPlace(source, node.value, cursor, bytes, inert); length = node.value.length }
-    if (start < 0) continue
-    starts.set(node, [start, escapes])
-    cursor = start + length
-  }
-  return { bytes, starts }
-}
-
-/** Text in a code, literal, or math span cannot be the source of a text leaf. */
-function inertRanges(nodes: readonly Node[]): [number, number][] {
-  const ranges: [number, number][] = []
-  const pending = [...nodes]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if ((node.type === 'code' || node.type === 'literal_inline' || node.type === 'math') && node.pos !== undefined) {
-      ranges.push([node.pos.startOffset, node.pos.endOffset])
-    } else pushAll(pending, writtenNodes(node))
-  }
-  ranges.sort((a, b) => a[0] - b[0])
-  return ranges
-}
-
-function nextTextPlace(source: string, value: string, cursor: number, bytes: Uint32Array, inert: readonly [number, number][]): number {
-  if (value === '') return cursor
-  const first = source.indexOf(value, cursor)
-  for (let start = first; start >= 0; start = source.indexOf(value, start + 1)) {
-    const byte = bytes[start]!
-    let low = 0
-    let high = inert.length
-    while (low < high) {
-      const middle = (low + high) >>> 1
-      if (inert[middle]![0] <= byte) low = middle + 1
-      else high = middle
-    }
-    if (low === 0 || byte >= inert[low - 1]![1]) return start
-  }
-  // Every place is in a span the parse formed, which can be one it read out of this text itself.
-  return first
-}
-
 function parsedTextRanges(nodes: readonly Node[], comments: Set<number>): [number, number][] {
   const ranges: [number, number][] = []
   const parsedNodes: Node[] = [...nodes]
@@ -513,18 +432,6 @@ function parsedTextRanges(nodes: readonly Node[], comments: Set<number>): [numbe
   }
   ranges.sort((a, b) => a[0] - b[0])
   return ranges
-}
-
-function byteOffsets(source: string): Uint32Array {
-  const bytes = new Uint32Array(source.length + 1)
-  for (let at = 0, byte = 0; at < source.length; at++) {
-    bytes[at] = byte
-    const code = source.codePointAt(at)!
-    byte += code <= 0x7f ? 1 : code <= 0x7ff ? 2 : code <= 0xffff ? 3 : 4
-    if (code > 0xffff) { at++; bytes[at] = byte - 4 }
-    bytes[at + 1] = byte
-  }
-  return bytes
 }
 
 /** A brace still held by parsed text is a case repair, not a reported construct. */
