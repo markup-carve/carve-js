@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import type { DocumentNode, Node } from '../src/index.ts'
 import { parse } from '../src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
+import { CLOSE, createLeaf, type Leaf, OPEN, TEXT } from '../src/write-plan-model.ts'
+import { cappedTextOpeners } from '../src/write-plan-pairs.ts'
 
 const r = (): Node => ({ type: 'text', value: 'r' }) as Node
 
@@ -52,5 +54,29 @@ describe('C2-W-088, C2-I-118: text openers open across nodes below an opener of 
 
   it('takes as many parses for 4096 spans as for 1024', () => {
     expect(written(tree(4096, '{=x} ')).parses).toBe(written(tree(1024, '{=x} ')).parses)
+  })
+})
+
+describe('the cap model of carve-js#6500', () => {
+  function leafOf(parts: readonly [string, number, Node][]): Leaf {
+    const leaf = createLeaf()
+    for (const [text, kind, owner] of parts) {
+      for (let at = 0; at < text.length; at++) {
+        leaf.codes.push(text.charCodeAt(at))
+        leaf.kinds.push(kind)
+        leaf.owners.push(owner)
+        leaf.offsets.push(kind === TEXT ? at : -1)
+      }
+    }
+    return leaf
+  }
+
+  it('links an opener of the tree below the text opener of its mark that made room for it', () => {
+    const before = { type: 'text', value: '{_a '.repeat(200) } as Node
+    const underline = { type: 'underline', children: [r()] } as Node
+    const after = { type: 'text', value: '_}' } as Node
+    const leaf = leafOf([['{_a '.repeat(200), TEXT, before], ['{_', OPEN, underline], ['r', TEXT, underline],
+      ['_}', CLOSE, underline], ['_}', TEXT, after]])
+    expect(cappedTextOpeners(leaf)).toEqual([4 * 199])
   })
 })

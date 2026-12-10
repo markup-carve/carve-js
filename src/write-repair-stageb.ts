@@ -259,7 +259,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     const quoted = quotedAttributeOpeners(group)
     if (quoted.found && stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
   }
-  if (stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) return
+  if ((capRuns.size > 0 || mayReachCap(w.lines)) && stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) return
   const rescue: KindRescue = {
     host: group[0], document, bulk,
     reported: [...choices.reported, ...verified.constructs, ...fallback.constructs],
@@ -459,13 +459,14 @@ function stageBDepthCapRescue(w: Writer, group: readonly Node[], first: boolean,
   } finally {
     w.capOpeners = null
   }
-  if (!stageBWithinBudget(w, group, start)) return true
   const openers = found.filter((escape) => !holdsEscape(w, escape))
-  addEscapes(w, openers)
+  // A probe that finds nothing leaves the budget check to the kind rescue behind it.
   if (!runs && openers.length === 0) {
     restoreGroup(w, saved)
     return false
   }
+  if (!stageBWithinBudget(w, group, start)) return true
+  addEscapes(w, openers)
   if (openers.length > 0) {
     resetLines(w)
     writeBlocks(w, group, '', 0, false)
@@ -477,6 +478,19 @@ function stageBDepthCapRescue(w: Writer, group: readonly Node[], first: boolean,
     return true
   }
   restoreGroup(w, saved)
+  return false
+}
+
+/** C2-I-118: each open entry starts with a bracket, a brace, a star, a slash or an image mark, so fewer cannot reach the cap. */
+function mayReachCap(lines: readonly string[]): boolean {
+  let count = 0
+  for (const line of lines) {
+    for (let at = 0; at < line.length; at++) {
+      const code = line.charCodeAt(at)
+      if (code === 91 || code === 123 || code === 42 || code === 47 || code === 33) count++
+    }
+    if (count >= DEPTH_CAP) return true
+  }
   return false
 }
 

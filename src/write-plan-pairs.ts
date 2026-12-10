@@ -289,7 +289,7 @@ function bareDelimiter(s: Stack, token: number): void {
   } else if ((t.flags & CAN_CLOSE) !== 0 && top > s.floor) {
     closeBare(s, top, token, slash ? s.lastSlash : s.lastStar)
   } else if ((t.flags & CAN_OPEN) !== 0) {
-    open(s, token, cls, top)
+    open(s, token, cls)
   }
 }
 
@@ -338,12 +338,13 @@ function leave(s: Stack): void {
 
 function braceOpener(s: Stack, token: number): void {
   const mark = s.tokens[token]!.mark
-  open(s, token, mark, s.top[mark]!)
+  open(s, token, mark)
 }
 
-function open(s: Stack, token: number, cls: number, below: number): void {
+function open(s: Stack, token: number, cls: number): void {
   makeRoom(s, token)
-  if (depth(s) < DEPTH_CAP) s.top[cls] = push(s, token, cls, below)
+  // The room may unlink the top entry of this mark, so the link below is read after it.
+  if (depth(s) < DEPTH_CAP) s.top[cls] = push(s, token, cls, s.top[cls]!)
   else if (s.freeable?.[token] === 1) s.refused.push(token)
 }
 
