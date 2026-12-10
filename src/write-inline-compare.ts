@@ -419,10 +419,10 @@ export function constructStart(e: TextNode, es: readonly Node[], at: Cursor, a: 
  * C2-I-118: in a group past the depth cap, a bracket construct the parse read over text of the tree opens on the last
  * bracket the reader pushed, and the bare brackets of the text behind it are text only because the stack was full.
  * Its escape frees one entry, so the next round reads the same construct on the next bracket. Records the opener
- * and the end of the construct in the text for `escapeCappedRun`.
+ * and the end of the construct in the text for `escapeCappedRun` or the Stage B kind rescue.
  */
 export function recordCappedRun(c: Check, e: TextNode, from: number, end: number, shift: number): void {
-  if (c.w.planWhy !== 'depth cap') return
+  if (c.w.planWhy !== 'depth cap' && !(c.stageB && c.rescueRound)) return
   const value = e.value
   const stop = end < 0 ? value.length : end
   let at = from
