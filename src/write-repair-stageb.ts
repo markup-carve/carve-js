@@ -259,7 +259,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     const quoted = quotedAttributeOpeners(group)
     if (quoted.found && stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
   }
-  if (capRuns.size > 0 && stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) return
+  if ((capRuns.size > 0 || mayReachCap(w.lines)) && stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) return
   const rescue: KindRescue = {
     host: group[0], document, bulk,
     reported: [...choices.reported, ...verified.constructs, ...fallback.constructs],
@@ -442,24 +442,55 @@ function quoteBeforeValueBrace(value: string, brace: number): { at: number; brac
   return { at: quote, brace: value[at] === '{' }
 }
 
-/** C2-W-088: one more candidate for literal bracket runs the reader cuts at C2-I-118. */
+/**
+ * C2-W-088: one more candidate for the text the reader cuts at C2-I-118: literal bracket runs, and the text openers
+ * still open where a bracket of the tree would be read at the cap, most recent first.
+ */
 function stageBDepthCapRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
   bulk: SavedGroup, capRuns: ReadonlyMap<TextNode, readonly number[]>): boolean {
   const saved = saveGroup(w, end)
   restoreCopy(w, bulk)
-  if (!addDepthCapRunEscapes(w, capRuns)) {
+  const runs = addDepthCapRunEscapes(w, capRuns)
+  resetLines(w)
+  const found: [TextNode, number][] = []
+  w.capOpeners = found
+  try {
+    writeBlocks(w, group, '', 0, false)
+  } finally {
+    w.capOpeners = null
+  }
+  const openers = found.filter((escape) => !holdsEscape(w, escape))
+  // A probe that finds nothing leaves the budget check to the kind rescue behind it.
+  if (!runs && openers.length === 0) {
     restoreGroup(w, saved)
     return false
   }
-  resetLines(w)
-  writeBlocks(w, group, '', 0, false)
   if (!stageBWithinBudget(w, group, start)) return true
+  addEscapes(w, openers)
+  if (openers.length > 0) {
+    resetLines(w)
+    writeBlocks(w, group, '', 0, false)
+    if (!stageBWithinBudget(w, group, start)) return true
+  }
   w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
   if (groupEqual(w, group, w.parsed.children)) {
     finishStageBLint(w, group, first && !w.blankFirst, end)
     return true
   }
   restoreGroup(w, saved)
+  return false
+}
+
+/** C2-I-118: each open entry starts with a bracket, a brace, a star, a slash or an image mark, so fewer cannot reach the cap. */
+function mayReachCap(lines: readonly string[]): boolean {
+  let count = 0
+  for (const line of lines) {
+    for (let at = 0; at < line.length; at++) {
+      const code = line.charCodeAt(at)
+      if (code === 91 || code === 123 || code === 42 || code === 47 || code === 33) count++
+    }
+    if (count >= DEPTH_CAP) return true
+  }
   return false
 }
 
