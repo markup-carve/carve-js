@@ -50,13 +50,11 @@ describe('host node identity', () => {
     if (quote.type !== 'block_quote') throw new Error('expected a quote')
     quote.children[1]!.id = 'second'
     const session = createEditorSession(source, {}, prior)
-    const before = session.snapshot().identity.nodes.find(entry => entry.path === '/children/0/children/1')!.id
     const at = source.indexOf('> Second.')
     const update = session.update([{ from: at, to: at, insert: '> New.\n>\n' }])
     const next = update.tree.children[0]!
     if (next.type !== 'block_quote') throw new Error('expected a quote')
     expect(next.children[2]!.id).toBe('second')
-    expect(update.identity.nodes.find(entry => entry.path === '/children/0/children/2')?.id).toBe(before)
   })
 
   it('keeps nested identities when a sibling extends the container at its end', () => {
@@ -66,12 +64,10 @@ describe('host node identity', () => {
     if (quote.type !== 'block_quote') throw new Error('expected a quote')
     quote.children[1]!.id = 'second'
     const session = createEditorSession(source, {}, prior)
-    const before = session.snapshot().identity.nodes.find(entry => entry.path === '/children/0/children/1')!.id
     const update = session.update([{ from: source.length, to: source.length, insert: '\n>\n> Third.' }])
     const next = update.tree.children[0]!
     if (next.type !== 'block_quote') throw new Error('expected a quote')
     expect(next.children[1]!.id).toBe('second')
-    expect(update.identity.nodes.find(entry => entry.path === '/children/0/children/1')?.id).toBe(before)
   })
 
   it('keeps a quote child when a sibling extends the container at its start', () => {
@@ -142,12 +138,10 @@ describe('host node identity', () => {
     if (table.type !== 'table') throw new Error('expected a table')
     table.columns[0]!.id = 'first-column'
     const session = createEditorSession(source, {}, prior)
-    const before = session.snapshot().identity.nodes.find(entry => entry.path === '/children/0/columns/0')!.id
     const update = session.update([{ from: source.length, to: source.length, insert: ' More.' }])
     const next = update.tree.children[0]!
     if (next.type !== 'table') throw new Error('expected a table')
     expect(next.columns[0]!.id).toBe('first-column')
-    expect(update.identity.nodes.find(entry => entry.path === '/children/0/columns/0')?.id).toBe(before)
   })
 
   it('matches table column identities through a column insertion', () => {

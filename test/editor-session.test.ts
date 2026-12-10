@@ -33,15 +33,27 @@ describe('editor session', () => {
     expect(update.tree.children[0]).toBe(before.tree.children[0])
   })
 
-  it('keeps unchanged node IDs after a length-changing edit', () => {
-    const session = createEditorSession('first\n\ntext\n\nlast')
-    const before = new Map(session.snapshot().identity.nodes.map(node => [node.path, node.id]))
+  it('keeps the host ids of unchanged nodes after a length-changing edit', () => {
+    const source = 'first\n\ntext\n\nlast'
+    const prior = structuredClone(createEditorSession(source).snapshot().tree)
+    const [first, , last] = prior.children
+    if (first?.type !== 'paragraph' || last?.type !== 'paragraph') throw new Error('expected paragraphs')
+    first.id = 'first'
+    first.children[0]!.id = 'first-text'
+    last.id = 'last'
+    const session = createEditorSession(source, {}, prior)
     const update = session.update([{ from: 7, to: 11, insert: 'edited' }])
-    const after = new Map(update.identity.nodes.map(node => [node.path, node.id]))
-    for (const path of ['/children/0', '/children/0/children/0', '/children/2']) {
-      expect(after.get(path)).toBe(before.get(path))
-    }
+    const [after0, , after2] = update.tree.children
+    expect(after0?.id).toBe('first')
+    expect(after0?.type === 'paragraph' ? after0.children[0]?.id : undefined).toBe('first-text')
+    expect(after2?.id).toBe('last')
     expect(update.changedPaths).toContain('/children/1')
+  })
+
+  it('exposes no identity sidecar; node identity is the core id field (C2-A-224)', () => {
+    const session = createEditorSession('first')
+    expect('identity' in session.snapshot()).toBe(false)
+    expect('identity' in session.update([{ from: 0, to: 0, insert: 'a' }])).toBe(false)
   })
 
   it('keeps the tree, IDs, and changed paths unchanged for a no-op replacement', () => {
@@ -49,7 +61,6 @@ describe('editor session', () => {
     const before = session.snapshot()
     const update = session.update([{ from: 1, to: 2, insert: 'i' }])
     expect(update.tree).toBe(before.tree)
-    expect(update.identity).toBe(before.identity)
     expect(update.changedPaths).toEqual([])
     expect(update.parsedSourceBytes).toBe(0)
     expect(update.revision).toBe(1)

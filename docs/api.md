@@ -259,7 +259,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `renderDiff` | two trees, `RenderOptions` | readable HTML with `ins` and `del` for changes | as `render` |
 | `renderWithDiagnostics` | as `render` | `{ html, diagnostics, suppressedDiagnostics }` | as `render` |
 | `createEditorSession` | source, `ParseOptions` | a revisioned UTF-16 editor session | `CarveOptionError` (also for `positions: false`), `EditorChangeError` for invalid edits |
-| `createStreamingSession` | fixed parse and render options | an append-only session with `append`, `snapshot` and `finish` | `CarveOptionError` after finish |
+| `createStreamingSession` (staged) | fixed parse and render options | an append-only session with `append`, `snapshot` and `finish` | `CarveOptionError` after finish |
 | `createIncrementalLintSession` | `LintOptions` | a lint session for one document with `analyze` and `reset` | `CarveOptionError` |
 | `format` | source, `{ alignTables, normalize, extensions }` | canonical source | `CarveOptionError`, `CarveWriteError` |
 | `formatWithDiagnostics` | as `format` | `{ source, diagnostics }` | `CarveOptionError` |
@@ -285,7 +285,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `encodeTree`, `encodeEnvelope` | a tree | JSON text; `encodeTree` uses JSON Canonicalization Scheme key order | `CarveTreeError` |
 | `decodeTree` | JSON text, `{ extensions, source, annotations }` | the tree | `CarveOptionError`, `CarveTreeError` |
 | `validateTree` | a value, `{ extensions, annotations }` | nothing | `CarveOptionError`, `CarveTreeError` |
-| `smartTypographyTree` | a valid tree, `{ locale, extensions }` | a fresh tree with literal Unicode quotes, dashes and ellipses | `CarveOptionError`, `CarveTreeError` |
+| `smartTypographyTree` (staged) | a valid tree, `{ locale, extensions }` | a fresh tree with literal Unicode quotes, dashes and ellipses | `CarveOptionError`, `CarveTreeError` |
 | `migrateTree` | the JSON value of a 1.x, draft, 2.x or 3.0 tree, `{ source }` | `{ tree, envelope, layout, diagnostics }` | `CarveOptionError`, `CarveTreeError` |
 | `writeDocument`, `createWriterRegistry` | a target name and a tree | `{ output, diagnostics }` | `CarveOptionError`, and the errors of the writer |
 
@@ -293,8 +293,9 @@ The `annotations` sidecar is `{ ranges }`; each range has `id`, `start` and `end
 whose keys are qualified names declared on the tree's root or envelope (C2-A-214, C2-A-029). The reader checks it and
 leaves it unchanged.
 
-`smartTypographyTree` applies smart punctuation to editor text already held in a tree. It copies the tree, changes
-eligible prose text and leaves the input untouched. The locale defaults to `en`; `de` writes German quote glyphs.
+`smartTypographyTree` is staged (C2-T-061): its options and result may change in a 0.2.x minor release, and its
+declarations carry `@experimental`. It applies smart punctuation to editor text already held in a tree. It copies the
+tree, changes eligible prose text and leaves the input untouched. The locale defaults to `en`; `de` writes German quote glyphs.
 Code, raw content, math, URLs, destinations and attributes are unchanged. Pass `extensions` when a tree
 needs registered extension definitions for validation. A locale takes its exact row, then its language row,
 then English. Unit spacing is unchanged too.
@@ -369,20 +370,20 @@ if (result.diagnostics[0]?.channel !== 'render-loss') throw new Error('no loss r
 ## Editor sessions
 
 `createEditorSession(source, options?, priorTree?)` returns a source-authoritative session. `snapshot()` gives a revision, the
-source and its resolved 0.2 tree, UTF-16 node ranges, stable IDs for unchanged nodes, and the number of source bytes
-parsed. `update(changes)` applies sorted, nonoverlapping `{ from, to, insert }` edits in the previous snapshot's UTF-16
-coordinates. It returns the new snapshot plus `changedPaths`. An invalid range or a range that splits a Unicode scalar
+source and its resolved 0.2 tree, UTF-16 node ranges, and the number of source bytes parsed. `update(changes)`
+applies sorted, nonoverlapping `{ from, to, insert }` edits in the previous snapshot's UTF-16 coordinates. It returns the new snapshot plus `changedPaths`. An invalid range or a range that splits a Unicode scalar
 throws `EditorChangeError` without changing the session. A plain paragraph edit reuses untouched paragraphs; other
 edits parse the whole document again.
 
 When `priorTree` is the tree for the same source, its node `id` values are carried into the
 snapshot. A later update keeps a host id on a uniquely matched node, including a node shifted by a sibling insertion.
-Editor snapshots are deeply read-only. Their `tree`, mapped nodes, token ranges, and identity records cannot be changed;
+Editor snapshots are deeply read-only. Their `tree`, mapped nodes and token ranges cannot be changed;
 copy a value before editing it. Plain `parse` trees remain mutable. Code that assigns to a snapshot member must switch
 to a copied value when upgrading within 0.2.x. Every public call that reads a tree accepts the snapshot tree directly.
-The host supplies new ids; plain `parse` does not generate them. The session's `identity` record remains a separate,
-session-scoped feature. The tree reader checks version 1 values and rejects duplicate ids at the second node in
-structural walk order (C2-A-224 through C2-A-228). `applyPatch` preserves ids on surviving and moved nodes; a
+The host supplies new ids; plain `parse` does not generate them. Node identity is the core `id` field only: 0.2.0
+snapshots also carried a path-based `identity` record (`NodeIdentitySidecar`), which 0.2.1 removes. A host that needs
+stable ids across edits sets `id` on the nodes of `priorTree`. The tree reader rejects duplicate ids at the second
+node in structural walk order (C2-A-224 through C2-A-228). `applyPatch` preserves ids on surviving and moved nodes; a
 replacement must carry its own id. The writer and HTML renderer ignore this namespace.
 
 ```ts
@@ -394,6 +395,10 @@ if (update.source !== 'first\n\nrevised') throw new Error('edit failed')
 ```
 
 ## Streaming parse sessions
+
+`createStreamingSession` is staged (C2-T-060): carve-js has not declared streaming support in the shared streaming
+manifest yet, so its options and results may change in a 0.2.x minor release, and its declarations carry
+`@experimental`.
 
 `createStreamingSession(options?)` starts an empty, append-only document. Pass text or UTF-8 bytes to `append`; a
 byte chunk may end inside a character. Each call returns `{ tree, html, changed }`. The tree and HTML equal `parse`

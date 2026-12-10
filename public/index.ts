@@ -21,7 +21,7 @@ import { stringOffsetOfByte as stringOffsetOfByteImpl, utf8Length } from '../src
 import { CarveTreeError, type AnnotationRangeSidecar, validateTree as validateTreeImpl, validateTreeWithAnnotations } from '../src/ast-validate.ts'
 import { migrateTree as migrateTreeImpl, type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
 import { cloneTree, type DocumentNode, type ReadonlyDocumentNode, treeForReader } from '../src/ast.ts'
-import { type SourceLayout } from '../src/layout.ts'
+import { type WriteOptions } from './write-options.ts'
 import { type SmartPunctuationNode } from '../src/ast-nodes.ts'
 import { SMART_GLYPHS, SMART_KIND_NAMES, SMART_SOURCES } from '../src/inline-tables.ts'
 import { type ExtensionDefinition } from '../src/extensions/types.ts'
@@ -91,7 +91,11 @@ export function formatSourcePatch(source: string | Uint8Array, options?: { align
   return formatSourcePatchImpl(source, options)
 }
 
-/** Returns a fresh tree with literal Unicode punctuation in prose text (C2-T-061). */
+/**
+ * Returns a fresh tree with literal Unicode punctuation in prose text (C2-T-061).
+ *
+ * @experimental Staged (C2-T-061): the shape may change in a 0.2.x minor.
+ */
 export function smartTypographyTree(document: ReadonlyDocumentNode, options?: TreeTypographyOptions): DocumentNode {
   checkOptions(options, { locale: 'string', extensions: 'extensions' })
   return smartTypographyTreeImpl(treeForReader(document), options)
@@ -118,7 +122,7 @@ export type {
 } from '../src/ast-nodes.ts'
 export { treesEqual } from '../src/ast-json.ts'
 export { createStreamingSession, type StreamingOptions, type StreamingSession, type StreamingSnapshot } from '../src/streaming-session.ts'
-export { createEditorSession, EditorChangeError, type EditorChange, type EditorSession, type EditorSnapshot, type EditorUpdate, type EditorRange, type EditorMappedNode, type EditorToken, type NodeIdentitySidecar } from '../src/editor-session.ts'
+export { createEditorSession, EditorChangeError, type EditorChange, type EditorSession, type EditorSnapshot, type EditorUpdate, type EditorRange, type EditorMappedNode, type EditorToken } from '../src/editor-session.ts'
 export { type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, type TreeErrorReason } from '../src/ast-validate.ts'
 export { type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
 export { LAYOUT_VERSION, type NodeLayout, type SourceLayout, type Wrap } from '../src/layout.ts'
@@ -173,18 +177,7 @@ export {
   createWriterRegistry, RESERVED_WRITER_TARGETS, type Writer, type WriterOptions, type WriterRegistry, type WriterResult,
   writeDocument,
 } from './writers.ts'
-
-/** The options of `write` and `writeWithDiagnostics` (C2-W-001, C2-W-102). */
-export interface WriteOptions {
-  /** The extensions whose nodes the writer spells (C2-X-038). */
-  extensions?: readonly ExtensionDefinition[]
-  /** The sidecar of the tree (C2-L-004), as `parseWithLayout` returns it. */
-  layout?: SourceLayout
-  /** C2-W-068: pads the cells of each column of a pipe table to one display width. */
-  alignTables?: boolean
-  /** C2-W-002: reads each written group of blocks back and compares it with the tree. On unless `false`. */
-  check?: boolean
-}
+export { type WriteOptions } from './write-options.ts'
 
 /** The options of `decodeTree` (C2-A-188). */
 export interface DecodeOptions {

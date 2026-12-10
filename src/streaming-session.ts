@@ -5,18 +5,21 @@ import { mapPositions, sourceText } from './byte-source.ts'
 import { holdsSnippetUse } from './snippet-expand.ts'
 import { CarveOptionError, type ParseOptions, type RenderOptions } from './options.ts'
 
+/** @experimental Staged (C2-T-060): the shape may change in a 0.2.x minor. */
 export interface StreamingSnapshot {
   readonly tree: ReadonlyDocumentNode
   readonly html: string
   readonly changed: readonly number[]
 }
 
+/** @experimental Staged (C2-T-060): the shape may change in a 0.2.x minor. */
 export interface StreamingSession {
   append(chunk: string | Uint8Array): StreamingSnapshot
   snapshot(): StreamingSnapshot
   finish(): StreamingSnapshot
 }
 
+/** @experimental Staged (C2-T-060): the shape may change in a 0.2.x minor. */
 export type StreamingOptions = ParseOptions & RenderOptions
 
 function appendBytes(left: Uint8Array, right: Uint8Array): Uint8Array {
@@ -253,7 +256,11 @@ export function createStreamingSyntaxBenchmark(): { append(chunk: Uint8Array): v
   return { append(chunk) { advanceSyntax(state, chunk) }, milliseconds() { return state.parseMilliseconds } }
 }
 
-/** An append-only parse and render session. */
+/**
+ * An append-only parse and render session.
+ *
+ * @experimental Staged (C2-T-060): the shape may change in a 0.2.x minor.
+ */
 export function createStreamingSession(options: StreamingOptions = {}): StreamingSession {
   const { positions, ...renderOptions } = options
   const parseOptions: ParseOptions = {

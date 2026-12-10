@@ -4,8 +4,9 @@ import { CarveRenderError, renderWithDiagnostics } from '../src/api.ts'
 import { type DocumentNode, type ReadonlyDocumentNode } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { CarveOptionError, type RenderOptions } from '../src/options.ts'
-import { CarveWriteError, type WriteOptions, writeReadingLayout, writerHasLoss } from '../src/write.ts'
+import { CarveWriteError, writeReadingLayout, writerHasLoss } from '../src/write.ts'
 import { checkOptions } from './check.ts'
+import { type WriteOptions } from './write-options.ts'
 
 /** The options every writer reads; a writer also reads its own, and refuses a name it does not know. */
 export interface WriterOptions {

@@ -6,6 +6,7 @@ import { type ExtensionDefinition } from './extensions/types.ts'
 import { CHARACTER_CLASSES, CLASS_QUOTE_OPENS_AFTER } from './inline-tables.ts'
 import { quoteGlyphsForLocale, type QuoteCharacters } from './typography-locales.ts'
 
+/** @experimental Staged (C2-T-061): the shape may change in a 0.2.x minor. */
 export interface TreeTypographyOptions {
   locale?: string
   extensions?: readonly ExtensionDefinition[]
