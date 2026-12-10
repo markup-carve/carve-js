@@ -199,14 +199,7 @@ function policyAllows(policy: Policy, input: string): boolean {
  * Applies a link policy to the render view: a link, autolink or image whose URL the policy refuses is written as its
  * text, and each link that stays gets the `rel` values. It narrows the core URL policy (C2-H-159), never widens it.
  */
-function checkLinkPolicyOptions(options: LinkPolicyOptions): void {
-  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-    throw new CarveOptionError('options', 'not an object')
-  }
-  checkUrlPolicy({ ...(options.allow === undefined ? {} : { allow: options.allow }),
-    ...(options.deny === undefined ? {} : { deny: options.deny }) })
-  const keys = new Set(['allow', 'deny', 'allowedDomains', 'deniedDomains', 'allowExternal', 'allowInternal', 'rel', 'baseHost'])
-  for (const key of Object.keys(options)) if (!keys.has(key)) throw new CarveOptionError(key, 'unknown option', 'unknown-option')
+function checkLinkPolicyFields(options: LinkPolicyOptions): void {
   for (const [name, value] of Object.entries({ allowedDomains: options.allowedDomains, deniedDomains: options.deniedDomains,
     rel: options.rel })) {
     if (value !== undefined && value !== null && (!Array.isArray(value) || !value.every((item) => typeof item === 'string'))) {
@@ -219,6 +212,17 @@ function checkLinkPolicyOptions(options: LinkPolicyOptions): void {
   if (options.baseHost !== undefined && typeof options.baseHost !== 'string') {
     throw new CarveOptionError('baseHost', 'not a string')
   }
+}
+
+function checkLinkPolicyOptions(options: LinkPolicyOptions): void {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new CarveOptionError('options', 'not an object')
+  }
+  checkUrlPolicy({ ...(options.allow === undefined ? {} : { allow: options.allow }),
+    ...(options.deny === undefined ? {} : { deny: options.deny }) })
+  const keys = new Set(['allow', 'deny', 'allowedDomains', 'deniedDomains', 'allowExternal', 'allowInternal', 'rel', 'baseHost'])
+  for (const key of Object.keys(options)) if (!keys.has(key)) throw new CarveOptionError(key, 'unknown option', 'unknown-option')
+  checkLinkPolicyFields(options)
 }
 
 export function linkPolicy(options: LinkPolicyOptions = {}): ExtensionBundle {

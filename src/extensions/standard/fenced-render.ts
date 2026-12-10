@@ -96,14 +96,7 @@ function languageWords(value: string | readonly string[]): string[] {
   return [...words]
 }
 
-function checkFencedWords(options: FencedRenderOptions): void {
-  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-    throw new CarveOptionError('options', 'not an object')
-  }
-  const allowed = new Set(['language', 'cssClass', 'tag', 'contentMode', 'wrapInFigure', 'figureClass', 'label', 'build'])
-  for (const key of Object.keys(options)) if (!allowed.has(key)) {
-    throw new CarveOptionError(key, 'unknown fenced renderer option', 'unknown-option')
-  }
+function checkFencedFields(options: FencedRenderOptions): void {
   if (options.contentMode !== undefined && options.contentMode !== 'text' && options.contentMode !== 'json') {
     throw new CarveOptionError('contentMode', 'unknown content mode')
   }
@@ -117,6 +110,17 @@ function checkFencedWords(options: FencedRenderOptions): void {
   for (const [name, value] of Object.entries({ cssClass: options.cssClass, figureClass: options.figureClass, label: options.label })) {
     if (value !== undefined && typeof value !== 'string') throw new CarveOptionError(name, 'not a string')
   }
+}
+
+function checkFencedWords(options: FencedRenderOptions): void {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new CarveOptionError('options', 'not an object')
+  }
+  const allowed = new Set(['language', 'cssClass', 'tag', 'contentMode', 'wrapInFigure', 'figureClass', 'label', 'build'])
+  for (const key of Object.keys(options)) if (!allowed.has(key)) {
+    throw new CarveOptionError(key, 'unknown fenced renderer option', 'unknown-option')
+  }
+  checkFencedFields(options)
 }
 
 function fencedWords(options: FencedRenderOptions): string[] {
