@@ -380,7 +380,7 @@ export function matchText(c: Check, e: TextNode, es: readonly Node[], as: readon
   if (a.type !== 'text') return skipConstruct(c, e, es, a, at, owner)
   const aligned = at.vi === 0 && at.aj === 0 && at.anchor === at.i
   if (!matchCharacters(c, e, a, at, es, owner)) return false
-  if (aligned && at.vi === value.length && at.aj === 0) {
+  if (aligned && value.length > 0 && at.vi === value.length && at.aj === 0) {
     const field = differingField(c, e, a)
     if (field !== null) c.losses.push([e, field])
   }
