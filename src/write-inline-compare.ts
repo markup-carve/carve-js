@@ -88,8 +88,11 @@ export function escapeMark(c: Check, nodes: readonly Node[], start: number, from
  */
 export function closedEarly(c: Check, es: readonly Node[], i: number, vi: number, owner: Node): void {
   const mark = CLOSING_MARKS.get(owner.type)
-  if (isPaired(owner) && hasOtherForm(c, owner)) changeForm(c, owner)
-  else if (mark !== undefined && escapeCloser(c, es, i, vi, mark)) {
+  if (isPaired(owner) && hasOtherForm(c, owner)) {
+    // C2-W-125: the parse read the neighbors behind the early closer otherwise; they are read again next round.
+    changeForm(c, owner)
+    c.cut = true
+  } else if (mark !== undefined && escapeCloser(c, es, i, vi, mark)) {
     c.cut = true
     if (isPaired(owner)) c.earlyClosers.push([owner, c.escapes[c.escapes.length - 1]!])
   }
