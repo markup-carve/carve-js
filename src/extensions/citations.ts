@@ -351,6 +351,11 @@ function renderCitation(node: BlockExtensionNode | InlineExtensionNode, host: Ex
 export const referencesRenderer: ExtensionRenderer = slotRenderer('body')
 
 /** The provisional standard citations extension. */
+function bibliographyEntries(value: readonly CslEntry[]): boolean {
+  return Array.isArray(value) && value.every((entry) =>
+    entry !== null && typeof entry === 'object' && typeof Reflect.get(entry, 'id') === 'string')
+}
+
 export function citations(options: CitationsOptions = {}): ExtensionBundle {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new CarveOptionError('options', 'not an object')
@@ -361,8 +366,7 @@ export function citations(options: CitationsOptions = {}): ExtensionBundle {
   if (options.mode !== undefined && options.mode !== 'numbered' && options.mode !== 'author-date') {
     throw new CarveOptionError('mode', 'invalid citations mode')
   }
-  if (options.bibliography !== undefined && (!Array.isArray(options.bibliography) ||
-    !options.bibliography.every((entry) => entry !== null && typeof entry === 'object' && typeof entry.id === 'string'))) {
+  if (options.bibliography !== undefined && !bibliographyEntries(options.bibliography)) {
     throw new CarveOptionError('bibliography', 'not a list of CSL entries with string ids')
   }
   const render = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode =>

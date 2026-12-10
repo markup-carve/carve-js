@@ -11,7 +11,7 @@
  * - writers: `createWriterRegistry`, `writeDocument`, `RESERVED_WRITER_TARGETS`.
  *
  * Nothing else of the engine is reachable through this entry. The extension host contract (`ExtensionDefinition`,
- * `ExtensionRenderer`, `ExtensionRenderHost`, the structured renderer output types, `tabsExtensions`, `tabsRenderer`) is
+ * `ExtensionRenderer`, `ExtensionRenderHost`, the structured renderer output types) is
  * frozen as of 0.2.1 (spec/0.2/extensions.md C2-X-033 to C2-X-087).
  */
 import { decodeTree as decodeTreeImpl, encodeEnvelope as encodeEnvelopeImpl, encodeTree as encodeTreeImpl } from '../src/ast-json.ts'
@@ -122,7 +122,7 @@ export type {
 } from '../src/ast-nodes.ts'
 export { treesEqual } from '../src/ast-json.ts'
 export { createStreamingSession, type StreamingOptions, type StreamingSession, type StreamingSnapshot } from '../src/streaming-session.ts'
-export { createEditorSession, EditorChangeError, type EditorChange, type EditorSession, type EditorSnapshot, type EditorUpdate, type EditorRange, type EditorMappedNode, type EditorToken } from '../src/editor-session.ts'
+export { createEditorSession, EditorChangeError, type EditorChange, type EditorSession, type EditorSessionOptions, type EditorSnapshot, type EditorUpdate, type EditorRange, type EditorMappedNode, type EditorToken } from '../src/editor-session.ts'
 export { type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, type TreeErrorReason } from '../src/ast-validate.ts'
 export { type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
 export { LAYOUT_VERSION, type NodeLayout, type SourceLayout, type Wrap } from '../src/layout.ts'

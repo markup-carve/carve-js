@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CarveOptionError, formatSourcePatch, parseWithLayout, render } from '../public/index.ts'
+import { CarveOptionError, formatSourcePatch, parseWithLayout, render, RESERVED_WRITER_TARGETS } from '../public/index.ts'
+import { EXPORT_TARGETS, exportWriters } from '../public/export.ts'
 import { citations, codeGroup, colorSwatch, fencedRender, linkPolicy, tabNormalize, tabs } from '../public/extensions.ts'
 
 describe('the 0.2.1 public API contract', () => {
@@ -37,5 +38,11 @@ describe('the 0.2.1 public API contract', () => {
     expect(() => tabNormalize({ width: -1 })).toThrow(CarveOptionError)
     expect(() => linkPolicy({ allowedSchemes: ['https'] } as never)).toThrow(CarveOptionError)
     expect(linkPolicy({ allow: ['https'] }).extensions).toHaveLength(1)
+  })
+
+  it('keeps the shared export target lists frozen', () => {
+    expect(EXPORT_TARGETS).toBe(RESERVED_WRITER_TARGETS)
+    expect(Object.isFrozen(EXPORT_TARGETS)).toBe(true)
+    expect(Object.isFrozen(exportWriters)).toBe(true)
   })
 })

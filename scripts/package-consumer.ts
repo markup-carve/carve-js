@@ -6,7 +6,7 @@ import {
   importDocument, ImportInputError, includeDependencies, isUrlAllowed, LAYOUT_VERSION, lint, MAX_TREE_DEPTH, migrateTree,
   parse, parseWithDiagnostics, parseWithLayout, render, renderView, RESERVED_WRITER_TARGETS, renderWithDiagnostics,
   renderWithDocumentTransforms, stringOffsetOfByte,
-  tabsExtensions, tabsRenderer, urlScheme, utf8Length, validateTree, write, writeDocument,
+  urlScheme, utf8Length, validateTree, write, writeDocument,
   writeWithDiagnostics, type DocumentNode, type IncludeResolver, type Writer,
 } from '@markup-carve/carve'
 import { fileSystemResolver } from '@markup-carve/carve/node'
@@ -14,7 +14,7 @@ import { BBCODE_MAX_INPUT_LENGTH, BbcodeInputTooLargeError, importDocument as im
 import * as prettierPlugin from '@markup-carve/carve/prettier'
 import { upgrade } from '@markup-carve/carve/upgrade'
 import { toMarkdown } from '@markup-carve/carve/export'
-import { tableOfContents } from '@markup-carve/carve/extensions'
+import { tableOfContents, tabs as tabsBundle } from '@markup-carve/carve/extensions'
 
 function check(ok: boolean, what: string): void {
   if (!ok) throw new Error(what)
@@ -72,7 +72,7 @@ check(!isUrlAllowed('javascript:x') && urlScheme('HTTP://a') === 'http' && DEFAU
 check(utf8Length('ä') === 2 && stringOffsetOfByte('äb', 2) === 1, 'positions')
 check(MAX_TREE_DEPTH > 0, 'MAX_TREE_DEPTH')
 const tabs = ':::: tabs\n::: tab "A"\nB\n:::\n::::\n'
-check(render(tabs, { extensions: tabsExtensions, renderers: { 'carve.tabs': tabsRenderer } }).includes('A'), 'tabs')
+check(render(tabs, tabsBundle()).includes('A'), 'tabs')
 check(render('= A\n', tableOfContents()).startsWith('<nav class="toc"'), 'extensions entry')
 
 refuses(() => render('a', { headingIds: 'upper' } as never), CarveOptionError, 'CarveOptionError')
@@ -89,7 +89,7 @@ refuses(() => importFormat('a', { from: 'x' } as never), CarveOptionError, 'impo
 refuses(() => importFormat(1 as never, { from: 'gfm' }), ImportInputError, 'import entry: ImportInputError')
 refuses(() => toMarkdown(parse('a'), { profile: 'x' } as never), CarveOptionError, 'export entry: CarveOptionError')
 refuses(() => upgrade(1 as never), CarveOptionError, 'upgrade entry: CarveOptionError')
-check(Object.keys(carve).length === 77, `the 0.2 entry exports ${Object.keys(carve).length} values`)
+check(!Object.hasOwn(carve, 'tabsExtensions') && !Object.hasOwn(carve, 'tabsRenderer'), 'tabs live in the extension entry')
 check(carve.VERSION.length > 0 && carve.SPEC_VERSION.version === '0.2' && carve.NODE_TYPES.inline.includes('text'), 'constants')
 const before = parse('a')
 const after = parse('b')

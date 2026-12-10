@@ -317,7 +317,7 @@ function allowedLosses(args: ParsedArgs): ReadonlySet<string> {
   const names = (args.values['allow-loss'] as string[] | undefined) ?? []
   const exporting = args.values['to'] !== undefined && args.values['to'] !== 'html'
   for (const name of names) {
-    if (!LOSS_CODES.has(name) && !(exporting && EXPORT_LOSS_CODES.includes(name))) {
+    if (!LOSS_CODES.has(name) && !(exporting && EXPORT_LOSS_CODES.some((code) => code === name))) {
       throw new UsageError(`${name} is no code of the render-loss channel`)
     }
   }

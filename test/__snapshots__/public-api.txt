@@ -479,7 +479,7 @@ interface CoreImportOptions {
   maxDepth?: number | null
 }
 
-function createEditorSession(source: string, options?: ParseOptions, priorTree?: ReadonlyDocumentNode): EditorSession
+function createEditorSession(source: string, options?: EditorSessionOptions, priorTree?: ReadonlyDocumentNode): EditorSession
 
 function createIncrementalLintSession(options?: LintOptions): IncrementalLintSession
 
@@ -679,6 +679,13 @@ interface EditorRange {
 interface EditorSession {
   snapshot(): EditorSnapshot
   update(changes: readonly EditorChange[]): EditorUpdate
+}
+
+interface EditorSessionOptions extends Omit<ParseOptions, "positions"> {
+  positions?: true
+  extensions?: readonly ExtensionDefinition[]
+  includes?: IncludeResolver | IncludeConfig | null
+  headingIds?: HeadingIds
 }
 
 interface EditorSnapshot {
@@ -2541,15 +2548,15 @@ function isSmartQuoteLocaleSupported(locale: string): boolean
 
 function linkPolicy(options?: LinkPolicyOptions): ExtensionBundle
 
-interface LinkPolicyOptions {
-  allowedSchemes?: string[] | null
-  deniedSchemes?: string[]
+interface LinkPolicyOptions extends UrlPolicy {
   allowedDomains?: string[] | null
   deniedDomains?: string[]
   allowExternal?: boolean
   allowInternal?: boolean
   rel?: string[]
   baseHost?: string
+  deny?: readonly string[]
+  allow?: readonly string[]
 }
 
 function listTable(): ExtensionBundle
@@ -2811,8 +2818,6 @@ type CommonPreservationOptions = Pick<TablePreservationOptions, 'maxDiagnostics'
 
 const EXPORT_TARGETS: readonly ["markdown", "plain", "ansi"]
 
-function exportDocument<T extends WriterTarget>(target: T, document: ReadonlyDocumentNode, options?: ExportWriterOptions[T]): WriterResult
-
 interface ExportOptions {
   smartTypography?: boolean
   strictLosses?: boolean
@@ -2829,16 +2834,6 @@ interface ExportResult {
 }
 
 type ExportTarget = typeof EXPORT_TARGETS[number]
-
-function exportTargets(): WriterTarget[]
-
-interface ExportWriterOptions extends BuiltInWriterOptions {
-  markdown: MarkdownExportOptions
-  plain: PlainTextExportOptions
-  ansi: AnsiExportOptions
-  html: RenderOptions
-  carve: WriteOptions & Pick<WriterOptions, 'strictLosses'>
-}
 
 const exportWriters: readonly Writer[]
 
@@ -2921,8 +2916,6 @@ function toAnsi(document: ReadonlyDocumentNode, options?: AnsiExportOptions): Ex
 function toMarkdown(document: ReadonlyDocumentNode, options?: MarkdownExportOptions): ExportResult
 
 function toPlainText(document: ReadonlyDocumentNode, options?: PlainTextExportOptions): ExportResult
-
-type WriterTarget = BuiltInWriterTarget | ExportTarget
 
 == ./prettier
 

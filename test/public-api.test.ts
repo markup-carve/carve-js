@@ -194,7 +194,7 @@ describe('writers', () => {
     expect(writeDocument('carve', parse('a')).output).toBe('a\n')
     expect(writeDocument('html', parse('`x`{=latex}')).diagnostics.map((entry) => entry.code)).toEqual(['raw-format-dropped'])
     expect(refusal(() => writeDocument('html', parse('`x`{=latex}'), { strictLosses: true }))).toBeInstanceOf(CarveRenderError)
-    optionError(() => writeDocument('markdown', parse('a')), 'target')
+    optionError(() => writeDocument('markdown' as never, parse('a')), 'target')
     optionError(() => writeDocument('html', parse('a'), { alignTables: true } as never), 'alignTables')
     optionError(() => writeDocument('carve', parse('a'), { headingIds: 'lower' } as never), 'headingIds')
     optionError(() => writeDocument('carve', parse('a'), { strictLosses: 1 } as never), 'strictLosses')
@@ -216,7 +216,7 @@ describe('writers', () => {
     expect(writers.write('stub', parse('= a\n\nb'), { strictLosses: true }).output).toBe('heading,paragraph')
     expect(calls).toEqual([{ strictLosses: true }])
     expect(createWriterRegistry().has('stub')).toBe(false)
-    expect(refusal(() => writeDocument('stub', parse('a')))).toBeInstanceOf(CarveOptionError)
+    expect(refusal(() => writeDocument('stub' as never, parse('a')))).toBeInstanceOf(CarveOptionError)
   })
 
   it('refuses taken, reserved and malformed targets', () => {

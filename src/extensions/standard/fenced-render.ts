@@ -85,20 +85,24 @@ function namedAttrs(attrs: Attrs | undefined, cssClass: string, label: string): 
     ...(keyValues.length === 0 ? {} : { keyValues }) }
 }
 
-function fencedWords(options: FencedRenderOptions): string[] {
+function languageWords(value: string | readonly string[]): string[] {
+  if (typeof value !== 'string' && !Array.isArray(value)) {
+    throw new CarveOptionError('language', 'not a language or list of languages')
+  }
+  const words: readonly string[] = typeof value === 'string' ? [value] : value as readonly string[]
+  if (words.length === 0 || !words.every((word) => typeof word === 'string' && word !== '')) {
+    throw new CarveOptionError('language', 'requires non-empty language words')
+  }
+  return [...words]
+}
+
+function checkFencedWords(options: FencedRenderOptions): void {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new CarveOptionError('options', 'not an object')
   }
   const allowed = new Set(['language', 'cssClass', 'tag', 'contentMode', 'wrapInFigure', 'figureClass', 'label', 'build'])
   for (const key of Object.keys(options)) if (!allowed.has(key)) {
     throw new CarveOptionError(key, 'unknown fenced renderer option', 'unknown-option')
-  }
-  if (typeof options.language !== 'string' && !Array.isArray(options.language)) {
-    throw new CarveOptionError('language', 'not a language or list of languages')
-  }
-  const words = (typeof options.language === 'string' ? [options.language] : [...options.language])
-  if (words.length === 0 || !words.every((word) => typeof word === 'string' && word !== '')) {
-    throw new CarveOptionError('language', 'requires non-empty language words')
   }
   if (options.contentMode !== undefined && options.contentMode !== 'text' && options.contentMode !== 'json') {
     throw new CarveOptionError('contentMode', 'unknown content mode')
@@ -113,7 +117,11 @@ function fencedWords(options: FencedRenderOptions): string[] {
   for (const [name, value] of Object.entries({ cssClass: options.cssClass, figureClass: options.figureClass, label: options.label })) {
     if (value !== undefined && typeof value !== 'string') throw new CarveOptionError(name, 'not a string')
   }
-  return words
+}
+
+function fencedWords(options: FencedRenderOptions): string[] {
+  checkFencedWords(options)
+  return languageWords(options.language)
 }
 
 export function fencedRender(options: FencedRenderOptions): ExtensionBundle {

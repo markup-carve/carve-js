@@ -199,7 +199,7 @@ function policyAllows(policy: Policy, input: string): boolean {
  * Applies a link policy to the render view: a link, autolink or image whose URL the policy refuses is written as its
  * text, and each link that stays gets the `rel` values. It narrows the core URL policy (C2-H-159), never widens it.
  */
-export function linkPolicy(options: LinkPolicyOptions = {}): ExtensionBundle {
+function checkLinkPolicyOptions(options: LinkPolicyOptions): void {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) {
     throw new CarveOptionError('options', 'not an object')
   }
@@ -219,6 +219,10 @@ export function linkPolicy(options: LinkPolicyOptions = {}): ExtensionBundle {
   if (options.baseHost !== undefined && typeof options.baseHost !== 'string') {
     throw new CarveOptionError('baseHost', 'not a string')
   }
+}
+
+export function linkPolicy(options: LinkPolicyOptions = {}): ExtensionBundle {
+  checkLinkPolicyOptions(options)
   const rel = options.rel ?? []
   const policy = compilePolicy(options)
   return bundleOf({

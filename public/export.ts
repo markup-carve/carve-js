@@ -32,7 +32,7 @@ function exportWriter(target: ExportTarget): Writer {
 }
 
 /** The writers of the three export targets, for `WriterRegistry.register`. */
-export const exportWriters: readonly Writer[] = EXPORT_TARGETS.map(exportWriter)
+export const exportWriters: readonly Writer[] = Object.freeze(EXPORT_TARGETS.map(exportWriter))
 
 /** Registers the writers of `markdown`, `plain` and `ansi` on `registry`, which has none of them yet. */
 export function registerExports(registry: WriterRegistry): WriterRegistry {

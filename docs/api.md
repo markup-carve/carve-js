@@ -11,7 +11,7 @@ and the writer registry. The header of `public/index.ts` lists them; nothing els
 
 | Entry | Runs in | Holds |
 |---|---|---|
-| `@markup-carve/carve` | browsers, Node, Deno, bundlers (Vite, webpack, Astro, Obsidian) | every call below, the node types and the tabs extension |
+| `@markup-carve/carve` | browsers, Node, Deno, bundlers (Vite, webpack, Astro, Obsidian) | every core call below and the node types |
 | `@markup-carve/carve/node` | Node | `fileSystemResolver` and its `FileResolverOptions`, the include resolver that reads files |
 | `@markup-carve/carve/extensions` | browsers, Node, bundlers | the standard extensions, their option types and the renderer output constructors ([Extensions](#extensions)) |
 | `@markup-carve/carve/import` | browsers, Node, bundlers | `importDocument` for Markdown, GFM, Djot, BBCode and HTML, `BbcodeInputTooLargeError`, `BBCODE_MAX_INPUT_LENGTH` ([import.md](import.md)) |
@@ -118,6 +118,7 @@ names. Include resolver causes and layout `continuationStyle` values use kebab-c
 | root `ImportOptions` and `./import` `ImportOptions` | root `CoreImportOptions` for HTML/BBCode; `./import` keeps `ImportOptions` for all formats |
 | invalid factory mode or option throws `Error` or `RangeError` | `CarveOptionError` with the option name and path |
 | `linkPolicy({ allowedSchemes: ['https'] })` | `linkPolicy({ allow: ['https'] })`; the scheme fields share `UrlPolicy` |
+| `createEditorSession(source, { positions: false })` compiles, then throws | `EditorSessionOptions` only permits `positions: true`; every snapshot has positions |
 
 ```ts
 import { parseWithLayout, render } from '@markup-carve/carve'

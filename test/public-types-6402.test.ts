@@ -22,9 +22,9 @@ describe('carve-js#6402: public types', () => {
     expectTypeOf<MergeConflictReason>().not.toBeNever()
   })
 
-  it('keeps the diagnostic code open to codes a later release adds', () => {
-    expectTypeOf<DiagnosticCode>().toMatchTypeOf<Diagnostic['code']>()
-    expectTypeOf<'a-code-of-0.2.9'>().toMatchTypeOf<Diagnostic['code']>()
+  it('types diagnostic codes as the catalog union', () => {
+    expectTypeOf<DiagnosticCode>().toEqualTypeOf<Diagnostic['code']>()
+    expectTypeOf<'a-code-of-0.2.9'>().not.toMatchTypeOf<Diagnostic['code']>()
   })
 
   it('lists the fixable rules by rule id and counts applied fixes in a plain record', () => {
