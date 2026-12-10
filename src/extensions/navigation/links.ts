@@ -147,7 +147,7 @@ function compilePolicy(options: LinkPolicyOptions): Policy {
   return {
     allowExternal: options.allowExternal ?? true,
     allowInternal: options.allowInternal ?? true,
-    denied: lower(options.deny ?? DEFAULT_DENIED_SCHEMES),
+    denied: lower(options.deny ?? (options.allow === undefined ? DEFAULT_DENIED_SCHEMES : [])),
     allowed: options.allow === undefined ? null : lower(options.allow),
     allowedDomains: options.allowedDomains === undefined || options.allowedDomains === null
       ? null : options.allowedDomains.map(canonicalHost),

@@ -38,6 +38,8 @@ describe('the 0.2.1 public API contract', () => {
     expect(() => tabNormalize({ width: -1 })).toThrow(CarveOptionError)
     expect(() => linkPolicy({ allowedSchemes: ['https'] } as never)).toThrow(CarveOptionError)
     expect(linkPolicy({ allow: ['https'] }).extensions).toHaveLength(1)
+    expect(render('[x](file:///tmp/x)\n', { urlPolicy: { allow: ['file'] }, ...linkPolicy({ allow: ['file'] }) }))
+      .toBe('<p><a href="file:///tmp/x">x</a></p>')
   })
 
   it('keeps the shared export target lists frozen', () => {
