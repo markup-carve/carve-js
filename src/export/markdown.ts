@@ -40,6 +40,8 @@ export interface MarkdownState {
   inlineLevel: number
   /** The delimiter runs open around the inline being written. */
   open: string[]
+  /** Text on both sides separates this mark from enclosing star runs. */
+  starSeparated: boolean
   /** An inline HTML mark separates the current run from its enclosing run. */
   htmlBoundary: boolean
   /** The current emphasis contains exactly one strong child, so their stars may form one run. */
@@ -741,7 +743,7 @@ function mayAutolink(node: Inline): boolean {
 export function exportMarkdown(x: Exporter, roundtrip = false): string {
   const keys = collectKeys(x.document)
   const m: MarkdownState = {
-    x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], htmlBoundary: false,
+    x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], starSeparated: false, htmlBoundary: false,
     combinedStrong: false, singleLine: 0, quoteDepth: 0, roundtrip, carrierDepth: 0, admonitionDepth: 0,
     underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false,
     inlineNotes: new Map(), nextInlineNote: 1, ...keys,
