@@ -259,7 +259,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `renderDiff` | two trees, `RenderOptions` | readable HTML with `ins` and `del` for changes | as `render` |
 | `renderWithDiagnostics` | as `render` | `{ html, diagnostics, suppressedDiagnostics }` | as `render` |
 | `createEditorSession` | source, `ParseOptions` | a revisioned UTF-16 editor session | `CarveOptionError` (also for `positions: false`), `EditorChangeError` for invalid edits |
-| `createStreamingSession` | fixed parse and render options | an append-only session with `append`, `snapshot` and `finish` | `CarveOptionError` after finish |
+| `createStreamingSession` (staged) | fixed parse and render options | an append-only session with `append`, `snapshot` and `finish` | `CarveOptionError` after finish |
 | `createIncrementalLintSession` | `LintOptions` | a lint session for one document with `analyze` and `reset` | `CarveOptionError` |
 | `format` | source, `{ alignTables, normalize, extensions }` | canonical source | `CarveOptionError`, `CarveWriteError` |
 | `formatWithDiagnostics` | as `format` | `{ source, diagnostics }` | `CarveOptionError` |
@@ -285,7 +285,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `encodeTree`, `encodeEnvelope` | a tree | JSON text; `encodeTree` uses JSON Canonicalization Scheme key order | `CarveTreeError` |
 | `decodeTree` | JSON text, `{ extensions, source, annotations }` | the tree | `CarveOptionError`, `CarveTreeError` |
 | `validateTree` | a value, `{ extensions, annotations }` | nothing | `CarveOptionError`, `CarveTreeError` |
-| `smartTypographyTree` | a valid tree, `{ locale, extensions }` | a fresh tree with literal Unicode quotes, dashes and ellipses | `CarveOptionError`, `CarveTreeError` |
+| `smartTypographyTree` (staged) | a valid tree, `{ locale, extensions }` | a fresh tree with literal Unicode quotes, dashes and ellipses | `CarveOptionError`, `CarveTreeError` |
 | `migrateTree` | the JSON value of a 1.x, draft, 2.x or 3.0 tree, `{ source }` | `{ tree, envelope, layout, diagnostics }` | `CarveOptionError`, `CarveTreeError` |
 | `writeDocument`, `createWriterRegistry` | a target name and a tree | `{ output, diagnostics }` | `CarveOptionError`, and the errors of the writer |
 
@@ -293,8 +293,9 @@ The `annotations` sidecar is `{ ranges }`; each range has `id`, `start` and `end
 whose keys are qualified names declared on the tree's root or envelope (C2-A-214, C2-A-029). The reader checks it and
 leaves it unchanged.
 
-`smartTypographyTree` applies smart punctuation to editor text already held in a tree. It copies the tree, changes
-eligible prose text and leaves the input untouched. The locale defaults to `en`; `de` writes German quote glyphs.
+`smartTypographyTree` is staged (C2-T-061): its options and result may change in a 0.2.x minor release, and its
+declarations carry `@experimental`. It applies smart punctuation to editor text already held in a tree. It copies the
+tree, changes eligible prose text and leaves the input untouched. The locale defaults to `en`; `de` writes German quote glyphs.
 Code, raw content, math, URLs, destinations and attributes are unchanged. Pass `extensions` when a tree
 needs registered extension definitions for validation. A locale takes its exact row, then its language row,
 then English. Unit spacing is unchanged too.
@@ -394,6 +395,10 @@ if (update.source !== 'first\n\nrevised') throw new Error('edit failed')
 ```
 
 ## Streaming parse sessions
+
+`createStreamingSession` is staged (C2-T-060): carve-js has not declared streaming support in the shared streaming
+manifest yet, so its options and results may change in a 0.2.x minor release, and its declarations carry
+`@experimental`.
 
 `createStreamingSession(options?)` starts an empty, append-only document. Pass text or UTF-8 bytes to `append`; a
 byte chunk may end inside a character. Each call returns `{ tree, html, changed }`. The tree and HTML equal `parse`

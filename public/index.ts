@@ -91,7 +91,11 @@ export function formatSourcePatch(source: string | Uint8Array, options?: { align
   return formatSourcePatchImpl(source, options)
 }
 
-/** Returns a fresh tree with literal Unicode punctuation in prose text (C2-T-061). */
+/**
+ * Returns a fresh tree with literal Unicode punctuation in prose text (C2-T-061).
+ *
+ * @experimental Staged (C2-T-061): the shape may change in a 0.2.x minor.
+ */
 export function smartTypographyTree(document: ReadonlyDocumentNode, options?: TreeTypographyOptions): DocumentNode {
   checkOptions(options, { locale: 'string', extensions: 'extensions' })
   return smartTypographyTreeImpl(treeForReader(document), options)
