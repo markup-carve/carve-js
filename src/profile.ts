@@ -5,7 +5,7 @@ import {
   type Block, type BlockQuoteNode, type CaptionNode, captionOf, DEFINITION_TYPES, type DocumentNode, type ExtensionDeclaration,
   forEachSlot, type HeadingNode, type Inline,
   isBlockParent, isInlineParent, type ListItemNode, type Node, type NodeHandlers, type NodeOfType, type ParagraphNode, type TableCellNode,
-  type TableNode, type TableRowNode, titleOf,
+  type TableNode, type TableRowNode, titleOf, type XrefNode,
 } from './ast.ts'
 import { isIndexEntry, plainText, sourcePlainText, taskText } from './ast-text.ts'
 import { NODE_TABLE } from './ast-validate.ts'
@@ -53,10 +53,17 @@ export interface ProfileRun {
 // A node of these types renders nothing, so it has no degraded form and stays as it is.
 const UNWRITTEN = ['comment', 'frontmatter', ...DEFINITION_TYPES]
 
-const NO_TEXTS: ReadonlyMap<Node, string> = new Map()
+/** The link text of each resolved cross-reference, as the render writes it. */
+export type XrefTexts = Pick<ReadonlyMap<Node, string>, 'get'>
+
+const NO_TEXTS: XrefTexts = new Map()
 // The link text of each resolved cross-reference (C2-H-096), for the render that degrades.
 let xrefTexts = NO_TEXTS
 let smartTypography = true
+let chargeXref: XrefCharge | undefined
+
+/** C2-H-201: draws the label of a degraded resolved cross-reference on the render's budget; false writes its key. */
+export type XrefCharge = (node: XrefNode, text: string) => boolean
 
 function profilePlainText(nodes: readonly Inline[]): string {
   return smartTypography ? plainText(nodes) : sourcePlainText(nodes)
@@ -68,8 +75,14 @@ const LEAF_TEXT: NodeHandlers<string> = {
   comment: () => '',
   critic_comment: () => '',
   symbol: (node) => `:${node.name}:`,
-  xref: (node) => (node.href === undefined ? `</#${node.key}>` : xrefTexts.get(node) ?? ''),
+  xref: resolvedXrefText,
   raw_inline: (node) => node.value,
+}
+
+function resolvedXrefText(node: XrefNode): string {
+  if (node.href === undefined) return `</#${node.key}>`
+  const text = xrefTexts.get(node) ?? ''
+  return chargeXref === undefined || chargeXref(node, text) ? text : node.key
 }
 
 function leafText<T extends keyof NodeOfType>(type: T, node: NodeOfType[T]): string | undefined {
@@ -92,11 +105,15 @@ function viewOf(node: Inline & { children: Inline[] }): readonly Inline[] {
 }
 
 /** The block-level text of `nodes`; `texts` gives the link texts of the cross-references where the caller has them. */
-export function inlinesText(nodes: readonly Inline[], texts?: ReadonlyMap<Node, string>, typography?: boolean): string {
+export function inlinesText(
+  nodes: readonly Inline[], texts?: XrefTexts, typography?: boolean, charge?: XrefCharge,
+): string {
   const outer = xrefTexts
   const outerTypography = smartTypography
+  const outerCharge = chargeXref
   if (texts !== undefined) xrefTexts = texts
   if (typography !== undefined) smartTypography = typography
+  if (charge !== undefined) chargeXref = charge
   try {
     let out = ''
     for (const node of nodes) out += inlineText(node)
@@ -104,6 +121,7 @@ export function inlinesText(nodes: readonly Inline[], texts?: ReadonlyMap<Node, 
   } finally {
     xrefTexts = outer
     smartTypography = outerTypography
+    chargeXref = outerCharge
   }
 }
 
@@ -344,8 +362,7 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
       changed = true
       continue
     } else if (filter.writesAsText(node)) {
-      // A text-only link writes no nested references, so they cannot keep notes live.
-      noteGone(filter, node)
+      keepTextLink(filter, node)
     } else {
       filterNode(filter, node, depth + containerLevel(node))
     }
@@ -356,6 +373,13 @@ function filterList<N extends Node>(filter: Filter, list: N[], block: boolean, d
   filter.undo.push([list, [...list]])
   list.length = 0
   for (const node of kept) list.push(node)
+}
+
+function keepTextLink(filter: Filter, node: Node): void {
+  // A text-only link writes no nested references, so they cannot keep notes live.
+  noteGone(filter, node)
+  // C2-H-201: its cross-reference labels draw on the budget here, in output order, and the render reuses the result.
+  if (chargeXref !== undefined && isInlineParent(node)) inlinesText(node.children)
 }
 
 function rememberRoot(filter: Filter, list: Node[], index: number, count: number): void {
@@ -397,16 +421,30 @@ function isBlockSlot(node: Node, step: string, nodes: readonly Node[]): boolean 
 
 function filterNode(filter: Filter, node: Node, depth: number): void {
   forEachSlot(node, (nodes, step, single) => {
-    // The slots are the node's own lists; the walk hands them on read-only, and the filter edits them in place.
-    const list = nodes as Node[]
-    if (step === 'children') filterChildren(filter, node, depth)
-    else if (single) filterNode(filter, list[0]!, depth + containerLevel(list[0]!))
-    else if (step === 'pairs' || step === 'columns') for (const child of list) filterNode(filter, child, depth + containerLevel(child))
-    else if (isBlockSlot(node, step, nodes)) {
-      filterList<Block>(filter, list as Block[], true, depth, degradedBlocks)
-    }
-    else filterList<Inline>(filter, list as Inline[], false, depth, degradedInline)
+    // C2-H-201: metadata is never written, so its cross-references draw nothing on the budget.
+    if (step.startsWith('metadata/')) withoutCharge(() => filterSlot(filter, node, depth, nodes as Node[], step, single))
+    else filterSlot(filter, node, depth, nodes as Node[], step, single)
   }, undefined, filter.declarations)
+}
+
+function withoutCharge(run: () => void): void {
+  const outer = chargeXref
+  chargeXref = undefined
+  try {
+    run()
+  } finally {
+    chargeXref = outer
+  }
+}
+
+function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], step: string, single: boolean): void {
+  if (step === 'children') filterChildren(filter, node, depth)
+  else if (single) filterNode(filter, list[0]!, depth + containerLevel(list[0]!))
+  else if (step === 'pairs' || step === 'columns') for (const child of list) filterNode(filter, child, depth + containerLevel(child))
+  else if (isBlockSlot(node, step, list)) {
+    filterList<Block>(filter, list as Block[], true, depth, degradedBlocks)
+  }
+  else filterList<Inline>(filter, list as Inline[], false, depth, degradedInline)
 }
 
 /**
@@ -417,6 +455,7 @@ function filterNode(filter: Filter, node: Node, depth: number): void {
 export function applyProfile(
   document: DocumentNode, name: string, rule: ProfileRule, findings: Findings, texts: ReadonlyMap<Node, string>,
   policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>, captureRootOwners = false, blocksOnly = false,
+  charge?: XrefCharge,
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
   const collectTasks = (node: Node): void => {
@@ -432,11 +471,13 @@ export function applyProfile(
   const outerTypography = smartTypography
   xrefTexts = texts
   smartTypography = policy.smartTypography
+  chargeXref = charge
   try {
     filterNode(filter, document, 0)
   } finally {
     xrefTexts = NO_TEXTS
     smartTypography = outerTypography
+    chargeXref = undefined
   }
   return {
     taskLabels,

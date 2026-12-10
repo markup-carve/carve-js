@@ -10,7 +10,7 @@ import {
   attributeBlockText, attributes, deniesUrl, destination, escapeCarrierText, escapeText, escapeTextNode, isDenied, keyValue, loss,
   type Pair, type Render, snippetCarriers, type TagParts,
 } from './html-attributes.ts'
-import { inlinesText } from './profile.ts'
+import { inlinesText, type XrefTexts } from './profile.ts'
 import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
 import { drawDerivedText } from './derived-text.ts'
@@ -235,7 +235,12 @@ export function isEmptyDroppedLink(r: Render, node: LinkNode): boolean {
   if (r.settings.profile !== 'comment') return false
   const key = node.key
   if (key !== undefined && isUnresolvedLink(r, node.href, definitionFor(r, node, key))) return false
-  return deniesUrl(r, node.href ?? '') && inlinesText(node.children, r.resolution.xrefText) === ''
+  return deniesUrl(r, node.href ?? '') && inlinesText(node.children, displayTexts(r)) === ''
+}
+
+/** C2-H-165: a link written as text writes each cross-reference as its link text, in the form `xrefDisplay` selects. */
+function displayTexts(r: Render): XrefTexts {
+  return { get: (node) => (node.type === 'xref' ? xrefDisplayText(r.resolution, node, r.settings.xrefDisplay) : undefined) }
 }
 
 function link(node: LinkNode, r: Render): string {
@@ -271,7 +276,10 @@ function linkHtml(node: LinkNode, r: Render): string {
   if (key !== undefined && isUnresolvedLink(r, href, definition)) return `[${children(r, node)}]${unresolvedLabel(node, key)}`
   // C2-H-081: a link inside link text writes its content and no element.
   if (r.linkDepth > 0) return children(r, node)
-  if (isDroppedLink(r, href ?? '', node)) return escapeText(inlinesText(node.children, r.resolution.xrefText))
+  if (isDroppedLink(r, href ?? '', node)) {
+    const charge = (xref: Node, text: string): boolean => drawDerivedText(r, xref, escapeText(text))
+    return escapeText(inlinesText(node.children, displayTexts(r), undefined, charge))
+  }
   const title = node.tooltip ?? definition?.tooltip
   const structural: Pair[] = [['href', destination(r, href ?? '', node)]]
   if (title !== undefined) structural.push(['title', title])
@@ -318,6 +326,9 @@ function autolink(node: AutolinkNode, r: Render): string {
 
 function xref(node: XrefNode, r: Render): string {
   const href = node.href
+  // C2-H-177: outside the profile, inside a link written as text, it writes its link text, which the profile pass charged.
+  const fits = r.derived.decided?.get(node)
+  if (fits !== undefined) return escapeText(fits ? xrefDisplayText(r.resolution, node, r.settings.xrefDisplay) : node.key)
   // C2-H-086: unresolved, the characters as typed.
   if (href === undefined || r.resolution.goneTargets?.has(href) === true) return escapeText(`</#${node.key}>`)
   // C2-H-096: the generated text is plain text.

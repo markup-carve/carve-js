@@ -3,6 +3,7 @@
 import { SNIPPET_BUDGETS } from './snippet-marks.ts'
 import { cloneTree, type DirectiveNode, type DocumentNode, forEachSlot, type HeadingNode, type ListItemNode, type Node } from './ast.ts'
 import { type Findings } from './diagnostics.ts'
+import { type DerivedBudget, startDerivedBudget } from './derived-text.ts'
 import { attributes, escapeCarrierText, loss, type Render } from './html-attributes.ts'
 import { attr, expandedBlocks, expandedNode, headingHtml, headingId, idCarriers, line } from './html-block-core.ts'
 import { dispatchBlocks, writeBlock } from './html-blocks.ts'
@@ -232,6 +233,7 @@ interface RenderResult {
 export function renderDocument(
   document: DocumentNode, settings: Settings, resolution: Resolution, losses: Findings, bidi: boolean, source?: string | number,
   taskLabels?: ReadonlyMap<ListItemNode, string>, fragments?: string[], rootOwners?: readonly number[],
+  derived: DerivedBudget = startDerivedBudget(document),
 ): RenderResult {
   const rule = PROFILES.get(settings.profile)
   const linksAllowed = rule === undefined ||
@@ -240,18 +242,10 @@ export function renderDocument(
     settings, resolution, taskLabels, out: '', count: 0, losses, linkRel: rule?.linkRel ?? '', linksAllowed, linkDepth: 0,
     linkNotes: [], abbrDepth: 0, verse: false,
     backlinkHost: null, backlinks: '', bidi, longDescriptions: [], extensionIds: 0,
-    document, source, snippets: false, derivedBudget: -1, derivedLeft: 0, derivedReported: false, xrefTextCache: new Map(),
+    document, source, snippets: SNIPPET_BUDGETS.has(document), derived, xrefTextCache: new Map(),
     silenced: new Set(),
     usedIds: Object.keys(settings.renderers).length === 0 ? { ids: new Set(), prefixes: new Set(), log: [] } : authoredIds(document),
     renderExtension: () => null, failedExtension: null, blockWriter: dispatchBlocks,
-  }
-  // C2-N-094: the snippet copies drew on the budget first; the renderer goes on from what they left.
-  const snippets = SNIPPET_BUDGETS.get(document)
-  if (snippets !== undefined) {
-    r.snippets = true
-    r.derivedBudget = snippets.budget
-    r.derivedLeft = snippets.left
-    r.derivedReported = snippets.reported
   }
   r.renderExtension = (node, level, claimed) => callRenderer(r, node, level, claimed)
   if (settings.roundtrip) reportExpanded(r, document)

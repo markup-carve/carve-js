@@ -20,6 +20,8 @@ export type { DocumentTransform, NamedDocumentTransform } from './extensions/typ
 import { type ParseOptions, type Profile, readOptions, type RenderOptions, type Settings } from './options.ts'
 import type { Node } from './ast.ts'
 import { utf8Length } from './positions.ts'
+import { chargeDerived, startDerivedBudget } from './derived-text.ts'
+import { escapeText } from './html-attributes.ts'
 import { admitsType, applyProfile, liveResolution } from './profile.ts'
 import { type ProfileRule, PROFILES } from './render-tables.ts'
 import { type Resolution, resolve, xrefDisplayText } from './resolve.ts'
@@ -278,13 +280,22 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
       if (node.type === 'xref') xrefTexts.set(node, xrefDisplayText(resolved.resolution, node, true))
     }
   }
-  const run = applyProfile(document, settings.profile, rule, losses, xrefTexts, settings, fragments !== undefined)
+  // C2-H-201: a degraded cross-reference draws on the budget where its text stands; the render goes on from what it left.
+  const derived = startDerivedBudget(document)
+  const decided = new Map<Node, boolean>()
+  derived.decided = decided
+  const charge = (node: Node, text: string): boolean => {
+    const fits = chargeDerived(derived, losses, node, utf8Length(escapeText(text)), document, resolved.source)
+    decided.set(node, fits)
+    return fits
+  }
+  const run = applyProfile(document, settings.profile, rule, losses, xrefTexts, settings, fragments !== undefined, false, charge)
   try {
     const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
     const labels = resolved.taskLabels
     const taskLabels = labels === undefined || labels.size === 0 ? run.taskLabels : new Map([...run.taskLabels, ...labels])
     return renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, taskLabels, fragments,
-      run.rootOwners?.map((index) => sourceOwners?.[index] ?? index))
+      run.rootOwners?.map((index) => sourceOwners?.[index] ?? index), derived)
   } finally {
     run.restore()
   }

@@ -3,6 +3,7 @@ import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
   type Block, type BlockExtensionNode, type DocumentNode, type InlineExtensionNode, type ListItemNode, type Node, type ParagraphNode,
 } from './ast.ts'
+import { type DerivedBudget } from './derived-text.ts'
 import { addFinding, type Diagnostic, type Findings, markTopLevelRange, standIn } from './diagnostics.ts'
 import { DEFAULT_DENIED_SCHEMES } from './option-tables.ts'
 import { ByteCursor, utf8Length } from './positions.ts'
@@ -53,9 +54,8 @@ export interface Render {
   byteCursor?: ByteCursor
   /** C2-H-215: whether the snippet pass expanded the document, so an element may carry snippet carriers. */
   snippets: boolean
-  derivedBudget: number
-  derivedLeft: number
-  derivedReported: boolean
+  /** C2-H-201: the derived-text budget of the render, shared with the profile pass. */
+  derived: DerivedBudget
   xrefTextCache: Map<string, { escaped: string, bytes: number }>
   /** C2-H-019: the paragraphs a profile left writing nothing, whose refused destinations are reported once. */
   silenced: Set<Node>
