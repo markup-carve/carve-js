@@ -18,11 +18,8 @@ import { utf8Length } from './positions.ts'
 import { spelledEnd } from './write-inline-text.ts'
 import { writeInline, writeInlines } from './write-inline.ts'
 import { textQuoteKind } from './write-plan-smart.ts'
-
 import { changes, type Check } from './write-check-state.ts'
-
 import { changeForm, differingField, escapeAt, isEscaped, mark, sameValue } from './write-compare-values.ts'
-
 import {
   BRACKETED, CLOSING_MARKS, endsLineWithCr, escapeEnd, escapeInContent, escapeLineStart, hasOtherForm,
   isExtensionNameChar, joinsNext, lastText, respell,
@@ -304,8 +301,6 @@ function compareAfterTextNode(c: Check, es: readonly Node[], as: readonly Node[]
   c.parsed = as
   c.parsedAt = at.j
   const node = es[at.i]!
-  // The parser may split an atom's spelling between text and a different construct.
-  // The preceding text still read back unchanged; the atom owns this loss.
   const parsed = as[at.j]
   const fragment = parsed?.type === 'text' ? parsed.value.slice(at.aj) : ''
   if (c.w.lost.has(node)) return stepOver(c, es, as, at)
