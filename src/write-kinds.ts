@@ -485,7 +485,8 @@ function inertRanges(nodes: readonly Node[]): [number, number][] {
 
 function nextTextPlace(source: string, value: string, cursor: number, bytes: Uint32Array, inert: readonly [number, number][]): number {
   if (value === '') return cursor
-  for (let start = source.indexOf(value, cursor); start >= 0; start = source.indexOf(value, start + 1)) {
+  const first = source.indexOf(value, cursor)
+  for (let start = first; start >= 0; start = source.indexOf(value, start + 1)) {
     const byte = bytes[start]!
     let low = 0
     let high = inert.length
@@ -496,7 +497,8 @@ function nextTextPlace(source: string, value: string, cursor: number, bytes: Uin
     }
     if (low === 0 || byte >= inert[low - 1]![1]) return start
   }
-  return -1
+  // Every place is in a span the parse formed, which can be one it read out of this text itself.
+  return first
 }
 
 function parsedTextRanges(nodes: readonly Node[], comments: Set<number>): [number, number][] {

@@ -30,3 +30,14 @@ describe('C2-W-092: a line of a line block the bare parse opened is no block ope
     expect(imported(['::: |', '```', '| b |'])).toBe('::: line-block\n\\::: |\\\n\\```\\\n\\| b |\n:::\n')
   })
 })
+
+describe('C2-W-088: a brace the parse holds as a braced comment reports `{%` (carve#7984)', () => {
+  it('escapes no brace beside the comment openers', () => {
+    expect(imported(['{}}', '``}`*`{%{*%}', '``}`*`{%{*%}'])).toBe(
+      '::: line-block\n{}}\\\n\\`\\`}\\`\\*\\`\\{%{\\*%}\\\n\\`\\`}\\`\\*\\`\\{%{\\*%}\n:::\n')
+  })
+
+  it('locates a text whose place the bare parse read into a code span', () => {
+    expect(imported(['`a`{%{*%}', '{*'])).toBe('::: line-block\n\\`a\\`\\{%{*%}\\\n{*\n:::\n')
+  })
+})
