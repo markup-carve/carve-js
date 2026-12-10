@@ -24,6 +24,12 @@ export interface Check {
   misaligned: boolean
   /** What no change repairs. It is reported when a round asks for no change. */
   losses: [Node, string | null][]
+  /** Cached shape comparison for this readback; text fields are judged only after its nodes survive. */
+  structureMatches: boolean | null
+  /** The blocks whose current source this check parsed. */
+  group: readonly Node[] | null
+  /** The blocks read from that source. */
+  readback: readonly Node[] | null
   /** The flags the content under comparison was written with: in a table cell, inside emphasis, inside strong. */
   flags: number
   /** C2-A-093: the counts of a cell are a resolution result in a table that has span marks. */
@@ -117,7 +123,7 @@ export interface Check {
 export function createCheck(w: Writer, stageB = false, rescueRound = false): Check {
   return {
     w, stageB, rescueRound, readsBack: false, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(),
-    misaligned: false, losses: [], flags: 0,
+    misaligned: false, losses: [], structureMatches: null, group: null, readback: null, flags: 0,
     spanMarks: false, owner: null, chains: [], source: null, bytes: null, ascii: null,
     lineEscapes: new Map(), ownEscapes: new Map(),
     boxed: null, openedLines: [],

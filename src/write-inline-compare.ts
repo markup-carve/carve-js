@@ -19,6 +19,7 @@ import { braceBlock } from './write-attributes.ts'
 import { spelledEnd } from './write-inline-text.ts'
 import { writeInline, writeInlines } from './write-inline.ts'
 import { textQuoteKind } from './write-plan-smart.ts'
+import { sameStructure } from './write-structure.ts'
 import { changes, type Check } from './write-check-state.ts'
 import { changeForm, differingField, escapeAt, isEscaped, mark, sameValue } from './write-compare-values.ts'
 import {
@@ -26,7 +27,6 @@ import {
   isExtensionNameChar, joinsNext, lastText, respell,
 } from './write-check-openers.ts'
 import { escapeOpener, openerShift, textsBelow } from './write-check-forest.ts'
-
 import {
   compareInline,
   isPending,
@@ -45,7 +45,6 @@ export interface Cursor {
   anchor: number
   anchorByte: number
 }
-
 export function isPaired(node: Node): node is EmphasisNode | StrongNode {
   return node.type === 'emphasis' || node.type === 'strong'
 }
@@ -270,14 +269,14 @@ export function startsWithCloser(node: Node, next: Node | undefined): boolean {
 }
 
 /** The text node `es[at.i]` is matched to its end; the parse may hold more text behind it. */
-export function afterTextNode(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, owner: Node): boolean {
+export function afterTextNode(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, owner: Node, aligned: boolean): boolean {
   at.i++
   at.vi = 0
   if (at.aj === 0 || es[at.i]?.type === 'text') return true
   // The parse has more text here: the node after the text did not form. At the end of the content
   // the closing mark did not close, as a mark of the content glued to it makes a longer run (C2-W-093).
   if (es[at.i] === undefined) {
-    if (!extendedTextFieldLoss(c, es[at.i - 1], as[at.j], at.aj, at.anchor === at.i - 1)) readOnPastEnd(c, owner)
+    if (!extendedTextFieldLoss(c, es[at.i - 1], as[at.j], at.aj, aligned)) readOnPastEnd(c, owner)
   }
   else if (at.j + 1 >= as.length && isPaired(owner) && !joinsNext(es, at.i) && !holdsSpelling(c, es[at.i]!, as[at.j]!, at.aj)) {
     closedEarly(c, es, at.i, 0, owner)
@@ -292,10 +291,12 @@ function extendedTextFieldLoss(c: Check, node: Node | undefined, read: Node | un
   if (!aligned || node?.type !== 'text' || read?.type !== 'text') return false
   const suffix = braceBlock(node)
   if (suffix === '' || read.value.slice(offset) !== suffix) return false
+  if (c.group === null) return false
+  if (c.structureMatches === null) c.structureMatches = sameStructure(c.group, c.readback ?? [])
+  if (!c.structureMatches) return false
   c.losses.push([node, 'value'])
   return true
 }
-
 /** Compare the next inline after the parsed text has read beyond the expected text. */
 function compareAfterTextNode(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
   c.parsed = as
@@ -309,7 +310,6 @@ function compareAfterTextNode(c: Check, es: readonly Node[], as: readonly Node[]
   if (splitAtomLoss(c, node, fragment)) return false
   return c.losses.length > losses && stepOver(c, es, as, at)
 }
-
 /** A partial text prefix of an atom's spelling belongs to the atom when the parser split its form. */
 function splitAtomLoss(c: Check, node: Node, fragment: string): boolean {
   if (node.type === 'text' || fragment.length === 0) return false
@@ -384,7 +384,7 @@ export function matchText(c: Check, e: TextNode, es: readonly Node[], as: readon
     const field = differingField(c, e, a)
     if (field !== null) c.losses.push([e, field])
   }
-  return at.vi < value.length || afterTextNode(c, es, as, at, owner)
+  return at.vi < value.length || afterTextNode(c, es, as, at, owner, aligned)
 }
 
 /**

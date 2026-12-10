@@ -74,4 +74,20 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
       ])
     })
   }
+
+  for (const [before, value] of [
+    ['/*/', '/'],
+    ['/a|*:/', '/_/ :a'],
+  ] as const) {
+    it(`reports a changed sibling structure before a text field loss (${before})`, () => {
+      const written = writeWithDiagnostics({ astVersion: '3.0', type: 'document', children: [
+        { type: 'snippet_definition', name: 'x', children: [
+          { type: 'text', value: before },
+          { type: 'strong', children: [{ type: 'text', value, lang: 'de' }] },
+        ] },
+        { type: 'snippet_use', name: 'x', mode: 'block' },
+      ] } as unknown as DocumentNode)
+      expect(written.diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable'])
+    })
+  }
 })
