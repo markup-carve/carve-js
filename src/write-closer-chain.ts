@@ -1,6 +1,6 @@
 // C2-W-088: the chain of later braced closers that one repeated round of the kind rescue escapes (carve#8014, carve#8023).
 import { forEachSlot, type DocumentNode, type Node, type TextNode } from './ast.ts'
-import { CLOSING_MARKS } from './write-check-openers.ts'
+import { CLOSING_MARKS } from './write-closing-marks.ts'
 import type { Check } from './write-check-state.ts'
 import { isEscaped } from './write-compare-values.ts'
 import { spelledBytes } from './write-inline-text.ts'
