@@ -259,10 +259,23 @@ jobs:
           name: proptest-findings
           path: proptest/findings
 
+  scaling:
+    name: scaling tests (perfIt)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/engine-gate.mjs full scaling
+
   report-full-result:
     name: report full engine result
     if: ${{ !cancelled() }}
-    needs: [extension-migration, ast-schema-crosscheck, enumerate, enumerate-inline, stress-inline, conformance, enumerate-tree, fuzz-tree, writer-gates, writer-gates-tokens, stress-tree, benchmark, proptest]
+    needs: [extension-migration, ast-schema-crosscheck, enumerate, enumerate-inline, stress-inline, conformance, enumerate-tree, fuzz-tree, writer-gates, writer-gates-tokens, stress-tree, benchmark, proptest, scaling]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

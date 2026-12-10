@@ -13,7 +13,7 @@ const bounds = {
     stressSizes: '1000,10000,100000', inlineStressSizes: '1000,10000,100000', proptest: 100000000, importProptest: 100000000, scalingProptest: 100000000, minutes: 1, benchRounds: 20 },
   smoke: { lines: 2, inline: 2, treeLines: 2, treeTokens: 2, mutants: 1000,
     fuzz: 300, writerLines: 2, writerTokens: 2, writerContents: 200, writerDocuments: 50,
-    stressSizes: '100,1000,10000', inlineStressSizes: '1000,10000,50000', proptest: 30, importProptest: 3, scalingProptest: 4, minutes: 0, benchRounds: 1 },
+    stressSizes: '100,1000,10000', inlineStressSizes: '1000,10000,50000', proptest: 1000, importProptest: 3, scalingProptest: 4, minutes: 0, benchRounds: 1 },
 }[mode]
 
 function run(command, args, cwd = '.') {
@@ -81,6 +81,11 @@ switch (gate) {
       const count = target === 'import' ? bounds.importProptest : target === 'scaling' ? bounds.scalingProptest : bounds.proptest
       node('proptest/run.ts', '--target', target, '--seed', seed, '--count', count, '--minutes', bounds.minutes, '--max-bytes', 4096)
     }
+    break
+  // Timing assertions stay out of pull requests; main pushes and the nightly run them one file at a time.
+  case 'scaling':
+    if (smoke) throw new Error('the scaling gate has no smoke mode')
+    npm('test:perf')
     break
   default: throw new Error(`unknown gate: ${gate}`)
 }

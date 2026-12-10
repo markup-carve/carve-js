@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { importDocument, ImportInputError, ImportLimitError, type ImportOptions, type Format } from '../import/src/index.ts'
 import { importDocument as importHtmlDocument, type ImportOptions as HtmlImportOptions } from '../public/import.ts'
 import { CarveRenderError, encodeTree } from '../src/index.ts'
+import { type Holds, judgeHolds } from '../scripts/holds.ts'
 
 interface Loss { code: string, path?: string, range?: { startOffset: number, endOffset: number } }
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
@@ -25,84 +26,24 @@ const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) 
 const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats
 // Engine fixes can precede the next spec pin; omit their stale expected-failure rows until that pin moves.
 const resolvedImportCases = new Set([
-  'ticket-carve-7705-image-size', 'ticket-carve-7705-list-start', 'ticket-carve-7705-spoiler-title',
-  'ticket-carve-7706-list', 'ticket-carve-7706-row', 'ticket-carve-7706-table',
-  'ticket-carve-7475', 'ticket-carve-7602',
-  'ticket-carve-7573',
-  'ticket-carve-rs-5414', 'ticket-carve-rs-5381',
-  'ticket-carve-7548',
   'test-bbcode-92383c6739', 'ticket-carve-7853-code-in-header-cell', 'ticket-carve-7853-hr-in-cell',
   'ticket-carve-7853-list-in-cell', 'ticket-carve-7853-quote-in-cell', 'ticket-carve-7853-strict',
   'ticket-carve-7853-strict-allowed', 'ticket-carve-7853-text-around-block',
   'ticket-carve-7876-strong-closer', 'ticket-carve-7876-emphasis-strong', 'ticket-carve-7876-emphasis-strong-lines',
   'ticket-carve-7876-tag-brace', 'ticket-carve-7876-tag-brace-lines', 'ticket-carve-7876-content-brace',
   'ticket-carve-7876-strong-slash', 'ticket-carve-7876-brace-strong',
-  'ticket-carve-js-6131', 'ticket-carve-js-6164',
-  'ticket-carve-js-6094', 'ticket-carve-js-6094-lazy-table',
-  'ticket-carve-js-6147',
 ])
-// Pinned cases whose expected output a later ruling replaced (carve-js#6356); the next pin renames and updates them.
-const supersededImportCases = new Set([
-  'test-djot-0ce3f4ccf0', 'test-djot-19e754b42e', 'test-djot-2114437b43', 'test-djot-265ff6a075', 'test-djot-467751025a',
-  'test-djot-54133634c0', 'test-djot-7f0145168c', 'test-djot-a512fb4b3f', 'test-djot-ed94dd8faf', 'ticket-carve-php-6594',
-])
-// Ruled expectations that correct a pinned fixture (markup-carve/carve#7759, #7762, #7764, #7975), until the spec pin moves past them.
+// Pinned cases whose expected output a later ruling replaced, dropped from the ratchet until the next pin updates them.
+const supersededImportCases: ReadonlySet<string> = new Set<string>()
+// Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
 const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map([
-  ['test-commonmark-b60e13ef95', {
-    tree: {
-      astVersion: '3.0',
-      type: 'document',
-      children: [
-        { type: 'paragraph', children: [{ type: 'text', value: 'x ' }, { type: 'raw_inline', format: 'html', value: '<!--carve-hub-raw-0-->' }] },
-        { type: 'raw_block', format: 'html', value: '<div>y</div>\n' },
-      ],
-    },
-    carve: 'x `<!--carve-hub-raw-0-->`{=html}\n\n```=html\n<div>y</div>\n```\n',
-    losses: [],
-  }],
-  ['ticket-carve-js-6190', { losses: [] }],
-  ['test-djot-92ab2ea142', { losses: [] }],
-  ['test-djot-9e7d7f9cca', {
-    tree: {
-      astVersion: '3.0',
-      type: 'document',
-      children: [{ type: 'block_quote', children: [{
-        type: 'list', marker: { char: '-', kind: 'bullet' }, spacing: 'tight', children: [{ type: 'list_item', children: [{
-          type: 'paragraph',
-          children: [{ type: 'text', value: '{% x' }, { type: 'soft_break' }, { type: 'text', value: '> y %}' }],
-        }] }],
-      }] }],
-    },
-    carve: '> - \\{% x\n>   > y %}\n',
-    losses: [],
-  }],
-  // carve-js#6397 (auto-ruled): a comment that opens a one-item list leaves the paragraph, as with sibling items.
-  ['test-gfm-26bf1c9a4c', {
-    tree: {
-      astVersion: '3.0',
-      type: 'document',
-      children: [{
-        type: 'list', marker: { char: '-', kind: 'bullet' }, spacing: 'tight', children: [{ type: 'list_item', children: [
-          { type: 'comment', form: 'line', value: 'x' },
-          { type: 'paragraph', children: [{ type: 'text', value: 'b' }] },
-        ] }],
-      }],
-    },
-    carve: '- %% x\n\n  b\n',
-    losses: [],
-  }],
   // carve#7975: the dash runs on the line that opened the table report their kind in the bare round, so the bulk
   // candidate reads back and line one keeps its `|` line escape, as in 0.2.0.
   ['test-gfm-7433b3af55', { carve: '\\| a | b\n\\| -\\-- | -\\-- |\n' }],
 ])
 
-// carve#7815: djot.js 0.3.2 reads these outer lists tight; the next spec pin renames the cases to ticket-carve-7815-*.
-const tightOuterList: ReadonlyMap<string, string> = new Map([
-  ['test-djot-3a52bad6ca', '- a\n- - s\n- b\n'],
-  ['test-djot-46a26e0355', '- a\n- . s\n- b\n'],
-  ['test-djot-50b4547290', '- a\n- - s\n- b\n'],
-  ['test-djot-b2606f0f5a', '- a\n- - s\n\n  p\n- b\n'],
-])
+// Pinned djot cases whose outer list a later reading makes tight, with the Carve that reading writes.
+const tightOuterList: ReadonlyMap<string, string> = new Map<string, string>()
 
 function withTightOuterList(fixture: Fixture): Fixture {
   const carve = tightOuterList.get(fixture.id)
@@ -172,6 +113,13 @@ function mismatches(fixture: Fixture, from: Format): string[] {
   }
 }
 
+const holdsOf = (ids: Iterable<string>, fix: string): Holds => new Map([...ids].map(id => [id, fix]))
+
+const allFixtures = Object.entries(manifest).flatMap(([format, group]) => group.files.flatMap(file => {
+  const fixtureFile = readJson<FixtureFile>(join(root, file))
+  return fixtureFile.cases.map(fixture => ({ format, from: group.from ?? format as Format, fixture }))
+}))
+
 describe('shared import fixtures at the pinned spec commit', () => {
   for (const [format, group] of Object.entries(manifest)) {
     it(`runs every ${format} case and ratchets its expected failures`, () => {
@@ -191,4 +139,25 @@ describe('shared import fixtures at the pinned spec commit', () => {
         .toEqual(group.expectedFails.js.filter(id => !resolvedImportCases.has(id)).sort())
     })
   }
+})
+
+// carve-js#6483: every override above is a hold, and a hold the pinned fixtures no longer need fails (scripts/holds.ts).
+describe('the overrides of the pinned import fixtures are not stale', () => {
+  it('names only resolved cases that a pinned expected-failure list still holds', () => {
+    const pinned = new Set(Object.values(manifest).flatMap(group => group.expectedFails.js))
+    expect([...resolvedImportCases].filter(id => !pinned.has(id))).toEqual([])
+  })
+
+  it('names only superseded cases that still fail their pinned expectation', () => {
+    const results = allFixtures.filter(entry => supersededImportCases.has(entry.fixture.id))
+      .map(entry => [entry.fixture.id, mismatches(entry.fixture, entry.from).join(', ') || null] as const)
+    expect(judgeHolds(results, holdsOf(supersededImportCases, 'carve-js#6356')).stale).toEqual([])
+  })
+
+  it('replaces only pinned expectations that the engine fails', () => {
+    const overridden = new Set([...correctedExpectations.keys(), ...tightOuterList.keys()])
+    const results = allFixtures.filter(entry => overridden.has(entry.fixture.id))
+      .map(entry => [entry.fixture.id, mismatches(entry.fixture, entry.from).join(', ') || null] as const)
+    expect(judgeHolds(results, holdsOf(overridden, 'a ruling past the spec pin')).stale).toEqual([])
+  })
 })

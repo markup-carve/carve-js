@@ -117,6 +117,9 @@ jobs:
       - name: Type ratchet
         run: npm run check:type-ratchet
 
+      - name: Mock isolation
+        run: node scripts/check-mock-isolation.mjs
+
       - name: Compiled migration consumer matrix
         run: npm run check:migration-matrix
 

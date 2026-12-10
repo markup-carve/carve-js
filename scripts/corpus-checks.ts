@@ -5,7 +5,7 @@ import { treesEqual } from '../src/ast-json.ts'
 import { CarveTreeError } from '../src/ast-validate.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import {
-  decodeTree, encodeTree, format, lint, parse, type ParseOptions, parseTree, parseWithLayout, renderWithDiagnostics, resolveTree,
+  decodeTree, encodeTree, format, lint, parse, type ParseOptions, parseTree, parseWithLayout, render, renderWithDiagnostics, resolveTree,
   type RenderOptions,
 } from '../src/index.ts'
 import { writeReadingLayout } from '../src/write.ts'
@@ -61,10 +61,18 @@ function codes(diagnostics: readonly Diagnostic[]): string[] {
   return diagnostics.map((entry) => entry.code)
 }
 
+/** `render(source)` with no options takes the dense-list and core fast paths, which `renderWithDiagnostics` never reaches. */
+function defaultRenderMismatch(input: string, options: object | undefined, html: string, out: Mismatch[]): void {
+  if (options !== undefined && Object.keys(options).length > 0) return
+  const fast = outcome(() => render(input))
+  if (fast !== html) out.push({ field: 'render()', actual: fast, expected: html })
+}
+
 function renderMismatches(example: CorpusExample, input: string, options: RenderOptions, out: Mismatch[]): void {
   const expected = example.expected
   const rendered = outcome(() => renderWithDiagnostics(input, options))
   const html = typeof rendered === 'string' ? rendered : rendered.html
+  defaultRenderMismatch(input, options, html, out)
   if (expected.html !== undefined && html !== expected.html) out.push({ field: 'html', actual: html, expected: expected.html })
   if (expected.htmlIncludes !== undefined && !html.includes(expected.htmlIncludes)) {
     out.push({ field: 'htmlIncludes', actual: html, expected: expected.htmlIncludes })
@@ -116,6 +124,7 @@ export function clauseCaseMismatches(entry: ClauseCase): Mismatch[] {
   const out: Mismatch[] = []
   const html = outcome(() => renderWithDiagnostics(entry.input, entry.options).html)
   if (html !== entry.expected.html) out.push({ field: 'html', actual: html, expected: entry.expected.html })
+  defaultRenderMismatch(entry.input, entry.options, html, out)
   const document = outcome(() => resolveTree(parseTree(entry.input), entry.options).document)
   // A case about positions states them (C2-A-151 to C2-A-154); every other case compares without them.
   const positioned = JSON.stringify(entry.expected.children).includes('"pos":')

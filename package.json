@@ -86,7 +86,7 @@
     "check:action-version": "node scripts/check-action-version.mjs",
     "test:watch": "vitest",
     "test:browser": "node test/browser-bundle.mjs --selfcheck && node test/browser-bundle.mjs",
-    "test:perf": "CARVE_PERF=1 vitest run --no-file-parallelism",
+    "test:perf": "node scripts/run-perf-tests.mjs",
     "check:extension-migration": "tsc -p extensions/tsconfig.json && eslint --config extensions/eslint.config.mjs 'extensions/**/*.ts' 'test/extension-migration/**/*.ts' --max-warnings=0 && vitest run test/extension-migration",
     "test:stress": "CARVE_STRESS=1 vitest run test/writer.stress.test.ts",
     "test:proptest": "tsx --test proptest/*.test.ts",

@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect } from 'vitest'
+import { perfIt } from '../../test/helpers/scaling.ts'
 
-it('C2-T-019: diagnostic location work grows with input length', () => {
+perfIt('C2-T-019: diagnostic location work grows with input length', () => {
   const main = join(import.meta.dirname, '../main.ts')
   const time = (n: number): number => {
     const input = '[^a]: x\n\n'.repeat(n)

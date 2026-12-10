@@ -13,6 +13,7 @@ import { writeTreeWithStats, type WriterPath } from '../src/write.ts'
 import { BRACED_CLOSER_MARKS, OPENER_KINDS, ORDERED_DELIMITERS, REPAIR_CASES, REPAIR_FALLBACK,
   SMART_SOURCES } from '../src/write-tables.ts'
 import { growthRatio } from './support/growth.ts'
+import { perfIt } from './helpers/scaling.ts'
 
 const root = join(import.meta.dirname, '..')
 
@@ -775,10 +776,13 @@ function fastest(source: string, runs = 5): number {
 
 describe('time linear in the output', () => {
   for (const [name, shape] of STRESS_SHAPES) {
-    it(`C2-W-089: ${name} take time linear in their size`, () => {
+    it(`C2-W-089: ${name} are planned with no repair`, () => {
       const baseline = formatBy(shape(50), 'both').stats
       expect(baseline.repaired).toBe(0)
       expect(baseline.differences).toEqual([])
+    })
+
+    perfIt(`C2-W-089: ${name} take time linear in their size`, () => {
       const base = name === 'braced strong around code spans' ? 125 : 250
       const small = parseWithLayout(shape(base), { extensions: [] })
       const large = parseWithLayout(shape(base * 16), { extensions: [] })
@@ -790,11 +794,15 @@ describe('time linear in the output', () => {
 })
 
 describe('time linear in the number of groups', () => {
-  it('C2-W-089: planned and repaired groups that alternate take time linear in their count', () => {
-    const shape = (n: number): string => '\\# a\n\n\\- b\n\n'.repeat(n)
+  const shape = (n: number): string => '\\# a\n\n\\- b\n\n'.repeat(n)
+
+  it('C2-W-089: planned and repaired groups alternate', () => {
     const baseline = formatBy(shape(10), 'plan').stats
     expect(baseline.planned).toBeGreaterThan(0)
     expect(baseline.repaired).toBeGreaterThan(0)
+  })
+
+  perfIt('C2-W-089: planned and repaired groups that alternate take time linear in their count', () => {
     const small = parseWithLayout(shape(125), { extensions: [] })
     const large = parseWithLayout(shape(2000), { extensions: [] })
     const write = (parsed: typeof small): void => { writeTreeWithStats(parsed.tree, { layout: parsed.layout }, 'plan', false) }
@@ -812,6 +820,10 @@ describe('the slow inputs of the repair', () => {
       expect(result.output.source).toBe(readFileSync(join(root, 'test/fixtures/writer-slow', `${name}.out`), 'utf8'))
       expect(result.stats.repaired).toBe(0)
       expect(result.stats.parses).toBe(0)
+    })
+
+    perfIt(`C2-W-089: ${name} is written in under 500 ms`, () => {
+      const source = readFileSync(join(root, 'test/fixtures/writer-slow', `${name}.crv`), 'utf8')
       expect(fastest(source)).toBeLessThan(500)
     })
   }
