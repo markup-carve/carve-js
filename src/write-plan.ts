@@ -663,7 +663,8 @@ function addCapOpeners(w: Writer, found: [TextNode, number][], nodes: readonly N
   if (leaf.undecided !== null) return
   for (const unit of cappedTextOpeners(leaf)) {
     const owner = leaf.owners[unit]
-    if (owner?.type === 'text') found.push([owner, leaf.offsets[unit]!])
+    const offset = leaf.offsets[unit]
+    if (owner?.type === 'text' && offset !== undefined) found.push([owner, offset])
   }
 }
 

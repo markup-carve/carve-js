@@ -326,9 +326,9 @@ function enter(s: Stack, token: number): void {
 function leave(s: Stack): void {
   const at = s.floor
   if (at < 0) return
-  dropRefused(s, s.entries[at]!.token)
-  removeAbove(s, at)
   const entry = s.entries[at]!
+  dropRefused(s, entry.token)
+  removeAbove(s, at)
   s.floor = entry.below
   s.lastSlash = entry.slash
   s.lastStar = entry.star
@@ -344,13 +344,13 @@ function braceOpener(s: Stack, token: number): void {
 function open(s: Stack, token: number, cls: number): void {
   makeRoom(s, token)
   // The room may unlink the top entry of this mark, so the link below is read after it.
-  if (depth(s) < DEPTH_CAP) s.top[cls] = push(s, token, cls, s.top[cls]!)
+  if (depth(s) < DEPTH_CAP) s.top[cls] = push(s, token, cls, s.top[cls] ?? -1)
   else if (s.freeable?.[token] === 1) s.refused.push(token)
 }
 
 /** Refused openers behind `token` that a closer removes with it no longer need room. */
 function dropRefused(s: Stack, token: number): void {
-  while (s.refused.length > 0 && s.refused[s.refused.length - 1]! > token) s.refused.pop()
+  while ((s.refused.at(-1) ?? -1) > token) s.refused.pop()
 }
 
 /** An opener of the tree read at the cap frees text openers where they are counted (`cappedTextOpeners`). */
@@ -361,20 +361,24 @@ function makeRoom(s: Stack, token: number): void {
 /** C2-W-088: the text openers still open take a backslash, most recent first, until the bracket is below the cap. */
 function freeTextOpeners(s: Stack, freeable: Uint8Array): void {
   for (let at = s.entries.length - 1; at >= 0 && depth(s) >= DEPTH_CAP; at--) {
-    const entry = s.entries[at]!
+    const entry = s.entries[at]
     // Only the top entry of its mark unlinks without walking the chain below it.
-    if (entry.cls >= BARRIER || freeable[entry.token] !== 1 || s.top[entry.cls] !== at) continue
+    if (entry === undefined || entry.cls >= BARRIER || freeable[entry.token] !== 1 || s.top[entry.cls] !== at) continue
     unlink(s, at)
     entry.cls = DEAD
     // The refused openers behind it would take the room it leaves.
-    while (s.refused.length > 0 && s.refused[s.refused.length - 1]! > entry.token) freeToken(s, s.refused.pop()!)
+    for (let last = s.refused.at(-1); last !== undefined && last > entry.token; last = s.refused.at(-1)) {
+      s.refused.pop()
+      freeToken(s, last)
+    }
     freeToken(s, entry.token)
   }
-  while (s.entries.length > 0 && s.entries[s.entries.length - 1]!.cls === DEAD) s.entries.length--
+  while (s.entries.at(-1)?.cls === DEAD) s.entries.length--
 }
 
 function freeToken(s: Stack, at: number): void {
-  const token = s.tokens[at]!
+  const token = s.tokens[at]
+  if (token === undefined) return
   s.freed.push(token.start)
   // Behind an escaped brace a slash or a star is a bare delimiter that could open in turn.
   if (token.kind === BRACED_OPEN && (MARKS[token.mark] === '/' || MARKS[token.mark] === '*')) s.freed.push(token.start + 1)
@@ -551,10 +555,9 @@ export function checkPairs(leaf: Leaf, escaped: Uint8Array): void {
 export function cappedTextOpeners(leaf: Leaf): number[] {
   const tokens = scan(leaf, new Uint8Array(leaf.codes.length), true)
   const freeable = new Uint8Array(tokens.length)
-  for (let at = 0; at < tokens.length; at++) {
-    const token = tokens[at]!
+  tokens.forEach((token, at) => {
     if (token.kind !== ENTER && token.kind !== LEAVE && leaf.kinds[token.start] === TEXT &&
       ownerOf(leaf, token.start, token.end) === null) freeable[at] = 1
-  }
+  })
   return pairAll(tokens, freeable).freed
 }
