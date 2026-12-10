@@ -41,7 +41,7 @@ export interface ImportOptions {
   /** HTML only: maximum HTML nodes, including cells produced by column spans. */
   maxNodes?: number | null
   /** HTML only: the deepest element nesting, the body's top level being 1; deeper throws `ImportLimitError`. */
-  maxDepth?: number
+  maxDepth?: number | null
 }
 
 /** The text of an import input: a string as it is, bytes decoded as UTF-8; ill-formed bytes throw `ImportInputError`. */

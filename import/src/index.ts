@@ -48,7 +48,7 @@ export interface ImportOptions {
   /** Markdown and GFM only (carve#7116): the published id of each heading in document order, kept as its authored id. */
   preserveHeadingIds?: readonly string[]
   /** HTML only: the deepest element nesting the input may have; a deeper element throws `ImportLimitError`. */
-  maxDepth?: number
+  maxDepth?: number | null
   /** The directory importer owns its link report and applies this fixup after cross-file checks. */
   deferFragmentCase?: boolean
 }
@@ -63,10 +63,8 @@ function validateDialectOptions(options: ImportOptions): void {
 }
 
 function checkMaxDepth(options: ImportOptions): void {
-  const value = options.maxDepth
-  if (value === undefined) return
-  if (!Number.isSafeInteger(value) || value < 0) throw new CarveOptionError('maxDepth', 'not a count')
-  if (options.from !== 'html') throw new CarveOptionError('maxDepth', 'HTML only', 'unread-option')
+  checkType('maxDepth', options.maxDepth)
+  if (options.maxDepth !== undefined && options.from !== 'html') throw new CarveOptionError('maxDepth', 'HTML only', 'unread-option')
 }
 
 function checkHeadingIds(options: ImportOptions): void {

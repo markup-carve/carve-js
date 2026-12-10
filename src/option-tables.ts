@@ -13,6 +13,7 @@ export const OPTION_KINDS: ReadonlyMap<string, string> = new Map([
   ["includes", "parse"],
   ["labels", "render"],
   ["listTable", "import"],
+  ["maxDepth", "import"],
   ["maxLosses", "render"],
   ["maxNodes", "import"],
   ["mode", "render"],
@@ -48,6 +49,7 @@ export const OPTION_STAGES: ReadonlyMap<string, readonly OptionStage[]> = new Ma
   ["includes", ["parse"]],
   ["labels", ["import","render"]],
   ["listTable", ["import"]],
+  ["maxDepth", ["import"]],
   ["maxLosses", ["import","render"]],
   ["maxNodes", ["import"]],
   ["mode", ["render"]],
@@ -85,6 +87,7 @@ export const OPTION_TYPES: ReadonlyMap<string, string> = new Map([
   ["includes", "structure"],
   ["labels", "map"],
   ["listTable", "boolean"],
+  ["maxDepth", "count"],
   ["maxLosses", "count"],
   ["maxNodes", "count"],
   ["mode", "enum"],
@@ -108,7 +111,7 @@ export const OPTION_TYPES: ReadonlyMap<string, string> = new Map([
 ])
 
 /** The options whose default is null, which take null as that default. */
-export const NULL_DEFAULTS: readonly string[] = ["codeBlockRenderer","includes","maxNodes","social"]
+export const NULL_DEFAULTS: readonly string[] = ["codeBlockRenderer","includes","maxDepth","maxNodes","social"]
 
 export const ENUM_VALUES: ReadonlyMap<string, readonly string[]> = new Map([
   ["adapter", ["generic","tiptap","prosemirror","ckeditor","tinymce","word","google-docs"]],

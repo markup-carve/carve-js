@@ -42,9 +42,15 @@ describe('HTML import maxDepth (carve-js#5846)', () => {
     })
 
     it(`${name}: refuses a maxDepth that is not a count`, () => {
-      for (const value of [-1, 1.5, '3', null]) {
+      for (const value of [-1, 1.5, '3']) {
         expect(() => run('<p>x</p>', { from: 'html', maxDepth: value as never })).toThrow(CarveOptionError)
       }
+    })
+
+    // carve#8001: data/options.json gives maxDepth the default null, which sets no limit, as for maxNodes.
+    it(`${name}: reads a null maxDepth as no limit`, () => {
+      const input = '<div><p><b>x</b></p></div>'
+      expect(run(input, { from: 'html', maxDepth: null }).source).toBe(run(input, { from: 'html' }).source)
     })
   }
 
