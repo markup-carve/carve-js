@@ -94,15 +94,26 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
 
   override onItemPop(node: Html.ParentNode, isTop: boolean): void {
     if (this.selects > 0 && isHtmlSelect(node)) this.selects--
-    // parse5 keeps a character token active until its handler returns. Read it only on a pop, where
-    // parse5 needs that token to set the element's end location.
-    const character = this.tokenizer['currentCharacterToken']
-    if (character !== null) this.currentToken = character
     super.onItemPop(node, isTop)
   }
 
-  // C2-M-081: parse5 records only tag tokens itself. It clears comment, doctype and EOF tokens before
-  // calling their handlers, so those tokens still need to be recorded here.
+  // C2-M-081: parse5 sets `currentToken` only for tags, so an element popped by text, a comment or the end of
+  // the input took its end from the last tag. Every token handler records its token for `onItemPop`.
+  override onCharacter(token: Token.CharacterToken): void {
+    this.currentToken = token
+    super.onCharacter(token)
+  }
+
+  override onNullCharacter(token: Token.CharacterToken): void {
+    this.currentToken = token
+    super.onNullCharacter(token)
+  }
+
+  override onWhitespaceCharacter(token: Token.CharacterToken): void {
+    this.currentToken = token
+    super.onWhitespaceCharacter(token)
+  }
+
   override onComment(token: Token.CommentToken): void {
     this.currentToken = token
     super.onComment(token)

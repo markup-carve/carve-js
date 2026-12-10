@@ -264,7 +264,9 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     const quoted = quotedAttributeOpeners(group)
     if (quoted.found && stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
   }
-  if ((capRuns.size > 0 || mayReachCap(w.lines)) && stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) return
+  // The text-opener probe can only help when a node of the tree failed to form at the cap.
+  if ((capRuns.size > 0 || (fallback.losses.length > 0 && mayReachCap(w.lines))) &&
+    stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) return
   const rescue: KindRescue = {
     host: group[0], document, bulk,
     reported: [...choices.reported, ...verified.constructs, ...fallback.constructs],
