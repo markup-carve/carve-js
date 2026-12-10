@@ -307,11 +307,15 @@ function lineLeadText(m: MarkdownState, list: readonly Inline[], inside: boolean
 }
 
 /** Ordinary text between both pairs of stars keeps their runs from joining. */
-function separatedByText(list: readonly Inline[], at: number): boolean {
+function separatedByText(list: readonly Inline[], at: number, node: Inline & { children: Inline[] }): boolean {
   const before = list[at - 1]
   const after = list[at + 1]
   if (before?.type !== 'text' || after?.type !== 'text') return false
-  return /[\p{L}\p{N}]$/u.test(before.value.trimEnd()) && /^[\p{L}\p{N}]/u.test(after.value.trimStart())
+  const first = node.children[0]
+  const last = node.children.at(-1)
+  if (first?.type !== 'text' || last?.type !== 'text') return false
+  return /[\p{L}\p{N}]$/u.test(before.value.trimEnd()) && /^[\p{L}\p{N}]/u.test(after.value.trimStart()) &&
+    !/^\s/u.test(first.value) && !/\s$/u.test(last.value)
 }
 
 /** The Markdown of the inline at `at` of `list`, before the checks against its neighbors' delimiter runs. */
@@ -321,7 +325,7 @@ function inlineAt(m: MarkdownState, list: readonly Inline[], at: number, inside:
   if (node.type === 'delete' && adjacentDeletion(list, at)) return element(m, 'del', node, ['critic-delete'])
   if ((node.type !== 'emphasis' && node.type !== 'strong') || m.open.length === 0) return inline(m, node)
   const previous = m.starSeparated
-  m.starSeparated = separatedByText(list, at)
+  m.starSeparated = separatedByText(list, at, node)
   try {
     return inline(m, node)
   } finally {
