@@ -32,8 +32,9 @@ const { tree, source, diagnostics } = importDocument('# Hello *world*\n', { from
 | `constructs` | boolean, default `false` | Markdown, GFM and Djot: adds `constructs` to the result, a record of each construct of the input. |
 
 The result holds `tree` (the validated tree), `source` (the writer's Carve text) and `diagnostics`. An input
-the importer cannot read throws `ImportInputError`; exceeding `maxNodes` or `maxDepth` throws its typed subclass
-`ImportLimitError` before returning a tree; its `limit` is `nodes` or `depth`. An unknown option throws `CarveOptionError`. The core entry
+the importer cannot read throws `ImportInputError`; exceeding `maxNodes` or `maxDepth` throws `ImportLimitError`
+before returning a tree: `option` names the budget (`maxNodes` or `maxDepth`) and `limit` is the number the caller
+gave (C2-M-114, C2-T-080). An unknown option throws `CarveOptionError`. The core entry
 keeps its own `importDocument`, which reads HTML only (C2-T-005): it refuses `markdown`, `gfm`, `djot` and `bbcode`
 with a `CarveOptionError` that names this entry.
 
