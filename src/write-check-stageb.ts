@@ -8,6 +8,7 @@ import { parseChunk } from './write-readback.ts'
 import { changeForm, escapeAt, isEscaped } from './write-compare-values.ts'
 import { isLeafBlock } from './write-block-openers.ts'
 import { plainOnLines } from './write-check-lines.ts'
+import { interruptsParagraph } from './write-check-forest.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { BRACED_MARKS, CLASS_KEY_REST } from './inline-tables.ts'
 import { REPAIR_CASES } from './write-repair-tables.ts'
@@ -433,11 +434,12 @@ function resumeLines(c: Check, e: Node, base: number, min: number, roots: readon
     line += nodeBreaks(c, node)
     if (!isBreak(node) || line < min || k + 1 === children.length) continue
     const found = lines.at(line)
-    if (found === 'opener') {
+    // C2-W-092: a line of a line block opened above has no opener of its own; it is one where it would interrupt `e`.
+    if (found === 'opener' || (found === 'line' && interruptsParagraph(c, children, k + 1))) {
       escapeOpenedLine(c, children, k + 1, e)
       repairOpenedLine(c, children.slice(k + 1), e, lines.opened)
     } else if (found === 'content') repairContentLine(c, children, k + 1, e)
-    else if (found !== null) return compareInlines(c, children.slice(k + 1), found, e)
+    else if (found !== null && found !== 'line') return compareInlines(c, children.slice(k + 1), found, e)
   }
 }
 
@@ -485,10 +487,10 @@ class LineStarts {
   }
 
   /**
-   * The inlines of a paragraph from the start of `line` on, 'opener' where another block starts there, 'content' where a
-   * block has its own opener there below attribute lines, or null.
+   * The inlines of a paragraph from the start of `line` on, 'opener' where another block starts there, 'line' where a
+   * line of a line block starts there, 'content' where a block has its own opener there below attribute lines, or null.
    */
-  at(line: number): readonly Node[] | 'opener' | 'content' | null {
+  at(line: number): readonly Node[] | 'opener' | 'line' | 'content' | null {
     if (line === this.openerBelow) return 'content'
     for (let block = this.block; block !== undefined; block = this.next()) {
       const pos = block.pos
@@ -514,12 +516,12 @@ class LineStarts {
     if (this.block !== undefined && !isLeafBlock(this.block)) this.pending.push(...[...childNodes(this.block)].reverse())
   }
 
-  private starting(block: Node): readonly Node[] | 'opener' {
+  private starting(block: Node): readonly Node[] | 'opener' | 'line' {
     if (block.type === 'paragraph') return block.children
     this.openerBelow = openerLine(block, this.source)
     this.opened = block
     this.next()
-    return 'opener'
+    return block.type === 'line' ? 'line' : 'opener'
   }
 
   /** The inlines of a paragraph that continues on `line`, from its start on. */

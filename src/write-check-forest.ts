@@ -295,9 +295,18 @@ export function escapeContentLine(c: Check, e: Node): boolean {
 
 /** Whether the line that starts at `nodes[from]`, written alone, opens a block: its parse is no single paragraph. */
 export function opensBlockAlone(c: Check, nodes: readonly Node[], from: number): boolean {
+  return opensBehind(c, nodes, from, '')
+}
+
+/** C2-W-092: whether the line that starts at `nodes[from]`, as a later line of a paragraph, interrupts it. */
+export function interruptsParagraph(c: Check, nodes: readonly Node[], from: number): boolean {
+  return opensBehind(c, nodes, from, 'x\n')
+}
+
+function opensBehind(c: Check, nodes: readonly Node[], from: number, before: string): boolean {
   let end = from
   while (end < nodes.length && !isBreak(nodes[end])) end++
-  const line = writeInlines(c.w, nodes.slice(from, end), c.flags)
+  const line = before + writeInlines(c.w, nodes.slice(from, end), c.flags)
   const known = c.w.lineOpens.get(line)
   if (known !== undefined || exhausted(c.w)) return known ?? false
   const blocks = parseChunk(c.w, line).children
