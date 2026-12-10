@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { type DocumentNode } from '../src/ast.ts'
 import { parse } from '../src/api.ts'
 import { writeWithDiagnostics } from '../src/write.ts'
+import { firstStructureMismatch } from '../src/write-structure.ts'
 
 function document(child: object): DocumentNode {
   return { astVersion: '3.0', type: 'document', children: [
@@ -11,6 +12,13 @@ function document(child: object): DocumentNode {
 }
 
 describe('C2-W-117: a snippet body loses an inline text field, not its definition', () => {
+  it('attributes an appended inline to its parent slot', () => {
+    const expected = parse('x\n').children[0]
+    const actual = parse('x /y/\n').children[0]
+    if (expected === undefined || actual === undefined) throw new Error('paragraph fixture missing')
+    expect(firstStructureMismatch([expected], [actual])).toEqual({ node: expected, inserted: true })
+  })
+
   for (const [field, value, suffix, lostField] of [
     ['lang', 'de', '{:de}', 'value'],
     ['dir', 'rtl', '', 'dir'],
@@ -75,9 +83,9 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
     })
   }
 
-  for (const [before, value] of [
-    ['/*/', '/'],
-    ['/a|*:/', '/_/ :a'],
+  for (const [before, value, codes] of [
+    ['/*/', '/', ['structure-unspellable']],
+    ['/a|*:/', '/_/ :a', ['structure-unspellable', 'field-unspellable']],
   ] as const) {
     it(`reports a changed sibling structure before a text field loss (${before})`, () => {
       const written = writeWithDiagnostics({ astVersion: '3.0', type: 'document', children: [
@@ -87,7 +95,7 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
         ] },
         { type: 'snippet_use', name: 'x', mode: 'block' },
       ] } as unknown as DocumentNode)
-      expect(written.diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable'])
+      expect(written.diagnostics.map(({ code }) => code)).toEqual(codes)
     })
   }
 
@@ -100,7 +108,8 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
       { type: 'snippet_use', name: 'x', mode: 'block' },
     ] } as unknown as DocumentNode)
     expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
-      ['structure-unspellable', '/children/0/children/1'],
+      ['structure-unspellable', '/children/0'],
+      ['field-unspellable', '/children/0/children/1/children/0/dir'],
     ])
   })
 

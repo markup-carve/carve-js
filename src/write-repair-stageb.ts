@@ -604,9 +604,9 @@ function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, veri
 function reportStageBFields(w: Writer, group: readonly Node[], proposed: readonly [Node, string | null][]): number {
   const changed = attributedTextStructureLoss(group, w.parsed?.children ?? [], proposed)
   const losses = narrowStageBLosses(w, group, proposed)
-  const affected = changed === null ? null : nodeSubtree(changed)
+  const affected = changed === null || changed.inserted ? null : nodeSubtree(changed.node)
   for (const [node, field] of losses) if (affected?.has(node) !== true) lose(w, node, field)
-  if (changed !== null && !w.lost.has(changed)) lose(w, changed, null)
+  if (changed !== null && !w.lost.has(changed.node)) lose(w, changed.node, null)
   return losses.length
 }
 
