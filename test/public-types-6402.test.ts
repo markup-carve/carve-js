@@ -42,9 +42,9 @@ describe('carve-js#6402: public types', () => {
     expectTypeOf<UpgradeEdit>().toMatchTypeOf<SourceEdit>()
     const source = 'é **b**\n'
     const finding = lint(source).find((entry) => entry.code === 'markdown-strong-double-star')!
-    expect(fixEdits(source, finding)).toEqual([{ startByte: 3, endByte: 5, replacement: '*' }, { startByte: 6, endByte: 8, replacement: '*' }])
+    expect(fixEdits(source, finding)).toEqual([{ startOffset: 3, endOffset: 5, replacement: '*' }, { startOffset: 6, endOffset: 8, replacement: '*' }])
     const upgraded = upgrade('é _it_\n', { edits: true })
-    expect(upgraded.edits).toEqual([{ startByte: 3, endByte: 7, replacement: '{_it_}', entry: 'U-065' }])
+    expect(upgraded.edits).toEqual([{ startOffset: 3, endOffset: 7, replacement: '{_it_}', entry: 'U-065' }])
   })
 
   it('counts upgrade record ranges in UTF-8 bytes, as diagnostic ranges count', () => {

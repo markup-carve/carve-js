@@ -4,7 +4,7 @@ import { lint, parseWithDiagnostics, render, type CodeBlockNode, type ReadonlyNo
 const csv = 'Plan,Seats,Price\nStarter,1,"$0"\nTeam,10,"$49 billed yearly\n'
 const source = '{table}\n{{ data/plans.csv @code:csv }}\n\n{{ nope.crv }}\n'
 const includes = ({ path }: { path: string }) => path === 'data/plans.csv'
-  ? { id: path, text: csv } : { error: 'not_found' as const }
+  ? { id: path, text: csv } : { error: 'not-found' as const }
 
 describe('included diagnostics', () => {
   it('C2-N-085, C2-N-086: lint keeps expansion parse findings once', () => {

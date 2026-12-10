@@ -4,7 +4,7 @@ import { type IncludeOptions } from './ast.ts'
 import { INCLUDE_BYTES, INCLUDE_DEPTH } from './include-tables.ts'
 
 /** C2-N-007: the error causes a resolver returns. */
-export type IncludeError = 'not_found' | 'outside_root' | 'unreadable' | 'non_text'
+export type IncludeError = 'not-found' | 'outside-root' | 'unreadable' | 'non-text'
 
 /** C2-N-007: what a resolver receives for one directive. `from` is absent for a top-level document that has no id. */
 export interface IncludeRequest {

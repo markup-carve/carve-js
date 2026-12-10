@@ -325,7 +325,7 @@ describe('C2-T-066 to C2-T-069 source patches', () => {
     const one = changed('a\n\nb\n', [[0, 'A']])
     expect(one.status).toBe('ready')
     if (one.status === 'ready') {
-      expect(one.patch.edits).toEqual([{ startByte: 0, endByte: 1, replacement: 'A' }])
+      expect(one.patch.edits).toEqual([{ startOffset: 0, endOffset: 1, replacement: 'A' }])
       expect(applySourcePatch('a\n\nb\n', one.patch)).toBe('A\n\nb\n')
     }
     const two = changed('a\n\nb\n', [[0, 'A'], [1, 'B']])
@@ -340,7 +340,7 @@ describe('C2-T-066 to C2-T-069 source patches', () => {
     if (result.status !== 'ready') return
     expect(result.patch.edits.length).toBeGreaterThanOrEqual(2)
     const midStart = source.indexOf('mid')
-    expect(result.patch.edits.every((edit) => edit.endByte <= midStart || edit.startByte >= midStart + 3)).toBe(true)
+    expect(result.patch.edits.every((edit) => edit.endOffset <= midStart || edit.startOffset >= midStart + 3)).toBe(true)
     expect(applySourcePatch(source, result.patch)).toBe(format(source))
   })
 
@@ -348,7 +348,7 @@ describe('C2-T-066 to C2-T-069 source patches', () => {
     const result = changed('lead ä\n\nbody\n', [[1, 'tail']])
     expect(result.status).toBe('ready')
     if (result.status === 'ready') {
-      expect(result.patch.edits[0]?.startByte).toBe(9)
+      expect(result.patch.edits[0]?.startOffset).toBe(9)
       expect(applySourcePatch('lead ä\n\nbody\n', result.patch)).toBe('lead ä\n\ntail\n')
     }
   })
@@ -421,35 +421,35 @@ describe('C2-T-066 to C2-T-069 source patches', () => {
     Reflect.set(old, 'version', 1)
     expect(() => applySourcePatch(source, old))
       .toThrow('/version')
-    expect(() => applySourcePatch(source, patch(source, [{ startByte: 1, endByte: 2, replacement: 'x' }])))
-      .toThrow('/edits/0/startByte')
+    expect(() => applySourcePatch(source, patch(source, [{ startOffset: 1, endOffset: 2, replacement: 'x' }])))
+      .toThrow('/edits/0/startOffset')
     expect(() => applySourcePatch(source, patch(source, [
-      { startByte: 0, endByte: 2, replacement: 'x' }, { startByte: 1, endByte: 3, replacement: 'y' },
-    ]))).toThrow('/edits/1/startByte')
+      { startOffset: 0, endOffset: 2, replacement: 'x' }, { startOffset: 1, endOffset: 3, replacement: 'y' },
+    ]))).toThrow('/edits/1/startOffset')
   })
 
   it('copies malformed bytes outside an edit without decoding them', () => {
     const source = Uint8Array.from([0xff, 0x61, 0x0a])
-    const request = { ...patch('', [{ startByte: 1, endByte: 2, replacement: 'b' }]),
+    const request = { ...patch('', [{ startOffset: 1, endOffset: 2, replacement: 'b' }]),
       sourceBytes: source.length, sourceFingerprint: sourceFingerprint(source) }
     expect(applySourcePatch(source, request)).toEqual(Uint8Array.from([0xff, 0x62, 0x0a]))
     const incomplete = Uint8Array.from([0xe2, 0x82, 0x61])
-    const splitting = { ...patch('', [{ startByte: 1, endByte: 1, replacement: 'x' }]),
+    const splitting = { ...patch('', [{ startOffset: 1, endOffset: 1, replacement: 'x' }]),
       sourceBytes: incomplete.length, sourceFingerprint: sourceFingerprint(incomplete) }
     expect(() => applySourcePatch(incomplete, splitting)).toThrow('invalid UTF-8 boundary')
   })
 
   it('applies insertion and deletion and rejects bad order, bounds and byte count', () => {
     const source = 'a\nb\n'
-    expect(applySourcePatch(source, patch(source, [{ startByte: 1, endByte: 1, replacement: 'x' }]))).toBe('ax\nb\n')
-    expect(applySourcePatch(source, patch(source, [{ startByte: 0, endByte: 1, replacement: '' }]))).toBe('\nb\n')
+    expect(applySourcePatch(source, patch(source, [{ startOffset: 1, endOffset: 1, replacement: 'x' }]))).toBe('ax\nb\n')
+    expect(applySourcePatch(source, patch(source, [{ startOffset: 0, endOffset: 1, replacement: '' }]))).toBe('\nb\n')
     expect(() => applySourcePatch(source, { ...patch(source, []), sourceBytes: 9 })).toThrow('stale source byte count')
     expect(() => applySourcePatch(source, { ...patch(source, []), sourceBytes: -1 })).toThrow('/sourceBytes')
     expect(() => applySourcePatch(source, { ...patch(source, []), sourceFingerprint: 'bad' }))
       .toThrow('/sourceFingerprint')
-    expect(() => applySourcePatch(source, patch(source, [{ startByte: 0, endByte: 9, replacement: '' }]))).toThrow('/edits/0/endByte')
+    expect(() => applySourcePatch(source, patch(source, [{ startOffset: 0, endOffset: 9, replacement: '' }]))).toThrow('/edits/0/endOffset')
     expect(() => applySourcePatch(source, patch(source, [
-      { startByte: 1, endByte: 1, replacement: 'x' }, { startByte: 1, endByte: 1, replacement: 'y' },
+      { startOffset: 1, endOffset: 1, replacement: 'x' }, { startOffset: 1, endOffset: 1, replacement: 'y' },
     ]))).toThrow('ambiguous insertion order')
   })
 

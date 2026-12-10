@@ -5,12 +5,14 @@ import { importHtml } from '../import/src/html.ts'
 import { readAdapter, type Adapter } from '../import/src/html-adapter.ts'
 import { ImportInputError, type ImportResult, refuseStrictLosses, runImport } from '../import/src/kit.ts'
 import { CarveOptionError } from '../src/options.ts'
+import { type Labels } from '../src/options.ts'
 import { type RenderLossCode } from '../src/option-tables.ts'
-import { checkOptions } from './check.ts'
+import { checkOptions, labelRecord } from './check.ts'
 
 export {
   ImportInputError, type ImportInputReason, ImportLimitError, type ImportLimitOption, type ImportDiagnostic, type ImportResult,
 } from '../import/src/kit.ts'
+export { type Adapter } from '../import/src/html-adapter.ts'
 
 // The formats of the `/import` entry that this entry refuses with a pointer to it.
 const OTHER_FORMATS = ['markdown', 'gfm', 'djot'] as const
@@ -21,13 +23,13 @@ const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 export type CoreImportFormat = 'html' | 'bbcode'
 
 /** The options of the root `importDocument` (C2-M-001, C2-M-066, C2-M-082, C2-T-076). */
-export interface ImportOptions {
+export interface CoreImportOptions {
   /** The input format. */
   from: CoreImportFormat
   /** HTML only (C2-M-065, C2-M-066): keeps comments and raw elements as raw nodes. */
   rawHtml?: boolean
   /** HTML only (C2-M-101): the label map used when the HTML was rendered. */
-  labels?: Readonly<Record<string, string>>
+  labels?: Readonly<Labels>
   /** HTML only (C2-M-102): the editor that wrote the HTML; default `generic`. */
   adapter?: Adapter
   /** HTML only (C2-M-112): a table with a cell of blocks becomes a list table. */
@@ -55,7 +57,7 @@ export function importText(input: string | Uint8Array, from: string): string {
   }
 }
 
-function checkFormat(options: ImportOptions): void {
+function checkFormat(options: CoreImportOptions): void {
   if (options.from === 'html' || options.from === 'bbcode') return
   const routed = (OTHER_FORMATS as readonly unknown[]).includes(options.from)
   throw new CarveOptionError('from', routed ? `${JSON.stringify(options.from)} is read by @markup-carve/carve/import`
@@ -67,7 +69,7 @@ function checkFormat(options: ImportOptions): void {
  * (C2-M-001, C2-T-076). Refuses an input the importer cannot read with `ImportInputError` (C2-M-006, C2-T-078) and an
  * option it does not know, or an HTML-only option on BBCode, with `CarveOptionError`.
  */
-export function importDocument(input: string | Uint8Array, options: ImportOptions): ImportResult {
+export function importDocument(input: string | Uint8Array, options: CoreImportOptions): ImportResult {
   if (options === undefined) throw new CarveOptionError('from', 'required')
   checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses', maxNodes: 'count', maxDepth: 'count' }, 'importDocument')
   checkFormat(options)
@@ -79,5 +81,5 @@ export function importDocument(input: string | Uint8Array, options: ImportOption
   const adapter = readAdapter(options.adapter)
   const text = importText(input, 'html')
   return refuseStrictLosses('html', options, runImport('html', options,
-    () => importHtml(text, options.rawHtml === true, {}, true, options.labels, adapter, options)))
+    () => importHtml(text, options.rawHtml === true, {}, true, labelRecord(options.labels), adapter, options)))
 }

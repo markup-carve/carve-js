@@ -39,7 +39,7 @@ describe('flatten', () => {
     'part.crv': '---\nt: 1\n---\nhi\n\n{{ deep.crv }}\n', 'deep.crv': '> deep\n', 'n1.crv': 'a[^n]\n\n[^n]: one\n',
     'n2.crv': 'b[^n]\n\n[^n]: two\n',
   }
-  const resolver: IncludeResolver = ({ path }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not_found' }
+  const resolver: IncludeResolver = ({ path }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not-found' }
   const flat = (source: string) => flatten(parse(source, { includes: { resolver, file: 'main.crv' } }))
 
   it('splices expanded includes in place, recursively and inside containers, and drops their frontmatter', () => {

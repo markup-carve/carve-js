@@ -88,8 +88,8 @@ describe('fix output is lint closed', () => {
     const source = '_**_a_**\n'
     const finding = lint(source).find((entry) => entry.code === 'markdown-strong-double-star')!
     expect(fixEdits(source, finding)).toEqual([
-      { startByte: 1, endByte: 3, replacement: '*' },
-      { startByte: 6, endByte: 8, replacement: '*' },
+      { startOffset: 1, endOffset: 3, replacement: '*' },
+      { startOffset: 6, endOffset: 8, replacement: '*' },
     ])
     expect(fix(source).output).toBe('_*{/a/}*\n')
   })

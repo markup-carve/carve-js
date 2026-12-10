@@ -59,7 +59,7 @@ function virtual(vector: Vector): IncludeResolver {
   return (request) => {
     const path = vector.resolver === 'virtual-ids' && request.path.startsWith('./') ? request.path.slice(2) : request.path
     const text = Object.hasOwn(files, path) ? files[path] : undefined
-    return text === undefined ? { error: 'not_found' } : { text, id: path }
+    return text === undefined ? { error: 'not-found' } : { text, id: path }
   }
 }
 

@@ -14,9 +14,9 @@ export { type FileResolverOptions } from '../cli/include-fs.ts'
 
 /**
  * The include resolver of the command line (C2-N-012 to C2-N-014): it reads files below `root` and refuses a path
- * that leads out of it with `outside_root`. A root that is not an absolute path, an empty or blank one included, is
+ * that leads out of it with `outside-root`. A root that is not an absolute path, an empty or blank one included, is
  * refused with `CarveOptionError`. `maxFileBytes` makes a larger file `unreadable`; `allowAbsolute: false` refuses an
- * absolute path with `outside_root`.
+ * absolute path with `outside-root`.
  */
 export function fileSystemResolver(root: string, options?: FileResolverOptions): IncludeResolver {
   checkOptions(options, { maxFileBytes: 'count', allowAbsolute: 'boolean' })

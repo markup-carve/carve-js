@@ -2,22 +2,23 @@
 import { NODE_SLOTS } from './ast-tables.ts'
 import { type DocumentNode, type ExtensionDeclaration, forEachSlot, type Node, SOURCE_ORDER } from './ast.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
+import { type ByteRange } from './byte-range.ts'
 
 /** C2-A-173: one entry of the diagnostics record. */
 export interface Diagnostic {
-  /** A known code, or one a later 0.2.x release adds: the code set of each channel grows, so a switch keeps a default. */
-  code: DiagnosticCode | (string & {})
+  /** One of the engine's declared diagnostic codes. */
+  code: DiagnosticCode
   severity: 'error' | 'warning' | 'hint' | 'info'
   channel: 'parse' | 'render-loss' | 'lint' | 'import-assessment'
   message: string
   /** The node the entry is about, as an RFC 6901 pointer into the tree. The empty pointer is the document. */
   path?: string
   /** The range of that node in UTF-8 bytes of the source, where the tree carries positions. */
-  range?: { startOffset: number, endOffset: number }
+  range?: ByteRange
   /** C2-N-063, C2-N-087: the id of the included file the range is counted in; absent for the top-level document. */
   file?: string
   /** C2-T-020: include directives from the entry file inward. */
-  includedBy?: { file?: string, range: { startOffset: number, endOffset: number } }[]
+  includedBy?: { file?: string, range: ByteRange }[]
 }
 
 /** Entries, each with the node it is about, or null for the document. The positions are filled in once, at the end. */

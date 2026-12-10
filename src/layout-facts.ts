@@ -21,7 +21,7 @@ import { type VirtualLines, virtualColumnOf } from './plus-lines.ts'
 import { type BlockNode } from './tree.ts'
 import { HARD_BREAKS_CLASS } from './tree-tables.ts'
 
-export type Facts = Omit<NodeLayout, 'path' | 'startByte' | 'endByte'>
+export type Facts = Omit<NodeLayout, 'path' | 'startOffset' | 'endOffset'>
 
 const FRONTMATTER_RUN = 3
 
@@ -48,14 +48,14 @@ function hasLazyLine(src: string, node: BlockNode, first: number, column: number
   return false
 }
 
-/** C2-L-025: one value, in the order lazy, indent, marker_line, none. */
+/** C2-L-025: one value, in the order lazy, indent, marker-line, none. */
 function continuationStyle(
   src: string, origin: BlockNode, column: number, quotes: number, virtual?: VirtualLines,
 ): NonNullable<Facts['continuationStyle']> {
   let first = src.indexOf('\n', origin.start)
   // C2-B-252: the line a marker-line plus merges into its marker line is no later line.
   if (virtual?.merged(first + 1) === true) first = src.indexOf('\n', first + 1)
-  if (first < 0 || first >= origin.end) return 'marker_line'
+  if (first < 0 || first >= origin.end) return 'marker-line'
   if (hasLazyLine(src, origin, first, column, quotes, virtual)) return 'lazy'
   let later = false
   for (let feed = first; feed >= 0 && feed + 1 < origin.end; feed = src.indexOf('\n', feed + 1)) {
@@ -65,7 +65,7 @@ function continuationStyle(
     later = true
     if (virtualColumnOf(src, at, quotes, virtual) >= column) return 'indent'
   }
-  return later ? 'none' : 'marker_line'
+  return later ? 'none' : 'marker-line'
 }
 
 /** The content column and the continuation style of a container whose content starts at or behind `from` on its marker line. */

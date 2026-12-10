@@ -42,7 +42,7 @@ describe('continuation fragments under a spanned cell (carve#6691)', () => {
   it('ends the range of a wide cell at its last piece in the source, whatever its column', () => {
     const parsed = parseWithLayout('| a | < |\n+ b | c |\n+ d |   |\n')
     const node = parsed.layout.nodes.find((entry) => entry.wraps !== undefined)!
-    expect([node.startByte, node.endByte]).toEqual([1, 24])
+    expect([node.startOffset, node.endOffset]).toEqual([1, 24])
   })
 
   it('keeps the column order across a comment line between continuation rows', () => {

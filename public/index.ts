@@ -128,7 +128,8 @@ export { type MigrateOptions, type MigrationResult } from '../migrate/index.ts'
 export { LAYOUT_VERSION, type NodeLayout, type SourceLayout, type Wrap } from '../src/layout.ts'
 export { CarveLayoutError, type LayoutErrorReason } from '../src/layout-validate.ts'
 export {
-  CarveOptionError, type CodeBlockRenderer, type HeadingIds, type Mode, type OptionErrorReason, type ParseOptions, type Profile,
+  CarveOptionError, type CodeBlockRenderer, type HeadingIds, type Labels, type Mode, type OptionErrorReason, type Options,
+  type ParseOptions, type Profile,
   type RenderOptions, type Social, type SocialRequest, type SoftBreak, type UrlPolicy,
 } from '../src/options.ts'
 export { type LintPlatform, type RenderLossCode } from '../src/option-tables.ts'
@@ -137,16 +138,19 @@ export { NODE_TYPES, SPEC_VERSION, VERSION } from '../src/package-info.ts'
 export { type RegionResult } from '../src/include-source.ts'
 export { type ApplyPatchOptions, CarvePatchError, type PatchErrorReason, type PatchOperation } from '../src/tree-patch.ts'
 export { assessTablePreservation, CarvePreservationError, type TableField, type TableFinding,
-  type TablePreservationOptions, type TablePreservationReport, type TableReason, type TableTarget, type TableTargetOptions,
+  type TableAssessmentOptions, type TablePreservationOptions, type TablePreservationReport, type TableReason,
+  type TableTarget, type TableTargetOptions,
   type TableUncheckedField } from '../src/table-preservation.ts'
 export { renderWithTablePreservation, type HtmlPreservationOptions, type MarkdownPreservationOptions,
-  type PlainPreservationOptions, type AnsiPreservationOptions, type TablePreservationOutput } from './preservation.ts'
+  type PlainPreservationOptions, type AnsiPreservationOptions, type TablePreservationOutput,
+  type CommonPreservationOptions, type PreservationOptions, type PreservationOptionsFor } from './preservation.ts'
 export { CarveReversiblePatchError, type PatchDirection, type ReversibleTreePatch, type ReversiblePatchReason, type TreeChange,
 } from '../src/reversible-tree-patch.ts'
 export { format, type FormatOptions, type FormatOutput, formatWithDiagnostics } from '../src/format.ts'
 export { CarveWriteError, type WriteOutput } from '../src/write.ts'
 export { type Diagnostic } from '../src/diagnostics.ts'
 export { type DiagnosticCode } from '../src/diagnostic-codes.ts'
+export { type ByteRange } from '../src/byte-range.ts'
 export {
   type IncludeAnswer, type IncludeConfig, type IncludeError, type IncludeRequest, type IncludeResolver,
 } from '../src/include-settings.ts'
@@ -168,13 +172,13 @@ export {
   type TextOutput,
 } from '../src/extensions/output.ts'
 /** The standard tabs extension and its renderer. */
-export { tabsExtensions, tabsRenderer } from '../src/extensions/tabs.ts'
 export {
   type CoreImportFormat, importDocument, ImportInputError, type ImportInputReason, ImportLimitError, type ImportLimitOption,
-  type ImportDiagnostic, type ImportOptions, type ImportResult,
+  type ImportDiagnostic, type Adapter, type CoreImportOptions, type ImportResult,
 } from './import.ts'
 export {
-  createWriterRegistry, RESERVED_WRITER_TARGETS, type Writer, type WriterOptions, type WriterRegistry, type WriterResult,
+  createWriterRegistry, RESERVED_WRITER_TARGETS, type BuiltInWriterOptions, type OptionsForTarget,
+  type BuiltInWriterTarget, type WriterTarget, type Writer, type WriterOptions, type WriterRegistry, type WriterResult,
   writeDocument,
 } from './writers.ts'
 export { type WriteOptions } from './write-options.ts'
@@ -272,7 +276,7 @@ export interface IncludeRegionOptions {
 
 /**
  * The region `name` of the file text `text`, as an include directive with `@region:name` selects it (C2-N-037 to
- * C2-N-043): its text and its first and last line, from 1. Where the directive reports `region_invalid`, `ok` is false
+ * C2-N-043): its text and its first and last line, from 1. Where the directive reports `region-invalid`, `ok` is false
  * and `reason` says why.
  */
 export function includeRegion(text: string, name: string, options?: IncludeRegionOptions): RegionResult {

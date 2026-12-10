@@ -9,6 +9,7 @@ import { type CatalogExtensionDefinition, type ExtensionDefinition, type Extensi
 import { type IncludeConfig, type IncludeResolver, includeSettings, type IncludeSettings } from './include-settings.ts'
 import { type CodeBlockNode, pointerKey, type ReadonlyNode } from './ast.ts'
 import { type QuoteGlyphs } from './ast-text.ts'
+import { type DiagnosticCode } from './diagnostic-codes.ts'
 import { SMART_APOSTROPHE, SMART_GLYPHS } from './inline-tables.ts'
 
 const APOSTROPHE_GLYPH = SMART_GLYPHS[SMART_APOSTROPHE]!
@@ -17,6 +18,26 @@ export type HeadingIds = 'off' | 'keep-case' | 'lower' | 'ascii' | 'ascii-lower'
 export type Mode = 'interactive' | 'static'
 export type Profile = 'full' | 'article' | 'comment' | 'minimal'
 export type SoftBreak = 'newline' | 'space' | 'br'
+
+/** Core labels are checked by name; extensions use their qualified namespace. */
+export interface Labels {
+  footnoteBacklink?: string
+  indexBackref?: string
+  tabsGroup?: string
+  codeGroup?: string
+  endnotes?: string
+  tocNav?: string
+  task?: string
+  admonitionNote?: string
+  admonitionTip?: string
+  admonitionWarning?: string
+  admonitionDanger?: string
+  admonitionInfo?: string
+  admonitionSuccess?: string
+  admonitionExample?: string
+  admonitionQuote?: string
+  [key: `${string}.${string}`]: string | undefined
+}
 
 /** C2-H-128: a deny list or an allow list of URL schemes. There is no off value. */
 export interface UrlPolicy {
@@ -52,7 +73,7 @@ export interface Options {
   /** Trusted host HTML for ordinary code blocks; undefined selects the core HTML. */
   codeBlockRenderer?: CodeBlockRenderer | null
   symbols?: Readonly<Record<string, string>>
-  labels?: Readonly<Record<string, string>>
+  labels?: Readonly<Labels>
   social?: Social | null
   sourceLines?: boolean
   sections?: boolean
@@ -99,7 +120,7 @@ export interface Settings {
   headingIds: HeadingIds
   mode: Mode
   symbols: Readonly<Record<string, string>>
-  labels: Readonly<Record<string, string>>
+  labels: Readonly<Labels>
   social: Social | null
   sourceLines: boolean
   sections: boolean
@@ -115,7 +136,7 @@ export interface Settings {
   semanticKeys: readonly (readonly [string, string | null])[]
   /** The quote glyphs of a registered extension and its apostrophe, or null for those of C2-H-078. */
   quotes: QuoteGlyphs | null
-  allowLosses: ReadonlySet<string>
+  allowLosses: ReadonlySet<DiagnosticCode>
   maxLosses: number
   softBreak: SoftBreak
   headingShift: number
@@ -268,6 +289,11 @@ function stringMap(options: OptionMap, name: string): Readonly<Record<string, st
   if (!isPlainObject(value) || !Object.values(value).every((text) => typeof text === 'string')) {
     throw new CarveOptionError(name, 'not a map of strings')
   }
+  if (name === 'labels') for (const key of Object.keys(value)) {
+    if (!Object.hasOwn(DEFAULT_LABELS, key) && !/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/u.test(key)) {
+      throw new CarveOptionError(name, `unknown label ${key}`, 'invalid-value', `/${pointerKey(key)}`)
+    }
+  }
   return value as Readonly<Record<string, string>>
 }
 
@@ -322,12 +348,12 @@ function checkNames(given: OptionMap, call: ReadingCall): void {
 }
 
 /** C2-H-204: each entry is a code of the render-loss channel. */
-function allowLossesValue(value: unknown): readonly string[] {
+function allowLossesValue(value: unknown): readonly RenderLossCode[] {
   if (value === undefined) return []
   const list = value as readonly string[]
   const unknown = list.find((code) => !LOSS_CODES.has(code))
   if (unknown !== undefined) throw new CarveOptionError('allowLosses', `${JSON.stringify(unknown)} is no render-loss code`)
-  return list
+  return list as readonly RenderLossCode[]
 }
 
 export function extensionsValue(value: unknown): readonly ExtensionDefinition[] {
@@ -479,7 +505,7 @@ export function readOptions(options: object | undefined, stage: ReadingCall): Se
     headingIds: enumValue(given, 'headingIds') as HeadingIds,
     mode: enumValue(given, 'mode') as Mode,
     symbols: stringMap(given, 'symbols') ?? {},
-    labels: { ...DEFAULT_LABELS, ...stringMap(given, 'labels') },
+    labels: { ...DEFAULT_LABELS, ...stringMap(given, 'labels') } as Labels,
     social: socialValue(given),
     sourceLines: booleanValue(given, 'sourceLines'),
     sections: booleanValue(given, 'sections'),

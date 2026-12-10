@@ -1,7 +1,7 @@
 import { type Attrs, type Block, type BlockExtensionNode, type CodeBlockNode, type DivNode, type DocumentNode,
   type LeafExtensionNode,
   type Inline, type InlineExtensionNode, type Node } from '../ast.ts'
-import { type Mode, type Profile, type UrlPolicy } from '../options.ts'
+import { type Labels, type Mode, type Profile, type UrlPolicy } from '../options.ts'
 import type { ContentOutput, OutputAttribute, OutputNode } from './output.ts'
 
 export interface ExtensionSource {
@@ -76,7 +76,7 @@ export interface ExtensionRenderHost {
   /** The attributes of an element for `node`, in core writer order, as pairs to put in `attributes` (C2-X-083). */
   attributes(node: Node, options?: { readonly block?: boolean, readonly bare?: boolean, readonly style?: string }): OutputAttribute[]
   nextId(prefix: string, writtenSuffixes?: readonly string[]): string
-  readonly labels: Readonly<Record<string, string>>
+  readonly labels: Readonly<Labels>
   readonly profile: Profile
   readonly urlPolicy: UrlPolicy
   readonly mode: Mode

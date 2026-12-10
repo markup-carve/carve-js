@@ -25,7 +25,7 @@ export interface AnsiExportOptions extends ExportOptions {
 }
 
 /** The targets of the exports, in the order the writer registry lists them. */
-export const EXPORT_TARGETS: readonly ExportTarget[] = ['markdown', 'plain', 'ansi']
+export { EXPORT_TARGETS } from '../target-names.ts'
 
 function run(target: ExportTarget, document: ReadonlyDocumentNode,
   options: (MarkdownExportOptions & AnsiExportOptions) | undefined): ExportResult {

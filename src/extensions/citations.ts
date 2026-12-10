@@ -7,6 +7,7 @@ import { type ExtensionBundle, attribute, claimDirective, coreBlocks, declare, d
   inlineAttributes, slotRenderer, viewIds, walkView } from './apparatus.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from './output.ts'
 import { type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
+import { CarveOptionError } from '../options.ts'
 
 const CITE = 'carve.cite'
 const REFERENCES = 'carve.references'
@@ -31,13 +32,15 @@ export interface CslEntry {
 
 export interface CitationsOptions {
   /** `numbered` (default) writes `[1]`; `author-date` writes `(Author Year)`. */
-  mode?: 'numbered' | 'author-date'
+  mode?: CitationMode
   /**
    * An external CSL-JSON pool. Keys resolve against the document's entries first, then this pool. When it is given, even
    * empty, each use gets an id and each listed entry back-links to its uses. The extension reads no file.
    */
   bibliography?: readonly CslEntry[]
 }
+
+export type CitationMode = 'numbered' | 'author-date'
 
 interface Entry { blocks: Block[], author?: string, year?: string }
 
@@ -349,8 +352,18 @@ export const referencesRenderer: ExtensionRenderer = slotRenderer('body')
 
 /** The provisional standard citations extension. */
 export function citations(options: CitationsOptions = {}): ExtensionBundle {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new CarveOptionError('options', 'not an object')
+  }
+  for (const key of Object.keys(options)) if (key !== 'mode' && key !== 'bibliography') {
+    throw new CarveOptionError(key, 'unknown citations option', 'unknown-option')
+  }
   if (options.mode !== undefined && options.mode !== 'numbered' && options.mode !== 'author-date') {
-    throw new Error('invalid citations mode')
+    throw new CarveOptionError('mode', 'invalid citations mode')
+  }
+  if (options.bibliography !== undefined && (!Array.isArray(options.bibliography) ||
+    !options.bibliography.every((entry) => entry !== null && typeof entry === 'object' && typeof entry.id === 'string'))) {
+    throw new CarveOptionError('bibliography', 'not a list of CSL entries with string ids')
   }
   const render = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode =>
     renderCitation(node, host, options.mode)

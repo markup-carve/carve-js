@@ -363,7 +363,7 @@ describe('linkPolicy', () => {
     const src = '[a](https://docs.ok.org) [b](https://other.org) [m](mailto:x@ok.org)\n'
     expect(render(src, { extensions: [linkPolicy({ allowedDomains: ['ok.org'] }).extensions[0]!] })).toBe(
       '<p><a href="https://docs.ok.org">a</a> b <a href="mailto:x@ok.org">m</a></p>')
-    expect(render(src, { extensions: [linkPolicy({ allowedSchemes: ['https'] }).extensions[0]!] })).toBe(
+    expect(render(src, { extensions: [linkPolicy({ allow: ['https'] }).extensions[0]!] })).toBe(
       '<p><a href="https://docs.ok.org">a</a> <a href="https://other.org">b</a> m</p>')
   })
 })

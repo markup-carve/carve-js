@@ -54,8 +54,8 @@ describe('captioned paragraphs in items and descriptions', () => {
 })
 
 describe('the layout sidecar', () => {
-  const sidecar = (encoding: string, source: string, endByte: number): unknown => ({ version: 2, encoding, source, lineEndings: 'none',
-    bom: false, nodes: [{ path: '/children/0', startByte: 0, endByte, blankLinesBefore: 0, blankLinesAfter: 0 }] })
+  const sidecar = (encoding: string, source: string, endOffset: number): unknown => ({ version: 2, encoding, source, lineEndings: 'none',
+    bom: false, nodes: [{ path: '/children/0', startOffset: 0, endOffset, blankLinesBefore: 0, blankLinesAfter: 0 }] })
 
   it('C2-L-056, C2-L-012: a base64 source holds the bytes, and the ranges count them', () => {
     expect(validateLayout(sidecar('base64', 'Yf9i', 3))).toBeDefined()
@@ -150,7 +150,7 @@ describe('a source given as bytes', () => {
     const { layout } = parseWithLayout(bytes(0x61, 0xff, 0x0a, 0x0a, 0x62))
     expect(layout.encoding).toBe('base64')
     expect(layout.source).toBe('Yf8KCmI=')
-    expect(layout.nodes.map((node) => [node.startByte, node.endByte])).toEqual([[0, 2], [4, 5]])
+    expect(layout.nodes.map((node) => [node.startOffset, node.endOffset])).toEqual([[0, 2], [4, 5]])
     expect(validateLayout(layout)).toBe(layout)
     expect(parseWithLayout(new TextEncoder().encode('a\n')).layout.encoding).toBe('utf-8')
   })

@@ -2,20 +2,28 @@
  * The source upgrade of the reference engine (`@markup-carve/carve/upgrade`, C2-T-003, spec/0.2/UPGRADING.md): it
  * rewrites Carve 0.1 source into Carve 0.2. Kept off the root entry because it carries the 0.1 reader.
  */
-import { upgrade as upgradeImpl, type UpgradeResult as UpgradeCore } from '../upgrade/src/upgrade.ts'
+import { upgrade as upgradeImpl } from '../upgrade/src/upgrade.ts'
 import { upgradeEdits, type UpgradeEdit } from '../upgrade/src/source-edits.ts'
-import { recordsInBytes, type ReportRecord as CoreRecord } from '../upgrade/src/report.ts'
+import { recordsInBytes, type EntryClass } from '../upgrade/src/report.ts'
+import { type ByteRange } from '../src/byte-range.ts'
 import { CarveOptionError } from '../src/options.ts'
 import { checkOptions } from './check.ts'
 import { type RegisteredExtension } from '../upgrade/src/extension-respell.ts'
 
 export { type UpgradeEdit } from '../upgrade/src/source-edits.ts'
 export { type RegisteredExtension } from '../upgrade/src/extension-respell.ts'
+export { type EntryClass } from '../upgrade/src/report.ts'
 
 /** One line of the upgrade report. */
-export interface ReportRecord extends Omit<CoreRecord, 'range'> {
+export interface ReportRecord {
+  entry: string
+  class: EntryClass | 'summary' | 'unverified-explanation' | 'mismatch'
+  line: number
   /** The UTF-8 byte range of the input that needs review, as the ranges of diagnostics count (C2-A-173). */
-  range?: { startOffset: number, endOffset: number }
+  range?: ByteRange
+  status?: 'no-mapped-row'
+  message: string
+  lint?: string
 }
 
 /** The options of `upgrade`. */
@@ -26,8 +34,12 @@ export interface UpgradeOptions {
   registeredExtensions?: readonly RegisteredExtension[]
 }
 
-export interface UpgradeResult extends Omit<UpgradeCore, 'records'> {
+export interface UpgradeResult {
+  output: string
+  changed: boolean
   records: ReportRecord[]
+  check: 'pass' | 'explained' | 'mismatch'
+  engine01: string
   /** With `edits`: one entry per change, in source order, with the UTF-8 byte range of the input and the upgrade row. */
   edits?: UpgradeEdit[]
 }

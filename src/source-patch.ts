@@ -7,6 +7,7 @@ import { validateTree } from './ast-validate.ts'
 import { AST_RESULTS } from './ast-tables.ts'
 import { parseWithLayout } from './api.ts'
 import { type Diagnostic } from './diagnostics.ts'
+import { type ByteRange } from './byte-range.ts'
 import { type ExtensionDefinition } from './extensions/types.ts'
 import { formatWithDiagnostics, type FormatOptions } from './format.ts'
 import { type SourceLayout } from './layout.ts'
@@ -24,9 +25,7 @@ export interface SourceSnapshot {
 /** The planner only reads the snapshot tree. */
 type ReadSnapshot = Omit<SourceSnapshot, 'tree'> & { readonly tree: DocumentNode }
 
-export interface SourceEdit {
-  startByte: number
-  endByte: number
+export interface SourceEdit extends ByteRange {
   replacement: string
 }
 
@@ -38,11 +37,9 @@ export interface SourcePatch {
   edits: SourceEdit[]
 }
 
-export interface SourcePatchDiagnostic {
+export interface SourcePatchDiagnostic extends Partial<ByteRange> {
   code: Diagnostic['code']
   path: string
-  startByte?: number
-  endByte?: number
   message: string
 }
 
@@ -131,16 +128,16 @@ function boundaries(bytes: Uint8Array): Uint8Array {
 function checkEditShape(edit: SourceEdit, path: string, length: number, allowed: Uint8Array): void {
   if (edit === null || typeof edit !== 'object') fail(path, 'edit must be an object')
   for (const key of Object.keys(edit)) {
-    if (!['startByte', 'endByte', 'replacement'].includes(key)) fail(`${path}/${key}`, 'unknown edit field')
+    if (!['startOffset', 'endOffset', 'replacement'].includes(key)) fail(`${path}/${key}`, 'unknown edit field')
   }
-  if (!isCount(edit.startByte)) fail(`${path}/startByte`, 'invalid start', 'out-of-bounds')
-  if (!isCount(edit.endByte)) fail(`${path}/endByte`, 'invalid end', 'out-of-bounds')
-  if (edit.endByte < edit.startByte || edit.endByte > length) fail(`${path}/endByte`, 'invalid end', 'out-of-bounds')
+  if (!isCount(edit.startOffset)) fail(`${path}/startOffset`, 'invalid start', 'out-of-bounds')
+  if (!isCount(edit.endOffset)) fail(`${path}/endOffset`, 'invalid end', 'out-of-bounds')
+  if (edit.endOffset < edit.startOffset || edit.endOffset > length) fail(`${path}/endOffset`, 'invalid end', 'out-of-bounds')
   if (typeof edit.replacement !== 'string' || strictDecoder.decode(encoder.encode(edit.replacement)) !== edit.replacement) {
     fail(`${path}/replacement`, 'invalid UTF-8 replacement')
   }
-  if (allowed[edit.startByte] !== 1) fail(`${path}/startByte`, 'invalid UTF-8 boundary', 'invalid-utf8-boundary')
-  if (allowed[edit.endByte] !== 1) fail(`${path}/endByte`, 'invalid UTF-8 boundary', 'invalid-utf8-boundary')
+  if (allowed[edit.startOffset] !== 1) fail(`${path}/startOffset`, 'invalid UTF-8 boundary', 'invalid-utf8-boundary')
+  if (allowed[edit.endOffset] !== 1) fail(`${path}/endOffset`, 'invalid UTF-8 boundary', 'invalid-utf8-boundary')
 }
 
 function checkedEdits(patch: SourcePatch, bytes: Uint8Array): void {
@@ -152,12 +149,12 @@ function checkedEdits(patch: SourcePatch, bytes: Uint8Array): void {
     const path = `/edits/${index}`
     if (edit === undefined) fail(path, 'edit must be an object')
     checkEditShape(edit, path, bytes.length, allowed)
-    if (edit.startByte < end) fail(`${path}/startByte`, 'edits overlap or are out of order', 'out-of-order-or-overlap')
-    if (insertion && edit.startByte === end && edit.startByte === edit.endByte) {
-      fail(`${path}/startByte`, 'ambiguous insertion order', 'ambiguous-insertion')
+    if (edit.startOffset < end) fail(`${path}/startOffset`, 'edits overlap or are out of order', 'out-of-order-or-overlap')
+    if (insertion && edit.startOffset === end && edit.startOffset === edit.endOffset) {
+      fail(`${path}/startOffset`, 'ambiguous insertion order', 'ambiguous-insertion')
     }
-    end = edit.endByte
-    insertion = edit.startByte === edit.endByte
+    end = edit.endOffset
+    insertion = edit.startOffset === edit.endOffset
   }
 }
 
@@ -172,11 +169,11 @@ export function applySourcePatch(source: string | Uint8Array, patch: SourcePatch
   let cursor = 0
   let length = 0
   for (const edit of patch.edits) {
-    const before = bytes.subarray(cursor, edit.startByte)
+    const before = bytes.subarray(cursor, edit.startOffset)
     const inserted = encoder.encode(edit.replacement)
     parts.push(before, inserted)
     length += before.length + inserted.length
-    cursor = edit.endByte
+    cursor = edit.endOffset
   }
   parts.push(bytes.subarray(cursor))
   length += bytes.length - cursor
@@ -192,7 +189,7 @@ function patchFor(source: string | Uint8Array, target: DocumentNode, edits: Sour
     targetTreeFingerprint: treeFingerprint(target), edits }
 }
 
-function narrow(before: Uint8Array, after: Uint8Array, startByte: number): SourceEdit | null {
+function narrow(before: Uint8Array, after: Uint8Array, startOffset: number): SourceEdit | null {
   let head = 0
   while (head < before.length && head < after.length && before[head] === after[head]) head++
   let tail = 0
@@ -203,7 +200,7 @@ function narrow(before: Uint8Array, after: Uint8Array, startByte: number): Sourc
   const bBoundaries = boundaries(after)
   while (head > 0 && (aBoundaries[head] !== 1 || bBoundaries[head] !== 1)) head--
   while (tail > 0 && (aBoundaries[before.length - tail] !== 1 || bBoundaries[after.length - tail] !== 1)) tail--
-  return { startByte: startByte + head, endByte: startByte + before.length - tail,
+  return { startOffset: startOffset + head, endOffset: startOffset + before.length - tail,
     replacement: strictDecoder.decode(after.subarray(head, after.length - tail)) }
 }
 
@@ -214,14 +211,14 @@ function uniqueLinePositions(lines: readonly string[]): Map<string, number> {
 }
 
 function appendLineGap(edits: SourceEdit[], oldLines: readonly string[], newLines: readonly string[],
-  oldStart: number, oldEnd: number, newStart: number, newEnd: number, startByte: number): void {
+  oldStart: number, oldEnd: number, newStart: number, newEnd: number, startOffset: number): void {
   if (oldEnd - oldStart !== newEnd - newStart) {
     const edit = narrow(encoder.encode(oldLines.slice(oldStart, oldEnd).join('')),
-      encoder.encode(newLines.slice(newStart, newEnd).join('')), startByte)
+      encoder.encode(newLines.slice(newStart, newEnd).join('')), startOffset)
     if (edit !== null) edits.push(edit)
     return
   }
-  let offset = startByte
+  let offset = startOffset
   for (let at = 0; at < oldEnd - oldStart; at++) {
     const old = encoder.encode(required(oldLines[oldStart + at]))
     const next = encoder.encode(required(newLines[newStart + at]))
@@ -274,7 +271,7 @@ function islandEnding(bytes: Uint8Array, first: number, last: number): string {
 function patchDiagnostics(diagnostics: readonly Diagnostic[]): SourcePatchDiagnostic[] {
   return diagnostics.map((entry) => ({ code: entry.code,
     path: entry.path ?? '', message: entry.message,
-    ...(entry.range === undefined ? {} : { startByte: entry.range.startOffset, endByte: entry.range.endOffset }) }))
+    ...(entry.range === undefined ? {} : { startOffset: entry.range.startOffset, endOffset: entry.range.endOffset }) }))
 }
 
 function unresolved(diagnostics: readonly Diagnostic[]): SourcePatchResult {
@@ -407,7 +404,7 @@ function carriedTree(snapshot: DocumentNode, actual: DocumentNode): DocumentNode
 /** One planner owns the source bytes and layout index for every changed block. */
 class SourcePlanner {
   private readonly bytes: Uint8Array
-  private readonly ranges: Map<string, { startByte: number, endByte: number }>
+  private readonly ranges: Map<string, { startOffset: number, endOffset: number }>
   private readonly snapshot: ReadSnapshot
   private readonly target: DocumentNode
   private readonly extensions: readonly ExtensionDefinition[]
@@ -424,7 +421,7 @@ class SourcePlanner {
     const path = `/children/${index}`
     const entry = this.ranges.get(path)
     if (entry === undefined) throw new CarveLayoutError(path, 'tree-mismatch', 'has no source range')
-    const [first, last] = lineIsland(this.bytes, entry.startByte, entry.endByte)
+    const [first, last] = lineIsland(this.bytes, entry.startOffset, entry.endOffset)
     const isolated: DocumentNode = { ...this.target, children: [required(this.target.children[index])] }
     delete isolated.srcByteLength
     delete isolated.pos
@@ -445,7 +442,7 @@ class SourcePlanner {
     const path = `/children/${index}`
     const entry = this.ranges.get(path)
     if (entry === undefined) throw new CarveLayoutError(path, 'tree-mismatch', 'has no source range')
-    return lineIsland(this.bytes, entry.startByte, entry.endByte)
+    return lineIsland(this.bytes, entry.startOffset, entry.endOffset)
   }
 
   private writtenBlock(index: number): string {
@@ -464,14 +461,14 @@ class SourcePlanner {
     const needsBreak = this.bytes.length > 0 && this.bytes[this.bytes.length - 1] !== 0x0a
     const replacement = gap < before ? block + separator : before === 0 ? block
       : (needsBreak ? separator + separator : separator) + block
-    return [{ startByte: offset, endByte: offset, replacement }]
+    return [{ startOffset: offset, endOffset: offset, replacement }]
   }
 
   private deletion(gap: number, before: number): SourceEdit[] {
     const [start, end] = this.range(gap)
     const first = gap === before - 1 && gap > 0 ? this.range(gap - 1)[1] : start
     const last = gap < before - 1 ? this.range(gap + 1)[0] : end
-    return [{ startByte: first, endByte: last, replacement: '' }]
+    return [{ startOffset: first, endOffset: last, replacement: '' }]
   }
 
   private singleStructuralEdit(): SourceEdit[] | null {

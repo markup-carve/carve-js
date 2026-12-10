@@ -489,8 +489,8 @@ class ContainerRecord implements Container {
     const layout = this.context.layouts.get(this.path)
     if (layout === undefined) return 1
     const { chars, source } = this.context
-    const start = chars[layout.startByte] ?? 0
-    const end = chars[layout.endByte] ?? source.length
+    const start = chars[layout.startOffset] ?? 0
+    const end = chars[layout.endOffset] ?? source.length
     const marker = layout.markerRaw === undefined ? -1 : markerLineStart(source, start, end, layout.markerRaw)
     return this.context.offsetLines[marker < 0 ? start : marker] ?? 1
   }
@@ -931,7 +931,7 @@ function blockSpan(item: Walked, context: LintContext): { start: number, end: nu
   if (item.node.pos !== undefined) return { start: context.chars[item.node.pos.startOffset] ?? 0, end: undefined }
   const layout = context.layouts.get(item.path)
   if (layout === undefined) return undefined
-  return { start: context.chars[layout.startByte] ?? 0, end: context.chars[layout.endByte] ?? context.source.length }
+  return { start: context.chars[layout.startOffset] ?? 0, end: context.chars[layout.endOffset] ?? context.source.length }
 }
 
 interface LineSpans { first: Int32Array, last: Int32Array, kind: Uint8Array }
@@ -1022,7 +1022,7 @@ function ownerContent(type: string, layout: NodeLayout | undefined, quotes: numb
   if (type === 'block_quote' || type === 'document') return 0
   if (layout?.contentColumn !== undefined) return layout.contentColumn
   if (layout === undefined) return 0
-  return columnOf(context.source, context.chars[layout.startByte] ?? 0, quotes)
+  return columnOf(context.source, context.chars[layout.startOffset] ?? 0, quotes)
 }
 
 interface PathSpan { path: string, from: number, to: number }
@@ -1035,7 +1035,7 @@ function sortedPathsOf(context: LintContext): PathSpan[] {
   if (list !== undefined) return list
   list = []
   for (const [path, layout] of context.layouts) {
-    list.push({ path, from: context.chars[layout.startByte] ?? 0, to: context.chars[layout.endByte] ?? 0 })
+    list.push({ path, from: context.chars[layout.startOffset] ?? 0, to: context.chars[layout.endOffset] ?? 0 })
   }
   list.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
   sortedPaths.set(context.layouts, list)
@@ -1060,8 +1060,8 @@ function childCovers(path: string, start: number, end: number, context: LintCont
 
 function earlierCloser(path: string, layout: NodeLayout, width: number, context: LintContext): boolean {
   if (layout.closerRaw !== undefined) return layout.closerRaw !== ''
-  const from = context.chars[layout.startByte] ?? 0
-  const to = context.chars[layout.endByte] ?? 0
+  const from = context.chars[layout.startOffset] ?? 0
+  const to = context.chars[layout.endOffset] ?? 0
   const first = context.offsetLines[from] ?? 1
   const last = context.offsetLines[Math.max(from, to - 1)] ?? first
   for (let number = first + 1; number <= last; number++) {
@@ -1089,10 +1089,10 @@ function colonLayoutsOf(context: LintContext): ColonLayout[] {
   for (const [path, layout] of context.layouts) {
     const type = context.nodeTypes.get(path)
     if (type === undefined || !COLON_KINDS.has(type)) continue
-    const from = openerStart(context.source, context.chars[layout.startByte] ?? 0)
+    const from = openerStart(context.source, context.chars[layout.startOffset] ?? 0)
     let width = 0
     while (context.source.charCodeAt(from + width) === 58) width++
-    if (width >= 3) found.push({ path, layout, type, from, to: context.chars[layout.endByte] ?? 0, width })
+    if (width >= 3) found.push({ path, layout, type, from, to: context.chars[layout.endOffset] ?? 0, width })
   }
   colonLayouts.set(context.layouts, found)
   return found
@@ -1192,7 +1192,7 @@ function ownersOf(context: LintContext): Owner[] {
   list = []
   for (const [path, layout] of context.layouts) {
     if (!OWNER_BOUNDARIES.has(context.nodeTypes.get(path) ?? '')) continue
-    list.push({ path, from: context.chars[layout.startByte] ?? 0, to: context.chars[layout.endByte] ?? 0, parent: -1 })
+    list.push({ path, from: context.chars[layout.startOffset] ?? 0, to: context.chars[layout.endOffset] ?? 0, parent: -1 })
   }
   list.sort((a, b) => a.from - b.from || b.to - a.to || a.path.length - b.path.length)
   const open: number[] = []

@@ -5,12 +5,12 @@
 import { format } from '../src/format.ts'
 
 /** What the printer gets: the whole source. `format` parses and writes in one step, so there is no tree to hand over. */
-interface CarveSource {
+export interface CarveSource {
   type: 'carve-source'
   source: string
 }
 
-interface PrintOptions {
+export interface PrintOptions {
   carveAlignTables?: boolean
   carveNormalize?: boolean
   [option: string]: unknown

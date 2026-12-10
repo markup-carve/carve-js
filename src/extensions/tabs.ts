@@ -4,6 +4,8 @@ import { plainText } from '../ast-text.ts'
 import { claimedSourceName, divSource, remainingAttrs } from './claims.ts'
 import { type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
 import { append } from '../append.ts'
+import { CarveOptionError } from '../options.ts'
+import { type ExtensionBundle } from './standard/bundle.ts'
 
 function tabNode(node: DivNode): BlockExtensionNode {
   const title = node.title ?? []
@@ -55,8 +57,20 @@ function selectedTab(tabs: readonly Node[]): number {
 }
 
 /** C2-X-043: the interactive channel offers CSS radios or semantic ARIA controls. */
-export function standardTabsRenderer(options: { mode?: 'css' | 'aria' } = {}): ExtensionRenderer {
-  if (options.mode !== undefined && options.mode !== 'css' && options.mode !== 'aria') throw new Error('invalid tabs mode')
+export type TabsMode = 'css' | 'aria'
+
+export interface TabsOptions { mode?: TabsMode }
+
+export function standardTabsRenderer(options: TabsOptions = {}): ExtensionRenderer {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new CarveOptionError('options', 'not an object')
+  }
+  for (const key of Object.keys(options)) if (key !== 'mode') {
+    throw new CarveOptionError(key, 'unknown tabs option', 'unknown-option')
+  }
+  if (options.mode !== undefined && options.mode !== 'css' && options.mode !== 'aria') {
+    throw new CarveOptionError('mode', 'invalid tabs mode')
+  }
   return { version: '1', render: (node, host) => renderTabs(node, host, options.mode ?? 'css'), buildTime: renderStaticTabs }
 }
 
@@ -133,3 +147,8 @@ function renderStaticTabs(node: BlockExtensionNode | InlineExtensionNode, host: 
 
 /** C2-X-043 to C2-X-048: both channels keep all panel content. */
 export const tabsRenderer: ExtensionRenderer = standardTabsRenderer()
+
+/** The two definitions and renderer are registered as one standard bundle. */
+export function tabs(options: TabsOptions = {}): ExtensionBundle {
+  return { extensions: tabsExtensions, renderers: { 'carve.tabs': standardTabsRenderer(options) } }
+}

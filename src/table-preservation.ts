@@ -46,11 +46,11 @@ export interface TablePreservationOptions {
   urlPolicy?: UrlPolicy
 }
 
-type AssessmentOnly = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'>
-export type TableTargetOptions<T extends TableTarget> = [T] extends ['html'] ? AssessmentOnly & RenderOptions
-  : [T] extends ['markdown'] ? AssessmentOnly & MarkdownExportOptions
-    : [T] extends ['ansi'] ? AssessmentOnly & AnsiExportOptions
-      : [T] extends ['plain'] ? AssessmentOnly & PlainTextExportOptions : AssessmentOnly & ExportOptions
+export type TableAssessmentOptions = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'>
+export type TableTargetOptions<T extends TableTarget> = [T] extends ['html'] ? TableAssessmentOptions & RenderOptions
+  : [T] extends ['markdown'] ? TableAssessmentOptions & MarkdownExportOptions
+    : [T] extends ['ansi'] ? TableAssessmentOptions & AnsiExportOptions
+      : [T] extends ['plain'] ? TableAssessmentOptions & PlainTextExportOptions : TableAssessmentOptions & ExportOptions
 
 export class CarvePreservationError extends CarveError {
   override readonly name = 'CarvePreservationError'

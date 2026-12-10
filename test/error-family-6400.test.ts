@@ -14,7 +14,7 @@ function thrown(run: () => unknown): unknown {
   throw new Error('expected a refusal')
 }
 
-function patchOf(source: string, edits: { startByte: number, endByte: number, replacement: string }[],
+function patchOf(source: string, edits: { startOffset: number, endOffset: number, replacement: string }[],
   fingerprint = sourceFingerprint(source)) {
   return { version: 2 as const, sourceBytes: new TextEncoder().encode(source).length, sourceFingerprint: fingerprint,
     targetTreeFingerprint: treeFingerprint(parse(source)), edits }
@@ -62,13 +62,13 @@ describe('one error family (carve-js#6400)', () => {
   it('source patch reasons are stable codes, with the prose in the message', () => {
     const stale = thrown(() => applySourcePatch('a', patchOf('a', [], `sha256:${'0'.repeat(64)}`))) as CarveSourcePatchError
     expect([stale.path, stale.reason, stale.message]).toEqual(['', 'stale-source', '/: stale source fingerprint'])
-    const reason = (edits: { startByte: number, endByte: number, replacement: string }[], source = 'ab') =>
+    const reason = (edits: { startOffset: number, endOffset: number, replacement: string }[], source = 'ab') =>
       (thrown(() => applySourcePatch(source, patchOf(source, edits))) as CarveSourcePatchError).reason
-    expect(reason([{ startByte: 0, endByte: 9, replacement: '' }])).toBe('out-of-bounds')
-    expect(reason([{ startByte: 1, endByte: 2, replacement: '' }, { startByte: 0, endByte: 1, replacement: '' }]))
+    expect(reason([{ startOffset: 0, endOffset: 9, replacement: '' }])).toBe('out-of-bounds')
+    expect(reason([{ startOffset: 1, endOffset: 2, replacement: '' }, { startOffset: 0, endOffset: 1, replacement: '' }]))
       .toBe('out-of-order-or-overlap')
-    expect(reason([{ startByte: 1, endByte: 1, replacement: '' }], 'é')).toBe('invalid-utf8-boundary')
-    expect(reason([{ startByte: -1, endByte: 0, replacement: '' }])).toBe('out-of-bounds')
+    expect(reason([{ startOffset: 1, endOffset: 1, replacement: '' }], 'é')).toBe('invalid-utf8-boundary')
+    expect(reason([{ startOffset: -1, endOffset: 0, replacement: '' }])).toBe('out-of-bounds')
     expect((thrown(() => applySourcePatch('a', { ...patchOf('a', []), version: 3 as 2 })) as CarveSourcePatchError).reason)
       .toBe('unsupported-version')
   })

@@ -9,14 +9,15 @@
  */
 import { importDocument as importAny, type ImportResult } from '../import/src/index.ts'
 import { CarveOptionError } from '../src/options.ts'
-import { checkOptions } from './check.ts'
-import { importText, type ImportOptions as CoreImportOptions } from './import.ts'
+import { checkOptions, labelRecord } from './check.ts'
+import { importText, type CoreImportOptions } from './import.ts'
 
 export { BBCODE_MAX_INPUT_LENGTH, BbcodeInputTooLargeError } from '../import/src/bbcode.ts'
 export {
   ImportInputError, type ImportInputReason, ImportLimitError, type ImportLimitOption, type ImportDiagnostic, type ImportResult,
 } from '../import/src/kit.ts'
 export type { ImportConstruct } from '../import/src/hub-constructs.ts'
+export type { Adapter } from './import.ts'
 
 /** The formats this entry reads. */
 export type ImportFormat = 'markdown' | 'gfm' | 'djot' | 'bbcode' | 'html'
@@ -63,5 +64,7 @@ export function importDocument(input: string | Uint8Array, options: ImportOption
     fencedDivs: 'boolean', attributes: 'boolean', inlineFootnotes: 'boolean', abbreviations: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses',
     constructs: 'boolean', maxNodes: 'count', maxDepth: 'count', preserveHeadingIds: 'ids' })
   if (!FORMATS.includes(options.from)) throw new CarveOptionError('from', `unknown value ${JSON.stringify(options.from)}`)
-  return importAny(importText(input, options.from), options)
+  const { labels, ...rest } = options
+  return importAny(importText(input, options.from), { ...rest,
+    ...(labels === undefined ? {} : { labels: labelRecord(labels) }) })
 }

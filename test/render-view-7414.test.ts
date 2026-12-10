@@ -133,7 +133,7 @@ describe('C2-T-054 and C2-A-223: transient render view', () => {
   it('includes definitions before expansion and stops before document transforms', () => {
     const input = '{{ defs.crv }}\n\n{{ $v }}\n'
     const includes = ({ path }: { path: string }) => path === 'defs.crv'
-      ? { text: '{$v}: X\n', id: path } : { error: 'not_found' as const }
+      ? { text: '{$v}: X\n', id: path } : { error: 'not-found' as const }
     const view = renderView(input, { includes })
     expect(view.children[1]?.origin?.name).toBe('v')
     expect(render(input, { includes })).toBe('<p>X</p>')

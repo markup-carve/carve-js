@@ -7,6 +7,10 @@ import { CarveOptionError, type RenderOptions } from '../src/options.ts'
 import { CarveWriteError, writeReadingLayout, writerHasLoss } from '../src/write.ts'
 import { checkOptions } from './check.ts'
 import { type WriteOptions } from './write-options.ts'
+import { EXPORT_TARGETS, type ExportTarget } from '../src/target-names.ts'
+
+export type BuiltInWriterTarget = 'html' | 'carve'
+export type WriterTarget = BuiltInWriterTarget | ExportTarget
 
 /** The options every writer reads; a writer also reads its own, and refuses a name it does not know. */
 export interface WriterOptions {
@@ -50,7 +54,7 @@ export interface WriterRegistry {
 }
 
 /** Targets kept for the exports of `@markup-carve/carve/export`, which only they may register. */
-export const RESERVED_WRITER_TARGETS: readonly string[] = ['markdown', 'plain', 'ansi']
+export const RESERVED_WRITER_TARGETS: readonly ExportTarget[] = EXPORT_TARGETS
 
 /** Marks the writers of `@markup-carve/carve/export`; a symbol of the registry, so it holds across separate bundles. */
 export const EXPORT_WRITER: unique symbol = Symbol.for('@markup-carve/carve.exportWriter') as never
@@ -92,7 +96,7 @@ export function createWriterRegistry(): WriterRegistry {
       }
       const target: unknown = writer.target
       if (typeof target !== 'string' || !TARGET.test(target)) throw new CarveOptionError('writer', 'the target is not a lower-case name')
-      if (RESERVED_WRITER_TARGETS.includes(target) && !isExportWriter(writer)) {
+      if (RESERVED_WRITER_TARGETS.some((reserved) => reserved === target) && !isExportWriter(writer)) {
         throw new CarveOptionError('writer', `the target ${target} is reserved`)
       }
       if (writers.has(target)) throw new CarveOptionError('writer', `the target ${target} is taken`)
@@ -113,7 +117,7 @@ export function createWriterRegistry(): WriterRegistry {
 const builtIn = createWriterRegistry()
 
 /** Writes `document` with a built-in writer: `html` or `carve`. */
-export function writeDocument<T extends string>(
+export function writeDocument<T extends BuiltInWriterTarget>(
   target: T, document: ReadonlyDocumentNode, options?: OptionsForTarget<T>,
 ): WriterResult {
   return builtIn.write(target, document, options)

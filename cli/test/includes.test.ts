@@ -35,7 +35,7 @@ function codes(src: string, root: string, file?: string): string[] {
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 
 describe('the file resolver', () => {
-  it('C2-N-012, C2-N-014: a .. path inside the root resolves; one out of it is outside_root, also when nothing is there', () => {
+  it('C2-N-012, C2-N-014: a .. path inside the root resolves; one out of it is outside-root, also when nothing is there', () => {
     const root = tree({ 'book/main.crv': '', 'book/chapters/one.crv': '{{ ../shared/glossary.crv }}\n', 'book/shared/glossary.crv': 'Gloss.\n' })
     const book = join(root, 'book')
     expect(render('{{ chapters/one.crv }}', { includes: { resolver: fileResolver(book), file: 'main.crv' } })).toBe('<p>Gloss.</p>')
@@ -51,7 +51,7 @@ describe('the file resolver', () => {
     expect(codes('{{ https://example.org/a.crv }}', root)[0]).toBe('include-outside-root')
   })
 
-  it('C2-N-012: a symbolic link inside the root to a file or a directory outside it is outside_root', () => {
+  it('C2-N-012: a symbolic link inside the root to a file or a directory outside it is outside-root', () => {
     const outside = tree({ 'secret.crv': 'TOP SECRET\n' })
     const root = tree({ 'main.crv': '' })
     symlinkSync(join(outside, 'secret.crv'), join(root, 'link.crv'))

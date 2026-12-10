@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from '../public/index.ts'
-import { exportDocument } from '../public/export.ts'
+import { toAnsi, toMarkdown } from '../public/export.ts'
 import { createWriterRegistry, type Writer, type WriterOptions, writeDocument } from '../public/writers.ts'
 
 /** The uncalled body is checked by the production TypeScript test configuration. */
@@ -8,8 +8,8 @@ function writerOptionTypes(): void {
   const tree = parse('a')
   writeDocument('html', tree, { sourceLines: true })
   writeDocument('carve', tree, { alignTables: true })
-  exportDocument('markdown', tree, { roundtrip: true })
-  exportDocument('ansi', tree, { useColors: true })
+  toMarkdown(tree, { roundtrip: true })
+  toAnsi(tree, { useColors: true })
   createWriterRegistry().write('custom', tree, { customOption: 1 })
   const writer: Writer = { target: 'custom', write: () => ({ output: '', diagnostics: [] }) }
   const options: WriterOptions = { customOption: 1 }
@@ -19,7 +19,7 @@ function writerOptionTypes(): void {
   // @ts-expect-error Carve does not take an HTML render option.
   writeDocument('carve', tree, { sourceLines: true })
   // @ts-expect-error Markdown does not take an ANSI option.
-  exportDocument('markdown', tree, { useColors: true })
+  toMarkdown(tree, { useColors: true })
 }
 
 describe('writer target options', () => {

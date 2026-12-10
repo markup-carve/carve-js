@@ -684,5 +684,5 @@ export function fixEditsFor(source: string, diagnostic: Diagnostic): SourceEdit[
   if (diagnostic.range === undefined || diagnostic.range.endOffset > bytes.length) return null
   const found = candidates(bytes, [diagnostic])
   if (found.length === 0 || verified(bytes, found).length === 0) return null
-  return found[0]!.plan.edits.map((edit) => ({ startByte: edit.start, endByte: edit.end, replacement: edit.text }))
+  return found[0]!.plan.edits.map((edit) => ({ startOffset: edit.start, endOffset: edit.end, replacement: edit.text }))
 }

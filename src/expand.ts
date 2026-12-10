@@ -122,15 +122,15 @@ function invalidReason(node: IncludeNode, entry: string): string {
 function beforeResolver(exp: Expansion, node: IncludeNode, frame: Frame): Failure | null {
   // A bad key is more useful to report than a bad value on an earlier option.
   const invalid = node.invalid?.find((entry) => invalidReason(node, entry) === INCLUDE_KEY_UNKNOWN) ?? node.invalid?.[0]
-  if (invalid !== undefined) return { cause: 'option_invalid', values: { option: invalid, reason: invalidReason(node, invalid) } }
+  if (invalid !== undefined) return { cause: 'option-invalid', values: { option: invalid, reason: invalidReason(node, invalid) } }
   const reason = conflictReason(node)
   if (reason !== null) return { cause: 'conflict', values: { reason } }
   if (frame.depth + 1 > exp.settings.depth) return { cause: 'depth', values: { limit: String(exp.settings.depth) } }
-  if (exp.spent >= exp.settings.bytes) return { cause: 'size_spent', values: { limit: String(exp.settings.bytes) } }
+  if (exp.spent >= exp.settings.bytes) return { cause: 'size-spent', values: { limit: String(exp.settings.bytes) } }
   return null
 }
 
-const ERRORS: readonly IncludeError[] = ['outside_root', 'not_found', 'unreadable', 'non_text']
+const ERRORS: readonly IncludeError[] = ['outside-root', 'not-found', 'unreadable', 'non-text']
 const DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 /** C2-N-011: well-formed UTF-8 without U+0000. A string with an unpaired surrogate is no well-formed text either. */
@@ -173,7 +173,7 @@ function ask(exp: Expansion, node: IncludeNode, frame: Frame): { text: string, i
   if (!isAnswer(answer)) return { cause: 'unreadable' }
   if ('error' in answer) return { cause: answer.error }
   const text = textOf(answer.text)
-  return text === null ? { cause: 'non_text' } : { text, id: answer.id }
+  return text === null ? { cause: 'non-text' } : { text, id: answer.id }
 }
 
 /** C2-N-019: every positioned node of a file carries the id of that file. */
@@ -224,11 +224,11 @@ function parseLines(exp: Expansion, text: string, lines: FileLines, range: LineR
 function selectedLines(node: IncludeNode, text: string, lines: FileLines): LineRange | Failure {
   const options = node.options
   const count = lines.starts.length
-  if (options?.lines !== undefined) return lineRange(options.lines, count) ?? { cause: 'lines_past_end' }
+  if (options?.lines !== undefined) return lineRange(options.lines, count) ?? { cause: 'lines-past-end' }
   if (options?.region === undefined) return { from: 0, to: count }
   const kinds = isTableInclude(node) ? recordKinds(text, lines, options.code === 'tsv') : []
   const range = regionRange(text, lines, options.region, options.code !== undefined, (index) => kinds[index] === RECORD_QUOTED)
-  return typeof range === 'string' ? { cause: 'region_invalid', values: { name: options.region, reason: range } } : range
+  return typeof range === 'string' ? { cause: 'region-invalid', values: { name: options.region, reason: range } } : range
 }
 
 function fromParse(parsed: ParsedTree): Selected {
@@ -244,7 +244,7 @@ function select(exp: Expansion, node: IncludeNode, text: string, frame: Frame): 
   if (node.section !== undefined) {
     const parsed = exp.parse(text, frame.scope)
     const selected = selectSection(parsed, node.section, exp.headingIds)
-    return selected ?? { cause: 'section_missing', values: { name: node.section } }
+    return selected ?? { cause: 'section-missing', values: { name: node.section } }
   }
   const range = selectedLines(node, text, lines)
   if ('cause' in range) return range
@@ -296,7 +296,7 @@ function expandOne(exp: Expansion, node: IncludeNode, frame: Frame): void {
   if (answer.id === exp.settings.file || frame.around.includes(answer.id)) return fail(exp, node, { cause: 'cycle' })
   const bytes = utf8Length(answer.text)
   const limit = String(exp.settings.bytes)
-  if (exp.spent + bytes > exp.settings.bytes) return fail(exp, node, { cause: 'size_exceeded', values: { limit } })
+  if (exp.spent + bytes > exp.settings.bytes) return fail(exp, node, { cause: 'size-exceeded', values: { limit } })
   exp.spent += bytes
   const selected = select(exp, node, answer.text, frame)
   if ('cause' in selected) return fail(exp, node, selected)

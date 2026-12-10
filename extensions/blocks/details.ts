@@ -54,7 +54,7 @@ export function renderDisclosure(node: BlockExtensionNode, host: ExtensionRender
 
 function renderDetails(node: Parameters<NonNullable<ExtensionRenderer['render']>>[0], host: ExtensionRenderHost): OutputNode {
   if (node.type !== 'block_extension') throw new TypeError('carve.details is a block extension')
-  return renderDisclosure(node, host, host.labels['details'] ?? 'Details')
+  return renderDisclosure(node, host, host.labels['carve.details'] ?? 'Details')
 }
 
 export const detailsRenderer: ExtensionRenderer = { version: '1', render: renderDetails, buildTime: renderDetails }

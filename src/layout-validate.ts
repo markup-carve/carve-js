@@ -159,7 +159,7 @@ const FACTS = new Map<string, Check>([
   ['markerRaw', checkString],
   ['markerColumn', checkCountField],
   ['contentColumn', checkCountField],
-  ['continuationStyle', oneOf(['lazy', 'indent', 'marker_line', 'none'])],
+  ['continuationStyle', oneOf(['lazy', 'indent', 'marker-line', 'none'])],
   ['blankLinesBefore', checkCountField],
   ['blankLinesAfter', checkCountField],
   ['openerRaw', checkString],
@@ -187,13 +187,13 @@ function checkFence(entry: Fields, path: string): void {
 function checkEntry(entry: unknown, index: number, length: number): number {
   if (!isRecord(entry)) fail(`/nodes/${index}`, 'is not an object')
   checkPointer(entry['path'], index, 'path')
-  const start = checkCount(entry['startByte'], index, 'startByte')
-  const end = checkCount(entry['endByte'], index, 'endByte')
-  if (start > end) fail(pointer(index, 'startByte'), 'is behind endByte', 'invalid-range')
-  if (end > length) fail(pointer(index, 'endByte'), 'is past the end of the source', 'invalid-range')
+  const start = checkCount(entry['startOffset'], index, 'startOffset')
+  const end = checkCount(entry['endOffset'], index, 'endOffset')
+  if (start > end) fail(pointer(index, 'startOffset'), 'is behind endOffset', 'invalid-range')
+  if (end > length) fail(pointer(index, 'endOffset'), 'is past the end of the source', 'invalid-range')
   let seen = 0
   for (const key of Object.keys(entry)) {
-    if (key === 'path' || key === 'startByte' || key === 'endByte') continue
+    if (key === 'path' || key === 'startOffset' || key === 'endOffset') continue
     const check = FACTS.get(key)
     if (check === undefined) fail(pointer(index, key), 'is not a field of a node entry')
     check(entry[key], index, key)
@@ -431,7 +431,7 @@ export function validateLayout(value: unknown, tree?: ReadonlyDocumentNode): Sou
     const entry = item as Fields
     const path = entry['path'] as string
     if ((seen & HAS_WRAPS) !== 0) {
-      const span = (entry['endByte'] as number) - (entry['startByte'] as number)
+      const span = (entry['endOffset'] as number) - (entry['startOffset'] as number)
       judge(() => checkWrapOrder(entry['wraps'] as unknown[], index, span, length), tree, path, isCell)
     }
     if ((seen & HAS_RAW) !== 0 && !fencePairs(entry)) {

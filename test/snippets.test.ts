@@ -122,7 +122,7 @@ describe('named snippets', () => {
   })
 
   it('C2-N-090: the definitions of an include inside a container join the registry', () => {
-    const includes = ({ path }: { path: string }) => path === 'a.crv' ? { text: '{$v}: X\n', id: path } : { error: 'not_found' as const }
+    const includes = ({ path }: { path: string }) => path === 'a.crv' ? { text: '{$v}: X\n', id: path } : { error: 'not-found' as const }
     const result = renderWithDiagnostics('- {{ a.crv }}\n\n{{ $v }}\n', { includes })
     expect(result.html).toContain('<p>X</p>')
     expect(result.diagnostics).toEqual([])
@@ -173,7 +173,7 @@ describe('named snippets', () => {
 
   it('C2-N-092: a copy used before a nested include resolves in the scopes of the includes around its file', () => {
     const files: Record<string, string> = { 'a.crv': '[k]: /from-a\n\n{{ b.crv }}\n', 'b.crv': '{$s}: [x][k]\n' }
-    const includes = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not_found' as const }
+    const includes = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not-found' as const }
     expect(render('{{ $s }}\n\n{{ a.crv }}\n', { includes })).toBe('<p><a href="/from-a">x</a></p>')
   })
 
@@ -207,7 +207,7 @@ describe('named snippets', () => {
 
   it('C2-N-096: a definition of an included file that the including file uses is no unused snippet', () => {
     const files: Record<string, string> = { 'child.crv': '{$x}: X\n\n{$y}: Y\n' }
-    const resolver = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not_found' as const }
+    const resolver = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not-found' as const }
     const found = lint('{{ child.crv }}\n\n{{ $x }}\n', { includes: { resolver } })
     expect(found.filter((entry) => entry.code === 'unused-snippet').map((entry) => entry.message)).toEqual(['Snippet "$y" is defined but never used.'])
   })
@@ -260,14 +260,14 @@ describe('named snippets', () => {
 
   it('C2-N-090, C2-N-096: across files the losing definition reports duplicate-snippet and no unused hint', () => {
     const files: Record<string, string> = { 'c.crv': '{$x}: B\n' }
-    const resolver = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not_found' as const }
+    const resolver = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not-found' as const }
     const found = lint('{$x}: A\n\n{{ c.crv }}\n', { includes: { resolver } }).map((entry) => [entry.code, entry.file])
     expect(found).toEqual([['unused-snippet', undefined], ['duplicate-snippet', 'c.crv']])
   })
 
   it('C2-N-020: a section include does not lint past its section for an appended definition', () => {
     const files: Record<string, string> = { 's.crv': '# Pick\n\nP\n\n# Else\n\n> {$v}:x\n\n{$w}: W\n' }
-    const resolver = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not_found' as const }
+    const resolver = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not-found' as const }
     expect(lint('{{ s.crv#Pick }}\n', { includes: { resolver } }).filter((entry) => entry.file === 's.crv')).toEqual([])
   })
 
@@ -281,7 +281,7 @@ describe('named snippets', () => {
   })
 
   it('C2-N-095: a definition an include brings is the transforms\' own input, no finding', () => {
-    const resolver = ({ path }: { path: string }) => path === 'd.crv' ? { text: '{$x}: Hi\n', id: path } : { error: 'not_found' as const }
+    const resolver = ({ path }: { path: string }) => path === 'd.crv' ? { text: '{$x}: Hi\n', id: path } : { error: 'not-found' as const }
     const add = [{ name: 'add', transform: (view: DocumentNode) => {
       view.children.push({ type: 'paragraph', children: [{ type: 'text', value: 'e' }] })
       return view
@@ -291,7 +291,7 @@ describe('named snippets', () => {
   })
 
   it('C2-N-096: a file included twice keeps the unused hint of its winning definition', () => {
-    const resolver = ({ path }: { path: string }) => path === 'c.crv' ? { text: '{$x}: X\n', id: path } : { error: 'not_found' as const }
+    const resolver = ({ path }: { path: string }) => path === 'c.crv' ? { text: '{$x}: X\n', id: path } : { error: 'not-found' as const }
     const found = lint('{{ c.crv }}\n\n{{ c.crv }}\n', { includes: { resolver } }).map((entry) => entry.code)
     expect(found.sort()).toEqual(['duplicate-snippet', 'unused-snippet'])
   })
@@ -307,7 +307,7 @@ describe('named snippets', () => {
 
   it('C2-N-092: after a transform a copy still resolves in the scopes of the includes around its file', () => {
     const files: Record<string, string> = { 'a.crv': '[k]: /from-a\n\n{{ b.crv }}\n', 'b.crv': '{$s}: [x][k]\n' }
-    const includes = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not_found' as const }
+    const includes = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not-found' as const }
     const add = [{ name: 'add', transform: (view: DocumentNode) => {
       view.children.push({ type: 'paragraph', children: [{ type: 'text', value: 'e' }] })
       return view
@@ -324,14 +324,14 @@ describe('named snippets', () => {
 
   it('a document with an include and no snippet renders as it did, with and without a snippet in the include', () => {
     const files: Record<string, string> = { 'a.crv': 'A *b*\n', 's.crv': '{$x}: Hi\n' }
-    const resolver = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not_found' as const }
+    const resolver = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not-found' as const }
     expect(render('See {{ a.crv }} here.\n\n{{ a.crv }}\n', { includes: { resolver } })).toBe('<p>See {{ a.crv }} here.</p>\n<p>A <strong>b</strong></p>')
     expect(render('{{ s.crv }}\n\nSay {{ $x }}.\n', { includes: { resolver } })).toBe('<p>Say Hi.</p>')
   })
 
   it('a line selection without snippet syntax keeps the snippet definitions it appends from its file', () => {
     const files: Record<string, string> = { 'd.crv': 'Hello\n\n{$x}: A\n\n{$x}: B\n' }
-    const resolver = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not_found' as const }
+    const resolver = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not-found' as const }
     const out = renderWithDiagnostics('{{ d.crv @lines:1-1 }}\n', { includes: { resolver } })
     expect(out.html).toBe('<p>Hello</p>')
     expect(out.diagnostics.map((entry) => entry.code)).toEqual(['duplicate-snippet'])

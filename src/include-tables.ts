@@ -10,23 +10,23 @@ export interface IncludeCause {
 
 /** C2-N-061: the causes in the order they are tested. */
 export const INCLUDE_CAUSES: ReadonlyMap<string, IncludeCause> = new Map([
-  ["no_resolver", {"name":"no_resolver","code":"include-no-resolver","stage":"before_resolver"}],
-  ["option_invalid", {"name":"option_invalid","code":"include-option-invalid","stage":"before_resolver"}],
+  ["no-resolver", {"name":"no-resolver","code":"include-no-resolver","stage":"before_resolver"}],
+  ["option-invalid", {"name":"option-invalid","code":"include-option-invalid","stage":"before_resolver"}],
   ["conflict", {"name":"conflict","code":"include-selection-conflict","stage":"before_resolver"}],
   ["depth", {"name":"depth","code":"include-depth","stage":"before_resolver"}],
-  ["size_spent", {"name":"size_spent","code":"include-budget","stage":"before_resolver"}],
-  ["outside_root", {"name":"outside_root","code":"include-outside-root","stage":"resolver"}],
-  ["not_found", {"name":"not_found","code":"include-not-found","stage":"resolver"}],
+  ["size-spent", {"name":"size-spent","code":"include-budget","stage":"before_resolver"}],
+  ["outside-root", {"name":"outside-root","code":"include-outside-root","stage":"resolver"}],
+  ["not-found", {"name":"not-found","code":"include-not-found","stage":"resolver"}],
   ["unreadable", {"name":"unreadable","code":"include-unreadable","stage":"resolver"}],
-  ["non_text", {"name":"non_text","code":"include-non-text","stage":"resolver"}],
+  ["non-text", {"name":"non-text","code":"include-non-text","stage":"resolver"}],
   ["cycle", {"name":"cycle","code":"include-cycle","stage":"after_resolver"}],
-  ["size_exceeded", {"name":"size_exceeded","code":"include-budget","stage":"after_resolver"}],
-  ["section_missing", {"name":"section_missing","code":"include-section","stage":"after_resolver"}],
-  ["region_invalid", {"name":"region_invalid","code":"include-region-invalid","stage":"after_resolver"}],
-  ["lines_past_end", {"name":"lines_past_end","code":"include-lines-out-of-range","stage":"after_resolver"}],
-  ["rows_past_end", {"name":"rows_past_end","code":"include-rows-out-of-range","stage":"after_resolver"}],
-  ["cols_invalid", {"name":"cols_invalid","code":"include-cols-invalid","stage":"after_resolver"}],
-  ["cols_duplicate", {"name":"cols_duplicate","code":"include-cols-duplicate","stage":"after_resolver"}],
+  ["size-exceeded", {"name":"size-exceeded","code":"include-budget","stage":"after_resolver"}],
+  ["section-missing", {"name":"section-missing","code":"include-section","stage":"after_resolver"}],
+  ["region-invalid", {"name":"region-invalid","code":"include-region-invalid","stage":"after_resolver"}],
+  ["lines-past-end", {"name":"lines-past-end","code":"include-lines-out-of-range","stage":"after_resolver"}],
+  ["rows-past-end", {"name":"rows-past-end","code":"include-rows-out-of-range","stage":"after_resolver"}],
+  ["cols-invalid", {"name":"cols-invalid","code":"include-cols-invalid","stage":"after_resolver"}],
+  ["cols-duplicate", {"name":"cols-duplicate","code":"include-cols-duplicate","stage":"after_resolver"}],
 ])
 
 /** C2-N-024: the option combinations that keep an include from being expanded. */

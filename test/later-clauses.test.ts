@@ -319,7 +319,7 @@ describe('the other clauses of the eight commits', () => {
   it('C2-L-052: continuationStyle stands on an item, a description and a footnote, and on no other block', () => {
     const styles = (src: string): string[] => parseWithLayout(src).layout.nodes
       .filter((node) => node.continuationStyle !== undefined).map((node) => `${node.path}=${node.continuationStyle!}`)
-    expect(styles('- a')).toEqual(['/children/0/children/0=marker_line'])
+    expect(styles('- a')).toEqual(['/children/0/children/0=marker-line'])
     expect(styles(':: t\n: d\n  e')).toEqual(['/children/0/children/1=indent'])
     expect(styles('[^n]: a\n  b')).toEqual(['/children/0=lazy'])
     expect(styles('> a\n  b')).toEqual([])

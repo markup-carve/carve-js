@@ -11,7 +11,7 @@ export {
 } from '../src/extensions/standard/fenced-render.ts'
 export { mathBlock, type MathBlockOptions } from '../src/extensions/standard/math-block.ts'
 export { detailsExtension, spoilerExtension, spoilerBlockExtension, spoilerExtensions } from '../src/extensions/standard/details.ts'
-export { standardTabsRenderer } from '../src/extensions/tabs.ts'
+export { tabs, type TabsMode, type TabsOptions } from '../src/extensions/tabs.ts'
 export { codeGroup, type CodeGroupOptions } from '../src/extensions/standard/code-group.ts'
 export { codeCallouts } from '../src/extensions/standard/code-callouts.ts'
 export { imgFence, imgFenceExtensions, type ImgFenceOptions } from '../extensions/blocks/img-fence.ts'
@@ -31,7 +31,7 @@ export { inlineFootnotesToParentheses } from '../extensions/transforms/inline-fo
 export { glossary, glossaryExtension, glossaryRenderer, termExtension, termRenderer } from '../src/extensions/glossary.ts'
 export { index, indexExtension, indexRenderer, type IndexOptions, indexTermExtension, indexTermRenderer } from '../src/extensions/index-terms.ts'
 export {
-  citations, type CitationsOptions, citeExtension, type CslEntry, type CslName, referencesExtension, referencesRenderer,
+  citations, type CitationMode, type CitationsOptions, citeExtension, type CslEntry, type CslName, referencesExtension, referencesRenderer,
 } from '../src/extensions/citations.ts'
 export { type TableOfContentsOptions, tableOfContents, tocPlacement, tocRenderers } from '../src/extensions/navigation/toc.ts'
 export {

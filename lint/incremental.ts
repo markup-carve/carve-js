@@ -212,12 +212,12 @@ function shiftedPlainTree(source: string, document: DocumentNode, layout: Source
   const next: DocumentNode = { ...document, children,
     ...(document.srcByteLength === undefined ? {} : { srcByteLength: document.srcByteLength + delta }) }
   const nodes = layout.nodes.map((entry) => {
-    if (entry.path === '') return { ...entry, endByte: entry.endByte + delta }
+    if (entry.path === '') return { ...entry, endOffset: entry.endOffset + delta }
     const top = /^\/children\/(\d+)(?:\/|$)/u.exec(entry.path)
     const at = top === null ? -1 : Number(top[1])
     if (at < index) return entry
-    return at === index ? { ...entry, endByte: entry.endByte + delta }
-      : { ...entry, startByte: entry.startByte + delta, endByte: entry.endByte + delta }
+    return at === index ? { ...entry, endOffset: entry.endOffset + delta }
+      : { ...entry, startOffset: entry.startOffset + delta, endOffset: entry.endOffset + delta }
   })
   return { document: next, layout: { ...layout, source, nodes }, after, delta }
 }

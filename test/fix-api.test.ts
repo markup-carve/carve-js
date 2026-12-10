@@ -8,9 +8,9 @@ function applyEdits(source: string, edits: readonly SourceEdit[]): string {
   const bytes = new TextEncoder().encode(source)
   let output = ''
   let at = 0
-  for (const edit of [...edits].sort((a, b) => a.startByte - b.startByte)) {
-    output += new TextDecoder().decode(bytes.subarray(at, edit.startByte)) + edit.replacement
-    at = edit.endByte
+  for (const edit of [...edits].sort((a, b) => a.startOffset - b.startOffset)) {
+    output += new TextDecoder().decode(bytes.subarray(at, edit.startOffset)) + edit.replacement
+    at = edit.endOffset
   }
   return output + new TextDecoder().decode(bytes.subarray(at))
 }
@@ -156,7 +156,7 @@ describe('fixEdits', () => {
     const source = 'ä **bold**\n'
     const finding = lint(source).find((entry) => entry.code === 'markdown-strong-double-star')!
     const edits = fixEdits(source, finding)
-    expect(edits).toEqual([{ startByte: 3, endByte: 5, replacement: '*' }, { startByte: 9, endByte: 11, replacement: '*' }])
+    expect(edits).toEqual([{ startOffset: 3, endOffset: 5, replacement: '*' }, { startOffset: 9, endOffset: 11, replacement: '*' }])
     expect(applyEdits(source, edits!)).toBe('ä *bold*\n')
   })
 

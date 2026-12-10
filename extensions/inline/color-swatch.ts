@@ -2,6 +2,7 @@ import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import type { ExtensionClaim, ExtensionDefinition, ExtensionRenderer, Inline, Attrs } from '../../src/index.ts'
 import { attrValue, authorAttrs, withClass } from '../common/attrs.ts'
 import { element, type OutputNode, text } from '../../src/extensions/output.ts'
+import { CarveOptionError } from '../../src/options.ts'
 
 export type SwatchPosition = 'before' | 'after' | 'none'
 export type SwatchShape = 'square' | 'round' | 'ring'
@@ -108,8 +109,19 @@ function swatchAttrs(value: string, attrs: Attrs | undefined, position: SwatchPo
 }
 
 export function createColorSwatch(options: ColorSwatchOptions = {}): { definition: ExtensionDefinition, renderer: ExtensionRenderer } {
-  if (options.position !== undefined && !['before', 'after', 'none'].includes(options.position)) throw new Error('Invalid swatch position')
-  if (options.shape !== undefined && !['square', 'round', 'ring'].includes(options.shape)) throw new Error('Invalid swatch shape')
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new CarveOptionError('options', 'not an object')
+  }
+  const allowed = new Set(['position', 'shape', 'tint', 'reveal'])
+  for (const key of Object.keys(options)) if (!allowed.has(key)) throw new CarveOptionError(key, 'unknown option', 'unknown-option')
+  if (options.position !== undefined && !['before', 'after', 'none'].includes(options.position)) {
+    throw new CarveOptionError('position', 'invalid swatch position')
+  }
+  if (options.shape !== undefined && !['square', 'round', 'ring'].includes(options.shape)) {
+    throw new CarveOptionError('shape', 'invalid swatch shape')
+  }
+  if (options.tint !== undefined && typeof options.tint !== 'boolean') throw new CarveOptionError('tint', 'not a boolean')
+  if (options.reveal !== undefined && typeof options.reveal !== 'boolean') throw new CarveOptionError('reveal', 'not a boolean')
   const renderer: ExtensionRenderer = { version: '1', render(node, host) {
     const value = String(node.props?.['value'] ?? '')
     if (safeColor(value) === null) {

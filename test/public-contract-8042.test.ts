@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest'
+import { CarveOptionError, formatSourcePatch, parseWithLayout, render } from '../public/index.ts'
+import { citations, codeGroup, colorSwatch, fencedRender, linkPolicy, tabNormalize, tabs } from '../public/extensions.ts'
+
+describe('the 0.2.1 public API contract', () => {
+  it('uses the same byte range names in layout and source patches', () => {
+    const layout = parseWithLayout('ä').layout.nodes[0]!
+    expect(layout).toMatchObject({ startOffset: 0, endOffset: 2 })
+    expect('startByte' in layout).toBe(false)
+    const result = formatSourcePatch('ä  ')
+    expect(result.status).toBe('ready')
+    if (result.status !== 'ready') return
+    expect(result.patch.edits.length).toBeGreaterThan(0)
+    expect(result.patch.edits[0]).toHaveProperty('startOffset')
+    expect(result.patch.edits[0]).toHaveProperty('endOffset')
+    expect(result.patch.edits[0]).not.toHaveProperty('startByte')
+  })
+
+  it('refuses misspelled core labels and accepts namespaced extension labels', () => {
+    const error = (() => {
+      try { render('a', { labels: { footnoteBacklinnk: 'Back' } as never }) } catch (found) { return found }
+      return null
+    })()
+    expect(error).toBeInstanceOf(CarveOptionError)
+    expect((error as CarveOptionError).path).toBe('/labels/footnoteBacklinnk')
+    expect(render('a', { labels: { 'carve.details': 'Details' } })).toBe('<p>a</p>')
+  })
+
+  it('registers tabs as a bundle and refuses invalid modes with option errors', () => {
+    const source = ':::: tabs\n::: tab "First"\nBody\n:::\n::::\n'
+    expect(render(source, tabs())).toContain('First')
+    expect(() => tabs({ mode: 'bad' as never })).toThrow(CarveOptionError)
+    expect(() => codeGroup({ mode: 'bad' as never })).toThrow(CarveOptionError)
+    expect(() => citations({ mode: 'bad' as never })).toThrow(CarveOptionError)
+    expect(() => colorSwatch({ shape: 'bad' as never })).toThrow(CarveOptionError)
+    expect(() => fencedRender({ language: [] })).toThrow(CarveOptionError)
+    expect(() => tabNormalize({ width: -1 })).toThrow(CarveOptionError)
+    expect(() => linkPolicy({ allowedSchemes: ['https'] } as never)).toThrow(CarveOptionError)
+    expect(linkPolicy({ allow: ['https'] }).extensions).toHaveLength(1)
+  })
+})

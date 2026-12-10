@@ -303,11 +303,11 @@ const VISIT_FACTS: ReadonlyMap<Node['type'], number> = (() => {
 function maskLeaf(node: Node, path: string, context: LintContext, quotes: number): void {
   if (!OPAQUE_LEAF_TYPES.has(node.type)) return
   const layout = context.layouts.get(path)
-  const startByte = node.pos?.startOffset ?? layout?.startByte
-  const endByte = node.pos?.endOffset ?? layout?.endByte
-  if (startByte === undefined || endByte === undefined) return
-  const start = context.chars[startByte] ?? 0
-  const end = context.chars[endByte] ?? context.source.length
+  const startOffset = node.pos?.startOffset ?? layout?.startOffset
+  const endOffset = node.pos?.endOffset ?? layout?.endOffset
+  if (startOffset === undefined || endOffset === undefined) return
+  const start = context.chars[startOffset] ?? 0
+  const end = context.chars[endOffset] ?? context.source.length
   context.leafMask.fill(1, start, end)
   if (!BLOCK_OPAQUE.has(node.type)) unmaskQuotePrefixes(quotes, start, end, context)
 }

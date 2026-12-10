@@ -11,7 +11,7 @@ export interface MigrationCase {
 }
 
 const resolver: IncludeResolver = ({ path }) => path === 'part.crv'
-  ? { text: 'Part.\n', id: path } : { error: 'not_found' }
+  ? { text: 'Part.\n', id: path } : { error: 'not-found' }
 
 /** Calls a documented 0.2 replacement as a 0.1 host would after migrating. */
 export const replacements: readonly MigrationCase[] = [
