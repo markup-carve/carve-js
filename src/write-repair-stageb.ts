@@ -84,7 +84,9 @@ function bareWithForms(w: Writer, document: DocumentNode, group: readonly Node[]
   writeBlocks(w, group, '', 0, false)
   if (!stageBWithinBudget(w, group, start)) return null
   const formed = compareGroup(w, document, group, first, true)
-  if (formed.readsBack || formed.constructs.size > 0 || formed.forms.length > 0) return formed
+  // A form can restore the container while a field remains unspellable; keep that structural repair.
+  const fieldLossOnly = formed.losses.length > 0 && formed.losses.every(([, field]) => field !== null)
+  if (formed.readsBack || formed.constructs.size > 0 || formed.forms.length > 0 || fieldLossOnly) return formed
   restoreGroup(w, unformed)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)

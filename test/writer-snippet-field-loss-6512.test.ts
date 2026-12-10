@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type DocumentNode } from '../src/ast.ts'
+import { parse } from '../src/api.ts'
 import { writeWithDiagnostics } from '../src/write.ts'
 
 function document(child: object): DocumentNode {
@@ -54,4 +55,23 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
       ['structure-unspellable', '/children/0'],
     ])
   })
+
+  for (const [kind, value, field, data, lost] of [
+    ['strong', '.a*/].', 'dir', 'rtl', 'dir'],
+    ['emphasis', 'a/]]', 'attrs', { classes: ['c'] }, 'value'],
+  ] as const) {
+    it(`keeps ${kind} around text with an unspellable ${field}`, () => {
+      const written = writeWithDiagnostics(document({ type: kind, children: [
+        { type: 'text', value, [field]: data },
+      ] }))
+      expect(parse(written.source).children[0]).toMatchObject({
+        type: 'snippet_definition', children: [
+          { type: kind, children: [{ type: 'text', value: lost === 'value' ? `${value}{.c}` : value }] },
+        ],
+      })
+      expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+        ['field-unspellable', `/children/0/children/0/children/0/${lost}`],
+      ])
+    })
+  }
 })
