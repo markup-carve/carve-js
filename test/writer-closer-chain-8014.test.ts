@@ -4,14 +4,14 @@ import { importDocument } from '../import/src/index.ts'
 import type { DocumentNode, Node } from '../src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
 
-function chain(n: number): DocumentNode {
+function chain(n: number, unit = '^}'): DocumentNode {
   const inner = { type: 'superscript', children: [{ type: 'text', value: '^}' }] }
-  const outer = { type: 'superscript', children: [inner, { type: 'text', value: '^}'.repeat(n) }] }
+  const outer = { type: 'superscript', children: [inner, { type: 'text', value: unit.repeat(n) }] }
   return { type: 'document', children: [{ type: 'paragraph', children: [outer] } as Node] } as DocumentNode
 }
 
-function written(n: number): { source: string, parses: number, losses: number } {
-  const { output, stats } = writeTreeWithStats(chain(n), undefined)
+function written(n: number, unit?: string): { source: string, parses: number, losses: number } {
+  const { output, stats } = writeTreeWithStats(chain(n, unit), undefined)
   return { source: output.source, parses: stats.parses, losses: output.diagnostics.length }
 }
 
@@ -24,6 +24,14 @@ describe('C2-W-088: a chain of braced closers in one text node takes one round (
     const few = written(6)
     const many = written(1024)
     expect(many.source).toBe(`{^{^\\^}^}${'\\^}'.repeat(1024)}^}\n`)
+    expect([few.losses, many.losses]).toEqual([0, 0])
+    expect(many.parses).toBe(few.parses)
+  })
+
+  it('goes on past a `{^` the candidate escapes, which opens nothing', () => {
+    const few = written(4, '^}{^x^}')
+    const many = written(64, '^}{^x^}')
+    expect(few.source).toBe(`{^{^\\^}^}${'\\^}\\{^x\\^}'.repeat(4)}^}\n`)
     expect([few.losses, many.losses]).toEqual([0, 0])
     expect(many.parses).toBe(few.parses)
   })

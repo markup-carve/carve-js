@@ -387,13 +387,20 @@ function laterClosers(failed: Check): [TextNode, number][] {
     const value = text.value
     const mark = value.charAt(at)
     if (value.charCodeAt(at + 1) !== CLOSE_BRACE || !BRACED_MARKS.has(mark)) continue
-    const end = value.indexOf(`{${mark}`, at + 2)
-    const stop = end < 0 ? value.length : end
+    const stop = firstOpener(failed, text, mark, at + 2)
     for (let k = value.indexOf(`${mark}}`, at + 2); k >= 0 && k < stop; k = value.indexOf(`${mark}}`, k + 2)) {
       if (!isEscaped(failed, text, k)) later.push([text, k])
     }
   }
   return later
+}
+
+/** The first unescaped `{m` of `text` from `from` on, or its length; an escaped brace opens nothing. */
+function firstOpener(failed: Check, text: TextNode, mark: string, from: number): number {
+  for (let k = text.value.indexOf(`{${mark}`, from); k >= 0; k = text.value.indexOf(`{${mark}`, k + 1)) {
+    if (!isEscaped(failed, text, k)) return k
+  }
+  return text.value.length
 }
 
 const CLOSE_BRACE = 0x7d
