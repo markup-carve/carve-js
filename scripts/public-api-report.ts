@@ -172,10 +172,13 @@ class ApiPrinter {
   }
 
   private typeParameters(symbol: ts.Symbol): string {
-    const parameters = this.checker.getDeclaredTypeOfSymbol(symbol).aliasTypeArguments ??
-      (this.checker.getDeclaredTypeOfSymbol(symbol) as ts.InterfaceType).typeParameters
-    return parameters === undefined || parameters.length === 0 ? '' : `<${parameters.map((p) => this.typeText(p)).join(', ')}>`
+    const declaration = symbol.declarations?.find((node) => ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node) ||
+      ts.isClassDeclaration(node))
+    const parameters = declaration?.typeParameters
+    if (parameters === undefined || parameters.length === 0) return ''
+    return `<${parameters.map((parameter) => parameter.getText().replace(/\s+/gu, ' ')).join(', ')}>`
   }
+
 
   private docTags(symbol: ts.Symbol): string[] {
     return symbol.getJsDocTags(this.checker).filter((tag) => tag.name === 'experimental' || tag.name === 'deprecated')

@@ -2121,7 +2121,7 @@ interface TableRowNode extends NodeBase {
 
 type TableTarget = 'html' | 'markdown' | 'plain' | 'ansi'
 
-type TableTargetOptions<T> = [T] extends ['html'] ? AssessmentOnly & RenderOptions : [T] extends ['markdown'] ? AssessmentOnly & MarkdownExportOptions : [T] extends ['ansi'] ? AssessmentOnly & AnsiExportOptions : [T] extends ['plain'] ? AssessmentOnly & PlainTextExportOptions : AssessmentOnly & ExportOptions
+type TableTargetOptions<T extends TableTarget> = [T] extends ['html'] ? AssessmentOnly & RenderOptions : [T] extends ['markdown'] ? AssessmentOnly & MarkdownExportOptions : [T] extends ['ansi'] ? AssessmentOnly & AnsiExportOptions : [T] extends ['plain'] ? AssessmentOnly & PlainTextExportOptions : AssessmentOnly & ExportOptions
 
 type TableUncheckedField = typeof UNCHECKED[number]
 
@@ -2362,7 +2362,7 @@ const d2: (options?: PresetOptions) => ExtensionBundle
 
 function defaultAttributes(defaults: DefaultAttributesMap): ExtensionBundle
 
-type DefaultAttributesMap<Record<string, Readonly<Record<string, string>>>> = Readonly<Record<string, Readonly<Record<string, string>>>>
+type DefaultAttributesMap = Readonly<Record<string, Readonly<Record<string, string>>>>
 
 function details(): ExtensionBundle
 
@@ -2495,7 +2495,7 @@ const mermaid: (options?: PresetOptions) => ExtensionBundle
 
 const plantuml: (options?: PresetOptions) => ExtensionBundle
 
-type PresetBuilders<Record<"mermaid" | "d2" | "graphviz" | "wavedrom" | "abc" | "plantuml" | "vega-lite" | "chart", DiagramBuilder>> = Partial<Record<'mermaid' | 'd2' | 'graphviz' | 'wavedrom' | 'abc' | 'plantuml' | 'vega-lite' | 'chart', DiagramBuilder>>
+type PresetBuilders = Partial<Record<'mermaid' | 'd2' | 'graphviz' | 'wavedrom' | 'abc' | 'plantuml' | 'vega-lite' | 'chart', DiagramBuilder>>
 
 type PresetOptions = Omit<FencedRenderOptions, 'language' | 'contentMode'>
 
@@ -2926,9 +2926,9 @@ interface Options (src/options.ts) {
   platforms?: readonly LintPlatform[]
 }
 
-type OptionsFor (public/preservation.ts)<T> = [T] extends ['html'] ? HtmlPreservationOptions : [T] extends ['markdown'] ? MarkdownPreservationOptions : [T] extends ['ansi'] ? AnsiPreservationOptions : [T] extends ['plain'] ? PlainPreservationOptions : CommonPreservationOptions
+type OptionsFor (public/preservation.ts)<T extends TableTarget> = [T] extends ['html'] ? HtmlPreservationOptions : [T] extends ['markdown'] ? MarkdownPreservationOptions : [T] extends ['ansi'] ? AnsiPreservationOptions : [T] extends ['plain'] ? PlainPreservationOptions : CommonPreservationOptions
 
-type OptionsForTarget (public/writers.ts)<T> = T extends keyof BuiltInWriterOptions ? BuiltInWriterOptions[T] : object
+type OptionsForTarget (public/writers.ts)<T extends string> = T extends keyof BuiltInWriterOptions ? BuiltInWriterOptions[T] : object
 
 type PreservationOptions (public/preservation.ts) = HtmlPreservationOptions | MarkdownPreservationOptions | PlainPreservationOptions | AnsiPreservationOptions
 
