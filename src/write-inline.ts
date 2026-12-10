@@ -36,6 +36,8 @@ export const IN_NOTE = 64
 export const AT_PAIRED_END = 128
 /** C2-B-169: a cell of a row whose quoted titles pair a backtick across a cell pipe; each such backtick is escaped. */
 export const TICKED_CELL = 256
+/** Inline fields on text in a snippet body have no readback spelling. */
+export const IN_SNIPPET = 512
 
 const EXCLAMATION = 33
 const CLOSE_PAREN = 41
@@ -249,6 +251,10 @@ function writeOwn<T extends keyof NodeOfType>(w: Writer, type: T, node: NodeOfTy
 export function writeInline(w: Writer, node: Node, flags: number): string {
   const out = writeOwn(w, node.type, node, flags & ~AT_PAIRED_END)
   if (out === null) return childrenOnly(w, node, flags)
+  if (node.type === 'text' && (flags & IN_SNIPPET) !== 0) {
+    for (const field of ['attrs', 'lang', 'dir'] as const) if (node[field] !== undefined) lose(w, node, field)
+    return out
+  }
   // C2-I-036, C2-W-117: an atom that hosts no attribute block leaves its attributes out.
   if (node.type === 'small_caps' || node.type === 'ruby') return out
   if (NO_HOSTS.has(node.type)) {

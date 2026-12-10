@@ -38,7 +38,7 @@ import { canonicalExtensionBody, sourceCoreEquivalent, sourceSpelling } from './
 import { labelText } from './write-inline-links.ts'
 import { loseAtomAttributes } from './write-inline-pairing.ts'
 import { escapeOffsets } from './write-inline-text.ts'
-import { BARE_BREAKS, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlines } from './write-inline.ts'
+import { BARE_BREAKS, IN_FIGURE_GROUP, IN_SNIPPET, lineCommentText, writeContent, writeInlines } from './write-inline.ts'
 import { listMarkers } from './write-lists.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf } from './write-plan.ts'
 import {
@@ -184,7 +184,7 @@ function snippetDefinition(w: Writer, node: SnippetDefinitionNode, prefix: strin
   const children = spaced ?? node.children
   w.lead = (w.lead ?? prefix) + marker
   escapeBacktickKind(w, children)
-  emitLines(w, prefix, '', planLeaf(w, children, flags, writeContent(w, children, flags), AS_CONTENT, AFTER_MARK))
+  emitLines(w, prefix, '', planLeaf(w, children, flags, writeContent(w, children, flags | IN_SNIPPET), AS_CONTENT, AFTER_MARK))
 }
 
 /** C2-W-159: a block use alone on its line. */
