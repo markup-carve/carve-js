@@ -1121,6 +1121,7 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-3481', 'carve-js#6427: with the record the gate reference does not escape the brace the repeated round escapes; fmt matches it'],
   ['CC-3482', 'carve-js#6427: with the record the gate reference does not escape the brace the repeated round escapes; fmt matches it'],
   ['CC-3508', 'carve#7935: with the record the gate reference drops the escape of the brace line the next line claims; fmt matches it'],
+  ['CC-3538', 'carve#7983: with the record the gate reference escapes the list marker behind the line-block line; fmt matches it'],
 ])
 
 /** The result of the checks on one source: null, a failure, or `refused` (C2-W-016, C2-W-133). */

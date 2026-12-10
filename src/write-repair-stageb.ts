@@ -7,7 +7,7 @@ import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { repairedBracketBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
-import { CLOSING_MARKS } from './write-check-openers.ts'
+import { laterClosers } from './write-closer-chain.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { refuseLeafLines } from './write-group-shape.ts'
@@ -15,7 +15,6 @@ import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds,
 import { addAsked, addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
 import { hasMarksBelow, pairEscapes, type Asked } from './write-pairs.ts'
 import { groupEqual, readsBack } from './write-plan-readback.ts'
-import { isEscaped } from './write-compare-values.ts'
 import { compareGroup, MAX_PAIR_ROUNDS, reportUnread, restoreGroup, saveGroup, type SavedGroup } from './write-repair-group.ts'
 import { dropLinkFallback, groupNodes, refuseRepair, resetLines, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
@@ -370,41 +369,12 @@ function addRequested(w: Writer, group: readonly Node[], failed: Check): boolean
   kinds.escapes = [...failed.constructs]
   escapeReportedKinds(kinds, [constructKinds(failed, group)])
   const repairs = failed.escapes.filter((escape) => !failed.constructs.has(escape))
-  const escapes = [...kinds.escapes, ...repairs, ...laterClosers(failed)].filter((escape) => !holdsEscape(w, escape))
+  const escapes = [...kinds.escapes, ...repairs, ...laterClosers(failed, w.parsed)].filter((escape) => !holdsEscape(w, escape))
   const forms = failed.forms.filter((node) => !w.forms.has(node))
   addEscapes(w, escapes)
   for (const node of new Set(forms)) setForm(w, node)
   return escapes.length > 0 || forms.length > 0
 }
-
-/**
- * C2-W-088 (carve#8014): behind an escaped braced closer `m}`, each later `m}` of its text node ends the same node early
- * once the one before it is escaped, so the round escapes them all, up to the first `{m` of that text.
- */
-function laterClosers(failed: Check): [TextNode, number][] {
-  const later: [TextNode, number][] = []
-  for (const [text, at] of failed.closers) {
-    const value = text.value
-    const mark = value.charAt(at)
-    if (value.charCodeAt(at + 1) !== CLOSE_BRACE || !BRACED_MARKS.has(mark)) continue
-    const stop = firstOpener(failed, text, mark, at + 2)
-    for (let k = value.indexOf(`${mark}}`, at + 2); k >= 0 && k < stop; k = value.indexOf(`${mark}}`, k + 2)) {
-      if (!isEscaped(failed, text, k)) later.push([text, k])
-    }
-  }
-  return later
-}
-
-/** The first unescaped `{m` of `text` from `from` on, or its length; an escaped brace opens nothing. */
-function firstOpener(failed: Check, text: TextNode, mark: string, from: number): number {
-  for (let k = text.value.indexOf(`{${mark}`, from); k >= 0; k = text.value.indexOf(`{${mark}`, k + 1)) {
-    if (!isEscaped(failed, text, k)) return k
-  }
-  return text.value.length
-}
-
-const CLOSE_BRACE = 0x7d
-const BRACED_MARKS: ReadonlySet<string> = new Set([...CLOSING_MARKS.values()].filter((mark) => mark !== ']'))
 
 function holdsEscape(w: Writer, [text, at]: [TextNode, number]): boolean {
   return w.escapes.get(text)?.includes(at) === true

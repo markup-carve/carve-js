@@ -41,6 +41,7 @@ import {
   textAt,
   textsBelow,
 } from './write-check.ts'
+import { CLOSING_MARKS } from './write-closing-marks.ts'
 /**
  * The offsets at which a line that reads as a block opener can be made text, best first (C2-W-092).
  * C2-W-099: of a hyphen run the second hyphen. An ordered marker is escaped at its delimiter,
@@ -182,11 +183,7 @@ export function endsLineWithCr(value: string, at: number): boolean {
 
 /** The characters that read on into markup that stands directly behind them: `\\(`, `![`, `^[`, `$` and a backtick run. */
 export const JOINING = '\\!^$`'
-/** The closing mark of each node that has one, for the escape of that mark in its content (C2-W-093). */
-export const CLOSING_MARKS: ReadonlyMap<string, string> = new Map([
-  ['emphasis', '/'], ['strong', '*'], ['underline', '_'], ['strike', '~'], ['highlight', '='], ['superscript', '^'], ['subscript', ','],
-  ['insert', '+'], ['delete', '-'], ['span', ']'], ['link', ']'], ['inline_footnote', ']'], ['inline_extension', ']'],
-])
+export { CLOSING_MARKS }
 
 /**
  * Asks for a backslash in `text` where its end reads on into the markup behind it: before a last
