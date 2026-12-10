@@ -15,6 +15,7 @@ import { BACKSLASH, BRACKET_CLOSE, BRACKET_OPEN, CARET } from './chars.ts'
 import { BRACED_MARKS, CHARACTER_CLASSES, CLASS_MENTION } from './inline-tables.ts'
 import { codePointAt, isMark, isWordCharacter } from './unicode.ts'
 import { utf8Length } from './positions.ts'
+import { braceBlock } from './write-attributes.ts'
 import { spelledEnd } from './write-inline-text.ts'
 import { writeInline, writeInlines } from './write-inline.ts'
 import { textQuoteKind } from './write-plan-smart.ts'
@@ -24,8 +25,6 @@ import {
   BRACKETED, CLOSING_MARKS, endsLineWithCr, escapeEnd, escapeInContent, escapeLineStart, hasOtherForm,
   isExtensionNameChar, joinsNext, lastText, respell,
 } from './write-check-openers.ts'
-
-
 import { escapeOpener, openerShift, textsBelow } from './write-check-forest.ts'
 
 import {
@@ -36,7 +35,6 @@ import {
   stepOverAbsorbed,
   stepOverLost,
 } from './write-check.ts'
-
 /** The cursor of a comparison of two inline lists: the next node of each, and the offset in a text of each. */
 export interface Cursor {
   i: number
@@ -279,7 +277,7 @@ export function afterTextNode(c: Check, es: readonly Node[], as: readonly Node[]
   // The parse has more text here: the node after the text did not form. At the end of the content
   // the closing mark did not close, as a mark of the content glued to it makes a longer run (C2-W-093).
   if (es[at.i] === undefined) {
-    if (!extendedTextFieldLoss(c, es[at.i - 1], as[at.j], at.anchor === at.i - 1)) readOnPastEnd(c, owner)
+    if (!extendedTextFieldLoss(c, es[at.i - 1], as[at.j], at.aj, at.anchor === at.i - 1)) readOnPastEnd(c, owner)
   }
   else if (at.j + 1 >= as.length && isPaired(owner) && !joinsNext(es, at.i) && !holdsSpelling(c, es[at.i]!, as[at.j]!, at.aj)) {
     closedEarly(c, es, at.i, 0, owner)
@@ -289,9 +287,11 @@ export function afterTextNode(c: Check, es: readonly Node[], as: readonly Node[]
 }
 
 /** A field suffix that the reader folds into the text changes its value, not its parent node. */
-function extendedTextFieldLoss(c: Check, node: Node | undefined, read: Node | undefined, aligned: boolean): boolean {
-  if (!aligned || node?.type !== 'text' || read?.type !== 'text' ||
-    (node.attrs === undefined && node.lang === undefined && node.dir === undefined)) return false
+function extendedTextFieldLoss(c: Check, node: Node | undefined, read: Node | undefined,
+  offset: number, aligned: boolean): boolean {
+  if (!aligned || node?.type !== 'text' || read?.type !== 'text') return false
+  const suffix = braceBlock(node)
+  if (suffix === '' || read.value.slice(offset) !== suffix) return false
   c.losses.push([node, 'value'])
   return true
 }
@@ -378,8 +378,9 @@ export function matchText(c: Check, e: TextNode, es: readonly Node[], as: readon
   const a = as[at.j]
   if (a === undefined) return parseEndsInText(c, es, at, owner)
   if (a.type !== 'text') return skipConstruct(c, e, es, a, at, owner)
+  const aligned = at.vi === 0 && at.aj === 0 && at.anchor === at.i
   if (!matchCharacters(c, e, a, at, es, owner)) return false
-  if (at.vi === value.length && at.aj === 0 && at.anchor === at.i) {
+  if (aligned && at.vi === value.length && at.aj === 0) {
     const field = differingField(c, e, a)
     if (field !== null) c.losses.push([e, field])
   }

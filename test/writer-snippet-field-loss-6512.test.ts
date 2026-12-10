@@ -33,4 +33,12 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
       ['field-unspellable', '/children/0/children/0/children/0/value'],
     ])
   })
+
+  it('does not attribute a partial text match to its value field', () => {
+    const written = writeWithDiagnostics(document({ type: 'emphasis', children: [
+      { type: 'text', value: '/{/[', dir: 'rtl' },
+    ] }))
+    expect(written.diagnostics.some(({ path }) => path?.endsWith('/value'))).toBe(false)
+    expect(written.diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable'])
+  })
 })
