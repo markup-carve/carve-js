@@ -153,27 +153,30 @@ function textOf(block: KindBlock, index: number): string {
 }
 
 /** Record each run's followers once, continuing through adjacent text leaves (C2-W-099). */
-function hyphenFollowers(block: KindBlock, index: number): Uint8Array {
-  if (block.hyphenFollowers === undefined) {
-    const followers = new Map<TextNode, Uint8Array>()
-    let position = 0
-    for (const leaf of block.leaves) {
-      if (leaf.text === null) {
-        position = 0
-        continue
-      }
-      const value = leaf.text.value
-      const positions = new Uint8Array(value.length)
-      for (let at = 0; at < value.length; at++) {
-        if (value[at] === '-') {
-          positions[at] = position
-          position = Math.min(position + 1, 2)
-        } else position = 0
-      }
-      followers.set(leaf.text, positions)
+function scanHyphenFollowers(block: KindBlock): Map<TextNode, Uint8Array> {
+  const followers = new Map<TextNode, Uint8Array>()
+  let position = 0
+  for (const leaf of block.leaves) {
+    if (leaf.text === null) {
+      position = 0
+      continue
     }
-    block.hyphenFollowers = followers
+    const value = leaf.text.value
+    const positions = new Uint8Array(value.length)
+    for (let at = 0; at < value.length; at++) {
+      if (value[at] === '-') {
+        positions[at] = position
+        position = Math.min(position + 1, 2)
+      } else position = 0
+    }
+    followers.set(leaf.text, positions)
   }
+  return followers
+}
+
+/** The cached run positions of one text leaf. */
+function hyphenFollowers(block: KindBlock, index: number): Uint8Array {
+  block.hyphenFollowers ??= scanHyphenFollowers(block)
   const leaf = block.leaves[index]
   if (leaf === undefined || leaf.text === null) throw new Error('kind block index is not a text leaf')
   const positions = block.hyphenFollowers.get(leaf.text)
