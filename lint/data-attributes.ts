@@ -4,6 +4,7 @@ import { braceBlockEnd, cellMarksLength, skipSpaces } from '../src/lines.ts'
 import { CORE_SEMANTIC_KEYS } from '../src/options.ts'
 import { quoteDepth, quotedStart } from './data-model.ts'
 import { type LintContext } from './types.ts'
+import { type CatalogExtensionDefinition } from '../src/extensions/types.ts'
 
 /** The nodes that carry `attrs` in visit order, with their paths and whether each is inline content. */
 export interface Attributed { readonly nodes: Node[], readonly paths: string[], readonly inline: boolean[] }
@@ -115,7 +116,8 @@ function groupRows(node: Node, type: string): number {
 /** C2-H-075 keys with those a registered extension adds (carve-js#5060). */
 function semanticKeys(context: LintContext): readonly (readonly [string, string | null])[] {
   let keys = CORE_SEMANTIC_KEYS
-  for (const entry of context.options.extensions ?? []) if (entry.semanticKeys !== undefined) keys = entry.semanticKeys
+  const extensions: readonly CatalogExtensionDefinition[] = context.options.extensions ?? []
+  for (const entry of extensions) if (entry.semanticKeys !== undefined) keys = entry.semanticKeys
   return keys
 }
 

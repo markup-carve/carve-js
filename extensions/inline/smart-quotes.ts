@@ -1,4 +1,5 @@
 import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
+import type { CatalogExtensionDefinition } from '../../src/extensions/types.ts'
 import { SMART_QUOTE_LOCALES, isSmartQuoteLocaleSupported as localeSupported,
   quoteGlyphsForLocale } from '../../src/typography-locales.ts'
 
@@ -25,8 +26,9 @@ export function isSmartQuoteLocaleSupported(locale: string): boolean {
 /** Locale quote glyphs for smart typography; the `smartTypography` option still turns it on. */
 export function smartQuotes(options: SmartQuotesOptions = {}): ExtensionBundle {
   const quotes = quoteGlyphsForLocale(options.locale ?? 'en')
-  return { extensions: [{ name: 'carve.smartQuotes', version: '1', props: {}, slots: {}, quotes: [
+  const extension: CatalogExtensionDefinition = { name: 'carve.smartQuotes', version: '1', props: {}, slots: {}, quotes: [
     options.openDoubleQuote ?? quotes[0], options.closeDoubleQuote ?? quotes[1],
     options.openSingleQuote ?? quotes[2], options.closeSingleQuote ?? quotes[3],
-  ], ...(options.closeSingleQuote === undefined ? {} : { apostrophe: options.closeSingleQuote }) }], renderers: {} }
+  ], ...(options.closeSingleQuote === undefined ? {} : { apostrophe: options.closeSingleQuote }) }
+  return { extensions: [extension], renderers: {} }
 }

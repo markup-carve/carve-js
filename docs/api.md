@@ -744,6 +744,11 @@ every value, applies the attribute and URL filters and the `idPrefix` mapping, a
 check writes the extension's fallback with `extension-renderer-failed` (C2-X-050). Only a renderer registered with
 `trustedRaw: true` may return a `raw` node, written unchanged.
 
+The frozen `ExtensionDefinition` has no catalog hooks: the semantic span keys of `semanticSpan()` (C2-X-066) and the
+quote glyphs of `smartQuotes()` (C2-X-075) are set by those catalog factories and are not part of the contract. A
+claim (`ExtensionClaim`) carries the matcher fields of C2-X-007 to C2-X-011 and C2-X-080, plus the claimed `node` and
+its `source` spelling; 0.2.0 div claims also had a `sourceName` callback, which 0.2.1 removes.
+
 The render host has the members of C2-X-033: `blocks(nodes, depth?)` and `inlines(nodes)` return a `content` node that
 the core renders with all its checks; `plainText(nodes)`; `attributes(node, { block?, bare?, style? })` returns the
 node's attributes as `[name, value]` pairs in core order, with `data-source-line` last on a block under `sourceLines`;

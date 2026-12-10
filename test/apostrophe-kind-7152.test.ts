@@ -44,7 +44,7 @@ describe('the apostrophe kind (carve#7152)', () => {
     expect(render('It\'s \'x\'\n', { extensions, renderers, smartTypography: true })).toBe('<p>It!s ‚x!</p>')
     const bare = [{ name: 'my.quotes', version: '1', props: {}, slots: {}, quotes: ['a', 'b', 'c', 'd'] as const }]
     expect(render('It\'s \'x\'\n', { extensions: bare, smartTypography: true })).toBe('<p>It’s cxd</p>')
-    expect(() => render('a\n', { extensions: [{ ...bare[0]!, apostrophe: 1 as never }] })).toThrow(/apostrophe/)
+    expect(() => render('a\n', { extensions: [{ ...bare[0]!, apostrophe: 1 } as never] })).toThrow(/apostrophe/)
   })
 
   it('reaches heading ids, plain text and Markdown with the locale', () => {

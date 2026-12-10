@@ -1,4 +1,4 @@
-import { type Attrs, type BlockExtensionNode, type CodeBlockNode, type DivNode, type DocumentNode, forEachSlot,
+import { type Attrs, type Block, type BlockExtensionNode, type CodeBlockNode, type DivNode, type DocumentNode, forEachSlot,
   type LeafExtensionNode,
   type InlineExtensionNode,
   type Node, type SpanNode } from '../ast.ts'
@@ -60,12 +60,20 @@ function claimBracketed(node: Node, form: 'inline' | 'leaf', name: string): Exte
   return node.type === 'leaf_extension' && node.name === name ? leafClaim(node, name) : null
 }
 
+/** The source name of a block of a div claim's body (C2-B-226), for the standard tabs matcher. */
+const SOURCE_NAMES = new WeakMap<ExtensionClaim, ReadonlyMap<Node, string>>()
+
+export function claimedSourceName(claim: ExtensionClaim, node: Block): string | undefined {
+  return SOURCE_NAMES.get(claim)?.get(node)
+}
+
 function divClaim(node: DivNode, name: string, sourceNames: ReadonlyMap<Node, string>): ExtensionClaim {
-  return { form: 'div', name, node, body: node.children,
-    sourceName: (child) => sourceNames.get(child),
+  const claim: ExtensionClaim = { form: 'div', name, node, body: node.children,
     ...(node.attrs === undefined ? {} : { attrs: node.attrs }),
     ...(node.title === undefined ? {} : { title: plainText(node.title) }),
     ...(node.groupLabel === undefined ? {} : { label: node.groupLabel }), source: divSource(node, name) }
+  SOURCE_NAMES.set(claim, sourceNames)
+  return claim
 }
 
 function fenceClaim(node: CodeBlockNode, name: string): ExtensionClaim {

@@ -4,7 +4,7 @@ import {
   BOOLEAN_DEFAULTS, COUNT_DEFAULTS, COUNT_MAXIMA, DEFAULT_DENIED_SCHEMES, DEFAULT_LABELS, ENUM_DEFAULTS, ENUM_VALUES, NULL_DEFAULTS,
   type LintPlatform, OPTION_KINDS, OPTION_TYPES, RENDER_LOSS_CODES, type RenderLossCode,
 } from './option-tables.ts'
-import { type ExtensionDefinition, type ExtensionRenderer } from './extensions/types.ts'
+import { type CatalogExtensionDefinition, type ExtensionDefinition, type ExtensionRenderer } from './extensions/types.ts'
 import { type IncludeConfig, type IncludeResolver, includeSettings, type IncludeSettings } from './include-settings.ts'
 import { type CodeBlockNode, pointerKey, type ReadonlyNode } from './ast.ts'
 import { type QuoteGlyphs } from './ast-text.ts'
@@ -110,7 +110,7 @@ export interface Settings {
   allowed: ReadonlySet<string> | null
   profile: Profile
   strictLosses: boolean
-  /** C2-H-075 order of the semantic span keys, with what extensions add (`ExtensionDefinition.semanticKeys`). */
+  /** C2-H-075 order of the semantic span keys, with what extensions add (`CatalogExtensionDefinition.semanticKeys`). */
   semanticKeys: readonly (readonly [string, string | null])[]
   /** The quote glyphs of a registered extension and its apostrophe, or null for those of C2-H-078. */
   quotes: QuoteGlyphs | null
@@ -427,16 +427,16 @@ function validSemanticKeys(keys: unknown): boolean {
  * C2-X-075: the quote glyphs of the last registered extension that sets them, or null. The apostrophe is `’`
  * unless that extension gives its own (C2-I-105).
  */
-export function extensionQuotes(extensions: readonly ExtensionDefinition[]): Settings['quotes'] {
-  let found: ExtensionDefinition | null = null
+export function extensionQuotes(extensions: readonly CatalogExtensionDefinition[]): Settings['quotes'] {
+  let found: CatalogExtensionDefinition | null = null
   for (const entry of extensions) if (entry.quotes !== undefined) found = entry
   if (found?.quotes === undefined) return null
   return [...found.quotes, found.apostrophe ?? APOSTROPHE_GLYPH]
 }
 
-function lastField<K extends 'semanticKeys'>(extensions: readonly ExtensionDefinition[], field: K):
-  NonNullable<ExtensionDefinition[K]> | null {
-  let found: NonNullable<ExtensionDefinition[K]> | null = null
+function lastField<K extends 'semanticKeys'>(extensions: readonly CatalogExtensionDefinition[], field: K):
+  NonNullable<CatalogExtensionDefinition[K]> | null {
+  let found: NonNullable<CatalogExtensionDefinition[K]> | null = null
   for (const entry of extensions) if (entry[field] !== undefined) found = entry[field]
   return found
 }

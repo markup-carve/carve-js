@@ -709,7 +709,7 @@ interface Envelope {
   extensions?: ExtensionDeclaration[]
 }
 
-type ExtensionClaim = | { form: 'div', name: string, title?: string, label?: string, attrs?: Attrs, body: Block[], node: DivNode, source: ExtensionSource, sourceName: (node: Block) => string | undefined } | { form: 'fence', name: string, title?: string, label?: string, attrs?: Attrs, value: string, node: CodeBlockNode, source: ExtensionSource } | { form: 'inline', name: string, attrs?: Attrs, children: Inline[], node: InlineExtensionNode, source: ExtensionSource } | { form: 'leaf', name: string, attrs?: Attrs, children: Inline[], node: LeafExtensionNode, source: ExtensionSource }
+type ExtensionClaim = | { form: 'div', name: string, title?: string, label?: string, attrs?: Attrs, body: Block[], node: DivNode, source: ExtensionSource } | { form: 'fence', name: string, title?: string, label?: string, attrs?: Attrs, value: string, node: CodeBlockNode, source: ExtensionSource } | { form: 'inline', name: string, attrs?: Attrs, children: Inline[], node: InlineExtensionNode, source: ExtensionSource } | { form: 'leaf', name: string, attrs?: Attrs, children: Inline[], node: LeafExtensionNode, source: ExtensionSource }
 
 interface ExtensionDeclaration {
   name: string
@@ -727,9 +727,6 @@ interface ExtensionDefinition {
   children?: 'none'
   transform?: (claim: ExtensionClaim) => BlockExtensionNode | InlineExtensionNode | null
   parent?: { name: string, slot: string }
-  semanticKeys?: readonly (readonly [string, string | null])[]
-  quotes?: readonly [string, string, string, string]
-  apostrophe?: string
   documentTransform?: DocumentTransform
 }
 
