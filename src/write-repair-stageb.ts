@@ -369,7 +369,7 @@ function addRequested(w: Writer, group: readonly Node[], failed: Check): boolean
   kinds.escapes = [...failed.constructs]
   escapeReportedKinds(kinds, [constructKinds(failed, group)])
   const repairs = failed.escapes.filter((escape) => !failed.constructs.has(escape))
-  const chains = [...laterClosers(failed, w.parsed), ...earlierOpeners(failed)]
+  const chains = [...laterClosers(failed, w.parsed, group), ...earlierOpeners(failed)]
   const escapes = [...kinds.escapes, ...repairs, ...chains].filter((escape) => !holdsEscape(w, escape))
   const forms = failed.forms.filter((node) => !w.forms.has(node))
   addEscapes(w, escapes)
