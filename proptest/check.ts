@@ -638,8 +638,8 @@ function checkValidOption(source: string, entry: OptionCase, value: unknown): Fi
   } catch (error) {
     if (entry.kind === 'parse' && error instanceof CarveInputError) return null
     if (entry.name === 'strictLosses' && value === true && error instanceof CarveRenderError) return null
-    // A budget under the input's node count must refuse it (C2-M-114).
-    if (entry.name === 'maxNodes' && error instanceof ImportLimitError) return null
+    // A budget under the input's node count or nesting depth must refuse it (C2-M-114).
+    if ((entry.name === 'maxNodes' || entry.name === 'maxDepth') && error instanceof ImportLimitError) return null
     return finding('option-valid-rejected', `${entry.name}: ${description(error)}`)
   }
   return null
