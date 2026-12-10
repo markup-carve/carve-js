@@ -981,7 +981,7 @@ interface ImportOptions {
   allowLosses?: readonly RenderLossCode[]
   maxLosses?: number
   maxNodes?: number | null
-  maxDepth?: number
+  maxDepth?: number | null
 }
 
 interface ImportResult {
@@ -2672,7 +2672,7 @@ interface ImportOptions extends Omit<ImportOptions, "from"> {
   allowLosses?: readonly RenderLossCode[]
   maxLosses?: number
   maxNodes?: number | null
-  maxDepth?: number
+  maxDepth?: number | null
   adapter?: Adapter
   listTable?: boolean
 }

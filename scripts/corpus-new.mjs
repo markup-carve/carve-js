@@ -249,10 +249,12 @@ function cliFields(entry) {
       if (expected[field] === undefined) continue
       const found = output.split('\n').flatMap((line) => {
         const match = /^(.+):(\d+):(\d+): (error|warning|hint) ([\w/-]+) /.exec(line)
+        // C2-T-019: the ` (included from SITES)` suffix, null on a line without one.
+        const includedFrom = / \(included from (.+)\)$/.exec(line)?.[1] ?? null
         if (match !== null) return [{ file: match[1], line: Number(match[2]), column: Number(match[3]),
-          severity: match[4], code: match[5] }]
+          severity: match[4], code: match[5], includedFrom }]
         const unplaced = /^(.+): (error|warning|hint) ([\w/-]+) /.exec(line)
-        return unplaced === null ? [] : [{ file: unplaced[1], severity: unplaced[2], code: unplaced[3] }]
+        return unplaced === null ? [] : [{ file: unplaced[1], severity: unplaced[2], code: unplaced[3], includedFrom }]
       })
       const wanted = expected[field]
       if (!wanted.every(item => found.some(actual => Object.entries(item).every(([name, value]) => same(actual[name], value))))) {

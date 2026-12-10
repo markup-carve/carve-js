@@ -665,7 +665,7 @@ describe('every option is checked against its declared type first', () => {
     profile: 'minimal', rawHtml: true, renderers: {}, roundtrip: true, rules: { r: 'on' }, sections: false, smartTypography: false,
     social: { mentionUrl: '/{name}' }, sourceLines: true, strictLosses: true, symbols: { a: 'b' }, upgrade: true, urlPolicy: { allow: ['https'] },
     xrefDisplay: true, idPrefix: 'review-',
-    allowLosses: ['raw-format-dropped'], maxLosses: 5, maxNodes: 5, softBreak: 'br', codeBlockRenderer: () => undefined, headingShift: 1,
+    allowLosses: ['raw-format-dropped'], maxLosses: 5, maxNodes: 5, maxDepth: 5, softBreak: 'br', codeBlockRenderer: () => undefined, headingShift: 1,
   }
   // Values of the right type that this engine does not offer, or that no stage of it reads.
   const UNOFFERED: Readonly<Record<string, unknown>> = {}
@@ -700,8 +700,8 @@ describe('every option is checked against its declared type first', () => {
   const typeRefusal = (message: string): boolean =>
     message.startsWith('option ') && !/unknown option|not an option of|not offered/.test(message) && message !== 'accepted'
 
-  it('C2-H-137: the option list is the 31 of the data file', () => {
-    expect(rows).toHaveLength(31)
+  it('C2-H-137: the option list is the 32 of the data file', () => {
+    expect(rows).toHaveLength(32)
     expect(Object.keys(VALID).sort()).toEqual(rows.map((row) => row.name).sort())
   })
 
@@ -715,7 +715,7 @@ describe('every option is checked against its declared type first', () => {
         const message = outcome(row, value)
         expect(typeRefusal(message), `${row.name} given ${sample}: ${message}`).toBe(true)
       }
-      const nullable = row.name === 'includes' || row.name === 'social' || row.name === 'codeBlockRenderer' || row.name === 'maxNodes'
+      const nullable = row.name === 'includes' || row.name === 'social' || row.name === 'codeBlockRenderer' || row.name === 'maxNodes' || row.name === 'maxDepth'
       const atNull = outcome(row, null)
       if (nullable) expect(atNull).toBe(row.kind === 'import' ? `option ${row.name}: not an option of render` : 'accepted')
       else expect(typeRefusal(atNull), `${row.name} given null: ${atNull}`).toBe(true)

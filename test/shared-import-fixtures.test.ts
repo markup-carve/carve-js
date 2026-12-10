@@ -26,9 +26,6 @@ const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) 
 const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats
 // Engine fixes can precede the next spec pin; omit their stale expected-failure rows until that pin moves.
 const resolvedImportCases = new Set([
-  'test-bbcode-92383c6739', 'ticket-carve-7853-code-in-header-cell', 'ticket-carve-7853-hr-in-cell',
-  'ticket-carve-7853-list-in-cell', 'ticket-carve-7853-quote-in-cell', 'ticket-carve-7853-strict',
-  'ticket-carve-7853-strict-allowed', 'ticket-carve-7853-text-around-block',
   'ticket-carve-7876-strong-closer', 'ticket-carve-7876-emphasis-strong', 'ticket-carve-7876-emphasis-strong-lines',
   'ticket-carve-7876-tag-brace', 'ticket-carve-7876-tag-brace-lines', 'ticket-carve-7876-content-brace',
   'ticket-carve-7876-strong-slash', 'ticket-carve-7876-brace-strong',
@@ -36,11 +33,7 @@ const resolvedImportCases = new Set([
 // Pinned cases whose expected output a later ruling replaced, dropped from the ratchet until the next pin updates them.
 const supersededImportCases: ReadonlySet<string> = new Set<string>()
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
-const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map([
-  // carve#7975: the dash runs on the line that opened the table report their kind in the bare round, so the bulk
-  // candidate reads back and line one keeps its `|` line escape, as in 0.2.0.
-  ['test-gfm-7433b3af55', { carve: '\\| a | b\n\\| -\\-- | -\\-- |\n' }],
-])
+const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>()
 
 // Pinned djot cases whose outer list a later reading makes tight, with the Carve that reading writes.
 const tightOuterList: ReadonlyMap<string, string> = new Map<string, string>()

@@ -474,19 +474,25 @@ export function lintPreparedWithReuse(input: object, reuse?: LintReuse): Diagnos
 }
 
 function lintWithIncludes(source: string, options: LintOptions, facts: SourceFacts, own: Diagnostic[]): Diagnostic[] {
-  if (options.includes === undefined) return own
+  if (options.includes === undefined) return uniqueFindings(own)
   const rest: LintOptions = { ...options }
   // With extensions the expansion, which parses without them, may read another tree.
   const expands = facts.includes || options.extensions !== undefined
   const all = lintIncludes(source, options.includes, own, (text) => lintSource(text, rest),
     (text, node, path) => lintPayload(text, node, path, rest), expands)
+  return sourceOrder(uniqueFindings(all))
+}
+
+// The slots or children of a claimed extension node and its fallback are two views of one source (C2-X-032), so the
+// walk meets a construct of that source once per view (carve-js#6494).
+function uniqueFindings(entries: Diagnostic[]): Diagnostic[] {
   const seen = new Set<string>()
-  return sourceOrder(all.filter((entry) => {
+  return entries.filter((entry) => {
     const key = findingKey(entry)
     if (seen.has(key)) return false
     seen.add(key)
     return true
-  }))
+  })
 }
 
 function createContext(source: string, options: LintOptions, layouts: LintContext['layouts']): LintContext {

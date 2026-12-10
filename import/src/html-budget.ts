@@ -68,8 +68,8 @@ export function nodeBudget(settings?: { maxNodes?: number | null }): number | un
   return settings?.maxNodes ?? undefined
 }
 
-export function depthBudget(settings?: { maxDepth?: number }): number | undefined {
-  return settings?.maxDepth
+export function depthBudget(settings?: { maxDepth?: number | null }): number | undefined {
+  return settings?.maxDepth ?? undefined
 }
 
 export function htmlRowspan(node: Html.Element, context: HtmlContext, rowsLeft: number, htmlRowsLeft: number): number | undefined {

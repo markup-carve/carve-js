@@ -167,8 +167,9 @@ data value.
 ## Migrating extension renderers in 0.2.1
 
 From 0.2.1 an extension renderer returns structured output that the host checks and writes (C2-X-034, C2-X-083 to
-C2-X-087), and the extension host contract is frozen. Documents, trees and the HTML of the standard extensions do not
-change; only a host that registers its own renderer or calls a factory by its 0.2.0 shape does.
+C2-X-087), and the extension host contract is frozen. Documents and the HTML of the standard extensions do not
+change, and their trees change only for the inline spoiler (below); otherwise only a host that registers its own
+renderer or calls a factory by its 0.2.0 shape is affected.
 
 | 0.2.0 | 0.2.1 |
 |---|---|
@@ -185,6 +186,14 @@ change; only a host that registers its own renderer or calls a factory by its 0.
 | `tabNormalize(4)` | `tabNormalize({ width: 4 })` |
 | `imgFence()` takes no options; `imgFenceRenderers` from `./extensions` | `imgFence(options)`; take `imgFence().renderers` |
 | `details()` and `spoiler()` built `summary` and `content` slots | they register the catalog definitions: `carve.details` and `carve.spoilerBlock` have `title` and `body`, `carve.spoiler` has no slot |
+
+The `carve.spoiler` node of `:spoiler[...]` held its content only in its fallback in 0.2.0, with empty `children`. From
+0.2.1 (carve#8009) it holds the content in `children`, which `spoiler()` writes, and a copy in its fallback (C2-X-064).
+Resolution visits `children` when the renderer is registered (C2-X-032), so a reference link inside a spoiler writes
+the link from source, from a parsed tree and from a decoded tree, also inside the slot of a tab. A host renderer for
+`carve.spoiler` should write `node.children`; a tree stored by 0.2.0 still decodes, and its spoiler writes its empty
+`children`, so parse such a document again. A heading takes the text of the spoiler's children into its generated id
+(C2-H-143): `= T :spoiler[hi]` gets the id `T-hi`, where 0.2.0 gave `T`.
 
 A 0.2.0 renderer:
 

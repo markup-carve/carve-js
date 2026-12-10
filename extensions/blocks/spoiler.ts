@@ -7,11 +7,11 @@ import { container, nodeAttrs, renderDisclosure, titleOutput } from './details.t
 
 type ExtensionNode = Parameters<RenderFunction>[0]
 
-// The catalog's `carve.spoiler` has no slots; its fallback is the content (C2-X-064).
+// C2-X-064: `carve.spoiler` holds its content in `children` and a copy in its fallback; the renderer writes `children`.
 function inlineSpoiler(node: ExtensionNode, host: ExtensionRenderHost, revealed: boolean): OutputNode {
   if (node.type !== 'inline_extension') throw new TypeError('carve.spoiler is an inline extension')
   const attrs = revealed ? withClass(withClass(node.attrs, 'spoiler-revealed'), 'spoiler') : withClass(node.attrs, 'spoiler')
-  return element('span', authorAttrs(attrs), [host.inlines(node.fallback ?? [])])
+  return element('span', authorAttrs(attrs), [host.inlines(node.children)])
 }
 
 const inlineRenderer: ExtensionRenderer = {
