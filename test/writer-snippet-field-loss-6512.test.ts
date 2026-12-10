@@ -10,14 +10,16 @@ function document(child: object): DocumentNode {
 }
 
 describe('C2-W-117: a snippet body loses an inline text field, not its definition', () => {
-  for (const [field, value] of [
-    ['lang', 'de'], ['dir', 'rtl'], ['attrs', { classes: ['c'] }],
+  for (const [field, value, suffix, lostField] of [
+    ['lang', 'de', '{:de}', 'value'],
+    ['dir', 'rtl', '', 'dir'],
+    ['attrs', { classes: ['c'] }, '{.c}', 'value'],
   ] as const) {
     it(`reports ${field} at the text field`, () => {
       const written = writeWithDiagnostics(document({ type: 'text', value: 'Hello', [field]: value }))
-      expect(written.source).toBe('{$x}: Hello\n\n{{ $x }}\n')
+      expect(written.source).toBe(`{$x}: Hello${suffix}\n\n{{ $x }}\n`)
       expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
-        ['field-unspellable', `/children/0/children/0/${field}`],
+        ['field-unspellable', `/children/0/children/0/${lostField}`],
       ])
     })
   }
@@ -26,9 +28,9 @@ describe('C2-W-117: a snippet body loses an inline text field, not its definitio
     const written = writeWithDiagnostics(document({ type: 'emphasis', children: [
       { type: 'text', value: 'Hello', lang: 'de' },
     ] }))
-    expect(written.source).toBe('{$x}: /Hello/\n\n{{ $x }}\n')
+    expect(written.source).toBe('{$x}: /Hello{:de}/\n\n{{ $x }}\n')
     expect(written.diagnostics.map(({ code, path }) => [code, path])).toEqual([
-      ['field-unspellable', '/children/0/children/0/children/0/lang'],
+      ['field-unspellable', '/children/0/children/0/children/0/value'],
     ])
   })
 })

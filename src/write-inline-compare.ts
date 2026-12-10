@@ -281,25 +281,38 @@ export function afterTextNode(c: Check, es: readonly Node[], as: readonly Node[]
   if (at.aj === 0 || es[at.i]?.type === 'text') return true
   // The parse has more text here: the node after the text did not form. At the end of the content
   // the closing mark did not close, as a mark of the content glued to it makes a longer run (C2-W-093).
-  if (es[at.i] === undefined) readOnPastEnd(c, owner)
+  if (es[at.i] === undefined) {
+    if (!extendedTextFieldLoss(c, es[at.i - 1], as[at.j])) readOnPastEnd(c, owner)
+  }
   else if (at.j + 1 >= as.length && isPaired(owner) && !joinsNext(es, at.i) && !holdsSpelling(c, es[at.i]!, as[at.j]!, at.aj)) {
     closedEarly(c, es, at.i, 0, owner)
   }
-  else {
-    c.parsed = as
-    c.parsedAt = at.j
-    const node = es[at.i]!
-    // The parser may split an atom's spelling between text and a different construct.
-    // The preceding text still read back unchanged; the atom owns this loss.
-    const parsed = as[at.j]
-    const fragment = parsed?.type === 'text' ? parsed.value.slice(at.aj) : ''
-    if (c.w.lost.has(node)) return stepOver(c, es, as, at)
-    const losses = c.losses.length
-    if (respell(c, es, at.i)) return stepOver(c, es, as, at)
-    if (splitAtomLoss(c, node, fragment)) return false
-    return c.losses.length > losses && stepOver(c, es, as, at)
-  }
+  else return compareAfterTextNode(c, es, as, at)
   return false
+}
+
+/** A field suffix that the reader folds into the text changes its value, not its parent node. */
+function extendedTextFieldLoss(c: Check, node: Node | undefined, read: Node | undefined): boolean {
+  if (node?.type !== 'text' || read?.type !== 'text' ||
+    (node.attrs === undefined && node.lang === undefined && node.dir === undefined)) return false
+  c.losses.push([node, 'value'])
+  return true
+}
+
+/** Compare the next inline after the parsed text has read beyond the expected text. */
+function compareAfterTextNode(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
+  c.parsed = as
+  c.parsedAt = at.j
+  const node = es[at.i]!
+  // The parser may split an atom's spelling between text and a different construct.
+  // The preceding text still read back unchanged; the atom owns this loss.
+  const parsed = as[at.j]
+  const fragment = parsed?.type === 'text' ? parsed.value.slice(at.aj) : ''
+  if (c.w.lost.has(node)) return stepOver(c, es, as, at)
+  const losses = c.losses.length
+  if (respell(c, es, at.i)) return stepOver(c, es, as, at)
+  if (splitAtomLoss(c, node, fragment)) return false
+  return c.losses.length > losses && stepOver(c, es, as, at)
 }
 
 /** A partial text prefix of an atom's spelling belongs to the atom when the parser split its form. */
@@ -371,6 +384,10 @@ export function matchText(c: Check, e: TextNode, es: readonly Node[], as: readon
   if (a === undefined) return parseEndsInText(c, es, at, owner)
   if (a.type !== 'text') return skipConstruct(c, e, es, a, at, owner)
   if (!matchCharacters(c, e, a, at, es, owner)) return false
+  if (at.vi === value.length && at.aj === 0) {
+    const field = differingField(c, e, a)
+    if (field !== null) c.losses.push([e, field])
+  }
   return at.vi < value.length || afterTextNode(c, es, as, at, owner)
 }
 
