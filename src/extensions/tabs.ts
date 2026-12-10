@@ -1,7 +1,7 @@
 import { type Block, type BlockExtensionNode, type DivNode, type InlineExtensionNode, type Node } from '../ast.ts'
 import { element, type OutputAttribute, type OutputNode, text } from './output.ts'
 import { plainText } from '../ast-text.ts'
-import { divSource, remainingAttrs } from './claims.ts'
+import { claimedSourceName, divSource, remainingAttrs } from './claims.ts'
 import { type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, type ExtensionRenderHost } from './types.ts'
 import { append } from '../append.ts'
 
@@ -21,7 +21,7 @@ function tabNode(node: DivNode): BlockExtensionNode {
 }
 
 function isTab(node: Block, claim: Extract<ExtensionClaim, { form: 'div' }>): node is DivNode {
-  return node.type === 'div' && claim.sourceName(node) === 'tab' && node.title !== undefined &&
+  return node.type === 'div' && claimedSourceName(claim, node) === 'tab' && node.title !== undefined &&
     plainText(node.title).trim() !== ''
 }
 

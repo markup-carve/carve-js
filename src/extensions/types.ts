@@ -21,7 +21,7 @@ export interface ExtensionSlot {
 
 export type ExtensionClaim =
   | { form: 'div', name: string, title?: string, label?: string, attrs?: Attrs, body: Block[], node: DivNode,
-    source: ExtensionSource, sourceName: (node: Block) => string | undefined }
+    source: ExtensionSource }
   | { form: 'fence', name: string, title?: string, label?: string, attrs?: Attrs, value: string, node: CodeBlockNode,
     source: ExtensionSource }
   | { form: 'inline', name: string, attrs?: Attrs, children: Inline[], node: InlineExtensionNode,
@@ -38,17 +38,21 @@ export interface ExtensionDefinition {
   children?: 'none'
   transform?: (claim: ExtensionClaim) => BlockExtensionNode | InlineExtensionNode | null
   parent?: { name: string, slot: string }
-  /**
-   * C2-X-066, C2-X-072: the semantic span keys from inside out, each with the attribute a value maps to. The list holds
-   * `abbr`, `time` and `kbd` and replaces their order (C2-H-075). Of several registrations, the last that sets it wins.
-   */
-  semanticKeys?: readonly (readonly [string, string | null])[]
-  /** C2-X-075: the opening and closing double, then single, quote glyphs of smart typography; the last registration wins. */
-  quotes?: readonly [string, string, string, string]
-  /** C2-X-075: the glyph of the apostrophe (C2-I-105) while `quotes` is set; `’` when it is not given. */
-  apostrophe?: string
   /** C2-X-053: a document transform the extension registers; it runs in registration order on the render view. */
   documentTransform?: DocumentTransform
+}
+
+/**
+ * The host hooks of the standard catalog, outside the frozen contract: `carve.semanticSpan` (C2-X-066) and
+ * `carve.smartQuotes` (C2-X-075) set them. Of several registrations, the last that sets a hook wins.
+ */
+export interface CatalogExtensionDefinition extends ExtensionDefinition {
+  /** The semantic span keys from inside out, each with the attribute a value maps to; replaces C2-H-075's order. */
+  semanticKeys?: readonly (readonly [string, string | null])[]
+  /** The opening and closing double, then single, quote glyphs of smart typography. */
+  quotes?: readonly [string, string, string, string]
+  /** The glyph of the apostrophe (C2-I-105) while `quotes` is set; `’` when it is not given. */
+  apostrophe?: string
 }
 
 /** C2-X-053: one host transform of a copy of the resolved document view; a failure names its extension (C2-X-050). */
