@@ -1166,7 +1166,7 @@ interface Labels {
   admonitionSuccess?: string
   admonitionExample?: string
   admonitionQuote?: string
-  [key: `${string}.${string}`]: string | undefined
+  [key: `${string}.${string}`]: string
 }
 
 const LAYOUT_VERSION: 2
@@ -2816,7 +2816,7 @@ class CarvePreservationError extends CarveError {
 
 type CommonPreservationOptions = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'> & ExportOptions
 
-const EXPORT_TARGETS: readonly ["markdown", "plain", "ansi"]
+const EXPORT_TARGETS: readonly ['markdown', 'plain', 'ansi']
 
 interface ExportOptions {
   smartTypography?: boolean
