@@ -347,7 +347,12 @@ export function escapeOpeningBrace(c: Check, owner: Node): boolean {
   const closer = CLOSING_MARKS.get(owner.type) ?? ''
   for (let at = value.lastIndexOf('{'); at >= 0; at = value.lastIndexOf('{', at - 1)) {
     const next = at + 1 < value.length ? value[at + 1]! : closer
-    if (next !== '' && BRACED_MARKS.includes(next) && !isEscaped(c, text, at)) return escapeAt(c, text, at)
+    if (next !== '' && BRACED_MARKS.includes(next) && !isEscaped(c, text, at)) {
+      const placed = escapeAt(c, text, at)
+      const escape = c.escapes.at(-1)
+      if (placed && escape !== undefined) c.ownerOpeners.add(escape)
+      return placed
+    }
     if (at === 0) break
   }
   return false
