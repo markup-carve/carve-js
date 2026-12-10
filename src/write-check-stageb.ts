@@ -297,7 +297,7 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number, acr
   if (!c.rescueRound && after !== null && after.value[0] !== '}' && readsOn(node, after)) return false
   const plain = c.rescueRound
     ? c.parsed.slice(c.parsedAt, c.parsedAt + 1).every((node) => node.type === 'text' || acrossBreaks && isBreak(node))
-    : plainOnLines(c, es, i, acrossBreaks)
+    : plainOnLines(c, es, i, acrossBreaks, (node) => nodeBreaks(c, node))
   if (!plain) return escapeGluedBrace(c, es, i)
   return escapeNearestBrace(c, es, i)
 }

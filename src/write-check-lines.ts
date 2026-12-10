@@ -2,7 +2,6 @@
 // Each question costs a logarithm of the list, so a paragraph with a trial per node stays linear (carve-js#6491).
 import { isBreak, type Node } from './ast.ts'
 import type { Check } from './write-check-state.ts'
-import { nodeBreaks } from './write-check.ts'
 
 /**
  * Line ends written before each node of one inline list, counted forward once. A node's count depends on its content
@@ -12,17 +11,19 @@ class WrittenLines {
   readonly check: Check
   readonly flags: number
   private readonly nodes: readonly Node[]
+  private readonly breaks: (node: Node) => number
   private readonly before: number[] = [0]
 
-  constructor(check: Check, flags: number, nodes: readonly Node[]) {
+  constructor(check: Check, nodes: readonly Node[], breaks: (node: Node) => number) {
     this.check = check
-    this.flags = flags
+    this.flags = check.flags
     this.nodes = nodes
+    this.breaks = breaks
   }
 
   /** The line ends written before node `i`. */
   at(i: number): number {
-    for (let k = this.before.length - 1; k < i; k++) this.before.push(this.before[k]! + nodeBreaks(this.check, this.nodes[k]!))
+    for (let k = this.before.length - 1; k < i; k++) this.before.push(this.before[k]! + this.breaks(this.nodes[k]!))
     return this.before[i]!
   }
 }
@@ -89,9 +90,11 @@ const parsedLines = new WeakMap<readonly Node[], ParsedLines>()
 /**
  * Whether the parse on the lines the tree node `es[i]` spans holds only text (and breaks, `acrossBreaks`). The brace
  * row one looks for stands on the node's first line, as a break ends the text before it, so a construct on another
- * line takes no part.
+ * line takes no part. `breaks` counts the line ends a node of `es` writes (`nodeBreaks`, passed in to keep this module
+ * out of the writer's import cycle).
  */
-export function plainOnLines(c: Check, es: readonly Node[], i: number, acrossBreaks: boolean): boolean {
+export function plainOnLines(c: Check, es: readonly Node[], i: number, acrossBreaks: boolean,
+  breaks: (node: Node) => number): boolean {
   let parsed = parsedLines.get(c.parsed)
   if (parsed === undefined) {
     parsed = new ParsedLines(c.parsed)
@@ -101,7 +104,7 @@ export function plainOnLines(c: Check, es: readonly Node[], i: number, acrossBre
   if (first === undefined) return parsed.plainOn(-Infinity, Infinity, acrossBreaks)
   let written = writtenLines.get(es)
   if (written?.check !== c || written.flags !== c.flags) {
-    written = new WrittenLines(c, c.flags, es)
+    written = new WrittenLines(c, es, breaks)
     writtenLines.set(es, written)
   }
   return parsed.plainOn(first + written.at(i), first + written.at(i + 1), acrossBreaks)
