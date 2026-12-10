@@ -30,7 +30,7 @@ describe('inline spoiler content in children (carve#8009)', () => {
   ] as const) {
     it(`writes the reference link ${name} from source, a parsed tree and a decoded tree`, () => {
       const doc = parse(source, { extensions })
-      const decoded = decodeTree(JSON.stringify(doc), undefined, extensions)
+      const decoded = decodeTree(JSON.stringify(doc), { extensions })
       for (const input of [source, doc, decoded]) {
         expect(spoilerSpans(render(input as never, { extensions, renderers }))).toEqual([LINK])
       }

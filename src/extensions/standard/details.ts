@@ -32,8 +32,9 @@ export const spoilerBlockExtension: ExtensionDefinition = {
 
 export const spoilerExtension: ExtensionDefinition = {
   name: 'carve.spoiler', version: '1', matcher: { form: 'inline', name: 'spoiler' },
-  props: {}, slots: {}, children: 'none', transform: (claim): InlineExtensionNode | null => claim.form === 'inline'
-    ? { type: 'inline_extension', name: 'carve.spoiler', version: '1', children: [], fallback: structuredClone(claim.children) }
+  props: {}, slots: {}, transform: (claim): InlineExtensionNode | null => claim.form === 'inline'
+    ? { type: 'inline_extension', name: 'carve.spoiler', version: '1', children: structuredClone(claim.children),
+      fallback: structuredClone(claim.children) }
     : null,
 }
 
