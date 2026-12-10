@@ -89,7 +89,7 @@ function languageWords(value: string | readonly string[]): string[] {
   if (typeof value !== 'string' && !Array.isArray(value)) {
     throw new CarveOptionError('language', 'not a language or list of languages')
   }
-  const words: readonly string[] = typeof value === 'string' ? [value] : value as readonly string[]
+  const words: readonly string[] = typeof value === 'string' ? [value] : value
   if (words.length === 0 || !words.every((word) => typeof word === 'string' && word !== '')) {
     throw new CarveOptionError('language', 'requires non-empty language words')
   }

@@ -206,7 +206,6 @@ function isPlainObject(value: unknown): value is Readonly<Record<string, unknown
 const ITEM_TYPES = new Map([
   ['labels', 'string'], ['symbols', 'string'], ['rules', 'rule-state'], ['platforms', 'string'], ['allowLosses', 'string'],
 ])
-const LOSS_CODES: ReadonlySet<string> = new Set(RENDER_LOSS_CODES)
 const MAX_LOSSES_DEFAULT = COUNT_DEFAULTS.get('maxLosses')!
 const HEADING_SHIFT_DEFAULT = COUNT_DEFAULTS.get('headingShift')!
 const STRUCTURE_NAMES = new Map([
@@ -290,7 +289,7 @@ function stringMap(options: OptionMap, name: string): Readonly<Record<string, st
     throw new CarveOptionError(name, 'not a map of strings')
   }
   if (name === 'labels') for (const key of Object.keys(value)) {
-    if (!Object.hasOwn(DEFAULT_LABELS, key) && !/^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/u.test(key)) {
+    if (!Object.hasOwn(DEFAULT_LABELS, key) && !/^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*)+$/u.test(key)) {
       throw new CarveOptionError(name, `unknown label ${key}`, 'invalid-value', `/${pointerKey(key)}`)
     }
   }
@@ -351,9 +350,13 @@ function checkNames(given: OptionMap, call: ReadingCall): void {
 function allowLossesValue(value: unknown): readonly RenderLossCode[] {
   if (value === undefined) return []
   const list = value as readonly string[]
-  const unknown = list.find((code) => !LOSS_CODES.has(code))
-  if (unknown !== undefined) throw new CarveOptionError('allowLosses', `${JSON.stringify(unknown)} is no render-loss code`)
-  return list as readonly RenderLossCode[]
+  const allowed: RenderLossCode[] = []
+  for (const code of list) {
+    const found = RENDER_LOSS_CODES.find((entry) => entry === code)
+    if (found === undefined) throw new CarveOptionError('allowLosses', `${JSON.stringify(code)} is no render-loss code`)
+    allowed.push(found)
+  }
+  return allowed
 }
 
 export function extensionsValue(value: unknown): readonly ExtensionDefinition[] {
@@ -505,7 +508,7 @@ export function readOptions(options: object | undefined, stage: ReadingCall): Se
     headingIds: enumValue(given, 'headingIds') as HeadingIds,
     mode: enumValue(given, 'mode') as Mode,
     symbols: stringMap(given, 'symbols') ?? {},
-    labels: { ...DEFAULT_LABELS, ...stringMap(given, 'labels') } as Labels,
+    labels: Object.assign({}, DEFAULT_LABELS, stringMap(given, 'labels')),
     social: socialValue(given),
     sourceLines: booleanValue(given, 'sourceLines'),
     sections: booleanValue(given, 'sections'),

@@ -25,6 +25,8 @@ describe('the 0.2.1 public API contract', () => {
     expect(error).toBeInstanceOf(CarveOptionError)
     expect((error as CarveOptionError).path).toBe('/labels/footnoteBacklinnk')
     expect(render('a', { labels: { 'carve.details': 'Details' } })).toBe('<p>a</p>')
+    expect(render('a', { labels: { 'carve.fencedRender.mermaid': 'Diagram', 'carve.spoilerBlock': 'Spoiler' } }))
+      .toBe('<p>a</p>')
   })
 
   it('registers tabs as a bundle and refuses invalid modes with option errors', () => {
