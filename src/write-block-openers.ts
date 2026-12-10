@@ -11,7 +11,7 @@ import { isAsciiAlphanumeric } from './unicode.ts'
 import type { Check } from './write-check-state.ts'
 import { escapeAt } from './write-compare-values.ts'
 import { BRACKETED, contentFlag, leadingTexts, joinedValue, openerOffsets, escapeLineStart } from './write-check-openers.ts'
-import { openerShift } from './write-check-forest.ts'
+import { interruptsParagraph, openerShift } from './write-check-forest.ts'
 import { readsIntoCloser } from './write-inline-compare.ts'
 
 const ENCODER = new TextEncoder()
@@ -275,6 +275,8 @@ interface Starts {
   containers: Map<number, { container: number, column: number }>
   /** The first line on which the parse starts a div. */
   firstDiv: number
+  /** The lines that start a line of a line block, which opened on an earlier line. */
+  lineBlockLines: Set<number>
 }
 
 /** Records the start of `block`, in a container that starts on the line `container`. */
@@ -285,6 +287,10 @@ function readStart(block: Node, offset: number, container: number, starts: Start
   if (block.type === 'paragraph') {
     starts.containers.set(line, { container, column: pos.startColumn - 1 })
     starts.paragraphs.add(line * PLACE_COLUMNS + pos.startColumn - 1)
+    return
+  }
+  if (block.type === 'line') {
+    starts.lineBlockLines.add(line)
     return
   }
   const columns = starts.columns.get(line) ?? new Set<number>()
@@ -365,8 +371,8 @@ function escapeOpenerLines(c: Check, e: ParagraphNode, place: number, starts: St
       if ('children' in node) visit(node.children)
       if (!isBreak(node)) continue
       line++
-      const opens = (opensOn(c, starts, line, firstLine) || laterDivFence(starts, line, nodes[at + 1])) &&
-        hasOpenerShape(nodes, at + 1)
+      const opens = (opensOn(c, starts, line, firstLine) || laterDivFence(starts, line, nodes[at + 1]) ||
+        interruptsAsLine(c, starts, line, nodes, at + 1)) && hasOpenerShape(nodes, at + 1)
       if (opens && !isPending(c, nodes[at + 1])) escapeLineStart(c, nodes, at + 1, e)
       nested(nodes[at + 1])
     }
@@ -391,6 +397,14 @@ function opensOn(c: Check, starts: Starts, line: number, first: number): boolean
 }
 
 /**
+ * C2-W-092: a line of a line block has no opener of its own; it is one only where it would interrupt the paragraph
+ * the tree holds, as a fence run or a table row does, and a list marker at the top level does not.
+ */
+function interruptsAsLine(c: Check, starts: Starts, line: number, nodes: readonly Node[], from: number): boolean {
+  return starts.lineBlockLines.has(line) && hasOpenerShape(nodes, from) && interruptsParagraph(c, nodes, from)
+}
+
+/**
  * A colon fence line at or below the first div of the parse is escaped in the same round as the div's opener, so the
  * reported openers alone keep the fence pair text (carve#7936, as carve-rs does).
  */
@@ -406,7 +420,9 @@ function laterDivFence(starts: Starts, line: number, node: Node | undefined): bo
  */
 export function escapeOpeners(c: Check, parsed: DocumentNode, offset: number): void {
   if (!c.misaligned) return
-  const starts: Starts = { paragraphs: new Set(), columns: new Map(), containers: new Map(), firstDiv: Infinity }
+  const starts: Starts = {
+    paragraphs: new Set(), columns: new Map(), containers: new Map(), firstDiv: Infinity, lineBlockLines: new Set(),
+  }
   readStarts(parsed, offset, starts)
   for (const [node, place] of c.w.starts) {
     if (node.attrs === undefined && node.lang === undefined) escapeOpenerLines(c, node, place, starts)
