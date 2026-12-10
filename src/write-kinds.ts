@@ -19,6 +19,8 @@ interface KindBlock {
   reference: boolean
   /** The place of each text node in `leaves`. */
   places?: Map<TextNode, number>
+  /** Each hyphen's zero-based run position, capped at two. */
+  hyphenFollowers?: (Uint8Array | undefined)[]
 }
 
 /** The title, the children and the caption of `node`, in the order of the source. */
@@ -124,7 +126,7 @@ function kindKey(block: KindBlock, index: number, at: number, line: boolean): st
   if (ch === '{' && at + 1 < value.length && BRACED_MARKS.includes(value[at + 1]!)) return `{${value[at + 1]}`
   // C2-W-088: a brace that ends its text reads as a braced opener with the mark of the markup behind it.
   if (ch === '{') return at + 1 < value.length ? '{' : `{${markBehind(block, index) ?? ''}`
-  if (ch === '-' && (hyphenRun(block, index, at)[0] > 0 || (at === 0 && isDash(block.leaves[index - 1])) ||
+  if (ch === '-' && ((hyphenFollowers(block, index)[at] ?? 0) > 0 || (at === 0 && isDash(block.leaves[index - 1])) ||
     besideDash(block, index, at))) return '--'
   return ch
 }
@@ -150,38 +152,35 @@ function textOf(block: KindBlock, index: number): string {
   return (block.leaves[index] as { text: TextNode }).text.value
 }
 
-/** The text leaf before or after `index` with nothing between them, or -1. */
-function adjacentText(block: KindBlock, index: number, step: number): number {
-  const leaf = block.leaves[index + step]
-  return leaf !== undefined && leaf.text !== null ? index + step : -1
-}
-
-/**
- * The place of the hyphen at `at` in its run and the length of the run, where a run goes on over adjacent text
- * nodes, since the written text joins them (C2-W-099).
- */
-function hyphenRun(block: KindBlock, index: number, at: number): [number, number] {
-  const value = textOf(block, index)
-  let start = at
-  while (start > 0 && value[start - 1] === '-') start--
-  let end = at + 1
-  while (end < value.length && value[end] === '-') end++
-  const before = start === 0 ? runOver(block, index, -1) : 0
-  const after = end === value.length ? runOver(block, index, 1) : 0
-  return [before + at - start, before + end - start + after]
-}
-
-/** The hyphens that the adjacent text nodes in direction `step` add to a run that reaches the edge of `index`. */
-function runOver(block: KindBlock, index: number, step: number): number {
-  let total = 0
-  for (let leaf = adjacentText(block, index, step); leaf >= 0; leaf = adjacentText(block, leaf, step)) {
-    const text = textOf(block, leaf)
-    let run = 0
-    while (run < text.length && text[step < 0 ? text.length - 1 - run : run] === '-') run++
-    total += run
-    if (run < text.length) break
+/** Record each run's followers once, continuing through adjacent text leaves (C2-W-099). */
+function scanHyphenFollowers(block: KindBlock): (Uint8Array | undefined)[] {
+  const followers: (Uint8Array | undefined)[] = []
+  let position = 0
+  for (const leaf of block.leaves) {
+    if (leaf.text === null) {
+      position = 0
+      followers.push(undefined)
+      continue
+    }
+    const value = leaf.text.value
+    const positions = new Uint8Array(value.length)
+    for (let at = 0; at < value.length; at++) {
+      if (value[at] === '-') {
+        positions[at] = position
+        position = Math.min(position + 1, 2)
+      } else position = 0
+    }
+    followers.push(positions)
   }
-  return total
+  return followers
+}
+
+/** The cached run positions of one text leaf. */
+function hyphenFollowers(block: KindBlock, index: number): Uint8Array {
+  block.hyphenFollowers ??= scanHyphenFollowers(block)
+  const positions = block.hyphenFollowers[index]
+  if (positions === undefined) throw new Error('text leaf missing from its kind block')
+  return positions
 }
 
 /** The shape of a line opener: its first character, or `0` and the delimiter for an ordered marker. */
@@ -212,8 +211,9 @@ function lineOffsets(key: string, leaf: { text: TextNode, lineStart: boolean }):
 function hyphenOffsets(block: KindBlock, index: number): number[] {
   const value = textOf(block, index)
   const offsets: number[] = []
+  const followers = hyphenFollowers(block, index)
   for (let at = value.indexOf('-'); at >= 0; at = value.indexOf('-', at + 1)) {
-    if (hyphenRun(block, index, at)[0] === 1 || besideDash(block, index, at)) offsets.push(at)
+    if (followers[at] === 1 || besideDash(block, index, at)) offsets.push(at)
   }
   return offsets
 }
