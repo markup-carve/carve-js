@@ -65,7 +65,7 @@ export interface ResolvedTree {
   readonly taskLabels?: ReadonlyMap<ListItemNode, string>
 }
 
-export interface RenderOutput {
+export interface RenderResult {
   html: string
   diagnostics: Diagnostic[]
   /** C2-T-024: the include diagnostics past the cap that were counted, not kept. */
@@ -450,7 +450,7 @@ function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutT
  * The HTML of Carve source or of a tree (spec/0.2/html.md), with the diagnostics of the run, each
  * with its position (C2-A-173). Under `strictLosses` a render that lost something returns no output.
  */
-export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderOutput {
+export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderResult {
   const settings = readOptions(options, 'render')
   const registered = registeredTransforms(settings)
   if (registered.length > 0) return transformedRender(input, registered, settings)
@@ -462,7 +462,7 @@ export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocum
 
 /** Use one source parse for an assessment and its matching HTML render. */
 export function renderSourceWithAssessment<T>(source: string, options: RenderOptions | undefined,
-  assess: (tree: DocumentNode) => T): { rendered: RenderOutput, assessment: T } {
+  assess: (tree: DocumentNode) => T): { rendered: RenderResult, assessment: T } {
   const settings = readOptions(options, 'render')
   const prepared = expandStage(source, inputStage(source, settings, true), settings)
   const transforms = registeredTransforms(settings)
@@ -539,7 +539,7 @@ export function renderView(input: string | Uint8Array | ReadonlyDocumentNode, op
 /** `shift`: the heading shift still to apply, 0 for a view that a transform has already shifted. */
 function plainRender(input: string | Uint8Array | DocumentNode, settings: Settings, validated = false,
   shift = settings.headingShift, reportShift = true, transformed = false,
-  prepared?: ReturnType<typeof expandStage>): RenderOutput {
+  prepared?: ReturnType<typeof expandStage>): RenderResult {
   const expanded = prepared ?? expandStage(input, inputStage(input, settings, true, validated), settings, transformed)
   const parsed = expanded.parsed
   const resolved = shiftedResolve(parsed, settings, isCallerTree(input) && parsed.document === input, shift)
@@ -717,7 +717,7 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
 /** C2-X-053 to C2-X-055: transforms run in registration order on a copy, leaving the authored tree intact. */
 export function renderWithDocumentTransforms(
   input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly NamedDocumentTransform[], options?: RenderOptions,
-): RenderOutput {
+): RenderResult {
   const settings = readOptions(options, 'render')
   const all = [...registeredTransforms(settings), ...transforms]
   // With no transform the shift runs in place, as in renderWithDiagnostics.
@@ -727,7 +727,7 @@ export function renderWithDocumentTransforms(
 
 /** Reuse the resolved view when no transform changed it and its output has no positional loss. */
 function unchangedViewRender(resolved: ResolvedTree, sourceDiagnostics: Diagnostic[], failures: Diagnostic[],
-  settings: Settings): RenderOutput | undefined {
+  settings: Settings): RenderResult | undefined {
   const rendered = renderStage(resolved)
   // A loss needs the second resolution's positions, which may differ from the source tree's positions.
   if (rendered.losses.entries.length > 0) return undefined
@@ -755,7 +755,7 @@ function markTransformBaseline(input: string | Uint8Array | DocumentNode, view: 
 function transformedRender(
   input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly NamedDocumentTransform[], settings: Settings, positions = true,
   prepared?: ReturnType<typeof expandStage>,
-): RenderOutput {
+): RenderResult {
   const authored = internalInput(isCallerTree(input) ? cloneTree(input) : input)
   const expanded = prepared ?? expandStage(authored, inputStage(authored, settings, positions), settings)
   const parsed = expanded.parsed

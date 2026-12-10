@@ -119,6 +119,7 @@ names. Include resolver causes and layout `continuationStyle` values use kebab-c
 | invalid factory mode or option throws `Error` or `RangeError` | `CarveOptionError` with the option name and path |
 | `linkPolicy({ allowedSchemes: ['https'] })` | `linkPolicy({ allow: ['https'] })`; the scheme fields share `UrlPolicy` |
 | `createEditorSession(source, { positions: false })` compiles, then throws | `EditorSessionOptions` only permits `positions: true`; every snapshot has positions |
+| `RenderOutput` returned by `renderWithDiagnostics` | `RenderResult`, with the same `html`, `diagnostics` and `suppressedDiagnostics` fields |
 
 ```ts
 import { parseWithLayout, render } from '@markup-carve/carve'
@@ -885,7 +886,7 @@ The types of the calls:
 | `ReversibleAstPatch`, `Change`, `ChangeKind` | `ReversibleTreePatch`, `TreeChange` | use `createReversibleTreePatch` and `summarizeTreeChanges`; version 1 patches cannot be replayed |
 | `MergeConflict`, `MergeOptions`, `MergeResolution`, `MergeResult`, `SourceEdit`, `SourcePatch`, `SourceSuggestion` | `MergeConflict`, `MergeResult`, `SourceEdit`, `SourcePatch` | use the typed tree merge and version 2 source patch calls |
 | `CarveRenderOptions`, `CarveConversionResult`, `ConversionDiagnostic`, `ConversionDiagnostics` | `WriteOptions`, `WriteOutput`, `Diagnostic` |  |
-| `RenderResult`, `CheckedRenderOptions`, `RenderLoss`, `RenderLossCode` | `RenderOutput`, `RenderOptions`, `Diagnostic` | a loss is a diagnostic of the `render-loss` channel; `strictLosses` is a render option |
+| `RenderResult`, `CheckedRenderOptions`, `RenderLoss`, `RenderLossCode` | `RenderResult`, `RenderOptions`, `Diagnostic` | the 0.2.0 name `RenderOutput` became `RenderResult` in 0.2.1; a loss is a diagnostic of the `render-loss` channel |
 | `RenderDocumentOptions`, `RenderTarget`, `DocumentRenderTarget` | `WriterOptions`, the writer target string | `writeDocument` and `createWriterRegistry` |
 | `MarkdownRenderOptions`, `PlainTextRenderOptions`, `AnsiRenderOptions` | `MarkdownExportOptions`, `PlainTextExportOptions`, `AnsiExportOptions` | from `@markup-carve/carve/export` |
 | `ProfileOptions`, `ProfileFilterResult`, `ProfileViolation`, `DisallowedAction` | `Profile`, `Diagnostic` | the `profile` option; a profile loss is a diagnostic |

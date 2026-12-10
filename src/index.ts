@@ -39,7 +39,7 @@ export {
 
 export {
   CarveInputError, CarveRenderError, type LayoutResult, parse, type ParsedTree, type ParseResult, parseTree, parseWithDiagnostics,
-  parseWithLayout, render, type RenderOutput, renderTree, renderView, renderWithDiagnostics, renderWithDocumentTransforms,
+  parseWithLayout, render, type RenderResult, renderTree, renderView, renderWithDiagnostics, renderWithDocumentTransforms,
   type DocumentTransform, type ResolvedTree, resolveTree,
 } from './api.ts'
 export {

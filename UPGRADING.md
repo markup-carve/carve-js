@@ -13,6 +13,7 @@ The 0.2.1 public API settles the names and types shared with the Carve specifica
 | Invalid extension factory options throwing `Error` or `RangeError` | `CarveOptionError` with the option name and path |
 | Plain string diagnostic codes and allowed losses | Exported `DiagnosticCode` and `RenderLossCode` unions |
 | `createEditorSession(source, { positions: false })` compiles and fails at runtime | `EditorSessionOptions` permits only `positions: true` |
+| `RenderOutput` from `renderWithDiagnostics` | `RenderResult` with the same fields |
 | `exportDocument('markdown', tree)` or `exportTargets()` | `toMarkdown(tree)` or the registered writer; `EXPORT_TARGETS` lists the formats |
 | Mutable shared export target and writer arrays | Frozen `EXPORT_TARGETS`, `RESERVED_WRITER_TARGETS`, and `exportWriters` |
 

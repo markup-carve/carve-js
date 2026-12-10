@@ -1706,7 +1706,7 @@ type RenderLossCode = | "carrier-attribute-dropped" | "derived-text-budget" | "d
 
 type RenderOptions = Omit<Options, 'alignTables' | 'normalize' | 'rules' | 'platforms'>
 
-interface RenderOutput {
+interface RenderResult {
   html: string
   diagnostics: Diagnostic[]
   suppressedDiagnostics: number
@@ -1714,9 +1714,9 @@ interface RenderOutput {
 
 function renderView(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): DocumentNode
 
-function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderOutput
+function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderResult
 
-function renderWithDocumentTransforms(input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly NamedDocumentTransform[], options?: RenderOptions): RenderOutput
+function renderWithDocumentTransforms(input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly NamedDocumentTransform[], options?: RenderOptions): RenderResult
 
 function renderWithTablePreservation<T extends TableTarget>(sourceOrTree: string | ReadonlyDocumentNode, target: T, options?: PreservationOptionsFor<NoInfer<T>>): TablePreservationOutput
 
