@@ -5,6 +5,7 @@ import { CLOSING_MARKS } from './write-closing-marks.ts'
 import type { Check } from './write-check-state.ts'
 import { isEscaped } from './write-compare-values.ts'
 import { spelledBytes } from './write-inline-text.ts'
+import { locateTexts, type TextStarts } from './write-kinds.ts'
 
 type Escape = [TextNode, number]
 type TextChains = Map<TextNode, number[]>
@@ -36,12 +37,13 @@ export function laterClosers(failed: Check, parsed: DocumentNode | null, group: 
     addOwned(chains, owner, text, mark, at)
   }
   const openers = new ParsedOpeners(parsed)
+  const locator = new TextLocator(failed, group)
   const later: Escape[] = []
   for (const [owner, byMark] of chains) for (const [mark, starts] of byMark) {
-    walkChildren(failed, openers, owner, mark, starts, later)
+    walkChildren(failed, openers, locator, owner, mark, starts, later)
   }
   for (const [text, byMark] of unowned) {
-    for (const [mark, starts] of byMark) new Chain(failed, openers, text, mark).walk(starts.sort((a, b) => a - b), later)
+    for (const [mark, starts] of byMark) new Chain(failed, openers, locator, text, mark).walk(starts.sort((a, b) => a - b), later)
   }
   return later
 }
@@ -70,14 +72,14 @@ function addOwned(chains: OwnerChains, owner: Node, text: TextNode, mark: string
   byText.set(text, [...(byText.get(text) ?? []), at])
 }
 
-function walkChildren(failed: Check, openers: ParsedOpeners, owner: Node, mark: string,
+function walkChildren(failed: Check, openers: ParsedOpeners, locator: TextLocator, owner: Node, mark: string,
   starts: TextChains, later: Escape[]): void {
   let active = false
   for (const child of childNodes(owner)) {
     if (child.type !== 'text') continue
     const offsets = starts.get(child) ?? []
     if (!active && offsets.length === 0) continue
-    active = new Chain(failed, openers, child, mark).walk(offsets.sort((a, b) => a - b), later, active)
+    active = new Chain(failed, openers, locator, child, mark).walk(offsets.sort((a, b) => a - b), later, active)
   }
 }
 
@@ -100,6 +102,7 @@ function textOwners(group: readonly Node[]): Map<TextNode, Node> {
 class Chain {
   private readonly failed: Check
   private readonly openers: ParsedOpeners
+  private readonly locator: TextLocator
   private readonly text: TextNode
   private readonly mark: string
   private readonly value: string
@@ -108,9 +111,10 @@ class Chain {
   /** The byte offset of each unescaped `{m` of the text in the failed source, where the text could be placed there. */
   private spelled: Map<number, number> | null = null
 
-  constructor(failed: Check, openers: ParsedOpeners, text: TextNode, mark: string) {
+  constructor(failed: Check, openers: ParsedOpeners, locator: TextLocator, text: TextNode, mark: string) {
     this.failed = failed
     this.openers = openers
+    this.locator = locator
     this.text = text
     this.mark = mark
     this.value = text.value
@@ -149,7 +153,7 @@ class Chain {
   private spell(): Map<number, number> {
     const start = this.failed.textStarts.get(this.text)
     const spelled = new Map<number, number>()
-    if (start === undefined) return spelled
+    if (start === undefined) return this.locator.spell(this.text, this.opener)
     const wanted: number[] = []
     for (let k = this.value.indexOf(this.opener); k >= 0; k = this.value.indexOf(this.opener, k + 1)) wanted.push(k)
     const bytes = spelledBytes(this.failed.w, this.text, wanted, start.flags)
@@ -161,6 +165,34 @@ class Chain {
       if (source[byte] === OPEN_BRACE && source[byte + 1] === markByte) spelled.set(wanted[index] ?? -1, byte)
     })
     return spelled
+  }
+}
+
+/** Locates later direct text children only when a possible opener needs to be checked. */
+class TextLocator {
+  private readonly failed: Check
+  private readonly group: readonly Node[]
+  private located: TextStarts | null = null
+
+  constructor(failed: Check, group: readonly Node[]) {
+    this.failed = failed
+    this.group = group
+  }
+
+  spell(text: TextNode, opener: string): Map<number, number> {
+    this.located ??= locateTexts(this.failed, this.group, this.failed.source ?? '')
+    const found = new Map<number, number>()
+    const located = this.located.starts.get(text)
+    if (located === undefined) return found
+    const [start, escapes] = located
+    const source = this.failed.source ?? ''
+    let before = 0
+    for (let at = text.value.indexOf(opener); at >= 0; at = text.value.indexOf(opener, at + 1)) {
+      while (escapes[before] !== undefined && escapes[before]! < at) before++
+      const sourceAt = start + at + before
+      if (source.startsWith(opener, sourceAt)) found.set(at, this.located.bytes[sourceAt]!)
+    }
+    return found
   }
 }
 

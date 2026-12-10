@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest'
 import type { DocumentNode, Node } from '../src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
 
-function chain(n: number, innerType: 'superscript' | 'emphasis' = 'superscript'): DocumentNode {
+function chain(n: number, innerType: 'superscript' | 'emphasis' = 'superscript', text = '^}'): DocumentNode {
   const inner = { type: 'superscript', children: [{ type: 'text', value: '^}' }] }
   const children: Node[] = [inner as Node, { type: 'text', value: '^}' } as Node]
   for (let at = 0; at < n; at++) {
     children.push({ type: innerType, children: [{ type: 'text', value: 'x' }] } as Node)
-    children.push({ type: 'text', value: '^}' } as Node)
+    children.push({ type: 'text', value: text } as Node)
   }
   const outer = { type: 'superscript', children }
   return { type: 'document', children: [{ type: 'paragraph', children: [outer] } as Node] } as DocumentNode
@@ -26,5 +26,14 @@ describe('C2-W-088: a closer chain across text children (carve#8031)', () => {
       expect(few.output.source).toBe(`{^{^\\^}^}\\^}${'{^x^}\\^}'.repeat(8)}^}\n`)
       expect(many.output.source).toBe(`{^{^\\^}^}\\^}${'{^x^}\\^}'.repeat(256)}^}\n`)
     }
+  })
+
+  it('continues past glued brace pairs that open nothing in later text children', () => {
+    const few = writeTreeWithStats(chain(8, 'superscript', '{^^}^}'), undefined)
+    const many = writeTreeWithStats(chain(64, 'superscript', '{^^}^}'), undefined)
+    expect(few.output.source).toBe(`{^{^\\^}^}\\^}${'{^x^}{^^}\\^}'.repeat(8)}^}\n`)
+    expect(many.output.source).toBe(`{^{^\\^}^}\\^}${'{^x^}{^^}\\^}'.repeat(64)}^}\n`)
+    expect([few.output.diagnostics, many.output.diagnostics]).toEqual([[], []])
+    expect(many.stats.parses).toBe(few.stats.parses)
   })
 })
