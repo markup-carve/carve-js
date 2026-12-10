@@ -126,7 +126,7 @@ function kindKey(block: KindBlock, index: number, at: number, line: boolean): st
   if (ch === '{' && at + 1 < value.length && BRACED_MARKS.includes(value[at + 1]!)) return `{${value[at + 1]}`
   // C2-W-088: a brace that ends its text reads as a braced opener with the mark of the markup behind it.
   if (ch === '{') return at + 1 < value.length ? '{' : `{${markBehind(block, index) ?? ''}`
-  if (ch === '-' && (hyphenFollowers(block, index)[at]! > 0 || (at === 0 && isDash(block.leaves[index - 1])) ||
+  if (ch === '-' && ((hyphenFollowers(block, index)[at] ?? 0) > 0 || (at === 0 && isDash(block.leaves[index - 1])) ||
     besideDash(block, index, at))) return '--'
   return ch
 }
@@ -174,7 +174,11 @@ function hyphenFollowers(block: KindBlock, index: number): Uint8Array {
     }
     block.hyphenFollowers = followers
   }
-  return block.hyphenFollowers.get((block.leaves[index] as { text: TextNode }).text)!
+  const leaf = block.leaves[index]
+  if (leaf === undefined || leaf.text === null) throw new Error('kind block index is not a text leaf')
+  const positions = block.hyphenFollowers.get(leaf.text)
+  if (positions === undefined) throw new Error('text leaf missing from its kind block')
+  return positions
 }
 
 /** The shape of a line opener: its first character, or `0` and the delimiter for an ordered marker. */
