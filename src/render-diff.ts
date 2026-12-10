@@ -78,7 +78,7 @@ function oldOptions(options: RenderOptions | undefined): RenderOptions {
 }
 
 function liveOld(document: ResolvedTree, options: RenderOptions | undefined): ResolvedTree {
-  return { ...document, settings: readOptions(options, 'render') }
+  return { ...document, settings: readOptions(options, 'renderDiff') }
 }
 
 function inert(html: string): string {
@@ -759,14 +759,14 @@ export function renderDiff(before: DocumentNode, after: DocumentNode, options?: 
   const nextNotes = profiledNotes(next.document, next.resolution, next.settings)
   const oldNotes = profiledNotes(oldResolved.document, oldResolved.resolution, oldResolved.settings)
   const notes = next.document.children.some(notesDirective) ? ''
-    : diffNotes({ ...oldResolved, settings: readOptions(oldOptions(options), 'render'), resolution: oldNotes },
+    : diffNotes({ ...oldResolved, settings: readOptions(oldOptions(options), 'renderDiff'), resolution: oldNotes },
       { ...next, resolution: nextNotes })
   // C2-H-219: the blocks are compared in the form the profile writes them (C2-H-165).
   const oldForm = profiledBlocks(oldResolved.document, oldResolved.resolution, oldResolved.settings)
   const nextForm = profiledBlocks(next.document, next.resolution, next.settings)
   try {
     const nextResolved: ResolvedTree = { ...next, resolution: nextNotes, taskLabels: nextForm.taskLabels }
-    const oldDoc: ResolvedTree = { ...oldResolved, settings: readOptions(oldOptions(options), 'render'), resolution: oldNotes,
+    const oldDoc: ResolvedTree = { ...oldResolved, settings: readOptions(oldOptions(options), 'renderDiff'), resolution: oldNotes,
       taskLabels: oldForm.taskLabels }
     const blocks = documentSteps(oldResolved.document.children, next.document.children, oldDoc, nextResolved, options)
     return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), canonical)

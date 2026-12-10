@@ -74,7 +74,7 @@ const htmlWriter: Writer = {
 const carveWriter: Writer = {
   target: 'carve',
   write(document, options) {
-    checkOptions(options, { strictLosses: 'boolean', extensions: 'extensions', layout: 'layout', alignTables: 'boolean', check: 'boolean' })
+    checkOptions(options, { strictLosses: 'boolean', extensions: 'extensions', layout: 'layout', alignTables: 'boolean', check: 'boolean' }, 'writeDocument')
     const { strictLosses, ...rest } = options ?? {}
     const result = writeReadingLayout(document as DocumentNode, rest)
     if (strictLosses === true && writerHasLoss(result.diagnostics)) throw new CarveWriteError(result.diagnostics)

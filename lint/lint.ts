@@ -8,6 +8,7 @@ import { copyDiagnostic } from './copy-diagnostic.ts'
 import { isCompactEmptyCell } from '../src/ast-table.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { CarveOptionError, unreadOption } from '../src/options.ts'
+import { optionsReadBy } from '../src/call-stages.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { LINE_RULES } from './spelling.ts'
 import { finishStructure, NODE_RULES } from './structure.ts'
@@ -42,7 +43,7 @@ function validateRuleSettings(rules: unknown): void {
   }
 }
 
-const LINT_OPTIONS: ReadonlySet<string> = new Set(['rules', 'platforms', 'upgrade', 'includes', 'extensions', 'headingIds'])
+const LINT_OPTIONS: ReadonlySet<string> = new Set(optionsReadBy('lint'))
 
 export function validateOptions(options: unknown): asserts options is LintOptions {
   if (!plainRecord(options)) throw new CarveOptionError('lint', 'not an object')

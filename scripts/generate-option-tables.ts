@@ -13,6 +13,7 @@ interface RuleRow {
 interface OptionRow {
   name: string
   kind: string
+  read_by: string | string[]
   type: string
   values?: string[]
   maximum?: number
@@ -43,6 +44,13 @@ export function generateOptionTables(json: string): string {
     'export const OPTION_KINDS: ReadonlyMap<string, string> = new Map([',
     ...rows.map((option) => `  [${JSON.stringify(option.name)}, ${JSON.stringify(option.kind)}],`),
     '])',
+    '',
+    '/** C2-T-005, C2-H-137: the stages that read each option (`read_by`); a call accepts an option one of its stages reads. */',
+    'export const OPTION_STAGES: ReadonlyMap<string, readonly OptionStage[]> = new Map([',
+    ...rows.map((option) => `  [${JSON.stringify(option.name)}, ${JSON.stringify([option.read_by].flat())}],`),
+    '])',
+    '',
+    ...unionType('OptionStage', [...new Set(rows.flatMap((option) => [option.read_by].flat()))].sort()),
     '',
     '/** C2-H-137: the declared type of each option, checked before anything else is read of it. */',
     'export const OPTION_TYPES: ReadonlyMap<string, string> = new Map([',

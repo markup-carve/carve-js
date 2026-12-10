@@ -1,5 +1,6 @@
 // The 31 options of C2-H-137. An option this engine does not offer is refused, not ignored.
 import { CarveError } from './error.ts'
+import { callReads } from './call-stages.ts'
 import {
   BOOLEAN_DEFAULTS, COUNT_DEFAULTS, COUNT_MAXIMA, DEFAULT_DENIED_SCHEMES, DEFAULT_LABELS, ENUM_DEFAULTS, ENUM_VALUES, NULL_DEFAULTS,
   type LintPlatform, OPTION_KINDS, OPTION_TYPES, RENDER_LOSS_CODES, type RenderLossCode,
@@ -296,8 +297,11 @@ export function socialValue(options: OptionMap): Social | null {
   return value
 }
 
+/** The calls that read their options through `readOptions`. */
+export type ReadingCall = 'parse' | 'render' | 'renderDiff'
+
 /** C2-H-137: refuses a name that is no option and a value of the wrong type. `positions` is a boolean the parse reads. */
-function checkValues(given: OptionMap, names: readonly string[], stage: 'parse' | 'render'): void {
+function checkValues(given: OptionMap, names: readonly string[], stage: ReadingCall): void {
   for (const name of names) {
     if (name === 'positions' && stage === 'parse') {
       if (given[name] !== undefined && typeof given[name] !== 'boolean') throw new CarveOptionError(name, 'not a boolean')
@@ -308,15 +312,12 @@ function checkValues(given: OptionMap, names: readonly string[], stage: 'parse' 
   }
 }
 
-/** C2-H-137: then refuses an option of another stage, and one this engine does not offer. */
-function checkNames(given: OptionMap, stage: 'parse' | 'render'): void {
+/** C2-T-005, C2-H-137: then refuses an option no stage of the call reads. */
+function checkNames(given: OptionMap, call: ReadingCall): void {
   const names = Object.keys(given)
-  checkValues(given, names, stage)
+  checkValues(given, names, call)
   for (const name of names) {
-    const kind = OPTION_KINDS.get(name)
-    if (kind === 'format' || kind === 'lint' || kind === 'import' || (stage === 'parse' && kind === 'render')) {
-      throw new CarveOptionError(name, `not an option of ${stage}`, 'unread-option')
-    }
+    if (OPTION_KINDS.has(name) && !callReads(call, name)) throw new CarveOptionError(name, `not an option of ${call}`, 'unread-option')
   }
 }
 
@@ -460,7 +461,7 @@ function renderersValue(value: unknown): Readonly<Record<string, ExtensionRender
  * Checks `options` against the option list and returns them with their defaults. `stage` is
  * `parse` or `render`: an option of another stage is refused there.
  */
-export function readOptions(options: object | undefined, stage: 'parse' | 'render'): Settings {
+export function readOptions(options: object | undefined, stage: ReadingCall): Settings {
   const given: OptionMap = (options ?? {}) as OptionMap
   checkNames(given, stage)
   if (given['idPrefix'] !== undefined && /[^A-Za-z0-9._~-]/.test(given['idPrefix'] as string)) {

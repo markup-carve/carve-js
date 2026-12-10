@@ -256,7 +256,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `parseWithDiagnostics` | as `parse` | `{ tree, diagnostics, suppressedDiagnostics }` | `CarveOptionError` |
 | `parseWithLayout` | as `parse` | the same and `layout`, the source-layout sidecar; the tree is the `parse` tree for the same options, so `positions: false` drops `pos` | `CarveOptionError` |
 | `render` | source or a tree, `RenderOptions` | HTML; a supplied tree is validated and resolved on a copy, never in place | `CarveOptionError`, `CarveInputError`, `CarveRenderError`, `CarveTreeError` |
-| `renderDiff` | two trees, `RenderOptions` | readable HTML with `ins` and `del` for changes | as `render` |
+| `renderDiff` | two trees, `RenderOptions` without `includes`, which only parse reads | readable HTML with `ins` and `del` for changes | as `render` |
 | `renderWithDiagnostics` | as `render` | `{ html, diagnostics, suppressedDiagnostics }` | as `render` |
 | `createEditorSession` | source, `ParseOptions` | a revisioned UTF-16 editor session | `CarveOptionError` (also for `positions: false`), `EditorChangeError` for invalid edits |
 | `createStreamingSession` (staged) | fixed parse and render options | an append-only session with `append`, `snapshot` and `finish` | `CarveOptionError` after finish |
@@ -288,6 +288,9 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `smartTypographyTree` (staged) | a valid tree, `{ locale, extensions }` | a fresh tree with literal Unicode quotes, dashes and ellipses | `CarveOptionError`, `CarveTreeError` |
 | `migrateTree` | the JSON value of a 1.x, draft, 2.x or 3.0 tree, `{ source }` | `{ tree, envelope, layout, diagnostics }` | `CarveOptionError`, `CarveTreeError` |
 | `writeDocument`, `createWriterRegistry` | a target name and a tree | `{ output, diagnostics }` | `CarveOptionError`, and the errors of the writer |
+
+Each call accepts an option of the spec option table exactly when a stage it runs reads it (C2-T-005): the `read_by`
+column of `data/options.json`. Any other option of that table throws `CarveOptionError` with reason `unread-option`.
 
 The `annotations` sidecar is `{ ranges }`; each range has `id`, `start` and `end`, and may carry a `data` object
 whose keys are qualified names declared on the tree's root or envelope (C2-A-214, C2-A-029). The reader checks it and
