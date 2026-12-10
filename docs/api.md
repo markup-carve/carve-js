@@ -113,7 +113,7 @@ names. Include resolver causes and layout `continuationStyle` values use kebab-c
 | `layout.nodes[0].startByte`, `patch.edits[0].endByte` | `layout.nodes[0].startOffset`, `patch.edits[0].endOffset` |
 | `{ error: 'not_found' }`, `continuationStyle: 'marker_line'` | `{ error: 'not-found' }`, `continuationStyle: 'marker-line'` |
 | `render(source, { labels: { footnoteBacklinnk: 'Back' } })` silently ignores the typo | `CarveOptionError` points to `/labels/footnoteBacklinnk`; the 15 core names are typed by `Labels` |
-| `labels: { details: 'Details' }` for a standard extension | `labels: { 'carve.details': 'Details' }`; extension labels use qualified names |
+| `labels: { details: 'Details' }` for a standard extension | `labels: { 'carve.details': 'Details' }`; an untitled block spoiler uses `'carve.spoilerBlock'` |
 | `tabsExtensions` plus a separately keyed `tabsRenderer` | `tabs()` from `./extensions` returns one bundle; `tabs({ mode: 'aria' })` selects ARIA output |
 | root `ImportOptions` and `./import` `ImportOptions` | root `CoreImportOptions` for HTML/BBCode; `./import` keeps `ImportOptions` for all formats |
 | invalid factory mode or option throws `Error` or `RangeError` | `CarveOptionError` with the option name and path |

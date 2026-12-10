@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CarveOptionError, formatSourcePatch, parseWithLayout, render, RESERVED_WRITER_TARGETS } from '../public/index.ts'
 import { EXPORT_TARGETS, exportWriters } from '../public/export.ts'
-import { citations, codeGroup, colorSwatch, fencedRender, linkPolicy, tabNormalize, tabs } from '../public/extensions.ts'
+import { citations, codeGroup, colorSwatch, fencedRender, linkPolicy, spoiler, tabNormalize, tabs } from '../public/extensions.ts'
 
 describe('the 0.2.1 public API contract', () => {
   it('uses the same byte range names in layout and source patches', () => {
@@ -48,5 +48,15 @@ describe('the 0.2.1 public API contract', () => {
     expect(EXPORT_TARGETS).toBe(RESERVED_WRITER_TARGETS)
     expect(Object.isFrozen(EXPORT_TARGETS)).toBe(true)
     expect(Object.isFrozen(exportWriters)).toBe(true)
+  })
+
+  it('uses the block spoiler namespace for its label in both render modes', () => {
+    const labels = { 'carve.spoiler': 'Inline', 'carve.spoilerBlock': 'Block' }
+    const source = '::: spoiler\nx\n:::\n'
+    for (const mode of ['interactive', 'static'] as const) {
+      const html = render(source, { ...spoiler(), labels, mode })
+      expect(html).toContain('Block')
+      expect(html).not.toContain('Inline')
+    }
   })
 })

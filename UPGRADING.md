@@ -6,7 +6,7 @@ The 0.2.1 public API settles the names and types shared with the Carve specifica
 |---|---|
 | `startByte`, `endByte` in layout and source patch ranges | `startOffset`, `endOffset` in the shared `ByteRange` |
 | Include causes such as `not_found` and layout `marker_line` | `not-found` and `marker-line` |
-| A free-form labels map; `details` for an extension | `Labels` with 15 checked core keys; `carve.details` for an extension |
+| A free-form labels map; `details` or `spoiler` for an extension | `Labels` with 15 checked core keys; `carve.details` or `carve.spoilerBlock` for the block extensions |
 | `tabsExtensions` plus `tabsRenderer` on the root entry | `tabs()` from `@markup-carve/carve/extensions`, passed to `render` as a bundle |
 | Root `ImportOptions` beside the import entry's `ImportOptions` | Root `CoreImportOptions`; the import entry keeps `ImportOptions` |
 | `linkPolicy({ allowedSchemes, deniedSchemes })` | `linkPolicy({ allow, deny })`, with the same fields as `UrlPolicy` |
