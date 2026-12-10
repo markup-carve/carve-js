@@ -36,7 +36,7 @@ export interface Labels {
   admonitionSuccess?: string
   admonitionExample?: string
   admonitionQuote?: string
-  [key: `${string}.${string}`]: string | undefined
+  [key: `${string}.${string}`]: string
 }
 
 /** C2-H-128: a deny list or an allow list of URL schemes. There is no off value. */

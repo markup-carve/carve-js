@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { CarveOptionError, formatSourcePatch, parseWithLayout, render, RESERVED_WRITER_TARGETS } from '../public/index.ts'
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import { CarveOptionError, formatSourcePatch, type Labels, parseWithLayout, render, RESERVED_WRITER_TARGETS } from '../public/index.ts'
 import { EXPORT_TARGETS, exportWriters } from '../public/export.ts'
 import { citations, codeGroup, colorSwatch, fencedRender, linkPolicy, spoiler, tabNormalize, tabs } from '../public/extensions.ts'
 
@@ -18,6 +18,7 @@ describe('the 0.2.1 public API contract', () => {
   })
 
   it('refuses misspelled core labels and accepts namespaced extension labels', () => {
+    expectTypeOf<Labels['carve.details']>().toEqualTypeOf<string>()
     const error = (() => {
       try { render('a', { labels: { footnoteBacklinnk: 'Back' } as never }) } catch (found) { return found }
       return null
