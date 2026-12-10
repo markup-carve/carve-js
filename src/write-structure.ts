@@ -45,12 +45,14 @@ export function attributedTextStructureLoss(expected: readonly Node[], actual: r
   return absorbed ? firstStructureMismatch(expected, actual) : null
 }
 
-/** Whether a loss lies on a node that the readback did not preserve. */
-export function insideNode(root: Node, target: Node): boolean {
+/** Nodes beneath a changed structure, gathered once for all its candidate field losses. */
+export function nodeSubtree(root: Node): ReadonlySet<Node> {
+  const found = new Set<Node>()
   const pending = [root]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (node === target) return true
-    pending.push(...childNodes(node))
+    if (found.has(node)) continue
+    found.add(node)
+    for (const child of childNodes(node)) pending.push(child)
   }
-  return false
+  return found
 }
