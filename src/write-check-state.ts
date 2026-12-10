@@ -62,6 +62,8 @@ export interface Check {
    * tree node's own opener is that node (C2-W-088), so the backslash gives no kind.
    */
   readOn: Set<[TextNode, number]>
+  /** C2-W-125, case one: the escapes of the last `{m` of a content, which took the closer of its owner. */
+  ownerOpeners: Set<[TextNode, number]>
   /** C2-W-088: where a text whose closer ended its node early starts in `source`, in bytes, and the flags it was written with. */
   textStarts: Map<TextNode, { byte: number, flags: number }>
   /** The closers among `closers` that ended a braced emphasis or strong early, each with that node (C2-W-093). */
@@ -120,7 +122,7 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
     lineEscapes: new Map(), ownEscapes: new Map(),
     boxed: null, openedLines: [],
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), textStarts: new Map(),
-    readOn: new Set(), earlyClosers: [], around: [],
+    readOn: new Set(), ownerOpeners: new Set(), earlyClosers: [], around: [],
     reported: new Set(), bareRows: new Set(), inTitle: false,
     constructs: new Set(), behind: new Map(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
     earlyCloser: false, notesDone: new Map(), note: null,

@@ -7,7 +7,7 @@ import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { repairedBracketBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
-import { laterClosers } from './write-closer-chain.ts'
+import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { refuseLeafLines } from './write-group-shape.ts'
@@ -369,7 +369,8 @@ function addRequested(w: Writer, group: readonly Node[], failed: Check): boolean
   kinds.escapes = [...failed.constructs]
   escapeReportedKinds(kinds, [constructKinds(failed, group)])
   const repairs = failed.escapes.filter((escape) => !failed.constructs.has(escape))
-  const escapes = [...kinds.escapes, ...repairs, ...laterClosers(failed, w.parsed)].filter((escape) => !holdsEscape(w, escape))
+  const chains = [...laterClosers(failed, w.parsed), ...earlierOpeners(failed)]
+  const escapes = [...kinds.escapes, ...repairs, ...chains].filter((escape) => !holdsEscape(w, escape))
   const forms = failed.forms.filter((node) => !w.forms.has(node))
   addEscapes(w, escapes)
   for (const node of new Set(forms)) setForm(w, node)

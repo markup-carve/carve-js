@@ -1,4 +1,5 @@
-// C2-W-088: the chain of later braced closers that one repeated round of the kind rescue escapes (carve#8014, carve#8023).
+// C2-W-088: the chains of braced closers and openers that one repeated round of the kind rescue escapes
+// (carve#8014, carve#8023, carve-js#6499).
 import { forEachSlot, type DocumentNode, type Node, type TextNode } from './ast.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
 import type { Check } from './write-check-state.ts'
@@ -128,4 +129,37 @@ class ParsedOpeners {
     }
     return starts
   }
+}
+
+/**
+ * C2-W-125, case one: before an escaped `{m` that took the closer of its owner, each earlier unescaped `{m` of that text
+ * takes the same closer once the one behind it is escaped, so the round escapes them all, back to the nearest unescaped
+ * `m}`, which would close them instead (carve-js#6499).
+ */
+export function earlierOpeners(failed: Check): Escape[] {
+  const byText = new Map<TextNode, number[]>()
+  for (const [text, at] of failed.ownerOpeners) byText.set(text, [...(byText.get(text) ?? []), at])
+  const earlier: Escape[] = []
+  for (const [text, starts] of byText) {
+    const low = new Map<string, number>()
+    for (const at of starts.sort((a, b) => b - a)) {
+      const mark = text.value.charAt(at + 1)
+      if (!BRACED_MARKS.has(mark) || at >= (low.get(mark) ?? Infinity)) continue
+      low.set(mark, scanBack(failed, text, mark, at, earlier))
+    }
+  }
+  return earlier
+}
+
+/**
+ * Escapes the unescaped `{m` before `at` back to the nearest `m}`, which closes the run; returns where the scan stopped.
+ * A glued pair (C2-I-061) stops it too: what case one does with it depends on the rounds behind it.
+ */
+function scanBack(failed: Check, text: TextNode, mark: string, at: number, earlier: Escape[]): number {
+  const value = text.value
+  for (let k = at - 2; k >= 0; k--) {
+    if (value.startsWith(`${mark}}`, k) && !isEscaped(failed, text, k)) return k
+    if (value.startsWith(`{${mark}`, k) && !isEscaped(failed, text, k)) earlier.push([text, k])
+  }
+  return 0
 }
