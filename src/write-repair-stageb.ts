@@ -262,11 +262,11 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
-  if (groupEqual(w, group, w.parsed.children)) {
+  const fallback = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
+  if (fallback.readsBack) {
     finishStageBLint(w, group, first && !w.blankFirst, end)
     return
   }
-  const fallback = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
   dropTextBraceRepairs(fallback, group)
   const fallbackKinds = constructKinds(fallback, group)
   if (w.lines.some((line) => line.includes('"'))) {
