@@ -20,7 +20,7 @@ interface KindBlock {
   /** The place of each text node in `leaves`. */
   places?: Map<TextNode, number>
   /** Each hyphen's zero-based run position, capped at two. */
-  hyphenFollowers?: Map<TextNode, Uint8Array>
+  hyphenFollowers?: (Uint8Array | undefined)[]
 }
 
 /** The title, the children and the caption of `node`, in the order of the source. */
@@ -153,12 +153,13 @@ function textOf(block: KindBlock, index: number): string {
 }
 
 /** Record each run's followers once, continuing through adjacent text leaves (C2-W-099). */
-function scanHyphenFollowers(block: KindBlock): Map<TextNode, Uint8Array> {
-  const followers = new Map<TextNode, Uint8Array>()
+function scanHyphenFollowers(block: KindBlock): (Uint8Array | undefined)[] {
+  const followers: (Uint8Array | undefined)[] = []
   let position = 0
   for (const leaf of block.leaves) {
     if (leaf.text === null) {
       position = 0
+      followers.push(undefined)
       continue
     }
     const value = leaf.text.value
@@ -169,7 +170,7 @@ function scanHyphenFollowers(block: KindBlock): Map<TextNode, Uint8Array> {
         position = Math.min(position + 1, 2)
       } else position = 0
     }
-    followers.set(leaf.text, positions)
+    followers.push(positions)
   }
   return followers
 }
@@ -177,9 +178,7 @@ function scanHyphenFollowers(block: KindBlock): Map<TextNode, Uint8Array> {
 /** The cached run positions of one text leaf. */
 function hyphenFollowers(block: KindBlock, index: number): Uint8Array {
   block.hyphenFollowers ??= scanHyphenFollowers(block)
-  const leaf = block.leaves[index]
-  if (leaf === undefined || leaf.text === null) throw new Error('kind block index is not a text leaf')
-  const positions = block.hyphenFollowers.get(leaf.text)
+  const positions = block.hyphenFollowers[index]
   if (positions === undefined) throw new Error('text leaf missing from its kind block')
   return positions
 }

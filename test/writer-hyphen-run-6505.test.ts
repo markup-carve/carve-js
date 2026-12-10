@@ -39,4 +39,9 @@ describe('C2-W-099: one pass over a hyphen run (carve-js#6505)', () => {
       expect(written([dash, text('-'), text('-')])).toBe(written([dash, text('--')]))
     }
   })
+
+  it('keeps separate run positions when one text node occurs twice', () => {
+    const shared = text('-')
+    expect(written([text('-'), shared, text('-'), shared])).toBe('-\\-\\-\\-\n')
+  })
 })
