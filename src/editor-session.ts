@@ -1,5 +1,5 @@
 import { CarveError } from './error.ts'
-import { holdsNodeId, type DocumentNode, type ReadonlyDocumentNode, type ReadonlyNode } from './ast.ts'
+import { holdsNodeId, type DocumentNode, type ReadonlyDocumentNode } from './ast.ts'
 import { CarveOptionError, type ParseOptions } from './options.ts'
 import { parse } from './api.ts'
 import { utf8Length } from './positions.ts'
@@ -11,7 +11,8 @@ const INLINE_TYPES: ReadonlySet<string> = new Set(NODE_TABLE.INLINES)
 
 type AstJsonDocument = DocumentNode
 type AstJsonBlock = DocumentNode['children'][number]
-export interface NodeIdentitySidecar { version: 1; session: string; nodes: { id: string; path: string }[] }
+/** The session handle of each node path of a snapshot; it matches nodes across updates and carries host ids (C2-A-227). */
+type SessionHandles = ReadonlyMap<string, string>
 const astNodePaths = (ast: DocumentNode): string[] => {
   const paths: string[] = []
   const visit = (value: unknown, path: string): void => {
@@ -26,9 +27,6 @@ const astNodePaths = (ast: DocumentNode): string[] => {
   visit(ast, '')
   return paths
 }
-const nodeIdentityForPaths = (paths: readonly string[], session: string, ids: ReadonlyMap<string, string>): NodeIdentitySidecar => ({
-  version: 1, session, nodes: paths.map(path => ({ id: ids.get(path)!, path })),
-})
 
 export interface EditorRange { readonly start: number; readonly end: number }
 export interface EditorToken extends EditorRange {
@@ -49,12 +47,10 @@ export interface EditorSnapshot {
   readonly tree: ReadonlyDocumentNode
   /** Document-space UTF-16 ranges, ready for browser and CodeMirror APIs. */
   readonly nodes: readonly EditorMappedNode[]
-  readonly identity: ReadonlyNode<NodeIdentitySidecar>
 }
 export interface EditorUpdate extends EditorSnapshot { readonly changedPaths: readonly string[] }
-type InternalEditorSnapshot = Omit<EditorSnapshot, 'tree' | 'identity'> & {
+type InternalEditorSnapshot = Omit<EditorSnapshot, 'tree'> & {
   readonly tree: AstJsonDocument
-  readonly identity: NodeIdentitySidecar
 }
 type MappedNodeDraft = EditorMappedNode & { tokens: EditorToken[] }
 export interface EditorSession {
@@ -393,16 +389,13 @@ function freezeDeep(root: object): void {
   }
 }
 
-function freezeSnapshotRecords(nodes: readonly EditorMappedNode[], identity: NodeIdentitySidecar): void {
+function freezeSnapshotRecords(nodes: readonly EditorMappedNode[]): void {
   for (const node of nodes) {
     for (const token of node.tokens) Object.freeze(token)
     Object.freeze(node.tokens)
     Object.freeze(node)
   }
   Object.freeze(nodes)
-  for (const record of identity.nodes) Object.freeze(record)
-  Object.freeze(identity.nodes)
-  Object.freeze(identity)
 }
 
 function shiftFollowingParagraphs(children: AstJsonBlock[], index: number, delta: number): boolean {
@@ -612,12 +605,11 @@ function matchUnpositionedNodes(previous: InternalEditorSnapshot, ast: AstJsonDo
   }
 }
 
-function previousNodeIds(previous: InternalEditorSnapshot | undefined, ast: AstJsonDocument, nodes: readonly EditorMappedNode[],
-  changes: readonly EditorChange[], source: string, paths: readonly string[]): Map<string, string> {
+function previousNodeIds(previous: InternalEditorSnapshot | undefined, oldIds: SessionHandles | undefined, ast: AstJsonDocument,
+  nodes: readonly EditorMappedNode[], changes: readonly EditorChange[], source: string, paths: readonly string[]): Map<string, string> {
   const ids = new Map<string, string>()
-  if (!previous) return ids
-  ids.set('', previous.identity.nodes.find((entry) => entry.path === '')!.id)
-  const oldIds = new Map(previous.identity.nodes.map((entry) => [entry.path, entry.id]))
+  if (!previous || !oldIds) return ids
+  ids.set('', oldIds.get('')!)
   const context: ParentMatch = { oldIds, ids, oldPaths: new Set(oldIds.keys()), newPaths: new Set(paths),
     oldNodes: new Map(previous.nodes.map(node => [node.path, node])),
     newNodes: new Map(nodes.map(node => [node.path, node])), changes, before: previous.source, after: source }
@@ -658,13 +650,10 @@ function carryHostIdentity(ast: AstJsonDocument, previous: AstJsonDocument,
 }
 
 function carryPriorIdentity(ast: AstJsonDocument, priorTree: AstJsonDocument | undefined,
-  previous: InternalEditorSnapshot | undefined, paths: readonly string[], ids: ReadonlyMap<string, string>): void {
+  previous: InternalEditorSnapshot | undefined, previousIds: SessionHandles | undefined, ids: ReadonlyMap<string, string>): void {
   const prior = previous?.tree ?? priorTree
   if (!prior) return
-  const oldIds = previous
-    ? new Map(previous.identity.nodes.map(entry => [entry.path, entry.id]))
-    : new Map(paths.map(path => [path, ids.get(path)!]))
-  carryHostIdentity(ast, prior, oldIds, ids)
+  carryHostIdentity(ast, prior, previous && previousIds ? previousIds : ids, ids)
 }
 
 /**
@@ -682,9 +671,9 @@ export function createEditorSessionInternal(
   if (priorTree) validateTree(priorTree, undefined, undefined, options.extensions ?? [])
   // Snapshots are frozen, so a node id can only come from the prior tree.
   const hostIds = priorTree !== undefined && holdsNodeId(priorTree as AstJsonDocument, priorTree.extensions)
-  const session = globalThis.crypto?.randomUUID?.() ?? `s${Date.now().toString(36)}-${(++sessionCounter).toString(36)}`
   let nextId = 0
   const pathsByAst = new WeakMap<AstJsonDocument, readonly string[]>()
+  const handlesByAst = new WeakMap<AstJsonDocument, SessionHandles>()
   const build = (source: string, revision: number, previous?: InternalEditorSnapshot,
     changes: readonly EditorChange[] = []): InternalEditorSnapshot => {
     let parsedSourceBytes = 0
@@ -698,14 +687,15 @@ export function createEditorSessionInternal(
     const reusedPreviousTree = incremental !== undefined && (changes.length === 0 || ast.children.length > 1)
     const nodes = mappedNodes(source, ast)
     const paths = astNodePaths(ast)
-    const ids = previousNodeIds(previous, ast, nodes, changes, source, paths)
+    const previousIds = previous === undefined ? undefined : handlesByAst.get(previous.tree)
+    const ids = previousNodeIds(previous, previousIds, ast, nodes, changes, source, paths)
     pathsByAst.set(ast, paths)
     for (const path of paths) if (!ids.has(path)) ids.set(path, `n${nextId++}`)
-    if (hostIds) carryPriorIdentity(ast, priorTree as AstJsonDocument | undefined, previous, paths, ids)
+    if (hostIds) carryPriorIdentity(ast, priorTree as AstJsonDocument | undefined, previous, previousIds, ids)
     freezeDeep(ast)
-    const identity = nodeIdentityForPaths(paths, session, ids)
-    freezeSnapshotRecords(nodes, identity)
-    return Object.freeze({ revision, source, tree: ast, nodes, identity, parsedSourceBytes, reusedPreviousTree })
+    handlesByAst.set(ast, ids)
+    freezeSnapshotRecords(nodes)
+    return Object.freeze({ revision, source, tree: ast, nodes, parsedSourceBytes, reusedPreviousTree })
   }
   let current = build(initialSource, 0)
   // A read-only session never needs change signatures. Compute them on its first edit.
@@ -751,8 +741,6 @@ export function createEditorSessionInternal(
     },
   }
 }
-
-let sessionCounter = 0
 
 /** Create a source-authoritative editor session backed by the 0.2 parser. */
 export function createEditorSession(source: string, options: ParseOptions = {}, priorTree?: ReadonlyDocumentNode): EditorSession {

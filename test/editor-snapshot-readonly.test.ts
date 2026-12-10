@@ -15,8 +15,6 @@ function checkSnapshotTypes(snapshot: EditorSnapshot): void {
   snapshot.nodes[0]!.start = 0
   // @ts-expect-error token ranges are read-only
   snapshot.nodes[0]!.tokens[0]!.end = 0
-  // @ts-expect-error identity records are read-only
-  snapshot.identity.nodes[0]!.path = ''
 }
 void checkSnapshotTypes
 
@@ -38,11 +36,7 @@ describe('editor snapshots are deeply read-only', () => {
     expect(Object.isFrozen(snapshot.nodes[0])).toBe(true)
     expect(Object.isFrozen(snapshot.nodes[0]!.tokens)).toBe(true)
     expect(Object.isFrozen(snapshot.nodes[0]!.tokens[0])).toBe(true)
-    expect(Object.isFrozen(snapshot.identity)).toBe(true)
-    expect(Object.isFrozen(snapshot.identity.nodes)).toBe(true)
-    expect(Object.isFrozen(snapshot.identity.nodes[0])).toBe(true)
     expect(() => Object.assign(snapshot.nodes[0]!, { start: 99 })).toThrow(TypeError)
-    expect(() => Object.assign(snapshot.identity.nodes[0]!, { path: '' })).toThrow(TypeError)
     expect(session.update([{ from: 2, to: 9, insert: 'Title' }]).changedPaths).toContain('/children/0')
     const ordinary = parse('# Heading')
     expect(Object.isFrozen(ordinary.children[0])).toBe(false)
