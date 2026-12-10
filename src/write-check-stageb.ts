@@ -10,7 +10,8 @@ import { isLeafBlock } from './write-block-openers.ts'
 import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { BRACED_MARKS, CLASS_KEY_REST } from './inline-tables.ts'
 import { REPAIR_CASES } from './write-repair-tables.ts'
-import { compareInlines, escapeUnclosedBrackets, nodeBreaks } from './write-check.ts'
+import { ParsedLines } from './write-parsed-lines.ts'
+import { compareInlines, escapeUnclosedBrackets, nodeBreaks, writtenBreaks } from './write-check.ts'
 import { escapeOpeningBrace, escapeSmartNeighbor, sigilBracket, readsOn, textAt } from './write-inline-compare.ts'
 import {
   BRACKETED, CLOSING_MARKS, braceAtContentEnd, escapeLineStart, contentBraceBeforeStart, escapeAfter,
@@ -292,10 +293,12 @@ function escapeBareBraceBeforeNode(c: Check, es: readonly Node[], i: number, acr
   const node = es[i]
   if (node === undefined || node.type === 'text') return false
   // A rescue round looks at the parse of this node only and also reaches a node that reads on.
-  const parsed = c.rescueRound ? c.parsed.slice(c.parsedAt, c.parsedAt + 1) : parsedOnLines(c, es, i)
   const after = textAt(es, i + 1)
   if (!c.rescueRound && after !== null && after.value[0] !== '}' && readsOn(node, after)) return false
-  if (!parsed.every((node) => node.type === 'text' || acrossBreaks && isBreak(node))) return escapeGluedBrace(c, es, i)
+  const onlyText = c.rescueRound
+    ? c.parsed.slice(c.parsedAt, c.parsedAt + 1).every((parsed) => parsed.type === 'text' || acrossBreaks && isBreak(parsed))
+    : onlyTextOnLines(c, es, i, acrossBreaks)
+  if (!onlyText) return escapeGluedBrace(c, es, i)
   return escapeNearestBrace(c, es, i)
 }
 
@@ -318,19 +321,15 @@ function escapeNearestBrace(c: Check, es: readonly Node[], i: number): boolean {
 }
 
 /**
- * The parse of the lines the tree node `es[i]` spans. The brace it looks for stands on its first line, as a break ends
- * the text before the node, so a construct on another line takes no part.
+ * Whether the parse of the lines the tree node `es[i]` spans holds only text. The brace it looks for stands on its first
+ * line, as a break ends the text before the node, so a construct on another line takes no part.
  */
-function parsedOnLines(c: Check, es: readonly Node[], i: number): readonly Node[] {
+function onlyTextOnLines(c: Check, es: readonly Node[], i: number, acrossBreaks: boolean): boolean {
   const first = c.parsed[0]?.pos?.startLine
-  if (first === undefined) return c.parsed
-  const start = first + breaksIn(c, es.slice(0, i))
-  const end = start + breaksIn(c, es.slice(i, i + 1))
-  return c.parsed.filter((node) => node.pos === undefined || node.pos.startLine <= end && node.pos.endLine >= start)
-}
-
-function breaksIn(c: Check, nodes: readonly Node[]): number {
-  return nodes.reduce((total, node) => total + nodeBreaks(c, node), 0)
+  if (c.parsedLines?.nodes !== c.parsed) c.parsedLines = new ParsedLines(c.parsed)
+  if (first === undefined) return c.parsedLines.onlyText(-Infinity, Infinity, acrossBreaks)
+  const start = first + writtenBreaks(c, es, i)
+  return c.parsedLines.onlyText(start, start + nodeBreaks(c, es[i]!), acrossBreaks)
 }
 
 /** A brace glued to another brace before the node reads on into it whatever the rest of the parse holds. */

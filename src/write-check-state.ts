@@ -1,6 +1,7 @@
 // State of one writer repair comparison and its requested changes.
 import type { Node, TextNode } from './ast.ts'
 import type { Writer } from './write-state.ts'
+import type { ParsedLines } from './write-parsed-lines.ts'
 
 /** One comparison of written blocks with their parse: what it asks the next write to change. */
 export interface Check {
@@ -95,6 +96,8 @@ export interface Check {
   /** The parsed list and the place in it of the node under respelling, for the test of `note`. */
   parsed: readonly Node[]
   parsedAt: number
+  /** The line index of `parsed`, built on its first use. */
+  parsedLines: ParsedLines | null
   /** In a probe: a node around the probed content, outside `around`, can form (`noneForms`). */
   formsAround: boolean
   /** The first node of the inline content under comparison at which its comparison stopped (`reportUnheld`). */
@@ -102,8 +105,7 @@ export interface Check {
   /** No construct of the parse that opens behind `stopNode` starts before this byte. */
   stopByte: number
   /** Prefix of the current inline list already counted for line resynchronization. */
-  breakPrefix: { nodes: readonly Node[], end: number, breaks: number, changes: number,
-    escapes: number, forms: number, flags: number } | null
+  breakPrefix: { nodes: readonly Node[], end: number, breaks: number, escapes: number, forms: number, flags: number } | null
   /** C2-W-040: the content under comparison is a container title, whose markup quotes take a backslash. */
   inTitle: boolean
   /** Text scanned for note openers in this comparison; a retraction makes it eligible again. */
@@ -121,7 +123,7 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
     reported: new Set(), bareRows: new Set(), inTitle: false,
     constructs: new Set(), behind: new Map(), lengthening: new Set(), pairedLengthening: new Set(), capped: [],
     earlyCloser: false, notesDone: new Map(), note: null,
-    parsed: [], parsedAt: 0, formsAround: false, stopNode: null, stopByte: 0, breakPrefix: null, noteScan: null,
+    parsed: [], parsedAt: 0, parsedLines: null, formsAround: false, stopNode: null, stopByte: 0, breakPrefix: null, noteScan: null,
   }
 }
 
