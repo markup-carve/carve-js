@@ -306,12 +306,31 @@ function lineLeadText(m: MarkdownState, list: readonly Inline[], inside: boolean
   return m.verse && !inside ? verseLeadTextIndex(list) : -1
 }
 
+/** Ordinary text between both pairs of stars keeps their runs from joining. */
+function separatedByText(list: readonly Inline[], at: number, node: Inline & { children: Inline[] }): boolean {
+  const before = list[at - 1]
+  const after = list[at + 1]
+  if (before?.type !== 'text' || after?.type !== 'text') return false
+  const first = node.children[0]
+  const last = node.children.at(-1)
+  if (first?.type !== 'text' || last?.type !== 'text') return false
+  return /[\p{L}\p{N}]$/u.test(before.value.trimEnd()) && /^[\p{L}\p{N}]/u.test(after.value.trimStart()) &&
+    !/^\s/u.test(first.value) && !/\s$/u.test(last.value)
+}
+
 /** The Markdown of the inline at `at` of `list`, before the checks against its neighbors' delimiter runs. */
 function inlineAt(m: MarkdownState, list: readonly Inline[], at: number, inside: boolean, leadText: number): string {
   const node = list[at]!
   if (node.type === 'text' && m.verse) return verseText(m, node, !inside && at === leadText)
   if (node.type === 'delete' && adjacentDeletion(list, at)) return element(m, 'del', node, ['critic-delete'])
-  return inline(m, node)
+  if ((node.type !== 'emphasis' && node.type !== 'strong') || m.open.length === 0) return inline(m, node)
+  const previous = m.starSeparated
+  m.starSeparated = separatedByText(list, at, node)
+  try {
+    return inline(m, node)
+  } finally {
+    m.starSeparated = previous
+  }
 }
 
 /** Two emitted tilde runs would join into one GFM delimiter run, even across a node that wrote nothing. */
@@ -469,12 +488,16 @@ function htmlMark(m: MarkdownState, tag: string, node: Node & { children: Inline
   }
 }
 
-/** Adjacent star runs can pair in a different order from the source marks. */
+/**
+ * Adjacent star runs can pair in a different order from the source marks (carve#7048). For carve#8039, ordinary text
+ * on both sides of a nested opposite mark separates both star runs, so CommonMark reads the original hierarchy.
+ * Keep the HTML fallback when either edge touches, as in `{*{/{/x/}/}*}`; PHP and Rust can apply this same boundary test.
+ */
 function delimitedNode(m: MarkdownState, node: Node & { children: Inline[] }, delimiter: string, tag: string): string {
   const star = delimiter === '*' || delimiter === '**'
   const clashes = star
-    ? (m.open.includes('*') && !(delimiter === '**' && m.combinedStrong)) ||
-      (m.open.includes('**') && !(delimiter === '*' && m.htmlBoundary))
+    ? (m.open.includes('*') && !(delimiter === '**' && (m.combinedStrong || m.starSeparated))) ||
+      (m.open.includes('**') && !(delimiter === '*' && (m.htmlBoundary || m.starSeparated)))
     : m.open.includes(delimiter)
   if (hasAttributes(node.attrs) || clashes) return htmlMark(m, tag, node)
   m.open.push(delimiter)
