@@ -28,17 +28,17 @@ describe('whitespace around nested Markdown stars (carve#8069)', () => {
   })
 
   it('round trips 2000 whitespace, punctuation, letter, nesting and container variants', () => {
-    const lefts = [' ', '  ', 'a ', 'a, ', '( ', 'a(', 'x']
-    const rights = [' ', '  ', ' c', ', c', ' )', ')c', 'y']
+    const lefts = [' ', '  ', '\u00a0', '\u3000', 'a ', 'a, ', '( ', 'a(', 'x']
+    const rights = [' ', '  ', '\u2003', '\u3000', ' c', ', c', ' )', ')c', 'y']
     const words = ['b', 'word', '7', 'b_c']
     const containers = ['', '> ', '- ']
     for (let at = 0; at < 2000; at++) {
       const outer = at % 2 === 0 ? '*' : '/'
       const inner = outer === '*' ? '/' : '*'
       const left = lefts[Math.floor(at / 2) % lefts.length]!
-      const right = rights[Math.floor(at / 14) % rights.length]!
-      const word = words[Math.floor(at / 98) % words.length]!
-      const container = containers[Math.floor(at / 392) % containers.length]!
+      const right = rights[Math.floor(at / 18) % rights.length]!
+      const word = words[Math.floor(at / 162) % words.length]!
+      const container = containers[Math.floor(at / 648) % containers.length]!
       const source = `${container}{${outer}${left}{${inner}${word}${inner}}${right}${outer}}`
       const exported = markdown(source)
       const imported = importDocument(exported, { from: 'gfm' }).source

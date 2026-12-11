@@ -308,8 +308,8 @@ function lineLeadText(m: MarkdownState, list: readonly Inline[], inside: boolean
 
 /** Whitespace at an outer edge joins runs unless the two edges form a stable emphasis/strong triple run. */
 function safeWhitespaceBoundary(left: string, right: string, inner: Inline): boolean {
-  const leftEdge = trimLine(left) === ''
-  const rightEdge = trimLine(right) === ''
+  const leftEdge = /^\p{White_Space}+$/u.test(left)
+  const rightEdge = /^\p{White_Space}+$/u.test(right)
   return (!leftEdge && !rightEdge) || (inner.type === 'strong' && leftEdge && rightEdge)
 }
 
