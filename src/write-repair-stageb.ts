@@ -48,7 +48,15 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
   const original = saveGroup(w, end)
   const choices = stageBBareChoices(w, bare, group)
   resetLines(w)
-  writeBlocks(w, group, '', 0, false)
+  // The bulk candidate is already being written here. Collect its cap openers now so
+  // the fallback can reuse them without writing the entire group once more.
+  const capOpeners: [TextNode, number][] = []
+  w.capOpeners = capOpeners
+  try {
+    writeBlocks(w, group, '', 0, false)
+  } finally {
+    w.capOpeners = null
+  }
   if (!stageBWithinBudget(w, group, start)) return end
   const verified = compareGroup(w, document, group, first && !w.blankFirst, true)
   if (verified.readsBack) {
@@ -57,7 +65,7 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
     return end
   }
   if (stageBWithinBudget(w, group, start)) {
-    stageBFallback(w, document, bare, verified, original, group, first, end, lossStart, choices, start)
+    stageBFallback(w, document, bare, verified, original, group, first, end, lossStart, choices, start, capOpeners)
   }
   countRepaired(w, run, start)
   return end
@@ -238,7 +246,8 @@ function splitTextNoteOpeners(roots: readonly Node[]): Set<TextNode> {
 
 /** Keep only reported openers when the complete candidate did not read back. */
 function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
-  first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number): void {
+  first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number,
+  capOpeners: readonly [TextNode, number][]): void {
   const capRuns = depthCapRuns(group)
   dropTextBraceRepairs(verified, group)
   const verifiedKinds = constructKinds(verified, group)
@@ -253,18 +262,19 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
   w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
-  if (groupEqual(w, group, w.parsed.children)) {
+  const fallback = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
+  if (fallback.readsBack) {
     finishStageBLint(w, group, first && !w.blankFirst, end)
     return
   }
-  const fallback = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
   dropTextBraceRepairs(fallback, group)
   const fallbackKinds = constructKinds(fallback, group)
   if (w.lines.some((line) => line.includes('"'))) {
     const quoted = quotedAttributeOpeners(group)
     if (quoted.found && stageBQuoteRescue(w, group, first, end, start, fallback, quoted.escapes)) return
   }
-  if ((capRuns.size > 0 || mayReachCap(w.lines)) && stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns)) return
+  if ((capRuns.size > 0 || capOpeners.length > 0) &&
+    stageBDepthCapRescue(w, group, first, end, start, bulk, capRuns, capOpeners)) return
   const rescue: KindRescue = {
     host: group[0], document, bulk,
     reported: [...choices.reported, ...verified.constructs, ...fallback.constructs],
@@ -488,17 +498,23 @@ function quoteBeforeValueBrace(value: string, brace: number): { at: number; brac
  * still open where a bracket of the tree would be read at the cap, most recent first.
  */
 function stageBDepthCapRescue(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,
-  bulk: SavedGroup, capRuns: ReadonlyMap<TextNode, readonly number[]>): boolean {
+  bulk: SavedGroup, capRuns: ReadonlyMap<TextNode, readonly number[]>,
+  bulkOpeners: readonly [TextNode, number][]): boolean {
   const saved = saveGroup(w, end)
   restoreCopy(w, bulk)
   const runs = addDepthCapRunEscapes(w, capRuns)
-  resetLines(w)
-  const found: [TextNode, number][] = []
-  w.capOpeners = found
-  try {
-    writeBlocks(w, group, '', 0, false)
-  } finally {
-    w.capOpeners = null
+  let found = bulkOpeners
+  if (runs) {
+    // Escaping a literal run changes the candidate, so its openers need a fresh probe.
+    resetLines(w)
+    const changed: [TextNode, number][] = []
+    w.capOpeners = changed
+    try {
+      writeBlocks(w, group, '', 0, false)
+    } finally {
+      w.capOpeners = null
+    }
+    found = changed
   }
   const openers = found.filter((escape) => !holdsEscape(w, escape))
   // A probe that finds nothing leaves the budget check to the kind rescue behind it.
@@ -519,19 +535,6 @@ function stageBDepthCapRescue(w: Writer, group: readonly Node[], first: boolean,
     return true
   }
   restoreGroup(w, saved)
-  return false
-}
-
-/** C2-I-118: each open entry starts with a bracket, a brace, a star, a slash or an image mark, so fewer cannot reach the cap. */
-function mayReachCap(lines: readonly string[]): boolean {
-  let count = 0
-  for (const line of lines) {
-    for (let at = 0; at < line.length; at++) {
-      const code = line.charCodeAt(at)
-      if (code === 91 || code === 123 || code === 42 || code === 47 || code === 33) count++
-    }
-    if (count >= DEPTH_CAP) return true
-  }
   return false
 }
 
