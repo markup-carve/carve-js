@@ -61,18 +61,43 @@ function attributeSuffixStart(text: string, from: number, allowEmpty: boolean): 
   if (text.endsWith('}') && text.indexOf('{', first + 1) < 0) return first
   const memo = emptyMemo()
   for (let at = first; at >= 0; at = text.indexOf('{', at + 1)) {
-    let end = readAttributeBlock(text, at, text.length, memo, null)
-    if (end < 0 && allowEmpty) end = emptyBlockEnd(text, at, text.length)
-    if (end < 0) continue
-    while (text[end] === '{') {
-      let next = readAttributeBlock(text, end, text.length, memo, null)
-      if (next < 0 && allowEmpty) next = emptyBlockEnd(text, end, text.length)
-      if (next < 0) break
-      end = next
-    }
-    if (end === text.length) return at
+    if (attributeRunEnd(text, at, allowEmpty, memo) === text.length) return at
   }
   return -1
+}
+
+function attributeBlockEnd(text: string, at: number, allowEmpty: boolean, memo: ReturnType<typeof emptyMemo>): number {
+  const end = readAttributeBlock(text, at, text.length, memo, null)
+  return end < 0 && allowEmpty ? emptyBlockEnd(text, at, text.length) : end
+}
+
+function attributeRunEnd(text: string, at: number, allowEmpty: boolean, memo: ReturnType<typeof emptyMemo>): number {
+  let end = attributeBlockEnd(text, at, allowEmpty, memo)
+  if (end < 0) return end
+  while (text[end] === '{') {
+    const next = attributeBlockEnd(text, end, allowEmpty, memo)
+    if (next < 0) break
+    end = next
+  }
+  return end
+}
+
+function attributeMask(record: ModelInline): Span | undefined {
+  if (!record.has_attrs) return undefined
+  const text = record.text
+  const tail = record.tail_start
+  const from = record.type === 'link' && tail !== undefined
+    ? destinationEnd(text, tail - record.start - 1) : 0
+  const start = attributeSuffixStart(text, from, record.type === 'span' || record.type === 'inline_extension')
+  return start >= 0 ? { start: record.start + start, end: record.end } : undefined
+}
+
+function linkTailMask(record: ModelInline): Span | undefined {
+  if (record.type !== 'link') return undefined
+  const tailStart = record.tail_start
+  if (tailStart === undefined) return undefined
+  const open = tailStart - record.start - 1
+  return { start: tailStart, end: record.start + destinationEnd(record.text, open) }
 }
 
 /** Spans the parser consumed as a link or image destination or a snippet use. */
@@ -82,22 +107,11 @@ function maskSpans(records: readonly ModelInline[]): MaskIndex {
   const spans: Span[] = []
   for (const record of records) {
     if (OPAQUE_INLINE.has(record.type)) { spans.push({ start: record.start, end: record.end }); continue }
-    if (record.has_attrs) {
-      // The parsed attribute suffix is syntax, including its quoted values. Its
-      // brackets cannot pair with text after the host (C2-I-036, C2-W-107).
-      const text = record.text
-      const tail = record.tail_start
-      const from = record.type === 'link' && tail !== undefined
-        ? destinationEnd(text, tail - record.start - 1) : 0
-      const start = attributeSuffixStart(text, from, record.type === 'span' || record.type === 'inline_extension')
-      if (start >= 0) spans.push({ start: record.start + start, end: record.end })
-    }
-    if (record.type !== 'link') continue
-    const tailStart = record.tail_start
-    if (tailStart === undefined) continue
-    const text = record.text
-    const open = tailStart - record.start - 1
-    spans.push({ start: tailStart, end: record.start + destinationEnd(text, open) })
+    // Parsed attribute values cannot pair with text after the host (C2-W-107).
+    const attrs = attributeMask(record)
+    if (attrs !== undefined) spans.push(attrs)
+    const tail = linkTailMask(record)
+    if (tail !== undefined) spans.push(tail)
   }
   spans.sort((a, b) => a.start - b.start)
   const index = new MaskIndex(spans)
