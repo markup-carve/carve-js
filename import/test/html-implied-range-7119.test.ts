@@ -18,16 +18,16 @@ describe('C2-M-081: parser-inserted element ranges', () => {
     const gaps = ['', ' ', '\t']
     const contents = ['x', 'é', 'x\ny']
     const siblings = ['', '<p>x</p>', '<div>x</div>', '<body><p>x</p></body>', '<section>x</section>', '<h2>x</h2>']
-    let checked = 0
-    for (const tag of tags) for (const prefix of prefixes) for (const gap of gaps) {
-      for (const body of contents) for (const sibling of siblings) {
-        const input = `${prefix}${gap}<${tag}>${body}</${tag}>${sibling}`
-        const startOffset = Buffer.byteLength(`${prefix}${gap}`)
-        const endOffset = Buffer.byteLength(sibling === '' ? input : input.slice(0, input.indexOf(sibling)))
-        expect(headRange(input), input).toEqual({ startOffset, endOffset })
-        checked++
-      }
+    for (let index = 0; index < 648; index++) {
+      const tag = tags[Math.floor(index / 162)]!
+      const prefix = prefixes[Math.floor(index / 54) % 3]!
+      const gap = gaps[Math.floor(index / 18) % 3]!
+      const body = contents[Math.floor(index / 6) % 3]!
+      const sibling = siblings[index % 6]!
+      const input = `${prefix}${gap}<${tag}>${body}</${tag}>${sibling}`
+      const startOffset = Buffer.byteLength(`${prefix}${gap}`)
+      const endOffset = Buffer.byteLength(sibling === '' ? input : input.slice(0, input.indexOf(sibling)))
+      expect(headRange(input), input).toEqual({ startOffset, endOffset })
     }
-    expect(checked).toBe(648)
   })
 })
