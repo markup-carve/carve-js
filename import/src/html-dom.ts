@@ -151,8 +151,40 @@ function located(node: Html.ChildNode): Html.ChildNode | undefined {
   return undefined
 }
 
-/** C2-M-081: an element the parser opened without a tag is located at the nearest element it has a location for. */
-function location(node: Html.ChildNode): [number | undefined, number | undefined] {
+function firstSourceStart(node: Html.ChildNode): number | undefined {
+  if (node.sourceCodeLocation) return node.sourceCodeLocation.startOffset
+  if (!isElement(node)) return undefined
+  for (const child of content(node)) {
+    const start = firstSourceStart(child)
+    if (start !== undefined) return start
+  }
+  return undefined
+}
+
+/** The next source token after an inserted element closes it, unless its parent closes first. */
+function impliedEnd(node: Html.ChildNode, inputLength?: number): number | undefined {
+  let current = node
+  let parent = current.parentNode
+  while (parent !== null && defaultTreeAdapter.isElementNode(parent)) {
+    const siblings = content(parent)
+    for (let index = siblings.indexOf(current) + 1; index < siblings.length; index++) {
+      const start = firstSourceStart(siblings[index]!)
+      if (start !== undefined) return start
+    }
+    const source = parent.sourceCodeLocation
+    if (source) return source.endTag?.startOffset ?? source.endOffset
+    current = parent
+    parent = parent.parentNode
+  }
+  return inputLength
+}
+
+/** C2-M-081: an inserted element starts where the token that caused it starts. */
+function location(node: Html.ChildNode, inputLength?: number): [number | undefined, number | undefined] {
+  if (isElement(node) && !node.sourceCodeLocation) {
+    const start = firstSourceStart(node)
+    if (start !== undefined) return [start, impliedEnd(node, inputLength)]
+  }
   const found = located(node)?.sourceCodeLocation
   return [found?.startOffset, found?.endOffset]
 }
@@ -167,7 +199,7 @@ export function foreignType(node: Html.ChildNode): string {
 }
 
 export function report(context: Context, node: Html.ChildNode, code: HtmlImportCode, message: string): ImportDiagnostic {
-  const [start, end] = location(node)
+  const [start, end] = location(node, context.input.length)
   return finding(context, code, foreignType(node), message, start, end)
 }
 
