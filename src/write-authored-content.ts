@@ -13,7 +13,9 @@ function contentIndent({ source, from, prefix, quotes }: SourcePrefix): number {
   if (prefix !== '') return 0
   const start = source.lastIndexOf(0x0a, from - 1) + 1
   const leading = new TextDecoder().decode(source.subarray(start, from))
-  return leading.length - (quotes?.exec(leading)?.[0].length ?? 0)
+  // A list marker can stand before the quote; only the bytes after its last marker indent the content.
+  const quotePrefix = quotes === null ? '' : /^.*>[ \t]?/u.exec(leading)?.[0] ?? ''
+  return leading.length - quotePrefix.length
 }
 
 /** Source lines inside a braced comment whose canonical closer needs its leading space. */
