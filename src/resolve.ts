@@ -7,11 +7,11 @@ import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { COPY_SCOPE } from './snippet-marks.ts'
 import {
   type AbbreviationDefNode, type AbbreviationNode, type AdmonitionNode, type BlockExtensionNode,
-  type Block, type BlockQuoteNode, type CaptionNode, type CodeBlockNode,
+  type BlockQuoteNode, type CaptionNode, type CodeBlockNode,
   type DirectiveNode, type DivNode, type InlineExtensionNode,
   type DocumentNode, type ExtensionDeclaration, type FigureGroupNode, type FootnoteNode, type FootnoteRefNode,
   type HeadingNode, type ImageNode, type IncludeNode, type Inline, type InlineFootnoteNode, type LinkNode, type LinkReferenceDefinitionNode,
-  captionedFence, captionOf, cloneTree,
+  captionedFence, captionOf,
   CHILDREN_ONLY, childNodes, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, type MathNode, type Node, isNodeOfType,
   type NodeOfType, type ParagraphNode,
   type TableCellNode, type TableNode,
@@ -372,16 +372,25 @@ type Renderers = Readonly<Record<string, { version: string }>>
 export interface Admitted { block: boolean, inline: boolean }
 const ALL_ADMITTED: Admitted = { block: true, inline: true }
 
-const UNRESOLVED_BLOCK_FALLBACK = new WeakMap<BlockExtensionNode, Block[]>()
-const UNRESOLVED_INLINE_FALLBACK = new WeakMap<InlineExtensionNode, Inline[]>()
+const INACTIVE_FALLBACK_REFS = new WeakMap<BlockExtensionNode | InlineExtensionNode, Reference[]>()
 
-/** C2-X-050: the fallback written after a renderer failure predates resolution of its inactive references. */
-export function failedBlockRendererFallback(node: BlockExtensionNode): Block[] {
-  return UNRESOLVED_BLOCK_FALLBACK.get(node) ?? node.fallback
-}
-
-export function failedInlineRendererFallback(node: InlineExtensionNode): Inline[] {
-  return UNRESOLVED_INLINE_FALLBACK.get(node) ?? node.fallback ?? node.children
+/** C2-X-050: write failed renderer fallbacks with unresolved references, then restore the render view. */
+export function withUnresolvedFallback<T>(node: BlockExtensionNode | InlineExtensionNode, write: () => T): T {
+  const refs = INACTIVE_FALLBACK_REFS.get(node) ?? []
+  const saved = refs.map((ref) => ({ ref, href: ref.type === 'link' ? ref.href : ref.src, tooltip: ref.tooltip }))
+  for (const ref of refs) {
+    if (ref.type === 'link') delete ref.href
+    else delete ref.src
+    delete ref.tooltip
+  }
+  try { return write() } finally {
+    for (const { ref, href, tooltip } of saved) {
+      if (ref.type === 'link') { if (href === undefined) delete ref.href; else ref.href = href }
+      else if (href !== undefined) ref.src = href
+      if (tooltip === undefined) delete ref.tooltip
+      else ref.tooltip = tooltip
+    }
+  }
 }
 
 /**
@@ -400,11 +409,7 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
     if (node.type === 'inline_extension' && !node.name.includes('.')) {
       if (step !== 'children') return
     } else if ((step === 'fallback') === rendered || (step === 'fallback' && fence !== undefined)) {
-      if (step === 'fallback' && rendered) {
-        if (node.type === 'block_extension') UNRESOLVED_BLOCK_FALLBACK.set(node, cloneTree(node.fallback))
-        else if (node.fallback !== undefined) UNRESOLVED_INLINE_FALLBACK.set(node, cloneTree(node.fallback))
-      }
-      visitInactiveReferences(nodes, walk)
+      visitInactiveExtensionSlot(node, nodes, step, rendered, walk)
       return
     }
     walk.rendered = rendered
@@ -415,8 +420,15 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
   walk.extensionDepth--
 }
 
+function visitInactiveExtensionSlot(node: BlockExtensionNode | InlineExtensionNode, nodes: readonly Node[], step: string,
+  rendered: boolean, walk: Walk): void {
+  const refs = step === 'fallback' && rendered ? [] : undefined
+  visitInactiveReferences(nodes, walk, refs)
+  if (refs !== undefined) INACTIVE_FALLBACK_REFS.set(node, refs)
+}
+
 /** Resolve references in inactive slots when the fallback renders, without counting notes or numbered hosts twice. */
-function visitInactiveReferences(nodes: readonly Node[], walk: Walk): void {
+function visitInactiveReferences(nodes: readonly Node[], walk: Walk, refs?: Reference[]): void {
   const pending: [Node, Scope][] = nodes.map((node) => [node, walk.scope])
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
     const [node, parentScope] = entry
@@ -424,6 +436,7 @@ function visitInactiveReferences(nodes: readonly Node[], walk: Walk): void {
     const origin = COPY_SCOPE.get(node)
     const scope = origin === undefined ? parentScope : scopeForCopy(walk, origin, parentScope, false)
     if (node.type === 'link' || node.type === 'image') {
+      if (node.key !== undefined) refs?.push(node)
       const saved = walk.scope
       walk.scope = scope
       visitReference(node, walk)
