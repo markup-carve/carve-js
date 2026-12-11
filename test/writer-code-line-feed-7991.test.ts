@@ -27,6 +27,20 @@ describe('carve#7991: unspellable line feed in code value', () => {
     expect(writeWithDiagnostics(parse(source))).toMatchObject({ source, diagnostics: [] })
   })
 
+  it('keeps a spellable break before the unspellable one', () => {
+    const mixed = structuredClone(tree)
+    const list = mixed.children[0]
+    if (list?.type !== 'list') throw new Error('test list is missing')
+    const paragraph = list.children[0]?.children[0]
+    if (paragraph?.type !== 'paragraph') throw new Error('test paragraph is missing')
+    const code = paragraph.children[3]
+    if (code?.type !== 'code') throw new Error('test code is missing')
+    code.value = 'first\nsecond\n1. '
+    const output = writeWithDiagnostics(mixed)
+    expect(output.source).toBe('- a\n  1\\. `first\n  second 1. `\n')
+    expect(output.diagnostics.map(({ code, path }) => [code, path])).toEqual([['field-unspellable', codePath]])
+  })
+
   it('keeps the surrounding quote when the list is quoted', () => {
     const quoted: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
       type: 'block_quote', children: [structuredClone(tree.children[0] as Block)],

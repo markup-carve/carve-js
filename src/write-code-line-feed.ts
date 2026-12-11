@@ -2,7 +2,9 @@
 // Retry only a reported value, and keep each line feed that the reader can still spell.
 import { nodeAtPointer } from './annotation-text.ts'
 import { cloneTree, type DocumentNode } from './ast.ts'
+import { buildSource } from './ast-blocks.ts'
 import type { Diagnostic } from './diagnostics.ts'
+import { codeSpan } from './write-inline.ts'
 import type { WriteOutput } from './write.ts'
 
 type Written<T> = { output: WriteOutput, stats: T }
@@ -21,18 +23,31 @@ function codeAt(document: DocumentNode, path: string) {
   return node?.type === 'code' ? node : null
 }
 
-function restoreSpellableBreaks<T>(document: DocumentNode, path: string, original: string,
-  write: (tree: DocumentNode) => Written<T>): Written<T> {
-  const code = codeAt(document, path)!
-  let written = write(document)
-  for (let at = 0; at < original.length; at++) {
-    if (original[at] !== '\n') continue
-    code.value = code.value.slice(0, at) + '\n' + code.value.slice(at + 1)
-    const trial = write(document)
-    if (losesValue(trial.output, path)) code.value = code.value.slice(0, at) + ' ' + code.value.slice(at + 1)
-    else written = trial
+/** A continuation that interrupts a list item also opens a block at a code span's content column. */
+function opensBlock(line: string): boolean {
+  const parsed = buildSource(`- x\n  ${line}\n`, false).document.children[0]
+  return parsed?.type === 'list' && parsed.children[0]?.children.length !== 1
+}
+
+/** Probe each later line once; keep line feeds that do not open a block. */
+function nearestValue(value: string): string {
+  const valueLines = value.split('\n')
+  const sourceLines = codeSpan(value).split('\n')
+  const separators = Array<string>(valueLines.length - 1).fill('\n')
+  let changed = false
+  for (let at = 1; at < valueLines.length; at++) {
+    if (!opensBlock(sourceLines[at]!)) continue
+    separators[at - 1] = ' '
+    changed = true
   }
-  return written
+  return changed ? valueLines.map((line, at) => line + (separators[at] ?? '')).join('') : value.replaceAll('\n', ' ')
+}
+
+function tryValue<T>(tree: DocumentNode, path: string, value: string,
+  write: (tree: DocumentNode) => Written<T>): Written<T> | null {
+  codeAt(tree, path)!.value = value
+  const trial = write(tree)
+  return losesValue(trial.output, path) || trial.output.diagnostics.some(d => d.code === 'writer-refused') ? null : trial
 }
 
 /** Use the fewest substitutions that keep the code node in the written tree. */
@@ -47,11 +62,12 @@ export function repairCodeLineFeeds<T>(document: DocumentNode, first: Written<T>
     const original = path === null ? null : codeAt(tree, path)?.value
     if (path === null || original === undefined || original === null || !original.includes('\n')) continue
     const candidate = cloneTree(tree)
-    codeAt(candidate, path)!.value = original.replaceAll('\n', ' ')
-    const trial = write(candidate)
-    if (losesValue(trial.output, path) || trial.output.diagnostics.some(d => d.code === 'writer-refused')) continue
+    const nearest = nearestValue(original)
+    const trial = tryValue(candidate, path, nearest, write) ??
+      (nearest === original.replaceAll('\n', ' ') ? null : tryValue(candidate, path, original.replaceAll('\n', ' '), write))
+    if (trial === null) continue
     tree = candidate
-    current = restoreSpellableBreaks(tree, path, original, write)
+    current = trial
     retained.push(entry)
   }
   if (retained.length === 0) return first
