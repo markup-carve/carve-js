@@ -388,7 +388,7 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
     if (node.type === 'inline_extension' && !node.name.includes('.')) {
       if (step !== 'children') return
     } else if ((step === 'fallback') === rendered || (step === 'fallback' && fence !== undefined)) {
-      if (step !== 'fallback') visitInactiveReferences(nodes, walk)
+      visitInactiveReferences(nodes, walk)
       return
     }
     walk.rendered = rendered

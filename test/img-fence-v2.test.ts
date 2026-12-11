@@ -19,6 +19,13 @@ describe('public imgFence extension', () => {
     }
   })
 
+  it('preserves an authored underscore-leading key in checked output (carve#7855)', () => {
+    const source = fence('<svg/>', 'img', '{__proto__=x alt=map}')
+    const result = renderWithDiagnostics(source, imgFence())
+    expect(result.html).toBe('<img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E" alt="map" __proto__="x">')
+    expect(result.diagnostics.map((entry) => entry.code)).not.toContain('extension-renderer-failed')
+  })
+
   it('implements C2-X-059 failed sanitization as an escaped code block', () => {
     const source = fence('<script>alert(1)</script>')
     expect(render(source, imgFence())).toBe('<pre><code class="language-img">&lt;script&gt;alert(1)&lt;/script&gt;\n</code></pre>')
