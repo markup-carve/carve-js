@@ -4,6 +4,7 @@ import { parse, render } from '../src/api.ts'
 import { toMarkdown } from '../src/export/index.ts'
 import { importDocument } from '../import/src/index.ts'
 import rows from './fixtures/markdown-nested-separated-8039.json'
+import punctuationRows from './fixtures/markdown-nested-punctuation-8057.json'
 
 const { HtmlRenderer, Parser } = createRequire(import.meta.url)('commonmark') as {
   Parser: new () => { parse: (markdown: string) => unknown }
@@ -45,6 +46,35 @@ describe('separated nested Markdown star runs (carve#8039)', () => {
       const source = `${container}{${outer}${left}${gap}{${innerMark}${inner}${innerMark}}${gap}${right}${outer}}`
       const tree = parse(source)
       expect(markTree(toMarkdown(tree).output), source).toBe(htmlMarks(render(source)))
+    }
+  })
+})
+
+describe('punctuation around nested Markdown star runs (carve#8057)', () => {
+  it.each(punctuationRows)('exports $name as star delimiters', ({ source, gfm, markdown: expected }) => {
+    expect(markdown(source)).toBe(expected)
+    expect(markdown(importDocument(gfm, { from: 'gfm' }).source)).toBe(expected)
+  })
+
+  it('round trips 1200 punctuation, nesting and container variants byte for byte through GFM import', () => {
+    const lefts = [' ', ' (', ', ', ' "', ': ']
+    const rights = [', ', ') ', '. ', ': ', '" ']
+    const containers = ['', '> ', '- ']
+    const words = ['b', 'b_c', '7', 'word']
+    for (let at = 0; at < 1200; at++) {
+      const outer = at % 2 === 0 ? '*' : '**'
+      const inner = outer === '*' ? '**' : '*'
+      const left = lefts[Math.floor(at / 2) % lefts.length]!
+      const right = rights[Math.floor(at / 10) % rights.length]!
+      const container = containers[Math.floor(at / 50) % containers.length]!
+      const word = words[Math.floor(at / 150) % words.length]!
+      const tail = Math.floor(at / 600) === 0 ? '' : '!'
+      const source = `${container}${outer}a${left}${inner}${word}${inner}${right}c${outer}${tail}`
+      const imported = importDocument(source, { from: 'gfm' }).source
+      const exported = markdown(imported)
+      const readBack = importDocument(exported, { from: 'gfm' }).source
+      expect(markdown(readBack), source).toBe(exported)
+      expect(markTree(exported), source).toBe(htmlMarks(render(imported)))
     }
   })
 })

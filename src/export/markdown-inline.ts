@@ -306,7 +306,7 @@ function lineLeadText(m: MarkdownState, list: readonly Inline[], inside: boolean
   return m.verse && !inside ? verseLeadTextIndex(list) : -1
 }
 
-/** Ordinary text between both pairs of stars keeps their runs from joining. */
+/** Text between both pairs of stars keeps their runs separate when the inner run can flank. */
 function separatedByText(list: readonly Inline[], at: number, node: Inline & { children: Inline[] }): boolean {
   const before = list[at - 1]
   const after = list[at + 1]
@@ -314,8 +314,12 @@ function separatedByText(list: readonly Inline[], at: number, node: Inline & { c
   const first = node.children[0]
   const last = node.children.at(-1)
   if (first?.type !== 'text' || last?.type !== 'text') return false
-  return /[\p{L}\p{N}]$/u.test(before.value.trimEnd()) && /^[\p{L}\p{N}]/u.test(after.value.trimStart()) &&
-    !/^\s/u.test(first.value) && !/\s$/u.test(last.value)
+  if (before.value === '' || after.value === '') return false
+  const openingOutside = codePointBefore(before.value, before.value.length)
+  const openingInside = codePointAt(first.value, 0)
+  const closingInside = codePointBefore(last.value, last.value.length)
+  const closingOutside = codePointAt(after.value, 0)
+  return flanks(openingOutside, openingInside, true) && flanks(closingInside, closingOutside, false)
 }
 
 /** The Markdown of the inline at `at` of `list`, before the checks against its neighbors' delimiter runs. */
@@ -489,8 +493,8 @@ function htmlMark(m: MarkdownState, tag: string, node: Node & { children: Inline
 }
 
 /**
- * Adjacent star runs can pair in a different order from the source marks (carve#7048). For carve#8039, ordinary text
- * on both sides of a nested opposite mark separates both star runs, so CommonMark reads the original hierarchy.
+ * Adjacent star runs can pair in a different order from the source marks (carve#7048). For carve#8039 and #8057,
+ * flanking text on both sides of a nested opposite mark separates the runs, so CommonMark reads the original hierarchy.
  * Keep the HTML fallback when either edge touches, as in `{*{/{/x/}/}*}`; PHP and Rust can apply this same boundary test.
  */
 function delimitedNode(m: MarkdownState, node: Node & { children: Inline[] }, delimiter: string, tag: string): string {

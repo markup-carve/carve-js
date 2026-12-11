@@ -1,0 +1,50 @@
+[
+  {
+    "name": "strong before comma",
+    "source": "/a *b*, c/",
+    "gfm": "*a **b**, c*",
+    "markdown": "*a **b**, c*\n"
+  },
+  {
+    "name": "strong in parentheses",
+    "source": "/a (*b*) c/",
+    "gfm": "*a (**b**) c*",
+    "markdown": "*a (**b**) c*\n"
+  },
+  {
+    "name": "strong before period",
+    "source": "/a *b*. c/",
+    "gfm": "*a **b**. c*",
+    "markdown": "*a **b**. c*\n"
+  },
+  {
+    "name": "emphasis before comma",
+    "source": "*a /b/, c*",
+    "gfm": "**a *b*, c**",
+    "markdown": "**a *b*, c**\n"
+  },
+  {
+    "name": "emphasis in parentheses",
+    "source": "*a (/b/) c*",
+    "gfm": "**a (*b*) c**",
+    "markdown": "**a (*b*) c**\n"
+  },
+  {
+    "name": "strong after comma",
+    "source": "/a, *b* c/",
+    "gfm": "*a, **b** c*",
+    "markdown": "*a, **b** c*\n"
+  },
+  {
+    "name": "strong in quotation marks",
+    "source": "/a \\\"*b*\\\" c/",
+    "gfm": "*a \"**b**\" c*",
+    "markdown": "*a \"**b**\" c*\n"
+  },
+  {
+    "name": "strong before colon",
+    "source": "/a *b*: c/",
+    "gfm": "*a **b**: c*",
+    "markdown": "*a **b**: c*\n"
+  }
+]
