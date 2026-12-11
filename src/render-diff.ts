@@ -586,7 +586,8 @@ function listItemsHtml(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Res
       const ordinal = (next.marker.start ?? 1) + liveIndex++
       if (removed && next.marker.kind === 'ordered') {
         const hasValue = step.next.attrs?.keyValues?.some(([key]) => key === 'value') ?? false
-        result.push(...items.map((item) => hasValue ? item : item.replace(/^<li\b/, `<li value="${ordinal}"`)))
+        result.push(...items.map((item) => hasValue || !item.startsWith('<li') ? item
+          : `<li value="${ordinal}"${item.slice(3)}`))
         continue
       }
     }
