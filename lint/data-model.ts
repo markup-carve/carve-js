@@ -94,6 +94,7 @@ export interface ModelInline {
   parent: string
   readonly node: Node | undefined
   readonly has_attrs: boolean
+  readonly attribute_search_start?: number
   readonly raw_ref?: string
   readonly key_text?: string | undefined
 }
@@ -666,6 +667,11 @@ class InlineRecord implements ModelInline {
     return undefined
   }
   get has_attrs(): boolean { return this.node.attrs !== undefined }
+  get attribute_search_start(): number {
+    const children = 'children' in this.node ? this.node.children : undefined
+    const last = children?.at(-1)
+    return last?.pos === undefined ? 0 : (this.chars[last.pos.endOffset] ?? this.start) - this.start
+  }
 
   /** C2-L-022: the reference of a link or an image, read without the container prefixes of the lines it crosses. */
   get raw_ref(): string { return this.layouts.get(this.path)?.rawRef ?? this.text }

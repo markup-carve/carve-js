@@ -53,8 +53,8 @@ function destinationEnd(text: string, open: number): number {
 }
 
 /** Start of the parsed attribute suffix, or -1 when the source has none. */
-function attributeSuffixStart(text: string): number {
-  for (let at = text.indexOf('{'); at >= 0; at = text.indexOf('{', at + 1)) {
+function attributeSuffixStart(text: string, from: number): number {
+  for (let at = text.indexOf('{', from); at >= 0; at = text.indexOf('{', at + 1)) {
     let end = readAttributeBlock(text, at, text.length, emptyMemo(), null)
     if (end < 0) continue
     while (text[end] === '{') {
@@ -77,7 +77,11 @@ function maskSpans(records: readonly ModelInline[]): MaskIndex {
     if (record.has_attrs) {
       // The parsed attribute suffix is syntax, including its quoted values. Its
       // brackets cannot pair with text after the host (C2-I-036, C2-W-107).
-      const start = attributeSuffixStart(record.text)
+      const text = record.text
+      const tail = record.tail_start
+      const from = record.type === 'link' && tail !== undefined
+        ? destinationEnd(text, tail - record.start - 1) : (record.attribute_search_start ?? 0)
+      const start = attributeSuffixStart(text, from)
       if (start >= 0) spans.push({ start: record.start + start, end: record.end })
     }
     if (record.type !== 'link') continue
