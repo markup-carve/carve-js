@@ -415,9 +415,11 @@ function exportFile(path: string, display: string, bytes: Uint8Array, args: Pars
 
 function renderFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
   const fromAst = args.values['from-ast'] === true
-  const settings = { ...options(args), ...(fromAst ? {} : includesOf(path, args)) } as RenderOptions
   const input = fromAst ? tree(strictText(path, bytes)) : bytes
   const source = fromAst ? '' : lenientText(bytes)
+  // An include needs the ASCII {{ opener. Avoid resolving the file's include root when none can occur.
+  const includeOptions = !fromAst && source.includes('{{') ? includesOf(path, args) : {}
+  const settings = { ...options(args), ...includeOptions } as RenderOptions
   // C2-T-026: the allow list is applied before strictLosses, so the gate is the command's.
   const unlimited = { ...settings, strictLosses: false, maxLosses: Number.MAX_SAFE_INTEGER }
   const result = renderWithDiagnostics(input, unlimited)
@@ -426,7 +428,7 @@ function renderFile(path: string, display: string, bytes: Uint8Array, args: Pars
   const file: FileResult = { status: 0, losses: { file: display,
     diagnostics: located(source, retained, fromAst ? undefined : bytes), suppressed } }
   if (args.values['report-includes'] !== undefined) {
-    const document = fromAst ? input as DocumentNode : parseWithDiagnostics(bytes, includesOf(path, args)).tree
+    const document = fromAst ? input as DocumentNode : parseWithDiagnostics(bytes, includeOptions).tree
     file.includes = includeEntry(display, document)
   }
   const strictLosses = settings.strictLosses === true && losses.length > 0
