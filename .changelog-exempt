@@ -175,3 +175,6 @@
 6490: CI gates from the architecture review: fixture override checks and scaling tests. No shipped behavior changes.
 6388: Adds a packed-package contract test under scripts/. Nothing in the published package moves.
 6437: Adds a property-test regression case under proptest/. Nothing in the published package moves.
+6229: Changes the changelog completeness gate itself. Nothing in the published package moves.
+6253: Rebalances streaming conformance CI shards. Nothing in the published package moves.
+6331: Shards the specification examples CI job. Nothing in the published package moves.
