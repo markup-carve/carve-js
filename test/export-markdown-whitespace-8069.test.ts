@@ -4,9 +4,11 @@ import { parse, render } from '../src/api.ts'
 import { toMarkdown } from '../src/export/index.ts'
 import { importDocument } from '../import/src/index.ts'
 
+interface MarkdownTree { type: string }
+
 const { HtmlRenderer, Parser } = createRequire(import.meta.url)('commonmark') as {
-  Parser: new () => { parse: (markdown: string) => unknown }
-  HtmlRenderer: new () => { render: (tree: unknown) => string }
+  Parser: new () => { parse: (markdown: string) => MarkdownTree }
+  HtmlRenderer: new () => { render: (tree: MarkdownTree) => string }
 }
 
 const marks = (html: string): string =>
