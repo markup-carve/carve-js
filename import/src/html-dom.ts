@@ -161,24 +161,33 @@ function firstSourceStart(node: Html.ChildNode): number | undefined {
   return undefined
 }
 
+function nextSourceStart(node: Html.ChildNode, after: number): number | undefined {
+  const start = node.sourceCodeLocation?.startOffset
+  if (start !== undefined && start >= after) return start
+  if (!isElement(node)) return undefined
+  let next: number | undefined
+  for (const child of content(node)) {
+    const candidate = nextSourceStart(child, after)
+    if (candidate !== undefined) next = Math.min(next ?? candidate, candidate)
+  }
+  return next
+}
+
 /** The next source token after an inserted element closes it, unless its parent closes first. */
-function impliedEnd(node: Html.ChildNode, inputLength?: number): number | undefined {
+function impliedEnd(node: Html.ChildNode, start: number, inputLength?: number): number | undefined {
   let current = node
   let parent = current.parentNode
   let end = inputLength
   while (parent !== null && defaultTreeAdapter.isElementNode(parent)) {
     const siblings = content(parent)
     for (let index = siblings.indexOf(current) + 1; index < siblings.length; index++) {
-      const start = firstSourceStart(siblings[index]!)
-      if (start !== undefined) {
-        end = Math.min(end ?? start, start)
-        break
-      }
+      const next = nextSourceStart(siblings[index]!, start)
+      if (next !== undefined) end = Math.min(end ?? next, next)
     }
     const source = parent.sourceCodeLocation
     if (source) {
       const close = source.endTag?.startOffset ?? source.endOffset
-      end = Math.min(end ?? close, close)
+      if (close >= start) end = Math.min(end ?? close, close)
     }
     current = parent
     parent = parent.parentNode
@@ -190,7 +199,7 @@ function impliedEnd(node: Html.ChildNode, inputLength?: number): number | undefi
 function location(node: Html.ChildNode, inputLength?: number): [number | undefined, number | undefined] {
   if (isElement(node) && !node.sourceCodeLocation) {
     const start = firstSourceStart(node)
-    if (start !== undefined) return [start, impliedEnd(node, inputLength)]
+    if (start !== undefined) return [start, impliedEnd(node, start, inputLength)]
   }
   const found = located(node)?.sourceCodeLocation
   return [found?.startOffset, found?.endOffset]
