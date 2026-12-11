@@ -306,6 +306,13 @@ function lineLeadText(m: MarkdownState, list: readonly Inline[], inside: boolean
   return m.verse && !inside ? verseLeadTextIndex(list) : -1
 }
 
+/** Whitespace at an outer edge joins runs unless the two edges form a stable emphasis/strong triple run. */
+function safeWhitespaceBoundary(left: string, right: string, inner: Inline): boolean {
+  const leftEdge = trimLine(left) === ''
+  const rightEdge = trimLine(right) === ''
+  return (!leftEdge && !rightEdge) || (inner.type === 'strong' && leftEdge && rightEdge)
+}
+
 /** Emitted text on both sides separates nested star runs when the inner run can flank. */
 function separatedByText(list: readonly Inline[], at: number, node: Inline & { children: Inline[] }): boolean {
   const before = list[at - 1]
@@ -317,9 +324,7 @@ function separatedByText(list: readonly Inline[], at: number, node: Inline & { c
   const left = clean(before.value), right = clean(after.value)
   const start = clean(first.value), end = clean(last.value)
   if (Math.min(left.length, right.length, start.length, end.length) === 0) return false
-  // Edge-only whitespace moves outside the outer mark. A joined run is safe only when emphasis wraps strong on both edges.
-  const leftEdge = trimLine(left) === '', rightEdge = trimLine(right) === ''
-  if ((leftEdge || rightEdge) && (node.type === 'emphasis' || leftEdge !== rightEdge)) return false
+  if (!safeWhitespaceBoundary(left, right, node)) return false
   if (/^[\p{L}\p{N}]/u.test(start) && /[\p{L}\p{N}]$/u.test(end)) return true
   return flanks(codePointBefore(left, left.length), codePointAt(start, 0), true) &&
     flanks(codePointBefore(end, end.length), codePointAt(right, 0), false)
