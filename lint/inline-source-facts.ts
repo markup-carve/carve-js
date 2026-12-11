@@ -59,12 +59,13 @@ function attributeSuffixStart(text: string, from: number, allowEmpty: boolean): 
   // The parser already formed the attached block. One opener in this tail
   // identifies its boundary without reading the attribute grammar again.
   if (text.endsWith('}') && text.indexOf('{', first + 1) < 0) return first
+  const memo = emptyMemo()
   for (let at = first; at >= 0; at = text.indexOf('{', at + 1)) {
-    let end = readAttributeBlock(text, at, text.length, emptyMemo(), null)
+    let end = readAttributeBlock(text, at, text.length, memo, null)
     if (end < 0 && allowEmpty) end = emptyBlockEnd(text, at, text.length)
     if (end < 0) continue
     while (text[end] === '{') {
-      let next = readAttributeBlock(text, end, text.length, emptyMemo(), null)
+      let next = readAttributeBlock(text, end, text.length, memo, null)
       if (next < 0 && allowEmpty) next = emptyBlockEnd(text, end, text.length)
       if (next < 0) break
       end = next
@@ -87,7 +88,7 @@ function maskSpans(records: readonly ModelInline[]): MaskIndex {
       const text = record.text
       const tail = record.tail_start
       const from = record.type === 'link' && tail !== undefined
-        ? destinationEnd(text, tail - record.start - 1) : (record.attribute_search_start ?? 0)
+        ? destinationEnd(text, tail - record.start - 1) : 0
       const start = attributeSuffixStart(text, from, record.type === 'span' || record.type === 'inline_extension')
       if (start >= 0) spans.push({ start: record.start + start, end: record.end })
     }
