@@ -163,3 +163,13 @@
 6342: spec pin move to the 0.2.x freeze candidate (src/package-info.ts records the commit) and a corpus harness fix; no behavior change.
 6341: changelog, exemption and migration-guide bookkeeping only.
 6348: README badges only.
+
+# 0.2.1. Each moved shipped source without changing what a consumer installs.
+
+6378: Splits the HTML renderer into block, table, extension and note modules. Code moved verbatim; output and API unchanged.
+6379: Splits the block pass into container, leaf, table and interruption modules. Code moved verbatim; no parsed document changes.
+6380: Splits the tree validator into schema, value, data, invariant and reference modules. Code moved verbatim; the same trees are accepted and refused.
+6381: Splits the import hub into route, patch and reconciliation modules. Code moved verbatim; no imported document changes.
+6423: Moves the spec pin to corrected import fixture expectations. Test data only; no engine output changes.
+6479: Corrects the ImportLimitError description in docs/import.md. The behavior it describes is in the error-table entry (#6415).
+6490: CI gates from the architecture review: fixture override checks and scaling tests. No shipped behavior changes.
