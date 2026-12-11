@@ -3,9 +3,10 @@
 import { maxOf } from '../arrays.ts'
 
 import {
-  trimEndLine, trimLine, clean, escapeHtml, escapeRawHtml, escapeText, inlineLiteral, escapeTitle, destinationText,
+  clean, escapeHtml, escapeRawHtml, escapeText, inlineLiteral, escapeTitle, destinationText,
   hasAttributes, delimited, inlines, verseLine, singleLine, quoted
 } from './markdown-inline.ts'
+import { trimEndLine, trimLine } from './markdown-line.ts'
 
 import { trimSpaceTabEnd } from '../source.ts'
 
