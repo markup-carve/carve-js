@@ -52,6 +52,21 @@ function destinationEnd(text: string, open: number): number {
   return text.length
 }
 
+/** Start of the parsed attribute suffix, or -1 when the source has none. */
+function attributeSuffixStart(text: string): number {
+  for (let at = text.indexOf('{'); at >= 0; at = text.indexOf('{', at + 1)) {
+    let end = readAttributeBlock(text, at, text.length, emptyMemo(), null)
+    if (end < 0) continue
+    while (text[end] === '{') {
+      const next = readAttributeBlock(text, end, text.length, emptyMemo(), null)
+      if (next < 0) break
+      end = next
+    }
+    if (end === text.length) return at
+  }
+  return -1
+}
+
 /** Spans the parser consumed as a link or image destination or a snippet use. */
 function maskSpans(records: readonly ModelInline[]): MaskIndex {
   const cached = maskedSpans.get(records)
@@ -62,12 +77,8 @@ function maskSpans(records: readonly ModelInline[]): MaskIndex {
     if (record.has_attrs) {
       // The parsed attribute suffix is syntax, including its quoted values. Its
       // brackets cannot pair with text after the host (C2-I-036, C2-W-107).
-      let end = record.text.length
-      for (let at = record.text.lastIndexOf('{', end - 1); at >= 0; at = record.text.lastIndexOf('{', at - 1)) {
-        if (readAttributeBlock(record.text, at, end, emptyMemo(), null) !== end) continue
-        spans.push({ start: record.start + at, end: record.start + end })
-        end = at
-      }
+      const start = attributeSuffixStart(record.text)
+      if (start >= 0) spans.push({ start: record.start + start, end: record.end })
     }
     if (record.type !== 'link') continue
     const tailStart = record.tail_start
