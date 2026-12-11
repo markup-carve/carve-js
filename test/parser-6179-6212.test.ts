@@ -60,6 +60,25 @@ describe('carve-js#6212: references in extension views', () => {
     expect(output.diagnostics.map((entry) => entry.code)).toContain('extension-renderer-failed')
   })
 
+  it('keeps profile filtering on a failed renderer fallback', () => {
+    const source = '::: details\n```=html\n<b>x</b>\n```\n:::\n'
+    const options = { extensions, profile: 'article' as const, rawHtml: true }
+    const failed = renderWithDiagnostics(source, { ...options, renderers: {
+      'carve.details': { version: '1', render: () => { throw new Error('failure') } },
+    } })
+    expect(failed.html).not.toContain('<b>x</b>')
+    expect(failed.diagnostics.map((entry) => entry.code)).toContain('profile-construct-degraded')
+  })
+
+  it('keeps snippet roundtrip carriers on a failed renderer fallback', () => {
+    const source = '{$s}: marked\n\n::: details\n{{ $s }}\n:::\n'
+    const options = { extensions, roundtrip: true }
+    const failed = renderWithDiagnostics(source, { ...options, renderers: {
+      'carve.details': { version: '1', render: () => { throw new Error('failure') } },
+    } })
+    expect(failed.html).toContain('data-carve-snippet')
+  })
+
   it('keeps the definition scope of a snippet copied into the inactive view', () => {
     const source = '[r]: /outer\n\n{{ a }}\n\n::: details\n{{ $s }}\n:::\n'
     const includes = ({ path }: { path: string }) => path === 'a'
