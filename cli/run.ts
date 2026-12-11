@@ -1,8 +1,8 @@
 // The program of spec/0.2/tooling.md ("Commands" to "Exit codes"), and the engine's upgrade command (C2-T-003).
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { CarveInputError, CarveTreeError, CarveWriteError,
   decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderView, renderWithDiagnostics,
-  includeDependencies, type Diagnostic,
+  type Diagnostic,
   type DocumentNode, type FormatOptions, type Profile, type RenderOptions, write } from '../src/index.ts'
 import { writerHasLoss } from '../src/write.ts'
 import { forEachSlot, type Node } from '../src/ast.ts'
@@ -17,7 +17,7 @@ import { migrateTree, type MigrationResult } from '../migrate/index.ts'
 import lintRules from '../data/lint-rules.json' with { type: 'json' }
 import { lintSummary, type SummaryFinding } from './lint-summary.ts'
 import { FLAGS, type ParsedArgs, UsageError } from './flags.ts'
-import { cliIncludes, includeRootProblem } from './include-fs.ts'
+import { includeRootProblem } from './include-fs.ts'
 import { extensionNames, extensionOptions, type Registration, registration } from './standard-extensions.ts'
 import { lint } from '../lint/lint.ts'
 import { fixSource } from './fix.ts'
@@ -29,35 +29,14 @@ import {
 } from '../src/export/index.ts'
 import { utf8Length } from '../src/positions.ts'
 import { PROFILES } from '../src/render-tables.ts'
-import { type IncludeAnswer, type IncludeConfig, type IncludeRequest } from '../src/include-settings.ts'
-
 import { CliError, type CliCategory } from './errors.ts'
 import { diffFiles, mergeFiles } from './tree-commands.ts'
 import { importDirectory } from './import-command.ts'
+import { holdsRawHtml, includeEntry, includedTexts, includesOf, lenientText, nameOf, readBytes, strictText } from './source-input.ts'
 export { CliError, classifyCliError, type CliCategory, type CliFailure, INTERNAL_STATUS } from './errors.ts'
 
 /** C2-T-027: the codes of the render-loss channel, which `--allow-loss` takes. */
 const LOSS_CODES: ReadonlySet<string> = new Set(lintRules.rules.filter((rule) => rule.channel === 'render-loss').map((rule) => rule.id))
-
-/** C2-T-013: a file by its path as given, standard input as `<stdin>`. */
-function nameOf(path: string): string {
-  return path === '-' ? '<stdin>' : path
-}
-
-function readBytes(path: string): Uint8Array {
-  try { return path === '-' ? readFileSync(0) : readFileSync(path) }
-  catch (error) { throw new CliError('input-unreadable', `${nameOf(path)}: ${String(error)}`) }
-}
-
-/** C2-T-012: Carve source is never refused for its encoding; a tree in JSON is strict UTF-8. */
-function strictText(path: string, bytes: Uint8Array): string {
-  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) }
-  catch { throw new CliError('input-unreadable', `${nameOf(path)}: a tree in JSON is not UTF-8`) }
-}
-
-function lenientText(bytes: Uint8Array): string {
-  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)
-}
 
 /** The product of the run, held for `--output` (C2-T-003); standard output otherwise (C2-T-014). */
 let product: string[] | null = null
@@ -77,26 +56,6 @@ function writeOut(path: string, text: string): void {
 function tree(text: string): DocumentNode {
   try { return decodeTree(text, undefined, standard.extensions) }
   catch (error) { throw new CliError('ast-json-invalid', error instanceof Error ? error.message : String(error)) }
-}
-
-/** The texts of the included files the run read, by id, so that an entry of one counts its line there (C2-T-019). */
-const includedTexts = new Map<string, string>()
-
-/** C2-T-018: the includes of an entry, unless `--no-includes` turns expansion off. */
-function includesOf(path: string, args: ParsedArgs): { includes?: IncludeConfig } {
-  if (args.values['includes'] === false) return {}
-  const root = args.values['include-root']
-  let config: ReturnType<typeof cliIncludes>
-  try { config = cliIncludes(path, typeof root === 'string' ? root : undefined) }
-  catch (error) { throw new CliError('usage', `the include root cannot be read: ${String(error)}`) }
-  if (config === null) return {}
-  const resolver = config.resolver
-  const recorded = (request: IncludeRequest): IncludeAnswer => {
-    const answer = resolver(request)
-    if ('text' in answer) includedTexts.set(answer.id, typeof answer.text === 'string' ? answer.text : lenientText(answer.text))
-    return answer
-  }
-  return { includes: { ...config, resolver: recorded } }
 }
 
 interface LocationIndex {
@@ -338,28 +297,7 @@ function strictEntries(entries: readonly Diagnostic[], retainedLosses: readonly 
   return entries.filter((entry) => entry.channel !== 'render-loss' || retained.has(entry))
 }
 
-function hasRawHtml(document: DocumentNode): boolean {
-  const pending: Node[] = [document]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if ((node.type === 'raw_block' || node.type === 'raw_inline') && node.format === 'html') return true
-    forEachSlot(node, (nodes) => { for (const child of nodes) pending.push(child) })
-  }
-  return false
-}
-
-const RAW_HTML_FORMAT = Buffer.from('=html')
-
-// A raw format is the name right behind `=` (C2-I-021, C2-B-116), so bytes without `=html` hold no raw HTML.
-function holdsRawHtml(input: DocumentNode | Uint8Array): boolean {
-  if (!(input instanceof Uint8Array)) return hasRawHtml(input)
-  return Buffer.from(input.buffer, input.byteOffset, input.byteLength).includes(RAW_HTML_FORMAT) && hasRawHtml(parse(input))
-}
-
 let rawHtmlEscaped = false
-
-function includeEntry(display: string, document: DocumentNode): object {
-  return { file: display, dependencies: includeDependencies(document) }
-}
 
 /** `render --to markdown|plain|ansi`: the export of the file, with the loss gate of `render`. */
 function exportSettings(args: ParsedArgs, target: ExportTarget): MarkdownExportOptions & AnsiExportOptions {
