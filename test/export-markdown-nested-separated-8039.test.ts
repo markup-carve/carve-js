@@ -56,6 +56,10 @@ describe('punctuation around nested Markdown star runs (carve#8057)', () => {
     expect(markdown(importDocument(gfm, { from: 'gfm' }).source)).toBe(expected)
   })
 
+  it('keeps the HTML boundary when neighboring controls disappear during export', () => {
+    expect(markdown('{*\u007f{/b/}\u007f*}')).toBe('**<em>b</em>**\n')
+  })
+
   it('round trips 1200 punctuation, nesting and container variants byte for byte through GFM import', () => {
     const lefts = [' ', ' (', ', ', ' "', ': ']
     const rights = [', ', ') ', '. ', ': ', '" ']

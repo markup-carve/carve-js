@@ -306,7 +306,7 @@ function lineLeadText(m: MarkdownState, list: readonly Inline[], inside: boolean
   return m.verse && !inside ? verseLeadTextIndex(list) : -1
 }
 
-/** Text between both pairs of stars keeps their runs separate when the inner run can flank. */
+/** Emitted text on both sides separates nested star runs when the inner run can flank. */
 function separatedByText(list: readonly Inline[], at: number, node: Inline & { children: Inline[] }): boolean {
   const before = list[at - 1]
   const after = list[at + 1]
@@ -314,10 +314,12 @@ function separatedByText(list: readonly Inline[], at: number, node: Inline & { c
   const first = node.children[0]
   const last = node.children.at(-1)
   if (first?.type !== 'text' || last?.type !== 'text') return false
-  if (before.value === '' || after.value === '') return false
-  if (/^[\p{L}\p{N}]/u.test(first.value) && /[\p{L}\p{N}]$/u.test(last.value)) return true
-  return flanks(codePointBefore(before.value, before.value.length), codePointAt(first.value, 0), true) &&
-    flanks(codePointBefore(last.value, last.value.length), codePointAt(after.value, 0), false)
+  const left = clean(before.value), right = clean(after.value)
+  const start = clean(first.value), end = clean(last.value)
+  if (Math.min(left.length, right.length, start.length, end.length) === 0) return false
+  if (/^[\p{L}\p{N}]/u.test(start) && /[\p{L}\p{N}]$/u.test(end)) return true
+  return flanks(codePointBefore(left, left.length), codePointAt(start, 0), true) &&
+    flanks(codePointBefore(end, end.length), codePointAt(right, 0), false)
 }
 
 /** The Markdown of the inline at `at` of `list`, before the checks against its neighbors' delimiter runs. */
