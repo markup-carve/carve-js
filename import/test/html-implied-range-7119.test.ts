@@ -20,6 +20,13 @@ describe('C2-M-081: parser-inserted element ranges', () => {
     expect(headRange('<html></head> <title>x</title>')).toEqual({ startOffset: 14, endOffset: 30 })
   })
 
+  it('starts an implied html element before foster-parented table text', () => {
+    const input = '<!doctype html><table><tr><td>x</td></tr>y</table><html id=x>'
+    const html = importDocument(input, { from: 'html' }).diagnostics.find(entry =>
+      entry.code === 'import-attribute-dropped' && entry.foreignType === 'html')
+    expect(html?.range).toEqual({ startOffset: 15, endOffset: 61 })
+  })
+
   it('covers a late head child after an intervening sibling token', () => {
     expect(headRange('<html><style>a</style></head> <style>b</style>')).toEqual({ startOffset: 6, endOffset: 46 })
   })

@@ -152,13 +152,14 @@ function located(node: Html.ChildNode): Html.ChildNode | undefined {
 }
 
 function firstSourceStart(node: Html.ChildNode): number | undefined {
-  if (node.sourceCodeLocation) return node.sourceCodeLocation.startOffset
-  if (!isElement(node)) return undefined
-  for (const child of content(node)) {
-    const start = firstSourceStart(child)
-    if (start !== undefined) return start
+  let start = node.sourceCodeLocation?.startOffset
+  if (isElement(node)) {
+    for (const child of content(node)) {
+      const childStart = firstSourceStart(child)
+      if (childStart !== undefined) start = Math.min(start ?? childStart, childStart)
+    }
   }
-  return undefined
+  return start
 }
 
 function nextSourceStart(node: Html.ChildNode, after: number): number | undefined {
