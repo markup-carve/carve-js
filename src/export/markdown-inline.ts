@@ -315,11 +315,9 @@ function separatedByText(list: readonly Inline[], at: number, node: Inline & { c
   const last = node.children.at(-1)
   if (first?.type !== 'text' || last?.type !== 'text') return false
   if (before.value === '' || after.value === '') return false
-  const openingOutside = codePointBefore(before.value, before.value.length)
-  const openingInside = codePointAt(first.value, 0)
-  const closingInside = codePointBefore(last.value, last.value.length)
-  const closingOutside = codePointAt(after.value, 0)
-  return flanks(openingOutside, openingInside, true) && flanks(closingInside, closingOutside, false)
+  if (/^[\p{L}\p{N}]/u.test(first.value) && /[\p{L}\p{N}]$/u.test(last.value)) return true
+  return flanks(codePointBefore(before.value, before.value.length), codePointAt(first.value, 0), true) &&
+    flanks(codePointBefore(last.value, last.value.length), codePointAt(after.value, 0), false)
 }
 
 /** The Markdown of the inline at `at` of `list`, before the checks against its neighbors' delimiter runs. */
