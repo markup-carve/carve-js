@@ -1,5 +1,6 @@
 // Plan groups, pairing, references, and ordered repair attempts.
 import { captionOf, childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { authoredContentIndent, normalizeAuthoredContent } from './write-authored-content.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { exhausted } from './write-check.ts'
 import { groupEnd } from './write-group-shape.ts'
@@ -467,6 +468,7 @@ function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null
   // break before it shows, or the first one, where its line holds it.
   let prefix = firstPrefix(breaks, decode)
   const quotes = quoteMarkers(source, from)
+  const contentIndent = authoredContentIndent(source, from, prefix, quotes)
   let text = ''
   let at = from
   for (const node of breaks) {
@@ -487,10 +489,7 @@ function authoredContent(w: Pick<Writer, 'authored'>, leaf: Node): string | null
   text += withoutPrefixes(decode(at, to), prefix, quotes)
   // C2-W-016: a lone CR at the end of a written line has no spelling.
   if (/\r[ \t]*(?:\n|$)/u.test(text)) return null
-  // C2-W-022, C2-W-024: a line break inside a node, as in a wrapped label (C2-I-080), ends no line with a space and
-  // the writer indents the next line itself; a backslash keeps the one space that makes it a hard break (C2-I-011).
-  return text.replace(/(\\*)[ \t]+\n/gu, (_, slashes: string) => (slashes.length % 2 === 0 ? `${slashes}\n` : `${slashes} \n`))
-    .replace(/\n[ \t]+/gu, '\n')
+  return normalizeAuthoredContent(text, children, leaf, contentIndent)
 }
 
 /** The source bytes from the first of `nodes` to the end of the last, or null where their positions do not give them. */

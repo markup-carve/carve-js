@@ -1,0 +1,7 @@
+{
+  "kind": "format-not-idempotent",
+  "clause": "C2-W-003",
+  "id": "seed-1794696020-case-1243",
+  "seed": 224526693,
+  "inputJson": "> > {%\n%}`\n> >`=\\`\\`}\\`}`"
+}
