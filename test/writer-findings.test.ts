@@ -153,4 +153,13 @@ describe('braced comments', () => {
     expect(once).toBe(`> /${s}{=${s}\`${s}{${s}//${s}\`{%\n> > %}\n`)
     expect(format(once)).toBe(once)
   })
+
+  it('C2-W-003, C2-W-059: comment continuation padding survives quotes inside list items', () => {
+    for (const host of ['- > ', '- > > ', '1. > ', '> 1. > ', '- - > ']) {
+      const source = `${host}{%\n%}\`\n  >\`=\\\`\\\`}\\\`}`
+      const once = format(source)
+      expect(format(once), host).toBe(once)
+      expect(treesEqual(parse(source), parse(once)), host).toBe(true)
+    }
+  })
 })
