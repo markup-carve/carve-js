@@ -13,6 +13,9 @@ const IN_ROW = 13
 type TagToken = Token.TagToken
 type Stack = Parser<DefaultTreeAdapterMap>['openElements']
 
+/** The token that popped an element inserted without a source tag. */
+export const impliedClose: WeakMap<Html.Element, number> = new WeakMap()
+
 // The current default scope adds `select` to the elements parse5 stops at.
 const SCOPE = new Set([$.APPLET, $.CAPTION, $.HTML, $.MARQUEE, $.OBJECT, $.SELECT, $.TABLE, $.TD, $.TEMPLATE, $.TH])
 const LIST_SCOPE = new Set([...SCOPE, $.OL, $.UL])
@@ -94,6 +97,12 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
 
   override onItemPop(node: Html.ParentNode, isTop: boolean): void {
     if (this.selects > 0 && isHtmlSelect(node)) this.selects--
+    const token = this.currentToken
+    if (defaultTreeAdapter.isElementNode(node) && !node.sourceCodeLocation && token?.location) {
+      const close = token.type === Token.TokenType.END_TAG && token.tagName === node.tagName
+        ? token.location.endOffset : token.location.startOffset
+      impliedClose.set(node, close)
+    }
     super.onItemPop(node, isTop)
   }
 

@@ -1,5 +1,6 @@
 // The parse5 reading shared by the HTML import modules, and the import state of one document.
 import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5'
+import { impliedClose } from './html-parser.ts'
 import type {
   AbbreviationDefNode, Attrs, Block, FigureGroupNode, FootnoteNode, Inline, LinkReferenceDefinitionNode,
   SnippetDefinitionNode,
@@ -151,8 +152,78 @@ function located(node: Html.ChildNode): Html.ChildNode | undefined {
   return undefined
 }
 
-/** C2-M-081: an element the parser opened without a tag is located at the nearest element it has a location for. */
-function location(node: Html.ChildNode): [number | undefined, number | undefined] {
+function firstSourceStart(node: Html.ChildNode): number | undefined {
+  let start = node.sourceCodeLocation?.startOffset
+  if (isElement(node)) {
+    for (const child of content(node)) {
+      const childStart = firstSourceStart(child)
+      if (childStart !== undefined) start = Math.min(start ?? childStart, childStart)
+    }
+  }
+  return start
+}
+
+function nextSourceStart(node: Html.ChildNode, after: number): number | undefined {
+  const start = node.sourceCodeLocation?.startOffset
+  if (start !== undefined && start >= after) return start
+  if (!isElement(node)) return undefined
+  let next: number | undefined
+  for (const child of content(node)) {
+    const candidate = nextSourceStart(child, after)
+    if (candidate !== undefined) next = Math.min(next ?? candidate, candidate)
+  }
+  return next
+}
+
+function lastSourceEnd(node: Html.ChildNode): number | undefined {
+  let end = node.sourceCodeLocation?.endOffset
+  if (isElement(node)) {
+    for (const child of content(node)) {
+      const childEnd = lastSourceEnd(child)
+      if (childEnd !== undefined) end = Math.max(end ?? childEnd, childEnd)
+    }
+  }
+  return end
+}
+
+function nextSiblingStart(parent: Html.Element, current: Html.ChildNode, start: number): number | undefined {
+  const siblings = content(parent)
+  let next: number | undefined
+  for (let index = siblings.indexOf(current) + 1; index < siblings.length; index++) {
+    const sibling = siblings[index]
+    if (sibling === undefined) continue
+    const candidate = nextSourceStart(sibling, start)
+    if (candidate !== undefined) next = Math.min(next ?? candidate, candidate)
+  }
+  return next
+}
+
+/** The next source token after an inserted element closes it, unless its parent closes first. */
+function impliedEnd(node: Html.ChildNode, start: number, inputLength?: number): number | undefined {
+  let current = node
+  let parent = current.parentNode
+  let end = isElement(node) ? impliedClose.get(node) ?? inputLength : inputLength
+  while (parent !== null && defaultTreeAdapter.isElementNode(parent)) {
+    const next = nextSiblingStart(parent, current, start)
+    if (next !== undefined) end = Math.min(end ?? next, next)
+    const source = parent.sourceCodeLocation
+    if (source) {
+      const close = source.endTag?.startOffset ?? source.endOffset
+      if (close >= start) end = Math.min(end ?? close, close)
+    }
+    current = parent
+    parent = parent.parentNode
+  }
+  const contentEnd = lastSourceEnd(node)
+  return contentEnd === undefined ? end : Math.max(end ?? contentEnd, contentEnd)
+}
+
+/** C2-M-081: an inserted element starts where the token that caused it starts. */
+function location(node: Html.ChildNode, inputLength?: number): [number | undefined, number | undefined] {
+  if (isElement(node) && !node.sourceCodeLocation) {
+    const start = firstSourceStart(node)
+    if (start !== undefined) return [start, impliedEnd(node, start, inputLength)]
+  }
   const found = located(node)?.sourceCodeLocation
   return [found?.startOffset, found?.endOffset]
 }
@@ -166,8 +237,15 @@ export function foreignType(node: Html.ChildNode): string {
   return isComment(node) ? '#comment' : '#doctype'
 }
 
+/** A parsed element keeps one source range across its diagnostics. */
+const RANGES = new WeakMap<ImportDiagnostic[], WeakMap<Html.ChildNode, [number | undefined, number | undefined]>>()
+
 export function report(context: Context, node: Html.ChildNode, code: HtmlImportCode, message: string): ImportDiagnostic {
-  const [start, end] = location(node)
+  const cache = RANGES.get(context.diagnostics) ?? new WeakMap<Html.ChildNode, [number | undefined, number | undefined]>()
+  RANGES.set(context.diagnostics, cache)
+  const range = cache.get(node) ?? location(node, context.input.length)
+  cache.set(node, range)
+  const [start, end] = range
   return finding(context, code, foreignType(node), message, start, end)
 }
 
