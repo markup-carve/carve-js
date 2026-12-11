@@ -192,7 +192,9 @@ function impliedEnd(node: Html.ChildNode, start: number, inputLength?: number): 
   while (parent !== null && defaultTreeAdapter.isElementNode(parent)) {
     const siblings = content(parent)
     for (let index = siblings.indexOf(current) + 1; index < siblings.length; index++) {
-      const next = nextSourceStart(siblings[index]!, start)
+      const sibling = siblings[index]
+      if (sibling === undefined) continue
+      const next = nextSourceStart(sibling, start)
       if (next !== undefined) end = Math.min(end ?? next, next)
     }
     const source = parent.sourceCodeLocation
