@@ -19,6 +19,7 @@ import { compareGroup, dropEscapes, MAX_PAIR_ROUNDS, reportUnread, restoreGroup,
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import { dropLinkFallback, groupNodes, refuseRepair, resetLines, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
+import { attributedTextStructureLoss, nodeSubtree, sameStructure } from './write-structure.ts'
 import type { WriterRun } from './write.ts'
 /** C2-W-088: one bare comparison, one complete candidate and one reported-opener fallback. */
 export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,
@@ -84,7 +85,10 @@ function bareWithForms(w: Writer, document: DocumentNode, group: readonly Node[]
   writeBlocks(w, group, '', 0, false)
   if (!stageBWithinBudget(w, group, start)) return null
   const formed = compareGroup(w, document, group, first, true)
-  if (formed.readsBack || formed.constructs.size > 0 || formed.forms.length > 0) return formed
+  // A form can restore the container while a field remains unspellable; keep that structural repair.
+  const fieldLossOnly = formed.losses.length > 0 && formed.losses.every(([, field]) => field !== null) &&
+    sameStructure(group, w.parsed?.children ?? [])
+  if (formed.readsBack || formed.constructs.size > 0 || formed.forms.length > 0 || fieldLossOnly) return formed
   restoreGroup(w, unformed)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
@@ -589,11 +593,21 @@ function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, veri
   for (const node of group) refuseLeafLines(w, node, 0)
   const survivingBreaks = firstOfRepeatedBreaks(group)
   reportCollapsedInlines(w, group, w.parsed?.children ?? [], survivingBreaks)
-  const losses = narrowStageBLosses(w, group, (verified.losses.length > 0 ? verified.losses : bare.losses)
-    .filter(([node]) => !survivingBreaks.has(node)))
-  for (const [node, field] of losses) lose(w, node, field)
+  const proposed = (verified.losses.length > 0 ? verified.losses : bare.losses)
+    .filter(([node]) => !survivingBreaks.has(node))
+  const lossCount = reportStageBFields(w, group, proposed)
   reportBacktickLosses(w, group, w.parsed?.children ?? [])
-  if (losses.length === 0 && w.losses.entries.length === lossStart) reportUnread(w, group)
+  if (lossCount === 0 && w.losses.entries.length === lossStart) reportUnread(w, group)
+}
+
+/** Keep independent fields when a changed inline needs a structural diagnostic. */
+function reportStageBFields(w: Writer, group: readonly Node[], proposed: readonly [Node, string | null][]): number {
+  const changed = attributedTextStructureLoss(group, w.parsed?.children ?? [], proposed)
+  const losses = narrowStageBLosses(w, group, proposed)
+  const affected = changed === null || changed.inserted ? null : nodeSubtree(changed.node)
+  for (const [node, field] of losses) if (affected?.has(node) !== true) lose(w, node, field)
+  if (changed !== null && !w.lost.has(changed.node)) lose(w, changed.node, null)
+  return losses.length
 }
 
 /** A joined backtick run can absorb several code, math and raw siblings in one parse. */

@@ -578,8 +578,10 @@ export function compareGroup(w: Writer, document: DocumentNode, group: readonly 
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const check = createCheck(w, stageB, rescueRound)
   check.source = source
+  check.group = group
   const parsed = parsedGroup ?? parseChunk(w, source)
   w.parsed = parsed
+  check.readback = parsed.children
   roundSources.set(parsed, source)
   if (stageB) check.readsBack = groupEqual(w, group, parsed.children)
   if (check.readsBack) {

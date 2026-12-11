@@ -15,22 +15,18 @@ import { BACKSLASH, BRACKET_CLOSE, BRACKET_OPEN, CARET } from './chars.ts'
 import { BRACED_MARKS, CHARACTER_CLASSES, CLASS_MENTION } from './inline-tables.ts'
 import { codePointAt, isMark, isWordCharacter } from './unicode.ts'
 import { utf8Length } from './positions.ts'
+import { braceBlock } from './write-attributes.ts'
 import { spelledEnd } from './write-inline-text.ts'
 import { writeInline, writeInlines } from './write-inline.ts'
 import { textQuoteKind } from './write-plan-smart.ts'
-
+import { intactStructure } from './write-structure.ts'
 import { changes, type Check } from './write-check-state.ts'
-
 import { changeForm, differingField, escapeAt, isEscaped, mark, sameValue } from './write-compare-values.ts'
-
 import {
   BRACKETED, CLOSING_MARKS, endsLineWithCr, escapeEnd, escapeInContent, escapeLineStart, hasOtherForm,
   isExtensionNameChar, joinsNext, lastText, respell,
 } from './write-check-openers.ts'
-
-
 import { escapeOpener, openerShift, textsBelow } from './write-check-forest.ts'
-
 import {
   compareInline,
   isPending,
@@ -39,7 +35,6 @@ import {
   stepOverAbsorbed,
   stepOverLost,
 } from './write-check.ts'
-
 /** The cursor of a comparison of two inline lists: the next node of each, and the offset in a text of each. */
 export interface Cursor {
   i: number
@@ -50,7 +45,6 @@ export interface Cursor {
   anchor: number
   anchorByte: number
 }
-
 export function isPaired(node: Node): node is EmphasisNode | StrongNode {
   return node.type === 'emphasis' || node.type === 'strong'
 }
@@ -275,33 +269,45 @@ export function startsWithCloser(node: Node, next: Node | undefined): boolean {
 }
 
 /** The text node `es[at.i]` is matched to its end; the parse may hold more text behind it. */
-export function afterTextNode(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, owner: Node): boolean {
+export function afterTextNode(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, owner: Node, aligned: boolean): boolean {
   at.i++
   at.vi = 0
   if (at.aj === 0 || es[at.i]?.type === 'text') return true
   // The parse has more text here: the node after the text did not form. At the end of the content
   // the closing mark did not close, as a mark of the content glued to it makes a longer run (C2-W-093).
-  if (es[at.i] === undefined) readOnPastEnd(c, owner)
+  if (es[at.i] === undefined) {
+    if (!extendedTextFieldLoss(c, es[at.i - 1], as[at.j], at.aj, aligned)) readOnPastEnd(c, owner)
+  }
   else if (at.j + 1 >= as.length && isPaired(owner) && !joinsNext(es, at.i) && !holdsSpelling(c, es[at.i]!, as[at.j]!, at.aj)) {
     closedEarly(c, es, at.i, 0, owner)
   }
-  else {
-    c.parsed = as
-    c.parsedAt = at.j
-    const node = es[at.i]!
-    // The parser may split an atom's spelling between text and a different construct.
-    // The preceding text still read back unchanged; the atom owns this loss.
-    const parsed = as[at.j]
-    const fragment = parsed?.type === 'text' ? parsed.value.slice(at.aj) : ''
-    if (c.w.lost.has(node)) return stepOver(c, es, as, at)
-    const losses = c.losses.length
-    if (respell(c, es, at.i)) return stepOver(c, es, as, at)
-    if (splitAtomLoss(c, node, fragment)) return false
-    return c.losses.length > losses && stepOver(c, es, as, at)
-  }
+  else return compareAfterTextNode(c, es, as, at)
   return false
 }
 
+/** A field suffix that the reader folds into the text changes its value, not its parent node. */
+function extendedTextFieldLoss(c: Check, node: Node | undefined, read: Node | undefined,
+  offset: number, aligned: boolean): boolean {
+  if (!aligned || node?.type !== 'text' || read?.type !== 'text') return false
+  const suffix = braceBlock(node)
+  if (suffix === '' || read.value.slice(offset) !== suffix) return false
+  if (!intactStructure(c)) return false
+  c.losses.push([node, 'value'])
+  return true
+}
+/** Compare the next inline after the parsed text has read beyond the expected text. */
+function compareAfterTextNode(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
+  c.parsed = as
+  c.parsedAt = at.j
+  const node = es[at.i]!
+  const parsed = as[at.j]
+  const fragment = parsed?.type === 'text' ? parsed.value.slice(at.aj) : ''
+  if (c.w.lost.has(node)) return stepOver(c, es, as, at)
+  const losses = c.losses.length
+  if (respell(c, es, at.i)) return stepOver(c, es, as, at)
+  if (splitAtomLoss(c, node, fragment)) return false
+  return c.losses.length > losses && stepOver(c, es, as, at)
+}
 /** A partial text prefix of an atom's spelling belongs to the atom when the parser split its form. */
 function splitAtomLoss(c: Check, node: Node, fragment: string): boolean {
   if (node.type === 'text' || fragment.length === 0) return false
@@ -370,8 +376,16 @@ export function matchText(c: Check, e: TextNode, es: readonly Node[], as: readon
   const a = as[at.j]
   if (a === undefined) return parseEndsInText(c, es, at, owner)
   if (a.type !== 'text') return skipConstruct(c, e, es, a, at, owner)
+  const aligned = at.vi === 0 && at.aj === 0 && at.anchor === at.i
   if (!matchCharacters(c, e, a, at, es, owner)) return false
-  return at.vi < value.length || afterTextNode(c, es, as, at, owner)
+  reportMatchedTextField(c, e, a, at, aligned)
+  return at.vi < value.length || afterTextNode(c, es, as, at, owner, aligned)
+}
+/** Compare fields only after the entire text node has matched in a surviving slot. */
+function reportMatchedTextField(c: Check, expected: TextNode, actual: TextNode, at: Cursor, aligned: boolean): void {
+  if (!aligned || expected.value.length === 0 || at.vi !== expected.value.length || at.aj !== 0 || !intactStructure(c)) return
+  const field = differingField(c, expected, actual)
+  if (field !== null) c.losses.push([expected, field])
 }
 
 /**
@@ -783,5 +797,4 @@ export function extentDiffers(c: Check, e: Node, a: Node): boolean {
   const own = spelling(c, [e])
   return pos !== undefined && !own.includes('\n') && pos.endOffset - pos.startOffset !== utf8Length(own)
 }
-
 export const VERBATIM: ReadonlySet<string> = new Set(['code', 'literal_inline', 'math', 'raw_inline'])
