@@ -3,7 +3,7 @@
 import { nodeAtPointer } from './annotation-text.ts'
 import { cloneTree, type DocumentNode } from './ast.ts'
 import { buildSource } from './ast-blocks.ts'
-import type { Diagnostic } from './diagnostics.ts'
+import { inDocumentOrder, type Diagnostic } from './diagnostics.ts'
 import { codeSpan } from './write-inline.ts'
 import type { WriteOutput } from './write.ts'
 
@@ -24,24 +24,27 @@ function codeAt(document: DocumentNode, path: string) {
   return node?.type === 'code' ? node : null
 }
 
-/** A continuation that interrupts a list item also opens a block at a code span's content column. */
-function opensBlock(line: string): boolean {
-  const parsed = buildSource(`- x\n  ${line}\n`, false).document.children[0]
-  return parsed?.type === 'list' && parsed.children[0]?.children.length !== 1
+/** The reader must keep the same code value when this one continuation is written inside an item. */
+function spellsLine(valueLine: string, sourceLine: string, run: string): boolean {
+  const parsed = buildSource(`- x ${run}a\n  ${sourceLine}${run}\n`, false).document.children[0]
+  if (parsed?.type !== 'list') return false
+  const paragraph = parsed.children[0]?.children[0]
+  if (paragraph?.type !== 'paragraph') return false
+  const code = paragraph.children.find(node => node.type === 'code')
+  return code?.type === 'code' && code.value === `a\n${valueLine}`
 }
 
 /** Probe each later line once; keep line feeds that do not open a block. */
 function nearestValue(value: string): string {
   const valueLines = value.split('\n')
   const sourceLines = codeSpan(value).split('\n')
+  const run = /^`+/u.exec(sourceLines[0]!)![0]
   const separators = Array<string>(valueLines.length - 1).fill('\n')
-  let changed = false
   for (let at = 1; at < valueLines.length; at++) {
-    if (!opensBlock(sourceLines[at]!)) continue
+    if (spellsLine(valueLines[at]!, sourceLines[at]!.replace(new RegExp(`${run}$`, 'u'), ''), run)) continue
     separators[at - 1] = ' '
-    changed = true
   }
-  return changed ? valueLines.map((line, at) => line + (separators[at] ?? '')).join('') : value.replaceAll('\n', ' ')
+  return valueLines.map((line, at) => line + (separators[at] ?? '')).join('')
 }
 
 function repairsOf(document: DocumentNode, diagnostics: readonly Diagnostic[]): CodeRepair[] {
@@ -71,15 +74,8 @@ export function repairCodeLineFeeds<T>(document: DocumentNode, first: Written<T>
   const candidate = cloneTree(document)
   for (const repair of repairs) setValue(candidate, repair, nearestValue(repair.value))
   let current = write(candidate)
-  const failed = repairs.filter(repair => losesValue(current.output, repair.path))
-  if (hasRefusal(current.output) || failed.length > 0) {
-    for (const repair of hasRefusal(current.output) ? repairs : failed) {
-      setValue(candidate, repair, repair.value.replaceAll('\n', ' '))
-    }
-    current = write(candidate)
-  }
-  const unresolved = repairs.filter(repair => losesValue(current.output, repair.path))
   if (hasRefusal(current.output)) return first
+  const unresolved = repairs.filter(repair => losesValue(current.output, repair.path))
   if (unresolved.length > 0) {
     for (const repair of unresolved) setValue(candidate, repair, repair.value)
     current = write(candidate)
@@ -87,7 +83,6 @@ export function repairCodeLineFeeds<T>(document: DocumentNode, first: Written<T>
   const retained = repairs.filter(repair => codeAt(candidate, repair.path)?.value !== repair.value &&
     !losesValue(current.output, repair.path)).map(repair => repair.entry)
   if (retained.length === 0) return first
-  const diagnostics = [...current.output.diagnostics, ...retained]
-  diagnostics.sort((a, b) => (a.path ?? '').localeCompare(b.path ?? '', undefined, { numeric: true }))
+  const diagnostics = inDocumentOrder(document, [...current.output.diagnostics, ...retained])
   return { ...current, output: { ...current.output, diagnostics } }
 }

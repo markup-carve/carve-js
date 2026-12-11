@@ -41,15 +41,33 @@ describe('carve#7991: unspellable line feed in code value', () => {
     expect(output.diagnostics.map(({ code, path }) => [code, path])).toEqual([['field-unspellable', codePath]])
   })
 
+  it.each(['%% x', '    x'])('keeps an earlier break before %s', (lastLine) => {
+    const mixed = structuredClone(tree)
+    const list = mixed.children[0]
+    if (list?.type !== 'list') throw new Error('test list is missing')
+    const paragraph = list.children[0]?.children[0]
+    if (paragraph?.type !== 'paragraph') throw new Error('test paragraph is missing')
+    const code = paragraph.children[3]
+    if (code?.type !== 'code') throw new Error('test code is missing')
+    code.value = `first\nsecond\n${lastLine}`
+    const output = writeWithDiagnostics(mixed)
+    expect(output.source).toContain(`\`first\n  second ${lastLine}\``)
+    expect(output.diagnostics.map(({ code, path }) => [code, path])).toEqual([['field-unspellable', codePath]])
+  })
+
   it('keeps the surrounding quote when the list is quoted', () => {
     const quoted: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
       type: 'block_quote', children: [structuredClone(tree.children[0] as Block)],
+      caption: { type: 'caption', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'cap' }] }],
+        short: [{ type: 'text', value: 's' }] },
     }] }
     const result = writeWithDiagnostics(quoted)
     expect(result.source).toContain('` 1. `')
     expect(result.diagnostics).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: 'field-unspellable', path: `/children/0${codePath}` }),
     ]))
+    const paths = result.diagnostics.map(({ path }) => path)
+    expect(paths.indexOf(`/children/0${codePath}`)).toBeLessThan(paths.indexOf('/children/0/caption/short'))
   })
 
   it('repairs several code values in one write', () => {
