@@ -184,19 +184,26 @@ function lastSourceEnd(node: Html.ChildNode): number | undefined {
   return end
 }
 
+function nextSiblingStart(parent: Html.Element, current: Html.ChildNode, start: number): number | undefined {
+  const siblings = content(parent)
+  let next: number | undefined
+  for (let index = siblings.indexOf(current) + 1; index < siblings.length; index++) {
+    const sibling = siblings[index]
+    if (sibling === undefined) continue
+    const candidate = nextSourceStart(sibling, start)
+    if (candidate !== undefined) next = Math.min(next ?? candidate, candidate)
+  }
+  return next
+}
+
 /** The next source token after an inserted element closes it, unless its parent closes first. */
 function impliedEnd(node: Html.ChildNode, start: number, inputLength?: number): number | undefined {
   let current = node
   let parent = current.parentNode
   let end = inputLength
   while (parent !== null && defaultTreeAdapter.isElementNode(parent)) {
-    const siblings = content(parent)
-    for (let index = siblings.indexOf(current) + 1; index < siblings.length; index++) {
-      const sibling = siblings[index]
-      if (sibling === undefined) continue
-      const next = nextSourceStart(sibling, start)
-      if (next !== undefined) end = Math.min(end ?? next, next)
-    }
+    const next = nextSiblingStart(parent, current, start)
+    if (next !== undefined) end = Math.min(end ?? next, next)
     const source = parent.sourceCodeLocation
     if (source) {
       const close = source.endTag?.startOffset ?? source.endOffset
