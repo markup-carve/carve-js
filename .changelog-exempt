@@ -173,3 +173,5 @@
 6423: Moves the spec pin to corrected import fixture expectations. Test data only; no engine output changes.
 6479: Corrects the ImportLimitError description in docs/import.md. The behavior it describes is in the error-table entry (#6415).
 6490: CI gates from the architecture review: fixture override checks and scaling tests. No shipped behavior changes.
+6388: Adds a packed-package contract test under scripts/. Nothing in the published package moves.
+6437: Adds a property-test regression case under proptest/. Nothing in the published package moves.
