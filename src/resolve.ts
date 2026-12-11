@@ -7,11 +7,11 @@ import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { COPY_SCOPE } from './snippet-marks.ts'
 import {
   type AbbreviationDefNode, type AbbreviationNode, type AdmonitionNode, type BlockExtensionNode,
-  type BlockQuoteNode, type CaptionNode, type CodeBlockNode,
+  type Block, type BlockQuoteNode, type CaptionNode, type CodeBlockNode,
   type DirectiveNode, type DivNode, type InlineExtensionNode,
   type DocumentNode, type ExtensionDeclaration, type FigureGroupNode, type FootnoteNode, type FootnoteRefNode,
   type HeadingNode, type ImageNode, type IncludeNode, type Inline, type InlineFootnoteNode, type LinkNode, type LinkReferenceDefinitionNode,
-  captionedFence, captionOf,
+  captionedFence, captionOf, cloneTree,
   CHILDREN_ONLY, childNodes, forEachSlot, NO_SLOTS, slotShape, SOURCE_ORDER, type MathNode, type Node, isNodeOfType,
   type NodeOfType, type ParagraphNode,
   type TableCellNode, type TableNode,
@@ -372,6 +372,18 @@ type Renderers = Readonly<Record<string, { version: string }>>
 export interface Admitted { block: boolean, inline: boolean }
 const ALL_ADMITTED: Admitted = { block: true, inline: true }
 
+const UNRESOLVED_BLOCK_FALLBACK = new WeakMap<BlockExtensionNode, Block[]>()
+const UNRESOLVED_INLINE_FALLBACK = new WeakMap<InlineExtensionNode, Inline[]>()
+
+/** C2-X-050: the fallback written after a renderer failure predates resolution of its inactive references. */
+export function failedBlockRendererFallback(node: BlockExtensionNode): Block[] {
+  return UNRESOLVED_BLOCK_FALLBACK.get(node) ?? node.fallback
+}
+
+export function failedInlineRendererFallback(node: InlineExtensionNode): Inline[] {
+  return UNRESOLVED_INLINE_FALLBACK.get(node) ?? node.fallback ?? node.children
+}
+
 /**
  * C2-X-032: one view of an extension node, its children and named slots when a renderer is registered for it or for an
  * extension node whose slots hold it, and its fallback otherwise.
@@ -388,6 +400,10 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
     if (node.type === 'inline_extension' && !node.name.includes('.')) {
       if (step !== 'children') return
     } else if ((step === 'fallback') === rendered || (step === 'fallback' && fence !== undefined)) {
+      if (step === 'fallback' && rendered) {
+        if (node.type === 'block_extension') UNRESOLVED_BLOCK_FALLBACK.set(node, cloneTree(node.fallback))
+        else if (node.fallback !== undefined) UNRESOLVED_INLINE_FALLBACK.set(node, cloneTree(node.fallback))
+      }
       visitInactiveReferences(nodes, walk)
       return
     }

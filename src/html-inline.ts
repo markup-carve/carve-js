@@ -14,7 +14,7 @@ import { inlinesText, type XrefTexts } from './profile.ts'
 import { quotedGlyph } from './ast-text.ts'
 import { socialUrl } from './social.ts'
 import { drawDerivedText } from './derived-text.ts'
-import { xrefDisplayText } from './resolve.ts'
+import { failedInlineRendererFallback, xrefDisplayText } from './resolve.ts'
 import { utf8Length } from './positions.ts'
 import { verseLeadTextIndex, verseSpacing } from './verse.ts'
 import { SNIPPET_CARRIERS, SNIPPET_MARKS } from './snippet-marks.ts'
@@ -472,7 +472,7 @@ function inlineExtension(node: InlineExtensionNode, r: Render): string {
   if (r.failedExtension !== node) {
     loss(r, node, 'extension-fallback-rendered', `Rendered the fallback of the extension "${name}", which has no matching renderer`)
   }
-  const fallback = inlineList(r, node.fallback ?? node.children, true)
+  const fallback = inlineList(r, r.failedExtension === node ? failedInlineRendererFallback(node) : node.fallback ?? node.children, true)
   // C2-X-035: the attributes of the node go on a span around its fallback.
   const tag = attributes(r, node, {})
   return tag === '' ? fallback : `<span${tag}>${fallback}</span>`
