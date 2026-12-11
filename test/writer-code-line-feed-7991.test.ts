@@ -51,4 +51,16 @@ describe('carve#7991: unspellable line feed in code value', () => {
       expect.objectContaining({ code: 'field-unspellable', path: `/children/0${codePath}` }),
     ]))
   })
+
+  it('repairs several code values in one write', () => {
+    const many = structuredClone(tree)
+    const list = many.children[0]
+    if (list?.type !== 'list') throw new Error('test list is missing')
+    list.children.push(structuredClone(list.children[0]!), structuredClone(list.children[0]!))
+    const output = writeWithDiagnostics(many)
+    expect(output.source.match(/` 1\. `/gu)).toHaveLength(3)
+    expect(output.diagnostics.map(({ code }) => code)).toEqual([
+      'field-unspellable', 'field-unspellable', 'field-unspellable',
+    ])
+  })
 })

@@ -8,6 +8,7 @@ import { codeSpan } from './write-inline.ts'
 import type { WriteOutput } from './write.ts'
 
 type Written<T> = { output: WriteOutput, stats: T }
+interface CodeRepair { path: string, value: string, entry: Diagnostic }
 
 function valuePath(entry: Diagnostic): string | null {
   return entry.code === 'field-unspellable' && entry.path?.endsWith('/value') === true
@@ -43,33 +44,48 @@ function nearestValue(value: string): string {
   return changed ? valueLines.map((line, at) => line + (separators[at] ?? '')).join('') : value.replaceAll('\n', ' ')
 }
 
-function tryValue<T>(tree: DocumentNode, path: string, value: string,
-  write: (tree: DocumentNode) => Written<T>): Written<T> | null {
-  codeAt(tree, path)!.value = value
-  const trial = write(tree)
-  return losesValue(trial.output, path) || trial.output.diagnostics.some(d => d.code === 'writer-refused') ? null : trial
+function repairsOf(document: DocumentNode, diagnostics: readonly Diagnostic[]): CodeRepair[] {
+  const repairs: CodeRepair[] = []
+  for (const entry of diagnostics) {
+    const path = valuePath(entry)
+    const value = path === null ? null : codeAt(document, path)?.value
+    if (path !== null && value?.includes('\n') === true) repairs.push({ path, value, entry })
+  }
+  return repairs
+}
+
+function setValue(document: DocumentNode, repair: CodeRepair, value: string): void {
+  codeAt(document, repair.path)!.value = value
+}
+
+function hasRefusal(output: WriteOutput): boolean {
+  return output.diagnostics.some(entry => entry.code === 'writer-refused')
 }
 
 /** Use the fewest substitutions that keep the code node in the written tree. */
 export function repairCodeLineFeeds<T>(document: DocumentNode, first: Written<T>, enabled: boolean, check: boolean,
   write: (tree: DocumentNode) => Written<T>): Written<T> {
   if (!enabled || !check) return first
-  let tree = document
-  let current = first
-  const retained: Diagnostic[] = []
-  for (const entry of first.output.diagnostics) {
-    const path = valuePath(entry)
-    const original = path === null ? null : codeAt(tree, path)?.value
-    if (path === null || original === undefined || original === null || !original.includes('\n')) continue
-    const candidate = cloneTree(tree)
-    const nearest = nearestValue(original)
-    const trial = tryValue(candidate, path, nearest, write) ??
-      (nearest === original.replaceAll('\n', ' ') ? null : tryValue(candidate, path, original.replaceAll('\n', ' '), write))
-    if (trial === null) continue
-    tree = candidate
-    current = trial
-    retained.push(entry)
+  const repairs = repairsOf(document, first.output.diagnostics)
+  if (repairs.length === 0) return first
+  const candidate = cloneTree(document)
+  for (const repair of repairs) setValue(candidate, repair, nearestValue(repair.value))
+  let current = write(candidate)
+  const failed = repairs.filter(repair => losesValue(current.output, repair.path))
+  if (hasRefusal(current.output) || failed.length > 0) {
+    for (const repair of hasRefusal(current.output) ? repairs : failed) {
+      setValue(candidate, repair, repair.value.replaceAll('\n', ' '))
+    }
+    current = write(candidate)
   }
+  const unresolved = repairs.filter(repair => losesValue(current.output, repair.path))
+  if (hasRefusal(current.output)) return first
+  if (unresolved.length > 0) {
+    for (const repair of unresolved) setValue(candidate, repair, repair.value)
+    current = write(candidate)
+  }
+  const retained = repairs.filter(repair => codeAt(candidate, repair.path)?.value !== repair.value &&
+    !losesValue(current.output, repair.path)).map(repair => repair.entry)
   if (retained.length === 0) return first
   const diagnostics = [...current.output.diagnostics, ...retained]
   diagnostics.sort((a, b) => (a.path ?? '').localeCompare(b.path ?? '', undefined, { numeric: true }))
