@@ -14,7 +14,7 @@ import { URL_LIST_ATTRIBUTES } from './render-tables.ts'
 export const MAX_OUTPUT_DEPTH = 256
 
 const ELEMENT_NAME = /^[A-Za-z][A-Za-z0-9-]*$/
-const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9_.:-]*$/
+const ATTRIBUTE_NAME = /^[A-Za-z_][A-Za-z0-9_.:-]*$/
 const VOID_ELEMENTS: ReadonlySet<string> = new Set([
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr',
 ])

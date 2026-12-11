@@ -372,6 +372,27 @@ type Renderers = Readonly<Record<string, { version: string }>>
 export interface Admitted { block: boolean, inline: boolean }
 const ALL_ADMITTED: Admitted = { block: true, inline: true }
 
+const INACTIVE_FALLBACK_REFS = new WeakMap<BlockExtensionNode | InlineExtensionNode, Reference[]>()
+
+/** C2-X-050: write failed renderer fallbacks with unresolved references, then restore the render view. */
+export function withUnresolvedFallback<T>(node: BlockExtensionNode | InlineExtensionNode, write: () => T): T {
+  const refs = INACTIVE_FALLBACK_REFS.get(node) ?? []
+  const saved = refs.map((ref) => ({ ref, href: ref.type === 'link' ? ref.href : ref.src, tooltip: ref.tooltip }))
+  for (const ref of refs) {
+    if (ref.type === 'link') delete ref.href
+    else delete ref.src
+    delete ref.tooltip
+  }
+  try { return write() } finally {
+    for (const { ref, href, tooltip } of saved) {
+      if (ref.type === 'link') { if (href === undefined) delete ref.href; else ref.href = href }
+      else if (href !== undefined) ref.src = href
+      if (tooltip === undefined) delete ref.tooltip
+      else ref.tooltip = tooltip
+    }
+  }
+}
+
 /**
  * C2-X-032: one view of an extension node, its children and named slots when a renderer is registered for it or for an
  * extension node whose slots hold it, and its fallback otherwise.
@@ -388,7 +409,7 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
     if (node.type === 'inline_extension' && !node.name.includes('.')) {
       if (step !== 'children') return
     } else if ((step === 'fallback') === rendered || (step === 'fallback' && fence !== undefined)) {
-      if (step !== 'fallback') visitInactiveReferences(nodes, walk)
+      visitInactiveExtensionSlot(node, nodes, step, rendered, walk)
       return
     }
     walk.rendered = rendered
@@ -399,8 +420,15 @@ function visitExtension(node: BlockExtensionNode | InlineExtensionNode, walk: Wa
   walk.extensionDepth--
 }
 
+function visitInactiveExtensionSlot(node: BlockExtensionNode | InlineExtensionNode, nodes: readonly Node[], step: string,
+  rendered: boolean, walk: Walk): void {
+  const refs = step === 'fallback' && rendered ? [] : undefined
+  visitInactiveReferences(nodes, walk, refs)
+  if (refs !== undefined) INACTIVE_FALLBACK_REFS.set(node, refs)
+}
+
 /** Resolve references in inactive slots when the fallback renders, without counting notes or numbered hosts twice. */
-function visitInactiveReferences(nodes: readonly Node[], walk: Walk): void {
+function visitInactiveReferences(nodes: readonly Node[], walk: Walk, refs?: Reference[]): void {
   const pending: [Node, Scope][] = nodes.map((node) => [node, walk.scope])
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
     const [node, parentScope] = entry
@@ -408,6 +436,7 @@ function visitInactiveReferences(nodes: readonly Node[], walk: Walk): void {
     const origin = COPY_SCOPE.get(node)
     const scope = origin === undefined ? parentScope : scopeForCopy(walk, origin, parentScope, false)
     if (node.type === 'link' || node.type === 'image') {
+      if (node.key !== undefined) refs?.push(node)
       const saved = walk.scope
       walk.scope = scope
       visitReference(node, walk)

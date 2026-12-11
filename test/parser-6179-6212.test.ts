@@ -40,7 +40,7 @@ describe('carve-js#6212: references in extension views', () => {
     }
   })
 
-  it('keeps the fallback unresolved when a renderer selects the title slot', () => {
+  it('resolves the inactive fallback for a renderer while retaining an unresolved failure copy', () => {
     const parsed = parseTree(definitions + forms[0], { extensions, positions: false })
     resolve(parsed.document, 'keep-case', parsed.facts, {}, { 'carve.details': { version: '1' } })
     const extension = parsed.document.children[1] as BlockExtensionNode
@@ -48,7 +48,7 @@ describe('carve-js#6212: references in extension views', () => {
     const fallback = extension.fallback?.[0]
     if (fallback?.type === 'paragraph' && fallback.children[0]?.type === 'strong') {
       expect(fallback.children[0].children[1]).toMatchObject({ type: 'link', key: 'r' })
-      expect(fallback.children[0].children[1]).not.toHaveProperty('href')
+      expect(fallback.children[0].children[1]).toHaveProperty('href', 'https://x.org')
     } else throw new Error('expected a strong fallback title')
   })
 
@@ -58,6 +58,25 @@ describe('carve-js#6212: references in extension views', () => {
     } })
     expect(output.html).toContain('[docs][r]')
     expect(output.diagnostics.map((entry) => entry.code)).toContain('extension-renderer-failed')
+  })
+
+  it('keeps profile filtering on a failed renderer fallback', () => {
+    const source = '::: details\n```=html\n<b>x</b>\n```\n:::\n'
+    const options = { extensions, profile: 'article' as const, rawHtml: true }
+    const failed = renderWithDiagnostics(source, { ...options, renderers: {
+      'carve.details': { version: '1', render: () => { throw new Error('failure') } },
+    } })
+    expect(failed.html).not.toContain('<b>x</b>')
+    expect(failed.diagnostics.map((entry) => entry.code)).toContain('profile-construct-degraded')
+  })
+
+  it('keeps snippet roundtrip carriers on a failed renderer fallback', () => {
+    const source = '{$s}: marked\n\n::: details\n{{ $s }}\n:::\n'
+    const options = { extensions, roundtrip: true }
+    const failed = renderWithDiagnostics(source, { ...options, renderers: {
+      'carve.details': { version: '1', render: () => { throw new Error('failure') } },
+    } })
+    expect(failed.html).toContain('data-carve-snippet')
   })
 
   it('keeps the definition scope of a snippet copied into the inactive view', () => {
