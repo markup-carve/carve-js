@@ -51,6 +51,21 @@ describe('inline attribute source boundaries', () => {
     expect(lint('`[x`]{#café}').filter((finding) => finding.code === 'inline-attribute-as-text')).toEqual([])
   })
 
+  it('does not pair brackets inside formed attribute values with later text', () => {
+    for (const source of ['*x*{title="["} ]{#?}', '[x]{title="a[b"} ]{#?}', '> *x*{title="["} ]{#?}']) {
+      expect(lint(source).filter((finding) => finding.code === 'inline-attribute-as-text')).toEqual([])
+    }
+  })
+
+  it('keeps the following invalid block visible when an unquoted value contains a brace', () => {
+    const findings = lint('*x*{title=[{x=y}{#?}').filter((finding) => finding.code === 'inline-attribute-as-text')
+    expect(findings.map((finding) => [finding.range.startOffset, finding.range.endOffset])).toEqual([[16, 20]])
+  })
+
+  it('keeps a span attribute value masked through a valid empty block', () => {
+    expect(lint('[x]{title="["}{} ]{#?}').filter((finding) => finding.code === 'inline-attribute-as-text')).toEqual([])
+  })
+
   it('still warns after a parsed link with nested label content', () => {
     const source = '[a [b](u)](dest){#café}'
     expect(lint(source).filter((finding) => finding.code === 'inline-attribute-as-text')).toHaveLength(1)
