@@ -173,6 +173,17 @@ function nextSourceStart(node: Html.ChildNode, after: number): number | undefine
   return next
 }
 
+function lastSourceEnd(node: Html.ChildNode): number | undefined {
+  let end = node.sourceCodeLocation?.endOffset
+  if (isElement(node)) {
+    for (const child of content(node)) {
+      const childEnd = lastSourceEnd(child)
+      if (childEnd !== undefined) end = Math.max(end ?? childEnd, childEnd)
+    }
+  }
+  return end
+}
+
 /** The next source token after an inserted element closes it, unless its parent closes first. */
 function impliedEnd(node: Html.ChildNode, start: number, inputLength?: number): number | undefined {
   let current = node
@@ -192,7 +203,8 @@ function impliedEnd(node: Html.ChildNode, start: number, inputLength?: number): 
     current = parent
     parent = parent.parentNode
   }
-  return end
+  const contentEnd = lastSourceEnd(node)
+  return contentEnd === undefined ? end : Math.max(end ?? contentEnd, contentEnd)
 }
 
 /** C2-M-081: an inserted element starts where the token that caused it starts. */
