@@ -54,7 +54,12 @@ function destinationEnd(text: string, open: number): number {
 
 /** Start of the parsed attribute suffix, or -1 when the source has none. */
 function attributeSuffixStart(text: string, from: number): number {
-  for (let at = text.indexOf('{', from); at >= 0; at = text.indexOf('{', at + 1)) {
+  const first = text.indexOf('{', from)
+  if (first < 0) return -1
+  // The parser already formed the attached block. One opener in this tail
+  // identifies its boundary without reading the attribute grammar again.
+  if (text.endsWith('}') && text.indexOf('{', first + 1) < 0) return first
+  for (let at = first; at >= 0; at = text.indexOf('{', at + 1)) {
     let end = readAttributeBlock(text, at, text.length, emptyMemo(), null)
     if (end < 0) continue
     while (text[end] === '{') {
