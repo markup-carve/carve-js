@@ -16,6 +16,10 @@ describe('C2-M-081: parser-inserted element ranges', () => {
     expect(headRange('<html><title>x</title></html><p>z')).toEqual({ startOffset: 6, endOffset: 22 })
   })
 
+  it('ends before an implied ancestor close and trailing comment', () => {
+    expect(headRange('<!doctype html><title>x</title></html><!--tail-->')).toEqual({ startOffset: 15, endOffset: 31 })
+  })
+
   it('ignores a sibling moved later in the tree from earlier source bytes', () => {
     expect(headRange('<html></head> <title>x</title>')).toEqual({ startOffset: 14, endOffset: 30 })
   })

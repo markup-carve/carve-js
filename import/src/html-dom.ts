@@ -1,5 +1,6 @@
 // The parse5 reading shared by the HTML import modules, and the import state of one document.
 import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5'
+import { impliedClose } from './html-parser.ts'
 import type {
   AbbreviationDefNode, Attrs, Block, FigureGroupNode, FootnoteNode, Inline, LinkReferenceDefinitionNode,
   SnippetDefinitionNode,
@@ -201,7 +202,7 @@ function nextSiblingStart(parent: Html.Element, current: Html.ChildNode, start: 
 function impliedEnd(node: Html.ChildNode, start: number, inputLength?: number): number | undefined {
   let current = node
   let parent = current.parentNode
-  let end = inputLength
+  let end = isElement(node) ? impliedClose.get(node) ?? inputLength : inputLength
   while (parent !== null && defaultTreeAdapter.isElementNode(parent)) {
     const next = nextSiblingStart(parent, current, start)
     if (next !== undefined) end = Math.min(end ?? next, next)
