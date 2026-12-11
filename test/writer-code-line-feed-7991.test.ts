@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest'
+import { type Block, type DocumentNode } from '../src/ast.ts'
+import { parse, writeWithDiagnostics } from '../src/index.ts'
+
+const codePath = '/children/0/children/0/children/0/children/3/value'
+const tree: DocumentNode = {
+  type: 'document', astVersion: '3.0', children: [{
+    type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [{
+      type: 'list_item', children: [{ type: 'paragraph', children: [
+        { type: 'text', value: 'a' }, { type: 'soft_break' }, { type: 'text', value: '1. ' },
+        { type: 'code', value: '\n1. ' },
+      ] }],
+    }],
+  }],
+}
+
+describe('carve#7991: unspellable line feed in code value', () => {
+  it('keeps the code and list with a field loss', () => {
+    const result = writeWithDiagnostics(tree)
+    expect(result.source).toBe('- a\n  1\\. ` 1. `\n')
+    expect(result.diagnostics.map(({ code, path }) => [code, path])).toEqual([['field-unspellable', codePath]])
+    expect(parse(result.source).children[0]?.type).toBe('list')
+  })
+
+  it('keeps a spellable multiline code value in a plain paragraph', () => {
+    const source = 'x `\n1. `\n'
+    expect(writeWithDiagnostics(parse(source))).toMatchObject({ source, diagnostics: [] })
+  })
+
+  it('keeps the surrounding quote when the list is quoted', () => {
+    const quoted: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
+      type: 'block_quote', children: [structuredClone(tree.children[0] as Block)],
+    }] }
+    const result = writeWithDiagnostics(quoted)
+    expect(result.source).toContain('` 1. `')
+    expect(result.diagnostics).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'field-unspellable', path: `/children/0${codePath}` }),
+    ]))
+  })
+})
