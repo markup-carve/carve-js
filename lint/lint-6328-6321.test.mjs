@@ -62,6 +62,10 @@ describe('inline attribute source boundaries', () => {
     expect(findings.map((finding) => [finding.range.startOffset, finding.range.endOffset])).toEqual([[16, 20]])
   })
 
+  it('keeps a span attribute value masked through a valid empty block', () => {
+    expect(lint('[x]{title="["}{} ]{#?}').filter((finding) => finding.code === 'inline-attribute-as-text')).toEqual([])
+  })
+
   it('still warns after a parsed link with nested label content', () => {
     const source = '[a [b](u)](dest){#café}'
     expect(lint(source).filter((finding) => finding.code === 'inline-attribute-as-text')).toHaveLength(1)
