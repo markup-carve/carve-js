@@ -14,7 +14,7 @@ type TagToken = Token.TagToken
 type Stack = Parser<DefaultTreeAdapterMap>['openElements']
 
 /** The token that popped an element inserted without a source tag. */
-export const impliedClose = new WeakMap<Html.Element, number>()
+export const impliedClose: WeakMap<Html.Element, number> = new WeakMap()
 
 // The current default scope adds `select` to the elements parse5 stops at.
 const SCOPE = new Set([$.APPLET, $.CAPTION, $.HTML, $.MARQUEE, $.OBJECT, $.SELECT, $.TABLE, $.TD, $.TEMPLATE, $.TH])

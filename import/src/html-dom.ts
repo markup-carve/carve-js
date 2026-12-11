@@ -237,8 +237,15 @@ export function foreignType(node: Html.ChildNode): string {
   return isComment(node) ? '#comment' : '#doctype'
 }
 
+/** A parsed element keeps one source range across its diagnostics. */
+const RANGES = new WeakMap<ImportDiagnostic[], WeakMap<Html.ChildNode, [number | undefined, number | undefined]>>()
+
 export function report(context: Context, node: Html.ChildNode, code: HtmlImportCode, message: string): ImportDiagnostic {
-  const [start, end] = location(node, context.input.length)
+  const cache = RANGES.get(context.diagnostics) ?? new WeakMap<Html.ChildNode, [number | undefined, number | undefined]>()
+  RANGES.set(context.diagnostics, cache)
+  const range = cache.get(node) ?? location(node, context.input.length)
+  cache.set(node, range)
+  const [start, end] = range
   return finding(context, code, foreignType(node), message, start, end)
 }
 
