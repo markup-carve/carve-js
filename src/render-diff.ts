@@ -585,7 +585,8 @@ function listItemsHtml(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Res
     if (step.next !== undefined) {
       const ordinal = (next.marker.start ?? 1) + liveIndex++
       if (removed && next.marker.kind === 'ordered') {
-        result.push(...items.map((item) => item.replace(/^<li\b(?![^>]*\bvalue=)/, `<li value="${ordinal}"`)))
+        const hasValue = step.next.attrs?.keyValues?.some(([key]) => key === 'value') ?? false
+        result.push(...items.map((item) => hasValue ? item : item.replace(/^<li\b/, `<li value="${ordinal}"`)))
         continue
       }
     }
