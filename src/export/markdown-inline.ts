@@ -18,23 +18,6 @@ import {
 
 import { withMarker, paragraphText, type MarkdownState } from './markdown.ts'
 
-function isLineSpace(code: number): boolean {
-  return code === 32 || code === 9 || code === 10
-}
-
-// Only ASCII spaces, tabs and line feeds are trimmed: a no-break space or other Unicode space is content (carve#6438).
-export function trimEndLine(text: string): string {
-  let end = text.length
-  while (end > 0 && isLineSpace(text.charCodeAt(end - 1))) end--
-  return text.slice(0, end)
-}
-
-export function trimLine(text: string): string {
-  let start = 0
-  while (start < text.length && isLineSpace(text.charCodeAt(start))) start++
-  return trimEndLine(text.slice(start))
-}
-
 /** Drops what the target cannot carry: CR, DEL and the C1 range. The other C0 controls are content. */
 export function clean(text: string): string {
   return text.replace(/[\r\u007f-\u009f]/gu, '')
@@ -306,6 +289,13 @@ function lineLeadText(m: MarkdownState, list: readonly Inline[], inside: boolean
   return m.verse && !inside ? verseLeadTextIndex(list) : -1
 }
 
+/** Whitespace at an outer edge joins runs unless the two edges form a stable emphasis/strong triple run. */
+function safeWhitespaceBoundary(left: string, right: string, inner: Inline): boolean {
+  const leftEdge = /^\p{White_Space}+$/u.test(left)
+  const rightEdge = /^\p{White_Space}+$/u.test(right)
+  return (!leftEdge && !rightEdge) || (inner.type === 'strong' && leftEdge && rightEdge)
+}
+
 /** Emitted text on both sides separates nested star runs when the inner run can flank. */
 function separatedByText(list: readonly Inline[], at: number, node: Inline & { children: Inline[] }): boolean {
   const before = list[at - 1]
@@ -317,6 +307,7 @@ function separatedByText(list: readonly Inline[], at: number, node: Inline & { c
   const left = clean(before.value), right = clean(after.value)
   const start = clean(first.value), end = clean(last.value)
   if (Math.min(left.length, right.length, start.length, end.length) === 0) return false
+  if (!safeWhitespaceBoundary(left, right, node)) return false
   if (/^[\p{L}\p{N}]/u.test(start) && /[\p{L}\p{N}]$/u.test(end)) return true
   return flanks(codePointBefore(left, left.length), codePointAt(start, 0), true) &&
     flanks(codePointBefore(end, end.length), codePointAt(right, 0), false)
