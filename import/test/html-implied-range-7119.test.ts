@@ -12,6 +12,25 @@ describe('C2-M-081: parser-inserted element ranges', () => {
     expect(headRange('<html><title onclick=x>')).toEqual({ startOffset: 6, endOffset: 23 })
   })
 
+  it('ends before an explicit ancestor close, even when a sibling follows', () => {
+    expect(headRange('<html><title>x</title></html><p>z')).toEqual({ startOffset: 6, endOffset: 22 })
+  })
+
+  it('keeps 36 explicit ancestor closes before later siblings', () => {
+    for (const prefix of ['<html>', '<html lang=en>', '<!doctype html><html>']) {
+      for (const tag of ['title', 'style', 'template', 'noframes']) {
+        for (const sibling of ['', '<p>z</p>', '<div>z</div>']) {
+          const head = `${prefix}<${tag}>x</${tag}>`
+          const input = `${head}</html>${sibling}`
+          expect(headRange(input), input).toEqual({
+            startOffset: Buffer.byteLength(prefix),
+            endOffset: Buffer.byteLength(head),
+          })
+        }
+      }
+    }
+  })
+
   it('locates 648 head children across prefixes, spacing, content and body siblings', () => {
     const tags = ['title', 'style', 'template', 'noframes']
     const prefixes = ['<html>', '<html lang=en>', '<!doctype html><html>']
