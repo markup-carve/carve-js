@@ -1,4 +1,5 @@
 import { type ModelInline } from './data-model.ts'
+import { emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 
 interface Span { start: number, end: number }
 
@@ -58,6 +59,16 @@ function maskSpans(records: readonly ModelInline[]): MaskIndex {
   const spans: Span[] = []
   for (const record of records) {
     if (OPAQUE_INLINE.has(record.type)) { spans.push({ start: record.start, end: record.end }); continue }
+    if (record.has_attrs) {
+      // The parsed attribute suffix is syntax, including its quoted values. Its
+      // brackets cannot pair with text after the host (C2-I-036, C2-W-107).
+      let end = record.text.length
+      for (let at = record.text.lastIndexOf('{', end - 1); at >= 0; at = record.text.lastIndexOf('{', at - 1)) {
+        if (readAttributeBlock(record.text, at, end, emptyMemo(), null) !== end) continue
+        spans.push({ start: record.start + at, end: record.start + end })
+        end = at
+      }
+    }
     if (record.type !== 'link') continue
     const tailStart = record.tail_start
     if (tailStart === undefined) continue
