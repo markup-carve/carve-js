@@ -149,7 +149,8 @@ export function parseDiagnostics(resolved: ResolvedTree, parsed: ParsedTree): Di
     const index = pending?.shift()
     if (index === undefined) return
     const place = placeOf(frame, ordinal)
-    const entry = diagnostics[index]!
+    const entry = diagnostics[index]
+    if (entry === undefined) return
     entry.path = place.pointer
     entry.range = { startOffset: pos.startOffset, endOffset: pos.endOffset }
     if (place.file !== undefined) entry.file = place.file
