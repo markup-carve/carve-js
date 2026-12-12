@@ -197,7 +197,11 @@ function markShadowedSpelling(node: DjotNode, reference: Reference, input: strin
 /** C2-I-077: where no Carve label holds the key, the brackets stay text. */
 function keepBrackets(node: DjotNode, reference: Reference, input: string, nextStart?: number): void {
   if (reference.collapsed ? node.tag === 'image' || !holdsComment(reference.key) : !unspellableKey(reference.key)) return
-  reference.suffix = `][${reference.collapsed ? '' : reference.key}]${attachedAttributes(node, input, nextStart)}`
+  const authored = node.pos === undefined ? undefined : input.slice(node.pos.start.offset, node.pos.end.offset + 1)
+  const separator = authored?.indexOf('][') ?? -1
+  const suffix = authored === undefined || separator < 0 ? `][${reference.collapsed ? '' : reference.key}]`
+    : authored.slice(separator)
+  reference.suffix = suffix + attachedAttributes(node, input, nextStart)
 }
 
 function reportUnresolvedLoss(node: DjotNode, carried: boolean, losses: ImportDiagnostic[], reference: Reference | undefined): void {
