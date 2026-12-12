@@ -194,27 +194,21 @@ function markShadowedSpelling(node: DjotNode, reference: Reference, input: strin
   reference.trailer = attachedAttributes(node, input, nextStart)
 }
 
-/** The bracket closing the outer label, ignoring balanced groups inside that label. */
-function outerReferenceSeparator(authored: string): number {
-  let depth = 0
-  for (let at = authored.indexOf('['); at >= 0 && at < authored.length - 1; at++) {
-    if (authored[at] === '\\') { at++; continue }
-    if (authored[at] === '[') depth++
-    if (authored[at] === ']') {
-      depth--
-      if (depth === 0 && authored[at + 1] === '[') return at
-    }
-  }
-  return -1
+/** The outer label ends after its last parsed child, including nested links and verbatim spans. */
+function outerReferenceSeparator(node: DjotNode, input: string): number {
+  if (node.pos === undefined) return -1
+  const children = Array.isArray(node.children) ? node.children as DjotNode[] : []
+  const from = children.at(-1)?.pos?.end.offset ?? node.pos.start.offset
+  const at = input.indexOf('][', from + 1)
+  return at < 0 || at >= node.pos.end.offset ? -1 : at
 }
 
 /** C2-I-077: where no Carve label holds the key, the brackets stay text. */
 function keepBrackets(node: DjotNode, reference: Reference, input: string, nextStart?: number): void {
   if (reference.collapsed ? node.tag === 'image' || !holdsComment(reference.key) : !unspellableKey(reference.key)) return
-  const authored = node.pos === undefined ? undefined : input.slice(node.pos.start.offset, node.pos.end.offset + 1)
-  const separator = authored === undefined ? -1 : outerReferenceSeparator(authored)
-  const suffix = authored === undefined || separator < 0 ? `][${reference.collapsed ? '' : reference.key}]`
-    : authored.slice(separator)
+  const separator = outerReferenceSeparator(node, input)
+  const suffix = separator < 0 || node.pos === undefined ? `][${reference.collapsed ? '' : reference.key}]`
+    : input.slice(separator, node.pos.end.offset + 1)
   reference.suffix = suffix + attachedAttributes(node, input, nextStart)
 }
 
