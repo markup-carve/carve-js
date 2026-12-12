@@ -26,9 +26,9 @@ export function joinedIndentedCode(source: string, events: readonly Event[], htm
     const between = html.slice(previous.index + previous[0].length, next.index)
     const gap = source.slice(tokens[at - 1]!.end.offset, tokens[at]!.start.offset)
     if (tokens[at - 1]!.type === 'codeIndented' && tokens[at]!.type === 'codeIndented' &&
-      /^\n*$/u.test(between) && /^(?:\r?\n[ \t]*)+$/u.test(gap)) {
+      /^(?:\r\n|\r|\n)*$/u.test(between) && /^(?:(?:\r\n|\r|\n)[ \t]*)+$/u.test(gap)) {
       const body = next[0].slice(next[0].indexOf('>', next[0].indexOf('<code')) + 1)
-      const blankLines = Math.max(0, (gap.match(/\n/gu)?.length ?? 0) - 1)
+      const blankLines = Math.max(0, (gap.match(/\r\n|\r|\n/gu)?.length ?? 0) - 1)
       current = current.slice(0, -'</code></pre>'.length) + '\n'.repeat(blankLines) + body
     } else {
       output += current + between
