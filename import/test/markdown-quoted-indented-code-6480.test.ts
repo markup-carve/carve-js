@@ -31,3 +31,13 @@ it('joins the run when an unreferenced GFM footnote renders its code at the end'
   const input = '[^x]:\n        foot\n\n> ```\n    a\n    b\n'
   expect(importDocument(input, { from: 'gfm' }).source).toContain('```\na\nb\n```')
 })
+
+it('joins the run after an escaped footnote label', () => {
+  const input = '[^a\\]]:\n        one\n\n> ```\n    x\n    y\n'
+  expect(importDocument(input, { from: 'gfm' }).source).toContain('```\nx\ny\n```')
+})
+
+it('joins the run after a duplicate footnote definition with code', () => {
+  const input = '[^x]:\n        first\n\n[^x]:\n        duplicate\n\n> ```\n    x\n    y\n'
+  expect(importDocument(input, { from: 'gfm' }).source).toContain('```\nx\ny\n```')
+})

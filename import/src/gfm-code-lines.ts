@@ -1,4 +1,5 @@
 import type { Event, Token } from 'micromark-util-types'
+import { normalizeIdentifier } from 'micromark-util-normalize-identifier'
 
 /** The 1-based lines of the code blocks in parsed events. */
 export function codeBlockLines(events: readonly Event[]): Set<number> {
@@ -57,21 +58,29 @@ class CodeTokenOrder {
   private readonly definitions = new Map<string, Token[]>()
   private readonly calls = new Set<string>()
   private definition: string | undefined
+  private insideDefinition = false
+  private duplicate = false
 
   constructor(source: string) { this.source = source }
 
   accept([kind, token]: Event): void {
-    if (kind === 'exit' && token.type === 'gfmFootnoteDefinition') { this.definition = undefined; return }
+    if (kind === 'exit' && token.type === 'gfmFootnoteDefinition') {
+      this.definition = undefined
+      this.insideDefinition = false
+      return
+    }
     if (kind !== 'enter') return
     if (token.type === 'gfmFootnoteDefinition') {
-      this.definition = this.key(token, /^\[\^([^\]]+)\]:/u)
-      if (this.definition !== undefined && !this.definitions.has(this.definition)) this.definitions.set(this.definition, [])
-    } else if (token.type === 'gfmFootnoteCall') {
-      const call = this.key(token, /^\[\^([^\]]+)\]/u)
-      if (call !== undefined) this.calls.add(call)
+      this.insideDefinition = true
+    } else if (token.type === 'gfmFootnoteDefinitionLabelString') {
+      this.definition = this.key(token)
+      this.duplicate = this.definitions.has(this.definition)
+      if (!this.duplicate) this.definitions.set(this.definition, [])
+    } else if (token.type === 'gfmFootnoteCallString') {
+      this.calls.add(this.key(token))
     } else if (token.type === 'codeFenced' || token.type === 'codeIndented') {
-      if (this.definition === undefined) this.main.push(token)
-      else this.definitions.get(this.definition)?.push(token)
+      if (!this.insideDefinition) this.main.push(token)
+      else if (!this.duplicate && this.definition !== undefined) this.definitions.get(this.definition)?.push(token)
     }
   }
 
@@ -84,7 +93,7 @@ class CodeTokenOrder {
     return this.main
   }
 
-  private key(token: Token, pattern: RegExp): string | undefined {
-    return pattern.exec(this.source.slice(token.start.offset, token.end.offset))?.[1]?.toLowerCase()
+  private key(token: Token): string {
+    return normalizeIdentifier(this.source.slice(token.start.offset, token.end.offset))
   }
 }
