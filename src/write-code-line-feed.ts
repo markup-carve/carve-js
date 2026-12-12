@@ -5,9 +5,9 @@ import { cloneTree, type DocumentNode } from './ast.ts'
 import { buildSource } from './ast-blocks.ts'
 import { inDocumentOrder, type Diagnostic } from './diagnostics.ts'
 import { codeSpan } from './write-code-span.ts'
-import type { WriteOutput } from './write.ts'
+import type { WriteOutput, WriterStats } from './write.ts'
 
-type Written<T> = { output: WriteOutput, stats: T }
+type Written = { output: WriteOutput, stats: WriterStats }
 interface CodeRepair { path: string, value: string, entry: Diagnostic }
 type ProbeContainer = 'list' | 'quote' | 'plain'
 const ORDERED_INTERRUPT = /^[ \t]*(?:1[.)][ \t]+|[ai][.)][ \t]+|[AI][)][ \t]+|[AI]\.[ \t]{2,})/u
@@ -173,18 +173,18 @@ function finalBreakValue(value: string): string {
   return last < 0 ? value : `${value.slice(0, last).replace(/\n/gu, ' ')}${value.slice(last)}`
 }
 
-class CodeRepairFallback<T> {
+class CodeRepairFallback {
   private readonly candidate: DocumentNode
-  private current: Written<T>
-  private readonly write: (tree: DocumentNode) => Written<T>
+  private current: Written
+  private readonly write: (tree: DocumentNode) => Written
 
-  constructor(candidate: DocumentNode, current: Written<T>, write: (tree: DocumentNode) => Written<T>) {
+  constructor(candidate: DocumentNode, current: Written, write: (tree: DocumentNode) => Written) {
     this.candidate = candidate
     this.current = current
     this.write = write
   }
 
-  run(repairs: readonly CodeRepair[]): { current: Written<T>, unresolved: CodeRepair[] } | null {
+  run(repairs: readonly CodeRepair[]): { current: Written, unresolved: CodeRepair[] } | null {
     if (hasRefusal(this.current.output)) return null
     let unresolved = this.unresolved(repairs)
     if (unresolved.length > 0) {
@@ -211,9 +211,26 @@ class CodeRepairFallback<T> {
   }
 }
 
+function combineStats(passes: readonly WriterStats[]): WriterStats {
+  const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(),
+    samples: new Map(), parses: 0, work: [] }
+  for (const pass of passes) {
+    stats.planned += pass.planned
+    stats.repaired += pass.repaired
+    stats.parses += pass.parses
+    stats.differences.push(...pass.differences)
+    stats.work.push(...pass.work)
+    for (const [reason, count] of pass.reasons) stats.reasons.set(reason, (stats.reasons.get(reason) ?? 0) + count)
+    for (const [reason, sample] of pass.samples) if (!stats.samples.has(reason)) stats.samples.set(reason, sample)
+  }
+  const droppedLosses = passes[passes.length - 1]?.droppedLosses
+  if (droppedLosses !== undefined) stats.droppedLosses = droppedLosses
+  return stats
+}
+
 /** Use the fewest substitutions that keep the code node in the written tree. */
-export function repairCodeLineFeeds<T>(document: DocumentNode, first: Written<T>, enabled: boolean, check: boolean,
-  write: (tree: DocumentNode) => Written<T>): Written<T> {
+export function repairCodeLineFeeds(document: DocumentNode, first: Written, enabled: boolean, check: boolean,
+  write: (tree: DocumentNode) => Written): Written {
   if (!enabled || !check) return first
   const repairs = repairsOf(document, first.output.diagnostics)
   if (repairs.length === 0) return first
@@ -221,7 +238,13 @@ export function repairCodeLineFeeds<T>(document: DocumentNode, first: Written<T>
   for (const repair of repairs) {
     setValue(candidate, repair, new CodeValueRepair(repair.value, containerOf(document, repair.path)).nearest())
   }
-  const outcome = new CodeRepairFallback(candidate, write(candidate), write).run(repairs)
+  const passes = [first.stats]
+  const trackedWrite = (tree: DocumentNode): Written => {
+    const written = write(tree)
+    passes.push(written.stats)
+    return written
+  }
+  const outcome = new CodeRepairFallback(candidate, trackedWrite(candidate), trackedWrite).run(repairs)
   if (outcome === null) return first
   const { current, unresolved } = outcome
   const unresolvedPaths = new Set(unresolved.map(repair => repair.path))
@@ -231,5 +254,5 @@ export function repairCodeLineFeeds<T>(document: DocumentNode, first: Written<T>
   const losses = valueLossPaths(current.output)
   const additional = retained.filter(repair => !losses.has(repair.path)).map(repair => repair.entry)
   const diagnostics = inDocumentOrder(document, [...current.output.diagnostics, ...additional])
-  return { ...current, output: { ...current.output, diagnostics } }
+  return { output: { ...current.output, diagnostics }, stats: combineStats(passes) }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { type Block, type DocumentNode } from '../src/ast.ts'
 import { parse, writeWithDiagnostics } from '../src/index.ts'
+import { writeTreeWithStats } from '../src/write.ts'
 
 const codePath = '/children/0/children/0/children/0/children/3/value'
 const tree: DocumentNode = {
@@ -15,6 +16,23 @@ const tree: DocumentNode = {
 }
 
 describe('carve#7991: unspellable line feed in code value', () => {
+  it('counts work from the initial pass and the retained retry', () => {
+    const list: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
+      type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [{
+        type: 'list_item', children: [{ type: 'paragraph', children: [
+          { type: 'text', value: 'p ' }, { type: 'code', value: 'x\n1. ' },
+        ] }],
+      }],
+    }] }
+    const before = writeTreeWithStats(list, undefined, 'plan', true, undefined, null, undefined, undefined,
+      undefined, undefined, false)
+    const after = writeTreeWithStats(list, undefined)
+    expect(after.output.source).toBe('- p `x 1. `\n')
+    expect(after.stats.repaired).toBeGreaterThanOrEqual(before.stats.repaired)
+    expect(after.stats.work).toEqual(expect.arrayContaining(before.stats.work))
+    expect(after.stats.parses).toBeGreaterThanOrEqual(before.stats.parses)
+  })
+
   it('keeps the code and list with a field loss', () => {
     const result = writeWithDiagnostics(tree)
     expect(result.source).toBe('- a\n  1\\. ` 1. `\n')
