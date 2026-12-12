@@ -22,6 +22,7 @@ interface Run {
   replaced: boolean
   kind?: string
   glyph?: string
+  pattern?: string
 }
 
 interface Glyph {
@@ -138,9 +139,10 @@ function smartLines(read: DataReader): { lines: string[], triggers: number[] } {
   lines.push(...wrapJson('export const SMART_GLYPHS: readonly string[] = ', names.map((name) => kinds.get(name))))
   lines.push('/** C2-A-098: the source of each kind, as SMART_KIND_NAMES orders them. */')
   lines.push(...wrapJson('export const SMART_SOURCES: readonly string[] = ', names.map((name) => sources.get(name))))
-  // The runs matched in text, the longest first (C2-I-115). The braced en dash is an atom of the scan.
+  // The fixed runs matched in text, the longest first (C2-I-117). An arrow is matched by its run (C2-I-115), in
+  // typography.ts. The braced en dash is an atom of the scan.
   const runs = replaced
-    .filter((run) => !run.source.startsWith('{'))
+    .filter((run) => !run.source.startsWith('{') && run.pattern === undefined)
     .sort((a, b) => b.source.length - a.source.length || (a.source < b.source ? -1 : 1))
   lines.push('', '/** The replaced runs, the longest first, as [source, kind]. */')
   lines.push(`export const SMART_RUNS: readonly (readonly [string, number])[] = [`)
@@ -148,7 +150,7 @@ function smartLines(read: DataReader): { lines: string[], triggers: number[] } {
   lines.push(']')
   const first = (row: { source: string }): number => row.source.charCodeAt(0)
   const glyphs = [...smart.quotes, ...smart.dashes] as (Glyph & { source: string })[]
-  const triggers = [...new Set([...runs.map(first), ...glyphs.map(first)])]
+  const triggers = [...new Set([...replaced.map(first), ...glyphs.map(first)])]
   return { lines, triggers }
 }
 

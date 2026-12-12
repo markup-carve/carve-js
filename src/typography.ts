@@ -1,13 +1,14 @@
 // Smart typography (C2-I-104 to C2-I-117). It reads the text that the scan left as text and
 // writes a text span for each plain stretch and a SMART node for each match.
-import { APOSTROPHE, GREATER, HYPHEN, PLUS, QUOTE_MARK } from './chars.ts'
+import { APOSTROPHE, EQUALS, GREATER, HYPHEN, LESS, PLUS, QUOTE_MARK } from './chars.ts'
 import { ENTER, eventTag, EXIT, SPAN } from './events.ts'
 import { INLINE_COMMENT, SMART } from './inline-kinds.ts'
 import { type InlineState, TOKEN_END, TOKEN_START, TOKEN_TEXT, TOKEN_WIDTH, writeInlineEvent } from './inline-state.ts'
 import {
   CHARACTER_CLASSES, CLASS_QUOTE_OPENS_AFTER, CLASS_SMART_TRIGGER,
-  SMART_APOSTROPHE, SMART_EM_DASH, SMART_EN_DASH, SMART_GLYPHS, SMART_LEFT_DOUBLE_QUOTE, SMART_PLUS_MINUS, SMART_LEFT_SINGLE_QUOTE,
-  SMART_RIGHT_DOUBLE_QUOTE, SMART_RIGHT_SINGLE_QUOTE, SMART_RIGHTWARDS_ARROW, SMART_RUNS,
+  SMART_APOSTROPHE, SMART_EM_DASH, SMART_EN_DASH, SMART_GLYPHS, SMART_LEFT_DOUBLE_QUOTE, SMART_LEFT_RIGHT_ARROW,
+  SMART_LEFT_RIGHT_DOUBLE_ARROW, SMART_LEFT_SINGLE_QUOTE, SMART_LEFTWARDS_ARROW, SMART_LEFTWARDS_DOUBLE_ARROW, SMART_PLUS_MINUS,
+  SMART_RIGHT_DOUBLE_QUOTE, SMART_RIGHT_SINGLE_QUOTE, SMART_RIGHTWARDS_ARROW, SMART_RIGHTWARDS_DOUBLE_ARROW, SMART_RUNS,
 } from './inline-tables.ts'
 import { codePointAt, codePointBefore, isAsciiDigit, isBoundarySpace, isWordCharacter, NO_CHARACTER } from './unicode.ts'
 
@@ -15,6 +16,12 @@ const ASCII = 128
 const LEFT_SINGLE = 0x2018
 const LEFT_DOUBLE = 0x201c
 const NO_MATCH = -1
+const ARROW_MIN = 3
+// C2-I-115: the arrow kinds of a hyphen run, then of an equals run: `>` after, `<` before, both.
+const ARROW_KINDS: readonly number[] = [
+  SMART_RIGHTWARDS_ARROW, SMART_LEFTWARDS_ARROW, SMART_LEFT_RIGHT_ARROW,
+  SMART_RIGHTWARDS_DOUBLE_ARROW, SMART_LEFTWARDS_DOUBLE_ARROW, SMART_LEFT_RIGHT_DOUBLE_ARROW,
+]
 // Whether a character can start a match, as bytes: the text is asked this once per character.
 const TRIGGERS = Uint8Array.from(CHARACTER_CLASSES, (classes) => ((classes & CLASS_SMART_TRIGGER) === 0 ? 0 : 1))
 const SMART_TRIGGER_SEARCH = new RegExp(`[${Array.from(TRIGGERS, (trigger, code) =>
@@ -88,36 +95,62 @@ function writeDashes(state: InlineState, pos: number, length: number): void {
 }
 
 /**
- * C2-I-111: the hyphen run at `pos`. Returns the offset behind what was written, or the negated end of a
- * single hyphen, which stays as typed.
+ * C2-I-115: the end of the arrow at `pos`, a whole run of hyphens or equals signs with `<` before it, `>` after it
+ * or both, at least three characters long, and its kind in `state.smartKind`; NO_MATCH when there is none.
+ */
+function arrowEnd(state: InlineState, pos: number, to: number): number {
+  const text = state.text
+  const left = text.charCodeAt(pos) === LESS
+  const start = left ? pos + 1 : pos
+  if (start >= to) return NO_MATCH
+  const bar = text.charCodeAt(start)
+  if (bar !== HYPHEN && bar !== EQUALS) return NO_MATCH
+  let end = start + 1
+  while (end < to && text.charCodeAt(end) === bar) end++
+  const right = end < to && text.charCodeAt(end) === GREATER
+  if (right) end++
+  if ((!left && !right) || end - pos < ARROW_MIN) return NO_MATCH
+  state.smartKind = ARROW_KINDS[(bar === EQUALS ? 3 : 0) + (left ? (right ? 2 : 1) : 0)]!
+  return end
+}
+
+function writeArrow(state: InlineState, pos: number, end: number): number {
+  flushSpan(state, pos)
+  writeSmart(state, pos, end, state.smartKind)
+  return end
+}
+
+/**
+ * C2-I-111: the hyphen run at `pos`, unless it is an arrow (C2-I-115). Returns the offset behind what was
+ * written, or the negated end of a single hyphen, which stays as typed.
  */
 function hyphens(state: InlineState, pos: number, to: number): number {
+  const arrow = arrowEnd(state, pos, to)
+  if (arrow !== NO_MATCH) return writeArrow(state, pos, arrow)
   const text = state.text
   let end = pos
   while (end < to && text.charCodeAt(end) === HYPHEN) end++
   const length = end - pos
-  // C2-I-116: an arrow needs its exact run.
-  if (length === 2 && end < to && text.charCodeAt(end) === GREATER) {
-    flushSpan(state, pos)
-    writeSmart(state, pos, end + 1, SMART_RIGHTWARDS_ARROW)
-    state.smartKind = SMART_RIGHTWARDS_ARROW
-    return end + 1
-  }
   if (length < 2) return -end
   flushSpan(state, pos)
   writeDashes(state, pos, length)
   return end
 }
 
-/** C2-I-115, C2-I-117: the longest replaced run at `pos`, as an index into SMART_RUNS, or NO_MATCH. */
+/** C2-I-115: an equals run is an arrow or text; a run that is no arrow is skipped whole, as the negated end. */
+function equalsRun(state: InlineState, pos: number, to: number): number {
+  const arrow = arrowEnd(state, pos, to)
+  if (arrow !== NO_MATCH) return writeArrow(state, pos, arrow)
+  let end = pos
+  while (end < to && state.text.charCodeAt(end) === EQUALS) end++
+  return -end
+}
+
+/** C2-I-117: the longest replaced run at `pos`, as an index into SMART_RUNS, or NO_MATCH. */
 function runAt(text: string, pos: number, to: number): number {
   for (let index = 0; index < SMART_RUNS.length; index++) {
     const source = SMART_RUNS[index]![0]
-    const end = pos + source.length
-    if (end > to || source.charCodeAt(0) === HYPHEN || !text.startsWith(source, pos)) continue
-    // C2-I-116: a longer hyphen run next to `<` is a dash run.
-    if (source.charCodeAt(source.length - 1) === HYPHEN && end < to && text.charCodeAt(end) === HYPHEN) continue
-    return index
+    if (pos + source.length <= to && text.startsWith(source, pos)) return index
   }
   return NO_MATCH
 }
@@ -155,6 +188,10 @@ function smartAt(state: InlineState, pos: number, from: number, to: number): num
   const code = text.charCodeAt(pos)
   if (code === QUOTE_MARK || code === APOSTROPHE) return quote(state, pos, from, to, code)
   if (code === HYPHEN) return hyphens(state, pos, to)
+  if (code === EQUALS) return equalsRun(state, pos, to)
+  // C2-I-115: an arrow at `<` is longer than the sign `<=`.
+  const arrow = code === LESS ? arrowEnd(state, pos, to) : NO_MATCH
+  if (arrow !== NO_MATCH) return writeArrow(state, pos, arrow)
   const run = runAt(text, pos, to)
   if (run === NO_MATCH) return pos
   const [source, kind] = SMART_RUNS[run]!

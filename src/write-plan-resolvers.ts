@@ -345,7 +345,7 @@ export function runBefore(leaf: Leaf, at: number, escaped: Uint8Array, chars: st
   return before >= 0 && leaf.kinds[at - 1] === TEXT && !isLiteral(leaf, at - 1, escaped) && chars.includes(String.fromCharCode(before))
 }
 
-/** C2-I-115: a `=` behind a bare `=` is taken in only by `==>` from that `=` or by `<==` from the character before it. */
+/** C2-I-115: a `=` behind a bare `=` is in that run; where `>` or `<` is near, the run may be an arrow, so the repair decides. */
 export function takenFromEquals(leaf: Leaf, at: number, escaped: Uint8Array): boolean {
   if (code(leaf, at) !== 61 || !runBefore(leaf, at, escaped, '=')) return false
   return code(leaf, at + 1) === 62 || code(leaf, at - 2) === 60
