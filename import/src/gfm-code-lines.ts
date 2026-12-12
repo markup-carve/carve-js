@@ -17,21 +17,23 @@ export function codeBlockLines(events: readonly Event[]): Set<number> {
 export function joinedIndentedCode(source: string, events: readonly Event[], html: string): string {
   const blocks = [...html.matchAll(/<pre><code(?:\s[^>]*)?>[\s\S]*?<\/code><\/pre>/gu)]
   if (blocks.length < 2) return html
-  let indented = 0
-  for (const [kind, token] of events) if (kind === 'enter' && token.type === 'codeIndented') indented++
-  if (indented < 2) return html
+  if (!hasTwoIndentedCodes(events)) return html
   const tokens = renderedCodeTokens(source, events)
   if (blocks.length !== tokens.length) return html
   const close = '</code></pre>'
-  const output = [html.slice(0, blocks[0]!.index)]
-  let current = [blocks[0]![0].slice(0, -close.length)]
+  const first = blocks[0]
+  if (first === undefined) return html
+  const output = [html.slice(0, first.index)]
+  let current = [first[0].slice(0, -close.length)]
   for (let at = 1; at < blocks.length; at++) {
-    const previous = blocks[at - 1]!
-    const next = blocks[at]!
+    const previous = blocks[at - 1]
+    const next = blocks[at]
+    const previousToken = tokens[at - 1]
+    const nextToken = tokens[at]
+    if (previous === undefined || next === undefined || previousToken === undefined || nextToken === undefined) return html
     const between = html.slice(previous.index + previous[0].length, next.index)
-    const gap = source.slice(tokens[at - 1]!.end.offset, tokens[at]!.start.offset)
-    if (tokens[at - 1]!.type === 'codeIndented' && tokens[at]!.type === 'codeIndented' &&
-      /^(?:\r\n|\r|\n)*$/u.test(between) && /^(?:(?:\r\n|\r|\n)[ \t]*)+$/u.test(gap)) {
+    const gap = source.slice(previousToken.end.offset, nextToken.start.offset)
+    if (sameCodeRun(previousToken, nextToken, between, gap)) {
       const body = next[0].slice(next[0].indexOf('>', next[0].indexOf('<code')) + 1, -close.length)
       const blankLines = Math.max(0, (gap.match(/\r\n|\r|\n/gu)?.length ?? 0) - 1)
       current.push('\n'.repeat(blankLines), body)
@@ -40,9 +42,23 @@ export function joinedIndentedCode(source: string, events: readonly Event[], htm
       current = [next[0].slice(0, -close.length)]
     }
   }
-  const last = blocks.at(-1)!
+  const last = blocks.at(-1)
+  if (last === undefined) return html
   output.push(current.join(''), close, html.slice(last.index + last[0].length))
   return output.join('')
+}
+
+function hasTwoIndentedCodes(events: readonly Event[]): boolean {
+  let count = 0
+  for (const [kind, token] of events) {
+    if (kind === 'enter' && token.type === 'codeIndented' && ++count === 2) return true
+  }
+  return false
+}
+
+function sameCodeRun(previous: Token, next: Token, between: string, gap: string): boolean {
+  return previous.type === 'codeIndented' && next.type === 'codeIndented' &&
+    /^(?:\r\n|\r|\n)*$/u.test(between) && /^(?:(?:\r\n|\r|\n)[ \t]*)+$/u.test(gap)
 }
 
 /** GFM renders footnote definitions after the main body, in first-reference order. */
