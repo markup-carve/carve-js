@@ -1,4 +1,4 @@
-import { INLINE_PARENTS, type Inline, type Node } from '../src/ast.ts'
+import { forEachSlot, INLINE_PARENTS, type Inline, type Node } from '../src/ast.ts'
 import { plainText } from '../src/ast-text.ts'
 import { inlineContent } from '../src/ast-blocks.ts'
 import { generatedIdNodes, htmlIds, isRendered, renderedIds } from './rendered-ids.ts'
@@ -742,6 +742,7 @@ export class DataWalk {
   readonly attributed: Attributed = { nodes: [], paths: [], inline: [] }
   private readonly treeIds: ModelId[] = []
   private readonly idIndex = new Map<string, ModelId>()
+  private fallbackIdsCollected = false
   private readonly raws: Node[] = []
   private idCache: ModelId[] | undefined = undefined
   private holder: { path: string, type: string, inline: boolean } | undefined = undefined
@@ -753,6 +754,7 @@ export class DataWalk {
   private tableFormat: string | undefined = undefined
   private readonly types: ReadonlySet<string>
   private readonly context: LintContext
+  private readonly xrefIds: ReadonlySet<string>
   private readonly textRuns: boolean
   // Visit order is depth first, so a run can only go on at the next sibling of its last node: one run is open at a time.
   private open: TextRunRecord | undefined = undefined
@@ -765,6 +767,7 @@ export class DataWalk {
     this.types = types
     this.textRuns = types.has('text_run')
     this.context = context
+    this.xrefIds = new Set([...(context.resolved?.resolution.xrefIds ?? [])].map((id) => id.normalize('NFC')))
     this.attributes = attributes
     this.model = model
     this.walked.push({ node: document, path: '', parent: '', index: 0 })
@@ -796,6 +799,23 @@ export class DataWalk {
     if ((node.type === 'raw_inline' || node.type === 'raw_block') && node.format === 'html') this.raws.push(node)
   }
 
+  /** A skipped fallback may hold generated heading ids that resolution did not copy into the claimed slot. */
+  collectFallbackIds(node: Node): void {
+    const pending = [node]
+    for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
+      if (current.type === 'heading' && current.generatedId !== undefined) {
+        this.addId(current.generatedId, current)
+        this.fallbackIdsCollected = true
+      }
+      const children: Node[] = []
+      forEachSlot(current, (slot) => { children.push(...slot) })
+      for (let index = children.length - 1; index >= 0; index--) {
+        const child = children[index]
+        if (child !== undefined) pending.push(child)
+      }
+    }
+  }
+
   private startOf(node: Node): number {
     return node.pos === undefined ? 0 : this.context.chars[node.pos.startOffset] ?? 0
   }
@@ -806,13 +826,17 @@ export class DataWalk {
    */
   ids(): readonly ModelId[] {
     if (this.idCache !== undefined) return this.idCache
+    if (this.fallbackIdsCollected) {
+      this.treeIds.sort((a, b) => a.start - b.start)
+      this.treeIds.forEach((record, index) => { record.index = index })
+    }
     const resolved = this.context.resolved
     if (resolved === undefined) return (this.idCache = this.treeIds)
     const rendered = renderedIds(resolved)
     const decoded = new Set(rendered.decoded)
     for (const record of this.treeIds) {
       record.rendered = isRendered(rendered, decoded, record.id)
-      record.xref = resolved.resolution.xrefIds.has(record.id)
+      record.xref = this.xrefIds.has(record.id.normalize('NFC'))
     }
     const generated = generatedIdNodes(resolved)
     let raw: Map<string, Node> | undefined
@@ -879,7 +903,11 @@ export class DataWalk {
   private inlineChild(node: Node, path: string, parent: Node, parentPath: string, index: number, leaf: string,
     titled = false): void {
     if ((this.types.has(node.type) || this.types.has('*')) && node.pos !== undefined) {
-      this.inline.push(new InlineRecord(node, path, leaf, parent.type, this.context))
+      // Resolution may have set href on the fallback view before the extension made its slot copy.
+      // The resolver's anchor set is the same document-wide source of truth for that copy.
+      const resolved = node.type === 'xref' && node.href === undefined && this.xrefIds.has(node.key.normalize('NFC'))
+        ? { ...node, href: `#${node.key}` } : node
+      this.inline.push(new InlineRecord(resolved, path, leaf, parent.type, this.context))
     }
     if (this.textRuns) this.run(node, parent, parentPath, index, leaf, titled)
   }

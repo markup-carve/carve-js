@@ -153,6 +153,84 @@ const CHILDREN_ONLY_TYPES = new Set(CORE_SHAPES.filter(([, slots]) => slots.leng
   .map(([type]) => type))
 const LEAF_TYPES = new Set(CORE_SHAPES.filter(([, slots]) => slots.length === 0).map(([type]) => type))
 
+const sourceSpan = (node: Node): string | undefined => node.pos === undefined ? undefined
+  : `${node.type}:${node.pos.file ?? ''}:${node.pos.startOffset}:${node.pos.endOffset}`
+const NO_SPANS: ReadonlyMap<string, readonly Node[]> = new Map()
+
+type ViewValue = unknown
+const RESOLVED_NUMBER_TYPES = new Set([
+  'footnote_ref', 'inline_footnote', 'figure_group', 'table', 'paragraph', 'code_block',
+  'block_quote', 'include', 'block_extension', 'math',
+])
+
+const resolvedNumber = (type: ViewValue, key: string): boolean =>
+  (key === 'number' && typeof type === 'string' && RESOLVED_NUMBER_TYPES.has(type))
+  || (type === 'caption_number' && key === 'n')
+
+/** Resolution may add these fields to one view after a claim copied the other view. */
+const lintKeys = (value: object): string[] => {
+  const type: ViewValue = Reflect.get(value, 'type')
+  return Object.keys(value).filter((key) => key !== 'generatedId' && !(type === 'xref' && key === 'href')
+    && !resolvedNumber(type, key))
+}
+
+function compareArray(a: ViewValue[], b: ViewValue[], pending: [ViewValue, ViewValue][]): boolean {
+  if (a.length !== b.length) return false
+  for (let index = 0; index < a.length; index++) pending.push([a[index], b[index]])
+  return true
+}
+
+function compareRecord(a: object, b: object, pending: [ViewValue, ViewValue][]): boolean {
+  const keys = lintKeys(a)
+  if (keys.length !== lintKeys(b).length) return false
+  for (const key of keys) {
+    if (!Object.hasOwn(b, key)) return false
+    pending.push([Reflect.get(a, key), Reflect.get(b, key)])
+  }
+  return true
+}
+
+/** Compare authored structure iteratively, so deeply nested fallbacks remain safe. */
+function sameLintView(left: Node, right: Node): boolean {
+  const pending: [ViewValue, ViewValue][] = [[left, right]]
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [a, b] = pair
+    if (a === b) continue
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+    if (Array.isArray(a) !== Array.isArray(b)) return false
+    if (Array.isArray(a) && Array.isArray(b)) {
+      if (!compareArray(a, b, pending)) return false
+      continue
+    }
+    if (!compareRecord(a, b, pending)) return false
+  }
+  return true
+}
+
+/** A fallback child is redundant only when a claimed child or slot covers the same source span. */
+function representedSpans(node: Node): ReadonlyMap<string, readonly Node[]> {
+  if (node.type !== 'block_extension' && node.type !== 'inline_extension') return NO_SPANS
+  const spans = new Map<string, Node[]>()
+  for (const child of [...node.children, ...Object.values(node.slots ?? {}).flat()]) {
+    const span = sourceSpan(child)
+    if (span === undefined) continue
+    const nodes = spans.get(span) ?? []
+    nodes.push(child)
+    spans.set(span, nodes)
+  }
+  return spans
+}
+
+function inertLintNode(parent: Node, child: Node, index: number, count: number, step: string,
+  represented: ReadonlyMap<string, readonly Node[]>, context: LintContext): boolean {
+  const copies = step === 'fallback' ? represented.get(sourceSpan(child) ?? '') : undefined
+  if (copies?.some((copy) => sameLintView(copy, child))) {
+    context.dataWalk?.collectFallbackIds(child)
+    return true
+  }
+  return inertTableNode(parent, child, index, count, context)
+}
+
 function visitChildren(node: Node, path: string, context: LintContext, controls: Control[][], quotes: number,
   local = false, emit = true): void {
   if (node.metadata === undefined) {
@@ -169,6 +247,8 @@ function visitChildren(node: Node, path: string, context: LintContext, controls:
       return
     }
   }
+  const represented = node.type === 'block_extension' || node.type === 'inline_extension'
+    ? representedSpans(node) : NO_SPANS
   forEachSlot(node, (nodes, step, single) => {
     const inner = node.type === 'block_quote' && step === 'children' ? quotes + 1 : quotes
     if (single) {
@@ -181,7 +261,7 @@ function visitChildren(node: Node, path: string, context: LintContext, controls:
       for (let index = 0; index < nodes.length; index++) {
         const child = nodes[index]
         if (child === undefined) continue
-        if (inertTableNode(node, child, index, nodes.length, context)) continue
+        if (inertLintNode(node, child, index, nodes.length, step, represented, context)) continue
         const childPath = `${path}/${step}/${index}`
         context.dataWalk?.child(child, childPath, node, path, index)
         visit(child, childPath, context, controls, inner, local, emit)
@@ -239,7 +319,9 @@ function visit(node: Node, path: string, context: LintContext, controls: Control
   visitChildren(node, path, context, controls, quotes, local, emit)
 }
 
-const CONTENT_TYPES: ReadonlySet<Node['type']> = new Set(['paragraph', 'caption', 'line', 'heading', 'definition_term', 'thematic_break', 'table_row'])
+const CONTENT_TYPES: ReadonlySet<Node['type']> = new Set([
+  'paragraph', 'caption', 'line', 'heading', 'definition_term', 'thematic_break', 'table_row',
+])
 const LINE_MARK_TYPES: ReadonlySet<Node['type']> = new Set([
   'paragraph', 'caption', 'definition_term', 'heading', 'line', 'table_row',
   'code_block', 'raw_block', 'frontmatter', 'comment',
@@ -332,7 +414,9 @@ function quotePrefixEnd(source: string, at: number, quotes: number): number {
   return at
 }
 
-const BLOCK_OPAQUE: ReadonlySet<Node['type']> = new Set(['code_block', 'raw_block', 'frontmatter', 'link_reference_definition', 'abbreviation_def'])
+const BLOCK_OPAQUE: ReadonlySet<Node['type']> = new Set([
+  'code_block', 'raw_block', 'frontmatter', 'link_reference_definition', 'abbreviation_def',
+])
 
 function needsMasking(line: Line, mask: Uint8Array): boolean {
   return !line.opaque && (line.text.includes('\\') || mask.subarray(line.start, line.end).includes(1))
