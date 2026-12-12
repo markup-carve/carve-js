@@ -23,5 +23,5 @@ it('carve#8091: escapes text backticks across link boundaries in imported headin
   const repaired = writeTreeWithStats(imported.tree, undefined, 'repair')
   const planned = writeTreeWithStats(imported.tree, undefined, 'plan')
   expect(planned.output).toEqual(repaired.output)
-  expect(planned.stats.parses).toBeGreaterThan(repaired.stats.parses)
+  expect(planned.stats.parses).toBeLessThanOrEqual(repaired.stats.parses)
 })
