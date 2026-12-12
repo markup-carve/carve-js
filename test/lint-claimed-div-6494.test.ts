@@ -62,6 +62,12 @@ describe('lint inside a claimed div', () => {
       .find((finding) => finding.code === 'broken-crossref')?.message).toContain('differs only in case')
   })
 
+  it('suggests generated ids in source order', () => {
+    const source = '::: details\n# Foo\n\n# foo\n\n[x](#FOO)\n:::\n'
+    expect(lint(source, options).find((finding) => finding.code === 'broken-fragment-link')?.message)
+      .toContain('the id "Foo" differs only in case')
+  })
+
   it('locates an unclosed fence on its claimed node', () => {
     expect(lint('::: details\na\n', options)).toEqual([expect.objectContaining({
       code: 'unclosed-container-fence', path: '/children/0', range: { startOffset: 0, endOffset: 13 },

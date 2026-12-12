@@ -803,7 +803,9 @@ export class DataWalk {
     const pending = [node]
     for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
       if (current.type === 'heading' && current.generatedId !== undefined) this.addId(current.generatedId, current)
-      forEachSlot(current, (children) => { for (const child of children) pending.push(child) })
+      const children: Node[] = []
+      forEachSlot(current, (slot) => { children.push(...slot) })
+      for (let index = children.length - 1; index >= 0; index--) pending.push(children[index]!)
     }
   }
 
