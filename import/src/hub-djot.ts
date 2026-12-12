@@ -164,7 +164,8 @@ function quotedParagraphs(doc: Doc): WeakSet<Para> {
   const separated = new WeakSet<Para>()
   const pending: AstNode[] = [doc, ...Object.values(doc.footnotes ?? {})]
   while (pending.length > 0) {
-    const node = pending.pop()!
+    const node = pending.pop()
+    if (node === undefined) break
     if (node.tag === 'block_quote') {
       const paragraphs = node.children.filter((child): child is Para => child.tag === 'para')
       if (paragraphs.length > 1) for (const paragraph of paragraphs) separated.add(paragraph)
