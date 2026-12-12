@@ -31,6 +31,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - Every call refuses an option it does not read with `unread-option`; `renderDiff` no longer accepts `includes` (#6489).
 - The inline spoiler keeps its content in `children`, so references inside it resolve, and a heading holding a spoiler gets an id that includes the spoiler text (#6497).
 - The 0.2.1 public API settles the shared names (markup-carve/carve#8042, #6515). Root `tabsExtensions` and `tabsRenderer` are gone (use `tabs()` from `@markup-carve/carve/extensions`), as are `exportDocument` and `exportTargets` (use `toMarkdown` or a registered writer, and `EXPORT_TARGETS`). The root `ImportOptions` is `CoreImportOptions`, `RenderOutput` is `RenderResult`, `linkPolicy` takes `allow` and `deny`, source ranges use `startOffset` and `endOffset` in `ByteRange`, cause codes are kebab-case, and labels are a checked `Labels` record. `UPGRADING.md` lists every change.
+- Arrows follow the final rule of the specification (markup-carve/carve#8096, #6534, #6538, #6539). `<=>` is now text (0.2.0 rendered ⇔), `<->` stays text, and a bar run longer than a long arrow stays text. The long arrows `--->`, `<---`, `<--->`, `===>`, `<===` and `<===>` render ⟶ ⟵ ⟷ ⟹ ⟸ ⟺ as six new `smart_punctuation` kinds (`long_rightwards_arrow` and the others), so a `switch` over `kind` needs the new cases. `!=`, `<=` and `>=` next to `<`, `>`, `=` or `!` stay text, so `a !== b` no longer renders `≠=` (markup-carve/carve#8098).
 
 ### Added
 
@@ -70,6 +71,9 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - Lint checks empty brace blocks behind non-span hosts once per candidate, masks attribute blocks when pairing brackets, and places findings in snippet copies at the authored source (#6371, #6528, #6387).
 - A list marker without the quote mark below a quoted list in a description or footnote stays a lazy line of the quoted item instead of ending the description or footnote (C2-B-020, markup-carve/carve#7636, #6242).
 - Heading extensions preserve unresolved reference and cross-reference text when a render profile omits the target heading (markup-carve/carve#7562, #6234).
+- `<==>` renders ⇔ instead of ⇐ followed by `>` (#6534).
+- Lint `deprecated-bare-highlight` and `fmt` no longer pair the `=` of `<=>`, `>=>`, `<=<` or `=>=` as a legacy highlight mark (markup-carve/carve#8109, #6540).
+- The writer keeps a code span whose later line would open a block, writing a space for each line feed it cannot spell and reporting `field-unspellable`. It keeps a first paragraph that would read as another block by starting the output with a blank line, keeps links whose text holds a backtick, and no longer reports a code-value loss in a loose list that keeps the value (markup-carve/carve#7991, markup-carve/carve#8090, markup-carve/carve#8091, #6531, #6536, #6537).
 
 ### Improvements
 
