@@ -23,7 +23,7 @@ describe('SMART_PUNCTUATION (C2-A-098)', () => {
   const treeOf = (node: object) => ({ type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [node] }] })
 
   it('lists every kind with the glyph and source a tree reader accepts', () => {
-    expect(SMART_PUNCTUATION).toHaveLength(19)
+    expect(SMART_PUNCTUATION).toHaveLength(25)
     expect(Object.isFrozen(SMART_PUNCTUATION) && SMART_PUNCTUATION.every((entry) => Object.isFrozen(entry))).toBe(true)
     for (const { kind, glyph, source } of SMART_PUNCTUATION) {
       expect(() => validateTree(treeOf({ type: 'smart_punctuation', kind, glyph, source })), kind).not.toThrow()
