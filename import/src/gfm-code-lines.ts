@@ -57,30 +57,30 @@ class CodeTokenOrder {
   private readonly main: Token[] = []
   private readonly definitions = new Map<string, Token[]>()
   private readonly calls = new Set<string>()
-  private definition: string | undefined
-  private insideDefinition = false
-  private duplicate = false
+  private readonly stack: Array<{ key?: string; duplicate: boolean }> = []
 
   constructor(source: string) { this.source = source }
 
   accept([kind, token]: Event): void {
     if (kind === 'exit' && token.type === 'gfmFootnoteDefinition') {
-      this.definition = undefined
-      this.insideDefinition = false
+      this.stack.pop()
       return
     }
     if (kind !== 'enter') return
     if (token.type === 'gfmFootnoteDefinition') {
-      this.insideDefinition = true
+      this.stack.push({ duplicate: false })
     } else if (token.type === 'gfmFootnoteDefinitionLabelString') {
-      this.definition = this.key(token)
-      this.duplicate = this.definitions.has(this.definition)
-      if (!this.duplicate) this.definitions.set(this.definition, [])
+      const current = this.stack.at(-1)
+      if (current === undefined) return
+      current.key = this.key(token)
+      current.duplicate = this.definitions.has(current.key)
+      if (!current.duplicate) this.definitions.set(current.key, [])
     } else if (token.type === 'gfmFootnoteCallString') {
       this.calls.add(this.key(token))
     } else if (token.type === 'codeFenced' || token.type === 'codeIndented') {
-      if (!this.insideDefinition) this.main.push(token)
-      else if (!this.duplicate && this.definition !== undefined) this.definitions.get(this.definition)?.push(token)
+      const current = this.stack.at(-1)
+      if (current === undefined) this.main.push(token)
+      else if (!current.duplicate && current.key !== undefined) this.definitions.get(current.key)?.push(token)
     }
   }
 
@@ -89,7 +89,9 @@ class CodeTokenOrder {
       for (const token of this.definitions.get(call) ?? []) this.main.push(token)
       this.definitions.delete(call)
     }
-    for (const group of this.definitions.values()) for (const token of group) this.main.push(token)
+    for (const key of Object.keys(Object.fromEntries(this.definitions))) {
+      for (const token of this.definitions.get(key) ?? []) this.main.push(token)
+    }
     return this.main
   }
 

@@ -41,3 +41,13 @@ it('joins the run after a duplicate footnote definition with code', () => {
   const input = '[^x]:\n        first\n\n[^x]:\n        duplicate\n\n> ```\n    x\n    y\n'
   expect(importDocument(input, { from: 'gfm' }).source).toContain('```\nx\ny\n```')
 })
+
+it('joins the run after numeric unreferenced GFM footnotes', () => {
+  const input = '[^2]:\n        second\n\n[^1]:\n        first\n\n> ```\n    x\n    y\n'
+  expect(importDocument(input, { from: 'gfm' }).source).toContain('```\nx\ny\n```')
+})
+
+it('joins code inside an enclosing footnote after a nested definition', () => {
+  const input = '[^o]: outer\n\n    [^i]: inner\n\n    > ```\n        x\n        y\n'
+  expect(importDocument(input, { from: 'gfm' }).source).toContain('  ```\n  x\n  y\n  ```')
+})
