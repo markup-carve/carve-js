@@ -22,7 +22,8 @@ interface Run {
   replaced: boolean
   kind?: string
   glyph?: string
-  pattern?: string
+  canonical?: string
+  clauses: string[]
 }
 
 interface Glyph {
@@ -125,13 +126,16 @@ function smartLines(read: DataReader): { lines: string[], triggers: number[] } {
     runs: Run[]
     quotes: Glyph[]
     dashes: Glyph[]
+    arrow_run: { max_bars: number }
   }>(read, 'smart-punctuation.json')
   const replaced = smart.runs.filter((run) => run.replaced)
+  const isArrow = (run: Run): boolean => run.clauses.includes('C2-I-115')
   const kinds = new Map<string, string>()
   const sources = new Map<string, string>()
   for (const row of [...replaced, ...smart.quotes, ...smart.dashes] as (Glyph & { source: string })[]) {
     kinds.set(row.kind, row.glyph)
-    sources.set(row.kind, row.source)
+    // C2-A-098: a row with `canonical` is another spelling of the kind, which keeps the canonical source.
+    if ((row as Run).canonical === undefined) sources.set(row.kind, row.source)
   }
   const names = [...kinds.keys()].sort()
   const lines = names.map((name, index) => `export const SMART_${name.toUpperCase()} = ${index}`)
@@ -139,10 +143,15 @@ function smartLines(read: DataReader): { lines: string[], triggers: number[] } {
   lines.push(...wrapJson('export const SMART_GLYPHS: readonly string[] = ', names.map((name) => kinds.get(name))))
   lines.push('/** C2-A-098: the source of each kind, as SMART_KIND_NAMES orders them. */')
   lines.push(...wrapJson('export const SMART_SOURCES: readonly string[] = ', names.map((name) => sources.get(name))))
-  // The fixed runs matched in text, the longest first (C2-I-117). An arrow is matched by its run (C2-I-115), in
-  // typography.ts. The braced en dash is an atom of the scan.
+  // C2-I-115: the arrows, matched by their whole run in typography.ts, and the longest run an arrow has.
+  lines.push('', '/** C2-I-115: each arrow spelling and its kind. */')
+  lines.push('export const SMART_ARROWS: ReadonlyMap<string, number> = new Map([')
+  for (const run of replaced.filter(isArrow)) lines.push(`  [${JSON.stringify(run.source)}, ${names.indexOf(run.kind!)}],`)
+  lines.push('])')
+  lines.push(`export const ARROW_MAX_BARS = ${smart.arrow_run.max_bars}`)
+  // The fixed runs matched in text, the longest first (C2-I-117). The braced en dash is an atom of the scan.
   const runs = replaced
-    .filter((run) => !run.source.startsWith('{') && run.pattern === undefined)
+    .filter((run) => !run.source.startsWith('{') && !isArrow(run))
     .sort((a, b) => b.source.length - a.source.length || (a.source < b.source ? -1 : 1))
   lines.push('', '/** The replaced runs, the longest first, as [source, kind]. */')
   lines.push(`export const SMART_RUNS: readonly (readonly [string, number])[] = [`)

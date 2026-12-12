@@ -5,10 +5,10 @@ import { ENTER, eventTag, EXIT, SPAN } from './events.ts'
 import { INLINE_COMMENT, SMART } from './inline-kinds.ts'
 import { type InlineState, TOKEN_END, TOKEN_START, TOKEN_TEXT, TOKEN_WIDTH, writeInlineEvent } from './inline-state.ts'
 import {
-  CHARACTER_CLASSES, CLASS_QUOTE_OPENS_AFTER, CLASS_SMART_TRIGGER,
-  SMART_APOSTROPHE, SMART_EM_DASH, SMART_EN_DASH, SMART_GLYPHS, SMART_LEFT_DOUBLE_QUOTE, SMART_LEFT_RIGHT_ARROW,
-  SMART_LEFT_RIGHT_DOUBLE_ARROW, SMART_LEFT_SINGLE_QUOTE, SMART_LEFTWARDS_ARROW, SMART_LEFTWARDS_DOUBLE_ARROW, SMART_PLUS_MINUS,
-  SMART_RIGHT_DOUBLE_QUOTE, SMART_RIGHT_SINGLE_QUOTE, SMART_RIGHTWARDS_ARROW, SMART_RIGHTWARDS_DOUBLE_ARROW, SMART_RUNS,
+  ARROW_MAX_BARS, CHARACTER_CLASSES, CLASS_QUOTE_OPENS_AFTER, CLASS_SMART_TRIGGER,
+  SMART_APOSTROPHE, SMART_ARROWS, SMART_EM_DASH, SMART_EN_DASH, SMART_GLYPHS, SMART_LEFT_DOUBLE_QUOTE,
+  SMART_LEFT_SINGLE_QUOTE, SMART_PLUS_MINUS,
+  SMART_RIGHT_DOUBLE_QUOTE, SMART_RIGHT_SINGLE_QUOTE, SMART_RUNS,
 } from './inline-tables.ts'
 import { codePointAt, codePointBefore, isAsciiDigit, isBoundarySpace, isWordCharacter, NO_CHARACTER } from './unicode.ts'
 
@@ -16,7 +16,6 @@ const ASCII = 128
 const LEFT_SINGLE = 0x2018
 const LEFT_DOUBLE = 0x201c
 const NO_MATCH = -1
-const ARROW_MIN = 3
 // Whether a character can start a match, as bytes: the text is asked this once per character.
 const TRIGGERS = Uint8Array.from(CHARACTER_CLASSES, (classes) => ((classes & CLASS_SMART_TRIGGER) === 0 ? 0 : 1))
 const SMART_TRIGGER_SEARCH = new RegExp(`[${Array.from(TRIGGERS, (trigger, code) =>
@@ -37,6 +36,11 @@ function inClass(code: number, mask: number): boolean {
 
 function isPlusOrHyphen(code: number): boolean {
   return code === PLUS || code === HYPHEN
+}
+
+/** C2-I-117: whether a neighbor of the run `kind` makes it text: `+-` needs its exact run. */
+function inLongerRun(kind: number, previous: number, next: number): boolean {
+  return kind === SMART_PLUS_MINUS && (isPlusOrHyphen(previous) || isPlusOrHyphen(next))
 }
 
 /** The character before `pos` in the text stretch that starts at `from`; before `from` it is the state's. */
@@ -90,8 +94,9 @@ function writeDashes(state: InlineState, pos: number, length: number): void {
 }
 
 /**
- * C2-I-115: the end of the arrow at `pos`, a whole run of hyphens or equals signs with `<` before it, `>` after it
- * or both, at least three characters long, and its kind in `state.smartKind`; NO_MATCH when there is none.
+ * C2-I-115: the arrow at `pos`, the whole run of hyphens or equals signs with `<` before it, `>` after it or both.
+ * Returns its end, with its kind in `state.smartKind`; NO_MATCH where the run is no arrow; and, below NO_MATCH, the
+ * negated end of a run longer than an arrow, which stays text with its angle brackets.
  */
 function arrowEnd(state: InlineState, pos: number, to: number): number {
   const text = state.text
@@ -102,18 +107,14 @@ function arrowEnd(state: InlineState, pos: number, to: number): number {
   if (bar !== HYPHEN && bar !== EQUALS) return NO_MATCH
   let end = start + 1
   while (end < to && text.charCodeAt(end) === bar) end++
-  const right = end < to && text.charCodeAt(end) === GREATER
-  if (right) end++
-  if ((!left && !right) || end - pos < ARROW_MIN) return NO_MATCH
-  state.smartKind = arrowKind(bar === HYPHEN, left, right)
+  const bars = end - start
+  if (end < to && text.charCodeAt(end) === GREATER) end++
+  else if (!left) return NO_MATCH
+  if (bars > ARROW_MAX_BARS) return -end
+  const kind = SMART_ARROWS.get(text.slice(pos, end))
+  if (kind === undefined) return NO_MATCH
+  state.smartKind = kind
   return end
-}
-
-/** C2-I-115: the glyph of a hyphen or an equals run with `<` before it, `>` after it, or both. */
-function arrowKind(hyphen: boolean, left: boolean, right: boolean): number {
-  if (left && right) return hyphen ? SMART_LEFT_RIGHT_ARROW : SMART_LEFT_RIGHT_DOUBLE_ARROW
-  if (left) return hyphen ? SMART_LEFTWARDS_ARROW : SMART_LEFTWARDS_DOUBLE_ARROW
-  return hyphen ? SMART_RIGHTWARDS_ARROW : SMART_RIGHTWARDS_DOUBLE_ARROW
 }
 
 function writeArrow(state: InlineState, pos: number, end: number): number {
@@ -128,6 +129,7 @@ function writeArrow(state: InlineState, pos: number, end: number): number {
  */
 function hyphens(state: InlineState, pos: number, to: number): number {
   const arrow = arrowEnd(state, pos, to)
+  if (arrow < NO_MATCH) return arrow
   if (arrow !== NO_MATCH) return writeArrow(state, pos, arrow)
   const text = state.text
   let end = pos
@@ -142,6 +144,7 @@ function hyphens(state: InlineState, pos: number, to: number): number {
 /** C2-I-115: an equals run is an arrow or text; a run that is no arrow is skipped whole, as the negated end. */
 function equalsRun(state: InlineState, pos: number, to: number): number {
   const arrow = arrowEnd(state, pos, to)
+  if (arrow < NO_MATCH) return arrow
   if (arrow !== NO_MATCH) return writeArrow(state, pos, arrow)
   let end = pos
   while (end < to && state.text.charCodeAt(end) === EQUALS) end++
@@ -191,17 +194,16 @@ function smartAt(state: InlineState, pos: number, from: number, to: number): num
   if (code === QUOTE_MARK || code === APOSTROPHE) return quote(state, pos, from, to, code)
   if (code === HYPHEN) return hyphens(state, pos, to)
   if (code === EQUALS) return equalsRun(state, pos, to)
-  // C2-I-115: an arrow at `<` is longer than the sign `<=`.
+  // C2-I-115: an arrow at `<` is matched before the sign `<=`.
   const arrow = code === LESS ? arrowEnd(state, pos, to) : NO_MATCH
+  if (arrow < NO_MATCH) return arrow
   if (arrow !== NO_MATCH) return writeArrow(state, pos, arrow)
   const run = runAt(text, pos, to)
   if (run === NO_MATCH) return pos
   const [source, kind] = SMART_RUNS[run]!
-  // C2-I-117: the plus-minus sign needs its exact run.
-  const next = pos + 2 < to ? codePointAt(state.text, pos + 2, to) : runNeighborAfter(state, to)
-  if (kind === SMART_PLUS_MINUS && (isPlusOrHyphen(before(state, pos, from)) || isPlusOrHyphen(next))) {
-    return pos
-  }
+  const after = pos + source.length
+  const next = after < to ? codePointAt(state.text, after, to) : runNeighborAfter(state, to)
+  if (inLongerRun(kind, before(state, pos, from), next)) return pos
   flushSpan(state, pos)
   writeSmart(state, pos, pos + source.length, kind)
   state.smartKind = kind

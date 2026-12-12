@@ -3,7 +3,7 @@
 // to the resolver of its context. A resolver returns bare, an escape, or no decision; a leaf with no
 // decision is left to the repair of write.ts.
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
-import { BRACED_MARKS } from './inline-tables.ts'
+import { ARROW_MAX_BARS, BRACED_MARKS } from './inline-tables.ts'
 import { snippetUseEnd } from './snippets.ts'
 import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
 import { NO_HOSTS } from './write-inline-pairing.ts'
@@ -442,13 +442,22 @@ export function caret(leaf: Leaf, at: number, escaped: Uint8Array): void {
 export function angle(leaf: Leaf, at: number, escaped: Uint8Array): void {
   if (isLiteral(leaf, at, escaped)) return
   const next = code(leaf, at + 1)
-  if (next === 61 && leaf.kinds[at + 1] === TEXT) {
+  if (next === 61 && leaf.kinds[at + 1] !== TEXT) return undecide(leaf, 'angle')
+  const run = next === 61 ? equalsRunAfter(leaf, at) : 0
+  // C2-I-115, C2-I-117: an arrow or the sign `<=` takes the backslash on `<`; a longer run of `=` is text.
+  if (run > 0 && run <= ARROW_MAX_BARS) {
     escaped[at] = 1
     return
   }
-  if (next === 61) return undecide(leaf, 'angle')
   // C2-I-115: `<--` is left to the hyphen run; `<-` alone stays as typed.
   if (opensAngleAtom(leaf, at)) escaped[at] = 1
+}
+
+/** The length of the run of text `=` behind `at`. */
+function equalsRunAfter(leaf: Leaf, at: number): number {
+  let end = at + 1
+  while (code(leaf, end) === 61 && leaf.kinds[end] === TEXT) end++
+  return end - at - 1
 }
 
 /** C2-B-133: `%%` at the start of a line or after whitespace opens a line comment; its first `%` takes the backslash. */

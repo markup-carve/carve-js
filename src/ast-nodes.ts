@@ -419,6 +419,12 @@ export interface SmartPunctuationNode extends NodeBase {
     | "leftwards_arrow"
     | "leftwards_double_arrow"
     | "less_than_or_equal"
+    | "long_left_right_arrow"
+    | "long_left_right_double_arrow"
+    | "long_leftwards_arrow"
+    | "long_leftwards_double_arrow"
+    | "long_rightwards_arrow"
+    | "long_rightwards_double_arrow"
     | "not_equal"
     | "plus_minus"
     | "right_double_quote"
@@ -803,8 +809,10 @@ export const FIELD_VALUES = {
   "table_column.valign": ["top","middle","bottom","baseline"],
   "smart_punctuation.kind": [
   "apostrophe", "ellipsis", "em_dash", "en_dash", "greater_than_or_equal", "left_double_quote", "left_right_arrow",
-  "left_right_double_arrow", "left_single_quote", "leftwards_arrow", "leftwards_double_arrow", "less_than_or_equal", "not_equal",
-  "plus_minus", "right_double_quote", "right_single_quote", "rightwards_arrow", "rightwards_double_arrow", "trademark",
+  "left_right_double_arrow", "left_single_quote", "leftwards_arrow", "leftwards_double_arrow", "less_than_or_equal",
+  "long_left_right_arrow", "long_left_right_double_arrow", "long_leftwards_arrow", "long_leftwards_double_arrow", "long_rightwards_arrow",
+  "long_rightwards_double_arrow", "not_equal", "plus_minus", "right_double_quote", "right_single_quote", "rightwards_arrow",
+  "rightwards_double_arrow", "trademark",
 ],
   "link.targetKind": ["url","wiki","doc","xref"],
   "image.targetKind": ["url","wiki","doc","xref"],
