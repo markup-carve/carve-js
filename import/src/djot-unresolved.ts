@@ -209,12 +209,35 @@ function outerReferenceSeparator(node: DjotNode, input: string): number {
   return -1
 }
 
+/** Preserve only escapes in nested destinations; Djot decodes escapes elsewhere in a reference key. */
+function authoredDestinationSuffix(source: string): string | undefined {
+  let destination = false
+  let preserved = false
+  let suffix = ''
+  for (let at = 0; at < source.length; at++) {
+    const ch = source[at]!
+    if (ch === '\\' && at + 1 < source.length) {
+      if (destination) { suffix += '\\'; preserved = true }
+      suffix += source[++at]
+    } else if (ch === ']' && source[at + 1] === '(') {
+      destination = true
+      suffix += ']('
+      at++
+    } else {
+      if (ch === ')') destination = false
+      suffix += ch
+    }
+  }
+  return preserved ? suffix : undefined
+}
+
 /** C2-I-077: where no Carve label holds the key, the brackets stay text. */
 function keepBrackets(node: DjotNode, reference: Reference, input: string, nextStart?: number): void {
   if (reference.collapsed ? node.tag === 'image' || !holdsComment(reference.key) : !unspellableKey(reference.key)) return
   const separator = outerReferenceSeparator(node, input)
-  const suffix = separator < 0 || node.pos === undefined ? `][${reference.collapsed ? '' : reference.key}]`
-    : input.slice(separator, node.pos.end.offset + 1)
+  const authored = separator < 0 || node.pos === undefined ? undefined
+    : authoredDestinationSuffix(input.slice(separator, node.pos.end.offset + 1))
+  const suffix = authored ?? `][${reference.collapsed ? '' : reference.key}]`
   reference.suffix = suffix + attachedAttributes(node, input, nextStart)
 }
 
