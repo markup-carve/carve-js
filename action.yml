@@ -35,7 +35,7 @@ inputs:
   version:
     description: 'npm version or dist-tag of @markup-carve/carve to run. Defaults to this Action tag engine.'
     required: false
-    default: '0.2.0'
+    default: '0.2.1'
 
 runs:
   using: composite
