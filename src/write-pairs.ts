@@ -3,6 +3,7 @@
 import { forEachSlot, INLINE_PARENTS, inlineTitleOf, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
 import { isAsciiPunctuation } from './unicode.ts'
+import { braceBlock } from './write-attributes.ts'
 
 const PAIR_RULES = [
   ['_', 'deprecated-bare-underline'], ['~', 'deprecated-bare-strike'], ['=', 'deprecated-bare-highlight'],
@@ -216,12 +217,14 @@ function ask(found: Asked, node: TextNode, at: number): void {
   else offsets.push(at)
 }
 
-function testRun(run: Run, found: Asked): void {
+function testRun(run: Run, found: Asked, before = '', after = ''): void {
   if (run.length === 0) return
-  const source = run.chunks.join('')
+  const source = `${before}${run.chunks.join('')}${after}`
+  const shift = before.length
   for (const [mark, id] of PAIR_RULES) {
-    for (let start = nextPair(source, mark, id, 0); start >= 0; start = nextPair(source, mark, id, pairEnd)) {
-      for (let at = start; at < start + mark.length; at++) askAt(run, at, found)
+    for (let start = nextPair(source, mark, id, shift); start >= 0; start = nextPair(source, mark, id, pairEnd)) {
+      if (pairEnd > shift + run.length) continue
+      for (let at = start - shift; at < start - shift + mark.length; at++) askAt(run, at, found)
     }
   }
 }
@@ -275,17 +278,30 @@ function testChildren(children: readonly Node[], escapes: ReadonlyMap<TextNode, 
   testRuns(children, escapes, found)
 }
 
+/** Only spelling characters that affect a bare highlight pair need to cross an inline node boundary. */
+function pairBoundary(node: Node): readonly [string, string] {
+  if (node.type === 'autolink') return ['<', braceBlock(node) === '' ? '>' : '}']
+  if (node.type === 'xref') return ['<', '>']
+  if (node.type === 'image' || node.type === 'literal_inline') return ['!', '']
+  if (node.type === 'smart_punctuation') return [node.source[0] ?? '', node.source.at(-1) ?? '']
+  if (node.type === 'citation_group') return [node.raw[0] ?? '', braceBlock(node) === '' ? node.raw.at(-1) ?? '' : '}']
+  return ['', '']
+}
+
 function testRuns(children: readonly Node[], escapes: ReadonlyMap<TextNode, readonly number[]>, found: Asked): void {
   let run = newRun()
+  let before = ''
   for (const child of children) {
     if (child.type === 'text') spell(run, child, escapes)
     else if (child.type === 'soft_break') softBreak(run)
     else {
-      testRun(run, found)
+      const [first, last] = pairBoundary(child)
+      testRun(run, found, before, first)
       run = newRun()
+      before = last
     }
   }
-  testRun(run, found)
+  testRun(run, found, before)
 }
 
 /** Leaves out of `found` what `escapes` already holds. */
