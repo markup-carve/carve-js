@@ -6,7 +6,8 @@ import second from './fixtures/compat-01-markdown-images-batch3-2.json'
 
 interface Case { source: string; expected: string }
 
-function pin(name: string, entry: Case): void {
+function pin(name: string, entry: Case | undefined): void {
+  if (entry === undefined) throw new Error(`Missing compatibility fixture for ${name}`)
   it(name, () => {
     const document = parse(entry.source)
     for (const result of [toMarkdown(document), exportTo('markdown', document)]) {
