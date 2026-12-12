@@ -178,3 +178,5 @@
 6229: Changes the changelog completeness gate itself. Nothing in the published package moves.
 6253: Rebalances streaming conformance CI shards. Nothing in the published package moves.
 6331: Shards the specification examples CI job. Nothing in the published package moves.
+6226: release cut only; version bump and the 0.2.1 changelog heading.
+6542: spec pin bump to the carve 0.2.1 tag; no engine behavior changed.
