@@ -444,6 +444,14 @@ describe('the planned writer', () => {
     }
   })
 
+  it('C2-I-115, C2-I-117: `<=>` and `<->` are text and are written as typed (carve#8096)', () => {
+    for (const source of ['a <=> b\n', 'a<=>b, a<->b\n', 'f <=> g <-> h\n']) {
+      const result = formatBy(source, 'both')
+      expect(result.output.source, source).toBe(source)
+      expect(result.stats.differences, source).toEqual([])
+    }
+  })
+
   it('C2-I-115, C2-I-117: a replaced run of signs takes the backslash on its first sign, and `=>` stays text', () => {
     for (const source of ['a \\==> b\n', 'a => b\n', 'a \\>= b\n', 'a == b\n', 'a \\<\\==> b\n']) {
       const result = formatBy(source, 'both')

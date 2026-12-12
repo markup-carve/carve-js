@@ -133,7 +133,7 @@ describe('C2-I-104, C2-I-105: a straight quote is read from its neighbor before 
   })
 
   it('C2-I-104: arrows and the plus-minus sign do not change', () => {
-    expect(render('a --> b <=> c +- d C++-e')).toBe('<p>a → b ⇔ c ± d C++-e</p>')
+    expect(render('a --> b <=> c +- d C++-e')).toBe('<p>a → b &lt;=&gt; c ± d C++-e</p>')
   })
 })
 

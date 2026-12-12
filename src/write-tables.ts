@@ -21,8 +21,8 @@ export const LINE_TRIGGERS: readonly number[] = [
 
 /** C2-W-095: the sources of smart punctuation that the reader replaces (C2-I-104 to C2-I-117). */
 export const SMART_SOURCES: readonly string[] = [
-  "!=", "\"", "'", "(tm)", "+-", "--", "---", "--->", "-->", "...", "<--", "<---", "<--->", "<-->", "<->", "<=", "<==", "<===", "<===>",
-  "<==>", "<=>", "===>", "==>", ">=",
+  "!=", "\"", "'", "(tm)", "+-", "--", "---", "--->", "-->", "...", "<--", "<---", "<--->", "<-->", "<=", "<==", "<===", "<===>", "<==>",
+  "===>", "==>", ">=",
 ]
 
 export const BRACED_CLOSER_MARKS = "*+,-/=^_~"

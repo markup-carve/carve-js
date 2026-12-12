@@ -802,11 +802,11 @@ describe('smart typography', () => {
     expect(inline('a... b.. c.... d......')).toBe('"a" ‹…› " b.. c" ‹…› ". d" ‹…› ‹…›')
   })
 
-  it('C2-I-115: the arrows are a closed set, and the longest match is taken', () => {
-    expect(inline('a --> b <-- c <--> d ==> e <== f <=> g')).toBe('"a " ‹→› " b " ‹←› " c " ‹↔› " d " ‹⇒› " e " ‹⇐› " f " ‹⇔› " g"')
+  it('C2-I-115: the arrows are a closed set, `<->` and `<=>` are text, and the longest match is taken', () => {
+    expect(inline('a --> b <-- c <--> d ==> e <== f <=> g')).toBe('"a " ‹→› " b " ‹←› " c " ‹↔› " d " ‹⇒› " e " ‹⇐› " f <=> g"')
     expect(inline('a -> b <- c => d')).toBe('"a -> b <- c => d"')
     expect(inline('a-->b a<--b')).toBe('"a" ‹→› "b a" ‹←› "b"')
-    expect(inline('a ===> b <==> c <-> d <===> e')).toBe('"a " ‹⟹› " b " ‹⇔› " c " ‹↔› " d " ‹⟺› " e"')
+    expect(inline('a ===> b <==> c <-> d <===> e')).toBe('"a " ‹⟹› " b " ‹⇔› " c <-> d " ‹⟺› " e"')
     expect(inline('a <= b ->= c !==> d')).toBe('"a " ‹≤› " b -" ‹≥› " c !" ‹⇒› " d"')
   })
 
@@ -824,7 +824,7 @@ describe('smart typography', () => {
   it('C2-I-117: a comparison sign next to <, >, = or ! is text (carve#8098)', () => {
     expect(inline('a !== b >>= c <<= d >=> e <=< f =>= g !=! h')).toBe('"a !== b >>= c <<= d >=> e <=< f =>= g !=! h"')
     expect(inline('0<=x<=1 a!=b')).toBe('"0" ‹≤› "x" ‹≤› "1 a" ‹≠› "b"')
-    expect(inline('a <== b <=> c')).toBe('"a " ‹⇐› " b " ‹⇔› " c"')
+    expect(inline('a <== b <=> c <-> d')).toBe('"a " ‹⇐› " b <=> c <-> d"')
   })
 
   it('C2-I-117: the comparison signs, plus-minus and the trademark sign', () => {

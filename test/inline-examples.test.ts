@@ -115,7 +115,7 @@ const EXAMPLES: readonly (readonly [number, readonly string[], string])[] = [
   [98, ['say \'word'], 'p["say " ‹‘› "word"]'],
   [99, ['pages 1--10 and a---b and a----b and `git log --oneline` and x --- y'], 'p["pages 1" ‹–› "10 and a" ‹—› "b and a" ‹–› ‹–› "b and " code"git log --oneline" " and x " ‹—› " y"]'],
   [100, ['a--->b and a<---b and a --> b'], 'p["a" ‹⟶› "b and a" ‹⟵› "b and a " ‹→› " b"]'],
-  [101, ['x -- y and wait... really and a --> b <-- c <--> d ==> e <== f <=> g'], 'p["x " ‹–› " y and wait" ‹…› " really and a " ‹→› " b " ‹←› " c " ‹↔› " d " ‹⇒› " e " ‹⇐› " f " ‹⇔› " g"]'],
+  [101, ['x -- y and wait... really and a --> b <-- c <--> d ==> e <== f <=> g'], 'p["x " ‹–› " y and wait" ‹…› " really and a " ‹→› " b " ‹←› " c " ‹↔› " d " ‹⇒› " e " ‹⇐› " f <=> g"]'],
   [102, ['a != b, a <= b, a >= b, 5 +- 1, Carve(tm), (c), x -> y, k => v'], 'p["a " ‹≠› " b, a " ‹≤› " b, a " ‹≥› " b, 5 " ‹±› " 1, Carve" ‹™› ", (c), x -> y, k => v"]'],
   [103, ['\\"straight\\" and `"code"` and [a](/u "it\'s")'], 'p[""straight" and " code""code"" " and " a(/u "it\'s")["a"]]'],
   [104, [`${'{^'.repeat(201)}x${'^}'.repeat(201)}`], `p[${'sup['.repeat(200)}"{^x"${']'.repeat(200)} "^}"]`],
