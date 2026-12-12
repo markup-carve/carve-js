@@ -103,7 +103,9 @@ class CodeValueRepair {
       for (; following < this.separators.length && this.separators[following] === ' '; following++) {
         nextLine += ' ' + this.valueLines[following + 1]!
       }
-      if (spellsLine(nextLine, nextLine, this.run, this.container, following < this.separators.length)) {
+      const padded = codeSpan(`a\n${nextLine}`).split('\n').at(-1)!
+      const sourceLine = padded.endsWith(this.run) ? padded.slice(0, -this.run.length) : padded
+      if (spellsLine(nextLine, sourceLine, this.run, this.container, following < this.separators.length)) {
         this.separators[at] = '\n'
       }
     }
@@ -113,7 +115,7 @@ class CodeValueRepair {
     const next = this.valueLines[at + 1]!
     return this.separators[at] !== ' ' || /[ \t\r]$/u.test(this.valueLines[at]!) ||
       (this.container === 'list' && ORDERED_INTERRUPT.test(next)) ||
-      /^[ \t]*%%/u.test(next) || /^[ \t]{4}/u.test(next)
+      /^[ \t]*(?:%%|:::|#{1,6}[ \t]|[-*+][ \t])/u.test(next) || /^[ \t]{4}/u.test(next)
   }
 }
 
@@ -135,6 +137,13 @@ function hasRefusal(output: WriteOutput): boolean {
   return output.diagnostics.some(entry => entry.code === 'writer-refused')
 }
 
+function unresolvedRepairs(document: DocumentNode, output: WriteOutput, repairs: readonly CodeRepair[]): CodeRepair[] {
+  const flagged = repairs.filter(repair => losesValue(output, repair.path))
+  if (flagged.length === 0) return []
+  const readback = buildSource(output.source, false).document
+  return flagged.filter(repair => codeAt(readback, repair.path)?.value !== codeAt(document, repair.path)?.value)
+}
+
 /** Use the fewest substitutions that keep the code node in the written tree. */
 export function repairCodeLineFeeds<T>(document: DocumentNode, first: Written<T>, enabled: boolean, check: boolean,
   write: (tree: DocumentNode) => Written<T>): Written<T> {
@@ -147,14 +156,19 @@ export function repairCodeLineFeeds<T>(document: DocumentNode, first: Written<T>
   }
   let current = write(candidate)
   if (hasRefusal(current.output)) return first
-  const unresolved = repairs.filter(repair => losesValue(current.output, repair.path))
+  let unresolved = unresolvedRepairs(candidate, current.output, repairs)
   if (unresolved.length > 0) {
-    for (const repair of unresolved) setValue(candidate, repair, repair.value)
+    for (const repair of unresolved) setValue(candidate, repair, repair.value.replace(/\n/gu, ' '))
     current = write(candidate)
+    if (hasRefusal(current.output)) return first
+    unresolved = unresolvedRepairs(candidate, current.output, unresolved)
+    for (const repair of unresolved) setValue(candidate, repair, repair.value)
+    if (unresolved.length > 0) current = write(candidate)
   }
   const retained = repairs.filter(repair => codeAt(candidate, repair.path)?.value !== repair.value &&
-    !losesValue(current.output, repair.path)).map(repair => repair.entry)
+    !unresolved.some(entry => entry.path === repair.path))
   if (retained.length === 0) return first
-  const diagnostics = inDocumentOrder(document, [...current.output.diagnostics, ...retained])
+  const additional = retained.filter(repair => !losesValue(current.output, repair.path)).map(repair => repair.entry)
+  const diagnostics = inDocumentOrder(document, [...current.output.diagnostics, ...additional])
   return { ...current, output: { ...current.output, diagnostics } }
 }
