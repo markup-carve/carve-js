@@ -4,7 +4,7 @@ import { nodeAtPointer } from './annotation-text.ts'
 import { cloneTree, type DocumentNode } from './ast.ts'
 import { buildSource } from './ast-blocks.ts'
 import { inDocumentOrder, type Diagnostic } from './diagnostics.ts'
-import { codeSpan } from './write-inline.ts'
+import { codeSpan } from './write-code-span.ts'
 import type { WriteOutput } from './write.ts'
 
 type Written<T> = { output: WriteOutput, stats: T }
