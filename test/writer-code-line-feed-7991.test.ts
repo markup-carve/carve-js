@@ -174,6 +174,28 @@ describe('carve#7991: unspellable line feed in code value', () => {
     ])
   })
 
+  it('probes the immediate quote inside a list', () => {
+    const nested: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
+      type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [{
+        type: 'list_item', children: [{ type: 'block_quote', children: [{
+          type: 'paragraph', children: [{ type: 'text', value: 'p ' }, { type: 'code', value: 'x\n1. y\n%% x' }],
+        }] }],
+      }],
+    }] }
+    const output = writeWithDiagnostics(nested)
+    expect(output.source).toContain('`x\n  > 1. y %% x`')
+    expect(output.diagnostics.map(({ code }) => code)).toContain('field-unspellable')
+  })
+
+  it('tries the first break when later lines must join', () => {
+    const plain: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
+      type: 'paragraph', children: [{ type: 'text', value: 'p ' }, { type: 'code', value: '\n```\n> x\na' }],
+    }] }
+    const output = writeWithDiagnostics(plain)
+    expect(output.source).toBe('p `\n``` > x a`\n')
+    expect(output.diagnostics.map(({ code }) => code)).toEqual(['field-unspellable'])
+  })
+
   it('keeps the code in a loose list when the nearest retry still reports its value lost', () => {
     const loose = structuredClone(tree)
     const list = loose.children[0]

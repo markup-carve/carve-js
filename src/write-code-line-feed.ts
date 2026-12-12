@@ -32,14 +32,13 @@ function codeAt(document: DocumentNode, path: string) {
 
 function containerOf(document: DocumentNode, path: string): ProbeContainer {
   let pointer = path.slice(0, -'/value'.length)
-  let quote = false
   while (pointer.length > 0) {
     pointer = pointer.slice(0, pointer.lastIndexOf('/'))
     const type = nodeAtPointer(document, pointer)?.type
     if (type === 'list') return 'list'
-    if (type === 'block_quote') quote = true
+    if (type === 'block_quote') return 'quote'
   }
-  return quote ? 'quote' : 'plain'
+  return 'plain'
 }
 
 /** Probe a continuation in the code node's block context. */
@@ -173,6 +172,11 @@ function finalBreakValue(value: string): string {
   return last < 0 ? value : `${value.slice(0, last).replace(/\n/gu, ' ')}${value.slice(last)}`
 }
 
+function firstBreakValue(value: string): string {
+  const first = value.indexOf('\n')
+  return first < 0 ? value : `${value.slice(0, first + 1)}${value.slice(first + 1).replace(/\n/gu, ' ')}`
+}
+
 class CodeRepairFallback {
   private readonly candidate: DocumentNode
   private current: Written
@@ -188,15 +192,18 @@ class CodeRepairFallback {
     if (hasRefusal(this.current.output)) return null
     let unresolved = this.unresolved(repairs)
     if (unresolved.length > 0) {
+      this.apply(unresolved, firstBreakValue)
+      if (!hasRefusal(this.current.output)) unresolved = this.unresolved(unresolved)
+    }
+    if (unresolved.length > 0) {
       this.apply(unresolved, finalBreakValue)
-      if (hasRefusal(this.current.output)) return null
-      unresolved = this.unresolved(unresolved)
+      if (!hasRefusal(this.current.output)) unresolved = this.unresolved(unresolved)
     }
     if (unresolved.length > 0) {
       this.apply(unresolved, value => value.replace(/\n/gu, ' '))
-      if (hasRefusal(this.current.output)) return null
-      unresolved = this.unresolved(unresolved)
+      if (!hasRefusal(this.current.output)) unresolved = this.unresolved(unresolved)
     }
+    if (hasRefusal(this.current.output)) return null
     if (unresolved.length > 0) this.apply(unresolved, value => value)
     return { current: this.current, unresolved }
   }
