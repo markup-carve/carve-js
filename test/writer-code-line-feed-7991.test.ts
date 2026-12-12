@@ -55,6 +55,23 @@ describe('carve#7991: unspellable line feed in code value', () => {
     expect(output.diagnostics.map(({ code, path }) => [code, path])).toEqual([['field-unspellable', codePath]])
   })
 
+  it.each([
+    ['x\n1. \n2. ', '`x 1.  2. `'],
+    ['first\nsecond\n1. \n2. \nthird', '`first\n  second 1.  2.  third`'],
+  ])('repairs interacting ordered lines in %s', (value, spelling) => {
+    const mixed = structuredClone(tree)
+    const list = mixed.children[0]
+    if (list?.type !== 'list') throw new Error('test list is missing')
+    const paragraph = list.children[0]?.children[0]
+    if (paragraph?.type !== 'paragraph') throw new Error('test paragraph is missing')
+    const code = paragraph.children[3]
+    if (code?.type !== 'code') throw new Error('test code is missing')
+    code.value = value
+    const output = writeWithDiagnostics(mixed)
+    expect(output.source).toContain(spelling)
+    expect(output.diagnostics.map(({ code, path }) => [code, path])).toEqual([['field-unspellable', codePath]])
+  })
+
   it('keeps the surrounding quote when the list is quoted', () => {
     const quoted: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
       type: 'block_quote', children: [structuredClone(tree.children[0] as Block)],

@@ -40,9 +40,17 @@ function nearestValue(value: string): string {
   const sourceLines = codeSpan(value).split('\n')
   const run = /^`+/u.exec(sourceLines[0]!)![0]
   const separators = Array<string>(valueLines.length - 1).fill('\n')
+  let orderedBefore = false
   for (let at = 1; at < valueLines.length; at++) {
-    if (spellsLine(valueLines[at]!, sourceLines[at]!.replace(new RegExp(`${run}$`, 'u'), ''), run)) continue
-    separators[at - 1] = ' '
+    const line = valueLines[at]!
+    const before = valueLines[at - 1]!
+    const ordered = /^[ \t]*(?:[0-9]+|[a-zA-Z]+)[.)][ \t]+/u.test(line)
+    const sourceLine = sourceLines[at]!
+    const content = sourceLine.endsWith(run) ? sourceLine.slice(0, -run.length) : sourceLine
+    const spells = spellsLine(line, content, run)
+    const losesLineEnd = /[ \t\r]$/u.test(before) || (at > 1 && /^[ \t]*$/u.test(before))
+    if (!spells || losesLineEnd || (orderedBefore && ordered)) separators[at - 1] = ' '
+    orderedBefore = ordered && separators[at - 1] === ' '
   }
   return valueLines.map((line, at) => line + (separators[at] ?? '')).join('')
 }
