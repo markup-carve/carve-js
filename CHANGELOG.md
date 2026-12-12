@@ -35,7 +35,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 ### Added
 
 - The opt-in `semanticSpan()` extension renders `[text]{q}` as `<q>` and a valued `cite` beside it as the quote's `cite` attribute (markup-carve/carve#7436, #6243).
-- `renderDiff(before, after, options?)` writes a readable HTML change view with insertion and deletion markers; it matches `render(after)` apart from the markers, follows the render profile, and bounds the alignment work on large documents (markup-carve/carve#6274, #6238, #6453, #6455, #6459, #6460, #6464, #6466, #6469).
+- `renderDiff(before, after, options?)` writes a readable HTML change view with insertion and deletion markers; it matches `render(after)` apart from the markers, follows the render profile, keeps live ordinals of `data-value` items, and bounds the alignment work on large documents (markup-carve/carve#6274, #6238, #6453, #6455, #6459, #6460, #6464, #6466, #6469, #6530).
 - Restored from 0.1: `mergeTree` and `carve merge`, version 2 source patches, reversible tree patches with `summarizeTreeChanges`, the table preservation report, and BBCode import with ranged loss reports. Change summaries pair cross-parent moves, and `mergeTree` reports moves across an insertion gap and moved-then-deleted nodes as conflicts (#6284, #6306, #6309, #6310, #6361, #6382, #6384).
 
 - Append-only streaming sessions and incremental lint sessions now support editor updates; streaming snapshots track full-context HTML changes (#6241, #6246, #6268, #6279, #6281).
