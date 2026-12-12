@@ -32,7 +32,12 @@ const operatorOf = (expr: Expr): [string, Expr, Record<string, Expr>] | undefine
   return key === undefined ? undefined : [key, node[key], node]
 }
 const argsOf = (arg: Expr): Expr[] => (Array.isArray(arg) ? arg : [])
-const pairScanArgs = (mode: string): string => mode === 'highlight' ? 'true, true' : mode === 'strict' ? 'true' : 'false'
+function pairScanArgs(mode: string): string {
+  if (mode === 'highlight') return 'true, true'
+  if (mode === 'strict') return 'true'
+  if (mode === 'undefined') return 'false'
+  throw new Error(`Unknown pair scan mode: ${mode}`)
+}
 // Whether compiled code reads anything but the item of a lookup: the record being checked, its line, a let or the run.
 const readsRecord = (code: string): boolean => /\b(?:self|line|context|v_\w+|path)\b/.test(code.replace(/"(?:[^"\\]|\\.)*"/g, '""'))
 const literal = (value: unknown): string => (value === undefined ? 'undefined' : JSON.stringify(value))
