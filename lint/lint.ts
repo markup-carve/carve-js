@@ -164,7 +164,8 @@ const RESOLVED_NUMBER_TYPES = new Set([
 ])
 
 const resolvedNumber = (type: ViewValue, key: string): boolean =>
-  key === 'number' && typeof type === 'string' && RESOLVED_NUMBER_TYPES.has(type)
+  (key === 'number' && typeof type === 'string' && RESOLVED_NUMBER_TYPES.has(type))
+  || (type === 'caption_number' && key === 'n')
 
 /** Resolution may add these fields to one view after a claim copied the other view. */
 const lintKeys = (value: object): string[] => {

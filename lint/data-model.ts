@@ -742,6 +742,7 @@ export class DataWalk {
   readonly attributed: Attributed = { nodes: [], paths: [], inline: [] }
   private readonly treeIds: ModelId[] = []
   private readonly idIndex = new Map<string, ModelId>()
+  private fallbackIdsCollected = false
   private readonly raws: Node[] = []
   private idCache: ModelId[] | undefined = undefined
   private holder: { path: string, type: string, inline: boolean } | undefined = undefined
@@ -802,7 +803,10 @@ export class DataWalk {
   collectFallbackIds(node: Node): void {
     const pending = [node]
     for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
-      if (current.type === 'heading' && current.generatedId !== undefined) this.addId(current.generatedId, current)
+      if (current.type === 'heading' && current.generatedId !== undefined) {
+        this.addId(current.generatedId, current)
+        this.fallbackIdsCollected = true
+      }
       const children: Node[] = []
       forEachSlot(current, (slot) => { children.push(...slot) })
       for (let index = children.length - 1; index >= 0; index--) pending.push(children[index]!)
@@ -819,6 +823,10 @@ export class DataWalk {
    */
   ids(): readonly ModelId[] {
     if (this.idCache !== undefined) return this.idCache
+    if (this.fallbackIdsCollected) {
+      this.treeIds.sort((a, b) => a.start - b.start)
+      this.treeIds.forEach((record, index) => { record.index = index })
+    }
     const resolved = this.context.resolved
     if (resolved === undefined) return (this.idCache = this.treeIds)
     const rendered = renderedIds(resolved)
