@@ -91,6 +91,16 @@ function contentLines(c: Check, start: number, content: string): [number, number
     asciiContentLines(source, start, content) : unicodeContentLines(c, start, content)
 }
 
+/** Use the leaf's own line unless it holds attributes before the first inline line. */
+function leafContentLines(c: Check, a: Node, content: string): [number, number, string, boolean][] | null {
+  const start = a.pos?.startOffset
+  if (start === undefined) return null
+  const atStart = contentLines(c, start, content)
+  if (atStart !== null) return atStart
+  const firstInline = childNodes(a)[0]?.pos?.startOffset
+  return firstInline === undefined || firstInline === start ? null : contentLines(c, firstInline, content)
+}
+
 /** ASCII offsets are UTF-8 byte offsets, so no per-line encoding or byte-by-byte comparison is needed. */
 function asciiContentLines(source: string, start: number, content: string): [number, number, string, boolean][] | null {
   let lineStart = start === 0 ? 0 : source.lastIndexOf('\n', start - 1) + 1
@@ -172,15 +182,12 @@ function toContent(lines: readonly [number, number, string, boolean][], at: numb
  * lies on a text of the tree behind the node of the stop, where the tree holds no node of its type, reports its opener.
  */
 export function reportUnheld(c: Check, e: LeafBlock, a: Node): void {
-  // A leaf's position can start on an attribute line. Its first inline child
-  // locates the line that actually carries the content being mapped.
-  const start = childNodes(a)[0]?.pos?.startOffset ?? a.pos?.startOffset
   const stop = c.stopNode
-  if (c.source === null || start === undefined || !c.stageB &&
+  if (c.source === null || a.pos === undefined || !c.stageB &&
     (stop === null || !opensFrom(childNodes(a), c.stopByte))) return
   const children = writtenChildren(e)
   const content = writeInlines(c.w, children, c.flags)
-  const lines = contentLines(c, start, content)
+  const lines = leafContentLines(c, a, content)
   if (lines === null) return
   const map: WrittenMap = { texts: [], held: new Set(), spans: new Map() }
   mapWritten(c, e, children, content, 0, content.length, 0, map)

@@ -10,3 +10,10 @@ it('reports unheld inline constructs after a leaf attribute line', () => {
     expect(format(expected)).toBe(expected)
   }
 })
+
+it('keeps the first inline line when it only looks like an attribute', () => {
+  const source = String.raw`\{:fr}
+\<\/\#Plan>`
+  const expected = format(source)
+  expect(format(expected)).toBe(expected)
+})
