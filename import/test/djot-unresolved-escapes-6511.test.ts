@@ -6,6 +6,7 @@ it.each([
   [String.raw`[a][[l](u\*v)]`, String.raw`\[a]\[\[l](u\\*v)]` + '\n'],
   [String.raw`[a][[l](u\ v)]`, String.raw`\[a]\[[l](u\\ v)]` + '\n'],
   [String.raw`[a][foo\q [l](u\)v)]`, String.raw`\[a]\[foo\q \[l](u\\)v)]` + '\n'],
+  [String.raw`[a][[l](u\*foo(bar)\*v)]`, String.raw`\[a]\[\[l](u\\*foo(bar)\\*v)]` + '\n'],
   [String.raw`[[a][b]][[l](u\)v)]`, String.raw`\[[a][b]]\[\[l](u\\)v)]` + '\n'],
   [String.raw`[a][[b][c]]`, String.raw`\[a]\[[b]\[c]]` + '\n'],
   ['[a `][`][[b][c]]', '\\[a `][`]\\[[b]\\[c]]\n'],

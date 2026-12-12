@@ -210,22 +210,32 @@ function outerReferenceSeparator(node: DjotNode, input: string): number {
 }
 
 /** Preserve only escapes in nested destinations; Djot decodes escapes elsewhere in a reference key. */
+function referenceEscapePrefix(depth: number, next: string): boolean {
+  return depth > 0 || !/[!-/:-@[-`{-~]/u.test(next)
+}
+
+function destinationDepth(ch: string, depth: number): number {
+  if (ch === '(' && depth > 0) return depth + 1
+  if (ch === ')' && depth > 0) return depth - 1
+  return depth
+}
+
 function authoredDestinationSuffix(source: string): string | undefined {
-  let destination = false
+  let destination = 0
   let preserved = false
   let suffix = ''
   for (let at = 0; at < source.length; at++) {
     const ch = source[at]!
     if (ch === '\\' && at + 1 < source.length) {
-      if (destination) { suffix += '\\'; preserved = true }
-      else if (!/[!-/:-@[-`{-~]/u.test(source[at + 1]!)) suffix += '\\'
+      if (destination > 0) preserved = true
+      if (referenceEscapePrefix(destination, source[at + 1]!)) suffix += '\\'
       suffix += source[++at]
     } else if (ch === ']' && source[at + 1] === '(') {
-      destination = true
+      destination = 1
       suffix += ']('
       at++
     } else {
-      if (ch === ')') destination = false
+      destination = destinationDepth(ch, destination)
       suffix += ch
     }
   }
