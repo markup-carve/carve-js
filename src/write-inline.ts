@@ -13,6 +13,7 @@ import { snippetUseSpelling } from './snippets.ts'
 import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
+import { codeSpan } from './write-code-span.ts'
 import { imageNode } from './write-inline-image.ts'
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
 import { braced, bracedPair, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
@@ -48,22 +49,6 @@ type InlineWriters = { [T in keyof NodeOfType]?: (w: Writer, node: NodeOfType[T]
 
 export type InlineWriter = (w: Writer, node: InlineParent, flags: number) => string
 
-
-
-/** The lengths of the runs of `code` in `value`, as the indexes that are set. */
-function runLengths(value: string, code: number): number[] {
-  const lengths: number[] = []
-  let run = 0
-  for (let at = 0; at <= value.length; at++) {
-    if (at < value.length && value.charCodeAt(at) === code) run++
-    else {
-      if (run > 0) lengths[run] = 1
-      run = 0
-    }
-  }
-  return lengths
-}
-
 /**
  * C2-W-059: a braced comment, written `{%%}` when its value is empty. C2-W-022: a value that starts with a line break
  * takes no space after `{%`, which would end the line; the reader removes that space anyway (C2-A-074).
@@ -74,15 +59,7 @@ export function bracedComment(value: string): string {
 }
 
 /** C2-W-077: the shortest backtick run that does not occur in `value`, with padding where the ends need it. */
-export function codeSpan(value: string): string {
-  const taken = runLengths(value, BACKTICK)
-  let length = 1
-  while (taken[length] !== undefined) length++
-  const run = '`'.repeat(length)
-  const open = value.startsWith('`') ? ' ' : ''
-  const close = value.endsWith('`') ? ' ' : ''
-  return `${run}${open}${value}${close}${run}`
-}
+export { codeSpan } from './write-code-span.ts'
 
 /**
  * C2-W-077, C2-W-117: C2-I-016 removes a space between a backtick and the run, so a value that starts with a space and a

@@ -23,6 +23,7 @@ import { holdsLineFeedValue } from './write-attributes.ts'
 import { blankLinesBetween, topPredecessors } from './write-block-sequence.ts'
 import { parseWritten } from './write-check.ts'
 import { writerDiagnostics } from './write-diagnostics.ts'
+import { repairCodeLineFeeds } from './write-code-line-feed.ts'
 import { flattenSlots } from './write-flatten.ts'
 import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
@@ -480,7 +481,7 @@ function attachAuthoredSource(w: Pick<Writer, 'authored' | 'authoredLines'>,
 export function writeTreeWithStats(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath = 'plan',
   check = options?.check !== false, linkKeys?: ReadonlySet<string>, original: string | null = layoutSource(options?.layout),
   verifiedSourceBytes?: Uint8Array, budget?: LossBudget, abbreviations?: ReadonlyMap<string, string>,
-  authoredSource?: AuthoredSource):
+  authoredSource?: AuthoredSource, repairCode = true):
   { output: WriteOutput, stats: WriterStats } {
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
   const run: WriterRun = { path, check, stats }
@@ -500,7 +501,9 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   referenceHrefLosses(w, document, source, linkKeys)
   const diagnostics = writerDiagnostics(document, w, stats, budget, check)
   stats.parses = w.parses
-  return { output: { source, diagnostics }, stats }
+  const first = { output: { source, diagnostics }, stats }
+  return repairCodeLineFeeds(document, first, repairCode, check, tree => writeTreeWithStats(tree, options, path, check, linkKeys, original,
+    verifiedSourceBytes, budget, abbreviations, authoredSource, false))
 }
 
 
