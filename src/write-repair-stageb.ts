@@ -8,6 +8,7 @@ import { writeBlocks } from './write-block-sequence.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { repairedBracketBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
+import { stageBInitialBlank, tryFirstBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
 import { refuseLeafLines } from './write-group-shape.ts'
@@ -35,6 +36,11 @@ export function repairGroupStageB(w: Writer, run: WriterRun, document: DocumentN
   if (w.lines.length === 0) return end
   if (!stageBWithinBudget(w, group, start)) return end
   const unformed = compareGroup(w, document, group, first, true)
+  if (first && tryFirstBlank(w, document, group, () => stageBWithinBudget(w, group, start))) {
+    finishStageBLint(w, group, false, end)
+    countRepaired(w, run, start)
+    return end
+  }
   const bare = bareWithForms(w, document, group, first, end, start, unformed)
   if (bare === null) return end
   if (bare.readsBack) {
@@ -111,16 +117,6 @@ function stageBWithinBudget(w: Pick<Writer, 'lines' | 'work' | 'losses'>, group:
   const host = group[0]
   if (host !== undefined) refuseRepair(w, host)
   return false
-}
-
-function stageBInitialBlank(w: Pick<Writer, 'lines' | 'parsed' | 'losses'>,
-  bare: Check, group: readonly Node[], lossStart: number): boolean {
-  // A literal leading BOM would become the source signature unless a blank line stands before it.
-  if (group[0]?.type === 'paragraph' && w.lines[0]?.charCodeAt(0) === 0xfeff) return true
-  return group[0]?.type === 'paragraph' && w.parsed?.children[0]?.type !== 'paragraph' &&
-    w.losses.entries.length === lossStart && bare.losses.length > 0 &&
-    bare.losses.every(([, field]) => field === null) && bare.escapes.length === 0 &&
-    bare.forms.length === 0 && bare.constructs.size === 0
 }
 
 /** Prepare bulk kinds and table repairs from the one bare comparison. */
