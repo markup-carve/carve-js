@@ -87,9 +87,11 @@ class CodeValueRepair {
   private shiftBreaks(): void {
     for (let at = 0; at < this.separators.length - 1; at++) {
       if (this.separators[at] !== ' ' || this.separators[at + 1] !== '\n') continue
+      // A nonempty preceding line may make another continuation unsafe after the swap.
+      if (this.valueLines[at] !== '') continue
       if (/[ \t\r]$/u.test(this.valueLines[at] ?? '')) continue
       const joined = `${this.valueLines[at + 1]} ${this.valueLines[at + 2]}`
-      const sourceLine = `${joined.startsWith('`') ? ' ' : ''}${joined}${joined.endsWith('`') ? ' ' : ''}`
+      const sourceLine = `${joined}${at + 2 === this.valueLines.length - 1 && joined.endsWith('`') ? ' ' : ''}`
       if (spellsLine(joined, sourceLine, this.run, this.container, at + 2 < this.valueLines.length - 1)) {
         this.separators[at] = '\n'
         this.separators[at + 1] = ' '
@@ -123,7 +125,7 @@ class CodeValueRepair {
       for (; following < this.separators.length && this.separators[following] === ' '; following++) {
         nextLine += ' ' + (this.valueLines[following + 1] ?? '')
       }
-      const sourceLine = `${nextLine.startsWith('`') ? ' ' : ''}${nextLine}${nextLine.endsWith('`') ? ' ' : ''}`
+      const sourceLine = `${nextLine}${following === this.separators.length && nextLine.endsWith('`') ? ' ' : ''}`
       if (spellsLine(nextLine, sourceLine, this.run, this.container, following < this.separators.length)) {
         this.separators[at] = '\n'
       }

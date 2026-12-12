@@ -143,6 +143,19 @@ describe('carve#7991: unspellable line feed in code value', () => {
     ])
   })
 
+  it('pads a backtick only at the span edge after joining an unsafe break', () => {
+    const quoted: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
+      type: 'block_quote', children: [{ type: 'paragraph', children: [
+        { type: 'text', value: 'p ' }, { type: 'code', value: '1. a\n```\n`\na' },
+      ] }],
+    }] }
+    const output = writeWithDiagnostics(quoted)
+    expect(output.source).toBe('> p ``1. a ```\n> `\n> a``\n')
+    expect(output.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+      ['field-unspellable', '/children/0/children/0/children/1/value'],
+    ])
+  })
+
   it('keeps the code in a loose list when the nearest retry still reports its value lost', () => {
     const loose = structuredClone(tree)
     const list = loose.children[0]
