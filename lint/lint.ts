@@ -158,11 +158,19 @@ const sourceSpan = (node: Node): string | undefined => node.pos === undefined ? 
 const NO_SPANS: ReadonlyMap<string, readonly Node[]> = new Map()
 
 type ViewValue = unknown
+const RESOLVED_NUMBER_TYPES = new Set([
+  'footnote_ref', 'inline_footnote', 'figure_group', 'table', 'paragraph', 'code_block',
+  'block_quote', 'include', 'block_extension', 'math',
+])
+
+const resolvedNumber = (type: ViewValue, key: string): boolean =>
+  key === 'number' && typeof type === 'string' && RESOLVED_NUMBER_TYPES.has(type)
 
 /** Resolution may add these fields to one view after a claim copied the other view. */
 const lintKeys = (value: object): string[] => {
   const type: ViewValue = Reflect.get(value, 'type')
-  return Object.keys(value).filter((key) => key !== 'generatedId' && !(type === 'xref' && key === 'href'))
+  return Object.keys(value).filter((key) => key !== 'generatedId' && !(type === 'xref' && key === 'href')
+    && !resolvedNumber(type, key))
 }
 
 function compareArray(a: ViewValue[], b: ViewValue[], pending: [ViewValue, ViewValue][]): boolean {

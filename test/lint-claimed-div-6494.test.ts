@@ -50,6 +50,12 @@ describe('lint inside a claimed div', () => {
       .map((finding) => finding.code)).toContain('unresolved-reference-link')
   })
 
+  it('does not revisit a fallback after footnote numbering', () => {
+    const source = '::: details\n[^n] ![alt][missing]\n:::\n\n[^n]: note\n'
+    expect(lint(source, options).filter((finding) => finding.code === 'unresolved-reference-link'))
+      .toHaveLength(1)
+  })
+
   it('resolves cross-references to ids in the body', () => {
     expect(lint('::: details\n{#x}\n# H\n\nSee </#x>.\n:::\n', options)).toEqual([])
     expect(lint('::: details\n# H\n\nSee </#h>.\n:::\n', options)
