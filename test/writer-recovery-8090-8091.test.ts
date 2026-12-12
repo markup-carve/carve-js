@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
 import { formatWithDiagnostics } from '../src/format.ts'
-import { writeWithDiagnostics } from '../src/write.ts'
+import { writeTreeWithStats, writeWithDiagnostics } from '../src/write.ts'
 
 it('carve#8090: keeps a first paragraph with a frontmatter-shaped dash on line one', () => {
   const input = ' ---\n---\n= ading that\n'
@@ -20,4 +20,8 @@ it('carve#8091: escapes text backticks across link boundaries in imported headin
   expect(imported.diagnostics).toEqual([])
   expect(writeWithDiagnostics(imported.tree)).toEqual({ source: expected, diagnostics: [] })
   expect(formatWithDiagnostics(expected).source).toBe(expected)
+  const repaired = writeTreeWithStats(imported.tree, undefined, 'repair')
+  const planned = writeTreeWithStats(imported.tree, undefined, 'plan')
+  expect(planned.output).toEqual(repaired.output)
+  expect(planned.stats.parses).toBeGreaterThan(repaired.stats.parses)
 })

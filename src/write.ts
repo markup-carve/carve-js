@@ -23,7 +23,7 @@ import { holdsLineFeedValue } from './write-attributes.ts'
 import { blankLinesBetween, topPredecessors } from './write-block-sequence.ts'
 import { parseWritten } from './write-check.ts'
 import { writerDiagnostics } from './write-diagnostics.ts'
-import { repairCodeLineFeeds } from './write-code-line-feed.ts'
+import { combineStats, repairCodeLineFeeds } from './write-code-line-feed.ts'
 import { flattenSlots } from './write-flatten.ts'
 import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
@@ -535,7 +535,8 @@ function recoverStructuralLoss(result: { output: WriteOutput, stats: WriterStats
   const { document, options, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode } = request
   const repaired = writeTreeWithStats(document, options, 'repair', check, linkKeys, original,
     verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode)
-  return writerHasLoss(repaired.output.diagnostics) ? result : repaired
+  const stats = combineStats([result.stats, repaired.stats])
+  return writerHasLoss(repaired.output.diagnostics) ? { ...result, stats } : { ...repaired, stats }
 }
 
 
