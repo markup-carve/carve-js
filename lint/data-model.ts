@@ -809,7 +809,10 @@ export class DataWalk {
       }
       const children: Node[] = []
       forEachSlot(current, (slot) => { children.push(...slot) })
-      for (let index = children.length - 1; index >= 0; index--) pending.push(children[index]!)
+      for (let index = children.length - 1; index >= 0; index--) {
+        const child = children[index]
+        if (child !== undefined) pending.push(child)
+      }
     }
   }
 
