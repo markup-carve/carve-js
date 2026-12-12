@@ -9,6 +9,7 @@ it.each([
   [String.raw`[a][[b][c]]`, String.raw`\[a]\[[b]\[c]]` + '\n'],
   ['[a `][`][[b][c]]', '\\[a `][`]\\[[b]\\[c]]\n'],
   ['[a `x][y`][[l](u\\)v)]', '\\[a `x][y`]\\[\\[l](u\\\\)v)]\n'],
+  [String.raw`[a {% x ][ y %}][[l](u\)v)]`, String.raw`\[a ]\[\[l](u\\)v)]` + '\n'],
 ])('keeps authored escapes in unresolved nested destination %j', (input, expected) => {
   expect(importDocument(input, { from: 'djot' }).source).toBe(expected)
 })

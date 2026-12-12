@@ -198,9 +198,15 @@ function markShadowedSpelling(node: DjotNode, reference: Reference, input: strin
 function outerReferenceSeparator(node: DjotNode, input: string): number {
   if (node.pos === undefined) return -1
   const children = Array.isArray(node.children) ? node.children as DjotNode[] : []
-  const from = children.at(-1)?.pos?.end.offset ?? node.pos.start.offset
-  const at = input.indexOf('][', from + 1)
-  return at < 0 || at >= node.pos.end.offset ? -1 : at
+  for (let at = (children.at(-1)?.pos?.end.offset ?? node.pos.start.offset) + 1; at < node.pos.end.offset; at++) {
+    if (input[at] === '\\') { at++; continue }
+    if (input[at] === '{') {
+      const end = attributeEnd(input, at, node.pos.end.offset)
+      if (end !== undefined) { at = end; continue }
+    }
+    if (input[at] === ']' && input[at + 1] === '[') return at
+  }
+  return -1
 }
 
 /** C2-I-077: where no Carve label holds the key, the brackets stay text. */
