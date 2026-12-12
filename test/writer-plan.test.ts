@@ -445,10 +445,16 @@ describe('the planned writer', () => {
   })
 
   it('C2-I-115, C2-I-117: a replaced run of signs takes the backslash on its first sign, and `=>` stays text', () => {
-    for (const source of ['a \\==> b\n', 'a => b\n', 'a \\>= b\n', 'a == b\n', 'a \\<\\==> b\n', 'a \\!\\==> b\n']) {
+    for (const source of ['a \\==> b\n', 'a => b\n', 'a \\>= b\n', 'a == b\n', 'a \\<\\==> b\n']) {
       const result = formatBy(source, 'both')
       expect(result.output.source, source).toBe(source)
       expect(result.stats.repaired, source).toBe(0)
+      expect(result.stats.differences, source).toEqual([])
+    }
+    // carve#8098: `!=` before another `=` is text, so the `!` needs no backslash; the plan leaves it to the repair.
+    for (const source of ['a !\\==> b\n', 'a !== b >>= c\n', 'f >=> g\n', '0<=x<=1\n']) {
+      const result = formatBy(source, 'both')
+      expect(result.output.source, source).toBe(source)
       expect(result.stats.differences, source).toEqual([])
     }
   })

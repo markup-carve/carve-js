@@ -1,13 +1,13 @@
 // Smart typography (C2-I-104 to C2-I-117). It reads the text that the scan left as text and
 // writes a text span for each plain stretch and a SMART node for each match.
-import { APOSTROPHE, EQUALS, GREATER, HYPHEN, LESS, PLUS, QUOTE_MARK } from './chars.ts'
+import { APOSTROPHE, BANG, EQUALS, GREATER, HYPHEN, LESS, PLUS, QUOTE_MARK } from './chars.ts'
 import { ENTER, eventTag, EXIT, SPAN } from './events.ts'
 import { INLINE_COMMENT, SMART } from './inline-kinds.ts'
 import { type InlineState, TOKEN_END, TOKEN_START, TOKEN_TEXT, TOKEN_WIDTH, writeInlineEvent } from './inline-state.ts'
 import {
   ARROW_MAX_BARS, CHARACTER_CLASSES, CLASS_QUOTE_OPENS_AFTER, CLASS_SMART_TRIGGER,
-  SMART_APOSTROPHE, SMART_ARROWS, SMART_EM_DASH, SMART_EN_DASH, SMART_GLYPHS, SMART_LEFT_DOUBLE_QUOTE,
-  SMART_LEFT_SINGLE_QUOTE, SMART_PLUS_MINUS,
+  SMART_APOSTROPHE, SMART_ARROWS, SMART_EM_DASH, SMART_EN_DASH, SMART_GLYPHS, SMART_GREATER_THAN_OR_EQUAL, SMART_LEFT_DOUBLE_QUOTE,
+  SMART_LEFT_SINGLE_QUOTE, SMART_LESS_THAN_OR_EQUAL, SMART_NOT_EQUAL, SMART_PLUS_MINUS,
   SMART_RIGHT_DOUBLE_QUOTE, SMART_RIGHT_SINGLE_QUOTE, SMART_RUNS,
 } from './inline-tables.ts'
 import { codePointAt, codePointBefore, isAsciiDigit, isBoundarySpace, isWordCharacter, NO_CHARACTER } from './unicode.ts'
@@ -38,9 +38,17 @@ function isPlusOrHyphen(code: number): boolean {
   return code === PLUS || code === HYPHEN
 }
 
-/** C2-I-117: whether a neighbor of the run `kind` makes it text: `+-` needs its exact run. */
+function isComparisonNeighbor(code: number): boolean {
+  return code === LESS || code === GREATER || code === EQUALS || code === BANG
+}
+
+/** C2-I-117: whether a neighbor of the run `kind` makes it text: `+-` needs its exact run, and so does a comparison sign. */
 function inLongerRun(kind: number, previous: number, next: number): boolean {
-  return kind === SMART_PLUS_MINUS && (isPlusOrHyphen(previous) || isPlusOrHyphen(next))
+  if (kind === SMART_PLUS_MINUS) return isPlusOrHyphen(previous) || isPlusOrHyphen(next)
+  if (kind === SMART_NOT_EQUAL || kind === SMART_LESS_THAN_OR_EQUAL || kind === SMART_GREATER_THAN_OR_EQUAL) {
+    return isComparisonNeighbor(previous) || isComparisonNeighbor(next)
+  }
+  return false
 }
 
 /** The character before `pos` in the text stretch that starts at `from`; before `from` it is the state's. */

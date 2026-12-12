@@ -807,7 +807,7 @@ describe('smart typography', () => {
     expect(inline('a -> b <- c => d')).toBe('"a -> b <- c => d"')
     expect(inline('a-->b a<--b')).toBe('"a" ‹→› "b a" ‹←› "b"')
     expect(inline('a ===> b <==> c <-> d <===> e')).toBe('"a " ‹⟹› " b " ‹⇔› " c " ‹↔› " d " ‹⟺› " e"')
-    expect(inline('a <= b ->= c !==> d')).toBe('"a " ‹≤› " b -" ‹≥› " c " ‹≠› "=> d"')
+    expect(inline('a <= b ->= c !==> d')).toBe('"a " ‹≤› " b -" ‹≥› " c !" ‹⇒› " d"')
   })
 
   it('C2-I-115: an arrow takes the whole hyphen run beside its angle brackets, and a longer run is text', () => {
@@ -819,6 +819,12 @@ describe('smart typography', () => {
     expect(inline('<---> <=== ===> <===>')).toBe('‹⟷› " " ‹⟸› " " ‹⟹› " " ‹⟺›')
     expect(inline('a ----> b <==== c <====> d <-----')).toBe('"a ----> b <==== c <====> d <-----"')
     expect(inline('a ----< b >---- c')).toBe('"a " ‹–› ‹–› "< b >" ‹–› ‹–› " c"')
+  })
+
+  it('C2-I-117: a comparison sign next to <, >, = or ! is text (carve#8098)', () => {
+    expect(inline('a !== b >>= c <<= d >=> e <=< f =>= g !=! h')).toBe('"a !== b >>= c <<= d >=> e <=< f =>= g !=! h"')
+    expect(inline('0<=x<=1 a!=b')).toBe('"0" ‹≤› "x" ‹≤› "1 a" ‹≠› "b"')
+    expect(inline('a <== b <=> c')).toBe('"a " ‹⇐› " b " ‹⇔› " c"')
   })
 
   it('C2-I-117: the comparison signs, plus-minus and the trademark sign', () => {
