@@ -198,7 +198,7 @@ function markShadowedSpelling(node: DjotNode, reference: Reference, input: strin
 function keepBrackets(node: DjotNode, reference: Reference, input: string, nextStart?: number): void {
   if (reference.collapsed ? node.tag === 'image' || !holdsComment(reference.key) : !unspellableKey(reference.key)) return
   const authored = node.pos === undefined ? undefined : input.slice(node.pos.start.offset, node.pos.end.offset + 1)
-  const separator = authored?.indexOf('][') ?? -1
+  const separator = authored?.lastIndexOf('][') ?? -1
   const suffix = authored === undefined || separator < 0 ? `][${reference.collapsed ? '' : reference.key}]`
     : authored.slice(separator)
   reference.suffix = suffix + attachedAttributes(node, input, nextStart)
