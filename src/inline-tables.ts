@@ -47,31 +47,61 @@ export const SMART_LEFT_SINGLE_QUOTE = 8
 export const SMART_LEFTWARDS_ARROW = 9
 export const SMART_LEFTWARDS_DOUBLE_ARROW = 10
 export const SMART_LESS_THAN_OR_EQUAL = 11
-export const SMART_NOT_EQUAL = 12
-export const SMART_PLUS_MINUS = 13
-export const SMART_RIGHT_DOUBLE_QUOTE = 14
-export const SMART_RIGHT_SINGLE_QUOTE = 15
-export const SMART_RIGHTWARDS_ARROW = 16
-export const SMART_RIGHTWARDS_DOUBLE_ARROW = 17
-export const SMART_TRADEMARK = 18
+export const SMART_LONG_LEFT_RIGHT_ARROW = 12
+export const SMART_LONG_LEFT_RIGHT_DOUBLE_ARROW = 13
+export const SMART_LONG_LEFTWARDS_ARROW = 14
+export const SMART_LONG_LEFTWARDS_DOUBLE_ARROW = 15
+export const SMART_LONG_RIGHTWARDS_ARROW = 16
+export const SMART_LONG_RIGHTWARDS_DOUBLE_ARROW = 17
+export const SMART_NOT_EQUAL = 18
+export const SMART_PLUS_MINUS = 19
+export const SMART_RIGHT_DOUBLE_QUOTE = 20
+export const SMART_RIGHT_SINGLE_QUOTE = 21
+export const SMART_RIGHTWARDS_ARROW = 22
+export const SMART_RIGHTWARDS_DOUBLE_ARROW = 23
+export const SMART_TRADEMARK = 24
 
 export const SMART_KIND_NAMES = [
   "apostrophe", "ellipsis", "em_dash", "en_dash", "greater_than_or_equal", "left_double_quote", "left_right_arrow",
-  "left_right_double_arrow", "left_single_quote", "leftwards_arrow", "leftwards_double_arrow", "less_than_or_equal", "not_equal",
-  "plus_minus", "right_double_quote", "right_single_quote", "rightwards_arrow", "rightwards_double_arrow", "trademark",
+  "left_right_double_arrow", "left_single_quote", "leftwards_arrow", "leftwards_double_arrow", "less_than_or_equal",
+  "long_left_right_arrow", "long_left_right_double_arrow", "long_leftwards_arrow", "long_leftwards_double_arrow", "long_rightwards_arrow",
+  "long_rightwards_double_arrow", "not_equal", "plus_minus", "right_double_quote", "right_single_quote", "rightwards_arrow",
+  "rightwards_double_arrow", "trademark",
 ] as const
-export const SMART_GLYPHS: readonly string[] = ["’","…","—","–","≥","“","↔","⇔","‘","←","⇐","≤","≠","±","”","’","→","⇒","™"]
+export const SMART_GLYPHS: readonly string[] = [
+  "’", "…", "—", "–", "≥", "“", "↔", "⇔", "‘", "←", "⇐", "≤", "⟷", "⟺", "⟵", "⟸", "⟶", "⟹", "≠", "±", "”", "’", "→", "⇒", "™",
+]
 /** C2-A-098: the source of each kind, as SMART_KIND_NAMES orders them. */
 export const SMART_SOURCES: readonly string[] = [
-  "'", "...", "---", "--", ">=", "\"", "<-->", "<==>", "'", "<--", "<==", "<=", "!=", "+-", "\"", "'", "-->", "==>", "(tm)",
+  "'", "...", "---", "--", ">=", "\"", "<-->", "<==>", "'", "<--", "<==", "<=", "<--->", "<===>", "<---", "<===", "--->", "===>", "!=",
+  "+-", "\"", "'", "-->", "==>", "(tm)",
 ]
+
+/** C2-I-115: each arrow spelling and its kind. */
+export const SMART_ARROWS: ReadonlyMap<string, number> = new Map([
+  ["--->", 16],
+  ["-->", 22],
+  ["<--", 9],
+  ["<---", 14],
+  ["<--->", 12],
+  ["<-->", 6],
+  ["<->", 6],
+  ["<==", 10],
+  ["<===", 15],
+  ["<===>", 13],
+  ["<==>", 7],
+  ["<=>", 7],
+  ["===>", 17],
+  ["==>", 23],
+])
+export const ARROW_MAX_BARS = 3
 
 /** The replaced runs, the longest first, as [source, kind]. */
 export const SMART_RUNS: readonly (readonly [string, number])[] = [
-  ["(tm)", 18],
+  ["(tm)", 24],
   ["...", 1],
-  ["!=", 12],
-  ["+-", 13],
+  ["!=", 18],
+  ["+-", 19],
   ["<=", 11],
   [">=", 4],
 ]

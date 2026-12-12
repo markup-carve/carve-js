@@ -69,7 +69,8 @@ it.each([
 // backslash at its bracket; with nothing behind the quote, its left neighbor takes none.
 it.each([
   ['x<\\=":n[', 'x\\<=":n\\[\n'],
-  ['x<<\\="', 'x\\<\\<="\n'],
+  // carve#8098: `<=` behind `<` is text, so neither `<` takes a backslash.
+  ['x<<\\="', 'x<<="\n'],
 ])('C2-W-125: the neighbors of a quote behind a changing text %j', (input, expected) => {
   expect(format(input)).toBe(expected)
 })

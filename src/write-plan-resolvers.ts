@@ -3,7 +3,7 @@
 // to the resolver of its context. A resolver returns bare, an escape, or no decision; a leaf with no
 // decision is left to the repair of write.ts.
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
-import { BRACED_MARKS } from './inline-tables.ts'
+import { ARROW_MAX_BARS, BRACED_MARKS } from './inline-tables.ts'
 import { snippetUseEnd } from './snippets.ts'
 import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
 import { NO_HOSTS } from './write-inline-pairing.ts'
@@ -352,15 +352,27 @@ export function takenFromEquals(leaf: Leaf, at: number, escaped: Uint8Array): bo
 }
 
 /**
+ * C2-I-117: a comparison sign at `at` whose neighbor is `<`, `>`, `=` or `!` stays text, unless a match ends at that
+ * neighbor, which the plan does not know; the repair decides it.
+ */
+export function comparisonNeighbor(leaf: Leaf, at: number): boolean {
+  return COMPARISON_NEIGHBORS.includes(String.fromCharCode(code(leaf, at - 1))) ||
+    COMPARISON_NEIGHBORS.includes(String.fromCharCode(code(leaf, at + 2)))
+}
+
+const COMPARISON_NEIGHBORS = '<>=!'
+
+/**
  * C2-I-115, C2-I-117: a replaced run that starts at the text sign `at` (the sign and one of `seconds`, and `==>`)
  * takes the backslash on the sign; `=>` is no replaced run. A sign that a run from the character before may take in,
  * one of `inside`, is left to the repair, and so is a run that reaches into a node. A mark before a closing brace is
  * paired in write-plan-pairs.ts.
  */
-export function signRun(seconds: string, inside: string): Resolver {
+export function signRun(seconds: string, inside: string, comparison = false): Resolver {
   return (leaf, at, escaped) => {
     if (isLiteral(leaf, at, escaped) || !nextIs(leaf, at, seconds)) return
     const why = `mark ${String.fromCharCode(code(leaf, at))}`
+    if (comparison && comparisonNeighbor(leaf, at)) return undecide(leaf, why)
     const taken = runBefore(leaf, at, escaped, inside) || takenFromEquals(leaf, at, escaped)
     if (taken || leaf.kinds[at + 1] !== TEXT) return undecide(leaf, why)
     if (code(leaf, at) !== 61) {
@@ -442,13 +454,23 @@ export function caret(leaf: Leaf, at: number, escaped: Uint8Array): void {
 export function angle(leaf: Leaf, at: number, escaped: Uint8Array): void {
   if (isLiteral(leaf, at, escaped)) return
   const next = code(leaf, at + 1)
-  if (next === 61 && leaf.kinds[at + 1] === TEXT) {
+  if (next === 61 && leaf.kinds[at + 1] !== TEXT) return undecide(leaf, 'angle')
+  const run = next === 61 ? equalsRunAfter(leaf, at) : 0
+  // C2-I-115, C2-I-117: an arrow or the sign `<=` takes the backslash on `<`; a longer run of `=` is text.
+  if (run > 0 && run <= ARROW_MAX_BARS) {
+    if (run === 1 && code(leaf, at + 2) !== 62 && comparisonNeighbor(leaf, at)) return undecide(leaf, 'angle')
     escaped[at] = 1
     return
   }
-  if (next === 61) return undecide(leaf, 'angle')
   // C2-I-115: `<--` is left to the hyphen run; `<-` alone stays as typed.
   if (opensAngleAtom(leaf, at)) escaped[at] = 1
+}
+
+/** The length of the run of text `=` behind `at`. */
+function equalsRunAfter(leaf: Leaf, at: number): number {
+  let end = at + 1
+  while (code(leaf, end) === 61 && leaf.kinds[end] === TEXT) end++
+  return end - at - 1
 }
 
 /** C2-B-133: `%%` at the start of a line or after whitespace opens a line comment; its first `%` takes the backslash. */
@@ -494,7 +516,7 @@ export function behindShortcut(leaf: Leaf, at: number): boolean {
 
 export const RESOLVERS: Readonly<Record<string, Resolver>> = {
   '!': (leaf, at, escaped) => {
-    if (nextIs(leaf, at, '=') && leaf.kinds[at - 1] !== TEXT && at > 0) undecide(leaf, 'sigil !')
+    if (nextIs(leaf, at, '=') && ((leaf.kinds[at - 1] !== TEXT && at > 0) || comparisonNeighbor(leaf, at))) undecide(leaf, 'sigil !')
     else if (nextIs(leaf, at, '=') && leaf.kinds[at + 1] === TEXT && !isLiteral(leaf, at, escaped)) escaped[at] = 1
     else if (treeBracket(leaf, at + 1) && !opensLink(leaf, at + 1)) undecide(leaf, 'sigil !')
     else gluedSigil(leaf, at, escaped, (l, unit) => opensLink(l, unit) || opensCode(l, unit), '`=')
@@ -514,7 +536,7 @@ export const RESOLVERS: Readonly<Record<string, Resolver>> = {
   ':': (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) colon(leaf, at, escaped) },
   '<': angle,
   '=': signRun('=>', '!<>'),
-  '>': signRun('=', '-=<'),
+  '>': signRun('=', '-=<', true),
   '@': (leaf, at, escaped) => { if (!isLiteral(leaf, at, escaped)) sigil(leaf, at, escaped) },
   '[': bracket,
   // C2-W-097: a backslash the writer leaves single before punctuation stands in what it takes for a quoted brace

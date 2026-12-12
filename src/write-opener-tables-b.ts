@@ -355,6 +355,13 @@ export const OPENER_KINDS_B = [
         "escape_offset": 0
       },
       {
+        "parser_row": "long_rightwards_arrow",
+        "opener": "--->",
+        "value": "--->",
+        "escape_target": "-",
+        "escape_offset": 1
+      },
+      {
         "parser_row": "rightwards_arrow",
         "opener": "-->",
         "value": "-->",
@@ -372,6 +379,27 @@ export const OPENER_KINDS_B = [
         "parser_row": "leftwards_arrow",
         "opener": "<--",
         "value": "<--",
+        "escape_target": "<",
+        "escape_offset": 0
+      },
+      {
+        "parser_row": "long_leftwards_arrow",
+        "opener": "<---",
+        "value": "<---",
+        "escape_target": "<",
+        "escape_offset": 0
+      },
+      {
+        "parser_row": "long_left_right_arrow",
+        "opener": "<--->",
+        "value": "<--->",
+        "escape_target": "<",
+        "escape_offset": 0
+      },
+      {
+        "parser_row": "left_right_arrow",
+        "opener": "<-->",
+        "value": "<-->",
         "escape_target": "<",
         "escape_offset": 0
       },
@@ -397,10 +425,38 @@ export const OPENER_KINDS_B = [
         "escape_offset": 0
       },
       {
+        "parser_row": "long_leftwards_double_arrow",
+        "opener": "<===",
+        "value": "<===",
+        "escape_target": "<",
+        "escape_offset": 0
+      },
+      {
+        "parser_row": "long_left_right_double_arrow",
+        "opener": "<===>",
+        "value": "<===>",
+        "escape_target": "<",
+        "escape_offset": 0
+      },
+      {
+        "parser_row": "left_right_double_arrow",
+        "opener": "<==>",
+        "value": "<==>",
+        "escape_target": "<",
+        "escape_offset": 0
+      },
+      {
         "parser_row": "left_right_double_arrow",
         "opener": "<=>",
         "value": "<=>",
         "escape_target": "<",
+        "escape_offset": 0
+      },
+      {
+        "parser_row": "long_rightwards_double_arrow",
+        "opener": "===>",
+        "value": "===>",
+        "escape_target": "=",
         "escape_offset": 0
       },
       {
