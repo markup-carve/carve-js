@@ -149,6 +149,17 @@ function repairsOf(document: DocumentNode, diagnostics: readonly Diagnostic[]): 
   return repairs
 }
 
+/** A value that reads back unchanged did not incur a field loss, even if a surrounding block did. */
+function dropSpelledCodeLosses(document: DocumentNode, output: WriteOutput): WriteOutput {
+  const repairs = repairsOf(document, output.diagnostics)
+  if (repairs.length === 0) return output
+  const readback = buildSource(output.source, false).document
+  const spelled = new Set(repairs.filter(repair => codeAt(readback, repair.path)?.value === repair.value)
+    .map(repair => repair.path))
+  if (spelled.size === 0) return output
+  return { ...output, diagnostics: output.diagnostics.filter(entry => !spelled.has(entry.path ?? '')) }
+}
+
 function setValue(document: DocumentNode, repair: CodeRepair, value: string): void {
   const node = codeAt(document, repair.path)
   if (node === null) throw new Error(`Missing code node at ${repair.path}`)
@@ -239,8 +250,9 @@ export function combineStats(passes: readonly WriterStats[]): WriterStats {
 export function repairCodeLineFeeds(document: DocumentNode, first: Written, enabled: boolean, check: boolean,
   write: (tree: DocumentNode) => Written): Written {
   if (!enabled || !check) return first
-  const repairs = repairsOf(document, first.output.diagnostics)
-  if (repairs.length === 0) return first
+  const checkedFirst = { ...first, output: dropSpelledCodeLosses(document, first.output) }
+  const repairs = repairsOf(document, checkedFirst.output.diagnostics)
+  if (repairs.length === 0) return checkedFirst
   const candidate = cloneTree(document)
   for (const repair of repairs) {
     setValue(candidate, repair, new CodeValueRepair(repair.value, containerOf(document, repair.path)).nearest())
@@ -252,14 +264,15 @@ export function repairCodeLineFeeds(document: DocumentNode, first: Written, enab
     return written
   }
   const outcome = new CodeRepairFallback(candidate, trackedWrite(candidate), trackedWrite).run(repairs)
-  if (outcome === null) return first
+  if (outcome === null) return checkedFirst
   const { current, unresolved } = outcome
   const unresolvedPaths = new Set(unresolved.map(repair => repair.path))
   const retained = repairs.filter(repair => codeAt(candidate, repair.path)?.value !== repair.value &&
     !unresolvedPaths.has(repair.path))
-  if (retained.length === 0) return first
-  const losses = valueLossPaths(current.output)
+  if (retained.length === 0) return checkedFirst
+  const checkedCurrent = dropSpelledCodeLosses(document, current.output)
+  const losses = valueLossPaths(checkedCurrent)
   const additional = retained.filter(repair => !losses.has(repair.path)).map(repair => repair.entry)
-  const diagnostics = inDocumentOrder(document, [...current.output.diagnostics, ...additional])
-  return { output: { ...current.output, diagnostics }, stats: combineStats(passes) }
+  const diagnostics = inDocumentOrder(document, [...checkedCurrent.diagnostics, ...additional])
+  return { output: { ...checkedCurrent, diagnostics }, stats: combineStats(passes) }
 }
