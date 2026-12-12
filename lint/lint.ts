@@ -157,18 +157,45 @@ const sourceSpan = (node: Node): string | undefined => node.pos === undefined ? 
   : `${node.type}:${node.pos.file ?? ''}:${node.pos.startOffset}:${node.pos.endOffset}`
 const NO_SPANS: ReadonlyMap<string, readonly Node[]> = new Map()
 
+type ViewValue = unknown
+
 /** Resolution may add these fields to one view after a claim copied the other view. */
-function authoredValue(this: { type?: string }, key: string, value: unknown): unknown {
-  return key === 'generatedId' || (key === 'href' && this.type === 'xref') ? undefined : value
+const lintKeys = (value: object): string[] => {
+  const type: ViewValue = Reflect.get(value, 'type')
+  return Object.keys(value).filter((key) => key !== 'generatedId' && !(type === 'xref' && key === 'href'))
 }
 
-/** Compare the source-backed content, and keep the fallback if a very deep tree cannot be serialized. */
-function sameLintView(left: Node, right: Node): boolean {
-  try {
-    return JSON.stringify(left, authoredValue) === JSON.stringify(right, authoredValue)
-  } catch {
-    return false
+function compareArray(a: ViewValue[], b: ViewValue[], pending: [ViewValue, ViewValue][]): boolean {
+  if (a.length !== b.length) return false
+  for (let index = 0; index < a.length; index++) pending.push([a[index], b[index]])
+  return true
+}
+
+function compareRecord(a: object, b: object, pending: [ViewValue, ViewValue][]): boolean {
+  const keys = lintKeys(a)
+  if (keys.length !== lintKeys(b).length) return false
+  for (const key of keys) {
+    if (!Object.hasOwn(b, key)) return false
+    pending.push([Reflect.get(a, key), Reflect.get(b, key)])
   }
+  return true
+}
+
+/** Compare authored structure iteratively, so deeply nested fallbacks remain safe. */
+function sameLintView(left: Node, right: Node): boolean {
+  const pending: [ViewValue, ViewValue][] = [[left, right]]
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
+    const [a, b] = pair
+    if (a === b) continue
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
+    if (Array.isArray(a) !== Array.isArray(b)) return false
+    if (Array.isArray(a) && Array.isArray(b)) {
+      if (!compareArray(a, b, pending)) return false
+      continue
+    }
+    if (!compareRecord(a, b, pending)) return false
+  }
+  return true
 }
 
 /** A fallback child is redundant only when a claimed child or slot covers the same source span. */
