@@ -1,0 +1,752 @@
+[
+  {
+    "index": 450,
+    "source": "{/![{_x_}](/image)/}",
+    "expected": "*![{\\_x\\_}](/image)*\n"
+  },
+  {
+    "index": 451,
+    "source": "{~![{_x_}](/image)~}",
+    "expected": "~~![{\\_x\\_}](/image)~~\n"
+  },
+  {
+    "index": 452,
+    "source": "[![{_x_}](/image)](/link)",
+    "expected": "[![{\\_x\\_}](/image)](/link)\n"
+  },
+  {
+    "index": 453,
+    "source": "before ![{_x_}](/image) after",
+    "expected": "before ![{\\_x\\_}](/image) after\n"
+  },
+  {
+    "index": 454,
+    "source": "> ![{_x_}](/image)",
+    "expected": "> ![{\\_x\\_}](/image)\n"
+  },
+  {
+    "index": 455,
+    "source": "- ![{_x_}](/image)",
+    "expected": "- ![{\\_x\\_}](/image)\n"
+  },
+  {
+    "index": 456,
+    "source": "![{_x_}](/image?x=1&y=2)",
+    "expected": "![{\\_x\\_}](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 457,
+    "source": "{*![{_x_}](/image?x=1&y=2)*}",
+    "expected": "**![{\\_x\\_}](/image?x=1&y=2)**\n"
+  },
+  {
+    "index": 458,
+    "source": "{/![{_x_}](/image?x=1&y=2)/}",
+    "expected": "*![{\\_x\\_}](/image?x=1&y=2)*\n"
+  },
+  {
+    "index": 459,
+    "source": "{~![{_x_}](/image?x=1&y=2)~}",
+    "expected": "~~![{\\_x\\_}](/image?x=1&y=2)~~\n"
+  },
+  {
+    "index": 460,
+    "source": "[![{_x_}](/image?x=1&y=2)](/link)",
+    "expected": "[![{\\_x\\_}](/image?x=1&y=2)](/link)\n"
+  },
+  {
+    "index": 461,
+    "source": "before ![{_x_}](/image?x=1&y=2) after",
+    "expected": "before ![{\\_x\\_}](/image?x=1&y=2) after\n"
+  },
+  {
+    "index": 462,
+    "source": "> ![{_x_}](/image?x=1&y=2)",
+    "expected": "> ![{\\_x\\_}](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 463,
+    "source": "- ![{_x_}](/image?x=1&y=2)",
+    "expected": "- ![{\\_x\\_}](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 464,
+    "source": "![{/x {*y*} z/}](/image)",
+    "expected": "![{/x {\\*y\\*} z/}](/image)\n"
+  },
+  {
+    "index": 465,
+    "source": "{*![{/x {*y*} z/}](/image)*}",
+    "expected": "**![{/x {\\*y\\*} z/}](/image)**\n"
+  },
+  {
+    "index": 466,
+    "source": "{/![{/x {*y*} z/}](/image)/}",
+    "expected": "*![{/x {\\*y\\*} z/}](/image)*\n"
+  },
+  {
+    "index": 467,
+    "source": "{~![{/x {*y*} z/}](/image)~}",
+    "expected": "~~![{/x {\\*y\\*} z/}](/image)~~\n"
+  },
+  {
+    "index": 468,
+    "source": "[![{/x {*y*} z/}](/image)](/link)",
+    "expected": "[![{/x {\\*y\\*} z/}](/image)](/link)\n"
+  },
+  {
+    "index": 469,
+    "source": "before ![{/x {*y*} z/}](/image) after",
+    "expected": "before ![{/x {\\*y\\*} z/}](/image) after\n"
+  },
+  {
+    "index": 470,
+    "source": "> ![{/x {*y*} z/}](/image)",
+    "expected": "> ![{/x {\\*y\\*} z/}](/image)\n"
+  },
+  {
+    "index": 471,
+    "source": "- ![{/x {*y*} z/}](/image)",
+    "expected": "- ![{/x {\\*y\\*} z/}](/image)\n"
+  },
+  {
+    "index": 472,
+    "source": "![{/x {*y*} z/}](/image?x=1&y=2)",
+    "expected": "![{/x {\\*y\\*} z/}](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 473,
+    "source": "{*![{/x {*y*} z/}](/image?x=1&y=2)*}",
+    "expected": "**![{/x {\\*y\\*} z/}](/image?x=1&y=2)**\n"
+  },
+  {
+    "index": 474,
+    "source": "{/![{/x {*y*} z/}](/image?x=1&y=2)/}",
+    "expected": "*![{/x {\\*y\\*} z/}](/image?x=1&y=2)*\n"
+  },
+  {
+    "index": 475,
+    "source": "{~![{/x {*y*} z/}](/image?x=1&y=2)~}",
+    "expected": "~~![{/x {\\*y\\*} z/}](/image?x=1&y=2)~~\n"
+  },
+  {
+    "index": 476,
+    "source": "[![{/x {*y*} z/}](/image?x=1&y=2)](/link)",
+    "expected": "[![{/x {\\*y\\*} z/}](/image?x=1&y=2)](/link)\n"
+  },
+  {
+    "index": 477,
+    "source": "before ![{/x {*y*} z/}](/image?x=1&y=2) after",
+    "expected": "before ![{/x {\\*y\\*} z/}](/image?x=1&y=2) after\n"
+  },
+  {
+    "index": 478,
+    "source": "> ![{/x {*y*} z/}](/image?x=1&y=2)",
+    "expected": "> ![{/x {\\*y\\*} z/}](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 479,
+    "source": "- ![{/x {*y*} z/}](/image?x=1&y=2)",
+    "expected": "- ![{/x {\\*y\\*} z/}](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 480,
+    "source": "![\\\\*x\\\\*](/image)",
+    "expected": "![\\\\\\*x\\\\\\*](/image)\n"
+  },
+  {
+    "index": 481,
+    "source": "{*![\\\\*x\\\\*](/image)*}",
+    "expected": "**![\\\\\\*x\\\\\\*](/image)**\n"
+  },
+  {
+    "index": 482,
+    "source": "{/![\\\\*x\\\\*](/image)/}",
+    "expected": "*![\\\\\\*x\\\\\\*](/image)*\n"
+  },
+  {
+    "index": 483,
+    "source": "{~![\\\\*x\\\\*](/image)~}",
+    "expected": "~~![\\\\\\*x\\\\\\*](/image)~~\n"
+  },
+  {
+    "index": 484,
+    "source": "[![\\\\*x\\\\*](/image)](/link)",
+    "expected": "[![\\\\\\*x\\\\\\*](/image)](/link)\n"
+  },
+  {
+    "index": 485,
+    "source": "before ![\\\\*x\\\\*](/image) after",
+    "expected": "before ![\\\\\\*x\\\\\\*](/image) after\n"
+  },
+  {
+    "index": 486,
+    "source": "> ![\\\\*x\\\\*](/image)",
+    "expected": "> ![\\\\\\*x\\\\\\*](/image)\n"
+  },
+  {
+    "index": 487,
+    "source": "- ![\\\\*x\\\\*](/image)",
+    "expected": "- ![\\\\\\*x\\\\\\*](/image)\n"
+  },
+  {
+    "index": 488,
+    "source": "![\\\\*x\\\\*](/image?x=1&y=2)",
+    "expected": "![\\\\\\*x\\\\\\*](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 489,
+    "source": "{*![\\\\*x\\\\*](/image?x=1&y=2)*}",
+    "expected": "**![\\\\\\*x\\\\\\*](/image?x=1&y=2)**\n"
+  },
+  {
+    "index": 490,
+    "source": "{/![\\\\*x\\\\*](/image?x=1&y=2)/}",
+    "expected": "*![\\\\\\*x\\\\\\*](/image?x=1&y=2)*\n"
+  },
+  {
+    "index": 491,
+    "source": "{~![\\\\*x\\\\*](/image?x=1&y=2)~}",
+    "expected": "~~![\\\\\\*x\\\\\\*](/image?x=1&y=2)~~\n"
+  },
+  {
+    "index": 492,
+    "source": "[![\\\\*x\\\\*](/image?x=1&y=2)](/link)",
+    "expected": "[![\\\\\\*x\\\\\\*](/image?x=1&y=2)](/link)\n"
+  },
+  {
+    "index": 493,
+    "source": "before ![\\\\*x\\\\*](/image?x=1&y=2) after",
+    "expected": "before ![\\\\\\*x\\\\\\*](/image?x=1&y=2) after\n"
+  },
+  {
+    "index": 494,
+    "source": "> ![\\\\*x\\\\*](/image?x=1&y=2)",
+    "expected": "> ![\\\\\\*x\\\\\\*](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 495,
+    "source": "- ![\\\\*x\\\\*](/image?x=1&y=2)",
+    "expected": "- ![\\\\\\*x\\\\\\*](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 496,
+    "source": "![`x` <b> **y**](/image)",
+    "expected": "![\\`x\\` \\<b> \\*\\*y\\*\\*](/image)\n"
+  },
+  {
+    "index": 497,
+    "source": "{*![`x` <b> **y**](/image)*}",
+    "expected": "**![\\`x\\` \\<b> \\*\\*y\\*\\*](/image)**\n"
+  },
+  {
+    "index": 498,
+    "source": "{/![`x` <b> **y**](/image)/}",
+    "expected": "*![\\`x\\` \\<b> \\*\\*y\\*\\*](/image)*\n"
+  },
+  {
+    "index": 499,
+    "source": "{~![`x` <b> **y**](/image)~}",
+    "expected": "~~![\\`x\\` \\<b> \\*\\*y\\*\\*](/image)~~\n"
+  },
+  {
+    "index": 500,
+    "source": "[![`x` <b> **y**](/image)](/link)",
+    "expected": "[![\\`x\\` \\<b> \\*\\*y\\*\\*](/image)](/link)\n"
+  },
+  {
+    "index": 501,
+    "source": "before ![`x` <b> **y**](/image) after",
+    "expected": "before ![\\`x\\` \\<b> \\*\\*y\\*\\*](/image) after\n"
+  },
+  {
+    "index": 502,
+    "source": "> ![`x` <b> **y**](/image)",
+    "expected": "> ![\\`x\\` \\<b> \\*\\*y\\*\\*](/image)\n"
+  },
+  {
+    "index": 503,
+    "source": "- ![`x` <b> **y**](/image)",
+    "expected": "- ![\\`x\\` \\<b> \\*\\*y\\*\\*](/image)\n"
+  },
+  {
+    "index": 504,
+    "source": "![`x` <b> **y**](/image?x=1&y=2)",
+    "expected": "![\\`x\\` \\<b> \\*\\*y\\*\\*](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 505,
+    "source": "{*![`x` <b> **y**](/image?x=1&y=2)*}",
+    "expected": "**![\\`x\\` \\<b> \\*\\*y\\*\\*](/image?x=1&y=2)**\n"
+  },
+  {
+    "index": 506,
+    "source": "{/![`x` <b> **y**](/image?x=1&y=2)/}",
+    "expected": "*![\\`x\\` \\<b> \\*\\*y\\*\\*](/image?x=1&y=2)*\n"
+  },
+  {
+    "index": 507,
+    "source": "{~![`x` <b> **y**](/image?x=1&y=2)~}",
+    "expected": "~~![\\`x\\` \\<b> \\*\\*y\\*\\*](/image?x=1&y=2)~~\n"
+  },
+  {
+    "index": 508,
+    "source": "[![`x` <b> **y**](/image?x=1&y=2)](/link)",
+    "expected": "[![\\`x\\` \\<b> \\*\\*y\\*\\*](/image?x=1&y=2)](/link)\n"
+  },
+  {
+    "index": 509,
+    "source": "before ![`x` <b> **y**](/image?x=1&y=2) after",
+    "expected": "before ![\\`x\\` \\<b> \\*\\*y\\*\\*](/image?x=1&y=2) after\n"
+  },
+  {
+    "index": 510,
+    "source": "> ![`x` <b> **y**](/image?x=1&y=2)",
+    "expected": "> ![\\`x\\` \\<b> \\*\\*y\\*\\*](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 511,
+    "source": "- ![`x` <b> **y**](/image?x=1&y=2)",
+    "expected": "- ![\\`x\\` \\<b> \\*\\*y\\*\\*](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 512,
+    "source": "![punct .,-!()#+:=|](/image)",
+    "expected": "![punct .,-!()#+:=|](/image)\n"
+  },
+  {
+    "index": 513,
+    "source": "{*![punct .,-!()#+:=|](/image)*}",
+    "expected": "**![punct .,-!()#+:=|](/image)**\n"
+  },
+  {
+    "index": 514,
+    "source": "{/![punct .,-!()#+:=|](/image)/}",
+    "expected": "*![punct .,-!()#+:=|](/image)*\n"
+  },
+  {
+    "index": 515,
+    "source": "{~![punct .,-!()#+:=|](/image)~}",
+    "expected": "~~![punct .,-!()#+:=|](/image)~~\n"
+  },
+  {
+    "index": 516,
+    "source": "[![punct .,-!()#+:=|](/image)](/link)",
+    "expected": "[![punct .,-!()#+:=|](/image)](/link)\n"
+  },
+  {
+    "index": 517,
+    "source": "before ![punct .,-!()#+:=|](/image) after",
+    "expected": "before ![punct .,-!()#+:=|](/image) after\n"
+  },
+  {
+    "index": 518,
+    "source": "> ![punct .,-!()#+:=|](/image)",
+    "expected": "> ![punct .,-!()#+:=|](/image)\n"
+  },
+  {
+    "index": 519,
+    "source": "- ![punct .,-!()#+:=|](/image)",
+    "expected": "- ![punct .,-!()#+:=|](/image)\n"
+  },
+  {
+    "index": 520,
+    "source": "![punct .,-!()#+:=|](/image?x=1&y=2)",
+    "expected": "![punct .,-!()#+:=|](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 521,
+    "source": "{*![punct .,-!()#+:=|](/image?x=1&y=2)*}",
+    "expected": "**![punct .,-!()#+:=|](/image?x=1&y=2)**\n"
+  },
+  {
+    "index": 522,
+    "source": "{/![punct .,-!()#+:=|](/image?x=1&y=2)/}",
+    "expected": "*![punct .,-!()#+:=|](/image?x=1&y=2)*\n"
+  },
+  {
+    "index": 523,
+    "source": "{~![punct .,-!()#+:=|](/image?x=1&y=2)~}",
+    "expected": "~~![punct .,-!()#+:=|](/image?x=1&y=2)~~\n"
+  },
+  {
+    "index": 524,
+    "source": "[![punct .,-!()#+:=|](/image?x=1&y=2)](/link)",
+    "expected": "[![punct .,-!()#+:=|](/image?x=1&y=2)](/link)\n"
+  },
+  {
+    "index": 525,
+    "source": "before ![punct .,-!()#+:=|](/image?x=1&y=2) after",
+    "expected": "before ![punct .,-!()#+:=|](/image?x=1&y=2) after\n"
+  },
+  {
+    "index": 526,
+    "source": "> ![punct .,-!()#+:=|](/image?x=1&y=2)",
+    "expected": "> ![punct .,-!()#+:=|](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 527,
+    "source": "- ![punct .,-!()#+:=|](/image?x=1&y=2)",
+    "expected": "- ![punct .,-!()#+:=|](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 528,
+    "source": "![ x ](/image)",
+    "expected": "![ x ](/image)\n"
+  },
+  {
+    "index": 529,
+    "source": "{*![ x ](/image)*}",
+    "expected": "**![ x ](/image)**\n"
+  },
+  {
+    "index": 530,
+    "source": "{/![ x ](/image)/}",
+    "expected": "*![ x ](/image)*\n"
+  },
+  {
+    "index": 531,
+    "source": "{~![ x ](/image)~}",
+    "expected": "~~![ x ](/image)~~\n"
+  },
+  {
+    "index": 532,
+    "source": "[![ x ](/image)](/link)",
+    "expected": "[![ x ](/image)](/link)\n"
+  },
+  {
+    "index": 533,
+    "source": "before ![ x ](/image) after",
+    "expected": "before ![ x ](/image) after\n"
+  },
+  {
+    "index": 534,
+    "source": "> ![ x ](/image)",
+    "expected": "> ![ x ](/image)\n"
+  },
+  {
+    "index": 535,
+    "source": "- ![ x ](/image)",
+    "expected": "- ![ x ](/image)\n"
+  },
+  {
+    "index": 536,
+    "source": "![ x ](/image?x=1&y=2)",
+    "expected": "![ x ](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 537,
+    "source": "{*![ x ](/image?x=1&y=2)*}",
+    "expected": "**![ x ](/image?x=1&y=2)**\n"
+  },
+  {
+    "index": 538,
+    "source": "{/![ x ](/image?x=1&y=2)/}",
+    "expected": "*![ x ](/image?x=1&y=2)*\n"
+  },
+  {
+    "index": 539,
+    "source": "{~![ x ](/image?x=1&y=2)~}",
+    "expected": "~~![ x ](/image?x=1&y=2)~~\n"
+  },
+  {
+    "index": 540,
+    "source": "[![ x ](/image?x=1&y=2)](/link)",
+    "expected": "[![ x ](/image?x=1&y=2)](/link)\n"
+  },
+  {
+    "index": 541,
+    "source": "before ![ x ](/image?x=1&y=2) after",
+    "expected": "before ![ x ](/image?x=1&y=2) after\n"
+  },
+  {
+    "index": 542,
+    "source": "> ![ x ](/image?x=1&y=2)",
+    "expected": "> ![ x ](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 543,
+    "source": "- ![ x ](/image?x=1&y=2)",
+    "expected": "- ![ x ](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 544,
+    "source": "![  x  ](/image)",
+    "expected": "![  x  ](/image)\n"
+  },
+  {
+    "index": 545,
+    "source": "{*![  x  ](/image)*}",
+    "expected": "**![  x  ](/image)**\n"
+  },
+  {
+    "index": 546,
+    "source": "{/![  x  ](/image)/}",
+    "expected": "*![  x  ](/image)*\n"
+  },
+  {
+    "index": 547,
+    "source": "{~![  x  ](/image)~}",
+    "expected": "~~![  x  ](/image)~~\n"
+  },
+  {
+    "index": 548,
+    "source": "[![  x  ](/image)](/link)",
+    "expected": "[![  x  ](/image)](/link)\n"
+  },
+  {
+    "index": 549,
+    "source": "before ![  x  ](/image) after",
+    "expected": "before ![  x  ](/image) after\n"
+  },
+  {
+    "index": 550,
+    "source": "> ![  x  ](/image)",
+    "expected": "> ![  x  ](/image)\n"
+  },
+  {
+    "index": 551,
+    "source": "- ![  x  ](/image)",
+    "expected": "- ![  x  ](/image)\n"
+  },
+  {
+    "index": 552,
+    "source": "![  x  ](/image?x=1&y=2)",
+    "expected": "![  x  ](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 553,
+    "source": "{*![  x  ](/image?x=1&y=2)*}",
+    "expected": "**![  x  ](/image?x=1&y=2)**\n"
+  },
+  {
+    "index": 554,
+    "source": "{/![  x  ](/image?x=1&y=2)/}",
+    "expected": "*![  x  ](/image?x=1&y=2)*\n"
+  },
+  {
+    "index": 555,
+    "source": "{~![  x  ](/image?x=1&y=2)~}",
+    "expected": "~~![  x  ](/image?x=1&y=2)~~\n"
+  },
+  {
+    "index": 556,
+    "source": "[![  x  ](/image?x=1&y=2)](/link)",
+    "expected": "[![  x  ](/image?x=1&y=2)](/link)\n"
+  },
+  {
+    "index": 557,
+    "source": "before ![  x  ](/image?x=1&y=2) after",
+    "expected": "before ![  x  ](/image?x=1&y=2) after\n"
+  },
+  {
+    "index": 558,
+    "source": "> ![  x  ](/image?x=1&y=2)",
+    "expected": "> ![  x  ](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 559,
+    "source": "- ![  x  ](/image?x=1&y=2)",
+    "expected": "- ![  x  ](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 560,
+    "source": "![a  b](/image)",
+    "expected": "![a  b](/image)\n"
+  },
+  {
+    "index": 561,
+    "source": "{*![a  b](/image)*}",
+    "expected": "**![a  b](/image)**\n"
+  },
+  {
+    "index": 562,
+    "source": "{/![a  b](/image)/}",
+    "expected": "*![a  b](/image)*\n"
+  },
+  {
+    "index": 563,
+    "source": "{~![a  b](/image)~}",
+    "expected": "~~![a  b](/image)~~\n"
+  },
+  {
+    "index": 564,
+    "source": "[![a  b](/image)](/link)",
+    "expected": "[![a  b](/image)](/link)\n"
+  },
+  {
+    "index": 565,
+    "source": "before ![a  b](/image) after",
+    "expected": "before ![a  b](/image) after\n"
+  },
+  {
+    "index": 566,
+    "source": "> ![a  b](/image)",
+    "expected": "> ![a  b](/image)\n"
+  },
+  {
+    "index": 567,
+    "source": "- ![a  b](/image)",
+    "expected": "- ![a  b](/image)\n"
+  },
+  {
+    "index": 568,
+    "source": "![a  b](/image?x=1&y=2)",
+    "expected": "![a  b](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 569,
+    "source": "{*![a  b](/image?x=1&y=2)*}",
+    "expected": "**![a  b](/image?x=1&y=2)**\n"
+  },
+  {
+    "index": 570,
+    "source": "{/![a  b](/image?x=1&y=2)/}",
+    "expected": "*![a  b](/image?x=1&y=2)*\n"
+  },
+  {
+    "index": 571,
+    "source": "{~![a  b](/image?x=1&y=2)~}",
+    "expected": "~~![a  b](/image?x=1&y=2)~~\n"
+  },
+  {
+    "index": 572,
+    "source": "[![a  b](/image?x=1&y=2)](/link)",
+    "expected": "[![a  b](/image?x=1&y=2)](/link)\n"
+  },
+  {
+    "index": 573,
+    "source": "before ![a  b](/image?x=1&y=2) after",
+    "expected": "before ![a  b](/image?x=1&y=2) after\n"
+  },
+  {
+    "index": 574,
+    "source": "> ![a  b](/image?x=1&y=2)",
+    "expected": "> ![a  b](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 575,
+    "source": "- ![a  b](/image?x=1&y=2)",
+    "expected": "- ![a  b](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 576,
+    "source": "![a\tb](/image)",
+    "expected": "![a\tb](/image)\n"
+  },
+  {
+    "index": 577,
+    "source": "{*![a\tb](/image)*}",
+    "expected": "**![a\tb](/image)**\n"
+  },
+  {
+    "index": 578,
+    "source": "{/![a\tb](/image)/}",
+    "expected": "*![a\tb](/image)*\n"
+  },
+  {
+    "index": 579,
+    "source": "{~![a\tb](/image)~}",
+    "expected": "~~![a\tb](/image)~~\n"
+  },
+  {
+    "index": 580,
+    "source": "[![a\tb](/image)](/link)",
+    "expected": "[![a\tb](/image)](/link)\n"
+  },
+  {
+    "index": 581,
+    "source": "before ![a\tb](/image) after",
+    "expected": "before ![a\tb](/image) after\n"
+  },
+  {
+    "index": 582,
+    "source": "> ![a\tb](/image)",
+    "expected": "> ![a\tb](/image)\n"
+  },
+  {
+    "index": 583,
+    "source": "- ![a\tb](/image)",
+    "expected": "- ![a\tb](/image)\n"
+  },
+  {
+    "index": 584,
+    "source": "![a\tb](/image?x=1&y=2)",
+    "expected": "![a\tb](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 585,
+    "source": "{*![a\tb](/image?x=1&y=2)*}",
+    "expected": "**![a\tb](/image?x=1&y=2)**\n"
+  },
+  {
+    "index": 586,
+    "source": "{/![a\tb](/image?x=1&y=2)/}",
+    "expected": "*![a\tb](/image?x=1&y=2)*\n"
+  },
+  {
+    "index": 587,
+    "source": "{~![a\tb](/image?x=1&y=2)~}",
+    "expected": "~~![a\tb](/image?x=1&y=2)~~\n"
+  },
+  {
+    "index": 588,
+    "source": "[![a\tb](/image?x=1&y=2)](/link)",
+    "expected": "[![a\tb](/image?x=1&y=2)](/link)\n"
+  },
+  {
+    "index": 589,
+    "source": "before ![a\tb](/image?x=1&y=2) after",
+    "expected": "before ![a\tb](/image?x=1&y=2) after\n"
+  },
+  {
+    "index": 590,
+    "source": "> ![a\tb](/image?x=1&y=2)",
+    "expected": "> ![a\tb](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 591,
+    "source": "- ![a\tb](/image?x=1&y=2)",
+    "expected": "- ![a\tb](/image?x=1&y=2)\n"
+  },
+  {
+    "index": 592,
+    "source": "![© *x*](/image)",
+    "expected": "![© \\*x\\*](/image)\n"
+  },
+  {
+    "index": 593,
+    "source": "{*![© *x*](/image)*}",
+    "expected": "**![© \\*x\\*](/image)**\n"
+  },
+  {
+    "index": 594,
+    "source": "{/![© *x*](/image)/}",
+    "expected": "*![© \\*x\\*](/image)*\n"
+  },
+  {
+    "index": 595,
+    "source": "{~![© *x*](/image)~}",
+    "expected": "~~![© \\*x\\*](/image)~~\n"
+  },
+  {
+    "index": 596,
+    "source": "[![© *x*](/image)](/link)",
+    "expected": "[![© \\*x\\*](/image)](/link)\n"
+  },
+  {
+    "index": 597,
+    "source": "before ![© *x*](/image) after",
+    "expected": "before ![© \\*x\\*](/image) after\n"
+  },
+  {
+    "index": 598,
+    "source": "> ![© *x*](/image)",
+    "expected": "> ![© \\*x\\*](/image)\n"
+  },
+  {
+    "index": 599,
+    "source": "- ![© *x*](/image)",
+    "expected": "- ![© \\*x\\*](/image)\n"
+  }
+]
