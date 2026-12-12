@@ -63,6 +63,7 @@ class CodeValueRepair {
   private readonly run: string
   private readonly separators: string[]
   private readonly container: ProbeContainer
+  private readonly shifted = new Set<number>()
 
   constructor(value: string, container: ProbeContainer) {
     this.container = container
@@ -74,8 +75,22 @@ class CodeValueRepair {
 
   nearest(): string {
     this.markUnsafe()
+    this.shiftBreaks()
     this.recheck()
     return this.valueLines.map((line, at) => line + (this.separators[at] ?? '')).join('')
+  }
+
+  private shiftBreaks(): void {
+    for (let at = 0; at < this.separators.length - 1; at++) {
+      if (this.separators[at] !== ' ' || this.separators[at + 1] !== '\n') continue
+      const joined = `${this.valueLines[at + 1]} ${this.valueLines[at + 2]}`
+      const sourceLine = `${joined.startsWith('`') ? ' ' : ''}${joined}${joined.endsWith('`') ? ' ' : ''}`
+      if (spellsLine(joined, sourceLine, this.run, this.container, at + 2 < this.valueLines.length - 1)) {
+        this.separators[at] = '\n'
+        this.separators[at + 1] = ' '
+        this.shifted.add(at + 1)
+      }
+    }
   }
 
   private markUnsafe(): void {
@@ -97,7 +112,7 @@ class CodeValueRepair {
 
   private recheck(): void {
     for (let at = this.valueLines.length - 2; at >= 0; at--) {
-      if (this.keepSpace(at)) continue
+      if (this.shifted.has(at) || this.keepSpace(at)) continue
       let nextLine = this.valueLines[at + 1]!
       let following = at + 1
       for (; following < this.separators.length && this.separators[following] === ' '; following++) {
