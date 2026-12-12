@@ -3,11 +3,13 @@ import { render, parseTree, resolveTree, renderTree } from '../src/index.js'
 import first from './fixtures/compat-01-deep-term-batch6-1.json'
 import second from './fixtures/compat-01-deep-term-batch6-2.json'
 
-interface Case { source: string; expected: string }
+interface Case { source: string; expected: string; golden: string }
 
 function pin(name: string, entry: Case | undefined): void {
   if (entry === undefined) throw new Error(`Missing compatibility fixture for ${name}`)
   it(name, () => {
+    const normalized = (html: string): string => html.replace(/>\s+</g, '><').trim()
+    expect(normalized(entry.expected)).toBe(normalized(entry.golden))
     expect(render(entry.source)).toBe(entry.expected)
     expect(renderTree(resolveTree(parseTree(entry.source)))).toBe(entry.expected)
   })
