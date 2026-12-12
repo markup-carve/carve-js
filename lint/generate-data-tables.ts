@@ -336,7 +336,7 @@ function ruleFunction(rule: DataRule, index: number, compiler: Compiler): string
   else if (rule.each.pairs !== undefined) {
     const [subject, mark, mode] = argsOf(rule.each.pairs)
     body.push(`  const one = (): void => {`, ...reportLines(rule, compiler, '    '), '  }',
-      `  for (const found of pairsOf(${compiler.value(subject)}, ${literal(String(mark))}, ${mode === 'strict'})) {`,
+      `  for (const found of pairsOf(${compiler.value(subject)}, ${literal(String(mark))}, ${mode !== undefined}${mode === 'highlight' ? ', true' : ''})) {`,
       '    groups = found', `    base = ${compiler.base(subject)}`, '    one()', '  }')
   } else {
     const [subject, pattern] = argsOf(rule.each.matches)
@@ -364,6 +364,7 @@ function ruleFunction(rule: DataRule, index: number, compiler: Compiler): string
 }
 
 const PRELUDE = `import { type RuleId } from './catalog.ts'
+import { eligibleBareHighlight } from '../src/pair-marks.ts'
 import { type ModelAttribute } from './data-attributes.ts'
 import { isAttributeLine } from '../src/lines.ts'
 import { foldLabel } from '../src/ast-attributes.ts'
@@ -467,20 +468,20 @@ function strictOpener(text: string, mark: string, start: number): boolean {
 }
 
 // C2-W-147: the pair scan; each pair also gives the contiguous backslash run before open.
-function* pairsOf(value: unknown, mark: string, strict: boolean): Generator<Record<string, [number, number]>> {
+function* pairsOf(value: unknown, mark: string, strict: boolean, highlight = false): Generator<Record<string, [number, number]>> {
   if (typeof value !== 'string') return
   const width = mark.length
   let at = 0
   while (at < value.length) {
     const start = value.indexOf(mark, at)
     if (start < 0) return
-    if (strict && !strictOpener(value, mark, start)) {
+    if ((strict && !strictOpener(value, mark, start)) || (highlight && !eligibleBareHighlight(value, start))) {
       at = start + width
       continue
     }
     let end = value.indexOf(mark, start + width + 1)
     while (end >= 0 && (PAIR_SPACE.test(value[end - 1] ?? '') || behindBackslashes(value, end)
-      || (strict && joinedAt(value, end + width)))) end = value.indexOf(mark, end + width)
+      || (strict && joinedAt(value, end + width)) || (highlight && !eligibleBareHighlight(value, end)))) end = value.indexOf(mark, end + width)
     if (end < 0) return
     const after = end + width
     let slashStart = start
@@ -764,7 +765,7 @@ function matrixFunction(entry: MatrixCase, index: number, compiler: Compiler): s
       '    groups = spansOf(found)', `    base = ${compiler.base(subject)}`, `    return ${value}`, '  }', '  return undefined')
   } else if (entry.each?.pairs !== undefined) {
     const [subject, mark, mode] = argsOf(entry.each.pairs)
-    body.push(`  for (const found of pairsOf(${compiler.value(subject)}, ${literal(String(mark))}, ${mode === 'strict'})) {`,
+    body.push(`  for (const found of pairsOf(${compiler.value(subject)}, ${literal(String(mark))}, ${mode !== undefined}${mode === 'highlight' ? ', true' : ''})) {`,
       '    groups = found', `    base = ${compiler.base(subject)}`, `    return ${value}`, '  }', '  return undefined')
   } else body.push(`  return ${value}`)
   if (body.some((code) => /[(\s]line[,)]/.test(code))) body.unshift(`  const line = ${entry.over === 'block' ? 'self.line' : 'self'}`)

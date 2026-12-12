@@ -1,5 +1,6 @@
 // Generated from data/lint-model.json by lint/generate-data-tables.ts. Do not edit.
 import { type RuleId } from './catalog.ts'
+import { eligibleBareHighlight } from '../src/pair-marks.ts'
 import { type ModelAttribute } from './data-attributes.ts'
 import { isAttributeLine } from '../src/lines.ts'
 import { foldLabel } from '../src/ast-attributes.ts'
@@ -103,20 +104,20 @@ function strictOpener(text: string, mark: string, start: number): boolean {
 }
 
 // C2-W-147: the pair scan; each pair also gives the contiguous backslash run before open.
-function* pairsOf(value: unknown, mark: string, strict: boolean): Generator<Record<string, [number, number]>> {
+function* pairsOf(value: unknown, mark: string, strict: boolean, highlight = false): Generator<Record<string, [number, number]>> {
   if (typeof value !== 'string') return
   const width = mark.length
   let at = 0
   while (at < value.length) {
     const start = value.indexOf(mark, at)
     if (start < 0) return
-    if (strict && !strictOpener(value, mark, start)) {
+    if ((strict && !strictOpener(value, mark, start)) || (highlight && !eligibleBareHighlight(value, start))) {
       at = start + width
       continue
     }
     let end = value.indexOf(mark, start + width + 1)
     while (end >= 0 && (PAIR_SPACE.test(value[end - 1] ?? '') || behindBackslashes(value, end)
-      || (strict && joinedAt(value, end + width)))) end = value.indexOf(mark, end + width)
+      || (strict && joinedAt(value, end + width)) || (highlight && !eligibleBareHighlight(value, end)))) end = value.indexOf(mark, end + width)
     if (end < 0) return
     const after = end + width
     let slashStart = start
@@ -929,7 +930,7 @@ function rule25(self: ModelInline, path: string, context: LintContext): void {
       return
     }
   }
-  for (const found of pairsOf(self.text, "=", true)) {
+  for (const found of pairsOf(self.text, "=", true, true)) {
     groups = found
     base = num(self.start)
     one()

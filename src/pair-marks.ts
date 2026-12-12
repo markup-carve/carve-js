@@ -33,6 +33,14 @@ export function escaped(text: string, at: number): boolean {
   return slashes % 2 === 1
 }
 
+/** An equals mark touching a comparison or arrow operator cannot join a legacy highlight pair. */
+export function eligibleBareHighlight(text: string, at: number): boolean {
+  const before = text.charCodeAt(at - 1)
+  const after = text.charCodeAt(at + 1)
+  return before !== 60 && before !== 62 && before !== 61 && before !== 33
+    && after !== 60 && after !== 62 && after !== 61 && after !== 33
+}
+
 // C2-I-050: a bare mark followed by a combining mark, a variation selector or a zero-width joiner opens no pair.
 const JOINED = /^[\p{M}\u200D\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u
 
@@ -45,6 +53,7 @@ function joined(text: string, mark: string, bare: boolean, at: number): boolean 
 
 function canOpen(text: string, mark: string, bare: boolean, at: number): boolean {
   if (!bare) return true
+  if (mark === '=' && !eligibleBareHighlight(text, at)) return false
   const after = at + mark.length
   return !joined(text, mark, bare, at) && !escaped(text, at)
     && text[at - 1] !== mark[0]
@@ -54,7 +63,8 @@ function canOpen(text: string, mark: string, bare: boolean, at: number): boolean
 
 function nextCloser(text: string, mark: string, bare: boolean, from: number): number {
   let end = text.indexOf(mark, from)
-  while (end >= 0 && ((end > 0 && isBlankAt(text, end - 1)) || escaped(text, end) || joined(text, mark, bare, end))) {
+  while (end >= 0 && ((end > 0 && isBlankAt(text, end - 1)) || escaped(text, end) || joined(text, mark, bare, end)
+    || (bare && mark === '=' && !eligibleBareHighlight(text, end)))) {
     end = text.indexOf(mark, end + mark.length)
   }
   return end
