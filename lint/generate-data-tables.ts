@@ -33,9 +33,9 @@ const operatorOf = (expr: Expr): [string, Expr, Record<string, Expr>] | undefine
 }
 const argsOf = (arg: Expr): Expr[] => (Array.isArray(arg) ? arg : [])
 function pairScanArgs(mode: string): string {
-  if (mode === 'highlight') return 'true, true'
-  if (mode === 'strict') return 'true'
-  if (mode === 'undefined') return 'false'
+  if (mode === 'highlight') return '"highlight", context.source, self.start'
+  if (mode === 'strict') return '"strict"'
+  if (mode === 'undefined') return '"loose"'
   throw new Error(`Unknown pair scan mode: ${mode}`)
 }
 // Whether compiled code reads anything but the item of a lookup: the record being checked, its line, a let or the run.
@@ -44,7 +44,6 @@ const literal = (value: unknown): string => (value === undefined ? 'undefined' :
 const local = (name: string): string => `v_${name.replace(/\W/g, '_')}`
 // The groups and base a let saves while it computes, so the condition that reads it keeps its own.
 const kept = (name: string): [string, string] => [`g_${name.replace(/\W/g, '_')}`, `b_${name.replace(/\W/g, '_')}`]
-
 /** Compiles the expressions of one model into TypeScript, hoisting its patterns and sets. */
 class Compiler {
   readonly hoisted: string[] = []
@@ -462,6 +461,7 @@ const widthAt = (text: string, at: number): number => (at >= text.length ? 0 : t
 const JOINED = /^[\\p{M}\\u200D\\uFE00-\\uFE0F\\u{E0100}-\\u{E01EF}]/u
 const EDGE = /^[\\p{Zs}\\t\\n\\r\\f\\v]$/u
 const WORD = /^[\\p{L}\\p{N}]$/u
+type PairScanMode = 'loose' | 'strict' | 'highlight'
 
 const joinedAt = (text: string, at: number): boolean => JOINED.test(text.slice(at, at + 2))
 
@@ -474,20 +474,22 @@ function strictOpener(text: string, mark: string, start: number): boolean {
 }
 
 // C2-W-147: the pair scan; each pair also gives the contiguous backslash run before open.
-function* pairsOf(value: unknown, mark: string, strict: boolean, highlight = false): Generator<Record<string, [number, number]>> {
+function* pairsOf(value: unknown, mark: string, mode: PairScanMode, source?: string, offset = 0): Generator<Record<string, [number, number]>> {
   if (typeof value !== 'string') return
+  const strict = mode !== 'loose', highlight = mode === 'highlight'
+  const full = source ?? value
   const width = mark.length
   let at = 0
   while (at < value.length) {
     const start = value.indexOf(mark, at)
     if (start < 0) return
-    if ((strict && !strictOpener(value, mark, start)) || (highlight && !eligibleBareHighlight(value, start))) {
+    if ((strict && !strictOpener(value, mark, start)) || (highlight && !eligibleBareHighlight(full, offset + start))) {
       at = start + width
       continue
     }
     let end = value.indexOf(mark, start + width + 1)
     while (end >= 0 && (PAIR_SPACE.test(value[end - 1] ?? '') || behindBackslashes(value, end)
-      || (strict && joinedAt(value, end + width)) || (highlight && !eligibleBareHighlight(value, end)))) end = value.indexOf(mark, end + width)
+      || (strict && joinedAt(value, end + width)) || (highlight && !eligibleBareHighlight(full, offset + end)))) end = value.indexOf(mark, end + width)
     if (end < 0) return
     const after = end + width
     let slashStart = start

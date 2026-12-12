@@ -52,4 +52,11 @@ describe('carve#8109: operator equals marks are not bare highlight delimiters', 
       .map((entry) => entry.range?.startOffset)).toEqual([12])
     expect(format('x =h= c\n')).toBe('x \\=h= c\n')
   })
+
+  it('checks operator neighbors across autolink and cross-reference boundaries', () => {
+    for (const source of ['=a=<https://example.com>\n', '<https://example.com>=a=\n', '=a=</#ref>\n', '</#ref>=a=\n']) {
+      expect(lint(source, { upgrade: true }).filter((entry) => entry.code === 'deprecated-bare-highlight')).toEqual([])
+      expect(format(source)).toBe(source)
+    }
+  })
 })

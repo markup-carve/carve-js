@@ -92,6 +92,7 @@ const widthAt = (text: string, at: number): number => (at >= text.length ? 0 : t
 const JOINED = /^[\p{M}\u200D\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u
 const EDGE = /^[\p{Zs}\t\n\r\f\v]$/u
 const WORD = /^[\p{L}\p{N}]$/u
+type PairScanMode = 'loose' | 'strict' | 'highlight'
 
 const joinedAt = (text: string, at: number): boolean => JOINED.test(text.slice(at, at + 2))
 
@@ -104,20 +105,22 @@ function strictOpener(text: string, mark: string, start: number): boolean {
 }
 
 // C2-W-147: the pair scan; each pair also gives the contiguous backslash run before open.
-function* pairsOf(value: unknown, mark: string, strict: boolean, highlight = false): Generator<Record<string, [number, number]>> {
+function* pairsOf(value: unknown, mark: string, mode: PairScanMode, source?: string, offset = 0): Generator<Record<string, [number, number]>> {
   if (typeof value !== 'string') return
+  const strict = mode !== 'loose', highlight = mode === 'highlight'
+  const full = source ?? value
   const width = mark.length
   let at = 0
   while (at < value.length) {
     const start = value.indexOf(mark, at)
     if (start < 0) return
-    if ((strict && !strictOpener(value, mark, start)) || (highlight && !eligibleBareHighlight(value, start))) {
+    if ((strict && !strictOpener(value, mark, start)) || (highlight && !eligibleBareHighlight(full, offset + start))) {
       at = start + width
       continue
     }
     let end = value.indexOf(mark, start + width + 1)
     while (end >= 0 && (PAIR_SPACE.test(value[end - 1] ?? '') || behindBackslashes(value, end)
-      || (strict && joinedAt(value, end + width)) || (highlight && !eligibleBareHighlight(value, end)))) end = value.indexOf(mark, end + width)
+      || (strict && joinedAt(value, end + width)) || (highlight && !eligibleBareHighlight(full, offset + end)))) end = value.indexOf(mark, end + width)
     if (end < 0) return
     const after = end + width
     let slashStart = start
@@ -930,7 +933,7 @@ function rule25(self: ModelInline, path: string, context: LintContext): void {
       return
     }
   }
-  for (const found of pairsOf(self.text, "=", true, true)) {
+  for (const found of pairsOf(self.text, "=", "highlight", context.source, self.start)) {
     groups = found
     base = num(self.start)
     one()
@@ -946,7 +949,7 @@ function rule26(self: ModelInline, path: string, context: LintContext): void {
       return
     }
   }
-  for (const found of pairsOf(self.text, "~", true)) {
+  for (const found of pairsOf(self.text, "~", "strict")) {
     groups = found
     base = num(self.start)
     one()
@@ -962,7 +965,7 @@ function rule27(self: ModelInline, path: string, context: LintContext): void {
       return
     }
   }
-  for (const found of pairsOf(self.text, "_", true)) {
+  for (const found of pairsOf(self.text, "_", "strict")) {
     groups = found
     base = num(self.start)
     one()
@@ -1079,7 +1082,7 @@ function rule37(self: ModelInline, path: string, context: LintContext): void {
       return
     }
   }
-  for (const found of pairsOf(self.text, "_", false)) {
+  for (const found of pairsOf(self.text, "_", "loose")) {
     groups = found
     base = num(self.start)
     one()
@@ -1157,7 +1160,7 @@ function rule44(self: ModelInline, path: string, context: LintContext): void {
       return
     }
   }
-  for (const found of pairsOf(self.text, "~", false)) {
+  for (const found of pairsOf(self.text, "~", "loose")) {
     groups = found
     base = num(self.start)
     one()
@@ -1180,7 +1183,7 @@ function rule46(self: ModelInline, path: string, context: LintContext): void {
       return
     }
   }
-  for (const found of pairsOf(self.text, "^", false)) {
+  for (const found of pairsOf(self.text, "^", "loose")) {
     groups = found
     base = num(self.start)
     one()
@@ -1615,7 +1618,7 @@ function rule84(self: ModelInline, path: string, context: LintContext): void {
       return
     }
   }
-  for (const found of pairsOf(self.text, "~~", false)) {
+  for (const found of pairsOf(self.text, "~~", "loose")) {
     groups = found
     base = num(self.start)
     one()
@@ -1631,7 +1634,7 @@ function rule85(self: ModelInline, path: string, context: LintContext): void {
       return
     }
   }
-  for (const found of pairsOf(self.text, "**", false)) {
+  for (const found of pairsOf(self.text, "**", "loose")) {
     groups = found
     base = num(self.start)
     one()
