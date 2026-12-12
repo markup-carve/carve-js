@@ -55,6 +55,7 @@ function nearestValue(value: string): string {
   for (let at = valueLines.length - 2; at >= 0; at--) {
     if (separators[at] !== ' ') continue
     if (/[ \t\r]$/u.test(valueLines[at]!)) continue
+    if (/^[ \t]*(?:[0-9]+|[a-zA-Z]+)[.)][ \t]+/u.test(valueLines[at + 1]!)) continue
     let nextLine = valueLines[at + 1]!
     for (let following = at + 1; following < separators.length && separators[following] === ' '; following++) {
       nextLine += ' ' + valueLines[following + 1]!
