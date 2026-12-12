@@ -32,6 +32,7 @@ const operatorOf = (expr: Expr): [string, Expr, Record<string, Expr>] | undefine
   return key === undefined ? undefined : [key, node[key], node]
 }
 const argsOf = (arg: Expr): Expr[] => (Array.isArray(arg) ? arg : [])
+const pairScanArgs = (mode: string): string => mode === 'highlight' ? 'true, true' : mode === 'strict' ? 'true' : 'false'
 // Whether compiled code reads anything but the item of a lookup: the record being checked, its line, a let or the run.
 const readsRecord = (code: string): boolean => /\b(?:self|line|context|v_\w+|path)\b/.test(code.replace(/"(?:[^"\\]|\\.)*"/g, '""'))
 const literal = (value: unknown): string => (value === undefined ? 'undefined' : JSON.stringify(value))
@@ -336,7 +337,7 @@ function ruleFunction(rule: DataRule, index: number, compiler: Compiler): string
   else if (rule.each.pairs !== undefined) {
     const [subject, mark, mode] = argsOf(rule.each.pairs)
     body.push(`  const one = (): void => {`, ...reportLines(rule, compiler, '    '), '  }',
-      `  for (const found of pairsOf(${compiler.value(subject)}, ${literal(String(mark))}, ${mode !== undefined}${mode === 'highlight' ? ', true' : ''})) {`,
+      `  for (const found of pairsOf(${compiler.value(subject)}, ${literal(String(mark))}, ${pairScanArgs(String(mode))})) {`,
       '    groups = found', `    base = ${compiler.base(subject)}`, '    one()', '  }')
   } else {
     const [subject, pattern] = argsOf(rule.each.matches)
@@ -765,7 +766,7 @@ function matrixFunction(entry: MatrixCase, index: number, compiler: Compiler): s
       '    groups = spansOf(found)', `    base = ${compiler.base(subject)}`, `    return ${value}`, '  }', '  return undefined')
   } else if (entry.each?.pairs !== undefined) {
     const [subject, mark, mode] = argsOf(entry.each.pairs)
-    body.push(`  for (const found of pairsOf(${compiler.value(subject)}, ${literal(String(mark))}, ${mode !== undefined}${mode === 'highlight' ? ', true' : ''})) {`,
+    body.push(`  for (const found of pairsOf(${compiler.value(subject)}, ${literal(String(mark))}, ${pairScanArgs(String(mode))})) {`,
       '    groups = found', `    base = ${compiler.base(subject)}`, `    return ${value}`, '  }', '  return undefined')
   } else body.push(`  return ${value}`)
   if (body.some((code) => /[(\s]line[,)]/.test(code))) body.unshift(`  const line = ${entry.over === 'block' ? 'self.line' : 'self'}`)

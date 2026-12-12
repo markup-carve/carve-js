@@ -49,7 +49,7 @@ describe('carve#8109: operator equals marks are not bare highlight delimiters', 
   it('skips an operator closer and still reports the next ordinary pair', () => {
     const source = 'a =b=> c\n\nx =h= c\n'
     expect(lint(source, { upgrade: true }).filter((entry) => entry.code === 'deprecated-bare-highlight')
-      .map((entry) => entry.range.startOffset)).toEqual([12])
+      .map((entry) => entry.range?.startOffset)).toEqual([12])
     expect(format('x =h= c\n')).toBe('x \\=h= c\n')
   })
 })
