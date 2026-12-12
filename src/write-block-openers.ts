@@ -172,7 +172,9 @@ function toContent(lines: readonly [number, number, string, boolean][], at: numb
  * lies on a text of the tree behind the node of the stop, where the tree holds no node of its type, reports its opener.
  */
 export function reportUnheld(c: Check, e: LeafBlock, a: Node): void {
-  const start = a.pos?.startOffset
+  // A leaf's position can start on an attribute line. Its first inline child
+  // locates the line that actually carries the content being mapped.
+  const start = childNodes(a)[0]?.pos?.startOffset ?? a.pos?.startOffset
   const stop = c.stopNode
   if (c.source === null || start === undefined || !c.stageB &&
     (stop === null || !opensFrom(childNodes(a), c.stopByte))) return
