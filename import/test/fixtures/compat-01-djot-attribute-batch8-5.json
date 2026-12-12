@@ -1,0 +1,402 @@
+[
+  {
+    "index": 200,
+    "name": "host-200",
+    "source": "{^a [word](u){title=\"`x`\"} b^}",
+    "expected": "<p><sup>a <a href=\"u\" title=\"`x`\">word</a> b</sup></p>",
+    "golden": "<p><sup>a <a href=\"u\" title=\"`x`\">word</a> b</sup></p>",
+    "table": false
+  },
+  {
+    "index": 201,
+    "name": "host-201",
+    "source": "{^a [word](u){title=\"x\\@y\"} b^}",
+    "expected": "<p><sup>a <a href=\"u\" title=\"x\\@y\">word</a> b</sup></p>",
+    "golden": "<p><sup>a <a href=\"u\" title=\"x\\@y\">word</a> b</sup></p>",
+    "table": false
+  },
+  {
+    "index": 202,
+    "name": "host-202",
+    "source": "{^a `word`{title=\"/}\"} b^}",
+    "expected": "<p><sup>a <code title=\"/}\">word</code> b</sup></p>",
+    "golden": "<p><sup>a <code title=\"/}\">word</code> b</sup></p>",
+    "table": false
+  },
+  {
+    "index": 203,
+    "name": "host-203",
+    "source": "{^a `word`{title=\"*}\"} b^}",
+    "expected": "<p><sup>a <code title=\"*}\">word</code> b</sup></p>",
+    "golden": "<p><sup>a <code title=\"*}\">word</code> b</sup></p>",
+    "table": false
+  },
+  {
+    "index": 204,
+    "name": "host-204",
+    "source": "{^a `word`{title=\"^}\"} b^}",
+    "expected": "<p><sup>a <code title=\"^}\">word</code> b</sup></p>",
+    "golden": "<p><sup>a <code title=\"^}\">word</code> b</sup></p>",
+    "table": false
+  },
+  {
+    "index": 205,
+    "name": "host-205",
+    "source": "{^a `word`{title=\"~}\"} b^}",
+    "expected": "<p><sup>a <code title=\"~}\">word</code> b</sup></p>",
+    "golden": "<p><sup>a <code title=\"~}\">word</code> b</sup></p>",
+    "table": false
+  },
+  {
+    "index": 206,
+    "name": "host-206",
+    "source": "{^a `word`{title=\"=}\"} b^}",
+    "expected": "<p><sup>a <code title=\"=}\">word</code> b</sup></p>",
+    "golden": "<p><sup>a <code title=\"=}\">word</code> b</sup></p>",
+    "table": false
+  },
+  {
+    "index": 207,
+    "name": "host-207",
+    "source": "{^a `word`{title=\"[x]\"} b^}",
+    "expected": "<p><sup>a <code title=\"[x]\">word</code> b</sup></p>",
+    "golden": "<p><sup>a <code title=\"[x]\">word</code> b</sup></p>",
+    "table": false
+  },
+  {
+    "index": 208,
+    "name": "host-208",
+    "source": "{^a `word`{title=\"`x`\"} b^}",
+    "expected": "<p><sup>a <code title=\"`x`\">word</code> b</sup></p>",
+    "golden": "<p><sup>a <code title=\"`x`\">word</code> b</sup></p>",
+    "table": false
+  },
+  {
+    "index": 209,
+    "name": "host-209",
+    "source": "{^a `word`{title=\"x\\@y\"} b^}",
+    "expected": "<p><sup>a <code title=\"x\\@y\">word</code> b</sup></p>",
+    "golden": "<p><sup>a <code title=\"x\\@y\">word</code> b</sup></p>",
+    "table": false
+  },
+  {
+    "index": 210,
+    "name": "host-210",
+    "source": "{~a [word]{title=\"/}\"} b~}",
+    "expected": "<p><sub>a <span title=\"/}\">word</span> b</sub></p>",
+    "golden": "<p><sub>a <span title=\"/}\">word</span> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 211,
+    "name": "host-211",
+    "source": "{~a [word]{title=\"*}\"} b~}",
+    "expected": "<p><sub>a <span title=\"*}\">word</span> b</sub></p>",
+    "golden": "<p><sub>a <span title=\"*}\">word</span> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 212,
+    "name": "host-212",
+    "source": "{~a [word]{title=\"^}\"} b~}",
+    "expected": "<p><sub>a <span title=\"^}\">word</span> b</sub></p>",
+    "golden": "<p><sub>a <span title=\"^}\">word</span> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 213,
+    "name": "host-213",
+    "source": "{~a [word]{title=\"~}\"} b~}",
+    "expected": "<p><sub>a <span title=\"~}\">word</span> b</sub></p>",
+    "golden": "<p><sub>a <span title=\"~}\">word</span> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 214,
+    "name": "host-214",
+    "source": "{~a [word]{title=\"=}\"} b~}",
+    "expected": "<p><sub>a <span title=\"=}\">word</span> b</sub></p>",
+    "golden": "<p><sub>a <span title=\"=}\">word</span> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 215,
+    "name": "host-215",
+    "source": "{~a [word]{title=\"[x]\"} b~}",
+    "expected": "<p><sub>a <span title=\"[x]\">word</span> b</sub></p>",
+    "golden": "<p><sub>a <span title=\"[x]\">word</span> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 216,
+    "name": "host-216",
+    "source": "{~a [word]{title=\"`x`\"} b~}",
+    "expected": "<p><sub>a <span title=\"`x`\">word</span> b</sub></p>",
+    "golden": "<p><sub>a <span title=\"`x`\">word</span> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 217,
+    "name": "host-217",
+    "source": "{~a [word]{title=\"x\\@y\"} b~}",
+    "expected": "<p><sub>a <span title=\"x\\@y\">word</span> b</sub></p>",
+    "golden": "<p><sub>a <span title=\"x\\@y\">word</span> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 218,
+    "name": "host-218",
+    "source": "{~a [word](u){title=\"/}\"} b~}",
+    "expected": "<p><sub>a <a href=\"u\" title=\"/}\">word</a> b</sub></p>",
+    "golden": "<p><sub>a <a href=\"u\" title=\"/}\">word</a> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 219,
+    "name": "host-219",
+    "source": "{~a [word](u){title=\"*}\"} b~}",
+    "expected": "<p><sub>a <a href=\"u\" title=\"*}\">word</a> b</sub></p>",
+    "golden": "<p><sub>a <a href=\"u\" title=\"*}\">word</a> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 220,
+    "name": "host-220",
+    "source": "{~a [word](u){title=\"^}\"} b~}",
+    "expected": "<p><sub>a <a href=\"u\" title=\"^}\">word</a> b</sub></p>",
+    "golden": "<p><sub>a <a href=\"u\" title=\"^}\">word</a> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 221,
+    "name": "host-221",
+    "source": "{~a [word](u){title=\"~}\"} b~}",
+    "expected": "<p><sub>a <a href=\"u\" title=\"~}\">word</a> b</sub></p>",
+    "golden": "<p><sub>a <a href=\"u\" title=\"~}\">word</a> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 222,
+    "name": "host-222",
+    "source": "{~a [word](u){title=\"=}\"} b~}",
+    "expected": "<p><sub>a <a href=\"u\" title=\"=}\">word</a> b</sub></p>",
+    "golden": "<p><sub>a <a href=\"u\" title=\"=}\">word</a> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 223,
+    "name": "host-223",
+    "source": "{~a [word](u){title=\"[x]\"} b~}",
+    "expected": "<p><sub>a <a href=\"u\" title=\"[x]\">word</a> b</sub></p>",
+    "golden": "<p><sub>a <a href=\"u\" title=\"[x]\">word</a> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 224,
+    "name": "host-224",
+    "source": "{~a [word](u){title=\"`x`\"} b~}",
+    "expected": "<p><sub>a <a href=\"u\" title=\"`x`\">word</a> b</sub></p>",
+    "golden": "<p><sub>a <a href=\"u\" title=\"`x`\">word</a> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 225,
+    "name": "host-225",
+    "source": "{~a [word](u){title=\"x\\@y\"} b~}",
+    "expected": "<p><sub>a <a href=\"u\" title=\"x\\@y\">word</a> b</sub></p>",
+    "golden": "<p><sub>a <a href=\"u\" title=\"x\\@y\">word</a> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 226,
+    "name": "host-226",
+    "source": "{~a `word`{title=\"/}\"} b~}",
+    "expected": "<p><sub>a <code title=\"/}\">word</code> b</sub></p>",
+    "golden": "<p><sub>a <code title=\"/}\">word</code> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 227,
+    "name": "host-227",
+    "source": "{~a `word`{title=\"*}\"} b~}",
+    "expected": "<p><sub>a <code title=\"*}\">word</code> b</sub></p>",
+    "golden": "<p><sub>a <code title=\"*}\">word</code> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 228,
+    "name": "host-228",
+    "source": "{~a `word`{title=\"^}\"} b~}",
+    "expected": "<p><sub>a <code title=\"^}\">word</code> b</sub></p>",
+    "golden": "<p><sub>a <code title=\"^}\">word</code> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 229,
+    "name": "host-229",
+    "source": "{~a `word`{title=\"~}\"} b~}",
+    "expected": "<p><sub>a <code title=\"~}\">word</code> b</sub></p>",
+    "golden": "<p><sub>a <code title=\"~}\">word</code> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 230,
+    "name": "host-230",
+    "source": "{~a `word`{title=\"=}\"} b~}",
+    "expected": "<p><sub>a <code title=\"=}\">word</code> b</sub></p>",
+    "golden": "<p><sub>a <code title=\"=}\">word</code> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 231,
+    "name": "host-231",
+    "source": "{~a `word`{title=\"[x]\"} b~}",
+    "expected": "<p><sub>a <code title=\"[x]\">word</code> b</sub></p>",
+    "golden": "<p><sub>a <code title=\"[x]\">word</code> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 232,
+    "name": "host-232",
+    "source": "{~a `word`{title=\"`x`\"} b~}",
+    "expected": "<p><sub>a <code title=\"`x`\">word</code> b</sub></p>",
+    "golden": "<p><sub>a <code title=\"`x`\">word</code> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 233,
+    "name": "host-233",
+    "source": "{~a `word`{title=\"x\\@y\"} b~}",
+    "expected": "<p><sub>a <code title=\"x\\@y\">word</code> b</sub></p>",
+    "golden": "<p><sub>a <code title=\"x\\@y\">word</code> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 234,
+    "name": "host-234",
+    "source": "{=a [word]{title=\"/}\"} b=}",
+    "expected": "<p><mark>a <span title=\"/}\">word</span> b</mark></p>",
+    "golden": "<p><mark>a <span title=\"/}\">word</span> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 235,
+    "name": "host-235",
+    "source": "{=a [word]{title=\"*}\"} b=}",
+    "expected": "<p><mark>a <span title=\"*}\">word</span> b</mark></p>",
+    "golden": "<p><mark>a <span title=\"*}\">word</span> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 236,
+    "name": "host-236",
+    "source": "{=a [word]{title=\"^}\"} b=}",
+    "expected": "<p><mark>a <span title=\"^}\">word</span> b</mark></p>",
+    "golden": "<p><mark>a <span title=\"^}\">word</span> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 237,
+    "name": "host-237",
+    "source": "{=a [word]{title=\"~}\"} b=}",
+    "expected": "<p><mark>a <span title=\"~}\">word</span> b</mark></p>",
+    "golden": "<p><mark>a <span title=\"~}\">word</span> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 238,
+    "name": "host-238",
+    "source": "{=a [word]{title=\"=}\"} b=}",
+    "expected": "<p><mark>a <span title=\"=}\">word</span> b</mark></p>",
+    "golden": "<p><mark>a <span title=\"=}\">word</span> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 239,
+    "name": "host-239",
+    "source": "{=a [word]{title=\"[x]\"} b=}",
+    "expected": "<p><mark>a <span title=\"[x]\">word</span> b</mark></p>",
+    "golden": "<p><mark>a <span title=\"[x]\">word</span> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 240,
+    "name": "host-240",
+    "source": "{=a [word]{title=\"`x`\"} b=}",
+    "expected": "<p><mark>a <span title=\"`x`\">word</span> b</mark></p>",
+    "golden": "<p><mark>a <span title=\"`x`\">word</span> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 241,
+    "name": "host-241",
+    "source": "{=a [word]{title=\"x\\@y\"} b=}",
+    "expected": "<p><mark>a <span title=\"x\\@y\">word</span> b</mark></p>",
+    "golden": "<p><mark>a <span title=\"x\\@y\">word</span> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 242,
+    "name": "host-242",
+    "source": "{=a [word](u){title=\"/}\"} b=}",
+    "expected": "<p><mark>a <a href=\"u\" title=\"/}\">word</a> b</mark></p>",
+    "golden": "<p><mark>a <a href=\"u\" title=\"/}\">word</a> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 243,
+    "name": "host-243",
+    "source": "{=a [word](u){title=\"*}\"} b=}",
+    "expected": "<p><mark>a <a href=\"u\" title=\"*}\">word</a> b</mark></p>",
+    "golden": "<p><mark>a <a href=\"u\" title=\"*}\">word</a> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 244,
+    "name": "host-244",
+    "source": "{=a [word](u){title=\"^}\"} b=}",
+    "expected": "<p><mark>a <a href=\"u\" title=\"^}\">word</a> b</mark></p>",
+    "golden": "<p><mark>a <a href=\"u\" title=\"^}\">word</a> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 245,
+    "name": "host-245",
+    "source": "{=a [word](u){title=\"~}\"} b=}",
+    "expected": "<p><mark>a <a href=\"u\" title=\"~}\">word</a> b</mark></p>",
+    "golden": "<p><mark>a <a href=\"u\" title=\"~}\">word</a> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 246,
+    "name": "host-246",
+    "source": "{=a [word](u){title=\"=}\"} b=}",
+    "expected": "<p><mark>a <a href=\"u\" title=\"=}\">word</a> b</mark></p>",
+    "golden": "<p><mark>a <a href=\"u\" title=\"=}\">word</a> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 247,
+    "name": "host-247",
+    "source": "{=a [word](u){title=\"[x]\"} b=}",
+    "expected": "<p><mark>a <a href=\"u\" title=\"[x]\">word</a> b</mark></p>",
+    "golden": "<p><mark>a <a href=\"u\" title=\"[x]\">word</a> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 248,
+    "name": "host-248",
+    "source": "{=a [word](u){title=\"`x`\"} b=}",
+    "expected": "<p><mark>a <a href=\"u\" title=\"`x`\">word</a> b</mark></p>",
+    "golden": "<p><mark>a <a href=\"u\" title=\"`x`\">word</a> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 249,
+    "name": "host-249",
+    "source": "{=a [word](u){title=\"x\\@y\"} b=}",
+    "expected": "<p><mark>a <a href=\"u\" title=\"x\\@y\">word</a> b</mark></p>",
+    "golden": "<p><mark>a <a href=\"u\" title=\"x\\@y\">word</a> b</mark></p>",
+    "table": false
+  }
+]
