@@ -58,6 +58,7 @@ describe('carve#7991: unspellable line feed in code value', () => {
   it.each([
     ['x\n1. \n2. ', '`x 1.  2. `'],
     ['first\nsecond\n1. \n2. \nthird', '`first\n  second 1.  2.  third`'],
+    ['x\n```\n1. ', '`x\n  ``` 1. `'],
   ])('repairs interacting ordered lines in %s', (value, spelling) => {
     const mixed = structuredClone(tree)
     const list = mixed.children[0]
