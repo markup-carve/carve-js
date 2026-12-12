@@ -19,7 +19,7 @@ interface Tags {
   inTags: (tag: string, node: unknown, newlines: number, extra: Record<string, string>) => string
 }
 
-function isDjotNode(value: unknown): value is DjotNode {
+function isDjotNode(value: object): value is DjotNode {
   return value !== null && typeof value === 'object' && 'tag' in value
 }
 
