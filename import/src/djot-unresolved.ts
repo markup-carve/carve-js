@@ -220,22 +220,37 @@ function destinationDepth(ch: string, depth: number): number {
   return depth
 }
 
+function destinationStep(ch: string, previous: string, depth: number, title: string | null): { depth: number; title: string | null } {
+  if (title !== null) return { depth, title: ch === title ? null : title }
+  if (depth === 1 && (ch === '"' || ch === "'") && /\s/u.test(previous)) return { depth, title: ch }
+  return { depth: destinationDepth(ch, depth), title }
+}
+
+function authoredReferenceEscape(next: string, depth: number, title: string | null): { text: string; preserved: boolean } {
+  const preserved = depth > 0 && title === null
+  return { text: `${referenceEscapePrefix(preserved ? depth : 0, next) ? '\\' : ''}${next}`, preserved }
+}
+
 function authoredDestinationSuffix(source: string): string | undefined {
   let destination = 0
+  let title: string | null = null
   let preserved = false
   let suffix = ''
   for (let at = 0; at < source.length; at++) {
     const ch = source[at]!
     if (ch === '\\' && at + 1 < source.length) {
-      if (destination > 0) preserved = true
-      if (referenceEscapePrefix(destination, source[at + 1]!)) suffix += '\\'
-      suffix += source[++at]
+      const escaped = authoredReferenceEscape(source[++at]!, destination, title)
+      suffix += escaped.text
+      preserved ||= escaped.preserved
     } else if (ch === ']' && source[at + 1] === '(') {
       destination = 1
+      title = null
       suffix += ']('
       at++
     } else {
-      destination = destinationDepth(ch, destination)
+      const state = destinationStep(ch, source[at - 1] ?? '', destination, title)
+      destination = state.depth
+      title = state.title
       suffix += ch
     }
   }
