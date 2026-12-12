@@ -14,9 +14,13 @@ export function codeBlockLines(events: readonly Event[]): Set<number> {
 
 /** Join micromark's adjacent indented-code tokens after a quote closes into one CommonMark code block. */
 export function joinedIndentedCode(source: string, events: readonly Event[], html: string): string {
-  const tokens = renderedCodeTokens(source, events)
   const blocks = [...html.matchAll(/<pre><code(?:\s[^>]*)?>[\s\S]*?<\/code><\/pre>/gu)]
-  if (blocks.length !== tokens.length || blocks.length < 2) return html
+  if (blocks.length < 2) return html
+  let indented = 0
+  for (const [kind, token] of events) if (kind === 'enter' && token.type === 'codeIndented') indented++
+  if (indented < 2) return html
+  const tokens = renderedCodeTokens(source, events)
+  if (blocks.length !== tokens.length) return html
   const close = '</code></pre>'
   const output = [html.slice(0, blocks[0]!.index)]
   let current = [blocks[0]![0].slice(0, -close.length)]
@@ -51,7 +55,7 @@ class CodeTokenOrder {
   private readonly source: string
   private readonly main: Token[] = []
   private readonly definitions = new Map<string, Token[]>()
-  private readonly calls: string[] = []
+  private readonly calls = new Set<string>()
   private definition: string | undefined
 
   constructor(source: string) { this.source = source }
@@ -64,7 +68,7 @@ class CodeTokenOrder {
       if (this.definition !== undefined && !this.definitions.has(this.definition)) this.definitions.set(this.definition, [])
     } else if (token.type === 'gfmFootnoteCall') {
       const call = this.key(token, /^\[\^([^\]]+)\]/u)
-      if (call !== undefined && !this.calls.includes(call)) this.calls.push(call)
+      if (call !== undefined) this.calls.add(call)
     } else if (token.type === 'codeFenced' || token.type === 'codeIndented') {
       if (this.definition === undefined) this.main.push(token)
       else this.definitions.get(this.definition)?.push(token)
@@ -72,7 +76,11 @@ class CodeTokenOrder {
   }
 
   tokens(): Token[] {
-    for (const call of this.calls) for (const token of this.definitions.get(call) ?? []) this.main.push(token)
+    for (const call of this.calls) {
+      for (const token of this.definitions.get(call) ?? []) this.main.push(token)
+      this.definitions.delete(call)
+    }
+    for (const group of this.definitions.values()) for (const token of group) this.main.push(token)
     return this.main
   }
 

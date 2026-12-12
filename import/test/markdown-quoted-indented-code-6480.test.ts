@@ -26,3 +26,8 @@ it('joins the run when an earlier GFM footnote renders its code at the end', () 
   const output = importDocument(input, { from: 'gfm' }).source
   expect(output).toContain('```\na\nb\n```')
 })
+
+it('joins the run when an unreferenced GFM footnote renders its code at the end', () => {
+  const input = '[^x]:\n        foot\n\n> ```\n    a\n    b\n'
+  expect(importDocument(input, { from: 'gfm' }).source).toContain('```\na\nb\n```')
+})
