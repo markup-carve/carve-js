@@ -166,13 +166,15 @@ function quotedParagraphs(doc: Doc): WeakSet<Para> {
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === undefined) break
-    if (node.tag === 'block_quote') {
-      const paragraphs = node.children.filter((child): child is Para => child.tag === 'para')
-      if (paragraphs.length > 1) for (const paragraph of paragraphs) separated.add(paragraph)
-    }
+    if (node.tag === 'block_quote') markQuotedParagraphs(node, separated)
     if ('children' in node) for (const child of node.children) pending.push(child)
   }
   return separated
+}
+
+function markQuotedParagraphs(node: Extract<AstNode, { tag: 'block_quote' }>, separated: WeakSet<Para>): void {
+  const paragraphs = node.children.filter((child): child is Para => child.tag === 'para')
+  if (paragraphs.length > 1) for (const paragraph of paragraphs) separated.add(paragraph)
 }
 
 /** Correct djot.js#162, and carry the autolink kind only where Carve reads the same URL. */
