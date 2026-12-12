@@ -1,4 +1,4 @@
-import type { Event } from 'micromark-util-types'
+import type { Event, Token } from 'micromark-util-types'
 
 /** The 1-based lines of the code blocks in parsed events. */
 export function codeBlockLines(events: readonly Event[]): Set<number> {
@@ -14,12 +14,12 @@ export function codeBlockLines(events: readonly Event[]): Set<number> {
 
 /** Join micromark's adjacent indented-code tokens after a quote closes into one CommonMark code block. */
 export function joinedIndentedCode(source: string, events: readonly Event[], html: string): string {
-  const tokens = events.filter(([kind, token]) => kind === 'enter' &&
-    (token.type === 'codeFenced' || token.type === 'codeIndented')).map(([, token]) => token)
+  const tokens = renderedCodeTokens(source, events)
   const blocks = [...html.matchAll(/<pre><code(?:\s[^>]*)?>[\s\S]*?<\/code><\/pre>/gu)]
   if (blocks.length !== tokens.length || blocks.length < 2) return html
-  let output = html.slice(0, blocks[0]!.index)
-  let current = blocks[0]![0]
+  const close = '</code></pre>'
+  const output = [html.slice(0, blocks[0]!.index)]
+  let current = [blocks[0]![0].slice(0, -close.length)]
   for (let at = 1; at < blocks.length; at++) {
     const previous = blocks[at - 1]!
     const next = blocks[at]!
@@ -27,14 +27,56 @@ export function joinedIndentedCode(source: string, events: readonly Event[], htm
     const gap = source.slice(tokens[at - 1]!.end.offset, tokens[at]!.start.offset)
     if (tokens[at - 1]!.type === 'codeIndented' && tokens[at]!.type === 'codeIndented' &&
       /^(?:\r\n|\r|\n)*$/u.test(between) && /^(?:(?:\r\n|\r|\n)[ \t]*)+$/u.test(gap)) {
-      const body = next[0].slice(next[0].indexOf('>', next[0].indexOf('<code')) + 1)
+      const body = next[0].slice(next[0].indexOf('>', next[0].indexOf('<code')) + 1, -close.length)
       const blankLines = Math.max(0, (gap.match(/\r\n|\r|\n/gu)?.length ?? 0) - 1)
-      current = current.slice(0, -'</code></pre>'.length) + '\n'.repeat(blankLines) + body
+      current.push('\n'.repeat(blankLines), body)
     } else {
-      output += current + between
-      current = next[0]
+      output.push(current.join(''), close, between)
+      current = [next[0].slice(0, -close.length)]
     }
   }
   const last = blocks.at(-1)!
-  return output + current + html.slice(last.index + last[0].length)
+  output.push(current.join(''), close, html.slice(last.index + last[0].length))
+  return output.join('')
+}
+
+/** GFM renders footnote definitions after the main body, in first-reference order. */
+function renderedCodeTokens(source: string, events: readonly Event[]): Token[] {
+  const order = new CodeTokenOrder(source)
+  for (const event of events) order.accept(event)
+  return order.tokens()
+}
+
+class CodeTokenOrder {
+  private readonly source: string
+  private readonly main: Token[] = []
+  private readonly definitions = new Map<string, Token[]>()
+  private readonly calls: string[] = []
+  private definition: string | undefined
+
+  constructor(source: string) { this.source = source }
+
+  accept([kind, token]: Event): void {
+    if (kind === 'exit' && token.type === 'gfmFootnoteDefinition') { this.definition = undefined; return }
+    if (kind !== 'enter') return
+    if (token.type === 'gfmFootnoteDefinition') {
+      this.definition = this.key(token, /^\[\^([^\]]+)\]:/u)
+      if (this.definition !== undefined && !this.definitions.has(this.definition)) this.definitions.set(this.definition, [])
+    } else if (token.type === 'gfmFootnoteCall') {
+      const call = this.key(token, /^\[\^([^\]]+)\]/u)
+      if (call !== undefined && !this.calls.includes(call)) this.calls.push(call)
+    } else if (token.type === 'codeFenced' || token.type === 'codeIndented') {
+      if (this.definition === undefined) this.main.push(token)
+      else this.definitions.get(this.definition)?.push(token)
+    }
+  }
+
+  tokens(): Token[] {
+    for (const call of this.calls) for (const token of this.definitions.get(call) ?? []) this.main.push(token)
+    return this.main
+  }
+
+  private key(token: Token, pattern: RegExp): string | undefined {
+    return pattern.exec(this.source.slice(token.start.offset, token.end.offset))?.[1]?.toLowerCase()
+  }
 }

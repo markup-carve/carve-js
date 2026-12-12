@@ -20,3 +20,9 @@ it.each(['markdown', 'gfm'] as const)('keeps separated fenced blocks separate in
   const input = '```\nx\n```\n\n```\ny\n```\n'
   expect(importDocument(input, { from }).source).toBe('```\nx\n```\n\n```\ny\n```\n')
 })
+
+it('joins the run when an earlier GFM footnote renders its code at the end', () => {
+  const input = '[^x]:\n        foot\n\n> ```\n    a\n    b\n\nref[^x]\n'
+  const output = importDocument(input, { from: 'gfm' }).source
+  expect(output).toContain('```\na\nb\n```')
+})
