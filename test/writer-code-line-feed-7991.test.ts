@@ -110,6 +110,17 @@ describe('carve#7991: unspellable line feed in code value', () => {
     ])
   })
 
+  it('keeps a spellable final break when the first retry still loses the code value', () => {
+    const plain: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
+      type: 'paragraph', children: [{ type: 'text', value: 'p ' }, { type: 'code', value: '2. \n2. \n> x\n2. ' }],
+    }] }
+    const output = writeWithDiagnostics(plain)
+    expect(output.source).toBe('p `2.  2.  > x\n2. `\n')
+    expect(output.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+      ['field-unspellable', '/children/0/children/1/value'],
+    ])
+  })
+
   it('keeps a backtick-only line inside a longer code value', () => {
     const plain: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
       type: 'paragraph', children: [{ type: 'text', value: 'p ' }, { type: 'code', value: 'x\n    x\n`\na' }],
