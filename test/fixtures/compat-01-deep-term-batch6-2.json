@@ -1,0 +1,902 @@
+[
+  {
+    "index": 306,
+    "id": "term-comment-break-controls-384",
+    "source": "> > - :: term\n> >      %%%\n> >   # heading\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 307,
+    "id": "term-comment-break-controls-385",
+    "source": "> > - :: term\n> >      %%%\n> >   # heading\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 308,
+    "id": "term-comment-break-controls-386",
+    "source": "> > - :: term\n> >      %%%\n> >   # heading\n> >   ~~~\n> >   code\n> >   ~~~\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 309,
+    "id": "term-comment-break-controls-387",
+    "source": "> > - :: term\n> >      %%%\n> >   # heading\n> >     ~~~\n> >     code\n> >     ~~~\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 310,
+    "id": "term-comment-break-controls-390",
+    "source": "> > - :: term\n> >      %%%\n> >   : description\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 311,
+    "id": "term-comment-break-controls-392",
+    "source": "> > - :: term\n> >      %%%\n> >   : description\n> >   ~~~\n> >   code\n> >   ~~~\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 312,
+    "id": "term-comment-break-controls-396",
+    "source": "> > - :: term\n> >      %% hidden\n> > - sibling\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n      <li>sibling\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 313,
+    "id": "term-comment-break-controls-397",
+    "source": "> > - :: term\n> >      %% hidden\n> > - sibling\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n      <li>sibling\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 320,
+    "id": "term-comment-break-controls-408",
+    "source": "> > - :: term\n> >      %% hidden\n> > - sibling\n> >   paragraph\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n      <li>sibling\nparagraph\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 321,
+    "id": "term-comment-break-controls-409",
+    "source": "> > - :: term\n> >      %% hidden\n> > - sibling\n> >   paragraph\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n      <li>sibling\nparagraph\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 324,
+    "id": "term-comment-break-controls-414",
+    "source": "> > - :: term\n> >      %% hidden\n> > - sibling\n> >     paragraph\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n      <li>sibling\nparagraph\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 325,
+    "id": "term-comment-break-controls-415",
+    "source": "> > - :: term\n> >      %% hidden\n> > - sibling\n> >     paragraph\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n      <li>sibling\nparagraph\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 332,
+    "id": "term-comment-break-controls-426",
+    "source": "> > - :: term\n> >      %% hidden\n> > - sibling\n> >   : description\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n      <li>sibling\n: description\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 333,
+    "id": "term-comment-break-controls-427",
+    "source": "> > - :: term\n> >      %% hidden\n> > - sibling\n> >   : description\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n      <li>sibling\n: description\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 336,
+    "id": "comment-term-claude-0",
+    "source": "- :: term\n     %% hidden\n  ```\n  a\n   \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 337,
+    "id": "comment-term-claude-1",
+    "source": "- :: term\n     %% hidden\n  ```\n  a\n      \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n    \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 338,
+    "id": "comment-term-claude-2",
+    "source": "- :: term\n     %% hidden\n  ```\n  a\n  {#payload}\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{#payload}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 339,
+    "id": "comment-term-claude-3",
+    "source": "- :: term\n     %% hidden\n  ```\n  a\n    {\n    #payload\n    }\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n  {\n  #payload\n  }\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 352,
+    "id": "comment-term-claude-16",
+    "source": "- :: term\n     %% hidden\n   ```\n   a\n   \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 353,
+    "id": "comment-term-claude-17",
+    "source": "- :: term\n     %% hidden\n   ```\n   a\n      \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n   \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 354,
+    "id": "comment-term-claude-18",
+    "source": "- :: term\n     %% hidden\n   ```\n   a\n  {#payload}\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{#payload}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 355,
+    "id": "comment-term-claude-19",
+    "source": "- :: term\n     %% hidden\n   ```\n   a\n    {\n    #payload\n    }\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n {\n #payload\n }\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 356,
+    "id": "comment-term-claude-20",
+    "source": "- :: term\n     %% hidden\n   ```\n   a\n   \n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 357,
+    "id": "comment-term-claude-21",
+    "source": "- :: term\n     %% hidden\n   ```\n   a\n      \n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n   \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 358,
+    "id": "comment-term-claude-23",
+    "source": "- :: term\n     %% hidden\n   ```\n   a\n    {\n    #payload\n    }\n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n {\n #payload\n }\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 365,
+    "id": "comment-term-claude-32",
+    "source": "- :: term\n     %% hidden\n    ```\n    a\n   \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 366,
+    "id": "comment-term-claude-33",
+    "source": "- :: term\n     %% hidden\n    ```\n    a\n      \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n  \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 367,
+    "id": "comment-term-claude-34",
+    "source": "- :: term\n     %% hidden\n    ```\n    a\n  {#payload}\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{#payload}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 368,
+    "id": "comment-term-claude-35",
+    "source": "- :: term\n     %% hidden\n    ```\n    a\n    {\n    #payload\n    }\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 369,
+    "id": "comment-term-claude-36",
+    "source": "- :: term\n     %% hidden\n    ```\n    a\n   \n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 370,
+    "id": "comment-term-claude-37",
+    "source": "- :: term\n     %% hidden\n    ```\n    a\n      \n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n  \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 371,
+    "id": "comment-term-claude-39",
+    "source": "- :: term\n     %% hidden\n    ```\n    a\n    {\n    #payload\n    }\n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 372,
+    "id": "comment-term-claude-40",
+    "source": "- :: term\n     %% hidden\n    ```\n    a\n   \n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 373,
+    "id": "comment-term-claude-41",
+    "source": "- :: term\n     %% hidden\n    ```\n    a\n      \n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n  \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 374,
+    "id": "comment-term-claude-43",
+    "source": "- :: term\n     %% hidden\n    ```\n    a\n    {\n    #payload\n    }\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 378,
+    "id": "comment-term-claude-48",
+    "source": "- :: term\n     %% hidden\n      ```\n      a\n   \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 379,
+    "id": "comment-term-claude-49",
+    "source": "- :: term\n     %% hidden\n      ```\n      a\n      \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 380,
+    "id": "comment-term-claude-50",
+    "source": "- :: term\n     %% hidden\n      ```\n      a\n  {#payload}\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{#payload}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 381,
+    "id": "comment-term-claude-51",
+    "source": "- :: term\n     %% hidden\n      ```\n      a\n    {\n    #payload\n    }\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 382,
+    "id": "comment-term-claude-52",
+    "source": "- :: term\n     %% hidden\n      ```\n      a\n   \n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 383,
+    "id": "comment-term-claude-53",
+    "source": "- :: term\n     %% hidden\n      ```\n      a\n      \n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 384,
+    "id": "comment-term-claude-55",
+    "source": "- :: term\n     %% hidden\n      ```\n      a\n    {\n    #payload\n    }\n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 385,
+    "id": "comment-term-claude-56",
+    "source": "- :: term\n     %% hidden\n      ```\n      a\n   \n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 386,
+    "id": "comment-term-claude-57",
+    "source": "- :: term\n     %% hidden\n      ```\n      a\n      \n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 387,
+    "id": "comment-term-claude-59",
+    "source": "- :: term\n     %% hidden\n      ```\n      a\n    {\n    #payload\n    }\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 388,
+    "id": "comment-term-claude-60",
+    "source": "- :: term\n     %% hidden\n      ```\n      a\n   \n      ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 389,
+    "id": "comment-term-claude-61",
+    "source": "- :: term\n     %% hidden\n      ```\n      a\n      \n      ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 390,
+    "id": "comment-term-claude-63",
+    "source": "- :: term\n     %% hidden\n      ```\n      a\n    {\n    #payload\n    }\n      ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 391,
+    "id": "comment-term-claude-64",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n  ```\n  a\n   \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 392,
+    "id": "comment-term-claude-65",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n  ```\n  a\n      \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n    \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 393,
+    "id": "comment-term-claude-66",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n  ```\n  a\n  {#payload}\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{#payload}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 394,
+    "id": "comment-term-claude-67",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n  ```\n  a\n    {\n    #payload\n    }\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n  {\n  #payload\n  }\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 407,
+    "id": "comment-term-claude-80",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n   ```\n   a\n   \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 408,
+    "id": "comment-term-claude-81",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n   ```\n   a\n      \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n   \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 409,
+    "id": "comment-term-claude-82",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n   ```\n   a\n  {#payload}\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{#payload}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 410,
+    "id": "comment-term-claude-83",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n   ```\n   a\n    {\n    #payload\n    }\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n {\n #payload\n }\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 411,
+    "id": "comment-term-claude-84",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n   ```\n   a\n   \n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 412,
+    "id": "comment-term-claude-85",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n   ```\n   a\n      \n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n   \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 413,
+    "id": "comment-term-claude-87",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n   ```\n   a\n    {\n    #payload\n    }\n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n {\n #payload\n }\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 420,
+    "id": "comment-term-claude-96",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n    ```\n    a\n   \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 421,
+    "id": "comment-term-claude-97",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n    ```\n    a\n      \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n  \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 422,
+    "id": "comment-term-claude-98",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n    ```\n    a\n  {#payload}\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{#payload}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 423,
+    "id": "comment-term-claude-99",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n    ```\n    a\n    {\n    #payload\n    }\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 424,
+    "id": "comment-term-claude-100",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n    ```\n    a\n   \n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 425,
+    "id": "comment-term-claude-101",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n    ```\n    a\n      \n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n  \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 426,
+    "id": "comment-term-claude-103",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n    ```\n    a\n    {\n    #payload\n    }\n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 427,
+    "id": "comment-term-claude-104",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n    ```\n    a\n   \n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 428,
+    "id": "comment-term-claude-105",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n    ```\n    a\n      \n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n  \n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 429,
+    "id": "comment-term-claude-107",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n    ```\n    a\n    {\n    #payload\n    }\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 433,
+    "id": "comment-term-claude-112",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n      ```\n      a\n   \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 434,
+    "id": "comment-term-claude-113",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n      ```\n      a\n      \n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 435,
+    "id": "comment-term-claude-114",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n      ```\n      a\n  {#payload}\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{#payload}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 436,
+    "id": "comment-term-claude-115",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n      ```\n      a\n    {\n    #payload\n    }\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 437,
+    "id": "comment-term-claude-116",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n      ```\n      a\n   \n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 438,
+    "id": "comment-term-claude-117",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n      ```\n      a\n      \n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 439,
+    "id": "comment-term-claude-119",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n      ```\n      a\n    {\n    #payload\n    }\n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 440,
+    "id": "comment-term-claude-120",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n      ```\n      a\n   \n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 441,
+    "id": "comment-term-claude-121",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n      ```\n      a\n      \n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 442,
+    "id": "comment-term-claude-123",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n      ```\n      a\n    {\n    #payload\n    }\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 443,
+    "id": "comment-term-claude-124",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n      ```\n      a\n   \n      ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 444,
+    "id": "comment-term-claude-125",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n      ```\n      a\n      \n      ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 445,
+    "id": "comment-term-claude-127",
+    "source": "- :: term\n     %%%\n     # hidden\n     %%%\n      ```\n      a\n    {\n    #payload\n    }\n      ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>a\n{\n#payload\n}\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 616,
+    "id": "comment-term-claude-384",
+    "source": "> - :: term\n>      %% hidden\n>   ```\n>   a\n>    \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 617,
+    "id": "comment-term-claude-385",
+    "source": "> - :: term\n>      %% hidden\n>   ```\n>   a\n>       \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n    \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 618,
+    "id": "comment-term-claude-386",
+    "source": "> - :: term\n>      %% hidden\n>   ```\n>   a\n>   {#payload}\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{#payload}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 619,
+    "id": "comment-term-claude-387",
+    "source": "> - :: term\n>      %% hidden\n>   ```\n>   a\n>     {\n>     #payload\n>     }\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n  {\n  #payload\n  }\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 632,
+    "id": "comment-term-claude-400",
+    "source": "> - :: term\n>      %% hidden\n>    ```\n>    a\n>    \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 633,
+    "id": "comment-term-claude-401",
+    "source": "> - :: term\n>      %% hidden\n>    ```\n>    a\n>       \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n   \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 634,
+    "id": "comment-term-claude-402",
+    "source": "> - :: term\n>      %% hidden\n>    ```\n>    a\n>   {#payload}\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{#payload}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 635,
+    "id": "comment-term-claude-403",
+    "source": "> - :: term\n>      %% hidden\n>    ```\n>    a\n>     {\n>     #payload\n>     }\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n {\n #payload\n }\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 636,
+    "id": "comment-term-claude-404",
+    "source": "> - :: term\n>      %% hidden\n>    ```\n>    a\n>    \n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 637,
+    "id": "comment-term-claude-405",
+    "source": "> - :: term\n>      %% hidden\n>    ```\n>    a\n>       \n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n   \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 638,
+    "id": "comment-term-claude-407",
+    "source": "> - :: term\n>      %% hidden\n>    ```\n>    a\n>     {\n>     #payload\n>     }\n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n {\n #payload\n }\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 645,
+    "id": "comment-term-claude-416",
+    "source": "> - :: term\n>      %% hidden\n>     ```\n>     a\n>    \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 646,
+    "id": "comment-term-claude-417",
+    "source": "> - :: term\n>      %% hidden\n>     ```\n>     a\n>       \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n  \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 647,
+    "id": "comment-term-claude-418",
+    "source": "> - :: term\n>      %% hidden\n>     ```\n>     a\n>   {#payload}\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{#payload}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 648,
+    "id": "comment-term-claude-419",
+    "source": "> - :: term\n>      %% hidden\n>     ```\n>     a\n>     {\n>     #payload\n>     }\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 649,
+    "id": "comment-term-claude-420",
+    "source": "> - :: term\n>      %% hidden\n>     ```\n>     a\n>    \n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 650,
+    "id": "comment-term-claude-421",
+    "source": "> - :: term\n>      %% hidden\n>     ```\n>     a\n>       \n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n  \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 651,
+    "id": "comment-term-claude-423",
+    "source": "> - :: term\n>      %% hidden\n>     ```\n>     a\n>     {\n>     #payload\n>     }\n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 652,
+    "id": "comment-term-claude-424",
+    "source": "> - :: term\n>      %% hidden\n>     ```\n>     a\n>    \n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 653,
+    "id": "comment-term-claude-425",
+    "source": "> - :: term\n>      %% hidden\n>     ```\n>     a\n>       \n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n  \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 654,
+    "id": "comment-term-claude-427",
+    "source": "> - :: term\n>      %% hidden\n>     ```\n>     a\n>     {\n>     #payload\n>     }\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 658,
+    "id": "comment-term-claude-432",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       a\n>    \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 659,
+    "id": "comment-term-claude-433",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       a\n>       \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 660,
+    "id": "comment-term-claude-434",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       a\n>   {#payload}\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{#payload}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 661,
+    "id": "comment-term-claude-435",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       a\n>     {\n>     #payload\n>     }\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 662,
+    "id": "comment-term-claude-436",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       a\n>    \n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 663,
+    "id": "comment-term-claude-437",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       a\n>       \n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 664,
+    "id": "comment-term-claude-439",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       a\n>     {\n>     #payload\n>     }\n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 665,
+    "id": "comment-term-claude-440",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       a\n>    \n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 666,
+    "id": "comment-term-claude-441",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       a\n>       \n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 667,
+    "id": "comment-term-claude-443",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       a\n>     {\n>     #payload\n>     }\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 668,
+    "id": "comment-term-claude-444",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       a\n>    \n>       ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 669,
+    "id": "comment-term-claude-445",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       a\n>       \n>       ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 670,
+    "id": "comment-term-claude-447",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       a\n>     {\n>     #payload\n>     }\n>       ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 671,
+    "id": "comment-term-claude-448",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>   ```\n>   a\n>    \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 672,
+    "id": "comment-term-claude-449",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>   ```\n>   a\n>       \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n    \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 673,
+    "id": "comment-term-claude-450",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>   ```\n>   a\n>   {#payload}\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{#payload}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 674,
+    "id": "comment-term-claude-451",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>   ```\n>   a\n>     {\n>     #payload\n>     }\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n  {\n  #payload\n  }\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 687,
+    "id": "comment-term-claude-464",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>    ```\n>    a\n>    \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 688,
+    "id": "comment-term-claude-465",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>    ```\n>    a\n>       \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n   \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 689,
+    "id": "comment-term-claude-466",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>    ```\n>    a\n>   {#payload}\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{#payload}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 690,
+    "id": "comment-term-claude-467",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>    ```\n>    a\n>     {\n>     #payload\n>     }\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n {\n #payload\n }\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 691,
+    "id": "comment-term-claude-468",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>    ```\n>    a\n>    \n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 692,
+    "id": "comment-term-claude-469",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>    ```\n>    a\n>       \n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n   \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 693,
+    "id": "comment-term-claude-471",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>    ```\n>    a\n>     {\n>     #payload\n>     }\n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n {\n #payload\n }\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 700,
+    "id": "comment-term-claude-480",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>     ```\n>     a\n>    \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 701,
+    "id": "comment-term-claude-481",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>     ```\n>     a\n>       \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n  \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 702,
+    "id": "comment-term-claude-482",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>     ```\n>     a\n>   {#payload}\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{#payload}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 703,
+    "id": "comment-term-claude-483",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>     ```\n>     a\n>     {\n>     #payload\n>     }\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 704,
+    "id": "comment-term-claude-484",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>     ```\n>     a\n>    \n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 705,
+    "id": "comment-term-claude-485",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>     ```\n>     a\n>       \n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n  \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 706,
+    "id": "comment-term-claude-487",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>     ```\n>     a\n>     {\n>     #payload\n>     }\n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 707,
+    "id": "comment-term-claude-488",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>     ```\n>     a\n>    \n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 708,
+    "id": "comment-term-claude-489",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>     ```\n>     a\n>       \n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n  \n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 709,
+    "id": "comment-term-claude-491",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>     ```\n>     a\n>     {\n>     #payload\n>     }\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 713,
+    "id": "comment-term-claude-496",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>       ```\n>       a\n>    \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 714,
+    "id": "comment-term-claude-497",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>       ```\n>       a\n>       \n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 715,
+    "id": "comment-term-claude-498",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>       ```\n>       a\n>   {#payload}\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{#payload}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 716,
+    "id": "comment-term-claude-499",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>       ```\n>       a\n>     {\n>     #payload\n>     }\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 717,
+    "id": "comment-term-claude-500",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>       ```\n>       a\n>    \n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 718,
+    "id": "comment-term-claude-501",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>       ```\n>       a\n>       \n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 719,
+    "id": "comment-term-claude-503",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>       ```\n>       a\n>     {\n>     #payload\n>     }\n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 720,
+    "id": "comment-term-claude-504",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>       ```\n>       a\n>    \n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 721,
+    "id": "comment-term-claude-505",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>       ```\n>       a\n>       \n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 722,
+    "id": "comment-term-claude-507",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>       ```\n>       a\n>     {\n>     #payload\n>     }\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 723,
+    "id": "comment-term-claude-508",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>       ```\n>       a\n>    \n>       ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 724,
+    "id": "comment-term-claude-509",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>       ```\n>       a\n>       \n>       ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 725,
+    "id": "comment-term-claude-511",
+    "source": "> - :: term\n>      %%%\n>      # hidden\n>      %%%\n>       ```\n>       a\n>     {\n>     #payload\n>     }\n>       ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>a\n{\n#payload\n}\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  }
+]

@@ -1,0 +1,902 @@
+[
+  {
+    "index": 0,
+    "id": "term-comment-code-column-0",
+    "source": "- :: term\n     %% hidden\n  ```\n  code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 1,
+    "id": "term-comment-code-column-1",
+    "source": "- :: term\n     %% hidden\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 4,
+    "id": "term-comment-code-column-4",
+    "source": "- :: term\n     %% hidden\n   ```\n   code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 5,
+    "id": "term-comment-code-column-5",
+    "source": "- :: term\n     %% hidden\n   ```\n   code\n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 8,
+    "id": "term-comment-code-column-8",
+    "source": "- :: term\n     %% hidden\n    ```\n    code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 9,
+    "id": "term-comment-code-column-9",
+    "source": "- :: term\n     %% hidden\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 12,
+    "id": "term-comment-code-column-12",
+    "source": "- :: term\n     %% hidden\n      ```\n      code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 13,
+    "id": "term-comment-code-column-13",
+    "source": "- :: term\n     %% hidden\n      ```\n      code\n      ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 16,
+    "id": "term-comment-code-column-16",
+    "source": "- :: term\n     %%%\n     hidden\n     %%%\n  ```\n  code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 17,
+    "id": "term-comment-code-column-17",
+    "source": "- :: term\n     %%%\n     hidden\n     %%%\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 20,
+    "id": "term-comment-code-column-20",
+    "source": "- :: term\n     %%%\n     hidden\n     %%%\n   ```\n   code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 21,
+    "id": "term-comment-code-column-21",
+    "source": "- :: term\n     %%%\n     hidden\n     %%%\n   ```\n   code\n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 24,
+    "id": "term-comment-code-column-24",
+    "source": "- :: term\n     %%%\n     hidden\n     %%%\n    ```\n    code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 25,
+    "id": "term-comment-code-column-25",
+    "source": "- :: term\n     %%%\n     hidden\n     %%%\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 28,
+    "id": "term-comment-code-column-28",
+    "source": "- :: term\n     %%%\n     hidden\n     %%%\n      ```\n      code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 29,
+    "id": "term-comment-code-column-29",
+    "source": "- :: term\n     %%%\n     hidden\n     %%%\n      ```\n      code\n      ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 32,
+    "id": "term-comment-code-column-32",
+    "source": "> - :: term\n>      %% hidden\n>   ```\n>   code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 33,
+    "id": "term-comment-code-column-33",
+    "source": "> - :: term\n>      %% hidden\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 36,
+    "id": "term-comment-code-column-36",
+    "source": "> - :: term\n>      %% hidden\n>    ```\n>    code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 37,
+    "id": "term-comment-code-column-37",
+    "source": "> - :: term\n>      %% hidden\n>    ```\n>    code\n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 40,
+    "id": "term-comment-code-column-40",
+    "source": "> - :: term\n>      %% hidden\n>     ```\n>     code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 41,
+    "id": "term-comment-code-column-41",
+    "source": "> - :: term\n>      %% hidden\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 44,
+    "id": "term-comment-code-column-44",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 45,
+    "id": "term-comment-code-column-45",
+    "source": "> - :: term\n>      %% hidden\n>       ```\n>       code\n>       ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 48,
+    "id": "term-comment-code-column-48",
+    "source": "> - :: term\n>      %%%\n>      hidden\n>      %%%\n>   ```\n>   code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 49,
+    "id": "term-comment-code-column-49",
+    "source": "> - :: term\n>      %%%\n>      hidden\n>      %%%\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 52,
+    "id": "term-comment-code-column-52",
+    "source": "> - :: term\n>      %%%\n>      hidden\n>      %%%\n>    ```\n>    code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 53,
+    "id": "term-comment-code-column-53",
+    "source": "> - :: term\n>      %%%\n>      hidden\n>      %%%\n>    ```\n>    code\n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 56,
+    "id": "term-comment-code-column-56",
+    "source": "> - :: term\n>      %%%\n>      hidden\n>      %%%\n>     ```\n>     code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 57,
+    "id": "term-comment-code-column-57",
+    "source": "> - :: term\n>      %%%\n>      hidden\n>      %%%\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 60,
+    "id": "term-comment-code-column-60",
+    "source": "> - :: term\n>      %%%\n>      hidden\n>      %%%\n>       ```\n>       code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 61,
+    "id": "term-comment-code-column-61",
+    "source": "> - :: term\n>      %%%\n>      hidden\n>      %%%\n>       ```\n>       code\n>       ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 64,
+    "id": "term-comment-code-column-64",
+    "source": "> > - :: term\n> >      %% hidden\n> >   ```\n> >   code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 65,
+    "id": "term-comment-code-column-65",
+    "source": "> > - :: term\n> >      %% hidden\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 68,
+    "id": "term-comment-code-column-68",
+    "source": "> > - :: term\n> >      %% hidden\n> >    ```\n> >    code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 69,
+    "id": "term-comment-code-column-69",
+    "source": "> > - :: term\n> >      %% hidden\n> >    ```\n> >    code\n> >    ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 72,
+    "id": "term-comment-code-column-72",
+    "source": "> > - :: term\n> >      %% hidden\n> >     ```\n> >     code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 73,
+    "id": "term-comment-code-column-73",
+    "source": "> > - :: term\n> >      %% hidden\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 76,
+    "id": "term-comment-code-column-76",
+    "source": "> > - :: term\n> >      %% hidden\n> >       ```\n> >       code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 77,
+    "id": "term-comment-code-column-77",
+    "source": "> > - :: term\n> >      %% hidden\n> >       ```\n> >       code\n> >       ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 80,
+    "id": "term-comment-code-column-80",
+    "source": "> > - :: term\n> >      %%%\n> >      hidden\n> >      %%%\n> >   ```\n> >   code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 81,
+    "id": "term-comment-code-column-81",
+    "source": "> > - :: term\n> >      %%%\n> >      hidden\n> >      %%%\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 84,
+    "id": "term-comment-code-column-84",
+    "source": "> > - :: term\n> >      %%%\n> >      hidden\n> >      %%%\n> >    ```\n> >    code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 85,
+    "id": "term-comment-code-column-85",
+    "source": "> > - :: term\n> >      %%%\n> >      hidden\n> >      %%%\n> >    ```\n> >    code\n> >    ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 88,
+    "id": "term-comment-code-column-88",
+    "source": "> > - :: term\n> >      %%%\n> >      hidden\n> >      %%%\n> >     ```\n> >     code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 89,
+    "id": "term-comment-code-column-89",
+    "source": "> > - :: term\n> >      %%%\n> >      hidden\n> >      %%%\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 92,
+    "id": "term-comment-code-column-92",
+    "source": "> > - :: term\n> >      %%%\n> >      hidden\n> >      %%%\n> >       ```\n> >       code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 93,
+    "id": "term-comment-code-column-93",
+    "source": "> > - :: term\n> >      %%%\n> >      hidden\n> >      %%%\n> >       ```\n> >       code\n> >       ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 96,
+    "id": "term-comment-break-controls-6",
+    "source": "- :: term\n     %% hidden\n\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 97,
+    "id": "term-comment-break-controls-7",
+    "source": "- :: term\n     %% hidden\n\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 106,
+    "id": "term-comment-break-controls-24",
+    "source": "- :: term\n     %% hidden\n  # heading\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <h1 id=\"heading\">heading</h1>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 110,
+    "id": "term-comment-break-controls-30",
+    "source": "- :: term\n     %% hidden\n  : description\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n      <dd>description</dd>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 112,
+    "id": "term-comment-break-controls-36",
+    "source": "- :: term\n     %%%\n     body\n     %%%\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 113,
+    "id": "term-comment-break-controls-37",
+    "source": "- :: term\n     %%%\n     body\n     %%%\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 116,
+    "id": "term-comment-break-controls-42",
+    "source": "- :: term\n     %%%\n     body\n     %%%\n\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 117,
+    "id": "term-comment-break-controls-43",
+    "source": "- :: term\n     %%%\n     body\n     %%%\n\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 126,
+    "id": "term-comment-break-controls-60",
+    "source": "- :: term\n     %%%\n     body\n     %%%\n  # heading\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <h1 id=\"heading\">heading</h1>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 127,
+    "id": "term-comment-break-controls-61",
+    "source": "- :: term\n     %%%\n     body\n     %%%\n  # heading\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <h1 id=\"heading\">heading</h1>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 132,
+    "id": "term-comment-break-controls-72",
+    "source": "- :: term\n     %%%\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 133,
+    "id": "term-comment-break-controls-73",
+    "source": "- :: term\n     %%%\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 134,
+    "id": "term-comment-break-controls-74",
+    "source": "- :: term\n     %%%\n  ~~~\n  code\n  ~~~\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 135,
+    "id": "term-comment-break-controls-75",
+    "source": "- :: term\n     %%%\n    ~~~\n    code\n    ~~~\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 136,
+    "id": "term-comment-break-controls-78",
+    "source": "- :: term\n     %%%\n\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 137,
+    "id": "term-comment-break-controls-79",
+    "source": "- :: term\n     %%%\n\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 138,
+    "id": "term-comment-break-controls-80",
+    "source": "- :: term\n     %%%\n\n  ~~~\n  code\n  ~~~\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 139,
+    "id": "term-comment-break-controls-81",
+    "source": "- :: term\n     %%%\n\n    ~~~\n    code\n    ~~~\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 140,
+    "id": "term-comment-break-controls-84",
+    "source": "- :: term\n     %%%\n  paragraph\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 141,
+    "id": "term-comment-break-controls-86",
+    "source": "- :: term\n     %%%\n  paragraph\n  ~~~\n  code\n  ~~~\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 142,
+    "id": "term-comment-break-controls-90",
+    "source": "- :: term\n     %%%\n    paragraph\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 143,
+    "id": "term-comment-break-controls-91",
+    "source": "- :: term\n     %%%\n    paragraph\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 144,
+    "id": "term-comment-break-controls-92",
+    "source": "- :: term\n     %%%\n    paragraph\n  ~~~\n  code\n  ~~~\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 145,
+    "id": "term-comment-break-controls-93",
+    "source": "- :: term\n     %%%\n    paragraph\n    ~~~\n    code\n    ~~~\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 146,
+    "id": "term-comment-break-controls-96",
+    "source": "- :: term\n     %%%\n  # heading\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 147,
+    "id": "term-comment-break-controls-97",
+    "source": "- :: term\n     %%%\n  # heading\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 148,
+    "id": "term-comment-break-controls-98",
+    "source": "- :: term\n     %%%\n  # heading\n  ~~~\n  code\n  ~~~\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 149,
+    "id": "term-comment-break-controls-99",
+    "source": "- :: term\n     %%%\n  # heading\n    ~~~\n    code\n    ~~~\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 150,
+    "id": "term-comment-break-controls-102",
+    "source": "- :: term\n     %%%\n  : description\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 151,
+    "id": "term-comment-break-controls-104",
+    "source": "- :: term\n     %%%\n  : description\n  ~~~\n  code\n  ~~~\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 152,
+    "id": "term-comment-break-controls-108",
+    "source": "- :: term\n     %% hidden\n- sibling\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n  <li>sibling\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 153,
+    "id": "term-comment-break-controls-109",
+    "source": "- :: term\n     %% hidden\n- sibling\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n  <li>sibling\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 160,
+    "id": "term-comment-break-controls-120",
+    "source": "- :: term\n     %% hidden\n- sibling\n  paragraph\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n  <li>sibling\nparagraph\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 161,
+    "id": "term-comment-break-controls-121",
+    "source": "- :: term\n     %% hidden\n- sibling\n  paragraph\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n  <li>sibling\nparagraph\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 164,
+    "id": "term-comment-break-controls-126",
+    "source": "- :: term\n     %% hidden\n- sibling\n    paragraph\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n  <li>sibling\nparagraph\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 165,
+    "id": "term-comment-break-controls-127",
+    "source": "- :: term\n     %% hidden\n- sibling\n    paragraph\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n  <li>sibling\nparagraph\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 172,
+    "id": "term-comment-break-controls-138",
+    "source": "- :: term\n     %% hidden\n- sibling\n  : description\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n  <li>sibling\n: description\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 173,
+    "id": "term-comment-break-controls-139",
+    "source": "- :: term\n     %% hidden\n- sibling\n  : description\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n  </li>\n  <li>sibling\n: description\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>"
+  },
+  {
+    "index": 176,
+    "id": "term-comment-break-controls-150",
+    "source": "> - :: term\n>      %% hidden\n> \n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 177,
+    "id": "term-comment-break-controls-151",
+    "source": "> - :: term\n>      %% hidden\n> \n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 186,
+    "id": "term-comment-break-controls-168",
+    "source": "> - :: term\n>      %% hidden\n>   # heading\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <h1 id=\"heading\">heading</h1>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 187,
+    "id": "term-comment-break-controls-169",
+    "source": "> - :: term\n>      %% hidden\n>   # heading\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <h1 id=\"heading\">heading</h1>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 190,
+    "id": "term-comment-break-controls-174",
+    "source": "> - :: term\n>      %% hidden\n>   : description\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n        <dd>description</dd>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 192,
+    "id": "term-comment-break-controls-180",
+    "source": "> - :: term\n>      %%%\n>      body\n>      %%%\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 193,
+    "id": "term-comment-break-controls-181",
+    "source": "> - :: term\n>      %%%\n>      body\n>      %%%\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 196,
+    "id": "term-comment-break-controls-186",
+    "source": "> - :: term\n>      %%%\n>      body\n>      %%%\n> \n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 197,
+    "id": "term-comment-break-controls-187",
+    "source": "> - :: term\n>      %%%\n>      body\n>      %%%\n> \n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 206,
+    "id": "term-comment-break-controls-204",
+    "source": "> - :: term\n>      %%%\n>      body\n>      %%%\n>   # heading\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <h1 id=\"heading\">heading</h1>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 207,
+    "id": "term-comment-break-controls-205",
+    "source": "> - :: term\n>      %%%\n>      body\n>      %%%\n>   # heading\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n      <h1 id=\"heading\">heading</h1>\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 212,
+    "id": "term-comment-break-controls-216",
+    "source": "> - :: term\n>      %%%\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 213,
+    "id": "term-comment-break-controls-217",
+    "source": "> - :: term\n>      %%%\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 214,
+    "id": "term-comment-break-controls-218",
+    "source": "> - :: term\n>      %%%\n>   ~~~\n>   code\n>   ~~~\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 215,
+    "id": "term-comment-break-controls-219",
+    "source": "> - :: term\n>      %%%\n>     ~~~\n>     code\n>     ~~~\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 216,
+    "id": "term-comment-break-controls-222",
+    "source": "> - :: term\n>      %%%\n> \n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 217,
+    "id": "term-comment-break-controls-223",
+    "source": "> - :: term\n>      %%%\n> \n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 218,
+    "id": "term-comment-break-controls-224",
+    "source": "> - :: term\n>      %%%\n> \n>   ~~~\n>   code\n>   ~~~\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 219,
+    "id": "term-comment-break-controls-225",
+    "source": "> - :: term\n>      %%%\n> \n>     ~~~\n>     code\n>     ~~~\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 220,
+    "id": "term-comment-break-controls-228",
+    "source": "> - :: term\n>      %%%\n>   paragraph\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 221,
+    "id": "term-comment-break-controls-230",
+    "source": "> - :: term\n>      %%%\n>   paragraph\n>   ~~~\n>   code\n>   ~~~\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 222,
+    "id": "term-comment-break-controls-234",
+    "source": "> - :: term\n>      %%%\n>     paragraph\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 223,
+    "id": "term-comment-break-controls-235",
+    "source": "> - :: term\n>      %%%\n>     paragraph\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 224,
+    "id": "term-comment-break-controls-236",
+    "source": "> - :: term\n>      %%%\n>     paragraph\n>   ~~~\n>   code\n>   ~~~\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 225,
+    "id": "term-comment-break-controls-237",
+    "source": "> - :: term\n>      %%%\n>     paragraph\n>     ~~~\n>     code\n>     ~~~\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 226,
+    "id": "term-comment-break-controls-240",
+    "source": "> - :: term\n>      %%%\n>   # heading\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 227,
+    "id": "term-comment-break-controls-241",
+    "source": "> - :: term\n>      %%%\n>   # heading\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 228,
+    "id": "term-comment-break-controls-242",
+    "source": "> - :: term\n>      %%%\n>   # heading\n>   ~~~\n>   code\n>   ~~~\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 229,
+    "id": "term-comment-break-controls-243",
+    "source": "> - :: term\n>      %%%\n>   # heading\n>     ~~~\n>     code\n>     ~~~\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 230,
+    "id": "term-comment-break-controls-246",
+    "source": "> - :: term\n>      %%%\n>   : description\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 231,
+    "id": "term-comment-break-controls-248",
+    "source": "> - :: term\n>      %%%\n>   : description\n>   ~~~\n>   code\n>   ~~~\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 232,
+    "id": "term-comment-break-controls-252",
+    "source": "> - :: term\n>      %% hidden\n> - sibling\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n    <li>sibling\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 233,
+    "id": "term-comment-break-controls-253",
+    "source": "> - :: term\n>      %% hidden\n> - sibling\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n    <li>sibling\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 240,
+    "id": "term-comment-break-controls-264",
+    "source": "> - :: term\n>      %% hidden\n> - sibling\n>   paragraph\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n    <li>sibling\nparagraph\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 241,
+    "id": "term-comment-break-controls-265",
+    "source": "> - :: term\n>      %% hidden\n> - sibling\n>   paragraph\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n    <li>sibling\nparagraph\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 244,
+    "id": "term-comment-break-controls-270",
+    "source": "> - :: term\n>      %% hidden\n> - sibling\n>     paragraph\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n    <li>sibling\nparagraph\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 245,
+    "id": "term-comment-break-controls-271",
+    "source": "> - :: term\n>      %% hidden\n> - sibling\n>     paragraph\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n    <li>sibling\nparagraph\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 252,
+    "id": "term-comment-break-controls-282",
+    "source": "> - :: term\n>      %% hidden\n> - sibling\n>   : description\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n    <li>sibling\n: description\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 253,
+    "id": "term-comment-break-controls-283",
+    "source": "> - :: term\n>      %% hidden\n> - sibling\n>   : description\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n    <li>sibling\n: description\n      <pre><code>code\n</code></pre>\n    </li>\n  </ul>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "index": 256,
+    "id": "term-comment-break-controls-294",
+    "source": "> > - :: term\n> >      %% hidden\n> > \n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 257,
+    "id": "term-comment-break-controls-295",
+    "source": "> > - :: term\n> >      %% hidden\n> > \n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 266,
+    "id": "term-comment-break-controls-312",
+    "source": "> > - :: term\n> >      %% hidden\n> >   # heading\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <h1 id=\"heading\">heading</h1>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 267,
+    "id": "term-comment-break-controls-313",
+    "source": "> > - :: term\n> >      %% hidden\n> >   # heading\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <h1 id=\"heading\">heading</h1>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 270,
+    "id": "term-comment-break-controls-318",
+    "source": "> > - :: term\n> >      %% hidden\n> >   : description\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n          <dd>description</dd>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 272,
+    "id": "term-comment-break-controls-324",
+    "source": "> > - :: term\n> >      %%%\n> >      body\n> >      %%%\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 273,
+    "id": "term-comment-break-controls-325",
+    "source": "> > - :: term\n> >      %%%\n> >      body\n> >      %%%\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 276,
+    "id": "term-comment-break-controls-330",
+    "source": "> > - :: term\n> >      %%%\n> >      body\n> >      %%%\n> > \n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 277,
+    "id": "term-comment-break-controls-331",
+    "source": "> > - :: term\n> >      %%%\n> >      body\n> >      %%%\n> > \n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 286,
+    "id": "term-comment-break-controls-348",
+    "source": "> > - :: term\n> >      %%%\n> >      body\n> >      %%%\n> >   # heading\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <h1 id=\"heading\">heading</h1>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 287,
+    "id": "term-comment-break-controls-349",
+    "source": "> > - :: term\n> >      %%%\n> >      body\n> >      %%%\n> >   # heading\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <h1 id=\"heading\">heading</h1>\n        <pre><code>code\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 292,
+    "id": "term-comment-break-controls-360",
+    "source": "> > - :: term\n> >      %%%\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 293,
+    "id": "term-comment-break-controls-361",
+    "source": "> > - :: term\n> >      %%%\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 294,
+    "id": "term-comment-break-controls-362",
+    "source": "> > - :: term\n> >      %%%\n> >   ~~~\n> >   code\n> >   ~~~\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 295,
+    "id": "term-comment-break-controls-363",
+    "source": "> > - :: term\n> >      %%%\n> >     ~~~\n> >     code\n> >     ~~~\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 296,
+    "id": "term-comment-break-controls-366",
+    "source": "> > - :: term\n> >      %%%\n> > \n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 297,
+    "id": "term-comment-break-controls-367",
+    "source": "> > - :: term\n> >      %%%\n> > \n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 298,
+    "id": "term-comment-break-controls-368",
+    "source": "> > - :: term\n> >      %%%\n> > \n> >   ~~~\n> >   code\n> >   ~~~\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 299,
+    "id": "term-comment-break-controls-369",
+    "source": "> > - :: term\n> >      %%%\n> > \n> >     ~~~\n> >     code\n> >     ~~~\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 300,
+    "id": "term-comment-break-controls-372",
+    "source": "> > - :: term\n> >      %%%\n> >   paragraph\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 301,
+    "id": "term-comment-break-controls-374",
+    "source": "> > - :: term\n> >      %%%\n> >   paragraph\n> >   ~~~\n> >   code\n> >   ~~~\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 302,
+    "id": "term-comment-break-controls-378",
+    "source": "> > - :: term\n> >      %%%\n> >     paragraph\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 303,
+    "id": "term-comment-break-controls-379",
+    "source": "> > - :: term\n> >      %%%\n> >     paragraph\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 304,
+    "id": "term-comment-break-controls-380",
+    "source": "> > - :: term\n> >      %%%\n> >     paragraph\n> >   ~~~\n> >   code\n> >   ~~~\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "index": 305,
+    "id": "term-comment-break-controls-381",
+    "source": "> > - :: term\n> >      %%%\n> >     paragraph\n> >     ~~~\n> >     code\n> >     ~~~\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>"
+  }
+]
