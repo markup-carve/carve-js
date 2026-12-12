@@ -69,7 +69,7 @@ class CodeValueRepair {
     this.container = container
     this.valueLines = value.split('\n')
     this.sourceLines = codeSpan(value).split('\n')
-    this.run = /^`+/u.exec(this.sourceLines[0]!)![0]
+    this.run = /^`+/u.exec(this.sourceLines[0] ?? '')?.[0] ?? '`'
     this.separators = Array<string>(this.valueLines.length - 1).fill('\n')
   }
 
@@ -96,10 +96,10 @@ class CodeValueRepair {
   private markUnsafe(): void {
     let orderedBefore = false
     for (let at = 1; at < this.valueLines.length; at++) {
-      const line = this.valueLines[at]!
-      const before = this.valueLines[at - 1]!
+      const line = this.valueLines[at] ?? ''
+      const before = this.valueLines[at - 1] ?? ''
       const ordered = ORDERED_INTERRUPT.test(line)
-      const sourceLine = this.sourceLines[at]!
+      const sourceLine = this.sourceLines[at] ?? ''
       const content = sourceLine.endsWith(this.run) ? sourceLine.slice(0, -this.run.length) : sourceLine
       const spells = spellsLine(line, content, this.run, this.container, at < this.valueLines.length - 1)
       const losesLineEnd = /[ \t\r]$/u.test(before) || (at > 1 && /^[ \t]*$/u.test(before))
@@ -113,10 +113,10 @@ class CodeValueRepair {
   private recheck(): void {
     for (let at = this.valueLines.length - 2; at >= 0; at--) {
       if (this.shifted.has(at) || this.keepSpace(at)) continue
-      let nextLine = this.valueLines[at + 1]!
+      let nextLine = this.valueLines[at + 1] ?? ''
       let following = at + 1
       for (; following < this.separators.length && this.separators[following] === ' '; following++) {
-        nextLine += ' ' + this.valueLines[following + 1]!
+        nextLine += ' ' + (this.valueLines[following + 1] ?? '')
       }
       const sourceLine = `${nextLine.startsWith('`') ? ' ' : ''}${nextLine}${nextLine.endsWith('`') ? ' ' : ''}`
       if (spellsLine(nextLine, sourceLine, this.run, this.container, following < this.separators.length)) {
@@ -126,8 +126,8 @@ class CodeValueRepair {
   }
 
   private keepSpace(at: number): boolean {
-    const next = this.valueLines[at + 1]!
-    return this.separators[at] !== ' ' || /[ \t\r]$/u.test(this.valueLines[at]!) ||
+    const next = this.valueLines[at + 1] ?? ''
+    return this.separators[at] !== ' ' || /[ \t\r]$/u.test(this.valueLines[at] ?? '') ||
       (this.container === 'list' && ORDERED_INTERRUPT.test(next)) ||
       /^[ \t]*(?:%%|:::|#{1,6}[ \t]|[-*+][ \t])/u.test(next) || /^[ \t]{4}/u.test(next)
   }
@@ -144,7 +144,9 @@ function repairsOf(document: DocumentNode, diagnostics: readonly Diagnostic[]): 
 }
 
 function setValue(document: DocumentNode, repair: CodeRepair, value: string): void {
-  codeAt(document, repair.path)!.value = value
+  const node = codeAt(document, repair.path)
+  if (node === null) throw new Error(`Missing code node at ${repair.path}`)
+  node.value = value
 }
 
 function hasRefusal(output: WriteOutput): boolean {
