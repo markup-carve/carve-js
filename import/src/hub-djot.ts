@@ -169,7 +169,7 @@ function quotedParagraphs(doc: Doc): WeakSet<Para> {
       const paragraphs = node.children.filter((child): child is Para => child.tag === 'para')
       if (paragraphs.length > 1) for (const paragraph of paragraphs) separated.add(paragraph)
     }
-    if ('children' in node) pending.push(...node.children)
+    if ('children' in node) for (const child of node.children) pending.push(child)
   }
   return separated
 }
