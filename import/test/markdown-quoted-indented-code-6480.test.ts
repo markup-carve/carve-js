@@ -51,3 +51,10 @@ it('joins code inside an enclosing footnote after a nested definition', () => {
   const input = '[^o]: outer\n\n    [^i]: inner\n\n    > ```\n        x\n        y\n'
   expect(importDocument(input, { from: 'gfm' }).source).toContain('  ```\n  x\n  y\n  ```')
 })
+
+it('keeps separated code in the winning nested duplicate footnote', () => {
+  const input = '[^x]: outer\n\n    [^x]: inner\n\n        > ```\n            a\n\n' +
+    '        [a]: /url\n\n            b\n\n    > ```\n        c\n        d\n'
+  expect(importDocument(input, { from: 'gfm' }).source)
+    .toContain('  ```\n  a\n  ```\n\n  ```\n  b\n  ```')
+})

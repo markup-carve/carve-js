@@ -57,30 +57,31 @@ class CodeTokenOrder {
   private readonly main: Token[] = []
   private readonly definitions = new Map<string, Token[]>()
   private readonly calls = new Set<string>()
-  private readonly stack: Array<{ key?: string; duplicate: boolean }> = []
+  private readonly stack: Array<{ key?: string; tokens: Token[] }> = []
 
   constructor(source: string) { this.source = source }
 
   accept([kind, token]: Event): void {
     if (kind === 'exit' && token.type === 'gfmFootnoteDefinition') {
-      this.stack.pop()
+      const completed = this.stack.pop()
+      if (completed?.key !== undefined && !this.definitions.has(completed.key)) {
+        this.definitions.set(completed.key, completed.tokens)
+      }
       return
     }
     if (kind !== 'enter') return
     if (token.type === 'gfmFootnoteDefinition') {
-      this.stack.push({ duplicate: false })
+      this.stack.push({ tokens: [] })
     } else if (token.type === 'gfmFootnoteDefinitionLabelString') {
       const current = this.stack.at(-1)
       if (current === undefined) return
       current.key = this.key(token)
-      current.duplicate = this.definitions.has(current.key)
-      if (!current.duplicate) this.definitions.set(current.key, [])
     } else if (token.type === 'gfmFootnoteCallString') {
       this.calls.add(this.key(token))
     } else if (token.type === 'codeFenced' || token.type === 'codeIndented') {
       const current = this.stack.at(-1)
       if (current === undefined) this.main.push(token)
-      else if (!current.duplicate && current.key !== undefined) this.definitions.get(current.key)?.push(token)
+      else current.tokens.push(token)
     }
   }
 
