@@ -88,6 +88,17 @@ describe('carve#7991: unspellable line feed in code value', () => {
     ])
   })
 
+  it('keeps a backtick-only line inside a longer code value', () => {
+    const plain: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
+      type: 'paragraph', children: [{ type: 'text', value: 'p ' }, { type: 'code', value: 'x\n    x\n`\na' }],
+    }] }
+    const output = writeWithDiagnostics(plain)
+    expect(output.source).toBe('p ``x     x\n`\na``\n')
+    expect(output.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+      ['field-unspellable', '/children/0/children/1/value'],
+    ])
+  })
+
   it('keeps the surrounding quote when the list is quoted', () => {
     const quoted: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
       type: 'block_quote', children: [structuredClone(tree.children[0] as Block)],

@@ -39,16 +39,21 @@ function containerOf(document: DocumentNode, path: string): ProbeContainer {
 }
 
 /** Probe a continuation in the code node's block context. */
-function spellsLine(valueLine: string, sourceLine: string, run: string, container: ProbeContainer): boolean {
-  const first = container === 'list' ? `- x ${run}a\n  ${sourceLine}${run}\n`
-    : container === 'quote' ? `> x ${run}a\n> ${sourceLine}${run}\n`
-      : `x ${run}a\n${sourceLine}${run}\n`
-  const parsed = buildSource(first, false).document.children[0]
+function probeSource(sourceLine: string, run: string, container: ProbeContainer, nonFinal: boolean): string {
+  const prefix = container === 'list' ? '  ' : container === 'quote' ? '> ' : ''
+  const continuation = nonFinal ? `\n${prefix}q` : ''
+  const start = container === 'list' ? `- x ${run}a` : container === 'quote' ? `> x ${run}a` : `x ${run}a`
+  return `${start}\n${prefix}${sourceLine}${continuation}${run}\n`
+}
+
+function spellsLine(valueLine: string, sourceLine: string, run: string, container: ProbeContainer,
+  nonFinal: boolean): boolean {
+  const parsed = buildSource(probeSource(sourceLine, run, container, nonFinal), false).document.children[0]
   const paragraph = parsed?.type === 'list' ? parsed.children[0]?.children[0]
     : parsed?.type === 'block_quote' ? parsed.children[0] : parsed
   if (paragraph?.type !== 'paragraph') return false
   const code = paragraph.children.find(node => node.type === 'code')
-  return code?.type === 'code' && code.value === `a\n${valueLine}`
+  return code?.type === 'code' && code.value === `a\n${valueLine}${nonFinal ? '\nq' : ''}`
 }
 
 /** Probe each later line once, then reconsider lines made safe by a later join. */
@@ -81,25 +86,34 @@ class CodeValueRepair {
       const ordered = ORDERED_INTERRUPT.test(line)
       const sourceLine = this.sourceLines[at]!
       const content = sourceLine.endsWith(this.run) ? sourceLine.slice(0, -this.run.length) : sourceLine
-      const spells = spellsLine(line, content, this.run, this.container)
+      const spells = spellsLine(line, content, this.run, this.container, at < this.valueLines.length - 1)
       const losesLineEnd = /[ \t\r]$/u.test(before) || (at > 1 && /^[ \t]*$/u.test(before))
-      if (!spells || losesLineEnd || (orderedBefore && ordered)) this.separators[at - 1] = ' '
+      if (!spells || losesLineEnd || (this.container === 'list' && orderedBefore && ordered)) {
+        this.separators[at - 1] = ' '
+      }
       orderedBefore = ordered && this.separators[at - 1] === ' '
     }
   }
 
   private recheck(): void {
     for (let at = this.valueLines.length - 2; at >= 0; at--) {
-      if (this.separators[at] !== ' ') continue
-      if (/[ \t\r]$/u.test(this.valueLines[at]!)) continue
-      if (ORDERED_INTERRUPT.test(this.valueLines[at + 1]!)) continue
-      if (/^[ \t]*%%/u.test(this.valueLines[at + 1]!)) continue
+      if (this.keepSpace(at)) continue
       let nextLine = this.valueLines[at + 1]!
-      for (let following = at + 1; following < this.separators.length && this.separators[following] === ' '; following++) {
+      let following = at + 1
+      for (; following < this.separators.length && this.separators[following] === ' '; following++) {
         nextLine += ' ' + this.valueLines[following + 1]!
       }
-      if (spellsLine(nextLine, nextLine, this.run, this.container)) this.separators[at] = '\n'
+      if (spellsLine(nextLine, nextLine, this.run, this.container, following < this.separators.length)) {
+        this.separators[at] = '\n'
+      }
     }
+  }
+
+  private keepSpace(at: number): boolean {
+    const next = this.valueLines[at + 1]!
+    return this.separators[at] !== ' ' || /[ \t\r]$/u.test(this.valueLines[at]!) ||
+      (this.container === 'list' && ORDERED_INTERRUPT.test(next)) ||
+      /^[ \t]*%%/u.test(next) || /^[ \t]{4}/u.test(next)
   }
 }
 
