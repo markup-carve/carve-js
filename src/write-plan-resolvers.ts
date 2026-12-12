@@ -456,9 +456,10 @@ export function angle(leaf: Leaf, at: number, escaped: Uint8Array): void {
   const next = code(leaf, at + 1)
   if (next === 61 && leaf.kinds[at + 1] !== TEXT) return undecide(leaf, 'angle')
   const run = next === 61 ? equalsRunAfter(leaf, at) : 0
-  // C2-I-115, C2-I-117: an arrow or the sign `<=` takes the backslash on `<`; a longer run of `=` is text.
+  // C2-I-115, C2-I-117: an arrow or the sign `<=` takes the backslash on `<`; a longer run of `=` is text, and so is
+  // `<=` beside another sign, `<=>` included.
   if (run > 0 && run <= ARROW_MAX_BARS) {
-    if (run === 1 && code(leaf, at + 2) !== 62 && comparisonNeighbor(leaf, at)) return undecide(leaf, 'angle')
+    if (run === 1 && comparisonNeighbor(leaf, at)) return undecide(leaf, 'angle')
     escaped[at] = 1
     return
   }

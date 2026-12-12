@@ -22,7 +22,6 @@ interface Run {
   replaced: boolean
   kind?: string
   glyph?: string
-  canonical?: string
   clauses: string[]
 }
 
@@ -134,8 +133,7 @@ function smartLines(read: DataReader): { lines: string[], triggers: number[] } {
   const sources = new Map<string, string>()
   for (const row of [...replaced, ...smart.quotes, ...smart.dashes] as (Glyph & { source: string })[]) {
     kinds.set(row.kind, row.glyph)
-    // C2-A-098: a row with `canonical` is another spelling of the kind, which keeps the canonical source.
-    if ((row as Run).canonical === undefined) sources.set(row.kind, row.source)
+    sources.set(row.kind, row.source)
   }
   const names = [...kinds.keys()].sort()
   const lines = names.map((name, index) => `export const SMART_${name.toUpperCase()} = ${index}`)
