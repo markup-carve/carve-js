@@ -27,6 +27,10 @@ describe('carve#7991: unspellable line feed in code value', () => {
     expect(writeWithDiagnostics(parse(source))).toMatchObject({ source, diagnostics: [] })
   })
 
+  it.each(['- a\n  1\\. `x\n  2. y`\n', '> p `x\n> 1. y`\n'])('keeps a non-interrupting code break in %s', (source) => {
+    expect(writeWithDiagnostics(parse(source))).toMatchObject({ source, diagnostics: [] })
+  })
+
   it('keeps a spellable break before the unspellable one', () => {
     const mixed = structuredClone(tree)
     const list = mixed.children[0]
@@ -71,6 +75,17 @@ describe('carve#7991: unspellable line feed in code value', () => {
     const output = writeWithDiagnostics(mixed)
     expect(output.source).toContain(spelling)
     expect(output.diagnostics.map(({ code, path }) => [code, path])).toEqual([['field-unspellable', codePath]])
+  })
+
+  it('keeps a plain paragraph break that becomes spellable after the later join', () => {
+    const plain: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
+      type: 'paragraph', children: [{ type: 'text', value: 'p ' }, { type: 'code', value: 'x\n1. \nthird' }],
+    }] }
+    const output = writeWithDiagnostics(plain)
+    expect(output.source).toBe('p `x\n1.  third`\n')
+    expect(output.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+      ['field-unspellable', '/children/0/children/1/value'],
+    ])
   })
 
   it('keeps the surrounding quote when the list is quoted', () => {

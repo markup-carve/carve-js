@@ -9,6 +9,8 @@ import type { WriteOutput } from './write.ts'
 
 type Written<T> = { output: WriteOutput, stats: T }
 interface CodeRepair { path: string, value: string, entry: Diagnostic }
+type ProbeContainer = 'list' | 'quote' | 'plain'
+const ORDERED_INTERRUPT = /^[ \t]*(?:1[.)][ \t]+|[ai][.)][ \t]+|[AI][)][ \t]+|[AI]\.[ \t]{2,})/u
 
 function valuePath(entry: Diagnostic): string | null {
   return entry.code === 'field-unspellable' && entry.path?.endsWith('/value') === true
@@ -24,45 +26,81 @@ function codeAt(document: DocumentNode, path: string) {
   return node?.type === 'code' ? node : null
 }
 
-/** The reader must keep the same code value when this one continuation is written inside an item. */
-function spellsLine(valueLine: string, sourceLine: string, run: string): boolean {
-  const parsed = buildSource(`- x ${run}a\n  ${sourceLine}${run}\n`, false).document.children[0]
-  if (parsed?.type !== 'list') return false
-  const paragraph = parsed.children[0]?.children[0]
+function containerOf(document: DocumentNode, path: string): ProbeContainer {
+  let pointer = path.slice(0, -'/value'.length)
+  let quote = false
+  while (pointer.length > 0) {
+    pointer = pointer.slice(0, pointer.lastIndexOf('/'))
+    const type = nodeAtPointer(document, pointer)?.type
+    if (type === 'list') return 'list'
+    if (type === 'block_quote') quote = true
+  }
+  return quote ? 'quote' : 'plain'
+}
+
+/** Probe a continuation in the code node's block context. */
+function spellsLine(valueLine: string, sourceLine: string, run: string, container: ProbeContainer): boolean {
+  const first = container === 'list' ? `- x ${run}a\n  ${sourceLine}${run}\n`
+    : container === 'quote' ? `> x ${run}a\n> ${sourceLine}${run}\n`
+      : `x ${run}a\n${sourceLine}${run}\n`
+  const parsed = buildSource(first, false).document.children[0]
+  const paragraph = parsed?.type === 'list' ? parsed.children[0]?.children[0]
+    : parsed?.type === 'block_quote' ? parsed.children[0] : parsed
   if (paragraph?.type !== 'paragraph') return false
   const code = paragraph.children.find(node => node.type === 'code')
   return code?.type === 'code' && code.value === `a\n${valueLine}`
 }
 
-/** Probe each later line once; keep line feeds that do not open a block. */
-function nearestValue(value: string): string {
-  const valueLines = value.split('\n')
-  const sourceLines = codeSpan(value).split('\n')
-  const run = /^`+/u.exec(sourceLines[0]!)![0]
-  const separators = Array<string>(valueLines.length - 1).fill('\n')
-  let orderedBefore = false
-  for (let at = 1; at < valueLines.length; at++) {
-    const line = valueLines[at]!
-    const before = valueLines[at - 1]!
-    const ordered = /^[ \t]*(?:[0-9]+|[a-zA-Z]+)[.)][ \t]+/u.test(line)
-    const sourceLine = sourceLines[at]!
-    const content = sourceLine.endsWith(run) ? sourceLine.slice(0, -run.length) : sourceLine
-    const spells = spellsLine(line, content, run)
-    const losesLineEnd = /[ \t\r]$/u.test(before) || (at > 1 && /^[ \t]*$/u.test(before))
-    if (!spells || losesLineEnd || (orderedBefore && ordered)) separators[at - 1] = ' '
-    orderedBefore = ordered && separators[at - 1] === ' '
+/** Probe each later line once, then reconsider lines made safe by a later join. */
+class CodeValueRepair {
+  private readonly valueLines: string[]
+  private readonly sourceLines: string[]
+  private readonly run: string
+  private readonly separators: string[]
+  private readonly container: ProbeContainer
+
+  constructor(value: string, container: ProbeContainer) {
+    this.container = container
+    this.valueLines = value.split('\n')
+    this.sourceLines = codeSpan(value).split('\n')
+    this.run = /^`+/u.exec(this.sourceLines[0]!)![0]
+    this.separators = Array<string>(this.valueLines.length - 1).fill('\n')
   }
-  for (let at = valueLines.length - 2; at >= 0; at--) {
-    if (separators[at] !== ' ') continue
-    if (/[ \t\r]$/u.test(valueLines[at]!)) continue
-    if (/^[ \t]*(?:[0-9]+|[a-zA-Z]+)[.)][ \t]+/u.test(valueLines[at + 1]!)) continue
-    let nextLine = valueLines[at + 1]!
-    for (let following = at + 1; following < separators.length && separators[following] === ' '; following++) {
-      nextLine += ' ' + valueLines[following + 1]!
+
+  nearest(): string {
+    this.markUnsafe()
+    this.recheck()
+    return this.valueLines.map((line, at) => line + (this.separators[at] ?? '')).join('')
+  }
+
+  private markUnsafe(): void {
+    let orderedBefore = false
+    for (let at = 1; at < this.valueLines.length; at++) {
+      const line = this.valueLines[at]!
+      const before = this.valueLines[at - 1]!
+      const ordered = ORDERED_INTERRUPT.test(line)
+      const sourceLine = this.sourceLines[at]!
+      const content = sourceLine.endsWith(this.run) ? sourceLine.slice(0, -this.run.length) : sourceLine
+      const spells = spellsLine(line, content, this.run, this.container)
+      const losesLineEnd = /[ \t\r]$/u.test(before) || (at > 1 && /^[ \t]*$/u.test(before))
+      if (!spells || losesLineEnd || (orderedBefore && ordered)) this.separators[at - 1] = ' '
+      orderedBefore = ordered && this.separators[at - 1] === ' '
     }
-    if (spellsLine(nextLine, nextLine, run)) separators[at] = '\n'
   }
-  return valueLines.map((line, at) => line + (separators[at] ?? '')).join('')
+
+  private recheck(): void {
+    for (let at = this.valueLines.length - 2; at >= 0; at--) {
+      if (this.separators[at] !== ' ') continue
+      if (/[ \t\r]$/u.test(this.valueLines[at]!)) continue
+      if (ORDERED_INTERRUPT.test(this.valueLines[at + 1]!)) continue
+      if (/^[ \t]*%%/u.test(this.valueLines[at + 1]!)) continue
+      let nextLine = this.valueLines[at + 1]!
+      for (let following = at + 1; following < this.separators.length && this.separators[following] === ' '; following++) {
+        nextLine += ' ' + this.valueLines[following + 1]!
+      }
+      if (spellsLine(nextLine, nextLine, this.run, this.container)) this.separators[at] = '\n'
+    }
+  }
 }
 
 function repairsOf(document: DocumentNode, diagnostics: readonly Diagnostic[]): CodeRepair[] {
@@ -90,7 +128,9 @@ export function repairCodeLineFeeds<T>(document: DocumentNode, first: Written<T>
   const repairs = repairsOf(document, first.output.diagnostics)
   if (repairs.length === 0) return first
   const candidate = cloneTree(document)
-  for (const repair of repairs) setValue(candidate, repair, nearestValue(repair.value))
+  for (const repair of repairs) {
+    setValue(candidate, repair, new CodeValueRepair(repair.value, containerOf(document, repair.path)).nearest())
+  }
   let current = write(candidate)
   if (hasRefusal(current.output)) return first
   const unresolved = repairs.filter(repair => losesValue(current.output, repair.path))
