@@ -503,13 +503,13 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   const diagnostics = writerDiagnostics(document, w, stats, budget, check)
   stats.parses = w.parses
   const first = { output: { source, diagnostics }, stats }
-  const result = repairCodeLineFeeds(document, first, repairCode, check, tree => writeTreeWithStats(tree, options, path, check, linkKeys, original,
-    verifiedSourceBytes, budget, abbreviations, authoredSource, false))
-  if (result.output.diagnostics.some((entry) => entry.code === 'structure-unspellable')) return recoverStructuralLoss(result, {
+  const retryCode = (tree: DocumentNode) => writeTreeWithStats(tree, options, path, check, linkKeys, original,
+    verifiedSourceBytes, budget, abbreviations, authoredSource, false)
+  const result = repairCodeLineFeeds(document, first, repairCode, check, retryCode)
+  return recoverStructuralLoss(result, {
     document: inputDocument, options, path, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations,
     authoredSource, repairCode,
   })
-  return result
 }
 
 interface RecoveryRequest {
@@ -529,7 +529,8 @@ interface RecoveryRequest {
 /** C2-W-088: try the existing repair path when Stage B leaves only a structural loss. */
 function recoverStructuralLoss(result: { output: WriteOutput, stats: WriterStats }, request: RecoveryRequest):
   { output: WriteOutput, stats: WriterStats } {
-  if (request.path !== 'plan' || !request.check || result.output.diagnostics.some((entry) =>
+  if (request.path !== 'plan' || !request.check || !result.output.diagnostics.some((entry) =>
+    entry.code === 'structure-unspellable') || result.output.diagnostics.some((entry) =>
     entry.code !== 'structure-unspellable' && writerHasLoss([entry]))) return result
   const { document, options, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode } = request
   const repaired = writeTreeWithStats(document, options, 'repair', check, linkKeys, original,
