@@ -1,0 +1,261 @@
+[
+  {
+    "id": "o4c0t2",
+    "source": "- outer\n  - head\n    ```\n    a\n```\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n  tail\n</code></pre>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n  tail\n</code></pre>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n```\n\n  tail\n```\n"
+  },
+  {
+    "id": "o4c0t2-2blank",
+    "source": "- outer\n  - head\n    ```\n    a\n```\n\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n\n  tail\n</code></pre>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n\n  tail\n</code></pre>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n```\n\n\n  tail\n```\n"
+  },
+  {
+    "id": "o4c0t4",
+    "source": "- outer\n  - head\n    ```\n    a\n```\n\n    tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n    tail\n</code></pre>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n    tail\n</code></pre>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n```\n\n    tail\n```\n"
+  },
+  {
+    "id": "o4c0t4-2blank",
+    "source": "- outer\n  - head\n    ```\n    a\n```\n\n\n    tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n\n    tail\n</code></pre>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n\n    tail\n</code></pre>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n```\n\n\n    tail\n```\n"
+  },
+  {
+    "id": "o4c2t2",
+    "source": "- outer\n  - head\n    ```\n    a\n  ```\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n  tail\n  ```\n"
+  },
+  {
+    "id": "o4c2t2-2blank",
+    "source": "- outer\n  - head\n    ```\n    a\n  ```\n\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n\ntail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n\ntail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n\n  tail\n  ```\n"
+  },
+  {
+    "id": "o4c2t4",
+    "source": "- outer\n  - head\n    ```\n    a\n  ```\n\n    tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n    tail\n  ```\n"
+  },
+  {
+    "id": "o4c2t4-2blank",
+    "source": "- outer\n  - head\n    ```\n    a\n  ```\n\n\n    tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n\n    tail\n  ```\n"
+  },
+  {
+    "id": "o5c0t2",
+    "source": "- outer\n  - head\n     ```\n     a\n```\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n  tail\n</code></pre>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n  tail\n</code></pre>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n```\n\n  tail\n```\n"
+  },
+  {
+    "id": "o5c0t2-2blank",
+    "source": "- outer\n  - head\n     ```\n     a\n```\n\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n\n  tail\n</code></pre>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n\n  tail\n</code></pre>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n```\n\n\n  tail\n```\n"
+  },
+  {
+    "id": "o5c0t4",
+    "source": "- outer\n  - head\n     ```\n     a\n```\n\n    tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n    tail\n</code></pre>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n    tail\n</code></pre>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n```\n\n    tail\n```\n"
+  },
+  {
+    "id": "o5c0t4-2blank",
+    "source": "- outer\n  - head\n     ```\n     a\n```\n\n\n    tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n\n    tail\n</code></pre>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n\n    tail\n</code></pre>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n```\n\n\n    tail\n```\n"
+  },
+  {
+    "id": "o5c2t2",
+    "source": "- outer\n  - head\n     ```\n     a\n  ```\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n  tail\n  ```\n"
+  },
+  {
+    "id": "o5c2t2-2blank",
+    "source": "- outer\n  - head\n     ```\n     a\n  ```\n\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n\ntail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n\ntail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n\n  tail\n  ```\n"
+  },
+  {
+    "id": "o5c2t4",
+    "source": "- outer\n  - head\n     ```\n     a\n  ```\n\n    tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n    tail\n  ```\n"
+  },
+  {
+    "id": "o5c2t4-2blank",
+    "source": "- outer\n  - head\n     ```\n     a\n  ```\n\n\n    tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n\n    tail\n  ```\n"
+  },
+  {
+    "id": "o6c0t2",
+    "source": "- outer\n  - head\n      ```\n      a\n```\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n  tail\n</code></pre>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n  tail\n</code></pre>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n```\n\n  tail\n```\n"
+  },
+  {
+    "id": "o6c0t2-2blank",
+    "source": "- outer\n  - head\n      ```\n      a\n```\n\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n\n  tail\n</code></pre>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n\n  tail\n</code></pre>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n```\n\n\n  tail\n```\n"
+  },
+  {
+    "id": "o6c0t4",
+    "source": "- outer\n  - head\n      ```\n      a\n```\n\n    tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n    tail\n</code></pre>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n    tail\n</code></pre>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n```\n\n    tail\n```\n"
+  },
+  {
+    "id": "o6c0t4-2blank",
+    "source": "- outer\n  - head\n      ```\n      a\n```\n\n\n    tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n\n    tail\n</code></pre>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n\n    tail\n</code></pre>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n```\n\n\n    tail\n```\n"
+  },
+  {
+    "id": "o6c2t2",
+    "source": "- outer\n  - head\n      ```\n      a\n  ```\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n  tail\n  ```\n"
+  },
+  {
+    "id": "o6c2t2-2blank",
+    "source": "- outer\n  - head\n      ```\n      a\n  ```\n\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n\ntail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n\ntail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n\n  tail\n  ```\n"
+  },
+  {
+    "id": "o6c2t4",
+    "source": "- outer\n  - head\n      ```\n      a\n  ```\n\n    tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n    tail\n  ```\n"
+  },
+  {
+    "id": "o6c2t4-2blank",
+    "source": "- outer\n  - head\n      ```\n      a\n  ```\n\n\n    tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n\n    tail\n  ```\n"
+  },
+  {
+    "id": "ordered-c0t5",
+    "source": "1. outer\n   - head\n      ```\n      a\n```\n\n     tail\n",
+    "expected": "<ol>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ol>\n<pre><code>\n     tail\n</code></pre>",
+    "golden": "<ol>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ol>\n<pre><code>\n     tail\n</code></pre>",
+    "formatted": "1. outer\n   - head\n\n     ```\n     a\n     ```\n\n```\n\n     tail\n```\n"
+  },
+  {
+    "id": "more-c0t4",
+    "source": "- outer\n  - head\n     ```\n     a\n```\n\n    tail\n\n    more\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n    tail\n\n    more\n</code></pre>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n  </li>\n</ul>\n<pre><code>\n    tail\n\n    more\n</code></pre>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n```\n\n    tail\n\n    more\n```\n"
+  },
+  {
+    "id": "quote-c1t4",
+    "source": "> - outer\n>   - head\n>      ```\n>      a\n> ```\n>\n>     tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>outer\n      <ul>\n        <li>head\n          <pre><code>a\n</code></pre>\n        </li>\n      </ul>\n    </li>\n  </ul>\n  <pre><code>\n    tail\n</code></pre>\n</blockquote>",
+    "golden": "<blockquote>\n  <ul>\n    <li>outer\n      <ul>\n        <li>head\n          <pre><code>a\n</code></pre>\n        </li>\n      </ul>\n    </li>\n  </ul>\n  <pre><code>\n    tail\n</code></pre>\n</blockquote>",
+    "formatted": "> - outer\n>   - head\n>\n>     ```\n>     a\n>     ```\n>\n> ```\n>\n>     tail\n> ```\n"
+  },
+  {
+    "id": "more-c2t4",
+    "source": "- outer\n  - head\n     ```\n     a\n  ```\n\n    tail\n\n    more\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n  tail\n\n  more\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n  tail\n\n  more\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n    tail\n\n    more\n  ```\n"
+  },
+  {
+    "id": "ordered-c3t5",
+    "source": "1. outer\n   - head\n      ```\n      a\n   ```\n\n     tail\n",
+    "expected": "<ol>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n  tail\n</code></pre>\n  </li>\n</ol>",
+    "golden": "<ol>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n  tail\n</code></pre>\n  </li>\n</ol>",
+    "formatted": "1. outer\n   - head\n\n     ```\n     a\n     ```\n\n   ```\n\n     tail\n   ```\n"
+  },
+  {
+    "id": "quote-c3t4",
+    "source": "> - outer\n>   - head\n>      ```\n>      a\n>   ```\n>\n>     tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>outer\n      <ul>\n        <li>head\n          <pre><code>a\n</code></pre>\n        </li>\n      </ul>\n      <pre><code>\n  tail\n</code></pre>\n    </li>\n  </ul>\n</blockquote>",
+    "golden": "<blockquote>\n  <ul>\n    <li>outer\n      <ul>\n        <li>head\n          <pre><code>a\n</code></pre>\n        </li>\n      </ul>\n      <pre><code>\n  tail\n</code></pre>\n    </li>\n  </ul>\n</blockquote>",
+    "formatted": "> - outer\n>   - head\n>\n>     ```\n>     a\n>     ```\n>\n>   ```\n>\n>     tail\n>   ```\n"
+  },
+  {
+    "id": "long",
+    "source": "- outer\n  - head\n     ````\n     a\n  ````\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n  tail\n  ```\n"
+  },
+  {
+    "id": "shortCloser",
+    "source": "- outer\n  - head\n     ````\n     a\n  ```\n\n  tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n  tail\n  ```\n"
+  },
+  {
+    "id": "shortCloserT4",
+    "source": "- outer\n  - head\n     ````\n     a\n  ```\n\n    tail\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\n  tail\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n    tail\n  ```\n"
+  },
+  {
+    "id": "quoteA",
+    "source": "> - outer\n>   - head\n>      ```\n>      a\n>   ```\n>\n>   tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>outer\n      <ul>\n        <li>head\n          <pre><code>a\n</code></pre>\n        </li>\n      </ul>\n      <pre><code>\ntail\n</code></pre>\n    </li>\n  </ul>\n</blockquote>",
+    "golden": "<blockquote>\n  <ul>\n    <li>outer\n      <ul>\n        <li>head\n          <pre><code>a\n</code></pre>\n        </li>\n      </ul>\n      <pre><code>\ntail\n</code></pre>\n    </li>\n  </ul>\n</blockquote>",
+    "formatted": "> - outer\n>   - head\n>\n>     ```\n>     a\n>     ```\n>\n>   ```\n>\n>   tail\n>   ```\n"
+  },
+  {
+    "id": "orderedA",
+    "source": "1. outer\n   - head\n      ```\n      a\n   ```\n\n   tail\n",
+    "expected": "<ol>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n</code></pre>\n  </li>\n</ol>",
+    "golden": "<ol>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n</code></pre>\n  </li>\n</ol>",
+    "formatted": "1. outer\n   - head\n\n     ```\n     a\n     ```\n\n   ```\n\n   tail\n   ```\n"
+  },
+  {
+    "id": "siblingA",
+    "source": "- outer\n  - head\n     ```\n     a\n  ```\n- next\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code></code></pre>\n  </li>\n  <li>next</li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code></code></pre>\n  </li>\n  <li>next</li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n  ```\n- next\n"
+  },
+  {
+    "id": "twoBlank",
+    "source": "- outer\n  - head\n     ```\n     a\n  ```\n\n  tail\n\n  more\n",
+    "expected": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n\nmore\n</code></pre>\n  </li>\n</ul>",
+    "golden": "<ul>\n  <li>outer\n    <ul>\n      <li>head\n        <pre><code>a\n</code></pre>\n      </li>\n    </ul>\n    <pre><code>\ntail\n\nmore\n</code></pre>\n  </li>\n</ul>",
+    "formatted": "- outer\n  - head\n\n    ```\n    a\n    ```\n\n  ```\n\n  tail\n\n  more\n  ```\n"
+  }
+]
