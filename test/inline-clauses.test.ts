@@ -802,15 +802,17 @@ describe('smart typography', () => {
     expect(inline('a... b.. c.... d......')).toBe('"a" ‹…› " b.. c" ‹…› ". d" ‹…› ‹…›')
   })
 
-  it('C2-I-115: six runs become arrows, and the longest match is taken', () => {
+  it('C2-I-115: a run of three or more characters is an arrow, and the longest match is taken', () => {
     expect(inline('a --> b <-- c <--> d ==> e <== f <=> g')).toBe('"a " ‹→› " b " ‹←› " c " ‹↔› " d " ‹⇒› " e " ‹⇐› " f " ‹⇔› " g"')
     expect(inline('a -> b <- c => d')).toBe('"a -> b <- c => d"')
     expect(inline('a-->b a<--b')).toBe('"a" ‹→› "b a" ‹←› "b"')
-    expect(inline('a ===> b <==> c')).toBe('"a =" ‹⇒› " b " ‹⇐› "> c"')
+    expect(inline('a ===> b <==> c <-> d <===> e')).toBe('"a " ‹⇒› " b " ‹⇔› " c " ‹↔› " d " ‹⇔› " e"')
+    expect(inline('a <= b ->= c !==> d')).toBe('"a " ‹≤› " b -" ‹≥› " c " ‹≠› "=> d"')
   })
 
-  it('C2-I-116: an arrow needs its exact hyphen run', () => {
-    expect(inline('a--->b a<---b a<---->b a ---> b')).toBe('"a" ‹—› ">b a<" ‹—› "b a<" ‹–› ‹–› ">b a " ‹—› "> b"')
+  it('C2-I-115: an arrow takes the whole hyphen run beside its angle brackets', () => {
+    expect(inline('a--->b a<---b a<---->b a ---> b')).toBe('"a" ‹→› "b a" ‹←› "b a" ‹↔› "b a " ‹→› " b"')
+    expect(inline('a-\\-->b <\\--> \\<--> --<')).toBe('"a--->b <--> <" ‹→› " " ‹–› "<"')
   })
 
   it('C2-I-117: the comparison signs, plus-minus and the trademark sign', () => {

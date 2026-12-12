@@ -18,7 +18,7 @@ import {
 } from './inline-kinds.ts'
 import { isPlainText, scanInline } from './inline-scan.ts'
 import { type InlineState } from './inline-state.ts'
-import { SMART_GLYPHS, SMART_KIND_NAMES } from './inline-tables.ts'
+import { SMART_GLYPHS, SMART_KIND_NAMES, SMART_SOURCES } from './inline-tables.ts'
 import { type ParseNote } from './parse-findings.ts'
 import { isSpaceOrTab } from './source.ts'
 import type { BlockNode } from './tree.ts'
@@ -200,9 +200,10 @@ const LEAVES = new Map<number, LeafBuilder>([
     return { type: 'snippet_use', name: node.value, mode: 'inline' }
   }],
   [FOOTNOTE_REF, (_ctx, node) => ({ type: 'footnote_ref', key: foldLabel(node.value), namespace: 'footnote' })],
+  // C2-A-098: the source of the kind, which for an arrow is its canonical spelling whatever run was typed.
   [SMART, (ctx, node) => ({
     type: 'smart_punctuation', kind: SMART_KIND_NAMES[node.aux]!, glyph: SMART_GLYPHS[node.aux]!,
-    source: ctx.src.slice(node.start, node.end),
+    source: SMART_SOURCES[node.aux] ?? ctx.src.slice(node.start, node.end),
   })],
   [IMAGE, (_ctx, node) => imageNode(node)],
 ])

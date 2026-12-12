@@ -377,8 +377,8 @@ export const OPENER_KINDS_B = [
       },
       {
         "parser_row": "left_right_arrow",
-        "opener": "<-->",
-        "value": "<-->",
+        "opener": "<->",
+        "value": "<->",
         "escape_target": "<",
         "escape_offset": 0
       },

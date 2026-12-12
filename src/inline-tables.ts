@@ -63,19 +63,13 @@ export const SMART_KIND_NAMES = [
 export const SMART_GLYPHS: readonly string[] = ["’","…","—","–","≥","“","↔","⇔","‘","←","⇐","≤","≠","±","”","’","→","⇒","™"]
 /** C2-A-098: the source of each kind, as SMART_KIND_NAMES orders them. */
 export const SMART_SOURCES: readonly string[] = [
-  "'", "...", "---", "--", ">=", "\"", "<-->", "<=>", "'", "<--", "<==", "<=", "!=", "+-", "\"", "'", "-->", "==>", "(tm)",
+  "'", "...", "---", "--", ">=", "\"", "<-->", "<==>", "'", "<--", "<==", "<=", "!=", "+-", "\"", "'", "-->", "==>", "(tm)",
 ]
 
 /** The replaced runs, the longest first, as [source, kind]. */
 export const SMART_RUNS: readonly (readonly [string, number])[] = [
   ["(tm)", 18],
-  ["<-->", 6],
-  ["-->", 16],
   ["...", 1],
-  ["<--", 9],
-  ["<==", 10],
-  ["<=>", 7],
-  ["==>", 17],
   ["!=", 12],
   ["+-", 13],
   ["<=", 11],
