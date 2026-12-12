@@ -23,7 +23,7 @@ import { holdsLineFeedValue } from './write-attributes.ts'
 import { blankLinesBetween, topPredecessors } from './write-block-sequence.ts'
 import { parseWritten } from './write-check.ts'
 import { writerDiagnostics } from './write-diagnostics.ts'
-import { repairCodeLineFeeds } from './write-code-line-feed.ts'
+import { combineStats, repairCodeLineFeeds } from './write-code-line-feed.ts'
 import { flattenSlots } from './write-flatten.ts'
 import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
@@ -483,6 +483,7 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   verifiedSourceBytes?: Uint8Array, budget?: LossBudget, abbreviations?: ReadonlyMap<string, string>,
   authoredSource?: AuthoredSource, repairCode = true):
   { output: WriteOutput, stats: WriterStats } {
+  const inputDocument = document
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
   const run: WriterRun = { path, check, stats }
   // C2-A-228: host node ids are not written and are no loss.
@@ -502,8 +503,40 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   const diagnostics = writerDiagnostics(document, w, stats, budget, check)
   stats.parses = w.parses
   const first = { output: { source, diagnostics }, stats }
-  return repairCodeLineFeeds(document, first, repairCode, check, tree => writeTreeWithStats(tree, options, path, check, linkKeys, original,
-    verifiedSourceBytes, budget, abbreviations, authoredSource, false))
+  const retryCode = (tree: DocumentNode) => writeTreeWithStats(tree, options, path, check, linkKeys, original,
+    verifiedSourceBytes, budget, abbreviations, authoredSource, false)
+  const result = repairCodeLineFeeds(document, first, repairCode, check, retryCode)
+  return recoverStructuralLoss(result, {
+    document: inputDocument, options, path, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations,
+    authoredSource, repairCode,
+  })
+}
+
+interface RecoveryRequest {
+  document: DocumentNode
+  options: WriteOptions | undefined
+  path: WriterPath
+  check: boolean
+  linkKeys: ReadonlySet<string> | undefined
+  original: string | null
+  verifiedSourceBytes: Uint8Array | undefined
+  budget: LossBudget | undefined
+  abbreviations: ReadonlyMap<string, string> | undefined
+  authoredSource: AuthoredSource | undefined
+  repairCode: boolean
+}
+
+/** C2-W-088: try the existing repair path when Stage B leaves only a structural loss. */
+function recoverStructuralLoss(result: { output: WriteOutput, stats: WriterStats }, request: RecoveryRequest):
+  { output: WriteOutput, stats: WriterStats } {
+  if (request.path !== 'plan' || !request.check || !result.output.diagnostics.some((entry) =>
+    entry.code === 'structure-unspellable') || result.output.diagnostics.some((entry) =>
+    entry.code !== 'structure-unspellable' && writerHasLoss([entry]))) return result
+  const { document, options, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode } = request
+  const repaired = writeTreeWithStats(document, options, 'repair', check, linkKeys, original,
+    verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode)
+  const stats = combineStats([result.stats, repaired.stats])
+  return writerHasLoss(repaired.output.diagnostics) ? { ...result, stats } : { ...repaired, stats }
 }
 
 

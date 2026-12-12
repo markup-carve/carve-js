@@ -218,7 +218,7 @@ class CodeRepairFallback {
   }
 }
 
-function combineStats(passes: readonly WriterStats[]): WriterStats {
+export function combineStats(passes: readonly WriterStats[]): WriterStats {
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(),
     samples: new Map(), parses: 0, work: [] }
   for (const pass of passes) {
