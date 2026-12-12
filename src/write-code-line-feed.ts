@@ -103,8 +103,7 @@ class CodeValueRepair {
       for (; following < this.separators.length && this.separators[following] === ' '; following++) {
         nextLine += ' ' + this.valueLines[following + 1]!
       }
-      const padded = codeSpan(`a\n${nextLine}`).split('\n').at(-1)!
-      const sourceLine = padded.endsWith(this.run) ? padded.slice(0, -this.run.length) : padded
+      const sourceLine = `${nextLine.startsWith('`') ? ' ' : ''}${nextLine}${nextLine.endsWith('`') ? ' ' : ''}`
       if (spellsLine(nextLine, sourceLine, this.run, this.container, following < this.separators.length)) {
         this.separators[at] = '\n'
       }
