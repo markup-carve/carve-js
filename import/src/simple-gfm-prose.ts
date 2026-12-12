@@ -15,7 +15,8 @@ function span(input: string, at: number, mark: string): { end: number, body: str
   const end = input.indexOf(mark, at + mark.length)
   if (end < 0) return undefined
   const body = input.slice(at + mark.length, end)
-  return /^[A-Za-z0-9 ]+$/u.test(body) && !body.startsWith(' ') && !body.endsWith(' ')
+  const safe = mark === '`' ? /^[A-Za-z0-9 _().-]+$/u.test(body) : /^[A-Za-z0-9 ]+$/u.test(body)
+  return safe && !body.startsWith(' ') && !body.endsWith(' ')
     ? { end: end + mark.length, body } : undefined
 }
 
