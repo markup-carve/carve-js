@@ -16,7 +16,9 @@ import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds,
 import { addAsked, addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
 import { hasMarksBelow, pairEscapes, type Asked } from './write-pairs.ts'
 import { groupEqual, readsBack } from './write-plan-readback.ts'
-import { compareGroup, dropEscapes, MAX_PAIR_ROUNDS, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup } from './write-repair-group.ts'
+import {
+  compareGroup, dropEscapes, MAX_PAIR_ROUNDS, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
+} from './write-repair-group.ts'
 import { CappedKindRescue, type CappedTrial } from './write-stageb-capped.ts'
 import { dropLinkFallback, groupNodes, refuseRepair, resetLines, WORK_FACTOR, WORK_FLOOR } from './write-repair-state.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
