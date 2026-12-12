@@ -17,8 +17,12 @@ function valuePath(entry: Diagnostic): string | null {
     ? entry.path : null
 }
 
-function losesValue(output: WriteOutput, path: string): boolean {
-  return output.diagnostics.some(entry => entry.code === 'field-unspellable' && entry.path === path)
+function valueLossPaths(output: WriteOutput): Set<string> {
+  const paths = new Set<string>()
+  for (const entry of output.diagnostics) {
+    if (entry.code === 'field-unspellable' && entry.path !== undefined) paths.add(entry.path)
+  }
+  return paths
 }
 
 function codeAt(document: DocumentNode, path: string) {
@@ -83,6 +87,7 @@ class CodeValueRepair {
   private shiftBreaks(): void {
     for (let at = 0; at < this.separators.length - 1; at++) {
       if (this.separators[at] !== ' ' || this.separators[at + 1] !== '\n') continue
+      if (/[ \t\r]$/u.test(this.valueLines[at] ?? '')) continue
       const joined = `${this.valueLines[at + 1]} ${this.valueLines[at + 2]}`
       const sourceLine = `${joined.startsWith('`') ? ' ' : ''}${joined}${joined.endsWith('`') ? ' ' : ''}`
       if (spellsLine(joined, sourceLine, this.run, this.container, at + 2 < this.valueLines.length - 1)) {
@@ -154,7 +159,8 @@ function hasRefusal(output: WriteOutput): boolean {
 }
 
 function unresolvedRepairs(document: DocumentNode, output: WriteOutput, repairs: readonly CodeRepair[]): CodeRepair[] {
-  const flagged = repairs.filter(repair => losesValue(output, repair.path))
+  const losses = valueLossPaths(output)
+  const flagged = repairs.filter(repair => losses.has(repair.path))
   if (flagged.length === 0) return []
   const readback = buildSource(output.source, false).document
   return flagged.filter(repair => codeAt(readback, repair.path)?.value !== codeAt(document, repair.path)?.value)
@@ -216,10 +222,12 @@ export function repairCodeLineFeeds<T>(document: DocumentNode, first: Written<T>
   const outcome = new CodeRepairFallback(candidate, write(candidate), write).run(repairs)
   if (outcome === null) return first
   const { current, unresolved } = outcome
+  const unresolvedPaths = new Set(unresolved.map(repair => repair.path))
   const retained = repairs.filter(repair => codeAt(candidate, repair.path)?.value !== repair.value &&
-    !unresolved.some(entry => entry.path === repair.path))
+    !unresolvedPaths.has(repair.path))
   if (retained.length === 0) return first
-  const additional = retained.filter(repair => !losesValue(current.output, repair.path)).map(repair => repair.entry)
+  const losses = valueLossPaths(current.output)
+  const additional = retained.filter(repair => !losses.has(repair.path)).map(repair => repair.entry)
   const diagnostics = inDocumentOrder(document, [...current.output.diagnostics, ...additional])
   return { ...current, output: { ...current.output, diagnostics } }
 }

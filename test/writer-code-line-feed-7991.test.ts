@@ -121,6 +121,17 @@ describe('carve#7991: unspellable line feed in code value', () => {
     ])
   })
 
+  it('does not restore a break after trailing whitespace while shifting a join', () => {
+    const plain: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
+      type: 'paragraph', children: [{ type: 'text', value: 'p ' }, { type: 'code', value: '2. \n1. x\na\na' }],
+    }] }
+    const output = writeWithDiagnostics(plain)
+    expect(output.source).toBe('p `2.  1. x\na\na`\n')
+    expect(output.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+      ['field-unspellable', '/children/0/children/1/value'],
+    ])
+  })
+
   it('keeps a backtick-only line inside a longer code value', () => {
     const plain: DocumentNode = { type: 'document', astVersion: '3.0', children: [{
       type: 'paragraph', children: [{ type: 'text', value: 'p ' }, { type: 'code', value: 'x\n    x\n`\na' }],
