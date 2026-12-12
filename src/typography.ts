@@ -17,11 +17,6 @@ const LEFT_SINGLE = 0x2018
 const LEFT_DOUBLE = 0x201c
 const NO_MATCH = -1
 const ARROW_MIN = 3
-// C2-I-115: the arrow kinds of a hyphen run, then of an equals run: `>` after, `<` before, both.
-const ARROW_KINDS: readonly number[] = [
-  SMART_RIGHTWARDS_ARROW, SMART_LEFTWARDS_ARROW, SMART_LEFT_RIGHT_ARROW,
-  SMART_RIGHTWARDS_DOUBLE_ARROW, SMART_LEFTWARDS_DOUBLE_ARROW, SMART_LEFT_RIGHT_DOUBLE_ARROW,
-]
 // Whether a character can start a match, as bytes: the text is asked this once per character.
 const TRIGGERS = Uint8Array.from(CHARACTER_CLASSES, (classes) => ((classes & CLASS_SMART_TRIGGER) === 0 ? 0 : 1))
 const SMART_TRIGGER_SEARCH = new RegExp(`[${Array.from(TRIGGERS, (trigger, code) =>
@@ -110,8 +105,15 @@ function arrowEnd(state: InlineState, pos: number, to: number): number {
   const right = end < to && text.charCodeAt(end) === GREATER
   if (right) end++
   if ((!left && !right) || end - pos < ARROW_MIN) return NO_MATCH
-  state.smartKind = ARROW_KINDS[(bar === EQUALS ? 3 : 0) + (left ? (right ? 2 : 1) : 0)]!
+  state.smartKind = arrowKind(bar === HYPHEN, left, right)
   return end
+}
+
+/** C2-I-115: the glyph of a hyphen or an equals run with `<` before it, `>` after it, or both. */
+function arrowKind(hyphen: boolean, left: boolean, right: boolean): number {
+  if (left && right) return hyphen ? SMART_LEFT_RIGHT_ARROW : SMART_LEFT_RIGHT_DOUBLE_ARROW
+  if (left) return hyphen ? SMART_LEFTWARDS_ARROW : SMART_LEFTWARDS_DOUBLE_ARROW
+  return hyphen ? SMART_RIGHTWARDS_ARROW : SMART_RIGHTWARDS_DOUBLE_ARROW
 }
 
 function writeArrow(state: InlineState, pos: number, end: number): number {

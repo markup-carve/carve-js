@@ -201,8 +201,9 @@ const LEAVES = new Map<number, LeafBuilder>([
   }],
   [FOOTNOTE_REF, (_ctx, node) => ({ type: 'footnote_ref', key: foldLabel(node.value), namespace: 'footnote' })],
   // C2-A-098: the source of the kind, which for an arrow is its canonical spelling whatever run was typed.
-  [SMART, (_ctx, node) => ({
-    type: 'smart_punctuation', kind: SMART_KIND_NAMES[node.aux]!, glyph: SMART_GLYPHS[node.aux]!, source: SMART_SOURCES[node.aux]!,
+  [SMART, (ctx, node) => ({
+    type: 'smart_punctuation', kind: SMART_KIND_NAMES[node.aux]!, glyph: SMART_GLYPHS[node.aux]!,
+    source: SMART_SOURCES[node.aux] ?? ctx.src.slice(node.start, node.end),
   })],
   [IMAGE, (_ctx, node) => imageNode(node)],
 ])
