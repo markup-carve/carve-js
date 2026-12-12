@@ -3,6 +3,7 @@
 import { forEachSlot, INLINE_PARENTS, inlineTitleOf, type Node, type ParagraphNode, type TextNode } from './ast.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
 import { isAsciiPunctuation } from './unicode.ts'
+import { braceBlock } from './write-attributes.ts'
 
 const PAIR_RULES = [
   ['_', 'deprecated-bare-underline'], ['~', 'deprecated-bare-strike'], ['=', 'deprecated-bare-highlight'],
@@ -279,10 +280,11 @@ function testChildren(children: readonly Node[], escapes: ReadonlyMap<TextNode, 
 
 /** Only spelling characters that affect a bare highlight pair need to cross an inline node boundary. */
 function pairBoundary(node: Node): readonly [string, string] {
-  if (node.type === 'autolink' || node.type === 'xref') return ['<', '>']
+  if (node.type === 'autolink') return ['<', braceBlock(node) === '' ? '>' : '}']
+  if (node.type === 'xref') return ['<', '>']
   if (node.type === 'image' || node.type === 'literal_inline') return ['!', '']
   if (node.type === 'smart_punctuation') return [node.source[0] ?? '', node.source.at(-1) ?? '']
-  if (node.type === 'citation_group') return [node.raw[0] ?? '', node.raw.at(-1) ?? '']
+  if (node.type === 'citation_group') return [node.raw[0] ?? '', braceBlock(node) === '' ? node.raw.at(-1) ?? '' : '}']
   return ['', '']
 }
 

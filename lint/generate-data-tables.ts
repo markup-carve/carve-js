@@ -32,10 +32,10 @@ const operatorOf = (expr: Expr): [string, Expr, Record<string, Expr>] | undefine
   return key === undefined ? undefined : [key, node[key], node]
 }
 const argsOf = (arg: Expr): Expr[] => (Array.isArray(arg) ? arg : [])
-function pairScanArgs(mode: string): string {
+function pairScanArgs(mode: Expr): string {
   if (mode === 'highlight') return '"highlight", context.source, self.start'
   if (mode === 'strict') return '"strict"'
-  if (mode === 'undefined') return '"loose"'
+  if (mode === undefined) return '"loose"'
   throw new Error(`Unknown pair scan mode: ${mode}`)
 }
 // Whether compiled code reads anything but the item of a lookup: the record being checked, its line, a let or the run.
@@ -341,7 +341,7 @@ function ruleFunction(rule: DataRule, index: number, compiler: Compiler): string
   else if (rule.each.pairs !== undefined) {
     const [subject, mark, mode] = argsOf(rule.each.pairs)
     body.push(`  const one = (): void => {`, ...reportLines(rule, compiler, '    '), '  }',
-      `  for (const found of pairsOf(${compiler.value(subject)}, ${literal(String(mark))}, ${pairScanArgs(String(mode))})) {`,
+      `  for (const found of pairsOf(${compiler.value(subject)}, ${literal(String(mark))}, ${pairScanArgs(mode)})) {`,
       '    groups = found', `    base = ${compiler.base(subject)}`, '    one()', '  }')
   } else {
     const [subject, pattern] = argsOf(rule.each.matches)
@@ -773,7 +773,7 @@ function matrixFunction(entry: MatrixCase, index: number, compiler: Compiler): s
       '    groups = spansOf(found)', `    base = ${compiler.base(subject)}`, `    return ${value}`, '  }', '  return undefined')
   } else if (entry.each?.pairs !== undefined) {
     const [subject, mark, mode] = argsOf(entry.each.pairs)
-    body.push(`  for (const found of pairsOf(${compiler.value(subject)}, ${literal(String(mark))}, ${pairScanArgs(String(mode))})) {`,
+    body.push(`  for (const found of pairsOf(${compiler.value(subject)}, ${literal(String(mark))}, ${pairScanArgs(mode)})) {`,
       '    groups = found', `    base = ${compiler.base(subject)}`, `    return ${value}`, '  }', '  return undefined')
   } else body.push(`  return ${value}`)
   if (body.some((code) => /[(\s]line[,)]/.test(code))) body.unshift(`  const line = ${entry.over === 'block' ? 'self.line' : 'self'}`)

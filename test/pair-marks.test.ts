@@ -59,4 +59,10 @@ describe('carve#8109: operator equals marks are not bare highlight delimiters', 
       expect(format(source)).toBe(source)
     }
   })
+
+  it('escapes a real pair after an attributed autolink', () => {
+    const source = '<https://a.b>{.c}=h=\n'
+    expect(lint(source, { upgrade: true }).filter((entry) => entry.code === 'deprecated-bare-highlight')).toHaveLength(1)
+    expect(format(source)).toBe('<https://a.b>{.c}\\=h=\n')
+  })
 })
