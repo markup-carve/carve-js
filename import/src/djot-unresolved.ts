@@ -218,6 +218,7 @@ function authoredDestinationSuffix(source: string): string | undefined {
     const ch = source[at]!
     if (ch === '\\' && at + 1 < source.length) {
       if (destination) { suffix += '\\'; preserved = true }
+      else if (!/[!-/:-@[-`{-~]/u.test(source[at + 1]!)) suffix += '\\'
       suffix += source[++at]
     } else if (ch === ']' && source[at + 1] === '(') {
       destination = true
