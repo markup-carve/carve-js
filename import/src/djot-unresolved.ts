@@ -19,6 +19,10 @@ interface Tags {
   inTags: (tag: string, node: unknown, newlines: number, extra: Record<string, string>) => string
 }
 
+function isDjotNode(value: unknown): value is DjotNode {
+  return value !== null && typeof value === 'object' && 'tag' in value
+}
+
 /** Recover a full reference's authored key when djot.js doubled each brace-format opener in its parsed key. */
 export function repairFullReferenceKeys(root: object, input: string): void {
   if (!/\]\[[^\]\n]*\{/u.test(input)) return
@@ -197,7 +201,7 @@ function markShadowedSpelling(node: DjotNode, reference: Reference, input: strin
 /** The outer label ends after its last parsed child, including nested links and verbatim spans. */
 function outerReferenceSeparator(node: DjotNode, input: string): number {
   if (node.pos === undefined) return -1
-  const children = Array.isArray(node.children) ? node.children as DjotNode[] : []
+  const children = Array.isArray(node.children) ? node.children.filter(isDjotNode) : []
   for (let at = (children.at(-1)?.pos?.end.offset ?? node.pos.start.offset) + 1; at < node.pos.end.offset; at++) {
     if (input[at] === '\\') { at++; continue }
     if (input[at] === '{') {
@@ -237,9 +241,9 @@ function authoredDestinationSuffix(source: string): string | undefined {
   let preserved = false
   let suffix = ''
   for (let at = 0; at < source.length; at++) {
-    const ch = source[at]!
+    const ch = source[at] ?? ''
     if (ch === '\\' && at + 1 < source.length) {
-      const escaped = authoredReferenceEscape(source[++at]!, destination, title)
+      const escaped = authoredReferenceEscape(source[++at] ?? '', destination, title)
       suffix += escaped.text
       preserved ||= escaped.preserved
     } else if (ch === ']' && source[at + 1] === '(') {
