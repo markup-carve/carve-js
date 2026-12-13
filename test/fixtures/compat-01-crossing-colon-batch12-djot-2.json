@@ -1,0 +1,342 @@
+[
+  {
+    "source": "{*a {_b*} c_}",
+    "old": "<p><strong>a {_b</strong> c_}</p>",
+    "expected": "<p><strong>a {_b</strong> c_}</p>"
+  },
+  {
+    "source": "{*a {_b*} c_} d_",
+    "old": "<p><strong>a {_b</strong> c_} d_</p>",
+    "expected": "<p><strong>a {_b</strong> c_} d_</p>"
+  },
+  {
+    "source": "{_a {=b_} c=}",
+    "old": "<p><em>a {=b</em> c=}</p>",
+    "expected": "<p><em>a {=b</em> c=}</p>"
+  },
+  {
+    "source": "{_a {=b_} c=} d=",
+    "old": "<p><em>a {=b</em> c=} d=</p>",
+    "expected": "<p><em>a {=b</em> c=} d=</p>"
+  },
+  {
+    "source": "{_a {+b_} c+}",
+    "old": "<p><em>a {+b</em> c+}</p>",
+    "expected": "<p><em>a {+b</em> c+}</p>"
+  },
+  {
+    "source": "{_a {+b_} c+} d+",
+    "old": "<p><em>a {+b</em> c+} d+</p>",
+    "expected": "<p><em>a {+b</em> c+} d+</p>"
+  },
+  {
+    "source": "{_a {-b_} c-}",
+    "old": "<p><em>a {-b</em> c-}</p>",
+    "expected": "<p><em>a {-b</em> c-}</p>"
+  },
+  {
+    "source": "{_a {-b_} c-} d-",
+    "old": "<p><em>a {-b</em> c-} d-</p>",
+    "expected": "<p><em>a {-b</em> c-} d-</p>"
+  },
+  {
+    "source": "{_a {~b_} c~}",
+    "old": "<p><em>a {~b</em> c~}</p>",
+    "expected": "<p><em>a {~b</em> c~}</p>"
+  },
+  {
+    "source": "{_a {~b_} c~} d~",
+    "old": "<p><em>a {~b</em> c~} d~</p>",
+    "expected": "<p><em>a {~b</em> c~} d~</p>"
+  },
+  {
+    "source": "{_a {^b_} c^}",
+    "old": "<p><em>a {^b</em> c^}</p>",
+    "expected": "<p><em>a {^b</em> c^}</p>"
+  },
+  {
+    "source": "{_a {^b_} c^} d^",
+    "old": "<p><em>a {^b</em> c^} d^</p>",
+    "expected": "<p><em>a {^b</em> c^} d^</p>"
+  },
+  {
+    "source": "{_a {*b_} c*}",
+    "old": "<p><em>a {*b</em> c*}</p>",
+    "expected": "<p><em>a {*b</em> c*}</p>"
+  },
+  {
+    "source": "{_a {*b_} c*} d*",
+    "old": "<p><em>a {*b</em> c*} d*</p>",
+    "expected": "<p><em>a {*b</em> c*} d*</p>"
+  },
+  {
+    "source": "{=a {+b+} c=}",
+    "old": "<p><mark>a <ins>b</ins> c</mark></p>",
+    "expected": "<p><mark>a <ins>b</ins> c</mark></p>"
+  },
+  {
+    "source": "{=a {-b-} c=}",
+    "old": "<p><mark>a <del>b</del> c</mark></p>",
+    "expected": "<p><mark>a <del>b</del> c</mark></p>"
+  },
+  {
+    "source": "{=a {~b~} c=}",
+    "old": "<p><mark>a <sub>b</sub> c</mark></p>",
+    "expected": "<p><mark>a <sub>b</sub> c</mark></p>"
+  },
+  {
+    "source": "{=a {^b^} c=}",
+    "old": "<p><mark>a <sup>b</sup> c</mark></p>",
+    "expected": "<p><mark>a <sup>b</sup> c</mark></p>"
+  },
+  {
+    "source": "{=a {*b*} c=}",
+    "old": "<p><mark>a <strong>b</strong> c</mark></p>",
+    "expected": "<p><mark>a <strong>b</strong> c</mark></p>"
+  },
+  {
+    "source": "{=a {_b_} c=}",
+    "old": "<p><mark>a <em>b</em> c</mark></p>",
+    "expected": "<p><mark>a <em>b</em> c</mark></p>"
+  },
+  {
+    "source": "{+a {=b=} c+}",
+    "old": "<p><ins>a <mark>b</mark> c</ins></p>",
+    "expected": "<p><ins>a <mark>b</mark> c</ins></p>"
+  },
+  {
+    "source": "{+a {-b-} c+}",
+    "old": "<p><ins>a <del>b</del> c</ins></p>",
+    "expected": "<p><ins>a <del>b</del> c</ins></p>"
+  },
+  {
+    "source": "{+a {~b~} c+}",
+    "old": "<p><ins>a <sub>b</sub> c</ins></p>",
+    "expected": "<p><ins>a <sub>b</sub> c</ins></p>"
+  },
+  {
+    "source": "{+a {^b^} c+}",
+    "old": "<p><ins>a <sup>b</sup> c</ins></p>",
+    "expected": "<p><ins>a <sup>b</sup> c</ins></p>"
+  },
+  {
+    "source": "{+a {*b*} c+}",
+    "old": "<p><ins>a <strong>b</strong> c</ins></p>",
+    "expected": "<p><ins>a <strong>b</strong> c</ins></p>"
+  },
+  {
+    "source": "{+a {_b_} c+}",
+    "old": "<p><ins>a <em>b</em> c</ins></p>",
+    "expected": "<p><ins>a <em>b</em> c</ins></p>"
+  },
+  {
+    "source": "{-a {=b=} c-}",
+    "old": "<p><del>a <mark>b</mark> c</del></p>",
+    "expected": "<p><del>a <mark>b</mark> c</del></p>"
+  },
+  {
+    "source": "{-a {+b+} c-}",
+    "old": "<p><del>a <ins>b</ins> c</del></p>",
+    "expected": "<p><del>a <ins>b</ins> c</del></p>"
+  },
+  {
+    "source": "{-a {~b~} c-}",
+    "old": "<p><del>a <sub>b</sub> c</del></p>",
+    "expected": "<p><del>a <sub>b</sub> c</del></p>"
+  },
+  {
+    "source": "{-a {^b^} c-}",
+    "old": "<p><del>a <sup>b</sup> c</del></p>",
+    "expected": "<p><del>a <sup>b</sup> c</del></p>"
+  },
+  {
+    "source": "{-a {*b*} c-}",
+    "old": "<p><del>a <strong>b</strong> c</del></p>",
+    "expected": "<p><del>a <strong>b</strong> c</del></p>"
+  },
+  {
+    "source": "{-a {_b_} c-}",
+    "old": "<p><del>a <em>b</em> c</del></p>",
+    "expected": "<p><del>a <em>b</em> c</del></p>"
+  },
+  {
+    "source": "{~a {=b=} c~}",
+    "old": "<p><sub>a <mark>b</mark> c</sub></p>",
+    "expected": "<p><sub>a <mark>b</mark> c</sub></p>"
+  },
+  {
+    "source": "{~a {+b+} c~}",
+    "old": "<p><sub>a <ins>b</ins> c</sub></p>",
+    "expected": "<p><sub>a <ins>b</ins> c</sub></p>"
+  },
+  {
+    "source": "{~a {-b-} c~}",
+    "old": "<p><sub>a <del>b</del> c</sub></p>",
+    "expected": "<p><sub>a <del>b</del> c</sub></p>"
+  },
+  {
+    "source": "{~a {^b^} c~}",
+    "old": "<p><sub>a <sup>b</sup> c</sub></p>",
+    "expected": "<p><sub>a <sup>b</sup> c</sub></p>"
+  },
+  {
+    "source": "{~a {*b*} c~}",
+    "old": "<p><sub>a <strong>b</strong> c</sub></p>",
+    "expected": "<p><sub>a <strong>b</strong> c</sub></p>"
+  },
+  {
+    "source": "{~a {_b_} c~}",
+    "old": "<p><sub>a <em>b</em> c</sub></p>",
+    "expected": "<p><sub>a <em>b</em> c</sub></p>"
+  },
+  {
+    "source": "{^a {=b=} c^}",
+    "old": "<p><sup>a <mark>b</mark> c</sup></p>",
+    "expected": "<p><sup>a <mark>b</mark> c</sup></p>"
+  },
+  {
+    "source": "{^a {+b+} c^}",
+    "old": "<p><sup>a <ins>b</ins> c</sup></p>",
+    "expected": "<p><sup>a <ins>b</ins> c</sup></p>"
+  },
+  {
+    "source": "{^a {-b-} c^}",
+    "old": "<p><sup>a <del>b</del> c</sup></p>",
+    "expected": "<p><sup>a <del>b</del> c</sup></p>"
+  },
+  {
+    "source": "{^a {~b~} c^}",
+    "old": "<p><sup>a <sub>b</sub> c</sup></p>",
+    "expected": "<p><sup>a <sub>b</sub> c</sup></p>"
+  },
+  {
+    "source": "{^a {*b*} c^}",
+    "old": "<p><sup>a <strong>b</strong> c</sup></p>",
+    "expected": "<p><sup>a <strong>b</strong> c</sup></p>"
+  },
+  {
+    "source": "{^a {_b_} c^}",
+    "old": "<p><sup>a <em>b</em> c</sup></p>",
+    "expected": "<p><sup>a <em>b</em> c</sup></p>"
+  },
+  {
+    "source": "{*a {=b=} c*}",
+    "old": "<p><strong>a <mark>b</mark> c</strong></p>",
+    "expected": "<p><strong>a <mark>b</mark> c</strong></p>"
+  },
+  {
+    "source": "{*a {+b+} c*}",
+    "old": "<p><strong>a <ins>b</ins> c</strong></p>",
+    "expected": "<p><strong>a <ins>b</ins> c</strong></p>"
+  },
+  {
+    "source": "{*a {-b-} c*}",
+    "old": "<p><strong>a <del>b</del> c</strong></p>",
+    "expected": "<p><strong>a <del>b</del> c</strong></p>"
+  },
+  {
+    "source": "{*a {~b~} c*}",
+    "old": "<p><strong>a <sub>b</sub> c</strong></p>",
+    "expected": "<p><strong>a <sub>b</sub> c</strong></p>"
+  },
+  {
+    "source": "{*a {^b^} c*}",
+    "old": "<p><strong>a <sup>b</sup> c</strong></p>",
+    "expected": "<p><strong>a <sup>b</sup> c</strong></p>"
+  },
+  {
+    "source": "{*a {_b_} c*}",
+    "old": "<p><strong>a <em>b</em> c</strong></p>",
+    "expected": "<p><strong>a <em>b</em> c</strong></p>"
+  },
+  {
+    "source": "{_a {=b=} c_}",
+    "old": "<p><em>a <mark>b</mark> c</em></p>",
+    "expected": "<p><em>a <mark>b</mark> c</em></p>"
+  },
+  {
+    "source": "{_a {+b+} c_}",
+    "old": "<p><em>a <ins>b</ins> c</em></p>",
+    "expected": "<p><em>a <ins>b</ins> c</em></p>"
+  },
+  {
+    "source": "{_a {-b-} c_}",
+    "old": "<p><em>a <del>b</del> c</em></p>",
+    "expected": "<p><em>a <del>b</del> c</em></p>"
+  },
+  {
+    "source": "{_a {~b~} c_}",
+    "old": "<p><em>a <sub>b</sub> c</em></p>",
+    "expected": "<p><em>a <sub>b</sub> c</em></p>"
+  },
+  {
+    "source": "{_a {^b^} c_}",
+    "old": "<p><em>a <sup>b</sup> c</em></p>",
+    "expected": "<p><em>a <sup>b</sup> c</em></p>"
+  },
+  {
+    "source": "{_a {*b*} c_}",
+    "old": "<p><em>a <strong>b</strong> c</em></p>",
+    "expected": "<p><em>a <strong>b</strong> c</em></p>"
+  },
+  {
+    "source": "`{=a {~b=} c~}`",
+    "old": "<p><code>{=a {~b=} c~}</code></p>",
+    "expected": "<p><code>{=a {~b=} c~}</code></p>"
+  },
+  {
+    "source": "```\n{=a {~b=} c~}\n```",
+    "old": "<pre><code>{=a {~b=} c~}\n</code></pre>",
+    "expected": "<pre><code>{=a {~b=} c~}\n</code></pre>"
+  },
+  {
+    "source": "\\{=a {~b=} c~}",
+    "old": "<p>{=a <sub>b=} c</sub></p>",
+    "expected": "<p>{=a <sub>b=} c</sub></p>"
+  },
+  {
+    "source": "{=a {~b\\=} c~}",
+    "old": "<p>{=a <sub>b=} c</sub></p>",
+    "expected": "<p>{=a <sub>b=} c</sub></p>"
+  },
+  {
+    "source": "{*a {=b*} c=} _d_",
+    "old": "<p><strong>a {=b</strong> c=} <em>d</em></p>",
+    "expected": "<p><strong>a {=b</strong> c=} <em>d</em></p>"
+  },
+  {
+    "source": "| {=a {~b=} c~} | ok |",
+    "old": "<table><tr><td><mark>a {~b</mark> c~}</td><td>ok</td></tr></table>",
+    "expected": "<table>\n  <tbody>\n    <tr><td><mark>a {~b</mark> c~}</td><td>ok</td></tr>\n  </tbody>\n</table>"
+  },
+  {
+    "source": "_a {*b_ c*}",
+    "old": "<p><em>a {*b</em> c*}</p>",
+    "expected": "<p><em>a {*b</em> c*}</p>"
+  },
+  {
+    "source": "*a {_b* c_}",
+    "old": "<p><strong>a {_b</strong> c_}</p>",
+    "expected": "<p><strong>a {_b</strong> c_}</p>"
+  },
+  {
+    "source": "*a {*b* c*}",
+    "old": "<p><strong>a {*b</strong> c*}</p>",
+    "expected": "<p><strong>a {*b</strong> c*}</p>"
+  },
+  {
+    "source": "_a {*b_ c*} d_",
+    "old": "<p><em>a {*b</em> c*} d_</p>",
+    "expected": "<p><em>a {*b</em> c*} d_</p>"
+  },
+  {
+    "source": "{*a\\*} b*}",
+    "old": "<p><strong>a*} b</strong></p>",
+    "expected": "<p><strong>a*} b</strong></p>"
+  },
+  {
+    "source": "{_a\\_} b_}",
+    "old": "<p><em>a_} b</em></p>",
+    "expected": "<p><em>a_} b</em></p>"
+  }
+]
