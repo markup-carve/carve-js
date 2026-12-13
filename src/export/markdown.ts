@@ -488,7 +488,7 @@ function list(m: MarkdownState, node: ListNode, mark: string): string {
  * every paragraph has `<p>`, which Markdown gives only a loose list.
  */
 function paragraphsAllWrapped(node: ListNode): boolean {
-  return node.children.every((item) => item.children[0]?.type !== 'paragraph')
+  return node.children.every((item) => item.children.find((block) => block.type !== 'comment')?.type !== 'paragraph')
     && node.children.some((item) => item.children.some((block) => block.type === 'paragraph'))
 }
 
