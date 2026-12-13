@@ -1,6 +1,14 @@
 // The items the BBCode reader makes, and the tag tables both BBCode writers read.
 
-export interface Tag { kind: 'tag', name: string, value: string | undefined, children: Item[], start: number, end: number }
+export interface Tag {
+  kind: 'tag'
+  name: string
+  value: string | undefined
+  children: Item[]
+  start: number
+  end: number
+  mappedFromInline?: true
+}
 export type Item = string | Tag
 export const MAX_LIST_START = 999_999_999
 
