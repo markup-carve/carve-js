@@ -28,7 +28,7 @@ const asTree = (json: Json): DocumentNode => decodeTree(JSON.stringify(json))
 const NOT_WRITTEN: ReadonlyMap<string, string> = new Map([['include.children', 'C2-N-080']])
 
 /** Importer gaps with their tickets; an entry that passes fails, so a fixed gap leaves this list. */
-const HELD_IMPORTS: ReadonlyMap<string, string> = new Map([['gfm code_block.title', 'markup-carve/carve#7851']])
+const HELD_IMPORTS: ReadonlyMap<string, string> = new Map()
 
 /** Text that needs escapes in Carve, and a plain word that every format spells as itself. */
 const PROBE = '`a b` x `c *p* q* :x: \\u'
