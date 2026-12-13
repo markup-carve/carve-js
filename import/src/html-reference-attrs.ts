@@ -2,7 +2,8 @@
 // names in `data-carve-ref-attrs` so the import can give them back to the definition.
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 import type { Attrs, Inline, LinkReferenceDefinitionNode } from '../../src/index.ts'
-import { type AttributeSink, emptyMemo, readAttributeBlock } from '../../src/attributes.ts'
+import { emptyMemo, readAttributeBlock } from '../../src/attributes.ts'
+import { attributeSink, emptyAttributes } from '../../src/ast-attributes.ts'
 import { attr, ignoredCarrier, type HtmlContext, type MappedAttrs } from './html-dom.ts'
 
 const REF_ATTRS = 'data-carve-ref-attrs'
@@ -10,25 +11,18 @@ const REF_ATTRS = 'data-carve-ref-attrs'
 /** The attributes and the language of a definition, with the carrier value that spelled them. */
 export interface DefinitionAttrs { value: string, attrs: Attrs, lang?: string }
 
-/** Collects the parts of one attribute block in the order written; a later id or language wins, as on a line. */
-class BlockParts implements AttributeSink {
-  readonly attrs: Attrs = {}
-  language: string | undefined
-
-  id(name: string): void { this.attrs.id = name }
-
-  className(name: string): void { this.attrs.classes = [...this.attrs.classes ?? [], name] }
-
-  lang(tag: string): void { this.language = tag }
-
-  key(key: string, value: string): void { this.attrs.keyValues = [...this.attrs.keyValues ?? [], [key, value]] }
-}
-
-/** C2-I-028: the value read as one whole valid attribute block, or undefined. */
+/** C2-I-028: the value read as one whole valid attribute block, or undefined; a repeated key keeps its last value (C2-A-035). */
 function readBlock(value: string): DefinitionAttrs | undefined {
-  const parts = new BlockParts()
-  if (!value.startsWith('{') || readAttributeBlock(value, 0, value.length, emptyMemo(), parts) !== value.length) return undefined
-  return { value, attrs: parts.attrs, ...(parts.language !== undefined ? { lang: parts.language } : {}) }
+  const parts = emptyAttributes()
+  if (!value.startsWith('{') || readAttributeBlock(value, 0, value.length, emptyMemo(), attributeSink(parts)) !== value.length) {
+    return undefined
+  }
+  const attrs: Attrs = {
+    ...(parts.id !== null ? { id: parts.id } : {}),
+    ...(parts.classes.length > 0 ? { classes: parts.classes } : {}),
+    ...(parts.keyValues.length > 0 ? { keyValues: parts.keyValues } : {}),
+  }
+  return { value, attrs, ...(parts.lang !== null ? { lang: parts.lang } : {}) }
 }
 
 /** A class the definition and the reference both give is written once (C2-H-141 with the class rule of C2-H-009). */
@@ -74,12 +68,19 @@ function definitionAttrs(node: Html.Element, key: string, mapped: MappedAttrs, c
 /** C2-H-225: a key the element does not hold, as one the render drops (C2-H-116, C2-H-161), is not the definition's. */
 function heldKeys(read: DefinitionAttrs, mapped: MappedAttrs): DefinitionAttrs {
   const names = new Set((mapped.attrs?.keyValues ?? []).map(([name]) => name.toLowerCase()))
+  if (heldLanguageKey(read, mapped.lang)) names.add('lang')
   const keyValues = read.attrs.keyValues?.filter(([name]) => names.has(name.toLowerCase()))
   if (keyValues?.length === read.attrs.keyValues?.length) return read
   const attrs: Attrs = { ...read.attrs }
   if (keyValues !== undefined && keyValues.length > 0) attrs.keyValues = keyValues
   else delete attrs.keyValues
   return { ...read, attrs }
+}
+
+/** C2-A-037: an authored `lang` key of a definition without a language part, which the element holds as its language. */
+function heldLanguageKey(read: DefinitionAttrs, lang: string | undefined): boolean {
+  if (lang === undefined || read.lang !== undefined) return false
+  return read.attrs.keyValues?.some(([name, value]) => name.toLowerCase() === 'lang' && value === lang) ?? false
 }
 
 /** The key and the definition attributes each imported reference left out of its own (C2-H-225). */
@@ -154,7 +155,7 @@ export function withDefinitionAttrs(definition: LinkReferenceDefinitionNode, con
 function ownAttrs(mapped: MappedAttrs, read: DefinitionAttrs | undefined): MappedAttrs {
   if (read === undefined) return mapped
   const result: MappedAttrs = { ...mapped }
-  if (read.lang !== undefined && mapped.lang === read.lang) delete result.lang
+  if ((read.lang !== undefined && mapped.lang === read.lang) || heldLanguageKey(read, mapped.lang)) delete result.lang
   const attrs = mapped.attrs === undefined ? undefined : ownAttributes(mapped.attrs, read.attrs)
   if (attrs === undefined) delete result.attrs
   else result.attrs = attrs
