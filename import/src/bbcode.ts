@@ -22,6 +22,7 @@ export class BbcodeInputTooLargeError extends ImportInputError {
 const VOID = new Set(['hr', '*'])
 const VERBATIM = new Set(['code', 'noparse', 'c', 'icode'])
 const PLAIN = new Set(['color', 'size', 'font'])
+const INLINE_HOST = new Set([...Object.keys(INLINE), ...PLAIN, 'url', 'email'])
 const KNOWN = new Set([...BLOCK, ...VERBATIM, ...Object.keys(INLINE), ...PLAIN, 'url', 'email', 'img', 'youtube',
   'tr', 'td', 'th', '*'])
 const TAG = /\[(\/?)([a-z*]+)(?:=([^\]]*)|[ \t]+([^\]]*))?\]/giu
@@ -87,6 +88,7 @@ class BbcodeReader {
     for (let match = pattern.exec(this.input); match !== null; match = pattern.exec(this.input)) this.tag(match)
     this.text(this.input.slice(this.at))
     this.unwindUnclosed()
+    this.reportFlattenedBlocks()
     return this.root.children
   }
 
@@ -125,15 +127,46 @@ class BbcodeReader {
       foreignType: `bbcode:${name}`, message: `BBCode tag [${name}] has no counterpart; its content is kept` })
   }
 
-  private loss(tag: Tag, foreignType: string, message: string): void {
+  private openingRange(tag: Tag): { startOffset: number, endOffset: number } {
     this.asciiOffsets ??= this.original === this.input && /^[\x00-\x7f]*$/u.test(this.input)
     if (!this.asciiOffsets) this.byteOffsets ??= this.original === this.input
       ? byteOffsetTable(this.input) : originalOffsets(this.original)
     const end = this.input.indexOf(']', tag.start) + 1
     const startOffset = this.asciiOffsets ? tag.start : this.byteOffsets?.[tag.start] ?? 0
     const endOffset = this.asciiOffsets ? end : this.byteOffsets?.[end] ?? startOffset
+    return { startOffset, endOffset }
+  }
+
+  private loss(tag: Tag, foreignType: string, message: string): void {
     this.diagnostics.push({ code: 'import-attribute-dropped', severity: 'warning', channel: 'render-loss',
-      foreignType, message, range: { startOffset, endOffset } })
+      foreignType, message, range: this.openingRange(tag) })
+  }
+
+  private mappedBlock(tag: Tag): ImportDiagnostic {
+    return { code: 'import-element-mapped', severity: 'warning', channel: 'render-loss',
+      foreignType: `bbcode:${tag.name}`, message: `BBCode [${tag.name}] inside an inline tag is flattened; its text is kept`,
+      range: this.openingRange(tag) }
+  }
+
+  /** Read the final tag tree: an unmatched closer can turn a former parent into literal text. */
+  private reportFlattenedBlocks(): void {
+    const pending: Array<{ item: Item, inline: boolean, flattened: boolean }> = []
+    for (const item of this.root.children) pending.push({ item, inline: false, flattened: false })
+    const mapped: ImportDiagnostic[] = []
+    while (pending.length > 0) {
+      const next = pending.pop()
+      if (next === undefined) break
+      const { item, inline, flattened } = next
+      if (typeof item === 'string') continue
+      const nowMapped = inline && BLOCK.has(item.name) && !flattened
+      if (nowMapped) mapped.push(this.mappedBlock(item))
+      const childInline = inline || INLINE_HOST.has(item.name)
+      for (const child of item.children) pending.push({ item: child, inline: childInline, flattened: flattened || nowMapped })
+    }
+    if (mapped.length === 0) return
+    const existing = this.diagnostics.splice(0)
+    for (const entry of mapped.reverse()) this.diagnostics.push(entry)
+    for (const entry of existing) this.diagnostics.push(entry)
   }
 
   private close(name: string, whole: string): void {
@@ -172,14 +205,21 @@ class BbcodeReader {
       if (this.top.name === '*') this.stack.pop()
       if (this.top.name !== 'list') { this.text(whole); return }
     }
+    const tag = this.makeTag(name, match)
+    this.top.children.push(tag)
+    if (!VOID.has(name) || name === '*') this.pushTag(tag)
+  }
+
+  private makeTag(name: string, match: RegExpExecArray): Tag {
     const raw = match[3] ?? match[4]
     const value = name === 'quote' ? raw : unquote(raw)
     const tag: Tag = { kind: 'tag', name, value, children: [], start: match.index, end: this.at }
-    this.top.children.push(tag)
-    if (!VOID.has(name) || name === '*') {
-      if (this.stack.length === 1) this.firstOpenDiagnostics = this.diagnostics.length
-      this.stack.push(tag)
-    }
+    return tag
+  }
+
+  private pushTag(tag: Tag): void {
+    if (this.stack.length === 1) this.firstOpenDiagnostics = this.diagnostics.length
+    this.stack.push(tag)
   }
 
   /** An unclosed tag is literal text again, and its content stays in place. */
