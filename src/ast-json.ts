@@ -300,7 +300,7 @@ function equalObjects(a: Record<string, unknown>, b: Record<string, unknown>, sp
   const inner = a['type'] === 'table' ? hasSpanMarks(a) || hasSpanMarks(b) : spanMarks
   const left = resultsOf(a)
   const right = resultsOf(b)
-  return context.ownKeysOnly && plainRecord(a) && plainRecord(b)
+  return context === OWN_KEYS_SAFE && plainRecord(a) && plainRecord(b)
     ? equalPlainFields(a, b, left, right, inner, context) : equalFields(a, b, left, right, inner, context)
 }
 
@@ -341,8 +341,9 @@ function equalFields(a: Record<string, unknown>, b: Record<string, unknown>, lef
  * Whether the comparison under way may walk plain records with `for in`: `Object.prototype` had no enumerable key when
  * it started, so `for in` over a record with that prototype or none gives the keys `Object.keys` gives.
  */
-interface ComparisonContext { readonly ownKeysOnly: boolean }
-const KEY_CONTEXT: ComparisonContext = { ownKeysOnly: false }
+type ComparisonContext = 0 | 1
+const OWN_KEYS_SAFE: ComparisonContext = 1
+const OWN_KEYS_UNSAFE: ComparisonContext = 0
 
 function prototypeKeysFree(): boolean {
   for (const _name in Object.prototype) return false
@@ -363,12 +364,12 @@ function equalValues(a: unknown, b: unknown, spanMarks: boolean, context: Compar
 
 /** C2-A-161: whether two trees are the same document. */
 export function treesEqual(a: ReadonlyNode<Node>, b: ReadonlyNode<Node>): boolean {
-  return equalValues(a, b, false, { ownKeysOnly: prototypeKeysFree() })
+  return equalValues(a, b, false, prototypeKeysFree() ? OWN_KEYS_SAFE : OWN_KEYS_UNSAFE)
 }
 
 /** A string two trees share whenever `treesEqual` holds for them: it reads the fields that comparison reads. */
 export function treeKey(node: ReadonlyNode<Node>): string {
-  return keyOf(node, false, KEY_CONTEXT)
+  return keyOf(node, false, OWN_KEYS_UNSAFE)
 }
 
 function keyOf(value: unknown, spanMarks: boolean, context: ComparisonContext): string {
