@@ -27,10 +27,15 @@ npx carve merge base.crv ours.crv theirs.crv
 
 `carve upgrade` rewrites a Carve 0.1 document into 0.2 so it renders the same. `carve fix` rewrites Markdown and Djot habits such as `**b**` to their Carve spelling. `carve flatten` writes a document with its includes expanded in place. `carve diff` writes the JSON Patch between the trees of two files.
 
-`carve merge [--json] BASE OURS THEIRS` merges three source files through `mergeTree`. A clean merge writes canonical
+`carve merge [--json | --keep-layout] BASE OURS THEIRS` merges three source files through `mergeTree`. A clean merge writes canonical
 Carve and exits 0. A structural conflict exits 1 with `carve[merge-conflict]:` on standard error; plain mode writes
 no standard output. With `--json`, both results are JSON on standard output, including the conflict result at status
 1. Missing files and bad flags exit 2. The command accepts neither standard input shorthand nor `--write`.
+
+`--keep-layout` keeps the source layout of OURS outside the changed blocks: the command builds `createSourcePatch` from
+a `parseWithLayout` snapshot of OURS to the merged tree and writes OURS with that patch applied. When no safe patch
+exists it writes the canonical output, exits 0 and prints one warning line on standard error. `--keep-layout` cannot
+be combined with `--json`.
 
 `carve lint --llms` writes a compact summary grouped by rule. Each group gives its clause ids, one fix hint, and up to eight `line:column` locations. It shows at most twenty groups and reports omitted rules. The exit status is the usual `lint` status. Use `--json` for the full diagnostic report; `--llms` cannot be combined with `--json` or `--fix`.
 
@@ -173,7 +178,7 @@ The `carve` program of 0.1.x took the commands and flags below, which 0.2 remove
 | `migrate --adapter`, `--list-table`, `--output`, `--directory` | the same flags on `carve import` |
 | `migrate --check-loss`, `migrate --report FILE` | `carve import --strict-losses`, `--report-losses FILE` |
 | `migrate --mode roundtrip` | `carve import --raw-html` keeps comments and raw elements |
-| `merge` | `carve merge [--json] BASE OURS THEIRS`; canonical source or a typed JSON result |
+| `merge` | `carve merge [--json \| --keep-layout] BASE OURS THEIRS`; canonical source, OURS with its layout kept, or a typed JSON result |
 | `portability`, `trace` | none; Djot portability checks and the decision trace are not part of 0.2 |
 | `-h`, `-V` | accepted aliases for `--help`, `--version` |
 

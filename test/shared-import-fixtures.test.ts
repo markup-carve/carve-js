@@ -26,12 +26,8 @@ const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) 
 const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats
 // Engine fixes can precede the next spec pin; omit their stale expected-failure rows until that pin moves.
 const resolvedImportCases = new Set([
-  // carve#7833: the BBCode block-in-inline report now agrees with the pinned cases.
-  'test-bbcode-2d389a4957', 'test-bbcode-ad97b70dc2',
-  'ticket-carve-7833-hr-in-strong', 'ticket-carve-7833-inline-inside-flattened',
-  'ticket-carve-7833-link-host', 'ticket-carve-7833-list-in-strong',
-  'ticket-carve-7833-nested-blocks', 'ticket-carve-7833-quote-in-emphasis',
-  'ticket-carve-7833-strict', 'ticket-carve-7833-style-host', 'ticket-carve-7833-two-inline-hosts',
+  // carve-js#6556: raw-only paragraphs in Djot lists are kept (carve-js 6564).
+  'ticket-carve-js-6556',
   'ticket-carve-7876-strong-closer', 'ticket-carve-7876-emphasis-strong', 'ticket-carve-7876-emphasis-strong-lines',
   'ticket-carve-7876-tag-brace', 'ticket-carve-7876-tag-brace-lines', 'ticket-carve-7876-content-brace',
   'ticket-carve-7876-strong-slash', 'ticket-carve-7876-brace-strong',
