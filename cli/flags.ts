@@ -313,7 +313,7 @@ function catalogHelp(name: 'help' | 'version'): string {
 
 /** The operands and the input note of the commands that take a fixed number of files. */
 const FIXED_FILES: Readonly<Partial<Record<Command, readonly [string, string]>>> = {
-  merge: ['[--json] BASE OURS THEIRS', 'All three files are required.'],
+  merge: ['[--json | --keep-layout] BASE OURS THEIRS', 'All three files are required.'],
   diff: ['[--json] OLD NEW', 'Both files are required.'],
 }
 
