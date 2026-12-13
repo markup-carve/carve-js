@@ -1,0 +1,402 @@
+[
+  {
+    "index": 250,
+    "name": "host-250",
+    "source": "{=a `word`{title=\"/}\"} b=}",
+    "expected": "<p><mark>a <code title=\"/}\">word</code> b</mark></p>",
+    "golden": "<p><mark>a <code title=\"/}\">word</code> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 251,
+    "name": "host-251",
+    "source": "{=a `word`{title=\"*}\"} b=}",
+    "expected": "<p><mark>a <code title=\"*}\">word</code> b</mark></p>",
+    "golden": "<p><mark>a <code title=\"*}\">word</code> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 252,
+    "name": "host-252",
+    "source": "{=a `word`{title=\"^}\"} b=}",
+    "expected": "<p><mark>a <code title=\"^}\">word</code> b</mark></p>",
+    "golden": "<p><mark>a <code title=\"^}\">word</code> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 253,
+    "name": "host-253",
+    "source": "{=a `word`{title=\"~}\"} b=}",
+    "expected": "<p><mark>a <code title=\"~}\">word</code> b</mark></p>",
+    "golden": "<p><mark>a <code title=\"~}\">word</code> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 254,
+    "name": "host-254",
+    "source": "{=a `word`{title=\"=}\"} b=}",
+    "expected": "<p><mark>a <code title=\"=}\">word</code> b</mark></p>",
+    "golden": "<p><mark>a <code title=\"=}\">word</code> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 255,
+    "name": "host-255",
+    "source": "{=a `word`{title=\"[x]\"} b=}",
+    "expected": "<p><mark>a <code title=\"[x]\">word</code> b</mark></p>",
+    "golden": "<p><mark>a <code title=\"[x]\">word</code> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 256,
+    "name": "host-256",
+    "source": "{=a `word`{title=\"`x`\"} b=}",
+    "expected": "<p><mark>a <code title=\"`x`\">word</code> b</mark></p>",
+    "golden": "<p><mark>a <code title=\"`x`\">word</code> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 257,
+    "name": "host-257",
+    "source": "{=a `word`{title=\"x\\@y\"} b=}",
+    "expected": "<p><mark>a <code title=\"x\\@y\">word</code> b</mark></p>",
+    "golden": "<p><mark>a <code title=\"x\\@y\">word</code> b</mark></p>",
+    "table": false
+  },
+  {
+    "index": 258,
+    "name": "extra-258",
+    "source": "*a word{title=\"x\\@y\"} b*",
+    "expected": "<p><strong>a <span title=\"x\\@y\">word</span> b</strong></p>",
+    "golden": "<p><strong>a <span title=\"x\\@y\">word</span> b</strong></p>",
+    "table": false
+  },
+  {
+    "index": 259,
+    "name": "extra-259",
+    "source": "*a word{#über} b*",
+    "expected": "<p><strong>a <span id=\"über\">word</span> b</strong></p>",
+    "golden": "<p><strong>a <span id=\"über\">word</span> b</strong></p>",
+    "table": false
+  },
+  {
+    "index": 260,
+    "name": "extra-260",
+    "source": "word{title=\"a\n  b\"}",
+    "expected": "<p><span title=\"a b\">word</span></p>",
+    "golden": "<p><span title=\"a b\">word</span></p>",
+    "table": false
+  },
+  {
+    "index": 261,
+    "name": "extra-261",
+    "source": "[word]{title=\"a\n  b\"}",
+    "expected": "<p><span title=\"a b\">word</span></p>",
+    "golden": "<p><span title=\"a b\">word</span></p>",
+    "table": false
+  },
+  {
+    "index": 262,
+    "name": "destination-262",
+    "source": "*[t](http://x/a_b){.c}*",
+    "expected": "<p><strong><a href=\"http://x/a_b\" class=\"c\">t</a></strong></p>",
+    "golden": "<p><strong><a href=\"http://x/a_b\" class=\"c\">t</a></strong></p>",
+    "table": false
+  },
+  {
+    "index": 263,
+    "name": "image-263",
+    "source": "*![i](a_b.png){.c}*",
+    "expected": "<p><strong><img src=\"a_b.png\" alt=\"i\" class=\"c\"></strong></p>",
+    "golden": "<p><strong><img src=\"a_b.png\" alt=\"i\" class=\"c\"></strong></p>",
+    "table": false
+  },
+  {
+    "index": 264,
+    "name": "destination-264",
+    "source": "*[t](http://x/a~b){.c}*",
+    "expected": "<p><strong><a href=\"http://x/a~b\" class=\"c\">t</a></strong></p>",
+    "golden": "<p><strong><a href=\"http://x/a~b\" class=\"c\">t</a></strong></p>",
+    "table": false
+  },
+  {
+    "index": 265,
+    "name": "image-265",
+    "source": "*![i](a~b.png){.c}*",
+    "expected": "<p><strong><img src=\"a~b.png\" alt=\"i\" class=\"c\"></strong></p>",
+    "golden": "<p><strong><img src=\"a~b.png\" alt=\"i\" class=\"c\"></strong></p>",
+    "table": false
+  },
+  {
+    "index": 266,
+    "name": "destination-266",
+    "source": "*[t](http://x/a^b){.c}*",
+    "expected": "<p><strong><a href=\"http://x/a^b\" class=\"c\">t</a></strong></p>",
+    "golden": "<p><strong><a href=\"http://x/a^b\" class=\"c\">t</a></strong></p>",
+    "table": false
+  },
+  {
+    "index": 267,
+    "name": "image-267",
+    "source": "*![i](a^b.png){.c}*",
+    "expected": "<p><strong><img src=\"a^b.png\" alt=\"i\" class=\"c\"></strong></p>",
+    "golden": "<p><strong><img src=\"a^b.png\" alt=\"i\" class=\"c\"></strong></p>",
+    "table": false
+  },
+  {
+    "index": 268,
+    "name": "destination-268",
+    "source": "*[t](http://x/a*b){.c}*",
+    "expected": "<p><strong><a href=\"http://x/a*b\" class=\"c\">t</a></strong></p>",
+    "golden": "<p><strong><a href=\"http://x/a*b\" class=\"c\">t</a></strong></p>",
+    "table": false
+  },
+  {
+    "index": 269,
+    "name": "image-269",
+    "source": "*![i](a*b.png){.c}*",
+    "expected": "<p><strong><img src=\"a*b.png\" alt=\"i\" class=\"c\"></strong></p>",
+    "golden": "<p><strong><img src=\"a*b.png\" alt=\"i\" class=\"c\"></strong></p>",
+    "table": false
+  },
+  {
+    "index": 270,
+    "name": "review-270",
+    "source": "_[w]{k=\"a\\<b\"} x_",
+    "expected": "<p><em><span k=\"a\\&lt;b\">w</span> x</em></p>",
+    "golden": "<p><em><span k=\"a\\&lt;b\">w</span> x</em></p>",
+    "table": false
+  },
+  {
+    "index": 271,
+    "name": "review-271",
+    "source": "_a{k=\"x\"} b_",
+    "expected": "<p><em><span k=\"x\">a</span> b</em></p>",
+    "golden": "<p><em><span k=\"x\">a</span> b</em></p>",
+    "table": false
+  },
+  {
+    "index": 272,
+    "name": "review-272",
+    "source": "_a{k=\"*\"} b_",
+    "expected": "<p><em><span k=\"*\">a</span> b</em></p>",
+    "golden": "<p><em><span k=\"*\">a</span> b</em></p>",
+    "table": false
+  },
+  {
+    "index": 273,
+    "name": "review-273",
+    "source": "_a{#b\"c} x_",
+    "expected": "<p><em><span id=\"b&quot;c\">a</span> x</em></p>",
+    "golden": "<p><em><span id=\"b&quot;c\">a</span> x</em></p>",
+    "table": false
+  },
+  {
+    "index": 276,
+    "name": "ownership-276",
+    "source": "_a{.c} b _x",
+    "expected": "<p><span class=\"c\">_a</span> b _x</p>",
+    "golden": "<p><span class=\"c\">_a</span> b _x</p>",
+    "table": false
+  },
+  {
+    "index": 277,
+    "name": "ownership-277",
+    "source": "_a{.c} b `_`",
+    "expected": "<p><span class=\"c\">_a</span> b <code>_</code></p>",
+    "golden": "<p><span class=\"c\">_a</span> b <code>_</code></p>",
+    "table": false
+  },
+  {
+    "index": 278,
+    "name": "ownership-278",
+    "source": "_a{.c} b [l](u_v)",
+    "expected": "<p><span class=\"c\">_a</span> b <a href=\"u_v\">l</a></p>",
+    "golden": "<p><span class=\"c\">_a</span> b <a href=\"u_v\">l</a></p>",
+    "table": false
+  },
+  {
+    "index": 279,
+    "name": "ownership-279",
+    "source": "_a{.c} b\\_",
+    "expected": "<p><span class=\"c\">_a</span> b_</p>",
+    "golden": "<p><span class=\"c\">_a</span> b_</p>",
+    "table": false
+  },
+  {
+    "index": 280,
+    "name": "ownership-280",
+    "source": "_a{.c} b\n\n_x_",
+    "expected": "<p><span class=\"c\">_a</span> b</p>\n<p><em>x</em></p>",
+    "golden": "<p><span class=\"c\">_a</span> b</p>\n<p><em>x</em></p>",
+    "table": false
+  },
+  {
+    "index": 281,
+    "name": "ownership-281",
+    "source": "*a{.c} b\n\n*x*",
+    "expected": "<p><span class=\"c\">*a</span> b</p>\n<p><strong>x</strong></p>",
+    "golden": "<p><span class=\"c\">*a</span> b</p>\n<p><strong>x</strong></p>",
+    "table": false
+  },
+  {
+    "index": 282,
+    "name": "ownership-282",
+    "source": "x_a{.c} b_",
+    "expected": "<p>x<em><span class=\"c\">a</span> b</em></p>",
+    "golden": "<p>x<em><span class=\"c\">a</span> b</em></p>",
+    "table": false
+  },
+  {
+    "index": 283,
+    "name": "ownership-283",
+    "source": "{_a{.c} b_}",
+    "expected": "<p><em><span class=\"c\">a</span> b</em></p>",
+    "golden": "<p><em><span class=\"c\">a</span> b</em></p>",
+    "table": false
+  },
+  {
+    "index": 284,
+    "name": "ownership-284",
+    "source": "_a{.c} b [x_](u)",
+    "expected": "<p><em><span class=\"c\">a</span> b [x</em>](u)</p>",
+    "golden": "<p><em><span class=\"c\">a</span> b [x</em>](u)</p>",
+    "table": false
+  },
+  {
+    "index": 285,
+    "name": "ownership-285",
+    "source": "_a{.c} b _x_",
+    "expected": "<p><span class=\"c\">_a</span> b <em>x</em></p>",
+    "golden": "<p><span class=\"c\">_a</span> b <em>x</em></p>",
+    "table": false
+  },
+  {
+    "index": 286,
+    "name": "ownership-286",
+    "source": "*a{.c} b [x*](u)",
+    "expected": "<p><strong><span class=\"c\">a</span> b [x</strong>](u)</p>",
+    "golden": "<p><strong><span class=\"c\">a</span> b [x</strong>](u)</p>",
+    "table": false
+  },
+  {
+    "index": 287,
+    "name": "other-ownership-287",
+    "source": "~a{.c} b ~x",
+    "expected": "<p><span class=\"c\">~a</span> b ~x</p>",
+    "golden": "<p><span class=\"c\">~a</span> b ~x</p>",
+    "table": false
+  },
+  {
+    "index": 288,
+    "name": "other-ownership-288",
+    "source": "~a{.c} b `~`",
+    "expected": "<p><span class=\"c\">~a</span> b <code>~</code></p>",
+    "golden": "<p><span class=\"c\">~a</span> b <code>~</code></p>",
+    "table": false
+  },
+  {
+    "index": 289,
+    "name": "other-ownership-289",
+    "source": "~a{.c} b [l](u~v)",
+    "expected": "<p><span class=\"c\">~a</span> b <a href=\"u~v\">l</a></p>",
+    "golden": "<p><span class=\"c\">~a</span> b <a href=\"u~v\">l</a></p>",
+    "table": false
+  },
+  {
+    "index": 290,
+    "name": "other-ownership-290",
+    "source": "~a{.c} b\\~",
+    "expected": "<p><span class=\"c\">~a</span> b~</p>",
+    "golden": "<p><span class=\"c\">~a</span> b~</p>",
+    "table": false
+  },
+  {
+    "index": 291,
+    "name": "other-ownership-291",
+    "source": "~a{.c} b\n\n~x~",
+    "expected": "<p><span class=\"c\">~a</span> b</p>\n<p><sub>x</sub></p>",
+    "golden": "<p><span class=\"c\">~a</span> b</p>\n<p><sub>x</sub></p>",
+    "table": false
+  },
+  {
+    "index": 292,
+    "name": "other-ownership-292",
+    "source": "x~a{.c} b~",
+    "expected": "<p>x<sub><span class=\"c\">a</span> b</sub></p>",
+    "golden": "<p>x<sub><span class=\"c\">a</span> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 293,
+    "name": "other-ownership-293",
+    "source": "{~a{.c} b~}",
+    "expected": "<p><sub><span class=\"c\">a</span> b</sub></p>",
+    "golden": "<p><sub><span class=\"c\">a</span> b</sub></p>",
+    "table": false
+  },
+  {
+    "index": 294,
+    "name": "other-ownership-294",
+    "source": "^a{.c} b ^x",
+    "expected": "<p><span class=\"c\">^a</span> b ^x</p>",
+    "golden": "<p><span class=\"c\">^a</span> b ^x</p>",
+    "table": false
+  },
+  {
+    "index": 295,
+    "name": "other-ownership-295",
+    "source": "^a{.c} b `^`",
+    "expected": "<p><span class=\"c\">^a</span> b <code>^</code></p>",
+    "golden": "<p><span class=\"c\">^a</span> b <code>^</code></p>",
+    "table": false
+  },
+  {
+    "index": 296,
+    "name": "other-ownership-296",
+    "source": "^a{.c} b [l](u^v)",
+    "expected": "<p><span class=\"c\">^a</span> b <a href=\"u^v\">l</a></p>",
+    "golden": "<p><span class=\"c\">^a</span> b <a href=\"u^v\">l</a></p>",
+    "table": false
+  },
+  {
+    "index": 297,
+    "name": "other-ownership-297",
+    "source": "^a{.c} b\\^",
+    "expected": "<p><span class=\"c\">^a</span> b^</p>",
+    "golden": "<p><span class=\"c\">^a</span> b^</p>",
+    "table": false
+  },
+  {
+    "index": 298,
+    "name": "other-ownership-298",
+    "source": "^a{.c} b\n\n^x^",
+    "expected": "<p><span class=\"c\">^a</span> b</p>\n<p><sup>x</sup></p>",
+    "golden": "<p><span class=\"c\">^a</span> b</p>\n<p><sup>x</sup></p>",
+    "table": false
+  },
+  {
+    "index": 299,
+    "name": "other-ownership-299",
+    "source": "x^a{.c} b^",
+    "expected": "<p>x<sup><span class=\"c\">a</span> b</sup></p>",
+    "golden": "<p>x<sup><span class=\"c\">a</span> b</sup></p>",
+    "table": false
+  },
+  {
+    "index": 300,
+    "name": "other-ownership-300",
+    "source": "{^a{.c} b^}",
+    "expected": "<p><sup><span class=\"c\">a</span> b</sup></p>",
+    "golden": "<p><sup><span class=\"c\">a</span> b</sup></p>",
+    "table": false
+  },
+  {
+    "index": 301,
+    "name": "final-review-301",
+    "source": "_*a{.c} b* c_",
+    "expected": "<p><em><strong><span class=\"c\">a</span> b</strong> c</em></p>",
+    "golden": "<p><em><strong><span class=\"c\">a</span> b</strong> c</em></p>",
+    "table": false
+  }
+]

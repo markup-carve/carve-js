@@ -1,0 +1,402 @@
+[
+  {
+    "index": 50,
+    "name": "attribute-50",
+    "source": "_word_{title=\"a\\@b\"}",
+    "expected": "<p><em title=\"a\\@b\">word</em></p>",
+    "golden": "<p><em title=\"a\\@b\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 51,
+    "name": "attribute-51",
+    "source": "_word_{title=\"a\\<b\"}",
+    "expected": "<p><em title=\"a\\&lt;b\">word</em></p>",
+    "golden": "<p><em title=\"a\\&lt;b\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 52,
+    "name": "attribute-52",
+    "source": "_word_{title=\"a\\>b\"}",
+    "expected": "<p><em title=\"a\\&gt;b\">word</em></p>",
+    "golden": "<p><em title=\"a\\&gt;b\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 53,
+    "name": "attribute-53",
+    "source": "_word_{title=\"a\\zb\"}",
+    "expected": "<p><em title=\"a\\zb\">word</em></p>",
+    "golden": "<p><em title=\"a\\zb\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 54,
+    "name": "attribute-54",
+    "source": "_word_{title=\"a\\/b\"}",
+    "expected": "<p><em title=\"a/b\">word</em></p>",
+    "golden": "<p><em title=\"a/b\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 55,
+    "name": "attribute-55",
+    "source": "_word_{title=\"a\\\\b\"}",
+    "expected": "<p><em title=\"a\\b\">word</em></p>",
+    "golden": "<p><em title=\"a\\b\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 56,
+    "name": "attribute-56",
+    "source": "_word_{title=\"a\\\"b\"}",
+    "expected": "<p><em title=\"a&quot;b\">word</em></p>",
+    "golden": "<p><em title=\"a&quot;b\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 57,
+    "name": "attribute-57",
+    "source": "_word_{title=\"a  b\"}",
+    "expected": "<p><em title=\"a b\">word</em></p>",
+    "golden": "<p><em title=\"a b\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 58,
+    "name": "attribute-58",
+    "source": "_word_{title=\"a\tb\"}",
+    "expected": "<p><em title=\"a\tb\">word</em></p>",
+    "golden": "<p><em title=\"a\tb\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 59,
+    "name": "attribute-59",
+    "source": "_word_{title=\"a\nb\"}",
+    "expected": "<p><em title=\"a b\">word</em></p>",
+    "golden": "<p><em title=\"a b\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 60,
+    "name": "attribute-60",
+    "source": "_word_{title=\"/}\"}",
+    "expected": "<p><em title=\"/}\">word</em></p>",
+    "golden": "<p><em title=\"/}\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 61,
+    "name": "attribute-61",
+    "source": "_word_{title=\"*}\"}",
+    "expected": "<p><em title=\"*}\">word</em></p>",
+    "golden": "<p><em title=\"*}\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 62,
+    "name": "attribute-62",
+    "source": "_word_{title=\"^}\"}",
+    "expected": "<p><em title=\"^}\">word</em></p>",
+    "golden": "<p><em title=\"^}\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 63,
+    "name": "attribute-63",
+    "source": "_word_{title=\"~}\"}",
+    "expected": "<p><em title=\"~}\">word</em></p>",
+    "golden": "<p><em title=\"~}\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 64,
+    "name": "attribute-64",
+    "source": "_word_{title=\"=}\"}",
+    "expected": "<p><em title=\"=}\">word</em></p>",
+    "golden": "<p><em title=\"=}\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 65,
+    "name": "attribute-65",
+    "source": "_word_{title=\"[x]\"}",
+    "expected": "<p><em title=\"[x]\">word</em></p>",
+    "golden": "<p><em title=\"[x]\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 66,
+    "name": "attribute-66",
+    "source": "_word_{title=\"`x`\"}",
+    "expected": "<p><em title=\"`x`\">word</em></p>",
+    "golden": "<p><em title=\"`x`\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 67,
+    "name": "attribute-67",
+    "source": "_word_{title=\"x|y\"}",
+    "expected": "<p><em title=\"x|y\">word</em></p>",
+    "golden": "<p><em title=\"x|y\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 68,
+    "name": "attribute-68",
+    "source": "_word_{title=\"{#x}\"}",
+    "expected": "<p><em title=\"{#x}\">word</em></p>",
+    "golden": "<p><em title=\"{#x}\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 69,
+    "name": "attribute-69",
+    "source": "*word*{#über}",
+    "expected": "<p><strong id=\"über\">word</strong></p>",
+    "golden": "<p><strong id=\"über\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 70,
+    "name": "attribute-70",
+    "source": "*word*{#a;b}",
+    "expected": "<p><strong id=\"a;b\">word</strong></p>",
+    "golden": "<p><strong id=\"a;b\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 71,
+    "name": "attribute-71",
+    "source": "*word*{#a\"b}",
+    "expected": "<p><strong id=\"a&quot;b\">word</strong></p>",
+    "golden": "<p><strong id=\"a&quot;b\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 72,
+    "name": "attribute-72",
+    "source": "*word*{#a'b}",
+    "expected": "<p><strong id=\"a&apos;b\">word</strong></p>",
+    "golden": "<p><strong id=\"a&apos;b\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 73,
+    "name": "attribute-73",
+    "source": "*word*{title=\"a\\@b\"}",
+    "expected": "<p><strong title=\"a\\@b\">word</strong></p>",
+    "golden": "<p><strong title=\"a\\@b\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 74,
+    "name": "attribute-74",
+    "source": "*word*{title=\"a\\<b\"}",
+    "expected": "<p><strong title=\"a\\&lt;b\">word</strong></p>",
+    "golden": "<p><strong title=\"a\\&lt;b\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 75,
+    "name": "attribute-75",
+    "source": "*word*{title=\"a\\>b\"}",
+    "expected": "<p><strong title=\"a\\&gt;b\">word</strong></p>",
+    "golden": "<p><strong title=\"a\\&gt;b\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 76,
+    "name": "attribute-76",
+    "source": "*word*{title=\"a\\zb\"}",
+    "expected": "<p><strong title=\"a\\zb\">word</strong></p>",
+    "golden": "<p><strong title=\"a\\zb\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 77,
+    "name": "attribute-77",
+    "source": "*word*{title=\"a\\/b\"}",
+    "expected": "<p><strong title=\"a/b\">word</strong></p>",
+    "golden": "<p><strong title=\"a/b\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 78,
+    "name": "attribute-78",
+    "source": "*word*{title=\"a\\\\b\"}",
+    "expected": "<p><strong title=\"a\\b\">word</strong></p>",
+    "golden": "<p><strong title=\"a\\b\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 79,
+    "name": "attribute-79",
+    "source": "*word*{title=\"a\\\"b\"}",
+    "expected": "<p><strong title=\"a&quot;b\">word</strong></p>",
+    "golden": "<p><strong title=\"a&quot;b\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 80,
+    "name": "attribute-80",
+    "source": "*word*{title=\"a  b\"}",
+    "expected": "<p><strong title=\"a b\">word</strong></p>",
+    "golden": "<p><strong title=\"a b\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 81,
+    "name": "attribute-81",
+    "source": "*word*{title=\"a\tb\"}",
+    "expected": "<p><strong title=\"a\tb\">word</strong></p>",
+    "golden": "<p><strong title=\"a\tb\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 82,
+    "name": "attribute-82",
+    "source": "*word*{title=\"a\nb\"}",
+    "expected": "<p><strong title=\"a b\">word</strong></p>",
+    "golden": "<p><strong title=\"a b\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 83,
+    "name": "attribute-83",
+    "source": "*word*{title=\"/}\"}",
+    "expected": "<p><strong title=\"/}\">word</strong></p>",
+    "golden": "<p><strong title=\"/}\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 84,
+    "name": "attribute-84",
+    "source": "*word*{title=\"*}\"}",
+    "expected": "<p><strong title=\"*}\">word</strong></p>",
+    "golden": "<p><strong title=\"*}\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 85,
+    "name": "attribute-85",
+    "source": "*word*{title=\"^}\"}",
+    "expected": "<p><strong title=\"^}\">word</strong></p>",
+    "golden": "<p><strong title=\"^}\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 86,
+    "name": "attribute-86",
+    "source": "*word*{title=\"~}\"}",
+    "expected": "<p><strong title=\"~}\">word</strong></p>",
+    "golden": "<p><strong title=\"~}\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 87,
+    "name": "attribute-87",
+    "source": "*word*{title=\"=}\"}",
+    "expected": "<p><strong title=\"=}\">word</strong></p>",
+    "golden": "<p><strong title=\"=}\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 88,
+    "name": "attribute-88",
+    "source": "*word*{title=\"[x]\"}",
+    "expected": "<p><strong title=\"[x]\">word</strong></p>",
+    "golden": "<p><strong title=\"[x]\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 89,
+    "name": "attribute-89",
+    "source": "*word*{title=\"`x`\"}",
+    "expected": "<p><strong title=\"`x`\">word</strong></p>",
+    "golden": "<p><strong title=\"`x`\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 90,
+    "name": "attribute-90",
+    "source": "*word*{title=\"x|y\"}",
+    "expected": "<p><strong title=\"x|y\">word</strong></p>",
+    "golden": "<p><strong title=\"x|y\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 91,
+    "name": "attribute-91",
+    "source": "*word*{title=\"{#x}\"}",
+    "expected": "<p><strong title=\"{#x}\">word</strong></p>",
+    "golden": "<p><strong title=\"{#x}\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 92,
+    "name": "attribute-92",
+    "source": "[word](u){#über}",
+    "expected": "<p><a href=\"u\" id=\"über\">word</a></p>",
+    "golden": "<p><a href=\"u\" id=\"über\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 93,
+    "name": "attribute-93",
+    "source": "[word](u){#a;b}",
+    "expected": "<p><a href=\"u\" id=\"a;b\">word</a></p>",
+    "golden": "<p><a href=\"u\" id=\"a;b\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 94,
+    "name": "attribute-94",
+    "source": "[word](u){#a\"b}",
+    "expected": "<p><a href=\"u\" id=\"a&quot;b\">word</a></p>",
+    "golden": "<p><a href=\"u\" id=\"a&quot;b\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 95,
+    "name": "attribute-95",
+    "source": "[word](u){#a'b}",
+    "expected": "<p><a href=\"u\" id=\"a&apos;b\">word</a></p>",
+    "golden": "<p><a href=\"u\" id=\"a&apos;b\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 96,
+    "name": "attribute-96",
+    "source": "[word](u){title=\"a\\@b\"}",
+    "expected": "<p><a href=\"u\" title=\"a\\@b\">word</a></p>",
+    "golden": "<p><a href=\"u\" title=\"a\\@b\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 97,
+    "name": "attribute-97",
+    "source": "[word](u){title=\"a\\<b\"}",
+    "expected": "<p><a href=\"u\" title=\"a\\&lt;b\">word</a></p>",
+    "golden": "<p><a href=\"u\" title=\"a\\&lt;b\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 98,
+    "name": "attribute-98",
+    "source": "[word](u){title=\"a\\>b\"}",
+    "expected": "<p><a href=\"u\" title=\"a\\&gt;b\">word</a></p>",
+    "golden": "<p><a href=\"u\" title=\"a\\&gt;b\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 99,
+    "name": "attribute-99",
+    "source": "[word](u){title=\"a\\zb\"}",
+    "expected": "<p><a href=\"u\" title=\"a\\zb\">word</a></p>",
+    "golden": "<p><a href=\"u\" title=\"a\\zb\">word</a></p>",
+    "table": false
+  }
+]
