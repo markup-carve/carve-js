@@ -4,11 +4,11 @@ import { documentOf, type ImportDiagnostic, type ImportResult } from './kit.ts'
 type Kind = 'atxHeading' | 'paragraph' | 'strong' | 'emphasis' | 'codeText' | 'codeFenced'
   | 'listUnordered' | 'link' | 'autolink' | 'definition'
 
-const KIND_CODE: Record<Kind, string> = {
+const KIND_CODE = {
   atxHeading: 'atx-heading', paragraph: 'paragraph', strong: 'strong', emphasis: 'emphasis',
   codeText: 'code-text', codeFenced: 'code-fenced', listUnordered: 'list-unordered',
   link: 'link', autolink: 'autolink', definition: 'definition',
-}
+} as const satisfies Record<Kind, string>
 
 function assessment(kind: Kind, sourceLine: number): ImportDiagnostic {
   return { code: `markdown-${KIND_CODE[kind]}`,
