@@ -1,0 +1,202 @@
+[
+  {
+    "source": "\\{=a=}",
+    "html": "<p>{=a=}</p>"
+  },
+  {
+    "source": "\\\\{=a=}",
+    "html": "<p>\\<mark>a</mark></p>"
+  },
+  {
+    "source": "\\\\{=a=}b=",
+    "html": "<p>\\<mark>a</mark>b=</p>"
+  },
+  {
+    "source": "\\\\\\{=a=}",
+    "html": "<p>\\{=a=}</p>"
+  },
+  {
+    "source": "\\\\\\\\{=a=}",
+    "html": "<p>\\\\<mark>a</mark></p>"
+  },
+  {
+    "source": "\\\\\\\\{=a=}b=",
+    "html": "<p>\\\\<mark>a</mark>b=</p>"
+  },
+  {
+    "source": "\\\\\\\\\\{=a=}",
+    "html": "<p>\\\\{=a=}</p>"
+  },
+  {
+    "source": "~a~}",
+    "html": "<p>~a~}</p>"
+  },
+  {
+    "source": "~a~}b~",
+    "html": "<p><sub>a~}b</sub></p>"
+  },
+  {
+    "source": "*a*}",
+    "html": "<p>*a*}</p>"
+  },
+  {
+    "source": "*a*}b*",
+    "html": "<p><strong>a*}b</strong></p>"
+  },
+  {
+    "source": "_a_}",
+    "html": "<p>_a_}</p>"
+  },
+  {
+    "source": "_a_}b_",
+    "html": "<p><em>a_}b</em></p>"
+  },
+  {
+    "source": "^a^}",
+    "html": "<p>^a^}</p>"
+  },
+  {
+    "source": "^a^}b^",
+    "html": "<p><sup>a^}b</sup></p>"
+  },
+  {
+    "source": "{=a=}b=}",
+    "html": "<p><mark>a</mark>b=}</p>"
+  },
+  {
+    "source": "{=a\\=}b=}",
+    "html": "<p><mark>a=}b</mark></p>"
+  },
+  {
+    "source": "{=a\\\\=}b=}",
+    "html": "<p><mark>a\\</mark>b=}</p>"
+  },
+  {
+    "source": "{=a\\\\\\=}b=}",
+    "html": "<p><mark>a\\=}b</mark></p>"
+  },
+  {
+    "source": "{=a\\\\\\\\=}b=}",
+    "html": "<p><mark>a\\\\</mark>b=}</p>"
+  },
+  {
+    "source": "{=a\\\\\\\\\\=}b=}",
+    "html": "<p><mark>a\\\\=}b</mark></p>"
+  },
+  {
+    "source": "{=a\\\\\\\\\\\\=}b=}",
+    "html": "<p><mark>a\\\\\\</mark>b=}</p>"
+  },
+  {
+    "source": "`\\{~a~}`",
+    "html": "<p><code>\\{~a~}</code></p>"
+  },
+  {
+    "source": "```\n\\{~a~}\n```",
+    "html": "<pre><code>\\{~a~}\n</code></pre>"
+  },
+  {
+    "source": "[a](u\\{~a~})",
+    "html": "<p><a href=\"u{~a~}\">a</a></p>"
+  },
+  {
+    "source": "| \\{~a~} | {=a\\\\=}b=} |",
+    "html": "<table>\n  <tbody>\n    <tr><td>{~a~}</td><td><mark>a\\</mark>b=}</td></tr>\n  </tbody>\n</table>"
+  },
+  {
+    "source": "{=a `code` =}b=}",
+    "html": "<p><mark>a <code>code</code> </mark>b=}</p>"
+  },
+  {
+    "source": "{=a\\\\=} _b_",
+    "html": "<p><mark>a\\</mark> <em>b</em></p>"
+  },
+  {
+    "source": "=x=",
+    "html": "<p>=x=</p>"
+  },
+  {
+    "source": "a b=}{.c}",
+    "html": "<p>a <span class=\"c\">b=}</span></p>"
+  },
+  {
+    "source": "b=}{.c}",
+    "html": "<p><span class=\"c\">b=}</span></p>"
+  },
+  {
+    "source": "a {=b=}{.c}",
+    "html": "<p>a <mark class=\"c\">b</mark></p>"
+  },
+  {
+    "source": "{=a=} b=}{.c}",
+    "html": "<p><mark>a</mark> <span class=\"c\">b=}</span></p>"
+  },
+  {
+    "source": "a b+}{.c}",
+    "html": "<p>a <span class=\"c\">b+}</span></p>"
+  },
+  {
+    "source": "b+}{.c}",
+    "html": "<p><span class=\"c\">b+}</span></p>"
+  },
+  {
+    "source": "a {+b+}{.c}",
+    "html": "<p>a <ins class=\"c\">b</ins></p>"
+  },
+  {
+    "source": "{=a=} b+}{.c}",
+    "html": "<p><mark>a</mark> <span class=\"c\">b+}</span></p>"
+  },
+  {
+    "source": "a b-}{.c}",
+    "html": "<p>a <span class=\"c\">b-}</span></p>"
+  },
+  {
+    "source": "b-}{.c}",
+    "html": "<p><span class=\"c\">b-}</span></p>"
+  },
+  {
+    "source": "a {-b-}{.c}",
+    "html": "<p>a <del class=\"c\">b</del></p>"
+  },
+  {
+    "source": "{=a=} b-}{.c}",
+    "html": "<p><mark>a</mark> <span class=\"c\">b-}</span></p>"
+  },
+  {
+    "source": "a b~}{.c}",
+    "html": "<p>a <span class=\"c\">b~}</span></p>"
+  },
+  {
+    "source": "b~}{.c}",
+    "html": "<p><span class=\"c\">b~}</span></p>"
+  },
+  {
+    "source": "a {~b~}{.c}",
+    "html": "<p>a <sub class=\"c\">b</sub></p>"
+  },
+  {
+    "source": "{=a=} b~}{.c}",
+    "html": "<p><mark>a</mark> <span class=\"c\">b~}</span></p>"
+  },
+  {
+    "source": "a b^}{.c}",
+    "html": "<p>a <span class=\"c\">b^}</span></p>"
+  },
+  {
+    "source": "b^}{.c}",
+    "html": "<p><span class=\"c\">b^}</span></p>"
+  },
+  {
+    "source": "a {^b^}{.c}",
+    "html": "<p>a <sup class=\"c\">b</sup></p>"
+  },
+  {
+    "source": "{=a=} b^}{.c}",
+    "html": "<p><mark>a</mark> <span class=\"c\">b^}</span></p>"
+  },
+  {
+    "source": "a b*}{.c}",
+    "html": "<p>a <span class=\"c\">b*}</span></p>"
+  }
+]
