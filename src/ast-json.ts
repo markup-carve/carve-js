@@ -342,6 +342,7 @@ function equalFields(a: Record<string, unknown>, b: Record<string, unknown>, lef
  * it started, so `for in` over a record with that prototype or none gives the keys `Object.keys` gives.
  */
 interface ComparisonContext { readonly ownKeysOnly: boolean }
+const KEY_CONTEXT: ComparisonContext = { ownKeysOnly: false }
 
 function prototypeKeysFree(): boolean {
   for (const _name in Object.prototype) return false
@@ -367,7 +368,7 @@ export function treesEqual(a: ReadonlyNode<Node>, b: ReadonlyNode<Node>): boolea
 
 /** A string two trees share whenever `treesEqual` holds for them: it reads the fields that comparison reads. */
 export function treeKey(node: ReadonlyNode<Node>): string {
-  return keyOf(node, false, { ownKeysOnly: prototypeKeysFree() })
+  return keyOf(node, false, KEY_CONTEXT)
 }
 
 function keyOf(value: unknown, spanMarks: boolean, context: ComparisonContext): string {
