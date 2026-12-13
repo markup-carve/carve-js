@@ -591,7 +591,8 @@ export function importHtml(
   ensureForeignDepth(foreign, 'html')
   hooks.prepare?.(foreign.childNodes)
   applyAdapter(foreign, adapter)
-  const context: HtmlContext = { format: 'html', input, rawHtml, labels: { ...DEFAULT_LABELS, ...labels }, diagnostics: [], deferred: [],
+  const context: HtmlContext = { format: 'html', input, rawHtml, legacyImportSource: hooks.sourceForms === true,
+    labels: { ...DEFAULT_LABELS, ...labels }, diagnostics: [], deferred: [],
     readers: { block, blockChildren, flow, inline, table },
     notes: new Map(), footnotes: [], abbreviations: new Map(), templates: new Map(), definitions: new Map(),
     anchorKeys: new Set(), copyBudget: copyBudget(hooks, input) }

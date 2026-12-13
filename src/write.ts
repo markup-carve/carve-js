@@ -610,32 +610,34 @@ export function writeReadingLayout(document: DocumentNode, options?: WriteOption
 }
 
 /** An importer can retry false nested-bracket losses without changing the public writer's spelling. */
-export function writeForImport(document: DocumentNode): WriteOutput {
+export function writeForImport(document: DocumentNode, legacyDash = false): WriteOutput {
   const first = writeWithDiagnostics(document)
   if (!first.diagnostics.some(entry => entry.code === 'structure-unspellable') || !hasNestedBracketText(document)) {
-    return bareDashAfterLiteralLabel(document, first)
+    return legacyDash ? bareDashAfterLiteralLabel(document, first) : first
   }
   const repaired = writeTreeWithStats(document, undefined, 'repair').output
   const preferred = repaired.diagnostics.some(entry => entry.code === 'structure-unspellable') || !repairReadsBack(document, repaired)
     ? first : repaired
-  return bareDashAfterLiteralLabel(document, preferred)
+  return legacyDash ? bareDashAfterLiteralLabel(document, preferred) : preferred
 }
 
 /**
  * `writeWithDiagnostics` for an import that keeps `budget` of the losses, with the number of line-feed losses it left
  * out: those the import would leave out or count past its limit (C2-H-204, C2-H-205).
  */
-export function writeWithLossBudget(document: DocumentNode, budget: LossBudget): { output: WriteOutput, dropped: number } {
+export function writeWithLossBudget(document: DocumentNode, budget: LossBudget, legacyDash = false):
+  { output: WriteOutput, dropped: number } {
   validateTree(document)
   const { output, stats } = writeTreeWithStats(document, undefined, 'plan', true, undefined, undefined, undefined, budget)
   if (output.diagnostics.some(entry => entry.code === 'structure-unspellable') && hasNestedBracketText(document)) {
     const repaired = writeTreeWithStats(document, undefined, 'repair', true, undefined, undefined, undefined, budget)
     if (!repaired.output.diagnostics.some(entry => entry.code === 'structure-unspellable') &&
       repairReadsBack(document, repaired.output)) {
-      return { output: bareDashAfterLiteralLabel(document, repaired.output), dropped: repaired.stats.droppedLosses ?? 0 }
+      return { output: legacyDash ? bareDashAfterLiteralLabel(document, repaired.output) : repaired.output,
+        dropped: repaired.stats.droppedLosses ?? 0 }
     }
   }
-  return { output: bareDashAfterLiteralLabel(document, output), dropped: stats.droppedLosses ?? 0 }
+  return { output: legacyDash ? bareDashAfterLiteralLabel(document, output) : output, dropped: stats.droppedLosses ?? 0 }
 }
 
 /**
