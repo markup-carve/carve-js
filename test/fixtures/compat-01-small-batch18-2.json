@@ -1,0 +1,252 @@
+[
+  {
+    "source": "\\{a\\qb}{.c}",
+    "html": "<p><span class=\"c\">{a\\qb}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a x\\qb}{.c}",
+    "html": "<p>{a <span class=\"c\">x\\qb}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a\\qb c}{.c}",
+    "html": "<p>{a\\qb <span class=\"c\">c}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a\\ b}{.c}",
+    "html": "<p>{a&nbsp;<span class=\"c\">b}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a x\\ b}{.c}",
+    "html": "<p>{a x&nbsp;<span class=\"c\">b}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a\\ b c}{.c}",
+    "html": "<p>{a&nbsp;b <span class=\"c\">c}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a b}{.c}",
+    "html": "<p>{a <span class=\"c\">b}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a }{.c}",
+    "html": "<p>{a <span class=\"c\">}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a*bold*}{.c}",
+    "html": "<p><span class=\"c\">{a*bold*}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a`code`}{.c}",
+    "html": "<p>{a<code>code</code><span class=\"c\">}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a[t](u)}{.c}",
+    "html": "<p>{a<a href=\"u\">t</a><span class=\"c\">}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "`code`\\{a}{.c}",
+    "html": "<p><code>code</code><span class=\"c\">{a}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a b}{.c}",
+    "html": "<p>{a&nbsp;<span class=\"c\">b}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a b}{.c}",
+    "html": "<p>{a <span class=\"c\">b}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a﻿b}{.c}",
+    "html": "<p>{a﻿<span class=\"c\">b}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "before ![a {x} [b]{.c}](u) after",
+    "html": "<p>before <img src=\"u\" alt=\"a {x} b\"> after</p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a`c\\`}{.c}",
+    "html": "<p>{a<code>c\\</code><span class=\"c\">}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "{see `C:\\`}{.path}",
+    "html": "<p>{see <code>C:\\</code><span class=\"path\">}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a`c[\\`}{.c}",
+    "html": "<p>{a<code>c[\\</code><span class=\"c\">}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "before ![a {x} {y} [b]{.c}](u) after",
+    "html": "<p>before <img src=\"u\" alt=\"a {x} {y} b\"> after</p>",
+    "djot": true
+  },
+  {
+    "source": "{+\\{ +}{.c}",
+    "html": "<p><ins class=\"c\">{ </ins></p>",
+    "djot": true
+  },
+  {
+    "source": "{-\\{ -}{.c}",
+    "html": "<p><del class=\"c\">{ </del></p>",
+    "djot": true
+  },
+  {
+    "source": "{=\\{ =}{.c}",
+    "html": "<p><mark class=\"c\">{ </mark></p>",
+    "djot": true
+  },
+  {
+    "source": "{+a \\{b +}{.c}",
+    "html": "<p><ins class=\"c\">a {b </ins></p>",
+    "djot": true
+  },
+  {
+    "source": "{+\\]\\{\" +}{.c}",
+    "html": "<p><ins class=\"c\">]{“ </ins></p>",
+    "djot": true
+  },
+  {
+    "source": "{+a\\{b+}{.c}",
+    "html": "<p><ins class=\"c\">a{b</ins></p>",
+    "djot": true
+  },
+  {
+    "source": "{+\\{+}{.c}",
+    "html": "<p><ins class=\"c\">{</ins></p>",
+    "djot": true
+  },
+  {
+    "source": "{+\\[ +}{.c}",
+    "html": "<p><ins class=\"c\">[ </ins></p>",
+    "djot": true
+  },
+  {
+    "source": "- :: t\n  : > para\n   # H\n",
+    "html": "<ul>\n  <li>\n    <dl>\n      <dt>t</dt>\n      <dd>\n        <blockquote><p>para\n# H</p></blockquote>\n      </dd>\n    </dl>\n  </li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "- :: t\n  : > para\n   ---\n",
+    "html": "<ul>\n  <li>\n    <dl>\n      <dt>t</dt>\n      <dd>\n        <blockquote><p>para\n—</p></blockquote>\n      </dd>\n    </dl>\n  </li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "> - :: t\n>   : > para\n>    # H\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>t</dt>\n        <dd>\n          <blockquote><p>para\n# H</p></blockquote>\n        </dd>\n      </dl>\n    </li>\n  </ul>\n</blockquote>",
+    "djot": false
+  },
+  {
+    "source": "- a\n  - b\n    %% c\n payload\n",
+    "html": "<ul>\n  <li>a\n    <ul>\n      <li>b\npayload</li>\n    </ul>\n  </li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "> - a\n>   - b\n>     %% c\n>  payload\n",
+    "html": "<blockquote>\n  <ul>\n    <li>a\n      <ul>\n        <li>b\npayload</li>\n      </ul>\n    </li>\n  </ul>\n</blockquote>",
+    "djot": false
+  },
+  {
+    "source": "- a\n  - b\n    - c\n      %% c\n payload\n",
+    "html": "<ul>\n  <li>a\n    <ul>\n      <li>b\n        <ul>\n          <li>c\npayload</li>\n        </ul>\n      </li>\n    </ul>\n  </li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "> - a\n>   - b\n>     - c\n>       %% c\n>  payload\n",
+    "html": "<blockquote>\n  <ul>\n    <li>a\n      <ul>\n        <li>b\n          <ul>\n            <li>c\npayload</li>\n          </ul>\n        </li>\n      </ul>\n    </li>\n  </ul>\n</blockquote>",
+    "djot": false
+  },
+  {
+    "source": "- a\n  - b\n    - c\n      - d\n        %% c\n payload\n",
+    "html": "<ul>\n  <li>a\n    <ul>\n      <li>b\n        <ul>\n          <li>c\n            <ul>\n              <li>d\npayload</li>\n            </ul>\n          </li>\n        </ul>\n      </li>\n    </ul>\n  </li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "> - a\n>   - b\n>     - c\n>       - d\n>         %% c\n>  payload\n",
+    "html": "<blockquote>\n  <ul>\n    <li>a\n      <ul>\n        <li>b\n          <ul>\n            <li>c\n              <ul>\n                <li>d\npayload</li>\n              </ul>\n            </li>\n          </ul>\n        </li>\n      </ul>\n    </li>\n  </ul>\n</blockquote>",
+    "djot": false
+  },
+  {
+    "source": "- a\n  %% c\npayload\n",
+    "html": "<ul>\n  <li>a\npayload</li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "- a\n  %% c\n payload\n",
+    "html": "<ul>\n  <li>a\npayload</li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "- a\n  %% c\n  payload\n",
+    "html": "<ul>\n  <li>a\npayload</li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "> - a\n>   %% c\n> payload\n",
+    "html": "<blockquote>\n  <ul>\n    <li>a\npayload</li>\n  </ul>\n</blockquote>",
+    "djot": false
+  },
+  {
+    "source": "> - a\n>   %% c\n>  payload\n",
+    "html": "<blockquote>\n  <ul>\n    <li>a\npayload</li>\n  </ul>\n</blockquote>",
+    "djot": false
+  },
+  {
+    "source": "> - a\n>   %% c\n>   payload\n",
+    "html": "<blockquote>\n  <ul>\n    <li>a\npayload</li>\n  </ul>\n</blockquote>",
+    "djot": false
+  },
+  {
+    "source": "- a\n  - b\n    %% c\npayload\n",
+    "html": "<ul>\n  <li>a\n    <ul>\n      <li>b\npayload</li>\n    </ul>\n  </li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "- a\n  - b\n    %% c\n  payload\n",
+    "html": "<ul>\n  <li>a\n    <ul>\n      <li>b\npayload</li>\n    </ul>\n  </li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "> - a\n>   - b\n>     %% c\n> payload\n",
+    "html": "<blockquote>\n  <ul>\n    <li>a\n      <ul>\n        <li>b\npayload</li>\n      </ul>\n    </li>\n  </ul>\n</blockquote>",
+    "djot": false
+  },
+  {
+    "source": "> - a\n>   - b\n>     %% c\n>   payload\n",
+    "html": "<blockquote>\n  <ul>\n    <li>a\n      <ul>\n        <li>b\npayload</li>\n      </ul>\n    </li>\n  </ul>\n</blockquote>",
+    "djot": false
+  },
+  {
+    "source": "- a\n  - b\n    - c\n      %% c\npayload\n",
+    "html": "<ul>\n  <li>a\n    <ul>\n      <li>b\n        <ul>\n          <li>c\npayload</li>\n        </ul>\n      </li>\n    </ul>\n  </li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "- a\n  - b\n    - c\n      %% c\n  payload\n",
+    "html": "<ul>\n  <li>a\n    <ul>\n      <li>b\n        <ul>\n          <li>c\npayload</li>\n        </ul>\n      </li>\n    </ul>\n  </li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "> - a\n>   - b\n>     - c\n>       %% c\n> payload\n",
+    "html": "<blockquote>\n  <ul>\n    <li>a\n      <ul>\n        <li>b\n          <ul>\n            <li>c\npayload</li>\n          </ul>\n        </li>\n      </ul>\n    </li>\n  </ul>\n</blockquote>",
+    "djot": false
+  }
+]

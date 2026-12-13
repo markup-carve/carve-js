@@ -1,0 +1,17 @@
+[
+  {
+    "source": "- +\n| a |\n  # g\n",
+    "html": "<ul>\n  <li>\n    <table>\n      <tbody>\n        <tr><td>a</td></tr>\n      </tbody>\n    </table>\n    <h1 id=\"g\">g</h1>\n  </li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "- +\n| a |\n  > z\n",
+    "html": "<ul>\n  <li>\n    <table>\n      <tbody>\n        <tr><td>a</td></tr>\n      </tbody>\n    </table>\n    <blockquote><p>z</p></blockquote>\n  </li>\n</ul>",
+    "djot": false
+  },
+  {
+    "source": "- +\n| a |\n  ::: w\n  :::\n",
+    "html": "<ul>\n  <li>\n    <table>\n      <tbody>\n        <tr><td>a</td></tr>\n      </tbody>\n    </table>\n    <div class=\"w\">\n\n    </div>\n  </li>\n</ul>",
+    "djot": false
+  }
+]
