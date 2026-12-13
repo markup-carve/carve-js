@@ -27,6 +27,7 @@ describe('the info string after a fence language is reported as dropped (carve#7
     ['a list item', '- a\n\n  ``` rb title=x\n  y\n  ```\n', 'gfm', 14, 21],
     ['after frontmatter', '---\na: 1\n---\n\n```js "a"\nx\n```\n', 'gfm', 20, 23],
     ['CRLF lines', 'p\r\n\r\n```js "a"\r\nx\r\n```\r\n', 'gfm', 11, 14],
+    ['lone CR frontmatter', '---\ra: 1\r---\r\r```js "a"\rx\r```\r', 'gfm', 20, 23],
     ['an unclosed fence', '```js "a"\nx\n', 'gfm', 6, 9],
   ])('%s', (_name, input, from, startOffset, endOffset) => {
     const { losses } = dropped(input, from)
@@ -50,6 +51,11 @@ describe('the info string after a fence language is reported as dropped (carve#7
     const input = '[r]: /u\n\n| a\\|b |\n|---|\n\n```js "a"\nx\n```\n'
     const start = Buffer.from(input).indexOf('"a"')
     expect(dropped(input).ranges).toEqual([{ startOffset: start, endOffset: start + 3 }])
+  })
+
+  it('reports a separator written as an entity, which has no span of its own', () => {
+    const { losses } = dropped('```js&#32;meta\nx\n```\n')
+    expect(losses.map(entry => [entry.code, entry.range])).toEqual([['import-attribute-dropped', undefined]])
   })
 
   it('makes the loss an error under strictLosses', () => {
