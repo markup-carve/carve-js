@@ -19,6 +19,10 @@ interface Tags {
   inTags: (tag: string, node: unknown, newlines: number, extra: Record<string, string>) => string
 }
 
+function isDjotNode(value: object): value is DjotNode {
+  return value !== null && typeof value === 'object' && 'tag' in value
+}
+
 /** Recover a full reference's authored key when djot.js doubled each brace-format opener in its parsed key. */
 export function repairFullReferenceKeys(root: object, input: string): void {
   if (!/\]\[[^\]\n]*\{/u.test(input)) return
@@ -194,10 +198,77 @@ function markShadowedSpelling(node: DjotNode, reference: Reference, input: strin
   reference.trailer = attachedAttributes(node, input, nextStart)
 }
 
+/** The outer label ends after its last parsed child, including nested links and verbatim spans. */
+function outerReferenceSeparator(node: DjotNode, input: string): number {
+  if (node.pos === undefined) return -1
+  const children = Array.isArray(node.children) ? node.children.filter(isDjotNode) : []
+  for (let at = (children.at(-1)?.pos?.end.offset ?? node.pos.start.offset) + 1; at < node.pos.end.offset; at++) {
+    if (input[at] === '\\') { at++; continue }
+    if (input[at] === '{') {
+      const end = attributeEnd(input, at, node.pos.end.offset)
+      if (end !== undefined) { at = end; continue }
+    }
+    if (input[at] === ']' && input[at + 1] === '[') return at
+  }
+  return -1
+}
+
+/** Preserve only escapes in nested destinations; Djot decodes escapes elsewhere in a reference key. */
+function referenceEscapePrefix(depth: number, next: string): boolean {
+  return depth > 0 || !/[!-/:-@[-`{-~]/u.test(next)
+}
+
+function destinationDepth(ch: string, depth: number): number {
+  if (ch === '(' && depth > 0) return depth + 1
+  if (ch === ')' && depth > 0) return depth - 1
+  return depth
+}
+
+function destinationStep(ch: string, previous: string, depth: number, title: string | null): { depth: number; title: string | null } {
+  if (title !== null) return { depth, title: ch === title ? null : title }
+  if (depth === 1 && (ch === '"' || ch === "'") && /\s/u.test(previous)) return { depth, title: ch }
+  return { depth: destinationDepth(ch, depth), title }
+}
+
+function authoredReferenceEscape(next: string, depth: number, title: string | null): { text: string; preserved: boolean } {
+  const preserved = depth > 0 && title === null
+  return { text: `${referenceEscapePrefix(preserved ? depth : 0, next) ? '\\' : ''}${next}`, preserved }
+}
+
+function authoredDestinationSuffix(source: string): string | undefined {
+  let destination = 0
+  let title: string | null = null
+  let preserved = false
+  let suffix = ''
+  for (let at = 0; at < source.length; at++) {
+    const ch = source[at] ?? ''
+    if (ch === '\\' && at + 1 < source.length) {
+      const escaped = authoredReferenceEscape(source[++at] ?? '', destination, title)
+      suffix += escaped.text
+      preserved ||= escaped.preserved
+    } else if (ch === ']' && source[at + 1] === '(') {
+      destination = 1
+      title = null
+      suffix += ']('
+      at++
+    } else {
+      const state = destinationStep(ch, source[at - 1] ?? '', destination, title)
+      destination = state.depth
+      title = state.title
+      suffix += ch
+    }
+  }
+  return preserved ? suffix : undefined
+}
+
 /** C2-I-077: where no Carve label holds the key, the brackets stay text. */
 function keepBrackets(node: DjotNode, reference: Reference, input: string, nextStart?: number): void {
   if (reference.collapsed ? node.tag === 'image' || !holdsComment(reference.key) : !unspellableKey(reference.key)) return
-  reference.suffix = `][${reference.collapsed ? '' : reference.key}]${attachedAttributes(node, input, nextStart)}`
+  const separator = outerReferenceSeparator(node, input)
+  const authored = separator < 0 || node.pos === undefined ? undefined
+    : authoredDestinationSuffix(input.slice(separator, node.pos.end.offset + 1))
+  const suffix = authored ?? `][${reference.collapsed ? '' : reference.key}]`
+  reference.suffix = suffix + attachedAttributes(node, input, nextStart)
 }
 
 function reportUnresolvedLoss(node: DjotNode, carried: boolean, losses: ImportDiagnostic[], reference: Reference | undefined): void {
