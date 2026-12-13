@@ -70,7 +70,7 @@ export interface Flattened {
  * (C2-N-054, C2-N-055) and meet in one scope here, so the caller learns whether the render held.
  */
 export function flatten(document: DocumentNode): Flattened {
-  const tree = { ...document, children: spliced(document.children, document.extensions) } as DocumentNode
+  const tree = { ...withSplicedSlots(document, document.extensions) } as DocumentNode
   delete (tree as { stages?: unknown }).stages
   const source = write(tree)
   return { source, same: render(source) === render(document) }
