@@ -6,6 +6,7 @@ import {
 } from '../ast.ts'
 
 import { socialUrl } from '../social.ts'
+import { isAsciiPunctuation } from '../unicode.ts'
 
 import { verseLeadTextIndex, verseSpacing } from '../verse.ts'
 
@@ -200,9 +201,10 @@ export function escapeTitle(title: string): string {
 export function destinationText(url: string): string {
   const value = clean(url)
   const pipes = value.includes('|')
-  return value.replace(/[ ()<>\\|\n]/gu, (ch) => {
+  return value.replace(/[ ()<>\\|\n]/gu, (ch, at: number) => {
     switch (ch) {
-      case '\\': return pipes ? '%5C' : ch
+      // A backslash before punctuation would escape it, so it is escaped itself there.
+      case '\\': return pipes ? '%5C' : at + 1 < value.length && isAsciiPunctuation(value.charCodeAt(at + 1)) ? '\\\\' : ch
       case '|': return '%7C'
       case ' ': return '%20'
       case '\n': return '%0A'
@@ -274,6 +276,7 @@ export function inlines(m: MarkdownState, list: readonly Inline[]): string {
         const written = MARK_DELIMITERS[node.type] === undefined ? own : seamSafe(node, own, out, list, at)
         if (node.type === 'hard_break' && written === '\\\n') lastBreak = out.length
         const safe = flankingSafe(node, written, out, () => firstCharacter(m, list, at + 1, node))
+        out = bangBeforeLink(out, safe)
         out += node.type === 'delete' || node.type === 'strike' ? adjacentTildeFallback(node, out, safe) : safe
       }
     } finally {
@@ -283,6 +286,14 @@ export function inlines(m: MarkdownState, list: readonly Inline[]): string {
     }
     return lastBreak < 0 ? out : terminalBreak(out, lastBreak)
   })
+}
+
+/** A literal `!` right before a link would turn the pair into an image, so it takes an escape. */
+function bangBeforeLink(out: string, next: string): string {
+  if (!next.startsWith('[') || !out.endsWith('!')) return out
+  let slashes = 0
+  while (out[out.length - 2 - slashes] === '\\') slashes++
+  return slashes % 2 === 0 ? `${out.slice(0, -1)}\\!` : out
 }
 
 function lineLeadText(m: MarkdownState, list: readonly Inline[], inside: boolean): number {
