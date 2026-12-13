@@ -156,7 +156,9 @@ function djotTight(node: { tight: boolean }): Record<string, string> {
 /** Tight-list paragraphs still need an element when their attributes must cross the HTML bridge. */
 function djotParagraph(node: Para, renderer: HTMLRenderer, separated: WeakSet<Para>): string {
   if (separated.has(node) || node.attributes !== undefined || node.autoAttributes !== undefined ||
-      node.children.length === 1 && node.children[0]?.tag === 'raw_inline') {
+      node.children.some(child => child.tag === 'raw_inline') && node.children.every(child =>
+        child.tag === 'raw_inline' || child.tag === 'str' && child.text.trim() === '' ||
+        child.tag === 'soft_break' || child.tag === 'hard_break')) {
     return renderer.inTags('p', node, 1)
   }
   return renderer.renderAstNodeDefault(node)

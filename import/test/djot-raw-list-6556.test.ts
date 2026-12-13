@@ -8,6 +8,8 @@ describe('Djot raw-only paragraphs in lists', () => {
       `- ${raw}\n`,
       `- ${raw}\n- y\n`,
       `- ${raw}\n- \`z\`{=${format}}\n`,
+      `- ${raw}\`z\`{=${format}}\n`,
+      `- ${raw} \`z\`{=${format}}\n`,
       `- ${raw}\n\n- y\n`,
       `> - ${raw}\n> - y\n`,
     ]) {
