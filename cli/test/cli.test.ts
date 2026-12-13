@@ -23,8 +23,9 @@ function cli(args: string[], input = '', cwd = root): { status: number | null, s
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
-function helpNames(flag: Flag): string[] {
-  return flag.kind === 'switch' ? [flag.name, `no-${flag.name}`] : [flag.name]
+/** The long flags a help text lists, in order. */
+function listedFlags(text: string): string[] {
+  return [...text.matchAll(/^ {2}(?: {4}|-\w, )--([\w-]+)/gm)].map((match) => match[1] ?? '')
 }
 
 function parserVariants(command: Command, flag: Flag): string[][] {
@@ -101,18 +102,48 @@ describe('carve process', () => {
       const result = cli([command, '--help'])
       expect(result.status, command).toBe(0)
       expect(result.stderr, command).toBe('')
-      const names = [...result.stdout.matchAll(/^  --([\w-]+)/gm)].map((match) => match[1])
+      const names = listedFlags(result.stdout)
+      expect(names.length, command).toBeGreaterThan(1)
       expect(names.length, command).toBe(new Set(names).size)
     }
+  })
+
+  it('C2-T-007: help says what the command and each flag do (carve#8147)', () => {
+    expect(cli(['fmt', '--help']).stdout).toBe(`Usage: carve fmt [FLAG...] [FILE...]
+
+Print the source in canonical form, or rewrite the files with --write.
+Use - or omit FILE to read standard input; --write needs a file.
+
+Flags:
+      --align-tables          Pad table cells to the width of their column
+      --check                 Write nothing; show the first changed line and exit 1 if a file differs
+      --diff                  Write nothing; show the changes as a unified diff
+      --extension-options <json>
+                              Renderer options of the standard extensions, by extension name
+      --extensions <json>     Standard extensions to turn on
+      --from-ast              Read the files as JSON trees instead of Carve source
+      --normalize             Write one standard spelling where fmt would keep the author's
+  -o, --output <path>         Write the result to this file instead of standard output
+  -w, --write                 Replace the files instead of printing the result
+  -h, --help                  Show this help
+  -V, --version               Show the engine name and version
+
+A flag without a value, except --help and --version, also has a --no- form that turns it off,
+such as --no-align-tables.
+
+Commands: ast, diagnostics, fix, flatten, fmt, import, lint, merge, migrate-ast, render, upgrade, diff
+`)
+    expect(help('lint')).toContain('--write                 With --fix, replace the files instead of printing the result\n')
+    expect(help('fix')).toContain('--write                 Replace the files instead of printing the result\n')
+    expect(help('merge')).toContain('--json                  Print the merge result as JSON\n')
+    expect(help('diff')).toMatch(/^Usage: carve diff \[--json\] OLD NEW\n/)
   })
 
   it('C2-T-007: help lists exactly the long flags accepted by the parser', () => {
     let variants = 0
     for (const command of ['render', 'ast', 'fmt', 'diagnostics', 'upgrade', 'migrate-ast', 'import', 'lint', 'flatten', 'diff'] as const) {
-      const expected = FLAGS.filter((flag) => flag.commands.includes(command))
-        .flatMap(helpNames)
-      const listed = [...help(command).matchAll(/^  --([\w-]+)/gm)].map((match) => match[1])
-      expect(listed, command).toEqual([...new Set([...expected, 'help', 'version'])])
+      const expected = FLAGS.filter((flag) => flag.commands.includes(command)).map((flag) => flag.name)
+      expect(listedFlags(help(command)), command).toEqual([...expected.sort(), 'help', 'version'])
       for (const flag of FLAGS.filter((entry) => entry.commands.includes(command))) {
         for (const args of parserVariants(command, flag)) {
           expect(() => parseArgs(args), args.join(' ')).not.toThrow()
