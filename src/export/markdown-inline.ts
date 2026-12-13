@@ -296,22 +296,52 @@ function safeWhitespaceBoundary(left: string, right: string, inner: Inline): boo
   return (!leftEdge && !rightEdge) || (inner.type === 'strong' && leftEdge && rightEdge)
 }
 
-/** Emitted text on both sides separates nested star runs when the inner run can flank. */
-function separatedByText(list: readonly Inline[], at: number, node: Inline & { children: Inline[] }): boolean {
-  const before = list[at - 1]
-  const after = list[at + 1]
-  if (before?.type !== 'text' || after?.type !== 'text') return false
-  const first = node.children[0]
-  const last = node.children.at(-1)
-  if (first?.type !== 'text' || last?.type !== 'text') return false
-  const left = clean(before.value), right = clean(after.value)
-  const start = clean(first.value), end = clean(last.value)
-  if (Math.min(left.length, right.length, start.length, end.length) === 0) return false
-  if (!safeWhitespaceBoundary(left, right, node)) return false
-  if (/^[\p{L}\p{N}]/u.test(start) && /[\p{L}\p{N}]$/u.test(end)) return true
-  return flanks(codePointBefore(left, left.length), codePointAt(start, 0), true) &&
-    flanks(codePointBefore(end, end.length), codePointAt(right, 0), false)
+/** The text a sibling contributes beside a nested star run, or undefined when it writes no plain text. */
+function siblingText(m: MarkdownState, node: Node | undefined): string | undefined {
+  if (node?.type === 'text') return clean(node.value)
+  if (node?.type === 'smart_punctuation') return smartText(m.x, node)
+  return undefined
 }
+
+const blank = (text: string): boolean => /^\p{White_Space}*$/u.test(text)
+
+/**
+ * Emitted text on both sides separates nested star runs when the inner run can flank. One side may instead touch the
+ * enclosing run's own delimiter (`**a *b***`, carve#8190): the joined run still pairs the inner mark first, as long as
+ * the inner run on the text side can pair only one way. Edge whitespace keeps the element (carve#8069).
+ */
+function separatedByText(m: MarkdownState, list: readonly Inline[], at: number, node: Inline & { children: Inline[] }): boolean {
+  const start = siblingText(m, node.children[0]), end = siblingText(m, node.children.at(-1))
+  if (!start || !end) return false
+  const left = siblingText(m, list[at - 1]), right = siblingText(m, list[at + 1])
+  const edge = list === m.starChildren
+  const opensWithOuter = edge && at === 0, closesWithOuter = edge && at === list.length - 1
+  if (opensWithOuter && closesWithOuter) return false
+  if (opensWithOuter) return nonBlank(right) && !/^\p{White_Space}/u.test(start) && closesOnly(end, right)
+  if (closesWithOuter) return nonBlank(left) && !/\p{White_Space}$/u.test(end) && opensOnly(left, start)
+  return separatedInside(left, right, start, end, node)
+}
+
+const nonBlank = (text: string | undefined): text is string => text !== undefined && !blank(text)
+
+function separatedInside(left: string | undefined, right: string | undefined, start: string, end: string, node: Inline): boolean {
+  if (!left || !right || !safeWhitespaceBoundary(left, right, node)) return false
+  if (/^[\p{L}\p{N}]/u.test(start) && /[\p{L}\p{N}]$/u.test(end)) return true
+  return opens(left, start) && closes(end, right)
+}
+
+/** The inner run beside text must not pair the other way for any reader, or it could close or open the outer run. */
+const opensOnly = (left: string, start: string): boolean =>
+  opens(left, start) && !mayFlank(codePointBefore(left, left.length), codePointAt(start, 0), false)
+
+const closesOnly = (end: string, right: string): boolean =>
+  closes(end, right) && !mayFlank(codePointBefore(end, end.length), codePointAt(right, 0), true)
+
+const opens = (left: string, start: string): boolean =>
+  flanks(codePointBefore(left, left.length), codePointAt(start, 0), true)
+
+const closes = (end: string, right: string): boolean =>
+  flanks(codePointBefore(end, end.length), codePointAt(right, 0), false)
 
 /** The Markdown of the inline at `at` of `list`, before the checks against its neighbors' delimiter runs. */
 function inlineAt(m: MarkdownState, list: readonly Inline[], at: number, inside: boolean, leadText: number): string {
@@ -320,7 +350,7 @@ function inlineAt(m: MarkdownState, list: readonly Inline[], at: number, inside:
   if (node.type === 'delete' && adjacentDeletion(list, at)) return element(m, 'del', node, ['critic-delete'])
   if ((node.type !== 'emphasis' && node.type !== 'strong') || m.open.length === 0) return inline(m, node)
   const previous = m.starSeparated
-  m.starSeparated = separatedByText(list, at, node)
+  m.starSeparated = separatedByText(m, list, at, node)
   try {
     return inline(m, node)
   } finally {
@@ -484,26 +514,30 @@ function htmlMark(m: MarkdownState, tag: string, node: Node & { children: Inline
 }
 
 /**
- * Adjacent star runs can pair in a different order from the source marks (carve#7048). For carve#8039 and #8057,
- * flanking text on both sides of a nested opposite mark separates the runs, so CommonMark reads the original hierarchy.
- * Keep the HTML fallback when either edge touches, as in `{*{/{/x/}/}*}`; PHP and Rust can apply this same boundary test.
+ * Adjacent star runs can pair in a different order from the source marks (carve#7048). For carve#8039, #8057 and
+ * #8190, flanking text on at least one side of a nested opposite mark separates the runs, so CommonMark reads the
+ * original hierarchy. Keep the HTML fallback when both edges touch, as in `{*{/{/x/}/}*}`.
  */
 function delimitedNode(m: MarkdownState, node: Node & { children: Inline[] }, delimiter: string, tag: string): string {
   const star = delimiter === '*' || delimiter === '**'
-  const clashes = star
-    ? (m.open.includes('*') && !(delimiter === '**' && (m.combinedStrong || m.starSeparated))) ||
-      (m.open.includes('**') && !(delimiter === '*' && (m.htmlBoundary || m.starSeparated)))
-    : m.open.includes(delimiter)
-  if (hasAttributes(node.attrs) || clashes) return htmlMark(m, tag, node)
+  if (hasAttributes(node.attrs) || (star ? starClashes(m, delimiter) : m.open.includes(delimiter))) return htmlMark(m, tag, node)
   m.open.push(delimiter)
   const previousCombinedStrong = m.combinedStrong
+  const previousChildren = m.starChildren
+  m.starChildren = star ? node.children : undefined
   m.combinedStrong = delimiter === '*' && node.children.length === 1 && node.children[0]?.type === 'strong'
   try {
     return delimited(inlines(m, node.children), delimiter, tag)
   } finally {
     m.combinedStrong = previousCombinedStrong
+    m.starChildren = previousChildren
     m.open.pop()
   }
+}
+
+function starClashes(m: MarkdownState, delimiter: string): boolean {
+  return (m.open.includes('*') && !(delimiter === '**' && (m.combinedStrong || m.starSeparated))) ||
+    (m.open.includes('**') && !(delimiter === '*' && (m.htmlBoundary || m.starSeparated)))
 }
 
 /** GFM deletion delimiters cannot keep empty content or whitespace at the deleted span's edges. */
@@ -564,6 +598,14 @@ function flanks(before: string, after: string, opening: boolean): boolean {
   const insidePunctuation = punctuationReaders(inside)
   if (insidePunctuation === 0 || isEdge(outside)) return true
   return (insidePunctuation & ~punctuationReaders(outside)) === 0
+}
+
+/** Whether some reader lets a run between `before` and `after` open (or close); `flanks` asks that every reader does. */
+function mayFlank(before: string, after: string, opening: boolean): boolean {
+  const inside = opening ? after : before
+  const outside = opening ? before : after
+  if (isEdge(inside)) return false
+  return isEdge(outside) || (punctuationReaders(inside) & ~punctuationReaders(outside)) !== EVERY_READER
 }
 
 /**
