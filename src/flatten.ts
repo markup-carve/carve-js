@@ -53,8 +53,10 @@ function withSplicedSlots(node: Node, extensions: DocumentNode['extensions']): N
     const expanded = spliced(children, extensions)
     if (sameNodes(children, expanded)) return
     if (single && expanded.length !== 1) return
+    const replacement = single ? expanded[0] : expanded
+    if (replacement === undefined) return
     const path = step.split('/').map(pointerToken)
-    copy = replacePath(copy, path, single ? expanded[0]! : expanded) as Node
+    copy = replacePath(copy, path, replacement) as Node
   }, undefined, extensions)
   return copy
 }
