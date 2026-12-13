@@ -483,12 +483,15 @@ function list(m: MarkdownState, node: ListNode, mark: string): string {
   return `${out}\n`
 }
 
+// An unresolved include renders bare like a tight paragraph.
+const BARE_IN_TIGHT: ReadonlySet<string> = new Set(['paragraph', 'include'])
+
 /**
  * A tight list writes a paragraph bare only as the first block of its item (C2-H-034). Where no item starts with one,
  * every paragraph has `<p>`, which Markdown gives only a loose list.
  */
 function paragraphsAllWrapped(node: ListNode): boolean {
-  return node.children.every((item) => item.children.find((block) => block.type !== 'comment')?.type !== 'paragraph')
+  return node.children.every((item) => !BARE_IN_TIGHT.has(item.children.find((block) => block.type !== 'comment')?.type ?? ''))
     && node.children.some((item) => item.children.some((block) => block.type === 'paragraph'))
 }
 
