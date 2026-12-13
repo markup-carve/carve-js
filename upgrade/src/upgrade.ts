@@ -28,6 +28,7 @@ import { rescueBacktick } from './backtick-rescue.ts'
 import { rescueDirectiveSocial } from './directive-social-rescue.ts'
 import { rescueBracedBoldItalic } from './bold-italic-rescue.ts'
 import { rescueEscape } from './escape-rescue.ts'
+import { rescueArrowRuns } from './arrow-run-rescue.ts'
 import { rescueDashRun } from './dash-run-rescue.ts'
 import { rescueIgnoredLine } from './ignored-line-rescue.ts'
 import { nameFiringLints } from './record-lint.ts'
@@ -547,7 +548,7 @@ function recordsAfterRescue(input: string, rescued: { output: string; record: Re
 /** The first rescue whose spelling keeps the 0.1 HTML, in the order of the rescues. */
 function rescueMismatch(input: string, output: string, mismatch: ReportRecord, records: readonly ReportRecord[],
   edits: Edit[], context: Context, outputLine = 0): { output: string; record: ReportRecord } | null {
-  // U-430 and U-431 leave a line that only report rows cite to a person (carve#6163).
+  // U-430, U-431 and U-450 leave a line that only report rows cite to a person (carve#6163).
   const onLine = records.filter((record) => record.line === mismatch.line || record.line === 0)
   const reported = onLine.some((record) => record.class === 'report' || record.class === 'unverified-explanation')
     && !onLine.some((record) => record.class === 'rewrite' || record.class === 'escape')
@@ -559,7 +560,7 @@ function rescueMismatch(input: string, output: string, mismatch: ReportRecord, r
   const backtick = (i: string, o: string, m: ReportRecord) => rescueBacktick(i, o, m, [], near())
   const rescues = [rescueFence, plus, rescueQuote, rescueEmptyDefinitionItem, rescueDescription, rescuePercent,
     rescueCombinedInline, rescueHeadingBraceTag, targeted, minor, backtick, rescueDirectiveSocial, rescueBraceOpenerTags,
-    rescueBracedBoldItalic, ...(reported ? [] : [rescueEscape, rescueDashRun])]
+    rescueBracedBoldItalic, ...(reported ? [] : [rescueEscape, rescueDashRun, rescueArrowRuns])]
   for (const rescue of rescues) {
     const rescued = rescue(input, output, mismatch)
     if (rescued !== null) return rescued
