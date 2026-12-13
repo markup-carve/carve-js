@@ -1,0 +1,66 @@
+[
+  {
+    "source": "^a {+b^ c+}{.c}",
+    "html": "<p><sup>a {+b</sup> <span class=\"c\">c+}</span></p>"
+  },
+  {
+    "source": "^a {-b^ c-}",
+    "html": "<p><sup>a {-b</sup> c-}</p>"
+  },
+  {
+    "source": "{-a ^b-} c^",
+    "html": "<p><del>a ^b</del> c^</p>"
+  },
+  {
+    "source": "^a {-b^ c-}{.c}",
+    "html": "<p><sup>a {-b</sup> <span class=\"c\">c-}</span></p>"
+  },
+  {
+    "source": "```\n\\~~~ x\n```",
+    "html": "<pre><code>\\~~~ x\n</code></pre>"
+  },
+  {
+    "source": "~~~\n\\~~~ x\n~~~",
+    "html": "<pre><code>\\~~~ x\n</code></pre>"
+  },
+  {
+    "source": "~~~~\n\\~~~ x\n~~~~",
+    "html": "<pre><code>\\~~~ x\n</code></pre>"
+  },
+  {
+    "source": "para\n~~~x~\nmore",
+    "html": "<p>para\n~~<sub>x</sub>\nmore</p>"
+  },
+  {
+    "source": "~~~x~ y",
+    "html": "<p>~~<sub>x</sub> y</p>"
+  },
+  {
+    "source": "> a\n> ~~~x~ y",
+    "html": "<blockquote><p>a\n~~<sub>x</sub> y</p></blockquote>"
+  },
+  {
+    "source": "\\~~~x~ y",
+    "html": "<p>~~<sub>x</sub> y</p>"
+  },
+  {
+    "source": "a\n\\~~~x~ y",
+    "html": "<p>a\n~~<sub>x</sub> y</p>"
+  },
+  {
+    "source": "a\n~~~x\ny~",
+    "html": "<p>a\n~~<sub>x\ny</sub></p>"
+  },
+  {
+    "source": "a\n\\~~~\nx\n\\~~~",
+    "html": "<p>a\n~<sub>~\nx\n~</sub>~</p>"
+  },
+  {
+    "source": "a\n~~~\nx~",
+    "html": "<p>a\n~<sub>~\nx</sub></p>"
+  },
+  {
+    "source": "a\n~~~x\nx\n~~~",
+    "html": "<p>a\n~~~x\nx\n~~~</p>"
+  }
+]

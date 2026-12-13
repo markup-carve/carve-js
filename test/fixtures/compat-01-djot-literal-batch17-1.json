@@ -1,0 +1,202 @@
+[
+  {
+    "source": "{~a~}",
+    "html": "<p><sub>a</sub></p>"
+  },
+  {
+    "source": "{~a~}b~",
+    "html": "<p><sub>a</sub>b~</p>"
+  },
+  {
+    "source": "\\{~a~}",
+    "html": "<p>{~a~}</p>"
+  },
+  {
+    "source": "\\{~a~}b~",
+    "html": "<p>{<sub>a~}b</sub></p>"
+  },
+  {
+    "source": "\\\\{~a~}",
+    "html": "<p>\\<sub>a</sub></p>"
+  },
+  {
+    "source": "\\\\{~a~}b~",
+    "html": "<p>\\<sub>a</sub>b~</p>"
+  },
+  {
+    "source": "\\\\\\{~a~}",
+    "html": "<p>\\{~a~}</p>"
+  },
+  {
+    "source": "\\\\\\{~a~}b~",
+    "html": "<p>\\{<sub>a~}b</sub></p>"
+  },
+  {
+    "source": "\\\\\\\\{~a~}",
+    "html": "<p>\\\\<sub>a</sub></p>"
+  },
+  {
+    "source": "\\\\\\\\{~a~}b~",
+    "html": "<p>\\\\<sub>a</sub>b~</p>"
+  },
+  {
+    "source": "\\\\\\\\\\{~a~}",
+    "html": "<p>\\\\{~a~}</p>"
+  },
+  {
+    "source": "\\\\\\\\\\{~a~}b~",
+    "html": "<p>\\\\{<sub>a~}b</sub></p>"
+  },
+  {
+    "source": "{*a*}",
+    "html": "<p><strong>a</strong></p>"
+  },
+  {
+    "source": "{*a*}b*",
+    "html": "<p><strong>a</strong>b*</p>"
+  },
+  {
+    "source": "\\{*a*}",
+    "html": "<p>{*a*}</p>"
+  },
+  {
+    "source": "\\{*a*}b*",
+    "html": "<p>{<strong>a*}b</strong></p>"
+  },
+  {
+    "source": "\\\\{*a*}",
+    "html": "<p>\\<strong>a</strong></p>"
+  },
+  {
+    "source": "\\\\{*a*}b*",
+    "html": "<p>\\<strong>a</strong>b*</p>"
+  },
+  {
+    "source": "\\\\\\{*a*}",
+    "html": "<p>\\{*a*}</p>"
+  },
+  {
+    "source": "\\\\\\{*a*}b*",
+    "html": "<p>\\{<strong>a*}b</strong></p>"
+  },
+  {
+    "source": "\\\\\\\\{*a*}",
+    "html": "<p>\\\\<strong>a</strong></p>"
+  },
+  {
+    "source": "\\\\\\\\{*a*}b*",
+    "html": "<p>\\\\<strong>a</strong>b*</p>"
+  },
+  {
+    "source": "\\\\\\\\\\{*a*}",
+    "html": "<p>\\\\{*a*}</p>"
+  },
+  {
+    "source": "\\\\\\\\\\{*a*}b*",
+    "html": "<p>\\\\{<strong>a*}b</strong></p>"
+  },
+  {
+    "source": "{_a_}",
+    "html": "<p><em>a</em></p>"
+  },
+  {
+    "source": "{_a_}b_",
+    "html": "<p><em>a</em>b_</p>"
+  },
+  {
+    "source": "\\{_a_}",
+    "html": "<p>{_a_}</p>"
+  },
+  {
+    "source": "\\{_a_}b_",
+    "html": "<p>{<em>a_}b</em></p>"
+  },
+  {
+    "source": "\\\\{_a_}",
+    "html": "<p>\\<em>a</em></p>"
+  },
+  {
+    "source": "\\\\{_a_}b_",
+    "html": "<p>\\<em>a</em>b_</p>"
+  },
+  {
+    "source": "\\\\\\{_a_}",
+    "html": "<p>\\{_a_}</p>"
+  },
+  {
+    "source": "\\\\\\{_a_}b_",
+    "html": "<p>\\{<em>a_}b</em></p>"
+  },
+  {
+    "source": "\\\\\\\\{_a_}",
+    "html": "<p>\\\\<em>a</em></p>"
+  },
+  {
+    "source": "\\\\\\\\{_a_}b_",
+    "html": "<p>\\\\<em>a</em>b_</p>"
+  },
+  {
+    "source": "\\\\\\\\\\{_a_}",
+    "html": "<p>\\\\{_a_}</p>"
+  },
+  {
+    "source": "\\\\\\\\\\{_a_}b_",
+    "html": "<p>\\\\{<em>a_}b</em></p>"
+  },
+  {
+    "source": "{^a^}",
+    "html": "<p><sup>a</sup></p>"
+  },
+  {
+    "source": "{^a^}b^",
+    "html": "<p><sup>a</sup>b^</p>"
+  },
+  {
+    "source": "\\{^a^}",
+    "html": "<p>{^a^}</p>"
+  },
+  {
+    "source": "\\{^a^}b^",
+    "html": "<p>{<sup>a^}b</sup></p>"
+  },
+  {
+    "source": "\\\\{^a^}",
+    "html": "<p>\\<sup>a</sup></p>"
+  },
+  {
+    "source": "\\\\{^a^}b^",
+    "html": "<p>\\<sup>a</sup>b^</p>"
+  },
+  {
+    "source": "\\\\\\{^a^}",
+    "html": "<p>\\{^a^}</p>"
+  },
+  {
+    "source": "\\\\\\{^a^}b^",
+    "html": "<p>\\{<sup>a^}b</sup></p>"
+  },
+  {
+    "source": "\\\\\\\\{^a^}",
+    "html": "<p>\\\\<sup>a</sup></p>"
+  },
+  {
+    "source": "\\\\\\\\{^a^}b^",
+    "html": "<p>\\\\<sup>a</sup>b^</p>"
+  },
+  {
+    "source": "\\\\\\\\\\{^a^}",
+    "html": "<p>\\\\{^a^}</p>"
+  },
+  {
+    "source": "\\\\\\\\\\{^a^}b^",
+    "html": "<p>\\\\{<sup>a^}b</sup></p>"
+  },
+  {
+    "source": "{=a=}",
+    "html": "<p><mark>a</mark></p>"
+  },
+  {
+    "source": "{=a=}b=",
+    "html": "<p><mark>a</mark>b=</p>"
+  }
+]
