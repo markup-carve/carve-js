@@ -2226,6 +2226,12 @@
       "name": "former semantic name extension source form",
       "class": "rewrite",
       "lint": []
+    },
+    {
+      "id": "U-450",
+      "name": "arrow or comparison run that 0.2 reads differently",
+      "class": "rewrite",
+      "lint": []
     }
   ],
   "extensions": [
