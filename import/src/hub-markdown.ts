@@ -27,6 +27,7 @@ import {
   unclosedFenceLineEndings,
 } from './hub-markdown-patches.ts'
 import { directiveHandlers } from './hub-node-fixes.ts'
+import { fenceMetaLosses } from './fence-meta.ts'
 
 function writeDialectPair(context: CompileContext, value: string, match: RegExpMatchArray, highlight: boolean): void {
   const at = match.index ?? 0
@@ -140,6 +141,11 @@ function recordTableReferences(sink: Sink, prepared: MarkdownEvents, enableMath:
   if (prepared.linkRows.length === 0 || sink.references === undefined) return
   const cells = gfmReferences(prepared.events, prepared.source, enableMath)
   sink.references = withTableMedia(sink.references, cells, prepared.linkRows, prepared.originalOffset)
+}
+
+function recordFenceMeta(sink: Sink, input: string, prepared: MarkdownEvents): void {
+  const losses = fenceMetaLosses(prepared.events, input, prepared.originalOffset)
+  if (losses.length > 0) (sink.losses ??= []).push(...losses)
 }
 
 function recordSemanticTags(sink: Sink, format: 'markdown' | 'gfm', source: string, events: readonly Event[]): void {
@@ -403,6 +409,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const options = markdownOptions(input, format, sink, enableMath, highlight, superscript)
   const prepared = prepareMarkdownEvents(input, format, options, sink)
   recordPreparedMarkdownEvidence(input, format, sink, prepared)
+  if (/`{3}|~{3}/u.test(input)) recordFenceMeta(sink, input, prepared)
   recordSemanticTags(sink, format, prepared.source, prepared.events)
   recordGfmReferences(sink, format, referenceEvents(input, prepared, options), input, enableMath)
   recordRecoveredShortcutReferences(sink, prepared, enableMath)
