@@ -11,7 +11,9 @@ it('imports safe punctuation in GFM code spans through the direct prose path', (
 })
 
 it('imports safe GFM chat blocks without changing the full route output', () => {
-  const input = '### User\n\nalpha beta, see `fn_0()` and *note* this.\n\n```js\nconst x0 = compute(0)\nconsole.log(x0)\n```\n\n- step one alpha beta gamma\n- step two\n- step three\n'
+  const input = '### User\n\nalpha beta, see `fn_0()` and *note* this.\n\n'
+    + '```js\nconst x0 = compute(0)\nconsole.log(x0)\n```\n\n'
+    + '- step one alpha beta gamma\n- step two\n- step three\n'
   const direct = importDocument(input, { from: 'gfm' })
   const full = importDocument(input, { from: 'gfm', constructs: false })
   expect(direct.source).toBe(full.source)
@@ -31,5 +33,7 @@ it('keeps 1,000 safe chat variants equal to the full GFM route', () => {
     const full = importDocument(input, { from: 'gfm', constructs: false })
     expect(direct.source, `source variant ${at}`).toBe(full.source)
     expect(direct.tree.children, `tree variant ${at}`).toEqual(full.tree.children)
+    expect(direct.diagnostics.map(({ code, sourceLine }) => ({ code, sourceLine })), `diagnostics variant ${at}`).toEqual(
+      full.diagnostics.map(({ code, sourceLine }) => ({ code, sourceLine })))
   }
 })

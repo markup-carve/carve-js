@@ -1,10 +1,17 @@
 import { parse } from '../../src/api.ts'
 import { documentOf, type ImportDiagnostic, type ImportResult } from './kit.ts'
 
-type Kind = 'atxHeading' | 'paragraph' | 'strong' | 'emphasis' | 'codeText' | 'codeFenced' | 'listUnordered' | 'link' | 'autolink' | 'definition'
+type Kind = 'atxHeading' | 'paragraph' | 'strong' | 'emphasis' | 'codeText' | 'codeFenced'
+  | 'listUnordered' | 'link' | 'autolink' | 'definition'
+
+const KIND_CODE: Record<Kind, string> = {
+  atxHeading: 'atx-heading', paragraph: 'paragraph', strong: 'strong', emphasis: 'emphasis',
+  codeText: 'code-text', codeFenced: 'code-fenced', listUnordered: 'list-unordered',
+  link: 'link', autolink: 'autolink', definition: 'definition',
+}
 
 function assessment(kind: Kind, sourceLine: number): ImportDiagnostic {
-  return { code: `markdown-${kind === 'atxHeading' ? 'atx-heading' : kind === 'codeText' ? 'code-text' : kind === 'codeFenced' ? 'code-fenced' : kind === 'listUnordered' ? 'list-unordered' : kind}`,
+  return { code: `markdown-${KIND_CODE[kind]}`,
     channel: 'import-assessment', severity: 'info', message: `${kind} assessed during GFM import`,
     foreignType: kind, sourceLine, fidelity: kind === 'definition' || kind === 'autolink' ? 'normalized' : 'preserved',
     confidence: 'exact' }
