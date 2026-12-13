@@ -6,6 +6,7 @@ import {
 } from '../ast.ts'
 
 import { socialUrl } from '../social.ts'
+import { isAsciiPunctuation } from '../unicode.ts'
 
 import { verseLeadTextIndex, verseSpacing } from '../verse.ts'
 
@@ -200,9 +201,10 @@ export function escapeTitle(title: string): string {
 export function destinationText(url: string): string {
   const value = clean(url)
   const pipes = value.includes('|')
-  return value.replace(/[ ()<>\\|\n]/gu, (ch) => {
+  return value.replace(/[ ()<>\\|\n]/gu, (ch, at: number) => {
     switch (ch) {
-      case '\\': return pipes ? '%5C' : ch
+      // A backslash before punctuation would escape it, so it is escaped itself there.
+      case '\\': return pipes ? '%5C' : at + 1 < value.length && isAsciiPunctuation(value.charCodeAt(at + 1)) ? '\\\\' : ch
       case '|': return '%7C'
       case ' ': return '%20'
       case '\n': return '%0A'

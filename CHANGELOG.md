@@ -9,6 +9,10 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+### Fixes
+
+- The Markdown export reads back as the tree in more places: a literal `!` before a link is escaped instead of turning the pair into an image, a thematic break that starts a `-` list item is written as `***` instead of `---`, which ended the list, a backslash before punctuation in a link destination is escaped, a comment before an item's first block no longer decides the list spacing, and a tight list whose items do not start with a paragraph is written loose so its paragraphs keep `<p>` (#6590).
+
 ### Improvements
 
 - `carve COMMAND --help` says what the command and each of its flags do, and shows the short form next to the long one (carve#8147).
