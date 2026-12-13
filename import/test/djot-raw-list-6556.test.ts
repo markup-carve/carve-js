@@ -28,5 +28,9 @@ describe('Djot raw-only paragraphs in lists', () => {
     expect(roundTrip(imported.source).equal).toBe(true)
     const hard = '- `x`{=html}\\\n  `y`{=html}\n- z\n'
     expect(importDocument(hard, { from: 'djot' }).source).not.toContain('\n\n- z')
+    const spaced = '- `x`{=html}\u00a0\n- y\n'
+    const source = importDocument(spaced, { from: 'djot' }).source
+    expect(source).not.toContain('\n\n- y')
+    expect(roundTrip(source).equal).toBe(true)
   })
 })

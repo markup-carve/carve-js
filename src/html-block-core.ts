@@ -191,7 +191,7 @@ export function bareParagraph(r: Render, node: ParagraphNode): string {
   // A raw carrier alone reads as a block. Keep the paragraph in a tight list's round-trip HTML.
   if (r.settings.roundtrip && !r.settings.rawHtml && node.children.some(child => child.type === 'raw_inline') &&
       node.children.every(child => child.type === 'raw_inline' && child.format === 'html' ||
-        child.type === 'text' && child.value.trim() === '' || child.type === 'soft_break')) {
+        child.type === 'text' && /^[\t\n\f\r ]*$/u.test(child.value) || child.type === 'soft_break')) {
     return paragraphHtml(r, node, html)
   }
   if (!html.includes('<img')) return html
