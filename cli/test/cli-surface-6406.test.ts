@@ -79,8 +79,8 @@ describe('carve-js#6406: the command line surface', () => {
 
   it('C2-T-049: fix is its own command with the flags of lint but --fix', () => {
     expect(help('fix')).toMatch(/^Usage: carve fix /)
-    expect(help('fix')).not.toMatch(/^ {2}--fix$/m)
-    expect(help('fix')).toMatch(/^ {2}--rules <json>$/m)
+    expect(help('fix')).not.toMatch(/^ {6}--fix /m)
+    expect(help('fix')).toMatch(/^ {6}--rules <json> /m)
     for (const flag of ['--fix', '--no-fix']) {
       expect(() => parseArgs(['fix', flag]), flag).toThrow('unknown flag')
       expect(() => parseArgs(['fix', flag]), flag).toThrow('for fix')

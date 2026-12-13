@@ -15,6 +15,9 @@ export interface Flag {
   repeatable?: boolean
   /** The one-letter form, as `-w` for `--write`. */
   short?: string
+  /** What `--help` prints next to the flag, and where one command prints something else (C2-T-007). */
+  help: string
+  helpFor?: Readonly<Partial<Record<Command, string>>>
 }
 
 const ALL_COMMANDS: ReadonlySet<string> = new Set<Command>(['render', 'ast', 'fmt', 'diagnostics', 'upgrade', 'migrate-ast', 'import',
@@ -33,12 +36,14 @@ const ENGINE_COMMANDS: readonly Command[] = ['diff']
 const EXTRA_FROM = ['markdown', 'gfm', 'djot']
 /** The flags of the engine commands `upgrade` and `diff`, which the catalog leaves to the engine (C2-T-003). */
 const ENGINE_COMMAND_FLAGS: readonly Flag[] = [
-  { name: 'check', commands: ['upgrade'], kind: 'switch' },
-  { name: 'write', commands: ['upgrade'], kind: 'switch', short: '-w' },
-  { name: 'json', commands: ['upgrade', 'diff'], kind: 'switch' },
-  { name: 'force', commands: ['upgrade'], kind: 'switch' },
-  { name: 'migrate', commands: ['upgrade'], kind: 'switch' },
-  { name: 'registered-extension', commands: ['upgrade'], kind: 'enum', values: ['wikilinks', 'samp'], repeatable: true },
+  { name: 'check', commands: ['upgrade'], kind: 'switch', help: 'Write nothing; exit 1 if a file would change' },
+  { name: 'write', commands: ['upgrade'], kind: 'switch', short: '-w', help: 'Replace the files instead of printing the result' },
+  { name: 'json', commands: ['upgrade', 'diff'], kind: 'switch', help: 'Print a JSON report of the upgrade',
+    helpFor: { diff: 'Print the patch as JSON instead of one line per change' } },
+  { name: 'force', commands: ['upgrade'], kind: 'switch', help: 'Accepted for 0.1 scripts; has no effect' },
+  { name: 'migrate', commands: ['upgrade'], kind: 'switch', help: 'First correct references that miss their target only by case' },
+  { name: 'registered-extension', commands: ['upgrade'], kind: 'enum', values: ['wikilinks', 'samp'], repeatable: true,
+    help: 'Extension the 0.1 host had registered; repeatable' },
 ]
 
 type CatalogRow = (typeof cli.flags)[number] | (typeof cli.engine_flags)[number]
@@ -55,7 +60,8 @@ function commandsOf(row: CatalogRow): Command[] {
 }
 
 function catalogFlag(row: CatalogRow): Flag {
-  const flag: Flag = { name: row.name, commands: commandsOf(row), kind: row.kind as ValueKind }
+  const flag: Flag = { name: row.name, commands: commandsOf(row), kind: row.kind as ValueKind, help: row.help }
+  if ('help_for' in row) flag.helpFor = row.help_for
   if ('values' in row) flag.values = row.name === 'from' ? [...row.values, ...EXTRA_FROM] : row.values
   if ('option' in row) flag.option = row.option
   if ('repeatable' in row && row.repeatable === true) flag.repeatable = true
@@ -285,26 +291,42 @@ export function parseArgs(args: readonly string[]): ParsedArgs {
   return parsed
 }
 
-function usageOf(flag: Flag): string {
+const HELP_COLUMN = 30
+
+function helpLine(short: string | undefined, long: string, text: string): string {
+  const left = `  ${short === undefined ? '    ' : `${short}, `}--${long}`
+  return left.length > HELP_COLUMN - 2 ? `${left}\n${' '.repeat(HELP_COLUMN)}${text}` : left.padEnd(HELP_COLUMN) + text
+}
+
+function valueOf(flag: Flag): string {
   if (flag.kind === 'switch') return ''
   return flag.kind === 'enum' ? ` <${flag.values?.join('|')}>` : ` <${flag.kind}>`
 }
 
+function commandHelp(command: Command): string {
+  return cli.commands.find((row) => row.name === command)?.help ?? 'Print the changes between the document trees of two files'
+}
+
+function catalogHelp(name: 'help' | 'version'): string {
+  return cli.flags.find((row) => row.name === name)?.help ?? ''
+}
+
+/** The operands and the input note of the commands that take a fixed number of files. */
+const FIXED_FILES: Readonly<Partial<Record<Command, readonly [string, string]>>> = {
+  merge: ['[--json] BASE OURS THEIRS', 'All three files are required.'],
+  diff: ['[--json] OLD NEW', 'Both files are required.'],
+}
+
+/** C2-T-007: the flags by name with the texts of data/cli.json, then `--help` and `--version`. */
 export function help(command: Command): string {
-  const usage = command === 'merge' ? 'Usage: carve merge [--json] BASE OURS THEIRS'
-    : `Usage: carve ${command} [FLAG...] [FILE...]`
-  const lines = [usage, '', command === 'merge' ? 'All three files are required.'
-    : 'Use - or omit FILE to read standard input.', '', 'Flags:']
-  const shown = new Set<string>()
-  const shorts = ['-h for --help', '-V for --version']
-  for (const flag of FLAGS.filter((entry) => entry.commands.includes(command))) {
-    if (shown.has(flag.name)) continue
-    shown.add(flag.name)
-    lines.push(`  --${flag.name}${usageOf(flag)}`)
-    if (flag.kind === 'switch') lines.push(`  --no-${flag.name}`)
-    if (flag.short !== undefined) shorts.push(`${flag.short} for --${flag.name}`)
-  }
-  lines.push('  --help', '  --version', '', `Short forms: ${shorts.join('; ')}.`)
+  const [operands, input] = FIXED_FILES[command] ?? ['[FLAG...] [FILE...]', 'Use - or omit FILE to read standard input.']
+  const flags = FLAGS.filter((flag) => flag.commands.includes(command)).sort((a, b) => a.name < b.name ? -1 : 1)
+  const lines = [`Usage: carve ${command} ${operands}`, '', `${commandHelp(command)}.`, input, '', 'Flags:',
+    ...flags.map((flag) => helpLine(flag.short, `${flag.name}${valueOf(flag)}`, flag.helpFor?.[command] ?? flag.help)),
+    helpLine('-h', 'help', catalogHelp('help')), helpLine('-V', 'version', catalogHelp('version'))]
+  if (flags.some((flag) => flag.name === 'write')) lines[3] = `${input.slice(0, -1)}; --write needs a file.`
+  const example = flags.find((flag) => flag.kind === 'switch')
+  if (example !== undefined) lines.push('', `A flag without a value, except --help and --version, also has a --no- form that turns it off,\nsuch as --no-${example.name}.`)
   lines.push('', `Commands: ${[...COMMANDS, ...ENGINE_COMMANDS].join(', ')}`)
   return `${lines.join('\n')}\n`
 }
