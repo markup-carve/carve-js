@@ -6,7 +6,7 @@ import type {
   ImageNode
 } from './ast.ts'
 import { emailEnd, urlEnd } from './inline-atoms.ts'
-import { isListMarker, orderedDelimiter } from './lines.ts'
+import { divRunLength, isListMarker, orderedDelimiter } from './lines.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { escapePipes, isLabelSpace, labelLike, rawReference, target } from './write-inline-links.ts'
 import { IN_CELL, TICKED_CELL } from './write-inline.ts'
@@ -163,14 +163,21 @@ export function altListMarkers(alt: string, lone: Set<number>): void {
   for (let start = alt.indexOf('\n') + 1; start > 0 && start < alt.length; start = alt.indexOf('\n', start) + 1) {
     const end = alt.indexOf('\n', start)
     const lineEnd = end < 0 ? alt.length : end
-    if (!isListMarker(alt, start, lineEnd)) {
-      if (end < 0) break
-      continue
-    }
-    const delimiter = orderedDelimiter(alt, start, lineEnd)
-    lone.add(delimiter < 0 ? start : delimiter)
+    const marker = altLineMarker(alt, start, lineEnd)
+    if (marker >= 0) lone.add(marker)
     if (end < 0) break
   }
+}
+
+/** Escape the first punctuation mark of a continued alt line's block opener. */
+function altLineMarker(alt: string, start: number, end: number): number {
+  if (alt[start] === ':') {
+    const line = alt.slice(start, end) + (end === alt.length ? ']' : '')
+    if (divRunLength(line, 0, line.length) > 0) return start
+  } else if (alt.startsWith('%%%', start)) return start
+  if (!isListMarker(alt, start, end)) return -1
+  const delimiter = orderedDelimiter(alt, start, end)
+  return delimiter < 0 ? start : delimiter
 }
 
 /** Every bracket of `alt` outside raw content, which then pairs with nothing. */
