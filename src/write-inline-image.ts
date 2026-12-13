@@ -163,6 +163,12 @@ export function altListMarkers(alt: string, lone: Set<number>): void {
   for (let start = alt.indexOf('\n') + 1; start > 0 && start < alt.length; start = alt.indexOf('\n', start) + 1) {
     const end = alt.indexOf('\n', start)
     const lineEnd = end < 0 ? alt.length : end
+    const line = alt.slice(start, lineEnd)
+    if (/^(?::{3,}|%{3,})/u.test(line)) {
+      lone.add(start)
+      if (end < 0) break
+      continue
+    }
     if (!isListMarker(alt, start, lineEnd)) {
       if (end < 0) break
       continue
