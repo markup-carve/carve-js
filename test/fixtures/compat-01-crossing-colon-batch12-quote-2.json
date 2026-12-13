@@ -1,0 +1,232 @@
+[
+  {
+    "source": "> > > - :::: box\n> > >   a\n> > > %% note\n> > >   ::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"box\"><p>a</p></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"box\">\n            <p>a</p>\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - :::: box\n> > >   a\n> > >  %% note\n> > >   ::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"box\"><p>a</p></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"box\">\n            <p>a</p>\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - :::: box\n> > >   a\n> > >   %% note\n> > >   ::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"box\"><p>a</p></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"box\">\n            <p>a</p>\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - :::: box\n> > >\n> > >    ::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"box\"></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"box\">\n\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - :::: box\n> > >\n> > >     ::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"box\"></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"box\">\n\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - :::: box\n> > >\n> > >      ::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"box\"></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"box\">\n\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - :::: |\n> > >   x\n> > > %%%\n> > > - not a marker\n> > > %%%\n> > >   ::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"line-block\"><p>x</p></div></li></ul><div></div></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"line-block\">\n            <p>x</p>\n          </div>\n        </li>\n      </ul>\n      <div>\n\n      </div>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - :::: |\n> > >   x\n> > > %% note\n> > > - not a marker\n> > >   ::::\n- tail\n",
+    "old": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"line-block\">\n            <p>x</p>\n          </div>\n        </li>\n        <li>not a marker\n          <div>\n\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"line-block\">\n            <p>x</p>\n          </div>\n        </li>\n        <li>not a marker\n          <div>\n\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - a\n> > >     :::: box\n> > >     x\n> > >   ::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li>a\n          <div class=\"box\"><p>x</p></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>a\n          <div class=\"box\">\n            <p>x</p>\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - a\n> > >     :::: box\n> > >     x\n> > >     ::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li>a\n          <div class=\"box\"><p>x</p></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>a\n          <div class=\"box\">\n            <p>x</p>\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - ::::: box\n> > >   a\n> > > %% note\n> > >   :::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"box\"><p>a</p></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"box\">\n            <p>a</p>\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - ::::: box\n> > >   a\n> > >  %% note\n> > >   :::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"box\"><p>a</p></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"box\">\n            <p>a</p>\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - ::::: box\n> > >   a\n> > >   %% note\n> > >   :::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"box\"><p>a</p></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"box\">\n            <p>a</p>\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - ::::: box\n> > >\n> > >    :::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"box\"></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"box\">\n\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - ::::: box\n> > >\n> > >     :::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"box\"></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"box\">\n\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - ::::: box\n> > >\n> > >      :::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"box\"></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"box\">\n\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - ::::: |\n> > >   x\n> > > %%%\n> > > - not a marker\n> > > %%%\n> > >   :::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li><div class=\"line-block\"><p>x</p></div></li></ul><div></div></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"line-block\">\n            <p>x</p>\n          </div>\n        </li>\n      </ul>\n      <div>\n\n      </div>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - ::::: |\n> > >   x\n> > > %% note\n> > > - not a marker\n> > >   :::::\n- tail\n",
+    "old": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"line-block\">\n            <p>x</p>\n          </div>\n        </li>\n        <li>not a marker\n          <div>\n\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>\n          <div class=\"line-block\">\n            <p>x</p>\n          </div>\n        </li>\n        <li>not a marker\n          <div>\n\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - a\n> > >     ::::: box\n> > >     x\n> > >   :::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li>a\n          <div class=\"box\"><p>x</p></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>a\n          <div class=\"box\">\n            <p>x</p>\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> > > - a\n> > >     ::::: box\n> > >     x\n> > >     :::::\n- tail\n",
+    "old": "<blockquote><blockquote><blockquote><ul><li>a\n          <div class=\"box\"><p>x</p></div></li></ul></blockquote></blockquote></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <blockquote>\n    <blockquote>\n      <ul>\n        <li>a\n          <div class=\"box\">\n            <p>x</p>\n          </div>\n        </li>\n      </ul>\n    </blockquote>\n  </blockquote>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> -   ::: box\n>     x\n>     :::\n- tail\n",
+    "old": "<blockquote><ul><li><div class=\"box\"><p>x</p></div></li></ul></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"box\">\n        <p>x</p>\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> - a\n>   - ::: box\n>     body\n> - next\n>     :::\n- tail\n",
+    "old": "<blockquote><ul><li>a\n      <ul><li><div class=\"box\"><p>body</p></div></li></ul></li><li>next\n      <div></div></li></ul></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <ul>\n    <li>a\n      <ul>\n        <li>\n          <div class=\"box\">\n            <p>body</p>\n          </div>\n        </li>\n      </ul>\n    </li>\n    <li>next\n      <div>\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": ">  - ::: box\n>    body\n> - next\n>    :::\n- tail\n",
+    "old": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"box\">\n        <p>body</p>\n      </div>\n    </li>\n    <li>next\n      <div>\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"box\">\n        <p>body</p>\n      </div>\n    </li>\n    <li>next\n      <div>\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> - a\n>    - ::: box\n>      body\n>   - next\n>      :::\n- tail\n",
+    "old": "<blockquote>\n  <ul>\n    <li>a\n      <ul>\n        <li>\n          <div class=\"box\">\n            <p>body</p>\n          </div>\n        </li>\n        <li>next\n          <div>\n\n          </div>\n        </li>\n      </ul>\n    </li>\n  </ul>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>",
+    "expected": "<blockquote>\n  <ul>\n    <li>a\n      <ul>\n        <li>\n          <div class=\"box\">\n            <p>body</p>\n          </div>\n        </li>\n        <li>next\n          <div>\n\n          </div>\n        </li>\n      </ul>\n    </li>\n  </ul>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> - :::\n>   %%%\n>   comment\n>   %%%\n- tail\n",
+    "old": "<blockquote><ul><li><div></div></li></ul></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div>\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> - ::: |\n>   %%%\n>   :::\n>   %%%\n>   :::\n- tail\n",
+    "old": "<blockquote><ul><li><div class=\"line-block\"></div></li></ul></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> ::: box\n> body\n>   :::\ntail\n",
+    "old": "<blockquote><div class=\"box\"><p>body</p></div></blockquote><p>tail</p>",
+    "expected": "<blockquote>\n  <div class=\"box\">\n    <p>body</p>\n  </div>\n</blockquote>\n<p>tail</p>"
+  },
+  {
+    "source": "> %%%\n> c\n> %%%\n> > q\n> :::\n",
+    "old": "<blockquote><blockquote><p>q</p></blockquote><div></div></blockquote>",
+    "expected": "<blockquote>\n  <blockquote><p>q</p></blockquote>\n  <div>\n\n  </div>\n</blockquote>"
+  },
+  {
+    "source": "> - :::\n>   %%%\n> c\n>   %%%\n>   body\n- tail\n",
+    "old": "<blockquote><ul><li><div></div></li></ul><p>c</p></blockquote><ul><li>tail</li></ul>",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div>\n\n      </div>\n    </li>\n  </ul>\n  <p>c</p>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> - ::: note\n>   ::: |\n>   x\n> %%%\n> hidden\n> %%%\n>   :::\ntail\n",
+    "old": "<blockquote><ul><li><aside class=\"admonition note\" aria-label=\"Note\"><div class=\"line-block\"><p>x</p></div></aside></li></ul><div></div></blockquote><p>tail</p>",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <aside class=\"admonition note\" aria-label=\"Note\">\n        <div class=\"line-block\">\n          <p>x</p>\n        </div>\n      </aside>\n    </li>\n  </ul>\n  <div>\n\n  </div>\n</blockquote>\n<p>tail</p>"
+  },
+  {
+    "source": "> - ::: note\n>   - ::: |\n>     x\n>   %%%\n>   hidden\n>     %%%\n>   :::\ntail\n",
+    "old": "<blockquote><ul><li><aside class=\"admonition note\" aria-label=\"Note\"><ul><li><div class=\"line-block\"><p>x</p></div></li></ul></aside></li></ul></blockquote><p>tail</p>",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <aside class=\"admonition note\" aria-label=\"Note\">\n        <ul>\n          <li>\n            <div class=\"line-block\">\n              <p>x</p>\n            </div>\n          </li>\n        </ul>\n      </aside>\n    </li>\n  </ul>\n</blockquote>\n<p>tail</p>"
+  },
+  {
+    "source": ">  - a\n>    - ::: box\n>      body\n> - next\n>      :::\n- tail\n",
+    "old": "<blockquote>\n  <ul>\n    <li>a\n      <ul>\n        <li>\n          <div class=\"box\">\n            <p>body</p>\n          </div>\n        </li>\n      </ul>\n    </li>\n    <li>next\n      <div>\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>",
+    "expected": "<blockquote>\n  <ul>\n    <li>a\n      <ul>\n        <li>\n          <div class=\"box\">\n            <p>body</p>\n          </div>\n        </li>\n      </ul>\n    </li>\n    <li>next\n      <div>\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "> - a\n>   ::: |\n>     one\n>\n>     two\n",
+    "old": "<blockquote><ul><li>a\n      <div class=\"line-block\"><p>&nbsp;&nbsp;one</p><p>&nbsp;&nbsp;two</p></div></li></ul></blockquote>",
+    "expected": "<blockquote>\n  <ul>\n    <li>a\n      <div class=\"line-block\">\n        <p>&nbsp;&nbsp;one</p>\n        <p>&nbsp;&nbsp;two</p>\n      </div>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - a\n>   ::: |\n>     one\n>   \n>     two\n",
+    "old": "<blockquote><ul><li>a\n      <div class=\"line-block\"><p>&nbsp;&nbsp;one</p><p>&nbsp;&nbsp;two</p></div></li></ul></blockquote>",
+    "expected": "<blockquote>\n  <ul>\n    <li>a\n      <div class=\"line-block\">\n        <p>&nbsp;&nbsp;one</p>\n        <p>&nbsp;&nbsp;two</p>\n      </div>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "- a\n  - b\n    ::: |\n      body\n      %% c\n",
+    "old": "<ul><li>a\n    <ul><li>b\n        <div class=\"line-block\"><p>&nbsp;&nbsp;body<br>\n&nbsp;&nbsp;%% c</p></div></li></ul></li></ul>",
+    "expected": "<ul>\n  <li>a\n    <ul>\n      <li>b\n        <div class=\"line-block\">\n          <p>&nbsp;&nbsp;body<br>\n&nbsp;&nbsp;%% c</p>\n        </div>\n      </li>\n    </ul>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- a\n  - b\n    - c\n      ::: |\n        body\n    %%%\n    hidden\n    %%%\n",
+    "old": "<ul><li>a\n    <ul><li>b\n        <ul><li>c\n            <div class=\"line-block\"><p>&nbsp;&nbsp;body</p></div></li></ul></li></ul></li></ul>",
+    "expected": "<ul>\n  <li>a\n    <ul>\n      <li>b\n        <ul>\n          <li>c\n            <div class=\"line-block\">\n              <p>&nbsp;&nbsp;body</p>\n            </div>\n          </li>\n        </ul>\n      </li>\n    </ul>\n  </li>\n</ul>"
+  },
+  {
+    "source": "> > %%%\n> > hidden\n> %%%\n> after\n",
+    "old": "<blockquote><blockquote></blockquote><p>after</p></blockquote>",
+    "expected": "<blockquote>\n  <blockquote>\n\n  </blockquote>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "source": "> > %%%\n> > hidden\n> > %%%\n> after\n",
+    "old": "<blockquote><blockquote></blockquote><p>after</p></blockquote>",
+    "expected": "<blockquote>\n  <blockquote>\n\n  </blockquote>\n  <p>after</p>\n</blockquote>"
+  },
+  {
+    "source": "> - a\n>   - b\n>     :::\n> %% c\n> text\n",
+    "old": "<blockquote><ul><li>a\n      <ul><li>b\n          <div></div></li></ul></li></ul><p>text</p></blockquote>",
+    "expected": "<blockquote>\n  <ul>\n    <li>a\n      <ul>\n        <li>b\n          <div>\n\n          </div>\n        </li>\n      </ul>\n    </li>\n  </ul>\n  <p>text</p>\n</blockquote>"
+  },
+  {
+    "source": ">     - a\n> - b\n>   - c\n>     :::\n>       body\n",
+    "old": "<blockquote><ul><li>a</li><li>b\n      <ul><li>c\n          <div><p>body</p></div></li></ul></li></ul></blockquote>",
+    "expected": "<blockquote>\n  <ul>\n    <li>a</li>\n    <li>b\n      <ul>\n        <li>c\n          <div>\n            <p>body</p>\n          </div>\n        </li>\n      </ul>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> para\n    1. x\n",
+    "old": "<blockquote><p>para\n1. x</p></blockquote>",
+    "expected": "<blockquote><p>para\n1. x</p></blockquote>"
+  },
+  {
+    "source": ":::: outer\n::: |\n%%%\n::: inner\n:::\n%%%\n:::\n::::\n",
+    "old": "<div class=\"outer\"><div class=\"line-block\"></div></div>",
+    "expected": "<div class=\"outer\">\n  <div class=\"line-block\">\n\n  </div>\n</div>"
+  },
+  {
+    "source": ":::: outer\n::: |\n%%%\n::::\n%%%\n:::\n::::\n",
+    "old": "<div class=\"outer\"><div class=\"line-block\"></div></div>",
+    "expected": "<div class=\"outer\">\n  <div class=\"line-block\">\n\n  </div>\n</div>"
+  },
+  {
+    "source": "- a\n  - b\n\t::: |\n\t  body\n\t  %% c\n",
+    "old": "<ul><li>a\n    <ul><li>b\n        <div class=\"line-block\"><p>&nbsp;&nbsp;body<br>\n&nbsp;&nbsp;%% c</p></div></li></ul></li></ul>",
+    "expected": "<ul>\n  <li>a\n    <ul>\n      <li>b\n        <div class=\"line-block\">\n          <p>&nbsp;&nbsp;body<br>\n&nbsp;&nbsp;%% c</p>\n        </div>\n      </li>\n    </ul>\n  </li>\n</ul>"
+  },
+  {
+    "source": ">   - a\n> - b\n>     - c\n>   :::\n1. lazy\n",
+    "old": "<blockquote><ul><li>a</li><li>b\n      <ul><li>c</li></ul><div></div></li></ul></blockquote><ol><li>lazy</li></ol>",
+    "expected": "<blockquote>\n  <ul>\n    <li>a</li>\n    <li>b\n      <ul>\n        <li>c</li>\n      </ul>\n      <div>\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<ol>\n  <li>lazy</li>\n</ol>"
+  },
+  {
+    "source": ">   - a\n> - b\n>     - c\n>     :::\n1. lazy\n",
+    "old": "<blockquote>\n  <ul>\n    <li>a</li>\n    <li>b\n      <ul>\n        <li>c</li>\n      </ul>\n      <div>\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<ol>\n  <li>lazy</li>\n</ol>",
+    "expected": "<blockquote>\n  <ul>\n    <li>a</li>\n    <li>b\n      <ul>\n        <li>c</li>\n      </ul>\n      <div>\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<ol>\n  <li>lazy</li>\n</ol>"
+  }
+]
