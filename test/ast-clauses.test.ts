@@ -669,6 +669,32 @@ describe('equality', () => {
     expect(treesEqual(documentOf({ ...paragraph(), data: { x: 1 } }), documentOf({ ...paragraph(), data: { x: 2 } }))).toBe(false)
   })
 
+  it('compares nested data with temporary enumerable prototype keys', () => {
+    const left = documentOf({ ...paragraph(), data: { nested: [{ value: 1 }] } })
+    const same = documentOf({ ...paragraph(), data: { nested: [{ value: 1 }] } })
+    const different = documentOf({ ...paragraph(), data: { nested: [{ value: 2 }] } })
+    Object.defineProperty(Object.prototype, 'temporaryAstKey', { value: 'inherited', enumerable: true, configurable: true, writable: true })
+    try {
+      expect(treesEqual(left, same)).toBe(true)
+      expect(treesEqual(left, different)).toBe(false)
+    } finally {
+      Reflect.deleteProperty(Object.prototype, 'temporaryAstKey')
+    }
+    expect(treesEqual(left, same)).toBe(true)
+  })
+
+  it('keeps equality stable across 1,000 nested record and list variants', () => {
+    for (let index = 0; index < 1000; index++) {
+      const depth = index % 5
+      let value: unknown = { leaf: index % 17, fields: [index % 7, { marker: index % 3 }] }
+      for (let level = 0; level < depth; level++) value = level % 2 === 0 ? [value] : { child: value }
+      const left = documentOf({ ...paragraph(), data: { value } })
+      const right = documentOf({ ...paragraph(), data: { value: structuredClone(value) } })
+      expect(treesEqual(left, right)).toBe(true)
+      expect(treesEqual(right, left)).toBe(true)
+    }
+  })
+
   it('C2-A-161, C2-A-162: positions and the byte length are not compared', () => {
     expect(treesEqual(placedTree('a'), tree('a'))).toBe(true)
     expect(treesEqual(placedTree('> a'), placedTree('::: >\na\n:::'))).toBe(true)
