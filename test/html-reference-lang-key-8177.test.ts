@@ -28,4 +28,12 @@ describe('definition lang key in the ref-attrs carrier (carve#8177)', () => {
   ])('C2-H-225: %j imports as %j', (source, expected) => {
     expect(roundTrip(source)).toBe(expected)
   })
+  it.each([
+    ['{lang=de lang=de}', 'lang="de"', '[x][r]\n\n{lang=de}\n[r]: /d\n'],
+    ['{lang=de lang=fr}', 'lang="fr"', '[x][r]\n\n{lang=fr}\n[r]: /d\n'],
+    ['{K=1 k=2}', 'k="2"', '[x][r]\n\n{K=2}\n[r]: /d\n'],
+  ])('C2-A-035: a repeated key of the carrier %s keeps its last value', (carrier, held, expected) => {
+    const html = `<p><a href="/d" data-carve-ref="r" data-carve-ref-attrs="${carrier}" ${held}>x</a></p>`
+    expect(importDocument(html, { from: 'html', rawHtml: true }).source).toBe(expected)
+  })
 })

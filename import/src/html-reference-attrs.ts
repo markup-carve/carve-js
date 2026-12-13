@@ -2,7 +2,8 @@
 // names in `data-carve-ref-attrs` so the import can give them back to the definition.
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 import type { Attrs, Inline, LinkReferenceDefinitionNode } from '../../src/index.ts'
-import { type AttributeSink, emptyMemo, readAttributeBlock } from '../../src/attributes.ts'
+import { emptyMemo, readAttributeBlock } from '../../src/attributes.ts'
+import { attributeSink, emptyAttributes } from '../../src/ast-attributes.ts'
 import { attr, ignoredCarrier, type HtmlContext, type MappedAttrs } from './html-dom.ts'
 
 const REF_ATTRS = 'data-carve-ref-attrs'
@@ -10,25 +11,18 @@ const REF_ATTRS = 'data-carve-ref-attrs'
 /** The attributes and the language of a definition, with the carrier value that spelled them. */
 export interface DefinitionAttrs { value: string, attrs: Attrs, lang?: string }
 
-/** Collects the parts of one attribute block in the order written; a later id or language wins, as on a line. */
-class BlockParts implements AttributeSink {
-  readonly attrs: Attrs = {}
-  language: string | undefined
-
-  id(name: string): void { this.attrs.id = name }
-
-  className(name: string): void { this.attrs.classes = [...this.attrs.classes ?? [], name] }
-
-  lang(tag: string): void { this.language = tag }
-
-  key(key: string, value: string): void { this.attrs.keyValues = [...this.attrs.keyValues ?? [], [key, value]] }
-}
-
-/** C2-I-028: the value read as one whole valid attribute block, or undefined. */
+/** C2-I-028: the value read as one whole valid attribute block, or undefined; a repeated key keeps its last value (C2-A-035). */
 function readBlock(value: string): DefinitionAttrs | undefined {
-  const parts = new BlockParts()
-  if (!value.startsWith('{') || readAttributeBlock(value, 0, value.length, emptyMemo(), parts) !== value.length) return undefined
-  return { value, attrs: parts.attrs, ...(parts.language !== undefined ? { lang: parts.language } : {}) }
+  const parts = emptyAttributes()
+  if (!value.startsWith('{') || readAttributeBlock(value, 0, value.length, emptyMemo(), attributeSink(parts)) !== value.length) {
+    return undefined
+  }
+  const attrs: Attrs = {
+    ...(parts.id !== null ? { id: parts.id } : {}),
+    ...(parts.classes.length > 0 ? { classes: parts.classes } : {}),
+    ...(parts.keyValues.length > 0 ? { keyValues: parts.keyValues } : {}),
+  }
+  return { value, attrs, ...(parts.lang !== null ? { lang: parts.lang } : {}) }
 }
 
 /** A class the definition and the reference both give is written once (C2-H-141 with the class rule of C2-H-009). */
