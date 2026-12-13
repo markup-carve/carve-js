@@ -1,7 +1,7 @@
 // The Djot route of the hub: the djot.js parse, the tree repairs before its render, notes, alt text and breaks, and
 // the rendered HTML.
 import {
-  type Definition, type Doc, type Email, HTMLRenderer, type Image, type Link, type Para, type Pos,
+  type AstNode, type Definition, type Doc, type Email, HTMLRenderer, type Image, type Link, type Para, type Pos,
 } from '@markup-carve/djot-importer'
 import { type DocumentNode } from '../../src/index.ts'
 import { urlEnd } from '../../src/inline-atoms.ts'
@@ -154,9 +154,27 @@ function djotTight(node: { tight: boolean }): Record<string, string> {
 }
 
 /** Tight-list paragraphs still need an element when their attributes must cross the HTML bridge. */
-function djotParagraph(node: Para, renderer: HTMLRenderer): string {
-  return node.attributes !== undefined || node.autoAttributes !== undefined
+function djotParagraph(node: Para, renderer: HTMLRenderer, separated: WeakSet<Para>): string {
+  return separated.has(node) || node.attributes !== undefined || node.autoAttributes !== undefined
     ? renderer.inTags('p', node, 1) : renderer.renderAstNodeDefault(node)
+}
+
+/** Tight-list rendering must keep paragraph boundaries inside a nested quote. */
+function quotedParagraphs(doc: Doc): WeakSet<Para> {
+  const separated = new WeakSet<Para>()
+  const pending: AstNode[] = [doc, ...Object.values(doc.footnotes ?? {})]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === undefined) break
+    if (node.tag === 'block_quote') markQuotedParagraphs(node, separated)
+    if ('children' in node) for (const child of node.children) pending.push(child)
+  }
+  return separated
+}
+
+function markQuotedParagraphs(node: Extract<AstNode, { tag: 'block_quote' }>, separated: WeakSet<Para>): void {
+  const paragraphs = node.children.filter((child): child is Para => child.tag === 'para')
+  if (paragraphs.length > 1) for (const paragraph of paragraphs) separated.add(paragraph)
 }
 
 /** Correct djot.js#162, and carry the autolink kind only where Carve reads the same URL. */
@@ -406,6 +424,7 @@ interface PreparedDjot {
   unresolved: ReturnType<typeof djotUnresolved>
   unmatched: WeakSet<object>
   marks: BreakMarks | undefined
+  separated: WeakSet<Para>
 }
 
 /** Parses `input` with djot.js and repairs the tree before its render, recording what the HTML cannot carry in `sink`. */
@@ -446,12 +465,12 @@ function prepareDjot(input: string, sink: Sink): PreparedDjot {
   markDjotHeadings(headingRefs)
   encodeDjotDestinations(doc)
   const marks = djotBreakMarkTargets(input, doc)
-  return { input, doc, altCarrier, headingRefs, unresolved, unmatched, marks }
+  return { input, doc, altCarrier, headingRefs, unresolved, unmatched, marks, separated: quotedParagraphs(doc) }
 }
 
 /** The djot.js renderer with the overrides that shape what the 0.2 HTML importer reads. */
 function djotRenderer(prepared: PreparedDjot, sink: Sink): HTMLRenderer {
-  const { input, altCarrier, headingRefs, unresolved, unmatched, marks } = prepared
+  const { input, altCarrier, headingRefs, unresolved, unmatched, marks, separated } = prepared
   sink.djotBreakMark = undefined
   const references = djotReferenceOverrides(unresolved, altCarrier)
   const nestedLinks = djotNestedLinks(input, node => unresolved?.has(node) === true,
@@ -461,7 +480,7 @@ function djotRenderer(prepared: PreparedDjot, sink: Sink): HTMLRenderer {
     () => renderDjotHeadingReference(node, htmlRenderer, headingRefs,
       () => references.link?.(node, htmlRenderer) ?? htmlRenderer.renderAstNodeDefault(node)))
   return new HTMLRenderer({ overrides: {
-    para: djotParagraph,
+    para: (node, renderer) => djotParagraph(node, renderer, separated),
     raw_inline: node => `<span data-carve-raw="${escapeHtml(node.format)}">${escapeHtml(node.text)}</span>`,
     raw_block: node => `${rawBlockPlaceholder(sink, node.format, node.text)}\n`,
     definition: djotDefinition,
