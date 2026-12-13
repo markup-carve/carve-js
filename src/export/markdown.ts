@@ -466,7 +466,7 @@ function list(m: MarkdownState, node: ListNode, mark: string): string {
   if (ordered && marker.style !== undefined && marker.style !== '1') {
     loss(m.x, node, 'list-style-dropped', `Dropped the ordered list style "${marker.style}" in Markdown`)
   }
-  const tight = node.spacing === 'tight'
+  const tight = node.spacing === 'tight' && !paragraphsAllWrapped(node)
   const bullet = mark
   const delimiter = mark
   let counter = marker.start ?? 1
@@ -478,9 +478,18 @@ function list(m: MarkdownState, node: ListNode, mark: string): string {
     else prefix = `${bullet} `
     const pad = prefix.length
     if (item.task !== undefined) prefix += item.task.mark === 'x' || String(item.task.mark) === 'X' ? '[x] ' : '[ ] '
-    out += withMarker(prefix, itemContent(m, item.children, tight), pad)
+    out += withMarker(prefix, itemContent(m, item.children, tight, bullet), pad)
   }
   return `${out}\n`
+}
+
+/**
+ * A tight list writes a paragraph bare only as the first block of its item (C2-H-034). Where no item starts with one,
+ * every paragraph has `<p>`, which Markdown gives only a loose list.
+ */
+function paragraphsAllWrapped(node: ListNode): boolean {
+  return node.children.every((item) => item.children[0]?.type !== 'paragraph')
+    && node.children.some((item) => item.children.some((block) => block.type === 'paragraph'))
 }
 
 const INTERRUPTERS = [/^>/u, /^#{1,6}(?:[ \t]|$)/u, /^(?:`{3,}|~{3,})/u, /^[-*+][ \t]+\S/u, /^1[.)][ \t]+\S/u, /^(?:\*[ \t]*){3,}$/u]
@@ -501,7 +510,7 @@ function separatorCanGo(written: string, above: string | undefined, aboveWritten
 }
 
 /** The blocks of an item; a tight item drops the blank line between two blocks wherever the second interrupts. */
-function itemContent(m: MarkdownState, children: readonly Block[], tight: boolean): string {
+function itemContent(m: MarkdownState, children: readonly Block[], tight: boolean, mark: string): string {
   let out = ''
   let above: string | undefined
   let aboveWritten = ''
@@ -512,6 +521,8 @@ function itemContent(m: MarkdownState, children: readonly Block[], tight: boolea
     let written = run.out
     if (written === '') continue
     if (tight && child.type === 'thematic_break' && (above === 'paragraph' || above === 'block_quote')) written = '***\n\n'
+    // `- ---` is a thematic break on its own, which would end the list.
+    if (above === undefined && mark === '-' && child.type === 'thematic_break') written = '***\n\n'
     if ((tight || above === 'list') && out.endsWith('\n\n') && separatorCanGo(written, above, aboveWritten)) {
       out = out.slice(0, -1)
     }
