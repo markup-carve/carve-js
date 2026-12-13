@@ -151,23 +151,21 @@ class BbcodeReader {
   /** Read the final tag tree: an unmatched closer can turn a former parent into literal text. */
   private reportFlattenedBlocks(): void {
     const pending: Array<{ item: Item, inline: boolean, flattened: boolean }> = []
-    for (let at = this.root.children.length - 1; at >= 0; at--) {
-      pending.push({ item: this.root.children[at]!, inline: false, flattened: false })
-    }
+    for (const item of this.root.children) pending.push({ item, inline: false, flattened: false })
     const mapped: ImportDiagnostic[] = []
     while (pending.length > 0) {
-      const { item, inline, flattened } = pending.pop()!
+      const next = pending.pop()
+      if (next === undefined) break
+      const { item, inline, flattened } = next
       if (typeof item === 'string') continue
       const nowMapped = inline && BLOCK.has(item.name) && !flattened
       if (nowMapped) mapped.push(this.mappedBlock(item))
       const childInline = inline || INLINE_HOST.has(item.name)
-      for (let at = item.children.length - 1; at >= 0; at--) {
-        pending.push({ item: item.children[at]!, inline: childInline, flattened: flattened || nowMapped })
-      }
+      for (const child of item.children) pending.push({ item: child, inline: childInline, flattened: flattened || nowMapped })
     }
     if (mapped.length === 0) return
     const existing = this.diagnostics.splice(0)
-    for (const entry of mapped) this.diagnostics.push(entry)
+    for (const entry of mapped.reverse()) this.diagnostics.push(entry)
     for (const entry of existing) this.diagnostics.push(entry)
   }
 
