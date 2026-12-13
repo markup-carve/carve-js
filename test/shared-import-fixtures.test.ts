@@ -34,6 +34,8 @@ const resolvedImportCases = new Set([
 const supersededImportCases: ReadonlySet<string> = new Set<string>([
   // carve#8042: this pinned Rust-origin row expects success for the misspelled core key tabGroup.
   'test-html-c0df670900',
+  // carve#8195: the ruling reads `text-align:right` on a cell as its alignment; this row keeps it as a style key.
+  'test-html-018a86c3a7',
 ])
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
 const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>()
