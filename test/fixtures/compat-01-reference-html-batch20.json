@@ -1,0 +1,1802 @@
+[
+  {
+    "source": "a [*t![x][r`[n]{.x}]*](/u) b\n",
+    "formatted": "a [*t![x][r`[n]{.x}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r`[n]{.x}]</strong>](/u) b</p>",
+    "hash": "9aa3675b02e12cb0"
+  },
+  {
+    "source": "a [*t![x][r`[n]{.x}]*](/u) b\n\n[r`[n]: /v\n",
+    "formatted": "a [*t![x][r`[n]{.x}]*](/u) b\n\n[r`[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r`[n]{.x}]</strong>](/u) b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "f12a4b3beaa6539c"
+  },
+  {
+    "source": "a [t[x][r`[n]{title=\"[\"}]](/u) b\n",
+    "formatted": "a [t[x][r`[n]{title=[}]](/u) b\n",
+    "html": "<p>a [t[x][r`[n]{title=[}]](/u) b</p>",
+    "hash": "8aa712f4b84f496e"
+  },
+  {
+    "source": "a [t[x][r`[n]{title=\"[\"}]](/u) b\n\n[r`[n]: /v\n",
+    "formatted": "a [t[x][r`[n]{title=[}]](/u) b\n\n[r`[n]: /v\n",
+    "html": "<p>a [t[x][r`[n]{title=[}]](/u) b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "59603f5e9b9b931d"
+  },
+  {
+    "source": "a [t[x][r`[n]{title=\"[\"}]]{.x} b\n",
+    "formatted": "a [t[x][r`[n]{title=[}]]{.x} b\n",
+    "html": "<p>a [t[x][r`[n]{title=[}]]{.x} b</p>",
+    "hash": "0e5d2be1671f057d"
+  },
+  {
+    "source": "a [t[x][r`[n]{title=\"[\"}]]{.x} b\n\n[r`[n]: /v\n",
+    "formatted": "a [t[x][r`[n]{title=[}]]{.x} b\n\n[r`[n]: /v\n",
+    "html": "<p>a [t[x][r`[n]{title=[}]]{.x} b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "95b8a324a7e312a9"
+  },
+  {
+    "source": "a ^[t[x][r`[n]{title=\"[\"}]] b\n",
+    "formatted": "a ^[t[x][r`[n]{title=[}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r`[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "7b8abf9d00a4ea1e"
+  },
+  {
+    "source": "a ^[t[x][r`[n]{title=\"[\"}]] b\n\n[r`[n]: /v\n",
+    "formatted": "a ^[t[x][r`[n]{title=[}]] b\n\n[r`[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r`[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r`[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "a174de157245ee52"
+  },
+  {
+    "source": "a [*t[x][r`[n]{title=\"[\"}]*](/u) b\n",
+    "formatted": "a [*t[x][r`[n]{title=[}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r`[n]{title=[}]</strong>](/u) b</p>",
+    "hash": "f7daf8664243b04e"
+  },
+  {
+    "source": "a [*t[x][r`[n]{title=\"[\"}]*](/u) b\n\n[r`[n]: /v\n",
+    "formatted": "a [*t[x][r`[n]{title=[}]*](/u) b\n\n[r`[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r`[n]{title=[}]</strong>](/u) b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "8f9fa8579f841f29"
+  },
+  {
+    "source": "a [t![x][r`[n]{title=\"[\"}]](/u) b\n",
+    "formatted": "a [t![x][r`[n]{title=[}]](/u) b\n",
+    "html": "<p>a [t![x][r`[n]{title=[}]](/u) b</p>",
+    "hash": "735517ab32342cbe"
+  },
+  {
+    "source": "a [t![x][r`[n]{title=\"[\"}]](/u) b\n\n[r`[n]: /v\n",
+    "formatted": "a [t![x][r`[n]{title=[}]](/u) b\n\n[r`[n]: /v\n",
+    "html": "<p>a [t![x][r`[n]{title=[}]](/u) b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "c517d52917d6201b"
+  },
+  {
+    "source": "a [t![x][r`[n]{title=\"[\"}]]{.x} b\n",
+    "formatted": "a [t![x][r`[n]{title=[}]]{.x} b\n",
+    "html": "<p>a [t![x][r`[n]{title=[}]]{.x} b</p>",
+    "hash": "075171b60c92ec44"
+  },
+  {
+    "source": "a [t![x][r`[n]{title=\"[\"}]]{.x} b\n\n[r`[n]: /v\n",
+    "formatted": "a [t![x][r`[n]{title=[}]]{.x} b\n\n[r`[n]: /v\n",
+    "html": "<p>a [t![x][r`[n]{title=[}]]{.x} b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "02d6eeb66f9a6abd"
+  },
+  {
+    "source": "a ^[t![x][r`[n]{title=\"[\"}]] b\n",
+    "formatted": "a ^[t![x][r`[n]{title=[}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r`[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "f5c68381a7b4cfa9"
+  },
+  {
+    "source": "a ^[t![x][r`[n]{title=\"[\"}]] b\n\n[r`[n]: /v\n",
+    "formatted": "a ^[t![x][r`[n]{title=[}]] b\n\n[r`[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r`[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r`[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "52eeedc09c916153"
+  },
+  {
+    "source": "a [*t![x][r`[n]{title=\"[\"}]*](/u) b\n",
+    "formatted": "a [*t![x][r`[n]{title=[}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r`[n]{title=[}]</strong>](/u) b</p>",
+    "hash": "3ff2562e69349e65"
+  },
+  {
+    "source": "a [*t![x][r`[n]{title=\"[\"}]*](/u) b\n\n[r`[n]: /v\n",
+    "formatted": "a [*t![x][r`[n]{title=[}]*](/u) b\n\n[r`[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r`[n]{title=[}]</strong>](/u) b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "84cf3406fa62e358"
+  },
+  {
+    "source": "a [t[x][r`[n]{title=\"]\"}]](/u) b\n",
+    "formatted": "a [t[x][r`[n]{title=]}]](/u) b\n",
+    "html": "<p>a [t[x][r`[n]{title=]}]](/u) b</p>",
+    "hash": "560e9c0cd3b6b499"
+  },
+  {
+    "source": "a [t[x][r`[n]{title=\"]\"}]](/u) b\n\n[r`[n]: /v\n",
+    "formatted": "a [t[x][r`[n]{title=]}]](/u) b\n\n[r`[n]: /v\n",
+    "html": "<p>a [t[x][r`[n]{title=]}]](/u) b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "e6af3f974fde0380"
+  },
+  {
+    "source": "a [t[x][r`[n]{title=\"]\"}]]{.x} b\n",
+    "formatted": "a [t[x][r`[n]{title=]}]]{.x} b\n",
+    "html": "<p>a [t[x][r`[n]{title=]}]]{.x} b</p>",
+    "hash": "be6b5d2b056d57ee"
+  },
+  {
+    "source": "a [t[x][r`[n]{title=\"]\"}]]{.x} b\n\n[r`[n]: /v\n",
+    "formatted": "a [t[x][r`[n]{title=]}]]{.x} b\n\n[r`[n]: /v\n",
+    "html": "<p>a [t[x][r`[n]{title=]}]]{.x} b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "b9e1e80b2651ec9a"
+  },
+  {
+    "source": "a ^[t[x][r`[n]{title=\"]\"}]] b\n",
+    "formatted": "a ^[t[x][r`[n]{title=]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r`[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "f57bebd268ae4250"
+  },
+  {
+    "source": "a ^[t[x][r`[n]{title=\"]\"}]] b\n\n[r`[n]: /v\n",
+    "formatted": "a ^[t[x][r`[n]{title=]}]] b\n\n[r`[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r`[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r`[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "0c8de5e8c916b118"
+  },
+  {
+    "source": "a [*t[x][r`[n]{title=\"]\"}]*](/u) b\n",
+    "formatted": "a [*t[x][r`[n]{title=]}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r`[n]{title=]}]</strong>](/u) b</p>",
+    "hash": "1223ce6301170894"
+  },
+  {
+    "source": "a [*t[x][r`[n]{title=\"]\"}]*](/u) b\n\n[r`[n]: /v\n",
+    "formatted": "a [*t[x][r`[n]{title=]}]*](/u) b\n\n[r`[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r`[n]{title=]}]</strong>](/u) b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "0645bdd22553e47e"
+  },
+  {
+    "source": "a [t![x][r`[n]{title=\"]\"}]](/u) b\n",
+    "formatted": "a [t![x][r`[n]{title=]}]](/u) b\n",
+    "html": "<p>a [t![x][r`[n]{title=]}]](/u) b</p>",
+    "hash": "d070556e3a5ad845"
+  },
+  {
+    "source": "a [t![x][r`[n]{title=\"]\"}]](/u) b\n\n[r`[n]: /v\n",
+    "formatted": "a [t![x][r`[n]{title=]}]](/u) b\n\n[r`[n]: /v\n",
+    "html": "<p>a [t![x][r`[n]{title=]}]](/u) b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "ea4f9b8b6f6ed6f5"
+  },
+  {
+    "source": "a [t![x][r`[n]{title=\"]\"}]]{.x} b\n",
+    "formatted": "a [t![x][r`[n]{title=]}]]{.x} b\n",
+    "html": "<p>a [t![x][r`[n]{title=]}]]{.x} b</p>",
+    "hash": "4137c6ec895c64e4"
+  },
+  {
+    "source": "a [t![x][r`[n]{title=\"]\"}]]{.x} b\n\n[r`[n]: /v\n",
+    "formatted": "a [t![x][r`[n]{title=]}]]{.x} b\n\n[r`[n]: /v\n",
+    "html": "<p>a [t![x][r`[n]{title=]}]]{.x} b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "365d55c992a0f540"
+  },
+  {
+    "source": "a ^[t![x][r`[n]{title=\"]\"}]] b\n",
+    "formatted": "a ^[t![x][r`[n]{title=]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r`[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "642726009317f9fb"
+  },
+  {
+    "source": "a ^[t![x][r`[n]{title=\"]\"}]] b\n\n[r`[n]: /v\n",
+    "formatted": "a ^[t![x][r`[n]{title=]}]] b\n\n[r`[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r`[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r`[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "28bdb7fb35e3304b"
+  },
+  {
+    "source": "a [*t![x][r`[n]{title=\"]\"}]*](/u) b\n",
+    "formatted": "a [*t![x][r`[n]{title=]}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r`[n]{title=]}]</strong>](/u) b</p>",
+    "hash": "8498dbd94e6b805b"
+  },
+  {
+    "source": "a [*t![x][r`[n]{title=\"]\"}]*](/u) b\n\n[r`[n]: /v\n",
+    "formatted": "a [*t![x][r`[n]{title=]}]*](/u) b\n\n[r`[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r`[n]{title=]}]</strong>](/u) b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "c3827ace7889cee2"
+  },
+  {
+    "source": "a [t[x][r`[n]{title=\"[x]\"}]](/u) b\n",
+    "formatted": "a [t[x][r`[n]{title=[x]}]](/u) b\n",
+    "html": "<p>a [t[x][r`[n]{title=[x]}]](/u) b</p>",
+    "hash": "124bf83645a939a4"
+  },
+  {
+    "source": "a [t[x][r`[n]{title=\"[x]\"}]](/u) b\n\n[r`[n]: /v\n",
+    "formatted": "a [t[x][r`[n]{title=[x]}]](/u) b\n\n[r`[n]: /v\n",
+    "html": "<p>a [t[x][r`[n]{title=[x]}]](/u) b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "6f9596f5ebb5ad27"
+  },
+  {
+    "source": "a [t[x][r`[n]{title=\"[x]\"}]]{.x} b\n",
+    "formatted": "a [t[x][r`[n]{title=[x]}]]{.x} b\n",
+    "html": "<p>a [t[x][r`[n]{title=[x]}]]{.x} b</p>",
+    "hash": "a118688aff28fcfe"
+  },
+  {
+    "source": "a [t[x][r`[n]{title=\"[x]\"}]]{.x} b\n\n[r`[n]: /v\n",
+    "formatted": "a [t[x][r`[n]{title=[x]}]]{.x} b\n\n[r`[n]: /v\n",
+    "html": "<p>a [t[x][r`[n]{title=[x]}]]{.x} b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "0dc7c4f06671e4e7"
+  },
+  {
+    "source": "a ^[t[x][r`[n]{title=\"[x]\"}]] b\n",
+    "formatted": "a ^[t[x][r`[n]{title=[x]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r`[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "071a943868d12b33"
+  },
+  {
+    "source": "a ^[t[x][r`[n]{title=\"[x]\"}]] b\n\n[r`[n]: /v\n",
+    "formatted": "a ^[t[x][r`[n]{title=[x]}]] b\n\n[r`[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r`[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r`[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "92c681f1010bb04d"
+  },
+  {
+    "source": "a [*t[x][r`[n]{title=\"[x]\"}]*](/u) b\n",
+    "formatted": "a [*t[x][r`[n]{title=[x]}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r`[n]{title=[x]}]</strong>](/u) b</p>",
+    "hash": "e05ada99006b446d"
+  },
+  {
+    "source": "a [*t[x][r`[n]{title=\"[x]\"}]*](/u) b\n\n[r`[n]: /v\n",
+    "formatted": "a [*t[x][r`[n]{title=[x]}]*](/u) b\n\n[r`[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r`[n]{title=[x]}]</strong>](/u) b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "921b50147821a54d"
+  },
+  {
+    "source": "a [t![x][r`[n]{title=\"[x]\"}]](/u) b\n",
+    "formatted": "a [t![x][r`[n]{title=[x]}]](/u) b\n",
+    "html": "<p>a [t![x][r`[n]{title=[x]}]](/u) b</p>",
+    "hash": "1dff984dc96cc9f0"
+  },
+  {
+    "source": "a [t![x][r`[n]{title=\"[x]\"}]](/u) b\n\n[r`[n]: /v\n",
+    "formatted": "a [t![x][r`[n]{title=[x]}]](/u) b\n\n[r`[n]: /v\n",
+    "html": "<p>a [t![x][r`[n]{title=[x]}]](/u) b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "2f01c1bb84e636b6"
+  },
+  {
+    "source": "a [t![x][r`[n]{title=\"[x]\"}]]{.x} b\n",
+    "formatted": "a [t![x][r`[n]{title=[x]}]]{.x} b\n",
+    "html": "<p>a [t![x][r`[n]{title=[x]}]]{.x} b</p>",
+    "hash": "5d5dd6a474bc62b8"
+  },
+  {
+    "source": "a [t![x][r`[n]{title=\"[x]\"}]]{.x} b\n\n[r`[n]: /v\n",
+    "formatted": "a [t![x][r`[n]{title=[x]}]]{.x} b\n\n[r`[n]: /v\n",
+    "html": "<p>a [t![x][r`[n]{title=[x]}]]{.x} b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "7276ccbb2ba9b957"
+  },
+  {
+    "source": "a ^[t![x][r`[n]{title=\"[x]\"}]] b\n",
+    "formatted": "a ^[t![x][r`[n]{title=[x]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r`[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "cef0528a1884c15d"
+  },
+  {
+    "source": "a ^[t![x][r`[n]{title=\"[x]\"}]] b\n\n[r`[n]: /v\n",
+    "formatted": "a ^[t![x][r`[n]{title=[x]}]] b\n\n[r`[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r`[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r`[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "f14f0a43eb009730"
+  },
+  {
+    "source": "a [*t![x][r`[n]{title=\"[x]\"}]*](/u) b\n",
+    "formatted": "a [*t![x][r`[n]{title=[x]}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r`[n]{title=[x]}]</strong>](/u) b</p>",
+    "hash": "ea91e04e1d777b12"
+  },
+  {
+    "source": "a [*t![x][r`[n]{title=\"[x]\"}]*](/u) b\n\n[r`[n]: /v\n",
+    "formatted": "a [*t![x][r`[n]{title=[x]}]*](/u) b\n\n[r`[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r`[n]{title=[x]}]</strong>](/u) b</p>\n<p>[r`[n]: /v</p>",
+    "hash": "9442c22fcd0bab13"
+  },
+  {
+    "source": "a [t[x][r{[n]]](/u) b\n",
+    "formatted": "a [t[x][r{[n]]](/u) b\n",
+    "html": "<p>a [t[x][r{[n]]](/u) b</p>",
+    "hash": "38b2ae0e4a56c6e3"
+  },
+  {
+    "source": "a [t[x][r{[n]]](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [t[x][r{[n]]](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t[x][r{[n]]](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "d6f4b0e8521e5200"
+  },
+  {
+    "source": "a [t[x][r{[n]]]{.x} b\n",
+    "formatted": "a [t[x][r{[n]]]{.x} b\n",
+    "html": "<p>a [t[x][r{[n]]]{.x} b</p>",
+    "hash": "5ec9483a980611ca"
+  },
+  {
+    "source": "a [t[x][r{[n]]]{.x} b\n\n[r{[n]: /v\n",
+    "formatted": "a [t[x][r{[n]]]{.x} b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t[x][r{[n]]]{.x} b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "deee8d3220e4ecea"
+  },
+  {
+    "source": "a ^[t[x][r{[n]]] b\n",
+    "formatted": "a ^[t[x][r{[n]]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r{[n]<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "08a77cea6978c22d"
+  },
+  {
+    "source": "a ^[t[x][r{[n]]] b\n\n[r{[n]: /v\n",
+    "formatted": "a ^[t[x][r{[n]]] b\n\n[r{[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r{[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r{[n]<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "9abae87f8ca216ad"
+  },
+  {
+    "source": "a [*t[x][r{[n]]*](/u) b\n",
+    "formatted": "a [*t[x][r{[n]]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r{[n]]</strong>](/u) b</p>",
+    "hash": "b240a364cca5a062"
+  },
+  {
+    "source": "a [*t[x][r{[n]]*](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [*t[x][r{[n]]*](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r{[n]]</strong>](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "11d4d16935de0215"
+  },
+  {
+    "source": "a [t![x][r{[n]]](/u) b\n",
+    "formatted": "a [t![x][r{[n]]](/u) b\n",
+    "html": "<p>a [t![x][r{[n]]](/u) b</p>",
+    "hash": "5db2472ff15c2c3e"
+  },
+  {
+    "source": "a [t![x][r{[n]]](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [t![x][r{[n]]](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t![x][r{[n]]](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "3c992689713849d4"
+  },
+  {
+    "source": "a [t![x][r{[n]]]{.x} b\n",
+    "formatted": "a [t![x][r{[n]]]{.x} b\n",
+    "html": "<p>a [t![x][r{[n]]]{.x} b</p>",
+    "hash": "27e1b8a8c18f8a13"
+  },
+  {
+    "source": "a [t![x][r{[n]]]{.x} b\n\n[r{[n]: /v\n",
+    "formatted": "a [t![x][r{[n]]]{.x} b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t![x][r{[n]]]{.x} b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "7b8324d994e4cbd0"
+  },
+  {
+    "source": "a ^[t![x][r{[n]]] b\n",
+    "formatted": "a ^[t![x][r{[n]]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r{[n]<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "cdbe0d2080bcb770"
+  },
+  {
+    "source": "a ^[t![x][r{[n]]] b\n\n[r{[n]: /v\n",
+    "formatted": "a ^[t![x][r{[n]]] b\n\n[r{[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r{[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r{[n]<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "9904426b4b9bdb0b"
+  },
+  {
+    "source": "a [*t![x][r{[n]]*](/u) b\n",
+    "formatted": "a [*t![x][r{[n]]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r{[n]]</strong>](/u) b</p>",
+    "hash": "395e9208d6358493"
+  },
+  {
+    "source": "a [*t![x][r{[n]]*](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [*t![x][r{[n]]*](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r{[n]]</strong>](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "f76e7ec65e8f83f3"
+  },
+  {
+    "source": "a [t[x][r{[n]{.x}]](/u) b\n",
+    "formatted": "a [t[x][r{[n]{.x}]](/u) b\n",
+    "html": "<p>a [t[x][r{[n]{.x}]](/u) b</p>",
+    "hash": "c19deab254af4e0b"
+  },
+  {
+    "source": "a [t[x][r{[n]{.x}]](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [t[x][r{[n]{.x}]](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t[x][r{[n]{.x}]](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "138ec41ae7957539"
+  },
+  {
+    "source": "a [t[x][r{[n]{.x}]]{.x} b\n",
+    "formatted": "a [t[x][r{[n]{.x}]]{.x} b\n",
+    "html": "<p>a [t[x][r{[n]{.x}]]{.x} b</p>",
+    "hash": "8f8ea4f06ec72d2d"
+  },
+  {
+    "source": "a [t[x][r{[n]{.x}]]{.x} b\n\n[r{[n]: /v\n",
+    "formatted": "a [t[x][r{[n]{.x}]]{.x} b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t[x][r{[n]{.x}]]{.x} b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "095ad4f00a39b4e6"
+  },
+  {
+    "source": "a ^[t[x][r{[n]{.x}]] b\n",
+    "formatted": "a ^[t[x][r{[n]{.x}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r{[n]{.x}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "33619b839d80a2a7"
+  },
+  {
+    "source": "a ^[t[x][r{[n]{.x}]] b\n\n[r{[n]: /v\n",
+    "formatted": "a ^[t[x][r{[n]{.x}]] b\n\n[r{[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r{[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r{[n]{.x}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "9b5941acf41e4f85"
+  },
+  {
+    "source": "a [*t[x][r{[n]{.x}]*](/u) b\n",
+    "formatted": "a [*t[x][r{[n]{.x}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r{[n]{.x}]</strong>](/u) b</p>",
+    "hash": "0f2c83dc0953f67e"
+  },
+  {
+    "source": "a [*t[x][r{[n]{.x}]*](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [*t[x][r{[n]{.x}]*](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r{[n]{.x}]</strong>](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "781b159f17f290ec"
+  },
+  {
+    "source": "a [t![x][r{[n]{.x}]](/u) b\n",
+    "formatted": "a [t![x][r{[n]{.x}]](/u) b\n",
+    "html": "<p>a [t![x][r{[n]{.x}]](/u) b</p>",
+    "hash": "0627295d862ef92c"
+  },
+  {
+    "source": "a [t![x][r{[n]{.x}]](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [t![x][r{[n]{.x}]](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t![x][r{[n]{.x}]](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "0327efa5042cf0a3"
+  },
+  {
+    "source": "a [t![x][r{[n]{.x}]]{.x} b\n",
+    "formatted": "a [t![x][r{[n]{.x}]]{.x} b\n",
+    "html": "<p>a [t![x][r{[n]{.x}]]{.x} b</p>",
+    "hash": "13cff0d2bc115669"
+  },
+  {
+    "source": "a [t![x][r{[n]{.x}]]{.x} b\n\n[r{[n]: /v\n",
+    "formatted": "a [t![x][r{[n]{.x}]]{.x} b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t![x][r{[n]{.x}]]{.x} b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "a68409529b379be5"
+  },
+  {
+    "source": "a ^[t![x][r{[n]{.x}]] b\n",
+    "formatted": "a ^[t![x][r{[n]{.x}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r{[n]{.x}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "ccfaacee49eb0402"
+  },
+  {
+    "source": "a ^[t![x][r{[n]{.x}]] b\n\n[r{[n]: /v\n",
+    "formatted": "a ^[t![x][r{[n]{.x}]] b\n\n[r{[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r{[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r{[n]{.x}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "e7b9bba2e7274c96"
+  },
+  {
+    "source": "a [*t![x][r{[n]{.x}]*](/u) b\n",
+    "formatted": "a [*t![x][r{[n]{.x}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r{[n]{.x}]</strong>](/u) b</p>",
+    "hash": "dad77fe8001451dd"
+  },
+  {
+    "source": "a [*t![x][r{[n]{.x}]*](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [*t![x][r{[n]{.x}]*](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r{[n]{.x}]</strong>](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "a337e6c0b152395b"
+  },
+  {
+    "source": "a [t[x][r{[n]{title=\"[\"}]](/u) b\n",
+    "formatted": "a [t[x][r{[n]{title=[}]](/u) b\n",
+    "html": "<p>a [t[x][r{[n]{title=[}]](/u) b</p>",
+    "hash": "b37411a12cf0ad89"
+  },
+  {
+    "source": "a [t[x][r{[n]{title=\"[\"}]](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [t[x][r{[n]{title=[}]](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t[x][r{[n]{title=[}]](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "18e30a5f4a8569e0"
+  },
+  {
+    "source": "a [t[x][r{[n]{title=\"[\"}]]{.x} b\n",
+    "formatted": "a [t[x][r{[n]{title=[}]]{.x} b\n",
+    "html": "<p>a [t[x][r{[n]{title=[}]]{.x} b</p>",
+    "hash": "282b5fc1f40a236c"
+  },
+  {
+    "source": "a [t[x][r{[n]{title=\"[\"}]]{.x} b\n\n[r{[n]: /v\n",
+    "formatted": "a [t[x][r{[n]{title=[}]]{.x} b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t[x][r{[n]{title=[}]]{.x} b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "c096011d55218583"
+  },
+  {
+    "source": "a ^[t[x][r{[n]{title=\"[\"}]] b\n",
+    "formatted": "a ^[t[x][r{[n]{title=[}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r{[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "a3a66982dd272ed1"
+  },
+  {
+    "source": "a ^[t[x][r{[n]{title=\"[\"}]] b\n\n[r{[n]: /v\n",
+    "formatted": "a ^[t[x][r{[n]{title=[}]] b\n\n[r{[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r{[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r{[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "51aeecd5a5564fb3"
+  },
+  {
+    "source": "a [*t[x][r{[n]{title=\"[\"}]*](/u) b\n",
+    "formatted": "a [*t[x][r{[n]{title=[}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r{[n]{title=[}]</strong>](/u) b</p>",
+    "hash": "ccef5825269bf107"
+  },
+  {
+    "source": "a [*t[x][r{[n]{title=\"[\"}]*](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [*t[x][r{[n]{title=[}]*](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r{[n]{title=[}]</strong>](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "305a44e21ff36f84"
+  },
+  {
+    "source": "a [t![x][r{[n]{title=\"[\"}]](/u) b\n",
+    "formatted": "a [t![x][r{[n]{title=[}]](/u) b\n",
+    "html": "<p>a [t![x][r{[n]{title=[}]](/u) b</p>",
+    "hash": "f9a4ada965447d49"
+  },
+  {
+    "source": "a [t![x][r{[n]{title=\"[\"}]](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [t![x][r{[n]{title=[}]](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t![x][r{[n]{title=[}]](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "80f96f141a661eef"
+  },
+  {
+    "source": "a [t![x][r{[n]{title=\"[\"}]]{.x} b\n",
+    "formatted": "a [t![x][r{[n]{title=[}]]{.x} b\n",
+    "html": "<p>a [t![x][r{[n]{title=[}]]{.x} b</p>",
+    "hash": "a073d5848a81734b"
+  },
+  {
+    "source": "a [t![x][r{[n]{title=\"[\"}]]{.x} b\n\n[r{[n]: /v\n",
+    "formatted": "a [t![x][r{[n]{title=[}]]{.x} b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t![x][r{[n]{title=[}]]{.x} b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "141537f4be1dfbdc"
+  },
+  {
+    "source": "a ^[t![x][r{[n]{title=\"[\"}]] b\n",
+    "formatted": "a ^[t![x][r{[n]{title=[}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r{[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "90f33b3f72a7b76a"
+  },
+  {
+    "source": "a ^[t![x][r{[n]{title=\"[\"}]] b\n\n[r{[n]: /v\n",
+    "formatted": "a ^[t![x][r{[n]{title=[}]] b\n\n[r{[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r{[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r{[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "4981ebd7ef3d768c"
+  },
+  {
+    "source": "a [*t![x][r{[n]{title=\"[\"}]*](/u) b\n",
+    "formatted": "a [*t![x][r{[n]{title=[}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r{[n]{title=[}]</strong>](/u) b</p>",
+    "hash": "734f97c440669131"
+  },
+  {
+    "source": "a [*t![x][r{[n]{title=\"[\"}]*](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [*t![x][r{[n]{title=[}]*](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r{[n]{title=[}]</strong>](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "4dbc0c08eed67013"
+  },
+  {
+    "source": "a [t[x][r{[n]{title=\"]\"}]](/u) b\n",
+    "formatted": "a [t[x][r{[n]{title=]}]](/u) b\n",
+    "html": "<p>a [t[x][r{[n]{title=]}]](/u) b</p>",
+    "hash": "e5f01779e0798579"
+  },
+  {
+    "source": "a [t[x][r{[n]{title=\"]\"}]](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [t[x][r{[n]{title=]}]](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t[x][r{[n]{title=]}]](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "d151116548fa9898"
+  },
+  {
+    "source": "a [t[x][r{[n]{title=\"]\"}]]{.x} b\n",
+    "formatted": "a [t[x][r{[n]{title=]}]]{.x} b\n",
+    "html": "<p>a [t[x][r{[n]{title=]}]]{.x} b</p>",
+    "hash": "cdac91336f79b830"
+  },
+  {
+    "source": "a [t[x][r{[n]{title=\"]\"}]]{.x} b\n\n[r{[n]: /v\n",
+    "formatted": "a [t[x][r{[n]{title=]}]]{.x} b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t[x][r{[n]{title=]}]]{.x} b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "4f09852e2f4b00a3"
+  },
+  {
+    "source": "a ^[t[x][r{[n]{title=\"]\"}]] b\n",
+    "formatted": "a ^[t[x][r{[n]{title=]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r{[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "6abaef96e30fe773"
+  },
+  {
+    "source": "a ^[t[x][r{[n]{title=\"]\"}]] b\n\n[r{[n]: /v\n",
+    "formatted": "a ^[t[x][r{[n]{title=]}]] b\n\n[r{[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r{[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r{[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "a7452def45f7e787"
+  },
+  {
+    "source": "a [*t[x][r{[n]{title=\"]\"}]*](/u) b\n",
+    "formatted": "a [*t[x][r{[n]{title=]}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r{[n]{title=]}]</strong>](/u) b</p>",
+    "hash": "9ee073353ed3d894"
+  },
+  {
+    "source": "a [*t[x][r{[n]{title=\"]\"}]*](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [*t[x][r{[n]{title=]}]*](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r{[n]{title=]}]</strong>](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "b7bfe90bd80e208e"
+  },
+  {
+    "source": "a [t![x][r{[n]{title=\"]\"}]](/u) b\n",
+    "formatted": "a [t![x][r{[n]{title=]}]](/u) b\n",
+    "html": "<p>a [t![x][r{[n]{title=]}]](/u) b</p>",
+    "hash": "10c1e674e7d0326c"
+  },
+  {
+    "source": "a [t![x][r{[n]{title=\"]\"}]](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [t![x][r{[n]{title=]}]](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t![x][r{[n]{title=]}]](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "ed21e728dbf55f24"
+  },
+  {
+    "source": "a [t![x][r{[n]{title=\"]\"}]]{.x} b\n",
+    "formatted": "a [t![x][r{[n]{title=]}]]{.x} b\n",
+    "html": "<p>a [t![x][r{[n]{title=]}]]{.x} b</p>",
+    "hash": "844992b952118f1c"
+  },
+  {
+    "source": "a [t![x][r{[n]{title=\"]\"}]]{.x} b\n\n[r{[n]: /v\n",
+    "formatted": "a [t![x][r{[n]{title=]}]]{.x} b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t![x][r{[n]{title=]}]]{.x} b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "ae02e2ffb57874a2"
+  },
+  {
+    "source": "a ^[t![x][r{[n]{title=\"]\"}]] b\n",
+    "formatted": "a ^[t![x][r{[n]{title=]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r{[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "2a85375aef4963a0"
+  },
+  {
+    "source": "a ^[t![x][r{[n]{title=\"]\"}]] b\n\n[r{[n]: /v\n",
+    "formatted": "a ^[t![x][r{[n]{title=]}]] b\n\n[r{[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r{[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r{[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "3e8afb31b85f4226"
+  },
+  {
+    "source": "a [*t![x][r{[n]{title=\"]\"}]*](/u) b\n",
+    "formatted": "a [*t![x][r{[n]{title=]}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r{[n]{title=]}]</strong>](/u) b</p>",
+    "hash": "10572cc672fe3602"
+  },
+  {
+    "source": "a [*t![x][r{[n]{title=\"]\"}]*](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [*t![x][r{[n]{title=]}]*](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r{[n]{title=]}]</strong>](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "bb5fffbc85ebbe8f"
+  },
+  {
+    "source": "a [t[x][r{[n]{title=\"[x]\"}]](/u) b\n",
+    "formatted": "a [t[x][r{[n]{title=[x]}]](/u) b\n",
+    "html": "<p>a [t[x][r{[n]{title=[x]}]](/u) b</p>",
+    "hash": "5db445c3980476e0"
+  },
+  {
+    "source": "a [t[x][r{[n]{title=\"[x]\"}]](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [t[x][r{[n]{title=[x]}]](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t[x][r{[n]{title=[x]}]](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "6e3f452fcecec974"
+  },
+  {
+    "source": "a [t[x][r{[n]{title=\"[x]\"}]]{.x} b\n",
+    "formatted": "a [t[x][r{[n]{title=[x]}]]{.x} b\n",
+    "html": "<p>a [t[x][r{[n]{title=[x]}]]{.x} b</p>",
+    "hash": "fe173aef59d21d02"
+  },
+  {
+    "source": "a [t[x][r{[n]{title=\"[x]\"}]]{.x} b\n\n[r{[n]: /v\n",
+    "formatted": "a [t[x][r{[n]{title=[x]}]]{.x} b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t[x][r{[n]{title=[x]}]]{.x} b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "728335da3a0b1200"
+  },
+  {
+    "source": "a ^[t[x][r{[n]{title=\"[x]\"}]] b\n",
+    "formatted": "a ^[t[x][r{[n]{title=[x]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r{[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "77ee36a3eb6f4fa7"
+  },
+  {
+    "source": "a ^[t[x][r{[n]{title=\"[x]\"}]] b\n\n[r{[n]: /v\n",
+    "formatted": "a ^[t[x][r{[n]{title=[x]}]] b\n\n[r{[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r{[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r{[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "9e475ad2851cd4f2"
+  },
+  {
+    "source": "a [*t[x][r{[n]{title=\"[x]\"}]*](/u) b\n",
+    "formatted": "a [*t[x][r{[n]{title=[x]}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r{[n]{title=[x]}]</strong>](/u) b</p>",
+    "hash": "3dec42069e08c856"
+  },
+  {
+    "source": "a [*t[x][r{[n]{title=\"[x]\"}]*](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [*t[x][r{[n]{title=[x]}]*](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r{[n]{title=[x]}]</strong>](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "41329153546e161b"
+  },
+  {
+    "source": "a [t![x][r{[n]{title=\"[x]\"}]](/u) b\n",
+    "formatted": "a [t![x][r{[n]{title=[x]}]](/u) b\n",
+    "html": "<p>a [t![x][r{[n]{title=[x]}]](/u) b</p>",
+    "hash": "8e52e63928523f1f"
+  },
+  {
+    "source": "a [t![x][r{[n]{title=\"[x]\"}]](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [t![x][r{[n]{title=[x]}]](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t![x][r{[n]{title=[x]}]](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "dbf5ad5405d50b54"
+  },
+  {
+    "source": "a [t![x][r{[n]{title=\"[x]\"}]]{.x} b\n",
+    "formatted": "a [t![x][r{[n]{title=[x]}]]{.x} b\n",
+    "html": "<p>a [t![x][r{[n]{title=[x]}]]{.x} b</p>",
+    "hash": "416635cc6511d3c1"
+  },
+  {
+    "source": "a [t![x][r{[n]{title=\"[x]\"}]]{.x} b\n\n[r{[n]: /v\n",
+    "formatted": "a [t![x][r{[n]{title=[x]}]]{.x} b\n\n[r{[n]: /v\n",
+    "html": "<p>a [t![x][r{[n]{title=[x]}]]{.x} b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "39c46415569164fc"
+  },
+  {
+    "source": "a ^[t![x][r{[n]{title=\"[x]\"}]] b\n",
+    "formatted": "a ^[t![x][r{[n]{title=[x]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r{[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "b022a9cf62efd5f5"
+  },
+  {
+    "source": "a ^[t![x][r{[n]{title=\"[x]\"}]] b\n\n[r{[n]: /v\n",
+    "formatted": "a ^[t![x][r{[n]{title=[x]}]] b\n\n[r{[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r{[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r{[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "748abd9a43d5a5e8"
+  },
+  {
+    "source": "a [*t![x][r{[n]{title=\"[x]\"}]*](/u) b\n",
+    "formatted": "a [*t![x][r{[n]{title=[x]}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r{[n]{title=[x]}]</strong>](/u) b</p>",
+    "hash": "7f32316f3bd614ed"
+  },
+  {
+    "source": "a [*t![x][r{[n]{title=\"[x]\"}]*](/u) b\n\n[r{[n]: /v\n",
+    "formatted": "a [*t![x][r{[n]{title=[x]}]*](/u) b\n\n[r{[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r{[n]{title=[x]}]</strong>](/u) b</p>\n<p>[r{[n]: /v</p>",
+    "hash": "59b83f3faaf03886"
+  },
+  {
+    "source": "a [t[x][r%%[n]]](/u) b\n",
+    "formatted": "a [t[x][r%%[n]]](/u) b\n",
+    "html": "<p>a [t[x][r%%[n]]](/u) b</p>",
+    "hash": "05f695c42ee276bb"
+  },
+  {
+    "source": "a [t[x][r%%[n]]](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t[x][r%%[n]]](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t[x][r%%[n]]](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "f9bd63a119504c79"
+  },
+  {
+    "source": "a [t[x][r%%[n]]]{.x} b\n",
+    "formatted": "a [t[x][r%%[n]]]{.x} b\n",
+    "html": "<p>a [t[x][r%%[n]]]{.x} b</p>",
+    "hash": "c24c0b71995400d4"
+  },
+  {
+    "source": "a [t[x][r%%[n]]]{.x} b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t[x][r%%[n]]]{.x} b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t[x][r%%[n]]]{.x} b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "a8947b065896ba3e"
+  },
+  {
+    "source": "a ^[t[x][r%%[n]]] b\n",
+    "formatted": "a ^[t[x][r%%[n]]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r%%[n]<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "d24c5820cfba0e14"
+  },
+  {
+    "source": "a ^[t[x][r%%[n]]] b\n\n[r%%[n]: /v\n",
+    "formatted": "a ^[t[x][r%%[n]]] b\n\n[r%%[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r%%[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r%%[n]<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "cfaad4875ee59cd7"
+  },
+  {
+    "source": "a [*t[x][r%%[n]]*](/u) b\n",
+    "formatted": "a [*t[x][r%%[n]]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r%%[n]]</strong>](/u) b</p>",
+    "hash": "0c42a988df109da0"
+  },
+  {
+    "source": "a [*t[x][r%%[n]]*](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [*t[x][r%%[n]]*](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r%%[n]]</strong>](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "2364a26320435f6e"
+  },
+  {
+    "source": "a [t![x][r%%[n]]](/u) b\n",
+    "formatted": "a [t![x][r%%[n]]](/u) b\n",
+    "html": "<p>a [t![x][r%%[n]]](/u) b</p>",
+    "hash": "421dd6f875239103"
+  },
+  {
+    "source": "a [t![x][r%%[n]]](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t![x][r%%[n]]](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t![x][r%%[n]]](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "bf4c87c33fbdc296"
+  },
+  {
+    "source": "a [t![x][r%%[n]]]{.x} b\n",
+    "formatted": "a [t![x][r%%[n]]]{.x} b\n",
+    "html": "<p>a [t![x][r%%[n]]]{.x} b</p>",
+    "hash": "fc07762b2ef15364"
+  },
+  {
+    "source": "a [t![x][r%%[n]]]{.x} b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t![x][r%%[n]]]{.x} b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t![x][r%%[n]]]{.x} b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "56e454bf26b07d51"
+  },
+  {
+    "source": "a ^[t![x][r%%[n]]] b\n",
+    "formatted": "a ^[t![x][r%%[n]]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r%%[n]<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "f4be69f45afbe6b6"
+  },
+  {
+    "source": "a ^[t![x][r%%[n]]] b\n\n[r%%[n]: /v\n",
+    "formatted": "a ^[t![x][r%%[n]]] b\n\n[r%%[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r%%[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r%%[n]<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "6e7205930bff4923"
+  },
+  {
+    "source": "a [*t![x][r%%[n]]*](/u) b\n",
+    "formatted": "a [*t![x][r%%[n]]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r%%[n]]</strong>](/u) b</p>",
+    "hash": "65a247d103e09580"
+  },
+  {
+    "source": "a [*t![x][r%%[n]]*](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [*t![x][r%%[n]]*](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r%%[n]]</strong>](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "cfdc44386e4e2329"
+  },
+  {
+    "source": "a [t[x][r%%[n]{.x}]](/u) b\n",
+    "formatted": "a [t[x][r%%[n]{.x}]](/u) b\n",
+    "html": "<p>a [t[x][r%%[n]{.x}]](/u) b</p>",
+    "hash": "de1eb146ff685318"
+  },
+  {
+    "source": "a [t[x][r%%[n]{.x}]](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t[x][r%%[n]{.x}]](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t[x][r%%[n]{.x}]](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "47d011a4ecc373f2"
+  },
+  {
+    "source": "a [t[x][r%%[n]{.x}]]{.x} b\n",
+    "formatted": "a [t[x][r%%[n]{.x}]]{.x} b\n",
+    "html": "<p>a [t[x][r%%[n]{.x}]]{.x} b</p>",
+    "hash": "f6a2582d86009ee6"
+  },
+  {
+    "source": "a [t[x][r%%[n]{.x}]]{.x} b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t[x][r%%[n]{.x}]]{.x} b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t[x][r%%[n]{.x}]]{.x} b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "dba411e27372d194"
+  },
+  {
+    "source": "a ^[t[x][r%%[n]{.x}]] b\n",
+    "formatted": "a ^[t[x][r%%[n]{.x}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r%%[n]{.x}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "89522e60b8cf9157"
+  },
+  {
+    "source": "a ^[t[x][r%%[n]{.x}]] b\n\n[r%%[n]: /v\n",
+    "formatted": "a ^[t[x][r%%[n]{.x}]] b\n\n[r%%[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r%%[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r%%[n]{.x}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "851c64ff6cf5a03b"
+  },
+  {
+    "source": "a [*t[x][r%%[n]{.x}]*](/u) b\n",
+    "formatted": "a [*t[x][r%%[n]{.x}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r%%[n]{.x}]</strong>](/u) b</p>",
+    "hash": "76bb5da06e32cf01"
+  },
+  {
+    "source": "a [*t[x][r%%[n]{.x}]*](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [*t[x][r%%[n]{.x}]*](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r%%[n]{.x}]</strong>](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "f937039ed66af3bb"
+  },
+  {
+    "source": "a [t![x][r%%[n]{.x}]](/u) b\n",
+    "formatted": "a [t![x][r%%[n]{.x}]](/u) b\n",
+    "html": "<p>a [t![x][r%%[n]{.x}]](/u) b</p>",
+    "hash": "27cb2e2d83146f40"
+  },
+  {
+    "source": "a [t![x][r%%[n]{.x}]](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t![x][r%%[n]{.x}]](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t![x][r%%[n]{.x}]](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "f1d6ac6c78a17b53"
+  },
+  {
+    "source": "a [t![x][r%%[n]{.x}]]{.x} b\n",
+    "formatted": "a [t![x][r%%[n]{.x}]]{.x} b\n",
+    "html": "<p>a [t![x][r%%[n]{.x}]]{.x} b</p>",
+    "hash": "b09254e49505f15d"
+  },
+  {
+    "source": "a [t![x][r%%[n]{.x}]]{.x} b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t![x][r%%[n]{.x}]]{.x} b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t![x][r%%[n]{.x}]]{.x} b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "657bafa1e458aaa9"
+  },
+  {
+    "source": "a ^[t![x][r%%[n]{.x}]] b\n",
+    "formatted": "a ^[t![x][r%%[n]{.x}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r%%[n]{.x}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "fa018e5ddef04490"
+  },
+  {
+    "source": "a ^[t![x][r%%[n]{.x}]] b\n\n[r%%[n]: /v\n",
+    "formatted": "a ^[t![x][r%%[n]{.x}]] b\n\n[r%%[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r%%[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r%%[n]{.x}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "0ff052037322a552"
+  },
+  {
+    "source": "a [*t![x][r%%[n]{.x}]*](/u) b\n",
+    "formatted": "a [*t![x][r%%[n]{.x}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r%%[n]{.x}]</strong>](/u) b</p>",
+    "hash": "65034c39e83df121"
+  },
+  {
+    "source": "a [*t![x][r%%[n]{.x}]*](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [*t![x][r%%[n]{.x}]*](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r%%[n]{.x}]</strong>](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "aa7e5f8e5d8597f8"
+  },
+  {
+    "source": "a [t[x][r%%[n]{title=\"[\"}]](/u) b\n",
+    "formatted": "a [t[x][r%%[n]{title=[}]](/u) b\n",
+    "html": "<p>a [t[x][r%%[n]{title=[}]](/u) b</p>",
+    "hash": "89c689a93b5696fb"
+  },
+  {
+    "source": "a [t[x][r%%[n]{title=\"[\"}]](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t[x][r%%[n]{title=[}]](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t[x][r%%[n]{title=[}]](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "a6d3f4019c168470"
+  },
+  {
+    "source": "a [t[x][r%%[n]{title=\"[\"}]]{.x} b\n",
+    "formatted": "a [t[x][r%%[n]{title=[}]]{.x} b\n",
+    "html": "<p>a [t[x][r%%[n]{title=[}]]{.x} b</p>",
+    "hash": "1a4bf2239b897bb7"
+  },
+  {
+    "source": "a [t[x][r%%[n]{title=\"[\"}]]{.x} b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t[x][r%%[n]{title=[}]]{.x} b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t[x][r%%[n]{title=[}]]{.x} b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "d5c0fd7b3860dafe"
+  },
+  {
+    "source": "a ^[t[x][r%%[n]{title=\"[\"}]] b\n",
+    "formatted": "a ^[t[x][r%%[n]{title=[}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r%%[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "f23a1be04d45077c"
+  },
+  {
+    "source": "a ^[t[x][r%%[n]{title=\"[\"}]] b\n\n[r%%[n]: /v\n",
+    "formatted": "a ^[t[x][r%%[n]{title=[}]] b\n\n[r%%[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r%%[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r%%[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "e9fd454fb144140e"
+  },
+  {
+    "source": "a [*t[x][r%%[n]{title=\"[\"}]*](/u) b\n",
+    "formatted": "a [*t[x][r%%[n]{title=[}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r%%[n]{title=[}]</strong>](/u) b</p>",
+    "hash": "87a4453436374c85"
+  },
+  {
+    "source": "a [*t[x][r%%[n]{title=\"[\"}]*](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [*t[x][r%%[n]{title=[}]*](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r%%[n]{title=[}]</strong>](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "d658bef261dd725e"
+  },
+  {
+    "source": "a [t![x][r%%[n]{title=\"[\"}]](/u) b\n",
+    "formatted": "a [t![x][r%%[n]{title=[}]](/u) b\n",
+    "html": "<p>a [t![x][r%%[n]{title=[}]](/u) b</p>",
+    "hash": "33f9dc949bc53e6c"
+  },
+  {
+    "source": "a [t![x][r%%[n]{title=\"[\"}]](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t![x][r%%[n]{title=[}]](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t![x][r%%[n]{title=[}]](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "802666435ce72757"
+  },
+  {
+    "source": "a [t![x][r%%[n]{title=\"[\"}]]{.x} b\n",
+    "formatted": "a [t![x][r%%[n]{title=[}]]{.x} b\n",
+    "html": "<p>a [t![x][r%%[n]{title=[}]]{.x} b</p>",
+    "hash": "4590f99bf725cf9b"
+  },
+  {
+    "source": "a [t![x][r%%[n]{title=\"[\"}]]{.x} b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t![x][r%%[n]{title=[}]]{.x} b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t![x][r%%[n]{title=[}]]{.x} b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "4436821dd4d136f1"
+  },
+  {
+    "source": "a ^[t![x][r%%[n]{title=\"[\"}]] b\n",
+    "formatted": "a ^[t![x][r%%[n]{title=[}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r%%[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "b10a81c436c74c28"
+  },
+  {
+    "source": "a ^[t![x][r%%[n]{title=\"[\"}]] b\n\n[r%%[n]: /v\n",
+    "formatted": "a ^[t![x][r%%[n]{title=[}]] b\n\n[r%%[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r%%[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r%%[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "a607b3360363b909"
+  },
+  {
+    "source": "a [*t![x][r%%[n]{title=\"[\"}]*](/u) b\n",
+    "formatted": "a [*t![x][r%%[n]{title=[}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r%%[n]{title=[}]</strong>](/u) b</p>",
+    "hash": "662b5eb94638d1b9"
+  },
+  {
+    "source": "a [*t![x][r%%[n]{title=\"[\"}]*](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [*t![x][r%%[n]{title=[}]*](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r%%[n]{title=[}]</strong>](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "9dce0895bc0626f0"
+  },
+  {
+    "source": "a [t[x][r%%[n]{title=\"]\"}]](/u) b\n",
+    "formatted": "a [t[x][r%%[n]{title=]}]](/u) b\n",
+    "html": "<p>a [t[x][r%%[n]{title=]}]](/u) b</p>",
+    "hash": "c9e2bb0c3385d2aa"
+  },
+  {
+    "source": "a [t[x][r%%[n]{title=\"]\"}]](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t[x][r%%[n]{title=]}]](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t[x][r%%[n]{title=]}]](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "b5c92d46176205ae"
+  },
+  {
+    "source": "a [t[x][r%%[n]{title=\"]\"}]]{.x} b\n",
+    "formatted": "a [t[x][r%%[n]{title=]}]]{.x} b\n",
+    "html": "<p>a [t[x][r%%[n]{title=]}]]{.x} b</p>",
+    "hash": "d0573920f8d2611d"
+  },
+  {
+    "source": "a [t[x][r%%[n]{title=\"]\"}]]{.x} b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t[x][r%%[n]{title=]}]]{.x} b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t[x][r%%[n]{title=]}]]{.x} b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "861d79d652013f9f"
+  },
+  {
+    "source": "a ^[t[x][r%%[n]{title=\"]\"}]] b\n",
+    "formatted": "a ^[t[x][r%%[n]{title=]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r%%[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "90649e6d9cd0480b"
+  },
+  {
+    "source": "a ^[t[x][r%%[n]{title=\"]\"}]] b\n\n[r%%[n]: /v\n",
+    "formatted": "a ^[t[x][r%%[n]{title=]}]] b\n\n[r%%[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r%%[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r%%[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "f061ed802f086ef0"
+  },
+  {
+    "source": "a [*t[x][r%%[n]{title=\"]\"}]*](/u) b\n",
+    "formatted": "a [*t[x][r%%[n]{title=]}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r%%[n]{title=]}]</strong>](/u) b</p>",
+    "hash": "dcb9f5a3489af1f7"
+  },
+  {
+    "source": "a [*t[x][r%%[n]{title=\"]\"}]*](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [*t[x][r%%[n]{title=]}]*](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r%%[n]{title=]}]</strong>](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "f8cd278dfbd45f65"
+  },
+  {
+    "source": "a [t![x][r%%[n]{title=\"]\"}]](/u) b\n",
+    "formatted": "a [t![x][r%%[n]{title=]}]](/u) b\n",
+    "html": "<p>a [t![x][r%%[n]{title=]}]](/u) b</p>",
+    "hash": "49d4c86f526269f9"
+  },
+  {
+    "source": "a [t![x][r%%[n]{title=\"]\"}]](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t![x][r%%[n]{title=]}]](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t![x][r%%[n]{title=]}]](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "d3ee7af8f499ba62"
+  },
+  {
+    "source": "a [t![x][r%%[n]{title=\"]\"}]]{.x} b\n",
+    "formatted": "a [t![x][r%%[n]{title=]}]]{.x} b\n",
+    "html": "<p>a [t![x][r%%[n]{title=]}]]{.x} b</p>",
+    "hash": "2b61c1838dbae11e"
+  },
+  {
+    "source": "a [t![x][r%%[n]{title=\"]\"}]]{.x} b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t![x][r%%[n]{title=]}]]{.x} b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t![x][r%%[n]{title=]}]]{.x} b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "5a9380cbeaa9e956"
+  },
+  {
+    "source": "a ^[t![x][r%%[n]{title=\"]\"}]] b\n",
+    "formatted": "a ^[t![x][r%%[n]{title=]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r%%[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "17c4ae0235dff507"
+  },
+  {
+    "source": "a ^[t![x][r%%[n]{title=\"]\"}]] b\n\n[r%%[n]: /v\n",
+    "formatted": "a ^[t![x][r%%[n]{title=]}]] b\n\n[r%%[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r%%[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r%%[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "ae0a6648adefb5b3"
+  },
+  {
+    "source": "a [*t![x][r%%[n]{title=\"]\"}]*](/u) b\n",
+    "formatted": "a [*t![x][r%%[n]{title=]}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r%%[n]{title=]}]</strong>](/u) b</p>",
+    "hash": "57f34b2f310aa03d"
+  },
+  {
+    "source": "a [*t![x][r%%[n]{title=\"]\"}]*](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [*t![x][r%%[n]{title=]}]*](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r%%[n]{title=]}]</strong>](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "9e6048bb685540b7"
+  },
+  {
+    "source": "a [t[x][r%%[n]{title=\"[x]\"}]](/u) b\n",
+    "formatted": "a [t[x][r%%[n]{title=[x]}]](/u) b\n",
+    "html": "<p>a [t[x][r%%[n]{title=[x]}]](/u) b</p>",
+    "hash": "de2ec0686bb8124c"
+  },
+  {
+    "source": "a [t[x][r%%[n]{title=\"[x]\"}]](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t[x][r%%[n]{title=[x]}]](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t[x][r%%[n]{title=[x]}]](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "304becb59bc2a1a4"
+  },
+  {
+    "source": "a [t[x][r%%[n]{title=\"[x]\"}]]{.x} b\n",
+    "formatted": "a [t[x][r%%[n]{title=[x]}]]{.x} b\n",
+    "html": "<p>a [t[x][r%%[n]{title=[x]}]]{.x} b</p>",
+    "hash": "fedd5788b68f3ff9"
+  },
+  {
+    "source": "a [t[x][r%%[n]{title=\"[x]\"}]]{.x} b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t[x][r%%[n]{title=[x]}]]{.x} b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t[x][r%%[n]{title=[x]}]]{.x} b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "42ff7cf9a08b6e97"
+  },
+  {
+    "source": "a ^[t[x][r%%[n]{title=\"[x]\"}]] b\n",
+    "formatted": "a ^[t[x][r%%[n]{title=[x]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r%%[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "6177cef88c63779d"
+  },
+  {
+    "source": "a ^[t[x][r%%[n]{title=\"[x]\"}]] b\n\n[r%%[n]: /v\n",
+    "formatted": "a ^[t[x][r%%[n]{title=[x]}]] b\n\n[r%%[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r%%[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r%%[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "ae59d424b4f5bb65"
+  },
+  {
+    "source": "a [*t[x][r%%[n]{title=\"[x]\"}]*](/u) b\n",
+    "formatted": "a [*t[x][r%%[n]{title=[x]}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r%%[n]{title=[x]}]</strong>](/u) b</p>",
+    "hash": "a3994104eb7c1dc5"
+  },
+  {
+    "source": "a [*t[x][r%%[n]{title=\"[x]\"}]*](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [*t[x][r%%[n]{title=[x]}]*](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r%%[n]{title=[x]}]</strong>](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "bb69b4c5fa440332"
+  },
+  {
+    "source": "a [t![x][r%%[n]{title=\"[x]\"}]](/u) b\n",
+    "formatted": "a [t![x][r%%[n]{title=[x]}]](/u) b\n",
+    "html": "<p>a [t![x][r%%[n]{title=[x]}]](/u) b</p>",
+    "hash": "77c139a746f0d910"
+  },
+  {
+    "source": "a [t![x][r%%[n]{title=\"[x]\"}]](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t![x][r%%[n]{title=[x]}]](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t![x][r%%[n]{title=[x]}]](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "7aa05cba03d11322"
+  },
+  {
+    "source": "a [t![x][r%%[n]{title=\"[x]\"}]]{.x} b\n",
+    "formatted": "a [t![x][r%%[n]{title=[x]}]]{.x} b\n",
+    "html": "<p>a [t![x][r%%[n]{title=[x]}]]{.x} b</p>",
+    "hash": "a3527e4f77b28a97"
+  },
+  {
+    "source": "a [t![x][r%%[n]{title=\"[x]\"}]]{.x} b\n\n[r%%[n]: /v\n",
+    "formatted": "a [t![x][r%%[n]{title=[x]}]]{.x} b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [t![x][r%%[n]{title=[x]}]]{.x} b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "7ac7660520b83cf2"
+  },
+  {
+    "source": "a ^[t![x][r%%[n]{title=\"[x]\"}]] b\n",
+    "formatted": "a ^[t![x][r%%[n]{title=[x]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r%%[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "c7b24286b407cb61"
+  },
+  {
+    "source": "a ^[t![x][r%%[n]{title=\"[x]\"}]] b\n\n[r%%[n]: /v\n",
+    "formatted": "a ^[t![x][r%%[n]{title=[x]}]] b\n\n[r%%[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r%%[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r%%[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "2f7bea41ea880c72"
+  },
+  {
+    "source": "a [*t![x][r%%[n]{title=\"[x]\"}]*](/u) b\n",
+    "formatted": "a [*t![x][r%%[n]{title=[x]}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r%%[n]{title=[x]}]</strong>](/u) b</p>",
+    "hash": "77c8ecec70bb8e22"
+  },
+  {
+    "source": "a [*t![x][r%%[n]{title=\"[x]\"}]*](/u) b\n\n[r%%[n]: /v\n",
+    "formatted": "a [*t![x][r%%[n]{title=[x]}]*](/u) b\n\n[r%%[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r%%[n]{title=[x]}]</strong>](/u) b</p>\n<p>[r%%[n]: /v</p>",
+    "hash": "f8a6db5878435bd4"
+  },
+  {
+    "source": "a [t[x][r日本[n]]](/u) b\n",
+    "formatted": "a [t[x][r日本[n]]](/u) b\n",
+    "html": "<p>a [t[x][r日本[n]]](/u) b</p>",
+    "hash": "15d47527071a1730"
+  },
+  {
+    "source": "a [t[x][r日本[n]]](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t[x][r日本[n]]](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t[x][r日本[n]]](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "a4e41e0836f31063"
+  },
+  {
+    "source": "a [t[x][r日本[n]]]{.x} b\n",
+    "formatted": "a [t[x][r日本[n]]]{.x} b\n",
+    "html": "<p>a [t[x][r日本[n]]]{.x} b</p>",
+    "hash": "d16303b43d70543b"
+  },
+  {
+    "source": "a [t[x][r日本[n]]]{.x} b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t[x][r日本[n]]]{.x} b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t[x][r日本[n]]]{.x} b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "0f0be026268936b6"
+  },
+  {
+    "source": "a ^[t[x][r日本[n]]] b\n",
+    "formatted": "a ^[t[x][r日本[n]]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r日本[n]<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "087c0ca18f49c49f"
+  },
+  {
+    "source": "a ^[t[x][r日本[n]]] b\n\n[r日本[n]: /v\n",
+    "formatted": "a ^[t[x][r日本[n]]] b\n\n[r日本[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r日本[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r日本[n]<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "2823bb005cb5e7ad"
+  },
+  {
+    "source": "a [*t[x][r日本[n]]*](/u) b\n",
+    "formatted": "a [*t[x][r日本[n]]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r日本[n]]</strong>](/u) b</p>",
+    "hash": "a9989ac636a71b1a"
+  },
+  {
+    "source": "a [*t[x][r日本[n]]*](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [*t[x][r日本[n]]*](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r日本[n]]</strong>](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "0a04839a1af4b344"
+  },
+  {
+    "source": "a [t![x][r日本[n]]](/u) b\n",
+    "formatted": "a [t![x][r日本[n]]](/u) b\n",
+    "html": "<p>a [t![x][r日本[n]]](/u) b</p>",
+    "hash": "9f937cf2b1b50894"
+  },
+  {
+    "source": "a [t![x][r日本[n]]](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t![x][r日本[n]]](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t![x][r日本[n]]](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "c04ae8267cdaef55"
+  },
+  {
+    "source": "a [t![x][r日本[n]]]{.x} b\n",
+    "formatted": "a [t![x][r日本[n]]]{.x} b\n",
+    "html": "<p>a [t![x][r日本[n]]]{.x} b</p>",
+    "hash": "d2f9475aad9d9255"
+  },
+  {
+    "source": "a [t![x][r日本[n]]]{.x} b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t![x][r日本[n]]]{.x} b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t![x][r日本[n]]]{.x} b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "4bcb23780f6da922"
+  },
+  {
+    "source": "a ^[t![x][r日本[n]]] b\n",
+    "formatted": "a ^[t![x][r日本[n]]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r日本[n]<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "adaa4404d9516fe7"
+  },
+  {
+    "source": "a ^[t![x][r日本[n]]] b\n\n[r日本[n]: /v\n",
+    "formatted": "a ^[t![x][r日本[n]]] b\n\n[r日本[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r日本[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r日本[n]<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "8e1125bb318784c0"
+  },
+  {
+    "source": "a [*t![x][r日本[n]]*](/u) b\n",
+    "formatted": "a [*t![x][r日本[n]]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r日本[n]]</strong>](/u) b</p>",
+    "hash": "e1bb173ad48e1211"
+  },
+  {
+    "source": "a [*t![x][r日本[n]]*](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [*t![x][r日本[n]]*](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r日本[n]]</strong>](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "d0c9e8ecc9f9e0a5"
+  },
+  {
+    "source": "a [t[x][r日本[n]{.x}]](/u) b\n",
+    "formatted": "a [t[x][r日本[n]{.x}]](/u) b\n",
+    "html": "<p>a [t[x][r日本[n]{.x}]](/u) b</p>",
+    "hash": "f7bb4add2755ecd9"
+  },
+  {
+    "source": "a [t[x][r日本[n]{.x}]](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t[x][r日本[n]{.x}]](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t[x][r日本[n]{.x}]](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "9f65054327c8fce8"
+  },
+  {
+    "source": "a [t[x][r日本[n]{.x}]]{.x} b\n",
+    "formatted": "a [t[x][r日本[n]{.x}]]{.x} b\n",
+    "html": "<p>a [t[x][r日本[n]{.x}]]{.x} b</p>",
+    "hash": "512b794ba6e354bd"
+  },
+  {
+    "source": "a [t[x][r日本[n]{.x}]]{.x} b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t[x][r日本[n]{.x}]]{.x} b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t[x][r日本[n]{.x}]]{.x} b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "bc823e3212280a98"
+  },
+  {
+    "source": "a ^[t[x][r日本[n]{.x}]] b\n",
+    "formatted": "a ^[t[x][r日本[n]{.x}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r日本[n]{.x}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "f0dee93a3cb866dc"
+  },
+  {
+    "source": "a ^[t[x][r日本[n]{.x}]] b\n\n[r日本[n]: /v\n",
+    "formatted": "a ^[t[x][r日本[n]{.x}]] b\n\n[r日本[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r日本[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r日本[n]{.x}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "21964b2e2329579f"
+  },
+  {
+    "source": "a [*t[x][r日本[n]{.x}]*](/u) b\n",
+    "formatted": "a [*t[x][r日本[n]{.x}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r日本[n]{.x}]</strong>](/u) b</p>",
+    "hash": "32d32556af986235"
+  },
+  {
+    "source": "a [*t[x][r日本[n]{.x}]*](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [*t[x][r日本[n]{.x}]*](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r日本[n]{.x}]</strong>](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "16db011fb580bcce"
+  },
+  {
+    "source": "a [t![x][r日本[n]{.x}]](/u) b\n",
+    "formatted": "a [t![x][r日本[n]{.x}]](/u) b\n",
+    "html": "<p>a [t![x][r日本[n]{.x}]](/u) b</p>",
+    "hash": "20ae78d1763c8711"
+  },
+  {
+    "source": "a [t![x][r日本[n]{.x}]](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t![x][r日本[n]{.x}]](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t![x][r日本[n]{.x}]](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "d676b9271e601df7"
+  },
+  {
+    "source": "a [t![x][r日本[n]{.x}]]{.x} b\n",
+    "formatted": "a [t![x][r日本[n]{.x}]]{.x} b\n",
+    "html": "<p>a [t![x][r日本[n]{.x}]]{.x} b</p>",
+    "hash": "230b7b82c8e0dc6a"
+  },
+  {
+    "source": "a [t![x][r日本[n]{.x}]]{.x} b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t![x][r日本[n]{.x}]]{.x} b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t![x][r日本[n]{.x}]]{.x} b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "d66137fa43996ba9"
+  },
+  {
+    "source": "a ^[t![x][r日本[n]{.x}]] b\n",
+    "formatted": "a ^[t![x][r日本[n]{.x}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r日本[n]{.x}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "63d551e8d1e9d83b"
+  },
+  {
+    "source": "a ^[t![x][r日本[n]{.x}]] b\n\n[r日本[n]: /v\n",
+    "formatted": "a ^[t![x][r日本[n]{.x}]] b\n\n[r日本[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r日本[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r日本[n]{.x}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "8f9918095f79b789"
+  },
+  {
+    "source": "a [*t![x][r日本[n]{.x}]*](/u) b\n",
+    "formatted": "a [*t![x][r日本[n]{.x}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r日本[n]{.x}]</strong>](/u) b</p>",
+    "hash": "2684fc98652601a2"
+  },
+  {
+    "source": "a [*t![x][r日本[n]{.x}]*](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [*t![x][r日本[n]{.x}]*](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r日本[n]{.x}]</strong>](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "f580e7728adc21b6"
+  },
+  {
+    "source": "a [t[x][r日本[n]{title=\"[\"}]](/u) b\n",
+    "formatted": "a [t[x][r日本[n]{title=[}]](/u) b\n",
+    "html": "<p>a [t[x][r日本[n]{title=[}]](/u) b</p>",
+    "hash": "41cf8edc863019a4"
+  },
+  {
+    "source": "a [t[x][r日本[n]{title=\"[\"}]](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t[x][r日本[n]{title=[}]](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t[x][r日本[n]{title=[}]](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "7389b82c889978f0"
+  },
+  {
+    "source": "a [t[x][r日本[n]{title=\"[\"}]]{.x} b\n",
+    "formatted": "a [t[x][r日本[n]{title=[}]]{.x} b\n",
+    "html": "<p>a [t[x][r日本[n]{title=[}]]{.x} b</p>",
+    "hash": "2d3061413eb62f56"
+  },
+  {
+    "source": "a [t[x][r日本[n]{title=\"[\"}]]{.x} b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t[x][r日本[n]{title=[}]]{.x} b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t[x][r日本[n]{title=[}]]{.x} b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "fe93805d12a6d83c"
+  },
+  {
+    "source": "a ^[t[x][r日本[n]{title=\"[\"}]] b\n",
+    "formatted": "a ^[t[x][r日本[n]{title=[}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r日本[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "02aaa76072cfb07f"
+  },
+  {
+    "source": "a ^[t[x][r日本[n]{title=\"[\"}]] b\n\n[r日本[n]: /v\n",
+    "formatted": "a ^[t[x][r日本[n]{title=[}]] b\n\n[r日本[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r日本[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r日本[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "4a1e53c97c7ccb8c"
+  },
+  {
+    "source": "a [*t[x][r日本[n]{title=\"[\"}]*](/u) b\n",
+    "formatted": "a [*t[x][r日本[n]{title=[}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r日本[n]{title=[}]</strong>](/u) b</p>",
+    "hash": "a3db304caa1be41c"
+  },
+  {
+    "source": "a [*t[x][r日本[n]{title=\"[\"}]*](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [*t[x][r日本[n]{title=[}]*](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r日本[n]{title=[}]</strong>](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "049c638e13871067"
+  },
+  {
+    "source": "a [t![x][r日本[n]{title=\"[\"}]](/u) b\n",
+    "formatted": "a [t![x][r日本[n]{title=[}]](/u) b\n",
+    "html": "<p>a [t![x][r日本[n]{title=[}]](/u) b</p>",
+    "hash": "9fe94630c80686da"
+  },
+  {
+    "source": "a [t![x][r日本[n]{title=\"[\"}]](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t![x][r日本[n]{title=[}]](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t![x][r日本[n]{title=[}]](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "e0dfcca5939e729a"
+  },
+  {
+    "source": "a [t![x][r日本[n]{title=\"[\"}]]{.x} b\n",
+    "formatted": "a [t![x][r日本[n]{title=[}]]{.x} b\n",
+    "html": "<p>a [t![x][r日本[n]{title=[}]]{.x} b</p>",
+    "hash": "b351007c6ba869e1"
+  },
+  {
+    "source": "a [t![x][r日本[n]{title=\"[\"}]]{.x} b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t![x][r日本[n]{title=[}]]{.x} b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t![x][r日本[n]{title=[}]]{.x} b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "d007db17ada905fe"
+  },
+  {
+    "source": "a ^[t![x][r日本[n]{title=\"[\"}]] b\n",
+    "formatted": "a ^[t![x][r日本[n]{title=[}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r日本[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "8a6ec1049ab2ff1a"
+  },
+  {
+    "source": "a ^[t![x][r日本[n]{title=\"[\"}]] b\n\n[r日本[n]: /v\n",
+    "formatted": "a ^[t![x][r日本[n]{title=[}]] b\n\n[r日本[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r日本[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r日本[n]{title=[}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "d084a351842eb06c"
+  },
+  {
+    "source": "a [*t![x][r日本[n]{title=\"[\"}]*](/u) b\n",
+    "formatted": "a [*t![x][r日本[n]{title=[}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r日本[n]{title=[}]</strong>](/u) b</p>",
+    "hash": "3b925a308acba7a6"
+  },
+  {
+    "source": "a [*t![x][r日本[n]{title=\"[\"}]*](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [*t![x][r日本[n]{title=[}]*](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r日本[n]{title=[}]</strong>](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "fbb68fe080a35770"
+  },
+  {
+    "source": "a [t[x][r日本[n]{title=\"]\"}]](/u) b\n",
+    "formatted": "a [t[x][r日本[n]{title=]}]](/u) b\n",
+    "html": "<p>a [t[x][r日本[n]{title=]}]](/u) b</p>",
+    "hash": "de75655a199758c3"
+  },
+  {
+    "source": "a [t[x][r日本[n]{title=\"]\"}]](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t[x][r日本[n]{title=]}]](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t[x][r日本[n]{title=]}]](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "4581f1832f870d02"
+  },
+  {
+    "source": "a [t[x][r日本[n]{title=\"]\"}]]{.x} b\n",
+    "formatted": "a [t[x][r日本[n]{title=]}]]{.x} b\n",
+    "html": "<p>a [t[x][r日本[n]{title=]}]]{.x} b</p>",
+    "hash": "025dc0c5e5796e52"
+  },
+  {
+    "source": "a [t[x][r日本[n]{title=\"]\"}]]{.x} b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t[x][r日本[n]{title=]}]]{.x} b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t[x][r日本[n]{title=]}]]{.x} b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "98bd4a2d463e575f"
+  },
+  {
+    "source": "a ^[t[x][r日本[n]{title=\"]\"}]] b\n",
+    "formatted": "a ^[t[x][r日本[n]{title=]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r日本[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "b851213923365e61"
+  },
+  {
+    "source": "a ^[t[x][r日本[n]{title=\"]\"}]] b\n\n[r日本[n]: /v\n",
+    "formatted": "a ^[t[x][r日本[n]{title=]}]] b\n\n[r日本[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r日本[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r日本[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "f3d7f97e713edfb2"
+  },
+  {
+    "source": "a [*t[x][r日本[n]{title=\"]\"}]*](/u) b\n",
+    "formatted": "a [*t[x][r日本[n]{title=]}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r日本[n]{title=]}]</strong>](/u) b</p>",
+    "hash": "5eb4f4793a38df8d"
+  },
+  {
+    "source": "a [*t[x][r日本[n]{title=\"]\"}]*](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [*t[x][r日本[n]{title=]}]*](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r日本[n]{title=]}]</strong>](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "90242cb48906c465"
+  },
+  {
+    "source": "a [t![x][r日本[n]{title=\"]\"}]](/u) b\n",
+    "formatted": "a [t![x][r日本[n]{title=]}]](/u) b\n",
+    "html": "<p>a [t![x][r日本[n]{title=]}]](/u) b</p>",
+    "hash": "5d4973fb93616880"
+  },
+  {
+    "source": "a [t![x][r日本[n]{title=\"]\"}]](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t![x][r日本[n]{title=]}]](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t![x][r日本[n]{title=]}]](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "5411ef0e19ca955e"
+  },
+  {
+    "source": "a [t![x][r日本[n]{title=\"]\"}]]{.x} b\n",
+    "formatted": "a [t![x][r日本[n]{title=]}]]{.x} b\n",
+    "html": "<p>a [t![x][r日本[n]{title=]}]]{.x} b</p>",
+    "hash": "ccf491383a1e0529"
+  },
+  {
+    "source": "a [t![x][r日本[n]{title=\"]\"}]]{.x} b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t![x][r日本[n]{title=]}]]{.x} b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t![x][r日本[n]{title=]}]]{.x} b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "79ad431e7d705d08"
+  },
+  {
+    "source": "a ^[t![x][r日本[n]{title=\"]\"}]] b\n",
+    "formatted": "a ^[t![x][r日本[n]{title=]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r日本[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "f30e2b85cb3ecb51"
+  },
+  {
+    "source": "a ^[t![x][r日本[n]{title=\"]\"}]] b\n\n[r日本[n]: /v\n",
+    "formatted": "a ^[t![x][r日本[n]{title=]}]] b\n\n[r日本[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r日本[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r日本[n]{title=]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "648bf112bcc7ac81"
+  },
+  {
+    "source": "a [*t![x][r日本[n]{title=\"]\"}]*](/u) b\n",
+    "formatted": "a [*t![x][r日本[n]{title=]}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r日本[n]{title=]}]</strong>](/u) b</p>",
+    "hash": "e71c11583d163d56"
+  },
+  {
+    "source": "a [*t![x][r日本[n]{title=\"]\"}]*](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [*t![x][r日本[n]{title=]}]*](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r日本[n]{title=]}]</strong>](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "731eb63c49922be2"
+  },
+  {
+    "source": "a [t[x][r日本[n]{title=\"[x]\"}]](/u) b\n",
+    "formatted": "a [t[x][r日本[n]{title=[x]}]](/u) b\n",
+    "html": "<p>a [t[x][r日本[n]{title=[x]}]](/u) b</p>",
+    "hash": "4e4d38e602d2b135"
+  },
+  {
+    "source": "a [t[x][r日本[n]{title=\"[x]\"}]](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t[x][r日本[n]{title=[x]}]](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t[x][r日本[n]{title=[x]}]](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "142c91f54a1f9a70"
+  },
+  {
+    "source": "a [t[x][r日本[n]{title=\"[x]\"}]]{.x} b\n",
+    "formatted": "a [t[x][r日本[n]{title=[x]}]]{.x} b\n",
+    "html": "<p>a [t[x][r日本[n]{title=[x]}]]{.x} b</p>",
+    "hash": "b02cd78c02b7e258"
+  },
+  {
+    "source": "a [t[x][r日本[n]{title=\"[x]\"}]]{.x} b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t[x][r日本[n]{title=[x]}]]{.x} b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t[x][r日本[n]{title=[x]}]]{.x} b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "1a43e644b5f3aa5e"
+  },
+  {
+    "source": "a ^[t[x][r日本[n]{title=\"[x]\"}]] b\n",
+    "formatted": "a ^[t[x][r日本[n]{title=[x]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r日本[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "54da9e74306a338d"
+  },
+  {
+    "source": "a ^[t[x][r日本[n]{title=\"[x]\"}]] b\n\n[r日本[n]: /v\n",
+    "formatted": "a ^[t[x][r日本[n]{title=[x]}]] b\n\n[r日本[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r日本[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t[x][r日本[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "d14be64f27b0afd8"
+  },
+  {
+    "source": "a [*t[x][r日本[n]{title=\"[x]\"}]*](/u) b\n",
+    "formatted": "a [*t[x][r日本[n]{title=[x]}]*](/u) b\n",
+    "html": "<p>a [<strong>t[x][r日本[n]{title=[x]}]</strong>](/u) b</p>",
+    "hash": "42e1b97e133af567"
+  },
+  {
+    "source": "a [*t[x][r日本[n]{title=\"[x]\"}]*](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [*t[x][r日本[n]{title=[x]}]*](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [<strong>t[x][r日本[n]{title=[x]}]</strong>](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "410c9eb7ece97e24"
+  },
+  {
+    "source": "a [t![x][r日本[n]{title=\"[x]\"}]](/u) b\n",
+    "formatted": "a [t![x][r日本[n]{title=[x]}]](/u) b\n",
+    "html": "<p>a [t![x][r日本[n]{title=[x]}]](/u) b</p>",
+    "hash": "72ae53607f264d0f"
+  },
+  {
+    "source": "a [t![x][r日本[n]{title=\"[x]\"}]](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t![x][r日本[n]{title=[x]}]](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t![x][r日本[n]{title=[x]}]](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "9a3d21fa00701526"
+  },
+  {
+    "source": "a [t![x][r日本[n]{title=\"[x]\"}]]{.x} b\n",
+    "formatted": "a [t![x][r日本[n]{title=[x]}]]{.x} b\n",
+    "html": "<p>a [t![x][r日本[n]{title=[x]}]]{.x} b</p>",
+    "hash": "b92cecb071bea125"
+  },
+  {
+    "source": "a [t![x][r日本[n]{title=\"[x]\"}]]{.x} b\n\n[r日本[n]: /v\n",
+    "formatted": "a [t![x][r日本[n]{title=[x]}]]{.x} b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [t![x][r日本[n]{title=[x]}]]{.x} b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "ac9a8d216c1ddb89"
+  },
+  {
+    "source": "a ^[t![x][r日本[n]{title=\"[x]\"}]] b\n",
+    "formatted": "a ^[t![x][r日本[n]{title=[x]}]] b\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r日本[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "bfe61f3ded401844"
+  },
+  {
+    "source": "a ^[t![x][r日本[n]{title=\"[x]\"}]] b\n\n[r日本[n]: /v\n",
+    "formatted": "a ^[t![x][r日本[n]{title=[x]}]] b\n\n[r日本[n]: /v\n",
+    "html": "<p>a <a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a>] b</p>\n<p>[r日本[n]: /v</p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p>t![x][r日本[n]{title=[x]}<a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>",
+    "hash": "6c763d39fead1115"
+  },
+  {
+    "source": "a [*t![x][r日本[n]{title=\"[x]\"}]*](/u) b\n",
+    "formatted": "a [*t![x][r日本[n]{title=[x]}]*](/u) b\n",
+    "html": "<p>a [<strong>t![x][r日本[n]{title=[x]}]</strong>](/u) b</p>",
+    "hash": "a1eb5a851064218c"
+  },
+  {
+    "source": "a [*t![x][r日本[n]{title=\"[x]\"}]*](/u) b\n\n[r日本[n]: /v\n",
+    "formatted": "a [*t![x][r日本[n]{title=[x]}]*](/u) b\n\n[r日本[n]: /v\n",
+    "html": "<p>a [<strong>t![x][r日本[n]{title=[x]}]</strong>](/u) b</p>\n<p>[r日本[n]: /v</p>",
+    "hash": "0f584dea296f1567"
+  },
+  {
+    "source": "[t \\[ [`]`][r] u](/u)\n",
+    "formatted": "[t \\[ [`]`][r] u](/u)\n",
+    "html": "<p><a href=\"/u\">t [ [<code>]</code>][r] u</a></p>",
+    "hash": "aca22709279885c2"
+  },
+  {
+    "source": "[t \\[ [x{# ] #}][r] u](/u)\n",
+    "formatted": "[t \\[ [x{# ] #}][r] u](/u)\n",
+    "html": "<p><a href=\"/u\">t [ [x<span class=\"critic-comment\"> ] </span>][r] u</a></p>",
+    "hash": "42a04c2857c12d00"
+  },
+  {
+    "source": "a *[x][r[n]* ] b\n",
+    "formatted": "a *[x][r[n]* ] b\n",
+    "html": "<p>a <strong>[x][r[n]</strong> ] b</p>",
+    "hash": "65d6eafc1c6d183d"
+  },
+  {
+    "source": "a *[x][r[n]* ] b\n\n[r[n]: /v\n",
+    "formatted": "a *[x][r[n]* ] b\n\n[r[n]: /v\n",
+    "html": "<p>a <strong>[x][r[n]</strong> ] b</p>\n<p>[r[n]: /v</p>",
+    "hash": "7b4c14e2a557205b"
+  },
+  {
+    "source": "[t \\[ [x][r{# ] #}] u](/u)\n",
+    "formatted": "\\[t \\[ [x][r{# ] #}] u](/u)\n",
+    "html": "<p>[t [ [x][r{#] #}] u](/u)</p>",
+    "hash": "765417ab9836ee8b"
+  },
+  {
+    "source": "[t *[x][r[n]* ] u](/u)\n",
+    "formatted": "[t *[x][r[n]* ] u](/u)\n",
+    "html": "<p>[t <strong>[x][r[n]</strong> ] u](/u)</p>",
+    "hash": "391980713f26ad2f"
+  },
+  {
+    "source": "[t *[x][r[n]* ] u](/u)\n\n[r[n]: /v\n",
+    "formatted": "[t *[x][r[n]* ] u](/u)\n\n[r[n]: /v\n",
+    "html": "<p>[t <strong>[x][r[n]</strong> ] u](/u)</p>\n<p>[r[n]: /v</p>",
+    "hash": "8a94a1a969ae9b4d"
+  },
+  {
+    "source": "[t *[x][r[n]* ] u]{.x}\n",
+    "formatted": "[t *[x][r[n]* ] u]{.x}\n",
+    "html": "<p>[t <strong>[x][r[n]</strong> ] u]{.x}</p>",
+    "hash": "e22a7eae60c660da"
+  },
+  {
+    "source": "[t *[x][r[n]* ] u]{.x}\n\n[r[n]: /v\n",
+    "formatted": "[t *[x][r[n]* ] u]{.x}\n\n[r[n]: /v\n",
+    "html": "<p>[t <strong>[x][r[n]</strong> ] u]{.x}</p>\n<p>[r[n]: /v</p>",
+    "hash": "0de1b2eaa1256b1a"
+  },
+  {
+    "source": "[t *[x][r[n]* \\[a\\]\\[b\\] ] u]{.x}\n",
+    "formatted": "\\[t *[x][r[n]* \\[a]\\[b] ] u]{.x}\n",
+    "html": "<p>[t <strong>[x][r[n]</strong> [a][b] ] u]{.x}</p>",
+    "hash": "bc1ac1fe8cb8f93c"
+  }
+]
