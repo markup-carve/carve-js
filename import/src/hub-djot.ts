@@ -155,8 +155,11 @@ function djotTight(node: { tight: boolean }): Record<string, string> {
 
 /** Tight-list paragraphs still need an element when their attributes must cross the HTML bridge. */
 function djotParagraph(node: Para, renderer: HTMLRenderer, separated: WeakSet<Para>): string {
-  return separated.has(node) || node.attributes !== undefined || node.autoAttributes !== undefined
-    ? renderer.inTags('p', node, 1) : renderer.renderAstNodeDefault(node)
+  if (separated.has(node) || node.attributes !== undefined || node.autoAttributes !== undefined ||
+      node.children.length === 1 && node.children[0]?.tag === 'raw_inline') {
+    return renderer.inTags('p', node, 1)
+  }
+  return renderer.renderAstNodeDefault(node)
 }
 
 /** Tight-list rendering must keep paragraph boundaries inside a nested quote. */
