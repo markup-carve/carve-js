@@ -142,7 +142,7 @@ The remaining differences are known losses of the 0.2 language, not of the hub:
 | An unclosed Djot verbatim at the end of a paragraph | one backtick stays as text, a longer run is dropped | A code span needs content (C2-M-069, C2-W-116). |
 | Spaces at the start or end of a Djot paragraph | removed | A paragraph holds no edge whitespace (C2-M-018, C2-I-002). |
 | Djot reference links and definitions | inline links with the same target and title | HTML holds the resolved link (C2-M-050). Markdown and GFM keep the reference form. |
-| A code fence info string after the language | dropped | HTML keeps the language only (C2-M-030). |
+| A code fence info string after the language | dropped, reported `import-attribute-dropped` with its range (carve#7851) | HTML keeps the language only (C2-M-030). |
 | Djot smart punctuation | the glyph as text | HTML holds the glyph, not the kind or the source (C2-A-098). |
 | A Djot ordered list delimiter `)` or `(1)` | `.` | HTML has no delimiter. |
 
