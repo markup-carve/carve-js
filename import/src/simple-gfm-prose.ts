@@ -1,10 +1,18 @@
 import { parse } from '../../src/api.ts'
 import { documentOf, type ImportDiagnostic, type ImportResult } from './kit.ts'
 
-type Kind = 'atxHeading' | 'paragraph' | 'strong' | 'emphasis' | 'codeText' | 'link' | 'autolink' | 'definition'
+type Kind = 'atxHeading' | 'paragraph' | 'strong' | 'emphasis' | 'codeText' | 'codeFenced'
+  | 'listUnordered' | 'link' | 'autolink' | 'definition'
+
+const KIND_CODE = {
+  atxHeading: 'markdown-atx-heading', paragraph: 'markdown-paragraph', strong: 'markdown-strong',
+  emphasis: 'markdown-emphasis', codeText: 'markdown-code-text', codeFenced: 'markdown-code-fenced',
+  listUnordered: 'markdown-list-unordered', link: 'markdown-link', autolink: 'markdown-autolink',
+  definition: 'markdown-definition',
+} satisfies Record<Kind, ImportDiagnostic['code']>
 
 function assessment(kind: Kind, sourceLine: number): ImportDiagnostic {
-  return { code: `markdown-${kind === 'atxHeading' ? 'atx-heading' : kind === 'codeText' ? 'code-text' : kind}`,
+  return { code: KIND_CODE[kind],
     channel: 'import-assessment', severity: 'info', message: `${kind} assessed during GFM import`,
     foreignType: kind, sourceLine, fidelity: kind === 'definition' || kind === 'autolink' ? 'normalized' : 'preserved',
     confidence: 'exact' }
@@ -15,7 +23,8 @@ function span(input: string, at: number, mark: string): { end: number, body: str
   const end = input.indexOf(mark, at + mark.length)
   if (end < 0) return undefined
   const body = input.slice(at + mark.length, end)
-  return /^[A-Za-z0-9 ]+$/u.test(body) && !body.startsWith(' ') && !body.endsWith(' ')
+  const safe = mark === '`' ? /^[A-Za-z0-9 _().-]+$/u.test(body) : /^[A-Za-z0-9 ]+$/u.test(body)
+  return safe && !body.startsWith(' ') && !body.endsWith(' ')
     ? { end: end + mark.length, body } : undefined
 }
 
@@ -104,6 +113,28 @@ function lineSource(input: string, line: number, diagnostics: ImportDiagnostic[]
   return paragraph(input, line, diagnostics)
 }
 
+/** Only complete fences and simple tight lists can bypass the HTML hub. */
+function multilineSource(block: string, line: number, diagnostics: ImportDiagnostic[]): string | undefined {
+  if (!/[\u0000\uD800-\uDFFF]/u.test(block) && /^```[A-Za-z0-9]*\n(?:[^\n]*\n)+```$/u.test(block) &&
+      !block.slice(4, -3).includes('```')) {
+    diagnostics.push(assessment('codeFenced', line))
+    return block
+  }
+  const lines = block.split('\n')
+  if (lines.length < 2 || !lines.every((part) => part.startsWith('- '))) return undefined
+  const output: string[] = []
+  diagnostics.push(assessment('listUnordered', line))
+  for (let at = 0; at < lines.length; at++) {
+    const content = lines[at]?.slice(2)
+    if (content === undefined || content === '' || content.startsWith(' ') || content.endsWith(' ')) return undefined
+    diagnostics.push(assessment('paragraph', line + at))
+    const source = paragraph(content, line + at, diagnostics)
+    if (source === undefined) return undefined
+    output.push(`- ${source}`)
+  }
+  return output.join('\n')
+}
+
 /** An unresolved reference is literal GFM text, so the direct link spelling would change it. */
 function hasUnresolvedReference(input: string, lines: readonly string[]): boolean {
   const definitions = new Map<string, string>()
@@ -128,17 +159,20 @@ function hasUnresolvedReference(input: string, lines: readonly string[]): boolea
 export function simpleGfmProse(input: string): ImportResult | undefined {
   if (!input.endsWith('\n') || input.includes('\r') || input.startsWith('\n') || input.includes('\n\n\n')) return undefined
   const blocks = input.replace(/\n+$/u, '').split('\n\n')
-  if (blocks.some((block) => block.includes('\n')) || hasUnresolvedReference(input, blocks)) return undefined
+  if (hasUnresolvedReference(input, blocks)) return undefined
+  // Separate list blocks can be one loose list, even across a reference definition moved below the body.
+  if (blocks.filter(block => block.startsWith('- ')).length > 1) return undefined
   const diagnostics: ImportDiagnostic[] = []
   const body: string[] = []
   const definitions: string[] = []
-  for (let at = 0; at < blocks.length; at++) {
-    const block = blocks[at]
+  let line = 1
+  for (const block of blocks) {
     if (block === undefined) return undefined
-    const source = lineSource(block, at * 2 + 1, diagnostics)
+    const source = block.includes('\n') ? multilineSource(block, line, diagnostics) : lineSource(block, line, diagnostics)
     if (source === undefined) return undefined
     if (/^\[[A-Za-z0-9]+\]: https?:\/\//u.test(block)) definitions.push(source)
     else body.push(source)
+    line += block.split('\n').length + 1
   }
   const source = `${body.concat(definitions).join('\n\n')}\n`
   const parsed = parse(source, { positions: false })
