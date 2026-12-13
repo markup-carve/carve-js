@@ -28,6 +28,7 @@ import {
 } from './hub-djot-survival.ts'
 import { escapeHtml, type Sink } from './hub-sink.ts'
 import { rawBlockPlaceholder } from './hub-raw.ts'
+import { isRawFormat } from './html-dom.ts'
 
 /** An empty Djot note needs a comment to have a Carve footnote spelling. */
 export function commentEmptyDjotNotes(children: DocumentNode['children']): DocumentNode['children'] {
@@ -157,7 +158,8 @@ function djotTight(node: { tight: boolean }): Record<string, string> {
 function djotParagraph(node: Para, renderer: HTMLRenderer, separated: WeakSet<Para>): string {
   if (separated.has(node) || node.attributes !== undefined || node.autoAttributes !== undefined ||
       node.children.some(child => child.tag === 'raw_inline') && node.children.every(child =>
-        child.tag === 'raw_inline' || child.tag === 'str' && /^[\t\n\f\r ]*$/u.test(child.text) ||
+        child.tag === 'raw_inline' && isRawFormat(child.format) ||
+        child.tag === 'str' && /^[\t\n\f\r ]*$/u.test(child.text) ||
         child.tag === 'soft_break')) {
     return renderer.inTags('p', node, 1)
   }

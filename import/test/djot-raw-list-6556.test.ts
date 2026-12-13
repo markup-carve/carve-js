@@ -33,4 +33,9 @@ describe('Djot raw-only paragraphs in lists', () => {
     expect(source).not.toContain('\n\n- y')
     expect(roundTrip(source).equal).toBe(true)
   })
+
+  it.each(['a.b', 'é', 'html+foo'])('keeps invalid raw format %s from loosening a list', format => {
+    const source = importDocument(`- \`x\`{=${format}}\n- y\n`, { from: 'djot' }).source
+    expect(source).not.toContain('\n\n- y')
+  })
 })
