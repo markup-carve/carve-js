@@ -61,24 +61,34 @@ function* spellings(text: string): Generator<string> {
   if (ascii.length > 1) yield text.replace(/[<>!=-]/gu, '\\$&')
 }
 
-/** Offsets inside fenced code or a code span, where a run is not prose. */
+/** Offsets inside fenced code or a code span, where a run is not prose. A code span may cross lines, not blank ones. */
 function codeRanges(source: string): [number, number][] {
   const ranges: [number, number][] = []
   let fence: string | null = null
   let offset = 0
+  let chunk = -1
+  const spans = (end: number): void => {
+    if (chunk < 0) return
+    for (const span of source.slice(chunk, end).matchAll(CODE_SPAN)) ranges.push([chunk + span.index, chunk + span.index + span[0].length])
+    chunk = -1
+  }
   for (const line of source.split('\n')) {
     const opener = FENCE.exec(line)?.[1]
     if (fence !== null) {
       ranges.push([offset, offset + line.length])
       if (opener !== undefined && opener[0] === fence[0] && opener.length >= fence.length) fence = null
     } else if (opener !== undefined) {
+      spans(offset)
       fence = opener
       ranges.push([offset, offset + line.length])
-    } else {
-      for (const span of line.matchAll(CODE_SPAN)) ranges.push([offset + span.index, offset + span.index + span[0].length])
+    } else if (line.trim() === '') {
+      spans(offset)
+    } else if (chunk < 0) {
+      chunk = offset
     }
     offset += line.length + 1
   }
+  spans(source.length)
   return ranges
 }
 

@@ -11,6 +11,8 @@ const rewrites: [string, string][] = [
   ['x <<= 1 and y >== 2\n', 'x <≤ 1 and y ≥= 2\n'],
   ['a <=> b `x <=> y`\n\nc >>= d\n', 'a ⇔ b `x <=> y`\n\nc >≥ d\n'],
   ['a---->b\n\nc ===> d\n', 'a––>b\n\nc =⇒ d\n'],
+  ['`x <=>\ny` and a <=> b\n', '`x <=>\ny` and a ⇔ b\n'],
+  ['a <=> b\n\n```\nx <=> y\n```\n', 'a ⇔ b\n\n```\nx <=> y\n```\n'],
 ]
 
 describe('U-450 writes the characters 0.1 wrote for a differing run', () => {
