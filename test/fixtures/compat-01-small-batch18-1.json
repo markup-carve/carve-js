@@ -1,0 +1,252 @@
+[
+  {
+    "source": "x `` a ` b ` c",
+    "html": "<p>x <code> a ` b ` c</code></p>",
+    "djot": true
+  },
+  {
+    "source": "x ```` a ``` b",
+    "html": "<p>x <code> a ``` b</code></p>",
+    "djot": true
+  },
+  {
+    "source": "x ``` a `` b `` c",
+    "html": "<p>x <code> a `` b `` c</code></p>",
+    "djot": true
+  },
+  {
+    "source": "x `` a ` b `\n\nnext",
+    "html": "<p>x <code> a ` b `</code></p>\n<p>next</p>",
+    "djot": true
+  },
+  {
+    "source": "> x `` a ` b ` c",
+    "html": "<blockquote><p>x <code> a ` b ` c</code></p></blockquote>",
+    "djot": true
+  },
+  {
+    "source": "- x `` a ` b ` c",
+    "html": "<ul>\n  <li>x <code> a ` b ` c</code></li>\n</ul>",
+    "djot": true
+  },
+  {
+    "source": "`a` x `` a ` b ` c",
+    "html": "<p><code>a</code> x <code> a ` b ` c</code></p>",
+    "djot": true
+  },
+  {
+    "source": "x \\`` a ` b ` c",
+    "html": "<p>x `<code> a </code> b <code> c</code></p>",
+    "djot": true
+  },
+  {
+    "source": "x ``````q\n\nx \\`` a ` b ` c",
+    "html": "<p>x <code>q</code></p>\n<p>x `<code> a </code> b <code> c</code></p>",
+    "djot": true
+  },
+  {
+    "source": "x `` a \\` b \\` c",
+    "html": "<p>x <code> a \\` b \\` c</code></p>",
+    "djot": true
+  },
+  {
+    "source": "- `` a\n- ` b `",
+    "html": "<ul>\n  <li><code> a</code></li>\n  <li><code> b </code></li>\n</ul>",
+    "djot": true
+  },
+  {
+    "source": "- `` a\n- ` b `\n",
+    "html": "<ul>\n  <li><code> a</code></li>\n  <li><code> b </code></li>\n</ul>",
+    "djot": true
+  },
+  {
+    "source": "- x `` a\n- y ` b ` c",
+    "html": "<ul>\n  <li>x <code> a</code></li>\n  <li>y <code> b </code> c</li>\n</ul>",
+    "djot": true
+  },
+  {
+    "source": "1. x `` a\n2. y ` b ` c",
+    "html": "<ol>\n  <li>x <code> a</code></li>\n  <li>y <code> b </code> c</li>\n</ol>",
+    "djot": true
+  },
+  {
+    "source": "> - x `` a\n> - y ` b ` c",
+    "html": "<blockquote>\n  <ul>\n    <li>x <code> a</code></li>\n    <li>y <code> b </code> c</li>\n  </ul>\n</blockquote>",
+    "djot": true
+  },
+  {
+    "source": "- x `` a\n- y ` b `{.c} c",
+    "html": "<ul>\n  <li>x <code> a</code></li>\n  <li>y <code class=\"c\"> b </code> c</li>\n</ul>",
+    "djot": true
+  },
+  {
+    "source": "::: a\nx `` a\n:::\n` b `",
+    "html": "<div class=\"a\">\n  <p>x <code> a</code></p>\n</div>\n<p><code> b </code></p>",
+    "djot": true
+  },
+  {
+    "source": "::: a\nx `` a\n:::\n\n` b `",
+    "html": "<div class=\"a\">\n  <p>x <code> a</code></p>\n</div>\n<p><code> b </code></p>",
+    "djot": true
+  },
+  {
+    "source": "> ::: a\n> x `` a\n> :::\n> ` b `",
+    "html": "<blockquote>\n  <div class=\"a\">\n    <p>x <code> a</code></p>\n  </div>\n  <p><code> b </code></p>\n</blockquote>",
+    "djot": true
+  },
+  {
+    "source": ":::: a\n\n::: b\nx `` a\n:::\n` b `\n::::",
+    "html": "<div class=\"a\">\n  <div class=\"b\">\n    <p>x <code> a</code></p>\n  </div>\n  <p><code> b </code></p>\n</div>",
+    "djot": true
+  },
+  {
+    "source": "- x `` a\n+ y ` b `",
+    "html": "<ul>\n  <li>x <code> a</code></li>\n</ul>\n<ul>\n  <li>y <code> b </code></li>\n</ul>",
+    "djot": true
+  },
+  {
+    "source": ":::: a\n::: b\nx `` a\n:::\n` b `\n::::",
+    "html": "<div class=\"a\">\n  <div class=\"b\">\n    <p>x <code> a</code></p>\n  </div>\n  <p><code> b </code></p>\n</div>",
+    "djot": true
+  },
+  {
+    "source": ":::: a\n\n::: b\nx `` a\n::::\n` b `",
+    "html": "<div class=\"a\">\n  <div class=\"b\">\n    <p>x <code> a</code></p>\n  </div>\n</div>\n<p><code> b </code></p>",
+    "djot": true
+  },
+  {
+    "source": "::: a\n```\n:::\n```\ny `` q\n:::\n` z `",
+    "html": "<div class=\"a\">\n  <pre><code>:::\n</code></pre>\n  <p>y <code> q</code></p>\n</div>\n<p><code> z </code></p>",
+    "djot": true
+  },
+  {
+    "source": "> ::: a\n> ```\n> :::\n> ```\n> y `` q\n> :::\n> ` z `",
+    "html": "<blockquote>\n  <div class=\"a\">\n    <pre><code>:::\n</code></pre>\n    <p>y <code> q</code></p>\n  </div>\n  <p><code> z </code></p>\n</blockquote>",
+    "djot": true
+  },
+  {
+    "source": "> ::: a\n> ```\n> x\n> ```\n> y `` q\n> :::\n> ` z `",
+    "html": "<blockquote>\n  <div class=\"a\">\n    <pre><code>x\n</code></pre>\n    <p>y <code> q</code></p>\n  </div>\n  <p><code> z </code></p>\n</blockquote>",
+    "djot": true
+  },
+  {
+    "source": "- ::: a\n  x `` a\n  :::\n  > ` b `",
+    "html": "<ul>\n  <li>\n    <div class=\"a\">\n      <p>x <code> a</code></p>\n    </div>\n    <blockquote><p><code> b </code></p></blockquote>\n  </li>\n</ul>",
+    "djot": true
+  },
+  {
+    "source": "> - ::: a\n>   x `` a\n>   :::\n>   > ` b `",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"a\">\n        <p>x <code> a</code></p>\n      </div>\n      <blockquote><p><code> b </code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>",
+    "djot": true
+  },
+  {
+    "source": "x `` a | b ` | c",
+    "html": "<p>x <code> a | b ` | c</code></p>",
+    "djot": true
+  },
+  {
+    "source": "| a | b |\nx `` c | d",
+    "html": "<table>\n  <tbody>\n    <tr><td>a</td><td>b</td></tr>\n  </tbody>\n</table>\n<p>x <code> c | d</code></p>",
+    "djot": true
+  },
+  {
+    "source": "x `` a | b\nc |",
+    "html": "<p>x <code> a | b\nc |</code></p>",
+    "djot": true
+  },
+  {
+    "source": "# h\n::: a\nx `` a\n:::\n` b `",
+    "html": "<section id=\"h\">\n  <h1>h</h1>\n  <div class=\"a\">\n    <p>x <code> a</code></p>\n  </div>\n  <p><code> b </code></p>\n</section>",
+    "djot": true
+  },
+  {
+    "source": "> ::: a\n> x\n\n> ::: b\n> y `` q\n> :::\n> ` z `",
+    "html": "<blockquote>\n  <div class=\"a\">\n    <p>x</p>\n  </div>\n</blockquote>\n<blockquote>\n  <div class=\"b\">\n    <p>y <code> q</code></p>\n  </div>\n  <p><code> z </code></p>\n</blockquote>",
+    "djot": true
+  },
+  {
+    "source": "- item\n::: a\nx `` a\n:::\n` b `",
+    "html": "<ul>\n  <li>item</li>\n</ul>\n<div class=\"a\">\n  <p>x <code> a</code></p>\n</div>\n<p><code> b </code></p>",
+    "djot": true
+  },
+  {
+    "source": "> quote\n::: a\nx `` a\n:::\n` b `",
+    "html": "<blockquote><p>quote</p></blockquote>\n<div class=\"a\">\n  <p>x <code> a</code></p>\n</div>\n<p><code> b </code></p>",
+    "djot": true
+  },
+  {
+    "source": "> ::: a\n> x `` a\nHello. world\n> :::\n> ` b `",
+    "html": "<blockquote>\n  <div class=\"a\">\n    <p>x <code> a\nHello. world</code></p>\n  </div>\n  <p><code> b </code></p>\n</blockquote>",
+    "djot": true
+  },
+  {
+    "source": "- ```\n  code\nafter\n\n::: a\nx `` q\n:::\n` z `",
+    "html": "<ul>\n  <li>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>\n<div class=\"a\">\n  <p>x <code> q</code></p>\n</div>\n<p><code> z </code></p>",
+    "djot": true
+  },
+  {
+    "source": "::: a\nx `` q\n    :::\n` z `",
+    "html": "<div class=\"a\">\n  <p>x <code> q</code></p>\n</div>\n<p><code> z </code></p>",
+    "djot": true
+  },
+  {
+    "source": "{.a}\n::: a\nx `` a\n:::\n` b `",
+    "html": "<div class=\"a\">\n  <p>x <code> a</code></p>\n</div>\n<p><code> b </code></p>",
+    "djot": true
+  },
+  {
+    "source": "::: a\n:::: b\nx `` q\n:::\n` z `",
+    "html": "<div class=\"a\">\n  <div class=\"b\">\n    <p>x <code> q</code></p>\n  </div>\n</div>\n<p><code> z </code></p>",
+    "djot": true
+  },
+  {
+    "source": "::: a\n- item\n:::\n- next",
+    "html": "<div class=\"a\">\n  <ul>\n    <li>item</li>\n  </ul>\n</div>\n<ul>\n  <li>next</li>\n</ul>",
+    "djot": true
+  },
+  {
+    "source": "::: a\n- x `` a\n- y ` b `\n:::",
+    "html": "<div class=\"a\">\n  <ul>\n    <li>x <code> a</code></li>\n    <li>y <code> b </code></li>\n  </ul>\n</div>",
+    "djot": true
+  },
+  {
+    "source": "::: outer\n:::: a b\nx\n:::\nafter",
+    "html": "<div class=\"outer\">\n  <p>:::: a b\nx</p>\n</div>\n<p>after</p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a\\_b c}{.c}",
+    "html": "<p>{a_b <span class=\"c\">c}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a\\*b c}{.c}",
+    "html": "<p>{a*b <span class=\"c\">c}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a\\+b c}{.c}",
+    "html": "<p>{a+b <span class=\"c\">c}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a\\-b c}{.c}",
+    "html": "<p>{a-b <span class=\"c\">c}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a\\=b c}{.c}",
+    "html": "<p>{a=b <span class=\"c\">c}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a\\#b c}{.c}",
+    "html": "<p>{a#b <span class=\"c\">c}</span></p>",
+    "djot": true
+  },
+  {
+    "source": "\\{a\\\\b c}{.c}",
+    "html": "<p>{a\\b <span class=\"c\">c}</span></p>",
+    "djot": true
+  }
+]
