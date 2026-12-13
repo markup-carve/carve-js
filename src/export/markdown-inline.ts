@@ -330,10 +330,12 @@ function separatedInside(left: string | undefined, right: string | undefined, st
   return opens(left, start) && closes(end, right)
 }
 
-/** The inner run beside text must not be able to pair the other way, or it could close or open the outer run. */
-const opensOnly = (left: string, start: string): boolean => opens(left, start) && !closes(left, start)
+/** The inner run beside text must not pair the other way for any reader, or it could close or open the outer run. */
+const opensOnly = (left: string, start: string): boolean =>
+  opens(left, start) && !mayFlank(codePointBefore(left, left.length), codePointAt(start, 0), false)
 
-const closesOnly = (end: string, right: string): boolean => closes(end, right) && !opens(end, right)
+const closesOnly = (end: string, right: string): boolean =>
+  closes(end, right) && !mayFlank(codePointBefore(end, end.length), codePointAt(right, 0), true)
 
 const opens = (left: string, start: string): boolean =>
   flanks(codePointBefore(left, left.length), codePointAt(start, 0), true)
@@ -596,6 +598,14 @@ function flanks(before: string, after: string, opening: boolean): boolean {
   const insidePunctuation = punctuationReaders(inside)
   if (insidePunctuation === 0 || isEdge(outside)) return true
   return (insidePunctuation & ~punctuationReaders(outside)) === 0
+}
+
+/** Whether some reader lets a run between `before` and `after` open (or close); `flanks` asks that every reader does. */
+function mayFlank(before: string, after: string, opening: boolean): boolean {
+  const inside = opening ? after : before
+  const outside = opening ? before : after
+  if (isEdge(inside)) return false
+  return isEdge(outside) || (punctuationReaders(inside) & ~punctuationReaders(outside)) !== EVERY_READER
 }
 
 /**
