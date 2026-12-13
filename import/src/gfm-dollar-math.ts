@@ -1,7 +1,14 @@
 // Opt-in dollar math with the 0.1.17 rules (carve#7155), in place of micromark's code-span-like math.
 import { codeText } from 'micromark-core-commonmark'
-import type {} from 'micromark-extension-math'
 import type { Code, CompileContext, Construct, Event, Extension, HtmlExtension, State, Token, TokenizeContext } from 'micromark-util-types'
+
+declare module 'micromark-util-types' {
+  interface TokenTypeMap {
+    mathText: 'mathText'
+    mathTextData: 'mathTextData'
+    mathTextSequence: 'mathTextSequence'
+  }
+}
 
 const DOLLAR = 36
 const BACKTICK = 96
