@@ -163,20 +163,18 @@ export function altListMarkers(alt: string, lone: Set<number>): void {
   for (let start = alt.indexOf('\n') + 1; start > 0 && start < alt.length; start = alt.indexOf('\n', start) + 1) {
     const end = alt.indexOf('\n', start)
     const lineEnd = end < 0 ? alt.length : end
-    const line = alt.slice(start, lineEnd)
-    if (/^(?::{3,}|%{3,})/u.test(line)) {
-      lone.add(start)
-      if (end < 0) break
-      continue
-    }
-    if (!isListMarker(alt, start, lineEnd)) {
-      if (end < 0) break
-      continue
-    }
-    const delimiter = orderedDelimiter(alt, start, lineEnd)
-    lone.add(delimiter < 0 ? start : delimiter)
+    const marker = altLineMarker(alt, start, lineEnd)
+    if (marker >= 0) lone.add(marker)
     if (end < 0) break
   }
+}
+
+/** Escape the first punctuation mark of a continued alt line's block opener. */
+function altLineMarker(alt: string, start: number, end: number): number {
+  if (/^(?::{3,}|%{2,})/u.test(alt.slice(start, end))) return start
+  if (!isListMarker(alt, start, end)) return -1
+  const delimiter = orderedDelimiter(alt, start, end)
+  return delimiter < 0 ? start : delimiter
 }
 
 /** Every bracket of `alt` outside raw content, which then pairs with nothing. */

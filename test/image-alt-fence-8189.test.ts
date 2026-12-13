@@ -12,4 +12,17 @@ describe('image alt continued fence lines (carve#8189)', () => {
       expect(render(result.source)).toBe(render(result.tree))
     })
   }
+
+  it('round trips 1,000 fence alt variants', () => {
+    for (let index = 0; index < 1000; index++) {
+      const marker = index % 2 === 0 ? ':'.repeat(3 + index % 5) : '%'.repeat(2 + index % 5)
+      const before = index % 3 === 0 ? 'a b' : index % 3 === 1 ? 'x' : 'a / b'
+      const after = ` c${index}`
+      const html = `<p><img src="u" alt="${before}\n${marker}${after}"></p>`
+      const result = importDocument(html, { from: 'html' })
+      expect(result.source).toContain(`\n\\${marker}${after}]`)
+      expect(result.diagnostics.some(entry => entry.code === 'structure-unspellable')).toBe(false)
+      expect(render(result.source)).toBe(render(result.tree))
+    }
+  })
 })
