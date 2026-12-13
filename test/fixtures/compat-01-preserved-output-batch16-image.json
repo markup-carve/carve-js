@@ -1,0 +1,146 @@
+[
+  {
+    "source": "![a [b]{abbr=\"B\"} x](img)",
+    "expected": "<img src=\"img\" alt=\"a b x\">"
+  },
+  {
+    "source": "[![a\nb][]](x)\n\n[a b]: u",
+    "expected": "<p><a href=\"x\"><img src=\"u\" alt=\"a\nb\"></a></p>"
+  },
+  {
+    "source": "x ![a\nb][] y\n\n[a b]: u",
+    "expected": "<p>x <img src=\"u\" alt=\"a\nb\"> y</p>"
+  },
+  {
+    "source": "![a \\ b c](img)",
+    "expected": "<img src=\"img\" alt=\"a b c\">"
+  },
+  {
+    "source": "![a \\ b c][outer]\n\n[outer]: img",
+    "expected": "<img src=\"img\" alt=\"a b c\">"
+  },
+  {
+    "source": "![a don't c](img)",
+    "expected": "<img src=\"img\" alt=\"a don&apos;t c\">"
+  },
+  {
+    "source": "![a don't c][outer]\n\n[outer]: img",
+    "expected": "<img src=\"img\" alt=\"a don&apos;t c\">"
+  },
+  {
+    "source": "![a -- b c](img)",
+    "expected": "<img src=\"img\" alt=\"a -- b c\">"
+  },
+  {
+    "source": "![a -- b c][outer]\n\n[outer]: img",
+    "expected": "<img src=\"img\" alt=\"a -- b c\">"
+  },
+  {
+    "source": "![a ... b c](img)",
+    "expected": "<img src=\"img\" alt=\"a ... b c\">"
+  },
+  {
+    "source": "![a ... b c][outer]\n\n[outer]: img",
+    "expected": "<img src=\"img\" alt=\"a ... b c\">"
+  },
+  {
+    "source": "![a [b][r]\\ c](img)",
+    "expected": "<img src=\"img\" alt=\"a bc\">"
+  },
+  {
+    "source": "![a [b][r]\\ c][outer]\n\n[outer]: img",
+    "expected": "<img src=\"img\" alt=\"a bc\">"
+  },
+  {
+    "source": "![a b c](img)",
+    "expected": "<img src=\"img\" alt=\"a b c\">"
+  },
+  {
+    "source": "![a b c][outer]\n\n[outer]: img",
+    "expected": "<img src=\"img\" alt=\"a b c\">"
+  },
+  {
+    "source": "![a `b -- \"x\" \\ c` d](img)",
+    "expected": "<img src=\"img\" alt=\"a b -- &quot;x&quot; \\ c d\">"
+  },
+  {
+    "source": "![a `b -- \"x\" \\ c` d][outer]\n\n[outer]: img",
+    "expected": "<img src=\"img\" alt=\"a b -- &quot;x&quot; \\ c d\">"
+  },
+  {
+    "source": "![a \\\"b\\\" c](img)",
+    "expected": "<img src=\"img\" alt=\"a &quot;b&quot; c\">"
+  },
+  {
+    "source": "![a \\\"b\\\" c][outer]\n\n[outer]: img",
+    "expected": "<img src=\"img\" alt=\"a &quot;b&quot; c\">"
+  },
+  {
+    "source": "![_a_\nb][]\n\n[_a_ b]: u",
+    "expected": "<p>![a\nb][]</p>"
+  },
+  {
+    "source": "\\![a\nb][]\n\n[a b]: u",
+    "expected": "<p>!<a href=\"u\">a\nb</a></p>"
+  },
+  {
+    "source": "[a  b][]\n\n[a  b]: /u",
+    "expected": "<p><a href=\"/u\">a  b</a></p>"
+  },
+  {
+    "source": "![a  b][]\n\n[a  b]: /u",
+    "expected": "<img src=\"/u\" alt=\"a  b\">"
+  },
+  {
+    "source": "[ a][]\n\n[ a]: /u",
+    "expected": "<p><a href=\"/u\"> a</a></p>"
+  },
+  {
+    "source": "![ a][]\n\n[ a]: /u",
+    "expected": "<img src=\"/u\" alt=\" a\">"
+  },
+  {
+    "source": "[a\tb][]\n\n[a\tb]: /u",
+    "expected": "<p><a href=\"/u\">a\tb</a></p>"
+  },
+  {
+    "source": "![a\tb][]\n\n[a\tb]: /u",
+    "expected": "<img src=\"/u\" alt=\"a\tb\">"
+  },
+  {
+    "source": "[a  b][]\n\n[ a\tb ]: /u",
+    "expected": "<p><a href=\"/u\">a  b</a></p>"
+  },
+  {
+    "source": "![a  b][]\n\n[ a\tb ]: /u",
+    "expected": "<img src=\"/u\" alt=\"a  b\">"
+  },
+  {
+    "source": "![a {.x} b](img)",
+    "expected": "<img src=\"img\" alt=\"a  b\">"
+  },
+  {
+    "source": "[a `c][]` d\n\n[a `c]: u",
+    "expected": "<p>[a <code>c][]</code> d</p>"
+  },
+  {
+    "source": "![a `c][]` d\n\n[a `c]: u",
+    "expected": "<p>![a <code>c][]</code> d</p>"
+  },
+  {
+    "source": "[a\n`c][]` d\n\n[a c]: u",
+    "expected": "<p>[a\n<code>c][]</code> d</p>"
+  },
+  {
+    "source": "![a\n`c][]` d\n\n[a c]: u",
+    "expected": "<p>![a\n<code>c][]</code> d</p>"
+  },
+  {
+    "source": "- [foo\n- bar][]\n\n[foo - bar]: /u",
+    "expected": "<ul>\n  <li>[foo</li>\n  <li>bar][]</li>\n</ul>"
+  },
+  {
+    "source": "> [foo\n# bar][]\n\n[foo # bar]: /u",
+    "expected": "<blockquote><p>[foo</p></blockquote>\n<section id=\"bar\">\n  <h1>bar][]</h1>\n</section>"
+  }
+]
