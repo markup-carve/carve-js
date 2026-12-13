@@ -77,7 +77,7 @@ function tableRow(cells: readonly InlineChildren[], header: boolean): TableRowNo
 export function table(rows: readonly (readonly InlineChildren[])[], options: TableOptions = {}): TableNode {
   const headRows = options.header === true ? rows.slice(0, 1) : []
   const bodyRows = rows.slice(headRows.length)
-  const width = Math.max(0, ...rows.map((cells) => cells.length))
+  const width = rows.reduce((widest, cells) => Math.max(widest, cells.length), 0)
   const node: TableNode = { type: 'table', columns: Array.from({ length: width }, () => ({ type: 'table_column' as const })), children: [] }
   if (headRows.length > 0) node.children.push({ type: 'table_head', children: headRows.map((cells) => tableRow(cells, true)) })
   if (bodyRows.length > 0) node.children.push({ type: 'table_body', children: bodyRows.map((cells) => tableRow(cells, false)) })

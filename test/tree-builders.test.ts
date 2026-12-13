@@ -48,6 +48,11 @@ describe('tree builders', () => {
     expect(items).toHaveLength(1)
   })
 
+  it('size a table of many rows without spreading them', () => {
+    const rows = Array.from({ length: 200_000 }, (_, index) => index === 7 ? ['a', 'b', 'c'] : ['a'])
+    expect(carve.table(rows).columns).toHaveLength(3)
+  })
+
   it('write a built tree like a parsed one', () => {
     expect(write(documentOf([carve.heading(2, ['A ', carve.code('b')])]))).toBe('== A `b`\n')
   })
