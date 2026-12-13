@@ -1,0 +1,322 @@
+[
+  {
+    "source": "> - intro\n> \n> # tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro</li>\n  </ul>\n  <h1 id=\"tail\">tail</h1>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> \n> - tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li><p>intro</p></li>\n    <li><p>tail</p></li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> \n> > tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro</li>\n  </ul>\n  <blockquote><p>tail</p></blockquote>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> \n> ```\n> tail\n> ```\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro</li>\n  </ul>\n  <pre><code>tail\n</code></pre>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n> tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\ntail</li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n> - tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro</li>\n    <li>tail</li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n> ```\n> tail\n> ```\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro</li>\n  </ul>\n  <pre><code>tail\n</code></pre>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n>  tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\ntail</li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n>   tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\ntail</li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n>   - tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\n      <ul>\n        <li>tail</li>\n      </ul>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n>   ```\n>   tail\n>   ```\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\n      <pre><code>tail\n</code></pre>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n>     tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\ntail</li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n>     - tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\n      <ul>\n        <li>tail</li>\n      </ul>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n>     ```\n>     tail\n>     ```\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\n      <pre><code>tail\n</code></pre>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n>   %% c\n> tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\ntail</li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n>   %% c\n> - tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro</li>\n    <li>tail</li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n>   %% c\n> ```\n> tail\n> ```\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro</li>\n  </ul>\n  <pre><code>tail\n</code></pre>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n>   %% c\n>  tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\ntail</li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n>   %% c\n>   tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\ntail</li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n>   %% c\n>   - tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\n      <ul>\n        <li>tail</li>\n      </ul>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n>   %% c\n>   ```\n>   tail\n>   ```\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\n      <pre><code>tail\n</code></pre>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n>   %% c\n>     tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\ntail</li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n>   %% c\n>     - tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\n      <ul>\n        <li>tail</li>\n      </ul>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n>   %% c\n>     ```\n>     tail\n>     ```\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro\n      <pre><code>tail\n</code></pre>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n> \n> tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro</li>\n  </ul>\n  <p>tail</p>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n> \n> # tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro</li>\n  </ul>\n  <h1 id=\"tail\">tail</h1>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n> \n> - tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li><p>intro</p></li>\n    <li><p>tail</p></li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n> \n> > tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro</li>\n  </ul>\n  <blockquote><p>tail</p></blockquote>\n</blockquote>"
+  },
+  {
+    "source": "> - intro\n> %% c\n> \n> ```\n> tail\n> ```\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>intro</li>\n  </ul>\n  <pre><code>tail\n</code></pre>\n</blockquote>"
+  },
+  {
+    "source": "- > intro\ntail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n- tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n  </li>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n```\ntail\n```\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n  </li>\n</ul>\n<pre><code>tail\n</code></pre>"
+  },
+  {
+    "source": "- > intro\n tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  - tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <ul>\n      <li>tail</li>\n    </ul>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  > tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  ```\n  tail\n  ```\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <pre><code>tail\n</code></pre>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n    tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n    - tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <ul>\n      <li>tail</li>\n    </ul>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n    > tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n    ```\n    tail\n    ```\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <pre><code>tail\n</code></pre>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n\ntail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n  </li>\n</ul>\n<p>tail</p>"
+  },
+  {
+    "source": "- > intro\n\n# tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n  </li>\n</ul>\n<section id=\"tail\">\n  <h1>tail</h1>\n</section>"
+  },
+  {
+    "source": "- > intro\n\n- tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n  </li>\n  <li><p>tail</p></li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n\n> tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n  </li>\n</ul>\n<blockquote><p>tail</p></blockquote>"
+  },
+  {
+    "source": "- > intro\n\n```\ntail\n```\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n  </li>\n</ul>\n<pre><code>tail\n</code></pre>"
+  },
+  {
+    "source": "- > intro\n\n  tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <p>tail</p>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n\n  # tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <h1 id=\"tail\">tail</h1>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n\n  - tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <ul>\n      <li>tail</li>\n    </ul>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n\n  > tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <blockquote><p>tail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n\n  ```\n  tail\n  ```\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <pre><code>tail\n</code></pre>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n\n    tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <p>tail</p>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n\n    # tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <h1 id=\"tail\">tail</h1>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n\n    - tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <ul>\n      <li>tail</li>\n    </ul>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n\n    > tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <blockquote><p>tail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n\n    ```\n    tail\n    ```\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <pre><code>tail\n</code></pre>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n%% c\ntail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n%% c\n- tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n  </li>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n%% c\n```\ntail\n```\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n  </li>\n</ul>\n<pre><code>tail\n</code></pre>"
+  },
+  {
+    "source": "- > intro\n%% c\n tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n%% c\n  tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n%% c\n  - tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <ul>\n      <li>tail</li>\n    </ul>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n%% c\n  > tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n%% c\n  ```\n  tail\n  ```\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <pre><code>tail\n</code></pre>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n%% c\n    tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n%% c\n    - tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <ul>\n      <li>tail</li>\n    </ul>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n%% c\n    > tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n%% c\n    ```\n    tail\n    ```\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <pre><code>tail\n</code></pre>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  %% c\ntail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  %% c\n- tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n  </li>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  %% c\n```\ntail\n```\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n  </li>\n</ul>\n<pre><code>tail\n</code></pre>"
+  },
+  {
+    "source": "- > intro\n  %% c\n tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  %% c\n  tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  %% c\n  - tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <ul>\n      <li>tail</li>\n    </ul>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  %% c\n  > tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  %% c\n  ```\n  tail\n  ```\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <pre><code>tail\n</code></pre>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  %% c\n    tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  %% c\n    - tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <ul>\n      <li>tail</li>\n    </ul>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  %% c\n    > tail\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro\ntail</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "source": "- > intro\n  %% c\n    ```\n    tail\n    ```\n",
+    "expected": "<ul>\n  <li>\n    <blockquote><p>intro</p></blockquote>\n    <pre><code>tail\n</code></pre>\n  </li>\n</ul>"
+  }
+]
