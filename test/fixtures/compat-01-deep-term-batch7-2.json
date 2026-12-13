@@ -1,0 +1,408 @@
+[
+  {
+    "index": 996,
+    "id": "comment-term-claude-883",
+    "source": "> > - :: term\n> >      %%%\n> >      # hidden\n> >      %%%\n> >       ```\n> >       a\n> >     {\n> >     #payload\n> >     }\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>a\n{\n#payload\n}\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl><pre><code>a\n{\n#payload\n}\n</code></pre></li></ul><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 997,
+    "id": "comment-term-claude-884",
+    "source": "> > - :: term\n> >      %%%\n> >      # hidden\n> >      %%%\n> >       ```\n> >       a\n> >    \n> >    ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>a\n\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl><pre><code>a\n\n</code></pre></li></ul><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 998,
+    "id": "comment-term-claude-885",
+    "source": "> > - :: term\n> >      %%%\n> >      # hidden\n> >      %%%\n> >       ```\n> >       a\n> >       \n> >    ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>a\n\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl><pre><code>a\n\n</code></pre></li></ul><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 999,
+    "id": "comment-term-claude-887",
+    "source": "> > - :: term\n> >      %%%\n> >      # hidden\n> >      %%%\n> >       ```\n> >       a\n> >     {\n> >     #payload\n> >     }\n> >    ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>a\n{\n#payload\n}\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl><pre><code>a\n{\n#payload\n}\n</code></pre></li></ul><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1000,
+    "id": "comment-term-claude-888",
+    "source": "> > - :: term\n> >      %%%\n> >      # hidden\n> >      %%%\n> >       ```\n> >       a\n> >    \n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>a\n\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl><pre><code>a\n\n</code></pre></li></ul><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1001,
+    "id": "comment-term-claude-889",
+    "source": "> > - :: term\n> >      %%%\n> >      # hidden\n> >      %%%\n> >       ```\n> >       a\n> >       \n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>a\n\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl><pre><code>a\n\n</code></pre></li></ul><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1002,
+    "id": "comment-term-claude-891",
+    "source": "> > - :: term\n> >      %%%\n> >      # hidden\n> >      %%%\n> >       ```\n> >       a\n> >     {\n> >     #payload\n> >     }\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>a\n{\n#payload\n}\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl><pre><code>a\n{\n#payload\n}\n</code></pre></li></ul><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1003,
+    "id": "comment-term-claude-892",
+    "source": "> > - :: term\n> >      %%%\n> >      # hidden\n> >      %%%\n> >       ```\n> >       a\n> >    \n> >       ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>a\n\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl><pre><code>a\n\n</code></pre></li></ul><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1004,
+    "id": "comment-term-claude-893",
+    "source": "> > - :: term\n> >      %%%\n> >      # hidden\n> >      %%%\n> >       ```\n> >       a\n> >       \n> >       ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>a\n\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl><pre><code>a\n\n</code></pre></li></ul><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1005,
+    "id": "comment-term-claude-895",
+    "source": "> > - :: term\n> >      %%%\n> >      # hidden\n> >      %%%\n> >       ```\n> >       a\n> >     {\n> >     #payload\n> >     }\n> >       ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n        <pre><code>a\n{\n#payload\n}\n</code></pre>\n      </li>\n    </ul>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl><pre><code>a\n{\n#payload\n}\n</code></pre></li></ul><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1176,
+    "id": "blank-before-term-comment-code-column-0",
+    "source": "- :: term\n\n     %% hidden\n  ```\n  code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1177,
+    "id": "blank-before-term-comment-code-column-1",
+    "source": "- :: term\n\n     %% hidden\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1180,
+    "id": "blank-before-term-comment-code-column-4",
+    "source": "- :: term\n\n     %% hidden\n   ```\n   code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1181,
+    "id": "blank-before-term-comment-code-column-5",
+    "source": "- :: term\n\n     %% hidden\n   ```\n   code\n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1184,
+    "id": "blank-before-term-comment-code-column-8",
+    "source": "- :: term\n\n     %% hidden\n    ```\n    code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1185,
+    "id": "blank-before-term-comment-code-column-9",
+    "source": "- :: term\n\n     %% hidden\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1188,
+    "id": "blank-before-term-comment-code-column-12",
+    "source": "- :: term\n\n     %% hidden\n      ```\n      code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1189,
+    "id": "blank-before-term-comment-code-column-13",
+    "source": "- :: term\n\n     %% hidden\n      ```\n      code\n      ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1192,
+    "id": "blank-before-term-comment-code-column-16",
+    "source": "- :: term\n\n     %%%\n     hidden\n     %%%\n  ```\n  code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1193,
+    "id": "blank-before-term-comment-code-column-17",
+    "source": "- :: term\n\n     %%%\n     hidden\n     %%%\n  ```\n  code\n  ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1196,
+    "id": "blank-before-term-comment-code-column-20",
+    "source": "- :: term\n\n     %%%\n     hidden\n     %%%\n   ```\n   code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1197,
+    "id": "blank-before-term-comment-code-column-21",
+    "source": "- :: term\n\n     %%%\n     hidden\n     %%%\n   ```\n   code\n   ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1200,
+    "id": "blank-before-term-comment-code-column-24",
+    "source": "- :: term\n\n     %%%\n     hidden\n     %%%\n    ```\n    code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1201,
+    "id": "blank-before-term-comment-code-column-25",
+    "source": "- :: term\n\n     %%%\n     hidden\n     %%%\n    ```\n    code\n    ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1204,
+    "id": "blank-before-term-comment-code-column-28",
+    "source": "- :: term\n\n     %%%\n     hidden\n     %%%\n      ```\n      code\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1205,
+    "id": "blank-before-term-comment-code-column-29",
+    "source": "- :: term\n\n     %%%\n     hidden\n     %%%\n      ```\n      code\n      ```\nafter\n",
+    "expected": "<ul>\n  <li>\n    <dl>\n      <dt>term</dt>\n    </dl>\n    <pre><code>code\n</code></pre>\n  </li>\n</ul>\n<p>after</p>",
+    "golden": "<ul><li><dl><dt>term</dt></dl><pre><code>code\n</code></pre></li></ul><p>after</p>"
+  },
+  {
+    "index": 1208,
+    "id": "blank-before-term-comment-code-column-32",
+    "source": "> - :: term\n\n>      %% hidden\n>   ```\n>   code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\nafter\n</code></pre>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote>"
+  },
+  {
+    "index": 1209,
+    "id": "blank-before-term-comment-code-column-33",
+    "source": "> - :: term\n\n>      %% hidden\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\n</code></pre>\n  <p>after</p>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote>"
+  },
+  {
+    "index": 1212,
+    "id": "blank-before-term-comment-code-column-36",
+    "source": "> - :: term\n\n>      %% hidden\n>    ```\n>    code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\nafter\n</code></pre>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote>"
+  },
+  {
+    "index": 1213,
+    "id": "blank-before-term-comment-code-column-37",
+    "source": "> - :: term\n\n>      %% hidden\n>    ```\n>    code\n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\n</code></pre>\n  <p>after</p>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote>"
+  },
+  {
+    "index": 1216,
+    "id": "blank-before-term-comment-code-column-40",
+    "source": "> - :: term\n\n>      %% hidden\n>     ```\n>     code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\nafter\n</code></pre>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote>"
+  },
+  {
+    "index": 1217,
+    "id": "blank-before-term-comment-code-column-41",
+    "source": "> - :: term\n\n>      %% hidden\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\n</code></pre>\n  <p>after</p>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote>"
+  },
+  {
+    "index": 1220,
+    "id": "blank-before-term-comment-code-column-44",
+    "source": "> - :: term\n\n>      %% hidden\n>       ```\n>       code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\nafter\n</code></pre>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote>"
+  },
+  {
+    "index": 1221,
+    "id": "blank-before-term-comment-code-column-45",
+    "source": "> - :: term\n\n>      %% hidden\n>       ```\n>       code\n>       ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\n</code></pre>\n  <p>after</p>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote>"
+  },
+  {
+    "index": 1224,
+    "id": "blank-before-term-comment-code-column-48",
+    "source": "> - :: term\n\n>      %%%\n>      hidden\n>      %%%\n>   ```\n>   code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\nafter\n</code></pre>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote>"
+  },
+  {
+    "index": 1225,
+    "id": "blank-before-term-comment-code-column-49",
+    "source": "> - :: term\n\n>      %%%\n>      hidden\n>      %%%\n>   ```\n>   code\n>   ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\n</code></pre>\n  <p>after</p>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote>"
+  },
+  {
+    "index": 1228,
+    "id": "blank-before-term-comment-code-column-52",
+    "source": "> - :: term\n\n>      %%%\n>      hidden\n>      %%%\n>    ```\n>    code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\nafter\n</code></pre>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote>"
+  },
+  {
+    "index": 1229,
+    "id": "blank-before-term-comment-code-column-53",
+    "source": "> - :: term\n\n>      %%%\n>      hidden\n>      %%%\n>    ```\n>    code\n>    ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\n</code></pre>\n  <p>after</p>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote>"
+  },
+  {
+    "index": 1232,
+    "id": "blank-before-term-comment-code-column-56",
+    "source": "> - :: term\n\n>      %%%\n>      hidden\n>      %%%\n>     ```\n>     code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\nafter\n</code></pre>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote>"
+  },
+  {
+    "index": 1233,
+    "id": "blank-before-term-comment-code-column-57",
+    "source": "> - :: term\n\n>      %%%\n>      hidden\n>      %%%\n>     ```\n>     code\n>     ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\n</code></pre>\n  <p>after</p>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote>"
+  },
+  {
+    "index": 1236,
+    "id": "blank-before-term-comment-code-column-60",
+    "source": "> - :: term\n\n>      %%%\n>      hidden\n>      %%%\n>       ```\n>       code\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\nafter\n</code></pre>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote>"
+  },
+  {
+    "index": 1237,
+    "id": "blank-before-term-comment-code-column-61",
+    "source": "> - :: term\n\n>      %%%\n>      hidden\n>      %%%\n>       ```\n>       code\n>       ```\n> after\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <dl>\n        <dt>term</dt>\n      </dl>\n    </li>\n  </ul>\n</blockquote>\n<blockquote>\n  <pre><code>code\n</code></pre>\n  <p>after</p>\n</blockquote>",
+    "golden": "<blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote>"
+  },
+  {
+    "index": 1240,
+    "id": "blank-before-term-comment-code-column-64",
+    "source": "> > - :: term\n\n> >      %% hidden\n> >   ```\n> >   code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\nafter\n</code></pre>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote></blockquote>"
+  },
+  {
+    "index": 1241,
+    "id": "blank-before-term-comment-code-column-65",
+    "source": "> > - :: term\n\n> >      %% hidden\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\n</code></pre>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1244,
+    "id": "blank-before-term-comment-code-column-68",
+    "source": "> > - :: term\n\n> >      %% hidden\n> >    ```\n> >    code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\nafter\n</code></pre>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote></blockquote>"
+  },
+  {
+    "index": 1245,
+    "id": "blank-before-term-comment-code-column-69",
+    "source": "> > - :: term\n\n> >      %% hidden\n> >    ```\n> >    code\n> >    ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\n</code></pre>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1248,
+    "id": "blank-before-term-comment-code-column-72",
+    "source": "> > - :: term\n\n> >      %% hidden\n> >     ```\n> >     code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\nafter\n</code></pre>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote></blockquote>"
+  },
+  {
+    "index": 1249,
+    "id": "blank-before-term-comment-code-column-73",
+    "source": "> > - :: term\n\n> >      %% hidden\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\n</code></pre>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1252,
+    "id": "blank-before-term-comment-code-column-76",
+    "source": "> > - :: term\n\n> >      %% hidden\n> >       ```\n> >       code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\nafter\n</code></pre>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote></blockquote>"
+  },
+  {
+    "index": 1253,
+    "id": "blank-before-term-comment-code-column-77",
+    "source": "> > - :: term\n\n> >      %% hidden\n> >       ```\n> >       code\n> >       ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\n</code></pre>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1256,
+    "id": "blank-before-term-comment-code-column-80",
+    "source": "> > - :: term\n\n> >      %%%\n> >      hidden\n> >      %%%\n> >   ```\n> >   code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\nafter\n</code></pre>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote></blockquote>"
+  },
+  {
+    "index": 1257,
+    "id": "blank-before-term-comment-code-column-81",
+    "source": "> > - :: term\n\n> >      %%%\n> >      hidden\n> >      %%%\n> >   ```\n> >   code\n> >   ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\n</code></pre>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1260,
+    "id": "blank-before-term-comment-code-column-84",
+    "source": "> > - :: term\n\n> >      %%%\n> >      hidden\n> >      %%%\n> >    ```\n> >    code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\nafter\n</code></pre>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote></blockquote>"
+  },
+  {
+    "index": 1261,
+    "id": "blank-before-term-comment-code-column-85",
+    "source": "> > - :: term\n\n> >      %%%\n> >      hidden\n> >      %%%\n> >    ```\n> >    code\n> >    ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\n</code></pre>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1264,
+    "id": "blank-before-term-comment-code-column-88",
+    "source": "> > - :: term\n\n> >      %%%\n> >      hidden\n> >      %%%\n> >     ```\n> >     code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\nafter\n</code></pre>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote></blockquote>"
+  },
+  {
+    "index": 1265,
+    "id": "blank-before-term-comment-code-column-89",
+    "source": "> > - :: term\n\n> >      %%%\n> >      hidden\n> >      %%%\n> >     ```\n> >     code\n> >     ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\n</code></pre>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote></blockquote>"
+  },
+  {
+    "index": 1268,
+    "id": "blank-before-term-comment-code-column-92",
+    "source": "> > - :: term\n\n> >      %%%\n> >      hidden\n> >      %%%\n> >       ```\n> >       code\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\nafter\n</code></pre>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\nafter\n</code></pre></blockquote></blockquote>"
+  },
+  {
+    "index": 1269,
+    "id": "blank-before-term-comment-code-column-93",
+    "source": "> > - :: term\n\n> >      %%%\n> >      hidden\n> >      %%%\n> >       ```\n> >       code\n> >       ```\n> > after\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <dl>\n          <dt>term</dt>\n        </dl>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<blockquote>\n  <blockquote>\n    <pre><code>code\n</code></pre>\n    <p>after</p>\n  </blockquote>\n</blockquote>",
+    "golden": "<blockquote><blockquote><ul><li><dl><dt>term</dt></dl></li></ul></blockquote></blockquote><blockquote><blockquote><pre><code>code\n</code></pre><p>after</p></blockquote></blockquote>"
+  }
+]
