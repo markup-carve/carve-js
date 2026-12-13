@@ -320,6 +320,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `decodeTree` | JSON text, `{ extensions, source, annotations }` | the tree | `CarveOptionError`, `CarveTreeError` |
 | `validateTree` | a value, `{ extensions, annotations }` | nothing | `CarveOptionError`, `CarveTreeError` |
 | `smartTypographyTree` (staged) | a valid tree, `{ locale, extensions }` | a fresh tree with literal Unicode quotes, dashes and ellipses | `CarveOptionError`, `CarveTreeError` |
+| `text`, `emphasis`, `strong`, `code`, `link`, `paragraph`, `heading`, `listItem`, `bulletList`, `orderedList`, `table`, `codeBlock` | the node's content and options (C2-T-082) | a typed node | none |
 | `migrateTree` | the JSON value of a 1.x, draft, 2.x or 3.0 tree, `{ source }` | `{ tree, envelope, layout, diagnostics }` | `CarveOptionError`, `CarveTreeError` |
 | `writeDocument`, `createWriterRegistry` | a target name and a tree | `{ output, diagnostics }` | `CarveOptionError`, and the errors of the writer |
 
@@ -346,6 +347,24 @@ const document: DocumentNode = { type: 'document', astVersion: '3.0', children: 
 ] }
 const transformed = smartTypographyTree(document, { locale: 'de' })
 const source = write(transformed)
+```
+
+The tree builders of C2-T-082 build the shapes a generating host needs most, returning the same typed nodes `parse`
+gives: `text`, `emphasis`, `strong`, `code`, `link`, `paragraph`, `heading`, `listItem`, `bulletList`, `orderedList`,
+`table` and `codeBlock`. Inline children are a list of nodes and strings, or one string; a string is a text node. In
+`listItem` a string is a paragraph. `bulletList` and `orderedList` take `{ spacing }` (`tight` by default), and
+`orderedList` also `{ start }`. `table` takes rows of cells and `{ header: true }` for a header row. The builders check
+no more than their argument types; `write`, `render` and `validateTree` check the tree as usual.
+
+```ts
+import { bulletList, heading, link, listItem, paragraph, strong, table, write } from '@markup-carve/carve'
+
+const source = write({ type: 'document', astVersion: '3.0', children: [
+  heading(1, 'Report'),
+  paragraph(['Totals for ', strong('November'), ', see ', link('https://example.com/r', 'details'), '.']),
+  bulletList([listItem('Revenue up'), listItem('Costs flat')]),
+  table([['Region', 'Sales'], ['North', '12']], { header: true }),
+] })
 ```
 
 `prepareLint(source, options?)` parses with the layout and resolution facts lint needs. Read its `document` and parse

@@ -105,6 +105,8 @@ interface BibliographyMetadata {
 
 type Block = | AdmonitionNode | BlockExtensionNode | BlockQuoteNode | CodeBlockNode | CommentNode | DefinitionListNode | DirectiveNode | DivNode | FigureGroupNode | HeadingNode | IncludeNode | LeafExtensionNode | LineBlockNode | ListNode | ParagraphNode | RawBlockNode | SectionNode | SnippetUseNode | TableNode | ThematicBreakNode
 
+type BlockChildren = string | readonly (Block | string)[]
+
 interface BlockExtensionNode extends NodeBase {
   type: "block_extension"
   children: Block[]
@@ -148,6 +150,12 @@ interface BuiltInWriterOptions {
 }
 
 type BuiltInWriterTarget = 'html' | 'carve'
+
+function bulletList(items: readonly ListItemNode[], options?: BulletListOptions): ListNode
+
+interface BulletListOptions {
+  spacing?: ListSpacing
+}
 
 interface ByteRange {
   startOffset: number
@@ -405,6 +413,10 @@ interface CitationNode extends NodeBase {
   lang?: string
   origin?: SnippetOrigin
 }
+
+function code(value: string): CodeNode
+
+function codeBlock(value: string, language?: string): CodeBlockNode
 
 interface CodeBlockNode extends NodeBase {
   type: "code_block"
@@ -720,6 +732,8 @@ interface ElementOutput {
   readonly children?: readonly OutputNode[]
 }
 
+function emphasis(children: InlineChildren): EmphasisNode
+
 interface EmphasisNode extends NodeBase {
   type: "emphasis"
   children: Inline[]
@@ -909,6 +923,8 @@ interface HardBreakNode extends NodeBase {
   origin?: SnippetOrigin
 }
 
+function heading(level: 1 | 2 | 3 | 4 | 5 | 6, children: InlineChildren): HeadingNode
+
 function headingId(text: string, options?: HeadingIdOptions): string | null
 
 interface HeadingIdOptions {
@@ -1097,6 +1113,8 @@ interface IncrementalLintSession {
 
 type Inline = | AbbreviationNode | AutolinkNode | CaptionNumberNode | CitationGroupNode | CodeNode | CommentNode | CriticCommentNode | DeleteNode | EmphasisNode | FootnoteRefNode | HardBreakNode | HighlightNode | ImageNode | InlineExtensionNode | InlineFootnoteNode | InsertNode | LinkNode | LiteralInlineNode | MathNode | MentionNode | NonBreakingSpaceNode | RawInlineNode | RubyNode | SmallCapsNode | SmartPunctuationNode | SnippetUseNode | SoftBreakNode | SpanNode | StrikeNode | StrongNode | SubscriptNode | SuperscriptNode | SymbolNode | TagNode | TextNode | UnderlineNode | XrefNode
 
+type InlineChildren = string | readonly (Inline | string)[]
+
 interface InlineExtensionNode extends NodeBase {
   type: "inline_extension"
   children: Inline[]
@@ -1223,6 +1241,8 @@ interface LineNode extends NodeBase {
   origin?: SnippetOrigin
 }
 
+function link(href: string, children: InlineChildren): LinkNode
+
 interface LinkNode extends NodeBase {
   type: "link"
   children: Inline[]
@@ -1273,6 +1293,8 @@ interface LintOptions {
 
 type LintPlatform = "github"
 
+function listItem(children: BlockChildren): ListItemNode
+
 interface ListItemNode extends NodeBase {
   type: "list_item"
   children: Block[]
@@ -1303,6 +1325,8 @@ interface ListNode extends NodeBase {
   lang?: string
   origin?: SnippetOrigin
 }
+
+type ListSpacing = ListNode['spacing']
 
 interface LiteralInlineNode extends NodeBase {
   type: "literal_inline"
@@ -1582,9 +1606,18 @@ interface Options {
 
 type OptionsForTarget<T extends string> = T extends keyof BuiltInWriterOptions ? BuiltInWriterOptions[T] : object
 
+function orderedList(items: readonly ListItemNode[], options?: OrderedListOptions): ListNode
+
+interface OrderedListOptions {
+  start?: number
+  spacing?: ListSpacing
+}
+
 type OutputAttribute = readonly [name: string, value: string | true]
 
 type OutputNode = ElementOutput | TextOutput | FragmentOutput | ContentOutput | RawOutput
+
+function paragraph(children: InlineChildren): ParagraphNode
 
 interface ParagraphNode extends NodeBase {
   type: "paragraph"
@@ -1985,6 +2018,8 @@ interface StrikeNode extends NodeBase {
 
 function stringOffsetOfByte(src: string, byte: number): number
 
+function strong(children: InlineChildren): StrongNode
+
 interface StrongNode extends NodeBase {
   type: "strong"
   children: Inline[]
@@ -2042,6 +2077,8 @@ interface SymbolNode extends NodeBase {
   lang?: string
   origin?: SnippetOrigin
 }
+
+function table(rows: readonly (readonly InlineChildren[])[], options?: TableOptions): TableNode
 
 type TableAssessmentOptions = Pick<TablePreservationOptions, 'maxDiagnostics' | 'strictPreservation'>
 
@@ -2153,6 +2190,10 @@ interface TableNode extends NodeBase {
   origin?: SnippetOrigin
 }
 
+interface TableOptions {
+  header?: boolean
+}
+
 interface TablePreservationOptions {
   maxDiagnostics?: number
   strictPreservation?: boolean
@@ -2219,6 +2260,8 @@ interface TagNode extends NodeBase {
 interface Task {
   mark: " " | "x" | "_" | "-" | "/" | "!" | ">" | "?"
 }
+
+function text(value: string): TextNode
 
 interface TextNode extends NodeBase {
   type: "text"

@@ -44,6 +44,8 @@ describe('the public 0.2 entry', () => {
       'render', 'renderDiff', 'renderView', 'renderWithDiagnostics', 'renderWithDocumentTransforms', 'renderWithTablePreservation', 'smartTypographyTree', 'sourceFingerprint', 'stringOffsetOfByte', 'summarizeTreeChanges',
       'treeFingerprint', 'treesEqual', 'urlScheme', 'utf8Length', 'validateTree', 'write',
       'writeDocument', 'writeWithDiagnostics',
+      'bulletList', 'code', 'codeBlock', 'emphasis', 'heading', 'link', 'listItem', 'orderedList', 'paragraph', 'strong',
+      'table', 'text',
     ].sort())
   })
 
