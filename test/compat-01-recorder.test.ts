@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
-import { render, format, parse } from '@markup-carve/carve'
-import { importDocument } from '@markup-carve/carve/import'
-import { toMarkdown, toPlainText, toAnsi } from '@markup-carve/carve/export'
+import { render, format, parse } from '../public/index.ts'
+import { importDocument } from '../public/formats.ts'
+import { toMarkdown, toPlainText, toAnsi } from '../public/export.ts'
 import fixtures from './compat-01-recorder-fixtures.json'
 
 function check(row: (typeof fixtures)[number]) {
