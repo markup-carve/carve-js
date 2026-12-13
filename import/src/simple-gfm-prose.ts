@@ -5,13 +5,14 @@ type Kind = 'atxHeading' | 'paragraph' | 'strong' | 'emphasis' | 'codeText' | 'c
   | 'listUnordered' | 'link' | 'autolink' | 'definition'
 
 const KIND_CODE = {
-  atxHeading: 'atx-heading', paragraph: 'paragraph', strong: 'strong', emphasis: 'emphasis',
-  codeText: 'code-text', codeFenced: 'code-fenced', listUnordered: 'list-unordered',
-  link: 'link', autolink: 'autolink', definition: 'definition',
-} satisfies Record<Kind, string>
+  atxHeading: 'markdown-atx-heading', paragraph: 'markdown-paragraph', strong: 'markdown-strong',
+  emphasis: 'markdown-emphasis', codeText: 'markdown-code-text', codeFenced: 'markdown-code-fenced',
+  listUnordered: 'markdown-list-unordered', link: 'markdown-link', autolink: 'markdown-autolink',
+  definition: 'markdown-definition',
+} satisfies Record<Kind, ImportDiagnostic['code']>
 
 function assessment(kind: Kind, sourceLine: number): ImportDiagnostic {
-  return { code: `markdown-${KIND_CODE[kind]}`,
+  return { code: KIND_CODE[kind],
     channel: 'import-assessment', severity: 'info', message: `${kind} assessed during GFM import`,
     foreignType: kind, sourceLine, fidelity: kind === 'definition' || kind === 'autolink' ? 'normalized' : 'preserved',
     confidence: 'exact' }
