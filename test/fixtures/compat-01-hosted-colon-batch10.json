@@ -1,0 +1,1137 @@
+[
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 1, quote depth 0,",
+    "source": "- ::: |\n  # h\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p># h<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 1, quote depth 1,",
+    "source": "> - ::: |\n>   # h\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n        <p># h<br>\nTAILX</p>\n      </div>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 1, quote depth 2,",
+    "source": "> > - ::: |\n> >   # h\nTAILX\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <div class=\"line-block\">\n          <p># h<br>\nTAILX</p>\n        </div>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 2, quote depth 0,",
+    "source": "- ::: |\n  %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 2, quote depth 1,",
+    "source": "> - ::: |\n>   %%%\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 2, quote depth 2,",
+    "source": "> > - ::: |\n> >   %%%\nTAILX\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <div class=\"line-block\">\n\n        </div>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 4, quote depth 0,",
+    "source": "- ::: |\n  ::: box\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>::: box<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 4, quote depth 1,",
+    "source": "> - ::: |\n>   ::: box\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n        <p>::: box<br>\nTAILX</p>\n      </div>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 4, quote depth 2,",
+    "source": "> > - ::: |\n> >   ::: box\nTAILX\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <div class=\"line-block\">\n          <p>::: box<br>\nTAILX</p>\n        </div>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 5, quote depth 0,",
+    "source": "- ::: |\n  ::: |\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>::: |<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 5, quote depth 1,",
+    "source": "> - ::: |\n>   ::: |\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n        <p>::: |<br>\nTAILX</p>\n      </div>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 5, quote depth 2,",
+    "source": "> > - ::: |\n> >   ::: |\nTAILX\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <div class=\"line-block\">\n          <p>::: |<br>\nTAILX</p>\n        </div>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 12, quote depth 0,",
+    "source": "- :::: box\n  :::\n    ::: box\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n        <div class=\"box\">\n\n        </div>\n      </div>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 12, quote depth 1,",
+    "source": "> - :::: box\n>   :::\n>     ::: box\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"box\">\n        <div>\n          <div class=\"box\">\n\n          </div>\n        </div>\n      </div>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 12, quote depth 2,",
+    "source": "> > - :::: box\n> >   :::\n> >     ::: box\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <div class=\"box\">\n          <div>\n            <div class=\"box\">\n\n            </div>\n          </div>\n        </div>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 13, quote depth 0,",
+    "source": "- ::::: o\n  ::::\n    ::: in\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"o\">\n      <div>\n        <div class=\"in\">\n\n        </div>\n      </div>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 13, quote depth 1,",
+    "source": "> - ::::: o\n>   ::::\n>     ::: in\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"o\">\n        <div>\n          <div class=\"in\">\n\n          </div>\n        </div>\n      </div>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 13, quote depth 2,",
+    "source": "> > - ::::: o\n> >   ::::\n> >     ::: in\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <div class=\"o\">\n          <div>\n            <div class=\"in\">\n\n            </div>\n          </div>\n        </div>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 14, quote depth 0,",
+    "source": "- ::: box\n  - ::: in\n  # h\n    ::: |\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <ul>\n        <li>\n          <div class=\"in\">\n\n          </div>\n        </li>\n      </ul>\n      <h1 id=\"h\">h</h1>\n      <div class=\"line-block\">\n\n      </div>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 14, quote depth 1,",
+    "source": "> - ::: box\n>   - ::: in\n>   # h\n>     ::: |\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"box\">\n        <ul>\n          <li>\n            <div class=\"in\">\n\n            </div>\n          </li>\n        </ul>\n        <h1 id=\"h\">h</h1>\n        <div class=\"line-block\">\n\n        </div>\n      </div>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-reader-scope.json reader scope 14, quote depth 2,",
+    "source": "> > - ::: box\n> >   - ::: in\n> >   # h\n> >     ::: |\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <div class=\"box\">\n          <ul>\n            <li>\n              <div class=\"in\">\n\n              </div>\n            </li>\n          </ul>\n          <h1 id=\"h\">h</h1>\n          <div class=\"line-block\">\n\n          </div>\n        </div>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-bullet-shift0,",
+    "source": "- ::: |\n  - m\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- m<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-ordered-shift0,",
+    "source": "- ::: |\n  1. m\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>1. m<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-task-shift0,",
+    "source": "- ::: |\n  - [ ] t\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- [ ] t<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-named-child-shift0,",
+    "source": "- ::: |\n  - ::: in\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- ::: in<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-literal-child-shift0,",
+    "source": "- ::: |\n  - ::: |\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- ::: |<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-comment-span-shift0,",
+    "source": "- a\n  ::: |\n  %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json continuation-fence-text-tilde-shift0,",
+    "source": "- a\n  ::: |\n  ~~~\n  x\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>~~~<br>\nx<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-heading-shift0,",
+    "source": "- :::: box\n  :::\n  # h\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n        <h1 id=\"h\">h</h1>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-table-shift0,",
+    "source": "- :::: box\n  :::\n  | a |\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n        <table>\n          <tbody>\n            <tr><td>a</td></tr>\n          </tbody>\n        </table>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-bare-shift0,",
+    "source": "- :::: box\n  :::\n  :::\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-named-shift0,",
+    "source": "- :::: box\n  :::\n  ::: box\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n        <div class=\"box\">\n\n        </div>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-bullet-shift1,",
+    "source": "- ::: |\n   - m\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;- m<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-ordered-shift1,",
+    "source": "- ::: |\n   1. m\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;1. m<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-task-shift1,",
+    "source": "- ::: |\n   - [ ] t\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;- [ ] t<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-named-child-shift1,",
+    "source": "- ::: |\n   - ::: in\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;- ::: in<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-literal-child-shift1,",
+    "source": "- ::: |\n   - ::: |\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;- ::: |<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-comment-span-shift1,",
+    "source": "- a\n  ::: |\n   %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-comment-line-shift1,",
+    "source": "- a\n  ::: |\n   %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>&nbsp;%% c<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json continuation-fence-text-tilde-shift1,",
+    "source": "- a\n  ::: |\n  ~~~\n   x\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>~~~<br>\n&nbsp;x<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-heading-shift1,",
+    "source": "- :::: box\n  :::\n   # h\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n        <h1 id=\"h\">h</h1>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-table-shift1,",
+    "source": "- :::: box\n  :::\n   | a |\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n        <table>\n          <tbody>\n            <tr><td>a</td></tr>\n          </tbody>\n        </table>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-bare-shift1,",
+    "source": "- :::: box\n  :::\n   :::\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-named-shift1,",
+    "source": "- :::: box\n  :::\n   ::: box\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n        <div class=\"box\">\n\n        </div>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-bullet-shift2,",
+    "source": "- ::: |\n    - m\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;- m<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-ordered-shift2,",
+    "source": "- ::: |\n    1. m\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;1. m<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-task-shift2,",
+    "source": "- ::: |\n    - [ ] t\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;- [ ] t<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-named-child-shift2,",
+    "source": "- ::: |\n    - ::: in\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;- ::: in<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-literal-child-shift2,",
+    "source": "- ::: |\n    - ::: |\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;- ::: |<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-comment-span-shift2,",
+    "source": "- a\n  ::: |\n    %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-comment-line-shift2,",
+    "source": "- a\n  ::: |\n    %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;%% c<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json continuation-fence-text-tilde-shift2,",
+    "source": "- a\n  ::: |\n  ~~~\n    x\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>~~~<br>\n&nbsp;&nbsp;x<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-heading-shift2,",
+    "source": "- :::: box\n  :::\n    # h\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n        <h1 id=\"h\">h</h1>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-table-shift2,",
+    "source": "- :::: box\n  :::\n    | a |\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n        <table>\n          <tbody>\n            <tr><td>a</td></tr>\n          </tbody>\n        </table>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-bare-shift2,",
+    "source": "- :::: box\n  :::\n    :::\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-named-shift2,",
+    "source": "- :::: box\n  :::\n    ::: box\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n        <div class=\"box\">\n\n        </div>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-bullet-shift4,",
+    "source": "- ::: |\n      - m\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;&nbsp;&nbsp;- m<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-ordered-shift4,",
+    "source": "- ::: |\n      1. m\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;&nbsp;&nbsp;1. m<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-task-shift4,",
+    "source": "- ::: |\n      - [ ] t\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;&nbsp;&nbsp;- [ ] t<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-named-child-shift4,",
+    "source": "- ::: |\n      - ::: in\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;&nbsp;&nbsp;- ::: in<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-marker-literal-child-shift4,",
+    "source": "- ::: |\n      - ::: |\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;&nbsp;&nbsp;- ::: |<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-comment-line-shift4,",
+    "source": "- a\n  ::: |\n      %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;&nbsp;&nbsp;%% c<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json continuation-fence-text-tilde-shift4,",
+    "source": "- a\n  ::: |\n  ~~~\n      x\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>~~~<br>\n&nbsp;&nbsp;&nbsp;&nbsp;x<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-heading-shift4,",
+    "source": "- :::: box\n  :::\n      # h\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n        <h1 id=\"h\">h</h1>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-table-shift4,",
+    "source": "- :::: box\n  :::\n      | a |\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n        <table>\n          <tbody>\n            <tr><td>a</td></tr>\n          </tbody>\n        </table>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-bare-shift4,",
+    "source": "- :::: box\n  :::\n      :::\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-bare-named-shift4,",
+    "source": "- :::: box\n  :::\n      ::: box\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div>\n        <div class=\"box\">\n\n        </div>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-quote-payload-depth0,",
+    "source": "- ::: |\n  > q\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&gt; q<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-heading-control-depth0,",
+    "source": "- ::: |\n  - # h\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- # h<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-named-heading-depth0,",
+    "source": "- :::: box\n  ::: in\n    # h\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div class=\"in\">\n        <h1 id=\"h\">h</h1>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-quote-payload-depth1,",
+    "source": "> - ::: |\n>   > q\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n        <p>&gt; q<br>\nTAILX</p>\n      </div>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-heading-control-depth1,",
+    "source": "> - ::: |\n>   - # h\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n        <p>- # h<br>\nTAILX</p>\n      </div>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-named-heading-depth1,",
+    "source": "> - :::: box\n>   ::: in\n>     # h\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"box\">\n        <div class=\"in\">\n          <h1 id=\"h\">h</h1>\n        </div>\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-quote-payload-depth2,",
+    "source": "> > - ::: |\n> >   > q\nTAILX\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <div class=\"line-block\">\n          <p>&gt; q<br>\nTAILX</p>\n        </div>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-heading-control-depth2,",
+    "source": "> > - ::: |\n> >   - # h\nTAILX\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <div class=\"line-block\">\n          <p>- # h<br>\nTAILX</p>\n        </div>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json nested-named-heading-depth2,",
+    "source": "> > - :::: box\n> >   ::: in\n> >     # h\nTAILX\n",
+    "expected": "<blockquote>\n  <blockquote>\n    <ul>\n      <li>\n        <div class=\"box\">\n          <div class=\"in\">\n            <h1 id=\"h\">h</h1>\n          </div>\n        </div>\n      </li>\n    </ul>\n  </blockquote>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-continuation-ordered-marker,",
+    "source": "1. ::: |\n   - m\nTAILX\n",
+    "expected": "<ol>\n  <li>\n    <div class=\"line-block\">\n      <p>- m<br>\nTAILX</p>\n    </div>\n  </li>\n</ol>"
+  },
+  {
+    "key": "hosted-colon-neighbor-scope.json literal-continuation-parent-div,",
+    "source": "- ::: box\n  ::: |\n    - m\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div class=\"line-block\">\n        <p>&nbsp;&nbsp;- m<br>\nTAILX</p>\n      </div>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c01-comment-shaped-verse-04,",
+    "source": "- ::: |\n  %%%%\n %% c\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c01-comment-shaped-verse-05,",
+    "source": "- ::: |\n    %% c\n %%%%\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;%% c</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c01-comment-shaped-verse-09,",
+    "source": "- a\n  ::: |\n  %%%%\n %% c\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c01-comment-shaped-verse-10,",
+    "source": "- a\n  ::: |\n    %% c\n %%%\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;%% c</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c01-comment-shaped-verse-11,",
+    "source": "- a\n  ::: |\n    %% c\n %%%%\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;%% c</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c01-comment-shaped-verse-12,",
+    "source": "- a\n  ::: |\n    %%%%\n %% c\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c02-shifted-block-after-marker-01,",
+    "source": "- ::: |\n  - m\n    # h\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- m<br>\n&nbsp;&nbsp;# h<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c02-shifted-block-after-marker-02,",
+    "source": "- ::: |\n  - m\n    ---\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- m<br>\n&nbsp;&nbsp;—<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c02-shifted-block-after-marker-03,",
+    "source": "- ::: |\n  - m\n    ::: box\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- m<br>\n&nbsp;&nbsp;::: box<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c02-shifted-block-after-marker-04,",
+    "source": "- ::: |\n  - m\n    [^a]: n\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- m<br>\n&nbsp;&nbsp;[^a]: n<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c02-shifted-block-after-marker-05,",
+    "source": "- ::: |\n  - ::: in\n      # h\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- ::: in<br>\n&nbsp;&nbsp;&nbsp;&nbsp;# h<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c02-shifted-block-after-marker-06,",
+    "source": "- ::: |\n  - ::: in\n      ---\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- ::: in<br>\n&nbsp;&nbsp;&nbsp;&nbsp;—<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c02-shifted-block-after-marker-07,",
+    "source": "- ::: |\n  - ::: in\n      ::: box\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- ::: in<br>\n&nbsp;&nbsp;&nbsp;&nbsp;::: box<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c02-shifted-block-after-marker-08,",
+    "source": "- ::: |\n  - ::: in\n    {.c}\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- ::: in<br>\n&nbsp;&nbsp;{.c}<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c02-shifted-block-after-marker-09,",
+    "source": "- ::: |\n  1. m\n      ---\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>1. m<br>\n&nbsp;&nbsp;&nbsp;&nbsp;—<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c02-shifted-block-after-marker-10,",
+    "source": "- ::: |\n  1. m\n      [^a]: n\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>1. m<br>\n&nbsp;&nbsp;&nbsp;&nbsp;[^a]: n<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c02-shifted-block-after-marker-11,",
+    "source": "- ::: |\n  - - ::: |\n    | a |\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- - ::: |<br>\n&nbsp;&nbsp;| a |<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c02-shifted-block-after-marker-13,",
+    "source": "- ::: |\n  - - ::: |\n      ::: |\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- - ::: |<br>\n&nbsp;&nbsp;&nbsp;&nbsp;::: |<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c02-shifted-block-after-marker-14,",
+    "source": "- ::: |\n  - - ::: |\n      {.c}\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- - ::: |<br>\n&nbsp;&nbsp;&nbsp;&nbsp;{.c}<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c03-overindented-div-body-01,",
+    "source": "- a\n   :::\n   # h\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n      <h1 id=\"h\">h</h1>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c03-overindented-div-body-02,",
+    "source": "- a\n   :::\n   | a |\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n      <table>\n        <tbody>\n          <tr><td>a</td></tr>\n        </tbody>\n      </table>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c03-overindented-div-body-04,",
+    "source": "- a\n    :::\n    # h\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n      <h1 id=\"h\">h</h1>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c03-overindented-div-body-05,",
+    "source": "- a\n    :::\n    | a |\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n      <table>\n        <tbody>\n          <tr><td>a</td></tr>\n        </tbody>\n      </table>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c03-overindented-div-body-07,",
+    "source": "- a\n   ::: box\n   # h\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"box\">\n      <h1 id=\"h\">h</h1>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c03-overindented-div-body-08,",
+    "source": "- a\n   ::: box\n   | a |\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"box\">\n      <table>\n        <tbody>\n          <tr><td>a</td></tr>\n        </tbody>\n      </table>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c03-overindented-div-body-10,",
+    "source": "- a\n    ::: box\n    # h\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"box\">\n      <h1 id=\"h\">h</h1>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c03-overindented-div-body-11,",
+    "source": "- a\n    ::: box\n    | a |\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"box\">\n      <table>\n        <tbody>\n          <tr><td>a</td></tr>\n        </tbody>\n      </table>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c05-shifted-comment-shields-closer-01,",
+    "source": "- ::: box\n   %%%\n  :::\n  %%%\n  - m\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <ul>\n        <li>m</li>\n      </ul>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c05-shifted-comment-shields-closer-02,",
+    "source": "- ::: box\n   %%%\n  :::\n  %%%\n  1. m\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <ol>\n        <li>m</li>\n      </ol>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c05-shifted-comment-shields-closer-04,",
+    "source": "- ::: box\n   %%%\n  :::\n  %%%\n  - ::: in\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <ul>\n        <li>\n          <div class=\"in\">\n\n          </div>\n        </li>\n      </ul>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c05-shifted-comment-shields-closer-05,",
+    "source": "- ::: box\n    %%%\n  :::\n  %%%\n  - m\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <ul>\n        <li>m</li>\n      </ul>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c05-shifted-comment-shields-closer-06,",
+    "source": "- ::: box\n    %%%\n  :::\n  %%%\n  1. m\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <ol>\n        <li>m</li>\n      </ol>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c05-shifted-comment-shields-closer-08,",
+    "source": "- ::: box\n    %%%\n  :::\n  %%%\n  - ::: in\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <ul>\n        <li>\n          <div class=\"in\">\n\n          </div>\n        </li>\n      </ul>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c06-malformed-verse-lead-tail-01,",
+    "source": "- ::: |\n  :::bad\n  :::\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>:::bad</p>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c07-open-fence-tail-owner-07,",
+    "source": "- a\n   :::\n %% c\n- tail\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n\n    </div>\n  </li>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c07-open-fence-tail-owner-10,",
+    "source": "- a\n    :::\n %% c\n- tail\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n\n    </div>\n  </li>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json review7-c07-open-fence-tail-owner-14,",
+    "source": "> - ::: box\n>   - m\n>   %%%\n>     ~~~\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"box\">\n        <ul>\n          <li>m</li>\n        </ul>\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json control-paired-comment-line-block,",
+    "source": "- ::: |\n  %%%\n  :::\n  %%%\n  :::\n- tail\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n\n    </div>\n  </li>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review7-scope.json control-closed-box-root-tail,",
+    "source": "- ::: box\n  x\n  :::\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <p>x</p>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-002,",
+    "source": "- ::: box\n    %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-003,",
+    "source": "- :::: box\n    %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-004,",
+    "source": "- ::: box\n    %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-005,",
+    "source": "- :::: box\n      %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-006,",
+    "source": "- :::: box\n    %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-007,",
+    "source": "- ::: box\n   %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-008,",
+    "source": "- :::: box\n      %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-009,",
+    "source": "- :::\n    %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div>\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-010,",
+    "source": "- ::: box\n    %% c\nx\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>x</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-014,",
+    "source": "- ::: box\n    %% c\n: d\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>: d</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-015,",
+    "source": "- ::: box\n    %%%\nx\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>x</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-018,",
+    "source": "- ::: box\n    %%%\n: d\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>: d</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-019,",
+    "source": "- ::::: o\n      %%%\nx\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"o\">\n\n    </div>\n  </li>\n</ul>\n<p>x</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-021,",
+    "source": "- ::: box\n      %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-022,",
+    "source": "- ::: box\n      %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-023,",
+    "source": "- :::: box\n   %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-024,",
+    "source": "- ::::: o\n    %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"o\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-025,",
+    "source": "- :::\n      %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div>\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-026,",
+    "source": "- :::\n   %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div>\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-027,",
+    "source": "- :::\n    %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div>\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-028,",
+    "source": "- :::\n      %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div>\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-029,",
+    "source": "- ::: in\n    %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"in\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-030,",
+    "source": "- ::::: o\n      %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"o\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-001,",
+    "source": "- ::: |\n  - m\n%%%\nx\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- m</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-002,",
+    "source": "- ::: |\n  x\n %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>x</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-003,",
+    "source": "- ::: box\n  x\n %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <p>x\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-031,",
+    "source": "- a\n    :::\n   %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-032,",
+    "source": "- a\n    ::: box\n   %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-older-o01-overindented-verse-004,",
+    "source": "- a\n    ::: |\n   :::\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-033,",
+    "source": "- a\n    :::: box\n   %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-005,",
+    "source": "- ::: |\n  x\n%%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>x</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-034,",
+    "source": "- ::: box\n    %% c\n%%%\n- tail\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-035,",
+    "source": "- ::: box\n    %% c\n%% c\n- tail\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-009,",
+    "source": "- ::: box\n  x\n%%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <p>x</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-010,",
+    "source": "- ::: box\n  x\n%% c\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <p>x\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c05-malformed-verse-absorption-002,",
+    "source": "- ::: |\n    :::bad\n  :::\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;:::bad</p>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-011,",
+    "source": "> - ::: |\n> %%%\n>       - :::: |\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-013,",
+    "source": ">     - ::: |\n> %%%\n>       - - ::: |\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-036,",
+    "source": "- a\n      :::\n    %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-014,",
+    "source": "- :::: box\n    x\n%%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <p>x</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-015,",
+    "source": "- ::::: o\n  x\n%%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"o\">\n      <p>x</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-016,",
+    "source": "- ::: |\n  - a\n%%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- a</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-017,",
+    "source": "> - ::: |\n> %%%%\n>     :::bad\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-018,",
+    "source": "1. ::: |\n    - m\n  %%%%\nTAILX\n",
+    "expected": "<ol>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;- m</p>\n    </div>\n  </li>\n</ol>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-019,",
+    "source": "> - ::: |\n> %%%%\n>   x\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-020,",
+    "source": "> - ::: |\n>  %%%%\n>     - m\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-021,",
+    "source": "> - ::: |\n> %%%\n>    :::bad\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-022,",
+    "source": "1. ::: |\n    - m\n%%%%\nTAILX\n",
+    "expected": "<ol>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;- m</p>\n    </div>\n  </li>\n</ol>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-037,",
+    "source": "- m\n    :::\n   %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>m\n    <div>\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-023,",
+    "source": "- ::: |\n    - m\n%%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;- m</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-024,",
+    "source": "> 1. ::: |\n>  %%%\n>    - m\nTAILX\n",
+    "expected": "<blockquote>\n  <ol>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ol>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-026,",
+    "source": "- ::: |\n %%%\n  %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-028,",
+    "source": "> - ::: |\n> %%%%\n>    x\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-029,",
+    "source": "1. ::: |\n  %%%\n   %%%\nTAILX\n",
+    "expected": "<ol>\n  <li>\n    <div class=\"line-block\">\n\n    </div>\n  </li>\n</ol>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-030,",
+    "source": "1. ::: |\n    :::bad\n  %%%%\nTAILX\n",
+    "expected": "<ol>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;:::bad</p>\n    </div>\n  </li>\n</ol>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-031,",
+    "source": "- ::: |\n  :::bad\n%%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>:::bad</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-032,",
+    "source": "- ::: |\n  - m\n%%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>- m</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-033,",
+    "source": "> 1. ::: |\n>  %%%%\n>     :::bad\nTAILX\n",
+    "expected": "<blockquote>\n  <ol>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ol>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-034,",
+    "source": "> - ::: |\n>  %%%\n>   x\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-035,",
+    "source": "- ::: |\n    - m\n%%%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;- m</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-036,",
+    "source": "> - ::: |\n>  %%%%\n>   x\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-038,",
+    "source": "- a\n  ::: |\n  x\n %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>x</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-039,",
+    "source": "- a\n  ::: |\n  x\n%%%\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>x</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c04-marker-payload-frame-001,",
+    "source": "- a\n  ::: |\n  1. m\n    # h\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>1. m<br>\n&nbsp;&nbsp;# h<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c04-marker-payload-frame-002,",
+    "source": "- a\n  ::: |\n  1. m\n    | a |\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>1. m<br>\n&nbsp;&nbsp;| a |<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c04-marker-payload-frame-003,",
+    "source": "- a\n  ::: |\n  1. m\n    ---\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>1. m<br>\n&nbsp;&nbsp;—<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c04-marker-payload-frame-006,",
+    "source": "- a\n  ::: |\n  1. m\n    ::: box\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>1. m<br>\n&nbsp;&nbsp;::: box<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c04-marker-payload-frame-007,",
+    "source": "- a\n  ::: |\n  1. m\n    ::: |\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n      <p>1. m<br>\n&nbsp;&nbsp;::: |<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c05-malformed-verse-absorption-006,",
+    "source": "- ::: |\n  :::bad\n  - ::: |\n  :::\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>:::bad<br>\n- ::: |</p>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-older-o05-mixed-hosted-ownership-002,",
+    "source": "- ::: box\n  - ::: |\n  :::\n    ::: box\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <ul>\n        <li>\n          <div class=\"line-block\">\n\n          </div>\n        </li>\n      </ul>\n    </div>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-older-o05-mixed-hosted-ownership-003,",
+    "source": "> - :::\n>     - ::: in\n>   %%%\n>       ::: box\nTAILX\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div>\n        <ul>\n          <li>\n            <div class=\"in\">\n\n            </div>\n          </li>\n        </ul>\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-older-o05-mixed-hosted-ownership-004,",
+    "source": "> - :::\n>     - ::: in\n>   %%%\n>       ::: box\n- tail\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div>\n        <ul>\n          <li>\n            <div class=\"in\">\n\n            </div>\n          </li>\n        </ul>\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-older-o05-mixed-hosted-ownership-006,",
+    "source": "- ::: |\n  ~~~\n  :::\n    ::::\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>~~~</p>\n    </div>\n    <div>\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-040,",
+    "source": "- :::: box\n  ::: box\n  :::\n    %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n      <div class=\"box\">\n\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-041,",
+    "source": "- a\n      ::::\n      - a\n    ::: in\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n      <ul>\n        <li>a</li>\n      </ul>\n      <div class=\"in\">\n\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c02-below-column-comment-044,",
+    "source": "> 1. ::: |\n>   %%%\n> %%%\n>   %%%\n>     - m\nTAILX\n",
+    "expected": "<blockquote>\n  <ol>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ol>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c04-marker-payload-frame-013,",
+    "source": "- ::: |\n    - m\n  ~~~\n  ~~~\n  x\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>&nbsp;&nbsp;- m<br>\n~~~<br>\n~~~<br>\nx<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c04-marker-payload-frame-014,",
+    "source": "- ::: |\n  ::: in\n    - a\n    %%%\n  %%%\n  - - ::: |\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"line-block\">\n      <p>::: in<br>\n&nbsp;&nbsp;- a<br>\n- - ::: |<br>\nTAILX</p>\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-043,",
+    "source": "- :::: box\n     %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-044,",
+    "source": "- :::: box\n        %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-045,",
+    "source": "- ::: box\n     %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-046,",
+    "source": "- ::: box\n        %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-047,",
+    "source": "- :::: box\n     %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-049,",
+    "source": "- :::: box\n      %% c\n%%%\n    :::\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-050,",
+    "source": "- a\n      ::::\n    %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-051,",
+    "source": "- a\n        :::: box\n    %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-052,",
+    "source": "- a\n      :::: box\n    %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-053,",
+    "source": "- a\n        :::\n    %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-054,",
+    "source": "- x\n      :::: box\n    %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>x\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-older-o01-overindented-verse-011,",
+    "source": "- m\n        ::: |\n      :::\nTAILX\n",
+    "expected": "<ul>\n  <li>m\n    <div class=\"line-block\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-055,",
+    "source": "- x\n        ::: box\n      %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>x\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-older-o01-overindented-verse-012,",
+    "source": "- x\n     ::: |\n    :::\nTAILX\n",
+    "expected": "<ul>\n  <li>x\n    <div class=\"line-block\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-056,",
+    "source": "- a\n     :::\n    %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-057,",
+    "source": "1. a\n        :::: box\n      %% c\nTAILX\n",
+    "expected": "<ol>\n  <li>a\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ol>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-058,",
+    "source": "- ::: box\n  %%%\n  %%%\n    %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-059,",
+    "source": "- ::: box\n  %%%\n  %%%\n      %%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-062,",
+    "source": "1. a\n      :::\n      - m\n     ::: |\nTAILX\n",
+    "expected": "<ol>\n  <li>a\n    <div>\n      <ul>\n        <li>m</li>\n      </ul>\n      <div class=\"line-block\">\n\n      </div>\n    </div>\n  </li>\n</ol>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-older-o02-nested-overindented-boxes-002,",
+    "source": "1. a\n    :::\n    :::: box\n    # h\nTAILX\n",
+    "expected": "<ol>\n  <li>a\n    <div>\n      <div class=\"box\">\n        <h1 id=\"h\">h</h1>\n      </div>\n    </div>\n  </li>\n</ol>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-older-o05-mixed-hosted-ownership-016,",
+    "source": "1. a\n    x\n      :::\n    ::: |\nTAILX\n",
+    "expected": "<ol>\n  <li>a\nx\n    <div>\n      <div class=\"line-block\">\n\n      </div>\n    </div>\n  </li>\n</ol>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-older-o02-nested-overindented-boxes-003,",
+    "source": "- a\n    :::: box\n    :::: box\n    # h\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"box\">\n      <div class=\"box\">\n        <h1 id=\"h\">h</h1>\n      </div>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-older-o01-overindented-verse-013,",
+    "source": "- a\n     ::: |\n    %%%\n %%%\n     :::\n    > q\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n\n    </div>\n    <blockquote><p>q</p></blockquote>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-older-o05-mixed-hosted-ownership-017,",
+    "source": "> 1. a\n>      ::: box\n>     - m\n>      %% c\n>       ::: box\nTAILX\n",
+    "expected": "<blockquote>\n  <ol>\n    <li>a\n      <div class=\"box\">\n        <ul>\n          <li>m\n            <div class=\"box\">\n\n            </div>\n          </li>\n        </ul>\n      </div>\n    </li>\n  </ol>\n</blockquote>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-older-o05-mixed-hosted-ownership-018,",
+    "source": "> 1. a\n>      ::: box\n>     - m\n>      %% c\n>       ::: box\n- tail\n",
+    "expected": "<blockquote>\n  <ol>\n    <li>a\n      <div class=\"box\">\n        <ul>\n          <li>m\n            <div class=\"box\">\n\n            </div>\n          </li>\n        </ul>\n      </div>\n    </li>\n  </ol>\n</blockquote>\n<ul>\n  <li>tail</li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review8-scope.json review8-c01-authored-div-base-064,",
+    "source": "- a\n      ::: |\n  :::\n      ::: box\n    %% c\nTAILX\n",
+    "expected": "<ul>\n  <li>a\n    <div class=\"line-block\">\n\n    </div>\n    <div class=\"box\">\n\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  },
+  {
+    "key": "hosted-colon-review9-scope.json review9-g2-6,",
+    "source": "- a\n   :::\n  # h\nx\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n      <h1 id=\"h\">h</h1>\n    </div>\n  </li>\n</ul>\n<p>x</p>"
+  },
+  {
+    "key": "hosted-colon-review9-scope.json review9-g2-9,",
+    "source": "- a\n   :::\n  ::: |\nx\n",
+    "expected": "<ul>\n  <li>a\n    <div>\n      <div class=\"line-block\">\n\n      </div>\n    </div>\n  </li>\n</ul>\n<p>x</p>"
+  },
+  {
+    "key": "hosted-colon-review9-scope.json review9-g3,",
+    "source": "> - :::\n>   x\n  :::\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div>\n        <p>x</p>\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<div>\n\n</div>"
+  },
+  {
+    "key": "hosted-colon-review9-scope.json review9-g4,",
+    "source": "> - ::: |\n  :::\n",
+    "expected": "<blockquote>\n  <ul>\n    <li>\n      <div class=\"line-block\">\n\n      </div>\n    </li>\n  </ul>\n</blockquote>\n<div>\n\n</div>"
+  },
+  {
+    "key": "hosted-colon-review9-scope.json review9-g8-definition,",
+    "source": "- :::\n   %%%\n    [^a]: n\n",
+    "expected": "<ul>\n  <li>\n    <div>\n\n    </div>\n  </li>\n</ul>"
+  },
+  {
+    "key": "hosted-colon-review9-scope.json review9-g9,",
+    "source": "- :::\n  x\n %%%%\n  %%%%\nTAILX\n",
+    "expected": "<ul>\n  <li>\n    <div>\n      <p>x</p>\n    </div>\n  </li>\n</ul>\n<p>TAILX</p>"
+  }
+]
