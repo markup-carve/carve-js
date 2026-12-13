@@ -57,4 +57,16 @@ describe('flatten', () => {
   it('reports a key that two files define (C2-N-054)', () => {
     expect(flat('{{ n1.crv }}\n\n{{ n2.crv }}\n').same).toBe(false)
   })
+
+  it('keeps 1,000 nested include and container variants render-equivalent', () => {
+    const wrappers = ['', '> ', '- ', '> > ', '- > ']
+    for (let index = 0; index < 1000; index++) {
+      const wrapper = wrappers[index % wrappers.length]!
+      const source = `${wrapper}{{ part.crv }}\n\ntail ${index}\n`
+      const result = flat(source)
+      expect(result.same, source).toBe(true)
+      expect(result.source, source).toContain('hi')
+      expect(result.source, source).not.toContain('{{ part.crv }}')
+    }
+  })
 })

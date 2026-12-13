@@ -2,7 +2,7 @@
 // specification (C2-T-003); C2-N-005 keeps `fmt` from expanding, so this is the call that does.
 import { pushAll } from './arrays.ts'
 import { render } from './api.ts'
-import { type DocumentNode, type IncludeNode, type Node } from './ast.ts'
+import { forEachSlot, isRecord, pointerToken, type DocumentNode, type IncludeNode, type Node } from './ast.ts'
 import { write } from './write.ts'
 import { leadingIncludedFrontmatter } from './frontmatter-origin.ts'
 
@@ -19,24 +19,44 @@ function includedBody(node: IncludeNode): readonly Node[] {
   return leading ? children.slice(1) : children
 }
 
-function spliced(nodes: readonly Node[]): Node[] {
+function spliced(nodes: readonly Node[], extensions: DocumentNode['extensions']): Node[] {
   const result: Node[] = []
   for (const node of nodes) {
-    if (node.type === 'include' && node.children !== undefined) pushAll(result, spliced(includedBody(node)))
-    else result.push(withSplicedSlots(node))
+    if (node.type === 'include' && node.children !== undefined) pushAll(result, spliced(includedBody(node), extensions))
+    else result.push(withSplicedSlots(node, extensions))
   }
   return result
 }
 
-function withSplicedSlots(node: Node): Node {
-  const record = node as unknown as Record<string, unknown>
-  let copy: Record<string, unknown> | undefined
-  for (const [key, value] of Object.entries(record)) {
-    if (!Array.isArray(value) || !value.some((item) => typeof item === 'object' && item !== null && 'type' in item)) continue
-    copy ??= { ...record }
-    copy[key] = spliced(value as Node[])
+/** Copy only the objects and arrays on a declared slot's pointer path. */
+function replacePath(value: unknown, path: readonly string[], replacement: Node | Node[]): unknown {
+  if (path.length === 0) return replacement
+  const [key, ...rest] = path
+  if (key === undefined) return replacement
+  if (Array.isArray(value)) {
+    const index = Number(key)
+    const copy = value.slice()
+    copy[index] = replacePath(value[index], rest, replacement)
+    return copy
   }
-  return (copy ?? record) as unknown as Node
+  if (!isRecord(value)) return value
+  return { ...value, [key]: replacePath(value[key], rest, replacement) }
+}
+
+function sameNodes(before: readonly Node[], after: readonly Node[]): boolean {
+  return before.length === after.length && before.every((node, index) => node === after[index])
+}
+
+function withSplicedSlots(node: Node, extensions: DocumentNode['extensions']): Node {
+  let copy: Node = node
+  forEachSlot(node, (children, step, single) => {
+    const expanded = spliced(children, extensions)
+    if (sameNodes(children, expanded)) return
+    if (single && expanded.length !== 1) return
+    const path = step.split('/').map(pointerToken)
+    copy = replacePath(copy, path, single ? expanded[0]! : expanded) as Node
+  }, undefined, extensions)
+  return copy
 }
 
 export interface Flattened {
@@ -50,7 +70,7 @@ export interface Flattened {
  * (C2-N-054, C2-N-055) and meet in one scope here, so the caller learns whether the render held.
  */
 export function flatten(document: DocumentNode): Flattened {
-  const tree = { ...document, children: spliced(document.children) } as DocumentNode
+  const tree = { ...document, children: spliced(document.children, document.extensions) } as DocumentNode
   delete (tree as { stages?: unknown }).stages
   const source = write(tree)
   return { source, same: render(source) === render(document) }
