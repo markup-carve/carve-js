@@ -66,8 +66,6 @@ class BbcodeReader {
   private firstOpenDiagnostics = 0
   private byteOffsets?: Uint32Array
   private asciiOffsets?: boolean
-  private inlineHosts = 0
-  private blocksWithinInline = 0
 
   constructor(input: string, original: string, diagnostics: ImportDiagnostic[]) {
     this.input = input
@@ -90,6 +88,7 @@ class BbcodeReader {
     for (let match = pattern.exec(this.input); match !== null; match = pattern.exec(this.input)) this.tag(match)
     this.text(this.input.slice(this.at))
     this.unwindUnclosed()
+    this.reportFlattenedBlocks()
     return this.root.children
   }
 
@@ -143,15 +142,33 @@ class BbcodeReader {
       foreignType, message, range: this.openingRange(tag) })
   }
 
-  private mappedBlock(tag: Tag): void {
-    this.diagnostics.push({ code: 'import-element-mapped', severity: 'warning', channel: 'render-loss',
+  private mappedBlock(tag: Tag): ImportDiagnostic {
+    return { code: 'import-element-mapped', severity: 'warning', channel: 'render-loss',
       foreignType: `bbcode:${tag.name}`, message: `BBCode [${tag.name}] inside an inline tag is flattened; its text is kept`,
-      range: this.openingRange(tag) })
+      range: this.openingRange(tag) }
   }
 
-  private leave(tag: Tag): void {
-    if (INLINE_HOST.has(tag.name)) this.inlineHosts--
-    if (BLOCK.has(tag.name) && this.inlineHosts > 0) this.blocksWithinInline--
+  /** Read the final tag tree: an unmatched closer can turn a former parent into literal text. */
+  private reportFlattenedBlocks(): void {
+    const pending: Array<{ item: Item, inline: boolean, flattened: boolean }> = []
+    for (let at = this.root.children.length - 1; at >= 0; at--) {
+      pending.push({ item: this.root.children[at]!, inline: false, flattened: false })
+    }
+    const mapped: ImportDiagnostic[] = []
+    while (pending.length > 0) {
+      const { item, inline, flattened } = pending.pop()!
+      if (typeof item === 'string') continue
+      const nowMapped = inline && BLOCK.has(item.name) && !flattened
+      if (nowMapped) mapped.push(this.mappedBlock(item))
+      const childInline = inline || INLINE_HOST.has(item.name)
+      for (let at = item.children.length - 1; at >= 0; at--) {
+        pending.push({ item: item.children[at]!, inline: childInline, flattened: flattened || nowMapped })
+      }
+    }
+    if (mapped.length === 0) return
+    const existing = this.diagnostics.splice(0)
+    for (const entry of mapped) this.diagnostics.push(entry)
+    for (const entry of existing) this.diagnostics.push(entry)
   }
 
   private close(name: string, whole: string): void {
@@ -160,9 +177,7 @@ class BbcodeReader {
     while (this.stack.length - 1 > open) this.unwindOne()
     const closed = this.stack.pop()
     if (closed === undefined) return
-    this.leave(closed)
     closed.end = this.at
-    if (closed.mappedFromInline) this.mappedBlock(closed)
     this.closedLosses(closed)
   }
 
@@ -194,25 +209,18 @@ class BbcodeReader {
     }
     const tag = this.makeTag(name, match)
     this.top.children.push(tag)
-    if (VOID.has(name) && name !== '*') {
-      if (tag.mappedFromInline) this.mappedBlock(tag)
-      return
-    }
-    this.pushTag(tag)
+    if (!VOID.has(name) || name === '*') this.pushTag(tag)
   }
 
   private makeTag(name: string, match: RegExpExecArray): Tag {
     const raw = match[3] ?? match[4]
     const value = name === 'quote' ? raw : unquote(raw)
     const tag: Tag = { kind: 'tag', name, value, children: [], start: match.index, end: this.at }
-    if (BLOCK.has(name) && this.inlineHosts > 0 && this.blocksWithinInline === 0) tag.mappedFromInline = true
     return tag
   }
 
   private pushTag(tag: Tag): void {
     if (this.stack.length === 1) this.firstOpenDiagnostics = this.diagnostics.length
-    if (INLINE_HOST.has(tag.name)) this.inlineHosts++
-    if (BLOCK.has(tag.name) && this.inlineHosts > 0) this.blocksWithinInline++
     this.stack.push(tag)
   }
 
@@ -229,7 +237,6 @@ class BbcodeReader {
   private unwindOne(): void {
     const open = this.stack.pop()
     if (open === undefined) return
-    this.leave(open)
     if (open.name === '*') return
     const parent = this.top
     parent.children.splice(parent.children.indexOf(open), 1, literalOpen(this.input, open), ...open.children)

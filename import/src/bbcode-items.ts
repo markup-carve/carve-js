@@ -7,7 +7,6 @@ export interface Tag {
   children: Item[]
   start: number
   end: number
-  mappedFromInline?: true
 }
 export type Item = string | Tag
 export const MAX_LIST_START = 999_999_999

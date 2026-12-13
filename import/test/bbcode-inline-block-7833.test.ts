@@ -23,3 +23,13 @@ it('refuses the mapped loss in strict mode unless it is allowed', () => {
   expect(importDocument(input, { from: 'bbcode', strictLosses: true,
     allowLosses: ['import-element-mapped'] }).source).toBe('*x*\n')
 })
+
+it('decides flattening after mismatched closers reparent their children', () => {
+  const outside = '[quote][b][code]x[/code][/quote]'
+  const inside = '[b][quote][code]x[/code][/b]'
+  expect(losses(outside).filter(entry => entry.code === 'import-element-mapped')).toEqual([])
+  expect(losses(inside).filter(entry => entry.code === 'import-element-mapped').map(entry => entry.range))
+    .toEqual([{ startOffset: 10, endOffset: 16 }])
+  expect(() => importDocument(outside, { from: 'bbcode', strictLosses: true })).not.toThrow()
+  expect(() => importDocument(inside, { from: 'bbcode', strictLosses: true })).toThrow()
+})
