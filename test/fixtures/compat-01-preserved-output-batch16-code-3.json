@@ -1,0 +1,284 @@
+[
+  {
+    "source": "y[^n]\n\n[^n]: `QQ`\n",
+    "value": "a\n---",
+    "written": "y[^n]\n\n[^n]: `a\n  ---`\n",
+    "html": "<p>y<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p><code>a\n---</code><a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>"
+  },
+  {
+    "source": "y[^n]\n\n[^n]: `QQ`\n",
+    "value": "a\n^ c",
+    "written": "y[^n]\n\n[^n]: `a\n  ^ c`\n",
+    "html": "<p>y<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p><code>a\n^ c</code><a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>"
+  },
+  {
+    "source": "y[^n]\n\n[^n]: `QQ`\n",
+    "value": "a\n^ c\nc",
+    "written": "y[^n]\n\n[^n]: `a\n  ^ c\n  c`\n",
+    "html": "<p>y<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p><code>a\n^ c\nc</code><a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>"
+  },
+  {
+    "source": "y[^n]\n\n[^n]: `QQ`\n",
+    "value": "a\n: d",
+    "written": "y[^n]\n\n[^n]: `a\n  : d`\n",
+    "html": "<p>y<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p><code>a\n: d</code><a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>"
+  },
+  {
+    "source": "y[^n]\n\n[^n]: `QQ`\n",
+    "value": "a\n: d\nc",
+    "written": "y[^n]\n\n[^n]: `a\n  : d\n  c`\n",
+    "html": "<p>y<a id=\"fnref1\" href=\"#fn1\" role=\"doc-noteref\"><sup>1</sup></a></p>\n<section role=\"doc-endnotes\" aria-label=\"Footnotes\">\n  <hr>\n  <ol>\n    <li id=\"fn1\">\n      <p><code>a\n: d\nc</code><a href=\"#fnref1\" role=\"doc-backlink\" aria-label=\"Back to reference\">↩</a></p>\n    </li>\n  </ol>\n</section>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n>",
+    "written": "> - > `a\n>   > >`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n&gt;</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n```x",
+    "written": "> - > `a\n>   > ```x`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n```x</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n~~~",
+    "written": "> - > `a\n>   > ~~~`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n~~~</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n:::",
+    "written": "> - > `a\n>   > :::`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n:::</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n{.c}",
+    "written": "> - > `a\n>   > {.c}`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n{.c}</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n{.c}\nc",
+    "written": "> - > `a\n>   > {.c}\n>   > c`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n{.c}\nc</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n| x |",
+    "written": "> - > `a\n>   > | x |`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n| x |</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n+",
+    "written": "> - > `a\n>   > +`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n+</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n+\nc",
+    "written": "> - > `a\n>   > +\n>   > c`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n+\nc</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n+ b",
+    "written": "> - > `a\n>   > + b`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n+ b</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n+ b\nc",
+    "written": "> - > `a\n>   > + b\n>   > c`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n+ b\nc</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n***",
+    "written": "> - > `a\n>   > ***`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n***</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n---",
+    "written": "> - > `a\n>   > ---`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n---</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n^ c",
+    "written": "> - > `a\n>   > ^ c`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n^ c</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n^ c\nc",
+    "written": "> - > `a\n>   > ^ c\n>   > c`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n^ c\nc</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n: d",
+    "written": "> - > `a\n>   > : d`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n: d</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "> - > `QQ`\n",
+    "value": "a\n: d\nc",
+    "written": "> - > `a\n>   > : d\n>   > c`\n",
+    "html": "<blockquote>\n  <ul>\n    <li>\n      <blockquote><p><code>a\n: d\nc</code></p></blockquote>\n    </li>\n  </ul>\n</blockquote>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n>",
+    "written": "::: d\n`a\n>`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n&gt;</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n- b",
+    "written": "::: d\n`a\n- b`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n- b</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n- b\nc",
+    "written": "::: d\n`a\n- b\nc`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n- b\nc</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n* b",
+    "written": "::: d\n`a\n* b`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n* b</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n* b\nc",
+    "written": "::: d\n`a\n* b\nc`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n* b\nc</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n1. b",
+    "written": "::: d\n`a\n1. b`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n1. b</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n1. b\nc",
+    "written": "::: d\n`a\n1. b\nc`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n1. b\nc</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n. b",
+    "written": "::: d\n`a\n. b`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n. b</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n. b\nc",
+    "written": "::: d\n`a\n. b\nc`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n. b\nc</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n```x",
+    "written": "::: d\n`a\n```x`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n```x</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n~~~",
+    "written": "::: d\n`a\n~~~`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n~~~</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n:::",
+    "written": "::: d\n`a\n:::`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n:::</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n{.c}",
+    "written": "::: d\n`a\n{.c}`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n{.c}</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n{.c}\nc",
+    "written": "::: d\n`a\n{.c}\nc`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n{.c}\nc</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n| x |",
+    "written": "::: d\n`a\n| x |`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n| x |</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n+",
+    "written": "::: d\n`a\n+`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n+</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n+\nc",
+    "written": "::: d\n`a\n+\nc`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n+\nc</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n+ b",
+    "written": "::: d\n`a\n+ b`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n+ b</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n+ b\nc",
+    "written": "::: d\n`a\n+ b\nc`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n+ b\nc</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n***",
+    "written": "::: d\n`a\n***`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n***</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n---",
+    "written": "::: d\n`a\n---`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n---</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n^ c",
+    "written": "::: d\n`a\n^ c`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n^ c</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n^ c\nc",
+    "written": "::: d\n`a\n^ c\nc`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n^ c\nc</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n: d",
+    "written": "::: d\n`a\n: d`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n: d</code></p>\n</div>"
+  },
+  {
+    "source": "::: d\n`QQ`\n:::\n",
+    "value": "a\n: d\nc",
+    "written": "::: d\n`a\n: d\nc`\n:::\n",
+    "html": "<div class=\"d\">\n  <p><code>a\n: d\nc</code></p>\n</div>"
+  }
+]
