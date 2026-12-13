@@ -75,7 +75,7 @@ it('C2-I-059: an inner braced opener made text by the outer closer is reported',
 import { CATALOG } from './catalog.ts'
 import { IMPLEMENTED_RULES } from './lint.ts'
 import { corpusResolver } from '../scripts/corpus.ts'
-import { HELD, HELD_RULES } from '../scripts/corpus-held.ts'
+import { HELD_RULES } from '../scripts/corpus-held.ts'
 import { expectHeld } from '../scripts/holds.ts'
 import { registration } from '../cli/standard-extensions.ts'
 
@@ -248,8 +248,7 @@ const CASES = [
 ]
 
 const CORPUS_CASES = JSON.parse(fs.readFileSync(new URL('./corpus-cases.json', import.meta.url), 'utf8'))
-const CLAUSE_CASES = JSON.parse(fs.readFileSync(new URL('../data/conformance/clause-cases.json', import.meta.url), 'utf8')).cases
-  .filter((entry) => entry.kind === 'lint')
+const LINT_PAIRS = JSON.parse(fs.readFileSync(new URL('../data/conformance/lint-pairs.json', import.meta.url), 'utf8')).pairs
 
 function clauseOptions(entry) {
   const options = { ...entry.options }
@@ -312,53 +311,32 @@ describe('C2-W-106 catalog rules', () => {
   })
 
   it('has a trigger and a near miss for every catalog row', () => {
-    const active = new Set(Object.keys(CATALOG))
-    const positives = new Set(CLAUSE_CASES.flatMap((entry) => (entry.expected.diagnostics ?? []).map((finding) => finding.code))
-      .filter((id) => active.has(id)))
-    const misses = new Set(CLAUSE_CASES.flatMap((entry) => entry.expected.notReported ?? []).filter((id) => active.has(id)))
     const coreRules = Object.keys(CATALOG).filter((id) => !('status' in CATALOG[id] && CATALOG[id].status === 'void'))
-    expect(positives).toEqual(new Set(coreRules))
-    expect(misses).toEqual(new Set(coreRules))
+    expect(LINT_PAIRS.map(({ rule }) => rule).sort()).toEqual(coreRules.sort())
   })
 
-  for (const id of Object.keys(CATALOG)) {
-    if ('status' in CATALOG[id] && CATALOG[id].status === 'void') continue
+  // The pairs come from the spec (conformance/lint-pairs.json, C2-W-106); both sides run with the pair's options.
+  for (const { rule: id, options, trigger, nearMiss } of LINT_PAIRS) {
     it(`${id} has a candidate 13 trigger, near miss, message variant, and byte range`, () => expectHeld(id, HELD_RULES, () => {
-      // Later clause cases carry the latest catalog range when an older case predates a ruling.
-      // A held case (scripts/corpus-held.ts) is one this engine does not pass yet, so it is no trigger here.
-      const cases = CLAUSE_CASES.filter((entry) => !HELD.has(entry.id))
-      // A finding in an included file is counted in that file, not in the input this test lints.
-      const positive = cases.findLast((entry) => entry.expected.diagnostics?.some((finding) =>
-        finding.code === id && finding.file === undefined))
-      const miss = cases.find((entry) => entry.expected.notReported?.includes(id))
-      const own = [...CASES, ...CORPUS_CASES].find((entry) => entry.id === id)
-      const trigger = positive?.input ?? own?.trigger
-      const near = miss?.input ?? own?.near
-      const options = positive ? clauseOptions(positive) : { ...own?.options, rules: { ...own?.options?.rules, [id]: 'on' } }
-      expect(trigger).toBeDefined()
-      expect(near).toBeDefined()
-      const expected = positive?.expected.diagnostics.find((finding) => finding.code === id && finding.file === undefined)
-      const matches = lint(trigger, options).filter((entry) => entry.code === id && entry.file === undefined)
+      const expected = trigger.findings[0]
+      // A finding in an included file is counted in that file.
+      const source = expected.file === undefined ? trigger.input : trigger.files[expected.file].text
+      const matches = lint(trigger.input, clauseOptions({ options, files: trigger.files }))
+        .filter((entry) => entry.code === id && entry.file === expected.file)
       expect(matches.length).toBeGreaterThan(0)
-      const finding = matches.find((entry) => expected?.messageWhen === undefined ||
+      const finding = matches.find((entry) => expected.messageWhen === undefined ||
         messageMatches(CATALOG[id].messages[CATALOG[id].conditions.indexOf(expected.messageWhen)], entry.message))
       expect(finding).toBeDefined()
       expect(catalogMessageMatches(id, finding.message)).toBe(true)
       expect(finding.severity).toBe(CATALOG[id].severity)
       expect(finding.range.startOffset).toBeGreaterThanOrEqual(0)
       expect(finding.range.endOffset).toBeGreaterThan(finding.range.startOffset)
-      expect(finding.range.endOffset).toBeLessThanOrEqual(Buffer.byteLength(trigger))
-      if (expected?.line !== undefined) expect(atRange(trigger, finding.range.startOffset).line).toBe(expected.line)
-      if (expected?.column !== undefined) expect(atRange(trigger, finding.range.startOffset).column).toBe(expected.column)
-      if (expected?.endLine !== undefined) expect(atRange(trigger, finding.range.endOffset).line).toBe(expected.endLine)
-      if (expected?.endColumn !== undefined) expect(atRange(trigger, finding.range.endOffset).column).toBe(expected.endColumn)
-      if (positive === undefined && own?.fragment !== undefined) {
-        const start = trigger.indexOf(own.fragment)
-        const expectedStart = Buffer.byteLength(trigger.slice(0, start))
-        expect(finding.range).toEqual({ startOffset: expectedStart, endOffset: expectedStart + Buffer.byteLength(own.fragment) })
-      }
-      const nearOptions = miss ? clauseOptions(miss) : options
-      expect(lint(near, nearOptions).some((entry) => entry.code === id)).toBe(false)
+      expect(finding.range.endOffset).toBeLessThanOrEqual(Buffer.byteLength(source))
+      if (expected.line !== undefined) expect(atRange(source, finding.range.startOffset).line).toBe(expected.line)
+      if (expected.column !== undefined) expect(atRange(source, finding.range.startOffset).column).toBe(expected.column)
+      if (expected.endLine !== undefined) expect(atRange(source, finding.range.endOffset).line).toBe(expected.endLine)
+      if (expected.endColumn !== undefined) expect(atRange(source, finding.range.endOffset).column).toBe(expected.endColumn)
+      expect(lint(nearMiss.input, clauseOptions({ options, files: nearMiss.files })).some((entry) => entry.code === id)).toBe(false)
     }))
   }
 })
