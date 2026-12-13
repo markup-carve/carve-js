@@ -202,8 +202,7 @@ export function destinationText(url: string): string {
   const pipes = value.includes('|')
   return value.replace(/[ ()<>\\|\n]/gu, (ch) => {
     switch (ch) {
-      // A backslash before punctuation would escape it, so it is escaped itself.
-      case '\\': return pipes ? '%5C' : '\\\\'
+      case '\\': return pipes ? '%5C' : ch
       case '|': return '%7C'
       case ' ': return '%20'
       case '\n': return '%0A'

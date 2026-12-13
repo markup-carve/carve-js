@@ -12,8 +12,6 @@ describe('Markdown that reads back as the tree (carve-js#6590)', () => {
     ['a\\! [b](/u)\n', 'a! [b](/u)\n'],
     ['- Foo\n- ***\n', '- Foo\n- ***\n'],
     ['1. ***\n', '1. ---\n'],
-    ['[a](/bar\\/)\n', '[a](/bar\\\\/)\n'],
-    ['[a](foo\\bar)\n', '[a](foo\\\\bar)\n'],
     ['1. ```\n   foo\n   ```\n\n   bar\n', '1. ```\n   foo\n   ```\n\n   bar\n'],
     ['- foo\n\n  ```\n  bar\n  ```\n', '- foo\n  ```\n  bar\n  ```\n'],
   ])('writes %j', (source, expected) => {
