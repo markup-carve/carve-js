@@ -114,7 +114,8 @@ function lineSource(input: string, line: number, diagnostics: ImportDiagnostic[]
 
 /** Only complete fences and simple tight lists can bypass the HTML hub. */
 function multilineSource(block: string, line: number, diagnostics: ImportDiagnostic[]): string | undefined {
-  if (/^```[A-Za-z0-9]*\n(?:[^\n]*\n)+```$/u.test(block) && !block.slice(4, -3).includes('```')) {
+  if (!/[\u0000\uD800-\uDFFF]/u.test(block) && /^```[A-Za-z0-9]*\n(?:[^\n]*\n)+```$/u.test(block) &&
+      !block.slice(4, -3).includes('```')) {
     diagnostics.push(assessment('codeFenced', line))
     return block
   }

@@ -5,7 +5,10 @@ import { simpleGfmProse } from '../src/simple-gfm-prose.ts'
 it.each([
   '- a\n- b\n\n- c\n- d\n',
   '- a\n- b\n\n[id]: https://x.y\n\n- c\n- d\n',
-])('uses the full route for list runs across blocks', input => {
+  '### User\n\n```js\na\u0000b\n```\n',
+  '### User\n\n```js\na\uD800b\n```\n',
+  '### User\n\n```js\na\uDC00b\n```\n',
+])('uses the full route for ambiguous lists and unsupported fence characters', input => {
   expect(simpleGfmProse(input)).toBeUndefined()
   const imported = importDocument(input, { from: 'gfm' })
   const full = importDocument(input, { from: 'gfm', constructs: false })
