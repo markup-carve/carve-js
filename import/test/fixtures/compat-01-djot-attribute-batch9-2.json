@@ -1,0 +1,394 @@
+[
+  {
+    "index": 354,
+    "name": "validity-7",
+    "source": "[word]{a=bad.val}",
+    "expected": "<p>[word]{a=bad.val}</p>",
+    "golden": "<p>[word]{a=bad.val}</p>",
+    "table": false
+  },
+  {
+    "index": 355,
+    "name": "validity-8",
+    "source": "[word]{a=x/y}",
+    "expected": "<p>[word]{a=x/y}</p>",
+    "golden": "<p>[word]{a=x/y}</p>",
+    "table": false
+  },
+  {
+    "index": 356,
+    "name": "validity-9",
+    "source": "[word]{a=x@y}",
+    "expected": "<p>[word]{a=x@y}</p>",
+    "golden": "<p>[word]{a=x@y}</p>",
+    "table": false
+  },
+  {
+    "index": 357,
+    "name": "validity-10",
+    "source": "[word]{key}",
+    "expected": "<p>[word]{key}</p>",
+    "golden": "<p>[word]{key}</p>",
+    "table": false
+  },
+  {
+    "index": 358,
+    "name": "validity-11",
+    "source": "[word]{a=good_val}",
+    "expected": "<p><span a=\"good_val\">word</span></p>",
+    "golden": "<p><span a=\"good_val\">word</span></p>",
+    "table": false
+  },
+  {
+    "index": 359,
+    "name": "validity-12",
+    "source": "[word]{a=good:val}",
+    "expected": "<p><span a=\"good:val\">word</span></p>",
+    "golden": "<p><span a=\"good:val\">word</span></p>",
+    "table": false
+  },
+  {
+    "index": 360,
+    "name": "validity-13",
+    "source": "[word]{a=42}",
+    "expected": "<p><span a=\"42\">word</span></p>",
+    "golden": "<p><span a=\"42\">word</span></p>",
+    "table": false
+  },
+  {
+    "index": 361,
+    "name": "validity-14",
+    "source": "_word_{a=bad.val}",
+    "expected": "<p><em>word</em>{a=bad.val}</p>",
+    "golden": "<p><em>word</em>{a=bad.val}</p>",
+    "table": false
+  },
+  {
+    "index": 362,
+    "name": "validity-15",
+    "source": "_word_{a=x/y}",
+    "expected": "<p><em>word</em>{a=x/y}</p>",
+    "golden": "<p><em>word</em>{a=x/y}</p>",
+    "table": false
+  },
+  {
+    "index": 363,
+    "name": "validity-16",
+    "source": "_word_{a=x@y}",
+    "expected": "<p><em>word</em>{a=x@y}</p>",
+    "golden": "<p><em>word</em>{a=x@y}</p>",
+    "table": false
+  },
+  {
+    "index": 364,
+    "name": "validity-17",
+    "source": "_word_{key}",
+    "expected": "<p><em>word</em>{key}</p>",
+    "golden": "<p><em>word</em>{key}</p>",
+    "table": false
+  },
+  {
+    "index": 365,
+    "name": "validity-18",
+    "source": "_word_{a=good_val}",
+    "expected": "<p><em a=\"good_val\">word</em></p>",
+    "golden": "<p><em a=\"good_val\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 366,
+    "name": "validity-19",
+    "source": "_word_{a=good:val}",
+    "expected": "<p><em a=\"good:val\">word</em></p>",
+    "golden": "<p><em a=\"good:val\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 367,
+    "name": "validity-20",
+    "source": "_word_{a=42}",
+    "expected": "<p><em a=\"42\">word</em></p>",
+    "golden": "<p><em a=\"42\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 368,
+    "name": "validity-21",
+    "source": "[word](u){a=bad.val}",
+    "expected": "<p><a href=\"u\">word</a>{a=bad.val}</p>",
+    "golden": "<p><a href=\"u\">word</a>{a=bad.val}</p>",
+    "table": false
+  },
+  {
+    "index": 369,
+    "name": "validity-22",
+    "source": "[word](u){a=x/y}",
+    "expected": "<p><a href=\"u\">word</a>{a=x/y}</p>",
+    "golden": "<p><a href=\"u\">word</a>{a=x/y}</p>",
+    "table": false
+  },
+  {
+    "index": 370,
+    "name": "validity-23",
+    "source": "[word](u){a=x@y}",
+    "expected": "<p><a href=\"u\">word</a>{a=x@y}</p>",
+    "golden": "<p><a href=\"u\">word</a>{a=x@y}</p>",
+    "table": false
+  },
+  {
+    "index": 371,
+    "name": "validity-24",
+    "source": "[word](u){key}",
+    "expected": "<p><a href=\"u\">word</a>{key}</p>",
+    "golden": "<p><a href=\"u\">word</a>{key}</p>",
+    "table": false
+  },
+  {
+    "index": 372,
+    "name": "validity-25",
+    "source": "[word](u){a=good_val}",
+    "expected": "<p><a href=\"u\" a=\"good_val\">word</a></p>",
+    "golden": "<p><a href=\"u\" a=\"good_val\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 373,
+    "name": "validity-26",
+    "source": "[word](u){a=good:val}",
+    "expected": "<p><a href=\"u\" a=\"good:val\">word</a></p>",
+    "golden": "<p><a href=\"u\" a=\"good:val\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 374,
+    "name": "validity-27",
+    "source": "[word](u){a=42}",
+    "expected": "<p><a href=\"u\" a=\"42\">word</a></p>",
+    "golden": "<p><a href=\"u\" a=\"42\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 375,
+    "name": "validity-28",
+    "source": "`word`{a=bad.val}",
+    "expected": "<p><code>word</code>{a=bad.val}</p>",
+    "golden": "<p><code>word</code>{a=bad.val}</p>",
+    "table": false
+  },
+  {
+    "index": 376,
+    "name": "validity-29",
+    "source": "`word`{a=x/y}",
+    "expected": "<p><code>word</code>{a=x/y}</p>",
+    "golden": "<p><code>word</code>{a=x/y}</p>",
+    "table": false
+  },
+  {
+    "index": 377,
+    "name": "validity-30",
+    "source": "`word`{a=x@y}",
+    "expected": "<p><code>word</code>{a=x@y}</p>",
+    "golden": "<p><code>word</code>{a=x@y}</p>",
+    "table": false
+  },
+  {
+    "index": 378,
+    "name": "validity-31",
+    "source": "`word`{key}",
+    "expected": "<p><code>word</code>{key}</p>",
+    "golden": "<p><code>word</code>{key}</p>",
+    "table": false
+  },
+  {
+    "index": 379,
+    "name": "validity-32",
+    "source": "`word`{a=good_val}",
+    "expected": "<p><code a=\"good_val\">word</code></p>",
+    "golden": "<p><code a=\"good_val\">word</code></p>",
+    "table": false
+  },
+  {
+    "index": 380,
+    "name": "validity-33",
+    "source": "`word`{a=good:val}",
+    "expected": "<p><code a=\"good:val\">word</code></p>",
+    "golden": "<p><code a=\"good:val\">word</code></p>",
+    "table": false
+  },
+  {
+    "index": 381,
+    "name": "validity-34",
+    "source": "`word`{a=42}",
+    "expected": "<p><code a=\"42\">word</code></p>",
+    "golden": "<p><code a=\"42\">word</code></p>",
+    "table": false
+  },
+  {
+    "index": 382,
+    "name": "validity-35",
+    "source": "{key}\nword",
+    "expected": "<p>{key}\nword</p>",
+    "golden": "<p>{key}\nword</p>",
+    "table": false
+  },
+  {
+    "index": 383,
+    "name": "validity-36",
+    "source": "{a=bad.val}\nword",
+    "expected": "<p>{a=bad.val}\nword</p>",
+    "golden": "<p>{a=bad.val}\nword</p>",
+    "table": false
+  },
+  {
+    "index": 384,
+    "name": "validity-37",
+    "source": "`[w]{a=bad.val}`",
+    "expected": "<p><code>[w]{a=bad.val}</code></p>",
+    "golden": "<p><code>[w]{a=bad.val}</code></p>",
+    "table": false
+  },
+  {
+    "index": 385,
+    "name": "validity-38",
+    "source": "[w](u{a=bad.val})",
+    "expected": "<p><a href=\"u{a=bad.val}\">w</a></p>",
+    "golden": "<p><a href=\"u{a=bad.val}\">w</a></p>",
+    "table": false
+  },
+  {
+    "index": 386,
+    "name": "empty-0",
+    "source": "word{}",
+    "expected": "<p>word</p>",
+    "golden": "<p>word</p>",
+    "table": false
+  },
+  {
+    "index": 387,
+    "name": "empty-1",
+    "source": "word{}{}",
+    "expected": "<p>word</p>",
+    "golden": "<p>word</p>",
+    "table": false
+  },
+  {
+    "index": 388,
+    "name": "empty-2",
+    "source": "word{% comment %}",
+    "expected": "<p>word</p>",
+    "golden": "<p>word</p>",
+    "table": false
+  },
+  {
+    "index": 389,
+    "name": "empty-3",
+    "source": "word{}{.c}",
+    "expected": "<p><span class=\"c\">word</span></p>",
+    "golden": "<p><span class=\"c\">word</span></p>",
+    "table": false
+  },
+  {
+    "index": 390,
+    "name": "empty-4",
+    "source": "word{.c}{}",
+    "expected": "<p><span class=\"c\">word</span></p>",
+    "golden": "<p><span class=\"c\">word</span></p>",
+    "table": false
+  },
+  {
+    "index": 391,
+    "name": "empty-5",
+    "source": "[word]{}",
+    "expected": "<p><span>word</span></p>",
+    "golden": "<p><span>word</span></p>",
+    "table": false
+  },
+  {
+    "index": 392,
+    "name": "empty-6",
+    "source": "[word]{}{}",
+    "expected": "<p><span>word</span></p>",
+    "golden": "<p><span>word</span></p>",
+    "table": false
+  },
+  {
+    "index": 393,
+    "name": "empty-7",
+    "source": "[word]{% comment %}",
+    "expected": "<p><span>word</span></p>",
+    "golden": "<p><span>word</span></p>",
+    "table": false
+  },
+  {
+    "index": 394,
+    "name": "empty-8",
+    "source": "[word]{}{.c}",
+    "expected": "<p><span class=\"c\">word</span></p>",
+    "golden": "<p><span class=\"c\">word</span></p>",
+    "table": false
+  },
+  {
+    "index": 395,
+    "name": "empty-9",
+    "source": "[word]{.c}{}",
+    "expected": "<p><span class=\"c\">word</span></p>",
+    "golden": "<p><span class=\"c\">word</span></p>",
+    "table": false
+  },
+  {
+    "index": 396,
+    "name": "empty-10",
+    "source": "_word_{}",
+    "expected": "<p><em>word</em></p>",
+    "golden": "<p><em>word</em></p>",
+    "table": false
+  },
+  {
+    "index": 397,
+    "name": "empty-11",
+    "source": "_word_{}{}",
+    "expected": "<p><em>word</em></p>",
+    "golden": "<p><em>word</em></p>",
+    "table": false
+  },
+  {
+    "index": 398,
+    "name": "empty-12",
+    "source": "_word_{% comment %}",
+    "expected": "<p><em>word</em></p>",
+    "golden": "<p><em>word</em></p>",
+    "table": false
+  },
+  {
+    "index": 399,
+    "name": "empty-13",
+    "source": "_word_{}{.c}",
+    "expected": "<p><em class=\"c\">word</em></p>",
+    "golden": "<p><em class=\"c\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 400,
+    "name": "empty-14",
+    "source": "_word_{.c}{}",
+    "expected": "<p><em class=\"c\">word</em></p>",
+    "golden": "<p><em class=\"c\">word</em></p>",
+    "table": false
+  },
+  {
+    "index": 401,
+    "name": "empty-15",
+    "source": "*word*{}",
+    "expected": "<p><strong>word</strong></p>",
+    "golden": "<p><strong>word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 402,
+    "name": "empty-16",
+    "source": "*word*{}{}",
+    "expected": "<p><strong>word</strong></p>",
+    "golden": "<p><strong>word</strong></p>",
+    "table": false
+  }
+]

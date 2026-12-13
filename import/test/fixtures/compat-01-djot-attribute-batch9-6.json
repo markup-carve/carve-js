@@ -1,0 +1,378 @@
+[
+  {
+    "index": 572,
+    "name": "owner-131",
+    "source": "*word*{%}%}",
+    "expected": "<p><strong>word</strong>%}</p>",
+    "golden": "<p><strong>word</strong>%}</p>",
+    "table": true
+  },
+  {
+    "index": 573,
+    "name": "owner-132",
+    "source": "`word`{%}%}",
+    "expected": "<p><code>word</code>%}</p>",
+    "golden": "<p><code>word</code>%}</p>",
+    "table": true
+  },
+  {
+    "index": 574,
+    "name": "owner-133",
+    "source": "[word](u){%}%}",
+    "expected": "<p><a href=\"u\">word</a>%}</p>",
+    "golden": "<p><a href=\"u\">word</a>%}</p>",
+    "table": true
+  },
+  {
+    "index": 575,
+    "name": "owner-134",
+    "source": "{%}%}\nnext",
+    "expected": "<p>%}\nnext</p>",
+    "golden": "<p>%}\nnext</p>",
+    "table": true
+  },
+  {
+    "index": 576,
+    "name": "owner-135",
+    "source": "word\n{%}%}\nnext",
+    "expected": "<p>word\n%}\nnext</p>",
+    "golden": "<p>word\n%}\nnext</p>",
+    "table": true
+  },
+  {
+    "index": 577,
+    "name": "owner-136",
+    "source": "> word{%}%}",
+    "expected": "<blockquote><p>word%}</p></blockquote>",
+    "golden": "<blockquote><p>word%}</p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 578,
+    "name": "owner-137",
+    "source": "> [word]{%}%}",
+    "expected": "<blockquote><p><span>word</span>%}</p></blockquote>",
+    "golden": "<blockquote><p><span>word</span>%}</p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 579,
+    "name": "owner-138",
+    "source": "> _word_{%}%}",
+    "expected": "<blockquote><p><em>word</em>%}</p></blockquote>",
+    "golden": "<blockquote><p><em>word</em>%}</p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 580,
+    "name": "owner-139",
+    "source": "> *word*{%}%}",
+    "expected": "<blockquote><p><strong>word</strong>%}</p></blockquote>",
+    "golden": "<blockquote><p><strong>word</strong>%}</p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 581,
+    "name": "owner-140",
+    "source": "> `word`{%}%}",
+    "expected": "<blockquote><p><code>word</code>%}</p></blockquote>",
+    "golden": "<blockquote><p><code>word</code>%}</p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 582,
+    "name": "owner-141",
+    "source": "> [word](u){%}%}",
+    "expected": "<blockquote><p><a href=\"u\">word</a>%}</p></blockquote>",
+    "golden": "<blockquote><p><a href=\"u\">word</a>%}</p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 583,
+    "name": "owner-142",
+    "source": "> {%}%}\n> next",
+    "expected": "<blockquote><p>%}\nnext</p></blockquote>",
+    "golden": "<blockquote><p>%}\nnext</p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 584,
+    "name": "owner-143",
+    "source": "> word\n> {%}%}\n> next",
+    "expected": "<blockquote><p>word\n%}\nnext</p></blockquote>",
+    "golden": "<blockquote><p>word\n%}\nnext</p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 585,
+    "name": "owner-144",
+    "source": "- word{%}%}",
+    "expected": "<ul>\n  <li>word%}</li>\n</ul>",
+    "golden": "<ul><li>word%}</li></ul>",
+    "table": true
+  },
+  {
+    "index": 586,
+    "name": "owner-145",
+    "source": "- [word]{%}%}",
+    "expected": "<ul>\n  <li><span>word</span>%}</li>\n</ul>",
+    "golden": "<ul><li><span>word</span>%}</li></ul>",
+    "table": true
+  },
+  {
+    "index": 587,
+    "name": "owner-146",
+    "source": "- _word_{%}%}",
+    "expected": "<ul>\n  <li><em>word</em>%}</li>\n</ul>",
+    "golden": "<ul><li><em>word</em>%}</li></ul>",
+    "table": true
+  },
+  {
+    "index": 588,
+    "name": "owner-147",
+    "source": "- *word*{%}%}",
+    "expected": "<ul>\n  <li><strong>word</strong>%}</li>\n</ul>",
+    "golden": "<ul><li><strong>word</strong>%}</li></ul>",
+    "table": true
+  },
+  {
+    "index": 589,
+    "name": "owner-148",
+    "source": "- `word`{%}%}",
+    "expected": "<ul>\n  <li><code>word</code>%}</li>\n</ul>",
+    "golden": "<ul><li><code>word</code>%}</li></ul>",
+    "table": true
+  },
+  {
+    "index": 590,
+    "name": "owner-149",
+    "source": "- [word](u){%}%}",
+    "expected": "<ul>\n  <li><a href=\"u\">word</a>%}</li>\n</ul>",
+    "golden": "<ul><li><a href=\"u\">word</a>%}</li></ul>",
+    "table": true
+  },
+  {
+    "index": 591,
+    "name": "owner-150",
+    "source": "- {%}%}\n  next",
+    "expected": "<ul>\n  <li>%}\nnext</li>\n</ul>",
+    "golden": "<ul><li>%}\nnext</li></ul>",
+    "table": true
+  },
+  {
+    "index": 592,
+    "name": "owner-151",
+    "source": "- word\n  {%}%}\n  next",
+    "expected": "<ul>\n  <li>word\n%}\nnext</li>\n</ul>",
+    "golden": "<ul><li>word\n%}\nnext</li></ul>",
+    "table": true
+  },
+  {
+    "index": 593,
+    "name": "owner-152",
+    "source": "> - word{%}%}",
+    "expected": "<blockquote>\n  <ul>\n    <li>word%}</li>\n  </ul>\n</blockquote>",
+    "golden": "<blockquote><ul><li>word%}</li></ul></blockquote>",
+    "table": true
+  },
+  {
+    "index": 594,
+    "name": "owner-153",
+    "source": "> - [word]{%}%}",
+    "expected": "<blockquote>\n  <ul>\n    <li><span>word</span>%}</li>\n  </ul>\n</blockquote>",
+    "golden": "<blockquote><ul><li><span>word</span>%}</li></ul></blockquote>",
+    "table": true
+  },
+  {
+    "index": 595,
+    "name": "owner-154",
+    "source": "> - _word_{%}%}",
+    "expected": "<blockquote>\n  <ul>\n    <li><em>word</em>%}</li>\n  </ul>\n</blockquote>",
+    "golden": "<blockquote><ul><li><em>word</em>%}</li></ul></blockquote>",
+    "table": true
+  },
+  {
+    "index": 596,
+    "name": "owner-155",
+    "source": "> - *word*{%}%}",
+    "expected": "<blockquote>\n  <ul>\n    <li><strong>word</strong>%}</li>\n  </ul>\n</blockquote>",
+    "golden": "<blockquote><ul><li><strong>word</strong>%}</li></ul></blockquote>",
+    "table": true
+  },
+  {
+    "index": 597,
+    "name": "owner-156",
+    "source": "> - `word`{%}%}",
+    "expected": "<blockquote>\n  <ul>\n    <li><code>word</code>%}</li>\n  </ul>\n</blockquote>",
+    "golden": "<blockquote><ul><li><code>word</code>%}</li></ul></blockquote>",
+    "table": true
+  },
+  {
+    "index": 598,
+    "name": "owner-157",
+    "source": "> - [word](u){%}%}",
+    "expected": "<blockquote>\n  <ul>\n    <li><a href=\"u\">word</a>%}</li>\n  </ul>\n</blockquote>",
+    "golden": "<blockquote><ul><li><a href=\"u\">word</a>%}</li></ul></blockquote>",
+    "table": true
+  },
+  {
+    "index": 599,
+    "name": "owner-158",
+    "source": "> - {%}%}\n>   next",
+    "expected": "<blockquote>\n  <ul>\n    <li>%}\nnext</li>\n  </ul>\n</blockquote>",
+    "golden": "<blockquote><ul><li>%}\nnext</li></ul></blockquote>",
+    "table": true
+  },
+  {
+    "index": 600,
+    "name": "owner-159",
+    "source": "> - word\n>   {%}%}\n>   next",
+    "expected": "<blockquote>\n  <ul>\n    <li>word\n%}\nnext</li>\n  </ul>\n</blockquote>",
+    "golden": "<blockquote><ul><li>word\n%}\nnext</li></ul></blockquote>",
+    "table": true
+  },
+  {
+    "index": 601,
+    "name": "owner-review-0",
+    "source": "{}x\n```\nc\n```",
+    "expected": "<p>x\n<code>\nc\n</code></p>",
+    "golden": "<p>x\n<code>\nc\n</code></p>",
+    "table": true
+  },
+  {
+    "index": 602,
+    "name": "owner-review-1",
+    "source": "{%c%}x\n```\nc\n```",
+    "expected": "<p>x\n<code>\nc\n</code></p>",
+    "golden": "<p>x\n<code>\nc\n</code></p>",
+    "table": true
+  },
+  {
+    "index": 607,
+    "name": "owner-review-6",
+    "source": "\n{}\nword",
+    "expected": "<p>word</p>",
+    "golden": "<p>word</p>",
+    "table": true
+  },
+  {
+    "index": 608,
+    "name": "owner-review-7",
+    "source": "\nword{}",
+    "expected": "<p>word</p>",
+    "golden": "<p>word</p>",
+    "table": true
+  },
+  {
+    "index": 614,
+    "name": "owner-review-13",
+    "source": "> a\n>\n> {}\n> b",
+    "expected": "<blockquote>\n  <p>a</p>\n  <p>b</p>\n</blockquote>",
+    "golden": "<blockquote><p>a</p><p>b</p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 619,
+    "name": "owner-review-18",
+    "source": "{}\n```\ncode\n```",
+    "expected": "<pre><code>code\n</code></pre>",
+    "golden": "<pre><code>code\n</code></pre>",
+    "table": true
+  },
+  {
+    "index": 620,
+    "name": "owner-review-19",
+    "source": "{%c%}\n```\ncode\n```",
+    "expected": "<pre><code>code\n</code></pre>",
+    "golden": "<pre><code>code\n</code></pre>",
+    "table": true
+  },
+  {
+    "index": 621,
+    "name": "owner-review-20",
+    "source": "{ }\n```\ncode\n```",
+    "expected": "<pre><code>code\n</code></pre>",
+    "golden": "<pre><code>code\n</code></pre>",
+    "table": true
+  },
+  {
+    "index": 624,
+    "name": "owner-review-23",
+    "source": "word{a=b.c}{.d}",
+    "expected": "<p><span class=\"d\">word{a=b.c}</span></p>",
+    "golden": "<p><span class=\"d\">word{a=b.c}</span></p>",
+    "table": true
+  },
+  {
+    "index": 625,
+    "name": "owner-review-24",
+    "source": "w{x}{.d}",
+    "expected": "<p><span class=\"d\">w{x}</span></p>",
+    "golden": "<p><span class=\"d\">w{x}</span></p>",
+    "table": true
+  },
+  {
+    "index": 628,
+    "name": "adjacent-text-2",
+    "source": "{}{.c}x",
+    "expected": "<p>x</p>",
+    "golden": "<p>x</p>",
+    "table": true
+  },
+  {
+    "index": 632,
+    "name": "adjacent-text-6",
+    "source": "word{}{.c} x",
+    "expected": "<p><span class=\"c\">word</span> x</p>",
+    "golden": "<p><span class=\"c\">word</span> x</p>",
+    "table": true
+  },
+  {
+    "index": 633,
+    "name": "adjacent-text-7",
+    "source": "[word]{}{.c} x",
+    "expected": "<p><span class=\"c\">word</span> x</p>",
+    "golden": "<p><span class=\"c\">word</span> x</p>",
+    "table": true
+  },
+  {
+    "index": 635,
+    "name": "adjacent-text-9",
+    "source": "\\[^x]{.c}",
+    "expected": "<p><span class=\"c\">[^x]</span></p>",
+    "golden": "<p><span class=\"c\">[^x]</span></p>",
+    "table": true
+  },
+  {
+    "index": 637,
+    "name": "adjacent-text-11",
+    "source": "\\[^x]{}{.c}",
+    "expected": "<p><span class=\"c\">[^x]</span></p>",
+    "golden": "<p><span class=\"c\">[^x]</span></p>",
+    "table": true
+  },
+  {
+    "index": 638,
+    "name": "adjacent-text-12",
+    "source": "\\[^x]{.c} next",
+    "expected": "<p><span class=\"c\">[^x]</span> next</p>",
+    "golden": "<p><span class=\"c\">[^x]</span> next</p>",
+    "table": true
+  },
+  {
+    "index": 641,
+    "name": "adjacent-text-15",
+    "source": "[t]\\]{.c}",
+    "expected": "<p>[t]<span class=\"c\">]</span></p>",
+    "golden": "<p>[t]<span class=\"c\">]</span></p>",
+    "table": true
+  },
+  {
+    "index": 642,
+    "name": "adjacent-text-16",
+    "source": "[t]\\}{.c}",
+    "expected": "<p>[t]<span class=\"c\">}</span></p>",
+    "golden": "<p>[t]<span class=\"c\">}</span></p>",
+    "table": true
+  }
+]

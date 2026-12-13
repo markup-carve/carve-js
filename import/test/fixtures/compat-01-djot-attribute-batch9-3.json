@@ -1,0 +1,394 @@
+[
+  {
+    "index": 403,
+    "name": "empty-17",
+    "source": "*word*{% comment %}",
+    "expected": "<p><strong>word</strong></p>",
+    "golden": "<p><strong>word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 404,
+    "name": "empty-18",
+    "source": "*word*{}{.c}",
+    "expected": "<p><strong class=\"c\">word</strong></p>",
+    "golden": "<p><strong class=\"c\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 405,
+    "name": "empty-19",
+    "source": "*word*{.c}{}",
+    "expected": "<p><strong class=\"c\">word</strong></p>",
+    "golden": "<p><strong class=\"c\">word</strong></p>",
+    "table": false
+  },
+  {
+    "index": 406,
+    "name": "empty-20",
+    "source": "[word](u){}",
+    "expected": "<p><a href=\"u\">word</a></p>",
+    "golden": "<p><a href=\"u\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 407,
+    "name": "empty-21",
+    "source": "[word](u){}{}",
+    "expected": "<p><a href=\"u\">word</a></p>",
+    "golden": "<p><a href=\"u\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 408,
+    "name": "empty-22",
+    "source": "[word](u){% comment %}",
+    "expected": "<p><a href=\"u\">word</a></p>",
+    "golden": "<p><a href=\"u\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 409,
+    "name": "empty-23",
+    "source": "[word](u){}{.c}",
+    "expected": "<p><a href=\"u\" class=\"c\">word</a></p>",
+    "golden": "<p><a href=\"u\" class=\"c\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 410,
+    "name": "empty-24",
+    "source": "[word](u){.c}{}",
+    "expected": "<p><a href=\"u\" class=\"c\">word</a></p>",
+    "golden": "<p><a href=\"u\" class=\"c\">word</a></p>",
+    "table": false
+  },
+  {
+    "index": 411,
+    "name": "empty-25",
+    "source": "`word`{}",
+    "expected": "<p><code>word</code></p>",
+    "golden": "<p><code>word</code></p>",
+    "table": false
+  },
+  {
+    "index": 412,
+    "name": "empty-26",
+    "source": "`word`{}{}",
+    "expected": "<p><code>word</code></p>",
+    "golden": "<p><code>word</code></p>",
+    "table": false
+  },
+  {
+    "index": 413,
+    "name": "empty-27",
+    "source": "`word`{% comment %}",
+    "expected": "<p><code>word</code></p>",
+    "golden": "<p><code>word</code></p>",
+    "table": false
+  },
+  {
+    "index": 414,
+    "name": "empty-28",
+    "source": "`word`{}{.c}",
+    "expected": "<p><code class=\"c\">word</code></p>",
+    "golden": "<p><code class=\"c\">word</code></p>",
+    "table": false
+  },
+  {
+    "index": 415,
+    "name": "empty-29",
+    "source": "`word`{.c}{}",
+    "expected": "<p><code class=\"c\">word</code></p>",
+    "golden": "<p><code class=\"c\">word</code></p>",
+    "table": false
+  },
+  {
+    "index": 416,
+    "name": "empty-30",
+    "source": "a{%}%} b",
+    "expected": "<p>a%} b</p>",
+    "golden": "<p>a%} b</p>",
+    "table": true
+  },
+  {
+    "index": 417,
+    "name": "empty-31",
+    "source": "word {} x",
+    "expected": "<p>word  x</p>",
+    "golden": "<p>word  x</p>",
+    "table": true
+  },
+  {
+    "index": 418,
+    "name": "empty-32",
+    "source": "{}\nword",
+    "expected": "<p>word</p>",
+    "golden": "<p>word</p>",
+    "table": true
+  },
+  {
+    "index": 420,
+    "name": "empty-34",
+    "source": "{#id}\n{}\nword",
+    "expected": "<p id=\"id\">word</p>",
+    "golden": "<p id=\"id\">word</p>",
+    "table": true
+  },
+  {
+    "index": 422,
+    "name": "empty-36",
+    "source": "{}\n\nword",
+    "expected": "<p>word</p>",
+    "golden": "<p>word</p>",
+    "table": true
+  },
+  {
+    "index": 423,
+    "name": "empty-37",
+    "source": "- {}\n  word",
+    "expected": "<ul>\n  <li>word</li>\n</ul>",
+    "golden": "<ul><li>word</li></ul>",
+    "table": true
+  },
+  {
+    "index": 424,
+    "name": "empty-38",
+    "source": "> {}\n> word",
+    "expected": "<blockquote><p>word</p></blockquote>",
+    "golden": "<blockquote><p>word</p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 425,
+    "name": "empty-39",
+    "source": "[word]{% comment %}{}",
+    "expected": "<p><span>word</span></p>",
+    "golden": "<p><span>word</span></p>",
+    "table": true
+  },
+  {
+    "index": 426,
+    "name": "validity-review-0",
+    "source": "word{#id x=bad.v}",
+    "expected": "<p>word{#id x=bad.v}</p>",
+    "golden": "<p>word{#id x=bad.v}</p>",
+    "table": false
+  },
+  {
+    "index": 427,
+    "name": "validity-review-1",
+    "source": "word{.cls x=bad.v}",
+    "expected": "<p>word{.cls x=bad.v}</p>",
+    "golden": "<p>word{.cls x=bad.v}</p>",
+    "table": false
+  },
+  {
+    "index": 428,
+    "name": "validity-review-2",
+    "source": "{.cls x=bad.v}\npara",
+    "expected": "<p>{.cls x=bad.v}\npara</p>",
+    "golden": "<p>{.cls x=bad.v}\npara</p>",
+    "table": false
+  },
+  {
+    "index": 429,
+    "name": "validity-review-3",
+    "source": "{#id x=b.c}\npara",
+    "expected": "<p>{#id x=b.c}\npara</p>",
+    "golden": "<p>{#id x=b.c}\npara</p>",
+    "table": false
+  },
+  {
+    "index": 430,
+    "name": "validity-review-4",
+    "source": "word{%c% a=b.c}",
+    "expected": "<p>word{%c% a=b.c}</p>",
+    "golden": "<p>word{%c% a=b.c}</p>",
+    "table": false
+  },
+  {
+    "index": 431,
+    "name": "validity-review-5",
+    "source": "[t][r]\n\n[r]: http://x{a=b.c}",
+    "expected": "<p><a href=\"http://x{a=b.c}\">t</a></p>",
+    "golden": "<p><a href=\"http://x{a=b.c}\">t</a></p>",
+    "table": false
+  },
+  {
+    "index": 432,
+    "name": "validity-review-6",
+    "source": "<http://x.org/{a=b.c}>",
+    "expected": "<p><a href=\"http://x.org/{a=b.c}\">http://x.org/{a=b.c}</a></p>",
+    "golden": "<p><a href=\"http://x.org/{a=b.c}\">http://x.org/{a=b.c}</a></p>",
+    "table": false
+  },
+  {
+    "index": 433,
+    "name": "validity-review-7",
+    "source": "word{a=[link](u)}",
+    "expected": "<p>word{a=<a href=\"u\">link</a>}</p>",
+    "golden": "<p>word{a=<a href=\"u\">link</a>}</p>",
+    "table": false
+  },
+  {
+    "index": 434,
+    "name": "validity-review-8",
+    "source": "word{a=`c}`}",
+    "expected": "<p>word{a=<code>c}</code>}</p>",
+    "golden": "<p>word{a=<code>c}</code>}</p>",
+    "table": false
+  },
+  {
+    "index": 435,
+    "name": "validity-review-9",
+    "source": "word{a=*b*}",
+    "expected": "<p>word{a=*b*}</p>",
+    "golden": "<p>word{a=*b*}</p>",
+    "table": false
+  },
+  {
+    "index": 436,
+    "name": "validity-review-10",
+    "source": "word{a=x [link](u)}",
+    "expected": "<p>word{a=x <a href=\"u\">link</a>}</p>",
+    "golden": "<p>word{a=x <a href=\"u\">link</a>}</p>",
+    "table": false
+  },
+  {
+    "index": 437,
+    "name": "validity-review-11",
+    "source": "word{a=b.c `x}`}",
+    "expected": "<p>word{a=b.c <code>x}</code>}</p>",
+    "golden": "<p>word{a=b.c <code>x}</code>}</p>",
+    "table": false
+  },
+  {
+    "index": 438,
+    "name": "validity-review-12",
+    "source": "word{.c [link](u)}",
+    "expected": "<p>word{.c <a href=\"u\">link</a>}</p>",
+    "golden": "<p>word{.c <a href=\"u\">link</a>}</p>",
+    "table": false
+  },
+  {
+    "index": 439,
+    "name": "validity-review-13",
+    "source": "[x]{title=\"{key}\"}",
+    "expected": "<p><span title=\"{key}\">x</span></p>",
+    "golden": "<p><span title=\"{key}\">x</span></p>",
+    "table": false
+  },
+  {
+    "index": 440,
+    "name": "validity-review-14",
+    "source": "[x]{title=\"{a=b.c}\"}",
+    "expected": "<p><span title=\"{a=b.c}\">x</span></p>",
+    "golden": "<p><span title=\"{a=b.c}\">x</span></p>",
+    "table": false
+  },
+  {
+    "index": 441,
+    "name": "owner-0",
+    "source": "word{}",
+    "expected": "<p>word</p>",
+    "golden": "<p>word</p>",
+    "table": true
+  },
+  {
+    "index": 442,
+    "name": "owner-1",
+    "source": "[word]{}",
+    "expected": "<p><span>word</span></p>",
+    "golden": "<p><span>word</span></p>",
+    "table": true
+  },
+  {
+    "index": 443,
+    "name": "owner-2",
+    "source": "_word_{}",
+    "expected": "<p><em>word</em></p>",
+    "golden": "<p><em>word</em></p>",
+    "table": true
+  },
+  {
+    "index": 444,
+    "name": "owner-3",
+    "source": "*word*{}",
+    "expected": "<p><strong>word</strong></p>",
+    "golden": "<p><strong>word</strong></p>",
+    "table": true
+  },
+  {
+    "index": 445,
+    "name": "owner-4",
+    "source": "`word`{}",
+    "expected": "<p><code>word</code></p>",
+    "golden": "<p><code>word</code></p>",
+    "table": true
+  },
+  {
+    "index": 446,
+    "name": "owner-5",
+    "source": "[word](u){}",
+    "expected": "<p><a href=\"u\">word</a></p>",
+    "golden": "<p><a href=\"u\">word</a></p>",
+    "table": true
+  },
+  {
+    "index": 447,
+    "name": "owner-6",
+    "source": "{}\nnext",
+    "expected": "<p>next</p>",
+    "golden": "<p>next</p>",
+    "table": true
+  },
+  {
+    "index": 449,
+    "name": "owner-8",
+    "source": "> word{}",
+    "expected": "<blockquote><p>word</p></blockquote>",
+    "golden": "<blockquote><p>word</p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 450,
+    "name": "owner-9",
+    "source": "> [word]{}",
+    "expected": "<blockquote><p><span>word</span></p></blockquote>",
+    "golden": "<blockquote><p><span>word</span></p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 451,
+    "name": "owner-10",
+    "source": "> _word_{}",
+    "expected": "<blockquote><p><em>word</em></p></blockquote>",
+    "golden": "<blockquote><p><em>word</em></p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 452,
+    "name": "owner-11",
+    "source": "> *word*{}",
+    "expected": "<blockquote><p><strong>word</strong></p></blockquote>",
+    "golden": "<blockquote><p><strong>word</strong></p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 453,
+    "name": "owner-12",
+    "source": "> `word`{}",
+    "expected": "<blockquote><p><code>word</code></p></blockquote>",
+    "golden": "<blockquote><p><code>word</code></p></blockquote>",
+    "table": true
+  },
+  {
+    "index": 454,
+    "name": "owner-13",
+    "source": "> [word](u){}",
+    "expected": "<blockquote><p><a href=\"u\">word</a></p></blockquote>",
+    "golden": "<blockquote><p><a href=\"u\">word</a></p></blockquote>",
+    "table": true
+  }
+]
