@@ -17,7 +17,7 @@ export function fenceMetaLosses(events: readonly Event[], input: string, origina
     losses.push({ code: 'import-attribute-dropped', severity: 'warning', channel: 'render-loss',
       message: 'Code fence info after the language dropped', foreignType: 'codeFencedFenceMeta',
       sourceLine: token.start.line, fidelity: 'dropped', confidence: 'exact',
-      range: { startOffset: bytes[start]!, endOffset: bytes[end]! } })
+      range: { startOffset: bytes[start] ?? start, endOffset: bytes[end] ?? end } })
   }
   return losses
 }
