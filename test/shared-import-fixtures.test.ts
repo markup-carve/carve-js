@@ -26,8 +26,6 @@ const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) 
 const manifest = readJson<Manifest>(join(root, 'manifest.json')).formats
 // Engine fixes can precede the next spec pin; omit their stale expected-failure rows until that pin moves.
 const resolvedImportCases = new Set([
-  // carve-js#6556: raw-only paragraphs in Djot lists are kept (carve-js 6564).
-  'ticket-carve-js-6556',
   'ticket-carve-7876-strong-closer', 'ticket-carve-7876-emphasis-strong', 'ticket-carve-7876-emphasis-strong-lines',
   'ticket-carve-7876-tag-brace', 'ticket-carve-7876-tag-brace-lines', 'ticket-carve-7876-content-brace',
   'ticket-carve-7876-strong-slash', 'ticket-carve-7876-brace-strong',

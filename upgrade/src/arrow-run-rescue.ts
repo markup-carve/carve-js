@@ -17,7 +17,7 @@ interface Run {
 
 /** The text of a one-paragraph render, tags removed and entities decoded. */
 function paragraphText(html: string): string {
-  return html.replace(/<[^>]*>/gu, '').replace(/&(?:lt|gt|amp|quot|#39);/gu, (entity) => ENTITIES[entity]!).trim()
+  return html.replace(/<[^>]*>/gu, '').replace(/&(?:lt|gt|amp|quot|#39);/gu, (entity) => ENTITIES[entity] ?? entity).trim()
 }
 
 class ArrowRuns {
@@ -27,7 +27,8 @@ class ArrowRuns {
   private read(before: string, run: string, after: string, old: boolean): string | null {
     const probe = `x${before}${run}${after}x\n`
     const key = `${old ? 1 : 2}\u0000${probe}`
-    if (this.texts.has(key)) return this.texts.get(key)!
+    const known = this.texts.get(key)
+    if (known !== undefined) return known
     let text: string | null = null
     try {
       const read = paragraphText(old ? html01(probe) : html02(probe, false))
