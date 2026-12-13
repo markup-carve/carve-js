@@ -188,6 +188,12 @@ const IMG_TAG = /<img(?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)
 /** C2-H-018: the content of a paragraph written bare, or its `<p>` where the bare run would import as image paragraphs. */
 export function bareParagraph(r: Render, node: ParagraphNode): string {
   const html = inlineHtml(r, node.children)
+  // A raw carrier alone reads as a block. Keep the paragraph in a tight list's round-trip HTML.
+  if (r.settings.roundtrip && !r.settings.rawHtml && node.children.some(child => child.type === 'raw_inline') &&
+      node.children.every(child => child.type === 'raw_inline' && child.format === 'html' ||
+        child.type === 'text' && child.value.trim() === '' || child.type === 'soft_break')) {
+    return paragraphHtml(r, node, html)
+  }
   if (!html.includes('<img')) return html
   // Exception C2-M-013: a run of only `<img>` elements, whitespace and comments imports as one image paragraph per image.
   const solid = html.replace(HTML_COMMENT, '')

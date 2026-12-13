@@ -158,7 +158,7 @@ function djotParagraph(node: Para, renderer: HTMLRenderer, separated: WeakSet<Pa
   if (separated.has(node) || node.attributes !== undefined || node.autoAttributes !== undefined ||
       node.children.some(child => child.tag === 'raw_inline') && node.children.every(child =>
         child.tag === 'raw_inline' || child.tag === 'str' && child.text.trim() === '' ||
-        child.tag === 'soft_break' || child.tag === 'hard_break')) {
+        child.tag === 'soft_break')) {
     return renderer.inTags('p', node, 1)
   }
   return renderer.renderAstNodeDefault(node)
