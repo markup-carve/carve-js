@@ -16,6 +16,11 @@ const marks = (html: string): string =>
 
 const markdown = (source: string): string => toMarkdown(parse(source)).output
 
+const commonMarks = (text: string): string => marks(new HtmlRenderer().render(new Parser().parse(text)))
+
+/** GFM import drops edge whitespace inside a mark; carve#8190 exports that tree with delimiters. */
+const reimported = (exported: string): string => markdown(importDocument(exported, { from: 'gfm' }).source)
+
 describe('whitespace around nested Markdown stars (carve#8069)', () => {
   it.each([
     ['strong outside emphasis', '{* {/b/} *}', '**<em>b</em>**\n'],
@@ -24,7 +29,9 @@ describe('whitespace around nested Markdown stars (carve#8069)', () => {
     ['right whitespace only', '{*a {/b/} *}', '**a <em>b</em>**\n'],
   ])('%s keeps the hierarchy', (_name, source, expected) => {
     expect(markdown(source)).toBe(expected)
-    expect(markdown(importDocument(expected, { from: 'gfm' }).source)).toBe(expected)
+    const again = reimported(expected)
+    expect(commonMarks(again)).toBe(marks(render(source)))
+    expect(reimported(again)).toBe(again)
   })
 
   it('round trips 2000 whitespace, punctuation, letter, nesting and container variants', () => {
@@ -41,9 +48,10 @@ describe('whitespace around nested Markdown stars (carve#8069)', () => {
       const container = containers[Math.floor(at / 810) % containers.length]!
       const source = `${container}{${outer}${left}{${inner}${word}${inner}}${right}${outer}}`
       const exported = markdown(source)
-      const imported = importDocument(exported, { from: 'gfm' }).source
-      expect(markdown(imported), source).toBe(exported)
-      expect(marks(new HtmlRenderer().render(new Parser().parse(exported))), source).toBe(marks(render(source)))
+      const again = reimported(exported)
+      expect(commonMarks(again), source).toBe(marks(render(source)))
+      expect(reimported(again), source).toBe(again)
+      expect(commonMarks(exported), source).toBe(marks(render(source)))
     }
   })
 })
