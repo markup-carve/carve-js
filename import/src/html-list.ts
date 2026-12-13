@@ -64,7 +64,7 @@ function hasLooseItem(node: Html.Element): boolean {
  */
 function isKeptParagraph(item: Html.Element, paragraph: Html.Element): boolean {
   const solid = content(paragraph).filter(entry => !isBlank(entry))
-  if (isImageRun(solid)) return true
+  if (isImageRun(solid) || solid.length > 0 && solid.every(isRaw)) return true
   const siblings = content(item)
   // A comment is part of a run (C2-M-012), so it does not stand between the paragraph and the image.
   const next = siblings.slice(siblings.indexOf(paragraph) + 1).find(entry => !isBlank(entry) && !isComment(entry))
