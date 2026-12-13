@@ -289,7 +289,9 @@ export function inlines(m: MarkdownState, list: readonly Inline[]): string {
 
 /** A literal `!` right before a link would turn the pair into an image, so it takes an escape. */
 function bangBeforeLink(out: string, next: string): string {
-  return next.startsWith('[') && /(?:^|[^\\])(?:\\\\)*!$/u.test(out) ? `${out.slice(0, -1)}\\!` : out
+  if (!next.startsWith('[') || !out.endsWith('!')) return out
+  const slashes = out.length - 1 - out.slice(0, -1).replace(/\\+$/u, '').length
+  return slashes % 2 === 0 ? `${out.slice(0, -1)}\\!` : out
 }
 
 function lineLeadText(m: MarkdownState, list: readonly Inline[], inside: boolean): number {
