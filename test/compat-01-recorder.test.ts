@@ -4,23 +4,46 @@ import { importDocument } from '../public/formats.ts'
 import { toMarkdown, toPlainText, toAnsi } from '../public/export.ts'
 import fixtures from './compat-01-recorder-fixtures.json'
 
+type RecorderCheck = (typeof fixtures)[number]['checks'][number]
+
+function coreOutput(check: RecorderCheck): string | null {
+  const options = check.options ?? {}
+  switch (check.operation) {
+    case 'carveToHtml': case 'renderHtml': return render(check.input, options as Parameters<typeof render>[1])
+    case 'carveToCarve': case 'renderCarve': return format(check.input, options as Parameters<typeof format>[1])
+    default: return null
+  }
+}
+
+function importOutput(check: RecorderCheck): string | null {
+  const options = check.options ?? {}
+  switch (check.operation) {
+    case 'djotToCarve': case 'migrateDjot':
+      return importDocument(check.input, { from: 'djot', ...options } as Parameters<typeof importDocument>[1]).source
+    case 'markdownToCarve': case 'migrateMarkdown':
+      return importDocument(check.input, { from: 'gfm', ...options } as Parameters<typeof importDocument>[1]).source
+    case 'htmlToCarve': case 'migrateHtml':
+      return importDocument(check.input, { from: 'html', ...options } as Parameters<typeof importDocument>[1]).source
+    default: return null
+  }
+}
+
+function exportOutput(check: RecorderCheck): string {
+  const options = check.options ?? {}
+  switch (check.operation) {
+    case 'carveToMarkdown': case 'renderMarkdown':
+      return toMarkdown(parse(check.input), options as Parameters<typeof toMarkdown>[1]).output
+    case 'carveToPlainText': case 'renderPlainText':
+      return toPlainText(parse(check.input), options as Parameters<typeof toPlainText>[1]).output
+    case 'carveToAnsi': case 'renderAnsi':
+      return toAnsi(parse(check.input), options as Parameters<typeof toAnsi>[1]).output
+    default: throw new Error('unreplayable ' + check.operation)
+  }
+}
+
 function check(row: (typeof fixtures)[number]) {
-  for (const check of row.checks) {
-    const options = check.options ?? {}
-    const input = check.input
-    let actual
-    switch (check.operation) {
-      case 'carveToHtml': case 'renderHtml': actual = render(input, options as Parameters<typeof render>[1]); break
-      case 'carveToCarve': case 'renderCarve': actual = format(input, options as Parameters<typeof format>[1]); break
-      case 'djotToCarve': case 'migrateDjot': actual = importDocument(input, { from: 'djot', ...options } as Parameters<typeof importDocument>[1]).source; break
-      case 'markdownToCarve': case 'migrateMarkdown': actual = importDocument(input, { from: 'gfm', ...options } as Parameters<typeof importDocument>[1]).source; break
-      case 'htmlToCarve': case 'migrateHtml': actual = importDocument(input, { from: 'html', ...options } as Parameters<typeof importDocument>[1]).source; break
-      case 'carveToMarkdown': case 'renderMarkdown': actual = toMarkdown(parse(input), options as Parameters<typeof toMarkdown>[1]).output; break
-      case 'carveToPlainText': case 'renderPlainText': actual = toPlainText(parse(input), options as Parameters<typeof toPlainText>[1]).output; break
-      case 'carveToAnsi': case 'renderAnsi': actual = toAnsi(parse(input), options as Parameters<typeof toAnsi>[1]).output; break
-      default: throw new Error(`unreplayable ${check.operation}`)
-    }
-    expect(actual).toBe(check.expected)
+  for (const item of row.checks) {
+    expect(coreOutput(item) ?? importOutput(item) ?? exportOutput(item)).toBe(item.expected)
   }
 }
 
