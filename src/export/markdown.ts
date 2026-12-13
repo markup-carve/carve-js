@@ -483,6 +483,11 @@ function list(m: MarkdownState, node: ListNode, mark: string): string {
   return `${out}\n`
 }
 
+/** A paragraph of comments alone writes nothing. */
+function visibleParagraph(block: Block): boolean {
+  return block.type === 'paragraph' && block.children.some((inline) => inline.type !== 'comment')
+}
+
 // An unresolved include renders bare like a tight paragraph.
 const BARE_IN_TIGHT: ReadonlySet<string> = new Set(['paragraph', 'include'])
 
@@ -492,7 +497,7 @@ const BARE_IN_TIGHT: ReadonlySet<string> = new Set(['paragraph', 'include'])
  */
 function paragraphsAllWrapped(node: ListNode): boolean {
   return node.children.every((item) => !BARE_IN_TIGHT.has(item.children.find((block) => block.type !== 'comment')?.type ?? ''))
-    && node.children.some((item) => item.children.some((block) => block.type === 'paragraph'))
+    && node.children.some((item) => item.children.some(visibleParagraph))
 }
 
 const INTERRUPTERS = [/^>/u, /^#{1,6}(?:[ \t]|$)/u, /^(?:`{3,}|~{3,})/u, /^[-*+][ \t]+\S/u, /^1[.)][ \t]+\S/u, /^(?:\*[ \t]*){3,}$/u]
