@@ -5,7 +5,7 @@ import { type CompileContext, type Event, type Handle, type HtmlExtension, type 
 import { gfmTableHtml } from 'micromark-extension-gfm-table'
 import { type ImportResult } from './kit.ts'
 import { GFM_ASSESSMENT_TYPES, gfmAssessment, markdownConstructs } from './hub-constructs.ts'
-import { codeBlockLines } from './gfm-code-lines.ts'
+import { codeBlockLines, joinedIndentedCode } from './gfm-code-lines.ts'
 import { gfmTableCodeBackslashes, gfmTableLabels, gfmTablePipeEscapes } from './gfm-table-labels.ts'
 import { gfmTableLinks, type TableLinks } from './gfm-table-links.ts'
 import { gfmShortcutFollowers } from './gfm-shortcut-followers.ts'
@@ -422,5 +422,5 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
     ...(format === 'gfm' ? gfmCompileExtensions(input, prepared.source, compiled, sink, highlight || superscript) : [])]
   const html = email.restore(authored.restore(compile({ ...options, htmlExtensions })(
     highlight || superscript ? joinDialectData(compiled) : compiled)))
-  return finalizedMarkdownHtml(input, format, prepared, html)
+  return finalizedMarkdownHtml(input, format, prepared, joinedIndentedCode(prepared.source, compiled, html))
 }
