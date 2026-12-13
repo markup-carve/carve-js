@@ -121,6 +121,10 @@ export type {
   XrefNode,
 } from '../src/ast-nodes.ts'
 export { treesEqual } from '../src/ast-json.ts'
+export {
+  bulletList, code, codeBlock, emphasis, heading, link, listItem, orderedList, paragraph, strong, table, text,
+  type BlockChildren, type BulletListOptions, type InlineChildren, type ListSpacing, type OrderedListOptions, type TableOptions,
+} from '../src/tree-builders.ts'
 export { createStreamingSession, type StreamingOptions, type StreamingSession, type StreamingSnapshot } from '../src/streaming-session.ts'
 export { createEditorSession, EditorChangeError, type EditorChange, type EditorSession, type EditorSessionOptions, type EditorSnapshot, type EditorUpdate, type EditorRange, type EditorMappedNode, type EditorToken } from '../src/editor-session.ts'
 export { type AnnotationRangeSidecar, CarveTreeError, MAX_TREE_DEPTH, type TreeErrorReason } from '../src/ast-validate.ts'
