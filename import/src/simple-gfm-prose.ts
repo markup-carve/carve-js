@@ -158,6 +158,8 @@ export function simpleGfmProse(input: string): ImportResult | undefined {
   if (!input.endsWith('\n') || input.includes('\r') || input.startsWith('\n') || input.includes('\n\n\n')) return undefined
   const blocks = input.replace(/\n+$/u, '').split('\n\n')
   if (hasUnresolvedReference(input, blocks)) return undefined
+  // Separate list blocks can be one loose list, even across a reference definition moved below the body.
+  if (blocks.filter(block => block.startsWith('- ')).length > 1) return undefined
   const diagnostics: ImportDiagnostic[] = []
   const body: string[] = []
   const definitions: string[] = []

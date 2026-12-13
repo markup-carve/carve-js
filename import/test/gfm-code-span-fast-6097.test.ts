@@ -1,5 +1,17 @@
 import { expect, it } from 'vitest'
 import { importDocument } from '../src/index.ts'
+import { simpleGfmProse } from '../src/simple-gfm-prose.ts'
+
+it.each([
+  '- a\n- b\n\n- c\n- d\n',
+  '- a\n- b\n\n[id]: https://x.y\n\n- c\n- d\n',
+])('uses the full route for list runs across blocks', input => {
+  expect(simpleGfmProse(input)).toBeUndefined()
+  const imported = importDocument(input, { from: 'gfm' })
+  const full = importDocument(input, { from: 'gfm', constructs: false })
+  expect(imported.source).toBe(full.source)
+  expect(imported.tree.children).toEqual(full.tree.children)
+})
 
 it('imports safe punctuation in GFM code spans through the direct prose path', () => {
   const input = '### User\n\nalpha beta, see `fn_0()` and *note* this.\n'
