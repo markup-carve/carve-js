@@ -237,21 +237,24 @@ function comparedField(node: Record<string, unknown>, results: ReadonlyMap<strin
 const TEXT_RUN = new Set(['type', 'value', 'pos', 'segments'])
 
 /** Two texts whose other fields agree; only such runs join, so a field that differs is compared. */
-function joinableTexts(last: unknown, next: unknown): last is { type: 'text', value?: string } {
+function joinableTexts(last: unknown, next: unknown, context: ComparisonContext): last is { type: 'text', value?: string } {
   if (!isRecord(last) || !isRecord(next) || last['type'] !== 'text' || next['type'] !== 'text') return false
   const fields = (node: Record<string, unknown>): string[] =>
     Object.keys(node).filter((name) => !TEXT_RUN.has(name) && node[name] !== undefined)
   const own = fields(last)
   const other = fields(next)
-  return own.length === other.length && own.every((name) => Object.hasOwn(next, name) && equalValues(last[name], next[name], false))
+  return own.length === other.length && own.every((name) =>
+    Object.hasOwn(next, name) && equalValues(last[name], next[name], false, context))
 }
 
 /** C2-A-040: adjacent text nodes compare as one. */
-function coalesced(list: unknown[]): unknown[] {
+function coalesced(list: unknown[], context: ComparisonContext): unknown[] {
   const out: unknown[] = []
   for (const item of list) {
     const last = out[out.length - 1]
-    if (joinableTexts(last, item)) out[out.length - 1] = { ...last, value: (last.value ?? '') + ((item as { value?: string }).value ?? '') }
+    if (joinableTexts(last, item, context)) {
+      out[out.length - 1] = { ...last, value: (last.value ?? '') + ((item as { value?: string }).value ?? '') }
+    }
     else out.push(item)
   }
   return out
@@ -271,12 +274,12 @@ function hasSpanMarks(table: Record<string, unknown>): boolean {
 }
 
 /** Item by item, skipping the holes of a sparse `a` as `every` did. */
-function equalItems(a: unknown[], b: unknown[], spanMarks: boolean): boolean {
-  for (let index = 0; index < a.length; index++) if (index in a && !equalValues(a[index], b[index], spanMarks)) return false
+function equalItems(a: unknown[], b: unknown[], spanMarks: boolean, context: ComparisonContext): boolean {
+  for (let index = 0; index < a.length; index++) if (index in a && !equalValues(a[index], b[index], spanMarks, context)) return false
   return true
 }
 
-function equalLists(a: unknown[], b: unknown[], spanMarks: boolean): boolean {
+function equalLists(a: unknown[], b: unknown[], spanMarks: boolean, context: ComparisonContext): boolean {
   // Parsed trees normally contain no adjacent text. Avoid two arrays per comparison in that case.
   if (a.length === b.length) {
     let adjacent = false
@@ -286,25 +289,26 @@ function equalLists(a: unknown[], b: unknown[], spanMarks: boolean): boolean {
           (b[index - 1] as { type?: unknown } | null)?.type === 'text' &&
           (b[index] as { type?: unknown } | null)?.type === 'text') { adjacent = true; break }
     }
-    if (!adjacent) return equalItems(a, b, spanMarks)
+    if (!adjacent) return equalItems(a, b, spanMarks, context)
   }
-  const left = coalesced(a)
-  const right = coalesced(b)
-  return left.length === right.length && left.every((item, index) => equalValues(item, right[index], spanMarks))
+  const left = coalesced(a, context)
+  const right = coalesced(b, context)
+  return left.length === right.length && left.every((item, index) => equalValues(item, right[index], spanMarks, context))
 }
 
-function equalObjects(a: Record<string, unknown>, b: Record<string, unknown>, spanMarks: boolean): boolean {
+function equalObjects(a: Record<string, unknown>, b: Record<string, unknown>, spanMarks: boolean, context: ComparisonContext): boolean {
   const inner = a['type'] === 'table' ? hasSpanMarks(a) || hasSpanMarks(b) : spanMarks
   const left = resultsOf(a)
   const right = resultsOf(b)
-  return ownKeysOnly && plainRecord(a) && plainRecord(b)
-    ? equalPlainFields(a, b, left, right, inner) : equalFields(a, b, left, right, inner)
+  return context.ownKeysOnly && plainRecord(a) && plainRecord(b)
+    ? equalPlainFields(a, b, left, right, inner, context) : equalFields(a, b, left, right, inner, context)
 }
 
 type Results = ReadonlyMap<string, string | undefined> | null
 
 /** `equalFields` without an array of keys per record: `for in` walks the own keys of a plain record and no others. */
-function equalPlainFields(a: Record<string, unknown>, b: Record<string, unknown>, left: Results, right: Results, inner: boolean): boolean {
+function equalPlainFields(a: Record<string, unknown>, b: Record<string, unknown>, left: Results, right: Results, inner: boolean,
+  context: ComparisonContext): boolean {
   let count = 0
   for (const name in a) {
     const value = a[name]
@@ -312,13 +316,14 @@ function equalPlainFields(a: Record<string, unknown>, b: Record<string, unknown>
     count++
     if (!Object.hasOwn(b, name)) return false
     const other = b[name]
-    if (other === undefined || !comparedField(b, right, name, inner) || !equalValues(value, other, inner)) return false
+    if (other === undefined || !comparedField(b, right, name, inner) || !equalValues(value, other, inner, context)) return false
   }
   for (const name in b) if (b[name] !== undefined && comparedField(b, right, name, inner)) count--
   return count === 0
 }
 
-function equalFields(a: Record<string, unknown>, b: Record<string, unknown>, left: Results, right: Results, inner: boolean): boolean {
+function equalFields(a: Record<string, unknown>, b: Record<string, unknown>, left: Results, right: Results, inner: boolean,
+  context: ComparisonContext): boolean {
   let count = 0
   for (const name of Object.keys(a)) {
     const value = a[name]
@@ -326,7 +331,7 @@ function equalFields(a: Record<string, unknown>, b: Record<string, unknown>, lef
     count++
     if (!Object.hasOwn(b, name)) return false
     const other = b[name]
-    if (other === undefined || !comparedField(b, right, name, inner) || !equalValues(value, other, inner)) return false
+    if (other === undefined || !comparedField(b, right, name, inner) || !equalValues(value, other, inner, context)) return false
   }
   for (const name of Object.keys(b)) if (b[name] !== undefined && comparedField(b, right, name, inner)) count--
   return count === 0
@@ -336,7 +341,7 @@ function equalFields(a: Record<string, unknown>, b: Record<string, unknown>, lef
  * Whether the comparison under way may walk plain records with `for in`: `Object.prototype` had no enumerable key when
  * it started, so `for in` over a record with that prototype or none gives the keys `Object.keys` gives.
  */
-let ownKeysOnly = false
+interface ComparisonContext { readonly ownKeysOnly: boolean }
 
 function prototypeKeysFree(): boolean {
   for (const _name in Object.prototype) return false
@@ -349,34 +354,28 @@ function plainRecord(value: Record<string, unknown>): boolean {
   return prototype === Object.prototype || prototype === null
 }
 
-function equalValues(a: unknown, b: unknown, spanMarks: boolean): boolean {
-  if (Array.isArray(a)) return Array.isArray(b) && equalLists(a, b, spanMarks)
+function equalValues(a: unknown, b: unknown, spanMarks: boolean, context: ComparisonContext): boolean {
+  if (Array.isArray(a)) return Array.isArray(b) && equalLists(a, b, spanMarks, context)
   if (!isRecord(a) || !isRecord(b)) return a === b
-  return equalObjects(a, b, spanMarks)
+  return equalObjects(a, b, spanMarks, context)
 }
 
 /** C2-A-161: whether two trees are the same document. */
 export function treesEqual(a: ReadonlyNode<Node>, b: ReadonlyNode<Node>): boolean {
-  const outer = ownKeysOnly
-  ownKeysOnly = prototypeKeysFree()
-  try {
-    return equalValues(a, b, false)
-  } finally {
-    ownKeysOnly = outer
-  }
+  return equalValues(a, b, false, { ownKeysOnly: prototypeKeysFree() })
 }
 
 /** A string two trees share whenever `treesEqual` holds for them: it reads the fields that comparison reads. */
 export function treeKey(node: ReadonlyNode<Node>): string {
-  return keyOf(node, false)
+  return keyOf(node, false, { ownKeysOnly: prototypeKeysFree() })
 }
 
-function keyOf(value: unknown, spanMarks: boolean): string {
-  if (Array.isArray(value)) return `[${coalesced(value).map((item) => keyOf(item, spanMarks)).join(',')}]`
+function keyOf(value: unknown, spanMarks: boolean, context: ComparisonContext): string {
+  if (Array.isArray(value)) return `[${coalesced(value, context).map((item) => keyOf(item, spanMarks, context)).join(',')}]`
   if (!isRecord(value)) return JSON.stringify(value) ?? 'u'
   const inner = value['type'] === 'table' ? hasSpanMarks(value) : spanMarks
   const results = resultsOf(value)
   const names = Object.keys(value)
     .filter((name) => value[name] !== undefined && comparedField(value, results, name, inner)).sort()
-  return `{${names.map((name) => `${JSON.stringify(name)}:${keyOf(value[name], inner)}`).join(',')}}`
+  return `{${names.map((name) => `${JSON.stringify(name)}:${keyOf(value[name], inner, context)}`).join(',')}}`
 }
