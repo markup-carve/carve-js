@@ -9,6 +9,7 @@ import {
   attrsOf, classNames, finding, isKey, VALUE_REPORTS, type Context, type HtmlImportCode, type ImportDiagnostic,
 } from './kit.ts'
 import type { DefinitionAttrs } from './html-reference-attrs.ts'
+import { mappedAlignment, type AlignmentClasses } from './html-alignment-classes.ts'
 
 /** C2-H-115: the reserved names that a render with `roundtrip` writes; `data-carve-src` is reserved and never written. */
 export const CARRIERS: ReadonlySet<string> = new Set([
@@ -71,6 +72,7 @@ export interface HtmlContext extends Context {
     table(node: Html.Element, context: HtmlContext): Block
   }
   labels: Readonly<Record<string, string>>
+  alignmentClasses?: AlignmentClasses
   notes: Map<string, NoteEntry>
   /** The footnotes the references named, in the order of the section. */
   footnotes: FootnoteNode[]
@@ -351,16 +353,55 @@ export function attrs(
   context: HtmlContext, node: Html.Element, omit: readonly string[] = [], alignStyled = false, heading = false,
 ): MappedAttrs {
   const styled = alignStyled && alignStyle(attr(node, 'style')) !== undefined
-  const entries: [string, string][] = []
-  for (const item of node.attrs) {
-    reportUnreadCarrier(context, node, item.name, heading)
-    const entry = authoredEntry(context, node, item, omit, styled, alignStyled)
-    if (entry !== undefined) entries.push(entry)
-  }
+  const mappedClass = alignStyled && context.alignmentClasses !== undefined &&
+    (node.tagName === 'p' || node.tagName === 'div' || /^h[1-6]$/.test(node.tagName))
+    ? mappedAlignment(attr(node, 'style'), attr(node, 'align'), context.alignmentClasses) : undefined
+  const entries = authoredEntries(context, node, omit, styled, alignStyled, heading, mappedClass)
   const result: MappedAttrs = languageOf(node)
   const mapped = attrsOf(entries)
+  if (mappedClass !== undefined) {
+    result.attrs = { ...mapped, classes: [...(mapped?.classes ?? []), mappedClass.className] }
+    return result
+  }
   if (mapped) result.attrs = mapped
   return result
+}
+
+function authoredEntries(
+  context: HtmlContext, node: Html.Element, omit: readonly string[], styled: boolean,
+  alignStyled: boolean, heading: boolean, mappedClass: ReturnType<typeof mappedAlignment>,
+): [string, string][] {
+  const entries: [string, string][] = []
+  if (mappedClass === undefined) {
+    for (const item of node.attrs) {
+      reportUnreadCarrier(context, node, item.name, heading)
+      const entry = authoredEntry(context, node, item, omit, styled, alignStyled)
+      if (entry !== undefined) entries.push(entry)
+    }
+    return entries
+  }
+  for (const item of node.attrs) {
+    reportUnreadCarrier(context, node, item.name, heading)
+    const entry = mappedEntry(context, node, item, omit, styled, alignStyled, mappedClass)
+    if (entry !== undefined) entries.push(entry)
+  }
+  return entries
+}
+
+function mappedEntry(
+  context: HtmlContext, node: Html.Element, item: { name: string, value: string }, omit: readonly string[],
+  styled: boolean, alignStyled: boolean, mappedClass: NonNullable<ReturnType<typeof mappedAlignment>>,
+): [string, string] | undefined {
+  if (item.name === 'align') {
+    if (mappedClass.fromStyle) {
+      report(context, node, 'import-attribute-dropped', 'An align attribute beside a text-align declaration dropped')
+    }
+    return undefined
+  }
+  if (mappedClass.fromStyle && item.name === 'style') {
+    return mappedClass.restStyle === '' ? undefined : ['style', oneLine(context, node, 'style', mappedClass.restStyle ?? '')]
+  }
+  return authoredEntry(context, node, item, omit, styled, alignStyled)
 }
 
 function languageOf(node: Html.Element): MappedAttrs {

@@ -483,6 +483,7 @@ interface CoreImportOptions {
   rawHtml?: boolean
   labels?: Readonly<Labels>
   adapter?: Adapter
+  alignmentClasses?: AlignmentClasses
   listTable?: boolean
   strictLosses?: boolean
   allowLosses?: readonly RenderLossCode[]
@@ -2805,6 +2806,7 @@ interface ImportOptions extends Omit<CoreImportOptions, "from"> {
   maxNodes?: number | null
   maxDepth?: number | null
   adapter?: Adapter
+  alignmentClasses?: AlignmentClasses
   listTable?: boolean
 }
 
@@ -3021,3 +3023,7 @@ interface UpgradeResult {
   engine01: string
   edits?: UpgradeEdit[]
 }
+
+== reachable from a public signature, not exported
+
+type AlignmentClasses (import/src/html-alignment-classes.ts) = Readonly<Partial<Record<'left' | 'center' | 'right', string>>>
