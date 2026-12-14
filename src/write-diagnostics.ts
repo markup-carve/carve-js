@@ -668,16 +668,21 @@ function reconcileCodeSegment(parent: string, supplied: { node: Node; at: number
   places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder,
   diagnostics: Diagnostic[]): void {
   let cursor = 0
+  const readCounts = codeValueCounts(read)
+  const suppliedCounts = codeValueCounts(supplied.map(({ node }) => node))
   for (const actual of read) {
     if (actual.type !== 'code' || cursor >= supplied.length) break
-    const target = matchingCodeIndex(supplied, cursor, actual)
+    const target = matchingCodeIndex(supplied, cursor, actual,
+      (readCounts.get(actual.value) ?? 0) < (suppliedCounts.get(actual.value) ?? 0))
     for (; cursor < target; cursor++) {
       const missed = supplied[cursor]
-      if (missed !== undefined) reportCodeLoss(parent, missed, 'structure', places, added, order)
+      if (missed !== undefined) reportMissingCode(parent, missed, places, added, order, suppliedCounts)
     }
     const matched = supplied[target]
     if (matched !== undefined) reportCodeFields(parent, matched, actual, supplied.slice(target + 1).some(({ node }) =>
       node.type === 'code' && node.attrs !== undefined), places, added, order, diagnostics)
+    if (matched?.node.type === 'code') decrementCount(suppliedCounts, matched.node.value)
+    decrementCount(readCounts, actual.value)
     cursor = target + 1
   }
   for (; cursor < supplied.length; cursor++) {
@@ -686,15 +691,34 @@ function reconcileCodeSegment(parent: string, supplied: { node: Node; at: number
   }
 }
 
-function matchingCodeIndex(supplied: { node: Node; at: number }[], cursor: number, actual: Node): number {
+function reportMissingCode(parent: string, missed: { node: Node; at: number },
+  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder,
+  counts: Map<string, number>): void {
+  reportCodeLoss(parent, missed, 'structure', places, added, order)
+  if (missed.node.type === 'code') decrementCount(counts, missed.node.value)
+}
+
+function codeValueCounts(nodes: Node[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const node of nodes) if (node.type === 'code') counts.set(node.value, (counts.get(node.value) ?? 0) + 1)
+  return counts
+}
+
+function decrementCount(counts: Map<string, number>, key: string): void {
+  counts.set(key, (counts.get(key) ?? 0) - 1)
+}
+
+function matchingCodeIndex(supplied: { node: Node; at: number }[], cursor: number, actual: Node,
+  favorExact: boolean): number {
   const current = supplied[cursor]?.node
   if (actual.type !== 'code') return cursor
+  const exact = supplied.findIndex(({ node }, at) => at >= cursor && node.type === 'code' &&
+    node.value === actual.value && codeAttrsEqual(node, actual))
+  if (favorExact && exact >= 0) return exact
   if (current?.type === 'code' && current.value !== '' && current.value === actual.value) return cursor
   const surviving = supplied.findIndex(({ node }, at) => at >= cursor && node.type === 'code' &&
     node.value !== '' && node.value === actual.value)
   if (surviving >= 0) return surviving
-  const exact = supplied.findIndex(({ node }, at) => at >= cursor && node.type === 'code' &&
-    node.value === actual.value && codeAttrsEqual(node, actual))
   return exact < 0 ? cursor : exact
 }
 

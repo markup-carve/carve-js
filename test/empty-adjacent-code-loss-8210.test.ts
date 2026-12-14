@@ -213,6 +213,17 @@ it('matches a surviving code span even when its attributes are lost', () => {
   expect(losses).not.toContain('structure-unspellable /children/0/children/2')
 })
 
+it('matches a later repeated code value when an earlier copy is absorbed', () => {
+  const losses = write([
+    { type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'code', value: 'a', attrs: { classes: ['c'] } },
+    { type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'code', value: 'a' },
+  ]).losses
+  expect(losses).toContain('structure-unspellable /children/0/children/1')
+  expect(losses).not.toContain('structure-unspellable /children/0/children/3')
+})
+
 it('reports empty code attributes beside a code node with a base field', () => {
   const losses = write([{ type: 'code', value: '', attrs: { classes: ['c'] } },
     { type: 'code', value: '', lang: 'de' }]).losses
