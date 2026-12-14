@@ -417,14 +417,24 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
     if (siblings.some(sibling => sibling.type === 'code' &&
         (sibling.lang !== undefined || sibling.dir !== undefined || sibling.data !== undefined || sibling.metadata !== undefined))) continue
     const readParent = alignment.parentFor(parent)
-    if (readParent === null) continue
+    if (readParent === null) {
+      siblings.forEach((sibling, at) => {
+        if (sibling.type === 'code' && sibling.attrs !== undefined) {
+          reportCodeLoss(parent, { node: sibling, at }, 'attrs', places, added, order)
+        }
+      })
+      continue
+    }
     const readSiblings = childrenAt(readback, readParent)
     if (!sameTextAnchors(siblings, readSiblings)) {
+      const unmatched = readSiblings.filter(node => node.type === 'code')
       siblings.forEach((sibling, at) => {
         if (sibling.type !== 'code' || sibling.attrs === undefined) return
         const attrPath = `${parent}/children/${at}/attrs`
-        if (diagnostics.some(entry => entry.path === attrPath) ||
-          readSiblings.some(actual => actual.type === 'code' && codeAttrsEqual(sibling, actual))) return
+        if (diagnostics.some(entry => entry.path === attrPath)) return
+        const remaining = siblings.slice(at + 1).filter(node => node.type === 'code' && codeAttrsEqual(node, sibling)).length
+        const surviving = unmatched.filter(node => codeAttrsEqual(node, sibling)).length
+        if (surviving > remaining) return
         reportCodeLoss(parent, { node: sibling, at }, 'attrs', places, added, order)
       })
       continue

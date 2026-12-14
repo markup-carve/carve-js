@@ -149,6 +149,31 @@ it('keeps an attribute loss when text between code nodes is absorbed', () => {
   expect(result.losses).toContain('field-unspellable /children/0/children/0/attrs')
 })
 
+it('keeps the first loss when absorbed text separates identical attributes', () => {
+  const losses = write([
+    { type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'text', value: 'x' },
+    { type: 'code', value: '', attrs: { classes: ['c'] } },
+  ]).losses
+  expect(losses).toContain('field-unspellable /children/0/children/0/attrs')
+})
+
+it('keeps attribute losses when only some shifted code parents read back', () => {
+  const paragraph = (name?: string): DocumentNode['children'][number] => ({
+    type: 'paragraph', children: [
+      { type: 'code', value: '', ...(name === undefined ? {} : { attrs: { classes: [name] } }) },
+      { type: 'code', value: '' },
+    ],
+  })
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', children: [{ type: 'text', value: '' }] },
+    paragraph('c'), paragraph(), paragraph('d'),
+  ] }
+  const losses = writeWithDiagnostics(tree).diagnostics.map(item => `${item.code} ${item.path ?? ''}`)
+  expect(losses).toContain('field-unspellable /children/1/children/0/attrs')
+  expect(losses).toContain('field-unspellable /children/3/children/0/attrs')
+})
+
 it('keeps existing losses when an earlier block disappears on readback', () => {
   const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: [{ type: 'text', value: '' }] },
