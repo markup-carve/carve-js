@@ -40,6 +40,13 @@ Symbol;mso-fareast-font-family:Symbol'><span style='mso-list:Ignore'>·<span
 style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;</span></span></span><![endif]>
 The Section topic can be expanded.<o:p></o:p></p><!--EndFragment-->`
 
+const WORD_WINDOWS_HEADING = `<!--StartFragment-->
+<h3 style='mso-list:l0 level1 lfo1'><![if !supportLists]><span
+style='font-family:Symbol;mso-fareast-font-family:Symbol'><span
+style='mso-list:Ignore'>·<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;
+</span></span></span><![endif]>½ cup white vinegar<o:p></o:p></h3>
+<!--EndFragment-->`
+
 // Clipboard HTML quoted by the user in an Obsidian paste discussion.
 // https://forum.obsidian.md/t/copy-pasting-from-google-docs-looses-formatting-and-wraps-text-in/105199
 const GOOGLE_RUNS = `<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-123">
@@ -71,6 +78,11 @@ describe('producer paste adapters (carve#6273)', () => {
     expect(windows).toContain('-')
     expect(windows).toContain('The Section topic can be expanded.')
     expect(windows).not.toMatch(/Mso|mso-|supportLists|·/)
+
+    const heading = read(WORD_WINDOWS_HEADING, 'word')
+    expect(heading).toContain('½ cup white vinegar')
+    expect(heading).toMatch(/^-.*===/m)
+    expect(heading).not.toMatch(/mso-|supportLists|·/)
   })
 
   it('keeps only the styled Google Docs words bold and italic', () => {
@@ -118,8 +130,9 @@ describe('producer paste adapters (carve#6273)', () => {
       const level = 1 + at % 3
       const mark = at % 2 ? `${at % 9 + 1}.` : '·'
       const sibling = at % 5 === 0 ? '<p>Before</p>' : ''
-      const html = `${sibling}<p class=MsoListParagraph style="mso-list:l${at % 7} level${level} lfo1">`
-        + `<span style="mso-list:Ignore">${mark}</span><b>Item ${at}</b></p>`
+      const tag = at % 10 === 0 ? 'h3' : 'p'
+      const html = `${sibling}<${tag} class=MsoListParagraph style="mso-list:l${at % 7} level${level} lfo1">`
+        + `<span style="mso-list:Ignore">${mark}</span><b>Item ${at}</b></${tag}>`
       const result = read(html, 'word')
       expect(result, `variant ${at}`).toContain(`Item ${at}`)
       expect(result, `variant ${at}`).not.toContain('mso-list')

@@ -46,7 +46,7 @@ function markerOf(node: Html.Element): string | undefined {
 }
 
 function wordItem(node: Html.ChildNode): WordItem | undefined {
-  if (!isElement(node) || node.tagName !== 'p') return undefined
+  if (!isElement(node) || node.tagName !== 'p' && !/^h[1-6]$/.test(node.tagName)) return undefined
   const value = styleOf(node, 'mso-list')
   const match = value?.match(/\b(l\d+)\s+level(\d+)\s+(lfo\d+)\b/i)
   if (!match) return undefined
@@ -114,10 +114,12 @@ class WordRun {
       frame = { list, last: null, key: info.key, tag: info.tag }
       this.frames[level - 1] = frame
     }
-    const paragraph = child as Html.Element
-    const item = element('li', content(paragraph))
-    item.attrs = [...paragraph.attrs]
-    cleanWordAttrs(item)
+    const block = child as Html.Element
+    const item = element('li', block.tagName === 'p' ? content(block) : [block])
+    if (block.tagName === 'p') {
+      item.attrs = [...block.attrs]
+      cleanWordAttrs(item)
+    } else cleanWordAttrs(block)
     frame.list.childNodes.push(item)
     item.parentNode = frame.list
     frame.last = item
@@ -143,7 +145,8 @@ function isWordClipboard(root: Parent): boolean {
   for (let child = pending.pop(); child !== undefined; child = pending.pop()) {
     if (isComment(child) && child.data.includes('StartFragment')) return true
     if (isElement(child)) {
-      if (child.tagName === 'p' && styleOf(child, 'mso-list') !== undefined) return true
+      if ((child.tagName === 'p' || /^h[1-6]$/.test(child.tagName))
+        && styleOf(child, 'mso-list') !== undefined) return true
       pending.push(...content(child))
     }
   }
