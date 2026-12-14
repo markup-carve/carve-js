@@ -180,3 +180,25 @@
 6331: Shards the specification examples CI job. Nothing in the published package moves.
 6226: release cut only; version bump and the 0.2.1 changelog heading.
 6542: spec pin bump to the carve 0.2.1 tag; no engine behavior changed.
+
+# 0.2.2 release audit: these merges changed tests or release metadata, not consumer behavior.
+6612: release preparation changed the changelog, version metadata and its public type snapshot; shipped behavior is described by the cited feature PRs.
+6582: test-only 0.1 compatibility recorder assertions.
+6577: test-only reference-label HTML compatibility assertions.
+6575: test-only reference-label HTML compatibility assertions.
+6574: test-only import and layout HTML compatibility assertions.
+6573: test-only Djot literal HTML compatibility assertions.
+6572: test-only code, note and Djot compatibility assertions.
+6570: test-only reference-label compatibility assertions.
+6569: test-only exact HTML compatibility assertions.
+6568: test-only Djot and quoted-colon compatibility assertions.
+6567: test-only container ownership compatibility assertions.
+6565: test-only hosted-colon compatibility assertions.
+6560: test-only HTML and formatter compatibility assertions.
+6559: test-only definition-term compatibility assertions.
+6558: test-only Markdown image compatibility assertions.
+6557: test-only Markdown image compatibility assertions.
+6551: test-only compatibility ledger naming assertions.
+6550: test-only Markdown image compatibility assertions.
+6549: test-only bracket compatibility assertions.
+6548: test-only 0.1 compatibility assertions.
