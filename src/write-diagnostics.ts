@@ -9,6 +9,7 @@ import {
   inPlacedOrder, locateFindings, type Place, placeAt, placeFindings, placeOf, walkPlaces,
 } from './diagnostics.ts'
 import { holdsLineFeed, isKey } from './write-attributes.ts'
+import { codeAttrsEqual, matchingCodeIndex } from './write-code-match.ts'
 import { parseWritten } from './write-check.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 
@@ -393,25 +394,14 @@ export function writerDiagnostics(document: DocumentNode, w: DiagnosticWriter, s
 /** Reconcile the original code siblings with the nodes their emitted source reads back. */
 function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, source: string,
   diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
-  if (!diagnostics.some(entry =>
-    entry.code === 'field-unspellable' || entry.code === 'structure-unspellable') || !source.includes('``')) return diagnostics
+  if (!hasCodeLossCandidate(diagnostics, source)) return diagnostics
+  const { places, hasEmptyCode } = collectCodePlaces(document, w)
+  if (!hasEmptyCode) return diagnostics
   const readback = parseWritten(w, source)
-  const places = new Map<string, { node: Node; place: Place }>()
-  walkPlaces(document, (frame, ordinal) => {
-    if (!writtenAt(w, frame) || (frame.node.type !== 'code' &&
-      (frame.node.type !== 'text' || frame.node.value !== ''))) return
-    const place = placeOf(frame, ordinal)
-    places.set(place.pointer, { node: frame.node, place })
-  })
   const parents = new Set<string>()
-  const visited = new Set<string>()
   const added: Diagnostic[] = []
   const alignment = new CodeParentAlignment(document, readback, places)
-  for (const [path, { node }] of places) {
-    if (!isEmptyCodePlace(path, node)) continue
-    const parent = path.slice(0, path.lastIndexOf('/children/'))
-    if (visited.has(parent)) continue
-    visited.add(parent)
+  for (const parent of candidateCodeParents(places)) {
     const siblings = childrenAt(document, parent)
     if (!reconcilableCodeSiblings(siblings)) continue
     const readParent = alignment.parentFor(parent)
@@ -437,6 +427,33 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
   if (added.length === 0) return diagnostics
   return [...diagnostics.filter(entry => !replacedCodeLoss(document, entry, parents) &&
     !replacedEmptyTextLoss(document, entry, parents)), ...added]
+}
+
+function candidateCodeParents(places: Map<string, { node: Node; place: Place }>): Set<string> {
+  const parents = new Set<string>()
+  for (const [path, { node }] of places) if (isEmptyCodePlace(path, node)) {
+    parents.add(path.slice(0, path.lastIndexOf('/children/')))
+  }
+  return parents
+}
+
+function hasCodeLossCandidate(diagnostics: Diagnostic[], source: string): boolean {
+  return source.includes('``') && diagnostics.some(entry =>
+    entry.code === 'field-unspellable' || entry.code === 'structure-unspellable')
+}
+
+function collectCodePlaces(document: DocumentNode, w: DiagnosticWriter):
+  { places: Map<string, { node: Node; place: Place }>; hasEmptyCode: boolean } {
+  const places = new Map<string, { node: Node; place: Place }>()
+  let hasEmptyCode = false
+  walkPlaces(document, (frame, ordinal) => {
+    if (!writtenAt(w, frame) || (frame.node.type !== 'code' &&
+      (frame.node.type !== 'text' || frame.node.value !== ''))) return
+    const place = placeOf(frame, ordinal)
+    places.set(place.pointer, { node: frame.node, place })
+    hasEmptyCode ||= frame.node.type === 'code' && frame.node.value === ''
+  })
+  return { places, hasEmptyCode }
 }
 
 function isEmptyCodePlace(path: string, node: Node): boolean {
@@ -621,14 +638,6 @@ function relatedCodeParents(document: DocumentNode, readback: DocumentNode, pare
       original.attrs !== undefined && node.value.includes('{'))))
 }
 
-function codeAttrsEqual(a: Node, b: Node): boolean {
-  if (a.type !== 'code' || b.type !== 'code') return false
-  return treesEqual(
-    { type: 'code', value: '', ...(a.attrs === undefined ? {} : { attrs: a.attrs }) },
-    { type: 'code', value: '', ...(b.attrs === undefined ? {} : { attrs: b.attrs }) },
-  )
-}
-
 function codeAttrsKey(node: Extract<Node, { type: 'code' }>): string {
   const attrs = node.attrs
   return JSON.stringify([attrs?.id ?? null, attrs?.classes ?? null, attrs?.keyValues ?? null])
@@ -706,20 +715,6 @@ function codeValueCounts(nodes: Node[]): Map<string, number> {
 
 function decrementCount(counts: Map<string, number>, key: string): void {
   counts.set(key, (counts.get(key) ?? 0) - 1)
-}
-
-function matchingCodeIndex(supplied: { node: Node; at: number }[], cursor: number, actual: Node,
-  favorExact: boolean): number {
-  const current = supplied[cursor]?.node
-  if (actual.type !== 'code') return cursor
-  const exact = supplied.findIndex(({ node }, at) => at >= cursor && node.type === 'code' &&
-    node.value === actual.value && codeAttrsEqual(node, actual))
-  if (favorExact && exact >= 0) return exact
-  if (current?.type === 'code' && current.value !== '' && current.value === actual.value) return cursor
-  const surviving = supplied.findIndex(({ node }, at) => at >= cursor && node.type === 'code' &&
-    node.value !== '' && node.value === actual.value)
-  if (surviving >= 0) return surviving
-  return exact < 0 ? cursor : exact
 }
 
 function reportCodeFields(parent: string, supplied: { node: Node; at: number }, actual: Node, laterAttrs: boolean,
