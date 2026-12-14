@@ -2,6 +2,7 @@
 // C2-B-181): each is noted with its node while the tree is built, and its message is written only when the
 // diagnostics are asked for. The texts are those of the catalog (spec/0.2/data/lint-rules.json).
 import { type Node } from './ast.ts'
+import { fenceLineOptions } from './fence-line-options.ts'
 import { CR, LF, SPACE, TAB } from './chars.ts'
 import { addFinding, type Findings } from './diagnostics.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
@@ -122,7 +123,8 @@ const TITLE_MESSAGES = [
     + 'never tabs. The block opens with no language; write "${respaced}".',
   'The tab does not separate valid info-string parts; the block keeps its language, but does not keep the later title or label. '
     + 'Use "${respaced}" with spaces between parts.',
-  'These further words are not part of the fence opener. Remove them or place them in the block body.',
+  'These line options are not part of the code fence. Run lint --fix to move them to a preceding attribute line as '
+    + '.line-numbers, data-highlight and data-line-start where applicable; existing attribute keys win.',
 ]
 
 const ATTRIBUTE_MESSAGES = [
@@ -204,7 +206,7 @@ function titleMessage(src: string, note: ParseNote): string {
   const p = titleParts(src, note)
   const line = src.slice(p.runEnd, p.lineEnd).trim()
   const parts = trimSpaces(p.before)
-  const variant = titleVariant(src, p)
+  const variant = p.code && fenceLineOptions(src.slice(p.from, p.lineEnd)) !== null ? 7 : titleVariant(src, p)
   const title = variant === 2
     ? p.rest.slice(1, CURLY_QUOTES.includes(p.rest.charAt(p.rest.length - 1)) ? -1 : undefined)
     : p.rest.replace(/^"|"$/g, '')

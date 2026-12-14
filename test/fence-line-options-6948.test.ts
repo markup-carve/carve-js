@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest'
+import { fixSource } from '../lint/fix.ts'
+import { importDocument } from '../import/src/index.ts'
+
+const sample = '```js {1,3-5} showLineNumbers=42\nconst a = 1;\n```\n'
+
+describe('carve#6948 line options', () => {
+  it('moves complete option suffixes and keeps existing keys', () => {
+    expect(fixSource(sample, {}).output).toBe('{.line-numbers data-highlight=1,3-5 data-line-start=42}\n```js\nconst a = 1;\n```\n')
+    const source = '{data-highlight=9}\n```js {1,3} showLineNumbers\na\n```\n'
+    expect(fixSource(source, {}).output).toBe('{data-highlight=9 .line-numbers}\n```js\na\n```\n')
+  })
+
+  it('keeps reversed ranges and unknown metadata for review', () => {
+    for (const suffix of ['{3-1}', '{0}', 'title=hello']) {
+      const source = `\`\`\`js ${suffix}\na\n\`\`\`\n`
+      expect(fixSource(source, {}).output).toBe(source)
+    }
+  })
+
+  it('leaves unknown words while fixing independent recognized suffixes', () => {
+    const source = sample + '\n```js title=unknown\nb\n```\n'
+    const fixed = fixSource(source, {})
+    expect(fixed.applied['fence-title-syntax']).toBe(1)
+    expect(fixed.output).toContain('```js title=unknown')
+  })
+
+  it('imports the same options through Markdown and GFM', () => {
+    for (const from of ['markdown', 'gfm'] as const) {
+      const result = importDocument(sample, { from })
+      expect(result.tree.children[0]?.attrs).toEqual({ classes: ['line-numbers'],
+        keyValues: [['data-highlight', '1,3-5'], ['data-line-start', '42']] })
+      expect(result.source).toContain('{.line-numbers data-highlight=1,3-5 data-line-start=42}')
+    }
+  })
+
+  it('covers 1,000 language, range, start, container, and merge variants', () => {
+    let checked = 0
+    for (const [lang, range, start, prefix, existing] of variants()) {
+      const source = `${existing ? prefix + existing : ''}${prefix}\`\`\`${lang} ${range} ${start}\n${prefix}a\n${prefix}\`\`\`\n`
+      const fixed = fixSource(source, {})
+      expect(fixed.applied['fence-title-syntax'], source).toBe(1)
+      expect(fixed.output, source).not.toContain(`${range} ${start}`)
+      expect(fixSource(fixed.output, {}).output, source).toBe(fixed.output)
+      checked++
+    }
+    expect(checked).toBe(1000)
+  })
+})
+
+function* variants(): Generator<[string, string, string, string, string]> {
+  for (const lang of ['js', 'php', 'rust', 'ts', 'python'])
+    for (const range of ['{1}', '{1,3}', '{1-3}', '{1,3-5}', '{2-8}'])
+      for (const start of ['showLineNumbers', 'showLineNumbers=42', 'showLineNumbers{42}', ':line-numbers', ':line-numbers=42'])
+        for (const prefix of ['', '> ', '> > ', '  '])
+          for (const existing of ['', '{data-highlight=9}\n']) yield [lang, range, start, prefix, existing]
+}

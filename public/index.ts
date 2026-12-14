@@ -418,7 +418,7 @@ export function summarizeTreeChanges(before: ReadonlyDocumentNode, after: Readon
 export type FixOptions = Omit<LintOptions, 'includes'>
 
 /** The rules that `fix` and `fixEdits` rewrite, each to the one replacement its lint message names. */
-export const fixableRules: readonly RuleId[] = FIXABLE_RULES
+export const fixableRules: readonly RuleId[] = Object.freeze(FIXABLE_RULES.filter((id): id is RuleId => id !== 'fence-title-syntax'))
 
 function checkFixOptions(options: unknown): void {
   if (options === undefined) return
