@@ -26,4 +26,3 @@ it('C2-W-011: each empty code node after attributed nonempty code loses its boun
     'structure-unspellable /children/0/children/2',
   ] })
 })
-
