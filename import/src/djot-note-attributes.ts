@@ -27,6 +27,8 @@ interface Block { open: number, close: number, comment: boolean }
 
 // A block of Djot comments only sets no attribute, so nothing of it is lost (0.1). A comment may end at the brace.
 const COMMENT_BLOCK = /^\{(?:\s|%[^%]*%)*(?:%[^%}]*)?\}$/u
+// An empty class token does not set an attribute in djot.js, even when grouped with comments.
+const EMPTY_ATTRIBUTE_BLOCK = /^\{(?:\s|\.(?=\s|\})|%[^%]*%)*\}$/u
 
 /** The closing brace of the attribute block opening at `open`; undefined at a nested brace, -1 past the text's end. */
 function blockEnd(text: string, open: number, limit = text.length): number | undefined {
@@ -79,7 +81,7 @@ function attributeLines(lines: readonly string[], definitionLine: number, floor:
   for (let index = blocks.length - 1; index >= 0 && blocks[index]!.close === end; index--) {
     const block = blocks[index]!
     while (starts[line]! > block.open) line--
-    if (!block.comment) found.unshift(top + line)
+    if (!block.comment && !EMPTY_ATTRIBUTE_BLOCK.test(text.slice(block.open, block.close + 1))) found.unshift(top + line)
     end = block.open - 2
   }
   return found
@@ -95,7 +97,8 @@ function groupBlocks(input: string, group: AttributeGroup, lineAt: (offset: numb
     if (input[at] !== '{') { at++; continue }
     const close = blockEnd(input, at, group.end)
     if (close === undefined || close === -1) { at++; continue }
-    if (!COMMENT_BLOCK.test(input.slice(at, close + 1))) found.push({ line: lineAt(at), offset: at })
+    const block = input.slice(at, close + 1)
+    if (!COMMENT_BLOCK.test(block) && !EMPTY_ATTRIBUTE_BLOCK.test(block)) found.push({ line: lineAt(at), offset: at })
     at = close + 1
   }
   return found
