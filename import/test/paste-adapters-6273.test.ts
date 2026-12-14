@@ -386,7 +386,17 @@ describe('Google Docs effective style overrides (carve#8233)', () => {
       '[A]{style="font: italic 16px Arial; font-style: normal"}\n',
     ],
     ['<table><tr><td><span style="font-weight:700">A</span></td></tr></table>', '| *A* |\n'],
+    ['<strong><img src="x" alt="foo"></strong>', '*![foo](x)*\n'],
+    ['<span style="font-weight:700"><p>A</p></span>', '*A*\n'],
   ])('imports an effective style transition', (html, expected) => {
     expect(importDocument(html, { from: 'html', adapter: 'google-docs' }).source).toBe(expected)
+  })
+
+  it('keeps a direct strong child on social carriers', () => {
+    for (const html of ['<span class="mention"><strong>@bob</strong></span>',
+      '<span class="tag"><strong>#wow</strong></span>']) {
+      expect(importDocument(html, { from: 'html', adapter: 'google-docs' }).tree)
+        .toEqual(importDocument(html, { from: 'html', adapter: 'generic' }).tree)
+    }
   })
 })

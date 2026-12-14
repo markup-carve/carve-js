@@ -453,7 +453,7 @@ function semanticDocsInline(node: Html.Element, runs: DocsRun[], first: DocsRun)
 
 function docsInline(node: Html.Element, state: DocsState, inherited: DocsState, semanticSpan: boolean): DocsRun[] {
   const runs = docsChildren(node, state)
-  if (runs.length === 0) return [{ node, bold: false, italic: false }]
+  if (runs.length === 0) return [{ node, bold: state.bold, italic: state.italic }]
   const first = runs[0]
   if (first !== undefined && runs.every(run => run.bold === first.bold && run.italic === first.italic)) {
     if (node.tagName === 'strong' || node.tagName === 'b' || node.tagName === 'em' || node.tagName === 'i') {
@@ -483,6 +483,9 @@ function semanticDocsFlags(node: Html.Element, inherited: DocsState): {
 
 function transparentDocs(node: Html.Element, state: DocsState, bold: boolean, italic: boolean): DocsRun[] | undefined {
   if (bold || italic) {
+    const parent = node.parentNode
+    if (node.tagName === 'strong' && parent !== undefined && parent !== null && 'tagName' in parent
+      && parent.tagName === 'span' && /^(mention|tag)(?:\s|$)/.test(attr(parent, 'class') ?? '')) return undefined
     if (node.attrs.length === 0) return docsChildren(node, state)
   }
   return node.tagName === 'span' && node.attrs.length === 0 ? docsChildren(node, state) : undefined
@@ -496,7 +499,7 @@ function docsNode(node: Html.ChildNode, inherited: DocsState): DocsRun[] {
   const state = docsStyle(node, { ...inherited, bold: inherited.bold || semantic.bold,
     italic: inherited.italic || semantic.italic })
   if (isBlockElement(node) || DOCS_TABLE_BOUNDARIES.has(node.tagName)) {
-    replaceChildren(node, finalizeDocsRuns(docsChildren(node, { ...state, bold: false, italic: false })))
+    replaceChildren(node, finalizeDocsRuns(docsChildren(node, state)))
     return [{ node, bold: false, italic: false }]
   }
   const transparent = transparentDocs(node, state, semantic.bold, semantic.italic)
