@@ -684,13 +684,13 @@ function reconcileCodeSlot(document: DocumentNode, readback: DocumentNode, paren
     : splitCodeSegments(actual, splitAtBreak, original.some(node => node.type === 'text' && node.value !== ''))
   suppliedSegments.forEach((supplied, at) => {
     const read = actualSegments[at]?.map(({ node }) => node) ?? []
-    reconcileCodeSegment(parent, supplied, read, places, added, order, diagnostics)
+    reconcileCodeSegment(parent, supplied, read, places, added, order, diagnostics, splitAtBreak)
   })
 }
 
 function reconcileCodeSegment(parent: string, supplied: { node: Node; at: number }[], read: Node[],
   places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder,
-  diagnostics: Diagnostic[]): void {
+  diagnostics: Diagnostic[], reportGainedAttrs: boolean): void {
   let cursor = 0
   const readCounts = codeValueCounts(read)
   const suppliedCounts = codeValueCounts(supplied.map(({ node }) => node))
@@ -704,7 +704,7 @@ function reconcileCodeSegment(parent: string, supplied: { node: Node; at: number
     }
     const matched = supplied[target]
     if (matched !== undefined) reportCodeFields(parent, matched, actual, supplied.slice(target + 1).some(({ node }) =>
-      node.type === 'code' && node.attrs !== undefined), places, added, order, diagnostics)
+      node.type === 'code' && node.attrs !== undefined), places, added, order, diagnostics, reportGainedAttrs)
     if (matched?.node.type === 'code') decrementCount(suppliedCounts, matched.node.value)
     decrementCount(readCounts, actual.value)
     cursor = target + 1
@@ -734,10 +734,10 @@ function decrementCount(counts: Map<string, number>, key: string): void {
 
 function reportCodeFields(parent: string, supplied: { node: Node; at: number }, actual: Node, laterAttrs: boolean,
   places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder,
-  diagnostics: Diagnostic[]): void {
+  diagnostics: Diagnostic[], reportGainedAttrs: boolean): void {
   if (supplied.node.type !== 'code' || actual.type !== 'code') return
   if (supplied.node.value !== actual.value) reportCodeLoss(parent, supplied, 'value', places, added, order)
-  if (supplied.node.attrs === undefined && actual.attrs !== undefined) {
+  if (reportGainedAttrs && supplied.node.attrs === undefined && actual.attrs !== undefined) {
     reportCodeLoss(parent, supplied, 'structure', places, added, order)
   }
   const attrPath = `${parent}/children/${supplied.at}/attrs`
