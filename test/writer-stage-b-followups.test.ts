@@ -80,4 +80,26 @@ describe('Stage B writer repairs', () => {
     expect(written.diagnostics).toEqual([])
     expect(treesEqual(parse(written.source), tree)).toBe(true)
   })
+
+  it('C2-W-088: 1,000 caption text variants write like captions without the lost soft break (#6595)', () => {
+    const hosts = ['> x', '![x](i)', '```\nx\n```', '|= x |\n| y |']
+    const starts = ['*a* b', '# x', '/a/ b', '[x](y)', '`x`', '^ x', '- x', 'a *b*', 'a # b', 'a\\b']
+    for (let at = 0; at < 1000; at++) {
+      const source = hosts[at % hosts.length]!
+      const tree = parse(source)
+      const host = tree.children[0]!
+      if (host.type !== 'block_quote' && host.type !== 'paragraph' && host.type !== 'code_block' && host.type !== 'table') {
+        throw new Error('expected a caption host')
+      }
+      const value = `${starts[at % starts.length]} ${'x'.repeat(Math.floor(at / 40) + 1)}`
+      host.caption = { type: 'caption', children: [
+        { type: 'paragraph', children: [{ type: 'text', value }] },
+      ] }
+      const plain = writeWithDiagnostics(tree)
+      host.caption.children[0] = { type: 'paragraph', children: [{ type: 'soft_break' }, { type: 'text', value }] }
+      const withBreak = writeWithDiagnostics(tree)
+      expect(withBreak.source, `variant ${at}`).toBe(plain.source)
+      expect(withBreak.diagnostics.map(({ code }) => code), `variant ${at}`).toEqual(['structure-unspellable'])
+    }
+  })
 })
