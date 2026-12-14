@@ -49,6 +49,12 @@ it('keeps a later code after synthetic text behind a hard break', () => {
   expect(losses).not.toContain('structure-unspellable /children/0/children/2')
 })
 
+it('reports a code node that acquires attributes after a hard break', () => {
+  const losses = write([{ type: 'code', value: '' }, { type: 'hard_break' },
+    { type: 'code', value: 'x' }, { type: 'code', value: '', attrs: { classes: ['a'] } }]).losses
+  expect(losses).toContain('structure-unspellable /children/0/children/2')
+})
+
 it('keeps original paths across 1,000 text and hard-break run variants', () => {
   for (let seed = 0; seed < 1000; seed++) {
     const text = `x${seed}`

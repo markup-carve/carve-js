@@ -737,6 +737,9 @@ function reportCodeFields(parent: string, supplied: { node: Node; at: number }, 
   diagnostics: Diagnostic[]): void {
   if (supplied.node.type !== 'code' || actual.type !== 'code') return
   if (supplied.node.value !== actual.value) reportCodeLoss(parent, supplied, 'value', places, added, order)
+  if (supplied.node.attrs === undefined && actual.attrs !== undefined) {
+    reportCodeLoss(parent, supplied, 'structure', places, added, order)
+  }
   const attrPath = `${parent}/children/${supplied.at}/attrs`
   const specificLoss = diagnostics.some(entry => entry.code === 'field-unspellable' &&
     entry.path?.startsWith(`${attrPath}/`))
