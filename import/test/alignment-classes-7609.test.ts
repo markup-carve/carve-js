@@ -50,7 +50,7 @@ describe('C2-M-121: opt-in HTML alignment classes (carve#7609)', () => {
   })
 
   it('leaves a plain aside outside the div-only option', () => {
-    const html = '<aside style="text-align:right"><p>x</p></aside>'
+    const html = '<aside style="text-align: right;"><p>x</p></aside>'
     expect(imported(html).source).toBe(importDocument(html, { from: 'html' }).source)
   })
 

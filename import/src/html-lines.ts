@@ -29,7 +29,7 @@ type FlowReader = (nodes: Html.ChildNode[], host: Html.ChildNode, context: HtmlC
 
 export function divElement(node: Html.Element, context: HtmlContext, flow: FlowReader): Block {
   const parts = titled(node, context)
-  const authored = attrs(context, node, [], node.tagName === 'div')
+  const authored = attrs(context, node, [], true)
   const classes = classList(node)
   const labelKey = classes?.[0] === 'tabs' ? 'tabsGroup' : classes?.[0] === 'code-group' ? 'codeGroup' : undefined
   const generated = labelKey !== undefined && authored.attrs?.keyValues?.some(([key, value]) =>

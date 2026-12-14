@@ -353,7 +353,8 @@ export function attrs(
   context: HtmlContext, node: Html.Element, omit: readonly string[] = [], alignStyled = false, heading = false,
 ): MappedAttrs {
   const styled = alignStyled && alignStyle(attr(node, 'style')) !== undefined
-  const mappedClass = alignStyled && context.alignmentClasses !== undefined
+  const mappedClass = alignStyled && context.alignmentClasses !== undefined &&
+    (node.tagName === 'p' || node.tagName === 'div' || /^h[1-6]$/.test(node.tagName))
     ? mappedAlignment(attr(node, 'style'), attr(node, 'align'), context.alignmentClasses) : undefined
   const entries = authoredEntries(context, node, omit, styled, alignStyled, heading, mappedClass)
   const result: MappedAttrs = languageOf(node)
