@@ -96,6 +96,13 @@ function existingFenceAttributes(line: string): Set<string> | null {
   return readAttributeBlock(line, brace, line.length, emptyMemo(), sink) === line.trimEnd().length ? attrs : null
 }
 
+function listFenceContinuation(prefix: string, lineStart: number): Edit[] {
+  const list = /^(.*?)(?:[-+*]|[0-9]+[.)]) $/u.exec(prefix)
+  if (list === null) return []
+  const continuation = list[1]! + ' '.repeat(prefix.length - list[1]!.length)
+  return [{ start: lineStart, end: lineStart + encoder.encode(prefix).length, text: continuation }]
+}
+
 /** A complete foreign option suffix can become attributes on the same parsed code block. */
 const fenceTitleOptions: Fixer = (bytes, start, end) => {
   const options = fenceLineOptions(decoder.decode(bytes.subarray(start, end)))
@@ -120,11 +127,7 @@ const fenceTitleOptions: Fixer = (bytes, start, end) => {
     edits.push({ start: close, end: close, text: ` ${parts.join(' ')}` })
   } else if (parts.length > 0) {
     edits.push({ start: lineStart, end: lineStart, text: `${prefix}{${parts.join(' ')}}\n` })
-    const list = /^(.*?)(?:[-+*]|[0-9]+[.)]) $/u.exec(prefix)
-    if (list !== null) {
-      const continuation = list[1]! + ' '.repeat(prefix.length - list[1]!.length)
-      edits.push({ start: lineStart, end: lineStart + encoder.encode(prefix).length, text: continuation })
-    }
+    edits.push(...listFenceContinuation(prefix, lineStart))
   }
   return { edits, at: marker, node: 'code_block', starts: false }
 }
