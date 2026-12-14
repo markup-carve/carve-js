@@ -734,7 +734,11 @@ export function fixSource(source: string, options: LintOptions): FixResult {
 }
 
 /** The rules a fix rewrites. */
-export const FIXABLE_RULES: readonly FixRule[] = Object.freeze([...FIXES.keys(), 'snippet-in-heading-id'])
+/** The --rules option names lint rules; the parse-channel fence repair still runs by default. */
+export const FIXABLE_RULES: readonly RuleId[] = Object.freeze([
+  ...[...FIXES.keys()].filter((rule): rule is RuleId => rule !== 'fence-title-syntax'),
+  'snippet-in-heading-id',
+])
 
 /** The edits that fix one lint finding of `source`, or null where the rule has no fix or the fix would not hold. */
 export function fixEditsFor(source: string, diagnostic: Diagnostic): SourceEdit[] | null {
