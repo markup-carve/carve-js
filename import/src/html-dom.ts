@@ -371,6 +371,14 @@ function authoredEntries(
   alignStyled: boolean, heading: boolean, mappedClass: ReturnType<typeof mappedAlignment>,
 ): [string, string][] {
   const entries: [string, string][] = []
+  if (mappedClass === undefined) {
+    for (const item of node.attrs) {
+      reportUnreadCarrier(context, node, item.name, heading)
+      const entry = authoredEntry(context, node, item, omit, styled, alignStyled)
+      if (entry !== undefined) entries.push(entry)
+    }
+    return entries
+  }
   for (const item of node.attrs) {
     reportUnreadCarrier(context, node, item.name, heading)
     const entry = mappedEntry(context, node, item, omit, styled, alignStyled, mappedClass)
@@ -381,9 +389,8 @@ function authoredEntries(
 
 function mappedEntry(
   context: HtmlContext, node: Html.Element, item: { name: string, value: string }, omit: readonly string[],
-  styled: boolean, alignStyled: boolean, mappedClass: ReturnType<typeof mappedAlignment>,
+  styled: boolean, alignStyled: boolean, mappedClass: NonNullable<ReturnType<typeof mappedAlignment>>,
 ): [string, string] | undefined {
-  if (mappedClass === undefined) return authoredEntry(context, node, item, omit, styled, alignStyled)
   if (item.name === 'align') {
     if (mappedClass.fromStyle) {
       report(context, node, 'import-attribute-dropped', 'An align attribute beside a text-align declaration dropped')

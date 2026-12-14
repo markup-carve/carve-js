@@ -28,6 +28,19 @@ describe('C2-M-121: opt-in HTML alignment classes (carve#7609)', () => {
       .toBe('{.align-left style=color:red}\nx\n')
   })
 
+  it('uses ASCII whitespace only around important', () => {
+    expect(imported('<p style="text-align:right!important\u00a0; text-align:left">x</p>').source)
+      .toBe('{.align-left}\nx\n')
+  })
+
+  it('keeps an authored div type when the mapped class names a directive', () => {
+    const result = importDocument('<div style="text-align:right"><p>x</p></div>', {
+      from: 'html', alignmentClasses: { right: 'toc' },
+    })
+    expect(result.tree.children[0]?.type).toBe('div')
+    expect(result.tree.children[0]?.attrs?.classes).toEqual(['toc'])
+  })
+
   it('does not map an align attribute overridden by an unsupported style value', () => {
     const html = '<p align="right" style="text-align:justify">x</p>'
     expect(imported(html).source).toBe(importDocument(html, { from: 'html' }).source)
@@ -39,9 +52,14 @@ describe('C2-M-121: opt-in HTML alignment classes (carve#7609)', () => {
   })
 
   it('refuses invalid maps and other import formats', () => {
+    const inherited: { right?: string } = {}
+    Object.setPrototypeOf(inherited, { right: 'bad class' })
     expect(() => importDocument('<p>x</p>', { from: 'html', alignmentClasses: { right: 'two classes' } }))
       .toThrowError(/alignmentClasses/)
     expect(() => importDocument('x', { from: 'gfm', alignmentClasses: classes })).toThrowError(/HTML only/)
+    expect(() => coreImport('<p align="right">x</p>', {
+      from: 'html', alignmentClasses: inherited,
+    })).toThrowError(/alignmentClasses/)
   })
 
   it('checks 1,020 variants of alignment, host, existing class, and content', () => {

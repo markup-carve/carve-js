@@ -9,6 +9,9 @@ export function validateAlignmentClasses(value: AlignmentClasses | undefined): v
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new CarveOptionError('alignmentClasses', 'not a map')
   }
+  if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
+    throw new CarveOptionError('alignmentClasses', 'not a plain map')
+  }
   for (const [alignment, name] of Object.entries(value)) {
     if (!['left', 'center', 'right'].includes(alignment) || typeof name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(name)) {
       throw new CarveOptionError('alignmentClasses', `invalid entry ${alignment}`)
@@ -29,7 +32,7 @@ function declarations(style: string): Declaration[] {
     const colon = text.indexOf(':')
     const name = colon < 0 ? '' : lower(trim(text.slice(0, colon)))
     const raw = colon < 0 ? '' : trim(text.slice(colon + 1))
-    const mark = /\s*!\s*important\s*$/i.exec(raw)
+    const mark = /[\t\n\f\r ]*![\t\n\f\r ]*important[\t\n\f\r ]*$/i.exec(raw)
     result.push({ name, value: lower(trim(mark === null ? raw : raw.slice(0, mark.index))),
       important: mark !== null, text })
   }
