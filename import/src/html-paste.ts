@@ -346,6 +346,7 @@ interface DocsRun {
 }
 
 const PLAIN_DOCS: DocsState = { bold: false, italic: false, unmappedWeight: false, unmappedStyle: false }
+const DOCS_TABLE_BOUNDARIES: ReadonlySet<string> = new Set(['tbody', 'thead', 'tfoot', 'tr', 'td', 'th', 'colgroup', 'col'])
 
 function normalWeight(weight: string | undefined): boolean {
   return weight === 'normal' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) < 600
@@ -353,6 +354,21 @@ function normalWeight(weight: string | undefined): boolean {
 
 function boldWeight(weight: string | undefined): boolean {
   return weight === 'bold' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) >= 600
+}
+
+function spanDocsStyle(node: Html.Element, inherited: DocsState, style: Array<[string, string]>,
+  weight: string | undefined, fontStyle: string | undefined): DocsState {
+  const bold = boldWeight(weight) ? true : normalWeight(weight) ? false : inherited.bold
+  const italic = fontStyle === 'italic' ? true : fontStyle === 'normal' ? false : inherited.italic
+  const consumeWeight = boldWeight(weight) || normalWeight(weight) && !inherited.unmappedWeight
+  const consumeStyle = fontStyle === 'italic' || fontStyle === 'normal' && !inherited.unmappedStyle
+  const kept = style.filter(([key]) => !(key === 'font-weight' && consumeWeight)
+    && !(key === 'font-style' && consumeStyle))
+  node.attrs = node.attrs.flatMap(entry => entry.name !== 'style' ? [entry] : kept.length === 0 ? []
+    : [{ name: 'style', value: kept.map(([key, value]) => `${key}: ${value}`).join('; ') }])
+  return { ...inherited, bold, italic,
+    unmappedWeight: inherited.unmappedWeight || weight !== undefined && !boldWeight(weight) && !normalWeight(weight),
+    unmappedStyle: inherited.unmappedStyle || fontStyle !== undefined && fontStyle !== 'italic' && fontStyle !== 'normal' }
 }
 
 function docsStyle(node: Html.Element, inherited: DocsState): DocsState {
@@ -364,15 +380,7 @@ function docsStyle(node: Html.Element, inherited: DocsState): DocsState {
     unmappedWeight: inherited.unmappedWeight || weight !== undefined,
     unmappedStyle: inherited.unmappedStyle || fontStyle !== undefined,
   }
-  const bold = boldWeight(weight) ? true : normalWeight(weight) ? false : inherited.bold
-  const italic = fontStyle === 'italic' ? true : fontStyle === 'normal' ? false : inherited.italic
-  const consumeWeight = boldWeight(weight) || normalWeight(weight) && !inherited.unmappedWeight
-  const consumeStyle = fontStyle === 'italic' || fontStyle === 'normal' && !inherited.unmappedStyle
-  const kept = style.filter(([key]) => !(key === 'font-weight' && consumeWeight)
-    && !(key === 'font-style' && consumeStyle))
-  node.attrs = node.attrs.flatMap(entry => entry.name !== 'style' ? [entry] : kept.length === 0 ? []
-    : [{ name: 'style', value: kept.map(([key, value]) => `${key}: ${value}`).join('; ') }])
-  return { ...inherited, bold, italic }
+  return spanDocsStyle(node, inherited, style, weight, fontStyle)
 }
 
 function wrapDocsRun(children: Html.ChildNode[], bold: boolean, italic: boolean): Html.ChildNode[] {
@@ -425,7 +433,15 @@ function docsInline(node: Html.Element, state: DocsState, inherited: DocsState, 
   if (runs.length === 0) return [{ node, bold: false, italic: false }]
   const first = runs[0]
   if (first !== undefined && runs.every(run => run.bold === first.bold && run.italic === first.italic)) {
+    if (node.tagName === 'strong' || node.tagName === 'b' || node.tagName === 'em' || node.tagName === 'i') {
+      replaceChildren(node, runs.map(run => run.node))
+      return [{ node, bold: false, italic: false }]
+    }
     return uniformDocsInline(node, runs, first, inherited, semanticSpan)
+  }
+  if (node.tagName === 'strong' || node.tagName === 'b' || node.tagName === 'em' || node.tagName === 'i') {
+    node.tagName = 'span'
+    node.nodeName = 'span'
   }
   replaceChildren(node, finalizeDocsRuns(runs))
   return [{ node, bold: false, italic: false }]
@@ -446,8 +462,6 @@ function semanticDocsFlags(node: Html.Element, inherited: DocsState): {
 function transparentDocs(node: Html.Element, state: DocsState, bold: boolean, italic: boolean): DocsRun[] | undefined {
   if (bold || italic) {
     if (node.attrs.length === 0) return docsChildren(node, state)
-    node.tagName = 'span'
-    node.nodeName = 'span'
   }
   return node.tagName === 'span' && node.attrs.length === 0 ? docsChildren(node, state) : undefined
 }
@@ -459,7 +473,7 @@ function docsNode(node: Html.ChildNode, inherited: DocsState): DocsRun[] {
   const semantic = semanticDocsFlags(node, inherited)
   const state = docsStyle(node, { ...inherited, bold: inherited.bold || semantic.bold,
     italic: inherited.italic || semantic.italic })
-  if (isBlockElement(node)) {
+  if (isBlockElement(node) || DOCS_TABLE_BOUNDARIES.has(node.tagName)) {
     replaceChildren(node, finalizeDocsRuns(docsChildren(node, { ...state, bold: false, italic: false })))
     return [{ node, bold: false, italic: false }]
   }
