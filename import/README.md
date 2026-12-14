@@ -28,6 +28,16 @@ report the same codes without a byte range, and BBCode reports `import-element-m
 importDocument('<p>a<!-- c -->b</p>', { from: 'html', rawHtml: true })
 ```
 
+To map paragraph, heading and div text alignment to a stylesheet class, pass `alignmentClasses`:
+
+```ts
+importDocument('<p style="text-align:right">x</p>', {
+  from: 'html', alignmentClasses: { right: 'align-right' },
+}) // source: "{.align-right}\nx\n"
+```
+
+The empty default keeps the ordinary HTML import result. Table-cell alignment remains a structural table mark.
+
 ```sh
 node import/src/cli.ts --from html [--raw-html] page.html > page.crv
 npm --prefix import test

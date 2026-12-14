@@ -21,6 +21,7 @@ import { collectNotes, hasFootnoteMarker, isFootnoteSection } from './html-notes
 import { restoreUnheld } from './html-reference-attrs.ts'
 
 import { applyAdapter, type Adapter } from './html-adapter.ts'
+import type { AlignmentClasses } from './html-alignment-classes.ts'
 
 import { abbreviationTemplate, collectTemplates } from './html-template.ts'
 
@@ -579,7 +580,8 @@ function copyBudget(hooks: HubHooks, input: string): HtmlContext['copyBudget'] {
 
 export function importHtml(
   input: string, rawHtml = false, hooks: HubHooks = {}, sourceLocations = true, labels: Readonly<Record<string, string>> = {},
-  adapter: Adapter = 'generic', settings?: LossSettings & { listTable?: boolean, maxNodes?: number | null, maxDepth?: number | null },
+  adapter: Adapter = 'generic', settings?: LossSettings & { listTable?: boolean, maxNodes?: number | null, maxDepth?: number | null,
+    alignmentClasses?: AlignmentClasses },
 ): ImportResult {
   const full = isFullDocument(input)
   // C2-M-003: U+0000 in text is U+FFFD, where parse5 drops it in body text; the swap keeps every UTF-16 offset.
@@ -597,7 +599,8 @@ export function importHtml(
     notes: new Map(), footnotes: [], abbreviations: new Map(), templates: new Map(), definitions: new Map(),
     anchorKeys: new Set(), copyBudget: copyBudget(hooks, input) }
   setNodeBudget(context, parsedNodes, maxNodes)
-  if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true })
+  if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true,
+    alignmentClasses: settings.alignmentClasses })
   context.markdownEdges = hooks.markdownEdges === true
   context.commentEmptyTerms = hooks.commentEmptyTerms === true
   context.djotImageAlt = hooks.djotImageAlt

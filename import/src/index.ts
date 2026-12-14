@@ -18,6 +18,8 @@ export { ADAPTERS, type Adapter } from './html-adapter.ts'
 /** The options of an import. `rawHtml` keeps comments and raw elements of HTML as raw nodes (C2-M-065, C2-M-066). */
 export interface ImportOptions {
   from: Format
+  /** C2-M-121: map HTML text alignment to a caller's stylesheet class. */
+  alignmentClasses?: Readonly<Partial<Record<'left' | 'center' | 'right', string>>>
   rawHtml?: boolean
   /** C2-M-101: the label map used when the HTML was rendered. */
   labels?: Readonly<Record<string, string>>
@@ -74,6 +76,20 @@ function checkHeadingIds(options: ImportOptions): void {
   }
 }
 
+function checkAlignmentClasses(options: ImportOptions): void {
+  const classes = options.alignmentClasses
+  if (classes === undefined) return
+  if (options.from !== 'html') throw new CarveOptionError('alignmentClasses', 'HTML only', 'unread-option')
+  if (classes === null || typeof classes !== 'object' || Array.isArray(classes)) {
+    throw new CarveOptionError('alignmentClasses', 'not a map')
+  }
+  for (const [alignment, name] of Object.entries(classes)) {
+    if (!['left', 'center', 'right'].includes(alignment) || typeof name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(name)) {
+      throw new CarveOptionError('alignmentClasses', `invalid entry ${alignment}`)
+    }
+  }
+}
+
 /** Parse a foreign document to a Carve 0.2 tree and write its canonical source. */
 export function importDocument(input: string, options: ImportOptions): ImportResult {
   return refuseStrictLosses(options.from, options, importRecord(input, options))
@@ -94,6 +110,7 @@ export function importRecord(input: string, options: ImportOptions): ImportResul
   if (options.maxNodes !== undefined && options.from !== 'html') throw new CarveOptionError('maxNodes', 'HTML only', 'unread-option')
   checkMaxDepth(options)
   checkHeadingIds(options)
+  checkAlignmentClasses(options)
   validateDialectOptions(options)
   return runImport(options.from, options, () => importByFormat(input, options))
 }
