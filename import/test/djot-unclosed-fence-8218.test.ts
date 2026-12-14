@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../src/index.ts'
+import { parseDjot } from '../src/djot-tree.ts'
 
 describe('Djot unclosed fences in containers', () => {
   it('uses the final whitespace line once before the generated closer', () => {
@@ -11,5 +12,7 @@ describe('Djot unclosed fences in containers', () => {
       }
     }
     expect(importDocument('```\nx\n \n', { from: 'djot' }).source).toBe('```\nx\n \n```\n')
+    expect(importDocument('- ```\r\n  x\r\n  \r\n', { from: 'djot' }).source).toBe('- ```\n  x\n  ```\n')
+    expect(JSON.stringify(parseDjot('- ```\n  x\n  \n').children)).toContain('"text":"x\\n\\n"')
   })
 })

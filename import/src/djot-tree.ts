@@ -670,8 +670,12 @@ on('-code_block', (tree, start, end, pos) => {
   let text = tree.endText()
   const opener = tree.input.slice(tree.input.lastIndexOf('\n', (data.codeStart ?? 0) - 1) + 1, data.codeStart)
   const finalLine = tree.input.slice(tree.input.lastIndexOf('\n', tree.input.length - 2) + 1)
-  if (start === end && end >= tree.input.length - 1 && /(?:>|[-+*]|\d+[.)])\s*$/u.test(opener)
-    && /^[ \t>]*\n?$/u.test(finalLine) && text.endsWith('\n\n')) text = text.slice(0, -1)
+  if (tree.importMode && end - start <= 1 && end >= tree.input.length - 2
+    && /^[\r\n]*$/u.test(tree.input.slice(start, end + 1))
+    && /(?:>|[-+*]|\d+[.)])\s*$/u.test(opener)
+    && /^[ \t>]*\r?\n?$/u.test(finalLine) && /(?:\r?\n){2}$/u.test(text)) {
+    text = text.slice(0, text.endsWith('\r\n') ? -2 : -1)
+  }
   if (data.format) tree.add({ tag: 'raw_block', format: data.format, text, attributes, autoAttributes, pos: range })
   else tree.add({ tag: 'code_block', lang: data.lang, text, attributes, autoAttributes, pos: range })
 })
