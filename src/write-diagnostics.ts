@@ -396,7 +396,9 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
   if (!source.includes('``') || !diagnostics.some(entry =>
     entry.code === 'field-unspellable' || entry.code === 'structure-unspellable')) return diagnostics
   const complete = new EmptyCodeLosses(parseWritten(w, source), diagnostics, order)
-  walkPlaces(document, (frame, ordinal) => complete.inspect(w, frame, ordinal))
+  const places: [Frame, number][] = []
+  walkPlaces(document, (frame, ordinal) => { places.push([frame, ordinal]) })
+  for (const [frame, ordinal] of places.reverse()) complete.inspect(w, document, frame, ordinal)
   return diagnostics
 }
 
@@ -413,23 +415,37 @@ class EmptyCodeLosses {
     this.paths = new Set(diagnostics.flatMap(entry => entry.path === undefined ? [] : [entry.path]))
   }
 
-  inspect(w: DiagnosticWriter, frame: Frame, ordinal: number): void {
+  inspect(w: DiagnosticWriter, document: DocumentNode, frame: Frame, ordinal: number): void {
     const node = frame.node
     if (node.type !== 'code' || node.value !== '' || !writtenAt(w, frame)) return
     const place = placeOf(frame, ordinal)
     const path = place.pointer
-    const read = nodeAt(this.readback, path)
-    this.fieldLoss(node, read, place)
+    this.fieldLoss(node, place)
     if (this.paths.has(path) || this.paths.has(`${path}/attrs`) || this.paths.has(`${path}/value`)) return
-    if (read?.type !== 'code' || read.value !== '') {
+    if (this.nextEmptyCodeLost(document, path)) {
       this.add('structure-unspellable', path, node, place)
     }
   }
 
-  private fieldLoss(node: Extract<Node, { type: 'code' }>, read: Node | null, place: Place): void {
+  private nextEmptyCodeLost(document: DocumentNode, path: string): boolean {
+    const match = /^(.*)\/(\d+)$/u.exec(path)
+    if (match === null) return false
+    const nextPath = `${match[1]}/${Number(match[2]) + 1}`
+    const next = nodeAt(document, nextPath)
+    return next?.type === 'code' && next.value === '' && this.paths.has(nextPath)
+  }
+
+  private fieldLoss(node: Extract<Node, { type: 'code' }>, place: Place): void {
     const path = place.pointer
     if (node.attrs === undefined || !this.paths.has(`${path}/value`) || this.paths.has(`${path}/attrs`)) return
-    if (JSON.stringify(node.attrs) !== JSON.stringify(read?.type === 'code' ? read.attrs : undefined)) {
+    const parentPath = path.slice(0, path.lastIndexOf('/children/'))
+    const parent = nodeAt(this.readback, parentPath)
+    let survives = false
+    if (parent !== null) forEachSlot(parent, (nodes, step) => {
+      if (step === 'children') survives ||= nodes.some(read =>
+        read.type === 'code' && JSON.stringify(read.attrs) === JSON.stringify(node.attrs))
+    })
+    if (!survives) {
       this.add('field-unspellable', `${path}/attrs`, node, place)
     }
   }

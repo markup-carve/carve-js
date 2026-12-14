@@ -26,3 +26,14 @@ it('C2-W-011: each empty code node after attributed nonempty code loses its boun
     'structure-unspellable /children/0/children/2',
   ] })
 })
+
+it('does not lose an empty code node shifted by an omitted text sibling', () => {
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', children: [{ type: 'text', value: '' }, { type: 'code', value: '' }] },
+  ] }
+  const result = writeWithDiagnostics(tree)
+  expect(result.source).toBe('``\n')
+  expect(result.diagnostics.map(item => `${item.code} ${item.path ?? ''}`)).toEqual([
+    'structure-unspellable /children/0/children/0',
+  ])
+})
