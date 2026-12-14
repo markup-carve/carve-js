@@ -25,6 +25,8 @@ describe('carve#6948 line options', () => {
     expect(fixSource(nested, {}).output).toBe('- > {data-highlight=1}\n  > ```js\n  > a\n  > ```\n')
     const priorItem = '- {x=1}\n- ```js {1}\n  a\n  ```\n'
     expect(fixSource(priorItem, {}).output).toBe('- {x=1}\n- {data-highlight=1}\n  ```js\n  a\n  ```\n')
+    const sameItem = '- {data-highlight=9}\n  ```js {1}\n  a\n  ```\n'
+    expect(fixSource(sameItem, {}).output).toBe('- {data-highlight=9}\n  ```js\n  a\n  ```\n')
     const similarClass = '{.line-numbers-extra}\n```js showLineNumbers\na\n```\n'
     expect(fixSource(similarClass, {}).output).toBe('{.line-numbers-extra .line-numbers}\n```js\na\n```\n')
   })
@@ -32,6 +34,21 @@ describe('carve#6948 line options', () => {
   it('does not merge attributes into preceding prose', () => {
     const source = 'Some text {data-highlight=9}\n```js {1} showLineNumbers\na\n```\n'
     expect(fixSource(source, {}).output).toContain('Some text {data-highlight=9}\n')
+    const separateLine = 'text\n{x=1}\n```js {1}\na\n```\n'
+    expect(fixSource(separateLine, {}).output).toBe('text\n{x=1}\n\n{data-highlight=1}\n```js\na\n```\n')
+    expect(fixSource('text\n```js {1}\na\n```\n', {}).output).toBe('text\n\n{data-highlight=1}\n```js\na\n```\n')
+  })
+
+  it('handles alphabetic list items, titles, labels, and tabs', () => {
+    for (const prefix of ['a. ', 'A) ']) {
+      const input = `${prefix}\`\`\`js {1}\n${' '.repeat(prefix.length)}a\n${' '.repeat(prefix.length)}\`\`\`\n`
+      expect(fixSource(input, {}).output).toBe(`${prefix}{data-highlight=1}\n${' '.repeat(prefix.length)}\`\`\`js\n${' '.repeat(prefix.length)}a\n${' '.repeat(prefix.length)}\`\`\`\n`)
+    }
+    for (const middle of [' "title"', ' [label]', '\t']) {
+      const input = `\`\`\`js${middle} {1}\na\n\`\`\`\n`
+      expect(fixSource(input, {}).output).toBe(`{data-highlight=1}\n\`\`\`js${middle === '\t' ? '' : middle}\na\n\`\`\`\n`)
+    }
+    expect(fixSource('```js\t{1}\na\n```\n', {}).output).toBe('{data-highlight=1}\n```js\na\n```\n')
   })
 
   it('leaves unknown words while fixing independent recognized suffixes', () => {
