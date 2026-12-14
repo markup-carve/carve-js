@@ -1,5 +1,5 @@
 // Caption line writing and losses for supplied caption content.
-import { childNodes, isBreak, type CaptionNode, type Node } from './ast.ts'
+import { childNodes, type CaptionNode, type Node } from './ast.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import { writeContent } from './write-inline.ts'
 import { AFTER_MARK, AS_CONTENT, planLeaf, unplanned } from './write-plan.ts'
@@ -16,7 +16,7 @@ export function writeCaption(w: Writer, node: CaptionNode | undefined, prefix: s
   const block = node.children[0]!
   const children = childNodes(block)
   let first = 0
-  while (isBreak(children[first])) {
+  while (children[first]?.type === 'soft_break') {
     lose(w, children[first]!, null)
     first++
   }
@@ -25,6 +25,10 @@ export function writeCaption(w: Writer, node: CaptionNode | undefined, prefix: s
     return
   }
   const contentNodes = children.slice(first)
+  if (first > 0 && w.plan !== null) {
+    const place = w.plan.places.get(children)
+    if (place !== undefined) w.plan.places.set(contentNodes, place)
+  }
   if (holdsMarkBeforeNumber(contentNodes)) unplanned(w, 'caption number')
   escapeBacktickKind(w, contentNodes)
   const content = planLeaf(w, contentNodes, flags, writeContent(w, contentNodes, flags), AS_CONTENT, AFTER_MARK)

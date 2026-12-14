@@ -174,6 +174,21 @@ function replaceBlocks(w: FlattenWriter, run: Run, slot: Slot): void {
   }
 }
 
+/** A caption mark needs content; leading soft breaks have no line to end. */
+function normalizeLeadingCaptionBreaks(run: Run, slot: CaptionNode): void {
+  const block = slot.children[0]
+  if (block?.type !== 'paragraph') return
+  let first = 0
+  while (isBreak(block.children[first])) first++
+  if (first === 0 || first === block.children.length) return
+  const children = block.children
+  const hard = children.slice(0, first).find((node) => node.type === 'hard_break')
+  const kept = hard === undefined ? children.slice(first) : [hard, ...children.slice(first)]
+  run.undo.push(() => { block.children = children })
+  block.children = kept
+  for (const node of children.slice(0, first)) if (node !== hard) run.lost.push([node, null])
+}
+
 /**
  * Puts the text of the blocks of every caption and cell that source cannot hold in their place. Returns the function that
  * restores the tree and reports those blocks, or null where nothing changed.
@@ -186,6 +201,7 @@ export function flattenSlots(w: FlattenWriter, document: Node): (() => void) | n
       // A slot that source can hold has one leaf of inline content, so nothing below it is a slot.
       if (node.type === 'caption' || node.type === 'table_cell') {
         if (!isSpelled(node)) replaceBlocks(w, run, node)
+        else if (node.type === 'caption') normalizeLeadingCaptionBreaks(run, node)
       } else if (!INLINE_ONLY.has(node.type) || (node.type === 'paragraph' && node.caption !== undefined)) stack.push(node)
     }
   }
