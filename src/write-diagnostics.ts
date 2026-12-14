@@ -390,138 +390,86 @@ export function writerDiagnostics(document: DocumentNode, w: DiagnosticWriter, s
   return inDocumentOrder(document, check ? reattributeBlankLineLeaves(document, w, complete, order) : complete, order)
 }
 
-/** C2-W-011: complete losses that a joined empty code run left implicit. */
+/** Reconcile the original code siblings with the nodes their emitted source reads back. */
 function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, source: string,
   diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
   if (!source.includes('``') || !diagnostics.some(entry =>
     entry.code === 'field-unspellable' || entry.code === 'structure-unspellable')) return diagnostics
-  const places: [Frame, number][] = []
+  const readback = parseWritten(w, source)
+  const places = new Map<string, { node: Node; place: Place }>()
   walkPlaces(document, (frame, ordinal) => {
-    if (frame.node.type === 'code' && frame.node.value === '' && writtenAt(w, frame)) places.push([frame, ordinal])
-  })
-  if (places.length === 0) return diagnostics
-  const complete = new EmptyCodeLosses(document, w, source, diagnostics, order)
-  for (const [frame, ordinal] of places.reverse()) complete.inspect(w, document, frame, ordinal)
-  return diagnostics
-}
-
-interface CodeAttributeCounts {
-  earlier: number[]
-  later: number[]
-  surviving: Map<string, number>
-}
-
-class EmptyCodeLosses {
-  private readonly paths: Set<string>
-  private readonly document: DocumentNode
-  private readonly writer: DiagnosticWriter
-  private readonly source: string
-  private readback: DocumentNode | null = null
-  private readonly diagnostics: Diagnostic[]
-  private readonly order: FindingOrder
-  private readonly attributeCounts = new Map<string, CodeAttributeCounts>()
-
-  constructor(document: DocumentNode, writer: DiagnosticWriter, source: string,
-    diagnostics: Diagnostic[], order: FindingOrder) {
-    this.document = document
-    this.writer = writer
-    this.source = source
-    this.diagnostics = diagnostics
-    this.order = order
-    this.paths = new Set(diagnostics.flatMap(entry => entry.path === undefined ? [] : [entry.path]))
-  }
-
-  inspect(w: DiagnosticWriter, document: DocumentNode, frame: Frame, ordinal: number): void {
-    const node = frame.node
-    if (node.type !== 'code' || node.value !== '' || !writtenAt(w, frame)) return
+    if (frame.node.type !== 'code' || !writtenAt(w, frame)) return
     const place = placeOf(frame, ordinal)
-    const path = place.pointer
-    this.fieldLoss(node, place)
-    if (this.paths.has(path) || this.paths.has(`${path}/attrs`) || this.paths.has(`${path}/value`)) return
-    if (this.nextEmptyCodeLost(document, path)) {
-      this.add('structure-unspellable', path, node, place)
-    }
+    places.set(place.pointer, { node: frame.node, place })
+  })
+  const parents = new Set<string>()
+  const added: Diagnostic[] = []
+  for (const [path, { node }] of places) {
+    if (node.type !== 'code' || node.value !== '' || !path.includes('/children/')) continue
+    const parent = path.slice(0, path.lastIndexOf('/children/'))
+    if (parents.has(parent)) continue
+    parents.add(parent)
+    reconcileCodeSlot(document, readback, parent, places, added, order)
   }
+  if (added.length === 0) return diagnostics
+  return [...diagnostics.filter(entry => !replacedCodeLoss(document, entry, parents)), ...added]
+}
 
-  private nextEmptyCodeLost(document: DocumentNode, path: string): boolean {
-    const match = /^(.*)\/(\d+)$/u.exec(path)
-    if (match === null) return false
-    const nextPath = `${match[1]}/${Number(match[2]) + 1}`
-    const next = nodeAt(document, nextPath)
-    return next?.type === 'code' && next.value === '' && this.paths.has(nextPath)
-  }
+function replacedCodeLoss(document: DocumentNode, entry: Diagnostic, parents: Set<string>): boolean {
+  if (entry.code !== 'structure-unspellable' && entry.code !== 'field-unspellable') return false
+  const path = entry.path ?? ''
+  const nodePath = path.replace(/\/(?:attrs|value)$/u, '')
+  const parent = nodePath.slice(0, nodePath.lastIndexOf('/children/'))
+  return parents.has(parent) && nodeAt(document, nodePath)?.type === 'code' &&
+    (entry.code === 'structure-unspellable' || /\/(?:attrs|value)$/u.test(path))
+}
 
-  private fieldLoss(node: Extract<Node, { type: 'code' }>, place: Place): void {
-    const path = place.pointer
-    if (node.attrs === undefined || !this.paths.has(`${path}/value`) || this.paths.has(`${path}/attrs`)) return
-    if (!this.attributeSurvives(node, path)) {
-      this.add('field-unspellable', `${path}/attrs`, node, place)
-    }
-  }
+function childrenAt(document: DocumentNode, path: string): Node[] {
+  const node = nodeAt(document, path)
+  let children: Node[] = []
+  if (node !== null) forEachSlot(node, (slot, step) => { if (step === 'children') children = [...slot] })
+  return children
+}
 
-  private attributeSurvives(node: Extract<Node, { type: 'code' }>, path: string): boolean {
-    const match = /^(.*\/children)\/(\d+)$/u.exec(path)
-    if (match === null) return false
-    const parentPath = (match[1] ?? '').slice(0, -'/children'.length)
-    const counts = this.countsFor(parentPath)
-    const at = Number(match[2])
-    const key = JSON.stringify(node.attrs)
-    return (counts.surviving.get(key) ?? 0) > (counts.earlier[at] ?? 0) + (counts.later[at] ?? 0)
+function reconcileCodeSlot(document: DocumentNode, readback: DocumentNode, parent: string,
+  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder): void {
+  const original = childrenAt(document, parent)
+  const read = childrenAt(readback, parent).filter(node => node.type === 'code')
+  const supplied = original.flatMap((node, at) => node.type === 'code' ? [{ node, at }] : [])
+  if (supplied.length < 2) return
+  let cursor = 0
+  for (const actual of read) {
+    if (actual.type !== 'code' || cursor >= supplied.length) break
+    const exact = supplied.findIndex(({ node }, at) => at >= cursor && node.type === 'code' &&
+      node.value === actual.value && JSON.stringify(node.attrs) === JSON.stringify(actual.attrs))
+    const target = exact < 0 ? cursor : exact
+    for (; cursor < target; cursor++) reportCodeLoss(parent, supplied[cursor]!, 'structure', places, added, order)
+    reportCodeFields(parent, supplied[target]!, actual, supplied.slice(target + 1).some(({ node }) =>
+      node.type === 'code' && node.attrs !== undefined), places, added, order)
+    cursor = target + 1
   }
+  for (; cursor < supplied.length; cursor++) reportCodeLoss(parent, supplied[cursor]!, 'structure', places, added, order)
+}
 
-  private countsFor(parentPath: string): CodeAttributeCounts {
-    const cached = this.attributeCounts.get(parentPath)
-    if (cached !== undefined) return cached
-    const original = nodeAt(this.document, parentPath)
-    this.readback ??= parseWritten(this.writer, this.source)
-    const readback = nodeAt(this.readback, parentPath)
-    let originalNodes: readonly Node[] = []
-    let readbackNodes: readonly Node[] = []
-    if (original !== null) forEachSlot(original, (nodes, step) => {
-      if (step === 'children') originalNodes = nodes
-    })
-    if (readback !== null) forEachSlot(readback, (nodes, step) => {
-      if (step === 'children') readbackNodes = nodes
-    })
-    const keys = originalNodes.map(other => other.type === 'code' ? JSON.stringify(other.attrs) : undefined)
-    const later = new Array<number>(keys.length).fill(0)
-    const right = new Map<string, number>()
-    for (let at = keys.length - 1; at >= 0; at--) {
-      const key = keys[at]
-      if (key === undefined) continue
-      later[at] = right.get(key) ?? 0
-      right.set(key, (later[at] ?? 0) + 1)
-    }
-    const earlier = new Array<number>(keys.length).fill(0)
-    const left = new Map<string, number>()
-    originalNodes.forEach((other, at) => {
-      const key = keys[at]
-      if (key === undefined) return
-      earlier[at] = left.get(key) ?? 0
-      const read = readbackNodes[at]
-      if (other.type === 'code' && read?.type === 'code' && other.value === read.value &&
-        JSON.stringify(read.attrs) === key) left.set(key, (earlier[at] ?? 0) + 1)
-    })
-    const surviving = new Map<string, number>()
-    readbackNodes.forEach(other => {
-      if (other.type !== 'code' || other.attrs === undefined) return
-      const key = JSON.stringify(other.attrs)
-      surviving.set(key, (surviving.get(key) ?? 0) + 1)
-    })
-    const counts = { earlier, later, surviving }
-    this.attributeCounts.set(parentPath, counts)
-    return counts
+function reportCodeFields(parent: string, supplied: { node: Node; at: number }, actual: Node, laterAttrs: boolean,
+  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder): void {
+  if (supplied.node.type !== 'code' || actual.type !== 'code') return
+  if (supplied.node.value !== actual.value) reportCodeLoss(parent, supplied, 'value', places, added, order)
+  if (supplied.node.attrs !== undefined && (JSON.stringify(supplied.node.attrs) !== JSON.stringify(actual.attrs) ||
+    (supplied.node.value === '' && supplied.node.value !== actual.value && laterAttrs))) {
+    reportCodeLoss(parent, supplied, 'attrs', places, added, order)
   }
+}
 
-  private add(code: 'field-unspellable' | 'structure-unspellable', path: string, node: Node, place: Place): void {
-    const field = code === 'field-unspellable' ? 'attrs' : null
-    const entry: Diagnostic = { code, severity: 'warning', channel: 'render-loss',
-      message: field === null ? 'Carve source cannot spell a code node here' :
-        'Carve source cannot spell field attrs of a code node here' }
-    this.order.set(entry, placeAt(entry, node, place, field === null ? '' : `/${field}`))
-    this.diagnostics.push(entry)
-    this.paths.add(path)
-  }
+function reportCodeLoss(parent: string, supplied: { node: Node; at: number }, field: 'structure' | 'value' | 'attrs',
+  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder): void {
+  const location = places.get(`${parent}/children/${supplied.at}`)
+  if (location === undefined) return
+  const entry: Diagnostic = { code: field === 'structure' ? 'structure-unspellable' : 'field-unspellable',
+    severity: 'warning', channel: 'render-loss', message: field === 'structure' ?
+      'Carve source cannot spell a code node here' : `Carve source cannot spell field ${field} of a code node here` }
+  order.set(entry, placeAt(entry, supplied.node, location.place, field === 'structure' ? '' : `/${field}`))
+  added.push(entry)
 }
 
 /** A marker has no attribute line of its own; a term's line is read as attributes of its list. */

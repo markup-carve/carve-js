@@ -28,6 +28,17 @@ it('repeated attribute spelling belongs to the later empty code', () => {
   ] })
 })
 
+it('C2-W-011: three empty code nodes retain every original loss path', () => {
+  const nodes: Inline[] = [{ type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'code', value: '', attrs: { classes: ['c'] } }, { type: 'code', value: '' }]
+  expect(write(nodes)).toEqual({ source: '``{.c}``{.c}``\n', losses: [
+    'field-unspellable /children/0/children/0/value',
+    'field-unspellable /children/0/children/0/attrs',
+    'structure-unspellable /children/0/children/1',
+    'structure-unspellable /children/0/children/2',
+  ] })
+})
+
 it('earlier matching attributes do not preserve a later empty code attribute', () => {
   const nodes: Inline[] = [{ type: 'code', value: 'a', attrs: { classes: ['c'] } },
     { type: 'code', value: '', attrs: { classes: ['c'] } },
