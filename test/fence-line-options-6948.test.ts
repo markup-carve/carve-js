@@ -18,6 +18,11 @@ describe('carve#6948 line options', () => {
     }
   })
 
+  it('keeps a list item when it inserts attributes', () => {
+    const source = '- ```js {1}\n  a\n  ```\n'
+    expect(fixSource(source, {}).output).toBe('- {data-highlight=1}\n  ```js\n  a\n  ```\n')
+  })
+
   it('leaves unknown words while fixing independent recognized suffixes', () => {
     const source = sample + '\n```js title=unknown\nb\n```\n'
     const fixed = fixSource(source, {})
@@ -32,6 +37,11 @@ describe('carve#6948 line options', () => {
         keyValues: [['data-highlight', '1,3-5'], ['data-line-start', '42']] })
       expect(result.source).toContain('{.line-numbers data-highlight=1,3-5 data-line-start=42}')
     }
+  })
+
+  it('keeps an existing language class prefix on import', () => {
+    const source = '```language-js showLineNumbers\na\n```\n'
+    expect(importDocument(source, { from: 'markdown' }).source).toBe('{.line-numbers}\n```js\na\n```\n')
   })
 
   it('covers 1,000 language, range, start, container, and merge variants', () => {

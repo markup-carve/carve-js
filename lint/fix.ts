@@ -118,7 +118,14 @@ const fenceTitleOptions: Fixer = (bytes, start, end) => {
   if (parts.length > 0 && existing !== null) {
     const close = previousStart + encoder.encode(previousLine.trimEnd()).length - 1
     edits.push({ start: close, end: close, text: ` ${parts.join(' ')}` })
-  } else if (parts.length > 0) edits.push({ start: lineStart, end: lineStart, text: `${prefix}{${parts.join(' ')}}\n` })
+  } else if (parts.length > 0) {
+    edits.push({ start: lineStart, end: lineStart, text: `${prefix}{${parts.join(' ')}}\n` })
+    const list = /^(.*?)(?:[-+*]|[0-9]+[.)]) $/u.exec(prefix)
+    if (list !== null) {
+      const continuation = list[1]! + ' '.repeat(prefix.length - list[1]!.length)
+      edits.push({ start: lineStart, end: lineStart + encoder.encode(prefix).length, text: continuation })
+    }
+  }
   return { edits, at: marker, node: 'code_block', starts: false }
 }
 
