@@ -26,6 +26,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - Typed tree builders create common paragraphs, headings, lists, tables, links, and code blocks (#6587).
 - HTML import can map effective alignment to opt-in classes; Word lists and Google Docs styled paste become semantic Carve content (#6601, #6598).
 - `carve COMMAND --help` explains each command and flag, safe GFM chat import uses fewer instructions, and math import no longer pulls in unused KaTeX code (#6563, #6566, #6579).
+- Djot attribute import compatibility is checked against 592 preserved 0.1 outputs (#6561, #6562).
 
 ## [0.2.1] - 2026-12-12
 
