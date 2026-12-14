@@ -2340,7 +2340,7 @@ interface ValidateOptions {
 
 function validateTree(document: unknown, options?: ValidateOptions): asserts document is DocumentNode
 
-const VERSION: "0.2.1"
+const VERSION: "0.2.2"
 
 interface Wrap {
   line: number
