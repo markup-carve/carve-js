@@ -4,13 +4,22 @@ import { attr, content, isBlank, isComment, isElement, isText } from './html-dom
 
 type Parent = Html.ParentNode
 type OrderedStyle = 'a' | 'A' | 'i' | 'I'
-interface WordItem { key: string, level: number, marker: string, tag: 'ol' | 'ul', style?: OrderedStyle, start?: number }
+interface WordItem {
+  key: string
+  level: number
+  marker: string
+  tag: 'ol' | 'ul'
+  style?: OrderedStyle
+  delimiter?: '.' | ')'
+  start?: number
+}
 interface ListFrame {
   list: Html.Element
   last: Html.Element | null
   key: string
   tag: 'ol' | 'ul'
   style: OrderedStyle | undefined
+  delimiter: '.' | ')' | undefined
   next: number | undefined
 }
 
@@ -64,20 +73,26 @@ function romanValue(marker: string): number {
   }, 0)
 }
 
-function orderedMarker(marker: string, hint?: OrderedStyle): Pick<WordItem, 'tag' | 'style' | 'start'> {
-  const number = marker.match(/^(\d+)[.)]/)
-  if (number) return { tag: 'ol', start: Number(number[1]) }
-  const value = marker.match(/^([a-zA-Z]+)[.)]/)?.[1]
-  if (value !== undefined) {
-    const roman = ROMAN.test(value) && (value.length > 1 || hint === 'i' || hint === 'I'
-      || value.toUpperCase() === 'I' && hint !== 'a' && hint !== 'A')
-    if (roman) return { tag: 'ol', style: value === value.toUpperCase() ? 'I' : 'i',
-      start: romanValue(value) }
-    if (value.length !== 1) return { tag: 'ol' }
-    return { tag: 'ol', style: value === value.toUpperCase() ? 'A' : 'a',
-      start: value.toUpperCase().charCodeAt(0) - 64 }
-  }
-  return { tag: 'ul' }
+function alphabeticValue(marker: string): number {
+  return marker.toUpperCase().split('').reduce((value, letter) => value * 26 + letter.charCodeAt(0) - 64, 0)
+}
+
+function letterMarker(value: string, delimiter: '.' | ')', hint?: OrderedStyle): Pick<WordItem, 'tag' | 'style' | 'delimiter' | 'start'> {
+  const roman = ROMAN.test(value) && (hint === 'i' || hint === 'I'
+    || hint !== 'a' && hint !== 'A' && (value.length > 1 || value.toUpperCase() === 'I'))
+  if (roman) return { tag: 'ol', delimiter, style: value === value.toUpperCase() ? 'I' : 'i',
+    start: romanValue(value) }
+  return { tag: 'ol', delimiter, style: value === value.toUpperCase() ? 'A' : 'a',
+    start: alphabeticValue(value) }
+}
+
+function orderedMarker(marker: string, hint?: OrderedStyle): Pick<WordItem, 'tag' | 'style' | 'delimiter' | 'start'> {
+  const match = marker.match(/^(?:\(([0-9A-Za-z]+)\)|([0-9A-Za-z]+)([.)]))/)
+  const value = match?.[1] ?? match?.[2]
+  if (value === undefined) return { tag: 'ul' }
+  const delimiter = match?.[1] === undefined && match?.[3] === '.' ? '.' : ')'
+  if (/^\d+$/.test(value)) return { tag: 'ol', delimiter, start: Number(value) }
+  return letterMarker(value, delimiter, hint)
 }
 
 function wordItem(node: Html.ChildNode): WordItem | undefined {
@@ -163,6 +178,7 @@ class WordRun {
 
   private continues(frame: ListFrame, info: WordItem): boolean {
     return frame.key === info.key && frame.tag === info.tag && frame.style === info.style
+      && frame.delimiter === info.delimiter
       && (info.start === undefined || frame.next === undefined || info.start === frame.next)
   }
 
@@ -171,10 +187,12 @@ class WordRun {
     if (previous !== undefined && this.continues(previous, info)) return previous
     const list = element(info.tag, [], info.tag === 'ol' && info.start !== 1 ? info.start : undefined)
     if (info.style) list.attrs.push({ name: 'type', value: info.style })
+    if (info.delimiter === ')') list.attrs.push({ name: 'data-delim', value: ')' })
     const owner = this.frames[level - 2]?.last
     if (owner === undefined || owner === null) this.output.push(list)
     else { owner.childNodes.push(list); list.parentNode = owner }
-    const frame = { list, last: null, key: info.key, tag: info.tag, style: info.style, next: undefined }
+    const frame = { list, last: null, key: info.key, tag: info.tag, style: info.style,
+      delimiter: info.delimiter, next: undefined }
     this.frames[level - 1] = frame
     return frame
   }

@@ -135,6 +135,24 @@ describe('producer paste adapters (carve#6273)', () => {
     expect(bookmark).toContain('[Jump](#bookmark)')
   })
 
+  it('reads parenthesized markers, closing delimiters, and alphabetic values past Z', () => {
+    const item = (marker: string, word: string): string =>
+      `<p style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">${marker}</span>${word}</p>`
+    const parentheses = read(item('(1)', 'One') + item('(2)', 'Two'), 'word')
+    expect(parentheses).toMatch(/^1\)/m)
+    expect(parentheses).toMatch(/^2\)/m)
+    const closing = read(item('1)', 'One') + item('2)', 'Two'), 'word')
+    expect(closing).toMatch(/^1\)/m)
+    expect(closing).toMatch(/^2\)/m)
+    const letters = importDocument(item('Z.', 'Zed') + item('AA.', 'Double') + item('AB.', 'Next'),
+      { from: 'html', adapter: 'word' })
+    expect(letters.tree.children).toMatchObject([{
+      type: 'list', marker: { style: 'A', start: 26 },
+      children: [{ type: 'list_item' }, { type: 'list_item' }, { type: 'list_item' }],
+    }])
+    expect(letters.source).toContain('Z.  Zed')
+  })
+
   it('keeps raw comments between Word lists in source order', () => {
     const input = '<p style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">1.</span>One</p>'
       + '<!-- separator -->'
@@ -162,7 +180,7 @@ describe('producer paste adapters (carve#6273)', () => {
   it('checks 1,000 producer variants across marker, depth, sibling, and inline shapes', () => {
     for (let at = 0; at < 1000; at++) {
       const level = 1 + at % 3
-      const mark = at % 2 ? `${at % 9 + 1}.` : '·'
+      const mark = ['1.', '·', 'A.', '(1)', 'AA.', 'II.'][at % 6] ?? '1.'
       const sibling = at % 5 === 0 ? '<p>Before</p>' : ''
       const tag = at % 10 === 0 ? 'h3' : 'p'
       const html = `${sibling}<${tag} class=MsoListParagraph style="mso-list:l${at % 7} level${level} lfo1">`
