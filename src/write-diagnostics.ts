@@ -412,7 +412,10 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
     const siblings = childrenAt(document, parent)
     const codePlaces = siblings.flatMap((sibling, at) => sibling.type === 'code' ? [at] : [])
     if (codePlaces.length < 2) continue
-    if (siblings.slice(codePlaces[0]!, codePlaces.at(-1)! + 1).some(sibling =>
+    const first = codePlaces[0]
+    const last = codePlaces.at(-1)
+    if (first === undefined || last === undefined) continue
+    if (siblings.slice(first, last + 1).some(sibling =>
       sibling.type === 'text' && sibling.value !== '') ||
       siblings.some(sibling => sibling.type === 'code' &&
         (sibling.lang !== undefined || sibling.dir !== undefined || sibling.data !== undefined || sibling.metadata !== undefined))) continue
@@ -487,7 +490,8 @@ function alignedReadbackParent(document: DocumentNode, readback: DocumentNode, p
     candidates.add(path.slice(0, path.lastIndexOf('/children/')))
   })
   if (candidates.size !== 1) return null
-  const candidate = [...candidates][0]!
+  const candidate = candidates.values().next().value
+  if (candidate === undefined) return null
   const supplied = childrenAt(document, parent).filter(node => node.type === 'code')
   const actual = childrenAt(readback, candidate).filter(node => node.type === 'code')
   const related = actual.some(node => node.type === 'code' && supplied.some(original =>
@@ -522,12 +526,19 @@ function reconcileCodeSegment(parent: string, supplied: { node: Node; at: number
     const exact = supplied.findIndex(({ node }, at) => at >= cursor && node.type === 'code' &&
       node.value === actual.value && codeAttrsEqual(node, actual))
     const target = exact < 0 ? cursor : exact
-    for (; cursor < target; cursor++) reportCodeLoss(parent, supplied[cursor]!, 'structure', places, added, order)
-    reportCodeFields(parent, supplied[target]!, actual, supplied.slice(target + 1).some(({ node }) =>
+    for (; cursor < target; cursor++) {
+      const missed = supplied[cursor]
+      if (missed !== undefined) reportCodeLoss(parent, missed, 'structure', places, added, order)
+    }
+    const matched = supplied[target]
+    if (matched !== undefined) reportCodeFields(parent, matched, actual, supplied.slice(target + 1).some(({ node }) =>
       node.type === 'code' && node.attrs !== undefined), places, added, order, diagnostics)
     cursor = target + 1
   }
-  for (; cursor < supplied.length; cursor++) reportCodeLoss(parent, supplied[cursor]!, 'structure', places, added, order)
+  for (; cursor < supplied.length; cursor++) {
+    const missed = supplied[cursor]
+    if (missed !== undefined) reportCodeLoss(parent, missed, 'structure', places, added, order)
+  }
 }
 
 function reportCodeFields(parent: string, supplied: { node: Node; at: number }, actual: Node, laterAttrs: boolean,
