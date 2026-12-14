@@ -29,6 +29,8 @@ const resolvedImportCases = new Set([
   'ticket-carve-7876-strong-closer', 'ticket-carve-7876-emphasis-strong', 'ticket-carve-7876-emphasis-strong-lines',
   'ticket-carve-7876-tag-brace', 'ticket-carve-7876-tag-brace-lines', 'ticket-carve-7876-content-brace',
   'ticket-carve-7876-strong-slash', 'ticket-carve-7876-brace-strong',
+  'ticket-carve-7609-existing-class', 'ticket-carve-7609-paragraph',
+  'ticket-carve-8233-link-normal', 'ticket-carve-8233-nested-italic', 'ticket-carve-8233-normal-style',
 ])
 // Pinned cases whose expected output a later ruling replaced, dropped from the ratchet until the next pin updates them.
 const supersededImportCases: ReadonlySet<string> = new Set<string>([
