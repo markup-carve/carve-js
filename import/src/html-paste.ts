@@ -244,8 +244,8 @@ class WordRun {
   }
 
   add(child: Html.ChildNode, info: WordItem | undefined, next?: WordItem): void {
-    if (info === undefined) { this.addOther(child); return }
-    dropWordMarker(child as Html.Element)
+    if (info === undefined || !isElement(child)) { this.addOther(child); return }
+    dropWordMarker(child)
     this.baseLevel ??= info.level
     const level = Math.min(Math.max(1, info.level - this.baseLevel + 1), this.frames.length + 1)
     const previous = this.frames[level - 1]
@@ -253,7 +253,7 @@ class WordRun {
     const resolved = { ...info, ...orderedMarker(info.marker, hint) }
     this.frames.length = Math.min(this.frames.length, level)
     const frame = this.frameFor(resolved, level)
-    const item = listItem(child as Html.Element)
+    const item = listItem(child)
     frame.list.childNodes.push(item)
     item.parentNode = frame.list
     frame.last = item
