@@ -14,6 +14,32 @@ const WORD_BULLETS = `<p class="Instruct">Tasks:</p>
 <!--[if !supportLists]--><span style="mso-list:Ignore">·&nbsp;</span><!--[endif]-->Second task.</p>
 <table><tr><td>Keep table</td></tr></table>`
 
+// Clipboard excerpts from Word for Mac 16.79.1 and Word 365 for Windows 2502.
+// https://www.reddit.com/r/MicrosoftWord/comments/1hxev4s/could_you_help_me_with_collecting_clipboard/
+const WORD_MAC = `<!--StartFragment-->
+<p class=MsoListParagraphCxSpFirst style='text-indent:-18.0pt;mso-list:l0 level1 lfo1'
+role=presentation><span style='white-space:pre-wrap'><![if !supportLists]><span
+lang=EN-US style='mso-ansi-language:EN-US'><span style='mso-list:Ignore'>A.<span
+style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;</span></span></span><![endif]><span
+lang=EN-US style='mso-ansi-language:EN-US'>List Item 1 (MS Word)<o:p></o:p></span></p>
+<p class=MsoListParagraphCxSpMiddle style='margin-left:72.0pt;mso-add-space:auto;
+text-indent:-18.0pt;mso-list:l0 level2 lfo1'><![if !supportLists]><span
+lang=EN-US style='mso-ansi-language:EN-US'><span style='mso-list:Ignore'>a.<span
+style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;</span></span></span><![endif]><span
+lang=EN-US style='mso-ansi-language:EN-US'>List Item 1.a (MS Word)<o:p></o:p></span></p>
+<p class=MsoListParagraphCxSpLast style='text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span
+lang=EN-US style='mso-ansi-language:EN-US'><span style='mso-list:Ignore'>B.<span
+style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;</span></span></span><![endif]><span
+lang=EN-US style='mso-ansi-language:EN-US'>List Item 2 (MS Word)<o:p></o:p></span></p>
+<!--EndFragment-->`
+
+const WORD_WINDOWS = `<!--StartFragment-->
+<p class=MsoListBullet style='margin-left:.5in;mso-add-space:auto;mso-list:
+l1 level1 lfo2;tab-stops:.5in'><![if !supportLists]><span style='font-family:
+Symbol;mso-fareast-font-family:Symbol'><span style='mso-list:Ignore'>·<span
+style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;</span></span></span><![endif]>
+The Section topic can be expanded.<o:p></o:p></p><!--EndFragment-->`
+
 // Clipboard HTML quoted by the user in an Obsidian paste discussion.
 // https://forum.obsidian.md/t/copy-pasting-from-google-docs-looses-formatting-and-wraps-text-in/105199
 const GOOGLE_RUNS = `<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-123">
@@ -31,6 +57,20 @@ describe('producer paste adapters (carve#6273)', () => {
     expect(source).not.toMatch(/Mso|mso-|supportLists|·/)
     expect(read(WORD_BULLETS, 'generic')).toContain('First task.')
     expect(read(WORD_BULLETS, 'generic')).not.toContain('- First task.')
+  })
+
+  it('reads published Mac and Windows Word clipboard lists', () => {
+    const mac = read(WORD_MAC, 'word')
+    expect(mac).toContain('List Item 1 (MS Word)')
+    expect(mac).toContain('  .')
+    expect(mac).toContain('List Item 1.a (MS Word)')
+    expect(mac).toContain('List Item 2 (MS Word)')
+    expect(mac).not.toMatch(/Mso|mso-|supportLists/)
+
+    const windows = read(WORD_WINDOWS, 'word')
+    expect(windows).toContain('-')
+    expect(windows).toContain('The Section topic can be expanded.')
+    expect(windows).not.toMatch(/Mso|mso-|supportLists|·/)
   })
 
   it('keeps only the styled Google Docs words bold and italic', () => {
