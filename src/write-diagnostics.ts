@@ -539,7 +539,11 @@ function reconcileCodeSlot(document: DocumentNode, readback: DocumentNode, paren
   const original = childrenAt(document, parent)
   const actual = childrenAt(readback, readParent)
   const suppliedSegments = splitCodeSegments(original)
-  const actualSegments = splitCodeSegments(actual)
+  // With no supplied text anchor, text produced by a lost code spelling does
+  // not create a new code run in the supplied tree.
+  const actualSegments = suppliedSegments.length === 1
+    ? [actual.flatMap((node, at) => node.type === 'code' ? [{ node, at }] : [])]
+    : splitCodeSegments(actual)
   suppliedSegments.forEach((supplied, at) => {
     const read = actualSegments[at]?.map(({ node }) => node) ?? []
     reconcileCodeSegment(parent, supplied, read, places, added, order, diagnostics)

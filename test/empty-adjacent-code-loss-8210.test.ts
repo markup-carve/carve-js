@@ -128,6 +128,16 @@ it('keeps code loss alignment on either side of nonempty text', () => {
   ] })
 })
 
+it('does not split a supplied code run at text created by lost code spelling', () => {
+  const nodes: Inline[] = [
+    { type: 'code', value: '', attrs: { classes: ['a'] } },
+    { type: 'code', value: 'a' },
+  ]
+  const result = write(nodes)
+  expect(result.source).toBe('``{.a}`a`\n')
+  expect(result.losses).not.toContain('structure-unspellable /children/0/children/1')
+})
+
 it('keeps existing losses when an earlier block disappears on readback', () => {
   const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: [{ type: 'text', value: '' }] },
