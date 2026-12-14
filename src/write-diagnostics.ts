@@ -410,14 +410,8 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
     const parent = path.slice(0, path.lastIndexOf('/children/'))
     if (parents.has(parent)) continue
     const siblings = childrenAt(document, parent)
-    const codePlaces = siblings.flatMap((sibling, at) => sibling.type === 'code' ? [at] : [])
-    if (codePlaces.length < 2) continue
-    const first = codePlaces[0]
-    const last = codePlaces.at(-1)
-    if (first === undefined || last === undefined) continue
-    if (siblings.slice(first, last + 1).some(sibling =>
-      sibling.type === 'text' && sibling.value !== '') ||
-      siblings.some(sibling => sibling.type === 'code' &&
+    if (siblings.filter(sibling => sibling.type === 'code').length < 2) continue
+    if (siblings.some(sibling => sibling.type === 'code' &&
         (sibling.lang !== undefined || sibling.dir !== undefined || sibling.data !== undefined || sibling.metadata !== undefined))) continue
     const readParent = alignedReadbackParent(document, readback, parent, places)
     if (readParent === null) continue
@@ -533,9 +527,23 @@ function reconcileCodeSlot(document: DocumentNode, readback: DocumentNode, paren
   places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder,
   diagnostics: Diagnostic[]): void {
   const original = childrenAt(document, parent)
-  const supplied = original.flatMap((node, at) => node.type === 'code' ? [{ node, at }] : [])
-  const read = childrenAt(readback, readParent).filter(node => node.type === 'code')
-  reconcileCodeSegment(parent, supplied, read, places, added, order, diagnostics)
+  const actual = childrenAt(readback, readParent)
+  const suppliedSegments = splitCodeSegments(original)
+  const actualSegments = splitCodeSegments(actual)
+  if (suppliedSegments.length !== actualSegments.length) return
+  suppliedSegments.forEach((supplied, at) => {
+    const read = actualSegments[at]?.map(({ node }) => node) ?? []
+    reconcileCodeSegment(parent, supplied, read, places, added, order, diagnostics)
+  })
+}
+
+function splitCodeSegments(nodes: Node[]): { node: Node; at: number }[][] {
+  const segments: { node: Node; at: number }[][] = [[]]
+  nodes.forEach((node, at) => {
+    if (node.type === 'text' && node.value !== '') segments.push([])
+    else if (node.type === 'code') segments[segments.length - 1]!.push({ node, at })
+  })
+  return segments
 }
 
 function reconcileCodeSegment(parent: string, supplied: { node: Node; at: number }[], read: Node[],

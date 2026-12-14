@@ -114,6 +114,20 @@ it('does not lose an empty code node shifted by an omitted text sibling', () => 
   ])
 })
 
+it('keeps code loss alignment on either side of nonempty text', () => {
+  const nodes: Inline[] = [
+    { type: 'code', value: '', attrs: { classes: ['a'] } },
+    { type: 'code', value: '', attrs: { classes: ['b'] } },
+    { type: 'text', value: 'x' },
+    { type: 'code', value: '{.a}', attrs: { classes: ['b'] } },
+  ]
+  expect(write(nodes)).toEqual({ source: '``{.a}``{.b}x`{.a}`{.b}\n', losses: [
+    'field-unspellable /children/0/children/0/value',
+    'field-unspellable /children/0/children/0/attrs',
+    'structure-unspellable /children/0/children/1',
+  ] })
+})
+
 it('keeps existing losses when an earlier block disappears on readback', () => {
   const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: [{ type: 'text', value: '' }] },
