@@ -243,8 +243,7 @@ class WordRun {
     return frame
   }
 
-  add(child: Html.ChildNode, next?: WordItem): void {
-    const info = wordItem(child)
+  add(child: Html.ChildNode, info: WordItem | undefined, next?: WordItem): void {
     if (info === undefined) { this.addOther(child); return }
     dropWordMarker(child as Html.Element)
     this.baseLevel ??= info.level
@@ -276,19 +275,20 @@ function romanHint(info: WordItem, next?: WordItem): OrderedStyle | undefined {
 function wordLists(parent: Parent, rawHtml: boolean): void {
   const run = new WordRun(rawHtml)
   const children = parent.childNodes
+  const items = children.map(wordItem)
   const following: Array<WordItem | undefined> = children.map(() => undefined)
   let next: WordItem | undefined
   for (let at = children.length - 1; at >= 0; at--) {
     const child = children[at]
     if (child === undefined) continue
     following[at] = next
-    const item = wordItem(child)
+    const item = items[at]
     if (item !== undefined) next = item
     else if (!isBlank(child) && !(isComment(child) && !rawHtml)) next = undefined
   }
   for (let at = 0; at < children.length; at++) {
     const child = children[at]
-    if (child !== undefined) run.add(child, following[at])
+    if (child !== undefined) run.add(child, items[at], following[at])
   }
   replaceChildren(parent, run.output)
 }
