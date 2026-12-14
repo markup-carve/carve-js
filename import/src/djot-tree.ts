@@ -26,6 +26,7 @@ interface Data {
   lang?: string
   label?: string
   captionStart?: number
+  codeStart?: number
 }
 interface Container {
   children: Node[]
@@ -661,12 +662,16 @@ on('-footnote', (tree, _start, _end, pos) => {
 on('note_label', (tree, start, end) => { tree.top().data.label = tree.slice(start, end) })
 
 on('+code_block', (tree, _start, _end, pos) => {
-  tree.push(pos)
+  tree.push(pos).data.codeStart = _start
   tree.context = 'verbatim'
 })
-on('-code_block', (tree, _start, _end, pos) => {
+on('-code_block', (tree, start, end, pos) => {
   const { data, attributes, autoAttributes, pos: range } = tree.pop(pos)
-  const text = tree.endText()
+  let text = tree.endText()
+  const opener = tree.input.slice(tree.input.lastIndexOf('\n', (data.codeStart ?? 0) - 1) + 1, data.codeStart)
+  const finalLine = tree.input.slice(tree.input.lastIndexOf('\n', tree.input.length - 2) + 1)
+  if (start === end && end >= tree.input.length - 1 && /(?:>|[-+*]|\d+[.)])\s*$/u.test(opener)
+    && /^[ \t>]*\n?$/u.test(finalLine) && text.endsWith('\n\n')) text = text.slice(0, -1)
   if (data.format) tree.add({ tag: 'raw_block', format: data.format, text, attributes, autoAttributes, pos: range })
   else tree.add({ tag: 'code_block', lang: data.lang, text, attributes, autoAttributes, pos: range })
 })
