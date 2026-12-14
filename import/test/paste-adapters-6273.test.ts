@@ -275,3 +275,128 @@ describe('producer paste adapters (carve#6273)', () => {
     }
   })
 })
+
+describe('Google Docs effective style overrides (carve#8233)', () => {
+  it('checks 1,000 inherited-style variants across wrappers, siblings, and containers', () => {
+    for (let at = 0; at < 1000; at++) {
+      const container = ['p', 'div', 'blockquote'][at % 3] ?? 'p'
+      const weight = ['normal', '400', '500'][at % 3] ?? '400'
+      const bold = ['600', '700', 'bold'][at % 3] ?? '700'
+      const sibling = at % 2 === 0 ? '<p>Before</p>' : ''
+      const inner = at % 5 === 0
+        ? `<a href="/x"><span style="font-weight:${weight}">plain${at}</span> link${at}</a>`
+        : at % 3 === 0
+          ? `<a href="/x"><span style="font-weight:${weight}">plain${at}</span></a>`
+          : `<span style="font-weight:${weight};font-style:italic">plain${at}</span>`
+      const html = `${sibling}<${container}><b id="docs-internal-guid-${at}">`
+        + `<span style="font-weight:${bold}">bold${at} ${inner} tail${at}</span>`
+        + `</b></${container}>`
+      const result = read(html, 'google-docs')
+      expect(result, `variant ${at}`).toContain(`plain${at}`)
+      expect(result, `variant ${at}`).toContain(`bold${at}`)
+      expect(result, `variant ${at}`).toContain(`tail${at}`)
+      expect(result, `variant ${at}`).not.toContain('font-weight')
+      if (at % 3 === 0 || at % 5 === 0) expect(result.match(/\(\/x\)/g), `variant ${at}`).toHaveLength(1)
+    }
+  })
+
+  it.each([
+    [
+      '<b id="docs-internal-guid-x"><span style="font-weight:700">bold '
+      + '<a href="/x"><span style="font-weight:400">plain</span></a></span></b>',
+      '{*bold *}[plain](/x)\n',
+    ],
+    [
+      '<b id="docs-internal-guid-x"><span style="font-weight:700;font-style:italic">bold '
+      + '<span style="font-weight:400;font-style:italic">plain</span> bold</span></b>',
+      '*{/bold /}*/plain/*{/ bold/}*\n',
+    ],
+    [
+      '<b id="docs-internal-guid-x"><span style="font-style:italic">italic '
+      + '<span style="font-style:normal">plain</span> italic</span></b>',
+      '{/italic /}plain{/ italic/}\n',
+    ],
+    [
+      '<b id="docs-internal-guid-x"><span style="font-weight:700;font-style:italic">L '
+      + '<a href="/x"><span style="font-style:normal">N</span></a> R</span></b>',
+      '*{/L /}*{*[N](/x)*}*{/ R/}*\n',
+    ],
+    [
+      '<b id="docs-internal-guid-x"><span style="font-style:italic">L '
+      + '<a href="/x"><span style="font-weight:700;font-style:normal">N</span></a> R</span></b>',
+      '{/L /}[*N*](/x){/ R/}\n',
+    ],
+    [
+      '<b id="docs-internal-guid-x"><span style="font-weight:700">L '
+      + '<a href="/x"><span style="font-weight:400">N '
+      + '<span style="font-weight:bolder">X</span></span></a> R</span></b>',
+      '{*L *}[N [X]{style="font-weight: bolder"}](/x){* R*}\n',
+    ],
+    [
+      '<span style="font-weight:700">A <a href="/x"><span style="font-weight:400">plain</span> bold</a> C</span>',
+      '{*A *}[plain{* bold*}](/x){* C*}\n',
+    ],
+    [
+      '<span style="font-style:italic">A <a href="/x"><span style="font-style:normal">plain</span> italic</a> C</span>',
+      '{/A /}[plain{/ italic/}](/x){/ C/}\n',
+    ],
+    [
+      '<strong>A <span style="font-weight:normal">plain</span> C</strong>',
+      '{*A *}plain{* C*}\n',
+    ],
+    [
+      '<em>A <span style="font-style:normal">plain</span> C</em>',
+      '{/A /}plain{/ C/}\n',
+    ],
+    [
+      '<span style="font-weight:700;font-style:italic">A <span style="font-weight:400">B '
+      + '<span style="font-style:normal">C</span> D</span> E</span>',
+      '*{/A /}*{/B /}C{/ D/}*{/ E/}*\n',
+    ],
+    [
+      '<span style="font-weight:700">A <a href="/x" id="target">B '
+      + '<span style="font-weight:400">N</span> C</a> D</span>',
+      '{*A *}[{*B *}N{* C*}](/x){#target}{* D*}\n',
+    ],
+    [
+      '<i>A <span style="font-style:normal">B</span> C</i>',
+      '{/A /}B{/ C/}\n',
+    ],
+    [
+      '<b>A <span style="font-weight:normal">B</span> C</b>',
+      '{*A *}B{* C*}\n',
+    ],
+    [
+      '<span style="font-weight:700">A <strong>X <span style="font-weight:400">N</span> Y</strong> C</span>',
+      '{*A X *}N{* Y C*}\n',
+    ],
+    [
+      '<p style="font-weight:700">A <span style="font-weight:normal">N</span> C</p>',
+      '{style=font-weight:700}\nA [N]{style="font-weight: normal"} C\n',
+    ],
+    [
+      '<span style="font-style:oblique">A <span style="font-style:normal">B</span> C</span>',
+      '[A [B]{style="font-style: normal"} C]{style="font-style: oblique"}\n',
+    ],
+    ['<strong id="x">A</strong>', '*A*{#x}\n'],
+    ['<strong><em id="x">A</em></strong>', '*/A/{#x}*\n'],
+    ['<strong id="x"><span style="font-weight:normal">A</span></strong>', '[A]{#x}\n'],
+    [
+      '<span style="font:italic 16px Arial;font-style:normal">A</span>',
+      '[A]{style="font: italic 16px Arial; font-style: normal"}\n',
+    ],
+    ['<table><tr><td><span style="font-weight:700">A</span></td></tr></table>', '| *A* |\n'],
+    ['<strong><img src="x" alt="foo"></strong>', '*![foo](x)*\n'],
+    ['<span style="font-weight:700"><p>A</p></span>', '*A*\n'],
+  ])('imports an effective style transition', (html, expected) => {
+    expect(importDocument(html, { from: 'html', adapter: 'google-docs' }).source).toBe(expected)
+  })
+
+  it('keeps a direct strong child on social carriers', () => {
+    for (const html of ['<span class="mention"><strong>@bob</strong></span>',
+      '<span class="tag"><strong>#wow</strong></span>']) {
+      expect(importDocument(html, { from: 'html', adapter: 'google-docs' }).tree)
+        .toEqual(importDocument(html, { from: 'html', adapter: 'generic' }).tree)
+    }
+  })
+})
