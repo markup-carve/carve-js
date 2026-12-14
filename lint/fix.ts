@@ -89,7 +89,7 @@ const thematicBreak: Fixer = (_bytes, start, end) => ({ edits: [{ start, end, te
 
 function existingFenceAttributes(line: string): Set<string> | null {
   const brace = line.indexOf('{')
-  if (brace < 0 || line.slice(brace).trimEnd().at(-1) !== '}') return null
+  if (brace !== 0 || line.trimEnd().at(-1) !== '}') return null
   const attrs = new Set<string>()
   const sink = { id: () => {}, lang: () => {}, className: (name: string) => { attrs.add(`class:${name}`) },
     key: (key: string) => { attrs.add(key) } }

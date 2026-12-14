@@ -68,7 +68,6 @@ export function fenceLineOptionsHtml(events: readonly Event[], source: string): 
   }, codeFencedFenceInfo(this: CompileContext) { this.buffer() } },
   exit: { codeFencedFenceInfo(this: CompileContext) {
     const value = this.resume()
-    const language = current?.lang ?? value
-    this.tag(` class="${language.startsWith('language-') ? language : `language-${language}`}"`)
+    this.tag(` class="language-${current?.lang ?? value}"`)
   } } }
 }
