@@ -339,9 +339,21 @@ function setDocsStyle(node: Html.Element, kept: Array<[string, string]>): void {
 function normalWeightNode(node: Html.ChildNode, overrides: WeakSet<Html.Element>): node is Html.Element {
   if (!isElement(node)) return false
   if (overrides.has(node)) return true
-  if (node.tagName !== 'span') return false
-  const weight = styleOf(node, 'font-weight')?.toLowerCase()
-  return normalWeight(weight)
+  if (node.tagName === 'span' && normalWeight(styleOf(node, 'font-weight')?.toLowerCase())) return true
+  return content(node).length === 1 && content(node).some(child => normalWeightNode(child, overrides))
+}
+
+function consumeNormalWeight(node: Html.Element): void {
+  if (node.tagName === 'span') {
+    setDocsStyle(node, declarations(attr(node, 'style') ?? '').filter(([key]) => key !== 'font-weight'))
+    if (node.attrs.length === 0) {
+      // A bare span can be retained inside a link; the generic importer unwraps it.
+      return
+    }
+  }
+  for (const child of content(node)) if (isElement(child)) consumeNormalWeight(child)
+  if (node.tagName !== 'span') replaceChildren(node, content(node).flatMap(child =>
+    isElement(child) && child.tagName === 'span' && child.attrs.length === 0 ? content(child) : [child]))
 }
 
 function splitBoldChildren(node: Html.Element, italic: boolean,
@@ -357,9 +369,44 @@ function splitBoldChildren(node: Html.Element, italic: boolean,
   for (const child of content(node)) {
     if (!normalWeightNode(child, overrides)) { pending.push(child); continue }
     flush()
-    setDocsStyle(child, declarations(attr(child, 'style') ?? '').filter(([key]) => key !== 'font-weight'))
+    consumeNormalWeight(child)
     const normal = child.tagName === 'span' && child.attrs.length === 0 ? content(child) : [child]
-    output.push(...(italic ? [element('em', normal)] : normal))
+    output.push(...(italic && !(normal[0] !== undefined && normal.length === 1 && isElement(normal[0]) && normal[0].tagName === 'em')
+      ? [element('em', normal)] : normal))
+  }
+  flush()
+  return output
+}
+
+function normalStyleNode(node: Html.ChildNode): node is Html.Element {
+  if (!isElement(node)) return false
+  if (node.tagName === 'span' && styleOf(node, 'font-style')?.toLowerCase() === 'normal') return true
+  return content(node).length === 1 && content(node).some(normalStyleNode)
+}
+
+function consumeNormalStyle(node: Html.Element): void {
+  if (node.tagName === 'span') {
+    setDocsStyle(node, declarations(attr(node, 'style') ?? '').filter(([key]) => key !== 'font-style'))
+  }
+  for (const child of content(node)) if (isElement(child)) consumeNormalStyle(child)
+  if (node.tagName !== 'span') replaceChildren(node, content(node).flatMap(child =>
+    isElement(child) && child.tagName === 'span' && child.attrs.length === 0 ? content(child) : [child]))
+}
+
+function splitItalicChildren(node: Html.Element): Html.ChildNode[] | undefined {
+  if (!content(node).some(normalStyleNode)) return undefined
+  const output: Html.ChildNode[] = []
+  let pending: Html.ChildNode[] = []
+  const flush = (): void => {
+    if (pending.length === 0) return
+    output.push(element('em', pending))
+    pending = []
+  }
+  for (const child of content(node)) {
+    if (!normalStyleNode(child)) { pending.push(child); continue }
+    flush()
+    consumeNormalStyle(child)
+    output.push(...(child.tagName === 'span' && child.attrs.length === 0 ? content(child) : [child]))
   }
   flush()
   return output
@@ -382,7 +429,7 @@ function docsSpan(node: Html.Element, overrides: WeakSet<Html.Element>): Html.Ch
   if (normalWeight(weight)) overrides.add(node)
   const kept = style.filter(([key]) => key !== 'font-weight' && key !== 'font-style')
   setDocsStyle(node, kept)
-  const parts = bold ? splitBoldChildren(node, italic, overrides) : undefined
+  const parts = bold ? splitBoldChildren(node, italic, overrides) : italic ? splitItalicChildren(node) : undefined
   if (parts !== undefined) {
     if (node.attrs.length === 0) return parts
     replaceChildren(node, parts)

@@ -275,3 +275,46 @@ describe('producer paste adapters (carve#6273)', () => {
     }
   })
 })
+
+describe('Google Docs effective style overrides (carve#8233)', () => {
+  it('checks 1,000 inherited-style variants across wrappers, siblings, and containers', () => {
+    for (let at = 0; at < 1000; at++) {
+      const container = ['p', 'div', 'blockquote'][at % 3] ?? 'p'
+      const weight = ['normal', '400', '500'][at % 3] ?? '400'
+      const bold = ['600', '700', 'bold'][at % 3] ?? '700'
+      const sibling = at % 2 === 0 ? '<p>Before</p>' : ''
+      const inner = at % 3 === 0
+        ? `<a href="/x"><span style="font-weight:${weight}">plain${at}</span></a>`
+        : `<span style="font-weight:${weight};font-style:italic">plain${at}</span>`
+      const html = `${sibling}<${container}><b id="docs-internal-guid-${at}">`
+        + `<span style="font-weight:${bold}">bold${at} ${inner} tail${at}</span>`
+        + `</b></${container}>`
+      const result = read(html, 'google-docs')
+      expect(result, `variant ${at}`).toContain(`plain${at}`)
+      expect(result, `variant ${at}`).toContain(`bold${at}`)
+      expect(result, `variant ${at}`).toContain(`tail${at}`)
+      expect(result, `variant ${at}`).not.toContain('font-weight')
+      if (at % 3 === 0) expect(result, `variant ${at}`).toContain(`[plain${at}](/x)`)
+    }
+  })
+
+  it.each([
+    [
+      '<b id="docs-internal-guid-x"><span style="font-weight:700">bold '
+      + '<a href="/x"><span style="font-weight:400">plain</span></a></span></b>',
+      '{*bold *}[plain](/x)\n',
+    ],
+    [
+      '<b id="docs-internal-guid-x"><span style="font-weight:700;font-style:italic">bold '
+      + '<span style="font-weight:400;font-style:italic">plain</span> bold</span></b>',
+      '*{/bold /}*/plain/*{/ bold/}*\n',
+    ],
+    [
+      '<b id="docs-internal-guid-x"><span style="font-style:italic">italic '
+      + '<span style="font-style:normal">plain</span> italic</span></b>',
+      '{/italic /}plain{/ italic/}\n',
+    ],
+  ])('imports an effective style transition', (html, expected) => {
+    expect(importDocument(html, { from: 'html', adapter: 'google-docs' }).source).toBe(expected)
+  })
+})
