@@ -97,6 +97,8 @@ describe('producer paste adapters (carve#6273)', () => {
     expect(read('<b id="docs-internal-guid-x">plain <span style="font-weight:700;font-style:italic">both</span></b>',
       'google-docs')).toContain('*/both/*')
     expect(read('<b>intentional</b>', 'google-docs')).toContain('*intentional*')
+    expect(read('<b id="docs-internal-guid-x"><span style="font-weight:400;font-weight:700">Bold</span></b>',
+      'google-docs')).toContain('*Bold*')
     expect(read('<b id="docs-internal-guid-x"><span id=target lang=fr '
       + 'style="font-weight:700;color:red">Bold</span></b>', 'google-docs'))
       .toContain('*Bold*{#target :fr style="color: red"}')
@@ -130,6 +132,12 @@ describe('producer paste adapters (carve#6273)', () => {
     expect(roman).toMatch(/^I\./m)
     expect(roman).toMatch(/^II\./m)
     expect(roman).toMatch(/^III\./m)
+    const laterRoman = importDocument(item('V.', 'Five') + item('VI.', 'Six'),
+      { from: 'html', adapter: 'word' })
+    expect(laterRoman.tree.children).toMatchObject([{
+      type: 'list', marker: { style: 'I', start: 5 },
+      children: [{ type: 'list_item' }, { type: 'list_item' }],
+    }])
     const bookmark = read(item('1.', '<span id="bookmark"></span><a href="#bookmark">Jump</a>'), 'word')
     expect(bookmark).toContain('{#bookmark}')
     expect(bookmark).toContain('[Jump](#bookmark)')

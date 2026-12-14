@@ -77,7 +77,7 @@ function declarations(style: string): Array<[string, string]> {
 }
 
 function styleOf(node: Html.Element, key: string): string | undefined {
-  return declarations(attr(node, 'style') ?? '').find(([name]) => name === key)?.[1]
+  return declarations(attr(node, 'style') ?? '').filter(([name]) => name === key).at(-1)?.[1]
 }
 
 function textOf(node: Html.ChildNode): string {
@@ -243,13 +243,14 @@ class WordRun {
     return frame
   }
 
-  add(child: Html.ChildNode): void {
+  add(child: Html.ChildNode, next?: WordItem): void {
     const info = wordItem(child)
     if (info === undefined) { this.addOther(child); return }
     dropWordMarker(child as Html.Element)
     this.baseLevel ??= info.level
     const level = Math.min(Math.max(1, info.level - this.baseLevel + 1), this.frames.length + 1)
-    const resolved = { ...info, ...orderedMarker(info.marker, this.frames[level - 1]?.style) }
+    const hint = this.frames[level - 1]?.style ?? romanHint(info, next)
+    const resolved = { ...info, ...orderedMarker(info.marker, hint) }
     this.frames.length = Math.min(this.frames.length, level)
     const frame = this.frameFor(resolved, level)
     const item = listItem(child as Html.Element)
@@ -260,9 +261,35 @@ class WordRun {
   }
 }
 
+function romanHint(info: WordItem, next?: WordItem): OrderedStyle | undefined {
+  if (next?.key !== info.key || next.level !== info.level) return undefined
+  const first = markerParts(info.marker)
+  const second = markerParts(next.marker)
+  if (first === undefined || second === undefined || first.delimiter !== second.delimiter
+    || first.value.length !== 1 || second.value.length < 2
+    || !ROMAN.test(first.value) || !ROMAN.test(second.value)
+    || romanValue(second.value) !== romanValue(first.value) + 1
+    || (first.value === first.value.toUpperCase()) !== (second.value === second.value.toUpperCase())) return undefined
+  return first.value === first.value.toUpperCase() ? 'I' : 'i'
+}
+
 function wordLists(parent: Parent, rawHtml: boolean): void {
   const run = new WordRun(rawHtml)
-  for (const child of parent.childNodes) run.add(child)
+  const children = parent.childNodes
+  const following: Array<WordItem | undefined> = children.map(() => undefined)
+  let next: WordItem | undefined
+  for (let at = children.length - 1; at >= 0; at--) {
+    const child = children[at]
+    if (child === undefined) continue
+    following[at] = next
+    const item = wordItem(child)
+    if (item !== undefined) next = item
+    else if (!isBlank(child) && !(isComment(child) && !rawHtml)) next = undefined
+  }
+  for (let at = 0; at < children.length; at++) {
+    const child = children[at]
+    if (child !== undefined) run.add(child, following[at])
+  }
   replaceChildren(parent, run.output)
 }
 
@@ -293,8 +320,8 @@ export function wordPaste(root: Parent, rawHtml: boolean): void {
 
 function docsSpan(node: Html.Element): Html.ChildNode[] {
   const style = declarations(attr(node, 'style') ?? '')
-  const weight = style.find(([key]) => key === 'font-weight')?.[1].toLowerCase()
-  const italic = style.find(([key]) => key === 'font-style')?.[1].toLowerCase() === 'italic'
+  const weight = style.filter(([key]) => key === 'font-weight').at(-1)?.[1].toLowerCase()
+  const italic = style.filter(([key]) => key === 'font-style').at(-1)?.[1].toLowerCase() === 'italic'
   const bold = weight === 'bold' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) >= 600
   if (!bold && !italic) return [node]
   const kept = style.filter(([key]) => key !== 'font-weight' && key !== 'font-style')
