@@ -1,0 +1,28 @@
+import { expect, it } from 'vitest'
+import { type DocumentNode, type Inline } from '../src/ast.ts'
+import { writeWithDiagnostics } from '../src/index.ts'
+
+function write(children: Inline[]): { source: string; losses: string[] } {
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0',
+    children: [{ type: 'paragraph', children }] }
+  const result = writeWithDiagnostics(tree)
+  return { source: result.source, losses: result.diagnostics.map(item => `${item.code} ${item.path ?? ''}`) }
+}
+
+it('C2-W-011: empty attributed code loses its attributes and value before another empty code', () => {
+  const nodes: Inline[] = [{ type: 'code', value: '', attrs: { classes: ['c'] } }, { type: 'code', value: '' }]
+  expect(write(nodes)).toEqual({ source: '``{.c}``\n', losses: [
+    'field-unspellable /children/0/children/0/value',
+    'field-unspellable /children/0/children/0/attrs',
+    'structure-unspellable /children/0/children/1',
+  ] })
+})
+
+it('C2-W-011: each empty code node after attributed nonempty code loses its boundary', () => {
+  const nodes: Inline[] = [{ type: 'code', value: 'a', attrs: { classes: ['c'] } },
+    { type: 'code', value: '' }, { type: 'code', value: '' }]
+  expect(write(nodes)).toEqual({ source: '`a`{.c}``\n', losses: [
+    'structure-unspellable /children/0/children/1',
+    'structure-unspellable /children/0/children/2',
+  ] })
+})
