@@ -398,7 +398,8 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
   const readback = parseWritten(w, source)
   const places = new Map<string, { node: Node; place: Place }>()
   walkPlaces(document, (frame, ordinal) => {
-    if (frame.node.type !== 'code' || !writtenAt(w, frame)) return
+    if (!writtenAt(w, frame) || (frame.node.type !== 'code' &&
+      (frame.node.type !== 'text' || frame.node.value !== ''))) return
     const place = placeOf(frame, ordinal)
     places.set(place.pointer, { node: frame.node, place })
   })
@@ -408,11 +409,39 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
     if (node.type !== 'code' || node.value !== '' || !path.includes('/children/')) continue
     const parent = path.slice(0, path.lastIndexOf('/children/'))
     if (parents.has(parent)) continue
+    const siblings = childrenAt(document, parent)
+    if (siblings.filter(sibling => sibling.type === 'code').length < 2) continue
+    if (siblings.some(sibling => sibling.type === 'text' && sibling.value !== '') ||
+      siblings.some(sibling => sibling.type === 'code' &&
+        (sibling.lang !== undefined || sibling.dir !== undefined || sibling.data !== undefined || sibling.metadata !== undefined))) continue
     parents.add(parent)
     reconcileCodeSlot(document, readback, parent, places, added, order)
+    siblings.forEach((sibling, at) => {
+      if (sibling.type === 'text' && sibling.value === '') reportEmptyTextLoss(parent, at, places, added, order)
+    })
   }
   if (added.length === 0) return diagnostics
-  return [...diagnostics.filter(entry => !replacedCodeLoss(document, entry, parents)), ...added]
+  return [...diagnostics.filter(entry => !replacedCodeLoss(document, entry, parents) &&
+    !replacedEmptyTextLoss(document, entry, parents)), ...added]
+}
+
+function replacedEmptyTextLoss(document: DocumentNode, entry: Diagnostic, parents: Set<string>): boolean {
+  if (entry.code !== 'structure-unspellable' && entry.code !== 'field-unspellable') return false
+  const path = entry.path ?? ''
+  const nodePath = path.replace(/\/value$/u, '')
+  const parent = nodePath.slice(0, nodePath.lastIndexOf('/children/'))
+  const node = nodeAt(document, nodePath)
+  return parents.has(parent) && node?.type === 'text' && node.value === ''
+}
+
+function reportEmptyTextLoss(parent: string, at: number,
+  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder): void {
+  const location = places.get(`${parent}/children/${at}`)
+  if (location === undefined) return
+  const entry: Diagnostic = { code: 'structure-unspellable', severity: 'warning', channel: 'render-loss',
+    message: 'Carve source cannot spell a text node here' }
+  order.set(entry, placeAt(entry, location.node, location.place, ''))
+  added.push(entry)
 }
 
 function replacedCodeLoss(document: DocumentNode, entry: Diagnostic, parents: Set<string>): boolean {
@@ -434,9 +463,13 @@ function childrenAt(document: DocumentNode, path: string): Node[] {
 function reconcileCodeSlot(document: DocumentNode, readback: DocumentNode, parent: string,
   places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder): void {
   const original = childrenAt(document, parent)
-  const read = childrenAt(readback, parent).filter(node => node.type === 'code')
   const supplied = original.flatMap((node, at) => node.type === 'code' ? [{ node, at }] : [])
-  if (supplied.length < 2) return
+  const read = childrenAt(readback, parent).filter(node => node.type === 'code')
+  reconcileCodeSegment(parent, supplied, read, places, added, order)
+}
+
+function reconcileCodeSegment(parent: string, supplied: { node: Node; at: number }[], read: Node[],
+  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder): void {
   let cursor = 0
   for (const actual of read) {
     if (actual.type !== 'code' || cursor >= supplied.length) break

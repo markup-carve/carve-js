@@ -39,6 +39,19 @@ it('C2-W-011: three empty code nodes retain every original loss path', () => {
   ] })
 })
 
+it('C2-W-011: an omitted empty text sibling loses its structure before a code run', () => {
+  const nodes: Inline[] = [{ type: 'text', value: '' },
+    { type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'code', value: '', attrs: { classes: ['c'] } }, { type: 'code', value: '' }]
+  expect(write(nodes)).toEqual({ source: '``{.c}``{.c}``\n', losses: [
+    'structure-unspellable /children/0/children/0',
+    'field-unspellable /children/0/children/1/value',
+    'field-unspellable /children/0/children/1/attrs',
+    'structure-unspellable /children/0/children/2',
+    'structure-unspellable /children/0/children/3',
+  ] })
+})
+
 it('earlier matching attributes do not preserve a later empty code attribute', () => {
   const nodes: Inline[] = [{ type: 'code', value: 'a', attrs: { classes: ['c'] } },
     { type: 'code', value: '', attrs: { classes: ['c'] } },
