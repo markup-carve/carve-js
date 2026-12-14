@@ -277,14 +277,16 @@ function wordLists(parent: Parent, rawHtml: boolean): void {
   const children = parent.childNodes
   const items = children.map(wordItem)
   const following: Array<WordItem | undefined> = children.map(() => undefined)
-  let next: WordItem | undefined
+  const nextAtLevel = new Map<string, WordItem>()
   for (let at = children.length - 1; at >= 0; at--) {
     const child = children[at]
     if (child === undefined) continue
-    following[at] = next
     const item = items[at]
-    if (item !== undefined) next = item
-    else if (!isBlank(child) && !(isComment(child) && !rawHtml)) next = undefined
+    if (item !== undefined) {
+      const key = `${item.key}:${item.level}`
+      following[at] = nextAtLevel.get(key)
+      nextAtLevel.set(key, item)
+    } else if (!isBlank(child) && !(isComment(child) && !rawHtml)) nextAtLevel.clear()
   }
   for (let at = 0; at < children.length; at++) {
     const child = children[at]
@@ -318,6 +320,37 @@ export function wordPaste(root: Parent, rawHtml: boolean): void {
   if (isWordClipboard(root)) visitWord(root, rawHtml)
 }
 
+function setDocsStyle(node: Html.Element, kept: Array<[string, string]>): void {
+  node.attrs = node.attrs.flatMap(entry => entry.name !== 'style' ? [entry] : kept.length === 0 ? []
+    : [{ name: 'style', value: kept.map(([key, value]) => `${key}: ${value}`).join('; ') }])
+}
+
+function normalWeightSpan(node: Html.ChildNode): node is Html.Element {
+  if (!isElement(node) || node.tagName !== 'span') return false
+  const weight = styleOf(node, 'font-weight')?.toLowerCase()
+  return weight === 'normal' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) < 600
+}
+
+function splitBoldChildren(node: Html.Element, italic: boolean): Html.ChildNode[] | undefined {
+  if (!content(node).some(normalWeightSpan)) return undefined
+  const output: Html.ChildNode[] = []
+  let pending: Html.ChildNode[] = []
+  const flush = (): void => {
+    if (pending.length === 0) return
+    output.push(element('strong', italic ? [element('em', pending)] : pending))
+    pending = []
+  }
+  for (const child of content(node)) {
+    if (!normalWeightSpan(child)) { pending.push(child); continue }
+    flush()
+    setDocsStyle(child, declarations(attr(child, 'style') ?? '').filter(([key]) => key !== 'font-weight'))
+    const normal = child.attrs.length === 0 ? content(child) : [child]
+    output.push(...(italic ? [element('em', normal)] : normal))
+  }
+  flush()
+  return output
+}
+
 function docsSpan(node: Html.Element): Html.ChildNode[] {
   const style = declarations(attr(node, 'style') ?? '')
   const weight = style.filter(([key]) => key === 'font-weight').at(-1)?.[1].toLowerCase()
@@ -325,8 +358,13 @@ function docsSpan(node: Html.Element): Html.ChildNode[] {
   const bold = weight === 'bold' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) >= 600
   if (!bold && !italic) return [node]
   const kept = style.filter(([key]) => key !== 'font-weight' && key !== 'font-style')
-  node.attrs = node.attrs.flatMap(entry => entry.name !== 'style' ? [entry] : kept.length === 0 ? []
-    : [{ name: 'style', value: kept.map(([key, value]) => `${key}: ${value}`).join('; ') }])
+  setDocsStyle(node, kept)
+  const parts = bold ? splitBoldChildren(node, italic) : undefined
+  if (parts !== undefined) {
+    if (node.attrs.length === 0) return parts
+    replaceChildren(node, parts)
+    return [node]
+  }
   node.tagName = bold ? 'strong' : 'em'
   node.nodeName = node.tagName
   if (bold && italic) replaceChildren(node, [element('em', content(node))])

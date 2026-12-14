@@ -99,6 +99,12 @@ describe('producer paste adapters (carve#6273)', () => {
     expect(read('<b>intentional</b>', 'google-docs')).toContain('*intentional*')
     expect(read('<b id="docs-internal-guid-x"><span style="font-weight:400;font-weight:700">Bold</span></b>',
       'google-docs')).toContain('*Bold*')
+    const nested = importDocument('<b id="docs-internal-guid-x"><span style="font-weight:700">Bold '
+      + '<span style="font-weight:400">plain</span> bold</span></b>',
+    { from: 'html', adapter: 'google-docs' })
+    expect(nested.tree.children).toMatchObject([{
+      type: 'paragraph', children: [{ type: 'strong' }, { type: 'text', value: 'plain' }, { type: 'strong' }],
+    }])
     expect(read('<b id="docs-internal-guid-x"><span id=target lang=fr '
       + 'style="font-weight:700;color:red">Bold</span></b>', 'google-docs'))
       .toContain('*Bold*{#target :fr style="color: red"}')
@@ -135,6 +141,13 @@ describe('producer paste adapters (carve#6273)', () => {
     const laterRoman = importDocument(item('V.', 'Five') + item('VI.', 'Six'),
       { from: 'html', adapter: 'word' })
     expect(laterRoman.tree.children).toMatchObject([{
+      type: 'list', marker: { style: 'I', start: 5 },
+      children: [{ type: 'list_item' }, { type: 'list_item' }],
+    }])
+    const nestedRoman = importDocument(item('V.', 'Five')
+      + '<p style="mso-list:l0 level2 lfo1"><span style="mso-list:Ignore">1.</span>Inner</p>'
+      + item('VI.', 'Six'), { from: 'html', adapter: 'word' })
+    expect(nestedRoman.tree.children).toMatchObject([{
       type: 'list', marker: { style: 'I', start: 5 },
       children: [{ type: 'list_item' }, { type: 'list_item' }],
     }])
