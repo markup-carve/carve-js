@@ -150,11 +150,13 @@ function docsSpan(node: Html.Element): Html.ChildNode[] {
   const italic = style.find(([key]) => key === 'font-style')?.[1].toLowerCase() === 'italic'
   const bold = weight === 'bold' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) >= 600
   if (!bold && !italic) return [node]
-  node.attrs = node.attrs.filter(entry => entry.name !== 'style')
-  let children = content(node)
-  if (italic) children = [element('em', children)]
-  if (bold) children = [element('strong', children)]
-  return children
+  const kept = style.filter(([key]) => key !== 'font-weight' && key !== 'font-style')
+  node.attrs = node.attrs.flatMap(entry => entry.name !== 'style' ? [entry] : kept.length === 0 ? []
+    : [{ name: 'style', value: kept.map(([key, value]) => `${key}: ${value}`).join('; ') }])
+  node.tagName = bold ? 'strong' : 'em'
+  node.nodeName = node.tagName
+  if (bold && italic) replaceChildren(node, [element('em', content(node))])
+  return [node]
 }
 
 function visitDocs(parent: Parent): void {
