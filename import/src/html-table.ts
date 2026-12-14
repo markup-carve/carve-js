@@ -41,8 +41,11 @@ function tableCell(node: Html.Element, context: HtmlContext, inHead: boolean, ro
   const rowspan = htmlRowspan(node, context, rowsLeft, htmlRowsLeft)
   if (colspan !== undefined) result.colspan = colspan
   if (rowspan !== undefined) result.rowspan = rowspan
-  const styled = cellMarks(node, result, inHead, context)
-  Object.assign(result, attrs(context, node, ['colspan', 'rowspan', 'scope', 'align', 'valign', ...(styled ? ['style'] : [])]))
+  const declared = cellMarks(node, result, inHead, context)
+  const rest = declared?.rest
+  const source = rest === undefined ? node : withStyle(node, rest)
+  Object.assign(result, attrs(context, source, ['colspan', 'rowspan', 'scope', 'align', 'valign',
+    ...(declared !== undefined && rest === undefined ? ['style'] : [])]))
   return result
 }
 
@@ -70,40 +73,59 @@ function cellAxis<T extends string>(node: Html.Element, name: string, set: reado
 
 /**
  * C2-H-056 to C2-H-058, C2-M-040: the scope, other than the default a render writes on every header cell, and the
- * alignments. Returns whether the `style` gave an alignment, which then is no authored style.
+ * alignments. Returns what the `style` gave, which then is no authored style beyond its remaining declarations.
  */
-function cellMarks(node: Html.Element, result: TableCellNode, inHead: boolean, context: HtmlContext): boolean {
+function cellMarks(node: Html.Element, result: TableCellNode, inHead: boolean, context: HtmlContext): CellStyle | undefined {
   const scope = cellValue(node, 'scope', SCOPES, context)
   const implied = node.tagName === 'th' && scope === (inHead ? 'col' : 'row')
   if (!implied && scope !== undefined) result.scope = scope
-  const declared = cellStyle(attr(node, 'style'))
+  const style = attr(node, 'style')
+  const declared = style === undefined ? undefined : cellStyle(style)
   const align = cellAxis(node, 'align', ALIGNS, declared?.align, context)
   const valign = cellAxis(node, 'valign', VALIGNS, declared?.valign, context)
   if (align !== undefined) result.align = align
   if (valign !== undefined) result.valign = valign
-  return declared !== undefined
+  return declared
 }
 
 type CellAlign = typeof ALIGNS[number]
 type CellValign = typeof VALIGNS[number]
 
-/** C2-M-040: a `style` exactly as a render writes it (C2-H-057): one declaration of either axis, or both in order. */
-function cellStyle(style: string | undefined): { align?: CellAlign, valign?: CellValign } | undefined {
-  if (style === undefined) return undefined
-  const align = declaration(style, 'text-align: ', ALIGNS)
-  if (align !== undefined) return { align }
-  const valign = declaration(style, 'vertical-align: ', VALIGNS)
-  if (valign !== undefined) return { valign }
-  const gap = style.indexOf('; ')
-  const first = gap < 0 ? undefined : declaration(style.slice(0, gap + 1), 'text-align: ', ALIGNS)
-  const second = gap < 0 ? undefined : declaration(style.slice(gap + 2), 'vertical-align: ', VALIGNS)
-  return first !== undefined && second !== undefined ? { align: first, valign: second } : undefined
+interface CellStyle {
+  align?: CellAlign
+  valign?: CellValign
+  /** The declarations left once those of a given axis are taken out, joined with `; `. */
+  rest?: string
 }
 
-function declaration<T extends string>(text: string, property: string, set: readonly T[]): T | undefined {
-  if (!text.startsWith(property) || !text.endsWith(';')) return undefined
-  const value = text.slice(property.length, -1)
+/**
+ * C2-M-040: a cell `style` read as declarations (C2-M-041). Each axis whose applying declaration holds a value of its
+ * set gives the alignment and takes every declaration of its property out; a style that gives no axis is no reading.
+ */
+function cellStyle(style: string): CellStyle | undefined {
+  const all = declarations(style)
+  const align = axisValue(all, 'text-align', ALIGNS)
+  const valign = axisValue(all, 'vertical-align', VALIGNS)
+  if (align === undefined && valign === undefined) return undefined
+  const result: CellStyle = {}
+  if (align !== undefined) result.align = align
+  if (valign !== undefined) result.valign = valign
+  const rest = all.filter(item => !(align !== undefined && item.name === 'text-align')
+    && !(valign !== undefined && item.name === 'vertical-align')).map(item => item.text).join('; ')
+  if (rest !== '') result.rest = rest
+  return result
+}
+
+function axisValue<T extends string>(all: readonly Declaration[], property: string, set: readonly T[]): T | undefined {
+  const applies = applying(all, property)
+  if (applies === undefined) return undefined
+  const value = asciiLower(applies.value)
   return isKind(set, value) ? value : undefined
+}
+
+/** The element with its `style` value replaced, so that the attribute keeps its place among the others. */
+function withStyle(node: Html.Element, value: string): Html.Element {
+  return { ...node, attrs: node.attrs.map(item => item.name === 'style' ? { ...item, value } : item) }
 }
 
 function flattenCellGroup(group: Inline[], pending: Inline[][], dropped: Inline[]): boolean {
@@ -302,28 +324,53 @@ const ASCII_WHITESPACE = /^[\t\n\f\r ]+|[\t\n\f\r ]+$/gu
 /** C2-M-041: `!` and `important` at the end of a value, without ASCII case, ASCII whitespace around the `!`. */
 const IMPORTANT = /[\t\n\f\r ]*![\t\n\f\r ]*important$/iu
 
+interface Declaration {
+  /** The property name without ASCII whitespace around it, in ASCII lower case. */
+  name: string
+  /** The value without ASCII whitespace around it and without its important mark. */
+  value: string
+  important: boolean
+  /** The piece as written, without ASCII whitespace around it. */
+  text: string
+}
+
+/** C2-M-041: a `style` split at each `;` into declarations, an empty piece skipped. */
+function declarations(style: string): Declaration[] {
+  const result: Declaration[] = []
+  for (const piece of style.split(';')) {
+    const text = piece.replace(ASCII_WHITESPACE, '')
+    if (text === '') continue
+    const colon = text.indexOf(':')
+    const name = colon < 0 ? '' : asciiLower(text.slice(0, colon).replace(ASCII_WHITESPACE, ''))
+    const value = colon < 0 ? '' : text.slice(colon + 1).replace(ASCII_WHITESPACE, '')
+    const mark = IMPORTANT.exec(value)
+    result.push({ name, value: mark === null ? value : value.slice(0, mark.index), important: mark !== null, text })
+  }
+  return result
+}
+
+/** C2-M-041: the declaration of `property` that applies is the last one marked important, or else the last one. */
+function applying(all: readonly Declaration[], property: string): Declaration | undefined {
+  let last: Declaration | undefined
+  let lastImportant: Declaration | undefined
+  for (const item of all) {
+    if (item.name !== property) continue
+    if (item.important) lastImportant = item
+    else last = item
+  }
+  return lastImportant ?? last
+}
+
 /**
- * C2-M-041: the style of a `<col>` read as declarations. The `width` that applies is the last one marked important, or
- * else the last one, and gives a width only where it is `N%`; `other` says whether any other declaration stands beside
- * it, and `important` whether the width that applies is marked important.
+ * C2-M-041: the style of a `<col>` read as declarations. The `width` that applies gives a width only where it is
+ * `N%`; `other` says whether any other declaration stands beside it, and `important` whether that width is marked
+ * important.
  */
 function colStyleWidth(style: string): { width: number | undefined, other: boolean, important: boolean } {
-  let last: string | undefined
-  let lastImportant: string | undefined
-  let declarations = 0
-  for (const piece of style.split(';')) {
-    if (piece.replace(ASCII_WHITESPACE, '') === '') continue
-    declarations++
-    const colon = piece.indexOf(':')
-    if (colon < 0 || piece.slice(0, colon).replace(ASCII_WHITESPACE, '').toLowerCase() !== 'width') continue
-    const value = piece.slice(colon + 1).replace(ASCII_WHITESPACE, '')
-    const mark = IMPORTANT.exec(value)
-    if (mark === null) last = value
-    else lastImportant = value.slice(0, mark.index)
-  }
-  const applies = lastImportant ?? last
-  return { width: applies === undefined ? undefined : percentWidth(applies), other: declarations > 1,
-    important: lastImportant !== undefined }
+  const all = declarations(style)
+  const applies = applying(all, 'width')
+  return { width: applies === undefined ? undefined : percentWidth(applies.value), other: all.length > 1,
+    important: applies?.important === true }
 }
 
 /** C2-M-041, C2-B-212: `N%` with N a decimal number above 0 and at most 100, as a fraction. */
