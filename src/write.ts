@@ -500,7 +500,7 @@ export function writeTreeWithStats(document: DocumentNode, options: WriteOptions
   w.work.source = original?.length ?? 0
   const source = writeTrimmed(w, run, document, original)
   referenceHrefLosses(w, document, source, linkKeys)
-  const diagnostics = writerDiagnostics(document, w, stats, budget, check)
+  const diagnostics = writerDiagnostics(document, w, stats, source, budget, check)
   stats.parses = w.parses
   const first = { output: { source, diagnostics }, stats }
   const retryCode = (tree: DocumentNode) => writeTreeWithStats(tree, options, path, check, linkKeys, original,
