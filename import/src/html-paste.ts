@@ -1,6 +1,7 @@
 // Producer-specific HTML cleanup before the generic importer reads semantic elements.
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { attr, content, isBlank, isComment, isElement, isText } from './html-dom.ts'
+import { isBlockElement } from './html-elements.ts'
 
 type Parent = Html.ParentNode
 type OrderedStyle = 'a' | 'A' | 'i' | 'I'
@@ -331,119 +332,20 @@ export function wordPaste(root: Parent, rawHtml: boolean): void {
   if (isWordClipboard(root)) visitWord(root, rawHtml)
 }
 
-function setDocsStyle(node: Html.Element, kept: Array<[string, string]>): void {
-  node.attrs = node.attrs.flatMap(entry => entry.name !== 'style' ? [entry] : kept.length === 0 ? []
-    : [{ name: 'style', value: kept.map(([key, value]) => `${key}: ${value}`).join('; ') }])
+interface DocsState {
+  bold: boolean
+  italic: boolean
+  unmappedWeight: boolean
+  unmappedStyle: boolean
 }
 
-function consumeNormalWeight(node: Html.Element, overrides: WeakSet<Html.Element>): void {
-  if (overrides.has(node)) {
-    setDocsStyle(node, declarations(attr(node, 'style') ?? '').filter(([key]) => key !== 'font-weight'))
-    return
-  }
-  for (const child of content(node)) if (isElement(child)) consumeNormalWeight(child, overrides)
-  if (node.tagName !== 'span') replaceChildren(node, content(node).flatMap(child =>
-    isElement(child) && child.tagName === 'span' && child.attrs.length === 0 ? content(child) : [child]))
-}
-
-function wrapDocs(children: Html.ChildNode[], bold: boolean, italic: boolean): Html.ChildNode[] {
-  if (children.length === 0) return []
-  const only = children[0]
-  const inner = italic && !(only !== undefined && children.length === 1 && isElement(only) && only.tagName === 'em')
-    ? [element('em', children)] : children
-  const first = inner[0]
-  return bold && !(first !== undefined && inner.length === 1 && isElement(first) && first.tagName === 'strong')
-    ? [element('strong', inner)] : inner
-}
-
-interface DocsSegment {
+interface DocsRun {
   node: Html.ChildNode
-  normalWeight: boolean
-  normalStyle: boolean
+  bold: boolean
+  italic: boolean
 }
 
-function overrideDocsSegment(part: DocsSegment, italic: boolean, weightOverrides: WeakSet<Html.Element>,
-  styleOverrides: WeakSet<Html.Element>): Html.ChildNode[] {
-  const child = part.node
-  const normalWeight = part.normalWeight
-  const normalStyle = italic && part.normalStyle
-  if (isElement(child) && normalWeight) consumeNormalWeight(child, weightOverrides)
-  if (isElement(child) && normalStyle) consumeNormalStyle(child, styleOverrides)
-  const normal = isElement(child) && child.tagName === 'span' && child.attrs.length === 0 ? content(child) : [child]
-  return wrapDocs(normal, !normalWeight, italic && !normalStyle)
-}
-
-function docsSegments(node: Html.ChildNode, weightOverrides: WeakSet<Html.Element>,
-  styleOverrides: WeakSet<Html.Element>): DocsSegment[] {
-  if (!isElement(node)) return [{ node, normalWeight: false, normalStyle: false }]
-  const normalWeight = weightOverrides.has(node)
-  const normalStyle = styleOverrides.has(node)
-  if (normalWeight || normalStyle) return [{ node, normalWeight, normalStyle }]
-  const children = content(node).flatMap(child => docsSegments(child, weightOverrides, styleOverrides))
-  if (!children.some(child => child.normalWeight || child.normalStyle)) return [{ node, normalWeight: false, normalStyle: false }]
-  const groups: DocsSegment[][] = []
-  for (const child of children) {
-    const last = groups.at(-1)
-    if (last?.[0]?.normalWeight === child.normalWeight && last[0]?.normalStyle === child.normalStyle) last.push(child)
-    else groups.push([child])
-  }
-  return groups.map(group => {
-    const copy = defaultTreeAdapter.createElement(node.tagName, node.namespaceURI, node.attrs.map(entry => ({ ...entry })))
-    replaceChildren(copy, group.map(child => child.node))
-    return { node: copy, normalWeight: group[0]?.normalWeight ?? false, normalStyle: group[0]?.normalStyle ?? false }
-  })
-}
-
-function splitBoldChildren(node: Html.Element, italic: boolean, weightOverrides: WeakSet<Html.Element>,
-  styleOverrides: WeakSet<Html.Element>): Html.ChildNode[] | undefined {
-  const segments = content(node).flatMap(child => docsSegments(child, weightOverrides, styleOverrides))
-  if (!segments.some(child => child.normalWeight || (italic && child.normalStyle))) return undefined
-  const output: Html.ChildNode[] = []
-  let pending: Html.ChildNode[] = []
-  const flush = (): void => {
-    if (pending.length === 0) return
-    output.push(...wrapDocs(pending, true, italic))
-    pending = []
-  }
-  for (const part of segments) {
-    if (!part.normalWeight && !(italic && part.normalStyle)) { pending.push(part.node); continue }
-    flush()
-    output.push(...overrideDocsSegment(part, italic, weightOverrides, styleOverrides))
-  }
-  flush()
-  return output
-}
-
-function consumeNormalStyle(node: Html.Element, overrides: WeakSet<Html.Element>): void {
-  if (overrides.has(node)) {
-    setDocsStyle(node, declarations(attr(node, 'style') ?? '').filter(([key]) => key !== 'font-style'))
-    return
-  }
-  for (const child of content(node)) if (isElement(child)) consumeNormalStyle(child, overrides)
-  if (node.tagName !== 'span') replaceChildren(node, content(node).flatMap(child =>
-    isElement(child) && child.tagName === 'span' && child.attrs.length === 0 ? content(child) : [child]))
-}
-
-function splitItalicChildren(node: Html.Element, overrides: WeakSet<Html.Element>): Html.ChildNode[] | undefined {
-  const segments = content(node).flatMap(child => docsSegments(child, new WeakSet<Html.Element>(), overrides))
-  if (!segments.some(child => child.normalStyle)) return undefined
-  const output: Html.ChildNode[] = []
-  let pending: Html.ChildNode[] = []
-  const flush = (): void => {
-    if (pending.length === 0) return
-    output.push(element('em', pending))
-    pending = []
-  }
-  for (const part of segments) {
-    const child = part.node
-    if (!part.normalStyle) { pending.push(child); continue }
-    flush()
-    if (isElement(child)) consumeNormalStyle(child, overrides)
-    output.push(...(isElement(child) && child.tagName === 'span' && child.attrs.length === 0 ? content(child) : [child]))
-  }
-  flush()
-  return output
-}
+const PLAIN_DOCS: DocsState = { bold: false, italic: false, unmappedWeight: false, unmappedStyle: false }
 
 function normalWeight(weight: string | undefined): boolean {
   return weight === 'normal' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) < 600
@@ -453,101 +355,118 @@ function boldWeight(weight: string | undefined): boolean {
   return weight === 'bold' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) >= 600
 }
 
-interface DocsStyle {
-  bold: boolean
-  italic: boolean
-  normalWeight: boolean
-  normalStyle: boolean
-  kept: Array<[string, string]>
-}
-
-function docsStyle(node: Html.Element): DocsStyle {
-  const declarationsOfNode = declarations(attr(node, 'style') ?? '')
-  const weight = declarationsOfNode.filter(([key]) => key === 'font-weight').at(-1)?.[1].toLowerCase()
-  const fontStyle = declarationsOfNode.filter(([key]) => key === 'font-style').at(-1)?.[1].toLowerCase()
-  const bold = boldWeight(weight)
-  const italic = fontStyle === 'italic'
-  const mappedWeight = bold || normalWeight(weight)
-  const mappedStyle = italic || fontStyle === 'normal'
-  return {
-    bold,
-    italic,
-    normalWeight: normalWeight(weight),
-    normalStyle: fontStyle === 'normal',
-    kept: declarationsOfNode.filter(([key]) => !(key === 'font-weight' && mappedWeight)
-      && !(key === 'font-style' && mappedStyle)),
+function docsStyle(node: Html.Element, inherited: DocsState): DocsState {
+  const style = declarations(attr(node, 'style') ?? '')
+  const weight = style.filter(([key]) => key === 'font-weight').at(-1)?.[1].toLowerCase()
+  const fontStyle = style.filter(([key]) => key === 'font-style').at(-1)?.[1].toLowerCase()
+  if (node.tagName !== 'span') return {
+    ...inherited,
+    unmappedWeight: inherited.unmappedWeight || weight !== undefined,
+    unmappedStyle: inherited.unmappedStyle || fontStyle !== undefined,
   }
+  const bold = boldWeight(weight) ? true : normalWeight(weight) ? false : inherited.bold
+  const italic = fontStyle === 'italic' ? true : fontStyle === 'normal' ? false : inherited.italic
+  const consumeWeight = boldWeight(weight) || normalWeight(weight) && !inherited.unmappedWeight
+  const consumeStyle = fontStyle === 'italic' || fontStyle === 'normal' && !inherited.unmappedStyle
+  const kept = style.filter(([key]) => !(key === 'font-weight' && consumeWeight)
+    && !(key === 'font-style' && consumeStyle))
+  node.attrs = node.attrs.flatMap(entry => entry.name !== 'style' ? [entry] : kept.length === 0 ? []
+    : [{ name: 'style', value: kept.map(([key, value]) => `${key}: ${value}`).join('; ') }])
+  return { ...inherited, bold, italic }
 }
 
-function markedDocsSpan(node: Html.Element, bold: boolean, italic: boolean,
-  overrides: WeakSet<Html.Element>, styleOverrides: WeakSet<Html.Element>): Html.ChildNode[] {
-  const parts = bold ? splitBoldChildren(node, italic, overrides, styleOverrides)
-    : italic ? splitItalicChildren(node, styleOverrides) : undefined
-  if (parts !== undefined) {
-    if (node.attrs.length === 0) return parts
-    replaceChildren(node, parts)
-    return [node]
-  }
-  node.tagName = bold ? 'strong' : 'em'
-  node.nodeName = node.tagName
-  if (bold && italic) replaceChildren(node, [element('em', content(node))])
-  return [node]
+function wrapDocsRun(children: Html.ChildNode[], bold: boolean, italic: boolean): Html.ChildNode[] {
+  if (children.length === 0) return []
+  const inner = italic ? [element('em', children)] : children
+  return bold ? [element('strong', inner)] : inner
 }
 
-function docsSpan(node: Html.Element, overrides: WeakSet<Html.Element>, styleOverrides: WeakSet<Html.Element>,
-  consumed: WeakSet<Html.Element>): Html.ChildNode[] {
-  const { bold, italic, normalWeight: weightNormal, normalStyle, kept } = docsStyle(node)
-  if (bold || italic || weightNormal || normalStyle) consumed.add(node)
-  if (weightNormal) overrides.add(node)
-  if (normalStyle) styleOverrides.add(node)
-  setDocsStyle(node, kept)
-  return bold || italic ? markedDocsSpan(node, bold, italic, overrides, styleOverrides) : [node]
-}
-
-function semanticDocs(node: Html.Element, overrides: WeakSet<Html.Element>,
-  styleOverrides: WeakSet<Html.Element>): Html.ChildNode[] {
-  const parts = node.tagName === 'strong'
-    ? splitBoldChildren(node, false, overrides, styleOverrides) : splitItalicChildren(node, styleOverrides)
-  if (parts === undefined) return [node]
-  if (node.attrs.length === 0) return parts
-  node.tagName = 'span'
-  node.nodeName = 'span'
-  replaceChildren(node, parts)
-  return [node]
-}
-
-function visitDocs(parent: Parent, overrides: WeakSet<Html.Element>, styleOverrides: WeakSet<Html.Element>,
-  consumed: WeakSet<Html.Element>): void {
+function finalizeDocsRuns(runs: DocsRun[]): Html.ChildNode[] {
   const output: Html.ChildNode[] = []
-  for (const child of parent.childNodes) {
-    if (!isElement(child)) { output.push(child); continue }
-    visitDocs(child, overrides, styleOverrides, consumed)
-    const id = attr(child, 'id')
-    if (child.tagName === 'b' && id?.startsWith('docs-internal-guid-')) {
-      output.push(...content(child))
-    } else if (child.tagName === 'span') {
-      output.push(...docsSpan(child, overrides, styleOverrides, consumed))
-    } else if (child.tagName === 'strong' || child.tagName === 'em') {
-      output.push(...semanticDocs(child, overrides, styleOverrides))
-    } else output.push(child)
+  let pending: Html.ChildNode[] = []
+  let bold = false
+  let italic = false
+  const flush = (): void => {
+    output.push(...wrapDocsRun(pending, bold, italic))
+    pending = []
   }
-  replaceChildren(parent, output)
+  for (const run of runs) {
+    if (pending.length > 0 && (run.bold !== bold || run.italic !== italic)) flush()
+    bold = run.bold
+    italic = run.italic
+    pending.push(run.node)
+  }
+  flush()
+  return output
 }
 
-function cleanDocs(node: Html.ChildNode, bold: boolean, italic: boolean,
-  consumed: WeakSet<Html.Element>): Html.ChildNode[] {
-  if (!isElement(node)) return [node]
-  const isBold = node.tagName === 'strong'
-  const isItalic = node.tagName === 'em'
-  const children = content(node).flatMap(child => cleanDocs(child, bold || isBold, italic || isItalic, consumed))
-  if (node.attrs.length === 0 && ((isBold && bold) || (isItalic && italic)
-    || (node.tagName === 'span' && consumed.has(node)))) return children
-  replaceChildren(node, children)
-  return [node]
+function docsChildren(parent: Parent, state: DocsState): DocsRun[] {
+  return parent.childNodes.flatMap(child => docsNode(child, state))
+}
+
+function uniformDocsInline(node: Html.Element, runs: DocsRun[], first: DocsRun,
+  inherited: DocsState, semanticSpan: boolean): DocsRun[] {
+  replaceChildren(node, runs.map(run => run.node))
+  if (semanticSpan && (first.bold || first.italic)) {
+    node.tagName = first.bold ? 'strong' : 'em'
+    node.nodeName = node.tagName
+    if (first.bold && first.italic) replaceChildren(node, [element('em', content(node))])
+    return [{ node, bold: false, italic: false }]
+  }
+  if (node.tagName === 'a' && ((first.bold && !inherited.bold) || (first.italic && !inherited.italic))) {
+    replaceChildren(node, finalizeDocsRuns(runs))
+    return [{ node, bold: false, italic: false }]
+  }
+  return [{ node, bold: first.bold, italic: first.italic }]
+}
+
+function docsInline(node: Html.Element, state: DocsState, inherited: DocsState, semanticSpan: boolean): DocsRun[] {
+  const runs = docsChildren(node, state)
+  if (runs.length === 0) return [{ node, bold: false, italic: false }]
+  const first = runs[0]
+  if (first !== undefined && runs.every(run => run.bold === first.bold && run.italic === first.italic)) {
+    return uniformDocsInline(node, runs, first, inherited, semanticSpan)
+  }
+  replaceChildren(node, finalizeDocsRuns(runs))
+  return [{ node, bold: false, italic: false }]
+}
+
+function semanticDocsFlags(node: Html.Element, inherited: DocsState): {
+  bold: boolean; italic: boolean; span: boolean
+} {
+  return {
+    bold: node.tagName === 'strong' || node.tagName === 'b',
+    italic: node.tagName === 'em' || node.tagName === 'i',
+    span: node.tagName === 'span' && !inherited.bold && !inherited.italic
+      && (boldWeight(styleOf(node, 'font-weight')?.toLowerCase())
+        || styleOf(node, 'font-style')?.toLowerCase() === 'italic'),
+  }
+}
+
+function transparentDocs(node: Html.Element, state: DocsState, bold: boolean, italic: boolean): DocsRun[] | undefined {
+  if (bold || italic) {
+    if (node.attrs.length === 0) return docsChildren(node, state)
+    node.tagName = 'span'
+    node.nodeName = 'span'
+  }
+  return node.tagName === 'span' && node.attrs.length === 0 ? docsChildren(node, state) : undefined
+}
+
+function docsNode(node: Html.ChildNode, inherited: DocsState): DocsRun[] {
+  if (!isElement(node)) return [{ node, bold: inherited.bold, italic: inherited.italic }]
+  const docsCarrier = node.tagName === 'b' && attr(node, 'id')?.startsWith('docs-internal-guid-')
+  if (docsCarrier) return docsChildren(node, inherited)
+  const semantic = semanticDocsFlags(node, inherited)
+  const state = docsStyle(node, { ...inherited, bold: inherited.bold || semantic.bold,
+    italic: inherited.italic || semantic.italic })
+  if (isBlockElement(node)) {
+    replaceChildren(node, finalizeDocsRuns(docsChildren(node, { ...state, bold: false, italic: false })))
+    return [{ node, bold: false, italic: false }]
+  }
+  const transparent = transparentDocs(node, state, semantic.bold, semantic.italic)
+  return transparent ?? docsInline(node, state, inherited, semantic.span)
 }
 
 export function googleDocsPaste(root: Parent): void {
-  const consumed = new WeakSet<Html.Element>()
-  visitDocs(root, new WeakSet<Html.Element>(), new WeakSet<Html.Element>(), consumed)
-  replaceChildren(root, root.childNodes.flatMap(child => cleanDocs(child, false, false, consumed)))
+  replaceChildren(root, finalizeDocsRuns(docsChildren(root, PLAIN_DOCS)))
 }

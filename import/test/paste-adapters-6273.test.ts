@@ -296,7 +296,7 @@ describe('Google Docs effective style overrides (carve#8233)', () => {
       expect(result, `variant ${at}`).toContain(`bold${at}`)
       expect(result, `variant ${at}`).toContain(`tail${at}`)
       expect(result, `variant ${at}`).not.toContain('font-weight')
-      if (at % 3 === 0 || at % 5 === 0) expect(result, `variant ${at}`).toContain(`[plain${at}](/x)`)
+      if (at % 3 === 0 || at % 5 === 0) expect(result.match(/\(\/x\)/g), `variant ${at}`).toHaveLength(1)
     }
   })
 
@@ -334,11 +334,11 @@ describe('Google Docs effective style overrides (carve#8233)', () => {
     ],
     [
       '<span style="font-weight:700">A <a href="/x"><span style="font-weight:400">plain</span> bold</a> C</span>',
-      '{*A *}[plain](/x)*[ bold](/x) C*\n',
+      '{*A *}[plain{* bold*}](/x){* C*}\n',
     ],
     [
       '<span style="font-style:italic">A <a href="/x"><span style="font-style:normal">plain</span> italic</a> C</span>',
-      '{/A /}[plain](/x)/[ italic](/x) C/\n',
+      '{/A /}[plain{/ italic/}](/x){/ C/}\n',
     ],
     [
       '<strong>A <span style="font-weight:normal">plain</span> C</strong>',
@@ -347,6 +347,32 @@ describe('Google Docs effective style overrides (carve#8233)', () => {
     [
       '<em>A <span style="font-style:normal">plain</span> C</em>',
       '{/A /}plain{/ C/}\n',
+    ],
+    [
+      '<span style="font-weight:700;font-style:italic">A <span style="font-weight:400">B '
+      + '<span style="font-style:normal">C</span> D</span> E</span>',
+      '*{/A /}*{/B /}C{/ D/}*{/ E/}*\n',
+    ],
+    [
+      '<span style="font-weight:700">A <a href="/x" id="target">B '
+      + '<span style="font-weight:400">N</span> C</a> D</span>',
+      '{*A *}[{*B *}N{* C*}](/x){#target}{* D*}\n',
+    ],
+    [
+      '<i>A <span style="font-style:normal">B</span> C</i>',
+      '{/A /}B{/ C/}\n',
+    ],
+    [
+      '<b>A <span style="font-weight:normal">B</span> C</b>',
+      '{*A *}B{* C*}\n',
+    ],
+    [
+      '<span style="font-weight:700">A <strong>X <span style="font-weight:400">N</span> Y</strong> C</span>',
+      '{*A X *}N{* Y C*}\n',
+    ],
+    [
+      '<p style="font-weight:700">A <span style="font-weight:normal">N</span> C</p>',
+      '{style=font-weight:700}\nA [N]{style="font-weight: normal"} C\n',
     ],
   ])('imports an effective style transition', (html, expected) => {
     expect(importDocument(html, { from: 'html', adapter: 'google-docs' }).source).toBe(expected)
