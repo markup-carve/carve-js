@@ -67,6 +67,12 @@ describe('producer paste adapters (carve#6273)', () => {
     expect(source).toContain('[Here](#target)')
   })
 
+  it('cleans a Word clipboard fragment without a list and keeps saved-note export metadata', () => {
+    expect(read('<!--StartFragment--><p class="MsoNormal keep" style="mso-spacerun:yes;color:red">Text</p>',
+      'word')).toContain('{.keep style="color: red"}')
+    expect(read('<p class="MsoNormal">Text</p>', 'word')).toContain('{.MsoNormal}')
+  })
+
   it('checks 1,000 producer variants across marker, depth, sibling, and inline shapes', () => {
     for (let at = 0; at < 1000; at++) {
       const level = 1 + at % 3
