@@ -9,6 +9,34 @@ function write(children: Inline[]): { source: string; losses: string[] } {
   return { source: result.source, losses: result.diagnostics.map(item => `${item.code} ${item.path ?? ''}`) }
 }
 
+it('reports separator text absorbed by an empty code run (#8230)', () => {
+  expect(write([{ type: 'code', value: '' }, { type: 'code', value: '' },
+    { type: 'text', value: 'x' }, { type: 'code', value: '' }])).toEqual({
+    source: '``x``\n', losses: [
+      'field-unspellable /children/0/children/0/value',
+      'structure-unspellable /children/0/children/1',
+      'structure-unspellable /children/0/children/2',
+      'structure-unspellable /children/0/children/3',
+    ],
+  })
+})
+
+it('aligns empty code runs separately across a hard break (#8231)', () => {
+  expect(write([{ type: 'code', value: '', attrs: { classes: ['a'] } },
+    { type: 'code', value: '' }, { type: 'hard_break' },
+    { type: 'code', value: '', attrs: { classes: ['b'] } },
+    { type: 'code', value: '' }])).toEqual({
+    source: '``{.a}``\\\n``{.b}``\n', losses: [
+      'field-unspellable /children/0/children/0/value',
+      'field-unspellable /children/0/children/0/attrs',
+      'structure-unspellable /children/0/children/1',
+      'field-unspellable /children/0/children/3/value',
+      'field-unspellable /children/0/children/3/attrs',
+      'structure-unspellable /children/0/children/4',
+    ],
+  })
+})
+
 it('aligns two code-bearing paragraphs after an omitted empty paragraph', () => {
   const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: [{ type: 'text', value: '' }] },
