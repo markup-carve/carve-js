@@ -554,7 +554,7 @@ function splitCodeSegments(nodes: Node[]): { node: Node; at: number }[][] {
   const segments: { node: Node; at: number }[][] = [[]]
   nodes.forEach((node, at) => {
     if (node.type === 'text' && node.value !== '') segments.push([])
-    else if (node.type === 'code') segments[segments.length - 1]!.push({ node, at })
+    else if (node.type === 'code') segments.at(-1)?.push({ node, at })
   })
   return segments
 }
