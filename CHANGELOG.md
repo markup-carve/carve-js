@@ -14,18 +14,18 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 ### Fixes
 
 - Markdown export keeps the same tree after a literal bang before a link, a list item starting with a thematic break, a URL backslash, a code-first item, and nested star marks (#6590, #6591, #6588).
-- The writer retains code runs and reports each loss across adjacent code, text, and hard breaks. It also keeps caption escapes and breaks, leaf-attribute openers, and continued image alt lines (#6607, #6604, #6596, #6597, #6552, #6589).
+- The writer retains code runs and reports each loss across adjacent code, text, and hard breaks. It also keeps caption escapes and breaks, leaf-attribute openers, and continued image alt lines. Fix and import move recognized fence line options to attributes (#6607, #6604, #6596, #6597, #6552, #6589, #6600).
 - GFM import keeps table note repair out of frontmatter. Djot import preserves raw-only list paragraphs, quote boundaries, unresolved destinations, indented code, and terminal fence blanks in containers (#6611, #6564, #6555, #6553, #6554, #6599).
 - HTML import preserves escaped output, authored definition language keys, and table-cell alignment from CSS declarations. Word and Google Docs paste keep inherited styles, and unsafe paste nodes are guarded (#6594, #6583, #6592, #6606, #6605).
 - Import and lint report dropped fence metadata, BBCode blocks flattened inside inline tags, and empty Djot class groups accurately; include flattening follows declared AST slots (#6585, #6581, #6608, #6580).
-- The 0.1 upgrade writes the original characters for a changed arrow run, and lint reports findings inside claimed divs (#6593, #6546).
+- The 0.1 upgrade writes the original characters for a changed arrow run, and lint reports findings inside claimed divs. AST comparison preserves context through nested values, and rule-specific lint pairs follow the spec (#6593, #6546, #6578, #6586).
 
 ### Improvements
 
 - `carve merge --keep-layout` retains the source layout of unchanged content in `ours` (#6584).
 - Typed tree builders create common paragraphs, headings, lists, tables, links, and code blocks (#6587).
 - HTML import can map effective alignment to opt-in classes; Word lists and Google Docs styled paste become semantic Carve content (#6601, #6598).
-- `carve COMMAND --help` explains each command and flag, and safe GFM chat import uses fewer instructions (#6563, #6566).
+- `carve COMMAND --help` explains each command and flag, safe GFM chat import uses fewer instructions, and math import no longer pulls in unused KaTeX code (#6563, #6566, #6579).
 
 ## [0.2.1] - 2026-12-12
 
