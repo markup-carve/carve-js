@@ -415,6 +415,7 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
         (sibling.lang !== undefined || sibling.dir !== undefined || sibling.data !== undefined || sibling.metadata !== undefined))) continue
     const readParent = alignedReadbackParent(document, readback, parent, places)
     if (readParent === null) continue
+    if (!sameTextAnchors(siblings, childrenAt(readback, readParent))) continue
     parents.add(parent)
     reconcileCodeSlot(document, readback, parent, readParent, places, added, order, diagnostics)
     siblings.forEach((sibling, at) => {
@@ -459,6 +460,12 @@ function childrenAt(document: DocumentNode, path: string): Node[] {
   let children: Node[] = []
   if (node !== null) forEachSlot(node, (slot, step) => { if (step === 'children') children = [...slot] })
   return children
+}
+
+function sameTextAnchors(original: Node[], readback: Node[]): boolean {
+  const text = (nodes: Node[]): string[] => nodes.flatMap(node =>
+    node.type === 'text' && node.value !== '' ? [node.value] : [])
+  return treesEqual(text(original), text(readback))
 }
 
 /** A missing or shifted outer block cannot be compared at its original path. */
@@ -530,7 +537,6 @@ function reconcileCodeSlot(document: DocumentNode, readback: DocumentNode, paren
   const actual = childrenAt(readback, readParent)
   const suppliedSegments = splitCodeSegments(original)
   const actualSegments = splitCodeSegments(actual)
-  if (suppliedSegments.length !== actualSegments.length) return
   suppliedSegments.forEach((supplied, at) => {
     const read = actualSegments[at]?.map(({ node }) => node) ?? []
     reconcileCodeSegment(parent, supplied, read, places, added, order, diagnostics)
