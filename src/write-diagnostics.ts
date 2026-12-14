@@ -462,7 +462,7 @@ class EmptyCodeLosses {
   private attributeSurvives(node: Extract<Node, { type: 'code' }>, path: string): boolean {
     const match = /^(.*\/children)\/(\d+)$/u.exec(path)
     if (match === null) return false
-    const parentPath = match[1]!.slice(0, -'/children'.length)
+    const parentPath = (match[1] ?? '').slice(0, -'/children'.length)
     const counts = this.countsFor(parentPath)
     const at = Number(match[2])
     const key = JSON.stringify(node.attrs)
@@ -490,7 +490,7 @@ class EmptyCodeLosses {
       const key = keys[at]
       if (key === undefined) continue
       later[at] = right.get(key) ?? 0
-      right.set(key, later[at]! + 1)
+      right.set(key, (later[at] ?? 0) + 1)
     }
     const earlier = new Array<number>(keys.length).fill(0)
     const left = new Map<string, number>()
@@ -500,7 +500,7 @@ class EmptyCodeLosses {
       earlier[at] = left.get(key) ?? 0
       const read = readbackNodes[at]
       if (other.type === 'code' && read?.type === 'code' && other.value === read.value &&
-        JSON.stringify(read.attrs) === key) left.set(key, earlier[at]! + 1)
+        JSON.stringify(read.attrs) === key) left.set(key, (earlier[at] ?? 0) + 1)
     })
     const surviving = new Map<string, number>()
     readbackNodes.forEach(other => {
