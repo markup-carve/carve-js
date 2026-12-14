@@ -416,7 +416,7 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
     if (!reconcilableCodeSiblings(siblings)) continue
     const readParent = alignment.parentFor(parent)
     if (readParent === null) {
-      reportUnalignedCodeAttrs(parent, siblings, alignment, places, added, order)
+      reportUnalignedCodeAttrs(parent, siblings, alignment, places, added, order, diagnostics)
       continue
     }
     const readSiblings = childrenAt(readback, readParent)
@@ -447,9 +447,11 @@ function reconcilableCodeSiblings(siblings: Node[]): boolean {
 
 function reportUnalignedCodeAttrs(parent: string, siblings: Node[],
   alignment: CodeParentAlignment,
-  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder): void {
+  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder,
+  diagnostics: Diagnostic[]): void {
   siblings.forEach((node, at) => {
-    if (node.type === 'code' && node.attrs !== undefined && !alignment.hasSurvivingCode(node)) {
+    if (node.type === 'code' && node.attrs !== undefined && !alignment.hasSurvivingCode(node) &&
+      !hasExistingCodeAttrLoss(parent, at, diagnostics)) {
       reportCodeLoss(parent, { node, at }, 'attrs', places, added, order)
     }
   })
@@ -470,9 +472,16 @@ function reportAbsorbedCodeAttrs(parent: string, siblings: Node[], readSiblings:
     const key = codeAttrsKey(node)
     const count = available.get(key) ?? 0
     if (count > 0) { available.set(key, count - 1); continue }
-    if (diagnostics.some(entry => entry.path === `${parent}/children/${at}/attrs`)) continue
+    if (hasExistingCodeAttrLoss(parent, at, diagnostics)) continue
     reportCodeLoss(parent, { node, at }, 'attrs', places, added, order)
   }
+}
+
+function hasExistingCodeAttrLoss(parent: string, at: number, diagnostics: Diagnostic[]): boolean {
+  const nodePath = `${parent}/children/${at}`
+  return diagnostics.some(entry => entry.code === 'structure-unspellable' && entry.path === nodePath ||
+    entry.code === 'field-unspellable' &&
+    (entry.path === `${nodePath}/attrs` || entry.path?.startsWith(`${nodePath}/attrs/`)))
 }
 
 function reserveSurvivingNonemptyCodes(siblings: Node[], readSiblings: Node[], available: Map<string, number>): void {

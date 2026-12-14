@@ -165,7 +165,7 @@ it('preserves attributes on a nonempty code span before absorbed text', () => {
     { type: 'code', value: '', attrs: { classes: ['c'] } },
   ]).losses
   expect(losses).not.toContain('field-unspellable /children/0/children/0/attrs')
-  expect(losses).toContain('field-unspellable /children/0/children/2/attrs')
+  expect(losses).toContain('structure-unspellable /children/0/children/2')
 })
 
 it('does not lose surviving code attributes solely because its parent shifts', () => {
@@ -178,6 +178,26 @@ it('does not lose surviving code attributes solely because its parent shifts', (
   ] }
   const losses = writeWithDiagnostics(tree).diagnostics.map(item => `${item.code} ${item.path ?? ''}`)
   expect(losses).not.toContain('field-unspellable /children/1/children/0/attrs')
+})
+
+it('does not add broad attributes over a precise shifted loss', () => {
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', children: [{ type: 'text', value: '' }] },
+    { type: 'paragraph', children: [{ type: 'code', value: 'a',
+      attrs: { keyValues: [['k', 'v\nw']] } }, { type: 'code', value: '' }] },
+    { type: 'paragraph', children: [{ type: 'code', value: 'z' }] },
+  ] }
+  const losses = writeWithDiagnostics(tree).diagnostics.map(item => `${item.code} ${item.path ?? ''}`)
+  expect(losses).toContain('field-unspellable /children/1/children/0/attrs/keyValues/0/1')
+  expect(losses).not.toContain('field-unspellable /children/1/children/0/attrs')
+})
+
+it('does not add attribute loss for structurally lost code', () => {
+  const losses = write([{ type: 'code', value: '' },
+    { type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'text', value: 'x' }]).losses
+  expect(losses).toContain('structure-unspellable /children/0/children/1')
+  expect(losses).not.toContain('field-unspellable /children/0/children/1/attrs')
 })
 
 it('keeps attribute losses when only some shifted code parents read back', () => {
