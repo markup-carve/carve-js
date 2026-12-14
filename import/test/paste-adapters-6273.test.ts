@@ -314,6 +314,22 @@ describe('Google Docs effective style overrides (carve#8233)', () => {
       + '<span style="font-style:normal">plain</span> italic</span></b>',
       '{/italic /}plain{/ italic/}\n',
     ],
+    [
+      '<b id="docs-internal-guid-x"><span style="font-weight:700;font-style:italic">L '
+      + '<a href="/x"><span style="font-style:normal">N</span></a> R</span></b>',
+      '*{/L /}*{*[N](/x)*}*{/ R/}*\n',
+    ],
+    [
+      '<b id="docs-internal-guid-x"><span style="font-style:italic">L '
+      + '<a href="/x"><span style="font-weight:700;font-style:normal">N</span></a> R</span></b>',
+      '{/L /}[*N*](/x){/ R/}\n',
+    ],
+    [
+      '<b id="docs-internal-guid-x"><span style="font-weight:700">L '
+      + '<a href="/x"><span style="font-weight:400">N '
+      + '<span style="font-weight:bolder">X</span></span></a> R</span></b>',
+      '{*L *}[N [X]{style="font-weight: bolder"}](/x){* R*}\n',
+    ],
   ])('imports an effective style transition', (html, expected) => {
     expect(importDocument(html, { from: 'html', adapter: 'google-docs' }).source).toBe(expected)
   })
