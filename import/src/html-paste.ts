@@ -138,14 +138,19 @@ function visitWord(parent: Parent): void {
   }
 }
 
-export function wordPaste(root: Parent): void { visitWord(root) }
-
-function cleanMso(parent: Parent): void {
-  for (const child of parent.childNodes) if (isElement(child)) {
-    cleanWordAttrs(child)
-    cleanMso(child)
+function isWordClipboard(root: Parent): boolean {
+  const pending = [...root.childNodes]
+  for (let child = pending.pop(); child !== undefined; child = pending.pop()) {
+    if (isComment(child) && child.data.includes('StartFragment')) return true
+    if (isElement(child)) {
+      if (child.tagName === 'p' && styleOf(child, 'mso-list') !== undefined) return true
+      pending.push(...content(child))
+    }
   }
+  return false
 }
+
+export function wordPaste(root: Parent): void { if (isWordClipboard(root)) visitWord(root) }
 
 function docsSpan(node: Html.Element): Html.ChildNode[] {
   const style = declarations(attr(node, 'style') ?? '')
@@ -175,4 +180,4 @@ function visitDocs(parent: Parent): void {
   replaceChildren(parent, output)
 }
 
-export function googleDocsPaste(root: Parent): void { cleanMso(root); visitDocs(root) }
+export function googleDocsPaste(root: Parent): void { visitDocs(root) }
