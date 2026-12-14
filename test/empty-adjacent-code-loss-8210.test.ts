@@ -68,17 +68,19 @@ it('keeps original paths across 1,000 text and hard-break run variants', () => {
         { type: 'hard_break' }, ...Array.from({ length: right + 1 }, (_, at) => ({ type: 'code' as const,
           value: '', ...(at === 0 ? { attrs: { classes: [`b${seed}`] } } : {}) }))]
     const losses = write(nodes).losses
+    const expected: string[] = []
     if (seed % 2 === 0) {
-      expect(losses, `seed ${seed}`).toContain('field-unspellable /children/0/children/0/value')
-      expect(losses, `seed ${seed}`).toContain(`structure-unspellable /children/0/children/${left}`)
-      for (let at = 1; at < nodes.length; at++) {
-        expect(losses, `seed ${seed}`).toContain(`structure-unspellable /children/0/children/${at}`)
-      }
+      expected.push('field-unspellable /children/0/children/0/value')
+      for (let at = 1; at < nodes.length; at++) expected.push(`structure-unspellable /children/0/children/${at}`)
     } else {
-      expect(losses, `seed ${seed}`).toContain('field-unspellable /children/0/children/0/value')
-      expect(losses, `seed ${seed}`).toContain(`structure-unspellable /children/0/children/${left - 1}`)
-      expect(losses, `seed ${seed}`).toContain(`field-unspellable /children/0/children/${left + 1}/value`)
+      expected.push('field-unspellable /children/0/children/0/attrs',
+        'field-unspellable /children/0/children/0/value',
+        `field-unspellable /children/0/children/${left + 1}/attrs`,
+        `field-unspellable /children/0/children/${left + 1}/value`)
+      for (let at = 1; at < left; at++) expected.push(`structure-unspellable /children/0/children/${at}`)
+      for (let at = left + 2; at < nodes.length; at++) expected.push(`structure-unspellable /children/0/children/${at}`)
     }
+    expect(losses.sort(), `seed ${seed}`).toEqual(expected.sort())
   }
 })
 
