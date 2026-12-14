@@ -249,7 +249,7 @@ class WordRun {
     this.baseLevel ??= info.level
     const level = Math.min(Math.max(1, info.level - this.baseLevel + 1), this.frames.length + 1)
     const previous = this.frames[level - 1]
-    const hint = (previous?.key === info.key ? previous.style : undefined) ?? romanHint(info, next)
+    const hint = (previous?.key === info.key ? previous.style : undefined) ?? sequenceHint(info, next)
     const resolved = { ...info, ...orderedMarker(info.marker, hint) }
     this.frames.length = Math.min(this.frames.length, level)
     const frame = this.frameFor(resolved, level)
@@ -261,16 +261,26 @@ class WordRun {
   }
 }
 
-function romanHint(info: WordItem, next?: WordItem): OrderedStyle | undefined {
+function alphabeticSuccessor(first: string, second: string): boolean {
+  return first.length === 1 && second.length === 1 && /^[A-Za-z]$/.test(first)
+    && /^[A-Za-z]$/.test(second) && alphabeticValue(second) === alphabeticValue(first) + 1
+}
+
+function romanSuccessor(first: string, second: string): boolean {
+  return first.length === 1 && second.length >= 2 && ROMAN.test(first) && ROMAN.test(second)
+    && romanValue(second) === romanValue(first) + 1
+}
+
+function sequenceHint(info: WordItem, next?: WordItem): OrderedStyle | undefined {
   if (next?.key !== info.key || next.level !== info.level) return undefined
   const first = markerParts(info.marker)
   const second = markerParts(next.marker)
   if (first === undefined || second === undefined || first.delimiter !== second.delimiter
-    || first.value.length !== 1 || second.value.length < 2
-    || !ROMAN.test(first.value) || !ROMAN.test(second.value)
-    || romanValue(second.value) !== romanValue(first.value) + 1
     || (first.value === first.value.toUpperCase()) !== (second.value === second.value.toUpperCase())) return undefined
-  return first.value === first.value.toUpperCase() ? 'I' : 'i'
+  const upper = first.value === first.value.toUpperCase()
+  if (alphabeticSuccessor(first.value, second.value)) return upper ? 'A' : 'a'
+  if (romanSuccessor(first.value, second.value)) return upper ? 'I' : 'i'
+  return undefined
 }
 
 function wordLists(parent: Parent, rawHtml: boolean): void {
@@ -326,14 +336,17 @@ function setDocsStyle(node: Html.Element, kept: Array<[string, string]>): void {
     : [{ name: 'style', value: kept.map(([key, value]) => `${key}: ${value}`).join('; ') }])
 }
 
-function normalWeightSpan(node: Html.ChildNode): node is Html.Element {
-  if (!isElement(node) || node.tagName !== 'span') return false
+function normalWeightNode(node: Html.ChildNode, overrides: WeakSet<Html.Element>): node is Html.Element {
+  if (!isElement(node)) return false
+  if (overrides.has(node)) return true
+  if (node.tagName !== 'span') return false
   const weight = styleOf(node, 'font-weight')?.toLowerCase()
-  return weight === 'normal' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) < 600
+  return normalWeight(weight)
 }
 
-function splitBoldChildren(node: Html.Element, italic: boolean): Html.ChildNode[] | undefined {
-  if (!content(node).some(normalWeightSpan)) return undefined
+function splitBoldChildren(node: Html.Element, italic: boolean,
+  overrides: WeakSet<Html.Element>): Html.ChildNode[] | undefined {
+  if (!content(node).some(child => normalWeightNode(child, overrides))) return undefined
   const output: Html.ChildNode[] = []
   let pending: Html.ChildNode[] = []
   const flush = (): void => {
@@ -342,25 +355,34 @@ function splitBoldChildren(node: Html.Element, italic: boolean): Html.ChildNode[
     pending = []
   }
   for (const child of content(node)) {
-    if (!normalWeightSpan(child)) { pending.push(child); continue }
+    if (!normalWeightNode(child, overrides)) { pending.push(child); continue }
     flush()
     setDocsStyle(child, declarations(attr(child, 'style') ?? '').filter(([key]) => key !== 'font-weight'))
-    const normal = child.attrs.length === 0 ? content(child) : [child]
+    const normal = child.tagName === 'span' && child.attrs.length === 0 ? content(child) : [child]
     output.push(...(italic ? [element('em', normal)] : normal))
   }
   flush()
   return output
 }
 
-function docsSpan(node: Html.Element): Html.ChildNode[] {
+function normalWeight(weight: string | undefined): boolean {
+  return weight === 'normal' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) < 600
+}
+
+function boldWeight(weight: string | undefined): boolean {
+  return weight === 'bold' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) >= 600
+}
+
+function docsSpan(node: Html.Element, overrides: WeakSet<Html.Element>): Html.ChildNode[] {
   const style = declarations(attr(node, 'style') ?? '')
   const weight = style.filter(([key]) => key === 'font-weight').at(-1)?.[1].toLowerCase()
   const italic = style.filter(([key]) => key === 'font-style').at(-1)?.[1].toLowerCase() === 'italic'
-  const bold = weight === 'bold' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) >= 600
+  const bold = boldWeight(weight)
   if (!bold && !italic) return [node]
+  if (normalWeight(weight)) overrides.add(node)
   const kept = style.filter(([key]) => key !== 'font-weight' && key !== 'font-style')
   setDocsStyle(node, kept)
-  const parts = bold ? splitBoldChildren(node, italic) : undefined
+  const parts = bold ? splitBoldChildren(node, italic, overrides) : undefined
   if (parts !== undefined) {
     if (node.attrs.length === 0) return parts
     replaceChildren(node, parts)
@@ -372,17 +394,17 @@ function docsSpan(node: Html.Element): Html.ChildNode[] {
   return [node]
 }
 
-function visitDocs(parent: Parent): void {
+function visitDocs(parent: Parent, overrides: WeakSet<Html.Element>): void {
   const output: Html.ChildNode[] = []
   for (const child of parent.childNodes) {
     if (!isElement(child)) { output.push(child); continue }
-    visitDocs(child)
+    visitDocs(child, overrides)
     const id = attr(child, 'id')
     if (child.tagName === 'b' && id?.startsWith('docs-internal-guid-')) {
       output.push(...content(child))
-    } else output.push(...(child.tagName === 'span' ? docsSpan(child) : [child]))
+    } else output.push(...(child.tagName === 'span' ? docsSpan(child, overrides) : [child]))
   }
   replaceChildren(parent, output)
 }
 
-export function googleDocsPaste(root: Parent): void { visitDocs(root) }
+export function googleDocsPaste(root: Parent): void { visitDocs(root, new WeakSet<Html.Element>()) }

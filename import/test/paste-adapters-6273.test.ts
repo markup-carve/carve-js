@@ -105,6 +105,12 @@ describe('producer paste adapters (carve#6273)', () => {
     expect(nested.tree.children).toMatchObject([{
       type: 'paragraph', children: [{ type: 'strong' }, { type: 'text', value: 'plain' }, { type: 'strong' }],
     }])
+    const normalItalic = importDocument('<b id="docs-internal-guid-x"><span style="font-weight:700">Bold '
+      + '<span style="font-weight:400;font-style:italic">plain italic</span> bold</span></b>',
+    { from: 'html', adapter: 'google-docs' })
+    expect(normalItalic.tree.children).toMatchObject([{
+      type: 'paragraph', children: [{ type: 'strong' }, { type: 'emphasis' }, { type: 'strong' }],
+    }])
     expect(read('<b id="docs-internal-guid-x"><span id=target lang=fr '
       + 'style="font-weight:700;color:red">Bold</span></b>', 'google-docs'))
       .toContain('*Bold*{#target :fr style="color: red"}')
@@ -159,6 +165,14 @@ describe('producer paste adapters (carve#6273)', () => {
       type: 'list', marker: { style: 'I', start: 5 },
       children: [{ type: 'list_item' }, { type: 'list_item' }],
     })
+    for (const [first, second, style] of [['I.', 'J.', 'A'], ['i.', 'j.', 'a']] as const) {
+      const alphabetic = importDocument(item(first, 'First') + item(second, 'Second'),
+        { from: 'html', adapter: 'word' })
+      expect(alphabetic.tree.children).toMatchObject([{
+        type: 'list', marker: { style, start: 9 },
+        children: [{ type: 'list_item' }, { type: 'list_item' }],
+      }])
+    }
     const bookmark = read(item('1.', '<span id="bookmark"></span><a href="#bookmark">Jump</a>'), 'word')
     expect(bookmark).toContain('{#bookmark}')
     expect(bookmark).toContain('[Jump](#bookmark)')
