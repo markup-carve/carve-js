@@ -416,7 +416,7 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
     if (!reconcilableCodeSiblings(siblings)) continue
     const readParent = alignment.parentFor(parent)
     if (readParent === null) {
-      reportUnalignedCodeAttrs(parent, siblings, places, added, order)
+      reportUnalignedCodeAttrs(parent, siblings, alignment, places, added, order)
       continue
     }
     const readSiblings = childrenAt(readback, readParent)
@@ -446,9 +446,10 @@ function reconcilableCodeSiblings(siblings: Node[]): boolean {
 }
 
 function reportUnalignedCodeAttrs(parent: string, siblings: Node[],
+  alignment: CodeParentAlignment,
   places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder): void {
   siblings.forEach((node, at) => {
-    if (node.type === 'code' && node.attrs !== undefined) {
+    if (node.type === 'code' && node.attrs !== undefined && !alignment.hasSurvivingCode(node)) {
       reportCodeLoss(parent, { node, at }, 'attrs', places, added, order)
     }
   })
@@ -462,14 +463,31 @@ function reportAbsorbedCodeAttrs(parent: string, siblings: Node[], readSiblings:
     const key = codeAttrsKey(node)
     available.set(key, (available.get(key) ?? 0) + 1)
   }
+  reserveSurvivingNonemptyCodes(siblings, readSiblings, available)
   for (let at = siblings.length - 1; at >= 0; at -= 1) {
     const node = siblings[at]
-    if (node?.type !== 'code' || node.attrs === undefined) continue
+    if (node?.type !== 'code' || node.value !== '' || node.attrs === undefined) continue
     const key = codeAttrsKey(node)
     const count = available.get(key) ?? 0
     if (count > 0) { available.set(key, count - 1); continue }
     if (diagnostics.some(entry => entry.path === `${parent}/children/${at}/attrs`)) continue
     reportCodeLoss(parent, { node, at }, 'attrs', places, added, order)
+  }
+}
+
+function reserveSurvivingNonemptyCodes(siblings: Node[], readSiblings: Node[], available: Map<string, number>): void {
+  const exact = new Map<string, number>()
+  for (const node of readSiblings) if (node.type === 'code' && node.attrs !== undefined) {
+    const identity = codeIdentity(node)
+    exact.set(identity, (exact.get(identity) ?? 0) + 1)
+  }
+  for (const node of siblings) if (node.type === 'code' && node.value !== '' && node.attrs !== undefined) {
+    const identity = codeIdentity(node)
+    const count = exact.get(identity) ?? 0
+    if (count === 0) continue
+    exact.set(identity, count - 1)
+    const key = codeAttrsKey(node)
+    available.set(key, (available.get(key) ?? 0) - 1)
   }
 }
 
@@ -533,6 +551,7 @@ function stableReadbackParent(document: DocumentNode, readback: DocumentNode, pa
 
 class CodeParentAlignment {
   private readonly shifted = new Map<string, string>()
+  private readonly surviving = new Set<string>()
   private readonly document: DocumentNode
   private readonly readback: DocumentNode
 
@@ -547,6 +566,7 @@ class CodeParentAlignment {
     const read = new Set<string>()
     walkPlaces(readback, (frame, ordinal) => {
       if (frame.node.type !== 'code') return
+      this.surviving.add(codeIdentity(frame.node))
       const path = placeOf(frame, ordinal).pointer
       read.add(path.slice(0, path.lastIndexOf('/children/')))
     })
@@ -571,6 +591,10 @@ class CodeParentAlignment {
   parentFor(parent: string): string | null {
     return stableReadbackParent(this.document, this.readback, parent) ? parent : this.shifted.get(parent) ?? null
   }
+
+  hasSurvivingCode(node: Extract<Node, { type: 'code' }>): boolean {
+    return this.surviving.has(codeIdentity(node))
+  }
 }
 
 function relatedCodeParents(document: DocumentNode, readback: DocumentNode, parent: string, candidate: string): boolean {
@@ -592,6 +616,10 @@ function codeAttrsEqual(a: Node, b: Node): boolean {
 function codeAttrsKey(node: Extract<Node, { type: 'code' }>): string {
   const attrs = node.attrs
   return JSON.stringify([attrs?.id ?? null, attrs?.classes ?? null, attrs?.keyValues ?? null])
+}
+
+function codeIdentity(node: Extract<Node, { type: 'code' }>): string {
+  return JSON.stringify([node.value, codeAttrsKey(node)])
 }
 
 function reconcileCodeSlot(document: DocumentNode, readback: DocumentNode, parent: string, readParent: string,
