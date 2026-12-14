@@ -393,8 +393,8 @@ export function writerDiagnostics(document: DocumentNode, w: DiagnosticWriter, s
 /** Reconcile the original code siblings with the nodes their emitted source reads back. */
 function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, source: string,
   diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
-  if (!source.includes('``') || !diagnostics.some(entry =>
-    entry.code === 'field-unspellable' || entry.code === 'structure-unspellable')) return diagnostics
+  if (!diagnostics.some(entry =>
+    entry.code === 'field-unspellable' || entry.code === 'structure-unspellable') || !source.includes('``')) return diagnostics
   const readback = parseWritten(w, source)
   const places = new Map<string, { node: Node; place: Place }>()
   walkPlaces(document, (frame, ordinal) => {
