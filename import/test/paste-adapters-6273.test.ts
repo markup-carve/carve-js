@@ -151,6 +151,14 @@ describe('producer paste adapters (carve#6273)', () => {
       type: 'list', marker: { style: 'I', start: 5 },
       children: [{ type: 'list_item' }, { type: 'list_item' }],
     }])
+    const newGroup = importDocument(item('A.', 'Alpha')
+      + '<p style="mso-list:l1 level1 lfo1"><span style="mso-list:Ignore">V.</span>Five</p>'
+      + '<p style="mso-list:l1 level1 lfo1"><span style="mso-list:Ignore">VI.</span>Six</p>',
+    { from: 'html', adapter: 'word' })
+    expect(newGroup.tree.children[1]).toMatchObject({
+      type: 'list', marker: { style: 'I', start: 5 },
+      children: [{ type: 'list_item' }, { type: 'list_item' }],
+    })
     const bookmark = read(item('1.', '<span id="bookmark"></span><a href="#bookmark">Jump</a>'), 'word')
     expect(bookmark).toContain('{#bookmark}')
     expect(bookmark).toContain('[Jump](#bookmark)')

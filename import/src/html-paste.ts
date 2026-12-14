@@ -248,7 +248,8 @@ class WordRun {
     dropWordMarker(child as Html.Element)
     this.baseLevel ??= info.level
     const level = Math.min(Math.max(1, info.level - this.baseLevel + 1), this.frames.length + 1)
-    const hint = this.frames[level - 1]?.style ?? romanHint(info, next)
+    const previous = this.frames[level - 1]
+    const hint = (previous?.key === info.key ? previous.style : undefined) ?? romanHint(info, next)
     const resolved = { ...info, ...orderedMarker(info.marker, hint) }
     this.frames.length = Math.min(this.frames.length, level)
     const frame = this.frameFor(resolved, level)
