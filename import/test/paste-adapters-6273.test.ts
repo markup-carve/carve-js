@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest'
+import { importDocument } from '../src/index.ts'
+
+const read = (input: string, adapter: 'word' | 'google-docs' | 'generic') =>
+  importDocument(input, { from: 'html', adapter }).source
+
+// Structural excerpt of Word HTML published in ckeditor/ckeditor5#9879.
+// https://github.com/ckeditor/ckeditor5/issues/9879
+const WORD_BULLETS = `<p class="Instruct">Tasks:</p>
+<p class="MsoListParagraph" style="margin-left:.5in;mso-list:l0 level1 lfo1;tab-stops:list .5in">
+<!--[if !supportLists]--><span style="font-family:Symbol"><span style="mso-list:Ignore">·
+<span style="font:7.0pt 'Times New Roman'">&nbsp;&nbsp;</span></span></span><!--[endif]-->First task.</p>
+<p class="MsoListParagraph" style="margin-left:.5in;mso-list:l0 level1 lfo1">
+<!--[if !supportLists]--><span style="mso-list:Ignore">·&nbsp;</span><!--[endif]-->Second task.</p>
+<table><tr><td>Keep table</td></tr></table>`
+
+// Clipboard HTML quoted by the user in an Obsidian paste discussion.
+// https://forum.obsidian.md/t/copy-pasting-from-google-docs-looses-formatting-and-wraps-text-in/105199
+const GOOGLE_RUNS = `<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-123">
+<span style="font-size:11pt;font-family:Arial,sans-serif;font-weight:400;font-style:normal;white-space:pre-wrap;">This is a </span>
+<span style="font-size:11pt;font-family:Arial,sans-serif;font-weight:700;font-style:normal;white-space:pre-wrap;">normal</span>
+<span style="font-weight:400;font-style:normal;white-space:pre-wrap;"> text and </span>
+<span style="font-weight:400;font-style:italic;white-space:pre-wrap;">italic</span>
+<span style="font-weight:400;font-style:normal;white-space:pre-wrap;"> text</span></b>`
+
+describe('producer paste adapters (carve#6273)', () => {
+  it('turns Word list paragraphs into a list, without generated markers or Mso metadata', () => {
+    const source = read(WORD_BULLETS, 'word')
+    expect(source).toContain('- First task.\n- Second task.')
+    expect(source).toContain('Keep table')
+    expect(source).not.toMatch(/Mso|mso-|supportLists|·/)
+    expect(read(WORD_BULLETS, 'generic')).toContain('First task.')
+    expect(read(WORD_BULLETS, 'generic')).not.toContain('- First task.')
+  })
+
+  it('keeps only the styled Google Docs words bold and italic', () => {
+    const source = read(GOOGLE_RUNS, 'google-docs')
+    expect(source).toContain('*normal*')
+    expect(source).toContain('/italic/')
+    expect(source).not.toContain('*This is a ')
+    expect(read(GOOGLE_RUNS, 'generic')).not.toBe(source)
+    expect(read('<b id="docs-internal-guid-x">plain <span style="font-weight:700;font-style:italic">both</span></b>',
+      'google-docs')).toContain('*/both/*')
+    expect(read('<b>intentional</b>', 'google-docs')).toContain('*intentional*')
+  })
+
+  it('handles nested numbered lists, sibling blocks, and list restarts', () => {
+    const paragraph = (level: number, number: number, word: string, group = 1): string =>
+      `<p class="MsoListParagraph" style="mso-list:l0 level${level} lfo${group}"><span style="mso-list:Ignore">${number}.</span>${word}</p>`
+    const input = `<h2>Plan</h2>${paragraph(1, 1, 'One')}${paragraph(2, 1, 'Inner')}${paragraph(1, 2, 'Two')}`
+      + `<p>After</p>${paragraph(1, 3, 'Three', 2)}`
+    const source = read(input, 'word')
+    expect(source).toContain('. One\n  . Inner\n. Two')
+    expect(source).toContain('After')
+    expect(source).toContain('{start=3}\n. Three')
+  })
+
+  it('checks 1,000 producer variants across marker, depth, sibling, and inline shapes', () => {
+    for (let at = 0; at < 1000; at++) {
+      const level = 1 + at % 3
+      const mark = at % 2 ? `${at % 9 + 1}.` : '·'
+      const sibling = at % 5 === 0 ? '<p>Before</p>' : ''
+      const html = `${sibling}<p class=MsoListParagraph style="mso-list:l${at % 7} level${level} lfo1">`
+        + `<span style="mso-list:Ignore">${mark}</span><b>Item ${at}</b></p>`
+      const result = read(html, 'word')
+      expect(result, `variant ${at}`).toContain(`Item ${at}`)
+      expect(result, `variant ${at}`).not.toContain('mso-list')
+      expect(result, `variant ${at}`).not.toContain('·')
+      expect(result, `variant ${at}`).toContain('*Item')
+    }
+  })
+})

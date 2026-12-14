@@ -3,6 +3,7 @@ import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from '
 import { attr, classList, content, elements, has, isBlank, isComment, isElement, isText } from './html-dom.ts'
 import { isBacklink, isFootnoteSection } from './html-notes.ts'
 import { CarveOptionError } from '../../src/options.ts'
+import { googleDocsPaste, wordPaste } from './html-paste.ts'
 
 export const ADAPTERS = ['generic', 'tiptap', 'prosemirror', 'ckeditor', 'tinymce', 'word', 'google-docs'] as const
 export type Adapter = typeof ADAPTERS[number]
@@ -27,6 +28,8 @@ export function readAdapter(value: unknown): Adapter {
 /** C2-M-102: `word` and `google-docs` run the note pass; every other adapter leaves the tree as it is. */
 export function applyAdapter(roots: Parent, adapter: Adapter): void {
   if (NOTE_PASS.has(adapter)) notePass(roots)
+  if (adapter === 'word') wordPaste(roots)
+  if (adapter === 'google-docs') googleDocsPaste(roots)
 }
 
 function hrefFragment(node: Html.Element): string | undefined {
