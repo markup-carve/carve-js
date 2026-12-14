@@ -36,8 +36,41 @@ function replaceChildren(parent: Parent, children: Html.ChildNode[]): void {
   for (const child of children) child.parentNode = parent
 }
 
+class CssSeparator {
+  private depth = 0
+  private quote: string | undefined
+  private escaped = false
+
+  endsAt(char: string): boolean {
+    if (this.quote !== undefined) return this.insideQuote(char)
+    if (char === '"' || char === "'") { this.quote = char; return false }
+    if (char === '(') { this.depth++; return false }
+    if (char === ')') { this.depth = Math.max(0, this.depth - 1); return false }
+    return char === ';' && this.depth === 0
+  }
+
+  private insideQuote(char: string): boolean {
+    if (this.escaped) { this.escaped = false; return false }
+    if (char === '\\') { this.escaped = true; return false }
+    if (char === this.quote) this.quote = undefined
+    return false
+  }
+}
+
+function declarationParts(style: string): string[] {
+  const separator = new CssSeparator()
+  const parts: string[] = []
+  let start = 0
+  for (let at = 0; at < style.length; at++) if (separator.endsAt(style[at] ?? '')) {
+    parts.push(style.slice(start, at))
+    start = at + 1
+  }
+  parts.push(style.slice(start))
+  return parts
+}
+
 function declarations(style: string): Array<[string, string]> {
-  return style.split(';').flatMap(part => {
+  return declarationParts(style).flatMap(part => {
     const colon = part.indexOf(':')
     return colon < 0 ? [] : [[part.slice(0, colon).trim().toLowerCase(), part.slice(colon + 1).trim()]]
   })
@@ -86,11 +119,22 @@ function letterMarker(value: string, delimiter: '.' | ')', hint?: OrderedStyle):
     start: alphabeticValue(value) }
 }
 
-function orderedMarker(marker: string, hint?: OrderedStyle): Pick<WordItem, 'tag' | 'style' | 'delimiter' | 'start'> {
+function markerParts(marker: string): { value: string, delimiter: '.' | ')' } | undefined {
+  const compound = marker.match(/^(?:[0-9A-Za-z]+[.)]){2,}/)?.[0]
+  if (compound !== undefined) {
+    const last = [...compound.matchAll(/([0-9A-Za-z]+)([.)])/g)].at(-1)
+    if (last?.[1] !== undefined) return { value: last[1], delimiter: last[2] === ')' ? ')' : '.' }
+  }
   const match = marker.match(/^(?:\(([0-9A-Za-z]+)\)|([0-9A-Za-z]+)([.)]))/)
   const value = match?.[1] ?? match?.[2]
-  if (value === undefined) return { tag: 'ul' }
-  const delimiter = match?.[1] === undefined && match?.[3] === '.' ? '.' : ')'
+  if (value === undefined) return undefined
+  return { value, delimiter: match?.[1] === undefined && match?.[3] === '.' ? '.' : ')' }
+}
+
+function orderedMarker(marker: string, hint?: OrderedStyle): Pick<WordItem, 'tag' | 'style' | 'delimiter' | 'start'> {
+  const parts = markerParts(marker)
+  if (parts === undefined) return { tag: 'ul' }
+  const { value, delimiter } = parts
   if (/^\d+$/.test(value)) return { tag: 'ol', delimiter, start: Number(value) }
   return letterMarker(value, delimiter, hint)
 }
@@ -162,17 +206,19 @@ class WordRun {
   readonly output: Html.ChildNode[] = []
   private readonly frames: ListFrame[] = []
   private readonly rawHtml: boolean
+  private baseLevel: number | undefined
 
   constructor(rawHtml: boolean) { this.rawHtml = rawHtml }
 
   private addOther(child: Html.ChildNode): void {
     if (this.frames.length > 0 && isBlank(child)) return
     if (this.frames.length > 0 && isComment(child)) {
-      if (this.rawHtml) this.frames.length = 0
+      if (this.rawHtml) { this.frames.length = 0; this.baseLevel = undefined }
       this.output.push(child)
       return
     }
     this.frames.length = 0
+    this.baseLevel = undefined
     this.output.push(child)
   }
 
@@ -201,7 +247,8 @@ class WordRun {
     const info = wordItem(child)
     if (info === undefined) { this.addOther(child); return }
     dropWordMarker(child as Html.Element)
-    const level = Math.min(info.level, this.frames.length + 1)
+    this.baseLevel ??= info.level
+    const level = Math.min(Math.max(1, info.level - this.baseLevel + 1), this.frames.length + 1)
     const resolved = { ...info, ...orderedMarker(info.marker, this.frames[level - 1]?.style) }
     this.frames.length = Math.min(this.frames.length, level)
     const frame = this.frameFor(resolved, level)

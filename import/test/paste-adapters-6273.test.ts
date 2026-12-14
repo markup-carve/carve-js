@@ -153,6 +153,22 @@ describe('producer paste adapters (carve#6273)', () => {
     expect(letters.source).toContain('Z.  Zed')
   })
 
+  it('keeps sibling levels and reads the final part of a compound marker', () => {
+    const item = (marker: string, word: string): string =>
+      `<p style="mso-list:l0 level2 lfo1"><span style="mso-list:Ignore">${marker}</span>${word}</p>`
+    const siblings = read(item('a.', 'Alpha') + item('b.', 'Beta'), 'word')
+    expect(siblings).toMatch(/^a\. Alpha\nb\. Beta/m)
+    const compound = read(item('1.1.', 'One') + item('1.2.', 'Two'), 'word')
+    expect(compound).toMatch(/^\. One\n\. Two/m)
+  })
+
+  it('keeps a semicolon inside a retained Word CSS URL', () => {
+    const input = '<p style="mso-list:l0 level1 lfo1;'
+      + 'background-image:url(data:image/svg+xml;base64,abc);color:red">'
+      + '<span style="mso-list:Ignore">1.</span>One</p>'
+    expect(read(input, 'word')).toContain('background-image: url(data:image/svg+xml;base64,abc)')
+  })
+
   it('keeps raw comments between Word lists in source order', () => {
     const input = '<p style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">1.</span>One</p>'
       + '<!-- separator -->'
