@@ -26,7 +26,7 @@ const GOOGLE_RUNS = `<meta charset="utf-8"><b style="font-weight:normal;" id="do
 describe('producer paste adapters (carve#6273)', () => {
   it('turns Word list paragraphs into a list, without generated markers or Mso metadata', () => {
     const source = read(WORD_BULLETS, 'word')
-    expect(source).toContain('- First task.\n- Second task.')
+    expect(source).toMatch(/^-.*First task\.\n-.*Second task\./m)
     expect(source).toContain('Keep table')
     expect(source).not.toMatch(/Mso|mso-|supportLists|·/)
     expect(read(WORD_BULLETS, 'generic')).toContain('First task.')
@@ -42,6 +42,9 @@ describe('producer paste adapters (carve#6273)', () => {
     expect(read('<b id="docs-internal-guid-x">plain <span style="font-weight:700;font-style:italic">both</span></b>',
       'google-docs')).toContain('*/both/*')
     expect(read('<b>intentional</b>', 'google-docs')).toContain('*intentional*')
+    expect(read('<b id="docs-internal-guid-x"><span id=target lang=fr '
+      + 'style="font-weight:700;color:red">Bold</span></b>', 'google-docs'))
+      .toContain('*Bold*{#target :fr style="color: red"}')
   })
 
   it('handles nested numbered lists, sibling blocks, and list restarts', () => {
@@ -53,6 +56,15 @@ describe('producer paste adapters (carve#6273)', () => {
     expect(source).toContain('. One\n  . Inner\n. Two')
     expect(source).toContain('After')
     expect(source).toContain('{start=3}\n. Three')
+  })
+
+  it('keeps an authored target, language, class, and color on a Word item', () => {
+    const input = '<p id=target lang=fr class="MsoListParagraph keep" '
+      + 'style="mso-list:l0 level1 lfo1;color:red"><span style="mso-list:Ignore">1.</span>'
+      + '<a href="#target">Here</a></p>'
+    const source = read(input, 'word')
+    expect(source).toContain('{#target .keep :fr style="color: red"}')
+    expect(source).toContain('[Here](#target)')
   })
 
   it('checks 1,000 producer variants across marker, depth, sibling, and inline shapes', () => {

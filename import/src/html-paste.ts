@@ -114,7 +114,10 @@ class WordRun {
       frame = { list, last: null, key: info.key, tag: info.tag }
       this.frames[level - 1] = frame
     }
-    const item = element('li', content(child as Html.Element))
+    const paragraph = child as Html.Element
+    const item = element('li', content(paragraph))
+    item.attrs = [...paragraph.attrs]
+    cleanWordAttrs(item)
     frame.list.childNodes.push(item)
     item.parentNode = frame.list
     frame.last = item
