@@ -459,10 +459,10 @@ function footnoteBody(line: Line): Line | null {
 }
 
 function outsideReferences(lines: Line[], rows: Set<number>, notes: Map<string, string>,
-  spans: [number, number][], state: State): void {
+  spans: [number, number][], state: State, frontmatterEnd: number): void {
   if (notes.size === 0) return
   for (const line of lines) {
-    if (line.code || line.raw || rows.has(line.start)) continue
+    if (line.start < frontmatterEnd || line.code || line.raw || rows.has(line.start)) continue
     const body = footnoteBody(line)
     if (body === null && /^ {0,3}\[[^\]\n]+\]:/u.test(tableLine(line.text))) continue
     noteEdits(body ?? line, notes, spans, state)
@@ -505,6 +505,8 @@ export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>, pa
   if (!allRows.some(line => /\[\^[^\]\r\n]*\\\|[^\]\r\n]*\]/u.test(line.text))) return unchanged
   const events = parse()
   const shift = input.charCodeAt(0) === 0xFEFF ? 1 : 0
+  const frontmatterEnd = events.find(([kind, token]) => kind === 'exit' && ['yaml', 'toml'].includes(token.type))
+    ?.[1].end.offset ?? 0
   const candidateStarts = new Set(allRows.map(line => line.start))
   const rowStarts = new Set(events.filter(([kind, token]) => kind === 'enter'
     && (token.type === 'tableRow' || token.type === 'tableDelimiterRow'))
@@ -527,6 +529,6 @@ export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>, pa
     const key = keys.get(labelKey(def.raw))
     if (key !== undefined && !state.assigned.has(def.start)) state.edits.push({ start: def.start, end: def.end, text: key })
   }
-  outsideReferences(lines, rowStarts, keys, spans, state)
+  outsideReferences(lines, rowStarts, keys, spans, state, frontmatterEnd + (frontmatterEnd === 0 ? 0 : shift))
   return { ...applyEdits(input, state.edits), footnotes: state.footnotes }
 }
