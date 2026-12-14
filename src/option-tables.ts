@@ -4,6 +4,7 @@
 export const OPTION_KINDS: ReadonlyMap<string, string> = new Map([
   ["adapter", "import"],
   ["alignTables", "format"],
+  ["alignmentClasses", "import"],
   ["allowLosses", "render"],
   ["codeBlockRenderer", "render"],
   ["extensions", "parse"],
@@ -40,6 +41,7 @@ export const OPTION_KINDS: ReadonlyMap<string, string> = new Map([
 export const OPTION_STAGES: ReadonlyMap<string, readonly OptionStage[]> = new Map([
   ["adapter", ["import"]],
   ["alignTables", ["format"]],
+  ["alignmentClasses", ["import"]],
   ["allowLosses", ["import","render"]],
   ["codeBlockRenderer", ["render"]],
   ["extensions", ["format","lint","parse","tree"]],
@@ -78,6 +80,7 @@ export type OptionStage = "export-markdown" | "format" | "import" | "lint" | "pa
 export const OPTION_TYPES: ReadonlyMap<string, string> = new Map([
   ["adapter", "enum"],
   ["alignTables", "boolean"],
+  ["alignmentClasses", "map"],
   ["allowLosses", "list"],
   ["codeBlockRenderer", "structure"],
   ["extensions", "list"],
