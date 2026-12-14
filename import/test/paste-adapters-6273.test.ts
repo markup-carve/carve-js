@@ -192,4 +192,18 @@ describe('producer paste adapters (carve#6273)', () => {
       expect(result, `variant ${at}`).toContain('*Item')
     }
   })
+
+  it('checks 1,000 Google Docs wrapper variants across containers and span styles', () => {
+    for (let at = 0; at < 1000; at++) {
+      const container = ['p', 'div', 'blockquote'][at % 3] ?? 'p'
+      const weight = ['600', '700', '900', 'bold'][at % 4] ?? '700'
+      const html = `<${container}><b id="docs-internal-guid-${at}" style="font-weight:normal">`
+        + `<span style="font-weight:${weight}">Bold${at}</span> plain${at} `
+        + `<span style="font-style:italic">Italic${at}</span></b></${container}>`
+      const result = read(html, 'google-docs')
+      expect(result, `Google Docs variant ${at}`).toContain(`*Bold${at}*`)
+      expect(result, `Google Docs variant ${at}`).toContain(`/Italic${at}/`)
+      expect(result, `Google Docs variant ${at}`).not.toContain(`*plain${at}`)
+    }
+  })
 })
