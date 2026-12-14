@@ -120,7 +120,7 @@ const fenceTitleOptions: Fixer = (bytes, start, end) => {
   const opener = decoder.decode(bytes.subarray(lineStart, start))
   const match = /^(.*?)(`{3,}|~{3,})[ ]?[A-Za-z0-9_+.-]+[ ]*$/u.exec(opener)
   if (match === null) return null
-  const prefix = match[1]!
+  const prefix = match[1] ?? ''
   const marker = lineStart + encoder.encode(prefix).length
   let previous = lineStart - 1
   if (previous > 0 && bytes[previous - 1] === 0x0d) previous--
@@ -330,7 +330,7 @@ function planForEntry(bytes: Uint8Array, entry: Diagnostic, headingPlans: Readon
   if (!fixableEntry(entry) || entry.range === undefined) return null
   if (entry.code === 'deprecated-semantic-name-form' && semanticPlans.withheld.has(entry.range.startOffset)) return null
   const plan = entry.code === 'snippet-in-heading-id' ? headingPlans.get(entry.range.startOffset) ?? null
-    : FIXES.get(entry.code as FixRule)!(bytes, entry.range.startOffset, entry.range.endOffset)
+    : FIXES.get(entry.code as FixRule)?.(bytes, entry.range.startOffset, entry.range.endOffset) ?? null
   if (plan !== null && entry.code === 'deprecated-semantic-name-form') {
     plan.edits.push(...(semanticPlans.brackets.get(entry.range.startOffset) ?? []))
   }

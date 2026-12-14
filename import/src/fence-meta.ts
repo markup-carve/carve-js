@@ -42,7 +42,7 @@ function fenceRecords(events: readonly Event[], source: string): FenceRecord[] {
     const options = fenceLineOptions([glued?.[2], record.meta].filter(Boolean).join(' '))
     if (options === null) continue
     record.options = options
-    if (glued !== null) record.lang = glued[1]!
+    if (glued?.[1] !== undefined) record.lang = glued[1]
   }
   return records
 }

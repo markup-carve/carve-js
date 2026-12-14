@@ -5,7 +5,8 @@ const START = /^(?:showLineNumbers(?:=|\{)|:line-numbers=)([1-9][0-9]*)(\})?$/u
 function validHighlight(value: string): boolean {
   return value.split(',').every(item => {
     const [first, last] = item.split('-')
-    return last === undefined || first!.length < last.length || first!.length === last.length && first! <= last
+    const start = first ?? ''
+    return last === undefined || start.length < last.length || start.length === last.length && start <= last
   })
 }
 
@@ -15,8 +16,9 @@ export function fenceLineOptions(words: string): FenceLineOptions | null {
   const options: FenceLineOptions = { lineNumbers: false }
   for (const token of tokens) {
     const highlight = HIGHLIGHT.exec(token)
-    if (highlight !== null && options.highlight === undefined && validHighlight(highlight[1]!)) {
-      options.highlight = highlight[1]!
+    const range = highlight?.[1]
+    if (range !== undefined && options.highlight === undefined && validHighlight(range)) {
+      options.highlight = range
       continue
     }
     if (token === 'showLineNumbers' || token === ':line-numbers') {
@@ -27,7 +29,7 @@ export function fenceLineOptions(words: string): FenceLineOptions | null {
     const start = START.exec(token)
     if (start === null || options.lineNumbers || (token.includes('{') !== (start[2] === '}'))) return null
     options.lineNumbers = true
-    options.start = start[1]!
+    options.start = start[1] ?? ''
   }
   return options
 }
