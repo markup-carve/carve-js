@@ -379,6 +379,12 @@ describe('Google Docs effective style overrides (carve#8233)', () => {
       '[A [B]{style="font-style: normal"} C]{style="font-style: oblique"}\n',
     ],
     ['<strong id="x">A</strong>', '*A*{#x}\n'],
+    ['<strong><em id="x">A</em></strong>', '*/A/{#x}*\n'],
+    ['<strong id="x"><span style="font-weight:normal">A</span></strong>', '[A]{#x}\n'],
+    [
+      '<span style="font:italic 16px Arial;font-style:normal">A</span>',
+      '[A]{style="font: italic 16px Arial; font-style: normal"}\n',
+    ],
     ['<table><tr><td><span style="font-weight:700">A</span></td></tr></table>', '| *A* |\n'],
   ])('imports an effective style transition', (html, expected) => {
     expect(importDocument(html, { from: 'html', adapter: 'google-docs' }).source).toBe(expected)

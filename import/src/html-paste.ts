@@ -356,29 +356,40 @@ function boldWeight(weight: string | undefined): boolean {
   return weight === 'bold' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) >= 600
 }
 
+function unmappedDocsStyle(inherited: DocsState, style: Array<[string, string]>,
+  weight: string | undefined, fontStyle: string | undefined): Pick<DocsState, 'unmappedWeight' | 'unmappedStyle'> {
+  const fontShorthand = style.some(([key]) => key === 'font')
+  return {
+    unmappedWeight: inherited.unmappedWeight || fontShorthand
+      || weight !== undefined && !boldWeight(weight) && !normalWeight(weight),
+    unmappedStyle: inherited.unmappedStyle || fontShorthand
+      || fontStyle !== undefined && fontStyle !== 'italic' && fontStyle !== 'normal',
+  }
+}
+
 function spanDocsStyle(node: Html.Element, inherited: DocsState, style: Array<[string, string]>,
   weight: string | undefined, fontStyle: string | undefined): DocsState {
+  const { unmappedWeight, unmappedStyle } = unmappedDocsStyle(inherited, style, weight, fontStyle)
   const bold = boldWeight(weight) ? true : normalWeight(weight) ? false : inherited.bold
   const italic = fontStyle === 'italic' ? true : fontStyle === 'normal' ? false : inherited.italic
-  const consumeWeight = boldWeight(weight) || normalWeight(weight) && !inherited.unmappedWeight
-  const consumeStyle = fontStyle === 'italic' || fontStyle === 'normal' && !inherited.unmappedStyle
+  const consumeWeight = !unmappedWeight && (boldWeight(weight) || normalWeight(weight))
+  const consumeStyle = !unmappedStyle && (fontStyle === 'italic' || fontStyle === 'normal')
   const kept = style.filter(([key]) => !(key === 'font-weight' && consumeWeight)
     && !(key === 'font-style' && consumeStyle))
   node.attrs = node.attrs.flatMap(entry => entry.name !== 'style' ? [entry] : kept.length === 0 ? []
     : [{ name: 'style', value: kept.map(([key, value]) => `${key}: ${value}`).join('; ') }])
-  return { ...inherited, bold, italic,
-    unmappedWeight: inherited.unmappedWeight || weight !== undefined && !boldWeight(weight) && !normalWeight(weight),
-    unmappedStyle: inherited.unmappedStyle || fontStyle !== undefined && fontStyle !== 'italic' && fontStyle !== 'normal' }
+  return { bold, italic, unmappedWeight, unmappedStyle }
 }
 
 function docsStyle(node: Html.Element, inherited: DocsState): DocsState {
   const style = declarations(attr(node, 'style') ?? '')
   const weight = style.filter(([key]) => key === 'font-weight').at(-1)?.[1].toLowerCase()
   const fontStyle = style.filter(([key]) => key === 'font-style').at(-1)?.[1].toLowerCase()
+  const fontShorthand = style.some(([key]) => key === 'font')
   if (node.tagName !== 'span') return {
     ...inherited,
-    unmappedWeight: inherited.unmappedWeight || weight !== undefined,
-    unmappedStyle: inherited.unmappedStyle || fontStyle !== undefined,
+    unmappedWeight: inherited.unmappedWeight || weight !== undefined || fontShorthand,
+    unmappedStyle: inherited.unmappedStyle || fontStyle !== undefined || fontShorthand,
   }
   return spanDocsStyle(node, inherited, style, weight, fontStyle)
 }
@@ -428,14 +439,25 @@ function uniformDocsInline(node: Html.Element, runs: DocsRun[], first: DocsRun,
   return [{ node, bold: first.bold, italic: first.italic }]
 }
 
+function semanticDocsInline(node: Html.Element, runs: DocsRun[], first: DocsRun): DocsRun {
+  replaceChildren(node, runs.map(run => run.node))
+  const isBold = node.tagName === 'strong' || node.tagName === 'b'
+  const isItalic = node.tagName === 'em' || node.tagName === 'i'
+  if ((!first.bold && isBold) || (!first.italic && isItalic)) {
+    node.tagName = 'span'
+    node.nodeName = 'span'
+    return { node, bold: first.bold, italic: first.italic }
+  }
+  return { node, bold: first.bold && !isBold, italic: first.italic && !isItalic }
+}
+
 function docsInline(node: Html.Element, state: DocsState, inherited: DocsState, semanticSpan: boolean): DocsRun[] {
   const runs = docsChildren(node, state)
   if (runs.length === 0) return [{ node, bold: false, italic: false }]
   const first = runs[0]
   if (first !== undefined && runs.every(run => run.bold === first.bold && run.italic === first.italic)) {
     if (node.tagName === 'strong' || node.tagName === 'b' || node.tagName === 'em' || node.tagName === 'i') {
-      replaceChildren(node, runs.map(run => run.node))
-      return [{ node, bold: false, italic: false }]
+      return [semanticDocsInline(node, runs, first)]
     }
     return uniformDocsInline(node, runs, first, inherited, semanticSpan)
   }
