@@ -59,4 +59,25 @@ describe('Stage B writer repairs', () => {
       expect(result.diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable'])
     }
   })
+
+  it('C2-B-146, C2-W-088: caption content keeps escapes after a dropped soft break (#6595)', () => {
+    const tree = parse('> x')
+    const quote = tree.children[0]
+    if (quote?.type !== 'block_quote') throw new Error('expected a quote')
+    for (const [value, expected] of [['*a* b', '\\*a* b'], ['# x', '\\# x']]) {
+      quote.caption = { type: 'caption', children: [
+        { type: 'paragraph', children: [{ type: 'soft_break' }, { type: 'text', value }] },
+      ] }
+      const written = writeWithDiagnostics(tree)
+      expect(written.source).toBe(`> x\n^ ${expected}\n`)
+      expect(written.diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable'])
+    }
+    quote.caption = { type: 'caption', children: [
+      { type: 'paragraph', children: [{ type: 'hard_break' }, { type: 'text', value: 'a' }] },
+    ] }
+    const written = writeWithDiagnostics(tree)
+    expect(written.source).toBe('> x\n^ \\\n  a\n')
+    expect(written.diagnostics).toEqual([])
+    expect(treesEqual(parse(written.source), tree)).toBe(true)
+  })
 })
