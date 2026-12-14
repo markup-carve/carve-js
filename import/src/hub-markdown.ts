@@ -27,7 +27,7 @@ import {
   unclosedFenceLineEndings,
 } from './hub-markdown-patches.ts'
 import { directiveHandlers } from './hub-node-fixes.ts'
-import { fenceMetaLosses } from './fence-meta.ts'
+import { fenceMetaLosses, fenceLineOptionsHtml } from './fence-meta.ts'
 
 function writeDialectPair(context: CompileContext, value: string, match: RegExpMatchArray, highlight: boolean): void {
   const at = match.index ?? 0
@@ -424,7 +424,8 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   terminalListBlanks(compiled)
   if (enableMath) stripDollarMathFlowIndent(compiled)
   attachTableUrls(sink, input, prepared, format)
-  const htmlExtensions = [...options.htmlExtensions ?? [], ...(email.extension === undefined ? [] : [email.extension]),
+  const htmlExtensions = [...options.htmlExtensions ?? [], fenceLineOptionsHtml(compiled, prepared.source),
+    ...(email.extension === undefined ? [] : [email.extension]),
     ...(/`{3}|~{3}/u.test(input) ? [unclosedFenceLineEndings(compiled)] : []),
     ...(format === 'gfm' ? gfmCompileExtensions(input, prepared.source, compiled, sink, highlight || superscript) : [])]
   const html = email.restore(authored.restore(compile({ ...options, htmlExtensions })(

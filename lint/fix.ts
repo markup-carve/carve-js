@@ -11,6 +11,7 @@ import { type LintOptions } from './types.ts'
 import { type SourceEdit } from '../src/source-patch.ts'
 import { FORMER_SEMANTIC_NAMES, blankAttributeBlockEnd, semanticAttributeKeyEdits } from '../src/semantic-name-form.ts'
 import { emptyMemo, readAttributeBlock, type AttributeMemo } from '../src/attributes.ts'
+import { fenceLineOptions, fenceLineAttributeParts } from '../src/fence-line-options.ts'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -41,7 +42,7 @@ export interface Plan {
   starts: boolean
 }
 
-type Fixer = (bytes: Uint8Array, start: number, end: number) => Plan | null
+type Fixer = (bytes: Uint8Array, start: number, end: number, codeBlocks?: readonly Span[]) => Plan | null
 
 function pair(open: string, close: string, replaceOpen: string, replaceClose: string, node: Node['type']): Fixer {
   return (bytes, start, end) => {
@@ -85,6 +86,77 @@ const plusAttach: Fixer = (bytes, start) => {
 }
 
 const thematicBreak: Fixer = (_bytes, start, end) => ({ edits: [{ start, end, text: '***' }], at: start, node: 'thematic_break', starts: true })
+
+function existingFenceAttributes(line: string): Set<string> | null {
+  const brace = line.indexOf('{')
+  if (brace !== 0 || line.trimEnd().at(-1) !== '}') return null
+  const attrs = new Set<string>()
+  const sink = { id: () => {}, lang: () => {}, className: (name: string) => { attrs.add(`class:${name}`) },
+    key: (key: string) => { attrs.add(key) } }
+  return readAttributeBlock(line, brace, line.length, emptyMemo(), sink) === line.trimEnd().length ? attrs : null
+}
+
+function listFenceContinuation(prefix: string, lineStart: number): Edit[] {
+  let changed = false
+  const continuation = prefix.replace(/(^|[ >])((?:[-+*]|[0-9]+[.)]|[A-Za-z]+[.)]) )/gu, (_match, lead: string, marker: string) => {
+    changed = true
+    return lead + ' '.repeat(marker.length)
+  })
+  if (!changed) return []
+  return [{ start: lineStart, end: lineStart + encoder.encode(prefix).length, text: continuation }]
+}
+
+function priorFenceAttributes(previousLine: string, prefix: string, hasListMarker: boolean, attached: boolean): Set<string> | null {
+  if (!attached) return null
+  const brace = previousLine.indexOf('{')
+  if (brace < 0) return null
+  const priorPrefix = previousLine.slice(0, brace)
+  if (priorPrefix === prefix && hasListMarker) return null
+  if (priorPrefix !== prefix && listFenceContinuation(priorPrefix, 0)[0]?.text !== prefix) return null
+  return existingFenceAttributes(previousLine.slice(brace))
+}
+
+function previousFenceLine(bytes: Uint8Array, lineStart: number): { start: number, end: number, text: string } {
+  let end = lineStart - 1
+  if (end > 0 && bytes[end - 1] === 0x0d) end--
+  let start = end
+  while (start > 0 && bytes[start - 1] !== 0x0a) start--
+  return { start, end, text: decoder.decode(bytes.subarray(start, end)) }
+}
+
+function fenceSuffixStart(bytes: Uint8Array, lineStart: number, start: number): number {
+  while (start > lineStart && isBlank(bytes[start - 1])) start--
+  return start
+}
+
+/** A complete foreign option suffix can become attributes on the same parsed code block. */
+const fenceTitleOptions: Fixer = (bytes, start, end, codeBlocks) => {
+  const options = fenceLineOptions(decoder.decode(bytes.subarray(start, end)))
+  if (options === null) return null
+  let lineStart = start
+  while (lineStart > 0 && bytes[lineStart - 1] !== 0x0a) lineStart--
+  const opener = decoder.decode(bytes.subarray(lineStart, start))
+  const match = /^(.*?)(`{3,}|~{3,})[ ]?[A-Za-z0-9_+.-]+(?:[ ]?"[^"\r\n]*")?(?:[ ]?\[[^\]\r\n]*\])?[ \t]*$/u.exec(opener)
+  if (match === null) return null
+  const prefix = match[1] ?? ''
+  const marker = lineStart + encoder.encode(prefix).length
+  const previous = previousFenceLine(bytes, lineStart)
+  const listEdit = listFenceContinuation(prefix, lineStart)
+  const attached = codeBlocks?.some((span) => span.start <= previous.end && span.end > marker) ?? false
+  const existing = priorFenceAttributes(previous.text, prefix, listEdit.length > 0, attached)
+  const parts = fenceLineAttributeParts(options, existing ?? new Set())
+  const suffixStart = fenceSuffixStart(bytes, lineStart, start)
+  const edits: Edit[] = [{ start: suffixStart, end, text: '' }]
+  if (parts.length > 0 && existing !== null) {
+    const close = previous.start + encoder.encode(previous.text.trimEnd()).length - 1
+    edits.push({ start: close, end: close, text: ` ${parts.join(' ')}` })
+  } else if (parts.length > 0) {
+    const separator = previous.text !== '' && !attached && prefix === '' ? '\n' : ''
+    edits.push({ start: lineStart, end: lineStart, text: `${separator}${prefix}{${parts.join(' ')}}\n` })
+    edits.push(...listEdit)
+  }
+  return { edits, at: marker + 1, node: 'code_block', starts: false }
+}
 
 function afterEmptyBlocks(tail: string, at: number, memo: AttributeMemo): number[] {
   const positions = [at]
@@ -209,7 +281,8 @@ function semanticBracketEdits(bytes: Uint8Array): SemanticFixContext {
 }
 
 /** Each rule whose message names one replacement, and how a finding of it is rewritten. */
-export const FIXES: ReadonlyMap<RuleId, Fixer> = new Map<RuleId, Fixer>([
+type FixRule = RuleId | 'fence-title-syntax'
+export const FIXES: ReadonlyMap<FixRule, Fixer> = new Map<FixRule, Fixer>([
   ['deprecated-semantic-name-form', semanticName],
   ['markdown-strong-double-star', pair('**', '**', '*', '*', 'strong')],
   ['markdown-strikethrough-double-tilde', pair('~~', '~~', '{~', '~}', 'strike')],
@@ -223,12 +296,14 @@ export const FIXES: ReadonlyMap<RuleId, Fixer> = new Map<RuleId, Fixer>([
   ['plus-attach', plusAttach],
   ['heading-closing-hashes', closingHashes],
   ['thematic-break-spelling', thematicBreak],
+  ['fence-title-syntax', fenceTitleOptions],
 ])
+const FIXES_BY_CODE: ReadonlyMap<string, Fixer> = FIXES
 
 export interface FixResult {
   output: string
   /** The number of fixes applied, by rule; a rule that applied none is absent. */
-  applied: Readonly<Partial<Record<RuleId, number>>>
+  applied: Readonly<Partial<Record<FixRule, number>>>
 }
 
 interface Candidate {
@@ -262,17 +337,25 @@ function sameEdits(left: Plan, right: Plan): boolean {
       edit.text === right.edits[index]?.text)
 }
 
+function hasPriorFenceAttributeShape(bytes: Uint8Array, entry: Diagnostic): boolean {
+  if (entry.code !== 'fence-title-syntax' || entry.range === undefined) return false
+  let lineStart = entry.range.startOffset
+  while (lineStart > 0 && bytes[lineStart - 1] !== 0x0a) lineStart--
+  return previousFenceLine(bytes, lineStart).text.trimEnd().endsWith('}')
+}
+
 function fixableEntry(entry: Diagnostic): boolean {
-  return entry.channel === 'lint' && entry.file === undefined && entry.range !== undefined &&
-    (entry.code === 'snippet-in-heading-id' || FIXES.has(entry.code as RuleId))
+  return (entry.channel === 'lint' || entry.code === 'fence-title-syntax' && entry.channel === 'parse')
+    && entry.file === undefined && entry.range !== undefined &&
+    (entry.code === 'snippet-in-heading-id' || FIXES_BY_CODE.has(entry.code))
 }
 
 function planForEntry(bytes: Uint8Array, entry: Diagnostic, headingPlans: ReadonlyMap<number, Plan>,
-  semanticPlans: SemanticFixContext): Plan | null {
+  semanticPlans: SemanticFixContext, codeBlocks: readonly Span[]): Plan | null {
   if (!fixableEntry(entry) || entry.range === undefined) return null
   if (entry.code === 'deprecated-semantic-name-form' && semanticPlans.withheld.has(entry.range.startOffset)) return null
   const plan = entry.code === 'snippet-in-heading-id' ? headingPlans.get(entry.range.startOffset) ?? null
-    : FIXES.get(entry.code as RuleId)!(bytes, entry.range.startOffset, entry.range.endOffset)
+    : FIXES_BY_CODE.get(entry.code)?.(bytes, entry.range.startOffset, entry.range.endOffset, codeBlocks) ?? null
   if (plan !== null && entry.code === 'deprecated-semantic-name-form') {
     plan.edits.push(...(semanticPlans.brackets.get(entry.range.startOffset) ?? []))
   }
@@ -288,8 +371,10 @@ function candidates(bytes: Uint8Array, entries: readonly Diagnostic[], settings?
     ? planHeadingIds(bytes, settings) : new Map<number, Plan>()
   const semanticPlans = entries.some(entry => entry.code === 'deprecated-semantic-name-form')
     ? semanticBracketEdits(bytes) : { brackets: new Map<number, Edit[]>(), withheld: new Set<number>() }
+  const codeBlocks = entries.some(entry => hasPriorFenceAttributeShape(bytes, entry))
+    ? spans(bytes).filter((span) => span.type === 'code_block') : []
   for (const entry of entries) {
-    const plan = planForEntry(bytes, entry, headingPlans, semanticPlans)
+    const plan = planForEntry(bytes, entry, headingPlans, semanticPlans, codeBlocks)
     if (plan === null || entry.range === undefined) continue
     const key = `${entry.range.startOffset}:${entry.range.endOffset}`
     const line = lineAt(starts, entry.range.startOffset)
@@ -625,7 +710,7 @@ interface ClosedPassResult extends PassCounts { settled: boolean, findings: read
 function excludeIncomplete(result: RunResult, excluded: Set<string>): boolean {
   const remaining: ReadonlySet<string> = new Set(result.findings.map((finding) => finding.code))
   const incomplete = new Set([...result.applied.keys()].filter((rule) => rule !== 'snippet-in-heading-id'
-    && rule !== 'deprecated-semantic-name-form' && remaining.has(rule)))
+    && rule !== 'deprecated-semantic-name-form' && rule !== 'fence-title-syntax' && remaining.has(rule)))
   let grew = false
   for (const candidate of result.chosen) {
     if (!incomplete.has(candidate.rule) || excluded.has(candidate.key)) continue
@@ -676,7 +761,11 @@ export function fixSource(source: string, options: LintOptions): FixResult {
 }
 
 /** The rules a fix rewrites. */
-export const FIXABLE_RULES: readonly RuleId[] = Object.freeze([...FIXES.keys(), 'snippet-in-heading-id'])
+/** The --rules option names lint rules; the parse-channel fence repair still runs by default. */
+export const FIXABLE_RULES: readonly RuleId[] = Object.freeze([
+  ...[...FIXES.keys()].filter((rule): rule is RuleId => rule !== 'fence-title-syntax'),
+  'snippet-in-heading-id',
+])
 
 /** The edits that fix one lint finding of `source`, or null where the rule has no fix or the fix would not hold. */
 export function fixEditsFor(source: string, diagnostic: Diagnostic): SourceEdit[] | null {
