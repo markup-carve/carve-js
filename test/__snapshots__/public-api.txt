@@ -3027,4 +3027,5 @@ interface UpgradeResult {
 == reachable from a public signature, not exported
 
 type AlignmentClasses (import/src/html-alignment-classes.ts) = Readonly<Partial<Record<'left' | 'center' | 'right', string>>>
+
 type FixRule (lint/fix.ts) = RuleId | 'fence-title-syntax'
