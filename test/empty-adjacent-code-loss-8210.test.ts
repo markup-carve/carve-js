@@ -200,6 +200,25 @@ it('does not add attribute loss for structurally lost code', () => {
   expect(losses).not.toContain('field-unspellable /children/0/children/1/attrs')
 })
 
+it('matches a surviving code span even when its attributes are lost', () => {
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', children: [
+      { type: 'code', value: '' },
+      { type: 'emphasis', children: [{ type: 'text', value: 'x' }] },
+      { type: 'code', value: 'a', attrs: { classes: [''] } },
+    ] },
+  ] }
+  const losses = writeWithDiagnostics(tree).diagnostics.map(item => `${item.code} ${item.path ?? ''}`)
+  expect(losses).toContain('field-unspellable /children/0/children/2/attrs')
+  expect(losses).not.toContain('structure-unspellable /children/0/children/2')
+})
+
+it('reports empty code attributes beside a code node with a base field', () => {
+  const losses = write([{ type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'code', value: '', lang: 'de' }]).losses
+  expect(losses).toContain('field-unspellable /children/0/children/0/attrs')
+})
+
 it('keeps attribute losses when only some shifted code parents read back', () => {
   const paragraph = (name?: string): DocumentNode['children'][number] => ({
     type: 'paragraph', children: [

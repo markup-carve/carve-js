@@ -420,6 +420,10 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
       continue
     }
     const readSiblings = childrenAt(readback, readParent)
+    if (hasCodeBaseFields(siblings)) {
+      reportAbsorbedCodeAttrs(parent, siblings, readSiblings, places, added, order, diagnostics)
+      continue
+    }
     if (!sameTextAnchors(siblings, readSiblings)) {
       reportAbsorbedCodeAttrs(parent, siblings, readSiblings, places, added, order, diagnostics)
       continue
@@ -440,9 +444,12 @@ function isEmptyCodePlace(path: string, node: Node): boolean {
 }
 
 function reconcilableCodeSiblings(siblings: Node[]): boolean {
-  return siblings.filter(node => node.type === 'code').length >= 2 &&
-    !siblings.some(node => node.type === 'code' &&
-      (node.lang !== undefined || node.dir !== undefined || node.data !== undefined || node.metadata !== undefined))
+  return siblings.filter(node => node.type === 'code').length >= 2
+}
+
+function hasCodeBaseFields(siblings: Node[]): boolean {
+  return siblings.some(node => node.type === 'code' &&
+    (node.lang !== undefined || node.dir !== undefined || node.data !== undefined || node.metadata !== undefined))
 }
 
 function reportUnalignedCodeAttrs(parent: string, siblings: Node[],
@@ -683,6 +690,9 @@ function matchingCodeIndex(supplied: { node: Node; at: number }[], cursor: numbe
   const current = supplied[cursor]?.node
   if (actual.type !== 'code') return cursor
   if (current?.type === 'code' && current.value !== '' && current.value === actual.value) return cursor
+  const surviving = supplied.findIndex(({ node }, at) => at >= cursor && node.type === 'code' &&
+    node.value !== '' && node.value === actual.value)
+  if (surviving >= 0) return surviving
   const exact = supplied.findIndex(({ node }, at) => at >= cursor && node.type === 'code' &&
     node.value === actual.value && codeAttrsEqual(node, actual))
   return exact < 0 ? cursor : exact
