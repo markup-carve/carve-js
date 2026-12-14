@@ -9,6 +9,81 @@ function write(children: Inline[]): { source: string; losses: string[] } {
   return { source: result.source, losses: result.diagnostics.map(item => `${item.code} ${item.path ?? ''}`) }
 }
 
+it('reports separator text absorbed by an empty code run (#8230)', () => {
+  expect(write([{ type: 'code', value: '' }, { type: 'code', value: '' },
+    { type: 'text', value: 'x' }, { type: 'code', value: '' }])).toEqual({
+    source: '``x``\n', losses: [
+      'field-unspellable /children/0/children/0/value',
+      'structure-unspellable /children/0/children/1',
+      'structure-unspellable /children/0/children/2',
+      'structure-unspellable /children/0/children/3',
+    ],
+  })
+})
+
+it('aligns empty code runs separately across a hard break (#8231)', () => {
+  expect(write([{ type: 'code', value: '', attrs: { classes: ['a'] } },
+    { type: 'code', value: '' }, { type: 'hard_break' },
+    { type: 'code', value: '', attrs: { classes: ['b'] } },
+    { type: 'code', value: '' }])).toEqual({
+    source: '``{.a}``\\\n``{.b}``\n', losses: [
+      'field-unspellable /children/0/children/0/value',
+      'field-unspellable /children/0/children/0/attrs',
+      'structure-unspellable /children/0/children/1',
+      'field-unspellable /children/0/children/3/value',
+      'field-unspellable /children/0/children/3/attrs',
+      'structure-unspellable /children/0/children/4',
+    ],
+  })
+})
+
+it('keeps the first attribute loss when a hard break is absorbed', () => {
+  const losses = write([{ type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'hard_break' }, { type: 'code', value: '', attrs: { classes: ['c'] } }]).losses
+  expect(losses).toContain('field-unspellable /children/0/children/0/attrs')
+})
+
+it('keeps a later code after synthetic text behind a hard break', () => {
+  const losses = write([{ type: 'hard_break' }, { type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'code', value: 'x' }, { type: 'code', value: '' }]).losses
+  expect(losses).not.toContain('structure-unspellable /children/0/children/2')
+})
+
+it('reports a code node that acquires attributes after a hard break', () => {
+  const losses = write([{ type: 'code', value: '' }, { type: 'hard_break' },
+    { type: 'code', value: 'x' }, { type: 'code', value: '', attrs: { classes: ['a'] } }]).losses
+  expect(losses).toContain('structure-unspellable /children/0/children/2')
+})
+
+it('keeps original paths across 1,000 text and hard-break run variants', () => {
+  for (let seed = 0; seed < 1000; seed++) {
+    const text = `x${seed}`
+    const left = 2 + seed % 3
+    const right = 1 + seed % 3
+    const nodes: Inline[] = seed % 2 === 0
+      ? [...Array.from({ length: left }, () => ({ type: 'code' as const, value: '' })),
+        { type: 'text', value: text }, ...Array.from({ length: right }, () => ({ type: 'code' as const, value: '' }))]
+      : [...Array.from({ length: left }, (_, at) => ({ type: 'code' as const, value: '',
+        ...(at === 0 ? { attrs: { classes: [`a${seed}`] } } : {}) })),
+        { type: 'hard_break' }, ...Array.from({ length: right + 1 }, (_, at) => ({ type: 'code' as const,
+          value: '', ...(at === 0 ? { attrs: { classes: [`b${seed}`] } } : {}) }))]
+    const losses = write(nodes).losses
+    const expected: string[] = []
+    if (seed % 2 === 0) {
+      expected.push('field-unspellable /children/0/children/0/value')
+      for (let at = 1; at < nodes.length; at++) expected.push(`structure-unspellable /children/0/children/${at}`)
+    } else {
+      expected.push('field-unspellable /children/0/children/0/attrs',
+        'field-unspellable /children/0/children/0/value',
+        `field-unspellable /children/0/children/${left + 1}/attrs`,
+        `field-unspellable /children/0/children/${left + 1}/value`)
+      for (let at = 1; at < left; at++) expected.push(`structure-unspellable /children/0/children/${at}`)
+      for (let at = left + 2; at < nodes.length; at++) expected.push(`structure-unspellable /children/0/children/${at}`)
+    }
+    expect(losses.sort(), `seed ${seed}`).toEqual(expected.sort())
+  }
+})
+
 it('aligns two code-bearing paragraphs after an omitted empty paragraph', () => {
   const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: [{ type: 'text', value: '' }] },

@@ -9,7 +9,7 @@ import {
   inPlacedOrder, locateFindings, type Place, placeAt, placeFindings, placeOf, walkPlaces,
 } from './diagnostics.ts'
 import { holdsLineFeed, isKey } from './write-attributes.ts'
-import { codeAttrsEqual, matchingCodeIndex } from './write-code-match.ts'
+import { codeAttrsEqual, matchingCodeIndex, splitCodeSegments } from './write-code-match.ts'
 import { parseWritten } from './write-check.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
 
@@ -415,6 +415,10 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
       continue
     }
     if (!sameTextAnchors(siblings, readSiblings)) {
+      if (reconcileAbsorbedText(parent, siblings, readSiblings, places, added, order)) {
+        parents.add(parent)
+        continue
+      }
       reportAbsorbedCodeAttrs(parent, siblings, readSiblings, places, added, order, diagnostics)
       continue
     }
@@ -447,8 +451,7 @@ function collectCodePlaces(document: DocumentNode, w: DiagnosticWriter):
   const places = new Map<string, { node: Node; place: Place }>()
   let hasEmptyCode = false
   walkPlaces(document, (frame, ordinal) => {
-    if (!writtenAt(w, frame) || (frame.node.type !== 'code' &&
-      (frame.node.type !== 'text' || frame.node.value !== ''))) return
+    if (!writtenAt(w, frame) || (frame.node.type !== 'code' && frame.node.type !== 'text')) return
     const place = placeOf(frame, ordinal)
     places.set(place.pointer, { node: frame.node, place })
     hasEmptyCode ||= frame.node.type === 'code' && frame.node.value === ''
@@ -530,7 +533,7 @@ function replacedEmptyTextLoss(document: DocumentNode, entry: Diagnostic, parent
   const nodePath = path.replace(/\/value$/u, '')
   const parent = nodePath.slice(0, nodePath.lastIndexOf('/children/'))
   const node = nodeAt(document, nodePath)
-  return parents.has(parent) && node?.type === 'text' && node.value === ''
+  return parents.has(parent) && node?.type === 'text'
 }
 
 function reportEmptyTextLoss(parent: string, at: number,
@@ -566,6 +569,25 @@ function sameTextAnchors(original: Node[], readback: Node[]): boolean {
   if (expected.length === 0) return true
   const actual = text(readback)
   return expected.length === actual.length && expected.every((value, at) => value === actual[at])
+}
+
+/** An empty code run can swallow its separator text into the first code span. */
+function reconcileAbsorbedText(parent: string, original: Node[], readback: Node[],
+  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder): boolean {
+  const codes = original.flatMap((node, at) => node.type === 'code' ? [{ node, at }] : [])
+  const text = original.flatMap((node, at) => node.type === 'text' && node.value !== '' ? [{ node, at }] : [])
+  const actual = readback.filter(node => node.type === 'code')
+  if (codes.length < 2 || text.length === 0 || codes.some(({ node }) => node.value !== '') ||
+    actual.length !== 1 || actual[0]?.type !== 'code' ||
+    actual[0].value !== text.map(({ node }) => node.value).join('') ||
+    original.some(node => node.type !== 'code' && node.type !== 'text')) return false
+  const carrier = codes[0]
+  if (carrier === undefined) return false
+  reportCodeLoss(parent, carrier, 'value', places, added, order)
+  if (carrier.node.attrs !== undefined) reportCodeLoss(parent, carrier, 'attrs', places, added, order)
+  for (const code of codes.slice(1)) reportCodeLoss(parent, code, 'structure', places, added, order)
+  for (const { at } of text) reportEmptyTextLoss(parent, at, places, added, order)
+  return true
 }
 
 /** A missing or shifted outer block cannot be compared at its original path. */
@@ -652,30 +674,23 @@ function reconcileCodeSlot(document: DocumentNode, readback: DocumentNode, paren
   diagnostics: Diagnostic[]): void {
   const original = childrenAt(document, parent)
   const actual = childrenAt(readback, readParent)
-  const suppliedSegments = splitCodeSegments(original)
+  const breaks = (nodes: Node[]): number => nodes.filter(node => node.type === 'hard_break').length
+  const splitAtBreak = breaks(original) > 0 && breaks(original) === breaks(actual)
+  const suppliedSegments = splitCodeSegments(original, splitAtBreak)
   // With no supplied text anchor, text produced by a lost code spelling does
   // not create a new code run in the supplied tree.
   const actualSegments = suppliedSegments.length === 1
     ? [actual.flatMap((node, at) => node.type === 'code' ? [{ node, at }] : [])]
-    : splitCodeSegments(actual)
+    : splitCodeSegments(actual, splitAtBreak, original.some(node => node.type === 'text' && node.value !== ''))
   suppliedSegments.forEach((supplied, at) => {
     const read = actualSegments[at]?.map(({ node }) => node) ?? []
-    reconcileCodeSegment(parent, supplied, read, places, added, order, diagnostics)
+    reconcileCodeSegment(parent, supplied, read, places, added, order, diagnostics, splitAtBreak)
   })
-}
-
-function splitCodeSegments(nodes: Node[]): { node: Node; at: number }[][] {
-  const segments: { node: Node; at: number }[][] = [[]]
-  nodes.forEach((node, at) => {
-    if (node.type === 'text' && node.value !== '') segments.push([])
-    else if (node.type === 'code') segments.at(-1)?.push({ node, at })
-  })
-  return segments
 }
 
 function reconcileCodeSegment(parent: string, supplied: { node: Node; at: number }[], read: Node[],
   places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder,
-  diagnostics: Diagnostic[]): void {
+  diagnostics: Diagnostic[], reportGainedAttrs: boolean): void {
   let cursor = 0
   const readCounts = codeValueCounts(read)
   const suppliedCounts = codeValueCounts(supplied.map(({ node }) => node))
@@ -689,7 +704,7 @@ function reconcileCodeSegment(parent: string, supplied: { node: Node; at: number
     }
     const matched = supplied[target]
     if (matched !== undefined) reportCodeFields(parent, matched, actual, supplied.slice(target + 1).some(({ node }) =>
-      node.type === 'code' && node.attrs !== undefined), places, added, order, diagnostics)
+      node.type === 'code' && node.attrs !== undefined), places, added, order, diagnostics, reportGainedAttrs)
     if (matched?.node.type === 'code') decrementCount(suppliedCounts, matched.node.value)
     decrementCount(readCounts, actual.value)
     cursor = target + 1
@@ -719,9 +734,12 @@ function decrementCount(counts: Map<string, number>, key: string): void {
 
 function reportCodeFields(parent: string, supplied: { node: Node; at: number }, actual: Node, laterAttrs: boolean,
   places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder,
-  diagnostics: Diagnostic[]): void {
+  diagnostics: Diagnostic[], reportGainedAttrs: boolean): void {
   if (supplied.node.type !== 'code' || actual.type !== 'code') return
   if (supplied.node.value !== actual.value) reportCodeLoss(parent, supplied, 'value', places, added, order)
+  if (reportGainedAttrs && supplied.node.attrs === undefined && actual.attrs !== undefined) {
+    reportCodeLoss(parent, supplied, 'structure', places, added, order)
+  }
   const attrPath = `${parent}/children/${supplied.at}/attrs`
   const specificLoss = diagnostics.some(entry => entry.code === 'field-unspellable' &&
     entry.path?.startsWith(`${attrPath}/`))

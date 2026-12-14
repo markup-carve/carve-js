@@ -18,6 +18,15 @@ export function matchingCodeIndex(supplied: { node: Node; at: number }[], cursor
   return exact < 0 ? cursor : exact
 }
 
+export function splitCodeSegments(nodes: Node[], hardBreaks = false, textAnchors = true): { node: Node; at: number }[][] {
+  const segments: { node: Node; at: number }[][] = [[]]
+  nodes.forEach((node, at) => {
+    if (hardBreaks && node.type === 'hard_break' || textAnchors && node.type === 'text' && node.value !== '') segments.push([])
+    else if (node.type === 'code') segments.at(-1)?.push({ node, at })
+  })
+  return segments
+}
+
 function codeMatches(supplied: { node: Node; at: number }[], cursor: number,
   actual: Extract<Node, { type: 'code' }>): { exact: number; surviving: number } {
   let exact = -1
