@@ -97,10 +97,18 @@ function existingFenceAttributes(line: string): Set<string> | null {
 }
 
 function listFenceContinuation(prefix: string, lineStart: number): Edit[] {
-  const list = /^(.*?)(?:[-+*]|[0-9]+[.)]) $/u.exec(prefix)
-  if (list === null) return []
-  const continuation = list[1]! + ' '.repeat(prefix.length - list[1]!.length)
+  let changed = false
+  const continuation = prefix.replace(/(^|[ >])((?:[-+*]|[0-9]+[.)]) )/gu, (_match, lead: string, marker: string) => {
+    changed = true
+    return lead + ' '.repeat(marker.length)
+  })
+  if (!changed) return []
   return [{ start: lineStart, end: lineStart + encoder.encode(prefix).length, text: continuation }]
+}
+
+function priorFenceAttributes(previousLine: string, prefix: string, hasListMarker: boolean): Set<string> | null {
+  if (hasListMarker || !previousLine.startsWith(prefix)) return null
+  return existingFenceAttributes(previousLine.slice(prefix.length))
 }
 
 /** A complete foreign option suffix can become attributes on the same parsed code block. */
@@ -119,7 +127,8 @@ const fenceTitleOptions: Fixer = (bytes, start, end) => {
   let previousStart = previous
   while (previousStart > 0 && bytes[previousStart - 1] !== 0x0a) previousStart--
   const previousLine = decoder.decode(bytes.subarray(previousStart, previous))
-  const existing = previousLine.startsWith(prefix) ? existingFenceAttributes(previousLine.slice(prefix.length)) : null
+  const listEdit = listFenceContinuation(prefix, lineStart)
+  const existing = priorFenceAttributes(previousLine, prefix, listEdit.length > 0)
   const parts = fenceLineAttributeParts(options, existing ?? new Set())
   const edits: Edit[] = [{ start: bytes[start - 1] === 0x20 ? start - 1 : start, end, text: '' }]
   if (parts.length > 0 && existing !== null) {
@@ -127,7 +136,7 @@ const fenceTitleOptions: Fixer = (bytes, start, end) => {
     edits.push({ start: close, end: close, text: ` ${parts.join(' ')}` })
   } else if (parts.length > 0) {
     edits.push({ start: lineStart, end: lineStart, text: `${prefix}{${parts.join(' ')}}\n` })
-    edits.push(...listFenceContinuation(prefix, lineStart))
+    edits.push(...listEdit)
   }
   return { edits, at: marker, node: 'code_block', starts: false }
 }

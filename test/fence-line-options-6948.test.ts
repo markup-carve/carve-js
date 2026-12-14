@@ -21,6 +21,12 @@ describe('carve#6948 line options', () => {
   it('keeps a list item when it inserts attributes', () => {
     const source = '- ```js {1}\n  a\n  ```\n'
     expect(fixSource(source, {}).output).toBe('- {data-highlight=1}\n  ```js\n  a\n  ```\n')
+    const nested = '- > ```js {1}\n  > a\n  > ```\n'
+    expect(fixSource(nested, {}).output).toBe('- > {data-highlight=1}\n  > ```js\n  > a\n  > ```\n')
+    const priorItem = '- {x=1}\n- ```js {1}\n  a\n  ```\n'
+    expect(fixSource(priorItem, {}).output).toBe('- {x=1}\n- {data-highlight=1}\n  ```js\n  a\n  ```\n')
+    const similarClass = '{.line-numbers-extra}\n```js showLineNumbers\na\n```\n'
+    expect(fixSource(similarClass, {}).output).toBe('{.line-numbers-extra .line-numbers}\n```js\na\n```\n')
   })
 
   it('does not merge attributes into preceding prose', () => {
