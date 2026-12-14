@@ -82,3 +82,28 @@ it('does not lose an empty code node shifted by an omitted text sibling', () => 
     'structure-unspellable /children/0/children/0',
   ])
 })
+
+it('keeps existing losses when an earlier block disappears on readback', () => {
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', children: [{ type: 'text', value: '' }] },
+    { type: 'paragraph', children: [{ type: 'code', value: '', attrs: { classes: ['c'] } },
+      { type: 'code', value: '', attrs: { classes: ['c'] } }, { type: 'code', value: '' }] },
+  ] }
+  const losses = writeWithDiagnostics(tree).diagnostics.map(item => `${item.code} ${item.path ?? ''}`)
+  expect(losses).toContain('field-unspellable /children/1/children/0/value')
+  expect(losses).not.toContain('structure-unspellable /children/1/children/0')
+  expect(losses).toContain('structure-unspellable /children/1/children/2')
+})
+
+it('compares attribute contents independent of object key order', () => {
+  const attrs = { keyValues: [['k', 'v']] as [string, string][], classes: ['c'] }
+  const losses = write([{ type: 'code', value: 'a', attrs }, { type: 'code', value: '' }]).losses
+  expect(losses).not.toContain('field-unspellable /children/0/children/0/attrs')
+})
+
+it('keeps a precise attribute-field loss without adding a broad one', () => {
+  const attrs = { keyValues: [['k', 'v\nw']] as [string, string][] }
+  const losses = write([{ type: 'code', value: 'a', attrs }, { type: 'code', value: '' }]).losses
+  expect(losses).toContain('field-unspellable /children/0/children/0/attrs/keyValues/0/1')
+  expect(losses).not.toContain('field-unspellable /children/0/children/0/attrs')
+})

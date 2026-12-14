@@ -414,8 +414,10 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
     if (siblings.some(sibling => sibling.type === 'text' && sibling.value !== '') ||
       siblings.some(sibling => sibling.type === 'code' &&
         (sibling.lang !== undefined || sibling.dir !== undefined || sibling.data !== undefined || sibling.metadata !== undefined))) continue
+    const readParent = alignedReadbackParent(document, readback, parent)
+    if (readParent === null) continue
     parents.add(parent)
-    reconcileCodeSlot(document, readback, parent, places, added, order)
+    reconcileCodeSlot(document, readback, parent, readParent, places, added, order, diagnostics)
     siblings.forEach((sibling, at) => {
       if (sibling.type === 'text' && sibling.value === '') reportEmptyTextLoss(parent, at, places, added, order)
     })
@@ -460,35 +462,74 @@ function childrenAt(document: DocumentNode, path: string): Node[] {
   return children
 }
 
-function reconcileCodeSlot(document: DocumentNode, readback: DocumentNode, parent: string,
-  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder): void {
+/** A missing or shifted outer block cannot be compared at its original path. */
+function stableReadbackParent(document: DocumentNode, readback: DocumentNode, parent: string): boolean {
+  let path = ''
+  const steps = [...parent.matchAll(/\/children\/(\d+)/gu)]
+  for (const step of steps) {
+    const original = childrenAt(document, path)
+    const read = childrenAt(readback, path)
+    const at = Number(step[1])
+    if (original.length !== read.length || original[at]?.type !== read[at]?.type) return false
+    path += `/children/${at}`
+  }
+  return nodeAt(readback, parent)?.type === nodeAt(document, parent)?.type
+}
+
+function alignedReadbackParent(document: DocumentNode, readback: DocumentNode, parent: string): string | null {
+  if (stableReadbackParent(document, readback, parent)) return parent
+  const candidates = new Set<string>()
+  walkPlaces(readback, (frame, ordinal) => {
+    if (frame.node.type !== 'code') return
+    const path = placeOf(frame, ordinal).pointer
+    candidates.add(path.slice(0, path.lastIndexOf('/children/')))
+  })
+  return candidates.size === 1 ? [...candidates][0]! : null
+}
+
+function codeAttrsEqual(a: Node, b: Node): boolean {
+  if (a.type !== 'code' || b.type !== 'code') return false
+  return treesEqual(
+    { type: 'code', value: '', ...(a.attrs === undefined ? {} : { attrs: a.attrs }) },
+    { type: 'code', value: '', ...(b.attrs === undefined ? {} : { attrs: b.attrs }) },
+  )
+}
+
+function reconcileCodeSlot(document: DocumentNode, readback: DocumentNode, parent: string, readParent: string,
+  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder,
+  diagnostics: Diagnostic[]): void {
   const original = childrenAt(document, parent)
   const supplied = original.flatMap((node, at) => node.type === 'code' ? [{ node, at }] : [])
-  const read = childrenAt(readback, parent).filter(node => node.type === 'code')
-  reconcileCodeSegment(parent, supplied, read, places, added, order)
+  const read = childrenAt(readback, readParent).filter(node => node.type === 'code')
+  reconcileCodeSegment(parent, supplied, read, places, added, order, diagnostics)
 }
 
 function reconcileCodeSegment(parent: string, supplied: { node: Node; at: number }[], read: Node[],
-  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder): void {
+  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder,
+  diagnostics: Diagnostic[]): void {
   let cursor = 0
   for (const actual of read) {
     if (actual.type !== 'code' || cursor >= supplied.length) break
     const exact = supplied.findIndex(({ node }, at) => at >= cursor && node.type === 'code' &&
-      node.value === actual.value && JSON.stringify(node.attrs) === JSON.stringify(actual.attrs))
+      node.value === actual.value && codeAttrsEqual(node, actual))
     const target = exact < 0 ? cursor : exact
     for (; cursor < target; cursor++) reportCodeLoss(parent, supplied[cursor]!, 'structure', places, added, order)
     reportCodeFields(parent, supplied[target]!, actual, supplied.slice(target + 1).some(({ node }) =>
-      node.type === 'code' && node.attrs !== undefined), places, added, order)
+      node.type === 'code' && node.attrs !== undefined), places, added, order, diagnostics)
     cursor = target + 1
   }
   for (; cursor < supplied.length; cursor++) reportCodeLoss(parent, supplied[cursor]!, 'structure', places, added, order)
 }
 
 function reportCodeFields(parent: string, supplied: { node: Node; at: number }, actual: Node, laterAttrs: boolean,
-  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder): void {
+  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder,
+  diagnostics: Diagnostic[]): void {
   if (supplied.node.type !== 'code' || actual.type !== 'code') return
   if (supplied.node.value !== actual.value) reportCodeLoss(parent, supplied, 'value', places, added, order)
-  if (supplied.node.attrs !== undefined && (JSON.stringify(supplied.node.attrs) !== JSON.stringify(actual.attrs) ||
+  const attrPath = `${parent}/children/${supplied.at}/attrs`
+  const specificLoss = diagnostics.some(entry => entry.code === 'field-unspellable' &&
+    entry.path?.startsWith(`${attrPath}/`))
+  if (supplied.node.attrs !== undefined && !specificLoss && (!codeAttrsEqual(supplied.node, actual) ||
     (supplied.node.value === '' && supplied.node.value !== actual.value && laterAttrs))) {
     reportCodeLoss(parent, supplied, 'attrs', places, added, order)
   }
