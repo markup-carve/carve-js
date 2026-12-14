@@ -386,43 +386,63 @@ export function writerDiagnostics(document: DocumentNode, w: DiagnosticWriter, s
   }
   const order: FindingOrder = new Map()
   const diagnostics = markerFieldLosses(document, w, locatedLosses(document, w, order), order)
-  const complete = completeEmptyCodeLosses(document, w, source, diagnostics, order)
+  const complete = check ? completeEmptyCodeLosses(document, w, source, diagnostics, order) : diagnostics
   return inDocumentOrder(document, check ? reattributeBlankLineLeaves(document, w, complete, order) : complete, order)
 }
 
-/** C2-W-011: a joined empty code run can lose both the carrier's attributes and an earlier boundary. */
+/** C2-W-011: complete losses that a joined empty code run left implicit. */
 function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, source: string,
   diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
   if (!source.includes('``') || !diagnostics.some(entry =>
     entry.code === 'field-unspellable' || entry.code === 'structure-unspellable')) return diagnostics
-  const readback = parseWritten(w, source)
-  const paths = new Set(diagnostics.flatMap(entry => entry.path === undefined ? [] : [entry.path]))
-  walkPlaces(document, (frame, ordinal) => {
-    const node = frame.node
-    if (node.type !== 'code' || node.value !== '') return
-    const place = placeOf(frame, ordinal)
-    const path = place.pointer
-    const read = nodeAt(readback, path)
-    if (node.attrs !== undefined && paths.has(`${path}/value`) && !paths.has(`${path}/attrs`) &&
-      JSON.stringify(node.attrs) !== JSON.stringify(read?.type === 'code' ? read.attrs : undefined)) {
-      addEmptyCodeLoss('field-unspellable', `${path}/attrs`, node, place, diagnostics, order, paths)
-    }
-    if (paths.has(path) || paths.has(`${path}/attrs`) || paths.has(`${path}/value`)) return
-    if (read?.type === 'code' && read.value === '') return
-    addEmptyCodeLoss('structure-unspellable', path, node, place, diagnostics, order, paths)
-  })
+  const complete = new EmptyCodeLosses(parseWritten(w, source), diagnostics, order)
+  walkPlaces(document, (frame, ordinal) => complete.inspect(w, frame, ordinal))
   return diagnostics
 }
 
-function addEmptyCodeLoss(code: 'field-unspellable' | 'structure-unspellable', path: string, node: Node,
-  place: Place, diagnostics: Diagnostic[], order: FindingOrder, paths: Set<string>): void {
-  const field = code === 'field-unspellable' ? 'attrs' : null
-  const entry: Diagnostic = { code, severity: 'warning', channel: 'render-loss',
-    message: field === null ? 'Carve source cannot spell a code node here' :
-      'Carve source cannot spell field attrs of a code node here' }
-  order.set(entry, placeAt(entry, node, place, field === null ? '' : `/${field}`))
-  diagnostics.push(entry)
-  paths.add(path)
+class EmptyCodeLosses {
+  private readonly paths: Set<string>
+  private readonly readback: DocumentNode
+  private readonly diagnostics: Diagnostic[]
+  private readonly order: FindingOrder
+
+  constructor(readback: DocumentNode, diagnostics: Diagnostic[], order: FindingOrder) {
+    this.readback = readback
+    this.diagnostics = diagnostics
+    this.order = order
+    this.paths = new Set(diagnostics.flatMap(entry => entry.path === undefined ? [] : [entry.path]))
+  }
+
+  inspect(w: DiagnosticWriter, frame: Frame, ordinal: number): void {
+    const node = frame.node
+    if (node.type !== 'code' || node.value !== '' || !writtenAt(w, frame)) return
+    const place = placeOf(frame, ordinal)
+    const path = place.pointer
+    const read = nodeAt(this.readback, path)
+    this.fieldLoss(node, read, place)
+    if (this.paths.has(path) || this.paths.has(`${path}/attrs`) || this.paths.has(`${path}/value`)) return
+    if (read?.type !== 'code' || read.value !== '') {
+      this.add('structure-unspellable', path, node, place)
+    }
+  }
+
+  private fieldLoss(node: Extract<Node, { type: 'code' }>, read: Node | null, place: Place): void {
+    const path = place.pointer
+    if (node.attrs === undefined || !this.paths.has(`${path}/value`) || this.paths.has(`${path}/attrs`)) return
+    if (JSON.stringify(node.attrs) !== JSON.stringify(read?.type === 'code' ? read.attrs : undefined)) {
+      this.add('field-unspellable', `${path}/attrs`, node, place)
+    }
+  }
+
+  private add(code: 'field-unspellable' | 'structure-unspellable', path: string, node: Node, place: Place): void {
+    const field = code === 'field-unspellable' ? 'attrs' : null
+    const entry: Diagnostic = { code, severity: 'warning', channel: 'render-loss',
+      message: field === null ? 'Carve source cannot spell a code node here' :
+        'Carve source cannot spell field attrs of a code node here' }
+    this.order.set(entry, placeAt(entry, node, place, field === null ? '' : `/${field}`))
+    this.diagnostics.push(entry)
+    this.paths.add(path)
+  }
 }
 
 /** A marker has no attribute line of its own; a term's line is read as attributes of its list. */
