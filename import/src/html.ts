@@ -590,7 +590,7 @@ export function importHtml(
   const parsedNodes = preflightNodes(foreign, maxNodes, depthBudget(settings))
   ensureForeignDepth(foreign, 'html')
   hooks.prepare?.(foreign.childNodes)
-  applyAdapter(foreign, adapter)
+  applyAdapter(foreign, adapter, rawHtml)
   const context: HtmlContext = { format: 'html', input, rawHtml, legacyImportSource: hooks.sourceForms === true,
     labels: { ...DEFAULT_LABELS, ...labels }, diagnostics: [], deferred: [],
     readers: { block, blockChildren, flow, inline, table },

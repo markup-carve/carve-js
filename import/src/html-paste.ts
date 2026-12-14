@@ -3,13 +3,14 @@ import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from '
 import { attr, content, isBlank, isComment, isElement, isText } from './html-dom.ts'
 
 type Parent = Html.ParentNode
-interface WordItem { key: string, level: number, tag: 'ol' | 'ul', style?: 'a' | 'A', start?: number }
+type OrderedStyle = 'a' | 'A' | 'i' | 'I'
+interface WordItem { key: string, level: number, marker: string, tag: 'ol' | 'ul', style?: OrderedStyle, start?: number }
 interface ListFrame {
   list: Html.Element
   last: Html.Element | null
   key: string
   tag: 'ol' | 'ul'
-  style: 'a' | 'A' | undefined
+  style: OrderedStyle | undefined
   next: number | undefined
 }
 
@@ -52,15 +53,31 @@ function markerOf(node: Html.Element): string | undefined {
   return undefined
 }
 
-function orderedMarker(marker: string): Pick<WordItem, 'tag' | 'style' | 'start'> {
+const ROMAN = /^(?=[IVXLCDM]+$)M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$/i
+const ROMAN_VALUES: Readonly<Record<string, number>> = { I: 1, V: 5, X: 10, L: 50, C: 100, D: 500, M: 1000 }
+
+function romanValue(marker: string): number {
+  const letters = marker.toUpperCase().split('')
+  return letters.reduce((total, letter, at) => {
+    const value = ROMAN_VALUES[letter] ?? 0
+    return total + (value < (ROMAN_VALUES[letters[at + 1] ?? ''] ?? 0) ? -value : value)
+  }, 0)
+}
+
+function orderedMarker(marker: string, hint?: OrderedStyle): Pick<WordItem, 'tag' | 'style' | 'start'> {
   const number = marker.match(/^(\d+)[.)]/)
   if (number) return { tag: 'ol', start: Number(number[1]) }
-  const value = marker.match(/^([a-zA-Z])[.)]/)?.[1]
+  const value = marker.match(/^([a-zA-Z]+)[.)]/)?.[1]
   if (value !== undefined) {
+    const roman = ROMAN.test(value) && (value.length > 1 || hint === 'i' || hint === 'I'
+      || value.toUpperCase() === 'I' && hint !== 'a' && hint !== 'A')
+    if (roman) return { tag: 'ol', style: value === value.toUpperCase() ? 'I' : 'i',
+      start: romanValue(value) }
+    if (value.length !== 1) return { tag: 'ol' }
     return { tag: 'ol', style: value === value.toUpperCase() ? 'A' : 'a',
       start: value.toUpperCase().charCodeAt(0) - 64 }
   }
-  return { tag: /^[a-zivxlcdm]+[.)]/i.test(marker) ? 'ol' : 'ul' }
+  return { tag: 'ul' }
 }
 
 function wordItem(node: Html.ChildNode): WordItem | undefined {
@@ -69,7 +86,7 @@ function wordItem(node: Html.ChildNode): WordItem | undefined {
   const match = value?.match(/\b(l\d+)\s+level(\d+)\s+(lfo\d+)\b/i)
   if (!match) return undefined
   const marker = markerOf(node) ?? ''
-  return { key: `${match[1]}:${match[3]}`, level: Math.max(1, Number(match[2])),
+  return { key: `${match[1]}:${match[3]}`, level: Math.max(1, Number(match[2])), marker,
     ...orderedMarker(marker) }
 }
 
@@ -79,21 +96,28 @@ function markerBoundary(node: Html.ChildNode): 'start' | 'end' | null {
   return /\[endif\]/i.test(node.data) ? 'end' : null
 }
 
-function dropWordMarker(parent: Parent): void {
+function dropWordMarker(parent: Parent): boolean {
   let generated = false
+  let removed = false
   const kept: Html.ChildNode[] = []
   for (const child of parent.childNodes) {
     const boundary = markerBoundary(child)
-    if (boundary !== null) { generated = boundary === 'start'; continue }
-    if (generated) continue
+    if (boundary !== null) { generated = boundary === 'start'; removed = true; continue }
+    if (generated) { removed = true; continue }
     if (isElement(child)) {
-      if (styleOf(child, 'mso-list')?.toLowerCase() === 'ignore') continue
-      dropWordMarker(child)
-      if (child.tagName === 'span' && content(child).length === 0) continue
+      if (styleOf(child, 'mso-list')?.toLowerCase() === 'ignore') { removed = true; continue }
+      const childRemoved = dropWordMarker(child)
+      if (child.tagName === 'span' && content(child).length === 0 && childRemoved
+        && attr(child, 'id') === undefined && attr(child, 'name') === undefined) {
+        removed = true
+        continue
+      }
+      removed ||= childRemoved
     }
     kept.push(child)
   }
   replaceChildren(parent, kept)
+  return removed
 }
 
 function cleanWordAttrs(node: Html.Element): void {
@@ -122,10 +146,17 @@ function listItem(block: Html.Element): Html.Element {
 class WordRun {
   readonly output: Html.ChildNode[] = []
   private readonly frames: ListFrame[] = []
+  private readonly rawHtml: boolean
+
+  constructor(rawHtml: boolean) { this.rawHtml = rawHtml }
 
   private addOther(child: Html.ChildNode): void {
     if (this.frames.length > 0 && isBlank(child)) return
-    if (this.frames.length > 0 && isComment(child)) { this.output.push(child); return }
+    if (this.frames.length > 0 && isComment(child)) {
+      if (this.rawHtml) this.frames.length = 0
+      this.output.push(child)
+      return
+    }
     this.frames.length = 0
     this.output.push(child)
   }
@@ -153,27 +184,28 @@ class WordRun {
     if (info === undefined) { this.addOther(child); return }
     dropWordMarker(child as Html.Element)
     const level = Math.min(info.level, this.frames.length + 1)
+    const resolved = { ...info, ...orderedMarker(info.marker, this.frames[level - 1]?.style) }
     this.frames.length = Math.min(this.frames.length, level)
-    const frame = this.frameFor(info, level)
+    const frame = this.frameFor(resolved, level)
     const item = listItem(child as Html.Element)
     frame.list.childNodes.push(item)
     item.parentNode = frame.list
     frame.last = item
-    frame.next = info.start === undefined ? undefined : info.start + 1
+    frame.next = resolved.start === undefined ? undefined : resolved.start + 1
   }
 }
 
-function wordLists(parent: Parent): void {
-  const run = new WordRun()
+function wordLists(parent: Parent, rawHtml: boolean): void {
+  const run = new WordRun(rawHtml)
   for (const child of parent.childNodes) run.add(child)
   replaceChildren(parent, run.output)
 }
 
-function visitWord(parent: Parent): void {
-  wordLists(parent)
+function visitWord(parent: Parent, rawHtml: boolean): void {
+  wordLists(parent, rawHtml)
   for (const child of parent.childNodes) if (isElement(child)) {
     cleanWordAttrs(child)
-    visitWord(child)
+    visitWord(child, rawHtml)
   }
 }
 
@@ -190,7 +222,9 @@ function isWordClipboard(root: Parent): boolean {
   return false
 }
 
-export function wordPaste(root: Parent): void { if (isWordClipboard(root)) visitWord(root) }
+export function wordPaste(root: Parent, rawHtml: boolean): void {
+  if (isWordClipboard(root)) visitWord(root, rawHtml)
+}
 
 function docsSpan(node: Html.Element): Html.ChildNode[] {
   const style = declarations(attr(node, 'style') ?? '')

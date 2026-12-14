@@ -26,9 +26,9 @@ export function readAdapter(value: unknown): Adapter {
 }
 
 /** C2-M-102: `word` and `google-docs` run the note pass; every other adapter leaves the tree as it is. */
-export function applyAdapter(roots: Parent, adapter: Adapter): void {
+export function applyAdapter(roots: Parent, adapter: Adapter, rawHtml = false): void {
   if (NOTE_PASS.has(adapter)) notePass(roots)
-  if (adapter === 'word') wordPaste(roots)
+  if (adapter === 'word') wordPaste(roots, rawHtml)
   if (adapter === 'google-docs') googleDocsPaste(roots)
 }
 

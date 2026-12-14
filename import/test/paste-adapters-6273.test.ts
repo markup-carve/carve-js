@@ -123,6 +123,27 @@ describe('producer paste adapters (carve#6273)', () => {
     expect(gap).toContain('{start=3}')
   })
 
+  it('keeps Roman list numbers and bookmark targets in Word items', () => {
+    const item = (marker: string, word: string): string =>
+      `<p style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">${marker}</span>${word}</p>`
+    const roman = read(item('I.', 'One') + item('II.', 'Two') + item('III.', 'Three'), 'word')
+    expect(roman).toMatch(/^I\./m)
+    expect(roman).toMatch(/^II\./m)
+    expect(roman).toMatch(/^III\./m)
+    const bookmark = read(item('1.', '<span id="bookmark"></span><a href="#bookmark">Jump</a>'), 'word')
+    expect(bookmark).toContain('{#bookmark}')
+    expect(bookmark).toContain('[Jump](#bookmark)')
+  })
+
+  it('keeps raw comments between Word lists in source order', () => {
+    const input = '<p style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">1.</span>One</p>'
+      + '<!-- separator -->'
+      + '<p style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">2.</span>Two</p>'
+    const source = importDocument(input, { from: 'html', adapter: 'word', rawHtml: true }).source
+    expect(source.indexOf('One')).toBeLessThan(source.indexOf('<!-- separator -->'))
+    expect(source.indexOf('<!-- separator -->')).toBeLessThan(source.indexOf('Two'))
+  })
+
   it('keeps an authored target, language, class, and color on a Word item', () => {
     const input = '<p id=target lang=fr class="MsoListParagraph keep" '
       + 'style="mso-list:l0 level1 lfo1;color:red"><span style="mso-list:Ignore">1.</span>'
