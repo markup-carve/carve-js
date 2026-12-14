@@ -400,7 +400,7 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
     if (frame.node.type === 'code' && frame.node.value === '' && writtenAt(w, frame)) places.push([frame, ordinal])
   })
   if (places.length === 0) return diagnostics
-  const complete = new EmptyCodeLosses(document, parseWritten(w, source), diagnostics, order)
+  const complete = new EmptyCodeLosses(document, w, source, diagnostics, order)
   for (const [frame, ordinal] of places.reverse()) complete.inspect(w, document, frame, ordinal)
   return diagnostics
 }
@@ -414,14 +414,18 @@ interface CodeAttributeCounts {
 class EmptyCodeLosses {
   private readonly paths: Set<string>
   private readonly document: DocumentNode
-  private readonly readback: DocumentNode
+  private readonly writer: DiagnosticWriter
+  private readonly source: string
+  private readback: DocumentNode | null = null
   private readonly diagnostics: Diagnostic[]
   private readonly order: FindingOrder
   private readonly attributeCounts = new Map<string, CodeAttributeCounts>()
 
-  constructor(document: DocumentNode, readback: DocumentNode, diagnostics: Diagnostic[], order: FindingOrder) {
+  constructor(document: DocumentNode, writer: DiagnosticWriter, source: string,
+    diagnostics: Diagnostic[], order: FindingOrder) {
     this.document = document
-    this.readback = readback
+    this.writer = writer
+    this.source = source
     this.diagnostics = diagnostics
     this.order = order
     this.paths = new Set(diagnostics.flatMap(entry => entry.path === undefined ? [] : [entry.path]))
@@ -469,6 +473,7 @@ class EmptyCodeLosses {
     const cached = this.attributeCounts.get(parentPath)
     if (cached !== undefined) return cached
     const original = nodeAt(this.document, parentPath)
+    this.readback ??= parseWritten(this.writer, this.source)
     const readback = nodeAt(this.readback, parentPath)
     let originalNodes: readonly Node[] = []
     let readbackNodes: readonly Node[] = []
