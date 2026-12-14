@@ -611,7 +611,9 @@ function reconcileCodeSegment(parent: string, supplied: { node: Node; at: number
     if (actual.type !== 'code' || cursor >= supplied.length) break
     const exact = supplied.findIndex(({ node }, at) => at >= cursor && node.type === 'code' &&
       node.value === actual.value && codeAttrsEqual(node, actual))
-    const target = exact < 0 ? cursor : exact
+    const current = supplied[cursor]?.node
+    const target = current?.type === 'code' && current.value !== '' && current.value === actual.value
+      ? cursor : exact < 0 ? cursor : exact
     for (; cursor < target; cursor++) {
       const missed = supplied[cursor]
       if (missed !== undefined) reportCodeLoss(parent, missed, 'structure', places, added, order)

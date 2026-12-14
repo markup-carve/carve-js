@@ -205,6 +205,17 @@ it('keeps the first attribute loss when ordinary text follows the code run', () 
   expect(losses).toContain('field-unspellable /children/0/children/0/attrs')
 })
 
+it('keeps a surviving code span when a later sibling matches its readback', () => {
+  const losses = write([
+    { type: 'code', value: 'a', attrs: { classes: [''] } },
+    { type: 'code', value: 'a' },
+    { type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'code', value: '' },
+  ]).losses
+  expect(losses).toContain('field-unspellable /children/0/children/0/attrs')
+  expect(losses).not.toContain('structure-unspellable /children/0/children/0')
+})
+
 it('does not align a shifted empty run with unrelated later code', () => {
   const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: [{ type: 'text', value: '' }] },
