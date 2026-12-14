@@ -12,7 +12,7 @@ describe('carve#6948 line options', () => {
   })
 
   it('keeps reversed ranges and unknown metadata for review', () => {
-    for (const suffix of ['{3-1}', '{0}', 'title=hello']) {
+    for (const suffix of ['{3-1}', '{0}', '{9999999999999999999999-9999999999999999999998}', 'title=hello']) {
       const source = `\`\`\`js ${suffix}\na\n\`\`\`\n`
       expect(fixSource(source, {}).output).toBe(source)
     }

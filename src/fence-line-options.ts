@@ -4,8 +4,8 @@ const HIGHLIGHT = /^\{([1-9][0-9]*(?:-[1-9][0-9]*)?(?:,[1-9][0-9]*(?:-[1-9][0-9]
 const START = /^(?:showLineNumbers(?:=|\{)|:line-numbers=)([1-9][0-9]*)(\})?$/u
 function validHighlight(value: string): boolean {
   return value.split(',').every(item => {
-    const [first, last] = item.split('-').map(Number)
-    return last === undefined || first! <= last
+    const [first, last] = item.split('-')
+    return last === undefined || first!.length < last.length || first!.length === last.length && first! <= last
   })
 }
 
