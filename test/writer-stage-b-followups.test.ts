@@ -64,7 +64,7 @@ describe('Stage B writer repairs', () => {
     const tree = parse('> x')
     const quote = tree.children[0]
     if (quote?.type !== 'block_quote') throw new Error('expected a quote')
-    for (const [value, expected] of [['*a* b', '\\*a* b'], ['# x', '\\# x']]) {
+    for (const [value, expected] of [['*a* b', '\\*a* b'], ['# x', '\\# x']] as const) {
       quote.caption = { type: 'caption', children: [
         { type: 'paragraph', children: [{ type: 'soft_break' }, { type: 'text', value }] },
       ] }
