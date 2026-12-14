@@ -48,8 +48,8 @@ describe('C2-M-121: opt-in HTML alignment classes (carve#7609)', () => {
     const tags = ['p', 'div', 'h1', 'h2', 'h3']
     const values = ['left', 'center', 'right'] as const
     for (let index = 0; index < 1020; index++) {
-      const tag = tags[index % tags.length]
-      const value = values[Math.floor(index / 5) % values.length]
+      const tag = tags[index % tags.length]!
+      const value = values[Math.floor(index / 5) % values.length]!
       const useStyle = Math.floor(index / 15) % 2 === 1
       const existingClass = Math.floor(index / 30) % 2 === 1
       const shift = Math.floor(index / 60)
