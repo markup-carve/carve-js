@@ -175,16 +175,18 @@ function replaceBlocks(w: FlattenWriter, run: Run, slot: Slot): void {
 }
 
 /** A caption mark needs content; leading soft breaks have no line to end. */
-function dropLeadingCaptionSoftBreaks(run: Run, slot: CaptionNode): void {
+function normalizeLeadingCaptionBreaks(run: Run, slot: CaptionNode): void {
   const block = slot.children[0]
   if (block?.type !== 'paragraph') return
   let first = 0
-  while (block.children[first]?.type === 'soft_break') first++
+  while (isBreak(block.children[first])) first++
   if (first === 0 || first === block.children.length) return
   const children = block.children
+  const hard = children.slice(0, first).find((node) => node.type === 'hard_break')
+  const kept = hard === undefined ? children.slice(first) : [hard, ...children.slice(first)]
   run.undo.push(() => { block.children = children })
-  block.children = children.slice(first)
-  for (const node of children.slice(0, first)) run.lost.push([node, null])
+  block.children = kept
+  for (const node of children.slice(0, first)) if (node !== hard) run.lost.push([node, null])
 }
 
 /**
@@ -199,7 +201,7 @@ export function flattenSlots(w: FlattenWriter, document: Node): (() => void) | n
       // A slot that source can hold has one leaf of inline content, so nothing below it is a slot.
       if (node.type === 'caption' || node.type === 'table_cell') {
         if (!isSpelled(node)) replaceBlocks(w, run, node)
-        else if (node.type === 'caption') dropLeadingCaptionSoftBreaks(run, node)
+        else if (node.type === 'caption') normalizeLeadingCaptionBreaks(run, node)
       } else if (!INLINE_ONLY.has(node.type) || (node.type === 'paragraph' && node.caption !== undefined)) stack.push(node)
     }
   }

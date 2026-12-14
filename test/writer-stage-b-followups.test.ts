@@ -79,6 +79,15 @@ describe('Stage B writer repairs', () => {
     expect(written.source).toBe('> x\n^ \\\n  a\n')
     expect(written.diagnostics).toEqual([])
     expect(treesEqual(parse(written.source), tree)).toBe(true)
+
+    quote.caption.children[0] = { type: 'paragraph', children: [
+      { type: 'hard_break' }, { type: 'soft_break' }, { type: 'text', value: 'a' },
+    ] }
+    const adjacent = writeWithDiagnostics(tree)
+    expect(adjacent.source).toBe('> x\n^ \\\n  a\n')
+    expect(adjacent.diagnostics.map(({ code, path }) => [code, path])).toEqual([
+      ['structure-unspellable', '/children/0/caption/children/0/children/1'],
+    ])
   })
 
   it('C2-W-088: 1,000 caption text variants write like captions without the lost soft break (#6595)', () => {
