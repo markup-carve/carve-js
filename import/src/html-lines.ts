@@ -29,7 +29,7 @@ type FlowReader = (nodes: Html.ChildNode[], host: Html.ChildNode, context: HtmlC
 
 export function divElement(node: Html.Element, context: HtmlContext, flow: FlowReader): Block {
   const parts = titled(node, context)
-  const authored = attrs(context, node, [], true)
+  const authored = attrs(context, node, [], node.tagName === 'div')
   const classes = classList(node)
   const labelKey = classes?.[0] === 'tabs' ? 'tabsGroup' : classes?.[0] === 'code-group' ? 'codeGroup' : undefined
   const generated = labelKey !== undefined && authored.attrs?.keyValues?.some(([key, value]) =>
@@ -57,7 +57,7 @@ export function lineBlock(node: Html.Element, context: HtmlContext): Block {
     lines.push(...stanzaLines(stanza, context))
   }
   context.splitLines = false
-  return { type: 'line_block', children: lines, ...withoutClasses(attrs(context, node), ['line-block']) }
+  return { type: 'line_block', children: lines, ...withoutClasses(attrs(context, node, [], true), ['line-block']) }
 }
 
 type LineNode = Extract<Block, { type: 'line_block' }>['children'][number]

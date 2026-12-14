@@ -478,7 +478,7 @@ function containerElement(node: Html.Element, context: HtmlContext): Block[] | u
   if (firstClass?.startsWith('ext-') && isClaimableName('leaf', firstClass.slice(4), false) &&
     onlyInlineContent(node)) {
     return [{ type: 'leaf_extension', name: firstClass.slice(4), children: inlineChildren(node, context),
-      ...withoutClasses(attrs(context, node), [firstClass]) }]
+      ...withoutClasses(attrs(context, node, [], true), [firstClass]) }]
   }
   if (has(node, 'data-carve-div') && node.attrs.length > 1) {
     ignoredCarrier(context, node, 'data-carve-div', 'the div carries other attributes')

@@ -41,6 +41,19 @@ describe('C2-M-121: opt-in HTML alignment classes (carve#7609)', () => {
     expect(result.tree.children[0]?.attrs?.classes).toEqual(['toc'])
   })
 
+  it('maps alignment on divs with line-block and leaf-extension carriers', () => {
+    const line = imported('<div class="line-block" data-carve-line-block style="text-align:right"><p>x</p></div>')
+    expect(line.tree.children[0]?.attrs?.classes).toEqual(['align-right'])
+    expect(line.source).not.toContain('style=text-align:right')
+    const leaf = imported('<div class="ext-a" style="text-align:right">x</div>')
+    expect(leaf.tree.children[0]?.attrs?.classes).toEqual(['align-right'])
+  })
+
+  it('leaves a plain aside outside the div-only option', () => {
+    const html = '<aside style="text-align:right"><p>x</p></aside>'
+    expect(imported(html).source).toBe(importDocument(html, { from: 'html' }).source)
+  })
+
   it('does not map an align attribute overridden by an unsupported style value', () => {
     const html = '<p align="right" style="text-align:justify">x</p>'
     expect(imported(html).source).toBe(importDocument(html, { from: 'html' }).source)
