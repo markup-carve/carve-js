@@ -107,3 +107,19 @@ it('keeps a precise attribute-field loss without adding a broad one', () => {
   expect(losses).toContain('field-unspellable /children/0/children/0/attrs/keyValues/0/1')
   expect(losses).not.toContain('field-unspellable /children/0/children/0/attrs')
 })
+
+it('keeps the first attribute loss when ordinary text follows the code run', () => {
+  const losses = write([{ type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'code', value: '' }, { type: 'text', value: 'x' }]).losses
+  expect(losses).toContain('field-unspellable /children/0/children/0/attrs')
+})
+
+it('does not align a shifted empty run with unrelated later code', () => {
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', children: [{ type: 'text', value: '' }] },
+    { type: 'paragraph', children: [{ type: 'code', value: '' }, { type: 'code', value: '' }] },
+    { type: 'paragraph', children: [{ type: 'code', value: 'z' }] },
+  ] }
+  const losses = writeWithDiagnostics(tree).diagnostics.map(item => `${item.code} ${item.path ?? ''}`)
+  expect(losses).not.toContain('field-unspellable /children/1/children/0/value')
+})

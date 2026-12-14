@@ -410,8 +410,10 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
     const parent = path.slice(0, path.lastIndexOf('/children/'))
     if (parents.has(parent)) continue
     const siblings = childrenAt(document, parent)
-    if (siblings.filter(sibling => sibling.type === 'code').length < 2) continue
-    if (siblings.some(sibling => sibling.type === 'text' && sibling.value !== '') ||
+    const codePlaces = siblings.flatMap((sibling, at) => sibling.type === 'code' ? [at] : [])
+    if (codePlaces.length < 2) continue
+    if (siblings.slice(codePlaces[0]!, codePlaces.at(-1)! + 1).some(sibling =>
+      sibling.type === 'text' && sibling.value !== '') ||
       siblings.some(sibling => sibling.type === 'code' &&
         (sibling.lang !== undefined || sibling.dir !== undefined || sibling.data !== undefined || sibling.metadata !== undefined))) continue
     const readParent = alignedReadbackParent(document, readback, parent)
@@ -484,7 +486,14 @@ function alignedReadbackParent(document: DocumentNode, readback: DocumentNode, p
     const path = placeOf(frame, ordinal).pointer
     candidates.add(path.slice(0, path.lastIndexOf('/children/')))
   })
-  return candidates.size === 1 ? [...candidates][0]! : null
+  if (candidates.size !== 1) return null
+  const candidate = [...candidates][0]!
+  const supplied = childrenAt(document, parent).filter(node => node.type === 'code')
+  const actual = childrenAt(readback, candidate).filter(node => node.type === 'code')
+  const related = actual.some(node => node.type === 'code' && supplied.some(original =>
+    original.type === 'code' && (original.value === node.value && original.value !== '' ||
+      original.attrs !== undefined && node.value.includes('{'))))
+  return related ? candidate : null
 }
 
 function codeAttrsEqual(a: Node, b: Node): boolean {
