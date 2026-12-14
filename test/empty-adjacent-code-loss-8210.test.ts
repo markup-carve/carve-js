@@ -138,6 +138,17 @@ it('does not split a supplied code run at text created by lost code spelling', (
   expect(result.losses).not.toContain('structure-unspellable /children/0/children/1')
 })
 
+it('keeps an attribute loss when text between code nodes is absorbed', () => {
+  const nodes: Inline[] = [
+    { type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'text', value: 'x' },
+    { type: 'code', value: '' },
+  ]
+  const result = write(nodes)
+  expect(result.source).toBe('``{.c}x``\n')
+  expect(result.losses).toContain('field-unspellable /children/0/children/0/attrs')
+})
+
 it('keeps existing losses when an earlier block disappears on readback', () => {
   const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'paragraph', children: [{ type: 'text', value: '' }] },

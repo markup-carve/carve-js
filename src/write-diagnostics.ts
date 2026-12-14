@@ -404,18 +404,31 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
     places.set(place.pointer, { node: frame.node, place })
   })
   const parents = new Set<string>()
+  const visited = new Set<string>()
   const added: Diagnostic[] = []
+  const alignment = new CodeParentAlignment(document, readback, places)
   for (const [path, { node }] of places) {
     if (node.type !== 'code' || node.value !== '' || !path.includes('/children/')) continue
     const parent = path.slice(0, path.lastIndexOf('/children/'))
-    if (parents.has(parent)) continue
+    if (visited.has(parent)) continue
+    visited.add(parent)
     const siblings = childrenAt(document, parent)
-    if (!splitCodeSegments(siblings).some(segment => segment.length >= 2)) continue
+    if (siblings.filter(sibling => sibling.type === 'code').length < 2) continue
     if (siblings.some(sibling => sibling.type === 'code' &&
         (sibling.lang !== undefined || sibling.dir !== undefined || sibling.data !== undefined || sibling.metadata !== undefined))) continue
-    const readParent = alignedReadbackParent(document, readback, parent, places)
+    const readParent = alignment.parentFor(parent)
     if (readParent === null) continue
-    if (!sameTextAnchors(siblings, childrenAt(readback, readParent))) continue
+    const readSiblings = childrenAt(readback, readParent)
+    if (!sameTextAnchors(siblings, readSiblings)) {
+      siblings.forEach((sibling, at) => {
+        if (sibling.type !== 'code' || sibling.attrs === undefined) return
+        const attrPath = `${parent}/children/${at}/attrs`
+        if (diagnostics.some(entry => entry.path === attrPath) ||
+          readSiblings.some(actual => actual.type === 'code' && codeAttrsEqual(sibling, actual))) return
+        reportCodeLoss(parent, { node: sibling, at }, 'attrs', places, added, order)
+      })
+      continue
+    }
     parents.add(parent)
     reconcileCodeSlot(document, readback, parent, readParent, places, added, order, diagnostics)
     siblings.forEach((sibling, at) => {
@@ -485,36 +498,46 @@ function stableReadbackParent(document: DocumentNode, readback: DocumentNode, pa
   return nodeAt(readback, parent)?.type === nodeAt(document, parent)?.type
 }
 
-function alignedReadbackParent(document: DocumentNode, readback: DocumentNode, parent: string,
-  places: Map<string, { node: Node; place: Place }>): string | null {
-  if (stableReadbackParent(document, readback, parent)) return parent
-  const candidates = new Set<string>()
-  walkPlaces(readback, (frame, ordinal) => {
-    if (frame.node.type !== 'code') return
-    const path = placeOf(frame, ordinal).pointer
-    candidates.add(path.slice(0, path.lastIndexOf('/children/')))
-  })
-  const original = new Set<string>()
-  for (const [path, { node }] of places) if (node.type === 'code') {
-    original.add(path.slice(0, path.lastIndexOf('/children/')))
+class CodeParentAlignment {
+  private readonly shifted = new Map<string, string>()
+  private readonly document: DocumentNode
+  private readonly readback: DocumentNode
+
+  constructor(document: DocumentNode, readback: DocumentNode,
+    places: Map<string, { node: Node; place: Place }>) {
+    this.document = document
+    this.readback = readback
+    const original = new Set<string>()
+    for (const [path, { node }] of places) if (node.type === 'code') {
+      original.add(path.slice(0, path.lastIndexOf('/children/')))
+    }
+    const read = new Set<string>()
+    walkPlaces(readback, (frame, ordinal) => {
+      if (frame.node.type !== 'code') return
+      const path = placeOf(frame, ordinal).pointer
+      read.add(path.slice(0, path.lastIndexOf('/children/')))
+    })
+    const originalPaths = [...original]
+    const readPaths = [...read]
+    if (readPaths.length === 1) {
+      const candidate = readPaths[0]
+      if (candidate === undefined) return
+      const related = originalPaths.filter(path => relatedCodeParents(document, readback, path, candidate))
+      if (related.length === 1 && related[0] !== undefined) this.shifted.set(related[0], candidate)
+    } else if (readPaths.length === originalPaths.length && originalPaths.every((path, at) => {
+      const candidate = readPaths[at]
+      return candidate !== undefined && relatedCodeParents(document, readback, path, candidate)
+    })) {
+      originalPaths.forEach((path, at) => {
+        const candidate = readPaths[at]
+        if (candidate !== undefined) this.shifted.set(path, candidate)
+      })
+    }
   }
-  const originalPaths = [...original]
-  const readPaths = [...candidates]
-  if (readPaths.length === 1) {
-    const candidate = readPaths[0]
-    if (candidate === undefined) return null
-    const related = originalPaths.filter(path => relatedCodeParents(document, readback, path, candidate))
-    return related.length === 1 && related[0] === parent ? candidate : null
+
+  parentFor(parent: string): string | null {
+    return stableReadbackParent(this.document, this.readback, parent) ? parent : this.shifted.get(parent) ?? null
   }
-  if (readPaths.length !== originalPaths.length) return null
-  const rank = originalPaths.indexOf(parent)
-  const candidate = readPaths[rank]
-  if (candidate === undefined) return null
-  if (!originalPaths.every((path, at) => {
-    const readPath = readPaths[at]
-    return readPath !== undefined && relatedCodeParents(document, readback, path, readPath)
-  })) return null
-  return candidate
 }
 
 function relatedCodeParents(document: DocumentNode, readback: DocumentNode, parent: string, candidate: string): boolean {
