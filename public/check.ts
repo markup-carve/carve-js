@@ -33,6 +33,12 @@ function checkCount(name: string, value: unknown): void {
   if (!Number.isSafeInteger(value) || (value as number) < 0) throw new CarveOptionError(name, 'not a count')
 }
 
+function checkIds(name: string, value: readonly string[]): void {
+  if (!Array.isArray(value) || !value.every(id => typeof id === 'string' && id !== '' && !/\s/u.test(id))) {
+    throw new CarveOptionError(name, 'not a list of ids')
+  }
+}
+
 function checkValue(name: string, kind: OptionKind, value: unknown): void {
   switch (kind) {
     case 'boolean':
@@ -56,15 +62,17 @@ function checkValue(name: string, kind: OptionKind, value: unknown): void {
     case 'labels':
       readOptions({ labels: value }, 'render')
       return
+    case 'alignment-classes':
+      validateAlignmentClasses(value as AlignmentClasses)
+      return
     case 'layout':
       // C2-W-001: the writer reads the sidecar and refuses it with CarveLayoutError.
       return
     case 'annotations':
       return
     case 'ids':
-      if (!Array.isArray(value) || !value.every((id) => typeof id === 'string' && id !== '' && !/\s/u.test(id))) {
-        throw new CarveOptionError(name, 'not a list of ids')
-      }
+      checkIds(name, value as readonly string[])
+      return
   }
 }
 
@@ -79,7 +87,6 @@ export function checkOptions(options: unknown, kinds: Readonly<Record<string, Op
     if (call !== undefined && OPTION_STAGES.has(name) && !callReads(call, name)) throw unreadOption(name, `not an option of ${call}`)
     const kind = kinds[name]
     if (kind === undefined) throw unreadOption(name)
-    if (value !== undefined && kind === 'alignment-classes') validateAlignmentClasses(value as AlignmentClasses)
-    else if (value !== undefined) checkValue(name, kind, value)
+    if (value !== undefined) checkValue(name, kind, value)
   }
 }
