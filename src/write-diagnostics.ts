@@ -419,7 +419,7 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
       sibling.type === 'text' && sibling.value !== '') ||
       siblings.some(sibling => sibling.type === 'code' &&
         (sibling.lang !== undefined || sibling.dir !== undefined || sibling.data !== undefined || sibling.metadata !== undefined))) continue
-    const readParent = alignedReadbackParent(document, readback, parent)
+    const readParent = alignedReadbackParent(document, readback, parent, places)
     if (readParent === null) continue
     parents.add(parent)
     reconcileCodeSlot(document, readback, parent, readParent, places, added, order, diagnostics)
@@ -481,7 +481,8 @@ function stableReadbackParent(document: DocumentNode, readback: DocumentNode, pa
   return nodeAt(readback, parent)?.type === nodeAt(document, parent)?.type
 }
 
-function alignedReadbackParent(document: DocumentNode, readback: DocumentNode, parent: string): string | null {
+function alignedReadbackParent(document: DocumentNode, readback: DocumentNode, parent: string,
+  places: Map<string, { node: Node; place: Place }>): string | null {
   if (stableReadbackParent(document, readback, parent)) return parent
   const candidates = new Set<string>()
   walkPlaces(readback, (frame, ordinal) => {
@@ -489,15 +490,29 @@ function alignedReadbackParent(document: DocumentNode, readback: DocumentNode, p
     const path = placeOf(frame, ordinal).pointer
     candidates.add(path.slice(0, path.lastIndexOf('/children/')))
   })
-  if (candidates.size !== 1) return null
-  const candidate = candidates.values().next().value
+  const original = new Set<string>()
+  for (const [path, { node }] of places) if (node.type === 'code') {
+    original.add(path.slice(0, path.lastIndexOf('/children/')))
+  }
+  if (candidates.size !== original.size) return null
+  const originalPaths = [...original]
+  const readPaths = [...candidates]
+  const rank = originalPaths.indexOf(parent)
+  const candidate = readPaths[rank]
   if (candidate === undefined) return null
+  if (!originalPaths.every((path, at) => {
+    const readPath = readPaths[at]
+    return readPath !== undefined && relatedCodeParents(document, readback, path, readPath)
+  })) return null
+  return candidate
+}
+
+function relatedCodeParents(document: DocumentNode, readback: DocumentNode, parent: string, candidate: string): boolean {
   const supplied = childrenAt(document, parent).filter(node => node.type === 'code')
   const actual = childrenAt(readback, candidate).filter(node => node.type === 'code')
-  const related = actual.some(node => node.type === 'code' && supplied.some(original =>
+  return actual.some(node => node.type === 'code' && supplied.some(original =>
     original.type === 'code' && (original.value === node.value && original.value !== '' ||
       original.attrs !== undefined && node.value.includes('{'))))
-  return related ? candidate : null
 }
 
 function codeAttrsEqual(a: Node, b: Node): boolean {

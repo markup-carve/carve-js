@@ -9,6 +9,23 @@ function write(children: Inline[]): { source: string; losses: string[] } {
   return { source: result.source, losses: result.diagnostics.map(item => `${item.code} ${item.path ?? ''}`) }
 }
 
+it('aligns two code-bearing paragraphs after an omitted empty paragraph', () => {
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', children: [{ type: 'text', value: '' }] },
+    ...[1, 2].map(() => ({ type: 'paragraph' as const, children: [
+      { type: 'code' as const, value: '', attrs: { classes: ['c'] } },
+      { type: 'code' as const, value: '' },
+    ] })),
+  ] }
+  const result = writeWithDiagnostics(tree)
+  const losses = result.diagnostics.map(({ code, path }) => `${code} ${path ?? ''}`)
+  for (const at of [1, 2]) {
+    expect(losses).toContain(`field-unspellable /children/${at}/children/0/attrs`)
+    expect(losses).toContain(`field-unspellable /children/${at}/children/0/value`)
+    expect(losses).toContain(`structure-unspellable /children/${at}/children/1`)
+  }
+})
+
 it('C2-W-011: empty attributed code loses its attributes and value before another empty code', () => {
   const nodes: Inline[] = [{ type: 'code', value: '', attrs: { classes: ['c'] } }, { type: 'code', value: '' }]
   expect(write(nodes)).toEqual({ source: '``{.c}``\n', losses: [
