@@ -3,6 +3,7 @@
 import { importBbcode } from '../import/src/bbcode.ts'
 import { importHtml } from '../import/src/html.ts'
 import { readAdapter, type Adapter } from '../import/src/html-adapter.ts'
+import type { AlignmentClasses } from '../import/src/html-alignment-classes.ts'
 import { ImportInputError, type ImportResult, refuseStrictLosses, runImport } from '../import/src/kit.ts'
 import { CarveOptionError } from '../src/options.ts'
 import { type Labels } from '../src/options.ts'
@@ -16,7 +17,7 @@ export { type Adapter } from '../import/src/html-adapter.ts'
 
 // The formats of the `/import` entry that this entry refuses with a pointer to it.
 const OTHER_FORMATS = ['markdown', 'gfm', 'djot'] as const
-const HTML_ONLY = ['rawHtml', 'labels', 'adapter', 'listTable', 'maxNodes', 'maxDepth'] as const
+const HTML_ONLY = ['rawHtml', 'labels', 'adapter', 'listTable', 'maxNodes', 'maxDepth', 'alignmentClasses'] as const
 const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 /** The formats of the root `importDocument` (C2-T-005). */
@@ -32,6 +33,8 @@ export interface CoreImportOptions {
   labels?: Readonly<Labels>
   /** HTML only (C2-M-102): the editor that wrote the HTML; default `generic`. */
   adapter?: Adapter
+  /** HTML only (C2-M-121): map text alignment to stylesheet classes. */
+  alignmentClasses?: AlignmentClasses
   /** HTML only (C2-M-112): a table with a cell of blocks becomes a list table. */
   listTable?: boolean
   /** C2-M-082: an unallowed loss refuses the import with `CarveRenderError`. */
@@ -71,7 +74,9 @@ function checkFormat(options: CoreImportOptions): void {
  */
 export function importDocument(input: string | Uint8Array, options: CoreImportOptions): ImportResult {
   if (options === undefined) throw new CarveOptionError('from', 'required')
-  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses', maxNodes: 'count', maxDepth: 'count' }, 'importDocument')
+  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean',
+    alignmentClasses: 'alignment-classes', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses',
+    maxNodes: 'count', maxDepth: 'count' }, 'importDocument')
   checkFormat(options)
   if (options.from === 'bbcode') {
     for (const key of HTML_ONLY) if (options[key] !== undefined) throw new CarveOptionError(key, 'HTML only', 'unread-option')

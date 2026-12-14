@@ -1,5 +1,20 @@
+import { CarveOptionError } from '../../src/options.ts'
+
 /** C2-M-121: a caller's class for a supported HTML text alignment. */
 export type AlignmentClasses = Readonly<Partial<Record<'left' | 'center' | 'right', string>>>
+
+/** Refuse an option shape before parsing HTML, including unknown alignment names. */
+export function validateAlignmentClasses(value: AlignmentClasses | undefined): void {
+  if (value === undefined) return
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new CarveOptionError('alignmentClasses', 'not a map')
+  }
+  for (const [alignment, name] of Object.entries(value)) {
+    if (!['left', 'center', 'right'].includes(alignment) || typeof name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(name)) {
+      throw new CarveOptionError('alignmentClasses', `invalid entry ${alignment}`)
+    }
+  }
+}
 
 interface Declaration { name: string, value: string, important: boolean, text: string }
 

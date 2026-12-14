@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../src/index.ts'
+import { importDocument as coreImport } from '../../public/import.ts'
+import { importDocument as allImport } from '../../public/formats.ts'
 
 const classes = { left: 'align-left', center: 'align-center', right: 'align-right' } as const
 const imported = (html: string) => importDocument(html, { from: 'html', alignmentClasses: classes })
@@ -9,6 +11,12 @@ describe('C2-M-121: opt-in HTML alignment classes (carve#7609)', () => {
     const html = '<p style="text-align:right">x</p>'
     expect(imported(html).source).toBe('{.align-right}\nx\n')
     expect(importDocument(html, { from: 'html' }).source).toBe('{style=text-align:right}\nx\n')
+  })
+
+  it('offers the option through both public import entries', () => {
+    const html = '<p style="text-align:right">x</p>'
+    expect(coreImport(html, { from: 'html', alignmentClasses: classes }).source).toBe('{.align-right}\nx\n')
+    expect(allImport(html, { from: 'html', alignmentClasses: classes }).source).toBe('{.align-right}\nx\n')
   })
 
   it('appends a mapped class after existing classes', () => {

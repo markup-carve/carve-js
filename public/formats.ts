@@ -60,7 +60,8 @@ export interface ImportOptions extends Omit<CoreImportOptions, 'from'> {
  */
 export function importDocument(input: string | Uint8Array, options: ImportOptions): ImportResult {
   if (options === undefined) throw new CarveOptionError('from', 'required')
-  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean', math: 'boolean', highlight: 'boolean', superscript: 'boolean',
+  checkOptions(options, { from: 'string', rawHtml: 'boolean', labels: 'labels', adapter: 'string', listTable: 'boolean',
+    alignmentClasses: 'alignment-classes', math: 'boolean', highlight: 'boolean', superscript: 'boolean',
     fencedDivs: 'boolean', attributes: 'boolean', inlineFootnotes: 'boolean', abbreviations: 'boolean', strictLosses: 'boolean', allowLosses: 'losses', maxLosses: 'losses',
     constructs: 'boolean', maxNodes: 'count', maxDepth: 'count', preserveHeadingIds: 'ids' })
   if (!FORMATS.includes(options.from)) throw new CarveOptionError('from', `unknown value ${JSON.stringify(options.from)}`)

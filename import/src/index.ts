@@ -4,6 +4,7 @@ import { simpleGfmProse } from './simple-gfm-prose.ts'
 import { importBbcode } from './bbcode.ts'
 import { importHtml } from './html.ts'
 import { readAdapter, type Adapter } from './html-adapter.ts'
+import { validateAlignmentClasses, type AlignmentClasses } from './html-alignment-classes.ts'
 import { CarveOptionError, checkType } from '../../src/options.ts'
 import { refuseStrictLosses, runImport, type Format, type ImportResult } from './kit.ts'
 
@@ -19,7 +20,7 @@ export { ADAPTERS, type Adapter } from './html-adapter.ts'
 export interface ImportOptions {
   from: Format
   /** C2-M-121: map HTML text alignment to a caller's stylesheet class. */
-  alignmentClasses?: Readonly<Partial<Record<'left' | 'center' | 'right', string>>>
+  alignmentClasses?: AlignmentClasses
   rawHtml?: boolean
   /** C2-M-101: the label map used when the HTML was rendered. */
   labels?: Readonly<Record<string, string>>
@@ -80,14 +81,7 @@ function checkAlignmentClasses(options: ImportOptions): void {
   const classes = options.alignmentClasses
   if (classes === undefined) return
   if (options.from !== 'html') throw new CarveOptionError('alignmentClasses', 'HTML only', 'unread-option')
-  if (classes === null || typeof classes !== 'object' || Array.isArray(classes)) {
-    throw new CarveOptionError('alignmentClasses', 'not a map')
-  }
-  for (const [alignment, name] of Object.entries(classes)) {
-    if (!['left', 'center', 'right'].includes(alignment) || typeof name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(name)) {
-      throw new CarveOptionError('alignmentClasses', `invalid entry ${alignment}`)
-    }
-  }
+  validateAlignmentClasses(classes)
 }
 
 /** Parse a foreign document to a Carve 0.2 tree and write its canonical source. */

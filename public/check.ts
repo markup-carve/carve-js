@@ -3,6 +3,7 @@ import { CarveOptionError, readOptions, unreadOption } from '../src/options.ts'
 import { NULL_DEFAULTS, OPTION_STAGES } from '../src/option-tables.ts'
 import { type Call, callReads } from '../src/call-stages.ts'
 import { type Labels } from '../src/options.ts'
+import { validateAlignmentClasses, type AlignmentClasses } from '../import/src/html-alignment-classes.ts'
 
 /** The importer stores labels as a string map after the public key check. */
 export function labelRecord(labels: Readonly<Labels>): Readonly<Record<string, string>>
@@ -12,7 +13,8 @@ export function labelRecord(labels: Readonly<Labels> | undefined): Readonly<Reco
   return Object.fromEntries(Object.entries(labels).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
 }
 
-export type OptionKind = 'boolean' | 'string' | 'count' | 'extensions' | 'extension-names' | 'layout' | 'annotations' | 'losses' | 'labels' | 'ids'
+export type OptionKind = 'boolean' | 'string' | 'count' | 'extensions' | 'extension-names' | 'layout' | 'annotations'
+  | 'losses' | 'labels' | 'ids' | 'alignment-classes'
 
 function isPlainObject(value: unknown): value is Readonly<Record<string, unknown>> {
   if (typeof value !== 'object' || value === null) return false
@@ -53,6 +55,9 @@ function checkValue(name: string, kind: OptionKind, value: unknown): void {
       return
     case 'labels':
       readOptions({ labels: value }, 'render')
+      return
+    case 'alignment-classes':
+      validateAlignmentClasses(value as AlignmentClasses)
       return
     case 'layout':
       // C2-W-001: the writer reads the sidecar and refuses it with CarveLayoutError.
