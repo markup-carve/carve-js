@@ -395,9 +395,12 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
   diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
   if (!source.includes('``') || !diagnostics.some(entry =>
     entry.code === 'field-unspellable' || entry.code === 'structure-unspellable')) return diagnostics
-  const complete = new EmptyCodeLosses(document, parseWritten(w, source), diagnostics, order)
   const places: [Frame, number][] = []
-  walkPlaces(document, (frame, ordinal) => { places.push([frame, ordinal]) })
+  walkPlaces(document, (frame, ordinal) => {
+    if (frame.node.type === 'code' && frame.node.value === '' && writtenAt(w, frame)) places.push([frame, ordinal])
+  })
+  if (places.length === 0) return diagnostics
+  const complete = new EmptyCodeLosses(document, parseWritten(w, source), diagnostics, order)
   for (const [frame, ordinal] of places.reverse()) complete.inspect(w, document, frame, ordinal)
   return diagnostics
 }
@@ -452,18 +455,25 @@ class EmptyCodeLosses {
     const original = nodeAt(this.document, parentPath)
     const readback = nodeAt(this.readback, parentPath)
     const attrs = JSON.stringify(node.attrs)
-    let later = 0
-    let surviving = 0
+    let originalNodes: readonly Node[] = []
+    let readbackNodes: readonly Node[] = []
     if (original !== null) forEachSlot(original, (nodes, step) => {
-      if (step !== 'children') return
-      later = nodes.slice(Number(match[2]) + 1).filter(other =>
-        other.type === 'code' && JSON.stringify(other.attrs) === attrs).length
+      if (step === 'children') originalNodes = nodes
     })
     if (readback !== null) forEachSlot(readback, (nodes, step) => {
-      if (step !== 'children') return
-      surviving = nodes.filter(other => other.type === 'code' && JSON.stringify(other.attrs) === attrs).length
+      if (step === 'children') readbackNodes = nodes
     })
-    return surviving > later
+    const at = Number(match[2])
+    const earlier = originalNodes.slice(0, at).filter((other, index) => {
+      const read = readbackNodes[index]
+      return other.type === 'code' && read?.type === 'code' && other.value === read.value &&
+        JSON.stringify(other.attrs) === attrs && JSON.stringify(read.attrs) === attrs
+    }).length
+    const later = originalNodes.slice(at + 1).filter(other =>
+      other.type === 'code' && JSON.stringify(other.attrs) === attrs).length
+    const surviving = readbackNodes.filter(other =>
+      other.type === 'code' && JSON.stringify(other.attrs) === attrs).length
+    return surviving > earlier + later
   }
 
   private add(code: 'field-unspellable' | 'structure-unspellable', path: string, node: Node, place: Place): void {

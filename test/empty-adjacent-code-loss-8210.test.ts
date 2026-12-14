@@ -28,6 +28,17 @@ it('repeated attribute spelling belongs to the later empty code', () => {
   ] })
 })
 
+it('earlier matching attributes do not preserve a later empty code attribute', () => {
+  const nodes: Inline[] = [{ type: 'code', value: 'a', attrs: { classes: ['c'] } },
+    { type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'code', value: '', attrs: { classes: ['c'] } }]
+  expect(write(nodes)).toEqual({ source: '`a`{.c}``{.c}``{.c}\n', losses: [
+    'field-unspellable /children/0/children/1/value',
+    'field-unspellable /children/0/children/1/attrs',
+    'structure-unspellable /children/0/children/2',
+  ] })
+})
+
 it('C2-W-011: each empty code node after attributed nonempty code loses its boundary', () => {
   const nodes: Inline[] = [{ type: 'code', value: 'a', attrs: { classes: ['c'] } },
     { type: 'code', value: '' }, { type: 'code', value: '' }]
