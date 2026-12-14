@@ -336,6 +336,13 @@ function sameEdits(left: Plan, right: Plan): boolean {
       edit.text === right.edits[index]?.text)
 }
 
+function hasPriorFenceAttributeShape(bytes: Uint8Array, entry: Diagnostic): boolean {
+  if (entry.code !== 'fence-title-syntax' || entry.range === undefined) return false
+  let lineStart = entry.range.startOffset
+  while (lineStart > 0 && bytes[lineStart - 1] !== 0x0a) lineStart--
+  return previousFenceLine(bytes, lineStart).text.trimEnd().endsWith('}')
+}
+
 function fixableEntry(entry: Diagnostic): boolean {
   return (entry.channel === 'lint' || entry.code === 'fence-title-syntax' && entry.channel === 'parse')
     && entry.file === undefined && entry.range !== undefined &&
@@ -363,7 +370,7 @@ function candidates(bytes: Uint8Array, entries: readonly Diagnostic[], settings?
     ? planHeadingIds(bytes, settings) : new Map<number, Plan>()
   const semanticPlans = entries.some(entry => entry.code === 'deprecated-semantic-name-form')
     ? semanticBracketEdits(bytes) : { brackets: new Map<number, Edit[]>(), withheld: new Set<number>() }
-  const codeBlocks = entries.some(entry => entry.code === 'fence-title-syntax')
+  const codeBlocks = entries.some(entry => hasPriorFenceAttributeShape(bytes, entry))
     ? spans(bytes).filter((span) => span.type === 'code_block') : []
   for (const entry of entries) {
     const plan = planForEntry(bytes, entry, headingPlans, semanticPlans, codeBlocks)
