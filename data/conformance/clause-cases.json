@@ -82414,13 +82414,13 @@
    "C2-M-040",
    "C2-M-055"
   ],
-  "why": "C2-M-040: these spellings are compared exactly, not read as declarations as C2-M-041 reads a `<col>`. C2-M-055: A `style` is a key with its value as written, except the exact declarations of C2-M-040 and C2-M-075 and the `style` of a `<col>`, whose declarations C2-M-041 reads.",
-  "summary": "a cell style that is no exact alignment spelling stays a style key and gives no alignment",
+  "why": "C2-M-040: The `style` is read as declarations as C2-M-041 reads the `style` of a `<col>`, and on each axis the declaration that applies is the last one marked important, or else the last one. It gives the axis where its value, compared without ASCII case, is `left`, `right` or `center` for `text-align`, and `top`, `middle`, `bottom` or `baseline` for `vertical-align`. C2-M-040: Every declaration of a property that gives its axis is taken out of the `style`, and nothing is reported for it. The declarations left, each without leading and trailing ASCII whitespace and in their order, joined by `; `, are the cell's `style` key; a cell with none left has no `style`.",
+  "summary": "the unspaced markdown-it spelling of a cell alignment gives the alignment and leaves no style (carve#8195)",
   "kind": "import",
   "html": "<table><tr><td style=\"text-align:right\">a</td></tr></table>",
   "options": {},
   "expected": {
-   "carve": "|{style=text-align:right} a |\n",
+   "carve": "{aligns=right}\n| a |\n",
    "diagnostics": [],
    "diagnosticsComplete": true
   },
@@ -137503,6 +137503,700 @@
   ]
  },
  "from": []
+},
+ {
+  "id": "CC-8128",
+  "clauses": [
+   "C2-W-088",
+   "C2-W-090",
+   "C2-W-097"
+  ],
+  "why": "C2-W-088: A block opener at the start of a line has a line kind: its first character, or the delimiter behind an ordered marker's digits or letters. C2-W-090: The backslash stands before the first ASCII punctuation character of the construct, with two exceptions.",
+  "summary": "continued image alt line starting with ::: keeps its image via an escaped fence (carve#8189)",
+  "kind": "import",
+  "html": "<p><img src=\"u\" alt=\"a\n::: c\"></p>",
+  "options": {},
+  "expected": {
+   "carve": "![a\n\\::: c](u)\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true,
+   "notReported": [
+    "structure-unspellable"
+   ]
+  },
+  "from": []
+ },
+ {
+  "id": "CC-8129",
+  "clauses": [
+   "C2-W-088",
+   "C2-W-090",
+   "C2-W-097"
+  ],
+  "why": "C2-W-088: A block opener at the start of a line has a line kind: its first character, or the delimiter behind an ordered marker's digits or letters. C2-W-090: The backslash stands before the first ASCII punctuation character of the construct, with two exceptions.",
+  "summary": "continued image alt line starting with %%% keeps its image via an escaped fence (carve#8189)",
+  "kind": "import",
+  "html": "<p><img src=\"u\" alt=\"a\n%%% c\"></p>",
+  "options": {},
+  "expected": {
+   "carve": "![a\n\\%%% c](u)\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true,
+   "notReported": [
+    "structure-unspellable"
+   ]
+  },
+  "from": []
+ },
+  {
+  "id": "CC-8130",
+  "clauses": [
+   "C2-M-040"
+  ],
+  "why": "C2-M-040: The `style` is read as declarations as C2-M-041 reads the `style` of a `<col>`, and on each axis the declaration that applies is the last one marked important, or else the last one. It gives the axis where its value, compared without ASCII case, is `left`, `right` or `center` for `text-align`, and `top`, `middle`, `bottom` or `baseline` for `vertical-align`. C2-M-040: Every declaration of a property that gives its axis is taken out of the `style`, and nothing is reported for it. The declarations left, each without leading and trailing ASCII whitespace and in their order, joined by `; `, are the cell's `style` key; a cell with none left has no `style`.",
+  "summary": "a text-align declaration with a space after the colon and no semicolon gives the cell alignment (carve#8195)",
+  "kind": "import",
+  "html": "<table><tr><td style=\"text-align: right\">a</td></tr></table>",
+  "options": {},
+  "expected": {
+   "carve": "{aligns=right}\n| a |\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-8131",
+  "clauses": [
+   "C2-M-040"
+  ],
+  "why": "C2-M-040: The `style` is read as declarations as C2-M-041 reads the `style` of a `<col>`, and on each axis the declaration that applies is the last one marked important, or else the last one. It gives the axis where its value, compared without ASCII case, is `left`, `right` or `center` for `text-align`, and `top`, `middle`, `bottom` or `baseline` for `vertical-align`. C2-M-040: Every declaration of a property that gives its axis is taken out of the `style`, and nothing is reported for it. The declarations left, each without leading and trailing ASCII whitespace and in their order, joined by `; `, are the cell's `style` key; a cell with none left has no `style`.",
+  "summary": "an upper-case property name, a mixed-case value and spaces around the colon and semicolon give the cell alignment (carve#8195)",
+  "kind": "import",
+  "html": "<table><tr><td style=\"TEXT-ALIGN : Right ;\">a</td></tr></table>",
+  "options": {},
+  "expected": {
+   "carve": "{aligns=right}\n| a |\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-8132",
+  "clauses": [
+   "C2-M-040",
+   "C2-M-055"
+  ],
+  "why": "C2-M-040: Every declaration of a property that gives its axis is taken out of the `style`, and nothing is reported for it. The declarations left, each without leading and trailing ASCII whitespace and in their order, joined by `; `, are the cell's `style` key; a cell with none left has no `style`.",
+  "summary": "a mixed cell style gives the alignment and keeps its other declaration as the style key (carve#8195)",
+  "kind": "import",
+  "html": "<table><tr><td style=\"text-align:right; color:red\">a</td></tr></table>",
+  "options": {},
+  "expected": {
+   "carve": "{aligns=right}\n|{style=color:red} a |\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-8133",
+  "clauses": [
+   "C2-M-040",
+   "C2-M-041"
+  ],
+  "why": "C2-M-040: The `style` is read as declarations as C2-M-041 reads the `style` of a `<col>`, and on each axis the declaration that applies is the last one marked important, or else the last one. It gives the axis where its value, compared without ASCII case, is `left`, `right` or `center` for `text-align`, and `top`, `middle`, `bottom` or `baseline` for `vertical-align`. C2-M-041: A value that ends in `!` and `important`, compared without ASCII case and with optional ASCII whitespace before and after the `!`, is marked important, and the mark is not part of the value.",
+  "summary": "a text-align declaration marked important gives the cell alignment (carve#8195)",
+  "kind": "import",
+  "html": "<table><tr><td style=\"text-align: right !important\">a</td></tr></table>",
+  "options": {},
+  "expected": {
+   "carve": "{aligns=right}\n| a |\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-8134",
+  "clauses": [
+   "C2-M-040",
+   "C2-M-055"
+  ],
+  "why": "C2-M-040: A `style` that gives neither axis is a key as written, also where it holds a `text-align` or `vertical-align` declaration with another value (C2-M-055). C2-M-055: A `style` is a key with its value as written, except the exact declarations of C2-M-075, the `style` of a table cell, whose alignment declarations C2-M-040 takes out, and the `style` of a `<col>`, whose declarations C2-M-041 reads.",
+  "summary": "a text-align declaration with a value outside the set gives no alignment and the style stays a key as written (carve#8195)",
+  "kind": "import",
+  "html": "<table><tr><td style=\"text-align: justify\">a</td></tr></table>",
+  "options": {},
+  "expected": {
+   "carve": "|{style=\"text-align: justify\"} a |\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-8135",
+  "clauses": [
+   "C2-M-040"
+  ],
+  "why": "C2-M-040: The `style` is read as declarations as C2-M-041 reads the `style` of a `<col>`, and on each axis the declaration that applies is the last one marked important, or else the last one. It gives the axis where its value, compared without ASCII case, is `left`, `right` or `center` for `text-align`, and `top`, `middle`, `bottom` or `baseline` for `vertical-align`. C2-M-040: Every declaration of a property that gives its axis is taken out of the `style`, and nothing is reported for it. The declarations left, each without leading and trailing ASCII whitespace and in their order, joined by `; `, are the cell's `style` key; a cell with none left has no `style`.",
+  "summary": "a vertical-align declaration after another declaration gives the vertical alignment and the other stays the style key (carve#8195)",
+  "kind": "import",
+  "html": "<table><tr><td style=\"color:red; vertical-align:BOTTOM\">a</td></tr></table>",
+  "options": {},
+  "expected": {
+   "carve": "{valigns=bottom}\n|{style=color:red} a |\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+ "id": "CC-8136",
+ "clauses": [
+  "C2-B-010",
+  "C2-W-016",
+  "C2-W-117"
+ ],
+ "why": "C2-W-016: A lone CR as the last character of a line is refused the same way: the writer ends every line with LF, and a CR directly before an LF is part of the line ending and no content (C2-B-010), so `a` and a CR at the end of the input has no canonical spelling. C2-W-117: the writer writes the nearest form it can spell, or leaves the node or field out, and reports the loss: `field-unspellable` for a field, `structure-unspellable` for a node.",
+ "summary": "a terminal carriage return in a pipe-shaped comment is lost on the comment value (carve#8202)",
+ "kind": "format",
+ "input": "| %%\r",
+ "options": {},
+ "expected": {
+  "carve": "| %% \r\n",
+  "diagnostics": [
+   {
+    "code": "field-unspellable",
+    "path": "/children/0/children/1/value",
+    "channel": "render-loss",
+    "severity": "warning"
+   }
+  ],
+  "diagnosticsComplete": true
+ },
+ "from": []
 }
+,
+{
+ "id": "CC-8137",
+ "clauses": [
+  "C2-W-088",
+  "C2-W-146"
+ ],
+ "why": "C2-W-146: After the test of C2-W-088, the text the procedure writes is tested with the rules `deprecated-bare-underline`, `deprecated-bare-strike`, `deprecated-bare-highlight`, `markdown-strikethrough-double-tilde`, `markdown-strong-double-star`, as lint runs them on the written source (C2-W-107). Where one of them reports a pair whose opening run is text the procedure wrote, each mark of that opening run takes a backslash, and both tests run again.",
+ "summary": "a bare highlight pair after a tag gets its opening equals escaped (carve#8203)",
+ "kind": "format",
+ "input": "#d=k=\n",
+ "options": {},
+ "expected": {
+  "carve": "#d\\=k=\n",
+  "diagnostics": [],
+  "diagnosticsComplete": true
+ },
+ "from": []
+}
+,
+{
+ "id": "CC-8138",
+ "clauses": [
+  "C2-M-001",
+  "C2-M-015",
+  "C2-W-088",
+  "C2-W-091"
+ ],
+ "why": "C2-M-001: The importer takes a string of HTML and returns a 0.2 document tree, its canonical Carve source and a diagnostics record. C2-M-015: Each line feed in it is a `soft_break`. C2-W-088: For every kind reported in a leaf block, escape every potential opener of that kind in that block, including those the bare parse did not report. C2-W-091: A verified candidate keeps its placed backslashes, even when another backslash would have made one unnecessary; the writer does not prune them.",
+ "summary": "HTML import keeps the soft break and escapes a nested dash after a footnote-shaped label (carve#8204)",
+ "kind": "import",
+ "html": "<p>[^1]: - a\n-</p>",
+ "options": {},
+ "expected": {
+  "carve": "\\[^1]: \\- a\n-\n",
+  "diagnostics": [],
+  "diagnosticsComplete": true
+ },
+ "from": []
+},
+{
+ "clauses": [
+  "C2-W-011",
+  "C2-W-112",
+  "C2-W-103"
+ ],
+ "why": "C2-W-011: A Carve writer reports every supplied node or field that source cannot spell with `structure-unspellable` or `field-unspellable`, naming its JSON path (C2-A-175). C2-W-112: For a supplied tree the writer reports `structure-unspellable` for the second span and writes its content into the first.",
+ "kind": "write",
+ "options": {},
+ "from": [],
+ "id": "CC-8139",
+ "summary": "empty attributed code loses its attributes and value beside empty code",
+ "tree": {
+  "type": "document",
+  "astVersion": "3.0",
+  "children": [
+   {
+    "type": "paragraph",
+    "children": [
+     {
+      "type": "code",
+      "value": "",
+      "attrs": {
+       "classes": [
+        "c"
+       ]
+      }
+     },
+     {
+      "type": "code",
+      "value": ""
+     }
+    ]
+   }
+  ]
+ },
+ "expected": {
+  "carve": "``{.c}``\n",
+  "diagnostics": [
+   {
+    "code": "field-unspellable",
+    "channel": "render-loss",
+    "severity": "warning",
+    "path": "/children/0/children/0/attrs"
+   },
+   {
+    "code": "field-unspellable",
+    "channel": "render-loss",
+    "severity": "warning",
+    "path": "/children/0/children/0/value"
+   },
+   {
+    "code": "structure-unspellable",
+    "channel": "render-loss",
+    "severity": "warning",
+    "path": "/children/0/children/1"
+   }
+  ],
+  "diagnosticsComplete": true
+ }
+},
+{
+ "clauses": [
+  "C2-W-011",
+  "C2-W-112",
+  "C2-W-103"
+ ],
+ "why": "C2-W-011: A Carve writer reports every supplied node or field that source cannot spell with `structure-unspellable` or `field-unspellable`, naming its JSON path (C2-A-175). C2-W-112: For a supplied tree the writer reports `structure-unspellable` for the second span and writes its content into the first.",
+ "kind": "write",
+ "options": {},
+ "from": [],
+ "id": "CC-8140",
+ "summary": "two empty code nodes after attributed nonempty code lose their structure",
+ "tree": {
+  "type": "document",
+  "astVersion": "3.0",
+  "children": [
+   {
+    "type": "paragraph",
+    "children": [
+     {
+      "type": "code",
+      "value": "a",
+      "attrs": {
+       "classes": [
+        "c"
+       ]
+      }
+     },
+     {
+      "type": "code",
+      "value": ""
+     },
+     {
+      "type": "code",
+      "value": ""
+     }
+    ]
+   }
+  ]
+ },
+ "expected": {
+  "carve": "`a`{.c}``\n",
+  "diagnostics": [
+   {
+    "code": "structure-unspellable",
+    "channel": "render-loss",
+    "severity": "warning",
+    "path": "/children/0/children/1"
+   },
+   {
+    "code": "structure-unspellable",
+    "channel": "render-loss",
+    "severity": "warning",
+    "path": "/children/0/children/2"
+   }
+  ],
+  "diagnosticsComplete": true,
+  "diagnosticsOrdered": true
+ }
+},
+  {
+  "id": "CC-8141",
+  "clauses": [
+   "C2-B-146",
+   "C2-W-088",
+   "C2-W-117"
+  ],
+  "why": "C2-B-146: A line of `^`, one or more spaces and content is a caption line by its shape.",
+  "summary": "caption leading soft_break followed by '*a* b' (carve-js#6595)",
+  "kind": "write",
+  "tree": {
+   "type": "document",
+   "astVersion": "3.0",
+   "children": [
+    {
+     "type": "block_quote",
+     "children": [
+      {
+       "type": "paragraph",
+       "children": [
+        {
+         "type": "text",
+         "value": "x"
+        }
+       ]
+      }
+     ],
+     "caption": {
+      "type": "caption",
+      "children": [
+       {
+        "type": "paragraph",
+        "children": [
+         {
+          "type": "soft_break"
+         },
+         {
+          "type": "text",
+          "value": "*a* b"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "options": {},
+  "expected": {
+   "carve": "> x\n^ \\*a* b\n",
+   "diagnostics": [
+    {
+     "code": "structure-unspellable",
+     "path": "/children/0/caption/children/0/children/0"
+    }
+   ],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-8142",
+  "clauses": [
+   "C2-B-146",
+   "C2-W-088",
+   "C2-W-117"
+  ],
+  "why": "C2-B-146: A line of `^`, one or more spaces and content is a caption line by its shape.",
+  "summary": "caption leading soft_break followed by '# x' (carve-js#6595)",
+  "kind": "write",
+  "tree": {
+   "type": "document",
+   "astVersion": "3.0",
+   "children": [
+    {
+     "type": "block_quote",
+     "children": [
+      {
+       "type": "paragraph",
+       "children": [
+        {
+         "type": "text",
+         "value": "x"
+        }
+       ]
+      }
+     ],
+     "caption": {
+      "type": "caption",
+      "children": [
+       {
+        "type": "paragraph",
+        "children": [
+         {
+          "type": "soft_break"
+         },
+         {
+          "type": "text",
+          "value": "# x"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "options": {},
+  "expected": {
+   "carve": "> x\n^ \\# x\n",
+   "diagnostics": [
+    {
+     "code": "structure-unspellable",
+     "path": "/children/0/caption/children/0/children/0"
+    }
+   ],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+  {
+  "id": "CC-8143",
+  "clauses": [
+   "C2-B-146",
+   "C2-W-088",
+   "C2-W-117"
+  ],
+  "why": "C2-B-146: A line of `^`, one or more spaces and content is a caption line by its shape.",
+  "summary": "caption leading hard_break followed by 'a' (carve-js#6595)",
+  "kind": "write",
+  "tree": {
+   "type": "document",
+   "astVersion": "3.0",
+   "children": [
+    {
+     "type": "block_quote",
+     "children": [
+      {
+       "type": "paragraph",
+       "children": [
+        {
+         "type": "text",
+         "value": "x"
+        }
+       ]
+      }
+     ],
+     "caption": {
+      "type": "caption",
+      "children": [
+       {
+        "type": "paragraph",
+        "children": [
+         {
+          "type": "hard_break"
+         },
+         {
+          "type": "text",
+          "value": "a"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "options": {},
+  "expected": {
+   "carve": "> x\n^ \\\n  a\n",
+   "diagnostics": [],
+   "diagnosticsComplete": true
+  },
+  "from": []
+ },
+ {
+  "id": "CC-8144",
+  "clauses": [
+   "C2-T-049",
+   "C2-H-211",
+   "C2-B-122"
+  ],
+  "why": "C2-T-049: `lint --fix` rewrites each finding of a rule whose row in `data/lint-rules.json` has a `fix` to the one replacement its message names C2-H-211: Line options are attributes, not syntax C2-B-122: An unquoted title or further words in the info string do not stop the block from opening, and `fence-title-syntax` reports them.",
+  "summary": "lint fix moves recognized {1,3-5} line option to code attributes (carve#6948)",
+  "kind": "cli",
+  "args": [
+   "lint",
+   "--fix"
+  ],
+  "stdin": "```js {1,3-5}\na\n```\n",
+  "options": {},
+  "expected": {
+   "status": 0,
+   "stdout": "{data-highlight=1,3-5}\n```js\na\n```\n",
+   "stderrCategory": null
+  },
+  "from": []
+ },
+ {
+  "id": "CC-8145",
+  "clauses": [
+   "C2-T-049",
+   "C2-H-211",
+   "C2-B-122"
+  ],
+  "why": "C2-T-049: `lint --fix` rewrites each finding of a rule whose row in `data/lint-rules.json` has a `fix` to the one replacement its message names C2-H-211: Line options are attributes, not syntax C2-B-122: An unquoted title or further words in the info string do not stop the block from opening, and `fence-title-syntax` reports them.",
+  "summary": "lint fix moves recognized showLineNumbers line option to code attributes (carve#6948)",
+  "kind": "cli",
+  "args": [
+   "lint",
+   "--fix"
+  ],
+  "stdin": "```js showLineNumbers\na\n```\n",
+  "options": {},
+  "expected": {
+   "status": 0,
+   "stdout": "{.line-numbers}\n```js\na\n```\n",
+   "stderrCategory": null
+  },
+  "from": []
+ },
+ {
+  "id": "CC-8146",
+  "clauses": [
+   "C2-T-049",
+   "C2-H-211",
+   "C2-B-122"
+  ],
+  "why": "C2-T-049: `lint --fix` rewrites each finding of a rule whose row in `data/lint-rules.json` has a `fix` to the one replacement its message names C2-H-211: Line options are attributes, not syntax C2-B-122: An unquoted title or further words in the info string do not stop the block from opening, and `fence-title-syntax` reports them.",
+  "summary": "lint fix moves recognized showLineNumbers{42} line option to code attributes (carve#6948)",
+  "kind": "cli",
+  "args": [
+   "lint",
+   "--fix"
+  ],
+  "stdin": "```js showLineNumbers{42}\na\n```\n",
+  "options": {},
+  "expected": {
+   "status": 0,
+   "stdout": "{.line-numbers data-line-start=42}\n```js\na\n```\n",
+   "stderrCategory": null
+  },
+  "from": []
+ },
+ {
+  "id": "CC-8147",
+  "clauses": [
+   "C2-T-049",
+   "C2-H-211",
+   "C2-B-122"
+  ],
+  "why": "C2-T-049: `lint --fix` rewrites each finding of a rule whose row in `data/lint-rules.json` has a `fix` to the one replacement its message names C2-H-211: Line options are attributes, not syntax C2-B-122: An unquoted title or further words in the info string do not stop the block from opening, and `fence-title-syntax` reports them.",
+  "summary": "lint fix moves recognized showLineNumbers=42 line option to code attributes (carve#6948)",
+  "kind": "cli",
+  "args": [
+   "lint",
+   "--fix"
+  ],
+  "stdin": "```js showLineNumbers=42\na\n```\n",
+  "options": {},
+  "expected": {
+   "status": 0,
+   "stdout": "{.line-numbers data-line-start=42}\n```js\na\n```\n",
+   "stderrCategory": null
+  },
+  "from": []
+ },
+ {
+  "id": "CC-8148",
+  "clauses": [
+   "C2-T-049",
+   "C2-H-211",
+   "C2-B-122"
+  ],
+  "why": "C2-T-049: `lint --fix` rewrites each finding of a rule whose row in `data/lint-rules.json` has a `fix` to the one replacement its message names C2-H-211: Line options are attributes, not syntax C2-B-122: An unquoted title or further words in the info string do not stop the block from opening, and `fence-title-syntax` reports them.",
+  "summary": "lint fix moves recognized :line-numbers line option to code attributes (carve#6948)",
+  "kind": "cli",
+  "args": [
+   "lint",
+   "--fix"
+  ],
+  "stdin": "```js :line-numbers\na\n```\n",
+  "options": {},
+  "expected": {
+   "status": 0,
+   "stdout": "{.line-numbers}\n```js\na\n```\n",
+   "stderrCategory": null
+  },
+  "from": []
+ },
+ {
+  "id": "CC-8149",
+  "clauses": [
+   "C2-T-049",
+   "C2-H-211",
+   "C2-B-122"
+  ],
+  "why": "C2-T-049: `lint --fix` rewrites each finding of a rule whose row in `data/lint-rules.json` has a `fix` to the one replacement its message names C2-H-211: Line options are attributes, not syntax C2-B-122: An unquoted title or further words in the info string do not stop the block from opening, and `fence-title-syntax` reports them.",
+  "summary": "lint fix moves recognized :line-numbers=42 line option to code attributes (carve#6948)",
+  "kind": "cli",
+  "args": [
+   "lint",
+   "--fix"
+  ],
+  "stdin": "```js :line-numbers=42\na\n```\n",
+  "options": {},
+  "expected": {
+   "status": 0,
+   "stdout": "{.line-numbers data-line-start=42}\n```js\na\n```\n",
+   "stderrCategory": null
+  },
+  "from": []
+ },
+ {
+  "id": "CC-8150",
+  "clauses": [
+   "C2-T-049",
+   "C2-B-122"
+  ],
+  "why": "C2-T-049: `lint --fix` rewrites each finding of a rule whose row in `data/lint-rules.json` has a `fix` to the one replacement its message names C2-B-122: An unquoted title or further words in the info string do not stop the block from opening, and `fence-title-syntax` reports them.",
+  "summary": "lint fix leaves an unknown info word for review (carve#6948)",
+  "kind": "cli",
+  "args": [
+   "lint",
+   "--fix"
+  ],
+  "stdin": "```js title=unknown\na\n```\n",
+  "options": {},
+  "expected": {
+   "status": 1,
+   "stdout": "```js title=unknown\na\n```\n",
+   "stderrCategory": null
+  },
+  "from": []
+ },
+ {
+  "id": "CC-8151",
+  "clauses": [
+   "C2-T-049",
+   "C2-H-211",
+   "C2-B-122"
+  ],
+  "why": "C2-T-049: `lint --fix` rewrites each finding of a rule whose row in `data/lint-rules.json` has a `fix` to the one replacement its message names C2-H-211: Line options are attributes, not syntax C2-B-122: An unquoted title or further words in the info string do not stop the block from opening, and `fence-title-syntax` reports them.",
+  "summary": "lint fix merges line options without replacing existing attribute values (carve#6948)",
+  "kind": "cli",
+  "args": [
+   "lint",
+   "--fix"
+  ],
+  "stdin": "{data-highlight=9}\n```js {1,3} showLineNumbers\na\n```\n",
+  "options": {},
+  "expected": {
+   "status": 0,
+   "stdout": "{data-highlight=9 .line-numbers}\n```js\na\n```\n",
+   "stderrCategory": null
+  },
+  "from": []
+ }
 ]
 }
