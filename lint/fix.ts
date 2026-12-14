@@ -298,6 +298,7 @@ export const FIXES: ReadonlyMap<FixRule, Fixer> = new Map<FixRule, Fixer>([
   ['thematic-break-spelling', thematicBreak],
   ['fence-title-syntax', fenceTitleOptions],
 ])
+const FIXES_BY_CODE: ReadonlyMap<string, Fixer> = FIXES
 
 export interface FixResult {
   output: string
@@ -346,7 +347,7 @@ function hasPriorFenceAttributeShape(bytes: Uint8Array, entry: Diagnostic): bool
 function fixableEntry(entry: Diagnostic): boolean {
   return (entry.channel === 'lint' || entry.code === 'fence-title-syntax' && entry.channel === 'parse')
     && entry.file === undefined && entry.range !== undefined &&
-    (entry.code === 'snippet-in-heading-id' || FIXES.has(entry.code as FixRule))
+    (entry.code === 'snippet-in-heading-id' || FIXES_BY_CODE.has(entry.code))
 }
 
 function planForEntry(bytes: Uint8Array, entry: Diagnostic, headingPlans: ReadonlyMap<number, Plan>,
@@ -354,7 +355,7 @@ function planForEntry(bytes: Uint8Array, entry: Diagnostic, headingPlans: Readon
   if (!fixableEntry(entry) || entry.range === undefined) return null
   if (entry.code === 'deprecated-semantic-name-form' && semanticPlans.withheld.has(entry.range.startOffset)) return null
   const plan = entry.code === 'snippet-in-heading-id' ? headingPlans.get(entry.range.startOffset) ?? null
-    : FIXES.get(entry.code as FixRule)?.(bytes, entry.range.startOffset, entry.range.endOffset, codeBlocks) ?? null
+    : FIXES_BY_CODE.get(entry.code)?.(bytes, entry.range.startOffset, entry.range.endOffset, codeBlocks) ?? null
   if (plan !== null && entry.code === 'deprecated-semantic-name-form') {
     plan.edits.push(...(semanticPlans.brackets.get(entry.range.startOffset) ?? []))
   }
