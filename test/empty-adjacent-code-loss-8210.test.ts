@@ -18,6 +18,16 @@ it('C2-W-011: empty attributed code loses its attributes and value before anothe
   ] })
 })
 
+it('repeated attribute spelling belongs to the later empty code', () => {
+  const nodes: Inline[] = [{ type: 'code', value: '', attrs: { classes: ['c'] } },
+    { type: 'code', value: '', attrs: { classes: ['c'] } }]
+  expect(write(nodes)).toEqual({ source: '``{.c}``{.c}\n', losses: [
+    'field-unspellable /children/0/children/0/value',
+    'field-unspellable /children/0/children/0/attrs',
+    'structure-unspellable /children/0/children/1',
+  ] })
+})
+
 it('C2-W-011: each empty code node after attributed nonempty code loses its boundary', () => {
   const nodes: Inline[] = [{ type: 'code', value: 'a', attrs: { classes: ['c'] } },
     { type: 'code', value: '' }, { type: 'code', value: '' }]
