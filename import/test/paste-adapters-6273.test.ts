@@ -204,16 +204,23 @@ describe('producer paste adapters (carve#6273)', () => {
   it('checks 1,000 producer variants across marker, depth, sibling, and inline shapes', () => {
     for (let at = 0; at < 1000; at++) {
       const level = 1 + at % 3
-      const mark = ['1.', '·', 'A.', '(1)', 'AA.', 'II.'][at % 6] ?? '1.'
+      const roman = at % 6 === 5
+      const mark = ['1.', '·', 'A.', '(1)', 'AA.', 'V.'][at % 6] ?? '1.'
       const sibling = at % 5 === 0 ? '<p>Before</p>' : ''
       const tag = at % 10 === 0 ? 'h3' : 'p'
-      const html = `${sibling}<${tag} class=MsoListParagraph style="mso-list:l${at % 7} level${level} lfo1">`
-        + `<span style="mso-list:Ignore">${mark}</span><b>Item ${at}</b></${tag}>`
+      const item = (marker: string, word: string): string =>
+        `<${tag} class=MsoListParagraph style="mso-list:l${at % 7} level${level} lfo1">`
+        + `<span style="mso-list:Ignore">${marker}</span><b>${word}</b></${tag}>`
+      const html = sibling + item(mark, `Item ${at}`) + (roman ? item('VI.', `Second ${at}`) : '')
       const result = read(html, 'word')
       expect(result, `variant ${at}`).toContain(`Item ${at}`)
       expect(result, `variant ${at}`).not.toContain('mso-list')
       expect(result, `variant ${at}`).not.toContain('·')
       expect(result, `variant ${at}`).toContain('*Item')
+      if (roman) {
+        expect(result, `variant ${at}`).toContain('{start=5}')
+        expect(result, `variant ${at}`).toContain(`Second ${at}`)
+      }
     }
   })
 
@@ -221,9 +228,11 @@ describe('producer paste adapters (carve#6273)', () => {
     for (let at = 0; at < 1000; at++) {
       const container = ['p', 'div', 'blockquote'][at % 3] ?? 'p'
       const weight = ['600', '700', '900', 'bold'][at % 4] ?? '700'
+      const repeatedWeight = at % 5 === 0 ? 'font-weight:400;' : ''
+      const repeatedStyle = at % 7 === 0 ? 'font-style:normal;' : ''
       const html = `<${container}><b id="docs-internal-guid-${at}" style="font-weight:normal">`
-        + `<span style="font-weight:${weight}">Bold${at}</span> plain${at} `
-        + `<span style="font-style:italic">Italic${at}</span></b></${container}>`
+        + `<span style="${repeatedWeight}font-weight:${weight}">Bold${at}</span> plain${at} `
+        + `<span style="${repeatedStyle}font-style:italic">Italic${at}</span></b></${container}>`
       const result = read(html, 'google-docs')
       expect(result, `Google Docs variant ${at}`).toContain(`*Bold${at}*`)
       expect(result, `Google Docs variant ${at}`).toContain(`/Italic${at}/`)
