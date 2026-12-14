@@ -105,6 +105,8 @@ describe('Stage B writer repairs', () => {
         { type: 'paragraph', children: [{ type: 'text', value }] },
       ] }
       const plain = writeWithDiagnostics(tree)
+      expect(plain.diagnostics, `baseline variant ${at}`).toEqual([])
+      expect(treesEqual(parse(plain.source), tree), `baseline variant ${at}`).toBe(true)
       host.caption.children[0] = { type: 'paragraph', children: [{ type: 'soft_break' }, { type: 'text', value }] }
       const withBreak = writeWithDiagnostics(tree)
       expect(withBreak.source, `variant ${at}`).toBe(plain.source)
