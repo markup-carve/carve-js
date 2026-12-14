@@ -410,7 +410,7 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
     const parent = path.slice(0, path.lastIndexOf('/children/'))
     if (parents.has(parent)) continue
     const siblings = childrenAt(document, parent)
-    if (siblings.filter(sibling => sibling.type === 'code').length < 2) continue
+    if (!splitCodeSegments(siblings).some(segment => segment.length >= 2)) continue
     if (siblings.some(sibling => sibling.type === 'code' &&
         (sibling.lang !== undefined || sibling.dir !== undefined || sibling.data !== undefined || sibling.metadata !== undefined))) continue
     const readParent = alignedReadbackParent(document, readback, parent, places)
@@ -465,7 +465,9 @@ function childrenAt(document: DocumentNode, path: string): Node[] {
 function sameTextAnchors(original: Node[], readback: Node[]): boolean {
   const text = (nodes: Node[]): string[] => nodes.flatMap(node =>
     node.type === 'text' && node.value !== '' ? [node.value] : [])
-  return treesEqual(text(original), text(readback))
+  const expected = text(original)
+  const actual = text(readback)
+  return expected.length === actual.length && expected.every((value, at) => value === actual[at])
 }
 
 /** A missing or shifted outer block cannot be compared at its original path. */
