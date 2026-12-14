@@ -466,6 +466,7 @@ function sameTextAnchors(original: Node[], readback: Node[]): boolean {
   const text = (nodes: Node[]): string[] => nodes.flatMap(node =>
     node.type === 'text' && node.value !== '' ? [node.value] : [])
   const expected = text(original)
+  if (expected.length === 0) return true
   const actual = text(readback)
   return expected.length === actual.length && expected.every((value, at) => value === actual[at])
 }
