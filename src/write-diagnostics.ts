@@ -427,16 +427,22 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
     }
     const readSiblings = childrenAt(readback, readParent)
     if (!sameTextAnchors(siblings, readSiblings)) {
-      const unmatched = readSiblings.filter(node => node.type === 'code')
-      siblings.forEach((sibling, at) => {
-        if (sibling.type !== 'code' || sibling.attrs === undefined) return
+      const available = new Map<string, number>()
+      for (const node of readSiblings) if (node.type === 'code' && node.attrs !== undefined) {
+        const key = codeAttrsKey(node)
+        available.set(key, (available.get(key) ?? 0) + 1)
+      }
+      for (let at = siblings.length - 1; at >= 0; at -= 1) {
+        const sibling = siblings[at]
+        if (sibling === undefined) continue
+        if (sibling.type !== 'code' || sibling.attrs === undefined) continue
+        const key = codeAttrsKey(sibling)
+        const count = available.get(key) ?? 0
+        if (count > 0) { available.set(key, count - 1); continue }
         const attrPath = `${parent}/children/${at}/attrs`
-        if (diagnostics.some(entry => entry.path === attrPath)) return
-        const remaining = siblings.slice(at + 1).filter(node => node.type === 'code' && codeAttrsEqual(node, sibling)).length
-        const surviving = unmatched.filter(node => codeAttrsEqual(node, sibling)).length
-        if (surviving > remaining) return
+        if (diagnostics.some(entry => entry.path === attrPath)) continue
         reportCodeLoss(parent, { node: sibling, at }, 'attrs', places, added, order)
-      })
+      }
       continue
     }
     parents.add(parent)
@@ -564,6 +570,11 @@ function codeAttrsEqual(a: Node, b: Node): boolean {
     { type: 'code', value: '', ...(a.attrs === undefined ? {} : { attrs: a.attrs }) },
     { type: 'code', value: '', ...(b.attrs === undefined ? {} : { attrs: b.attrs }) },
   )
+}
+
+function codeAttrsKey(node: Extract<Node, { type: 'code' }>): string {
+  const attrs = node.attrs
+  return JSON.stringify([attrs?.id ?? null, attrs?.classes ?? null, attrs?.keyValues ?? null])
 }
 
 function reconcileCodeSlot(document: DocumentNode, readback: DocumentNode, parent: string, readParent: string,
