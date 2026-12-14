@@ -26,6 +26,20 @@ it('aligns two code-bearing paragraphs after an omitted empty paragraph', () => 
   }
 })
 
+it('aligns an attributed shifted run when another code paragraph reads as text', () => {
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', children: [{ type: 'text', value: '' }] },
+    { type: 'paragraph', children: [{ type: 'code', value: '' }, { type: 'code', value: '' }] },
+    { type: 'paragraph', children: [
+      { type: 'code', value: '', attrs: { classes: ['c'] } }, { type: 'code', value: '' },
+    ] },
+  ] }
+  const losses = writeWithDiagnostics(tree).diagnostics.map(({ code, path }) => `${code} ${path ?? ''}`)
+  expect(losses).toContain('field-unspellable /children/2/children/0/attrs')
+  expect(losses).toContain('field-unspellable /children/2/children/0/value')
+  expect(losses).toContain('structure-unspellable /children/2/children/1')
+})
+
 it('C2-W-011: empty attributed code loses its attributes and value before another empty code', () => {
   const nodes: Inline[] = [{ type: 'code', value: '', attrs: { classes: ['c'] } }, { type: 'code', value: '' }]
   expect(write(nodes)).toEqual({ source: '``{.c}``\n', losses: [

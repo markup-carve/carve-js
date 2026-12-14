@@ -494,9 +494,15 @@ function alignedReadbackParent(document: DocumentNode, readback: DocumentNode, p
   for (const [path, { node }] of places) if (node.type === 'code') {
     original.add(path.slice(0, path.lastIndexOf('/children/')))
   }
-  if (candidates.size !== original.size) return null
   const originalPaths = [...original]
   const readPaths = [...candidates]
+  if (readPaths.length === 1) {
+    const candidate = readPaths[0]
+    if (candidate === undefined) return null
+    const related = originalPaths.filter(path => relatedCodeParents(document, readback, path, candidate))
+    return related.length === 1 && related[0] === parent ? candidate : null
+  }
+  if (readPaths.length !== originalPaths.length) return null
   const rank = originalPaths.indexOf(parent)
   const candidate = readPaths[rank]
   if (candidate === undefined) return null
