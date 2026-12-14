@@ -3,8 +3,15 @@ import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from '
 import { attr, content, isBlank, isComment, isElement, isText } from './html-dom.ts'
 
 type Parent = Html.ParentNode
-interface WordItem { key: string, level: number, tag: 'ol' | 'ul', start?: number }
-interface ListFrame { list: Html.Element, last: Html.Element | null, key: string, tag: 'ol' | 'ul' }
+interface WordItem { key: string, level: number, tag: 'ol' | 'ul', style?: 'a' | 'A', start?: number }
+interface ListFrame {
+  list: Html.Element
+  last: Html.Element | null
+  key: string
+  tag: 'ol' | 'ul'
+  style: 'a' | 'A' | undefined
+  next: number | undefined
+}
 
 function element(tag: string, children: Html.ChildNode[], start?: number): Html.Element {
   const attrs = start === undefined ? [] : [{ name: 'start', value: String(start) }]
@@ -45,16 +52,25 @@ function markerOf(node: Html.Element): string | undefined {
   return undefined
 }
 
+function orderedMarker(marker: string): Pick<WordItem, 'tag' | 'style' | 'start'> {
+  const number = marker.match(/^(\d+)[.)]/)
+  if (number) return { tag: 'ol', start: Number(number[1]) }
+  const value = marker.match(/^([a-zA-Z])[.)]/)?.[1]
+  if (value !== undefined) {
+    return { tag: 'ol', style: value === value.toUpperCase() ? 'A' : 'a',
+      start: value.toUpperCase().charCodeAt(0) - 64 }
+  }
+  return { tag: /^[a-zivxlcdm]+[.)]/i.test(marker) ? 'ol' : 'ul' }
+}
+
 function wordItem(node: Html.ChildNode): WordItem | undefined {
   if (!isElement(node) || node.tagName !== 'p' && !/^h[1-6]$/.test(node.tagName)) return undefined
   const value = styleOf(node, 'mso-list')
   const match = value?.match(/\b(l\d+)\s+level(\d+)\s+(lfo\d+)\b/i)
   if (!match) return undefined
   const marker = markerOf(node) ?? ''
-  const number = marker.match(/^(\d+)[.)]/)
   return { key: `${match[1]}:${match[3]}`, level: Math.max(1, Number(match[2])),
-    tag: number || /^[a-zivxlcdm]+[.)]/i.test(marker) ? 'ol' : 'ul',
-    ...(number ? { start: Number(number[1]) } : {}) }
+    ...orderedMarker(marker) }
 }
 
 function markerBoundary(node: Html.ChildNode): 'start' | 'end' | null {
@@ -94,35 +110,56 @@ function cleanWordAttrs(node: Html.Element): void {
   })
 }
 
+function listItem(block: Html.Element): Html.Element {
+  const item = element('li', block.tagName === 'p' ? content(block) : [block])
+  if (block.tagName === 'p') {
+    item.attrs = [...block.attrs]
+    cleanWordAttrs(item)
+  } else cleanWordAttrs(block)
+  return item
+}
+
 class WordRun {
   readonly output: Html.ChildNode[] = []
   private readonly frames: ListFrame[] = []
 
+  private addOther(child: Html.ChildNode): void {
+    if (this.frames.length > 0 && isBlank(child)) return
+    if (this.frames.length > 0 && isComment(child)) { this.output.push(child); return }
+    this.frames.length = 0
+    this.output.push(child)
+  }
+
+  private continues(frame: ListFrame, info: WordItem): boolean {
+    return frame.key === info.key && frame.tag === info.tag && frame.style === info.style
+      && (info.start === undefined || frame.next === undefined || info.start === frame.next)
+  }
+
+  private frameFor(info: WordItem, level: number): ListFrame {
+    const previous = this.frames[level - 1]
+    if (previous !== undefined && this.continues(previous, info)) return previous
+    const list = element(info.tag, [], info.tag === 'ol' && info.start !== 1 ? info.start : undefined)
+    if (info.style) list.attrs.push({ name: 'type', value: info.style })
+    const owner = this.frames[level - 2]?.last
+    if (owner === undefined || owner === null) this.output.push(list)
+    else { owner.childNodes.push(list); list.parentNode = owner }
+    const frame = { list, last: null, key: info.key, tag: info.tag, style: info.style, next: undefined }
+    this.frames[level - 1] = frame
+    return frame
+  }
+
   add(child: Html.ChildNode): void {
     const info = wordItem(child)
-    if (info === undefined && this.frames.length > 0 && isBlank(child)) return
-    if (info === undefined) { this.frames.length = 0; this.output.push(child); return }
+    if (info === undefined) { this.addOther(child); return }
     dropWordMarker(child as Html.Element)
     const level = Math.min(info.level, this.frames.length + 1)
     this.frames.length = Math.min(this.frames.length, level)
-    let frame = this.frames[level - 1]
-    if (frame === undefined || frame.key !== info.key || frame.tag !== info.tag) {
-      const list = element(info.tag, [], info.tag === 'ol' && info.start !== 1 ? info.start : undefined)
-      const owner = this.frames[level - 2]?.last
-      if (owner === undefined || owner === null) this.output.push(list)
-      else { owner.childNodes.push(list); list.parentNode = owner }
-      frame = { list, last: null, key: info.key, tag: info.tag }
-      this.frames[level - 1] = frame
-    }
-    const block = child as Html.Element
-    const item = element('li', block.tagName === 'p' ? content(block) : [block])
-    if (block.tagName === 'p') {
-      item.attrs = [...block.attrs]
-      cleanWordAttrs(item)
-    } else cleanWordAttrs(block)
+    const frame = this.frameFor(info, level)
+    const item = listItem(child as Html.Element)
     frame.list.childNodes.push(item)
     item.parentNode = frame.list
     frame.last = item
+    frame.next = info.start === undefined ? undefined : info.start + 1
   }
 }
 

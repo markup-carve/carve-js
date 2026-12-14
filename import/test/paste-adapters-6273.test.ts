@@ -69,10 +69,13 @@ describe('producer paste adapters (carve#6273)', () => {
   it('reads published Mac and Windows Word clipboard lists', () => {
     const mac = read(WORD_MAC, 'word')
     expect(mac).toContain('List Item 1 (MS Word)')
-    expect(mac).toContain('  .')
+    expect(mac).toContain('  a.')
     expect(mac).toContain('List Item 1.a (MS Word)')
     expect(mac).toContain('List Item 2 (MS Word)')
     expect(mac).not.toMatch(/Mso|mso-|supportLists/)
+    expect(mac).toMatch(/^A\./m)
+    expect(mac).toMatch(/^    a\./m)
+    expect(mac).toMatch(/^B\./m)
 
     const windows = read(WORD_WINDOWS, 'word')
     expect(windows).toContain('-')
@@ -108,6 +111,16 @@ describe('producer paste adapters (carve#6273)', () => {
     expect(source).toContain('. One\n  . Inner\n. Two')
     expect(source).toContain('After')
     expect(source).toContain('{start=3}\n. Three')
+  })
+
+  it('keeps a Word list across comments and starts a new list at a numbering gap', () => {
+    const item = (number: number, word: string): string =>
+      `<p style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">${number}.</span>${word}</p>`
+    const acrossComment = importDocument(`${item(1, 'One')}<!-- between -->${item(2, 'Two')}`,
+      { from: 'html', adapter: 'word' }).tree.children
+    expect(acrossComment.filter(node => node.type === 'list')).toHaveLength(1)
+    const gap = read(`${item(1, 'One')}${item(3, 'Three')}`, 'word')
+    expect(gap).toContain('{start=3}')
   })
 
   it('keeps an authored target, language, class, and color on a Word item', () => {
