@@ -408,41 +408,20 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
   const added: Diagnostic[] = []
   const alignment = new CodeParentAlignment(document, readback, places)
   for (const [path, { node }] of places) {
-    if (node.type !== 'code' || node.value !== '' || !path.includes('/children/')) continue
+    if (!isEmptyCodePlace(path, node)) continue
     const parent = path.slice(0, path.lastIndexOf('/children/'))
     if (visited.has(parent)) continue
     visited.add(parent)
     const siblings = childrenAt(document, parent)
-    if (siblings.filter(sibling => sibling.type === 'code').length < 2) continue
-    if (siblings.some(sibling => sibling.type === 'code' &&
-        (sibling.lang !== undefined || sibling.dir !== undefined || sibling.data !== undefined || sibling.metadata !== undefined))) continue
+    if (!reconcilableCodeSiblings(siblings)) continue
     const readParent = alignment.parentFor(parent)
     if (readParent === null) {
-      siblings.forEach((sibling, at) => {
-        if (sibling.type === 'code' && sibling.attrs !== undefined) {
-          reportCodeLoss(parent, { node: sibling, at }, 'attrs', places, added, order)
-        }
-      })
+      reportUnalignedCodeAttrs(parent, siblings, places, added, order)
       continue
     }
     const readSiblings = childrenAt(readback, readParent)
     if (!sameTextAnchors(siblings, readSiblings)) {
-      const available = new Map<string, number>()
-      for (const node of readSiblings) if (node.type === 'code' && node.attrs !== undefined) {
-        const key = codeAttrsKey(node)
-        available.set(key, (available.get(key) ?? 0) + 1)
-      }
-      for (let at = siblings.length - 1; at >= 0; at -= 1) {
-        const sibling = siblings[at]
-        if (sibling === undefined) continue
-        if (sibling.type !== 'code' || sibling.attrs === undefined) continue
-        const key = codeAttrsKey(sibling)
-        const count = available.get(key) ?? 0
-        if (count > 0) { available.set(key, count - 1); continue }
-        const attrPath = `${parent}/children/${at}/attrs`
-        if (diagnostics.some(entry => entry.path === attrPath)) continue
-        reportCodeLoss(parent, { node: sibling, at }, 'attrs', places, added, order)
-      }
+      reportAbsorbedCodeAttrs(parent, siblings, readSiblings, places, added, order, diagnostics)
       continue
     }
     parents.add(parent)
@@ -454,6 +433,44 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
   if (added.length === 0) return diagnostics
   return [...diagnostics.filter(entry => !replacedCodeLoss(document, entry, parents) &&
     !replacedEmptyTextLoss(document, entry, parents)), ...added]
+}
+
+function isEmptyCodePlace(path: string, node: Node): boolean {
+  return node.type === 'code' && node.value === '' && path.includes('/children/')
+}
+
+function reconcilableCodeSiblings(siblings: Node[]): boolean {
+  return siblings.filter(node => node.type === 'code').length >= 2 &&
+    !siblings.some(node => node.type === 'code' &&
+      (node.lang !== undefined || node.dir !== undefined || node.data !== undefined || node.metadata !== undefined))
+}
+
+function reportUnalignedCodeAttrs(parent: string, siblings: Node[],
+  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder): void {
+  siblings.forEach((node, at) => {
+    if (node.type === 'code' && node.attrs !== undefined) {
+      reportCodeLoss(parent, { node, at }, 'attrs', places, added, order)
+    }
+  })
+}
+
+function reportAbsorbedCodeAttrs(parent: string, siblings: Node[], readSiblings: Node[],
+  places: Map<string, { node: Node; place: Place }>, added: Diagnostic[], order: FindingOrder,
+  diagnostics: Diagnostic[]): void {
+  const available = new Map<string, number>()
+  for (const node of readSiblings) if (node.type === 'code' && node.attrs !== undefined) {
+    const key = codeAttrsKey(node)
+    available.set(key, (available.get(key) ?? 0) + 1)
+  }
+  for (let at = siblings.length - 1; at >= 0; at -= 1) {
+    const node = siblings[at]
+    if (node?.type !== 'code' || node.attrs === undefined) continue
+    const key = codeAttrsKey(node)
+    const count = available.get(key) ?? 0
+    if (count > 0) { available.set(key, count - 1); continue }
+    if (diagnostics.some(entry => entry.path === `${parent}/children/${at}/attrs`)) continue
+    reportCodeLoss(parent, { node, at }, 'attrs', places, added, order)
+  }
 }
 
 function replacedEmptyTextLoss(document: DocumentNode, entry: Diagnostic, parents: Set<string>): boolean {
@@ -609,11 +626,7 @@ function reconcileCodeSegment(parent: string, supplied: { node: Node; at: number
   let cursor = 0
   for (const actual of read) {
     if (actual.type !== 'code' || cursor >= supplied.length) break
-    const exact = supplied.findIndex(({ node }, at) => at >= cursor && node.type === 'code' &&
-      node.value === actual.value && codeAttrsEqual(node, actual))
-    const current = supplied[cursor]?.node
-    const target = current?.type === 'code' && current.value !== '' && current.value === actual.value
-      ? cursor : exact < 0 ? cursor : exact
+    const target = matchingCodeIndex(supplied, cursor, actual)
     for (; cursor < target; cursor++) {
       const missed = supplied[cursor]
       if (missed !== undefined) reportCodeLoss(parent, missed, 'structure', places, added, order)
@@ -627,6 +640,15 @@ function reconcileCodeSegment(parent: string, supplied: { node: Node; at: number
     const missed = supplied[cursor]
     if (missed !== undefined) reportCodeLoss(parent, missed, 'structure', places, added, order)
   }
+}
+
+function matchingCodeIndex(supplied: { node: Node; at: number }[], cursor: number, actual: Node): number {
+  const current = supplied[cursor]?.node
+  if (actual.type !== 'code') return cursor
+  if (current?.type === 'code' && current.value !== '' && current.value === actual.value) return cursor
+  const exact = supplied.findIndex(({ node }, at) => at >= cursor && node.type === 'code' &&
+    node.value === actual.value && codeAttrsEqual(node, actual))
+  return exact < 0 ? cursor : exact
 }
 
 function reportCodeFields(parent: string, supplied: { node: Node; at: number }, actual: Node, laterAttrs: boolean,
