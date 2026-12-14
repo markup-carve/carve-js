@@ -405,12 +405,19 @@ function completeEmptyCodeLosses(document: DocumentNode, w: DiagnosticWriter, so
   return diagnostics
 }
 
+interface CodeAttributeCounts {
+  earlier: number[]
+  later: number[]
+  surviving: Map<string, number>
+}
+
 class EmptyCodeLosses {
   private readonly paths: Set<string>
   private readonly document: DocumentNode
   private readonly readback: DocumentNode
   private readonly diagnostics: Diagnostic[]
   private readonly order: FindingOrder
+  private readonly attributeCounts = new Map<string, CodeAttributeCounts>()
 
   constructor(document: DocumentNode, readback: DocumentNode, diagnostics: Diagnostic[], order: FindingOrder) {
     this.document = document
@@ -452,9 +459,17 @@ class EmptyCodeLosses {
     const match = /^(.*\/children)\/(\d+)$/u.exec(path)
     if (match === null) return false
     const parentPath = match[1]!.slice(0, -'/children'.length)
+    const counts = this.countsFor(parentPath)
+    const at = Number(match[2])
+    const key = JSON.stringify(node.attrs)
+    return (counts.surviving.get(key) ?? 0) > (counts.earlier[at] ?? 0) + (counts.later[at] ?? 0)
+  }
+
+  private countsFor(parentPath: string): CodeAttributeCounts {
+    const cached = this.attributeCounts.get(parentPath)
+    if (cached !== undefined) return cached
     const original = nodeAt(this.document, parentPath)
     const readback = nodeAt(this.readback, parentPath)
-    const attrs = JSON.stringify(node.attrs)
     let originalNodes: readonly Node[] = []
     let readbackNodes: readonly Node[] = []
     if (original !== null) forEachSlot(original, (nodes, step) => {
@@ -463,17 +478,34 @@ class EmptyCodeLosses {
     if (readback !== null) forEachSlot(readback, (nodes, step) => {
       if (step === 'children') readbackNodes = nodes
     })
-    const at = Number(match[2])
-    const earlier = originalNodes.slice(0, at).filter((other, index) => {
-      const read = readbackNodes[index]
-      return other.type === 'code' && read?.type === 'code' && other.value === read.value &&
-        JSON.stringify(other.attrs) === attrs && JSON.stringify(read.attrs) === attrs
-    }).length
-    const later = originalNodes.slice(at + 1).filter(other =>
-      other.type === 'code' && JSON.stringify(other.attrs) === attrs).length
-    const surviving = readbackNodes.filter(other =>
-      other.type === 'code' && JSON.stringify(other.attrs) === attrs).length
-    return surviving > earlier + later
+    const keys = originalNodes.map(other => other.type === 'code' ? JSON.stringify(other.attrs) : undefined)
+    const later = new Array<number>(keys.length).fill(0)
+    const right = new Map<string, number>()
+    for (let at = keys.length - 1; at >= 0; at--) {
+      const key = keys[at]
+      if (key === undefined) continue
+      later[at] = right.get(key) ?? 0
+      right.set(key, later[at]! + 1)
+    }
+    const earlier = new Array<number>(keys.length).fill(0)
+    const left = new Map<string, number>()
+    originalNodes.forEach((other, at) => {
+      const key = keys[at]
+      if (key === undefined) return
+      earlier[at] = left.get(key) ?? 0
+      const read = readbackNodes[at]
+      if (other.type === 'code' && read?.type === 'code' && other.value === read.value &&
+        JSON.stringify(read.attrs) === key) left.set(key, earlier[at]! + 1)
+    })
+    const surviving = new Map<string, number>()
+    readbackNodes.forEach(other => {
+      if (other.type !== 'code' || other.attrs === undefined) return
+      const key = JSON.stringify(other.attrs)
+      surviving.set(key, (surviving.get(key) ?? 0) + 1)
+    })
+    const counts = { earlier, later, surviving }
+    this.attributeCounts.set(parentPath, counts)
+    return counts
   }
 
   private add(code: 'field-unspellable' | 'structure-unspellable', path: string, node: Node, place: Place): void {
