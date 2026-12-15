@@ -1,6 +1,7 @@
 import { CarveError } from './error.ts'
 import { required } from './required.ts'
-import { forEachSlot, holdsNodeId, type DocumentNode, type Node, type TableRowNode, type TextNode, type ReadonlyDocumentNode, treeForReader } from './ast.ts'
+import { forEachSlot, holdsNodeId, type DocumentNode, type Node,
+  type TableRowNode, type TextNode, type ReadonlyDocumentNode, treeForReader } from './ast.ts'
 import { base64, sourceText } from './byte-source.ts'
 import { encodeTree, treesEqual } from './ast-json.ts'
 import { validateTree } from './ast-validate.ts'
@@ -473,10 +474,7 @@ class SourcePlanner {
   private tableEdits(index: number, island: Exclude<Island, 'block'>): SourceEdit[] | null {
     const before = tableParts(required(this.parsed.children[index]), island)
     if (before.length === 0) return null
-    const written = island === 'table_row' ? encoder.encode(this.writtenBlock(index)) : null
-    const parsed = written === null ? null : parseWithLayout(written, { extensions: this.extensions })
-    const continued = parsed && continuedRows(parsed.tree, parsed.layout)
-    const target = tableParts(parsed?.tree ?? required(this.target.children[index]), island)
+    const { written, continued, target } = this.targetParts(index, island)
     if (before.length !== target.length) return null
     const edits: SourceEdit[] = []
     let end = 0
@@ -493,6 +491,17 @@ class SourcePlanner {
       end = pos.endOffset
     }
     return edits.length ? edits : null
+  }
+
+  private targetParts(index: number, island: Exclude<Island, 'block'>): {
+    written: Uint8Array | null, continued: Map<Node, ByteRange> | null, target: TablePart[]
+  } {
+    if (island === 'text') {
+      return { written: null, continued: null, target: tableParts(required(this.target.children[index]), island) }
+    }
+    const written = encoder.encode(this.writtenBlock(index))
+    const { tree, layout } = parseWithLayout(written, { extensions: this.extensions })
+    return { written, continued: continuedRows(tree, layout), target: tableParts(tree, island) }
   }
 
   private replacement(node: TablePart, written: Uint8Array | null, continued: Map<Node, ByteRange> | null): Uint8Array | null {
