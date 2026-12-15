@@ -38,7 +38,19 @@ const supersededImportCases: ReadonlySet<string> = new Set<string>([
   'test-html-c0df670900',
 ])
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
-const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>()
+const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>([
+  // carve#8246: the indented line is paragraph text, so the cell call meets the real definition, as carve-rs pins.
+  ['test-gfm-c2ea74687d', {
+    tree: { astVersion: '3.0', type: 'document', children: [
+      { type: 'paragraph', children: [{ type: 'text', value: 'Para' }, { type: 'soft_break' }, { type: 'text', value: '[^a|b]: fake' }] },
+      { type: 'table', columns: [{ type: 'table_column' }], children: [{ type: 'table_head', children: [{ type: 'table_row', children: [
+        { type: 'table_cell', header: true, children: [{ type: 'cell_paragraph', children: [
+          { type: 'text', value: 'T' }, { type: 'footnote_ref', key: 'a\\|b', namespace: 'footnote' }] }] }] }] }] },
+      { type: 'footnote', key: 'a\\|b', namespace: 'footnote', children: [{ type: 'paragraph', children: [{ type: 'text', value: 'Real' }] }] },
+    ] },
+    carve: 'Para\n\\[^a|b]: fake\n\n|= T[^a\\|b] |\n\n[^a\\|b]: Real\n',
+  }],
+])
 
 // Pinned djot cases whose outer list a later reading makes tight, with the Carve that reading writes.
 const tightOuterList: ReadonlyMap<string, string> = new Map<string, string>()

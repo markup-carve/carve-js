@@ -80,20 +80,16 @@ function footnoteDefinitions(lines: Line[], rows: Set<number>): Label[] {
   })
 }
 
-/** A definition-shaped lazy line belongs to its list item's paragraph. */
-function listParagraphs(events: readonly Event[], shift: number): [number, number][] {
+/** A definition-shaped line inside a paragraph, such as a lazy or indented one, is paragraph text. */
+function paragraphs(events: readonly Event[], shift: number): [number, number][] {
   const ranges: [number, number][] = []
-  let lists = 0
   for (const [kind, token] of events) {
-    if (token.type === 'listOrdered' || token.type === 'listUnordered') lists += kind === 'enter' ? 1 : -1
-    else if (kind === 'exit' && token.type === 'paragraph' && lists > 0) {
-      ranges.push([token.start.offset + shift, token.end.offset + shift])
-    }
+    if (kind === 'exit' && token.type === 'paragraph') ranges.push([token.start.offset + shift, token.end.offset + shift])
   }
   return ranges.sort((a, b) => a[0] - b[0])
 }
 
-function outsideListParagraphs(defs: Label[], ranges: readonly [number, number][]): Label[] {
+function outsideParagraphs(defs: Label[], ranges: readonly [number, number][]): Label[] {
   let next = 0
   let end = 0
   return defs.filter(def => {
@@ -514,7 +510,7 @@ export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>, pa
     .filter(start => candidateStarts.has(start)))
   const rows = allRows.filter(line => rowStarts.has(line.start) && line.text.includes('\\|'))
   if (rows.length === 0) return unchanged
-  const footDefs = outsideListParagraphs(footnoteDefinitions(lines, rowStarts), listParagraphs(events, shift))
+  const footDefs = outsideParagraphs(footnoteDefinitions(lines, rowStarts), paragraphs(events, shift))
   if (footDefs.length === 0) return unchanged
   const state: State = { serial: 0, edits: [], footnotes: new Map(), assigned: new Map() }
   const spans = maskedSpans(input, lines, rowStarts)

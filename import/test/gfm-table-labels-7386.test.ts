@@ -17,6 +17,11 @@ describe('GFM table labels after paragraph-ending lines (carve#7386)', () => {
       .toBe('> P[^a%7Cb]\n\n|= T[^a%7Cb] |\n\n[^a%7Cb]: Note.\n')
   })
 
+  it('keeps an indented definition-shaped paragraph line as text (carve#8246)', () => {
+    expect(gfm('Para\n    [^a|b]: fake\n\n| T[^a\\|b] |\n|---|\n\n[^a\\|b]: Real\n'))
+      .toBe('Para\n\\[^a|b]: fake\n\n|= T[^a\\|b] |\n\n[^a\\|b]: Real\n')
+  })
+
   it('sees a definition after a thematic break or a setext underline', () => {
     expect(gfm('---\n[^a|b]: Note.\n\n| [^a\\|b] |\n|---|\n')).toBe('***\n\n|= [^a%7Cb] |\n\n[^a%7Cb]: Note.\n')
     expect(gfm('***\n[a|b]: /u\n\n| [t][a\\|b] |\n|---|\n')).toBe('***\n\n|= [t](/u) |\n\n[a|b]: /u\n')
