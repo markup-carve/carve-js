@@ -454,11 +454,17 @@ function footnoteBody(line: Line): Line | null {
   return { ...line, text: line.text.slice(offset), start: line.start + offset }
 }
 
+function continuesParagraph(line: Line, ranges: readonly [number, number][]): boolean {
+  return ranges.some(([start, end]) => start < line.start && line.start < end)
+}
+
 function outsideReferences(lines: Line[], rows: Set<number>, notes: Map<string, string>,
-  spans: [number, number][], state: State, frontmatterEnd: number): void {
+  spans: [number, number][], state: State, frontmatterEnd: number, ranges: readonly [number, number][]): void {
   if (notes.size === 0) return
   for (const line of lines) {
     if (line.start < frontmatterEnd || line.code || line.raw || rows.has(line.start)) continue
+    // A definition-shaped line that continues a paragraph is paragraph text, calls included.
+    if (continuesParagraph(line, ranges)) { noteEdits(line, notes, spans, state); continue }
     const body = footnoteBody(line)
     if (body === null && /^ {0,3}\[[^\]\n]+\]:/u.test(tableLine(line.text))) continue
     noteEdits(body ?? line, notes, spans, state)
@@ -510,7 +516,8 @@ export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>, pa
     .filter(start => candidateStarts.has(start)))
   const rows = allRows.filter(line => rowStarts.has(line.start) && line.text.includes('\\|'))
   if (rows.length === 0) return unchanged
-  const footDefs = outsideParagraphs(footnoteDefinitions(lines, rowStarts), paragraphs(events, shift))
+  const ranges = paragraphs(events, shift)
+  const footDefs = outsideParagraphs(footnoteDefinitions(lines, rowStarts), ranges)
   if (footDefs.length === 0) return unchanged
   const state: State = { serial: 0, edits: [], footnotes: new Map(), assigned: new Map() }
   const spans = maskedSpans(input, lines, rowStarts)
@@ -525,6 +532,6 @@ export function gfmTableLabels(input: string, codeLines: ReadonlySet<number>, pa
     const key = keys.get(labelKey(def.raw))
     if (key !== undefined && !state.assigned.has(def.start)) state.edits.push({ start: def.start, end: def.end, text: key })
   }
-  outsideReferences(lines, rowStarts, keys, spans, state, frontmatterEnd + (frontmatterEnd === 0 ? 0 : shift))
+  outsideReferences(lines, rowStarts, keys, spans, state, frontmatterEnd + (frontmatterEnd === 0 ? 0 : shift), ranges)
   return { ...applyEdits(input, state.edits), footnotes: state.footnotes }
 }
