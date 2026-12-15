@@ -540,7 +540,7 @@ class SourcePlanner {
         ?? (island === 'text' ? this.tableEdits(index, 'table_row') : null)
       if (parts !== null) {
         this.usedTable = true
-        for (const part of parts) edits.push(part)
+        parts.forEach((part) => { edits.push(part) })
         continue
       }
       const edit = this.blockEdit(index)
