@@ -202,4 +202,3 @@
 6550: test-only Markdown image compatibility assertions.
 6549: test-only bracket compatibility assertions.
 6548: test-only 0.1 compatibility assertions.
-6613: spec pin to the published carve 0.2.2 tag; regenerated spec data, no consumer-visible change.
