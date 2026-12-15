@@ -137,6 +137,12 @@ function recordGfmReferences(sink: Sink, format: 'markdown' | 'gfm', events: rea
   }
 }
 
+/** Renamed table-cell labels resolve only in the edited source, so the note order comes from there (carve#7142). */
+function recordTableNoteKeys(sink: Sink, prepared: MarkdownEvents, enableMath: boolean): void {
+  if (sink.tableFootnotes === undefined || sink.references === undefined) return
+  sink.tableNoteKeys = gfmReferences(prepared.events, prepared.source, enableMath).notes.map(note => note.key)
+}
+
 function recordTableReferences(sink: Sink, prepared: MarkdownEvents, enableMath: boolean): void {
   if (prepared.linkRows.length === 0 || sink.references === undefined) return
   const cells = gfmReferences(prepared.events, prepared.source, enableMath)
@@ -414,6 +420,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   recordGfmReferences(sink, format, referenceEvents(input, prepared, options), input, enableMath)
   recordRecoveredShortcutReferences(sink, prepared, enableMath)
   recordTableReferences(sink, prepared, enableMath)
+  recordTableNoteKeys(sink, prepared, enableMath)
   const email = format === 'gfm' ? escapedGfmEmails(prepared.source, prepared.events)
     : { extension: undefined, restore: (html: string) => html }
   const preserve = (token: Token): boolean => !prepared.recovered || prepared.source.slice(token.start.offset, token.end.offset)

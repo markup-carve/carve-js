@@ -74,7 +74,9 @@ function finishImportedChildren(
     attachListComments(all)
   }
   if (sink.references !== undefined) {
-    orderNotesBySource(all, rankOf(sink.references.notes.map(note => note.key), gfmNoteKey(sink.tableFootnotes)))
+    orderNotesBySource(all, sink.tableNoteKeys === undefined
+      ? rankOf(sink.references.notes.map(note => note.key), gfmNoteKey(sink.tableFootnotes))
+      : rankOf(sink.tableNoteKeys, key => key.toLowerCase()))
     restoreGfmReferences(all, sink.references)
     sink.noteLabels = restoreNoteLabels(all, sink.references, sink.tableFootnotes)
   }
