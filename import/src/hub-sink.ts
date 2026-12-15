@@ -32,6 +32,7 @@ export interface Sink {
   constructs?: ReturnType<typeof markdownConstructs>
   alertQuotes?: { topLevel: boolean, eligible: boolean }[]
   tableFootnotes?: Map<string, string>
+  tableNoteKeys?: string[]
   noteLabels?: Map<string, string>
   tableUrls?: Map<number, string[]>
   tableUrlUses?: Map<number, number>
