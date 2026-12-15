@@ -1,0 +1,67 @@
+import { expect, it } from 'vitest'
+import { nodeAt } from '../src/write.ts'
+import { applySourcePatch, createSourcePatch, parse, parseWithLayout } from '../src/index.ts'
+
+function patch(source: string, desired: string): string {
+  const result = createSourcePatch({ source, ...parseWithLayout(source) }, parse(desired))
+  if (result.status !== 'ready') throw new Error(JSON.stringify(result.diagnostics))
+  return applySourcePatch(source, result.patch)
+}
+
+it.each([
+  '|a|b|\n|c|d|\n|e|f|\n',
+  '| a | b |\n| c | d |\n| e | f |\n',
+  '|= A |= B |\n|c| d  |\n| e |f|',
+  '\uFEFF|α|β|\r\n|c|d|\r\n|e|f|\r\n',
+  '> |a|b|\n> |c|d|\n> |e|f|\n',
+  '- |a|b|\n  |c|d|\n  |e|f|\n',
+])('CC-3158 keeps untouched table bytes in %j', (source) => {
+  const desired = source.replace('f', 'z')
+  expect(patch(source, desired)).toBe(desired)
+})
+
+it('preserves repeated rows between disjoint edits', () => {
+  const source = '|a|b|\n|c|d|\n|c|d|\n|e|f|\n'
+  const desired = source.replace('a', 'longer').replace('f', 'é')
+  expect(patch(source, desired)).toBe(desired)
+})
+
+it.each(['*new*', '', 'x\\|y'])('expands only the changed row for %j', (value) => {
+  const source = '|a|b|\n|c|d|\n|e|f|\n'
+  const desired = source.replace('d', value)
+  const applied = patch(source, desired)
+  expect(applied.split('\n')[0]).toBe('|a|b|')
+  expect(applied.split('\n')[2]).toBe('|e|f|')
+})
+
+it('uses the layout range of a continued row', () => {
+  const source = '|a|b|\n|c|d|\n+ more | words |\n|e|f|\n'
+  const applied = patch(source, source.replace('d', 'z'))
+  expect(applied.startsWith('|a|b|\n')).toBe(true)
+  expect(applied.endsWith('|e|f|\n')).toBe(true)
+})
+
+it('preserves the row above a new span mark', () => {
+  const source = '|a|b|\n|c|d|\n|e|f|\n'
+  expect(patch(source, source.replace('d', '^')).startsWith('|a|b|\n')).toBe(true)
+})
+
+it('retains a verified cell edit while expanding a different table', () => {
+  const source = '|a|b|\n|c|d|\n\n|e|f|\n|g|h|\n'
+  const desired = source.replace('d', 'z').replace('|e|f|', '{.new}\n|e|x|')
+  expect(patch(source, desired).startsWith('|a|b|\n|c|z|\n')).toBe(true)
+})
+
+it('ignores host IDs when preserving authored escapes', () => {
+  const source = '|a\\!|b|\n|c|d|\n|e|f|\n'
+  const original = parseWithLayout(source)
+  const target = parse(source.replace('f', 'z'))
+  for (const tree of [original.tree, target]) {
+    const text = nodeAt(tree, '/children/0/children/0/children/0/children/0/children/0/children/0')
+    if (text?.type !== 'text') throw new Error('expected text')
+    text.id = 'first'
+  }
+  const result = createSourcePatch({ source, ...original }, target)
+  if (result.status !== 'ready') throw new Error('expected patch')
+  expect(applySourcePatch(source, result.patch)).toBe(source.replace('f', 'z'))
+})

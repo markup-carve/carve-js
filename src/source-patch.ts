@@ -1,6 +1,7 @@
 import { CarveError } from './error.ts'
 import { required } from './required.ts'
-import { forEachSlot, holdsNodeId, type DocumentNode, type Node, type ReadonlyDocumentNode, treeForReader } from './ast.ts'
+import { forEachSlot, holdsNodeId, type DocumentNode, type Node,
+  type TableRowNode, type TextNode, type ReadonlyDocumentNode, treeForReader } from './ast.ts'
 import { base64, sourceText } from './byte-source.ts'
 import { encodeTree, treesEqual } from './ast-json.ts'
 import { validateTree } from './ast-validate.ts'
@@ -14,7 +15,7 @@ import { type SourceLayout } from './layout.ts'
 import { CarveLayoutError, validateLayout } from './layout-validate.ts'
 import { sourceFingerprint, treeFingerprint } from './tree-patch.ts'
 import { withoutUnpairedSurrogates } from './unicode.ts'
-import { CarveWriteError, writeTree, writerHasLoss } from './write.ts'
+import { CarveWriteError, nodeAt, writeTree, writerHasLoss } from './write.ts'
 
 export interface SourceSnapshot {
   readonly source: string | Uint8Array
@@ -278,7 +279,7 @@ function unresolved(diagnostics: readonly Diagnostic[]): SourcePatchResult {
   return { status: 'unresolved', diagnostics: patchDiagnostics(diagnostics) }
 }
 
-function checkSnapshot(snapshot: ReadSnapshot, extensions: readonly ExtensionDefinition[]): void {
+function checkSnapshot(snapshot: ReadSnapshot, extensions: readonly ExtensionDefinition[]): DocumentNode {
   validateTree(snapshot.tree, undefined, undefined, extensions)
   validateLayout(snapshot.layout)
   const expectedSource = snapshot.layout.encoding === 'base64' && snapshot.source instanceof Uint8Array
@@ -291,6 +292,7 @@ function checkSnapshot(snapshot: ReadSnapshot, extensions: readonly ExtensionDef
     JSON.stringify(parsed.layout) !== JSON.stringify(snapshot.layout)) {
     throw new CarveLayoutError('', 'tree-mismatch', 'does not describe the snapshot tree and source')
   }
+  return parsed.tree
 }
 
 function dropIdentity(node: Node): void {
@@ -401,15 +403,67 @@ function carriedTree(snapshot: DocumentNode, actual: DocumentNode): DocumentNode
   return copy
 }
 
+type Island = 'text' | 'table_row' | 'block'
+
+type TablePart = TextNode | TableRowNode
+
+function continuedRows(tree: DocumentNode, layout: SourceLayout): Map<Node, ByteRange> {
+  const ranges = new Map<Node, ByteRange>()
+  for (const entry of layout.nodes) {
+    if (!entry.continuationLines) continue
+    const row = nodeAt(tree, entry.path)
+    if (row?.type === 'table_row') ranges.set(row, entry)
+  }
+  return ranges
+}
+
+/** A span mark in another row can change the computed size of an unchanged cell. */
+function authoredRow(row: TableRowNode): TableRowNode {
+  return { ...row, children: row.children.map(({ rowspan, colspan, ...cell }) => cell) }
+}
+
+function partRange(node: TablePart, continued?: Map<Node, ByteRange>): ByteRange | undefined {
+  if (node.segments?.length) return undefined
+  return node.pos ?? continued?.get(node)
+}
+
+function samePart(before: TablePart, after: TablePart): boolean {
+  if (before.type === 'text') return after.type === 'text' && before.value === after.value
+  return after.type === 'table_row' && treesEqual(authoredRow(before), authoredRow(after))
+}
+
+/** Only descend to text within rows. Source positions come from the verified parse. */
+function tableParts(root: Node, island: Exclude<Island, 'block'>): TablePart[] {
+  const parts: TablePart[] = []
+  function visit(node: Node, inRow: boolean): void {
+    const row = inRow || node.type === 'table_row'
+    if (row && node.type === island) {
+      parts.push(node)
+      return
+    }
+    forEachSlot(node, (children) => {
+      for (const child of children) visit(child, row)
+    })
+  }
+  visit(root, false)
+  return parts
+}
+
 /** One planner owns the source bytes and layout index for every changed block. */
 class SourcePlanner {
+  private readonly continued: Map<Node, ByteRange>
+  private readonly plans = new Map<number, SourceEdit[]>()
+  private readonly retained = new Set<number>()
+  private readonly parsed: DocumentNode
   private readonly bytes: Uint8Array
   private readonly ranges: Map<string, { startOffset: number, endOffset: number }>
   private readonly snapshot: ReadSnapshot
   private readonly target: DocumentNode
   private readonly extensions: readonly ExtensionDefinition[]
 
-  constructor(snapshot: ReadSnapshot, target: DocumentNode, extensions: readonly ExtensionDefinition[]) {
+  constructor(snapshot: ReadSnapshot, parsed: DocumentNode, target: DocumentNode, extensions: readonly ExtensionDefinition[]) {
+    this.continued = continuedRows(parsed, snapshot.layout)
+    this.parsed = parsed
     this.snapshot = snapshot
     this.target = target
     this.extensions = extensions
@@ -417,19 +471,51 @@ class SourcePlanner {
     this.ranges = new Map(snapshot.layout.nodes.map((entry) => [entry.path, entry]))
   }
 
+  private tableEdits(index: number, island: Exclude<Island, 'block'>): SourceEdit[] | null {
+    const before = tableParts(required(this.parsed.children[index]), island)
+    if (before.length === 0) return null
+    const { written, continued, target } = this.targetParts(index, island)
+    if (before.length !== target.length) return null
+    const edits: SourceEdit[] = []
+    let end = 0
+    for (const [at, node] of before.entries()) {
+      const next = required(target[at])
+      if (samePart(node, next)) continue
+      const pos = partRange(node, this.continued)
+      if (!pos || pos.startOffset < end) return null
+      const original = this.bytes.subarray(pos.startOffset, pos.endOffset)
+      const replacement = this.replacement(next, written, continued)
+      if (replacement === null) return null
+      const edit = narrow(original, replacement, pos.startOffset)
+      if (edit !== null) edits.push(edit)
+      end = pos.endOffset
+    }
+    return edits.length ? edits : null
+  }
+
+  private targetParts(index: number, island: Exclude<Island, 'block'>): {
+    written: Uint8Array | null, continued: Map<Node, ByteRange> | null, target: TablePart[]
+  } {
+    if (island === 'text') {
+      return { written: null, continued: null, target: tableParts(required(this.target.children[index]), island) }
+    }
+    const written = encoder.encode(this.writtenBlock(index))
+    const { tree, layout } = parseWithLayout(written, { extensions: this.extensions })
+    return { written, continued: continuedRows(tree, layout), target: tableParts(tree, island) }
+  }
+
+  private replacement(node: TablePart, written: Uint8Array | null, continued: Map<Node, ByteRange> | null): Uint8Array | null {
+    if (node.type === 'text') return encoder.encode(node.value)
+    if (!written || !continued) return null
+    const pos = partRange(node, continued)
+    if (!pos) return null
+    return written.subarray(pos.startOffset, pos.endOffset)
+  }
+
   private blockEdit(index: number): SourceEdit | null {
-    const path = `/children/${index}`
-    const entry = this.ranges.get(path)
-    if (entry === undefined) throw new CarveLayoutError(path, 'tree-mismatch', 'has no source range')
-    const [first, last] = lineIsland(this.bytes, entry.startOffset, entry.endOffset)
-    const isolated: DocumentNode = { ...this.target, children: [required(this.target.children[index])] }
-    delete isolated.srcByteLength
-    delete isolated.pos
-    const written = writeTree(isolated, { extensions: this.extensions }, true)
-    if (writerHasLoss(written.diagnostics)) throw new CarveWriteError(written.diagnostics)
+    const [first, last] = this.range(index)
     const ending = islandEnding(this.bytes, first, last)
-    const replacement = ending === '\r\n' ? written.source.replaceAll('\n', '\r\n')
-      : ending === '' ? written.source.replace(/\n$/, '') : written.source
+    const replacement = this.writtenBlock(index, ending)
     return narrow(this.bytes.subarray(first, last), encoder.encode(replacement), first)
   }
 
@@ -445,13 +531,14 @@ class SourcePlanner {
     return lineIsland(this.bytes, entry.startOffset, entry.endOffset)
   }
 
-  private writtenBlock(index: number): string {
+  private writtenBlock(index: number, ending = this.snapshot.layout.lineEndings === 'crlf' ? '\r\n' : '\n'): string {
     const isolated: DocumentNode = { ...this.target, children: [required(this.target.children[index])] }
     delete isolated.srcByteLength
     delete isolated.pos
     const written = writeTree(isolated, { extensions: this.extensions }, true)
     if (writerHasLoss(written.diagnostics)) throw new CarveWriteError(written.diagnostics)
-    return this.snapshot.layout.lineEndings === 'crlf' ? written.source.replaceAll('\n', '\r\n') : written.source
+    return ending === '\r\n' ? written.source.replaceAll('\n', '\r\n')
+      : ending === '' ? written.source.replace(/\n$/, '') : written.source
   }
 
   private insertion(gap: number, before: number): SourceEdit[] {
@@ -483,11 +570,37 @@ class SourcePlanner {
     return after > before ? this.insertion(gap, before) : this.deletion(gap, before)
   }
 
-  edits(): SourceEdit[] | null {
+  /** A retry expands only the blocks that did not read back in document context. */
+  retainMatches(actual: DocumentNode): void {
+    if (actual.children.length !== this.target.children.length) return
+    for (const index of this.plans.keys()) {
+      if (treesEqual(required(actual.children[index]), required(this.target.children[index]))) this.retained.add(index)
+    }
+  }
+
+  private partsFor(index: number, island: Island): SourceEdit[] | null {
+    if (this.retained.has(index)) return required(this.plans.get(index))
+    if (island === 'block') return null
+    const parts = this.tableEdits(index, island) ?? (island === 'text' ? this.tableEdits(index, 'table_row') : null)
+    if (parts === null) this.plans.delete(index)
+    else this.plans.set(index, parts)
+    return parts
+  }
+
+  usedTable = false
+
+  edits(island: Island): SourceEdit[] | null {
+    this.usedTable = false
     if (this.snapshot.tree.children.length !== this.target.children.length) return this.singleStructuralEdit()
     const edits: SourceEdit[] = []
     for (let index = 0; index < this.target.children.length; index++) {
       if (this.same(index, index)) continue
+      const parts = this.partsFor(index, island)
+      if (parts !== null) {
+        this.usedTable = true
+        parts.forEach((part) => { edits.push(part) })
+        continue
+      }
       const edit = this.blockEdit(index)
       if (edit !== null) edits.push(edit)
     }
@@ -500,26 +613,32 @@ export function createSourcePatch(input: SourceSnapshot, targetTree: DocumentNod
   options: { extensions?: readonly ExtensionDefinition[] } = {}): SourcePatchResult {
   const snapshot: ReadSnapshot = { ...input, tree: treeForReader(input.tree) }
   const extensions = options.extensions ?? []
-  checkSnapshot(snapshot, extensions)
+  const parsed = checkSnapshot(snapshot, extensions)
   validateTree(targetTree, undefined, undefined, extensions)
   if (treesEqual(snapshot.tree, targetTree)) {
     return { status: 'ready', patch: patchFor(snapshot.source, targetTree, []) }
   }
-  let edits: SourceEdit[] | null
-  try { edits = new SourcePlanner(snapshot, targetTree, extensions).edits() }
-  catch (error) { if (error instanceof CarveWriteError) return unresolved(error.diagnostics); throw error }
-  if (edits === null) return { status: 'unresolved', diagnostics: [
-    { code: 'writer-refused', path: '', message: 'the changed blocks have no safe source islands' },
-  ] }
-  const patch = patchFor(snapshot.source, targetTree, edits)
-  const applied = typeof snapshot.source === 'string' ? applySourcePatch(snapshot.source, patch)
-    : applySourcePatch(snapshot.source, patch)
-  if (!treesEqual(carriedTree(snapshot.tree, parseWithLayout(applied, { extensions }).tree), targetTree)) {
-    return { status: 'unresolved', diagnostics: [
-      { code: 'writer-refused', path: '', message: 'source edit does not read back as the target tree' },
+  const planner = new SourcePlanner(snapshot, parsed, targetTree, extensions)
+  for (const island of ['text', 'table_row', 'block'] as const) {
+    let edits: SourceEdit[] | null
+    try { edits = planner.edits(island) }
+    catch (error) { if (error instanceof CarveWriteError) return unresolved(error.diagnostics); throw error }
+    if (edits === null) return { status: 'unresolved', diagnostics: [
+      { code: 'writer-refused', path: '', message: 'the changed blocks have no safe source islands' },
     ] }
+    const patch = patchFor(snapshot.source, targetTree, edits)
+    const applied = typeof snapshot.source === 'string' ? applySourcePatch(snapshot.source, patch)
+      : applySourcePatch(snapshot.source, patch)
+    const actual = carriedTree(snapshot.tree, parseWithLayout(applied, { extensions }).tree)
+    if (treesEqual(actual, targetTree)) {
+      return { status: 'ready', patch }
+    }
+    if (!planner.usedTable) break
+    planner.retainMatches(actual)
   }
-  return { status: 'ready', patch }
+  return { status: 'unresolved', diagnostics: [
+    { code: 'writer-refused', path: '', message: 'source edit does not read back as the target tree' },
+  ] }
 }
 
 /** Return the formatter's exact bytes as a source patch, or its writer losses. */
