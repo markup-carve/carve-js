@@ -1,6 +1,6 @@
 import { CarveError } from './error.ts'
 import { required } from './required.ts'
-import { forEachSlot, holdsNodeId, type DocumentNode, type Node, type ReadonlyDocumentNode, treeForReader } from './ast.ts'
+import { forEachSlot, holdsNodeId, type DocumentNode, type Node, type TableRowNode, type TextNode, type ReadonlyDocumentNode, treeForReader } from './ast.ts'
 import { base64, sourceText } from './byte-source.ts'
 import { encodeTree, treesEqual } from './ast-json.ts'
 import { validateTree } from './ast-validate.ts'
@@ -14,7 +14,7 @@ import { type SourceLayout } from './layout.ts'
 import { CarveLayoutError, validateLayout } from './layout-validate.ts'
 import { sourceFingerprint, treeFingerprint } from './tree-patch.ts'
 import { withoutUnpairedSurrogates } from './unicode.ts'
-import { CarveWriteError, writeTree, writerHasLoss } from './write.ts'
+import { CarveWriteError, nodeAt, writeTree, writerHasLoss } from './write.ts'
 
 export interface SourceSnapshot {
   readonly source: string | Uint8Array
@@ -404,9 +404,36 @@ function carriedTree(snapshot: DocumentNode, actual: DocumentNode): DocumentNode
 
 type Island = 'text' | 'table_row' | 'block'
 
+type TablePart = TextNode | TableRowNode
+
+function continuedRows(tree: DocumentNode, layout: SourceLayout): Map<Node, ByteRange> {
+  const ranges = new Map<Node, ByteRange>()
+  for (const entry of layout.nodes) {
+    if (!entry.continuationLines) continue
+    const row = nodeAt(tree, entry.path)
+    if (row?.type === 'table_row') ranges.set(row, entry)
+  }
+  return ranges
+}
+
+/** A span mark in another row can change the computed size of an unchanged cell. */
+function authoredRow(row: TableRowNode): TableRowNode {
+  return { ...row, children: row.children.map(({ rowspan, colspan, ...cell }) => cell) }
+}
+
+function partRange(node: TablePart, continued?: Map<Node, ByteRange>): ByteRange | undefined {
+  if (node.segments?.length) return undefined
+  return node.pos ?? continued?.get(node)
+}
+
+function samePart(before: TablePart, after: TablePart): boolean {
+  if (before.type === 'text') return after.type === 'text' && before.value === after.value
+  return after.type === 'table_row' && treesEqual(authoredRow(before), authoredRow(after))
+}
+
 /** Only descend to text within rows. Source positions come from the verified parse. */
-function tableParts(root: Node, island: Exclude<Island, 'block'>): Node[] {
-  const parts: Node[] = []
+function tableParts(root: Node, island: Exclude<Island, 'block'>): TablePart[] {
+  const parts: TablePart[] = []
   function visit(node: Node, inRow: boolean): void {
     const row = inRow || node.type === 'table_row'
     if (row && node.type === island) {
@@ -423,6 +450,9 @@ function tableParts(root: Node, island: Exclude<Island, 'block'>): Node[] {
 
 /** One planner owns the source bytes and layout index for every changed block. */
 class SourcePlanner {
+  private readonly continued: Map<Node, ByteRange>
+  private readonly plans = new Map<number, SourceEdit[]>()
+  private readonly retained = new Set<number>()
   private readonly parsed: DocumentNode
   private readonly bytes: Uint8Array
   private readonly ranges: Map<string, { startOffset: number, endOffset: number }>
@@ -431,6 +461,7 @@ class SourcePlanner {
   private readonly extensions: readonly ExtensionDefinition[]
 
   constructor(snapshot: ReadSnapshot, parsed: DocumentNode, target: DocumentNode, extensions: readonly ExtensionDefinition[]) {
+    this.continued = continuedRows(parsed, snapshot.layout)
     this.parsed = parsed
     this.snapshot = snapshot
     this.target = target
@@ -443,19 +474,19 @@ class SourcePlanner {
     const before = tableParts(required(this.parsed.children[index]), island)
     if (before.length === 0) return null
     const written = island === 'table_row' ? encoder.encode(this.writtenBlock(index)) : null
-    const root = written === null ? required(this.target.children[index])
-      : parseWithLayout(written, { extensions: this.extensions }).tree
-    const target = tableParts(root, island)
+    const parsed = written === null ? null : parseWithLayout(written, { extensions: this.extensions })
+    const continued = parsed && continuedRows(parsed.tree, parsed.layout)
+    const target = tableParts(parsed?.tree ?? required(this.target.children[index]), island)
     if (before.length !== target.length) return null
     const edits: SourceEdit[] = []
     let end = 0
     for (const [at, node] of before.entries()) {
       const next = required(target[at])
-      if (treesEqual(node, next)) continue
-      const pos = node.pos
-      if (!pos || node.segments?.length || pos.startOffset < end) return null
+      if (samePart(node, next)) continue
+      const pos = partRange(node, this.continued)
+      if (!pos || pos.startOffset < end) return null
       const original = this.bytes.subarray(pos.startOffset, pos.endOffset)
-      const replacement = this.replacement(next, written)
+      const replacement = this.replacement(next, written, continued)
       if (replacement === null) return null
       const edit = narrow(original, replacement, pos.startOffset)
       if (edit !== null) edits.push(edit)
@@ -464,10 +495,12 @@ class SourcePlanner {
     return edits.length ? edits : null
   }
 
-  private replacement(node: Node, written: Uint8Array | null): Uint8Array | null {
+  private replacement(node: TablePart, written: Uint8Array | null, continued: Map<Node, ByteRange> | null): Uint8Array | null {
     if (node.type === 'text') return encoder.encode(node.value)
-    if (!written || !node.pos || node.segments?.length) return null
-    return written.subarray(node.pos.startOffset, node.pos.endOffset)
+    if (!written || !continued) return null
+    const pos = partRange(node, continued)
+    if (!pos) return null
+    return written.subarray(pos.startOffset, pos.endOffset)
   }
 
   private blockEdit(index: number): SourceEdit | null {
@@ -528,6 +561,23 @@ class SourcePlanner {
     return after > before ? this.insertion(gap, before) : this.deletion(gap, before)
   }
 
+  /** A retry expands only the blocks that did not read back in document context. */
+  retainMatches(actual: DocumentNode): void {
+    if (actual.children.length !== this.target.children.length) return
+    for (const index of this.plans.keys()) {
+      if (treesEqual(required(actual.children[index]), required(this.target.children[index]))) this.retained.add(index)
+    }
+  }
+
+  private partsFor(index: number, island: Island): SourceEdit[] | null {
+    if (this.retained.has(index)) return required(this.plans.get(index))
+    if (island === 'block') return null
+    const parts = this.tableEdits(index, island) ?? (island === 'text' ? this.tableEdits(index, 'table_row') : null)
+    if (parts === null) this.plans.delete(index)
+    else this.plans.set(index, parts)
+    return parts
+  }
+
   usedTable = false
 
   edits(island: Island): SourceEdit[] | null {
@@ -536,8 +586,7 @@ class SourcePlanner {
     const edits: SourceEdit[] = []
     for (let index = 0; index < this.target.children.length; index++) {
       if (this.same(index, index)) continue
-      const parts = island === 'block' ? null : this.tableEdits(index, island)
-        ?? (island === 'text' ? this.tableEdits(index, 'table_row') : null)
+      const parts = this.partsFor(index, island)
       if (parts !== null) {
         this.usedTable = true
         parts.forEach((part) => { edits.push(part) })
@@ -571,10 +620,12 @@ export function createSourcePatch(input: SourceSnapshot, targetTree: DocumentNod
     const patch = patchFor(snapshot.source, targetTree, edits)
     const applied = typeof snapshot.source === 'string' ? applySourcePatch(snapshot.source, patch)
       : applySourcePatch(snapshot.source, patch)
-    if (treesEqual(carriedTree(snapshot.tree, parseWithLayout(applied, { extensions }).tree), targetTree)) {
+    const actual = carriedTree(snapshot.tree, parseWithLayout(applied, { extensions }).tree)
+    if (treesEqual(actual, targetTree)) {
       return { status: 'ready', patch }
     }
     if (!planner.usedTable) break
+    planner.retainMatches(actual)
   }
   return { status: 'unresolved', diagnostics: [
     { code: 'writer-refused', path: '', message: 'source edit does not read back as the target tree' },
