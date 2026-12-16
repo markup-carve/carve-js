@@ -1,5 +1,6 @@
 import type { Node } from './ast.ts'
 import type { ByteRange } from './byte-range.ts'
+import { authoredList } from './diagnostics.ts'
 import { utf8Length } from './positions.ts'
 
 /** C2-I-013, C2-B-224. Keep the source offsets of the characters the destination reader decodes. */
@@ -23,7 +24,10 @@ function afterLabel(raw: string, node: Node): number {
   let at = 0
   if (node.type === 'image') {
     for (const char of node.alt ?? '') {
-      if (char === ']') at = raw.indexOf(']', at) + 1
+      if (char !== ']') continue
+      const close = raw.indexOf(']', at)
+      if (close < 0) return -1
+      at = close + 1
     }
   }
   return raw.indexOf('](', at)
@@ -43,6 +47,6 @@ export function destinationRange(raw: string, value: string, base: number, node:
 
 /** Skip destinations inside the label, even when they decode to the same URL. */
 export function destinationSearchStart(node: Node, from: number, to: number): number {
-  const end = node.type === 'link' ? node.children.at(-1)?.pos?.endOffset : undefined
+  const end = node.type === 'link' ? authoredList(node.children).at(-1)?.pos?.endOffset : undefined
   return end !== undefined && end >= from && end < to ? end : from
 }

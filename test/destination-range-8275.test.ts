@@ -38,3 +38,19 @@ it.each([
 ])('ignores apparent tails in the alt and title of %s', (source, startOffset, endOffset) => {
   expect(renderWithDiagnostics(source).diagnostics[0]?.range).toEqual({ startOffset, endOffset })
 })
+
+it.each([
+  ['{$v}: [![x](file:z)](file:z)\n\n{{ $v }}', 21],
+  ['{$v}: bar\n\n[![a](foo){{ $v }}](file:x)', 31],
+  ['{$v}: bar\n\n[![a](file:x){{ $v }}](file:x)', 34],
+])('uses the authored boundary when expanding %s', (source, startOffset) => {
+  expect(renderWithDiagnostics(source).diagnostics[0]?.range).toEqual({ startOffset, endOffset: startOffset + 6 })
+})
+
+it('keeps an included image in its own file when the parent has no label', () => {
+  const text = '![' + '\\]'.repeat(2000) + '](file:x)'
+  const { diagnostics } = renderWithDiagnostics('{{ a.crv }}\n\n' + 'a'.repeat(text.length), {
+    includes: { resolver: () => ({ text, id: 'a.crv' }) },
+  })
+  expect(diagnostics[0]).toMatchObject({ file: 'a.crv', code: 'destination-denied' })
+})
