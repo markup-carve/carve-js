@@ -91,8 +91,8 @@ it.each(['', ' %% changed'])('honors target comment edits %j without padding nei
   expect(applied).not.toContain('note')
 })
 
-it('copies malformed bytes in an unchanged comment outside the row edits', () => {
-  const bytes = (text: string) => Uint8Array.from([...new TextEncoder().encode(text), 0xf0, 0x90, 0x80])
+it.each([[0xff], [0xe2, 0x82], [0xf0, 0x90, 0x80]])('copies malformed comment bytes outside edits (%i)', (...invalid) => {
+  const bytes = (text: string) => Uint8Array.from([...new TextEncoder().encode(text), ...invalid])
   const source = Uint8Array.from([...bytes('|a|\n|d| %% '), ...new TextEncoder().encode('\n+ more |\n|e|\n')])
   const target = source.slice()
   target[5] = 122
@@ -100,4 +100,9 @@ it('copies malformed bytes in an unchanged comment outside the row edits', () =>
   if (result.status !== 'ready') throw new Error('expected patch')
   expect(applySourcePatch(source, result.patch)).toEqual(
     Uint8Array.from([...bytes('|a|\n| z more | %% '), ...new TextEncoder().encode('\n|e|\n')]))
+})
+
+it('leaves a following comment outside the row when deleting an enclosed comment', () => {
+  const source = '|a|\n|d| %% first\n+ more |\n%% second\n|e|\n'
+  expect(patch(source, source.replace('d| %% first', 'z|'))).toBe('|a|\n| z more |\n%% second\n|e|\n')
 })

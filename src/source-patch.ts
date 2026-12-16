@@ -2,7 +2,7 @@ import { CarveError } from './error.ts'
 import { required } from './required.ts'
 import { forEachSlot, holdsNodeId, type DocumentNode, type Node,
   type CommentNode, type TableRowNode, type TextNode, type ReadonlyDocumentNode, treeForReader } from './ast.ts'
-import { base64, sourceText } from './byte-source.ts'
+import { base64, byteOffsetMapper, sourceText } from './byte-source.ts'
 import { encodeTree, treesEqual } from './ast-json.ts'
 import { validateTree } from './ast-validate.ts'
 import { AST_RESULTS } from './ast-tables.ts'
@@ -411,9 +411,9 @@ interface ContinuedRow extends ByteRange {
   comments: (ByteRange & { node: CommentNode })[]
 }
 
-function keepComment(row: ContinuedRow, node: CommentNode, bytes: Uint8Array, written: boolean): void {
+function keepComment(row: ContinuedRow, node: CommentNode, bytes: Uint8Array): void {
   const comment = node.pos
-  if (!comment || comment.startOffset < row.startOffset || (!written && comment.endOffset > row.endOffset)) return
+  if (!comment || comment.startOffset < row.startOffset) return
   // Include inline spacing or the line ending and container prefix of a standalone comment.
   let start = comment.startOffset
   while (start > row.startOffset && [32, 9, 62].includes(required(bytes[start - 1]))) start--
@@ -424,14 +424,34 @@ function keepComment(row: ContinuedRow, node: CommentNode, bytes: Uint8Array, wr
   row.comments.push({ node, startOffset: start, endOffset: comment.endOffset })
 }
 
-function continuedRows(tree: DocumentNode, layout: SourceLayout): Map<Node, ContinuedRow> {
+function continuedRows(tree: DocumentNode, layout: SourceLayout, source?: string | Uint8Array): Map<Node, ContinuedRow> {
+  const original = layout.encoding === 'base64' && source instanceof Uint8Array ? byteOffsetMapper(sourceText(source)) : null
   const ranges = new Map<Node, ContinuedRow>()
   for (const entry of layout.nodes) {
     if (!entry.continuationLines) continue
     const row = nodeAt(tree, entry.path)
-    if (row?.type === 'table_row') ranges.set(row, { ...entry, comments: [] })
+    if (row?.type !== 'table_row') continue
+    const range = { ...entry, comments: [] }
+    if (original && !row.pos) {
+      range.startOffset = original(range.startOffset)
+      range.endOffset = original(range.endOffset)
+    }
+    ranges.set(row, range)
   }
   return ranges
+}
+
+/** Exclude trailing siblings already copied outside the source row. */
+function rowComments(source: ContinuedRow | undefined, target: ContinuedRow | undefined): ContinuedRow['comments'] {
+  if (!source || !target) return []
+  let count = target.comments.length
+  for (let i = source.comments.length - 1; i >= 0; i--) {
+    const comment = required(source.comments[i])
+    const next = target.comments[count - 1]
+    if (comment.endOffset <= source.endOffset || !next || !treesEqual(comment.node, next.node)) break
+    count--
+  }
+  return target.comments.slice(0, count)
 }
 
 /** A span mark in another row can change the computed size of an unchanged cell. */
@@ -455,7 +475,7 @@ function tableParts(root: Node, island: Exclude<Island, 'block'>,
   const parts: TablePart[] = []
   let current: ContinuedRow | undefined
   function visit(node: Node, inRow: boolean): void {
-    if (current && node.type === 'comment' && bytes) keepComment(current, node, bytes, written)
+    if (current && node.type === 'comment' && bytes) keepComment(current, node, bytes)
     else current = undefined
     const row = inRow || node.type === 'table_row'
     if (row && node.type === island) {
@@ -489,7 +509,7 @@ class SourcePlanner {
   private readonly extensions: readonly ExtensionDefinition[]
 
   constructor(snapshot: ReadSnapshot, parsed: DocumentNode, target: DocumentNode, extensions: readonly ExtensionDefinition[]) {
-    this.continued = continuedRows(parsed, snapshot.layout)
+    this.continued = continuedRows(parsed, snapshot.layout, snapshot.source)
     this.parsed = parsed
     this.snapshot = snapshot
     this.target = target
@@ -540,8 +560,9 @@ class SourcePlanner {
     if (!written || !continued) return null
     const pos = partRange(node, continued)
     if (!pos) return null
-    const original = this.continued.get(before)?.comments ?? []
-    const comments = continued.get(node)?.comments ?? []
+    const row = this.continued.get(before)
+    const original = row?.comments.filter(comment => comment.endOffset <= source.endOffset) ?? []
+    const comments = rowComments(row, continued.get(node))
     const edits: SourceEdit[] = []
     let from = source.startOffset
     let to = pos.startOffset
