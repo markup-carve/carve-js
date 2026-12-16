@@ -40,6 +40,11 @@ export function keepAuthoredList(list: readonly Node[]): void {
   if (!AUTHORED_LISTS.has(list)) AUTHORED_LISTS.set(list, [...list])
 }
 
+/** Read the label or path as it appeared before snippet expansion. */
+export function authoredList(list: readonly Node[]): readonly Node[] {
+  return AUTHORED_LISTS.get(list) ?? list
+}
+
 interface Placed {
   [STAND_IN]?: Node
 }
@@ -121,7 +126,7 @@ function pushSlots(stack: Frame[], frame: Frame, declarations: readonly Extensio
     slotLists[at] = NO_NODES
     const step = slotNames[at]!
     if (slotSingle[at]) stack.push({ node: nodes[0]!, above: frame, step, file: frame.file, include, pointer: undefined, mark: false })
-    else pushList(stack, (authored ? AUTHORED_LISTS.get(nodes) : undefined) ?? nodes, frame, step, step === 'children' ? file : frame.file,
+    else pushList(stack, authored ? authoredList(nodes) : nodes, frame, step, step === 'children' ? file : frame.file,
       include)
   }
 }
