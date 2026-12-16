@@ -15,6 +15,13 @@ describe('line characters in lint patterns (#6623)', () => {
     expect(lint('> [a' + separator + 'b]: u').map(entry => entry.code)).not.toContain('definition-in-container')
   })
 
+  it.each(['\r', '\u2028', '\u2029'])('keeps %j in the description separator candidate', separator => {
+    const source = '- :: t\n  : d\n: ' + separator + 'x\n'
+    expect(lint(source).map(entry => entry.code)).toEqual([
+      'block-opener-without-blank-line', 'description-separator-below-content-column',
+    ])
+  })
+
   it('distinguishes wildcard dots from escaped dots and class members', () => {
     expect(modelPattern(String.raw`\.[.\]]\\.\[.`)).toBe(String.raw`\.[.\]]\\[^\n]\[[^\n]`)
   })

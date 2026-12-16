@@ -201,11 +201,10 @@ export function attributeBlockPattern(source: string): Pattern {
   return attributeBlock(source)
 }
 
-const LINE_END = /[\n\r\u2028\u2029]/
-// `.*?` before `[ \t]*$` rescans a run of spaces from each of its positions. With no line break to stop `.`, the greedy
+// `[^\n]*?` before `[ \t]*$` rescans a run of spaces from each of its positions. Without LF, the greedy
 // prefix and the trimmed rest always match, so no other split is ever taken.
 function contentSpan(text: string): [number, number] | null {
-  if (LINE_END.test(text)) return null
+  if (text.includes('\n')) return null
   let at = 0
   while (text[at] === ' ' || text[at] === '\t') at++
   while (text[at] === '>' && text[at + 1] === ' ') {
@@ -236,7 +235,7 @@ class QuotedContent extends Matcher {
 }
 
 const MATCHERS: Record<string, (source: string) => Matcher> = {
-  '^[ \\t]*(?:> [ \\t]*)*(?<c>.*?)[ \\t]*$': (source) => new QuotedContent(source),
+  '^[ \\t]*(?:> [ \\t]*)*(?<c>[^\\n]*?)[ \\t]*$': (source) => new QuotedContent(source),
   '(?<link>\\[[^\\]\\n]+\\][ \\t]+\\((?<dest>[^)\\n]*)\\))|\\[[^\\]\\n]+\\][ \\t]+\\([^)\\n]*|\\[[^\\]\\n]*': linkGap,
 }
 

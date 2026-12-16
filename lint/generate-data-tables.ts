@@ -2,7 +2,6 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { modelPattern } from './model-pattern.ts'
 import { hasLinearMatcher, isAttributeBlockPattern } from './linear-patterns.ts'
-
 type Expr = unknown
 interface Report { when?: Expr, message?: number, start?: Expr, end?: Expr, values?: Record<string, Expr> }
 interface DataRule {
@@ -82,11 +81,12 @@ class Compiler {
     return `self.${head}` + keys.map((key) => `?.[${key}]`).join('')
   }
 
-  hoistRegex(source: string, flags: string): string {
+  hoistRegex(pattern: string, flags: string): string {
+    const source = modelPattern(pattern)
     // carve#6297: a pattern a backtracking engine runs in quadratic time gets the linear matcher of the same answers.
     if (isAttributeBlockPattern(source)) return this.hoist(`attributeBlockPattern(${literal(source)})`)
     if (hasLinearMatcher(source)) return this.hoist(`linearPattern(${literal(source)})`)
-    return this.hoist(`new RegExp(${literal(modelPattern(source))}, ${literal(unicodeFlags(source, flags))})`)
+    return this.hoist(`new RegExp(${literal(source)}, ${literal(unicodeFlags(source, flags))})`)
   }
 
   // A let costs nothing until a condition reads it: most lines fail a cheaper test first.
