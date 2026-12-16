@@ -1,4 +1,5 @@
 // Escaping, the attribute order of C2-H-009 and the filter of C2-H-128.
+import { destinationRange } from './destination-range.ts'
 import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
   type Block, type BlockExtensionNode, type DocumentNode, type InlineExtensionNode, type ListItemNode, type Node, type ParagraphNode,
@@ -258,10 +259,20 @@ export function escapeAttribute(text: string): string {
   return from === 0 ? text : out + text.slice(from)
 }
 
-/** Sets the range of `entry` to the first `needle` at or after byte `from`, `length` string units long. */
-function sourceRange(r: Render, entry: Findings['entries'][number], from: number, needle: string, length: number): void {
-  if (typeof r.source !== 'string') return
+/** C2-W-138 uses the original bytes of the part named by the finding. */
+function sourceRange(r: Render, entry: Diagnostic, node: Node, needle: string, length: number): void {
+  if (typeof r.source !== 'string' || node.pos === undefined) return
+  const { startOffset: from, endOffset: to } = node.pos
   if (r.byteCursor?.src !== r.source) r.byteCursor = new ByteCursor(r.source)
+  if (entry.code === 'destination-denied' && (node.type === 'link' || node.type === 'image') && node.refForm === undefined) {
+    const raw = r.source.slice(r.byteCursor.stringOffset(from), r.byteCursor.stringOffset(to))
+    const range = destinationRange(raw, needle, from)
+    if (range !== undefined) {
+      entry.range = range
+      markTopLevelRange(entry)
+    }
+    return
+  }
   const start = r.source.indexOf(needle, r.byteCursor.stringOffset(from))
   if (start < 0) return
   const startOffset = r.byteCursor.byteOffset(start)
@@ -278,12 +289,12 @@ const COPY_RANGES = new WeakMap<Node, Map<string, Range | undefined>>()
 function nodeRange(r: Render, entry: Findings['entries'][number], node: Node, needle: string, length: number): void {
   const authored = standIn(node)
   if (authored.pos === undefined) return
-  if (authored === node) return sourceRange(r, entry, authored.pos.startOffset, needle, length)
+  if (authored === node) return sourceRange(r, entry, authored, needle, length)
   let ranges = COPY_RANGES.get(authored)
   if (ranges === undefined) COPY_RANGES.set(authored, ranges = new Map<string, Range | undefined>())
-  const key = `${length}:${needle}`
+  const key = `${entry.code}:${length}:${needle}`
   if (!ranges.has(key)) {
-    sourceRange(r, entry, authored.pos.startOffset, needle, length)
+    sourceRange(r, entry, authored, needle, length)
     ranges.set(key, entry.range)
   }
   const range = ranges.get(key)
