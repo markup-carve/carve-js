@@ -84,17 +84,23 @@ function sourceOffset(replaced: readonly [number, number][], shifts: readonly nu
   return low === 0 ? offset : offset - shifts[low - 1]!
 }
 
+/** Map offsets from the decoded text to the original source bytes. */
+export function byteOffsetMapper(source: SourceText): (offset: number) => number {
+  const { replaced } = source
+  const shifts = cumulativeShifts(replaced)
+  return offset => sourceOffset(replaced, shifts, offset)
+}
+
 /** C2-B-218: every position of the top-level source counts its bytes; positions in an included file are left as they are. */
 export function mapPositions(source: SourceText, document: Node): void {
   if (source.bytes === null) return
-  const { replaced } = source
-  const shifts = cumulativeShifts(replaced)
+  const original = byteOffsetMapper(source)
   const pending: Node[] = [document]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     const pos = node.pos
     if (pos !== undefined && pos.file === undefined) {
-      pos.startOffset = sourceOffset(replaced, shifts, pos.startOffset)
-      pos.endOffset = sourceOffset(replaced, shifts, pos.endOffset)
+      pos.startOffset = original(pos.startOffset)
+      pos.endOffset = original(pos.endOffset)
     }
     forEachSlot(node, (nodes) => { append(pending, nodes) })
   }

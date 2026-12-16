@@ -65,3 +65,44 @@ it('ignores host IDs when preserving authored escapes', () => {
   if (result.status !== 'ready') throw new Error('expected patch')
   expect(applySourcePatch(source, result.patch)).toBe(source.replace('f', 'z'))
 })
+
+it('keeps both neighbors when deleting the only cell text', () => {
+  const source = '|a|\n|b|\n|c|\n'
+  expect(patch(source, source.replace('b', ''))).toBe('|a|\n| |\n|c|\n')
+})
+
+it.each(['\n%% note', ' %% note', '\n%% first\n%% second'])('keeps enclosed comments %j', (comment) => {
+  const source = `|a|\n|d|${comment}\n+ more |\n|e|\n`
+  expect(patch(source, source.replace('d', 'z'))).toBe(`|a|\n| z more |${comment}\n|e|\n`)
+})
+
+it('keeps the authored comment once when the writer continues the final row', () => {
+  const source = '|α|\r\n|d|  %% hé\r\n+ more |\r\n'
+  expect(patch(source, source.replace('d', '*z*'))).toBe('|α|\r\n| *z* more |  %% hé\r\n+ |\r\n')
+})
+
+it.each(['', ' %% changed'])('honors target comment edits %j without padding neighbors', (comment) => {
+  const source = '|a|\n|d| %% note\n+ more |\n|e|\n'
+  const desired = source.replace('d| %% note', `z|${comment}`)
+  const applied = patch(source, desired)
+  expect(applied.startsWith('|a|\n')).toBe(true)
+  expect(applied.endsWith('|e|\n')).toBe(true)
+  expect(applied.includes('changed')).toBe(Boolean(comment))
+  expect(applied).not.toContain('note')
+})
+
+it.each([[0xff], [0xe2, 0x82], [0xf0, 0x90, 0x80]])('copies malformed comment bytes outside edits (%i)', (...invalid) => {
+  const bytes = (text: string) => Uint8Array.from([...new TextEncoder().encode(text), ...invalid])
+  const source = Uint8Array.from([...bytes('|a|\n|d| %% '), ...new TextEncoder().encode('\n+ more |\n|e|\n')])
+  const target = source.slice()
+  target[5] = 122
+  const result = createSourcePatch({ source, ...parseWithLayout(source) }, parse(target))
+  if (result.status !== 'ready') throw new Error('expected patch')
+  expect(applySourcePatch(source, result.patch)).toEqual(
+    Uint8Array.from([...bytes('|a|\n| z more | %% '), ...new TextEncoder().encode('\n|e|\n')]))
+})
+
+it('leaves a following comment outside the row when deleting an enclosed comment', () => {
+  const source = '|a|\n|d| %% first\n+ more |\n%% second\n|e|\n'
+  expect(patch(source, source.replace('d| %% first', 'z|'))).toBe('|a|\n| z more |\n%% second\n|e|\n')
+})

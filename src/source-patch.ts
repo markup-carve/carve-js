@@ -1,8 +1,8 @@
 import { CarveError } from './error.ts'
 import { required } from './required.ts'
 import { forEachSlot, holdsNodeId, type DocumentNode, type Node,
-  type TableRowNode, type TextNode, type ReadonlyDocumentNode, treeForReader } from './ast.ts'
-import { base64, sourceText } from './byte-source.ts'
+  type CommentNode, type TableRowNode, type TextNode, type ReadonlyDocumentNode, treeForReader } from './ast.ts'
+import { base64, byteOffsetMapper, sourceText } from './byte-source.ts'
 import { encodeTree, treesEqual } from './ast-json.ts'
 import { validateTree } from './ast-validate.ts'
 import { AST_RESULTS } from './ast-tables.ts'
@@ -407,14 +407,51 @@ type Island = 'text' | 'table_row' | 'block'
 
 type TablePart = TextNode | TableRowNode
 
-function continuedRows(tree: DocumentNode, layout: SourceLayout): Map<Node, ByteRange> {
-  const ranges = new Map<Node, ByteRange>()
+interface ContinuedRow extends ByteRange {
+  comments: (ByteRange & { node: CommentNode })[]
+}
+
+function keepComment(row: ContinuedRow, node: CommentNode, bytes: Uint8Array): void {
+  const comment = node.pos
+  if (!comment || comment.startOffset < row.startOffset) return
+  // Include inline spacing or the line ending and container prefix of a standalone comment.
+  let start = comment.startOffset
+  while (start > row.startOffset && [32, 9, 62].includes(required(bytes[start - 1]))) start--
+  if (start > row.startOffset && bytes[start - 1] === 10) {
+    start--
+    if (start > row.startOffset && bytes[start - 1] === 13) start--
+  }
+  row.comments.push({ node, startOffset: start, endOffset: comment.endOffset })
+}
+
+function continuedRows(tree: DocumentNode, layout: SourceLayout, source?: string | Uint8Array): Map<Node, ContinuedRow> {
+  const original = layout.encoding === 'base64' && source instanceof Uint8Array ? byteOffsetMapper(sourceText(source)) : null
+  const ranges = new Map<Node, ContinuedRow>()
   for (const entry of layout.nodes) {
     if (!entry.continuationLines) continue
     const row = nodeAt(tree, entry.path)
-    if (row?.type === 'table_row') ranges.set(row, entry)
+    if (row?.type !== 'table_row') continue
+    const range = { ...entry, comments: [] }
+    if (original && !row.pos) {
+      range.startOffset = original(range.startOffset)
+      range.endOffset = original(range.endOffset)
+    }
+    ranges.set(row, range)
   }
   return ranges
+}
+
+/** Exclude trailing siblings already copied outside the source row. */
+function rowComments(source: ContinuedRow | undefined, target: ContinuedRow | undefined): ContinuedRow['comments'] {
+  if (!source || !target) return []
+  let count = target.comments.length
+  for (let i = source.comments.length - 1; i >= 0; i--) {
+    const comment = required(source.comments[i])
+    const next = target.comments[count - 1]
+    if (comment.endOffset <= source.endOffset || !next || !treesEqual(comment.node, next.node)) break
+    count--
+  }
+  return target.comments.slice(0, count)
 }
 
 /** A span mark in another row can change the computed size of an unchanged cell. */
@@ -422,7 +459,7 @@ function authoredRow(row: TableRowNode): TableRowNode {
   return { ...row, children: row.children.map(({ rowspan, colspan, ...cell }) => cell) }
 }
 
-function partRange(node: TablePart, continued?: Map<Node, ByteRange>): ByteRange | undefined {
+function partRange(node: TablePart, continued?: Map<Node, ContinuedRow>): ByteRange | undefined {
   if (node.segments?.length) return undefined
   return node.pos ?? continued?.get(node)
 }
@@ -433,11 +470,21 @@ function samePart(before: TablePart, after: TablePart): boolean {
 }
 
 /** Only descend to text within rows. Source positions come from the verified parse. */
-function tableParts(root: Node, island: Exclude<Island, 'block'>): TablePart[] {
+function tableParts(root: Node, island: Exclude<Island, 'block'>,
+  continued?: Map<Node, ContinuedRow>, bytes?: Uint8Array, written = false): TablePart[] {
   const parts: TablePart[] = []
+  let current: ContinuedRow | undefined
   function visit(node: Node, inRow: boolean): void {
+    if (current && node.type === 'comment' && bytes) keepComment(current, node, bytes)
+    else current = undefined
     const row = inRow || node.type === 'table_row'
     if (row && node.type === island) {
+      current = continued?.get(node)
+      if (current) current.comments = []
+      else if (written && continued && node.pos) {
+        current = { ...node.pos, comments: [] }
+        continued.set(node, current)
+      }
       parts.push(node)
       return
     }
@@ -451,7 +498,7 @@ function tableParts(root: Node, island: Exclude<Island, 'block'>): TablePart[] {
 
 /** One planner owns the source bytes and layout index for every changed block. */
 class SourcePlanner {
-  private readonly continued: Map<Node, ByteRange>
+  private readonly continued: Map<Node, ContinuedRow>
   private readonly plans = new Map<number, SourceEdit[]>()
   private readonly retained = new Set<number>()
   private readonly parsed: DocumentNode
@@ -462,7 +509,7 @@ class SourcePlanner {
   private readonly extensions: readonly ExtensionDefinition[]
 
   constructor(snapshot: ReadSnapshot, parsed: DocumentNode, target: DocumentNode, extensions: readonly ExtensionDefinition[]) {
-    this.continued = continuedRows(parsed, snapshot.layout)
+    this.continued = continuedRows(parsed, snapshot.layout, snapshot.source)
     this.parsed = parsed
     this.snapshot = snapshot
     this.target = target
@@ -472,7 +519,8 @@ class SourcePlanner {
   }
 
   private tableEdits(index: number, island: Exclude<Island, 'block'>): SourceEdit[] | null {
-    const before = tableParts(required(this.parsed.children[index]), island)
+    const before = tableParts(required(this.parsed.children[index]), island,
+      island === 'table_row' ? this.continued : undefined, this.bytes)
     if (before.length === 0) return null
     const { written, continued, target } = this.targetParts(index, island)
     if (before.length !== target.length) return null
@@ -483,33 +531,57 @@ class SourcePlanner {
       if (samePart(node, next)) continue
       const pos = partRange(node, this.continued)
       if (!pos || pos.startOffset < end) return null
-      const original = this.bytes.subarray(pos.startOffset, pos.endOffset)
-      const replacement = this.replacement(next, written, continued)
-      if (replacement === null) return null
-      const edit = narrow(original, replacement, pos.startOffset)
-      if (edit !== null) edits.push(edit)
+      const changes = this.partEdits(node, pos, next, written, continued)
+      if (!changes) return null
+      for (const edit of changes) edits.push(edit)
       end = pos.endOffset
     }
     return edits.length ? edits : null
   }
 
   private targetParts(index: number, island: Exclude<Island, 'block'>): {
-    written: Uint8Array | null, continued: Map<Node, ByteRange> | null, target: TablePart[]
+    written: Uint8Array | null, continued: Map<Node, ContinuedRow> | null, target: TablePart[]
   } {
     if (island === 'text') {
       return { written: null, continued: null, target: tableParts(required(this.target.children[index]), island) }
     }
     const written = encoder.encode(this.writtenBlock(index))
     const { tree, layout } = parseWithLayout(written, { extensions: this.extensions })
-    return { written, continued: continuedRows(tree, layout), target: tableParts(tree, island) }
+    const continued = continuedRows(tree, layout)
+    return { written, continued, target: tableParts(tree, island, continued, written, true) }
   }
 
-  private replacement(node: TablePart, written: Uint8Array | null, continued: Map<Node, ByteRange> | null): Uint8Array | null {
-    if (node.type === 'text') return encoder.encode(node.value)
+  private partEdits(before: TablePart, source: ByteRange, node: TablePart,
+    written: Uint8Array | null, continued: Map<Node, ContinuedRow> | null): SourceEdit[] | null {
+    if (node.type === 'text') {
+      const edit = narrow(this.bytes.subarray(source.startOffset, source.endOffset), encoder.encode(node.value), source.startOffset)
+      return edit ? [edit] : []
+    }
     if (!written || !continued) return null
     const pos = partRange(node, continued)
     if (!pos) return null
-    return written.subarray(pos.startOffset, pos.endOffset)
+    const row = this.continued.get(before)
+    const original = row?.comments.filter(comment => comment.endOffset <= source.endOffset) ?? []
+    const comments = rowComments(row, continued.get(node))
+    const edits: SourceEdit[] = []
+    let from = source.startOffset
+    let to = pos.startOffset
+    let end = pos.endOffset
+    // Written comments can follow the row or precede a final continuation. Leave matching
+    // source slices outside edits so even malformed UTF-8 never enters a replacement string.
+    for (const [index, comment] of original.entries()) {
+      const next = comments[index]
+      if (!next) break
+      end = Math.max(end, next.endOffset)
+      if (!treesEqual(comment.node, next.node)) continue
+      const edit = narrow(this.bytes.subarray(from, comment.startOffset), written.subarray(to, next.startOffset), from)
+      if (edit) edits.push(edit)
+      from = comment.endOffset
+      to = next.endOffset
+    }
+    const tail = narrow(this.bytes.subarray(from, source.endOffset), written.subarray(to, end), from)
+    if (tail) edits.push(tail)
+    return edits
   }
 
   private blockEdit(index: number): SourceEdit | null {
