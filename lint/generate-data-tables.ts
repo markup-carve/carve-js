@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { modelPattern } from './model-pattern.ts'
 import { hasLinearMatcher, isAttributeBlockPattern } from './linear-patterns.ts'
-
 type Expr = unknown
 interface Report { when?: Expr, message?: number, start?: Expr, end?: Expr, values?: Record<string, Expr> }
 interface DataRule {
@@ -81,8 +81,8 @@ class Compiler {
     return `self.${head}` + keys.map((key) => `?.[${key}]`).join('')
   }
 
-  /** The source offset that index 0 of a text value stands at, for the spans of a `matches`. */
-  hoistRegex(source: string, flags: string): string {
+  hoistRegex(pattern: string, flags: string): string {
+    const source = modelPattern(pattern)
     // carve#6297: a pattern a backtracking engine runs in quadratic time gets the linear matcher of the same answers.
     if (isAttributeBlockPattern(source)) return this.hoist(`attributeBlockPattern(${literal(source)})`)
     if (hasLinearMatcher(source)) return this.hoist(`linearPattern(${literal(source)})`)
