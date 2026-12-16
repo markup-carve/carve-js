@@ -65,3 +65,18 @@ it('ignores host IDs when preserving authored escapes', () => {
   if (result.status !== 'ready') throw new Error('expected patch')
   expect(applySourcePatch(source, result.patch)).toBe(source.replace('f', 'z'))
 })
+
+it('keeps both neighbors when deleting the only cell text', () => {
+  const source = '|a|\n|b|\n|c|\n'
+  expect(patch(source, source.replace('b', ''))).toBe('|a|\n| |\n|c|\n')
+})
+
+it.each(['\n%% note', ' %% note', '\n%% first\n%% second'])('keeps enclosed comments %j', (comment) => {
+  const source = `|a|\n|d|${comment}\n+ more |\n|e|\n`
+  expect(patch(source, source.replace('d', 'z'))).toBe(`|a|\n| z more |${comment}\n|e|\n`)
+})
+
+it('keeps the authored comment once when the writer continues the final row', () => {
+  const source = '|α|\r\n|d|  %% hé\r\n+ more |\r\n'
+  expect(patch(source, source.replace('d', '*z*'))).toBe('|α|\r\n| *z* more |  %% hé\r\n+ |\r\n')
+})
