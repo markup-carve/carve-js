@@ -30,3 +30,11 @@ it('skips apparent tails inside a long code label', () => {
   expect(renderWithDiagnostics(label + '(file:x)').diagnostics[0]?.range)
     .toEqual({ startOffset: label.length + 1, endOffset: label.length + 7 })
 })
+
+it.each([
+  ['![a\\](file:a\\(b\\))](file:a(b))', 20, 29],
+  ['![![a](file:a\\(b\\))](file:a(b))', 21, 30],
+  ['| [a](file:a\\|b\\) "`](file:a|b\\))`") |', 6, 17],
+])('ignores apparent tails in the alt and title of %s', (source, startOffset, endOffset) => {
+  expect(renderWithDiagnostics(source).diagnostics[0]?.range).toEqual({ startOffset, endOffset })
+})

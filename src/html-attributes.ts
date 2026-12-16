@@ -267,7 +267,7 @@ function sourceRange(r: Render, entry: Diagnostic, node: Node, needle: string, l
   if (entry.code === 'destination-denied' && (node.type === 'link' || node.type === 'image') && node.refForm === undefined) {
     const base = destinationSearchStart(node, from, to)
     const raw = r.source.slice(r.byteCursor.stringOffset(base), r.byteCursor.stringOffset(to))
-    const range = destinationRange(raw, needle, base)
+    const range = destinationRange(raw, needle, base, node)
     if (range !== undefined) {
       entry.range = range
       markTopLevelRange(entry)
