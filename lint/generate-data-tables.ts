@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { modelPattern } from './model-pattern.ts'
 import { hasLinearMatcher, isAttributeBlockPattern } from './linear-patterns.ts'
 
 type Expr = unknown
@@ -81,12 +82,11 @@ class Compiler {
     return `self.${head}` + keys.map((key) => `?.[${key}]`).join('')
   }
 
-  /** The source offset that index 0 of a text value stands at, for the spans of a `matches`. */
   hoistRegex(source: string, flags: string): string {
     // carve#6297: a pattern a backtracking engine runs in quadratic time gets the linear matcher of the same answers.
     if (isAttributeBlockPattern(source)) return this.hoist(`attributeBlockPattern(${literal(source)})`)
     if (hasLinearMatcher(source)) return this.hoist(`linearPattern(${literal(source)})`)
-    return this.hoist(`new RegExp(${literal(source)}, ${literal(unicodeFlags(source, flags))})`)
+    return this.hoist(`new RegExp(${literal(modelPattern(source))}, ${literal(unicodeFlags(source, flags))})`)
   }
 
   // A let costs nothing until a condition reads it: most lines fail a cheaper test first.
