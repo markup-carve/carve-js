@@ -40,12 +40,13 @@ function index(r: Render, source: string): SourceRanges {
 }
 
 function span(node: Node, text: string, from: number, to: number): ByteRange {
-  const startOffset = node.pos!.startOffset + utf8Length(text.slice(0, from))
+  const startOffset = (node.pos?.startOffset ?? 0) + utf8Length(text.slice(0, from))
   return { startOffset, endOffset: startOffset + utf8Length(text.slice(from, to)) }
 }
 
 function report(r: Render, range: ByteRange): void {
-  const entry = r.losses.entries.at(-1)!
+  const entry = r.losses.entries.at(-1)
+  if (entry === undefined) return
   entry.range = { ...range }
   markTopLevelRange(entry)
 }
