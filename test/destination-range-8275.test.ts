@@ -16,3 +16,17 @@ it.each([
     { code: 'destination-denied', range: { startOffset, endOffset } },
   ])
 })
+
+it('separates the enclosing destination from an image with the same decoded URL', () => {
+  const { diagnostics } = renderWithDiagnostics('[![a](file:a\\(b\\))](file:a(b))')
+  expect(diagnostics.map(entry => entry.range)).toEqual([
+    { startOffset: 20, endOffset: 29 },
+    { startOffset: 6, endOffset: 17 },
+  ])
+})
+
+it('skips apparent tails inside a long code label', () => {
+  const label = '[`' + '](file:'.repeat(2000) + '`]'
+  expect(renderWithDiagnostics(label + '(file:x)').diagnostics[0]?.range)
+    .toEqual({ startOffset: label.length + 1, endOffset: label.length + 7 })
+})

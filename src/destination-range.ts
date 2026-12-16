@@ -1,3 +1,4 @@
+import type { Node } from './ast.ts'
 import type { ByteRange } from './byte-range.ts'
 import { utf8Length } from './positions.ts'
 
@@ -27,4 +28,10 @@ export function destinationRange(raw: string, value: string, base: number): Byte
     (raw.includes('\\|') ? decodedSpan(raw, value, /\\[()\\|]/g) : undefined)
   if (span === undefined) return undefined
   return { startOffset: base + span.startOffset, endOffset: base + span.endOffset }
+}
+
+/** Skip destinations inside the label, even when they decode to the same URL. */
+export function destinationSearchStart(node: Node, from: number, to: number): number {
+  const end = node.type === 'link' ? node.children.at(-1)?.pos?.endOffset : undefined
+  return end !== undefined && end >= from && end < to ? end : from
 }

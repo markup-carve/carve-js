@@ -1,5 +1,5 @@
 // Escaping, the attribute order of C2-H-009 and the filter of C2-H-128.
-import { destinationRange } from './destination-range.ts'
+import { destinationRange, destinationSearchStart } from './destination-range.ts'
 import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
   type Block, type BlockExtensionNode, type DocumentNode, type InlineExtensionNode, type ListItemNode, type Node, type ParagraphNode,
@@ -265,8 +265,9 @@ function sourceRange(r: Render, entry: Diagnostic, node: Node, needle: string, l
   const { startOffset: from, endOffset: to } = node.pos
   if (r.byteCursor?.src !== r.source) r.byteCursor = new ByteCursor(r.source)
   if (entry.code === 'destination-denied' && (node.type === 'link' || node.type === 'image') && node.refForm === undefined) {
-    const raw = r.source.slice(r.byteCursor.stringOffset(from), r.byteCursor.stringOffset(to))
-    const range = destinationRange(raw, needle, from)
+    const base = destinationSearchStart(node, from, to)
+    const raw = r.source.slice(r.byteCursor.stringOffset(base), r.byteCursor.stringOffset(to))
+    const range = destinationRange(raw, needle, base)
     if (range !== undefined) {
       entry.range = range
       markTopLevelRange(entry)
