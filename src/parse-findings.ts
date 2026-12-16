@@ -239,11 +239,11 @@ function addTitleFinding(src: string, note: ParseNote, offsets: Uint32Array, fin
 }
 
 /** Adds the findings of `notes`, in document order, to `findings`. */
-export function addParseFindings(src: string, notes: readonly ParseNote[], findings: Findings): void {
+export function addParseFindings(src: string, source: string, notes: readonly ParseNote[], findings: Findings): void {
   if (notes.length === 0) return
   // An unclosed fence has no byte range; most such documents need no offset table at all.
-  const offsets = notes.some((note) => note.what !== UNCLOSED) ? new Uint32Array(src.length + 1) : null
-  if (offsets !== null) for (let at = 0; at < src.length; at++) offsets[at + 1] = offsets[at]! + unitBytes(src, at)
+  const offsets = notes.some((note) => note.what !== UNCLOSED) ? new Uint32Array(source.length + 1) : null
+  if (offsets !== null) for (let at = 0; at < source.length; at++) offsets[at + 1] = offsets[at]! + unitBytes(source, at)
   // A block is noted once its children are built, so an inner block may come first.
   const ordered = [...notes].sort((a, b) => a.block.start - b.block.start)
   for (const note of ordered) {
