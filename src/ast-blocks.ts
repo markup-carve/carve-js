@@ -726,14 +726,12 @@ function buildDocument(ctx: TreeContext, root: BlockNode, source: string, source
   const children = buildChildren(ctx, root.children!, FLOW_PLAIN, DOCUMENT_BUILDERS)
   const document: DocumentNode = { type: 'document', astVersion: AST_VERSION, children }
   document.srcByteLength = sourceByteLength
-  if (ctx.positions) {
-    finishPositions(document, source)
-  }
+  if (ctx.positions) finishPositions(document, source)
   const facts: ParseFacts = {
     sourceNames: ctx.sourceNames,
     resolvableLeaves: ctx.resolvableLeaves,
     bidi: ctx.inline.bidi,
-    addFindings: (findings) => addParseFindings(src, ctx.notes, findings),
+    addFindings: (findings) => addParseFindings(src, source, ctx.notes, findings),
     footnoteLines: (node) => {
       const block = ctx.footnoteBlocks.get(node)
       return block === undefined ? 0 : lineCount(src, block.start, block.end)
