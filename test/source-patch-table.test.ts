@@ -80,3 +80,24 @@ it('keeps the authored comment once when the writer continues the final row', ()
   const source = '|α|\r\n|d|  %% hé\r\n+ more |\r\n'
   expect(patch(source, source.replace('d', '*z*'))).toBe('|α|\r\n| *z* more |  %% hé\r\n+ |\r\n')
 })
+
+it.each(['', ' %% changed'])('honors target comment edits %j without padding neighbors', (comment) => {
+  const source = '|a|\n|d| %% note\n+ more |\n|e|\n'
+  const desired = source.replace('d| %% note', `z|${comment}`)
+  const applied = patch(source, desired)
+  expect(applied.startsWith('|a|\n')).toBe(true)
+  expect(applied.endsWith('|e|\n')).toBe(true)
+  expect(applied.includes('changed')).toBe(Boolean(comment))
+  expect(applied).not.toContain('note')
+})
+
+it('copies malformed bytes in an unchanged comment outside the row edits', () => {
+  const bytes = (text: string) => Uint8Array.from([...new TextEncoder().encode(text), 0xf0, 0x90, 0x80])
+  const source = Uint8Array.from([...bytes('|a|\n|d| %% '), ...new TextEncoder().encode('\n+ more |\n|e|\n')])
+  const target = source.slice()
+  target[5] = 122
+  const result = createSourcePatch({ source, ...parseWithLayout(source) }, parse(target))
+  if (result.status !== 'ready') throw new Error('expected patch')
+  expect(applySourcePatch(source, result.patch)).toEqual(
+    Uint8Array.from([...bytes('|a|\n| z more | %% '), ...new TextEncoder().encode('\n|e|\n')]))
+})
