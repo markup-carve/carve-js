@@ -1,6 +1,6 @@
 // Escaping, the attribute order of C2-H-009 and the filter of C2-H-128.
 import { destinationRange, destinationSearchStart } from './destination-range.ts'
-import { deniedAttributeRange } from './html-denied-attribute.ts'
+import { deniedAttributeRange, definitionRange } from './html-denied-attribute.ts'
 import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
   type Block, type BlockExtensionNode, type DocumentNode, type InlineExtensionNode, type ListItemNode, type Node, type ParagraphNode,
@@ -387,24 +387,8 @@ export function isDenied(r: Render, url: string, node: Node): boolean {
   const definition = (node.type === 'link' || node.type === 'image') && node.key !== undefined
     ? r.resolution.definitionOf.get(node) ?? r.resolution.definitions.get(node.key) : undefined
   if (definition === undefined) nodeRange(r, entry, node, url, url.length)
-  else definitionRange(r, entry, definition, url)
+  else definitionRange(r, definition)
   return true
-}
-
-/** C2-B-085: locate the destination after the winning label, even when the label contains the URL. */
-function definitionRange(r: Render, entry: Findings['entries'][number], definition: Node, url: string): void {
-  const pos = definition.pos
-  if (pos === undefined || pos.file !== undefined || typeof r.source !== 'string') return
-  const cursor = r.byteCursor ??= new ByteCursor(r.source)
-  const start = cursor.stringOffset(pos.startOffset)
-  const text = r.source.slice(start, cursor.stringOffset(pos.endOffset))
-  const colon = text.indexOf(']:')
-  if (colon < 0) return
-  const at = text.indexOf(url, colon + 2)
-  if (at < 0) return
-  const startOffset = pos.startOffset + utf8Length(text.slice(0, at))
-  entry.range = { startOffset, endOffset: startOffset + utf8Length(url) }
-  markTopLevelRange(entry)
 }
 
 /** C2-H-161: true when the text of `value[start, end)` before its first colon is a scheme of the default deny list. */

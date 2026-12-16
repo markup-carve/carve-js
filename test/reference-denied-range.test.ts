@@ -11,3 +11,14 @@ it('ranges each denied reference at its first definition (carve#8272)', () => {
     }
   }
 })
+
+it('reuses raw destination spans when alternating between distant definitions', () => {
+  const first = '[r]: file:x\\(y\\) "file:x(y)"'
+  const source = first + '\n\n' + '[a][r] [b][s] '.repeat(256) + '\n\n[s]: file:z'
+  const denied = renderWithDiagnostics(source, { maxLosses: 600 }).diagnostics.filter(d => d.code === 'destination-denied')
+  expect(denied).toHaveLength(512)
+  const last = Buffer.byteLength(source) - 6
+  for (const [i, d] of denied.entries()) {
+    expect(d.range).toEqual(i % 2 === 0 ? { startOffset: 5, endOffset: 16 } : { startOffset: last, endOffset: last + 6 })
+  }
+})
