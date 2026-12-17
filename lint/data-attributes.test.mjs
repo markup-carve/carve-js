@@ -75,3 +75,9 @@ it('reads only attached opener keys and skips comments between attribute lines a
   const start = input.indexOf('kbd')
   expect(findings(input)).toEqual([`semantic-attribute-outside-span@${start}-${start + 3}`])
 })
+
+it('retains placement warnings and never scans the body of a comment fence', () => {
+  expect(findings('{.a}\n%%%\n{kbd=x}\n%%%')).toEqual([])
+  expect(lint(':::: figure\n::: figure {.x}\nx\n:::\n::::').map(d => d.code)).toContain('figure-group-nested')
+  expect(lint('> ::: footnotes{.x}\n> :::').map(d => d.code)).toContain('footnotes-placement-in-container')
+})

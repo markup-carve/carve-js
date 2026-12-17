@@ -3,7 +3,7 @@ import { plainText } from '../src/ast-text.ts'
 import { inlineContent } from '../src/ast-blocks.ts'
 import { generatedIdNodes, htmlIds, isRendered, renderedIds } from './rendered-ids.ts'
 import { columnOf } from '../src/layout-lines.ts'
-import { type Attributed } from './data-attributes.ts'
+import { type Attributed, divMetadata } from './data-attributes.ts'
 import { type NodeLayout } from '../src/layout.ts'
 import { shapeOf } from './data-shape.ts'
 import { groupOf, pipeTables, rowIndexOf, TableLines } from './data-table.ts'
@@ -593,7 +593,7 @@ class BlockRecord {
     // A scan from the end: /[ \t\r]+$/ retries from every character of a run that text follows, which is quadratic.
     let to = end < 0 ? source.length : end
     while (to > from && (source[to - 1] === ' ' || source[to - 1] === '\t' || source[to - 1] === '\r')) to--
-    return source.slice(from, to)
+    return divMetadata(source, from, to)
   }
   get after_quote_mark(): boolean {
     const at = this.opener_start

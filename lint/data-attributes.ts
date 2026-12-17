@@ -282,6 +282,20 @@ function trimmedEnd(source: string, from: number, end: number): number {
   return end
 }
 
+function commentLine(source: string, from: number): boolean {
+  return source.startsWith('%%', from) && source[from + 2] !== '%'
+}
+
+/** Placement rules see the same div metadata as with an attribute line above. */
+export function divMetadata(source: string, from: number, to: number): string {
+  if (!source.startsWith(':::', from)) return source.slice(from, to)
+  let end = from + 3
+  while (source[end] === ':') end++
+  const at = readOpenerInfo(source, end).attributesStart
+  if (at === undefined) return source.slice(from, to)
+  return source.slice(from, trimmedEnd(source, from, at))
+}
+
 /** C2-W-148: read the terminal run at its authored offsets, after the lines above. */
 function openerParts(reader: Reader, start: number, node: Node): number {
   if (node.type !== 'code_block' && node.type !== 'table' && node.type !== 'div' && node.type !== 'figure_group'
@@ -313,7 +327,7 @@ function lineParts(reader: Reader, node: Node, start: number, path: string, cont
       from = quotedStart(line, marks)
     }
     const end = trimmedEnd(context.source, from, line.start + line.text.length)
-    if (context.source.startsWith('%%', from)) continue
+    if (commentLine(context.source, from)) continue
     if (context.source.charCodeAt(from) !== 123) return openerParts(reader, from, node)
     // C2-B-090: glued valid blocks and nothing else on the line.
     const kept = reader.out.length
