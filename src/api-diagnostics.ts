@@ -61,8 +61,9 @@ function idPartInBlock(raw: string, open: number, end: number, id: string): numb
 /** Find the id in parsed attribute blocks, not an earlier marker-shaped piece of text. */
 function authoredIdAt(raw: string, id: string, limit: number, leading: boolean): number {
   let found = -1
+  const memo = emptyMemo()
   for (let open = raw.indexOf('{'); open >= 0 && open < limit; open = raw.indexOf('{', open + 1)) {
-    const end = readAttributeBlock(raw, open, limit, emptyMemo(), null)
+    const end = readAttributeBlock(raw, open, limit, memo, null)
     if (end < 0) continue
     const at = idPartInBlock(raw, open, end, id)
     if (at >= 0) {

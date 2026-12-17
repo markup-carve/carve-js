@@ -11,16 +11,22 @@ const ASCII = 128
 
 /**
  * C2-I-032: an unquoted value beginning inside another unquoted value ends at the same delimiter.
- * If the remaining parts fail, every such assignment fails with them. Remember only positions
- * behind an equals sign, and only for the limit at which we saw the failure.
+ * If the remaining parts fail, every such assignment fails with them. Include the start of
+ * the value itself: a brace followed by a space can introduce the next part directly.
  */
 class NestedValues {
   readonly pending: number[] = []
-  readonly failed = new Map<number, number>()
+  private failed: Uint8Array | null = null
+
+  rejects(pos: number, end: number): boolean {
+    return this.failed?.length === end && this.failed[pos] === 1
+  }
 
   finish(result: number, end: number): void {
+    if (this.pending.length === 0) return
     if (result === NONE) {
-      for (const pos of this.pending) this.failed.set(pos, end)
+      if (this.failed?.length !== end) this.failed = new Uint8Array(end)
+      for (let i = 0; i < this.pending.length; i += 2) this.failed.fill(1, this.pending[i], this.pending[i + 1])
     }
     this.pending.length = 0
   }
@@ -135,7 +141,7 @@ function readValue(text: string, pos: number, equals: number, end: number, memo:
     return close + 1
   }
   // A sink may need the parts read before a failure. Only skip the validation pass.
-  if (sink === null && memo.nestedValues?.failed.get(equals + 1) === end) return NONE
+  if (sink === null && memo.nestedValues?.rejects(equals + 1, end)) return NONE
   const after = unquotedValueEnd(text, equals + 1, end, memo)
   if (after !== NONE) sink?.key(text.slice(pos, equals), text.slice(equals + 1, after), pos, equals, after)
   return after
@@ -179,16 +185,16 @@ function unquotedValueEnd(text: string, pos: number, end: number, memo: Attribut
 }
 
 function scanUnquoted(text: string, pos: number, end: number, memo: AttributeMemo): number {
-  let opener = false
+  const start = pos
+  let nested = false
   for (; pos < end; pos++) {
     const code = text.charCodeAt(pos)
     if (inClass(code, CLASS_VALUE_END) || code === LF) break
-    if (code === BRACE_OPEN) opener = true
-    if (opener && code === EQUALS) {
-      const nested = memo.nestedValues ??= new NestedValues()
-      nested.pending.push(pos + 1)
-      opener = false
-    }
+    if (code === BRACE_OPEN) nested = true
+  }
+  if (nested) {
+    const values = memo.nestedValues ??= new NestedValues()
+    values.pending.push(start, pos)
   }
   return pos
 }

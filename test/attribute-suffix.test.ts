@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { emptyMemo, readAttributeBlock } from '../src/attributes.ts'
-import { render } from '../src/index.ts'
+import { acquireInlineState, releaseInlineState } from '../src/inline-state.ts'
+import { render, renderWithDiagnostics } from '../src/index.ts'
 
 it('keeps incomplete assignments literal and reads later attributes independently', () => {
   for (const n of [2, 4096]) {
@@ -15,7 +16,9 @@ it('remembers nested assignments in every failed bare value, excluding quoted te
   const text = '{a=x{b=y k="a{c=z}" d=v{e=w bare!'
   const memo = emptyMemo()
   expect(readAttributeBlock(text, 0, text.length, memo, null)).toBe(-1)
-  expect([...memo.nestedValues!.failed.keys()]).toEqual([text.indexOf('y'), text.indexOf('w')])
+  expect(memo.nestedValues?.rejects(text.indexOf('y'), text.length)).toBe(true)
+  expect(memo.nestedValues?.rejects(text.indexOf('w'), text.length)).toBe(true)
+  expect(memo.nestedValues?.rejects(text.indexOf('z'), text.length)).toBe(false)
   expect(readAttributeBlock(text, text.indexOf('{c'), text.length, memo, null)).toBe(text.indexOf('}') + 1)
 })
 
@@ -26,4 +29,22 @@ it('does not reuse a failed suffix beyond its input limit or after a successful 
   expect(readAttributeBlock(text, 4, text.length, memo, null)).toBe(text.length)
   expect(readAttributeBlock(text, 0, text.length, memo, null)).toBe(text.length)
   expect(readAttributeBlock(text, 4, text.length, memo, null)).toBe(text.length)
+})
+
+it('includes directly parsed values after spaced braces and releases the memo with its source', () => {
+  const text = '{ a=x'.repeat(4096) + '{b=y bare!'
+  const state = acquireInlineState()
+  expect(readAttributeBlock(text, 0, text.length, state, null)).toBe(-1)
+  expect(state.nestedValues?.rejects(9, text.length)).toBe(true)
+  releaseInlineState(state)
+  expect(state.nestedValues).toBeNull()
+  expect(render(text)).toBe('<p>' + text + '</p>')
+})
+
+it('locates the duplicate id after a long rejected assignment', () => {
+  const source = '[w]{#y}\n\n[' + '{a=x'.repeat(6000) + '\t!]{#y}'
+  const { diagnostics } = renderWithDiagnostics(source)
+  expect(diagnostics).toContainEqual(expect.objectContaining({
+    code: 'duplicate-id', range: { startOffset: source.lastIndexOf('#'), endOffset: source.length - 1 },
+  }))
 })

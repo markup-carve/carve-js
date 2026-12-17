@@ -268,6 +268,7 @@ export function acquireInlineState(): InlineState {
 /** Gives a state back. Its events must not be read after this. */
 export function releaseInlineState(state: InlineState): void {
   state.src = ''
+  state.nestedValues = null
   state.text = ''
   state.definitions = null
   if (state.codeRuns !== null) {
