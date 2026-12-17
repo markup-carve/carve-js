@@ -1103,10 +1103,6 @@ function checkWritten(
  * that passes the gate fails the run, so the hold goes with the engine fix.
  */
 export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
-  ['CC-8192', 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)'],
-  ['CC-8193', 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)'],
-  ['CC-8194', 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)'],
-  ['CC-8195', 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)'],
   ['CC-8165', 'C2-W-016: the terminal CR has no canonical spelling (carve#8261)'],
   ['CC-8167', 'C2-W-016: the terminal CR has no canonical spelling (carve#8263)'],
   ['CC-8178', 'C2-W-016: the terminal CR has no canonical spelling (carve#8276)'],

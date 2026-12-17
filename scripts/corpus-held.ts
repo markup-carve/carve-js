@@ -9,10 +9,7 @@ import type { Holds } from './holds.ts'
  * fixed, and every other field of the example is still checked.
  */
 export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
-  ['CC-8192', { fields: ['carve'], fix: 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)' }],
-  ['CC-8193', { fields: ['carve'], fix: 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)' }],
-  ['CC-8194', { fields: ['carve'], fix: 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)' }],
-  ['CC-8195', { fields: ['carve'], fix: 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)' }],
+
 ])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
@@ -86,7 +83,4 @@ export const HELD_REFUSED: Holds = new Map()
 
 /** The example inputs the planned writer (C2-W-010, C2-W-089 in test/writer-plan.test.ts) does not pass yet, each with its ticket. */
 export const WRITER_PLAN_HELD: Holds = new Map([
-  ['CC-8192', 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)'],
-  ['CC-8193', 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)'],
-  ['CC-8194', 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)'],
 ])
