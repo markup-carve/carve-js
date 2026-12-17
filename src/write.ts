@@ -592,11 +592,30 @@ function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput):
   return repairReadsBack(document, candidate) ? candidate : output
 }
 
+/** Escape maps use node identity. A caller can reuse text at positions with different line rules. */
+function writableTree(document: DocumentNode): DocumentNode {
+  if (Object.isFrozen(document)) return cloneTree(document)
+  const seen = new Set<TextNode>()
+  const pending: Node[] = [document]
+  while (pending.length > 0) {
+    const node = pending.pop()!
+    if (node.type === 'text') {
+      if (seen.has(node)) return cloneTree(document)
+      seen.add(node)
+    } else {
+      forEachSlot(node, children => {
+        for (const child of children) pending.push(child)
+      }, undefined, document.extensions)
+    }
+  }
+  return document
+}
+
 /** The canonical Carve source of a tree, with what could not be written (C2-W-011). The tree is validated first. */
 export function writeWithDiagnostics(document: DocumentNode, options?: WriteOptions): WriteOutput {
   validateTree(document, undefined, undefined, options?.extensions)
   // Trimming temporarily edits nodes; snapshots and other frozen trees need their own writable copy.
-  return writeTree(Object.isFrozen(document) ? cloneTree(document) : document, options)
+  return writeTree(writableTree(document), options)
 }
 
 /**
@@ -606,7 +625,7 @@ export function writeWithDiagnostics(document: DocumentNode, options?: WriteOpti
 export function writeReadingLayout(document: DocumentNode, options?: WriteOptions): WriteOutput {
   validateTree(document, undefined, undefined, options?.extensions)
   if (options?.layout !== undefined) validateLayout(options.layout, document)
-  return writeTree(Object.isFrozen(document) ? cloneTree(document) : document, options)
+  return writeTree(writableTree(document), options)
 }
 
 /** An importer can retry false nested-bracket losses without changing the public writer's spelling. */

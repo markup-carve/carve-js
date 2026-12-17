@@ -36,3 +36,14 @@ it('reads adjacent text as one run before a hard break', () => {
   expect(source).toBe('::: \\\n\\^ \\\nb\n:::\n')
   expect(format(source)).toBe(source)
 })
+
+it('escapes only the continuation when a supplied heading reuses text', () => {
+  const text = { type: 'text', value: '^ x' } as const
+  const source = write({
+    type: 'document', astVersion: '3.0', children: [
+      { type: 'heading', level: 1, children: [text, { type: 'soft_break' }, text] },
+    ],
+  })
+  expect(source).toBe('= ^ x\n  \\^ x\n')
+  expect(format(source)).toBe(source)
+})
