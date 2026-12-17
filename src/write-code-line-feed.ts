@@ -1,7 +1,7 @@
 // C2-W-016 and C2-W-117: a supplied code value can lose a later line to a block opener.
 // Retry only a reported value, and keep each line feed that the reader can still spell.
 import { nodeAtPointer } from './annotation-text.ts'
-import { cloneTree, type DocumentNode } from './ast.ts'
+import { childNodes, cloneTree, type DocumentNode, type Node } from './ast.ts'
 import { buildSource } from './ast-blocks.ts'
 import { inDocumentOrder, type Diagnostic } from './diagnostics.ts'
 import { codeSpan } from './write-code-span.ts'
@@ -149,15 +149,65 @@ function repairsOf(document: DocumentNode, diagnostics: readonly Diagnostic[]): 
   return repairs
 }
 
+/** A split paragraph can leave the contents of an unclosed inline outside its wrapper.
+ * Compare code in reading order within that paragraph, so a repeated value elsewhere cannot stand in for it. */
+function displacedWrapper(document: DocumentNode, readback: DocumentNode, repair: CodeRepair): Diagnostic | null {
+  let path = repair.path.slice(0, -6)
+  let missing: Diagnostic | null = null
+  while (path.includes('/children/')) {
+    path = path.slice(0, path.lastIndexOf('/children/'))
+    const expected = nodeAtPointer(document, path)
+    const actual = nodeAtPointer(readback, path)
+    if (expected === null) return null
+    if (expected.type === 'paragraph') {
+      if (missing === null || actual?.type !== 'paragraph' || !splitParent(document, readback, path)) return null
+      const code = codeAt(document, repair.path)
+      const ordinal = codesIn(expected).findIndex(node => node === code)
+      return codesIn(actual)[ordinal]?.value === repair.value ? missing : null
+    }
+    if (actual?.type !== expected.type) {
+      missing = { code: 'structure-unspellable', severity: 'warning', channel: 'render-loss', path,
+        message: `Carve source cannot spell a ${expected.type} node here` }
+    }
+  }
+  return null
+}
+
+function codesIn(node: Node): Extract<Node, { type: 'code' }>[] {
+  return node.type === 'code' ? [node] : childNodes(node).flatMap(codesIn)
+}
+
+function splitParent(document: DocumentNode, readback: DocumentNode, path: string): boolean {
+  const parent = path.slice(0, path.lastIndexOf('/children/'))
+  const expected = nodeAtPointer(document, parent)
+  const actual = nodeAtPointer(readback, parent)
+  return expected !== null && actual !== null && expected.type === actual.type &&
+    childNodes(actual).length > childNodes(expected).length
+}
+
 /** A value that reads back unchanged did not incur a field loss, even if a surrounding block did. */
 function dropSpelledCodeLosses(document: DocumentNode, output: WriteOutput): WriteOutput {
   const repairs = repairsOf(document, output.diagnostics)
   if (repairs.length === 0) return output
   const readback = buildSource(output.source, false).document
-  const spelled = new Set(repairs.filter(repair => codeAt(readback, repair.path)?.value === repair.value)
-    .map(repair => repair.path))
+  const spelled = new Set<string>()
+  const wrappers = new Map<string, Diagnostic>()
+  for (const repair of repairs) {
+    if (codeAt(readback, repair.path)?.value !== repair.value) {
+      const wrapper = displacedWrapper(document, readback, repair)
+      if (wrapper?.path === undefined) continue
+      wrappers.set(wrapper.path, wrapper)
+    }
+    spelled.add(repair.path)
+  }
   if (spelled.size === 0) return output
-  return { ...output, diagnostics: output.diagnostics.filter(entry => !spelled.has(entry.path ?? '')) }
+  const kept = output.diagnostics.filter(entry => {
+    if (spelled.has(entry.path ?? '')) return false
+    if (entry.code !== 'structure-unspellable' || entry.path === undefined) return true
+    for (const path of wrappers.keys()) if (path === entry.path || path.startsWith(entry.path + '/')) return false
+    return true
+  })
+  return { ...output, diagnostics: inDocumentOrder(document, [...kept, ...wrappers.values()]) }
 }
 
 function setValue(document: DocumentNode, repair: CodeRepair, value: string): void {
