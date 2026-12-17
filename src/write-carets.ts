@@ -9,14 +9,15 @@ const CARET_ALONE = /^\^ [ \t]*$/
 /** The caret escapes of the paragraphs and terms in `group`, by text node. */
 export function caretLineEscapes(group: readonly Node[]): Map<TextNode, number[]> {
   const found = new Map<TextNode, number[]>()
-  const stack: [Node, boolean][] = group.map((node) => [node, false])
-  for (let entry = stack.pop(); entry !== undefined; entry = stack.pop()) {
-    const [node, inCaption] = entry
+  const stack = [...group]
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+    // Lint excludes the whole attached caption, including continuation lines.
+    if (node.type === 'caption') continue
     // A term's first line starts behind its marker; its later lines read like paragraph text (C2-B-069).
-    if (node.type === 'paragraph') scanLines(childNodes(node), !inCaption, found)
+    if (node.type === 'paragraph') scanLines(childNodes(node), true, found)
     else if (node.type === 'definition_term') scanLines(childNodes(node), false, found)
     else if (node.type === 'line') testLineStart(childNodes(node), 0, found)
-    forEachSlot(node, (nodes) => { for (const child of nodes) stack.push([child, inCaption || node.type === 'caption']) })
+    forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
   }
   return found
 }

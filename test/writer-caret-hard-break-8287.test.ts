@@ -11,3 +11,8 @@ it('escapes a text caret when only the hard break writes content after it', () =
     }
   }
 })
+
+it('keeps continuation carets bare inside an attached caption', () => {
+  const source = '![x](u)\n^ abc\n  ^ \\\n'
+  expect(format(source)).toBe(source)
+})
