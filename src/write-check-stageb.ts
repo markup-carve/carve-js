@@ -1,5 +1,6 @@
 // Ordered Stage B repairs for missing writer nodes.
 import { childNodes, forEachSlot, isBreak, type Node, type NodeOfType, type TextNode } from './ast.ts'
+import { treesEqual } from './ast-json.ts'
 import { plainNameEnd } from './inline-atoms.ts'
 import { writeInlines } from './write-inline.ts'
 import { isAttributeLine } from './lines.ts'
@@ -478,6 +479,28 @@ export function resumeLeafLine(c: Check, e: Node | undefined, as: readonly Node[
   const base = as[from]?.pos?.startLine
   if (e !== undefined && base !== undefined) resumeLines(c, e, base, base + 1, as.slice(from))
   return false
+}
+
+/** C2-W-124: when a paragraph splits, locate the inline that turned into its trailing text. */
+export function interruptedInline(expected: Node | undefined, read: Node | undefined): Node | undefined {
+  if (expected?.type !== 'paragraph' || read?.type !== 'paragraph') return
+  const at = read.children.length - 1
+  const tail = read.children[at]
+  if (tail?.type !== 'text') return
+  let node = expected.children[at]
+  if (node?.type === 'text') {
+    if (!tail.value.startsWith(node.value) || tail.value === node.value) return
+    node = expected.children[at + 1]
+  }
+  if (node === undefined || node.type === 'text' || isBreak(node)) return
+  return samePrefix(expected.children, read.children, at) ? node : undefined
+}
+
+function samePrefix(expected: readonly Node[], read: readonly Node[], end: number): boolean {
+  for (let i = 0; i < end; i++) {
+    if (!treesEqual(expected[i]!, read[i]!)) return false
+  }
+  return true
 }
 
 /** C2-W-088: the same for a paragraph whose parse `as[at]` ended on an earlier line, as a block opener interrupted it. */

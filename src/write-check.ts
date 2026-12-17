@@ -23,7 +23,7 @@ export { type Check, createCheck } from './write-check-state.ts'
 
 import { differingField, changeForm, isEscaped, escapeAt } from './write-compare-values.ts'
 export { isEscaped, escapeAt } from './write-compare-values.ts'
-import { repairOpenedLine, escapeAttributeLines, resumeEndedLeaf, resumeLeafLine } from './write-check-stageb.ts'
+import { interruptedInline, repairOpenedLine, escapeAttributeLines, resumeEndedLeaf, resumeLeafLine } from './write-check-stageb.ts'
 export { repairBracketContent, repairNestedClosers } from './write-check-stageb.ts'
 
 import { contentClosers, BRACKETED } from './write-check-openers.ts'
@@ -777,5 +777,5 @@ export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[]
   c.misaligned = true
   if (owner.type === 'line_block' && missing !== undefined) escapeLineStart(c, childNodes(missing), 0, missing)
   else if (es.length > as.length) missingBlock(c, es[as.length]!)
-  else c.losses.push([owner, null])
+  else c.losses.push([interruptedInline(es.at(-1), as[es.length - 1]) ?? owner, null])
 }
