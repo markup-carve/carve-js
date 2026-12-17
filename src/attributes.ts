@@ -9,16 +9,34 @@ import { isAsciiPunctuation } from './unicode.ts'
 const NONE = -1
 const ASCII = 128
 
+/**
+ * C2-I-032: an unquoted value beginning inside another unquoted value ends at the same delimiter.
+ * If the remaining parts fail, every such assignment fails with them. Remember only positions
+ * behind an equals sign, and only for the limit at which we saw the failure.
+ */
+class NestedValues {
+  readonly pending: number[] = []
+  readonly failed = new Map<number, number>()
+
+  finish(result: number, end: number): void {
+    if (result === NONE) {
+      for (const pos of this.pending) this.failed.set(pos, end)
+    }
+    this.pending.length = 0
+  }
+}
+
 /** Offsets up to which a search for the end of a value has already failed, so no opener repeats it. */
 export interface AttributeMemo {
   doubleQuoteFailEnd: number
   singleQuoteFailEnd: number
   valueFailEnd: number
+  nestedValues: NestedValues | null
 }
 
 /** A memo with no failed read yet. Its offsets belong to one source, so a memo is never shared between sources. */
 export function emptyMemo(): AttributeMemo {
-  return { doubleQuoteFailEnd: -1, singleQuoteFailEnd: -1, valueFailEnd: -1 }
+  return { doubleQuoteFailEnd: -1, singleQuoteFailEnd: -1, valueFailEnd: -1, nestedValues: null }
 }
 
 /** The parts of a block, each with its source span `[start, end)`; a key also with the end of its name. */
@@ -56,6 +74,12 @@ export function isAttributeKey(text: string): boolean {
 
 /** C2-I-028: the offset behind the closing brace of the valid block at `pos`, or NONE. */
 export function readAttributeBlock(text: string, pos: number, end: number, memo: AttributeMemo, sink: AttributeSink | null): number {
+  const result = scanAttributeBlock(text, pos, end, memo, sink)
+  memo.nestedValues?.finish(result, end)
+  return result
+}
+
+function scanAttributeBlock(text: string, pos: number, end: number, memo: AttributeMemo, sink: AttributeSink | null): number {
   let p = skipSpaces(text, pos + 1, end)
   for (let parts = 0; p < end; parts++) {
     if (text.charCodeAt(p) === BRACE_CLOSE) return parts > 0 ? p + 1 : NONE
@@ -110,6 +134,8 @@ function readValue(text: string, pos: number, equals: number, end: number, memo:
     sink?.key(text.slice(pos, equals), unescape(text, equals + 2, close), pos, equals, close + 1)
     return close + 1
   }
+  // A sink may need the parts read before a failure. Only skip the validation pass.
+  if (sink === null && memo.nestedValues?.failed.get(equals + 1) === end) return NONE
   const after = unquotedValueEnd(text, equals + 1, end, memo)
   if (after !== NONE) sink?.key(text.slice(pos, equals), text.slice(equals + 1, after), pos, equals, after)
   return after
@@ -145,12 +171,26 @@ function quotedValueEnd(text: string, pos: number, end: number, memo: AttributeM
 /** C2-I-032: the offset behind the unquoted value at `pos`, which ends at a space or at the closing brace. */
 function unquotedValueEnd(text: string, pos: number, end: number, memo: AttributeMemo): number {
   if (pos < memo.valueFailEnd) return NONE
-  let p = pos
-  while (p < end && !inClass(text.charCodeAt(p), CLASS_VALUE_END) && text.charCodeAt(p) !== LF) p++
+  const p = scanUnquoted(text, pos, end, memo)
   const code = p < end ? text.charCodeAt(p) : NONE
   if (p > pos && (code === SPACE || code === BRACE_CLOSE)) return p
   if (code !== SPACE && code !== BRACE_CLOSE) memo.valueFailEnd = p
   return NONE
+}
+
+function scanUnquoted(text: string, pos: number, end: number, memo: AttributeMemo): number {
+  let opener = false
+  for (; pos < end; pos++) {
+    const code = text.charCodeAt(pos)
+    if (inClass(code, CLASS_VALUE_END) || code === LF) break
+    if (code === BRACE_OPEN) opener = true
+    if (opener && code === EQUALS) {
+      const nested = memo.nestedValues ??= new NestedValues()
+      nested.pending.push(pos + 1)
+      opener = false
+    }
+  }
+  return pos
 }
 
 /** The text of `[start, end)` with each backslash before ASCII punctuation dropped (C2-I-010). */

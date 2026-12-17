@@ -114,6 +114,7 @@ function resetScan(state: InlineState): void {
   state.doubleQuoteFailEnd = NONE
   state.singleQuoteFailEnd = NONE
   state.valueFailEnd = NONE
+  state.nestedValues = null
   state.tailStart = NONE
   state.tailEnd = NONE
 }
