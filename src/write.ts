@@ -11,6 +11,7 @@ export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
 import { buildSource } from './ast-blocks.ts'
+import { RULES, ruleFields } from './ast-validate-schema.ts'
 import { validateTree } from './ast-validate.ts'
 import {
   childNodes, cloneTree, type CommentNode, forEachSlot, holdsNodeId, type DocumentNode, isRecord, type Node, pointerToken, type TextNode,
@@ -592,21 +593,43 @@ function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput):
   return repairReadsBack(document, candidate) ? candidate : output
 }
 
-/** Copy each occurrence of a validated AST record, including fields supplied by class getters. */
-function copyOccurrences<T>(value: T): T {
-  if (value === null || typeof value !== 'object') return value
-  if (Array.isArray(value)) return value.map(copyOccurrences) as T
-  const copy = { ...value }
-  for (let owner: object | null = value; owner !== null && owner !== Object.prototype; owner = Reflect.getPrototypeOf(owner)) {
-    for (const key of Object.getOwnPropertyNames(owner)) {
-      if (owner !== value && (key === 'constructor' || Object.hasOwn(copy, key))) continue
-      const field = value[key as keyof T]
-      if (typeof field === 'function') continue
-      Object.defineProperty(copy, key, {
-        value: copyOccurrences(field), writable: true, enumerable: true, configurable: true,
-      })
+/** Copy only AST slots. Opaque data and attributes keep their original values and getters. */
+function copyOccurrences(document: DocumentNode): DocumentNode {
+  const copied = new WeakSet<object>()
+  function visit<T extends Node>(node: T): T {
+    const copy = { ...node }
+    const rule = RULES.get(node.type)
+    if (rule !== undefined && isRecord(node)) {
+      for (const key of ['type', ...ruleFields(rule, node.type)]) {
+        if (!Object.hasOwn(copy, key) && node[key] !== undefined) setField(copy, key, node[key])
+      }
     }
+    forEachSlot(node, (children, step, single) => {
+      const path = step.split('/').map(pointerToken)
+      const key = path.pop()
+      if (key === undefined) return
+      let parent: object = copy
+      for (const part of path) parent = slotContainer(parent, part, copied)
+      const items = children.map(visit)
+      setField(parent, key, single ? items[0] : items)
+    }, undefined, document.extensions)
+    return copy
   }
+  return visit(document)
+}
+
+function setField<T>(parent: object, key: string, value: T): void {
+  Object.defineProperty(parent, key, { value, writable: true, enumerable: true, configurable: true })
+}
+
+/** A nested slot can share a container with another slot, for example a ruby pair. */
+function slotContainer(parent: object, key: string, copied: WeakSet<object>): object {
+  const child = isRecord(parent) ? parent[key] : (parent as readonly object[])[Number(key)]
+  if (!isRecord(child) && !Array.isArray(child)) throw new TypeError('Expected an AST slot container')
+  if (copied.has(child)) return child
+  const copy = isRecord(child) ? { ...child } : (child as readonly object[]).slice()
+  copied.add(copy)
+  setField(parent, key, copy)
   return copy
 }
 

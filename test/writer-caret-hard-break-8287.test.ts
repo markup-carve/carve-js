@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { writeWithLinkKeys, writeWithLossBudget } from '../src/write.ts'
+import { writeWithDiagnostics, writeWithLinkKeys, writeWithLossBudget } from '../src/write.ts'
 import { format, lint, write } from '../src/index.ts'
 
 it('escapes a text caret when only the hard break writes content after it', () => {
@@ -65,8 +65,28 @@ it('keeps inherited children and isolates text for all writer options', () => {
     }
   }
   const doc = new SuppliedDocument()
+  Object.defineProperty(text, 'parent', { value: doc })
   const expected = '= ^ x\n  \\^ x\n'
   expect(write(doc)).toBe(expected)
   expect(writeWithLinkKeys(doc, new Set())).toBe(expected)
   expect(writeWithLossBudget(doc, { allowed: new Set(), keep: Infinity }).output.source).toBe(expected)
+})
+
+it('keeps proxy children and getter-backed attributes when isolating a text run', () => {
+  class Attributes {
+    readonly classes = ['hi']
+    get id() { return 'hidden' }
+  }
+  const text = { type: 'text', value: '^ x' } as const
+  const children = [{ type: 'heading' as const, level: 1 as const, attrs: new Attributes(),
+    children: [text, { type: 'soft_break' as const }, text] }]
+  const doc = new Proxy({ type: 'document' as const, astVersion: '3.0' as const, children }, {
+    has: (target, key) => key !== 'children' && Reflect.has(target, key),
+    ownKeys: () => ['type', 'astVersion'],
+  })
+  const result = writeWithDiagnostics(doc)
+  expect(result.source).toContain('{#hidden .hi}')
+  expect(result).toEqual(writeWithDiagnostics({ ...doc, children: children.map(heading => ({
+    ...heading, children: heading.children.map(child => ({ ...child })),
+  })) }))
 })
