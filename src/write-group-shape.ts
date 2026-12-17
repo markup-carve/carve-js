@@ -31,23 +31,46 @@ function hasOpenerLine(value: string): boolean {
   return false
 }
 
-/**
- * C2-W-016: a lost inline node holds a leaf whose later line would open a block. No spelling keeps
- * that value, so the leaf is refused with `field-unspellable`.
- */
-export function refuseLeafLines(w: RepairWriter, node: Node, depth: number, read?: Node): void {
+/** A split can shift a later, equal value into a lost leaf's position. Only
+ * trust positional matches when all occurrences of that value survived. */
+class LeafReadback {
+  private readonly counts = new Map<string, number>()
+
+  count(node: Node, delta: number, depth = 0): void {
+    if (depth > MAX_LEAF_DEPTH) return
+    if (LINE_LEAVES.includes(node.type)) {
+      if ('value' in node && typeof node.value === 'string' && node.value.includes('\n')) {
+        const key = node.type + ':' + node.value
+        this.counts.set(key, (this.counts.get(key) ?? 0) + delta)
+      }
+      return
+    }
+    for (const child of childNodes(node)) this.count(child, delta, depth + 1)
+  }
+
+  intact(node: Node, value: string, read?: Node): boolean {
+    return read?.type === node.type && 'value' in read && read.value === value &&
+      this.counts.get(node.type + ':' + value) === 0
+  }
+}
+
+export function checkLeafLines(w: RepairWriter, group: readonly Node[], parsed: readonly Node[]): void {
+  const leaves = new LeafReadback()
+  for (const node of group) leaves.count(node, 1)
+  for (const node of parsed) leaves.count(node, -1)
+  group.forEach((node, at) => refuseLeafLines(w, node, 0, leaves, parsed[at]))
+}
+
+/** C2-W-016: a possible block opener warrants a loss only for an unread leaf. */
+export function refuseLeafLines(w: RepairWriter, node: Node, depth: number, leaves?: LeafReadback, read?: Node): void {
   if (depth > MAX_LEAF_DEPTH) return
   if (LINE_LEAVES.includes(node.type)) {
     const value = 'value' in node && typeof node.value === 'string' ? node.value : ''
-    // An intact leaf must not suppress the fallback diagnostic for a different unread node.
-    if (read?.type === node.type && 'value' in read && read.value === value) return
-    if (hasOpenerLine(value)) lose(w, node, 'value')
+    if (hasOpenerLine(value) && !leaves?.intact(node, value, read)) lose(w, node, 'value')
     return
   }
   const parsed = read?.type === node.type ? childNodes(read) : undefined
-  const children = childNodes(node)
-  const aligned = parsed?.length === children.length ? parsed : undefined
-  children.forEach((child, at) => refuseLeafLines(w, child, depth + 1, aligned?.[at]))
+  childNodes(node).forEach((child, at) => refuseLeafLines(w, child, depth + 1, leaves, parsed?.[at]))
 }
 
 type GroupBoundaryWriter = RepairWriter & Pick<Writer,

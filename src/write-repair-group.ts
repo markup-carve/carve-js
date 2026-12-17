@@ -1,6 +1,6 @@
 // Repair written groups, compare readback, and bound repeat attempts.
 import { pushAll } from './arrays.ts'
-import { treesEqual } from './ast-json.ts'
+import { joinedValue, leadingTexts } from './write-check-openers.ts'
 import { beyondParserLevels, nodeLevels } from './ast-validate.ts'
 import { childNodes, type DocumentNode, forEachSlot, type Node, type TextNode } from './ast.ts'
 import { writeBlocks } from './write-block-sequence.ts'
@@ -523,14 +523,17 @@ export function reportUnread(w: RepairWriter & GroupEquality & Pick<Writer, 'par
 }
 
 /** An unchanged text prefix can absorb the spelling of a missing inline. */
-function absorbedInline(children: readonly Node[], at: number, child: Node, read: Node | undefined,
+function absorbedInline(w: GroupEquality, children: readonly Node[], at: number,
   parsed: readonly Node[]): Node | undefined {
-  if (child.type !== 'text' || child.value === '' || read?.type !== 'text' || children.length <= parsed.length ||
-    read.value.length <= child.value.length || !read.value.startsWith(child.value)) return
-  const next = children[at + 1]
+  const read = parsed[at]
+  if (read?.type !== 'text') return
+  const texts = leadingTexts(children, at)
+  const prefix = joinedValue(texts)
+  const next = children[at + texts.length]
+  if (!prefix || !next || read.value.length <= prefix.length || !read.value.startsWith(prefix)) return
+  if (!texts.every(text => writerEqual(w, text, { ...read, value: text.value }))) return
   const following = parsed[at + 1]
-  if (!treesEqual(child, { ...read, value: child.value }) || next === undefined || next.type === 'text') return
-  return following !== undefined && treesEqual(next, following) ? undefined : next
+  return following !== undefined && writerEqual(w, next, following) ? undefined : next
 }
 
 /** Locate the first differing child or title node of an unread group. */
@@ -549,7 +552,7 @@ function unreadNode(w: GroupEquality, expected: Node, actual: Node): Node {
         if (child === undefined) continue
         const candidate = readChildren[at]
         if (candidate === undefined || !writerEqual(w, child, candidate)) {
-          const absorbed = absorbedInline(children, at, child, candidate, readChildren)
+          const absorbed = absorbedInline(w, children, at, readChildren)
           next = absorbed === undefined ? [child, candidate] : [absorbed, undefined]
           break
         }

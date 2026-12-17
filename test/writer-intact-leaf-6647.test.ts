@@ -30,12 +30,18 @@ it.each(['| d', '= d', 'd'])('reports the unread term beside intact code ending 
   term.children.splice(2)
   term.children[0] = { type: 'text', value: 'a ', attrs: { classes: ['x'] } }
   expect(writeWithDiagnostics(tree).diagnostics.map(d => d.path)).toContain('/children/0/children/0/children/0')
+  term.children.splice(0, 1, { type: 'text', value: 'a' }, { type: 'text', value: ' ' })
+  expect(writeWithDiagnostics(tree).diagnostics.map(d => d.path)).toEqual(['/children/0/children/0/children/2'])
+  term.children.splice(0, 2, { type: 'text', value: 'a ' })
+  link.children.push({ type: 'emphasis', children: [{ type: 'text', value: 'e' }] })
+  expect(writeWithDiagnostics(tree).diagnostics.map(d => d.path)).toEqual(['/children/0/children/0/children/1'])
+  link.children.pop()
   term.children.shift()
   link.children = [{ type: 'text', value: 'r' }]
   expect(writeWithDiagnostics(tree).diagnostics).toEqual([])
 })
 
-it('keeps the second math loss when an earlier split shifts an identical value', () => {
+it.each([false, true])('keeps the shifted math loss with equal sibling counts %s', equal => {
   const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
     { type: 'block_quote', children: [
       { type: 'paragraph', children: [
@@ -47,5 +53,28 @@ it('keeps the second math loss when an earlier split shifts an identical value',
       ] },
     ] },
   ] }
+  const quote = tree.children[0]
+  if (equal && quote?.type === 'block_quote' && quote.children[0]?.type === 'paragraph') {
+    quote.children[0].children.push({ type: 'text', value: '!' })
+    quote.children.push({ type: 'paragraph', children: [] })
+  }
   expect(writeWithDiagnostics(tree).diagnostics.map(d => d.path)).toContain('/children/0/children/1/children/1/value')
+})
+
+it('keeps an intact leaf before a collapsed sibling when another leaf also survives', () => {
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
+    { type: 'definition_list', children: [
+      { type: 'definition_term', children: [
+        { type: 'code', value: 'c\n| d' }, { type: 'text', value: 'a ' },
+        { type: 'link', key: 'r', namespace: 'link', refForm: 'shortcut', href: 'https://r',
+          children: [{ type: 'text', value: '[r]' }] },
+      ] },
+      { type: 'definition_description', children: [
+        { type: 'paragraph', children: [{ type: 'math', display: false, value: 'c\n| d' }] },
+      ] },
+    ] },
+    { type: 'link_reference_definition', key: 'r', namespace: 'link', href: 'https://r' },
+  ] }
+  expect(writeWithDiagnostics(tree).diagnostics.map(d => d.path)).toEqual(['/children/0/children/0/children/2'])
+  expect(() => write(tree)).toThrow()
 })
