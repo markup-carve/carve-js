@@ -53,7 +53,7 @@ it('keeps independent losses and places the wrapper at its own byte range', () =
   }
   tree.children.push({ type: 'paragraph', children: [{ type: 'image', src: 'u', alt: 'a\n\nb' }] })
   const { diagnostics } = writeWithDiagnostics(tree)
-  expect(diagnostics.map(entry => entry.path)).toContain('')
+  expect(diagnostics.map(entry => entry.path)).toContain('/children/1/children/0')
   expect(diagnostics.find(entry => entry.path === '/children/0/children/0/children/0')?.range)
     .toEqual({ startOffset: 2, endOffset: 23 })
 })
