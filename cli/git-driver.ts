@@ -1,3 +1,6 @@
+import { isUtf8 } from 'node:buffer'
+import { CARVE_VERSION } from './version.ts'
+import { required } from '../src/required.ts'
 import { randomUUID } from 'node:crypto'
 import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -10,6 +13,7 @@ const usage = `Usage: carve git diff PATH OLD_FILE OLD_HEX OLD_MODE NEW_FILE NEW
 `
 
 function document(bytes: Uint8Array | string) {
+  if (typeof bytes !== 'string' && !isUtf8(bytes)) throw new Error('invalid UTF-8 input')
   return gitDocument(parse(bytes, { positions: false }))
 }
 
@@ -35,9 +39,15 @@ function side(file: string) {
   return document(file === '/dev/null' ? '' : readFileSync(file))
 }
 
-function diff(path: string, before: string, after: string): number {
-  const patch = diffTree(side(before), side(after))
-  if (patch.length) process.stdout.write(`diff --carve ${quoted(path)}\n${patch.map(change).join('')}`)
+function diff(files: string[]): number {
+  const name = quoted(required(files[0]))
+  if (files.length === 1) {
+    process.stdout.write(`Unmerged path ${name}\n`)
+    return 0
+  }
+  const header = files.length === 9 ? `${name} -> ${quoted(required(files[7]))}` : name
+  const patch = diffTree(side(required(files[1])), side(required(files[4])))
+  if (patch.length) process.stdout.write(`diff --carve ${header}\n${patch.map(change).join('')}`)
   return 0
 }
 
@@ -57,7 +67,10 @@ function merge(basePath: string, oursPath: string, theirsPath: string, path: str
   const ours = readFileSync(oursPath)
   const theirs = readFileSync(theirsPath)
   const current = document(ours)
-  const result = mergeTree(document(base), current, document(theirs))
+  const normalized = mergeTree(document(base), current, document(theirs))
+  // Retain independent line edits when folding the paragraph lost their anchors.
+  const result = normalized.conflicts.some(conflict => conflict.reason === 'both-changed')
+    ? mergeTree(parse(base), parse(ours), parse(theirs)) : normalized
   if (result.status === 'conflicted') {
     for (const conflict of result.conflicts) {
       process.stderr.write(`${quoted(path)}: ${conflict.reason} at ${quoted(conflict.path)}\n`)
@@ -65,9 +78,10 @@ function merge(basePath: string, oursPath: string, theirsPath: string, path: str
     if (markers) replace(oursPath, `<<<<<<< ours\n${block(ours)}=======\n${block(theirs)}>>>>>>> theirs\n`)
     return 1
   }
-  if (!treesEqual(current, result.tree)) {
+  const expected = result === normalized ? result.tree : gitDocument(result.tree)
+  if (!treesEqual(current, expected)) {
     const source = write(result.tree)
-    if (!treesEqual(document(source), result.tree)) throw new Error('merged source changed meaning on readback')
+    if (!treesEqual(document(source), expected)) throw new Error('merged source changed meaning on readback')
     replace(oursPath, source)
   }
   return 0
@@ -75,15 +89,16 @@ function merge(basePath: string, oursPath: string, theirsPath: string, path: str
 
 export function gitDriver(args: string[]): number {
   try {
-    if (args.length === 1 && args[0] === '--help') {
+    if (args.length === 1 && (args[0] === '--version' || args[0] === '-V')) {
+      process.stdout.write(`carve-js ${CARVE_VERSION}\n`)
+      return 0
+    }
+    if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
       process.stdout.write(usage)
       return 0
     }
     const [command, ...files] = args
-    if (command === 'diff' && files.length === 7) {
-      const [path, before, , , after] = files as [string, string, string, string, string, string, string]
-      return diff(path, before, after)
-    }
+    if (command === 'diff' && [1, 7, 9].includes(files.length)) return diff(files)
     const markers = files[0] === '--markers'
     if (markers) files.shift()
     if (command === 'merge' && (files.length === 3 || files.length === 4)) {

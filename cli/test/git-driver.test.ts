@@ -47,6 +47,7 @@ it('compares added, wrapped, changed and deleted files through Git', () => {
 
 const messy = '#   Title\n\nBody\n'
 it.each([
+  ['a\nb\nc\n', 'A\nb\nc\n', 'a\nb\nC\n', 'A\nb\nC\n'],
   ['one two\n', 'one\ntwo\n', 'one three\n', 'one three\n'],
   ['- one\n  - two\n', '- one\n   - two\n', '- one\n  - three\n', '- one\n  - three\n'],
   [messy, format(messy), '#   Title\n\nEdited\n', format('#   Title\n\nEdited\n')],
@@ -67,7 +68,10 @@ it.each([
   const conflict = expected.startsWith('<<<<<<<')
   expect(result.status, result.stderr).toBe(conflict ? 1 : 0)
   expect(read()).toBe(expected)
-  if (conflict) expect(git('show', ':2:' + file)).toBe(ours)
+  if (conflict) {
+    expect(git('show', ':2:' + file)).toBe(ours)
+    expect(git('diff', '--cached')).toContain('Unmerged path')
+  }
 })
 
 it('preserves our bytes on no-op, conflict and driver failure', () => {
@@ -95,5 +99,22 @@ it('escapes paths, limits previews and keeps authored changes visible', () => {
     expect(result.stdout).toContain('diff --carve "--help\\nfile"')
     expect(result.stdout).not.toContain('x'.repeat(161))
   }
-  expect(driver('diff', '--json').status).toBe(2)
+  expect(driver('diff', '--json', 'extra').status).toBe(2)
+})
+
+it('accepts Git rename metadata and keeps structural comment boundaries', () => {
+  const { git, save, driver, cwd, read } = repository()
+  save('![a](url)\n%% note\n\nBody\n')
+  git('add', '.')
+  git('commit', '-qm', 'base')
+  git('mv', file, 'new name.crv')
+  save('![a](url)\n%% note\n\nEdited\n', 'new name.crv')
+  git('add', '.')
+  expect(git('diff', '--cached', '-M')).toContain('-> "new name.crv"')
+  save('unchanged')
+  writeFileSync(join(cwd, 'invalid'), Buffer.from([255]))
+  expect(driver('merge', file, file, 'invalid').status).toBe(2)
+  expect(read()).toBe('unchanged')
+  expect(driver('-h').stdout).toContain('Usage:')
+  expect(driver('-V').stdout).toContain('carve-js')
 })
