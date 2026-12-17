@@ -2,6 +2,7 @@
 // Retry only a reported value, and keep each line feed that the reader can still spell.
 import { nodeAtPointer } from './annotation-text.ts'
 import { cloneTree, type DocumentNode } from './ast.ts'
+import { treesEqual } from './ast-json.ts'
 import { buildSource } from './ast-blocks.ts'
 import { inDocumentOrder, type Diagnostic } from './diagnostics.ts'
 import { codeSpan } from './write-code-span.ts'
@@ -10,6 +11,7 @@ import type { WriteOutput, WriterStats } from './write.ts'
 type Written = { output: WriteOutput, stats: WriterStats }
 interface CodeRepair { path: string, value: string, entry: Diagnostic }
 type ProbeContainer = 'list' | 'quote' | 'plain'
+const LOSSES = new Set(['structure-unspellable', 'field-unspellable', 'writer-refused'])
 const ORDERED_INTERRUPT = /^[ \t]*(?:1[.)][ \t]+|[ai][.)][ \t]+|[AI][)][ \t]+|[AI]\.[ \t]{2,})/u
 
 function valuePath(entry: Diagnostic): string | null {
@@ -149,7 +151,7 @@ function repairsOf(document: DocumentNode, diagnostics: readonly Diagnostic[]): 
   return repairs
 }
 
-/** A value that reads back unchanged did not incur a field loss, even if a surrounding block did. */
+/** A value that reads back unchanged did not incur a field loss. What changed beside it did, if no other loss names it. */
 function dropSpelledCodeLosses(document: DocumentNode, output: WriteOutput): WriteOutput {
   const repairs = repairsOf(document, output.diagnostics)
   if (repairs.length === 0) return output
@@ -157,7 +159,31 @@ function dropSpelledCodeLosses(document: DocumentNode, output: WriteOutput): Wri
   const spelled = new Set(repairs.filter(repair => codeAt(readback, repair.path)?.value === repair.value)
     .map(repair => repair.path))
   if (spelled.size === 0) return output
-  return { ...output, diagnostics: output.diagnostics.filter(entry => !spelled.has(entry.path ?? '')) }
+  const kept = output.diagnostics.filter(entry => !spelled.has(entry.path ?? ''))
+  if (kept.some(({ code }) => LOSSES.has(code))) return { ...output, diagnostics: kept }
+  const moved = new Map<string, Diagnostic>()
+  for (const { path, entry } of repairs) {
+    if (!spelled.has(path)) continue
+    const lost = lostBeside(document, readback, path)
+    if (lost !== null) moved.set(lost, { ...entry, code: 'structure-unspellable', path: lost,
+      message: `Carve source cannot spell a ${nodeAtPointer(document, lost)?.type ?? 'code'} node here` })
+  }
+  return { ...output, diagnostics: inDocumentOrder(document, [...kept, ...moved.values()]) }
+}
+
+/** The first node that reads back differently in the block of the code at `path`, or null. */
+function lostBeside(document: DocumentNode, readback: DocumentNode, path: string): string | null {
+  const top = /^\/children\/\d+/u.exec(path)?.[0] ?? ''
+  const block = nodeAtPointer(document, top)
+  const read = nodeAtPointer(readback, top)
+  if (block !== null && read !== null && treesEqual(block, read)) return null
+  const list = path.slice(0, path.lastIndexOf('/', path.length - '/value'.length - 1))
+  for (let at = 0; ; at++) {
+    const node = nodeAtPointer(document, `${list}/${at}`)
+    if (node === null) return list.slice(0, list.lastIndexOf('/'))
+    const other = nodeAtPointer(readback, `${list}/${at}`)
+    if (other === null || !treesEqual(node, other)) return `${list}/${at}`
+  }
 }
 
 function setValue(document: DocumentNode, repair: CodeRepair, value: string): void {

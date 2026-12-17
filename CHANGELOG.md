@@ -11,6 +11,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ### Fixes
 
+- `write` reports a link or image that it cannot write beside a code span over several lines in a quote, a list item or a footnote. It used to return source that reads differently. (#6642)
 - Lint reports `comment-shaped-emphasis` only when both ends of the same span look like a comment.
 
 ### Improvements
