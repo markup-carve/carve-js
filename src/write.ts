@@ -599,6 +599,8 @@ function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput):
 function copyOccurrences(document: DocumentNode): DocumentNode {
   const copied = new WeakMap<object, SlotContainer>()
   function visit<T extends Node>(node: T): T {
+    // Other writer rules, such as hyphen runs, rely on shared text retaining its identity.
+    if (node.type === 'text' && !node.value.startsWith('^') && node.metadata === undefined && !Object.isFrozen(node)) return node
     const copy = { ...node }
     const rule = RULES.get(node.type)
     if (rule !== undefined && isRecord(node)) {
@@ -670,7 +672,6 @@ function slotContainer(parent: SlotContainer, key: string, copied: WeakMap<objec
 
 /** Escape maps use node identity. A caller can reuse text at positions with different line rules. */
 function writableTree(document: DocumentNode): DocumentNode {
-  if (Object.isFrozen(document)) return copyOccurrences(document)
   const seen = new Set<TextNode>()
   const pending: Node[] = [document]
   while (pending.length > 0) {
@@ -678,14 +679,14 @@ function writableTree(document: DocumentNode): DocumentNode {
     if (node === undefined) break
     if (node.type === 'text') {
       if (seen.has(node)) return copyOccurrences(document)
-      seen.add(node)
+      if (node.value.startsWith('^')) seen.add(node)
       if (node.metadata === undefined) continue
     }
     forEachSlot(node, children => {
       for (const child of children) pending.push(child)
     }, undefined, document.extensions)
   }
-  return document
+  return Object.isFrozen(document) ? cloneTree(document) : document
 }
 
 /** The canonical Carve source of a tree, with what could not be written (C2-W-011). The tree is validated first. */

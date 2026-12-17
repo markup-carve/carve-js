@@ -125,3 +125,16 @@ it('keeps a heading label key without rolling back other caret escapes', () => {
   expect(format(source)).toBe(expected)
   expect(format(expected)).toBe(expected)
 })
+
+it('keeps shared hyphen positions when a heading also reuses caret text', () => {
+  const dash = { type: 'text', value: '-' } as const
+  const caret = { type: 'text', value: '^ x' } as const
+  const source = write({
+    type: 'document', astVersion: '3.0', children: [
+      { type: 'paragraph', children: [{ ...dash }, dash, { ...dash }, dash] },
+      { type: 'heading', level: 1, children: [caret, { type: 'soft_break' }, caret] },
+    ],
+  })
+  expect(source).toContain('-\\-\\-\\-\n')
+  expect(source).toContain('= ^ x\n  \\^ x\n')
+})
