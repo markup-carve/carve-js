@@ -20,7 +20,7 @@ import {
   BRACKETED, CLOSING_MARKS, braceAtContentEnd, escapeLineStart, contentBraceBeforeStart, escapeAfter,
   escapeAttributeKey, escapeBefore, escapeBeforeExtension, escapeCloserBeforeBrace, escapeInContent,
   escapeKeyCaret, escapeLoneBracket, escapeLoneClosers, escapeNoteCaret, escapeOwnerBrackets,
-  escapeTextNote, hasOtherForm, lastText,
+  escapeTextNote, hasOtherForm, joinedValue, lastText, leadingTexts,
 } from './write-check-openers.ts'
 
 /** Apply table case five where a reported construct or a prior repair exposes bracket content. */
@@ -502,21 +502,36 @@ export function alignedBlockEnd(c: Check, expected: readonly Node[], read: reado
 }
 
 /** C2-W-124: a split can leave several lines of text in place of one structured inline. */
-export function interruptedInline(c: Check, expected: Node | undefined, read: Node | undefined): Node | undefined {
-  if (expected?.type !== 'paragraph' || read?.type !== 'paragraph' || !hasEmbeddedLine(expected)) return
-  const at = expected.children.findIndex((child, i) => {
-    const actual = read.children[i]
-    return actual === undefined || !writerEqual(c.w, child, actual)
-  })
-  const text = read.children[at]
-  if (text?.type !== 'text') return
-  let node = expected.children[at]
-  // The missing opener may have joined a preceding text run.
-  if (node?.type === 'text') {
-    if (!text.value.startsWith(node.value) || text.value === node.value) return
-    node = expected.children[at + 1]
+export function interruptedInline(c: Check, blocks: readonly Node[], parsed: readonly Node[]): Node | undefined {
+  for (const [i, expected] of blocks.entries()) {
+    const read = parsed[i]
+    if (read && writerEqual(c.w, expected, read)) continue
+    // Beyond the first changed block a fragment could stand in for an unrelated sibling.
+    if (expected.type !== 'paragraph' || read?.type !== 'paragraph' || !hasEmbeddedLine(expected)) return
+    const missing = lostAfterPrefix(expected.children, read.children)
+    return isBreak(missing) ? undefined : missing
   }
-  return node?.type === 'text' || isBreak(node) ? undefined : node
+}
+
+/** Compare a parsed text against the entire supplied run, keeping original node identities. */
+function lostAfterPrefix(children: readonly Node[], parsed: readonly Node[]): Node | undefined {
+  let at = 0
+  for (const actual of parsed) {
+    const node = children[at]
+    if (!node) return
+    if (actual.type === 'text') {
+      // Adjacent supplied texts coalesce, and a lost opener can join the same run.
+      const texts = leadingTexts(children, at)
+      const prefix = joinedValue(texts)
+      if (!actual.value.startsWith(prefix)) return
+      at += texts.length
+      if (actual.value === prefix) continue
+      return children[at]
+    }
+    // A surviving inline can independently lose an attribute.
+    if (node.type !== actual.type) return
+    at++
+  }
 }
 
 /** C2-W-088: the same for a paragraph whose parse `as[at]` ended on an earlier line, as a block opener interrupted it. */

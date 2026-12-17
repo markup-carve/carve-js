@@ -1,4 +1,4 @@
-import type { Node } from '../src/ast.ts'
+import { childNodes, type Node } from '../src/ast.ts'
 import { expect, it } from 'vitest'
 import { CarveWriteError, parse, write, writeWithDiagnostics } from '../src/index.ts'
 
@@ -98,4 +98,69 @@ it.each([
   const source = '> `c\n> | d`![a\n> ' + spelling.replaceAll('\n', '\n> ') + '](u)\n'
   expect(writeWithDiagnostics(tree)).toEqual({ source, diagnostics: [] })
   expect(write(parse(source))).toBe(source)
+})
+
+it('tracks the supplied image index after adjacent text coalesces before surviving code', () => {
+  const tree = parse('> x\n>\n> next')
+  const quote = tree.children[0]
+  const paragraph = quote?.type === 'block_quote' ? quote.children[0] : undefined
+  if (paragraph?.type !== 'paragraph') throw new Error('Expected a paragraph')
+  paragraph.children = [
+    { type: 'code', value: 'c\n| d' }, { type: 'text', value: 'x' }, { type: 'text', value: 'y' },
+    { type: 'code', value: 'z' }, { type: 'image', src: 'u', alt: 'a\n\nb' },
+  ]
+  expect(writeWithDiagnostics(tree).diagnostics).toMatchObject([
+    { code: 'structure-unspellable', path: '/children/0/children/0/children/4' },
+  ])
+  expect(() => write(tree)).toThrow(CarveWriteError)
+})
+
+it('leaves pipe escaping to the table cell when alt lines are joined', () => {
+  const tree = parse('| ![a](u) | other |')
+  let image: Node | undefined = tree.children[0]
+  while (image && image.type !== 'image') image = childNodes(image)[0]
+  if (image?.type !== 'image') throw new Error('Expected an image')
+  image.alt = 'a\n| q |\nb'
+  expect(writeWithDiagnostics(tree).source).toBe('| ![a \\| q \\| b](u) | other |\n')
+})
+
+it('does not blame a later intact code span when its text sibling changes form', () => {
+  const tree = parse('> ![a](u)\n>\n> `z`x')
+  const quote = tree.children[0]
+  if (quote?.type !== 'block_quote') throw new Error('Expected a quote')
+  const [first, second] = quote.children
+  if (first?.type !== 'paragraph' || second?.type !== 'paragraph') throw new Error('Expected paragraphs')
+  first.children = [{ type: 'image', src: 'u', alt: 'a\n\nb' }]
+  second.children[1] = { type: 'text', value: 'x\ny' }
+  const paths = writeWithDiagnostics(tree).diagnostics.map(entry => entry.path)
+  expect(paths).toContain('/children/0/children/0/children/0')
+  expect(paths).not.toContain('/children/0/children/1/children/0')
+})
+
+it('retains the image loss when a surviving code span loses its direction', () => {
+  const tree = parse('> x\n>\n> next')
+  const quote = tree.children[0]
+  const paragraph = quote?.type === 'block_quote' ? quote.children[0] : undefined
+  if (paragraph?.type !== 'paragraph') throw new Error('Expected a paragraph')
+  paragraph.children = [
+    { type: 'code', value: 'c\n| d', dir: 'rtl' }, { type: 'image', src: 'u', alt: 'a\n\nb' },
+  ]
+  expect(writeWithDiagnostics(tree).diagnostics.map(entry => entry.path)).toContain('/children/0/children/0/children/1')
+  expect(() => write(tree)).toThrow(CarveWriteError)
+})
+
+it('stops comparing inline positions after a split text block', () => {
+  const tree = parse('> a\n>\n> `z`x')
+  const quote = tree.children[0]
+  if (quote?.type !== 'block_quote') throw new Error('Expected a quote')
+  const [first, second] = quote.children
+  if (first?.type !== 'paragraph' || second?.type !== 'paragraph') throw new Error('Expected paragraphs')
+  first.children = [{ type: 'text', value: 'a\n\nb' }]
+  second.children[1] = { type: 'text', value: 'x\ny' }
+  expect(writeWithDiagnostics(tree).diagnostics.map(entry => entry.path)).not.toContain('/children/0/children/1/children/0')
+})
+
+it('keeps the final alt line bare when the following text pipe takes the escape', () => {
+  const source = '![a\n| q |](u)\\|\n'
+  expect(writeWithDiagnostics(parse(source))).toEqual({ source, diagnostics: [] })
 })

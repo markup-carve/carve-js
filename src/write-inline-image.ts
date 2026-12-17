@@ -20,7 +20,19 @@ export function imageNode(w: ReadbackWriter & RepairWriter & Pick<Writer, 'forms
   const pipes = (flags & IN_CELL) !== 0
   if (node.key === undefined && /[\r\n]/u.test(node.tooltip ?? '')) lose(w, node, 'tooltip')
   const alt = collapsedAlt(node, imageAlt(node, w.bareAlts))
-  return `![${pipes ? escapePipes(alt) : alt}]${target(node, node.src, pipes, (flags & TICKED_CELL) !== 0)}`
+  return `![${pipes ? escapePipes(alt) : protectAltLines(alt)}]${target(node, node.src, pipes, (flags & TICKED_CELL) !== 0)}`
+}
+
+/** C2-W-092, C2-W-097: only interior lines can stand alone between the image brackets.
+ * Pipe cells join the lines and escape their own separators instead. */
+function protectAltLines(alt: string): string {
+  if (!alt.includes('\n')) return alt
+  const lines = alt.split('\n')
+  for (let i = 1; i < lines.length - 1; i++) {
+    const line = lines[i]!
+    if (isThematicBreak(line, 0, line.length) || rowClosingPipe(line, 0, line.length) >= 0) lines[i] = '\\' + line
+  }
+  return lines.join('\n')
 }
 
 /** C2-W-075: the alt text of a collapsed or shortcut reference folds to its key (C2-I-079), or a spelling of it does. */
@@ -147,7 +159,7 @@ export function altSource(alt: string, bare = false, swap = true, every = false)
   const raw = rawAtoms(alt, lone)
   if (every) everyBracket(alt, raw, lone)
   else if (!bare) unpartnered(alt, raw, lone, swap)
-  altBlockMarkers(alt, lone)
+  altListMarkers(alt, lone)
   let out = ''
   for (let at = 0; at < alt.length; at++) {
     const char = alt[at]!
@@ -158,8 +170,8 @@ export function altSource(alt: string, bare = false, swap = true, every = false)
   return out
 }
 
-/** C2-W-097: a continued alt line must not interrupt the paragraph in its enclosing block. */
-export function altBlockMarkers(alt: string, lone: Set<number>): void {
+/** C2-W-097: a continued alt line must not become a list item in its enclosing block. */
+export function altListMarkers(alt: string, lone: Set<number>): void {
   for (let start = alt.indexOf('\n') + 1; start > 0 && start < alt.length; start = alt.indexOf('\n', start) + 1) {
     const end = alt.indexOf('\n', start)
     const lineEnd = end < 0 ? alt.length : end
@@ -171,8 +183,6 @@ export function altBlockMarkers(alt: string, lone: Set<number>): void {
 
 /** Escape the first punctuation mark of a continued alt line's block opener. */
 function altLineMarker(alt: string, start: number, end: number): number {
-  // On the last line the closing bracket follows the content, so neither form stands alone.
-  if (end < alt.length && (isThematicBreak(alt, start, end) || rowClosingPipe(alt, start, end) >= 0)) return start
   if (alt[start] === ':') {
     const line = alt.slice(start, end) + (end === alt.length ? ']' : '')
     if (divRunLength(line, 0, line.length) > 0) return start
