@@ -3,12 +3,11 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
-import { escapeDashTail } from './write-check-stageb.ts'
+import { repairDashBoundary } from './write-check-stageb.ts'
 import { pushAll } from './arrays.ts'
 import { treesEqual } from './ast-json.ts'
 import {
-  childNodes, isBreak,
-  writtenInlines, type EmphasisNode,
+  childNodes, isBreak, writtenInlines, type EmphasisNode,
   type Node, type StrongNode, type TextNode,
 } from './ast.ts'
 import { BACKSLASH, BRACKET_CLOSE, BRACKET_OPEN, CARET } from './chars.ts'
@@ -655,7 +654,7 @@ export function readsNeighbor(c: Check, e: Node, es: readonly Node[], i: number,
     return true
   }
   if (e.type !== 'smart_punctuation' || a.type !== 'smart_punctuation' || (e.kind === a.kind && e.source === a.source)) return false
-  return escapeDashTail(c, es, i) || escapeSmartSideAfterConstruct(c, es, i, next)
+  return escapeSmartSideAfterConstruct(c, es, i, next)
 }
 
 /** A text quote whose own opener is being escaped can restore the following smart quote on the next parse. */
@@ -775,6 +774,7 @@ export function matchNode(c: Check, e: Node, es: readonly Node[], as: readonly N
     at.j++
     return true
   }
+  if (e.type === 'smart_punctuation' && repairDashBoundary(c, es, as, at, owner)) return true
   if (readsNeighbor(c, e, es, at.i, a)) return false
   repairCommentCloser(c, es, at.i, e, a)
   const outer = c.cut

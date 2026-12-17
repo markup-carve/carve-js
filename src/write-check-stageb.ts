@@ -1,5 +1,5 @@
 // Ordered Stage B repairs for missing writer nodes.
-import { childNodes, isBreak, type Node, type TextNode } from './ast.ts'
+import { childNodes, isBreak, type Node, type NodeOfType, type TextNode } from './ast.ts'
 import { plainNameEnd } from './inline-atoms.ts'
 import { writeInlines } from './write-inline.ts'
 import { isAttributeLine } from './lines.ts'
@@ -14,7 +14,7 @@ import { classRunEnd, emptyMemo, readAttributeBlock } from './attributes.ts'
 import { BRACED_MARKS, CLASS_KEY_REST } from './inline-tables.ts'
 import { REPAIR_CASES } from './write-repair-tables.ts'
 import { compareInlines, escapeUnclosedBrackets, nodeBreaks } from './write-check.ts'
-import { escapeOpeningBrace, escapeSmartNeighbor, sigilBracket, readsOn, textAt } from './write-inline-compare.ts'
+import { type Cursor, isPaired, escapeOpeningBrace, escapeSmartNeighbor, sigilBracket, readsOn, textAt } from './write-inline-compare.ts'
 import {
   BRACKETED, CLOSING_MARKS, braceAtContentEnd, escapeLineStart, contentBraceBeforeStart, escapeAfter,
   escapeAttributeKey, escapeBefore, escapeBeforeExtension, escapeCloserBeforeBrace, escapeInContent,
@@ -169,7 +169,12 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
       (node.kind === 'right_single_quote' || node.kind === 'right_double_quote') && escapeAfter(c, es, i)
   },
   sigil_before_footnote_reference: (c, es, i) => es[i]?.type === 'footnote_ref' && escapeBefore(c, es, i),
-  dash_followed_by_text_hyphen: escapeDashTail,
+  dash_followed_by_text_hyphen: (c, es, i) => {
+    const node = es[i]
+    const next = textAt(es, i + 1)
+    return node?.type === 'smart_punctuation' && /^-+$/u.test(node.source) &&
+      next?.value.startsWith('-') === true && escapeAfter(c, es, i)
+  },
   closer_or_bracket_in_node: (c, es, i) => {
     const node = es[i]
     return node !== undefined && (escapeBeforeExtension(c, es, i) || escapeCloserBeforeBrace(c, es, i) || escapeUnclosedBrackets(c, node) ||
@@ -202,20 +207,38 @@ function escapeNameCloser(c: Check, node: Node): boolean {
   const name = children.at(-2)
   const tail = children.at(-1)
   if (tail?.type !== 'text' || (name?.type !== 'tag' && name?.type !== 'mention') || name.attrs !== undefined) return false
-  if (!/^[.-]+$/u.test(tail.value)) return false
+  // C2-W-099 already breaks a text hyphen run at its second hyphen.
+  if (!/^[.-]+$/u.test(tail.value) || tail.value.includes('--')) return false
   const bare = (name.type === 'tag' ? name.name : name.target) + tail.value + mark
   return plainNameEnd(bare, 0) === bare.length && escapeAt(c, tail, tail.value.length - 1)
 }
 
-/** C2-W-125, case four. Regrouping can change the first dash well before the text hyphen. */
-export function escapeDashTail(c: Check, es: readonly Node[], i: number): boolean {
-  let end = i
-  for (let node = es[end]; node?.type === 'smart_punctuation' && /^-+$/u.test(node.source); node = es[++end]) {
-    if (node.attrs !== undefined || c.scannedDashes?.has(node)) return false
-    c.scannedDashes ??= new Set()
-    c.scannedDashes.add(node)
-  }
-  return end > i && textAt(es, end)?.value.startsWith('-') === true && escapeAfter(c, es, end - 1)
+function isDash(node: Node | undefined): node is NodeOfType<'smart_punctuation'> {
+  return node?.type === 'smart_punctuation' && (node.source === '--' || node.source === '---')
+}
+
+function dashTail(es: readonly Node[], start: number): number {
+  let end = start
+  while (isDash(es[end]) && es[end]?.attrs === undefined) end++
+  return end
+}
+
+/** C2-W-125, case four. Regrouping can absorb the text hyphen before comparison reaches it. */
+export function repairDashBoundary(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, owner: Node): boolean {
+  const expected = es[at.i]
+  const actual = as[at.j]
+  if (!isDash(expected) || !isDash(actual) || expected.source === actual.source) return false
+  if (isDash(as[at.j + 1]) || !isDash(es[at.i + 1])) return false
+  const end = dashTail(es, at.i)
+  const tail = textAt(es, end)
+  if (tail === null || !/^-($|[^-])/u.test(tail.value) || !escapeAt(c, tail, 0)) return false
+
+  at.j++
+  if (at.j === as.length && isPaired(owner) && hasOtherForm(c, owner)) changeForm(c, owner)
+  // Resume at the first unconsumed character, even when the dash counts differ.
+  at.i = tail.value.length === 1 ? end + 1 : end
+  at.vi = at.i === end ? 1 : 0
+  return true
 }
 
 /** Look through a missing node for the brace that swallowed one of its nested closers. */
