@@ -1,5 +1,3 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import * as options from '../../src/options.ts'
@@ -7,11 +5,9 @@ import { parseArgs } from '../flags.ts'
 import { run } from '../run.ts'
 
 it('reuses default render settings without sharing flags or file resolvers', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'carve-settings-'))
+  const dir = join(import.meta.dirname, 'fixtures', 'render-default')
   const plain = join(dir, 'plain.crv')
   const included = join(dir, 'included.crv')
-  writeFileSync(plain, 'x 中 e\u0301\n')
-  writeFileSync(included, '{{ plain.crv }}\n')
 
   const read = vi.spyOn(options, 'readOptions')
   const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
