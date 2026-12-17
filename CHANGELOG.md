@@ -9,13 +9,23 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-18
+
 ### Fixes
 
-- Lint reports `comment-shaped-emphasis` only when both ends of the same span look like a comment.
+- GFM import keeps indented paragraph text, footnote calls, and renamed table notes in order (#6615, #6616, #6617).
+- Editing a table preserves untouched rows and comments inside continued rows (#6619, #6621).
+- Diagnostics use original byte counts and highlight denied URLs, escaped destinations, and fields lost during formatting. Lint handles initial byte order marks and unusual line separators (#6624, #6625, #6626, #6628, #6630).
+- The writer preserves escaped punctuation, literal hyphens, image descriptions, and multiline code. It identifies lost links, wrappers, and blank lines (#6629, #6631, #6644, #6646, #6648).
+- Parsing respects list depth limits, hard breaks after carets, and trailing attributes on div and code fences (#6632, #6634, #6640).
+- Lint flags comment-like emphasis only when literal stars appear at both ends (#6635, #6637).
 
 ### Improvements
 
-- HTML round trips preserve frontmatter and later metadata blocks, including their attributes, in inert templates (markup-carve/carve#7369).
+- Enable Git diff and three-way merge drivers for Carve documents (#6636).
+- HTML round trips preserve frontmatter and later metadata blocks with their attributes (#6633).
+- Style checks are opt-in, and six lint checks use more context (#6641).
+- Repeated HTML rendering and parsing malformed attributes require less work (#6639, #6643).
 
 ## [0.2.2] - 2026-12-14
 
@@ -942,7 +952,8 @@ references and external fragment links need manual review. See the
 - Two touching backtick runs, such as adjacent code spans, are separated by an empty comment `{%  %}` (#1818, #1833) in the Carve writer and the HTML importer, instead of merging into one span.
 - The Markdown importer ends a fence in a list item where the item ends (#1823), measures a fence's indent from its item's content column (#1825), and writes a fence on an item's first line as code without converting its body (#1836).
 
-[Unreleased]: https://github.com/markup-carve/carve-js/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/markup-carve/carve-js/compare/0.2.3...HEAD
+[0.2.3]: https://github.com/markup-carve/carve-js/compare/0.2.2...0.2.3
 [0.2.0]: https://github.com/markup-carve/carve-js/compare/0.1.17...0.2.0
 [0.1.17]: https://github.com/markup-carve/carve-js/compare/0.1.16...0.1.17
 [0.1.16]: https://github.com/markup-carve/carve-js/compare/0.1.15...0.1.16
