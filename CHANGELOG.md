@@ -9,6 +9,10 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+### Improvements
+
+- HTML round trips preserve frontmatter and later metadata blocks, including their attributes, in inert templates (markup-carve/carve#7369).
+
 ## [0.2.2] - 2026-12-14
 
 ### Fixes

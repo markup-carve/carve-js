@@ -3,11 +3,11 @@ import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5
 import { impliedClose } from './html-parser.ts'
 import type {
   AbbreviationDefNode, Attrs, Block, FigureGroupNode, FootnoteNode, Inline, LinkReferenceDefinitionNode,
-  SnippetDefinitionNode,
 } from '../../src/index.ts'
 import {
   attrsOf, classNames, finding, isKey, VALUE_REPORTS, type Context, type HtmlImportCode, type ImportDiagnostic,
 } from './kit.ts'
+import type { TemplateBlock } from './html-template.ts'
 import type { DefinitionAttrs } from './html-reference-attrs.ts'
 import { mappedAlignment, type AlignmentClasses } from './html-alignment-classes.ts'
 
@@ -15,7 +15,7 @@ import { mappedAlignment, type AlignmentClasses } from './html-alignment-classes
 export const CARRIERS: ReadonlySet<string> = new Set([
   'data-marker', 'data-carve-explicit-id', 'data-carve-generated-id', 'data-carve-ref', 'data-carve-ref-collapsed',
   'data-carve-ref-shortcut', 'data-carve-ref-attrs', 'data-carve-autolink', 'data-carve-footnote-label', 'data-carve-inline-footnote',
-  'data-carve-raw', 'data-carve-abbreviations', 'data-carve-label', 'data-carve-tight', 'data-carve-xref',
+  'data-carve-raw', 'data-carve-abbreviations', 'data-carve-frontmatter', 'data-carve-label', 'data-carve-tight', 'data-carve-xref',
   'data-carve-caption-number', 'data-carve-div', 'data-carve-line-block', 'data-carve-src', 'data-carve-source-level',
   'data-carve-snippet', 'data-carve-snippet-mark', 'data-carve-snippet-scope', 'data-carve-snippets', 'data-carve-loose',
 ])
@@ -37,6 +37,7 @@ const CARRIER_READ_ON: Readonly<Record<string, readonly string[]>> = {
   'data-carve-inline-footnote': ['li'],
   'data-carve-raw': ['span'],
   'data-carve-abbreviations': ['template'],
+  'data-carve-frontmatter': ['template'],
   'data-carve-label': ['pre'],
   'data-carve-tight': ['ul', 'ol'],
   'data-carve-loose': ['ul', 'ol'],
@@ -86,8 +87,8 @@ export interface HtmlContext extends Context {
   definitionAttrs?: Map<string, DefinitionAttrs | null>
   /** Whether a collapsed or shortcut form carrier was read, so the form read-back has work (C2-H-186). */
   referenceForms?: boolean
-  /** The templates that stand where a render writes them, and the definitions each holds. */
-  templates: Map<Html.Element, (AbbreviationDefNode | SnippetDefinitionNode)[]>
+  /** The templates that stand where a render writes them, and the blocks each holds. */
+  templates: Map<Html.Element, TemplateBlock[]>
   /** C2-H-217: the ordinals of the accepted snippet carriers. */
   snippetOrdinals?: Set<string>
   /** Parsed HTML nodes plus table slots charged when the table reader builds cells. */
