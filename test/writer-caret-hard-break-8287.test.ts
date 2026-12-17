@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { writeWithLinkKeys, writeWithLossBudget } from '../src/write.ts'
 import { format, lint, write } from '../src/index.ts'
 
 it('escapes a text caret when only the hard break writes content after it', () => {
@@ -52,4 +53,20 @@ it.each(['plain', 'proxy', 'null', 'extension'])('escapes only reused continuati
   })
   expect(source).toBe('= ^ x\n  \\^ x\n')
   expect(format(source)).toBe(source)
+})
+
+it('keeps inherited children and isolates text for all writer options', () => {
+  const text = { type: 'text', value: '^ x' } as const
+  class SuppliedDocument {
+    readonly type = 'document'
+    readonly astVersion = '3.0'
+    get children() {
+      return [{ type: 'heading' as const, level: 1 as const, children: [text, { type: 'soft_break' as const }, text] }]
+    }
+  }
+  const doc = new SuppliedDocument()
+  const expected = '= ^ x\n  \\^ x\n'
+  expect(write(doc)).toBe(expected)
+  expect(writeWithLinkKeys(doc, new Set())).toBe(expected)
+  expect(writeWithLossBudget(doc, { allowed: new Set(), keep: Infinity }).output.source).toBe(expected)
 })

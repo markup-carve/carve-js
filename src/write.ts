@@ -592,11 +592,21 @@ function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput):
   return repairReadsBack(document, candidate) ? candidate : output
 }
 
-/** Copy validated AST records by occurrence. Structured cloning would preserve shared references. */
+/** Copy each occurrence of a validated AST record, including fields supplied by class getters. */
 function copyOccurrences<T>(value: T): T {
   if (value === null || typeof value !== 'object') return value
-  const copy = Array.isArray(value) ? [...value] as T : { ...value }
-  for (const key of Object.keys(value) as (keyof T)[]) copy[key] = copyOccurrences(value[key])
+  if (Array.isArray(value)) return value.map(copyOccurrences) as T
+  const copy = { ...value }
+  for (let owner: object | null = value; owner !== null && owner !== Object.prototype; owner = Reflect.getPrototypeOf(owner)) {
+    for (const key of Object.getOwnPropertyNames(owner)) {
+      if (owner !== value && (key === 'constructor' || Object.hasOwn(copy, key))) continue
+      const field = value[key as keyof T]
+      if (typeof field === 'function') continue
+      Object.defineProperty(copy, key, {
+        value: copyOccurrences(field), writable: true, enumerable: true, configurable: true,
+      })
+    }
+  }
   return copy
 }
 
@@ -606,7 +616,8 @@ function writableTree(document: DocumentNode): DocumentNode {
   const seen = new Set<TextNode>()
   const pending: Node[] = [document]
   while (pending.length > 0) {
-    const node = pending.pop()!
+    const node = pending.pop()
+    if (node === undefined) break
     if (node.type === 'text') {
       if (seen.has(node)) return copyOccurrences(document)
       seen.add(node)
@@ -642,7 +653,7 @@ export function writeForImport(document: DocumentNode, legacyDash = false): Writ
   if (!first.diagnostics.some(entry => entry.code === 'structure-unspellable') || !hasNestedBracketText(document)) {
     return legacyDash ? bareDashAfterLiteralLabel(document, first) : first
   }
-  const repaired = writeTreeWithStats(document, undefined, 'repair').output
+  const repaired = writeTreeWithStats(writableTree(document), undefined, 'repair').output
   const preferred = repaired.diagnostics.some(entry => entry.code === 'structure-unspellable') || !repairReadsBack(document, repaired)
     ? first : repaired
   return legacyDash ? bareDashAfterLiteralLabel(document, preferred) : preferred
@@ -655,6 +666,7 @@ export function writeForImport(document: DocumentNode, legacyDash = false): Writ
 export function writeWithLossBudget(document: DocumentNode, budget: LossBudget, legacyDash = false):
   { output: WriteOutput, dropped: number } {
   validateTree(document)
+  document = writableTree(document)
   const { output, stats } = writeTreeWithStats(document, undefined, 'plan', true, undefined, undefined, undefined, budget)
   if (output.diagnostics.some(entry => entry.code === 'structure-unspellable') && hasNestedBracketText(document)) {
     const repaired = writeTreeWithStats(document, undefined, 'repair', true, undefined, undefined, undefined, budget)
@@ -674,7 +686,7 @@ export function writeWithLossBudget(document: DocumentNode, budget: LossBudget, 
 export function writeWithLinkKeys(document: DocumentNode, linkKeys: ReadonlySet<string>,
   abbreviations?: ReadonlyMap<string, string>): string {
   validateTree(document)
-  const result = writeTreeWithStats(document, undefined, 'plan', true, linkKeys, undefined, undefined, undefined,
+  const result = writeTreeWithStats(writableTree(document), undefined, 'plan', true, linkKeys, undefined, undefined, undefined,
     abbreviations).output
   if (writerHasLoss(result.diagnostics)) throw new CarveWriteError(result.diagnostics)
   return result.source
