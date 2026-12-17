@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { lint } from '../src/index.ts'
 import { includes } from './support/includes.ts'
 
-const overlap = '{aligns=left,right}\n|={<} a |={>} b |\n'
+const overlap = '{aligns=right,left}\n|={<} a |={>} b |\n'
 
 describe('lint with includes keeps distinct findings on one range', () => {
   it('reports table-column-overlap once per column, as lint without includes does', () => {
