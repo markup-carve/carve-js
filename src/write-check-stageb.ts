@@ -1,5 +1,5 @@
 // Ordered Stage B repairs for missing writer nodes.
-import { childNodes, isBreak, type Node, type NodeOfType, type TextNode } from './ast.ts'
+import { childNodes, forEachSlot, isBreak, type Node, type NodeOfType, type TextNode } from './ast.ts'
 import { plainNameEnd } from './inline-atoms.ts'
 import { writeInlines } from './write-inline.ts'
 import { isAttributeLine } from './lines.ts'
@@ -215,6 +215,21 @@ function escapeNameCloser(c: Check, node: Node): boolean {
 
 function isDash(node: Node | undefined): node is NodeOfType['smart_punctuation'] & { source: '--' | '---' } {
   return node?.type === 'smart_punctuation' && (node.source === '--' || node.source === '---')
+}
+
+/** Regrouped dashes can hide later C2-W-125 case four boundaries from the comparison. */
+export function dashRepairs(nodes: readonly Node[]): [TextNode, number][] {
+  const repairs: [TextNode, number][] = []
+  for (const node of nodes) {
+    forEachSlot(node, (children) => {
+      let afterDash = false
+      for (const child of children) {
+        if (afterDash && child.type === 'text' && child.value.startsWith('-')) repairs.push([child, 0])
+        afterDash = isDash(child) && child.attrs === undefined
+      }
+    })
+  }
+  return repairs
 }
 
 function dashRun(nodes: readonly Node[], start: number): { end: number, width: number } {
