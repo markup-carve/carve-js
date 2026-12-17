@@ -9,6 +9,10 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+### Fixes
+
+- Lint reports `comment-shaped-emphasis` only when both ends of the same span look like a comment.
+
 ### Improvements
 
 - HTML round trips preserve frontmatter and later metadata blocks, including their attributes, in inert templates (markup-carve/carve#7369).
