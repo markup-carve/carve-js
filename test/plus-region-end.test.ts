@@ -28,6 +28,6 @@ describe('attachment region end', () => {
   })
 
   it('writes the plus-free form with the sibling outside the host', () => {
-    expect(fixSource('- a\n+\n# h\nz\n', {}).output).toBe('- a\n\n  # h\nz\n')
+    expect(fixSource('- a\n+\n# h\nz\n', { rules: { 'plus-attach': 'on' } }).output).toBe('- a\n\n  # h\nz\n')
   })
 })
