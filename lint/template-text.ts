@@ -14,7 +14,7 @@ function templateText(run: ModelInline, context: LintContext): string {
     const candidates = context.source.includes('{{') ? /[{}]/ : /\{[A-Za-z_][A-Za-z0-9_-]*\}/
     for (const record of context.dataWalk?.inline ?? []) {
       if (record.type !== 'text_run' || !candidates.test(record.text)) continue
-      const path = paragraph(record, context)
+      const path = leafPath(record, context)
       let group = groups.get(path)
       if (group === undefined) groups.set(path, group = new TemplateGroup())
       group.add(record)
@@ -24,10 +24,9 @@ function templateText(run: ModelInline, context: LintContext): string {
   return index.get(run) ?? run.text
 }
 
-function paragraph(record: ModelInline, context: LintContext): string {
+function leafPath(record: ModelInline, context: LintContext): string {
   let path = record.path
-  if (record.leaf !== 'paragraph') return path
-  while (path !== '' && context.nodeTypes.get(path) !== 'paragraph') {
+  while (path !== '' && context.nodeTypes.get(path) !== record.leaf) {
     path = path.slice(0, Math.max(0, path.lastIndexOf('/')))
   }
   return path || record.path
@@ -43,28 +42,35 @@ class TemplateGroup {
   add(run: ModelInline): void {
     const text = run.text
     const memo = emptyMemo()
+    const identifier = /\{[A-Za-z_][A-Za-z0-9_-]*\}/y
     let last = -1
     for (let at = 0; at < text.length; at++) {
       if (text[at] === '\\') { at++; continue }
       if (text.startsWith('{{', at)) {
         this.opens.push(this.slots.length)
+        this.slots.push({ run, at, bare: false, glued: false })
         this.slots.push({ run, at: at + 1, bare: false, glued: false })
         at++
       } else if (text.startsWith('}}', at)) {
         this.close()
         at++
       } else if (text[at] === '{') {
-        const end = readAttributeBlock(text, at, text.length, memo, null)
+        identifier.lastIndex = at
+        const slot = identifier.test(text)
+        const end = slot ? identifier.lastIndex : readAttributeBlock(text, at, text.length, memo, null)
         if (end <= at) continue
-        const glued = last === at
-        const previous = this.slots.at(-1)
-        if (glued && previous) previous.glued = true
-        const bare = run.leaf === 'paragraph' && /^\{[A-Za-z_][A-Za-z0-9_-]*\}$/.test(text.slice(at, end))
-        this.slots.push({ run, at, bare, glued })
+        this.addSlot(run, at, last === at, slot)
         last = end
         at = end - 1
       }
     }
+  }
+
+  private addSlot(run: ModelInline, at: number, glued: boolean, slot: boolean): void {
+    const previous = this.slots.at(-1)
+    if (glued && previous) previous.glued = true
+    const bare = run.leaf === 'paragraph' && slot
+    this.slots.push({ run, at, bare, glued })
   }
 
   private close(): void {

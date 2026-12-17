@@ -199,11 +199,18 @@ export function bracketPairEndsForLeaf(lines: readonly { text: string, start: nu
 }
 
 /** C2-W-107: search visible text, never an attribute, destination or braced delimiter. */
+function hasVisibleSlash(text: string): boolean {
+  for (let at = text.indexOf('/'); at >= 0; at = text.indexOf('/', at + 1)) {
+    if (text[at - 1] !== '{' && text[at + 1] !== '}') return true
+  }
+  return false
+}
+
 export function globSlash(node: Node, context: LintContext): boolean {
   const pending = [...writtenInlines(node)]
   for (let child = pending.pop(); child !== undefined; child = pending.pop()) {
     if (OPAQUE_INLINE.has(child.type)) continue
-    if (child.type === 'text' && child.value.includes('/')) return true
+    if (child.type === 'text' && hasVisibleSlash(child.value)) return true
     if (child.type === 'emphasis' && child.pos !== undefined) {
       const start = context.chars[child.pos.startOffset]
       if (start !== undefined && context.source[start] === '/') return true

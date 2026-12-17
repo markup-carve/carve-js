@@ -34,7 +34,7 @@ it('requires a conflicting head mark even inside an unresolved extension slot', 
 })
 
 it('excludes protected slashes independently of other rules', () => {
-  for (const input of ['*.NET `docs/`*', '*.NET {/em/}*', '*.NET [docs](/guide)*']) {
+  for (const input of ['*.NET `docs/`*', '*.NET {/em/}*', '*.NET {/oops*', '*.NET /}*', '*.NET [docs](/guide)*']) {
     const found = lint(input, { rules: { 'block-marker-as-text': 'off', 'inline-attribute-as-text': 'off' } })
     expect(found.some(d => d.code === 'glob-shaped-strong')).toBe(false)
   }
@@ -42,10 +42,19 @@ it('excludes protected slashes independently of other rules', () => {
 
 it('balances templates across siblings and counts only real bare slots', () => {
   for (const [input, count] of [
+    ['Page {_page} of {total}', 0],
+    ['= Hello {{ x *and {.test}* }}', 0],
     ['A {{ *bold* {.cl} }}.', 0],
     ['Use {title="{x}"} and {only} here.', 2],
     ['Page {page} of {pages}{{suffix}}.', 0],
   ] as const) {
     expect(lint(input).filter(d => d.code === 'unattached-inline-attribute'), input).toHaveLength(count)
   }
+})
+
+it('keeps the complete glued attribute range before a balanced template', () => {
+  const input = 'Hi {.x}{.y}{{name}}'
+  const ranges = lint(input).filter(d => d.code === 'unattached-inline-attribute')
+    .map(d => input.slice(d.range?.startOffset, d.range?.endOffset))
+  expect(ranges).toEqual(['{.x}{.y}'])
 })
