@@ -40,8 +40,8 @@ describe('fix output is lint closed', () => {
     }
   })
 
-  it('braces a migrated span where two fixes would make a comment shape', () => {
-    expect(fix('**_x_**\n').output).toBe('*{/x/}*\n')
+  it('keeps migrated emphasis bare inside strong', () => {
+    expect(fix('**_x_**\n').output).toBe('*/x/*\n')
     expect(counts(fix('**_x_**\n').output).get('comment-shaped-emphasis')).toBeUndefined()
   })
 
@@ -91,6 +91,6 @@ describe('fix output is lint closed', () => {
       { startOffset: 1, endOffset: 3, replacement: '*' },
       { startOffset: 6, endOffset: 8, replacement: '*' },
     ])
-    expect(fix(source).output).toBe('_*{/a/}*\n')
+    expect(fix(source).output).toBe('_*/a/*\n')
   })
 })
