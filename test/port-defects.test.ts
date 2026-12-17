@@ -33,10 +33,10 @@ describe('C2-B-117/119: an opener word is the longest run of its characters', ()
 
   it('C2-B-105: an attribute block glued to an admonition name does not stop the admonition', () => {
     expect(first('::: note{start=9}\ntext\n:::\n')).toMatchObject({ type: 'admonition', kind: 'note' })
-    expect(first('::: note{start=9}\ntext\n:::\n')).not.toHaveProperty('attrs')
+    expect(first('::: note{start=9}\ntext\n:::\n')).toHaveProperty('attrs.keyValues', [['start', '9']])
     expect(first('::: note {start=9}\ntext\n:::\n')).toMatchObject({ type: 'admonition', kind: 'note' })
-    expect(findings('::: note{start=9}\ntext\n:::\n')).toEqual(['fence-opener-fallback'])
-    expect(findings('::: tip {.x}\ntext\n:::\n')).toEqual(['fence-title-syntax'])
+    expect(findings('::: note{start=9}\ntext\n:::\n')).toEqual([])
+    expect(findings('::: tip {.x}\ntext\n:::\n')).toEqual([])
     expect(first('::: toc{x}\n:::\n')).toMatchObject({ type: 'directive', kind: 'toc' })
   })
 
@@ -44,7 +44,8 @@ describe('C2-B-117/119: an opener word is the longest run of its characters', ()
     for (const word of ['{', '{.x}', ')', '*', '%% c']) {
       const div = first(`::: ${word}\nq\n:::\n`)
       expect(div).toMatchObject({ type: 'div' })
-      expect(div).not.toHaveProperty('attrs')
+      if (word === '{.x}') expect(div).toHaveProperty('attrs.classes', ['x'])
+      else expect(div).not.toHaveProperty('attrs')
     }
     expect(first('::: >\nq\n:::\n')).toMatchObject({ type: 'block_quote' })
     expect(first('::: |\nq\n:::\n')).toMatchObject({ type: 'line_block' })
@@ -61,7 +62,7 @@ describe('C2-B-117/119: an opener word is the longest run of its characters', ()
       expect(code.syntax).toBe(syntax)
       expect(code).not.toHaveProperty('title')
     }
-    expect(findings(`${FENCE}py{.x}\ncode\n${FENCE}\n`)).toEqual(['fence-opener-fallback'])
+    expect(findings(`${FENCE}py{.x}\ncode\n${FENCE}\n`)).toEqual([])
     expect(findings(`${FENCE}js}\ncode\n${FENCE}\n`)).toEqual(['fence-title-syntax'])
   })
 

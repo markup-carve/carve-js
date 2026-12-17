@@ -181,13 +181,14 @@ describe('C2-B-127: `figure` with no title and no label gives a figure group', (
     expect(render('::: figure/*x*/\n![a](a.png)\n:::\n')).toBe('<figure class="carve-figure-group">\n  <img src="a.png" alt="a">\n</figure>')
   })
 
-  it('C2-B-105: an attribute block on the opener is neither a title nor a label, and is not applied', () => {
+  it('C2-B-254: only terminal attributes apply to a figure group', () => {
     for (const rest of [' {#f}', '{#f}', '{.c} x']) {
       const src = `::: figure${rest}\n| x |\n:::\n`
       expect(first(src)).toMatchObject({ type: 'figure_group' })
-      expect(first(src)).not.toHaveProperty('attrs')
+      if (rest.endsWith('x')) expect(first(src)).not.toHaveProperty('attrs')
+      else expect(first(src)).toHaveProperty('attrs.id', 'f')
     }
-    expect(findings('::: figure{#f}\n| x |\n:::\n')).toEqual(['fence-opener-fallback'])
+    expect(findings('::: figure{#f}\n| x |\n:::\n')).toEqual([])
   })
 
   it('C2-B-127: with a title or a label it is a plain div with the class `figure`', () => {

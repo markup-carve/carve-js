@@ -46,7 +46,7 @@ describe('fence-title-syntax messages', () => {
 
   it('C2-B-122: a div takes the further-words message, not the code-fence one, after a title', () => {
     expect(titleMessages('::: note "T" x\nx\n:::\n')).toEqual([FURTHER('::: note "T"')])
-    expect(titleMessages(':::: js "t" {.b}\nx\n::::\n')).toEqual([FURTHER(':::: js "t"')])
+    expect(titleMessages(':::: js "t" {.b}\nx\n::::\n')).toEqual([])
     expect(titleMessages('::: "t"\tx\nx\n:::\n')).toEqual([FURTHER('::: "t"')])
   })
 

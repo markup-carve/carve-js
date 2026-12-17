@@ -115,7 +115,7 @@ const TITLE_MESSAGES = [
   'These words follow a valid title and are not part of the code fence opener. Remove them or put them in the block body.',
   'The title after "${type}" uses typographic quotes. Check whether a smart quote filter changed the source; '
     + 'a fence title needs straight double quotes: ${fence} ${type} "${title}"${label}.',
-  'Text after "${type}" must be a quoted title or a [label]; it is not read as a title. '
+  'Text after "${type}" must be a quoted title, a [label] or attributes that end the line; it is not read as a title. '
     + 'Write ${fence} ${type} "${title}"${label}.',
   'These further words are not read as a title, label or attributes. The block opens without them. '
     + 'Use "${correctedOpener}" for the same block with only valid opener parts; put attributes on their own line above it.',
@@ -128,9 +128,7 @@ const TITLE_MESSAGES = [
 ]
 
 const ATTRIBUTE_MESSAGES = [
-  'A code or raw fence carries no inline attributes, so "${attributes}" after its language or format is not attached. '
-    + 'The block opens without them. Put "${attributes}" on its own line directly above "${opener}".',
-  'A div carries no inline attributes, so "${attributes}" after its name is not attached. '
+  'A raw fence opener takes no attributes, so "${attributes}" after its format is not attached. '
     + 'The block opens without them. Put "${attributes}" on its own line directly above "${opener}".',
 ]
 
@@ -215,14 +213,13 @@ function titleMessage(src: string, note: ParseNote): string {
     correctedOpener: p.run.startsWith('`') && parts !== '' ? `${p.run} ${parts}` : src.slice(note.block.start, p.from).trimEnd() })
 }
 
-/** C2-B-105: an attribute block after a fence language or an admonition name, which the block does not take. */
+/** C2-B-105: an attribute block glued to a raw format. */
 function attributeMessage(src: string, note: ParseNote): string {
   const lineEnd = lineFeedAt(src, note.block.start)
   const blockEnd = braceBlocksEnd(src, note.from, lineEnd)
   const attributes = src.slice(note.from, blockEnd)
   const opener = `${src.slice(note.block.start, note.from)}${src.slice(blockEnd, lineEnd)}`.trim()
-  const index = note.block.kind === CODE ? 0 : 1
-  return catalogMessage('fence-opener-fallback', index, { attributes, opener })
+  return catalogMessage('fence-opener-fallback', 0, { attributes, opener })
 }
 
 /** Records the title diagnostic at its authored source range. */

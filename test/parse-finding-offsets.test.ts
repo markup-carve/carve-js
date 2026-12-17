@@ -13,7 +13,6 @@ it('counts original bytes before and inside consecutive parse findings (C2-B-218
   const { diagnostics } = parseWithDiagnostics(src)
   expect(diagnostics).toMatchObject([
     { code: 'fence-title-syntax', range: { startOffset: 16, endOffset: 21 } },
-    { code: 'fence-opener-fallback', range: { startOffset: 40, endOffset: 44 } },
     { code: 'delimited-table-malformed', range: { startOffset: 72, endOffset: 73 } },
   ])
 })

@@ -17,13 +17,13 @@ describe('where a name ends', () => {
     expect(result.tree.children.map((node) => node.type)).toEqual(['directive', 'code_block', 'raw_block', 'admonition'])
     expect(result.tree.children).toMatchObject([{ kind: 'glossary' }, { syntax: 'js' }, { format: 'html' }, { kind: 'note' }])
     expect(result.diagnostics.map((entry) => entry.code))
-      .toEqual(['fence-title-syntax', 'fence-title-syntax', 'fence-title-syntax', 'fence-opener-fallback'])
+      .toEqual(['fence-title-syntax', 'fence-title-syntax', 'fence-title-syntax'])
   })
 
   it('C2-B-225, C2-B-105: a brace block glued to a raw format or a div name is an attribute block', () => {
     expect(findings('```=html{.c}\na\n```\n')).toEqual(['fence-opener-fallback'])
-    expect(findings('::: glossary{.c}\nq\n:::\n')).toEqual(['fence-opener-fallback'])
-    expect(findings('::: x{.c}\nq\n:::\n')).toEqual(['fence-opener-fallback'])
+    expect(findings('::: glossary{.c}\nq\n:::\n')).toEqual([])
+    expect(findings('::: x{.c}\nq\n:::\n')).toEqual([])
   })
 
   it('C2-B-122: what is glued to a raw format is further words, and the report names the opener without them', () => {

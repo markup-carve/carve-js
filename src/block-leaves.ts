@@ -17,7 +17,7 @@ import {
 } from './lines.ts'
 import { attributeLinesHoldId, isBlockSnippetUse, readSnippetMarker, snippetValueStart } from './snippets.ts'
 import { readInclude } from './include.ts'
-import { isFigureOpener, openerWord } from './opener.ts'
+import { isFigureOpener, readOpenerInfo } from './opener.ts'
 import { type BlockState, MAX_DEPTH, writeEvent } from './state.ts'
 import { FENCE_SHAPES, interruptsLeaf } from './block-interrupts.ts'
 import {
@@ -110,11 +110,15 @@ function openFence(state: BlockState, end: number): boolean {
   const src = state.src
   const length = fenceOpenerLength(src, cursor.pos, end)
   if (length === 0) return false
-  const word = openerWord(src, cursor.pos + length)
+  const info = readOpenerInfo(src, cursor.pos + length)
+  const word = src.slice(info.wordStart, info.wordEnd)
   let flags = word.charCodeAt(0) === EQUALS ? FLAG_RAW : 0
   // C2-B-180: a `csv` or `tsv` fence that the `table` attribute marks is a delimited table.
-  if (above.takeAttributes && (word === 'csv' || word === 'tsv')) {
-    if (attributeKeyValue(src, above.attributesStart, above.attributesEnd, 'table') !== null) flags = FLAG_DELIMITED
+  if (word === 'csv' || word === 'tsv') {
+    const marked = above.takeAttributes && attributeKeyValue(src, above.attributesStart, above.attributesEnd, 'table') !== null
+    if (marked || (info.attributesStart !== undefined && attributeKeyValue(src, info.attributesStart, end, 'table') !== null)) {
+      flags = FLAG_DELIMITED
+    }
   }
   writeEvent(state, enterTag(state, CODE, flags), cursor.pos, length)
   openOpaqueLeaf(state, CODE, BACKTICK, length)
