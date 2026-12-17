@@ -52,6 +52,14 @@ describe('C2-H-226 and C2-H-227 frontmatter templates', () => {
     expect(importDocument(html, { from: 'html', rawHtml: true }).source).toBe(source)
   })
 
+  it('keeps rejected templates inline and reports carriers on other raw elements', () => {
+    expect(read(`a${wrap('bad')}b`).source).toBe('ab\n')
+    for (const html of ['<iframe data-carve-frontmatter>x</iframe>', '<p>a<iframe data-carve-frontmatter>x</iframe>b</p>']) {
+      const result = importDocument(html, { from: 'html', rawHtml: true })
+      expect(result.diagnostics.map(d => d.code)).toEqual(['import-carrier-ignored'])
+    }
+  })
+
   it('uses the ordinary raw HTML policy on a rejected carrier', () => {
     const result = importDocument(wrap('<b>note</b>'), { from: 'html', rawHtml: true })
     expect(result.tree.children).toMatchObject([{ type: 'raw_block', value: '<template><b>note</b></template>\n' }])

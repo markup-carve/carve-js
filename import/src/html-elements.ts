@@ -62,7 +62,7 @@ export function rawValue(node: Html.ChildNode): string {
 
 /** C2-M-066: with `rawHtml` off, a comment, a raw element or a raw span is dropped with its content, and reported. */
 export function keepsRaw(node: Html.ChildNode, context: HtmlContext): boolean {
-  if (isElement(node) && node.tagName === 'template' && !context.templates.has(node) && has(node, 'data-carve-frontmatter')) {
+  if (isElement(node) && has(node, 'data-carve-frontmatter') && !context.templates.has(node)) {
     ignoredCarrier(context, node, 'data-carve-frontmatter', 'a template is read only at the top level of the flow')
   }
   if (context.rawHtml === true) return true
