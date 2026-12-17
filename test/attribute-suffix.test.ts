@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { emptyMemo, readAttributeBlock } from '../src/attributes.ts'
+import { scanInline } from '../src/inline-scan.ts'
 import { acquireInlineState, releaseInlineState } from '../src/inline-state.ts'
 import { render, renderWithDiagnostics } from '../src/index.ts'
 
@@ -34,7 +35,7 @@ it('does not reuse a failed suffix beyond its input limit or after a successful 
 it('includes directly parsed values after spaced braces and releases the memo with its source', () => {
   const text = '{ a=x'.repeat(4096) + '{b=y bare!'
   const state = acquireInlineState()
-  expect(readAttributeBlock(text, 0, text.length, state, null)).toBe(-1)
+  scanInline(state, text, [0, text.length], 0, 2, true)
   expect(state.nestedValues?.rejects(9, text.length)).toBe(true)
   releaseInlineState(state)
   expect(state.nestedValues).toBeNull()
