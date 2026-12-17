@@ -1,6 +1,7 @@
 // The table "Elements" of spec/0.2/import-html.md (C2-M-056, C2-M-057), `elements` of data/import-html.json.
 import { defaultTreeAdapter, serializeOuter, type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { CARRIERS, content, isComment, isElement, isRawSpan, isText, plain, report, type HtmlContext } from './html-dom.ts'
+import { CARRIERS, content, has, ignoredCarrier, isComment, isElement, isRawSpan, isText, plain, report,
+  type HtmlContext } from './html-dom.ts'
 
 export type Treatment = 'map' | 'div' | 'span' | 'unwrap' | 'raw' | 'drop'
 
@@ -61,6 +62,9 @@ export function rawValue(node: Html.ChildNode): string {
 
 /** C2-M-066: with `rawHtml` off, a comment, a raw element or a raw span is dropped with its content, and reported. */
 export function keepsRaw(node: Html.ChildNode, context: HtmlContext): boolean {
+  if (isElement(node) && node.tagName === 'template' && has(node, 'data-carve-frontmatter')) {
+    ignoredCarrier(context, node, 'data-carve-frontmatter', 'a template is read only at the top level of the flow')
+  }
   if (context.rawHtml === true) return true
   report(context, node, 'import-element-dropped', 'Raw content dropped with rawHtml off')
   return false

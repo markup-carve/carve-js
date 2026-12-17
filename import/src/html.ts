@@ -23,7 +23,7 @@ import { restoreUnheld } from './html-reference-attrs.ts'
 import { applyAdapter, type Adapter } from './html-adapter.ts'
 import type { AlignmentClasses } from './html-alignment-classes.ts'
 
-import { abbreviationTemplate, collectTemplates } from './html-template.ts'
+import { collectTemplates } from './html-template.ts'
 
 import { blockSnippet } from './html-snippets.ts'
 
@@ -110,7 +110,7 @@ export function blocks(nodes: Html.ChildNode[], host: Html.ChildNode, context: H
 /** The children of the document, and of a section a render opened in it (C2-H-026), where templates stand (C2-H-114). */
 function documentChild(node: Html.ChildNode, context: HtmlContext): DocumentChild[] {
   if (!isElement(node)) return block(node, context)
-  const template = node.tagName === 'template' ? abbreviationTemplate(node, context) : undefined
+  const template = node.tagName === 'template' ? context.templates.get(node) : undefined
   if (template !== undefined) return template
   if (node.tagName === 'section') return section(node, context, documentChild)
   if (['html', 'body'].includes(node.tagName)) {
@@ -608,7 +608,7 @@ export function importHtml(
   collectNotes(foreign.childNodes, context)
   rootLanguage(foreign.childNodes, context)
   for (const child of foreign.childNodes) auditElement(child, context)
-  collectTemplates(foreign.childNodes, context)
+  collectTemplates(foreign.childNodes, context, node => sectionHeading(node) !== undefined)
   const first = foreign.childNodes[0]
   const children = first === undefined ? [] : flow(foreign.childNodes, first, context, documentChild)
   const tail = [...context.footnotes, ...(context.deferred ?? [])]

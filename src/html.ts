@@ -1,7 +1,8 @@
 // Document assembly of spec/0.2/html.md: the sections of C2-H-026, the roundtrip templates, the footnote section's
 // place and the per-block fragments; the block elements are written by html-blocks.ts.
 import { SNIPPET_BUDGETS } from './snippet-marks.ts'
-import { cloneTree, type DirectiveNode, type DocumentNode, forEachSlot, type HeadingNode, type ListItemNode, type Node } from './ast.ts'
+import { cloneTree, type DirectiveNode, type DocumentNode, forEachSlot, type FrontmatterNode,
+  type HeadingNode, type ListItemNode, type Node } from './ast.ts'
 import { type Findings } from './diagnostics.ts'
 import { type DerivedBudget, startDerivedBudget } from './derived-text.ts'
 import { attributes, escapeCarrierText, loss, type Render } from './html-attributes.ts'
@@ -90,6 +91,15 @@ function writeSnippetTemplate(r: Render, document: DocumentNode, run: readonly N
   line(r, level, `<template data-carve-snippets${scope}>${escapeCarrierText(source)}</template>`)
 }
 
+/** C2-H-226: write the block as Carve, keeping later YAML openers typed even in an isolated template. */
+function writeFrontmatter(r: Render, document: DocumentNode, node: FrontmatterNode, level: number): void {
+  const written = writeTree({ type: 'document', astVersion: document.astVersion, children: [node] }, undefined)
+  for (const entry of written.diagnostics) loss(r, node, entry.code, entry.message)
+  const block = written.source.replace(/\n$/, '')
+  const source = node === document.children[0] ? block : block.replace(/^---\n/, '---yaml\n')
+  line(r, level, `<template data-carve-frontmatter>${escapeCarrierText(source)}</template>`)
+}
+
 /** The end of the run of abbreviation definitions that starts at `start`. */
 function runEnd(children: readonly Node[], start: number, own: ReadonlySet<Node> | null): number {
   let end = start
@@ -102,6 +112,10 @@ function runEnd(children: readonly Node[], start: number, own: ReadonlySet<Node>
 function writeTemplateRun(r: Render, document: DocumentNode, children: readonly Node[], index: number, level: number,
   own: ReadonlySet<Node> | null): number {
   const node = children[index]!
+  if (node.type === 'frontmatter' && (own === null || own.has(node))) {
+    writeFrontmatter(r, document, node, level)
+    return index + 1
+  }
   let end = index
   if (node.type === 'snippet_definition') {
     while (children[end]?.type === 'snippet_definition') end++

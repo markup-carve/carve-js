@@ -18,7 +18,7 @@ function str(value: unknown): string {
 
 function text(value: string): Fields { return { type: 'text', value } }
 
-const INVISIBLE = ['comment', 'frontmatter', 'citation_definition']
+const INVISIBLE = ['comment', 'citation_definition']
 const BIDI = new Set([0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069])
 
 const ALLOWED_CONTROLS = [9, 10, 12, 13]

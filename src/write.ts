@@ -465,7 +465,7 @@ function prepareDocumentWriter(w: Writer, document: DocumentNode, layout: WriteO
   if (layout !== undefined && w.facts !== null) readLayout(w, w.facts, document, layout.nodes)
   w.abbreviations = abbreviations ?? readAbbreviations(document)
   const lead = document.children[0]
-  w.leadingFrontmatter = lead?.type === 'frontmatter' && lead.attrs === undefined ? lead : null
+  w.leadingFrontmatter = lead?.type === 'frontmatter' && lead.attrs === undefined && lead.lang === undefined ? lead : null
   w.topBlocks = topPredecessors(w, document.children)
   w.openerRuns = null
 }
