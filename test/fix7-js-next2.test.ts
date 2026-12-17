@@ -34,7 +34,7 @@ describe('fix7 JS 0.2 clauses', () => {
       const column = marker.startsWith('1') ? 3 : 2
       for (const attrs of ['{.c}', '{#id}', '{#id .c k=v}']) {
         const source = `${marker}\n\n${' '.repeat(column + 2)}${attrs}\n${' '.repeat(column)}b\n`
-        const findings = lint(source).filter(finding => finding.code === 'list-item-block-overindented')
+        const findings = lint(source, { rules: { 'list-item-block-overindented': 'on', 'block-opener-overindented': 'on' } }).filter(finding => finding.code === 'list-item-block-overindented')
         expect(findings, source).toHaveLength(1)
         expect(findings[0]?.range?.startOffset, source).toBe(source.indexOf(attrs))
       }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { lint } from './lint.ts'
 
-const findings = (source, code, options = {}) => lint(source, options).filter((entry) => entry.code === code)
+const findings = (source, code, options = {}) => lint(source, { rules: { [code]: 'on' }, ...options }).filter((entry) => entry.code === code)
   .map(({ range, message }) => ({ range: [range.startOffset, range.endOffset], message }))
 const ranges = (source, code, options = {}) => findings(source, code, options).map((entry) => entry.range)
 

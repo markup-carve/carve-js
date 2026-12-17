@@ -6,7 +6,7 @@ const suffix = 'and it still opens a thematic break, measured from its own line.
 
 function warning(source: string, mode: 'data' | 'code' = 'data') {
   process.env.CARVE_LINT_RULES = mode
-  return lint(source).filter((entry) => entry.code === rule)
+  return lint(source, { rules: { [rule]: 'on' } }).filter((entry) => entry.code === rule)
 }
 
 afterEach(() => { delete process.env.CARVE_LINT_RULES })

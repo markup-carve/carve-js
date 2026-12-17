@@ -22,7 +22,7 @@ function location(source, offset) {
 describe('carve#6328 and carve#6321 pinned lint cases', () => {
   for (const entry of cases.cases.filter((item) => selected.has(item.id))) {
     it(entry.id, () => {
-      const actual = lint(entry.input).filter((finding) => rules.has(finding.code)).map((finding) => {
+      const actual = lint(entry.input, entry.options).filter((finding) => rules.has(finding.code)).map((finding) => {
         const [line, column] = location(entry.input, finding.range.startOffset)
         const [endLine, endColumn] = location(entry.input, finding.range.endOffset)
         return { code: finding.code, line, column, endLine, endColumn,

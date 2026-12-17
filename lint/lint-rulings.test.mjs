@@ -9,7 +9,7 @@ const lineColumn = (source, offset) => {
   const before = source.slice(0, offset).split('\n')
   return [before.length, before.at(-1).length + 1]
 }
-const found = (source, code, options = {}) => lint(source, options).filter((entry) => entry.code === code)
+const found = (source, code, options = {}) => lint(source, { rules: { [code]: 'on' }, ...options }).filter((entry) => entry.code === code)
   .map((entry) => lineColumn(source, entry.range.startOffset))
 
 describe('lint rulings', () => {

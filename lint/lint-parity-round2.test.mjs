@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { lint } from './lint.ts'
 
-const codes = (source, options = {}) => lint(source, options).map((entry) => entry.code)
+const codes = (source, options = {}) => lint(source, { rules: { 'block-opener-overindented': 'on', 'list-item-block-overindented': 'on',
+    'fence-closer-indented': 'on' }, ...options }).map((entry) => entry.code)
 
 describe('0.2 lint leaf ownership and visual columns', () => {
   it('C2-B-154: a heading continuation is not paragraph text for the list marker rule', () => {

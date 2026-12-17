@@ -5,7 +5,8 @@ import { DATA_RULE_IDS } from './data-rules.ts'
 function findings(source, mode, options = {}) {
   if (mode === 'data') process.env.CARVE_LINT_RULES = 'data'
   else delete process.env.CARVE_LINT_RULES
-  return lint(source, options).filter((entry) => DATA_RULE_IDS.has(entry.code))
+  return lint(source, { rules: { 'block-opener-overindented': 'on', 'list-item-block-overindented': 'on',
+    'fence-closer-indented': 'on' }, ...options }).filter((entry) => DATA_RULE_IDS.has(entry.code))
     .map((entry) => `${entry.code}@${entry.range.startOffset}-${entry.range.endOffset}`)
 }
 
@@ -247,7 +248,8 @@ it('C2-W-149: the table fields give what the hand-written table rules report', (
 })
 
 it('C2-W-138, C2-B-210: the hand-written table attribute rules read behind container prefixes', () => {
-  const codes = (source, options) => lint(source, options).map((entry) => `${entry.code}@${entry.range.startOffset}-${entry.range.endOffset}`)
+  const codes = (source, options) => lint(source, { rules: { 'block-opener-overindented': 'on', 'list-item-block-overindented': 'on',
+    'fence-closer-indented': 'on' }, ...options }).map((entry) => `${entry.code}@${entry.range.startOffset}-${entry.range.endOffset}`)
   expect(codes('> {footer-rows=5}\n> | a |\n')).toContain('table-row-count-clamped@3-16')
   expect(codes('{footer-rows="5"}\n| a |\n')).toContain('table-row-count-clamped@1-16')
   expect(codes('{footer-rows}\n|= a |\n')).toContain('table-row-count-clamped@1-12')

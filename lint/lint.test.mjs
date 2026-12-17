@@ -342,7 +342,7 @@ describe('C2-W-106 catalog rules', () => {
 })
 
 describe('lint messages of the candidate 8 catalog', () => {
-  const message = (source, code) => lint(source).find((entry) => entry.code === code)?.message
+  const message = (source, code) => lint(source, { rules: { [code]: 'on' } }).find((entry) => entry.code === code)?.message
   it('quotes and escapes a version and a normalized key as JSON string text', () => {
     expect(message('---\ncarve: "9"\n---', 'carve-version-unsupported')).toContain('version "\\"9\\""')
     expect(message('[^a b]: one\n\n[^a  b]: two', 'footnote-labels-differ-only-in-whitespace')).toContain('Normalized key: "a b".')

@@ -120,7 +120,7 @@ function maskSpans(records: readonly ModelInline[]): MaskIndex {
 }
 
 /** The line text with parsed opaque content masked without shifting offsets. */
-function maskedLineText(text: string, start: number, records: readonly ModelInline[]): string {
+export function maskedLineText(text: string, start: number, records: readonly ModelInline[]): string {
   const end = start + text.length
   const chunks: string[] = []
   let cursor = 0

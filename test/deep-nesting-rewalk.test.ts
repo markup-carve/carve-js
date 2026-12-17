@@ -52,9 +52,9 @@ describe('deep nesting without a walk per level', () => {
     expect(toMarkdown(parse(source)).output.startsWith('a ')).toBe(true)
   }, 120_000)
 
-  // The linear scan of link-gap-before-destination reports what the pattern it replaced matched.
-  it('reports link-gap-before-destination where the old pattern matched', () => {
-    const alphabet = ['[', ']', ' ', '\t', '(', ')', 'a', '!', '*']
+  // The linear scan of link-gap-before-destination requires evidence of a destination.
+  it('reports link-gap-before-destination only for destination-shaped tokens', () => {
+    const alphabet = ['[', ']', ' ', '\t', '(', ')', 'a', '!', '*', '/', '#']
     let state = 7
     const next = (limit: number): number => {
       state = (state * 1103515245 + 12345) % 2147483648
@@ -65,7 +65,7 @@ describe('deep nesting without a walk per level', () => {
       const length = 1 + next(24)
       for (let at = 0; at < length; at++) line += alphabet[next(alphabet.length)]
       const expected = [...line.matchAll(/\[([^\]\n]+)\][ \t]+\(([^)\n]*)\)/g)]
-        .filter((match) => match[2]!.trim() !== '').map((match) => [match.index, match.index + match[0].length])
+        .filter((match) => /^(?:[A-Za-z][A-Za-z0-9+.\-]*:|#)|\//.test(match[2]!.trim())).map((match) => [match.index, match.index + match[0].length])
       const actual = lint(`${line}\n`).filter((entry) => entry.code === 'link-gap-before-destination')
         .map((entry) => [entry.range?.startOffset, entry.range?.endOffset])
       expect(actual, JSON.stringify(line)).toEqual(expected)

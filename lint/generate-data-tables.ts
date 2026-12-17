@@ -106,7 +106,7 @@ class Compiler {
       const head = split < 0 ? '' : path.slice(0, split + 1)
       const last = split < 0 ? path : path.slice(split + 1)
       if (last === 'body' || last === 'raw_body') return `num(${this.field(`${head}body_start`)})`
-      if (last === 'text' || last === 'attribute_scan_text') return `num(${this.field(`${head}start`)})`
+      if (last === 'text' || last === 'attribute_scan_text' || last === 'template_text') return `num(${this.field(`${head}start`)})`
       if (last === 'opener_text') return `num(${this.field(`${head}opener_start`)})`
     }
     if (operator?.[0] === 'text_from') return this.number(operator[1])
