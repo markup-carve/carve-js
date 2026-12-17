@@ -91,7 +91,8 @@ export function flow<T extends DocumentChild = Block>(nodes: Html.ChildNode[], h
     run = []
   }
   for (const node of nodes) {
-    if (isPhrasing(node) || isImage(node) || isComment(node)) run.push(node)
+    const template = node.nodeName === 'template' && isElement(node) && context.templates.get(node)?.length
+    if (!template && (isPhrasing(node) || isImage(node) || isComment(node))) run.push(node)
     else {
       flush()
       append(result, reader(node, context))
@@ -111,7 +112,7 @@ export function blocks(nodes: Html.ChildNode[], host: Html.ChildNode, context: H
 function documentChild(node: Html.ChildNode, context: HtmlContext): DocumentChild[] {
   if (!isElement(node)) return block(node, context)
   const template = node.tagName === 'template' ? context.templates.get(node) : undefined
-  if (template !== undefined) return template
+  if (template !== undefined && (template.length > 0 || !has(node, 'data-carve-frontmatter'))) return template
   if (node.tagName === 'section') return section(node, context, documentChild)
   if (['html', 'body'].includes(node.tagName)) {
     wrapperAttributes(node, context)
@@ -181,7 +182,7 @@ function head(node: Html.Element, context: HtmlContext): Block[] {
 }
 
 function rawElement(node: Html.Element, context: HtmlContext): Block[] {
-  if (has(node, 'data-carve-abbreviations')) {
+  if (has(node, 'data-carve-abbreviations') && !context.templates.has(node)) {
     ignoredCarrier(context, node, 'data-carve-abbreviations', 'a template is read only at the top level of the flow')
   }
   return keepsRaw(node, context) ? [rawBlock(node)] : []

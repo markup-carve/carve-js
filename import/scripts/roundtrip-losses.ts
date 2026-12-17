@@ -276,7 +276,7 @@ function deniedDestinations(tree: Fields, found: Set<string>): void {
       if (entry['type'] === 'autolink' && entry['text'] === undefined) entry['text'] = url
       found.add('C2-H-160 denied destination')
     }
-    filteredStyle(entry, found)
+    if (entry['type'] !== 'frontmatter') filteredStyle(entry, found)
   })
 }
 
@@ -394,6 +394,7 @@ const linkText: Loss = (node, _list, _at, found) => {
 /** C2-H-012: a class that occurs twice is written once. */
 function uniqueClasses(tree: Fields, found: Set<string>): void {
   eachNode(tree, node => {
+    if (node['type'] === 'frontmatter') return
     const attrs = node['attrs']
     if (!isFields(attrs) || !Array.isArray(attrs['classes'])) return
     const unique = [...new Set(attrs['classes'])]

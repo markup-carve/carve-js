@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parse, render, renderWithDiagnostics } from '../../src/index.ts'
+import { roundTrip } from '../scripts/roundtrip-harness.ts'
 import { importDocument } from '../src/index.ts'
 
 const body = '---\ntitle: Doc\n---'
@@ -42,6 +43,23 @@ describe('C2-H-226 and C2-H-227 frontmatter templates', () => {
     const result = read(html)
     expect(result.tree.children.some(child => child.type === 'frontmatter')).toBe(false)
     expect(result.diagnostics.map(entry => entry.code)).toContain('import-carrier-ignored')
+  })
+
+  it('separates templates from neighboring image runs', () => {
+    const source = `${body}\n\n![alt](/image)\n\n---yaml\nx\n---\n`
+    const html = render(source, { roundtrip: true })
+    expect(read(html).source).toBe(source)
+    expect(importDocument(html, { from: 'html', rawHtml: true }).source).toBe(source)
+  })
+
+  it('uses the ordinary raw HTML policy on a rejected carrier', () => {
+    const result = importDocument(wrap('<b>note</b>'), { from: 'html', rawHtml: true })
+    expect(result.tree.children).toMatchObject([{ type: 'raw_block', value: '<template><b>note</b></template>\n' }])
+    expect(result.diagnostics.map(d => d.code)).toEqual(['import-carrier-ignored'])
+  })
+
+  it('keeps source attributes when projecting HTML losses', () => {
+    expect(roundTrip('{.a .a style="color: red"}\n---yaml\nx\n---\n\n%% note\n').equal).toBe(true)
   })
 
   it('reports the writer loss for an unspellable supplied format', () => {
