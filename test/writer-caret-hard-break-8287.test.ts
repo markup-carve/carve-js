@@ -37,8 +37,9 @@ it('reads adjacent text as one run before a hard break', () => {
   expect(format(source)).toBe(source)
 })
 
-it('escapes only the continuation when a supplied heading reuses text', () => {
+it.each([true, false])('escapes only reused continuation text (null prototype %s)', nullPrototype => {
   const text = { type: 'text', value: '^ x' } as const
+  if (nullPrototype) Object.setPrototypeOf(text, null)
   const source = write({
     type: 'document', astVersion: '3.0', children: [
       { type: 'heading', level: 1, children: [text, { type: 'soft_break' }, text] },

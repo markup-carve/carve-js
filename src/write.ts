@@ -594,13 +594,14 @@ function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput):
 
 /** Escape maps use node identity. A caller can reuse text at positions with different line rules. */
 function writableTree(document: DocumentNode): DocumentNode {
-  if (Object.isFrozen(document)) return cloneTree(document)
+  const writable = Object.isFrozen(document) ? cloneTree(document) : document
   const seen = new Set<TextNode>()
-  const pending: Node[] = [document]
+  const pending: Node[] = [writable]
   while (pending.length > 0) {
     const node = pending.pop()!
     if (node.type === 'text') {
-      if (seen.has(node)) return cloneTree(document)
+      // Normalize record prototypes first so cloneTree copies each occurrence separately.
+      if (seen.has(node)) return cloneTree(structuredClone(writable))
       seen.add(node)
     } else {
       forEachSlot(node, children => {
@@ -608,7 +609,7 @@ function writableTree(document: DocumentNode): DocumentNode {
       }, undefined, document.extensions)
     }
   }
-  return document
+  return writable
 }
 
 /** The canonical Carve source of a tree, with what could not be written (C2-W-011). The tree is validated first. */
