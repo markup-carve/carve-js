@@ -53,3 +53,16 @@ it.each([
 ])('keeps content distinct from prefixes and padding in %j', (source, startOffset, endOffset) => {
   expect(formatWithDiagnostics(source).diagnostics.at(-1)?.range).toEqual({ startOffset, endOffset })
 })
+
+it.each([
+  ['`a\r\r\nx``y`', 1, 9],
+  ['!`a\r\r\nx`', 2, 7],
+  ['$`a\r\r\nx`', 2, 7],
+  ['`a\r\r\nx`{=html}', 1, 6],
+  ['`a\r  \nb`', 1, 7],
+  ['---\nx\r\r\n---', 4, 6],
+  ['%% \uD800\r', 3, 7],
+  ['{% abc\r\r\n %}', 3, 9],
+])('locates the original value between matching delimiters in %j', (source, startOffset, endOffset) => {
+  expect(formatWithDiagnostics(source).diagnostics.at(-1)?.range).toEqual({ startOffset, endOffset })
+})

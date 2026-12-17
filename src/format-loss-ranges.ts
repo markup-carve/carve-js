@@ -4,6 +4,7 @@ import { type Diagnostic, walkPlaces } from './diagnostics.ts'
 import { definitionDestinationEnd, isLinkDefinition, skipSpaceRun, trimEnd } from './lines.ts'
 import { definitionLabel } from './opener.ts'
 import { ByteCursor, utf8Length } from './positions.ts'
+import { withoutUnpairedSurrogates } from './unicode.ts'
 import { nodeAt } from './write.ts'
 
 /** C2-B-083: read the token before the parser removes destination escapes. */
@@ -33,7 +34,7 @@ function expansion(raw: string, base: number): ByteRange | undefined {
 }
 
 function bodyStart(text: string): number {
-  const match = /(?:^|\n)[ >\t]*(`{3,}|%{3,})[ \t]*/.exec(text)
+  const match = /(?:^|\n)[ >\t]*(`{3,}|%{3,}|---)[ \t]*/.exec(text)
   if (match === null) return -1
   const after = match.index + match[0].length
   if (match[1]?.startsWith('%') && after < lineEnd(text, after)) return after
@@ -42,23 +43,37 @@ function bodyStart(text: string): number {
 }
 
 function inlineEnd(text: string, from: number, last: string): number {
-  const closer = /^`+/.exec(text)?.[0] ?? '%}'
-  const close = text.indexOf(closer, from)
-  if (close < 0) return -1
-  if (text.endsWith(last, close)) return close
-  return text[close - 1] === ' ' && text.endsWith(last, close - 1) ? close - 1 : -1
+  const ticks = /^[!$]*(`+)/.exec(text)?.[1]
+  if (ticks === undefined) {
+    const close = text.indexOf('%}', from)
+    return text[close - 1] === ' ' ? close - 1 : close
+  }
+  for (const run of text.slice(from).matchAll(/`+/g)) {
+    if (run[0] !== ticks) continue
+    const close = from + run.index
+    return last.endsWith('`') && text[close - 1] === ' ' ? close - 1 : close
+  }
+  return -1
 }
 
 /** Find the content lines before searching for text that could also appear in a closer or attribute. */
 function content(raw: string, value: string, base: number, fenced: boolean): ByteRange | undefined {
   if (value === '') return undefined
+  const text = withoutUnpairedSurrogates(raw.replaceAll('\0', '\uFFFD'))
+  const bounds = contentBounds(text, value, fenced)
+  if (bounds === undefined) return undefined
+  const startOffset = base + utf8Length(raw.slice(0, bounds.start))
+  return { startOffset, endOffset: startOffset + utf8Length(raw.slice(bounds.start, bounds.end)) }
+}
+
+function contentBounds(text: string, value: string, fenced: boolean): { start: number, end: number } | undefined {
   const lines = value.split('\n')
-  const text = raw.replaceAll('\0', '\uFFFD')
   let from = fenced ? bodyStart(text) : 0
   if (from < 0) return undefined
   const first = lines[0] ?? value
   const last = lines.at(-1) ?? value
-  const firstEnd = lineEnd(text, from)
+  const edge = lineEnd(text, from)
+  const firstEnd = fenced ? edge : trimEnd(text, from, edge)
   const start = firstEnd - first.length
   if (start < from || !text.endsWith(first, firstEnd)) return undefined
   for (let i = 1; i < lines.length; i++) {
@@ -68,7 +83,7 @@ function content(raw: string, value: string, base: number, fenced: boolean): Byt
   const end = lineEnd(text, from)
   const to = fenced || lines.length === 1 ? end : inlineEnd(text, from, last)
   if (to < from || to > end || !text.endsWith(last, to)) return undefined
-  return { startOffset: base + utf8Length(raw.slice(0, start)), endOffset: base + utf8Length(raw.slice(0, to)) }
+  return { start, end: to }
 }
 
 function lineEnd(text: string, from: number): number {
@@ -84,13 +99,18 @@ function fieldRange(node: Node, field: string, cursor: ByteCursor): ByteRange | 
   if (node.type === 'link_reference_definition' && field === 'href') return destination(raw, startOffset)
   if (node.type === 'abbreviation_def' && field === 'expansion') return expansion(raw, startOffset)
   if (field !== 'value') return undefined
-  if (node.type === 'comment' && node.form === 'line') {
-    return content(raw.slice(0, trimEnd(raw, 0, raw.length)), node.value, startOffset, false)
+  return valueRange(node, raw, startOffset)
+}
+
+function valueRange(node: Node, raw: string, startOffset: number): ByteRange | undefined {
+  if (node.type === 'comment') {
+    const body = node.form === 'line' ? raw.slice(0, trimEnd(raw, 0, raw.length)) : raw
+    return content(body, node.value, startOffset, node.form === 'block')
   }
-  if (node.type === 'comment' || node.type === 'code') {
-    return content(raw, node.value, startOffset, node.type === 'comment' && node.form === 'block')
+  if (node.type === 'code' || node.type === 'math' || node.type === 'literal_inline' || node.type === 'raw_inline') {
+    return content(raw, node.value, startOffset, false)
   }
-  if (node.type !== 'code_block' && node.type !== 'raw_block') return undefined
+  if (node.type !== 'frontmatter' && node.type !== 'code_block' && node.type !== 'raw_block') return undefined
   // The parser adds one LF even when the last content line has no terminator.
   return content(raw, node.value.replace(/\n$/, ''), startOffset, true)
 }
