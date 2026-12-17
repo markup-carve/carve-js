@@ -213,31 +213,42 @@ function escapeNameCloser(c: Check, node: Node): boolean {
   return plainNameEnd(bare, 0) === bare.length && escapeAt(c, tail, tail.value.length - 1)
 }
 
-function isDash(node: Node | undefined): node is NodeOfType['smart_punctuation'] {
+function isDash(node: Node | undefined): node is NodeOfType['smart_punctuation'] & { source: '--' | '---' } {
   return node?.type === 'smart_punctuation' && (node.source === '--' || node.source === '---')
 }
 
-function dashTail(es: readonly Node[], start: number): number {
+function dashRun(nodes: readonly Node[], start: number): { end: number, width: number } {
   let end = start
-  while (isDash(es[end]) && es[end]?.attrs === undefined) end++
-  return end
+  let width = 0
+  for (let node = nodes[end]; isDash(node) && node.attrs === undefined; node = nodes[++end]) {
+    width += node.source.length
+  }
+  return { end, width }
 }
 
-/** C2-W-125, case four. Regrouping can absorb the text hyphen before comparison reaches it. */
+/** A lone dash has its own adjacent-text repair. A longer run can leave the pair short of content. */
+function dashRunEndsEarly(expected: number, parsed: number): boolean {
+  return expected > 1 && parsed <= expected
+}
+
+/** C2-W-125, case four. Compare hyphen counts because regrouping can add or remove dash nodes. */
 export function repairDashBoundary(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, owner: Node): boolean {
   const expected = es[at.i]
   const actual = as[at.j]
-  if (!isDash(expected) || !isDash(actual) || expected.source === actual.source) return false
-  if (isDash(as[at.j + 1]) || !isDash(es[at.i + 1])) return false
-  const end = dashTail(es, at.i)
-  const tail = textAt(es, end)
-  if (tail === null || !/^-($|[^-])/u.test(tail.value) || !escapeAt(c, tail, 0)) return false
+  if (!isDash(expected) || !isDash(actual)) return false
+  if (isDash(es[at.i - 1]) && isDash(as[at.j - 1])) return false
+  const tree = dashRun(es, at.i)
+  const tail = textAt(es, tree.end)
+  if (tail === null || !tail.value.startsWith('-')) return false
+  const parsed = dashRun(as, at.j)
+  if (parsed.width !== tree.width + 1 || !escapeAt(c, tail, 0)) return false
 
-  at.j++
-  if (at.j === as.length && isPaired(owner) && hasOtherForm(c, owner)) changeForm(c, owner)
+  const endsEarly = dashRunEndsEarly(tree.end - at.i, parsed.end - at.j)
+  if (endsEarly && parsed.end === as.length && isPaired(owner) && hasOtherForm(c, owner)) changeForm(c, owner)
+  at.j = parsed.end
   // Resume at the first unconsumed character, even when the dash counts differ.
-  at.i = tail.value.length === 1 ? end + 1 : end
-  at.vi = at.i === end ? 1 : 0
+  at.i = tail.value.length === 1 ? tree.end + 1 : tree.end
+  at.vi = at.i === tree.end ? 1 : 0
   return true
 }
 
