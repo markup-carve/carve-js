@@ -11,9 +11,12 @@ export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
 import { buildSource } from './ast-blocks.ts'
+import type { Fields } from './ast-validate-values.ts'
+import { RULES, ruleFields } from './ast-validate-schema.ts'
 import { validateTree } from './ast-validate.ts'
 import {
-  childNodes, cloneTree, type CommentNode, forEachSlot, holdsNodeId, type DocumentNode, isRecord, type Node, pointerToken, type TextNode,
+  childNodes, cloneTree, type CaptionNode, type CommentNode, forEachSlot, holdsNodeId, type DocumentNode,
+  isRecord, type Node, pointerToken, type TextNode,
 } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
@@ -592,11 +595,105 @@ function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput):
   return repairReadsBack(document, candidate) ? candidate : output
 }
 
+/** Copy only AST slots. Opaque data and attributes keep their original values and getters. */
+function copyOccurrences(document: DocumentNode): DocumentNode {
+  const copied = new WeakMap<object, SlotContainer>()
+  function visit<T extends Node>(node: T): T {
+    // Other writer rules, such as hyphen runs, rely on shared text retaining its identity.
+    if (node.type === 'text' && !node.value.startsWith('^') && node.metadata === undefined && !Object.isFrozen(node)) return node
+    const copy = { ...node }
+    const rule = RULES.get(node.type)
+    if (rule !== undefined && isRecord(node)) {
+      for (const key of ['type', ...ruleFields(rule, node.type)]) {
+        if (!Object.hasOwn(copy, key) && node[key] !== undefined) {
+          Object.defineProperty(copy, key, { value: node[key], configurable: true, enumerable: true, writable: true })
+        }
+      }
+    }
+    forEachSlot(node, (children, step, single) => {
+      const path = step.split('/').map(pointerToken)
+      const key = path.pop()
+      if (key === undefined) return
+      if (!isRecord(copy)) return
+      let parent: SlotContainer = copy
+      for (const part of path) parent = slotContainer(parent, part, copied)
+      if (single) {
+        const caption = children[0]
+        if (key !== 'caption' || caption?.type !== 'caption') throw new TypeError('Expected a caption slot')
+        replaceSlot(parent, { single, key, value: visit(caption) })
+      } else {
+        replaceSlot(parent, { single, key, value: children.map(visit) })
+      }
+    }, undefined, document.extensions)
+    return copy
+  }
+  return visit(document)
+}
+
+type SlotContainer = Fields | Fields[]
+
+type SlotReplacement =
+  | { single: true, key: 'caption', value: CaptionNode }
+  | { single: false, key: string, value: Node[] }
+
+function replaceSlot(parent: SlotContainer, slot: SlotReplacement): void {
+  Object.defineProperty(parent, slot.key, { value: slot.value, writable: true, enumerable: true, configurable: true })
+}
+
+/** Materialize metadata getters with their original receiver, including private class state. */
+function copySlotRecord(record: Fields): Fields {
+  const copy = { ...record }
+  for (const key of ['value', 'kind', 'bibliography', 'fields', 'headers', 'footers', 'placement', 'label']) {
+    if (!Object.hasOwn(copy, key) && record[key] !== undefined) copy[key] = record[key]
+  }
+  return copy
+}
+
+/** A nested slot can share a container with another slot, for example a ruby pair. */
+function slotContainer(parent: SlotContainer, key: string, copied: WeakMap<object, SlotContainer>): SlotContainer {
+  const child = Array.isArray(parent) ? parent[Number(key)] : parent[key]
+  let copy: SlotContainer
+  if (isRecord(child)) {
+    const saved = copied.get(child)
+    if (saved !== undefined) return saved
+    copy = copySlotRecord(child)
+  } else if (Array.isArray(child)) {
+    const saved = copied.get(child)
+    if (saved !== undefined) return saved
+    if (!child.every(isRecord)) throw new TypeError('Expected AST slot records')
+    copy = child.slice()
+  } else {
+    throw new TypeError('Expected an AST slot container')
+  }
+  copied.set(copy, copy)
+  Object.defineProperty(parent, key, { value: copy, writable: true, enumerable: true, configurable: true })
+  return copy
+}
+
+/** Escape maps use node identity. A caller can reuse text at positions with different line rules. */
+function writableTree(document: DocumentNode): DocumentNode {
+  const seen = new Set<TextNode>()
+  const pending: Node[] = [document]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === undefined) break
+    if (node.type === 'text') {
+      if (seen.has(node)) return copyOccurrences(document)
+      if (node.value.startsWith('^')) seen.add(node)
+      if (node.metadata === undefined) continue
+    }
+    forEachSlot(node, children => {
+      for (const child of children) pending.push(child)
+    }, undefined, document.extensions)
+  }
+  return Object.isFrozen(document) ? cloneTree(document) : document
+}
+
 /** The canonical Carve source of a tree, with what could not be written (C2-W-011). The tree is validated first. */
 export function writeWithDiagnostics(document: DocumentNode, options?: WriteOptions): WriteOutput {
   validateTree(document, undefined, undefined, options?.extensions)
   // Trimming temporarily edits nodes; snapshots and other frozen trees need their own writable copy.
-  return writeTree(Object.isFrozen(document) ? cloneTree(document) : document, options)
+  return writeTree(writableTree(document), options)
 }
 
 /**
@@ -606,7 +703,7 @@ export function writeWithDiagnostics(document: DocumentNode, options?: WriteOpti
 export function writeReadingLayout(document: DocumentNode, options?: WriteOptions): WriteOutput {
   validateTree(document, undefined, undefined, options?.extensions)
   if (options?.layout !== undefined) validateLayout(options.layout, document)
-  return writeTree(Object.isFrozen(document) ? cloneTree(document) : document, options)
+  return writeTree(writableTree(document), options)
 }
 
 /** An importer can retry false nested-bracket losses without changing the public writer's spelling. */
@@ -615,7 +712,7 @@ export function writeForImport(document: DocumentNode, legacyDash = false): Writ
   if (!first.diagnostics.some(entry => entry.code === 'structure-unspellable') || !hasNestedBracketText(document)) {
     return legacyDash ? bareDashAfterLiteralLabel(document, first) : first
   }
-  const repaired = writeTreeWithStats(document, undefined, 'repair').output
+  const repaired = writeTreeWithStats(writableTree(document), undefined, 'repair').output
   const preferred = repaired.diagnostics.some(entry => entry.code === 'structure-unspellable') || !repairReadsBack(document, repaired)
     ? first : repaired
   return legacyDash ? bareDashAfterLiteralLabel(document, preferred) : preferred
@@ -628,6 +725,7 @@ export function writeForImport(document: DocumentNode, legacyDash = false): Writ
 export function writeWithLossBudget(document: DocumentNode, budget: LossBudget, legacyDash = false):
   { output: WriteOutput, dropped: number } {
   validateTree(document)
+  document = writableTree(document)
   const { output, stats } = writeTreeWithStats(document, undefined, 'plan', true, undefined, undefined, undefined, budget)
   if (output.diagnostics.some(entry => entry.code === 'structure-unspellable') && hasNestedBracketText(document)) {
     const repaired = writeTreeWithStats(document, undefined, 'repair', true, undefined, undefined, undefined, budget)
@@ -647,7 +745,7 @@ export function writeWithLossBudget(document: DocumentNode, budget: LossBudget, 
 export function writeWithLinkKeys(document: DocumentNode, linkKeys: ReadonlySet<string>,
   abbreviations?: ReadonlyMap<string, string>): string {
   validateTree(document)
-  const result = writeTreeWithStats(document, undefined, 'plan', true, linkKeys, undefined, undefined, undefined,
+  const result = writeTreeWithStats(writableTree(document), undefined, 'plan', true, linkKeys, undefined, undefined, undefined,
     abbreviations).output
   if (writerHasLoss(result.diagnostics)) throw new CarveWriteError(result.diagnostics)
   return result.source
