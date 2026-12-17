@@ -1,5 +1,6 @@
 // Escaping, the attribute order of C2-H-009 and the filter of C2-H-128.
 import { destinationRange, destinationSearchStart } from './destination-range.ts'
+import { deniedAttributeRange, definitionRange } from './html-denied-attribute.ts'
 import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
   type Block, type BlockExtensionNode, type DocumentNode, type InlineExtensionNode, type ListItemNode, type Node, type ParagraphNode,
@@ -383,7 +384,10 @@ export function isDenied(r: Render, url: string, node: Node): boolean {
     r.losses.steps ??= new Map()
     r.losses.steps.set(entry, `/${field}`)
   }
-  nodeRange(r, entry, node, url, url.length)
+  const definition = (node.type === 'link' || node.type === 'image') && node.key !== undefined
+    ? r.resolution.definitionOf.get(node) ?? r.resolution.definitions.get(node.key) : undefined
+  if (definition === undefined) nodeRange(r, entry, node, url, url.length)
+  else definitionRange(r, definition)
   return true
 }
 
@@ -425,8 +429,15 @@ function listHasDeniedPrefix(value: string, commas: boolean): boolean {
 export function urlListValue(r: Render, name: string, value: string, origin: Node | null): string {
   const commas = URL_LIST_ATTRIBUTES.get(name)
   if (commas === undefined || value === '') return value
-  if (!listHas(value, commas, (start, end) => !schemePasses(r, value.slice(start, end)))) return value
+  let tokenStart = 0
+  let tokenEnd = 0
+  if (!listHas(value, commas, (start, end) => {
+    tokenStart = start
+    tokenEnd = end
+    return !schemePasses(r, value.slice(start, end))
+  })) return value
   loss(r, origin, 'destination-denied', 'Blanked a denied destination scheme', 'error')
+  if (origin !== null) deniedAttributeRange(r, standIn(origin), name, value, tokenStart, tokenEnd)
   return ''
 }
 

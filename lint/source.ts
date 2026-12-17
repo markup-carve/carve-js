@@ -6,7 +6,7 @@ export function sourceLines(source: string): { bytes: Uint32Array, chars: Uint32
   const bytes = new Uint32Array(source.length + 1)
   const offsetLines = new Uint32Array(source.length + 1)
   const lines: Line[] = []
-  let start = 0
+  let start = source.startsWith('\uFEFF') ? 1 : 0
   for (let at = 0; at < source.length; at++) {
     bytes[at + 1] = bytes[at]! + unitBytes(source, at)
     offsetLines[at] = lines.length + 1
