@@ -48,3 +48,15 @@ it('locates the duplicate id after a long rejected assignment', () => {
     code: 'duplicate-id', range: { startOffset: source.lastIndexOf('#'), endOffset: source.length - 1 },
   }))
 })
+
+it('keeps an authored id inside the quoted part of a failed diagnostic probe', () => {
+  const source = '[w]{#y}\n\n[\\{a="]{#y k=z t=" b=fail"}'
+  expect(renderWithDiagnostics(source).diagnostics).toContainEqual(expect.objectContaining({
+    code: 'duplicate-id', range: { startOffset: 17, endOffset: 19 },
+  }))
+})
+
+it('reads independent malformed attribute lines at increasing source offsets', () => {
+  const line = '{a=x{b=y c!}'
+  expect(render((line + '\n\n').repeat(4000))).toBe(Array<string>(4000).fill('<p>' + line + '</p>').join('\n'))
+})

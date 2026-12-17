@@ -14,21 +14,39 @@ const ASCII = 128
  * If the remaining parts fail, every such assignment fails with them. Include the start of
  * the value itself: a brace followed by a space can introduce the next part directly.
  */
-class NestedValues {
+export class NestedValues {
   readonly pending: number[] = []
   private failed: Uint8Array | null = null
+  private origin = NONE
+  private limit = NONE
 
   rejects(pos: number, end: number): boolean {
-    return this.failed?.length === end && this.failed[pos] === 1
+    return this.limit === end && this.failed?.[pos - this.origin] === 1
   }
 
   finish(result: number, end: number): void {
     if (this.pending.length === 0) return
     if (result === NONE) {
-      if (this.failed?.length !== end) this.failed = new Uint8Array(end)
-      for (let i = 0; i < this.pending.length; i += 2) this.failed.fill(1, this.pending[i], this.pending[i + 1])
+      const failed = this.cover(this.pending[0]!, this.pending[this.pending.length - 1]!, end)
+      for (let i = 0; i < this.pending.length; i += 2) {
+        failed.fill(1, this.pending[i]! - this.origin, this.pending[i + 1]! - this.origin)
+      }
     }
     this.pending.length = 0
+  }
+
+  // Offsets can be absolute in the document. Grow only across the values this scan has reached.
+  private cover(start: number, stop: number, limit: number): Uint8Array {
+    if (this.failed === null || this.limit !== limit || start < this.origin) {
+      this.limit = limit
+      this.origin = start
+      this.failed = new Uint8Array(stop - start)
+    } else if (stop - this.origin > this.failed.length) {
+      const grown = new Uint8Array(Math.max(stop - this.origin, this.failed.length * 2))
+      grown.set(this.failed)
+      this.failed = grown
+    }
+    return this.failed
   }
 }
 
@@ -41,8 +59,8 @@ export interface AttributeMemo {
 }
 
 /** A memo with no failed read yet. Its offsets belong to one source, so a memo is never shared between sources. */
-export function emptyMemo(): AttributeMemo {
-  return { doubleQuoteFailEnd: -1, singleQuoteFailEnd: -1, valueFailEnd: -1, nestedValues: null }
+export function emptyMemo(nestedValues: NestedValues | null = null): AttributeMemo {
+  return { doubleQuoteFailEnd: -1, singleQuoteFailEnd: -1, valueFailEnd: -1, nestedValues }
 }
 
 /** The parts of a block, each with its source span `[start, end)`; a key also with the end of its name. */
