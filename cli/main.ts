@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { gitDriver } from './git-driver.ts'
 import { parseArgs, help } from './flags.ts'
 import { classifyCliError, INTERNAL_STATUS, run } from './run.ts'
 import { CarveWriteError } from '../src/index.ts'
@@ -14,6 +15,8 @@ function errorMessage(error: unknown): string {
 
 function main(): number {
   try {
+    // Git supplies opaque operands, including file names that look like flags.
+    if (process.argv[2] === 'git') return gitDriver(process.argv.slice(3))
     const args = parseArgs(process.argv.slice(2))
     if (args.help) { process.stdout.write(help(args.command)); return 0 }
     // C2-T-081: the name of the engine, a space and its version.
