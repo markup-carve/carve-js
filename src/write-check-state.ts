@@ -20,6 +20,7 @@ export interface Check {
   marks: Map<TextNode, Map<number, boolean>>
   forms: Node[]
   respelled: Set<Node>
+  scannedDashes?: Set<Node>
   /** A block read back as another block, so the blocks behind it were not compared one by one. */
   misaligned: boolean
   /** What no change repairs. It is reported when a round asks for no change. */

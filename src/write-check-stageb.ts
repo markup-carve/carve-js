@@ -1,5 +1,6 @@
 // Ordered Stage B repairs for missing writer nodes.
 import { childNodes, isBreak, type Node, type TextNode } from './ast.ts'
+import { plainNameEnd } from './inline-atoms.ts'
 import { writeInlines } from './write-inline.ts'
 import { isAttributeLine } from './lines.ts'
 import { createCheck, type Check } from './write-check-state.ts'
@@ -168,12 +169,7 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
       (node.kind === 'right_single_quote' || node.kind === 'right_double_quote') && escapeAfter(c, es, i)
   },
   sigil_before_footnote_reference: (c, es, i) => es[i]?.type === 'footnote_ref' && escapeBefore(c, es, i),
-  dash_followed_by_text_hyphen: (c, es, i) => {
-    const node = es[i]
-    const next = textAt(es, i + 1)
-    return node?.type === 'smart_punctuation' && /^-+$/u.test(node.source) &&
-      next?.value.startsWith('-') === true && escapeAfter(c, es, i)
-  },
+  dash_followed_by_text_hyphen: escapeDashTail,
   closer_or_bracket_in_node: (c, es, i) => {
     const node = es[i]
     return node !== undefined && (escapeBeforeExtension(c, es, i) || escapeCloserBeforeBrace(c, es, i) || escapeUnclosedBrackets(c, node) ||
@@ -181,8 +177,8 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
       escapeOwnerCloserInside(c, node))
   },
   text_lengthens_node: (c, es, i) => {
-    const type = es[i]?.type
-    return type !== undefined && LENGTHENABLE_NODES.has(type) && escapeAfter(c, es, i)
+    const node = es[i]
+    return node !== undefined && (LENGTHENABLE_NODES.has(node.type) ? escapeAfter(c, es, i) : escapeNameCloser(c, node))
   },
   smart_quote_before_sigil: (c, es, i) => {
     const node = es[i]
@@ -196,6 +192,30 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
     return escapeTextNote(c, es, i) || node !== undefined && escapeNoteCaret(c, node)
   },
   attribute_key_in_braced_node: (c, es, i) => escapeAttributeKey(c, es, i),
+}
+
+/** C2-W-125, case six. A name can absorb the closer, hiding the whole span from comparison. */
+function escapeNameCloser(c: Check, node: Node): boolean {
+  const mark = CLOSING_MARKS.get(node.type)
+  if (mark === undefined) return false
+  const children = childNodes(node)
+  const name = children.at(-2)
+  const tail = children.at(-1)
+  if (tail?.type !== 'text' || (name?.type !== 'tag' && name?.type !== 'mention') || name.attrs !== undefined) return false
+  if (!/^[.-]+$/u.test(tail.value)) return false
+  const bare = (name.type === 'tag' ? name.name : name.target) + tail.value + mark
+  return plainNameEnd(bare, 0) === bare.length && escapeAt(c, tail, tail.value.length - 1)
+}
+
+/** C2-W-125, case four. Regrouping can change the first dash well before the text hyphen. */
+export function escapeDashTail(c: Check, es: readonly Node[], i: number): boolean {
+  let end = i
+  for (let node = es[end]; node?.type === 'smart_punctuation' && /^-+$/u.test(node.source); node = es[++end]) {
+    if (node.attrs !== undefined || c.scannedDashes?.has(node)) return false
+    c.scannedDashes ??= new Set()
+    c.scannedDashes.add(node)
+  }
+  return end > i && textAt(es, end)?.value.startsWith('-') === true && escapeAfter(c, es, end - 1)
 }
 
 /** Look through a missing node for the brace that swallowed one of its nested closers. */
