@@ -379,7 +379,8 @@ export function isDenied(r: Render, url: string, node: Node): boolean {
   loss(r, node, 'destination-denied', node.type === 'image'
     ? 'Blanked a denied image source' : 'Blanked a denied destination scheme', 'error')
   const entry = r.losses.entries.at(-1)!
-  const field = node.type === 'link' || node.type === 'autolink' ? 'href' : node.type === 'image' ? 'src' : undefined
+  const href = node.type === 'link' || (node.type === 'autolink' && r.source === undefined)
+  const field = href ? 'href' : node.type === 'image' ? 'src' : undefined
   if (field !== undefined) {
     r.losses.steps ??= new Map()
     r.losses.steps.set(entry, `/${field}`)

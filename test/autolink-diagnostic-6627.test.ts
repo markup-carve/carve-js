@@ -9,7 +9,8 @@ it('reports a denied autolink on its href with or without positions', () => {
   expect(supplied.html).toBe('<p><a href="">javascript:b</a></p>')
   expect(supplied.diagnostics).toMatchObject([denied])
   expect(supplied.diagnostics[0]).not.toHaveProperty('range')
+  expect(renderWithDiagnostics(parse(source)).diagnostics).toMatchObject([denied])
   expect(renderWithDiagnostics(source).diagnostics).toMatchObject([
-    { ...denied, range: { startOffset: 1, endOffset: 13 } },
+    { ...denied, path: '/children/0/children/0', range: { startOffset: 1, endOffset: 13 } },
   ])
 })
