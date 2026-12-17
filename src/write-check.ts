@@ -768,7 +768,7 @@ export function holdsLostBreak(c: Check, e: Node): boolean {
 
 /** Compares the blocks `es` of `owner`, as they were written, with their parse `as`. */
 export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed = false): void {
-  const end = alignedBlockEnd(es, as)
+  const end = alignedBlockEnd(c, es, as)
   if (end < es.length) {
     as = as.slice(0, as.length - es.length + end)
     es = es.slice(0, end)
@@ -784,5 +784,5 @@ export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[]
   c.misaligned = true
   if (owner.type === 'line_block' && missing !== undefined) escapeLineStart(c, childNodes(missing), 0, missing)
   else if (es.length > as.length) missingBlock(c, es[as.length]!)
-  else c.losses.push([interruptedInline(es.at(-1), as[es.length - 1]) ?? owner, null])
+  else c.losses.push([interruptedInline(c, es.at(-1), as[es.length - 1]) ?? owner, null])
 }

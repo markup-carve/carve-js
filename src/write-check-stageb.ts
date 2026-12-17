@@ -1,6 +1,6 @@
 // Ordered Stage B repairs for missing writer nodes.
 import { childNodes, forEachSlot, isBreak, type Node, type NodeOfType, type TextNode } from './ast.ts'
-import { treesEqual } from './ast-json.ts'
+import { writerEqual } from './write-plan-readback.ts'
 import { plainNameEnd } from './inline-atoms.ts'
 import { writeInlines } from './write-inline.ts'
 import { isAttributeLine } from './lines.ts'
@@ -482,35 +482,30 @@ export function resumeLeafLine(c: Check, e: Node | undefined, as: readonly Node[
 }
 
 /** Extra blocks from a split must not displace unchanged siblings that follow it. */
-export function alignedBlockEnd(expected: readonly Node[], read: readonly Node[]): number {
+export function alignedBlockEnd(c: Check, expected: readonly Node[], read: readonly Node[]): number {
   let end = expected.length
   const extra = read.length - end
   if (extra <= 0) return end
-  while (end > 1 && treesEqual(expected[end - 1]!, read[end - 1 + extra]!)) end--
-  if (end < expected.length && interruptedInline(expected[end - 1], read[end - 1]) === undefined) return expected.length
+  while (end > 1 && writerEqual(c.w, expected[end - 1]!, read[end - 1 + extra]!)) end--
   return end
 }
 
-/** C2-W-124: when a paragraph splits, locate the inline that turned into its trailing text. */
-export function interruptedInline(expected: Node | undefined, read: Node | undefined): Node | undefined {
+/** C2-W-124: a split can leave several lines of text in place of one structured inline. */
+export function interruptedInline(c: Check, expected: Node | undefined, read: Node | undefined): Node | undefined {
   if (expected?.type !== 'paragraph' || read?.type !== 'paragraph') return
-  const at = read.children.length - 1
-  const tail = read.children[at]
-  if (tail?.type !== 'text') return
+  const at = expected.children.findIndex((child, i) => {
+    const actual = read.children[i]
+    return actual === undefined || !writerEqual(c.w, child, actual)
+  })
+  const text = read.children[at]
+  if (text?.type !== 'text') return
   let node = expected.children[at]
+  // The missing opener may have joined a preceding text run.
   if (node?.type === 'text') {
-    if (!tail.value.startsWith(node.value) || tail.value === node.value) return
+    if (!text.value.startsWith(node.value) || text.value === node.value) return
     node = expected.children[at + 1]
   }
-  if (node === undefined || node.type === 'text' || isBreak(node)) return
-  return samePrefix(expected.children, read.children, at) ? node : undefined
-}
-
-function samePrefix(expected: readonly Node[], read: readonly Node[], end: number): boolean {
-  for (let i = 0; i < end; i++) {
-    if (!treesEqual(expected[i]!, read[i]!)) return false
-  }
-  return true
+  return node?.type === 'text' || isBreak(node) ? undefined : node
 }
 
 /** C2-W-088: the same for a paragraph whose parse `as[at]` ended on an earlier line, as a block opener interrupted it. */

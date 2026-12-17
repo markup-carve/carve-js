@@ -12,7 +12,7 @@ it.each(['x', '> x', '- x', '[^n]: x', '> - x', '- > x'])(
       path += '/children/0'
     }
     if (paragraph?.type !== 'paragraph') throw new Error('Expected a paragraph')
-    for (const alt of ['a\n| q |\nb', 'a\n\nb', 'a\n***\nb']) {
+    for (const alt of ['a\nb\n\nc', 'a\n\nb', 'a\n\nb\nc']) {
       paragraph.children = [{ type: 'code', value: 'c\n| d' }, { type: 'image', src: 'u', alt }]
       expect(writeWithDiagnostics(tree).diagnostics).toMatchObject([
         { code: 'structure-unspellable', path: path + '/children/1' },
@@ -44,8 +44,34 @@ it.each(['next', '`z`', '- item', '| cell |'])('keeps the following block aligne
   const quote = tree.children[0]
   const paragraph = quote?.type === 'block_quote' ? quote.children[0] : undefined
   if (paragraph?.type !== 'paragraph') throw new Error('Expected a paragraph')
-  paragraph.children = [{ type: 'code', value: 'c\n| d' }, { type: 'image', src: 'u', alt: 'a\n| q |\nb' }]
+  paragraph.children = [{ type: 'code', value: 'c\n| d' }, { type: 'image', src: 'u', alt: 'a\n\nb' }]
   expect(writeWithDiagnostics(tree).diagnostics).toMatchObject([
     { code: 'structure-unspellable', path: '/children/0/children/0/children/1' },
+  ])
+})
+
+it('retains the independent attribute loss on a following code paragraph', () => {
+  const tree = parse('> x\n>\n> `z`')
+  const quote = tree.children[0]
+  if (quote?.type !== 'block_quote') throw new Error('Expected a quote')
+  const [first, second] = quote.children
+  const code = second?.type === 'paragraph' ? second.children[0] : undefined
+  if (first?.type !== 'paragraph' || code?.type !== 'code') throw new Error('Expected two paragraphs')
+  first.children = [{ type: 'code', value: 'c\n| d' }, { type: 'image', src: 'u', alt: 'a\nb\n\nc' }]
+  code.attrs = { keyValues: [['k', 'x\ny']] }
+  expect(writeWithDiagnostics(tree).diagnostics).toMatchObject([
+    { code: 'structure-unspellable', path: '/children/0/children/0/children/1' },
+    { code: 'field-unspellable', path: '/children/0/children/1/children/0/attrs/keyValues/0/1' },
+  ])
+})
+
+it('does not blame a following code paragraph for a split text value', () => {
+  const tree = parse('> x\n>\n> `z`')
+  const quote = tree.children[0]
+  const first = quote?.type === 'block_quote' ? quote.children[0] : undefined
+  if (first?.type !== 'paragraph') throw new Error('Expected a paragraph')
+  first.children = [{ type: 'text', value: 'a\n\nb' }]
+  expect(writeWithDiagnostics(tree).diagnostics).toMatchObject([
+    { code: 'field-unspellable', path: '/children/0/children/0/children/0/value' },
   ])
 })
