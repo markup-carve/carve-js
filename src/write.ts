@@ -11,6 +11,7 @@ export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
 import { buildSource } from './ast-blocks.ts'
+import type { Fields } from './ast-validate-values.ts'
 import { RULES, ruleFields } from './ast-validate-schema.ts'
 import { validateTree } from './ast-validate.ts'
 import {
@@ -595,20 +596,23 @@ function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput):
 
 /** Copy only AST slots. Opaque data and attributes keep their original values and getters. */
 function copyOccurrences(document: DocumentNode): DocumentNode {
-  const copied = new WeakSet<object>()
+  const copied = new WeakMap<object, SlotContainer>()
   function visit<T extends Node>(node: T): T {
     const copy = { ...node }
     const rule = RULES.get(node.type)
     if (rule !== undefined && isRecord(node)) {
       for (const key of ['type', ...ruleFields(rule, node.type)]) {
-        if (!Object.hasOwn(copy, key) && node[key] !== undefined) setField(copy, key, node[key])
+        if (!Object.hasOwn(copy, key) && node[key] !== undefined) {
+          Object.defineProperty(copy, key, { value: node[key], configurable: true, enumerable: true, writable: true })
+        }
       }
     }
     forEachSlot(node, (children, step, single) => {
       const path = step.split('/').map(pointerToken)
       const key = path.pop()
       if (key === undefined) return
-      let parent: object = copy
+      if (!isRecord(copy)) return
+      let parent: SlotContainer = copy
       for (const part of path) parent = slotContainer(parent, part, copied)
       const items = children.map(visit)
       setField(parent, key, single ? items[0] : items)
@@ -618,17 +622,31 @@ function copyOccurrences(document: DocumentNode): DocumentNode {
   return visit(document)
 }
 
-function setField<T>(parent: object, key: string, value: T): void {
+type SlotContainer = Fields | Fields[]
+
+function setField(parent: SlotContainer, key: string, value: SlotContainer | Node | Node[] | undefined): void {
   Object.defineProperty(parent, key, { value, writable: true, enumerable: true, configurable: true })
 }
 
 /** A nested slot can share a container with another slot, for example a ruby pair. */
-function slotContainer(parent: object, key: string, copied: WeakSet<object>): object {
-  const child = isRecord(parent) ? parent[key] : (parent as readonly object[])[Number(key)]
-  if (!isRecord(child) && !Array.isArray(child)) throw new TypeError('Expected an AST slot container')
-  if (copied.has(child)) return child
-  const copy = isRecord(child) ? { ...child } : (child as readonly object[]).slice()
-  copied.add(copy)
+function slotContainer(parent: SlotContainer, key: string, copied: WeakMap<object, SlotContainer>): SlotContainer {
+  const child = Array.isArray(parent) ? parent[Number(key)] : parent[key]
+  let copy: SlotContainer
+  if (isRecord(child)) {
+    const saved = copied.get(child)
+    if (saved !== undefined) return saved
+    copy = { ...child }
+    // A validated metadata record can supply its nested slots through getters.
+    Object.setPrototypeOf(copy, child)
+  } else if (Array.isArray(child)) {
+    const saved = copied.get(child)
+    if (saved !== undefined) return saved
+    if (!child.every(isRecord)) throw new TypeError('Expected AST slot records')
+    copy = child.slice()
+  } else {
+    throw new TypeError('Expected an AST slot container')
+  }
+  copied.set(copy, copy)
   setField(parent, key, copy)
   return copy
 }
@@ -644,11 +662,11 @@ function writableTree(document: DocumentNode): DocumentNode {
     if (node.type === 'text') {
       if (seen.has(node)) return copyOccurrences(document)
       seen.add(node)
-    } else {
-      forEachSlot(node, children => {
-        for (const child of children) pending.push(child)
-      }, undefined, document.extensions)
+      if (node.metadata === undefined) continue
     }
+    forEachSlot(node, children => {
+      for (const child of children) pending.push(child)
+    }, undefined, document.extensions)
   }
   return document
 }

@@ -90,3 +90,30 @@ it('keeps proxy children and getter-backed attributes when isolating a text run'
     ...heading, children: heading.children.map(child => ({ ...child })),
   })) }))
 })
+
+it('preserves getter-backed metadata lists when copying shared text', () => {
+  class Field {
+    readonly kind = 'list'
+    get value() { return [{ kind: 'inlines' as const, value: [{ type: 'text' as const, value: 'a' }] }] }
+  }
+  const text = { type: 'text', value: 'a' } as const
+  const doc = { type: 'document' as const, astVersion: '3.0' as const, metadata: { fields: { foo: new Field() } } }
+  const result = (second: typeof text) => writeWithDiagnostics({
+    ...doc, children: [{ type: 'paragraph', children: [text, second] }],
+  })
+  expect(result(text)).toEqual(result({ ...text }))
+})
+
+it('isolates visible text from heading continuations in text metadata', () => {
+  const text = { type: 'text', value: '^ x' } as const
+  const result = writeWithDiagnostics({
+    type: 'document', astVersion: '3.0', children: [{ type: 'heading', level: 1, children: [
+      text, { type: 'soft_break' }, { type: 'text', value: 'end', metadata: { title: [
+        { type: 'image', src: 'u', alt: 'x', longDescription: [
+          { type: 'heading', level: 1, children: [{ type: 'text', value: 'Title' }, { type: 'soft_break' }, text] },
+        ] },
+      ] } },
+    ] }],
+  }, { check: false })
+  expect(result.source).toBe('= ^ x\n  end\n')
+})
