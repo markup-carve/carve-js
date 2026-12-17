@@ -60,3 +60,11 @@ it('reads independent malformed attribute lines at increasing source offsets', (
   const line = '{a=x{b=y c!}'
   expect(render((line + '\n\n').repeat(4000))).toBe(Array<string>(4000).fill('<p>' + line + '</p>').join('\n'))
 })
+
+it('ranges a denied attribute after rejected probes inside the link label', () => {
+  const source = '[`' + '{ a=x'.repeat(4000) + ' b!`](u){ping=ftp:x}'
+  const { diagnostics } = renderWithDiagnostics(source, { urlPolicy: { allow: ['https'] } })
+  expect(diagnostics).toContainEqual(expect.objectContaining({
+    code: 'destination-denied', range: { startOffset: source.lastIndexOf('ftp:'), endOffset: source.length - 1 },
+  }))
+})

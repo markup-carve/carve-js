@@ -8,6 +8,8 @@ import { isAsciiPunctuation } from './unicode.ts'
 
 const NONE = -1
 const ASCII = 128
+const PENDING = 1
+const FAILED = 2
 
 /**
  * C2-I-032: an unquoted value beginning inside another unquoted value ends at the same delimiter.
@@ -15,38 +17,44 @@ const ASCII = 128
  * the value itself: a brace followed by a space can introduce the next part directly.
  */
 export class NestedValues {
-  readonly pending: number[] = []
-  private failed: Uint8Array | null = null
+  private marks: Uint8Array | null = null
   private origin = NONE
   private limit = NONE
+  private pendingStart = NONE
+  private pendingEnd = NONE
 
   rejects(pos: number, end: number): boolean {
-    return this.limit === end && this.failed?.[pos - this.origin] === 1
+    return this.limit === end && this.marks?.[pos - this.origin] === FAILED
   }
 
-  finish(result: number, end: number): void {
-    if (this.pending.length === 0) return
-    if (result === NONE) {
-      const failed = this.cover(this.pending[0]!, this.pending[this.pending.length - 1]!, end)
-      for (let i = 0; i < this.pending.length; i += 2) {
-        failed.fill(1, this.pending[i]! - this.origin, this.pending[i + 1]! - this.origin)
-      }
+  stage(start: number, stop: number, limit: number): void {
+    const marks = this.cover(start, stop, limit)
+    if (this.pendingStart === NONE) this.pendingStart = start - this.origin
+    this.pendingEnd = stop - this.origin
+    marks.fill(PENDING, start - this.origin, this.pendingEnd)
+  }
+
+  finish(result: number): void {
+    if (this.pendingStart === NONE || this.marks === null) return
+    const mark = result === NONE ? FAILED : 0
+    for (let i = this.pendingStart; i < this.pendingEnd; i++) {
+      if (this.marks[i] === PENDING) this.marks[i] = mark
     }
-    this.pending.length = 0
+    this.pendingStart = NONE
   }
 
   // Offsets can be absolute in the document. Grow only across the values this scan has reached.
   private cover(start: number, stop: number, limit: number): Uint8Array {
-    if (this.failed === null || this.limit !== limit || start < this.origin) {
+    if (this.marks === null || this.limit !== limit || start < this.origin) {
       this.limit = limit
       this.origin = start
-      this.failed = new Uint8Array(stop - start)
-    } else if (stop - this.origin > this.failed.length) {
-      const grown = new Uint8Array(Math.max(stop - this.origin, this.failed.length * 2))
-      grown.set(this.failed)
-      this.failed = grown
+      this.marks = new Uint8Array(stop - start)
+    } else if (stop - this.origin > this.marks.length) {
+      const grown = new Uint8Array(Math.max(stop - this.origin, this.marks.length * 2))
+      grown.set(this.marks)
+      this.marks = grown
     }
-    return this.failed
+    return this.marks
   }
 }
 
@@ -99,7 +107,7 @@ export function isAttributeKey(text: string): boolean {
 /** C2-I-028: the offset behind the closing brace of the valid block at `pos`, or NONE. */
 export function readAttributeBlock(text: string, pos: number, end: number, memo: AttributeMemo, sink: AttributeSink | null): number {
   const result = scanAttributeBlock(text, pos, end, memo, sink)
-  memo.nestedValues?.finish(result, end)
+  memo.nestedValues?.finish(result)
   return result
 }
 
@@ -160,7 +168,7 @@ function readValue(text: string, pos: number, equals: number, end: number, memo:
   }
   // A sink may need the parts read before a failure. Only skip the validation pass.
   if (sink === null && memo.nestedValues?.rejects(equals + 1, end)) return NONE
-  const after = unquotedValueEnd(text, equals + 1, end, memo)
+  const after = unquotedValueEnd(text, equals + 1, end, memo, sink === null)
   if (after !== NONE) sink?.key(text.slice(pos, equals), text.slice(equals + 1, after), pos, equals, after)
   return after
 }
@@ -193,16 +201,16 @@ function quotedValueEnd(text: string, pos: number, end: number, memo: AttributeM
 }
 
 /** C2-I-032: the offset behind the unquoted value at `pos`, which ends at a space or at the closing brace. */
-function unquotedValueEnd(text: string, pos: number, end: number, memo: AttributeMemo): number {
+function unquotedValueEnd(text: string, pos: number, end: number, memo: AttributeMemo, validate: boolean): number {
   if (pos < memo.valueFailEnd) return NONE
-  const p = scanUnquoted(text, pos, end, memo)
+  const p = scanUnquoted(text, pos, end, validate ? memo : null)
   const code = p < end ? text.charCodeAt(p) : NONE
   if (p > pos && (code === SPACE || code === BRACE_CLOSE)) return p
   if (code !== SPACE && code !== BRACE_CLOSE) memo.valueFailEnd = p
   return NONE
 }
 
-function scanUnquoted(text: string, pos: number, end: number, memo: AttributeMemo): number {
+function scanUnquoted(text: string, pos: number, end: number, memo: AttributeMemo | null): number {
   const start = pos
   let nested = false
   for (; pos < end; pos++) {
@@ -210,9 +218,9 @@ function scanUnquoted(text: string, pos: number, end: number, memo: AttributeMem
     if (inClass(code, CLASS_VALUE_END) || code === LF) break
     if (code === BRACE_OPEN) nested = true
   }
-  if (nested) {
+  if (nested && memo !== null) {
     const values = memo.nestedValues ??= new NestedValues()
-    values.pending.push(start, pos)
+    values.stage(start, pos, end)
   }
   return pos
 }
