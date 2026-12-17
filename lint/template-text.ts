@@ -32,6 +32,15 @@ function leafPath(record: ModelInline, context: LintContext): string {
   return path || record.path
 }
 
+// A nested unquoted opening starts a fresh candidate. Do not retry the same unbounded value suffix.
+function attributeEnd(text: string, at: number, memo: ReturnType<typeof emptyMemo>): number {
+  const boundary = /[{}"']/g
+  boundary.lastIndex = at + 1
+  const next = boundary.exec(text)
+  if (next === null || next[0] === '{') return -1
+  return readAttributeBlock(text, at, text.length, memo, null)
+}
+
 interface Slot { run: ModelInline, at: number, bare: boolean, glued: boolean }
 
 class TemplateGroup {
@@ -55,15 +64,22 @@ class TemplateGroup {
         this.close()
         at++
       } else if (text[at] === '{') {
-        identifier.lastIndex = at
-        const slot = identifier.test(text)
-        const end = slot ? identifier.lastIndex : readAttributeBlock(text, at, text.length, memo, null)
-        if (end <= at) continue
-        this.addSlot(run, at, last === at, slot)
-        last = end
-        at = end - 1
+        last = this.candidate(run, text, at, last, memo, identifier)
       }
     }
+  }
+
+  private candidate(run: ModelInline, text: string, at: number, last: number,
+    memo: ReturnType<typeof emptyMemo>, identifier: RegExp): number {
+    if (at < last) {
+      this.slots.push({ run, at, bare: false, glued: false })
+      return last
+    }
+    identifier.lastIndex = at
+    const slot = identifier.test(text)
+    const end = slot ? identifier.lastIndex : attributeEnd(text, at, memo)
+    this.addSlot(run, at, last === at && end > at, slot)
+    return end
   }
 
   private addSlot(run: ModelInline, at: number, glued: boolean, slot: boolean): void {

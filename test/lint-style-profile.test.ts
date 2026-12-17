@@ -42,6 +42,7 @@ it('excludes protected slashes independently of other rules', () => {
 
 it('balances templates across siblings and counts only real bare slots', () => {
   for (const [input, count] of [
+    ['Use {{ {title="See {.red} here"} }}', 0],
     ['Page {_page} of {total}', 0],
     ['= Hello {{ x *and {.test}* }}', 0],
     ['A {{ *bold* {.cl} }}.', 0],
@@ -57,4 +58,13 @@ it('keeps the complete glued attribute range before a balanced template', () => 
   const ranges = lint(input).filter(d => d.code === 'unattached-inline-attribute')
     .map(d => input.slice(d.range?.startOffset, d.range?.endOffset))
   expect(ranges).toEqual(['{.x}{.y}'])
+})
+
+it('keeps visible slashes next to escaped braces', () => {
+  expect(lint('*.js src/\\}*').some(d => d.code === 'glob-shaped-strong')).toBe(true)
+})
+
+it('keeps the assignment outside a template and ignores the inner slot', () => {
+  const found = lint('Use {href={{url}}} here.').filter(d => d.code === 'unattached-inline-attribute')
+  expect(found.map(d => d.range?.startOffset)).toEqual([4])
 })

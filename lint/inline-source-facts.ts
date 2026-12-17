@@ -201,16 +201,27 @@ export function bracketPairEndsForLeaf(lines: readonly { text: string, start: nu
 /** C2-W-107: search visible text, never an attribute, destination or braced delimiter. */
 function hasVisibleSlash(text: string): boolean {
   for (let at = text.indexOf('/'); at >= 0; at = text.indexOf('/', at + 1)) {
-    if (text[at - 1] !== '{' && text[at + 1] !== '}') return true
+    let from = at
+    while (text[from - 1] === '\\') from--
+    if ((at - from) % 2 !== 0 || text[at + 1] === '}') continue
+    if (text[at - 1] !== '{') return true
+    let brace = at - 1
+    while (text[brace - 1] === '\\') brace--
+    if ((at - 1 - brace) % 2 !== 0) return true
   }
   return false
+}
+
+function visibleTextSlash(node: Node, context: LintContext): boolean {
+  if (node.type !== 'text' || node.pos === undefined) return false
+  return hasVisibleSlash(context.source.slice(context.chars[node.pos.startOffset], context.chars[node.pos.endOffset]))
 }
 
 export function globSlash(node: Node, context: LintContext): boolean {
   const pending = [...writtenInlines(node)]
   for (let child = pending.pop(); child !== undefined; child = pending.pop()) {
     if (OPAQUE_INLINE.has(child.type)) continue
-    if (child.type === 'text' && hasVisibleSlash(child.value)) return true
+    if (visibleTextSlash(child, context)) return true
     if (child.type === 'emphasis' && child.pos !== undefined) {
       const start = context.chars[child.pos.startOffset]
       if (start !== undefined && context.source[start] === '/') return true

@@ -65,7 +65,8 @@ describe('deep nesting without a walk per level', () => {
       const length = 1 + next(24)
       for (let at = 0; at < length; at++) line += alphabet[next(alphabet.length)]
       const expected = [...line.matchAll(/\[([^\]\n]+)\][ \t]+\(([^)\n]*)\)/g)]
-        .filter((match) => /^(?:[A-Za-z][A-Za-z0-9+.\-]*:|#)|\//.test(match[2]!.trim())).map((match) => [match.index, match.index + match[0].length])
+        .filter((match) => /^(?:[A-Za-z][A-Za-z0-9+.\-]*:|#)|\//.test(match[2]!.trim()))
+        .map((match) => [match.index, match.index + match[0].length])
       const actual = lint(`${line}\n`).filter((entry) => entry.code === 'link-gap-before-destination')
         .map((entry) => [entry.range?.startOffset, entry.range?.endOffset])
       expect(actual, JSON.stringify(line)).toEqual(expected)
