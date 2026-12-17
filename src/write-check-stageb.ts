@@ -1,5 +1,6 @@
 // Ordered Stage B repairs for missing writer nodes.
 import { childNodes, forEachSlot, isBreak, type Node, type NodeOfType, type TextNode } from './ast.ts'
+import { writerEqual } from './write-plan-readback.ts'
 import { plainNameEnd } from './inline-atoms.ts'
 import { writeInlines } from './write-inline.ts'
 import { isAttributeLine } from './lines.ts'
@@ -19,7 +20,7 @@ import {
   BRACKETED, CLOSING_MARKS, braceAtContentEnd, escapeLineStart, contentBraceBeforeStart, escapeAfter,
   escapeAttributeKey, escapeBefore, escapeBeforeExtension, escapeCloserBeforeBrace, escapeInContent,
   escapeKeyCaret, escapeLoneBracket, escapeLoneClosers, escapeNoteCaret, escapeOwnerBrackets,
-  escapeTextNote, hasOtherForm, lastText,
+  escapeTextNote, hasOtherForm, joinedValue, lastText, leadingTexts,
 } from './write-check-openers.ts'
 
 /** Apply table case five where a reported construct or a prior repair exposes bracket content. */
@@ -478,6 +479,59 @@ export function resumeLeafLine(c: Check, e: Node | undefined, as: readonly Node[
   const base = as[from]?.pos?.startLine
   if (e !== undefined && base !== undefined) resumeLines(c, e, base, base + 1, as.slice(from))
   return false
+}
+
+/** Explicit break nodes still need the ordinary opener and escape comparisons. */
+function hasEmbeddedLine(block: Node | undefined): boolean {
+  return block?.type === 'paragraph' && block.children.some(child =>
+    child.type === 'image' ? child.alt?.includes('\n') : 'value' in child && typeof child.value === 'string' && child.value.includes('\n'))
+}
+
+/** Extra blocks from a split must not displace unchanged siblings that follow it. */
+export function alignedBlockEnd(c: Check, expected: readonly Node[], read: readonly Node[]): number {
+  let end = expected.length
+  const extra = read.length - end
+  if (extra <= 0) return end
+  while (end > 1) {
+    const block = expected[end - 1]
+    const actual = read[end - 1 + extra]
+    if (block === undefined || actual === undefined || !writerEqual(c.w, block, actual)) break
+    end--
+  }
+  return end < expected.length && hasEmbeddedLine(expected[end - 1]) ? end : expected.length
+}
+
+/** C2-W-124: a split can leave several lines of text in place of one structured inline. */
+export function interruptedInline(c: Check, blocks: readonly Node[], parsed: readonly Node[]): Node | undefined {
+  for (const [i, expected] of blocks.entries()) {
+    const read = parsed[i]
+    if (read && writerEqual(c.w, expected, read)) continue
+    // Beyond the first changed block a fragment could stand in for an unrelated sibling.
+    if (expected.type !== 'paragraph' || read?.type !== 'paragraph' || !hasEmbeddedLine(expected)) return
+    const missing = lostAfterPrefix(expected.children, read.children)
+    return isBreak(missing) ? undefined : missing
+  }
+}
+
+/** Compare a parsed text against the entire supplied run, keeping original node identities. */
+function lostAfterPrefix(children: readonly Node[], parsed: readonly Node[]): Node | undefined {
+  let at = 0
+  for (const actual of parsed) {
+    const node = children[at]
+    if (!node) return
+    if (actual.type === 'text') {
+      // Adjacent supplied texts coalesce, and a lost opener can join the same run.
+      const texts = leadingTexts(children, at)
+      const prefix = joinedValue(texts)
+      if (!actual.value.startsWith(prefix)) return
+      at += texts.length
+      if (actual.value === prefix) continue
+      return children[at]
+    }
+    // A surviving inline can independently lose an attribute.
+    if (node.type !== actual.type) return
+    at++
+  }
 }
 
 /** C2-W-088: the same for a paragraph whose parse `as[at]` ended on an earlier line, as a block opener interrupted it. */

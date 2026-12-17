@@ -6,7 +6,7 @@ import type {
   ImageNode
 } from './ast.ts'
 import { emailEnd, urlEnd } from './inline-atoms.ts'
-import { divRunLength, isListMarker, orderedDelimiter } from './lines.ts'
+import { divRunLength, isListMarker, isThematicBreak, orderedDelimiter, rowClosingPipe } from './lines.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { escapePipes, isLabelSpace, labelLike, rawReference, target } from './write-inline-links.ts'
 import { IN_CELL, TICKED_CELL } from './write-inline.ts'
@@ -20,7 +20,19 @@ export function imageNode(w: ReadbackWriter & RepairWriter & Pick<Writer, 'forms
   const pipes = (flags & IN_CELL) !== 0
   if (node.key === undefined && /[\r\n]/u.test(node.tooltip ?? '')) lose(w, node, 'tooltip')
   const alt = collapsedAlt(node, imageAlt(node, w.bareAlts))
-  return `![${pipes ? escapePipes(alt) : alt}]${target(node, node.src, pipes, (flags & TICKED_CELL) !== 0)}`
+  return `![${pipes ? escapePipes(alt) : protectAltLines(alt)}]${target(node, node.src, pipes, (flags & TICKED_CELL) !== 0)}`
+}
+
+/** C2-W-092, C2-W-097: only interior lines can stand alone between the image brackets.
+ * Pipe cells join the lines and escape their own separators instead. */
+function protectAltLines(alt: string): string {
+  if (!alt.includes('\n')) return alt
+  const lines = alt.split('\n')
+  for (let i = 1; i < lines.length - 1; i++) {
+    const line = lines[i]!
+    if (isThematicBreak(line, 0, line.length) || rowClosingPipe(line, 0, line.length) >= 0) lines[i] = '\\' + line
+  }
+  return lines.join('\n')
 }
 
 /** C2-W-075: the alt text of a collapsed or shortcut reference folds to its key (C2-I-079), or a spelling of it does. */
