@@ -139,7 +139,7 @@ describe('carve and includes', () => {
   })
 
   it('carve-js#5514: lint reports table-column-overlap once per column', () => {
-    const root = tree({ 'main.crv': '{aligns=left,right}\n|={<} a |={>} b |\n' })
+    const root = tree({ 'main.crv': '{aligns=right,left}\n|={<} a |={>} b |\n' })
     const json = cli(['lint', '--json', 'main.crv'], root)
     const report = JSON.parse(json.stdout) as { files: { diagnostics: { code: string, message: string }[] }[] }
     const overlap = report.files[0]!.diagnostics.filter((entry) => entry.code === 'table-column-overlap')

@@ -1,6 +1,6 @@
 import { emptyMemo, readAttributeBlock } from '../src/attributes.ts'
-import { type ModelInline } from './data-model.ts'
-import { type LintContext } from './types.ts'
+import type { ModelInline } from './data-model.ts'
+import type { LintContext } from './types.ts'
 
 const masks = new WeakMap<LintContext, Map<ModelInline, string>>()
 
