@@ -1,4 +1,5 @@
 // The formatter (C2-W-001, C2-W-100): the source is parsed with its sidecar and written again.
+import { locateFormatFields } from './format-loss-ranges.ts'
 import { parseWithLayout } from './api.ts'
 import { CarveOptionError, checkType, type Options } from './options.ts'
 import { OPTION_KINDS } from './option-tables.ts'
@@ -41,6 +42,7 @@ export function formatWithDiagnostics(source: string, options?: FormatOptions): 
   const writeOptions = normalize ? { alignTables, extensions } : { layout: parsed.layout, alignTables, extensions }
   const written = writeTree(parsed.tree, writeOptions, true, source,
     extensions.length === 0 ? undefined : new TextEncoder().encode(source))
+  if (written.diagnostics.length > 0) locateFormatFields(parsed.tree, source, written.diagnostics)
   // C2-N-005: a processor whose output is Carve source expands nothing, so no include is missing a resolver.
   const found = parsed.diagnostics.filter((entry) => entry.code !== 'include-no-resolver')
   return { source: written.source, diagnostics: [...found, ...written.diagnostics] }
