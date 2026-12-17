@@ -35,9 +35,13 @@ function scanLines(nodes: readonly Node[], lineStart: boolean, found: Map<TextNo
       continue
     }
     // Any other node writes a mark or a body first; a break inside it starts a line of the same paragraph.
-    if ('children' in node && Array.isArray(node.children)) scanLines(node.children as Node[], false, found, inCaption)
+    if (!keyedLabel(node)) scanLines(childNodes(node), false, found, inCaption)
     start = false
   }
+}
+
+function keyedLabel(node: Node): boolean {
+  return (node.type === 'link' || node.type === 'image') && (node.refForm === 'collapsed' || node.refForm === 'shortcut')
 }
 
 function testLineStart(nodes: readonly Node[], at: number, found: Map<TextNode, number[]>, inCaption = false): void {

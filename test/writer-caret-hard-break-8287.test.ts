@@ -94,7 +94,8 @@ it('keeps proxy children and getter-backed attributes when isolating a text run'
 it('preserves getter-backed metadata lists when copying shared text', () => {
   class Field {
     readonly kind = 'list'
-    get value() { return [{ kind: 'inlines' as const, value: [{ type: 'text' as const, value: 'a' }] }] }
+    readonly #entries = [{ kind: 'inlines' as const, value: [{ type: 'text' as const, value: 'a' }] }]
+    get value() { return this.#entries }
   }
   const text = { type: 'text', value: 'a' } as const
   const doc = { type: 'document' as const, astVersion: '3.0' as const, metadata: { fields: { foo: new Field() } } }
@@ -116,4 +117,11 @@ it('isolates visible text from heading continuations in text metadata', () => {
     ] }],
   }, { check: false })
   expect(result.source).toBe('= ^ x\n  end\n')
+})
+
+it('keeps a heading label key without rolling back other caret escapes', () => {
+  const source = '::: \\\n= [a\n  ^ x][]\n\n^ hello\n:::\n'
+  const expected = source.replace('^ hello', '\\^ hello')
+  expect(format(source)).toBe(expected)
+  expect(format(expected)).toBe(expected)
 })

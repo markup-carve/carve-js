@@ -15,7 +15,8 @@ import type { Fields } from './ast-validate-values.ts'
 import { RULES, ruleFields } from './ast-validate-schema.ts'
 import { validateTree } from './ast-validate.ts'
 import {
-  childNodes, cloneTree, type CommentNode, forEachSlot, holdsNodeId, type DocumentNode, isRecord, type Node, pointerToken, type TextNode,
+  childNodes, cloneTree, type CaptionNode, type CommentNode, forEachSlot, holdsNodeId, type DocumentNode,
+  isRecord, type Node, pointerToken, type TextNode,
 } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
@@ -614,8 +615,13 @@ function copyOccurrences(document: DocumentNode): DocumentNode {
       if (!isRecord(copy)) return
       let parent: SlotContainer = copy
       for (const part of path) parent = slotContainer(parent, part, copied)
-      const items = children.map(visit)
-      setField(parent, key, single ? items[0] : items)
+      if (single) {
+        const caption = children[0]
+        if (key !== 'caption' || caption?.type !== 'caption') throw new TypeError('Expected a caption slot')
+        replaceSlot(parent, { single, key, value: visit(caption) })
+      } else {
+        replaceSlot(parent, { single, key, value: children.map(visit) })
+      }
     }, undefined, document.extensions)
     return copy
   }
@@ -624,8 +630,21 @@ function copyOccurrences(document: DocumentNode): DocumentNode {
 
 type SlotContainer = Fields | Fields[]
 
-function setField(parent: SlotContainer, key: string, value: SlotContainer | Node | Node[] | undefined): void {
-  Object.defineProperty(parent, key, { value, writable: true, enumerable: true, configurable: true })
+type SlotReplacement =
+  | { single: true, key: 'caption', value: CaptionNode }
+  | { single: false, key: string, value: Node[] }
+
+function replaceSlot(parent: SlotContainer, slot: SlotReplacement): void {
+  Object.defineProperty(parent, slot.key, { value: slot.value, writable: true, enumerable: true, configurable: true })
+}
+
+/** Materialize metadata getters with their original receiver, including private class state. */
+function copySlotRecord(record: Fields): Fields {
+  const copy = { ...record }
+  for (const key of ['value', 'kind', 'bibliography', 'fields', 'headers', 'footers', 'placement', 'label']) {
+    if (!Object.hasOwn(copy, key) && record[key] !== undefined) copy[key] = record[key]
+  }
+  return copy
 }
 
 /** A nested slot can share a container with another slot, for example a ruby pair. */
@@ -635,9 +654,7 @@ function slotContainer(parent: SlotContainer, key: string, copied: WeakMap<objec
   if (isRecord(child)) {
     const saved = copied.get(child)
     if (saved !== undefined) return saved
-    copy = { ...child }
-    // A validated metadata record can supply its nested slots through getters.
-    Object.setPrototypeOf(copy, child)
+    copy = copySlotRecord(child)
   } else if (Array.isArray(child)) {
     const saved = copied.get(child)
     if (saved !== undefined) return saved
@@ -647,7 +664,7 @@ function slotContainer(parent: SlotContainer, key: string, copied: WeakMap<objec
     throw new TypeError('Expected an AST slot container')
   }
   copied.set(copy, copy)
-  setField(parent, key, copy)
+  Object.defineProperty(parent, key, { value: copy, writable: true, enumerable: true, configurable: true })
   return copy
 }
 
