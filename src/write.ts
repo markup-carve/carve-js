@@ -592,16 +592,23 @@ function bareDashAfterLiteralLabel(document: DocumentNode, output: WriteOutput):
   return repairReadsBack(document, candidate) ? candidate : output
 }
 
+/** Copy validated AST records by occurrence. Structured cloning would preserve shared references. */
+function copyOccurrences<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  const copy = Array.isArray(value) ? [...value] as T : { ...value }
+  for (const key of Object.keys(value) as (keyof T)[]) copy[key] = copyOccurrences(value[key])
+  return copy
+}
+
 /** Escape maps use node identity. A caller can reuse text at positions with different line rules. */
 function writableTree(document: DocumentNode): DocumentNode {
-  const writable = Object.isFrozen(document) ? cloneTree(document) : document
+  if (Object.isFrozen(document)) return copyOccurrences(document)
   const seen = new Set<TextNode>()
-  const pending: Node[] = [writable]
+  const pending: Node[] = [document]
   while (pending.length > 0) {
     const node = pending.pop()!
     if (node.type === 'text') {
-      // Normalize record prototypes first so cloneTree copies each occurrence separately.
-      if (seen.has(node)) return cloneTree(structuredClone(writable))
+      if (seen.has(node)) return copyOccurrences(document)
       seen.add(node)
     } else {
       forEachSlot(node, children => {
@@ -609,7 +616,7 @@ function writableTree(document: DocumentNode): DocumentNode {
       }, undefined, document.extensions)
     }
   }
-  return writable
+  return document
 }
 
 /** The canonical Carve source of a tree, with what could not be written (C2-W-011). The tree is validated first. */
