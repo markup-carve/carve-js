@@ -1,7 +1,7 @@
 import { isUtf8 } from 'node:buffer'
 import { CARVE_VERSION } from './version.ts'
 import { required } from '../src/required.ts'
-import { randomUUID } from 'node:crypto'
+import { createRequire } from 'node:module'
 import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parse, treesEqual, write } from '../src/index.ts'
@@ -52,6 +52,9 @@ function diff(files: string[]): number {
 }
 
 function replace(path: string, source: string): void {
+  // Only a merge that writes a file needs crypto. Keep it out of ordinary CLI renders.
+  const load: (id: 'node:crypto') => typeof import('node:crypto') = createRequire(import.meta.url)
+  const { randomUUID } = load('node:crypto')
   const temp = join(dirname(path), `.carve-${randomUUID()}`)
   writeFileSync(temp, source, { flag: 'wx', mode: statSync(path).mode })
   renameSync(temp, path)
