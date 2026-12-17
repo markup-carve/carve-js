@@ -25,11 +25,28 @@ function destination(raw: string, base: number): ByteRange | undefined {
 
 /** C2-B-084 joins continuation lines with spaces. The expansion begins one space after the colon. */
 function expansion(raw: string, base: number): ByteRange | undefined {
-  const match = /^[ \t]*\*\[[a-zA-Z0-9]+\]: /m.exec(raw)
+  const match = /(?:^|\n)[ \t]*\*\[[a-zA-Z0-9]+\]: /.exec(raw)
   if (match === null) return undefined
   const start = match.index + match[0].length
   const end = trimEnd(raw, start, raw.length)
   return { startOffset: base + utf8Length(raw.slice(0, start)), endOffset: base + utf8Length(raw.slice(0, end)) }
+}
+
+function bodyStart(text: string): number {
+  const match = /(?:^|\n)[ >\t]*(`{3,}|%{3,})[ \t]*/.exec(text)
+  if (match === null) return -1
+  const after = match.index + match[0].length
+  if (match[1]?.startsWith('%') && after < lineEnd(text, after)) return after
+  const lf = text.indexOf('\n', after)
+  return lf < 0 ? -1 : lf + 1
+}
+
+function inlineEnd(text: string, from: number, last: string): number {
+  const closer = /^`+/.exec(text)?.[0] ?? '%}'
+  const close = text.indexOf(closer, from)
+  if (close < 0) return -1
+  if (text.endsWith(last, close)) return close
+  return text[close - 1] === ' ' && text.endsWith(last, close - 1) ? close - 1 : -1
 }
 
 /** Find the content lines before searching for text that could also appear in a closer or attribute. */
@@ -37,12 +54,8 @@ function content(raw: string, value: string, base: number, fenced: boolean): Byt
   if (value === '') return undefined
   const lines = value.split('\n')
   const text = raw.replaceAll('\0', '\uFFFD')
-  let from = 0
-  if (fenced) {
-    const opener = /^[ >\t]*(?:`{3,}|%{3,})[^\n]*\n/m.exec(text)
-    if (opener === null) return undefined
-    from = opener.index + opener[0].length
-  }
+  let from = fenced ? bodyStart(text) : 0
+  if (from < 0) return undefined
   const first = lines[0] ?? value
   const last = lines.at(-1) ?? value
   const firstEnd = lineEnd(text, from)
@@ -53,9 +66,9 @@ function content(raw: string, value: string, base: number, fenced: boolean): Byt
     if (from === 0) return undefined
   }
   const end = lineEnd(text, from)
-  const at = fenced || lines.length === 1 ? end - last.length : text.indexOf(last, from)
-  if (at < from || at + last.length > end || !text.startsWith(last, at)) return undefined
-  return { startOffset: base + utf8Length(raw.slice(0, start)), endOffset: base + utf8Length(raw.slice(0, at + last.length)) }
+  const to = fenced || lines.length === 1 ? end : inlineEnd(text, from, last)
+  if (to < from || to > end || !text.endsWith(last, to)) return undefined
+  return { startOffset: base + utf8Length(raw.slice(0, start)), endOffset: base + utf8Length(raw.slice(0, to)) }
 }
 
 function lineEnd(text: string, from: number): number {
@@ -71,6 +84,9 @@ function fieldRange(node: Node, field: string, cursor: ByteCursor): ByteRange | 
   if (node.type === 'link_reference_definition' && field === 'href') return destination(raw, startOffset)
   if (node.type === 'abbreviation_def' && field === 'expansion') return expansion(raw, startOffset)
   if (field !== 'value') return undefined
+  if (node.type === 'comment' && node.form === 'line') {
+    return content(raw.slice(0, trimEnd(raw, 0, raw.length)), node.value, startOffset, false)
+  }
   if (node.type === 'comment' || node.type === 'code') {
     return content(raw, node.value, startOffset, node.type === 'comment' && node.form === 'block')
   }

@@ -43,3 +43,13 @@ it.each([
   const result = formatWithDiagnostics(source)
   expect(result.diagnostics.at(-1)?.range).toEqual({ startOffset, endOffset })
 })
+
+it.each([
+  ['%%% hi\r', 4, 7],
+  ['%%% hi\r\r\n%%%', 4, 7],
+  ['> `a\r\r\n> >`', 3, 10],
+  ['%% hi\r ', 3, 6],
+  ['{title="\r*[X]: z"}\n*[A]: x\r', 25, 27],
+])('keeps content distinct from prefixes and padding in %j', (source, startOffset, endOffset) => {
+  expect(formatWithDiagnostics(source).diagnostics.at(-1)?.range).toEqual({ startOffset, endOffset })
+})
