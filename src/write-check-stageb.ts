@@ -492,7 +492,12 @@ export function alignedBlockEnd(c: Check, expected: readonly Node[], read: reado
   let end = expected.length
   const extra = read.length - end
   if (extra <= 0) return end
-  while (end > 1 && writerEqual(c.w, expected[end - 1]!, read[end - 1 + extra]!)) end--
+  while (end > 1) {
+    const block = expected[end - 1]
+    const actual = read[end - 1 + extra]
+    if (block === undefined || actual === undefined || !writerEqual(c.w, block, actual)) break
+    end--
+  }
   return end < expected.length && hasEmbeddedLine(expected[end - 1]) ? end : expected.length
 }
 
