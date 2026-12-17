@@ -1,3 +1,5 @@
+import { writtenInlines, type Node } from '../src/ast.ts'
+import { type LintContext } from './types.ts'
 import { type ModelInline } from './data-model.ts'
 import { emptyBlockEnd, emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 
@@ -120,7 +122,7 @@ function maskSpans(records: readonly ModelInline[]): MaskIndex {
 }
 
 /** The line text with parsed opaque content masked without shifting offsets. */
-export function maskedLineText(text: string, start: number, records: readonly ModelInline[]): string {
+function maskedLineText(text: string, start: number, records: readonly ModelInline[]): string {
   const end = start + text.length
   const chunks: string[] = []
   let cursor = 0
@@ -194,4 +196,19 @@ export function bracketPairEndsForLeaf(lines: readonly { text: string, start: nu
     all.push(scanBracketLine({ text: maskedLineText(line.text, line.start, records), start: line.start }, opens))
   }
   return all
+}
+
+/** C2-W-107: search visible text, never an attribute, destination or braced delimiter. */
+export function globSlash(node: Node, context: LintContext): boolean {
+  const pending = [...writtenInlines(node)]
+  for (let child = pending.pop(); child !== undefined; child = pending.pop()) {
+    if (OPAQUE_INLINE.has(child.type)) continue
+    if (child.type === 'text' && child.value.includes('/')) return true
+    if (child.type === 'emphasis' && child.pos !== undefined) {
+      const start = context.chars[child.pos.startOffset]
+      if (start !== undefined && context.source[start] === '/') return true
+    }
+    for (const nested of writtenInlines(child)) pending.push(nested)
+  }
+  return false
 }

@@ -1,3 +1,4 @@
+import { detailsExtension } from '../src/extensions/standard/details.ts'
 import { expect, it } from 'vitest'
 import { lint } from '../lint/lint.ts'
 
@@ -25,4 +26,26 @@ it('counts slots across inline siblings and keeps real attributes outside placeh
   const ranges = lint(input).filter(d => d.code === 'unattached-inline-attribute')
     .map(d => input.slice(d.range?.startOffset, d.range?.endOffset))
   expect(ranges).toEqual(['{.class}', '{single}'])
+})
+
+it('requires a conflicting head mark even inside an unresolved extension slot', () => {
+  const input = '::: details\n{aligns=left}\n| a |\n:::\n'
+  expect(lint(input, { extensions: [detailsExtension] }).some(d => d.code === 'table-column-overlap')).toBe(false)
+})
+
+it('excludes protected slashes independently of other rules', () => {
+  for (const input of ['*.NET `docs/`*', '*.NET {/em/}*', '*.NET [docs](/guide)*']) {
+    const found = lint(input, { rules: { 'block-marker-as-text': 'off', 'inline-attribute-as-text': 'off' } })
+    expect(found.some(d => d.code === 'glob-shaped-strong')).toBe(false)
+  }
+})
+
+it('balances templates across siblings and counts only real bare slots', () => {
+  for (const [input, count] of [
+    ['A {{ *bold* {.cl} }}.', 0],
+    ['Use {title="{x}"} and {only} here.', 2],
+    ['Page {page} of {pages}{{suffix}}.', 0],
+  ] as const) {
+    expect(lint(input).filter(d => d.code === 'unattached-inline-attribute'), input).toHaveLength(count)
+  }
 })

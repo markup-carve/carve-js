@@ -1,3 +1,4 @@
+import { headMarks } from '../src/resolve.ts'
 import { type Node } from '../src/ast.ts'
 import { type AttributeSink, emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { braceBlockEnd, cellMarksLength, skipSpaces } from '../src/lines.ts'
@@ -85,15 +86,17 @@ export class AttributeOwner {
   get align_overlap(): string { return this.overlaps()[0] }
   get valign_overlap(): string { return this.overlaps()[1] }
 
-  // C2-B-213: resolved values include the last applicable head mark on each axis.
+  // C2-B-213: compare the column defaults with the last applicable head mark on each axis.
   private overlaps(): [string, string] {
     if (this.overlapCache !== undefined) return this.overlapCache
     const align: number[] = []
     const valign: number[] = []
     if (this.node.type === 'table') {
+      const horizontal = headMarks(this.node, 'align', undefined)
+      const vertical = headMarks(this.node, 'valign', undefined)
       this.node.columns.forEach((column, at) => {
-        if (column.align !== undefined && column.resolvedAlign !== column.align) align.push(at + 1)
-        else if (column.valign !== undefined && column.resolvedValign !== column.valign) valign.push(at + 1)
+        if (column.align !== undefined && horizontal[at] !== undefined && horizontal[at] !== column.align) align.push(at + 1)
+        else if (column.valign !== undefined && vertical[at] !== undefined && vertical[at] !== column.valign) valign.push(at + 1)
       })
     }
     return (this.overlapCache = [align.join(' '), valign.join(' ')])

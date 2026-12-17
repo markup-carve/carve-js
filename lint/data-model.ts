@@ -9,7 +9,7 @@ import { shapeOf } from './data-shape.ts'
 import { groupOf, pipeTables, rowIndexOf, TableLines } from './data-table.ts'
 import { type Line, type LintContext } from './types.ts'
 import { TextRunRecord } from './template-text.ts'
-import { maskedLineText, attributeScanText, bracketPairEndsForLeaf, scansBrackets } from './inline-source-facts.ts'
+import { globSlash, attributeScanText, bracketPairEndsForLeaf, scansBrackets } from './inline-source-facts.ts'
 
 /** The shared line model of `data/lint-model.json`: one record per source line and per block. */
 export interface ModelLine {
@@ -660,7 +660,7 @@ class InlineRecord implements ModelInline {
 
   get text(): string { return this.context.source.slice(this.start, this.end) }
   get glob_slash(): boolean {
-    return this.text.includes('/') && maskedLineText(this.text, this.start, this.context.dataWalk?.inline ?? []).includes('/')
+    return this.text.includes('/') && globSlash(this.node, this.context)
   }
   get tail_start(): number | undefined {
     if (this.node.type !== 'link') return undefined

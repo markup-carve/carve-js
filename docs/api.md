@@ -267,7 +267,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 
 - **Column-0 plus.** In 0.2.0 a `+` at column 0 directly below a list item or a quote was paragraph text. It now
   attaches the following block to that item or quote (C2-B-240 to C2-B-253). Write `\+` where the plus must stay
-  literal. `lint` reports `plus-attach`, and `fix` rewrites the source to the plus-free form it reads as.
+  literal. With `rules: { "plus-attach": "on" }`, `lint` reports `plus-attach` and `fix` rewrites the source to the plus-free form it reads as.
 - **Writer escapes.** `write`, `writeDocument('carve', ...)` and `fmt` place backslashes by the shared Stage B
   escape procedure (C2-W-125), and keep the authored block where no spelling reads back (C2-W-088). Some escapes
   move or disappear; re-check any writer output you pinned in tests.
