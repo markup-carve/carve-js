@@ -17,13 +17,14 @@ import { carrySnippetBudget, carrySnippetMarks } from './snippet-marks.ts'
 import { CarveError } from './error.ts'
 import { type DocumentTransform, type NamedDocumentTransform } from './extensions/types.ts'
 export type { DocumentTransform, NamedDocumentTransform } from './extensions/types.ts'
-import { type ParseOptions, type Profile, readOptions, type RenderOptions, type Settings } from './options.ts'
+import { type ParseOptions, readOptions, type RenderOptions, type Settings } from './options.ts'
 import type { Node } from './ast.ts'
 import { utf8Length } from './positions.ts'
 import { chargeDerived, startDerivedBudget } from './derived-text.ts'
 import { escapeText } from './html-attributes.ts'
 import { admitsType, applyProfile, liveResolution } from './profile.ts'
-import { type ProfileRule, PROFILES } from './render-tables.ts'
+import { checkLength, NO_PROFILE, plainParagraph, profileRule } from './render-input.ts'
+export { CarveInputError, checkLength } from './render-input.ts'
 import { type Resolution, resolve, xrefDisplayText } from './resolve.ts'
 import { applyExtensions, declareExtensions, holdsClaimable } from './extensions/claims.ts'
 import { base64, mapPositions, type SourceText, sourceText } from './byte-source.ts'
@@ -81,35 +82,6 @@ export class CarveRenderError extends CarveError {
     super(`the render lost content: ${diagnostics.map((entry) => entry.code).join(', ')}`)
     this.diagnostics = diagnostics
   }
-}
-
-/** C2-H-163: an input longer than the profile accepts. It is refused before it is parsed. */
-export class CarveInputError extends CarveError {
-  override readonly name = 'CarveInputError'
-  /** The profile whose length limit the input exceeds. */
-  readonly profile: Profile
-  /** The most UTF-8 bytes the profile accepts. */
-  readonly limit: number
-
-  constructor(profile: Profile, limit: number) {
-    super(`the input is longer than the ${limit} bytes the profile ${profile} accepts`)
-    this.profile = profile
-    this.limit = limit
-  }
-}
-
-const NO_PROFILE: ProfileRule = PROFILES.get('full')!
-const MAX_BYTES_PER_UNIT = 3
-
-function profileRule(settings: Settings): ProfileRule {
-  return PROFILES.get(settings.profile) ?? NO_PROFILE
-}
-
-/** C2-H-163: refuses a source that is longer than the profile accepts, in UTF-8 bytes. */
-export function checkLength(src: string, settings: Settings): void {
-  const limit = profileRule(settings).maxLength
-  if (limit < 0 || src.length * MAX_BYTES_PER_UNIT <= limit) return
-  if (src.length > limit || utf8Length(src) > limit) throw new CarveInputError(settings.profile, limit)
 }
 
 /** The facts of the top-level parse with those of every included file and the findings of the expansion. */
@@ -351,10 +323,6 @@ function shiftedResolve(parsed: ParsedTree, settings: Settings, supplied: boolea
   return resolved
 }
 
-function isSupplied(input: string | Uint8Array | DocumentNode): input is DocumentNode {
-  return typeof input !== 'string' && !(input instanceof Uint8Array)
-}
-
 /**
  * The render stage: the HTML fragment of a resolved tree, with the options it was resolved for.
  * Under `strictLosses` a render loss throws.
@@ -451,7 +419,11 @@ function sourceLayout(source: SourceText, document: DocumentNode, trace: LayoutT
  * with its position (C2-A-173). Under `strictLosses` a render that lost something returns no output.
  */
 export function renderWithDiagnostics(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): RenderResult {
-  const settings = readOptions(options, 'render')
+  return renderWithSettings(input, readOptions(options, 'render'))
+}
+
+/** Internal entry for callers that already validated their render settings. */
+export function renderWithSettings(input: string | Uint8Array | ReadonlyDocumentNode, settings: Settings): RenderResult {
   const registered = registeredTransforms(settings)
   if (registered.length > 0) return transformedRender(input, registered, settings)
   const authored = writableRenderInput(input, settings)
@@ -469,31 +441,6 @@ export function renderSourceWithAssessment<T>(source: string, options: RenderOpt
   const rendered = transforms.length > 0 ? transformedRender(source, transforms, settings, true, prepared)
     : plainRender(source, settings, false, settings.headingShift, true, false, prepared)
   return { rendered, assessment: assess(prepared.parsed.document) }
-}
-
-// A single line of letters, marks, numbers, spaces and NULs has no block or inline opener.
-// Checking this subset also avoids building positions solely to return an empty diagnostic list.
-const PLAIN_PARAGRAPH = /^[\p{L}\p{M}\p{N} \u0000]+$/u
-
-function trimTrailingSpaces(line: string): string {
-  let end = line.length
-  while (end > 0 && line.charCodeAt(end - 1) === 32) end--
-  return end === line.length ? line : line.slice(0, end)
-}
-
-function plainParagraph(input: string | Uint8Array | DocumentNode, settings: Settings): string | undefined {
-  if (isSupplied(input) || settings.profile !== 'full' || settings.sourceLines || settings.roundtrip ||
-    settings.extensions.length > 0) return undefined
-  const source = sourceText(input)
-  if (source.bytes !== null) return undefined
-  const text = source.text
-  if (text === '') return ''
-  const line = text.endsWith('\n') ? text.slice(0, -1) : text
-  if (line.includes('\n')) return undefined
-  const value = trimTrailingSpaces(line)
-  if (value.length === 0 || value.charCodeAt(0) === 32 || !PLAIN_PARAGRAPH.test(value)) return undefined
-  checkLength(text, settings)
-  return `<p>${value.replaceAll('\u0000', '\ufffd')}</p>`
 }
 
 /**
