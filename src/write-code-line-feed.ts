@@ -174,8 +174,8 @@ function occurrences(parent: Node): Occurrence[] {
 }
 
 function interruptedIndex(before: Occurrence, after: Occurrence): number | null {
-  const wrapper = before.paragraph.children[before.inline]!
-  if (wrapper.type === 'code') return null
+  const wrapper = before.paragraph.children[before.inline]
+  if (wrapper === undefined || wrapper.type === 'code') return null
   if (after.paragraph.children[after.inline]?.type === 'code') return before.inline
   if (after.paragraph.children[after.inline]?.type !== wrapper.type) return null
   const next = before.paragraph.children[before.inline + 1]
@@ -226,15 +226,16 @@ class SplitParagraphs {
     const after = occurrences(actual)
     if (before.length !== after.length) return
     before.forEach((item, ordinal) => {
-      const match = after[ordinal]!
-      if (match.code.value !== item.code.value || match.block < item.block) return
+      const match = after[ordinal]
+      if (match === undefined || match.code.value !== item.code.value || match.block < item.block) return
       const at = interruptedIndex(item, match)
       if (at !== null) this.displaced.set(item.code, `${path}/children/${item.block}/children/${at}`)
     })
   }
 
   private report(path: string): void {
-    const node = nodeAtPointer(this.document, path)!
+    const node = nodeAtPointer(this.document, path)
+    if (node === null) throw new Error(`Missing interrupted inline at ${path}`)
     const entry: Diagnostic = { code: 'structure-unspellable', severity: 'warning', channel: 'render-loss',
       message: `Carve source cannot spell a ${node.type} node here` }
     placeAt(entry, node, { pointer: path, ordinal: 0, file: undefined, includedBy: [] }, '')
