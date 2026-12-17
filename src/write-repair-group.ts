@@ -521,6 +521,15 @@ export function reportUnread(w: RepairWriter & GroupEquality & Pick<Writer, 'par
   }
 }
 
+/** An unchanged text prefix can absorb the spelling of a missing inline. */
+function absorbedInline(children: readonly Node[], at: number, child: Node, read: Node | undefined,
+  parsed: readonly Node[]): Node | undefined {
+  if (child.type !== 'text' || read?.type !== 'text' || children.length <= parsed.length ||
+    read.value.length <= child.value.length || !read.value.startsWith(child.value)) return
+  const next = children[at + 1]
+  return next?.type === 'text' || next?.type === parsed[at + 1]?.type ? undefined : next
+}
+
 /** Locate the first differing child or title node of an unread group. */
 function unreadNode(w: GroupEquality, expected: Node, actual: Node): Node {
   let node = expected
@@ -537,7 +546,8 @@ function unreadNode(w: GroupEquality, expected: Node, actual: Node): Node {
         if (child === undefined) continue
         const candidate = readChildren[at]
         if (candidate === undefined || !writerEqual(w, child, candidate)) {
-          next = [child, candidate]
+          const absorbed = absorbedInline(children, at, child, candidate, readChildren)
+          next = absorbed === undefined ? [child, candidate] : [absorbed, undefined]
           break
         }
       }

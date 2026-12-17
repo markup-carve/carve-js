@@ -35,14 +35,17 @@ function hasOpenerLine(value: string): boolean {
  * C2-W-016: a lost inline node holds a leaf whose later line would open a block. No spelling keeps
  * that value, so the leaf is refused with `field-unspellable`.
  */
-export function refuseLeafLines(w: RepairWriter, node: Node, depth: number): void {
+export function refuseLeafLines(w: RepairWriter, node: Node, depth: number, read?: Node): void {
   if (depth > MAX_LEAF_DEPTH) return
   if (LINE_LEAVES.includes(node.type)) {
     const value = 'value' in node && typeof node.value === 'string' ? node.value : ''
+    // An intact leaf must not suppress the fallback diagnostic for a different unread node.
+    if (read?.type === node.type && 'value' in read && read.value === value) return
     if (hasOpenerLine(value)) lose(w, node, 'value')
     return
   }
-  for (const child of childNodes(node)) refuseLeafLines(w, child, depth + 1)
+  const parsed = read?.type === node.type ? childNodes(read) : undefined
+  childNodes(node).forEach((child, at) => refuseLeafLines(w, child, depth + 1, parsed?.[at]))
 }
 
 type GroupBoundaryWriter = RepairWriter & Pick<Writer,
