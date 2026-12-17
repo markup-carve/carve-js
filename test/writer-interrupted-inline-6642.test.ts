@@ -75,3 +75,8 @@ it('does not blame a following code paragraph for a split text value', () => {
     { code: 'field-unspellable', path: '/children/0/children/0/children/0/value' },
   ])
 })
+
+it('still escapes the following footnote block after an explicit break', () => {
+  const tree = parse('[^f]: t\n- a\n\n  {.x}\n  \ntail\n')
+  expect(write(tree)).toBe('[^f]: t\n  \\- a\n\n  \\{.x}\n\ntail\n')
+})

@@ -481,18 +481,24 @@ export function resumeLeafLine(c: Check, e: Node | undefined, as: readonly Node[
   return false
 }
 
+/** Explicit break nodes still need the ordinary opener and escape comparisons. */
+function hasEmbeddedLine(block: Node | undefined): boolean {
+  return block?.type === 'paragraph' && block.children.some(child =>
+    child.type === 'image' ? child.alt?.includes('\n') : 'value' in child && typeof child.value === 'string' && child.value.includes('\n'))
+}
+
 /** Extra blocks from a split must not displace unchanged siblings that follow it. */
 export function alignedBlockEnd(c: Check, expected: readonly Node[], read: readonly Node[]): number {
   let end = expected.length
   const extra = read.length - end
   if (extra <= 0) return end
   while (end > 1 && writerEqual(c.w, expected[end - 1]!, read[end - 1 + extra]!)) end--
-  return end
+  return end < expected.length && hasEmbeddedLine(expected[end - 1]) ? end : expected.length
 }
 
 /** C2-W-124: a split can leave several lines of text in place of one structured inline. */
 export function interruptedInline(c: Check, expected: Node | undefined, read: Node | undefined): Node | undefined {
-  if (expected?.type !== 'paragraph' || read?.type !== 'paragraph') return
+  if (expected?.type !== 'paragraph' || read?.type !== 'paragraph' || !hasEmbeddedLine(expected)) return
   const at = expected.children.findIndex((child, i) => {
     const actual = read.children[i]
     return actual === undefined || !writerEqual(c.w, child, actual)
