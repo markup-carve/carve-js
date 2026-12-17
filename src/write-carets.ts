@@ -42,8 +42,15 @@ function scanLines(nodes: readonly Node[], lineStart: boolean, found: Map<TextNo
 
 function testLineStart(nodes: readonly Node[], at: number, found: Map<TextNode, number[]>, inCaption = false): void {
   const node = nodes[at]
-  if (node?.type !== 'text') return
-  if (CARET_LINE.test(node.value) || (CARET_ALONE.test(node.value) && contentBehind(nodes, at + 1, inCaption))) found.set(node, [0])
+  if (node?.type !== 'text' || !node.value.startsWith('^')) return
+  // C2-A-161 compares adjacent text as one run. The escape still belongs to the first node.
+  let value = node.value
+  let next = at + 1
+  while (nodes[next]?.type === 'text') {
+    value += nodes[next].value
+    next++
+  }
+  if (CARET_LINE.test(value) || (CARET_ALONE.test(value) && contentBehind(nodes, next, inCaption))) found.set(node, [0])
 }
 
 /** Only outside captions does the hard-break backslash count for lint. Line comments are stripped. */
