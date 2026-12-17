@@ -1,5 +1,6 @@
 // Repair written groups, compare readback, and bound repeat attempts.
 import { pushAll } from './arrays.ts'
+import { treesEqual } from './ast-json.ts'
 import { beyondParserLevels, nodeLevels } from './ast-validate.ts'
 import { childNodes, type DocumentNode, forEachSlot, type Node, type TextNode } from './ast.ts'
 import { writeBlocks } from './write-block-sequence.ts'
@@ -524,10 +525,12 @@ export function reportUnread(w: RepairWriter & GroupEquality & Pick<Writer, 'par
 /** An unchanged text prefix can absorb the spelling of a missing inline. */
 function absorbedInline(children: readonly Node[], at: number, child: Node, read: Node | undefined,
   parsed: readonly Node[]): Node | undefined {
-  if (child.type !== 'text' || read?.type !== 'text' || children.length <= parsed.length ||
+  if (child.type !== 'text' || child.value === '' || read?.type !== 'text' || children.length <= parsed.length ||
     read.value.length <= child.value.length || !read.value.startsWith(child.value)) return
   const next = children[at + 1]
-  return next?.type === 'text' || next?.type === parsed[at + 1]?.type ? undefined : next
+  const following = parsed[at + 1]
+  if (!treesEqual(child, { ...read, value: child.value }) || next === undefined || next.type === 'text') return
+  return following !== undefined && treesEqual(next, following) ? undefined : next
 }
 
 /** Locate the first differing child or title node of an unread group. */

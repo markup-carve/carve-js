@@ -592,7 +592,9 @@ function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
 
 /** Use the final parse to report every inline sibling that collapsed into text. */
 function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, verified: Check, lossStart: number): void {
-  group.forEach((node, at) => refuseLeafLines(w, node, 0, w.parsed?.children[at]))
+  const parsed = w.parsed?.children
+  const aligned = parsed?.length === group.length ? parsed : undefined
+  group.forEach((node, at) => refuseLeafLines(w, node, 0, aligned?.[at]))
   const survivingBreaks = firstOfRepeatedBreaks(group)
   reportCollapsedInlines(w, group, w.parsed?.children ?? [], survivingBreaks)
   const proposed = (verified.losses.length > 0 ? verified.losses : bare.losses)

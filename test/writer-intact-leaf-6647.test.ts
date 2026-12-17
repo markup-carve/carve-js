@@ -25,6 +25,27 @@ it.each(['| d', '= d', 'd'])('reports the unread term beside intact code ending 
   if (term?.type !== 'definition_term') throw new Error('expected term')
   term.children.unshift({ type: 'text', value: 'a ' })
   expect(writeWithDiagnostics(tree).diagnostics.map(d => d.path)).toEqual(['/children/0/children/0/children/1'])
+  term.children.push({ type: 'text', value: ' b' }, { ...link, children: [{ type: 'text', value: 'r' }] })
+  expect(writeWithDiagnostics(tree).diagnostics.map(d => d.path)).toEqual(['/children/0/children/0/children/1'])
+  term.children.splice(2)
+  term.children[0] = { type: 'text', value: 'a ', attrs: { classes: ['x'] } }
+  expect(writeWithDiagnostics(tree).diagnostics.map(d => d.path)).toContain('/children/0/children/0/children/0')
+  term.children.shift()
   link.children = [{ type: 'text', value: 'r' }]
   expect(writeWithDiagnostics(tree).diagnostics).toEqual([])
+})
+
+it('keeps the second math loss when an earlier split shifts an identical value', () => {
+  const tree: DocumentNode = { type: 'document', astVersion: '3.0', children: [
+    { type: 'block_quote', children: [
+      { type: 'paragraph', children: [
+        { type: 'image', src: 'u', alt: 'a\n\nb' }, { type: 'math', display: false, value: 'c\n| d' },
+      ] },
+      { type: 'paragraph', children: [
+        { type: 'text', value: 'a ' }, { type: 'math', display: false, value: 'c\n| d' },
+        { type: 'code', value: 'z' },
+      ] },
+    ] },
+  ] }
+  expect(writeWithDiagnostics(tree).diagnostics.map(d => d.path)).toContain('/children/0/children/1/children/1/value')
 })

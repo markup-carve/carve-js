@@ -45,7 +45,9 @@ export function refuseLeafLines(w: RepairWriter, node: Node, depth: number, read
     return
   }
   const parsed = read?.type === node.type ? childNodes(read) : undefined
-  childNodes(node).forEach((child, at) => refuseLeafLines(w, child, depth + 1, parsed?.[at]))
+  const children = childNodes(node)
+  const aligned = parsed?.length === children.length ? parsed : undefined
+  children.forEach((child, at) => refuseLeafLines(w, child, depth + 1, aligned?.[at]))
 }
 
 type GroupBoundaryWriter = RepairWriter & Pick<Writer,
