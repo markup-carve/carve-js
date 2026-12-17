@@ -1,9 +1,9 @@
 // C2-W-016 and C2-W-117: a supplied code value can lose a later line to a block opener.
 // Retry only a reported value, and keep each line feed that the reader can still spell.
 import { nodeAtPointer } from './annotation-text.ts'
-import { cloneTree, type DocumentNode } from './ast.ts'
+import { childNodes, cloneTree, type DocumentNode, type Node } from './ast.ts'
 import { buildSource } from './ast-blocks.ts'
-import { inDocumentOrder, type Diagnostic } from './diagnostics.ts'
+import { inDocumentOrder, placeAt, type Diagnostic } from './diagnostics.ts'
 import { codeSpan } from './write-code-span.ts'
 import type { WriteOutput, WriterStats } from './write.ts'
 
@@ -149,15 +149,117 @@ function repairsOf(document: DocumentNode, diagnostics: readonly Diagnostic[]): 
   return repairs
 }
 
+/** Index the code in paragraph fragments once per block container. A split can shift
+ * every later paragraph, and adjacent text can coalesce before an intact wrapper. */
+interface Occurrence {
+  code: Extract<Node, { type: 'code' }>
+  paragraph: Extract<Node, { type: 'paragraph' }>
+  block: number
+  inline: number
+}
+
+function occurrences(parent: Node): Occurrence[] {
+  const found: Occurrence[] = []
+  childNodes(parent).forEach((paragraph, block) => {
+    if (paragraph.type !== 'paragraph') return
+    paragraph.children.forEach((root, inline) => {
+      const visit = (node: Node): void => {
+        if (node.type === 'code') found.push({ code: node, paragraph, block, inline })
+        else childNodes(node).forEach(visit)
+      }
+      visit(root)
+    })
+  })
+  return found
+}
+
+function interruptedIndex(before: Occurrence, after: Occurrence): number | null {
+  const wrapper = before.paragraph.children[before.inline]
+  if (wrapper === undefined || wrapper.type === 'code') return null
+  if (after.paragraph.children[after.inline]?.type === 'code') return before.inline
+  if (after.paragraph.children[after.inline]?.type !== wrapper.type) return null
+  const next = before.paragraph.children[before.inline + 1]
+  return next !== undefined && next.type !== 'text' && after.paragraph.children[after.inline + 1]?.type === 'text'
+    ? before.inline + 1 : null
+}
+
+class SplitParagraphs {
+  private readonly indexed = new Set<string>()
+  private readonly displaced = new Map<Node, string>()
+  private readonly losses = new Map<string, Diagnostic>()
+  private readonly replaced = new Set<string>()
+
+  private readonly document: DocumentNode
+  private readonly readback: DocumentNode
+
+  constructor(document: DocumentNode, readback: DocumentNode) {
+    this.document = document
+    this.readback = readback
+  }
+
+  match(repair: CodeRepair): boolean {
+    const code = codeAt(this.document, repair.path)
+    if (code === null) return false
+    let path = repair.path.slice(0, -6)
+    while (path.includes('/children/')) {
+      path = path.slice(0, path.lastIndexOf('/children/'))
+      if (nodeAtPointer(this.document, path)?.type !== 'paragraph') continue
+      const parent = path.slice(0, path.lastIndexOf('/children/'))
+      if (!this.indexed.has(parent)) this.index(parent)
+      const lost = this.displaced.get(code)
+      if (lost === undefined) return false
+      this.replaced.add(parent)
+      this.replaced.add(path)
+      this.replaced.add(lost)
+      if (!this.losses.has(lost)) this.report(lost)
+      return true
+    }
+    return false
+  }
+
+  private index(path: string): void {
+    this.indexed.add(path)
+    const expected = nodeAtPointer(this.document, path)
+    const actual = nodeAtPointer(this.readback, path)
+    if (expected === null || actual?.type !== expected.type || childNodes(actual).length <= childNodes(expected).length) return
+    const before = occurrences(expected)
+    const after = occurrences(actual)
+    if (before.length !== after.length) return
+    before.forEach((item, ordinal) => {
+      const match = after[ordinal]
+      if (match === undefined || match.code.value !== item.code.value || match.block < item.block) return
+      const at = interruptedIndex(item, match)
+      if (at !== null) this.displaced.set(item.code, `${path}/children/${item.block}/children/${at}`)
+    })
+  }
+
+  private report(path: string): void {
+    const node = nodeAtPointer(this.document, path)
+    if (node === null) throw new Error(`Missing interrupted inline at ${path}`)
+    const entry: Diagnostic = { code: 'structure-unspellable', severity: 'warning', channel: 'render-loss',
+      message: `Carve source cannot spell a ${node.type} node here` }
+    placeAt(entry, node, { pointer: path, ordinal: 0, file: undefined, includedBy: [] }, '')
+    this.losses.set(path, entry)
+  }
+
+  reconcile(output: WriteOutput, spelled: Set<string>): WriteOutput {
+    const kept = output.diagnostics.filter(entry => !spelled.has(entry.path ?? '') &&
+      !(entry.code === 'structure-unspellable' && entry.path !== undefined && this.replaced.has(entry.path)))
+    return { ...output, diagnostics: inDocumentOrder(this.document, [...kept, ...this.losses.values()]) }
+  }
+}
+
 /** A value that reads back unchanged did not incur a field loss, even if a surrounding block did. */
 function dropSpelledCodeLosses(document: DocumentNode, output: WriteOutput): WriteOutput {
   const repairs = repairsOf(document, output.diagnostics)
   if (repairs.length === 0) return output
   const readback = buildSource(output.source, false).document
-  const spelled = new Set(repairs.filter(repair => codeAt(readback, repair.path)?.value === repair.value)
-    .map(repair => repair.path))
-  if (spelled.size === 0) return output
-  return { ...output, diagnostics: output.diagnostics.filter(entry => !spelled.has(entry.path ?? '')) }
+  const spelled = new Set<string>()
+  const fragments = new SplitParagraphs(document, readback)
+  for (const repair of repairs) {
+    if (codeAt(readback, repair.path)?.value === repair.value || fragments.match(repair)) spelled.add(repair.path)
+  }
+  return spelled.size === 0 ? output : fragments.reconcile(output, spelled)
 }
 
 function setValue(document: DocumentNode, repair: CodeRepair, value: string): void {
