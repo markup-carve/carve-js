@@ -9,7 +9,10 @@ import type { Holds } from './holds.ts'
  * fixed, and every other field of the example is still checked.
  */
 export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map([
-
+  ['CC-8192', { fields: ['carve'], fix: 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)' }],
+  ['CC-8193', { fields: ['carve'], fix: 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)' }],
+  ['CC-8194', { fields: ['carve'], fix: 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)' }],
+  ['CC-8195', { fields: ['carve'], fix: 'C2-W-146 hard break after a text caret (markup-carve/carve#8287, #6634)' }],
 ])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
