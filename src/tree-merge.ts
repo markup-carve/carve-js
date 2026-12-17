@@ -108,9 +108,25 @@ function omittedNodeField(key: string, value: Fields, results: readonly ResultFi
   return result !== undefined && (result.when === undefined || result.when === 'reference use' && value['key'] !== undefined)
 }
 
-function semantic(value: Value, node = false, paths: readonly string[] = []): Value {
+/** Git compares the same authored fields as merge, with paragraph wrapping folded into text. */
+export function gitDocument(tree: DocumentNode): DocumentNode {
+  return decodeTree(JSON.stringify(semantic(JSON.parse(encodeTree(tree)) as Value, true, [], true)))
+}
+
+function foldProse(items: Value[]): void {
+  for (let at = 1; at + 1 < items.length; at++) {
+    const item = required(items[at])
+    const next = required(items[at + 1])
+    if (record(item) && item['type'] === 'soft_break' && joinableText(items[at - 1], next)) {
+      items[at] = { type: 'text', value: ' ' }
+    }
+  }
+}
+
+function semantic(value: Value, node: boolean, paths: readonly string[] = [], foldWraps = false): Value {
   if (Array.isArray(value)) {
-    const items = value.map((item) => semantic(item, node, paths))
+    const items = value.map((item) => semantic(item, node, paths, foldWraps))
+    if (node && foldWraps) foldProse(items)
     return node ? coalescedTexts(items) : items
   }
   if (!record(value)) return value
@@ -121,7 +137,7 @@ function semantic(value: Value, node = false, paths: readonly string[] = []): Va
   for (const [key, child] of Object.entries(value)) {
     if (node && omittedNodeField(key, value, results)) continue
     const slot = slotPath(slots, key)
-    copy[key] = semantic(child, slot.node, slot.nested)
+    copy[key] = semantic(child, slot.node, slot.nested, foldWraps)
   }
   return copy
 }
