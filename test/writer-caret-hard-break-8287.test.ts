@@ -16,3 +16,9 @@ it('keeps continuation carets bare inside an attached caption', () => {
   const source = '![x](u)\n^ abc\n  ^ \\\n'
   expect(format(source)).toBe(source)
 })
+
+it('checks heading continuations in a hard-break div', () => {
+  const expected = '::: \\\n= a\n  \\^ \\\n:::\n'
+  expect(format('::: \\\n= a\n  ^ \\\n:::\n')).toBe(expected)
+  expect(format(expected)).toBe(expected)
+})

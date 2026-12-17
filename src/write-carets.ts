@@ -13,9 +13,9 @@ export function caretLineEscapes(group: readonly Node[]): Map<TextNode, number[]
   for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
     // Lint excludes the whole attached caption, including continuation lines.
     if (node.type === 'caption') continue
-    // A term's first line starts behind its marker; its later lines read like paragraph text (C2-B-069).
+    // Headings and terms start behind a marker. Only their continuation lines are eligible.
     if (node.type === 'paragraph') scanLines(childNodes(node), true, found)
-    else if (node.type === 'definition_term') scanLines(childNodes(node), false, found)
+    else if (node.type === 'definition_term' || node.type === 'heading') scanLines(childNodes(node), false, found)
     else if (node.type === 'line') testLineStart(childNodes(node), 0, found)
     forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
   }
