@@ -23,7 +23,9 @@ export { type Check, createCheck } from './write-check-state.ts'
 
 import { differingField, changeForm, isEscaped, escapeAt } from './write-compare-values.ts'
 export { isEscaped, escapeAt } from './write-compare-values.ts'
-import { interruptedInline, repairOpenedLine, escapeAttributeLines, resumeEndedLeaf, resumeLeafLine } from './write-check-stageb.ts'
+import {
+  alignedBlockEnd, interruptedInline, repairOpenedLine, escapeAttributeLines, resumeEndedLeaf, resumeLeafLine,
+} from './write-check-stageb.ts'
 export { repairBracketContent, repairNestedClosers } from './write-check-stageb.ts'
 
 import { contentClosers, BRACKETED } from './write-check-openers.ts'
@@ -766,6 +768,11 @@ export function holdsLostBreak(c: Check, e: Node): boolean {
 
 /** Compares the blocks `es` of `owner`, as they were written, with their parse `as`. */
 export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed = false): void {
+  const end = alignedBlockEnd(es, as)
+  if (end < es.length) {
+    as = as.slice(0, as.length - es.length + end)
+    es = es.slice(0, end)
+  }
   const before = changes(c)
   if (!compareInOrder(c, es, as, absorbed)) return
   // What a lost block was written as has its own count of blocks.

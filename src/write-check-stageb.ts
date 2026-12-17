@@ -481,6 +481,16 @@ export function resumeLeafLine(c: Check, e: Node | undefined, as: readonly Node[
   return false
 }
 
+/** Extra blocks from a split must not displace unchanged siblings that follow it. */
+export function alignedBlockEnd(expected: readonly Node[], read: readonly Node[]): number {
+  let end = expected.length
+  const extra = read.length - end
+  if (extra <= 0) return end
+  while (end > 1 && treesEqual(expected[end - 1]!, read[end - 1 + extra]!)) end--
+  if (end < expected.length && interruptedInline(expected[end - 1], read[end - 1]) === undefined) return expected.length
+  return end
+}
+
 /** C2-W-124: when a paragraph splits, locate the inline that turned into its trailing text. */
 export function interruptedInline(expected: Node | undefined, read: Node | undefined): Node | undefined {
   if (expected?.type !== 'paragraph' || read?.type !== 'paragraph') return

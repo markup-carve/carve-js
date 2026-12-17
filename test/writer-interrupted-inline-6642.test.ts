@@ -38,3 +38,14 @@ it('locates the lost inline when its opener merges with preceding text', () => {
     { code: 'structure-unspellable', path: '/children/0/children/2' },
   ])
 })
+
+it.each(['next', '`z`', '- item', '| cell |'])('keeps the following block aligned for %s', (next) => {
+  const tree = parse('> x\n>\n> ' + next)
+  const quote = tree.children[0]
+  const paragraph = quote?.type === 'block_quote' ? quote.children[0] : undefined
+  if (paragraph?.type !== 'paragraph') throw new Error('Expected a paragraph')
+  paragraph.children = [{ type: 'code', value: 'c\n| d' }, { type: 'image', src: 'u', alt: 'a\n| q |\nb' }]
+  expect(writeWithDiagnostics(tree).diagnostics).toMatchObject([
+    { code: 'structure-unspellable', path: '/children/0/children/0/children/1' },
+  ])
+})
