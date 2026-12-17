@@ -1,8 +1,9 @@
 // The rows of a delimited table (C2-B-180): a `csv` or `tsv` fence that the `table` attribute marks.
 // Read on demand from the code node, not by the block pass. Cells are copied, because a quoted
 // cell is not a span of the source: a doubled quote stands for one.
+import { readAttributeLines, takeKey } from './ast-attributes.ts'
 import { TAB } from './chars.ts'
-import { attributeKeyValue, countValue } from './lines.ts'
+import { countValue } from './lines.ts'
 import { openerWord } from './opener.ts'
 import type { BlockNode } from './tree.ts'
 
@@ -40,12 +41,7 @@ export function readDelimitedTable(src: string, node: BlockNode): DelimitedTable
 
 /** C2-B-179: the count of the last `header-rows` on the attribute lines, or -1. */
 function headRows(src: string, node: BlockNode): number {
-  const attributes = node.attributes ?? []
-  let value: string | null = null
-  for (let at = 0; at < attributes.length; at += 2) {
-    value = attributeKeyValue(src, attributes[at]!, attributes[at + 1]!, 'header-rows') ?? value
-  }
-  return countValue(value)
+  return countValue(takeKey(readAttributeLines(src, node.attributes), 'header-rows'))
 }
 
 /** A position in the body of a delimited table. */

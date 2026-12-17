@@ -164,7 +164,8 @@ describe('the parse channel', () => {
       'The title after "js" uses typographic quotes. Check whether a smart quote filter changed the source; '
       + 'a fence title needs straight double quotes: ``` js "T".')
     expect(messages('```js T [L]\nx\n```')[0]).toBe(
-      'Text after "js" must be a quoted title or a [label]; it is not read as a title. Write ``` js "T" [L].')
+      'Text after "js" must be a quoted title, a [label] or attributes that end the line; '
+        + 'it is not read as a title. Write ``` js "T" [L].')
     expect(reports('```=html x\n<b>\n```')).toEqual(['fence-title-syntax /children/0 9-10'])
     expect(reports('```js "T" [L]\nx\n```')).toEqual([])
   })

@@ -2,10 +2,10 @@
 // language, the name or the sigil), an optional quoted title and an optional label in brackets.
 // Read on demand, not by the block pass. The label of a definition is read the same way.
 import {
-  BACKSLASH, BACKTICK, BRACKET_CLOSE, BRACKET_OPEN, CARET, CR, DOT, EQUALS, GREATER, HASH, LF, PIPE, PLUS, QUOTE_MARK, SLASH, SPACE,
-  STAR,
+  BACKSLASH, BACKTICK, BRACE_OPEN, BRACKET_CLOSE, BRACKET_OPEN, CARET, CR, DOT, EQUALS, GREATER, HASH, LF, PIPE, PLUS, QUOTE_MARK, SLASH,
+  SPACE, STAR,
 } from './chars.ts'
-import { quotedEnd, skipSpaces } from './lines.ts'
+import { attributeBlocksEnd, quotedEnd, skipSpaces } from './lines.ts'
 import { isAsciiLetter, isAsciiNameCharacter } from './unicode.ts'
 
 export interface OpenerInfo {
@@ -18,6 +18,8 @@ export interface OpenerInfo {
   labelStart: number
   labelEnd: number
   // Anything else on the line, which is a diagnostic; the block still opens (C2-B-122). -1 where there is none.
+  attributesStart?: number
+  attributesEnd?: number
   extra: boolean
   extraStart: number
 }
@@ -118,15 +120,32 @@ function divPartStart(src: string, pos: number, end: number): number {
   return pos
 }
 
+/** C2-B-254: only a complete terminal run counts. Raw formats and sigils have no slot. */
+function readTerminalAttributes(src: string, rest: number, end: number, info: OpenerInfo): boolean {
+  if (src.charCodeAt(rest) !== BRACE_OPEN) return false
+  const word = info.wordStart
+  if (word >= 0 && (src.charCodeAt(word) === EQUALS || sigilEnd(src, word) > word)) return false
+  const after = attributeBlocksEnd(src, rest, end)
+  if (after === rest || skipSpaces(src, after, end) !== end) return false
+  info.attributesStart = rest
+  info.attributesEnd = after
+  return true
+}
+
+function openerEnd(src: string, pos: number): number {
+  let end = pos
+  while (end < src.length && src.charCodeAt(end) !== LF) end++
+  // C2-B-010: a lone CR is content; only the CR of a CR LF ends the line.
+  if (end < src.length && end > pos && src.charCodeAt(end - 1) === CR) end--
+  return end
+}
+
 /**
  * Reads the opener line from `pos`, the offset behind the run. The parts stand in order and spaces
  * separate them: what is glued to a part, or follows the parts, is further words (C2-B-122).
  */
 export function readOpenerInfo(src: string, pos: number): OpenerInfo {
-  let end = pos
-  while (end < src.length && src.charCodeAt(end) !== LF) end++
-  // C2-B-010: a lone CR is content; only the CR of a CR LF ends the line.
-  if (end < src.length && end > pos && src.charCodeAt(end - 1) === CR) end--
+  const end = openerEnd(src, pos)
   const info: OpenerInfo = {
     wordStart: -1, wordEnd: -1, titleStart: -1, titleEnd: -1, labelStart: -1, labelEnd: -1, extra: false, extraStart: -1,
   }
@@ -140,7 +159,7 @@ export function readOpenerInfo(src: string, pos: number): OpenerInfo {
   if (p >= 0) p = partEnd(src, p, readTitle(src, p, end, info), end)
   if (p >= 0) p = partEnd(src, p, readLabel(src, p, end, info), end)
   const rest = p >= 0 ? p : -p - 1
-  info.extra = rest < end
+  info.extra = rest < end && !readTerminalAttributes(src, rest, end, info)
   if (info.extra) info.extraStart = rest
   return info
 }

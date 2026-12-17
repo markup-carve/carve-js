@@ -118,18 +118,9 @@ function frontmatterNode(ctx: TreeContext, node: BlockNode): FrontmatterNode {
   return { type: 'frontmatter', format, value: bodyValue(src, node.spans!) }
 }
 
-/**
- * C2-B-122: further words on the opener do not stop the block from opening. C2-B-105: an attribute block
- * behind a fence language or an admonition name is reported as such; C2-B-225: so is one glued to any name.
- */
+/** C2-B-254: a nonterminal or invalid run is further words. */
 function noteFurtherWords(ctx: TreeContext, node: BlockNode, out: Node, info: OpenerInfo): void {
-  if (!info.extra) return
-  const src = ctx.src
-  const lineEnd = lineFeedAt(src, node.start)
-  const at = info.extraStart
-  const glued = info.wordStart >= 0 && at === info.wordEnd
-  const attribute = glued && src.charCodeAt(at) === BRACE_OPEN && attributeBlocksEnd(src, at, lineEnd) > at
-  ctx.notes.push({ what: attribute ? ATTRIBUTE_FALLBACK : TITLE_SYNTAX, node: out, block: node, from: at })
+  if (info.extra) ctx.notes.push({ what: TITLE_SYNTAX, node: out, block: node, from: info.extraStart })
 }
 
 /**
@@ -477,16 +468,25 @@ function placeBlock<N extends Node>(ctx: TreeContext, out: N, node: BlockNode): 
   return place(ctx, out, first, end)
 }
 
+/** C2-B-255: give builders a final attribute span without changing the block's source start. */
+function withOpenerAttributes(src: string, node: BlockNode): BlockNode {
+  if (node.kind !== CODE && node.kind !== DIV) return node
+  const info = readOpenerInfo(src, node.start + node.aux)
+  if (info.attributesStart === undefined) return node
+  return { ...node, attributes: [...(node.attributes ?? []), info.attributesStart, info.attributesEnd!] }
+}
+
 function blockNode<N extends Node>(ctx: TreeContext, node: BlockNode, flow: number, build: BlockBuilder<N>): N {
   const own = readsOwnAttributes(node)
-  const attributes = own && node.kind !== DIV ? null : readAttributeLines(ctx.src, node.attributes)
-  const out = build(ctx, node, flow, attributes)
+  const source = withOpenerAttributes(ctx.src, node)
+  const attributes = own && node.kind !== DIV ? null : readAttributeLines(ctx.src, source.attributes)
+  const out = build(ctx, source, flow, attributes)
   if (!own) setAttributes(out, attributes)
   // C2-B-111, C2-B-163: a fence, a comment block, a div, a line block or frontmatter that ends without its closer.
   if ((node.exitFlags & FLAG_UNCLOSED) !== 0 && (node.kind === DIV || isOpaqueLeaf(node.kind))) {
     ctx.notes.push({ what: UNCLOSED, node: out, block: node, from: 0 })
   }
-  if (ctx.trace !== null) ctx.trace.blocks.set(out, node)
+  if (ctx.trace !== null) ctx.trace.blocks.set(out, source)
   return placeBlock(ctx, out, node)
 }
 

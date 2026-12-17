@@ -1,6 +1,7 @@
 import { type Node, type TableCellNode, type TableColumnNode } from '../src/ast.ts'
 import { type AttributeSink, emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { braceBlockEnd, cellMarksLength, skipSpaces } from '../src/lines.ts'
+import { readOpenerInfo } from '../src/opener.ts'
 import { CORE_SEMANTIC_KEYS } from '../src/options.ts'
 import { quoteDepth, quotedStart } from './data-model.ts'
 import { type LintContext } from './types.ts'
@@ -281,6 +282,35 @@ function trimmedEnd(source: string, from: number, end: number): number {
   return end
 }
 
+function commentLine(source: string, from: number): boolean {
+  return source.startsWith('%%', from) && source[from + 2] !== '%'
+}
+
+/** Placement rules see the same div metadata as with an attribute line above. */
+export function divMetadata(source: string, from: number, to: number): string {
+  if (!source.startsWith(':::', from)) return source.slice(from, to)
+  let end = from + 3
+  while (source[end] === ':') end++
+  const at = readOpenerInfo(source, end).attributesStart
+  if (at === undefined) return source.slice(from, to)
+  return source.slice(from, trimmedEnd(source, from, at))
+}
+
+/** C2-W-148: read the terminal run at its authored offsets, after the lines above. */
+function openerParts(reader: Reader, start: number, node: Node): number {
+  if (node.type !== 'code_block' && node.type !== 'table' && node.type !== 'div' && node.type !== 'figure_group'
+    && node.type !== 'admonition' && node.type !== 'directive') return start
+  const src = reader.source
+  const mark = src[start]
+  if (mark !== ':' && mark !== '`') return start
+  let end = start + 1
+  while (src[end] === mark) end++
+  if (end - start < 3) return start
+  const info = readOpenerInfo(src, end)
+  if (info.attributesStart !== undefined) reader.run(info.attributesStart, info.attributesEnd!, false)
+  return start
+}
+
 /**
  * C2-B-090, C2-B-091, C2-B-102: the attribute lines at the start of a block, read behind the prefixes of its quotes.
  * Returns where the block's own text starts, or minus the number of its line when that is read later.
@@ -293,13 +323,12 @@ function lineParts(reader: Reader, node: Node, start: number, path: string, cont
     const line = context.lines[number - 1]
     if (line === undefined) break
     if (number > pos.startLine) {
-      // Behind every quote mark the line does not start with a brace, so behind fewer it does not either.
-      if (context.source.charCodeAt(quotedStart(line)) !== 123) return -number
       if (marks < 0) marks = quoteDepth(path, context.nodeTypes as Map<string, string>)
       from = quotedStart(line, marks)
     }
     const end = trimmedEnd(context.source, from, line.start + line.text.length)
-    if (context.source.charCodeAt(from) !== 123) return from
+    if (commentLine(context.source, from)) continue
+    if (context.source.charCodeAt(from) !== 123) return openerParts(reader, from, node)
     // C2-B-090: glued valid blocks and nothing else on the line.
     const kept = reader.out.length
     const index = reader.index

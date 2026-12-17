@@ -68,3 +68,16 @@ it('C2-B-182: the alignment marks of a cell prefix are no part, and a key behind
 it('C2-H-075: a key that a registered extension adds is semantic, as the hand-written rule read it', () => {
   expect(findings('a [x]{samp=1} b\n', { extensions: semanticSpan().extensions })).toEqual(['semantic-attribute-value-ignored@6-12'])
 })
+
+it('reads only attached opener keys and skips comments between attribute lines and fences', () => {
+  expect(findings('{.a}\n:::{kbd=x}')).toEqual([])
+  const input = '{.a}\n%% comment\n::: note {kbd=x}\na\n:::'
+  const start = input.indexOf('kbd')
+  expect(findings(input)).toEqual([`semantic-attribute-outside-span@${start}-${start + 3}`])
+})
+
+it('retains placement warnings and never scans the body of a comment fence', () => {
+  expect(findings('{.a}\n%%%\n{kbd=x}\n%%%')).toEqual([])
+  expect(lint(':::: figure\n::: figure {.x}\nx\n:::\n::::').map(d => d.code)).toContain('figure-group-nested')
+  expect(lint('> ::: footnotes{.x}\n> :::').map(d => d.code)).toContain('footnotes-placement-in-container')
+})
