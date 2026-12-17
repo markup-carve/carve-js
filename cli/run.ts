@@ -1,9 +1,11 @@
 // The program of spec/0.2/tooling.md ("Commands" to "Exit codes"), and the engine's upgrade command (C2-T-003).
 import { writeFileSync } from 'node:fs'
 import { CarveInputError, CarveTreeError, CarveWriteError,
-  decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderView, renderWithDiagnostics,
+  decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderView,
   type Diagnostic,
   type DocumentNode, type FormatOptions, type Profile, type RenderOptions, write } from '../src/index.ts'
+import { renderWithSettings } from '../src/api.ts'
+import { readOptions, type Settings } from '../src/options.ts'
 import { writerHasLoss } from '../src/write.ts'
 import { forEachSlot, type Node } from '../src/ast.ts'
 import { pushAll } from '../src/arrays.ts'
@@ -351,16 +353,26 @@ function exportFile(path: string, display: string, bytes: Uint8Array, args: Pars
   return file
 }
 
+// C2-T-026: the CLI applies its allow list before strict losses and the cap.
+const UNLIMITED = { strictLosses: false, maxLosses: Number.MAX_SAFE_INTEGER }
+let defaultRenderSettings: Settings | undefined
+
+function renderSettings(args: ParsedArgs, includeOptions: ReturnType<typeof includesOf>): Settings {
+  // Only the defaults are independent of flags, extension registrations and the input file's include root.
+  if (includeOptions.includes === undefined && Object.keys(args.values).length === 0) {
+    return defaultRenderSettings ??= readOptions(UNLIMITED, 'render')
+  }
+  return readOptions({ ...options(args), ...includeOptions, ...UNLIMITED }, 'render')
+}
+
 function renderFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
   const fromAst = args.values['from-ast'] === true
   const input = fromAst ? tree(strictText(path, bytes)) : bytes
   const source = fromAst ? '' : lenientText(bytes)
   // An include needs the ASCII {{ opener. Avoid resolving the file's include root when none can occur.
   const includeOptions = !fromAst && source.includes('{{') ? includesOf(path, args) : {}
-  const settings = { ...options(args), ...includeOptions } as RenderOptions
-  // C2-T-026: the allow list is applied before strictLosses, so the gate is the command's.
-  const unlimited = { ...settings, strictLosses: false, maxLosses: Number.MAX_SAFE_INTEGER }
-  const result = renderWithDiagnostics(input, unlimited)
+  const settings = renderSettings(args, includeOptions)
+  const result = renderWithSettings(input, settings)
   const { losses, retained, suppressed } = lossesOf(args, result.diagnostics)
   const strict = strictEntries(result.diagnostics, retained)
   const file: FileResult = { status: 0, losses: { file: display,
@@ -369,7 +381,7 @@ function renderFile(path: string, display: string, bytes: Uint8Array, args: Pars
     const document = fromAst ? input as DocumentNode : parseWithDiagnostics(bytes, includeOptions).tree
     file.includes = includeEntry(display, document)
   }
-  const strictLosses = settings.strictLosses === true && losses.length > 0
+  const strictLosses = args.values['strict-losses'] === true && losses.length > 0
   if (strictLosses) process.stderr.write(`carve[render-loss]: ${display}: ${losses.length} render losses under --strict-losses\n`)
   process.stderr.write(lines(display, source, retained, fromAst ? undefined : bytes))
   if (strictLosses) return { ...file, status: 1 }
