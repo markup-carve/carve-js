@@ -11,7 +11,7 @@ import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
 import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
-import { refuseLeafLines } from './write-group-shape.ts'
+import { checkLeafLines } from './write-group-shape.ts'
 import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
 import { addAsked, addEscapes, mergeEscapeOffsets, setForm } from './write-layout-sidecar.ts'
 import { hasMarksBelow, pairEscapes, type Asked } from './write-pairs.ts'
@@ -592,7 +592,7 @@ function collapsedReferenceTexts(group: readonly Node[]): Set<TextNode> {
 
 /** Use the final parse to report every inline sibling that collapsed into text. */
 function reportStageBLosses(w: Writer, group: readonly Node[], bare: Check, verified: Check, lossStart: number): void {
-  for (const node of group) refuseLeafLines(w, node, 0)
+  checkLeafLines(w, group, w.parsed?.children ?? [])
   const survivingBreaks = firstOfRepeatedBreaks(group)
   reportCollapsedInlines(w, group, w.parsed?.children ?? [], survivingBreaks)
   const proposed = (verified.losses.length > 0 ? verified.losses : bare.losses)
