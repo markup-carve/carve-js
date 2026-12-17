@@ -1,0 +1,13 @@
+import { expect, it } from 'vitest'
+import { format, lint } from '../src/index.ts'
+
+it('escapes a text caret when only the hard break writes content after it', () => {
+  for (const [prefix, continuation] of [['', ''], ['> ', '> '], ['- ', '  '], ['a\n', '']] as const) {
+    for (const tail of ['', '\n', '\n' + continuation + 'b\n']) {
+      const expected = prefix + '\\^ \\' + (tail || '\n')
+      expect(format(prefix + '^ \\' + tail)).toBe(expected)
+      expect(format(expected)).toBe(expected)
+      expect(lint(expected).some(entry => entry.code === 'unattached-caption')).toBe(false)
+    }
+  }
+})

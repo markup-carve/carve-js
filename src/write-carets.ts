@@ -46,9 +46,9 @@ function testLineStart(nodes: readonly Node[], at: number, found: Map<TextNode, 
   if (CARET_LINE.test(node.value) || (CARET_ALONE.test(node.value) && contentBehind(nodes, at + 1))) found.set(node, [0])
 }
 
-/** The rule reads a line without its line comment, so a comment alone behind the caret is no content. */
+/** A hard break writes a backslash on this line. Lint strips line comments before testing it. */
 function contentBehind(nodes: readonly Node[], from: number): boolean {
   const next = nodes[from]
-  return next !== undefined && next.type !== 'soft_break' && next.type !== 'hard_break'
+  return next !== undefined && next.type !== 'soft_break'
     && !(next.type === 'comment' && next.form === 'line')
 }
