@@ -1,5 +1,6 @@
 // The state of one inline pass over one content. Like the block state it is reused: its arrays
 // are kept across contents, and a pass started inside another one takes its own state from the pool.
+import type { AttributeMemo } from './attributes.ts'
 import { EVENT_WIDTH } from './events.ts'
 import type { TextNotes } from './text-notes.ts'
 import { OwnReads } from './inline-own-reads.ts'
@@ -53,7 +54,7 @@ const INITIAL_LINES = 16
 const INITIAL_TEXT = 1024
 const POOL_SIZE = 4
 
-export interface InlineState {
+export interface InlineState extends AttributeMemo {
   src: string
   /** The content: its lines joined by one line feed (C2-I-003), without trailing spaces and tabs. */
   text: string
@@ -126,9 +127,6 @@ export interface InlineState {
   editorialCloserMissingFrom: number
   labelCloserMissingFrom: number
   xrefFailEnd: number
-  doubleQuoteFailEnd: number
-  singleQuoteFailEnd: number
-  valueFailEnd: number
   // The destination run that was scanned last: its range, the parenthesis depth before each of
   // its characters and the lowest depth from each character on.
   tailStart: number
@@ -222,6 +220,7 @@ function createState(): InlineState {
     doubleQuoteFailEnd: NONE,
     singleQuoteFailEnd: NONE,
     valueFailEnd: NONE,
+    nestedValues: null,
     tailStart: NONE,
     tailEnd: NONE,
     tailTitleFailed: false,
@@ -269,6 +268,7 @@ export function acquireInlineState(): InlineState {
 /** Gives a state back. Its events must not be read after this. */
 export function releaseInlineState(state: InlineState): void {
   state.src = ''
+  state.nestedValues = null
   state.text = ''
   state.definitions = null
   if (state.codeRuns !== null) {

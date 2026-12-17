@@ -94,17 +94,20 @@ export function deniedAttributeRange(r: Render, node: Node, name: string, value:
   const memo = emptyMemo()
   let at = -1
   for (let open = text.indexOf('{'); open >= 0;) {
-    let candidate = -1
-    const end = readAttributeBlock(text, open, text.length, memo, {
+    const end = readAttributeBlock(text, open, text.length, memo, null)
+    if (end < 0) {
+      open = text.indexOf('{', open + 1)
+      continue
+    }
+    readAttributeBlock(text, open, end, emptyMemo(), {
       id() {}, className() {}, lang() {},
       key(key, decoded, _start, equals) {
         if (key.toLowerCase() !== name || decoded !== value || equals === undefined) return
         const quote = text[equals + 1]
-        candidate = equals + (quote === '"' || quote === "'" ? 2 : 1)
+        at = equals + (quote === '"' || quote === "'" ? 2 : 1)
       },
     })
-    if (end >= 0 && candidate >= 0) at = candidate
-    open = text.indexOf('{', end < 0 ? open + 1 : end)
+    open = text.indexOf('{', end)
   }
   if (at >= 0) report(r, span(owner, text, rawOffset(text, at, from), rawOffset(text, at, to)))
 }

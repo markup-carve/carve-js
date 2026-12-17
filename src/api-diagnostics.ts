@@ -1,7 +1,7 @@
 // The parse diagnostic and transformed-root bookkeeping used by the public API.
 import { type DocumentNode, type Node } from './ast.ts'
 import { type ParsedTree } from './ast-blocks.ts'
-import { emptyMemo, readAttributeBlock } from './attributes.ts'
+import { emptyMemo, NestedValues, readAttributeBlock } from './attributes.ts'
 import { type Diagnostic, type Findings, locateFindings, placeOf, walkPlaces } from './diagnostics.ts'
 import { INCLUDE_CAUSES } from './include-tables.ts'
 import { type Settings } from './options.ts'
@@ -61,8 +61,10 @@ function idPartInBlock(raw: string, open: number, end: number, id: string): numb
 /** Find the id in parsed attribute blocks, not an earlier marker-shaped piece of text. */
 function authoredIdAt(raw: string, id: string, limit: number, leading: boolean): number {
   let found = -1
+  // Overlapping probes can begin inside a quoted value. Only share exact failed bare spans.
+  const nested = new NestedValues()
   for (let open = raw.indexOf('{'); open >= 0 && open < limit; open = raw.indexOf('{', open + 1)) {
-    const end = readAttributeBlock(raw, open, limit, emptyMemo(), null)
+    const end = readAttributeBlock(raw, open, limit, emptyMemo(nested), null)
     if (end < 0) continue
     const at = idPartInBlock(raw, open, end, id)
     if (at >= 0) {
