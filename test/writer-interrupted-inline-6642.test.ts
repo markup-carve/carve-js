@@ -80,3 +80,22 @@ it('still escapes the following footnote block after an explicit break', () => {
   const tree = parse('[^f]: t\n- a\n\n  {.x}\n  \ntail\n')
   expect(write(tree)).toBe('[^f]: t\n  \\- a\n\n  \\{.x}\n\ntail\n')
 })
+
+it.each([
+  ['| q |\nb', '\\| q |\nb'],
+  ['***\nb', '\\***\nb'],
+  ['****\n| q |\nb', '\\****\n\\| q |\nb'],
+  ['| q |', '| q |'],
+  ['***', '***'],
+  ['| q\n**\nb', '| q\n**\nb'],
+])('protects only complete block interrupters in image alt text %j', (tail, spelling) => {
+  const tree = parse('> `c\n> | d`![a](u)')
+  const quote = tree.children[0]
+  const paragraph = quote?.type === 'block_quote' ? quote.children[0] : undefined
+  const image = paragraph?.type === 'paragraph' ? paragraph.children[1] : undefined
+  if (image?.type !== 'image') throw new Error('Expected an image')
+  image.alt = 'a\n' + tail
+  const source = '> `c\n> | d`![a\n> ' + spelling.replaceAll('\n', '\n> ') + '](u)\n'
+  expect(writeWithDiagnostics(tree)).toEqual({ source, diagnostics: [] })
+  expect(write(parse(source))).toBe(source)
+})

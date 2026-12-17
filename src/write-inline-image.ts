@@ -6,7 +6,7 @@ import type {
   ImageNode
 } from './ast.ts'
 import { emailEnd, urlEnd } from './inline-atoms.ts'
-import { divRunLength, isListMarker, orderedDelimiter } from './lines.ts'
+import { divRunLength, isListMarker, isThematicBreak, orderedDelimiter, rowClosingPipe } from './lines.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { escapePipes, isLabelSpace, labelLike, rawReference, target } from './write-inline-links.ts'
 import { IN_CELL, TICKED_CELL } from './write-inline.ts'
@@ -147,7 +147,7 @@ export function altSource(alt: string, bare = false, swap = true, every = false)
   const raw = rawAtoms(alt, lone)
   if (every) everyBracket(alt, raw, lone)
   else if (!bare) unpartnered(alt, raw, lone, swap)
-  altListMarkers(alt, lone)
+  altBlockMarkers(alt, lone)
   let out = ''
   for (let at = 0; at < alt.length; at++) {
     const char = alt[at]!
@@ -158,8 +158,8 @@ export function altSource(alt: string, bare = false, swap = true, every = false)
   return out
 }
 
-/** C2-W-097: a continued alt line must not become a list item in its enclosing block. */
-export function altListMarkers(alt: string, lone: Set<number>): void {
+/** C2-W-097: a continued alt line must not interrupt the paragraph in its enclosing block. */
+export function altBlockMarkers(alt: string, lone: Set<number>): void {
   for (let start = alt.indexOf('\n') + 1; start > 0 && start < alt.length; start = alt.indexOf('\n', start) + 1) {
     const end = alt.indexOf('\n', start)
     const lineEnd = end < 0 ? alt.length : end
@@ -171,6 +171,8 @@ export function altListMarkers(alt: string, lone: Set<number>): void {
 
 /** Escape the first punctuation mark of a continued alt line's block opener. */
 function altLineMarker(alt: string, start: number, end: number): number {
+  // On the last line the closing bracket follows the content, so neither form stands alone.
+  if (end < alt.length && (isThematicBreak(alt, start, end) || rowClosingPipe(alt, start, end) >= 0)) return start
   if (alt[start] === ':') {
     const line = alt.slice(start, end) + (end === alt.length ? ']' : '')
     if (divRunLength(line, 0, line.length) > 0) return start
