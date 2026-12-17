@@ -2,7 +2,7 @@
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { parseTree, type AbbreviationDefNode, type FrontmatterNode, type SnippetDefinitionNode } from '../../src/index.ts'
 import { snippetScope } from './html-snippets.ts'
-import { content, ignoredCarrier, isElement, isText, type HtmlContext } from './html-dom.ts'
+import { CARRIERS, content, ignoredCarrier, isElement, isText, type HtmlContext } from './html-dom.ts'
 import { isFootnoteSection } from './html-notes.ts'
 
 function isTemplate(node: Html.Element): node is Html.Template {
@@ -51,6 +51,11 @@ function collectTemplate(node: Html.Template, context: HtmlContext): void {
     for (const name of names) ignoredCarrier(context, node, name, 'the template has conflicting carriers')
     context.templates.set(node, [])
     return
+  }
+  if (carrier === 'data-carve-frontmatter') {
+    for (const { name } of node.attrs) {
+      if (name !== carrier && CARRIERS.has(name)) ignoredCarrier(context, node, name, 'not read on a frontmatter template')
+    }
   }
   const found = read(node, context, carrier) ?? []
   context.templates.set(node, found)

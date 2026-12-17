@@ -60,6 +60,12 @@ describe('C2-H-226 and C2-H-227 frontmatter templates', () => {
     }
   })
 
+  it('reports extra carriers without discarding valid metadata', () => {
+    const result = read(`<template data-carve-frontmatter data-carve-generated-id data-carve-raw>${body}</template>`)
+    expect(result.source).toBe(`${body}\n`)
+    expect(result.diagnostics.map(d => d.code)).toEqual(['import-carrier-ignored', 'import-carrier-ignored'])
+  })
+
   it('uses the ordinary raw HTML policy on a rejected carrier', () => {
     const result = importDocument(wrap('<b>note</b>'), { from: 'html', rawHtml: true })
     expect(result.tree.children).toMatchObject([{ type: 'raw_block', value: '<template><b>note</b></template>\n' }])
