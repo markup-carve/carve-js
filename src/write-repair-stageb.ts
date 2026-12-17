@@ -6,7 +6,7 @@ import { isBoundarySpace } from './unicode.ts'
 import { isKey } from './write-attributes.ts'
 import { writeBlocks } from './write-block-sequence.ts'
 import { caretLineEscapes } from './write-carets.ts'
-import { repairedBracketBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
+import { dashRepairs, repairedBracketBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { createCheck } from './write-check-state.ts'
@@ -277,7 +277,8 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     host: group[0], document, bulk,
     reported: [...choices.reported, ...verified.constructs, ...fallback.constructs],
     kinds: [choices.kinds, verifiedKinds, fallbackKinds],
-    repairs: [...verifiedRepairs, ...fallback.escapes.filter((escape) => !fallback.constructs.has(escape))],
+    repairs: [...verifiedRepairs, ...dashRepairs(groupNodes(group)),
+      ...fallback.escapes.filter((escape) => !fallback.constructs.has(escape))],
     forms: [...new Set([...verified.forms, ...fallback.forms])],
   }
   if (!stageBKindRescueNowOrLater(w, group, first, end, start, rescue)) reportStageBLosses(w, group, bare, verified, lossStart)
