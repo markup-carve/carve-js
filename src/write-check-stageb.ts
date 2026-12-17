@@ -213,7 +213,7 @@ function escapeNameCloser(c: Check, node: Node): boolean {
   return plainNameEnd(bare, 0) === bare.length && escapeAt(c, tail, tail.value.length - 1)
 }
 
-function isDash(node: Node | undefined): node is NodeOfType<'smart_punctuation'> {
+function isDash(node: Node | undefined): node is NodeOfType['smart_punctuation'] {
   return node?.type === 'smart_punctuation' && (node.source === '--' || node.source === '---')
 }
 
