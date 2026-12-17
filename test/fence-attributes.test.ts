@@ -31,3 +31,13 @@ it('C2-B-255: opener attributes act like a final attribute line in every contain
     expect(parseWithDiagnostics(input).diagnostics, input).toEqual([])
   }
 }, 120000)
+
+it('retains the declared CSV header count and merges repeated keys before counting', () => {
+  for (const attr of ['header-rows=1', 'Header-Rows=2']) {
+    const input = '{header-rows=0}\n```csv {table ' + attr + '}\na,b\nc,d\n```'
+    const above = '{header-rows=0}\n{table ' + attr + '}\n```csv\na,b\nc,d\n```'
+    expect(format(input)).toBe(format(above))
+    expect(render(input)).toBe(render(above))
+    expect(render(input)).toContain('<thead>')
+  }
+})

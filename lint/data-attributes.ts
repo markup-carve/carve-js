@@ -283,7 +283,9 @@ function trimmedEnd(source: string, from: number, end: number): number {
 }
 
 /** C2-W-148: read the terminal run at its authored offsets, after the lines above. */
-function openerParts(reader: Reader, start: number): number {
+function openerParts(reader: Reader, start: number, node: Node): number {
+  if (node.type !== 'code_block' && node.type !== 'table' && node.type !== 'div' && node.type !== 'figure_group'
+    && node.type !== 'admonition' && node.type !== 'directive') return start
   const src = reader.source
   const mark = src[start]
   if (mark !== ':' && mark !== '`') return start
@@ -307,14 +309,12 @@ function lineParts(reader: Reader, node: Node, start: number, path: string, cont
     const line = context.lines[number - 1]
     if (line === undefined) break
     if (number > pos.startLine) {
-      // Behind every quote mark the line does not start with a brace, so behind fewer it does not either.
-      const first = context.source[quotedStart(line)]
-      if (!'{:`'.includes(first ?? ' ')) return -number
       if (marks < 0) marks = quoteDepth(path, context.nodeTypes as Map<string, string>)
       from = quotedStart(line, marks)
     }
     const end = trimmedEnd(context.source, from, line.start + line.text.length)
-    if (context.source.charCodeAt(from) !== 123) return openerParts(reader, from)
+    if (context.source.startsWith('%%', from)) continue
+    if (context.source.charCodeAt(from) !== 123) return openerParts(reader, from, node)
     // C2-B-090: glued valid blocks and nothing else on the line.
     const kept = reader.out.length
     const index = reader.index

@@ -486,7 +486,7 @@ function blockNode<N extends Node>(ctx: TreeContext, node: BlockNode, flow: numb
   if ((node.exitFlags & FLAG_UNCLOSED) !== 0 && (node.kind === DIV || isOpaqueLeaf(node.kind))) {
     ctx.notes.push({ what: UNCLOSED, node: out, block: node, from: 0 })
   }
-  if (ctx.trace !== null) ctx.trace.blocks.set(out, node)
+  if (ctx.trace !== null) ctx.trace.blocks.set(out, source)
   return placeBlock(ctx, out, node)
 }
 

@@ -120,7 +120,7 @@ function setBlankLines(walk: Walk, start: number, end: number, frame: Frame, fac
 
 /** The offset of the first line of a block: its first attribute line, or its own markup. */
 function firstOffset(origin: BlockNode): number {
-  return origin.attributes !== null && origin.attributes.length > 0 ? origin.attributes[0]! : origin.start
+  return Math.min(origin.start, origin.attributes?.[0] ?? origin.start)
 }
 
 /** C2-L-019. */
