@@ -1,45 +1,67 @@
 import type { DocumentNode, Node } from './ast.ts'
 import type { ByteRange } from './byte-range.ts'
 import { type Diagnostic, walkPlaces } from './diagnostics.ts'
-import { definitionDestinationEnd, isLinkDefinition, skipSpaceRun } from './lines.ts'
+import { definitionDestinationEnd, isLinkDefinition, skipSpaceRun, trimEnd } from './lines.ts'
 import { definitionLabel } from './opener.ts'
 import { ByteCursor, utf8Length } from './positions.ts'
 import { nodeAt } from './write.ts'
 
 /** C2-B-083: read the token before the parser removes destination escapes. */
 function destination(raw: string, base: number): ByteRange | undefined {
-  for (const line of raw.split('\n')) {
-    const start = line.indexOf('[')
+  let offset = 0
+  for (const physical of raw.split('\n')) {
+    offset += physical.length + 1
+    const line = offset <= raw.length && physical.endsWith('\r') ? physical.slice(0, -1) : physical
+    const start = line.search(/[^ \t]/)
     if (start >= 0 && isLinkDefinition(line, start, line.length)) {
       const from = skipSpaceRun(line, definitionLabel(line, start)[1] + 2, line.length)
       const to = definitionDestinationEnd(line, from, line.length)
       return { startOffset: base + utf8Length(line.slice(0, from)), endOffset: base + utf8Length(line.slice(0, to)) }
     }
-    base += utf8Length(line) + 1
+    base += utf8Length(physical) + 1
   }
   return undefined
 }
 
-/** The first content line ends before a physical CRLF. Keep intervening container prefixes in the range. */
-function content(raw: string, value: string, base: number): ByteRange | undefined {
+/** C2-B-084 joins continuation lines with spaces. The expansion begins one space after the colon. */
+function expansion(raw: string, base: number): ByteRange | undefined {
+  const match = /^[ \t]*\*\[[a-zA-Z0-9]+\]: /m.exec(raw)
+  if (match === null) return undefined
+  const start = match.index + match[0].length
+  const end = trimEnd(raw, start, raw.length)
+  return { startOffset: base + utf8Length(raw.slice(0, start)), endOffset: base + utf8Length(raw.slice(0, end)) }
+}
+
+/** Find the content lines before searching for text that could also appear in a closer or attribute. */
+function content(raw: string, value: string, base: number, fenced: boolean): ByteRange | undefined {
   if (value === '') return undefined
   const lines = value.split('\n')
-  const last = lines.at(-1)!
-  const at = raw.lastIndexOf(last)
-  if (at < 0) return undefined
-  let start = at
-  if (lines.length > 1) {
-    let edge = at
-    for (let i = 1; i < lines.length; i++) {
-      if (edge === 0) return undefined
-      edge = raw.lastIndexOf('\n', edge - 1)
-      if (edge < 0) return undefined
-    }
-    if (raw[edge - 1] === '\r') edge--
-    if (!raw.endsWith(lines[0]!, edge)) return undefined
-    start = edge - lines[0]!.length
+  const text = raw.replaceAll('\0', '\uFFFD')
+  let from = 0
+  if (fenced) {
+    const opener = /^[ >\t]*(?:`{3,}|%{3,})[^\n]*\n/m.exec(text)
+    if (opener === null) return undefined
+    from = opener.index + opener[0].length
   }
+  const first = lines[0] ?? value
+  const last = lines.at(-1) ?? value
+  const firstEnd = lineEnd(text, from)
+  const start = firstEnd - first.length
+  if (start < from || !text.endsWith(first, firstEnd)) return undefined
+  for (let i = 1; i < lines.length; i++) {
+    from = text.indexOf('\n', from) + 1
+    if (from === 0) return undefined
+  }
+  const end = lineEnd(text, from)
+  const at = fenced || lines.length === 1 ? end - last.length : text.indexOf(last, from)
+  if (at < from || at + last.length > end || !text.startsWith(last, at)) return undefined
   return { startOffset: base + utf8Length(raw.slice(0, start)), endOffset: base + utf8Length(raw.slice(0, at + last.length)) }
+}
+
+function lineEnd(text: string, from: number): number {
+  const lf = text.indexOf('\n', from)
+  if (lf < 0) return text.length
+  return text[lf - 1] === '\r' ? lf - 1 : lf
 }
 
 function fieldRange(node: Node, field: string, cursor: ByteCursor): ByteRange | undefined {
@@ -47,12 +69,14 @@ function fieldRange(node: Node, field: string, cursor: ByteCursor): ByteRange | 
   const { startOffset, endOffset } = node.pos
   const raw = cursor.src.slice(cursor.stringOffset(startOffset), cursor.stringOffset(endOffset))
   if (node.type === 'link_reference_definition' && field === 'href') return destination(raw, startOffset)
-  if (node.type === 'abbreviation_def' && field === 'expansion') return content(raw, node.expansion, startOffset)
+  if (node.type === 'abbreviation_def' && field === 'expansion') return expansion(raw, startOffset)
   if (field !== 'value') return undefined
-  if (node.type === 'comment' || node.type === 'code') return content(raw, node.value, startOffset)
+  if (node.type === 'comment' || node.type === 'code') {
+    return content(raw, node.value, startOffset, node.type === 'comment' && node.form === 'block')
+  }
   if (node.type !== 'code_block' && node.type !== 'raw_block') return undefined
   // The parser adds one LF even when the last content line has no terminator.
-  return content(raw, node.value.replace(/\n$/, ''), startOffset)
+  return content(raw, node.value.replace(/\n$/, ''), startOffset, true)
 }
 
 function definitions(tree: DocumentNode, cursor: ByteCursor): Map<string, ByteRange> {

@@ -3,6 +3,8 @@ import { formatWithDiagnostics } from '../src/index.ts'
 
 it.each([
   ['[k]: ', 'u\r'],
+  ['*[ABC]: ', '\0abc\r'],
+  ['```\n', '\0a\r'],
   ['{.x}\n[a\\]b]:   ', '猫\\)b\r'],
   ['*[ABC]: ', 'abcd\r'],
   ['text %% ', 'hi\r'],
@@ -25,4 +27,19 @@ it.each(['[hi][k]\n\n[k]: u\r', '[k]: u\r \n\n[hi][k]'])('locates both href loss
   const { diagnostics } = formatWithDiagnostics(source)
   expect(diagnostics).toHaveLength(2)
   for (const entry of diagnostics) expect(entry.range).toEqual({ startOffset, endOffset: startOffset + 2 })
+})
+
+it('excludes the CRLF before a definition tail', () => {
+  const result = formatWithDiagnostics('[k]: u\r\r\n {.a}')
+  expect(result.diagnostics[0]?.range).toEqual({ startOffset: 5, endOffset: 7 })
+})
+
+it.each([
+  ['{title="[x]: z"}\n[k]: u\r', 22, 24],
+  ['*[ABC]: ab\n  cd\r', 8, 16],
+  ['`abc\r\r\nxyz`{title="xyz"}', 1, 10],
+  ['```\nx\r\r\n\n```', 4, 8],
+])('excludes syntax around the field in %j', (source, startOffset, endOffset) => {
+  const result = formatWithDiagnostics(source)
+  expect(result.diagnostics.at(-1)?.range).toEqual({ startOffset, endOffset })
 })
