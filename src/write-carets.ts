@@ -9,20 +9,19 @@ const CARET_ALONE = /^\^ [ \t]*$/
 /** The caret escapes of the paragraphs and terms in `group`, by text node. */
 export function caretLineEscapes(group: readonly Node[]): Map<TextNode, number[]> {
   const found = new Map<TextNode, number[]>()
-  const stack = [...group]
-  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-    // Lint excludes the whole attached caption, including continuation lines.
-    if (node.type === 'caption') continue
-    // Headings and terms start behind a marker. Only their continuation lines are eligible.
-    if (node.type === 'paragraph') scanLines(childNodes(node), true, found)
+  const stack: [Node, boolean][] = group.map((node) => [node, false])
+  for (let entry = stack.pop(); entry !== undefined; entry = stack.pop()) {
+    const [node, inCaption] = entry
+    // A term's first line starts behind its marker; its later lines read like paragraph text (C2-B-069).
+    if (node.type === 'paragraph') scanLines(childNodes(node), !inCaption, found, inCaption)
     else if (node.type === 'definition_term' || node.type === 'heading') scanLines(childNodes(node), false, found)
     else if (node.type === 'line') testLineStart(childNodes(node), 0, found)
-    forEachSlot(node, (nodes) => { for (const child of nodes) stack.push(child) })
+    forEachSlot(node, (nodes) => { for (const child of nodes) stack.push([child, inCaption || node.type === 'caption']) })
   }
   return found
 }
 
-function scanLines(nodes: readonly Node[], lineStart: boolean, found: Map<TextNode, number[]>): void {
+function scanLines(nodes: readonly Node[], lineStart: boolean, found: Map<TextNode, number[]>, inCaption = false): void {
   let start = lineStart
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]!
@@ -31,25 +30,26 @@ function scanLines(nodes: readonly Node[], lineStart: boolean, found: Map<TextNo
       continue
     }
     if (node.type === 'text') {
-      if (start) testLineStart(nodes, at, found)
+      if (start) testLineStart(nodes, at, found, inCaption)
       if (node.value !== '') start = false
       continue
     }
     // Any other node writes a mark or a body first; a break inside it starts a line of the same paragraph.
-    if ('children' in node && Array.isArray(node.children)) scanLines(node.children as Node[], false, found)
+    if ('children' in node && Array.isArray(node.children)) scanLines(node.children as Node[], false, found, inCaption)
     start = false
   }
 }
 
-function testLineStart(nodes: readonly Node[], at: number, found: Map<TextNode, number[]>): void {
+function testLineStart(nodes: readonly Node[], at: number, found: Map<TextNode, number[]>, inCaption = false): void {
   const node = nodes[at]
   if (node?.type !== 'text') return
-  if (CARET_LINE.test(node.value) || (CARET_ALONE.test(node.value) && contentBehind(nodes, at + 1))) found.set(node, [0])
+  if (CARET_LINE.test(node.value) || (CARET_ALONE.test(node.value) && contentBehind(nodes, at + 1, inCaption))) found.set(node, [0])
 }
 
-/** A hard break writes a backslash on this line. Lint strips line comments before testing it. */
-function contentBehind(nodes: readonly Node[], from: number): boolean {
+/** Only outside captions does the hard-break backslash count for lint. Line comments are stripped. */
+function contentBehind(nodes: readonly Node[], from: number, inCaption: boolean): boolean {
   const next = nodes[from]
   return next !== undefined && next.type !== 'soft_break'
+    && !(inCaption && next.type === 'hard_break')
     && !(next.type === 'comment' && next.form === 'line')
 }
