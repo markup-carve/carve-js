@@ -1,21 +1,20 @@
 // Container blocks of the block pass: matching the open containers on a line and opening quotes, list items,
 // descriptions and footnotes.
-import { BRACE_OPEN, DIGIT_0, DIGIT_9, LOWER_A, LOWER_I, LOWER_X, PAREN_CLOSE, STAR, UPPER_A, UPPER_I, UPPER_X } from './chars.ts'
+import { BRACE_OPEN, LOWER_A, LOWER_X, UPPER_A, UPPER_X } from './chars.ts'
 import { SHAPE_BULLET, SHAPE_DESCRIPTION, SHAPE_FOOTNOTE_DEFINITION, SHAPE_ORDERED, SHAPE_QUOTE } from './dispatch.ts'
 import {
-  BULLET_LIST, DESCRIPTION, DESCRIPTION_LIST, FLAG_ALPHA, FLAG_AUTO, FLAG_MARKER_ATTRIBUTES, FLAG_PAREN, FLAG_ROMAN, FLAG_STAR,
+  BULLET_LIST, DESCRIPTION, DESCRIPTION_LIST, FLAG_ALPHA, FLAG_AUTO, FLAG_MARKER_ATTRIBUTES, FLAG_ROMAN,
   FLAG_UPPER, FOOTNOTE, isIndentContainer, isList, ITEM, ORDERED_LIST, QUOTE,
 } from './kinds.ts'
 import {
   bulletMarkerEnd, decimalValue, descriptionMarkEnd, footnoteMarkerEnd, isDescriptionListMark, isListMarker, isQuoteMark,
-  orderedDelimiter, orderedMarkerEnd, romanLetterValue, romanValue, taskBoxEnd,
+  orderedDelimiter, orderedMarkerEnd, romanValue, taskBoxEnd,
 } from './lines.ts'
 import { advanceColumn } from './source.ts'
 import { type BlockState, MAX_DEPTH } from './state.ts'
 import { MARKER_SHAPES, markFits } from './block-interrupts.ts'
 import { closeTo, passQuoteMark, push, shapesAt, skipIndent } from './block-stack.ts'
-
-const LIST_BOUNDARY_BLANKS = 3
+import { bulletStyle, LIST_BOUNDARY_BLANKS, orderedStyle } from './block-list-style.ts'
 
 const CONTAINER_SHAPES = SHAPE_QUOTE | MARKER_SHAPES | SHAPE_DESCRIPTION | SHAPE_FOOTNOTE_DEFINITION
 
@@ -167,22 +166,12 @@ function openBulletItem(state: BlockState, end: number): boolean {
   if (markerEnd < 0) return false
   const boxEnd = taskBoxEnd(src, markerEnd, end)
   // C2-B-049: a task box is a fact of the item, not of the list, so boxed and plain items are siblings.
-  const style = src.charCodeAt(pos) === STAR ? FLAG_STAR : 0
+  const style = bulletStyle(src, pos)
   // C2-B-046: `X` is read as `x`.
   const box = boxEnd < 0 ? 0 : src.charCodeAt(markerEnd + 1) === UPPER_X ? LOWER_X : src.charCodeAt(markerEnd + 1)
   if (!openItem(state, BULLET_LIST, style, 0, 0, box, pos + 1)) return false
   moveToContent(state, markerEnd, boxEnd, end)
   return true
-}
-
-/** The style flags of an ordered marker of letters that starts at `pos`, added to `style`. */
-function letterFlags(state: BlockState, pos: number, delimiter: number, style: number): number {
-  const first = state.src.charCodeAt(pos)
-  const flags = first < LOWER_A ? style | FLAG_UPPER : style
-  const single = delimiter - pos === 1
-  const sibling = siblingStyle(state, flags, single, romanLetterValue(first) > 0)
-  if (sibling !== 0) return flags | sibling
-  return flags | (single && first !== LOWER_I && first !== UPPER_I ? FLAG_ALPHA : FLAG_ROMAN)
 }
 
 /** The number of an ordered marker of letters of the style `style`. */
@@ -200,34 +189,15 @@ function openOrderedItem(state: BlockState, end: number): boolean {
   if (markerEnd < 0) return false
   const boxEnd = taskBoxEnd(src, markerEnd, end)
   const box = boxEnd < 0 ? 0 : src.charCodeAt(markerEnd + 1) === UPPER_X ? LOWER_X : src.charCodeAt(markerEnd + 1)
-  let style = src.charCodeAt(delimiter) === PAREN_CLOSE ? FLAG_PAREN : 0
-  const first = src.charCodeAt(pos)
-  // C2-B-042, C2-B-043: the bare dot numbers automatically and is of the decimal style.
+  const style = orderedStyle(state, state.containers.depth - 1, delimiter)
   let start = -1
-  if (delimiter !== pos && first >= DIGIT_0 && first <= DIGIT_9) {
-    start = decimalValue(src, pos, delimiter)
-  } else if (delimiter !== pos) {
-    style = letterFlags(state, pos, delimiter, style)
-    start = letterStart(src, pos, delimiter, style)
+  if (delimiter !== pos) {
+    start = (style & (FLAG_ALPHA | FLAG_ROMAN)) === 0 ? decimalValue(src, pos, delimiter) : letterStart(src, pos, delimiter, style)
   }
   const auto = start < 0
   if (!openItem(state, ORDERED_LIST, style, auto ? FLAG_AUTO : 0, auto ? 0 : start, box, delimiter + 1)) return false
   moveToContent(state, markerEnd, boxEnd, end)
   return true
-}
-
-/**
- * The style an open list of the same case and delimiter gives a letter marker, or 0: a single roman letter
- * is roman (C2-B-038) and any single letter alphabetic (C2-B-039). Three blank lines end the list (C2-B-052).
- */
-function siblingStyle(state: BlockState, style: number, single: boolean, roman: boolean): number {
-  const containers = state.containers
-  const top = containers.depth - 1
-  if (containers.kind[top] !== ORDERED_LIST || state.above.blankCount >= LIST_BOUNDARY_BLANKS) return 0
-  const open = containers.style[top]!
-  if ((open & (FLAG_PAREN | FLAG_UPPER)) !== style) return 0
-  if ((open & FLAG_ROMAN) !== 0 && roman) return FLAG_ROMAN
-  return (open & FLAG_ALPHA) !== 0 && single ? FLAG_ALPHA : 0
 }
 
 /** C2-B-027, C2-L-051: a task box does not move the content column, which stays at the task mark. */

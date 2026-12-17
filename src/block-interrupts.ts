@@ -1,5 +1,6 @@
 // The interruption rules of the block pass: which line ends or continues an open leaf (C2-B-0xx), and where a caption
 // may follow a block.
+import { continuesList } from './block-list-style.ts'
 import { COLON } from './chars.ts'
 import {
   SHAPE_ABBREVIATION_DEFINITION, SHAPE_BULLET, SHAPE_CAPTION, SHAPE_CODE_FENCE_OPENER, SHAPE_COMMENT_BLOCK_OPENER, SHAPE_DESCRIPTION,
@@ -110,6 +111,13 @@ function isSiblingDefinition(state: BlockState, matched: number, end: number): b
   return matched === 1 && containers.depth > 1 && containers.kind[1] === FOOTNOTE && isDefinition(state.src, state.cursor.pos, end)
 }
 
+/** C2-B-190, C2-B-228: before closing containers, only a matching sibling fits in the last slot. */
+function markerFits(state: BlockState, matched: number, end: number): boolean {
+  const { depth, kind } = state.containers
+  if (depth !== MAX_DEPTH) return depth < MAX_DEPTH
+  return kind[matched] === ITEM && continuesList(state, matched - 1, end)
+}
+
 /** Interrupter (b) for a list marker at the cursor, by the first container the line does not carry. */
 function markerInterrupts(state: BlockState, matched: number, end: number): boolean {
   const containers = state.containers
@@ -123,9 +131,7 @@ function markerInterrupts(state: BlockState, matched: number, end: number): bool
   }
   const kind = containers.kind[matched]
   const column = cursor.column - cursor.origin
-  // C2-B-190, C2-B-228: the test runs before the containers that do not own the line close, so every open block
-  // counts. An item joins an open list; any other marker opens a list and its item.
-  if (depth + (kind === ITEM ? 1 : 2) > MAX_DEPTH + 1) return false
+  if (!markerFits(state, matched, end)) return false
   if (kind === QUOTE) {
     // C2-B-021: without the mark of a quote that sits in an item, the marker closes the quote.
     return opens && isIndentContainer(containers.kind[matched - 1]!)
